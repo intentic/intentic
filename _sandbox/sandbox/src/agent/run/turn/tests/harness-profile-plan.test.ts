@@ -46,6 +46,7 @@ const planned = async (installed: readonly Capability[], agent: string, window: 
         }),
         endpointModels: {
             models: async () => ({ models: [{ id: "qwen3:30b", label: "Qwen3 30B", ...opt("contextWindow", window) }], default: "qwen3:30b" }),
+            voices: async () => [],
             forget: async () => {},
         },
     });

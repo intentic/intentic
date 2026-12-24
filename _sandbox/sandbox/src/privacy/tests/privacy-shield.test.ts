@@ -300,6 +300,35 @@ describe("a sealed request", () => {
     });
 });
 
+// Words to be spoken and pictures to be drawn from, which can carry no token: they go as they are or not at all.
+describe("something that can't be masked for where it goes", () => {
+    const spoken = (text: string, conversationId?: string) => ({ provider: "endpoint/openrouter", conversationId, protocol: "speech", what: { text } });
+    const drawn = { provider: "endpoint/openrouter", protocol: "image", what: { picture: Buffer.from("png") } };
+
+    test("goes where nothing personal is in it, and is kept and logged where something is", async () => {
+        const { privacyShield, privacyLedger } = privacySliceFake({ policy: { mode: "on" } });
+        expect(await privacyShield.mayGoAsIs(spoken("The tests pass now."))).toBe(true);
+        expect(await privacyShield.mayGoAsIs(spoken(`The fixture holds PESEL ${PESEL}.`, "vivid-rowan-moks"))).toBe(false);
+        await Promise.resolve();
+        expect(privacyLedger.entries.at(-1)).toMatchObject({ provider: "endpoint/openrouter", conversationId: "vivid-rowan-moks", protocol: "speech", counts: { "national-id": 1 } });
+    });
+
+    test("goes whatever it holds while the shield is off, only watches, or trusts the provider", async () => {
+        const said = spoken(`PESEL ${PESEL}`);
+        const shields = [
+            privacySliceFake({ policy: { mode: "off" } }),
+            privacySliceFake({ policy: { mode: "watch" } }),
+            privacySliceFake({ policy: { mode: "on", trusted: ["endpoint/openrouter"] } }),
+        ];
+        expect(await Promise.all(shields.map(({ privacyShield }) => privacyShield.mayGoAsIs(said)))).toEqual([true, true, true]);
+    });
+
+    test("a picture that can't be read here is kept, since it would go unchecked", async () => {
+        expect(await privacySliceFake({ policy: { mode: "on" } }).privacyShield.mayGoAsIs(drawn)).toBe(false);
+        expect(await privacySliceFake({ policy: { mode: "off" } }).privacyShield.mayGoAsIs(drawn)).toBe(true);
+    });
+});
+
 // A turn on a runtime whose every channel passes the daemon (Cursor): the same reader, one channel at a time.
 describe("a turn the shield reads channel by channel", () => {
     test("is handed out only while there is something to read for", async () => {

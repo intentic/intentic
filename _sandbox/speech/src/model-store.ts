@@ -1,4 +1,4 @@
-import { mkdir, rename, stat } from "node:fs/promises";
+import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { download, type DownloadFetch, DownloadMismatch, DownloadRefused } from "@intentic/base/download";
 import { errorMessage } from "@intentic/base/errors";
@@ -13,7 +13,8 @@ import { modelBytes, modelFileUrl, type PinnedModel } from "./speech-models.js";
 export type ModelState =
     | { readonly state: "absent" }
     | { readonly state: "downloading"; readonly received: number; readonly total: number }
-    | { readonly state: "ready"; readonly dir: string }
+    // `baked`: it came with the image, so there is nothing here to remove.
+    | { readonly state: "ready"; readonly dir: string; readonly baked?: true }
     | { readonly state: "failed"; readonly error: string };
 
 export interface ModelStoreDeps {
@@ -32,6 +33,8 @@ export interface ModelStore<Model = PinnedModel> {
     readonly state: (model: Model) => Promise<ModelState>;
     // Its directory, fetching it first when it is not on disk; one fetch however many ask.
     readonly ensure: (model: Model) => Promise<string>;
+    // Takes it out of the cache, a fetch still running on it and what one left behind included. A baked copy stays.
+    readonly remove: (model: Model) => Promise<void>;
 }
 
 const PROGRESS_EVERY_MS = 250;
@@ -46,10 +49,12 @@ export const sizeOf = (path: string): Promise<number | undefined> =>
 export interface ModelSource<Model> {
     readonly named: (model: Model) => string;
     readonly bytes: (model: Model) => number;
-    // Its directory when it is on disk whole.
-    readonly locate: (model: Model) => Promise<string | undefined>;
-    // Fetches it, telling how many of its bytes are here so far, and answers its directory.
-    readonly fetch: (model: Model, received: (bytes: number) => void) => Promise<string>;
+    // Where it is when it is on disk whole.
+    readonly locate: (model: Model) => Promise<{ readonly dir: string; readonly baked?: true } | undefined>;
+    // Fetches it until `signal` lets go, telling how many of its bytes are here so far, and answers its directory.
+    readonly fetch: (model: Model, received: (bytes: number) => void, signal: AbortSignal) => Promise<string>;
+    // Every path of the cache it may be on, a fetch's leavings included: what removing it deletes.
+    readonly cached: (model: Model) => readonly string[];
 }
 
 /** One fetch of a model at a time, its progress and its last failure known to whoever asks for its state. */
@@ -57,7 +62,7 @@ export const pinnedModelStore = <Model extends { readonly id: string }>(
     source: ModelSource<Model>,
     { log, onChange }: Pick<ModelStoreDeps, "log" | "onChange">,
 ): ModelStore<Model> => {
-    const downloads = new Map<string, { received: number; readonly total: number; readonly done: Promise<string> }>();
+    const downloads = new Map<string, { received: number; readonly total: number; readonly done: Promise<string>; readonly stop: AbortController }>();
     const failures = new Map<string, string>();
 
     const fetchModel = (model: Model): Promise<string> => {
@@ -65,7 +70,7 @@ export const pinnedModelStore = <Model extends { readonly id: string }>(
         if (running !== undefined) {
             return running.done;
         }
-        const entry = { received: 0, total: source.bytes(model), done: Promise.resolve("") };
+        const entry = { received: 0, total: source.bytes(model), done: Promise.resolve(""), stop: new AbortController() };
         let toldAt = 0;
         const received = (bytes: number): void => {
             entry.received = bytes;
@@ -77,13 +82,16 @@ export const pinnedModelStore = <Model extends { readonly id: string }>(
         entry.done = (async () => {
             failures.delete(model.id);
             log(`fetching ${source.named(model)} (${Math.round(entry.total / 1_048_576)} MB)`);
-            const dir = await source.fetch(model, received);
+            const dir = await source.fetch(model, received, entry.stop.signal);
             log(`${source.named(model)} is ready`);
             return dir;
         })()
             .catch((error: Error) => {
-                failures.set(model.id, errorMessage(error));
-                log(`fetching ${source.named(model)} failed: ${errorMessage(error)}`);
+                // One removed while it was being fetched did not fail: it was asked to go.
+                if (!entry.stop.signal.aborted) {
+                    failures.set(model.id, errorMessage(error));
+                    log(`fetching ${source.named(model)} failed: ${errorMessage(error)}`);
+                }
                 throw error;
             })
             .finally(() => {
@@ -101,14 +109,24 @@ export const pinnedModelStore = <Model extends { readonly id: string }>(
             if (running !== undefined) {
                 return { state: "downloading", received: running.received, total: running.total };
             }
-            const dir = await source.locate(model);
-            if (dir !== undefined) {
-                return { state: "ready", dir };
+            const found = await source.locate(model);
+            if (found !== undefined) {
+                return { state: "ready", ...found };
             }
             const error = failures.get(model.id);
             return error === undefined ? { state: "absent" } : { state: "failed", error };
         },
-        ensure: async (model) => (await source.locate(model)) ?? fetchModel(model),
+        ensure: async (model) => (await source.locate(model))?.dir ?? fetchModel(model),
+        remove: async (model) => {
+            const running = downloads.get(model.id);
+            running?.stop.abort(new Error(`${source.named(model)} was removed`));
+            // allow(silent-catch): a stopped fetch rejects by design; what matters is that it has stopped writing.
+            await running?.done.catch(() => undefined);
+            failures.delete(model.id);
+            await Promise.all(source.cached(model).map((path) => rm(path, { recursive: true, force: true })));
+            log(`${source.named(model)} was removed`);
+            onChange?.(model.id);
+        },
     };
 };
 
@@ -121,11 +139,20 @@ export interface PinnedFile {
     readonly sha256: string;
 }
 
+/** The file an unfinished fetch of `target` is kept in, for the next one to go on from. */
+export const partOf = (target: string): string => `${target}.part`;
+
+export interface PinnedFetch {
+    readonly fetch: DownloadFetch | undefined;
+    readonly onProgress: (received: number) => void;
+    readonly signal: AbortSignal;
+}
+
 /** One pinned file into `target`, which it takes the name of only once it is whole and the one pinned. */
-export const fetchPinned = async (file: PinnedFile, target: string, fetchFile: DownloadFetch | undefined, onProgress: (received: number) => void): Promise<void> => {
-    const part = `${target}.part`;
+export const fetchPinned = async (file: PinnedFile, target: string, { fetch: fetchFile, onProgress, signal }: PinnedFetch): Promise<void> => {
+    const part = partOf(target);
     try {
-        await download(file.url, part, { resume: true, expect: { size: file.size, sha256: file.sha256 }, onProgress, fetch: fetchFile });
+        await download(file.url, part, { resume: true, expect: { size: file.size, sha256: file.sha256 }, onProgress, signal, fetch: fetchFile });
     } catch (error) {
         if (error instanceof DownloadRefused) {
             throw new Error(`${file.name}: ${file.host} answered ${error.status}`, { cause: error });
@@ -151,14 +178,15 @@ export const createModelStore = ({ bakedDir, cacheDir, fetch: fetchFile, log, on
             named: (model) => `the ${model.id} speech model`,
             bytes: modelBytes,
             locate: async (model) => {
-                for (const dir of [join(bakedDir, model.id), join(cacheDir, model.id)]) {
-                    if (await complete(dir, model)) {
-                        return dir;
-                    }
+                const baked = join(bakedDir, model.id);
+                if (await complete(baked, model)) {
+                    return { dir: baked, baked: true };
                 }
-                return undefined;
+                const dir = join(cacheDir, model.id);
+                return (await complete(dir, model)) ? { dir } : undefined;
             },
-            fetch: async (model, received) => {
+            cached: (model) => [join(cacheDir, model.id)],
+            fetch: async (model, received, signal) => {
                 const dir = join(cacheDir, model.id);
                 await mkdir(dir, { recursive: true });
                 let before = 0;
@@ -166,7 +194,7 @@ export const createModelStore = ({ bakedDir, cacheDir, fetch: fetchFile, log, on
                     const target = join(dir, file.path);
                     if ((await sizeOf(target)) !== file.size) {
                         const pinned = { ...file, name: file.path, host: "Hugging Face", url: modelFileUrl(model, file) };
-                        await fetchPinned(pinned, target, fetchFile, (bytes) => received(before + bytes));
+                        await fetchPinned(pinned, target, { fetch: fetchFile, onProgress: (bytes) => received(before + bytes), signal });
                     }
                     before += file.size;
                     received(before);

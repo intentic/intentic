@@ -29,7 +29,7 @@ import {
     syncStatus,
     unpairPhone,
 } from "./peers";
-import { claimWake, DEMO_VOICES, prepareSpeech, speechStatus } from "../speech/speech";
+import { claimWake, prepareSpeech, removeSpeechModel, speechModels, speechStatus, voicesView } from "../speech/speech";
 
 // The sandbox's own machine as the editor drives it: its engines, its environment's image, bundles, arrivals, its
 // definition, speech, and the machines paired with it, each group over the module that keeps its state. What takes or
@@ -85,7 +85,9 @@ export const arrivalsDoors = {
 export const speechDoors = {
     status: ({ lang }) => speechStatus(lang),
     prepare: ({ query }) => prepareSpeech(query.lang),
-    voices: () => DEMO_VOICES,
+    voices: () => voicesView(),
+    models: () => speechModels(),
+    removeModel: ({ model }) => removeSpeechModel(model),
     claimWake: ({ device, holdMs }) => claimWake(device, holdMs),
 } satisfies Doors<`speech`>;
 

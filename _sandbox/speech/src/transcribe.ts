@@ -4,12 +4,20 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { DownloadFetch } from "@intentic/base/download";
 import { errorMessage } from "@intentic/base/errors";
-import { type SpeechEngine, speechEngineFor, speechLanguage, type SpeechStatus } from "@intentic/sandbox-contract/schemas/speech";
-import { createModelStore, type ModelStore } from "./model-store.js";
+import {
+    PARAKEET_LANGUAGES,
+    type SpeechEngine,
+    speechEngineFor,
+    speechLanguage,
+    type SpeechModelInfo,
+    type SpeechStatus,
+} from "@intentic/sandbox-contract/schemas/speech";
+import { type ListedModel, modelInfos, type ModelRemovalRefusal, removeListed } from "./held-models.js";
+import { createModelStore, type ModelState, type ModelStore } from "./model-store.js";
 import type { EmbedderSpec } from "./speaker-embedding.js";
 import { createSpeechProcess, shortNow, type SpeechProcess, type VadStream } from "./speech-engine.js";
 import type { RecognizerSpec } from "./speech-recognizers.js";
-import { BAKED_SPEECH_MODELS_DIR, modelBytes, SPEAKER_MODEL, SPEECH_MODELS, VAD_MODEL } from "./speech-models.js";
+import { BAKED_SPEECH_MODELS_DIR, modelBytes, type PinnedModel, SPEAKER_MODEL, SPEECH_MODELS, VAD_MODEL } from "./speech-models.js";
 import type { VadSpec } from "./speech-vad.js";
 import { wavSamples } from "./wav.js";
 
@@ -44,6 +52,10 @@ export interface Speech {
     readonly subscribe: (listener: () => void) => () => void;
     /** What a long-form listener (listen.ts, `createListener`) hears through. */
     readonly background: SpeechBackground;
+    /** The models it hears with, for the page that lists what a sandbox runs. */
+    readonly models: () => Promise<readonly SpeechModelInfo[]>;
+    /** Gives back one's download, or says why not. */
+    readonly removeModel: (id: string) => Promise<ModelRemovalRefusal | undefined>;
     readonly close: () => void;
 }
 
@@ -153,6 +165,27 @@ const specFor = (engine: SpeechEngine, dir: string, locale: string | undefined):
     return { engine, dir, threads: THREADS, ...(language === undefined ? {} : { language }) };
 };
 
+// What it hears with, for the page that lists what a sandbox runs; the detector's 2 MB is not worth a row.
+const LISTED: readonly ListedModel<PinnedModel>[] = [
+    { model: SPEECH_MODELS.parakeet, bytes: modelBytes(SPEECH_MODELS.parakeet), use: "dictation", name: "Parakeet", languages: [...PARAKEET_LANGUAGES], always: true },
+    { model: SPEECH_MODELS.whisper, bytes: modelBytes(SPEECH_MODELS.whisper), use: "dictation", name: "Whisper", languages: [] },
+    { model: SPEAKER_MODEL, bytes: modelBytes(SPEAKER_MODEL), use: "speakers", name: "CAM++", languages: [] },
+];
+
+// Where voice stands on a machine that can run it, read off its model's state.
+const statusIn = (engine: SpeechEngine, model: ModelState, loaded: boolean): SpeechStatus => {
+    switch (model.state) {
+        case "ready":
+            return { provisioned: true, model: "ready", engine, loaded };
+        case "downloading":
+            return { provisioned: true, model: "downloading", engine, received: model.received, total: model.total };
+        case "failed":
+            return { provisioned: true, model: "failed", engine, error: model.error };
+        default:
+            return { provisioned: true, model: "absent", engine };
+    }
+};
+
 // The listener's seam over the same store and process; anything it needs refuses on a machine with no runtime.
 const backgroundOf = (store: ModelStore, speechProcess: SpeechProcess, isProvisioned: () => boolean): SpeechBackground => {
     const runnable = async <T>(make: () => Promise<T>): Promise<T> => {
@@ -172,6 +205,12 @@ const backgroundOf = (store: ModelStore, speechProcess: SpeechProcess, isProvisi
     };
 };
 
+// whisper.cpp's model from before this engine: 1.6 GB per sandbox nothing reads any more.
+const dropRetired = (cacheDir: string, log: (message: string) => void): Promise<void> =>
+    rm(join(cacheDir, "whisper"), { recursive: true, force: true }).catch((error: unknown) =>
+        log(`could not remove the retired whisper.cpp models: ${errorMessage(error)}`),
+    );
+
 export interface SpeechDeps {
     // The workspace's download cache; models land in a directory of their own under it.
     readonly cacheDir: string;
@@ -184,6 +223,8 @@ export interface SpeechDeps {
     // Whether the sandbox or its host is short of memory right now (the daemon's reading of its room). While it is, a
     // guessed prepare loads nothing and an idle model is let go sooner (speech-engine.ts). Absent, memory is never short.
     readonly short?: () => Promise<boolean>;
+    // Told as a model's download moves, ends or is removed, for whoever lists them.
+    readonly modelsMoved?: () => void;
 }
 
 export const createSpeech = (deps: SpeechDeps): Speech => {
@@ -199,15 +240,15 @@ export const createSpeech = (deps: SpeechDeps): Speech => {
         bakedDir,
         cacheDir: join(cacheDir, "speech"),
         log,
-        onChange: changed,
+        onChange: () => {
+            changed();
+            deps.modelsMoved?.();
+        },
         ...(fetch === undefined ? {} : { fetch }),
     });
     const speechProcess = makeProcess?.(changed) ?? createSpeechProcess({ log, onChange: changed, short });
 
-    // whisper.cpp's model from before this engine: 1.6 GB per sandbox nothing reads any more.
-    void rm(join(cacheDir, "whisper"), { recursive: true, force: true }).catch((error: unknown) =>
-        log(`could not remove the retired whisper.cpp models: ${errorMessage(error)}`),
-    );
+    void dropRetired(cacheDir, log);
 
     let present: boolean | undefined;
     const isProvisioned = (): boolean => (present ??= provisioned === undefined ? runtimePresent(log) : provisioned());
@@ -216,25 +257,13 @@ export const createSpeech = (deps: SpeechDeps): Speech => {
         if (!isProvisioned()) {
             return { provisioned: false, model: "absent", engine };
         }
-        const model = await store.state(SPEECH_MODELS[engine]);
-        switch (model.state) {
-            case "ready":
-                return { provisioned: true, model: "ready", engine, loaded: speechProcess.loaded(engine) };
-            case "downloading":
-                return { provisioned: true, model: "downloading", engine, received: model.received, total: model.total };
-            case "failed":
-                return { provisioned: true, model: "failed", engine, error: model.error };
-            default:
-                return { provisioned: true, model: "absent", engine };
-        }
+        return statusIn(engine, await store.state(SPEECH_MODELS[engine]), speechProcess.loaded(engine));
     };
 
     // Fetches in the background, reported through status and `subscribe`; a failure is the status's to tell.
     const fetchInBackground = (engine: SpeechEngine): Promise<string | undefined> =>
         // allow(silent-catch): the model store logs a failed fetch and keeps its error for the status to report
         store.ensure(SPEECH_MODELS[engine]).catch(() => undefined);
-
-    const background = backgroundOf(store, speechProcess, isProvisioned);
 
     const hear = async (samples: Float32Array, locale: string | undefined): Promise<string> => {
         if (!isProvisioned()) {
@@ -296,7 +325,17 @@ export const createSpeech = (deps: SpeechDeps): Speech => {
             listeners.add(listener);
             return () => listeners.delete(listener);
         },
-        background,
+        background: backgroundOf(store, speechProcess, isProvisioned),
+        models: async () => (isProvisioned() ? modelInfos(store, LISTED) : []),
+        removeModel: async (id) => {
+            // A listener holds the models it opened with for as long as it runs, heard from lately or not.
+            const refused = await removeListed(store, LISTED, id, () => speechProcess.busy() || speechProcess.listening());
+            if (refused === undefined) {
+                // The process may hold it in memory still, which only its end gives back; the next phrase starts it again.
+                speechProcess.close();
+            }
+            return refused;
+        },
         close: () => speechProcess.close(),
     };
 };

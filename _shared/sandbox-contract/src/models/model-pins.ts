@@ -1,6 +1,6 @@
 import type { AgentProvider, ModelPin } from "../schemas/agent.js";
 import { EFFORT_TIER_VALUES } from "../schemas/endpoint-reasoning.js";
-import { drawsNatively } from "./agent-catalog.js";
+import { drawsNatively, isEndpointProvider } from "./agent-catalog.js";
 import { kindsOf, takesKind } from "./endpoints/model-kinds.js";
 import { latestInLine } from "./model-order.js";
 import { jobAccepts, type ModelRole } from "./model-roles.js";
@@ -117,6 +117,14 @@ export const pinKinds = (sources: readonly ModelSource[], pin: ModelPin): readon
     const kinds = kindsOf({ produces: sources.find((source) => source.provider === pin.provider)?.produces?.[pin.model] });
     return drawsNatively(pin.provider, pin.harness ?? "native") ? [...kinds, "image"] : kinds;
 };
+
+/**
+ * Whether a picture can be drawn on an entry: its loop has a picture tool of its own, or its model is one of a connection's
+ * that makes pictures, which the daemon asks itself. The Images job's rule on both sides (the daemon's
+ * agent/run/images/image-backends.ts, the settings page's chip).
+ */
+export const pinDraws = (sources: readonly ModelSource[], pin: ModelPin): boolean =>
+    drawsNatively(pin.provider, pin.harness ?? "native") || (isEndpointProvider(pin.provider) && pinKinds(sources, pin).includes("image"));
 
 /** The entries of a list that can run a turn: a setup is shared with jobs that take a decision model, and no turn can. */
 export const turnPins = (pins: readonly ModelPin[], sources: readonly ModelSource[]): readonly ModelPin[] =>

@@ -26,6 +26,8 @@ const appAs = (role: MemberTier): Hono<AppEnv> =>
                 guessable: () => false,
                 subscribe: () => () => {},
                 background: unstubbed("speech.background", {}),
+                models: async () => [],
+                removeModel: async () => "unknown",
                 close: () => {},
             },
         }),

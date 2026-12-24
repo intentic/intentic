@@ -255,6 +255,7 @@ export const createEndpointToolCalls = (persistDir: string, options: EndpointToo
                 });
                 return { ...listed, models: stamped };
             },
+            voices: (id, config, model) => catalog.voices(id, config, model),
             forget: async (id) => {
                 laneOf(id).queue = [];
                 await catalog.forget(id);

@@ -135,7 +135,7 @@ test("the entries are every route that resolves now: the translator's pools sign
     const sandbox = services({
         config: withTranslator,
         cliProxy: { accounts: async () => ({ codex: [], grok: [], kimi: [{ name: "k.json", label: "k" }], gemini: [] }) },
-        endpointModels: { models: async () => ({ models: [{ id: "qwen3", label: "qwen3" }], default: "qwen3" }), forget: async () => {} },
+        endpointModels: { models: async () => ({ models: [{ id: "qwen3", label: "qwen3" }], default: "qwen3" }), voices: async () => [], forget: async () => {} },
     });
     const { id: account } = await sandbox.minted.zai.store.connect({ apiKey: "zai-key", variant: "zai" });
     await sandbox.capabilities.upsert({ id: "lab", kind: "endpoint", config: { baseUrl: "http://lab.test/v1", protocol: "openai", apiKey: "owner" } });

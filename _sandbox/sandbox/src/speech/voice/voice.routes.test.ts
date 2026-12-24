@@ -15,6 +15,8 @@ const chunk = (values: readonly number[], sampleRate = 24_000): VoiceChunk => ({
 const voiceWith = (speak: (request: SpeakRequest) => AsyncGenerator<VoiceChunk>): Voice => ({
     voices: async () => ({ voices: [], defaults: {}, provisioned: true }),
     speak: (request) => speak(request),
+    models: async () => [],
+    removeModel: async () => "unknown",
     close: () => {},
 });
 
@@ -73,7 +75,11 @@ test("a machine with no speech runtime answers 501", async () => {
 test("GET /speech/voices answers the voice's own list", async () => {
     const response = await serveProcedures(
         new Hono<AppEnv>(),
-        createSpeechRoutes({ speech: unstubbed("speech", {}), voice: voiceWith(async function* () {}) }),
+        createSpeechRoutes({
+            speech: unstubbed("speech", {}),
+            voice: voiceWith(async function* () {}),
+            dictation: unstubbed("dictation", { view: async () => ({}) }),
+        }),
     ).request("/speech/voices");
     expect(await response.json()).toEqual({ voices: [], defaults: {}, provisioned: true });
 });

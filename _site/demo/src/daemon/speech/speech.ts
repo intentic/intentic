@@ -1,7 +1,19 @@
-import { SpeechClientMessageSchema, type SpeechServerMessage, type SpeechStatus, speechEngineFor, speechLanguage, type SpeechWakeGrant } from "@intentic/sandbox-contract/schemas/speech";
+import {
+    PARAKEET_LANGUAGES,
+    SpeechClientMessageSchema,
+    type SpeechModelInfo,
+    type SpeechModelsView,
+    type SpeechServerMessage,
+    type SpeechStatus,
+    speechEngineFor,
+    speechLanguage,
+    type SpeechWakeGrant,
+} from "@intentic/sandbox-contract/schemas/speech";
 import type { RawJsonOutput } from "@intentic/sandbox-contract/protocol/raw/raw-json-routes";
 import type { VoicesView } from "@intentic/sandbox-contract/schemas/voice";
+import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { DemoSession, DemoSocket } from "../../transport";
+import { currentSettings } from "../account/preferences";
 import { frameJson } from "../machine/machineKit";
 
 // Speech on the sandbox (the daemon's speech/ and voice/): dictation heard by a model on this machine, a wake word
@@ -24,7 +36,7 @@ export const prepareSpeech = (lang: string | undefined): SpeechStatus => {
 
 // The voices a sandbox speaks with, as the Voice settings list them: a few of Kokoro's and Piper's, none of them
 // installed yet, which is how a fresh sandbox reads. Speaking itself is voiceSay.ts.
-export const DEMO_VOICES: VoicesView = {
+const LOCAL_VOICES: VoicesView = {
     voices: [
         { id: `kokoro/af_heart`, label: `Heart`, languages: [`en`], accent: `US`, gender: `female`, model: `kokoro-multi-lang-v1_0`, bytes: 349_906_910, installed: false },
         { id: `kokoro/am_michael`, label: `Michael`, languages: [`en`], accent: `US`, gender: `male`, model: `kokoro-multi-lang-v1_0`, bytes: 349_906_910, installed: false },
@@ -36,6 +48,34 @@ export const DEMO_VOICES: VoicesView = {
     ],
     defaults: { en: `kokoro/af_heart`, es: `kokoro/ef_dora`, pl: `piper/pl_PL-gosia-medium`, de: `piper/de_DE-thorsten-medium` },
     provisioned: true,
+};
+
+// What the Voice settings read: the voices here, and where a model of a connection stands once one was chosen to speak or
+// to write down dictation. The shop's own GPU box answers for both, with the few voices its speech model has.
+export const voicesView = (): VoicesView => {
+    const { connection, dictation } = currentSettings().voice ?? {};
+    return {
+        ...LOCAL_VOICES,
+        ...(connection === undefined ? {} : { connection: { ...connection, label: endpointIdOf(connection.provider) ?? connection.provider, ready: true, voices: [`af_heart`, `am_michael`, `ef_dora`] } }),
+        ...(dictation === undefined ? {} : { dictation: { ...dictation, label: endpointIdOf(dictation.provider) ?? dictation.provider, state: `ready` } }),
+    };
+};
+
+// The models behind both, as Models ▸ Local models lists them: dictation's came with the image, somebody once dictated in
+// Japanese, and nothing was spoken yet. Deleting one is real here: the list answers without it.
+const speech: { models: readonly SpeechModelInfo[] } = {
+    models: [
+        { id: `parakeet`, use: `dictation`, name: `Parakeet`, languages: [...PARAKEET_LANGUAGES], bytes: 670_478_772, state: `ready`, builtIn: true },
+        { id: `whisper`, use: `dictation`, name: `Whisper`, languages: [], bytes: 1_036_613_791, state: `ready` },
+        { id: `kokoro-multi-lang-v1_0`, use: `voice`, name: `Kokoro`, languages: [`en`, `es`, `fr`, `hi`, `it`, `ja`, `pt`, `zh`], bytes: 349_906_910, state: `absent` },
+    ],
+};
+
+export const speechModels = (): SpeechModelsView => ({ models: [...speech.models] });
+
+export const removeSpeechModel = (id: string): SpeechModelsView => {
+    speech.models = speech.models.filter((model) => model.id !== id || model.builtIn === true);
+    return speechModels();
 };
 
 // What a person at acme-shop says to its agents, in turn; Polish for a Polish reader, English for everyone else.

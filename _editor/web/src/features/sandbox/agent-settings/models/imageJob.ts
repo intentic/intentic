@@ -1,4 +1,5 @@
-import { drawsNatively } from "@intentic/sandbox-contract/models/agent-catalog";
+import { isEndpointProvider } from "@intentic/sandbox-contract/models/agent-catalog";
+import { type ModelSource, pinDraws } from "@intentic/sandbox-contract/models/model-pins";
 import { DRAWING_PROVIDERS } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import type { NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
 import type { AgentProvider, ModelPin } from "@intentic/sandbox-contract/schemas/agent";
@@ -8,27 +9,34 @@ import { shortModelLabel } from "../../../../models/providers/shortModelLabel";
 import type { JobNote } from "./jobState";
 
 /* WHAT DRAWS THE IMAGES JOB'S PICTURES on a given setup, as the daemon picks it (agent/run/images/image-backends.ts):
-   only a model that draws with a tool of its own serves it, so a setup's other models are stepped over; a setup naming
-   none that draws falls back to the first connected provider that does, on its default model; nothing connected that
-   draws is no picture at all. The page says which, since a mixed setup otherwise reads as if all of it drew. */
+   a model that draws with a tool of its own, or an image model on a connection, so a setup's other models are stepped
+   over; a setup naming none that draws falls back to the first connected provider whose own loop does, on its default
+   model, and never to a connection's; nothing connected that draws is no picture at all. The page says which, since a
+   mixed setup otherwise reads as if all of it drew. */
 
 export type ImageDrawer =
     /** The setup's first model that draws, and how many of its models are stepped over. */
     | { readonly kind: `pin`; readonly pin: ModelPin; readonly skipped: number }
     /** None of the setup's models draw: a connected provider's default model draws instead. */
     | { readonly kind: `fallback`; readonly provider: NativeProvider }
-    /** Nothing connected draws. */
-    | { readonly kind: `none` };
+    /** Nothing draws; `offered` where a connection has a model that would, once the setup holds it. */
+    | { readonly kind: `none`; readonly offered: boolean };
 
-/** What draws on a setup holding `pins`, where `ready` says whether a provider is connected. */
-export const imageDrawer = (pins: readonly ModelPin[], ready: (provider: AgentProvider) => boolean): ImageDrawer => {
-    const drawing = pins.filter((pin) => drawsNatively(pin.provider, pin.harness ?? `native`) && ready(pin.provider));
+/** What draws on a setup holding `pins`, where `ready` says whether a provider is connected and `sources` what each serves. */
+export const imageDrawer = (pins: readonly ModelPin[], ready: (provider: AgentProvider) => boolean, sources: readonly ModelSource[]): ImageDrawer => {
+    const drawing = pins.filter((pin) => pinDraws(sources, pin) && ready(pin.provider));
     const [first] = drawing;
     if (first !== undefined) {
         return { kind: `pin`, pin: first, skipped: pins.length - drawing.length };
     }
     const fallback = DRAWING_PROVIDERS.find(ready);
-    return fallback === undefined ? { kind: `none` } : { kind: `fallback`, provider: fallback };
+    if (fallback !== undefined) {
+        return { kind: `fallback`, provider: fallback };
+    }
+    const offered = sources.some(
+        ({ provider, produces }) => isEndpointProvider(provider) && ready(provider) && Object.values(produces ?? {}).some((kinds) => kinds.includes(`image`)),
+    );
+    return { kind: `none`, offered };
 };
 
 /* THE PAGE'S WORDS FOR IT. */
@@ -49,7 +57,7 @@ export const imageChipNote = (drawer: ImageDrawer, onSetup: boolean): JobNote | 
         case `fallback`:
             return onSetup ? { text: t(`sandbox.agentModels.image.noneHere`), dim: false, warn: true } : undefined;
         case `none`:
-            return { text: t(`sandbox.agentModels.image.nothing`), dim: false, warn: true };
+            return { text: t(drawer.offered ? `sandbox.agentModels.image.noneHere` : `sandbox.agentModels.image.nothing`), dim: false, warn: true };
     }
 };
 
@@ -63,14 +71,14 @@ export const imageChoiceDetail = (drawer: ImageDrawer, onSetup: boolean): string
                 ? t(`sandbox.agentModels.image.fallback`, { provider: providerDisplayLabel(drawer.provider) })
                 : t(`sandbox.agentModels.image.default`, { provider: providerDisplayLabel(drawer.provider) });
         case `none`:
-            return t(`sandbox.agentModels.image.nothing`);
+            return t(drawer.offered ? `sandbox.agentModels.image.noneHere` : `sandbox.agentModels.image.nothing`);
     }
 };
 
 /** The panel's one line where the job's own setup cannot draw; undefined where it can. */
 export const imageWarning = (drawer: ImageDrawer, onSetup: boolean): string | undefined => {
     if (drawer.kind === `none`) {
-        return t(`sandbox.agentModels.image.nothingLine`);
+        return t(drawer.offered ? `sandbox.agentModels.image.addLine` : `sandbox.agentModels.image.nothingLine`);
     }
     return drawer.kind === `fallback` && onSetup ? t(`sandbox.agentModels.image.fallbackLine`, { provider: providerDisplayLabel(drawer.provider) }) : undefined;
 };

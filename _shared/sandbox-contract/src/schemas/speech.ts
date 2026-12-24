@@ -66,6 +66,29 @@ export const SpeechStatusSchema = z.object({
 });
 export type SpeechStatus = z.infer<typeof SpeechStatusSchema>;
 
+// The speech models that run in the sandbox itself, for the page that lists what it runs: each is fetched the first time
+// something needs it, and can be given back.
+export const SpeechModelUseSchema = z.enum(["dictation", "speakers", "voice"]);
+export type SpeechModelUse = z.infer<typeof SpeechModelUseSchema>;
+export const SpeechModelInfoSchema = z.object({
+    id: z.string().describe("Its id, as `speech.removeModel` takes it."),
+    use: SpeechModelUseSchema.describe("What it is for: hearing words, telling the people it hears apart, or speaking."),
+    name: z.string().describe("The model's own name."),
+    languages: z.array(z.string()).describe("The languages it hears or speaks, by their two-letter code; empty where it is not tied to a list."),
+    bytes: z.number().describe("The size of its download in bytes."),
+    state: z.enum(["absent", "downloading", "ready", "failed"]).describe("Whether it is on disk; one that is absent is fetched the first time it is needed."),
+    received: z.number().optional().describe("Bytes fetched so far, while it downloads."),
+    error: z.string().optional().describe("Why the last fetch failed, when it did."),
+    builtIn: z.boolean().optional().describe("It came with the sandbox's image, so it cannot be removed."),
+});
+export type SpeechModelInfo = z.infer<typeof SpeechModelInfoSchema>;
+export const SpeechModelsViewSchema = z.object({
+    models: z
+        .array(SpeechModelInfoSchema)
+        .describe("The model that hears and the one that speaks by default, then every other on disk or on its way. Empty on a machine that can run none."),
+});
+export type SpeechModelsView = z.infer<typeof SpeechModelsViewSchema>;
+
 // POST /speech/transcribe: one phrase as WAV in, its words out; empty when it held none.
 export const SpeechTranscriptSchema = z.object({ text: z.string() });
 export type SpeechTranscript = z.infer<typeof SpeechTranscriptSchema>;

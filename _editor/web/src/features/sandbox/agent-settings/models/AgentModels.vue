@@ -113,7 +113,7 @@ provide(JOB_STATE, {
             return { text: t(`sandbox.agentModels.guided`), dim: false };
         }
         if (role === IMAGE_ROLE && loaded.value) {
-            return imageChipNote(imageDrawer(pinsOf(role), providerReady), !view.value.unassigned.includes(role));
+            return imageChipNote(imageDrawer(pinsOf(role), providerReady, roleSources.value), !view.value.unassigned.includes(role));
         }
         // Said since no setup lists it: an installed decision model is asked first wherever its jobs are placed.
         const setup = setupOf(role);
@@ -445,7 +445,7 @@ const draggedName = computed(() => {
         :knobs="editing?.list.knobs === true"
         :accounts="editing?.list.accounts === true"
         :helper-jobs="editing?.list.helperJobs.value === true"
-        :decisions="editing?.list.decisions.value === true"
+        :kinds="editing?.list.kinds.value ?? []"
         :taken="editing?.list.taken.value ?? []"
         @update:open="setPickerOpen"
         @pick="pick"

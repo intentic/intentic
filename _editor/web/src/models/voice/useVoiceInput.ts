@@ -388,7 +388,7 @@ export function useVoiceInput(options: { readonly lang?: () => string; readonly 
                 fail(failure === `unprovisioned` ? `needs-rebuild` : `unavailable`);
                 abandon();
             },
-        });
+        }, { dictates: true });
         link = active;
 
         void (async () => {

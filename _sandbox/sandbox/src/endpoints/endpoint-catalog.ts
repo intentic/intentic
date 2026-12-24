@@ -2,7 +2,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { cachedAsync } from "@intentic/base/held";
 import { withReasoning } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
-import { byKind, kindsByName, makes } from "@intentic/sandbox-contract/models/endpoints/model-kinds";
+import { byKind, kindsByName, makes, type ModelKind } from "@intentic/sandbox-contract/models/endpoints/model-kinds";
 import { keyProviderFor } from "@intentic/sandbox-contract/models/key-providers";
 import { compareUnrankedModelIds } from "@intentic/sandbox-contract/models/model-order";
 import { LOCAL_DECISION_MODELS } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
@@ -12,7 +12,7 @@ import { z } from "zod";
 import { opt } from "../opt.js";
 import { cacheFile } from "../store/open-document.js";
 import { localTolerantFetch } from "../system/tls/local-tls.js";
-import { endpointHeaders, unversionedBase, versionedBase } from "./endpoint-config.js";
+import { endpointHeaders, isOpenRouter, unversionedBase, versionedBase } from "./endpoint-config.js";
 import { nativeLists, nativeWindows } from "./native-windows.js";
 
 // Reads what an endpoint serves from the server itself, with no compile-time seed floor: live discovery, then the last
@@ -55,6 +55,9 @@ export interface EndpointCatalog {
     // `fresh` asks the server again instead of answering from the list held: for the one caller that has just changed
     // what the server serves.
     readonly models: (id: string, config: EndpointConfig, options?: { readonly fresh?: boolean }) => Promise<EndpointModels>;
+    // The voices the server publishes for one of its speech models, in its order; empty where it publishes none. Read apart
+    // from the list, which every picker loads: OpenRouter's 56 speech models name 5,000 voices between them (2026-12-24).
+    readonly voices: (id: string, config: EndpointConfig, model: string) => Promise<readonly string[]>;
     // Drops an endpoint's cache and persisted list, since its config changed or it was removed.
     readonly forget: (id: string) => Promise<void>;
 }
@@ -64,11 +67,12 @@ const MODELS_TTL_MS = 60_000;
 // Long enough for a cold remote gateway, short enough that a dead endpoint doesn't hold up the boot render.
 const DISCOVERY_TIMEOUT_MS = 10_000;
 
-// OpenRouter lists its text models unless other kinds are asked for, so the ones a job here can use from a connection are
-// (model-roles.ts `accepts`), rather than all of its hundreds; any other server lists what it has.
+// OpenRouter lists its text models unless other kinds are asked for, so the ones something here can use from a connection
+// are: a job's (model-roles.ts `accepts`), and what speaks and hears (schemas/voice.ts). Any other server lists what it has.
+const OPENROUTER_KINDS = ["text", "decisions", "image", "speech", "transcription"] as const satisfies readonly ModelKind[];
 const modelsUrl = (config: EndpointConfig): string => {
     const url = `${versionedBase(config.baseUrl)}/models`;
-    return new URL(url).hostname === "openrouter.ai" ? `${url}?output_modalities=text,decisions` : url;
+    return isOpenRouter(config) ? `${url}?output_modalities=${OPENROUTER_KINDS.join(",")}` : url;
 };
 
 // Both protocols answer GET {base}/v1/models the same; a display_name gets a named row, otherwise label-only.
@@ -82,6 +86,8 @@ const ModelsResponseSchema = z.object({
             // What the model gives back, in OpenRouter's words, which llama.cpp repeats; other servers leave it out.
             architecture: z.object({ output_modalities: z.array(z.string()).optional() }).nullish(),
             owned_by: z.string().nullish(),
+            // OpenRouter's, on its speech models.
+            supported_voices: z.array(z.string()).nullish(),
         }),
     ),
 });
@@ -213,7 +219,11 @@ const producesOf = (entry: ListedModel, native: readonly string[] | undefined): 
     return said.length === 0 ? kindsByName(entry.id) : said;
 };
 
-const discover = async (config: EndpointConfig, fetchImpl: typeof fetch): Promise<Model[]> => {
+// A row as it is kept: what the picker is served, and the voices, which it is not (EndpointCatalog.voices).
+const ListedRowSchema = ModelSchema.extend({ voices: z.array(z.string()).optional() });
+type ListedRow = z.infer<typeof ListedRowSchema>;
+
+const discover = async (config: EndpointConfig, fetchImpl: typeof fetch): Promise<ListedRow[]> => {
     // Every read at once: the probes are independent of the models list, so silence costs one timeout.
     const [response, props, lists] = await Promise.all([
         fetchImpl(modelsUrl(config), {
@@ -239,12 +249,12 @@ const discover = async (config: EndpointConfig, fetchImpl: typeof fetch): Promis
         lists,
         fetchImpl,
     );
-    return parsed.data.data.map((entry) => {
+    const rows = parsed.data.data.map((entry) => {
         // Row's own number first (vLLM), then the model's on its server's own API (Ollama, LM Studio), then the
         // server-wide one (llama.cpp); absent means unknown downstream. Only the middle one can be an assumption.
         const served = native.get(entry.id);
         const reported = entry.max_model_len ?? (served?.contextWindow === undefined ? props.window : undefined);
-        const model: Model = {
+        const model: ListedRow = {
             id: entry.id,
             label: entry.display_name ?? labelFor(entry.id),
             ...(reported === undefined
@@ -252,6 +262,7 @@ const discover = async (config: EndpointConfig, fetchImpl: typeof fetch): Promis
                 : { contextWindow: reported, contextWindowSource: "reported" as const }),
             ...opt("contextWindowMax", served?.contextWindowMax),
             ...opt("servedBy", served?.servedBy),
+            ...opt("voices", entry.supported_voices ?? undefined),
         };
         const produces = producesOf(entry, served?.produces);
         if (!isText(produces)) {
@@ -265,12 +276,13 @@ const discover = async (config: EndpointConfig, fetchImpl: typeof fetch): Promis
         }
         return model;
     });
+    return rows.toSorted((left, right) => compareUnrankedModelIds(left.id, right.id));
 };
 
 // The default is what a turn that names no model runs on, so it is the first row that can run one; a server serving
 // only helper-only rows still names its first, which the turn's refusal then explains.
-const ordered = (rows: readonly Model[]): EndpointModels => {
-    const { models, others } = byKind(rows.toSorted((left, right) => compareUnrankedModelIds(left.id, right.id)));
+const servedOf = (rows: readonly ListedRow[]): EndpointModels => {
+    const { models, others } = byKind(rows.map(({ voices: _voices, ...row }): Model => row));
     return { models, ...(others.length === 0 ? {} : { others }), default: (models.find((model) => model.helperOnly === undefined) ?? models[0])?.id ?? "" };
 };
 
@@ -288,6 +300,9 @@ export interface EndpointCatalogOptions {
     readonly onChanged?: (id: string) => void;
 }
 
+const voicesIn = (rows: readonly ListedRow[]): ReadonlyMap<string, readonly string[]> =>
+    new Map(rows.flatMap((row) => (row.voices === undefined || row.voices.length === 0 ? [] : [[row.id, row.voices] as const])));
+
 const sameIds = (left: readonly Model[], right: readonly Model[]): boolean =>
     left.length === right.length && left.every((model, index) => model.id === right[index]?.id);
 
@@ -299,7 +314,7 @@ export const createEndpointCatalog = (
     options: EndpointCatalogOptions = {},
 ): EndpointCatalog => {
     // Only a list the server itself answered with is held, so the next read re-probes instead of pinning a stale list.
-    const cache = cachedAsync<string, { readonly value: EndpointModels; readonly discovered: boolean }>({
+    const cache = cachedAsync<string, { readonly value: EndpointModels; readonly voices: ReadonlyMap<string, readonly string[]>; readonly discovered: boolean }>({
         ttlMs: MODELS_TTL_MS,
         keep: (read) => read.discovered,
     });
@@ -308,27 +323,32 @@ export const createEndpointCatalog = (
     // Parsed through the schema, not trusted: a record from an older daemon or a truncated write reads as nothing
     // known, never half-formed. Written atomically, so a crash mid-write can't leave the truncated record either.
     const persisted = (id: string) =>
-        cacheFile<Model[]>(persistPath(id), { parse: (raw) => z.array(ModelSchema).safeParse(raw).data, fallback: () => [] });
+        cacheFile<ListedRow[]>(persistPath(id), { parse: (raw) => z.array(ListedRowSchema).safeParse(raw).data, fallback: () => [] });
+
+    const listOf = (id: string, config: EndpointConfig) =>
+        cache.get(id, async () => {
+            const discovered = await discover(config, fetchImpl);
+            if (discovered.length > 0) {
+                const value = servedOf(discovered);
+                await mkdir(dirname(persistPath(id)), { recursive: true });
+                const before = byKind(await persisted(id).read()).models;
+                await persisted(id).update(() => discovered);
+                if (!sameIds(before, value.models)) {
+                    options.onChanged?.(id);
+                }
+                return { value, voices: voicesIn(discovered), discovered: true };
+            }
+            const held = await persisted(id).read();
+            return { value: servedOf(held), voices: voicesIn(held), discovered: false };
+        });
 
     return {
+        voices: async (id, config, model) => (await listOf(id, config)).voices.get(model) ?? [],
         models: async (id, config, asked) => {
             if (asked?.fresh === true) {
                 cache.drop(id);
             }
-            const read = await cache.get(id, async () => {
-                const discovered = await discover(config, fetchImpl);
-                if (discovered.length > 0) {
-                    const value = ordered(discovered);
-                    await mkdir(dirname(persistPath(id)), { recursive: true });
-                    const before = byKind(await persisted(id).read()).models;
-                    await persisted(id).update(() => [...value.models, ...(value.others ?? [])]);
-                    if (!sameIds(before, value.models)) {
-                        options.onChanged?.(id);
-                    }
-                    return { value, discovered: true };
-                }
-                return { value: ordered(await persisted(id).read()), discovered: false };
-            });
+            const read = await listOf(id, config);
             // Stamped on the way out, never into the held or persisted list: an edit to the field reaches the next read,
             // however recently the server was asked what it serves.
             return { ...read.value, default: opensOn(read.value, config), models: withReasoning(read.value.models, config.reasoning) };

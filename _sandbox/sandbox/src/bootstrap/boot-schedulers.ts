@@ -2,6 +2,7 @@ import { learnBurnRates } from "../agent/run/spend/burn-wiring.js";
 import { answerGrownAllowances } from "../usage/drift/allowance-grew.js";
 import { servedModelRoles } from "../capabilities/extension-inventory/declared-roles.js";
 import { startRuntimeHealth } from "../agent/providers/adapter-health.js";
+import { followConnectedDrawing } from "../agent/run/images/image-backends.js";
 import { onChildSettled,childTurnResult,isWorker,resultWords } from "../agent/subagents/child-records.js";
 import { onJobEnded } from "../agent/tools/jobs/job-ended.js";
 import { noteLinkCardSettled, noteLinkTurnAwaiting } from "../links/link-tasks.js";
@@ -565,6 +566,7 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
     startRemoteKeeping({ role, services, logger, shutdown });
 
     shutdown.push(inBackground("runtime-health", () => startRuntimeHealth(services)));
+    shutdown.push(inBackground("connected-drawing", () => followConnectedDrawing(services, (listener) => onSettingsFileChange(services.sandboxSettings, listener))));
     // Idle backstop: headroom is otherwise re-read only on a turn, refusal or screen.
     shutdown.push(inBackground("headroom", () => services.headroom.start()));
     shutdown.push(inBackground("burn-rates", () => learnBurnRates(services)));

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { ResponsiveOverlay } from "@intentic/ui";
+import type { JobKind } from "../../../../models/conversations/accounts/modelPickerState";
 import ModelPinPickerBody from "./ModelPinPickerBody.vue";
 import { useT } from "@intentic/ui/i18n";
 
@@ -11,7 +12,7 @@ import { useT } from "@intentic/ui/i18n";
 const t = useT();
 
 const emit = defineEmits<{ "update:open": [boolean]; pick: [ModelPin]; configure: [ModelPin] }>();
-const { open, anchor, header, pin, current, knobs, accounts, taken, helperJobs, decisions } = defineProps<{
+const { open, anchor, header, pin, current, knobs, accounts, taken, helperJobs, kinds } = defineProps<{
     open: boolean;
     // The trigger the panel hangs off: the row being edited, or the list's own Add button.
     anchor?: HTMLElement | undefined;
@@ -29,8 +30,8 @@ const { open, anchor, header, pin, current, knobs, accounts, taken, helperJobs, 
     taken?: readonly string[];
     // Whether the list feeds one-shot helper jobs only, where a helper-only model may be picked.
     helperJobs?: boolean;
-    // Whether the list feeds a job that takes decisions, where a decision model may be picked.
-    decisions?: boolean;
+    // What the list's jobs take beside text, where a model that does only that may be picked.
+    kinds?: readonly JobKind[];
 }>();
 </script>
 
@@ -51,7 +52,7 @@ const { open, anchor, header, pin, current, knobs, accounts, taken, helperJobs, 
             :accounts="accounts"
             :taken="taken"
             :helper-jobs="helperJobs"
-            :decisions="decisions"
+            :kinds="kinds"
             @pick="emit(`pick`, $event)"
             @configure="emit(`configure`, $event)"
             @close="emit(`update:open`, false)"

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { endpointIdOf } from "../models/agent-catalog.js";
 import { WAKE_WORD_DEFAULT, WakeWordSchema } from "./speech.js";
 
 // Speaking a reply aloud: which voices a sandbox can speak with, which one speaks a language, and the live wire the
@@ -6,8 +7,9 @@ import { WAKE_WORD_DEFAULT, WakeWordSchema } from "./speech.js";
 // _editor/web/src/features/chat/voice. Dictation, the other direction, is schemas/speech.ts.
 
 // Where a voice is made. `kokoro` and `piper` run on this sandbox's own CPU (sherpa-onnx, the runtime dictation already
-// loads), so nothing leaves it; the rest are providers the owner connected with an API key of their own.
-export const VoiceEngineSchema = z.enum(["kokoro", "piper", "elevenlabs", "cartesia", "deepgram"]);
+// loads), so nothing leaves it; `connected` is a model on one of the sandbox's own connections (an endpoint: OpenRouter,
+// OpenAI, a server of the owner's), and the rest are speech services asked with an API key of their own.
+export const VoiceEngineSchema = z.enum(["kokoro", "piper", "connected", "elevenlabs", "cartesia", "deepgram"]);
 export type VoiceEngine = z.infer<typeof VoiceEngineSchema>;
 
 export const CloudVoiceProviderSchema = z.enum(["elevenlabs", "cartesia", "deepgram"]);
@@ -16,10 +18,14 @@ export type CloudVoiceProvider = z.infer<typeof CloudVoiceProviderSchema>;
 export const isCloudVoiceEngine = (engine: VoiceEngine): engine is CloudVoiceProvider => CloudVoiceProviderSchema.safeParse(engine).success;
 
 // A voice, as `<engine>/<name>`: `kokoro/af_heart`, `piper/pl_PL-gosia-medium`, `elevenlabs/<voice id>`. One string so a
-// setting, a preview and a log line all name a voice the same way.
-export const VOICE_ID = /^(kokoro|piper|elevenlabs|cartesia|deepgram)\/[\w.-]+$/u;
+// setting, a preview and a log line all name a voice the same way. The connection has the one id, CONNECTED_VOICE: its
+// servers name voices any way they like ("Monkey King", `cs-CZ-Grant:MAI-Voice-2.1`), so the name stays in the setting.
+export const VOICE_ID = /^(kokoro|piper|connected|elevenlabs|cartesia|deepgram)\/[\w.-]+$/u;
 export const VoiceIdSchema = z.string().regex(VOICE_ID);
 export type VoiceId = z.infer<typeof VoiceIdSchema>;
+
+/** The connection's voice, whichever model and voice the settings name. */
+export const CONNECTED_VOICE: VoiceId = "connected/default";
 
 export const voiceEngineOf = (id: VoiceId): VoiceEngine => VoiceEngineSchema.parse(id.slice(0, id.indexOf("/")));
 export const voiceNameOf = (id: VoiceId): string => id.slice(id.indexOf("/") + 1);
@@ -36,6 +42,22 @@ export const CloudVoiceSchema = z.object({
     voice: z.string().default("").describe("Which of its voices, by the provider's own voice id. Empty takes a default that speaks the language."),
 });
 export type CloudVoice = z.infer<typeof CloudVoiceSchema>;
+
+// A model on one of this sandbox's connections (an `endpoint` card, or a server it runs itself), named as a model choice
+// names one, for the jobs that are not a turn: speaking and hearing. Its key and address stay on the card.
+export const ConnectedModelSchema = z.object({
+    provider: z
+        .string()
+        .refine((provider) => endpointIdOf(provider) !== undefined, "not a connection of this sandbox")
+        .describe("Which connection, as `endpoint/<its name>`."),
+    model: z.string().min(1).describe("Which of its models, by the id the connection lists it under."),
+});
+export type ConnectedModel = z.infer<typeof ConnectedModelSchema>;
+
+export const ConnectedVoiceSchema = ConnectedModelSchema.extend({
+    voice: z.string().default("").describe("Which of the model's voices, by the name its provider gives it. Empty takes the first it lists."),
+});
+export type ConnectedVoice = z.infer<typeof ConnectedVoiceSchema>;
 
 // The sandbox's speaking choices (SandboxSettings.voice).
 export const VoiceSettingsSchema = z.object({
@@ -60,6 +82,12 @@ export const VoiceSettingsSchema = z.object({
         ),
     cloud: CloudVoiceSchema.optional().describe(
         "A speech provider of your own, used for every language it speaks unless you picked a voice on this sandbox for it. Its key is a stored secret; text it speaks leaves the sandbox for that provider.",
+    ),
+    connection: ConnectedVoiceSchema.optional().describe(
+        "A speech model on one of this sandbox's connections (OpenRouter, OpenAI, a server of your own), used for every language unless you picked a voice on this sandbox for it. Text it speaks leaves the sandbox for that connection. Set instead of `cloud`; with both, this one speaks.",
+    ),
+    dictation: ConnectedModelSchema.optional().describe(
+        "A model on one of this sandbox's connections that writes down what you dictate into a message. Without one, and always for the wake word, a model on this sandbox does, and the sound stays here.",
     ),
     wake: z
         .object({
@@ -107,6 +135,20 @@ export const VoicesViewSchema = z.object({
             languages: z.array(VoiceLanguageSchema).describe("What it speaks; any other language falls back to this sandbox's voices."),
         })
         .optional(),
+    connection: ConnectedModelSchema.extend({
+        label: z.string().describe("The connection by the name it is listed under."),
+        ready: z.boolean().describe("The connection is still here and lists the model, so it can be asked."),
+        voices: z.array(z.string()).describe("The voices the connection publishes for the model; empty when it publishes none."),
+    }).optional(),
+    dictation: ConnectedModelSchema.extend({
+        label: z.string().describe("The connection by the name it is listed under."),
+        state: z
+            .enum(["ready", "gone", "kept"])
+            .describe(
+                "`ready`: it writes down what is dictated. `gone`: the connection was removed or no longer lists the model. `kept`: the privacy shield is on and can't read sound, so this sandbox's own model does it until the connection is trusted.",
+            ),
+        error: z.string().optional().describe("Why the last phrase was written down on this sandbox instead; absent once one was heard there again."),
+    }).optional(),
     provisioned: z.boolean().describe("This sandbox can run speech synthesis at all."),
 });
 export type VoicesView = z.infer<typeof VoicesViewSchema>;

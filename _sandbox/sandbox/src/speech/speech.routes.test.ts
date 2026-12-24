@@ -4,18 +4,24 @@ import { createPerfTracker } from "../system/resources/perf.js";
 import { testConfig } from "../env.config.testing.js";
 import { Hono } from "hono";
 import type { AppEnv } from "../app-env.js";
+import type { Services } from "../composition.js";
 import { serveProcedures } from "../harness/route-client.testing.js";
 import { serveRawRoutes } from "../http/raw-route-server.js";
 import { createSpeechRoutes, createTranscribeRoute, createWakeClaims, type SpeechRoutesDeps, WAKE_CLAIM_MS } from "./speech.routes.js";
 import { MAX_UTTERANCE_WAV_BYTES, type Speech, SpeechModelNotReadyError, SpeechUnprovisionedError } from "@intentic/speech/transcribe";
 import { WavFormatError } from "@intentic/speech/wav";
+import type { SpeechModelInfo } from "@intentic/sandbox-contract/schemas/speech";
 
 /* The speech routes over their two seams (perf, speech). */
 
-const speechApp = (services: SpeechRoutesDeps, wakeClaims?: ReturnType<typeof createWakeClaims>): Hono<AppEnv> =>
+const speechApp = (
+    services: SpeechRoutesDeps,
+    wakeClaims?: ReturnType<typeof createWakeClaims>,
+    voice: Partial<Services["voice"]> = {},
+): Hono<AppEnv> =>
     serveProcedures(
         serveRawRoutes(new Hono<AppEnv>(), createTranscribeRoute(services)),
-        createSpeechRoutes({ speech: services.speech, voice: unstubbed("voice", {}) }, wakeClaims),
+        createSpeechRoutes({ speech: services.speech, voice: unstubbed("voice", voice), dictation: unstubbed("dictation", {}) }, wakeClaims),
     );
 
 const speechDeps = (speech: Partial<Speech>): SpeechRoutesDeps => ({
@@ -28,6 +34,8 @@ const speechDeps = (speech: Partial<Speech>): SpeechRoutesDeps => ({
         guessable: () => false,
         subscribe: () => () => {},
         background: unstubbed("speech.background", {}),
+        models: async () => [],
+        removeModel: async () => "unknown",
         close: () => {},
         ...speech,
     },
@@ -148,6 +156,40 @@ test("audio that is not a 16-bit PCM WAV is the caller's mistake, a 400", async 
     const response = await app.request("/speech/transcribe", { method: "POST", body: Buffer.from("OggS") });
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "not a WAV file" });
+});
+
+/* What it hears and speaks with, as one list over the two stores that hold them. */
+
+const held = (id: string, use: SpeechModelInfo["use"]): SpeechModelInfo => ({ id, use, name: id, languages: [], bytes: 10, state: "ready" });
+
+test("GET /speech/models lists what hears before what speaks", async () => {
+    const app = speechApp(speechDeps({ models: async () => [held("parakeet", "dictation")] }), undefined, { models: async () => [held("kokoro", "voice")] });
+    expect(await (await app.request("/speech/models")).json()).toEqual({ models: [held("parakeet", "dictation"), held("kokoro", "voice")] });
+});
+
+test("removing one asks whichever store holds it, answers with the list as it then stands, and says why it was refused", async () => {
+    let voices = [held("kokoro", "voice"), held("gosia", "voice")];
+    const app = speechApp(
+        speechDeps({ models: async () => [held("parakeet", "dictation")], removeModel: async (id) => (id === "parakeet" ? "built-in" : "unknown") }),
+        undefined,
+        {
+            models: async () => voices,
+            removeModel: async (id) => {
+                if (id === "kokoro") {
+                    return "in-use";
+                }
+                const before = voices.length;
+                voices = voices.filter((voice) => voice.id !== id);
+                return voices.length === before ? "unknown" : undefined;
+            },
+        },
+    );
+    const remove = (model: string) =>
+        app.request("/speech/models/remove", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model }) });
+    expect(await (await remove("gosia")).json()).toEqual({ models: [held("parakeet", "dictation"), held("kokoro", "voice")] });
+    expect((await remove("gosia")).status).toBe(404);
+    expect((await remove("kokoro")).status).toBe(409);
+    expect((await remove("parakeet")).status).toBe(409);
 });
 
 /* The wake claim: two devices hearing one "Leon" open one session between them. */

@@ -28,6 +28,15 @@ test("a setup naming nothing that draws falls back to the first provider that dr
     expect(imageBackendsOf([], READY, DEFAULTS)).toEqual([{ provider: "codex", loop: "codex", model: "gpt-5.5" }]);
 });
 
+test("a connection's image model draws where the setup names it, in its place in the order, and is never fallen back to", () => {
+    const flux: ModelPin = { provider: "endpoint/openrouter", model: "black-forest-labs/flux.2-pro" };
+    const pins: ModelPin[] = [{ provider: "claude", model: "claude-opus-5-5" }, flux, { provider: "codex", model: "gpt-5.5" }];
+    expect(imageBackendsOf(pins, READY, DEFAULTS, [flux])).toEqual([flux, { provider: "codex", loop: "codex", model: "gpt-5.5" }]);
+    // The same pin where its connection no longer lists it as drawing.
+    expect(imageBackendsOf(pins, READY, DEFAULTS, [])).toEqual([{ provider: "codex", loop: "codex", model: "gpt-5.5" }]);
+    expect(imageBackendsOf([flux], () => false, {}, [flux])).toEqual([flux]);
+});
+
 test("nothing that draws can run, or its catalog could not be read: no backend, so no tool", () => {
     const pins: ModelPin[] = [{ provider: "codex", model: "gpt-5.5" }];
     expect(imageBackendsOf(pins, () => false, DEFAULTS)).toEqual([]);

@@ -97,6 +97,7 @@ export const openingServices = (card: Capability, mounts: TurnMounts, own: Parti
         }),
         endpointModels: {
             models: async () => ({ models: [{ id: OPENING_MODEL, label: "Qwen3 30B", contextWindow: OPENING_WINDOW }], default: OPENING_MODEL }),
+            voices: async () => [],
             forget: async () => {},
         },
         turnMounts: mounts,

@@ -14,7 +14,7 @@ test("a sandbox on a platform routes only its owner's endpoints", async () => {
     const entries = await endpointEntries({
         ...services({ config: platformConfig }),
         capabilities: memoryCapabilitiesStore([ollama]),
-        endpointModels: { models: async () => ({ models: [{ id: `qwen3`, label: `qwen3` }], default: `qwen3` }), forget: async () => {} },
+        endpointModels: { models: async () => ({ models: [{ id: `qwen3`, label: `qwen3` }], default: `qwen3` }), voices: async () => [], forget: async () => {} },
     });
 
     expect(entries.compat.map((entry) => ({ prefix: entry.prefix, models: entry.models }))).toEqual([
@@ -27,7 +27,7 @@ test("a sandbox with no endpoints routes none", async () => {
     const entries = await endpointEntries({
         ...services({ config: platformConfig }),
         capabilities: memoryCapabilitiesStore(),
-        endpointModels: { models: async () => ({ models: [], default: `` }), forget: async () => {} },
+        endpointModels: { models: async () => ({ models: [], default: `` }), voices: async () => [], forget: async () => {} },
     });
 
     expect(entries).toEqual(NO_ENDPOINTS);
@@ -44,7 +44,7 @@ const geminiEntries = (models: { id: string; label: string }[]) =>
     endpointEntries({
         ...services({ config: withTranslator }),
         capabilities: memoryCapabilitiesStore([gemini, ollama]),
-        endpointModels: { models: async (id) => ({ models: id === `gemini-2` ? models : [], default: `` }), forget: async () => {} },
+        endpointModels: { models: async (id) => ({ models: id === `gemini-2` ? models : [], default: `` }), voices: async () => [], forget: async () => {} },
     });
 
 // Gemini refuses a tool call sent back without its thought signature, which only the native route carries.

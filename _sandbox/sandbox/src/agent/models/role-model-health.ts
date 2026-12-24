@@ -4,7 +4,8 @@ import type { UsageStore } from "../../usage/usage-store.js";
 import { utcDay } from "../../usage/usage-store.js";
 
 // A provider whose last few turns here all died without a verdict is stepped over for a run role, the way a spent rung
-// is: the ledger already knows what the next call would find out the slow way. A rate limit is the quota gate's to
+// is: the ledger already knows what the next call would find out the slow way. A sentence spoken or a picture drawn on the
+// same connection says nothing of how its turns go, so those rows are left out. A rate limit is the quota gate's to
 // judge, so it does not count toward the streak. A rung naming its account (a setup entry's `account`) is judged on that
 // account's turns alone: one dying account is no streak against its siblings, nor theirs against it.
 
@@ -23,7 +24,7 @@ export const failingStreak = async (
     const account = pinnedAccount(choice);
     const rows = await usage.turns({ from: utcDay(since) }).catch((): UsageTurn[] => []);
     const recent = rows
-        .filter((turn) => turn.provider === choice.provider && turn.at >= since && (account === undefined || turn.account === account))
+        .filter((turn) => turn.purpose !== "request" && turn.provider === choice.provider && turn.at >= since && (account === undefined || turn.account === account))
         .toSorted((left, right) => left.at - right.at)
         .slice(-STREAK);
     if (recent.length < STREAK || !recent.every(died)) {

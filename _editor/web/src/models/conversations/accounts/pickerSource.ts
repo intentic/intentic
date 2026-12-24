@@ -6,7 +6,7 @@ import { accessBadge, accessKnown, anyProviderReady, nothingShared, providerRead
 import { providerWithheld } from "../../providers/aiReach";
 import { type ComputerHarness, computerHarness, computerHarnesses, harnessesListed } from "../../providers/computer/computerHarnesses";
 import { type ModelOption, providerModels, writesText } from "../../providers/providerCatalog";
-import { deciderEntries, isOlderEntry, lanesOf, offeredProviders, type PickerEntry, type PickerLane, pickerEntries, pickerEntryFor } from "./modelPickerState";
+import { isOlderEntry, type JobKind, jobEntries, lanesOf, offeredProviders, type PickerEntry, type PickerLane, pickerEntries, pickerEntryFor } from "./modelPickerState";
 
 /* WHERE THE MODEL PICKER'S PROVIDERS COME FROM (2026-11-25). In a sandbox they are the vendors it can be connected to, each
    with its catalogue, its price while not connected and its accounts. In a folder window where this computer runs agents
@@ -52,15 +52,17 @@ const sandboxSource: PickerSource = {
     nothingShared,
 };
 
-const serves = (provider: AgentProvider): boolean => deciderEntries.value.some((entry) => entry.provider === provider);
-const usable = (provider: AgentProvider): boolean => providerRunnable(provider) || (serves(provider) && !providerWithheld(provider));
-
-/** A sandbox's providers for a list that feeds a job taking decisions: the decision models served here, in their lanes. */
-export const decidingSource: PickerSource = {
-    ...sandboxSource,
-    offered: (active) => offeredProviders(active, usable, (provider) => writesText(provider) || serves(provider)),
-    entries: () => [...pickerEntries.value, ...deciderEntries.value],
-    runnable: usable,
+/** A sandbox's providers for a list that feeds jobs taking `kinds`: the models served here that do only that, in their lanes. */
+export const jobSource = (kinds: readonly JobKind[]): PickerSource => {
+    const taken = computed(() => jobEntries.value.filter((entry) => entry.only !== undefined && kinds.includes(entry.only)));
+    const serves = (provider: AgentProvider): boolean => taken.value.some((entry) => entry.provider === provider);
+    const usable = (provider: AgentProvider): boolean => providerRunnable(provider) || (serves(provider) && !providerWithheld(provider));
+    return {
+        ...sandboxSource,
+        offered: (active) => offeredProviders(active, usable, (provider) => writesText(provider) || serves(provider)),
+        entries: () => [...pickerEntries.value, ...taken.value],
+        runnable: usable,
+    };
 };
 
 // A harness the model route does not answer for keeps its model to itself: one row, sent as no model at all.

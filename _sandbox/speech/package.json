@@ -11,6 +11,17 @@
         "directory": "_sandbox/speech"
     },
     "exports": {
+        "./connected-hearing": {
+            "types": "./dist/connected-hearing.d.ts",
+            "import": {
+                "@intentic/src": "./src/connected-hearing.ts",
+                "default": "./dist/connected-hearing.js"
+            },
+            "require": {
+                "@intentic/src": "./src/connected-hearing.ts",
+                "default": "./dist/connected-hearing.js"
+            }
+        },
         "./listen": {
             "types": "./dist/listen.d.ts",
             "import": {
@@ -64,6 +75,17 @@
             "require": {
                 "@intentic/src": "./src/voice/cloud-voices.ts",
                 "default": "./dist/voice/cloud-voices.js"
+            }
+        },
+        "./voice/connected-voice": {
+            "types": "./dist/voice/connected-voice.d.ts",
+            "import": {
+                "@intentic/src": "./src/voice/connected-voice.ts",
+                "default": "./dist/voice/connected-voice.js"
+            },
+            "require": {
+                "@intentic/src": "./src/voice/connected-voice.ts",
+                "default": "./dist/voice/connected-voice.js"
             }
         },
         "./voice/voice": {

@@ -161,6 +161,7 @@ test("a local model whose served window cannot hold the loop is refused before a
         capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [tiny], get: async () => tiny }),
         endpointModels: {
             models: async () => ({ models: [{ id: "llama-3.2-3b", label: "Llama 3.2 3B", contextWindow: 16_384 }], default: "llama-3.2-3b" }),
+            voices: async () => [],
             forget: async () => {},
         },
     });
@@ -183,6 +184,7 @@ test("a model whose server cannot call tools is refused before anything is sent,
                 models: [{ id: "gemma-3-4b", label: "Gemma 3 4B", contextWindow: 131_072, helperOnly: "no-tool-calls" as const }],
                 default: "gemma-3-4b",
             }),
+            voices: async () => [],
             forget: async () => {},
         },
     });
@@ -202,6 +204,7 @@ test("a turn on a model that writes no text is refused before anything is sent",
         capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [router], get: async () => router }),
         endpointModels: {
             models: async () => ({ models: [{ id: "llama", label: "llama" }], others: [{ id: "d1", label: "d1 2B", produces: ["decisions"] }], default: "llama" }),
+            voices: async () => [],
             forget: async () => {},
         },
     });
@@ -251,6 +254,7 @@ test("the same endpoint serving a large window is planned normally", async () =>
         capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [big], get: async () => big }),
         endpointModels: {
             models: async () => ({ models: [{ id: "qwen3-coder", label: "Qwen3 Coder", contextWindow: 131_072 }], default: "qwen3-coder" }),
+            voices: async () => [],
             forget: async () => {},
         },
     });
@@ -274,6 +278,7 @@ const smallWindow = async (window: number): Promise<ReturnType<typeof planTurn>>
         capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [card], get: async () => card }),
         endpointModels: {
             models: async () => ({ models: [{ id: "llama", label: "Llama", contextWindow: window }], default: "llama" }),
+            voices: async () => [],
             forget: async () => {},
         },
     });

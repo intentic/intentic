@@ -98,6 +98,16 @@ test("a name copies the picture beside the others as <name>.png, numbered rather
     expect(copied.equals(png(1024, 768))).toBe(true);
 });
 
+test("a connection's picture keeps its own format, under the name asked for, and is said by the card's own id", async () => {
+    const root = await rootWithPicture();
+    const jpg = `${IMAGEGEN}/flux-2-pro-1a2b3c4d.jpg`;
+    await writeFile(join(root, jpg), Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
+    const flux: ImageBackend = { provider: "endpoint/openrouter", model: "black-forest-labs/flux.2-pro" };
+    const end = await drawPictureWith(depsOf(root, [flux], drew([jpg])), ask({ name: "hero.png" }), signal);
+    expect(end.output).toStartWith("Made 1 picture on openrouter/black-forest-labs/flux.2-pro in 27 s:");
+    expect(end.output).toContain(`- ${IMAGEGEN}/hero.jpg (4 B)`);
+});
+
 test("a backend that fails is stepped over to the next, and its refusal is not the end", async () => {
     const root = await rootWithPicture();
     const said: string[] = [];
@@ -131,7 +141,7 @@ test("no backend drew: each one's refusal in its own words, and what to do next"
         output: [
             "No picture was made.",
             "- codex/gpt-5.5 (after 27 s): no picture was made: I can't make images of real people.",
-            "If the model refused what the prompt asks for, change the prompt rather than sending it again as it was. Otherwise try again in a few minutes, or check the account in Sandbox ▸ Agent ▸ Accounts.",
+            "If the model refused what the prompt asks for, change the prompt rather than sending it again as it was. Otherwise try again in a few minutes, or check the account or key in Sandbox ▸ Models.",
         ].join("\n"),
     });
 });

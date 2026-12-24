@@ -11,7 +11,8 @@ import { sdk } from "../../../engines/claude-sdk.js";
 import type { BackgroundJob, BackgroundJobSeed } from "../../tools/jobs/background-jobs.js";
 import type { DaemonJobSpec } from "../../tools/jobs/daemon/daemon-jobs.js";
 import { createJobLanes, type JobLanes } from "../../tools/jobs/daemon/job-lanes.js";
-import { IMAGEGEN, type PictureAsk, type PictureEnd } from "./picture-job.js";
+import { IMAGEGEN } from "./picture-file.js";
+import type { PictureAsk, PictureEnd } from "./picture-job.js";
 
 /* THE `images` SERVER (2026-12-14): `make_image`, a picture drawn by a model of this sandbox that can (picture-job.ts),
    for any agent turn whatever its own model, without a subagent and without the owner's browser. It does not hold the
@@ -110,7 +111,7 @@ const startedAnswer = (id: string, ahead: number): string =>
     ].join("\n");
 
 const DESCRIPTION =
-    "Make one picture with a model of this sandbox that can draw (GPT through Codex), saved as a PNG in the workspace. " +
+    "Make one picture with a model of this sandbox that can draw, saved as an image file in the workspace. " +
     "Answers at once with a background job id. `wait` on the subagents server returns the saved file path or a failure; the job’s end wakes this conversation if the turn has ended. Every call starts one picture. `references`: workspace " +
     "paths of images to edit or to follow (a sketch, a style, a character to keep).";
 
@@ -179,7 +180,7 @@ const makeImage = (deps: ImagesToolDeps) =>
                 .string()
                 .max(120)
                 .optional()
-                .describe(`A file-name stem: the picture is also saved as \`${IMAGEGEN}/<name>.png\`, numbered rather than overwriting.`),
+                .describe(`A file-name stem: the picture is also saved as \`${IMAGEGEN}/<name>\` with its own extension, numbered rather than overwriting.`),
         },
         async (args) => {
             const references = await referencePaths(deps.view, args.references ?? []);

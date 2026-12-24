@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DownloadFetch } from "@intentic/base/download";
@@ -75,4 +75,15 @@ test("however many ask at once, it is fetched once", async () => {
     const dirs = await Promise.all([store.ensure(model()), store.ensure(model()), store.ensure(model())]);
     expect(new Set(dirs).size).toBe(1);
     expect(urls).toHaveLength(1);
+});
+
+test("a removed voice leaves nothing behind, what an unfinished fetch kept included", async () => {
+    const cacheDir = mkdtempSync(join(tmpdir(), "voices-"));
+    const store = createVoiceModelStore({ cacheDir, fetch: serving(ARCHIVE).fetch, unpack: fakeUnpack, log: () => {} });
+    await store.ensure(model());
+    writeFileSync(join(cacheDir, `${model().id}.tar.bz2.part`), "half an archive");
+    mkdirSync(join(cacheDir, `.${model().id}.unpacking`));
+    await store.remove(model());
+    expect(readdirSync(cacheDir)).toEqual([]);
+    expect(await store.state(model())).toEqual({ state: "absent" });
 });

@@ -6,6 +6,7 @@ import type {
     PrivacyKnownSource,
     PrivacyKnownValue,
     PrivacyPreview,
+    PrivacyProvider,
     PrivacyShieldPolicy,
     PrivacyShieldStatus,
 } from "@intentic/sandbox-contract/schemas/privacy";
@@ -52,6 +53,14 @@ export interface SealedRequest {
     readonly prompt: string;
     // The daemon sends it itself, over no runtime (sealed-decision.ts), so it is read here whatever its harness's route.
     readonly direct?: boolean;
+}
+
+// Something a provider would be handed whole (`mayGoAsIs`): `protocol` is what the log calls the request.
+export interface AsIsRequest {
+    readonly provider: string;
+    readonly conversationId?: string | undefined;
+    readonly protocol: string;
+    readonly what: { readonly text: string } | { readonly picture: Buffer };
 }
 
 // A sealed request as the shield hands it on: the words to send, and how to read the answer back.
@@ -104,6 +113,11 @@ export interface PrivacyShield {
     // the answer back, when the verdict masks. Never refuses: the whole request is in hand. Throws when the policy can't
     // be read or masking fails, which refuses the request rather than sending it as it is.
     readonly seal: (request: SealedRequest) => Promise<SealedPrompt>;
+    // Whether something may go as it is to a provider it can't be masked for: words to be said aloud, where a token would
+    // be too, or a picture to be drawn from. True where nothing personal was found, and where the verdict passes or only
+    // watches; a finding is logged either way. A picture that can't be read here is kept, since it would go unchecked.
+    // Throws when the policy can't be read, and the caller keeps what it holds.
+    readonly mayGoAsIs: (request: AsIsRequest) => Promise<boolean>;
     // The shield for one turn on a hooked runtime (TurnShield), read by the same reader `seal` reads with; undefined when
     // there is nothing to read for: the runtime is not a hooked one, or the verdict passes the provider.
     readonly forTurn: (provider: string, harness: AgentHarness, conversationId?: string) => Promise<TurnShield | undefined>;
@@ -154,6 +168,8 @@ export interface PrivacyShieldDeps {
     readonly readers: LocalReaders;
     readonly tokens: SessionTokens;
     readonly capabilities: () => Promise<readonly Capability[]>;
+    // What reads text without being a model provider (privacy-trust.ts speechService), for the trusted list to offer.
+    readonly services?: () => Promise<readonly PrivacyProvider[]>;
     // The daemon's loopback base, where a runtime reaches the gateway route.
     readonly loopbackBase: () => string;
     // The local name model, when installed and asked for; undefined otherwise.
@@ -188,6 +204,39 @@ const refusalSentence = (route: PrivacyBypass, label: string, inConversation: bo
         case "shared-server":
             return "The privacy shield was turned on while other conversations were running on the shared OpenCode server, which was started before it. Send again once they finish, and this one runs behind the shield.";
     }
+};
+
+// What was read of bytes to judge them by, and which of its finds count where it holds some words twice.
+interface Looked {
+    readonly text: string;
+    readonly keep?: (spans: readonly FoundSpan[]) => readonly FoundSpan[];
+}
+
+// What a refused reading is logged as: why, and what was read.
+interface RefusedLine {
+    readonly refused: string;
+    readonly unreadable?: string;
+    readonly images?: number;
+    readonly documents?: number;
+}
+
+// A picture's words, read on this machine; none looked for while the owner lets pictures go unchecked.
+const lookAtImage =
+    (readers: LocalReaders, data: Buffer) =>
+    async (policy: PrivacyShieldPolicy): Promise<Looked | undefined> => {
+        if (policy.images === "allow") {
+            return { text: "" };
+        }
+        const image = await readers.readImage(data);
+        return image === undefined ? undefined : { text: readingText(image.lines), keep: (spans) => distinctFinds(image.lines, spans) };
+    };
+
+// What was kept on this machine for want of a way to mask it (`mayGoAsIs`), as the log says it.
+const KEPT_TEXT: RefusedLine = { refused: "kept on this machine: it holds personal data" };
+const KEPT_PICTURE: RefusedLine = {
+    refused: "a picture was kept on this machine: it shows personal data",
+    unreadable: "a picture was kept on this machine: it could not be read here to be checked",
+    images: 1,
 };
 
 // The kinds a reading holds, each once, in the order they sit in the text. Read off the spans rather than the counts:
@@ -259,79 +308,68 @@ export const createPrivacyShield = (deps: PrivacyShieldDeps): PrivacyShield => {
         // Watching sends the text as it came, so nothing in the answer is a token this reading gave out.
         return "text" in found ? { prompt: found.text, restore: shield.restore } : { prompt: text, restore: unchanged };
     };
+    // Bytes the reader can only be let have or refused, never handed masked: what `look` reads of them checked under the
+    // verdict in force and logged, and the kinds that refuse them while the shield masks. `look` answers undefined for
+    // what could not be read on this machine to be checked, which refuses them as surely, since they would otherwise go
+    // unchecked; its `keep` picks the finds that count where the text holds some words twice (an image's, image-mask.ts
+    // distinctFinds).
+    const judge = async (
+        egress: EgressAsk,
+        protocol: string,
+        look: (policy: PrivacyShieldPolicy) => Promise<Looked | undefined>,
+        line: RefusedLine,
+    ): Promise<readonly PersonalDataClass[] | "unreadable"> => {
+        const { policy, verdict } = await decide(egress);
+        const how = reading(verdict);
+        if (how === undefined) {
+            return [];
+        }
+        const counted = { images: line.images, documents: line.documents };
+        const looked = await look(policy);
+        if (looked === undefined) {
+            if (how === "mask") {
+                note({ ...egress, ...counted, verdict, action: "refused", protocol, detail: line.unreadable });
+            }
+            return how === "mask" ? "unreadable" : [];
+        }
+        const found = await (await masker(policy)).find(looked.text, looked.keep);
+        if (found.spans.length === 0) {
+            return [];
+        }
+        await deps.vault.commit();
+        note({
+            ...egress,
+            ...counted,
+            verdict,
+            action: how === "mask" ? "refused" : "watched",
+            protocol,
+            counts: countsOf(found.spans),
+            replacements: found.found,
+            detail: how === "mask" ? line.refused : undefined,
+        });
+        return how === "mask" ? kindsOf(found.spans) : [];
+    };
     const turnShield = (provider: string, conversationId: string | undefined): TurnShield => {
         const egress = { provider, conversationId, route: "hooks" } as const;
-        // A read the runtime can only allow or refuse: what `look` reads of it checked under the verdict in force and
-        // logged, and the kinds that refuse it while the shield masks. `look` answers undefined for what could not be read
-        // on this machine to be checked, which refuses it as surely, since it would otherwise go unchecked; its `keep`
-        // picks the finds that count where the text holds some words twice (an image's, image-mask.ts distinctFinds).
-        const judge = async (
-            channel: string,
-            look: (
-                policy: PrivacyShieldPolicy,
-            ) => Promise<{ readonly text: string; readonly keep?: (spans: readonly FoundSpan[]) => readonly FoundSpan[] } | undefined>,
-            line: { readonly refused: string; readonly unreadable?: string; readonly images?: number; readonly documents?: number },
-        ): Promise<readonly PersonalDataClass[] | "unreadable"> => {
-            const { policy, verdict } = await decide(egress);
-            const how = reading(verdict);
-            if (how === undefined) {
-                return [];
-            }
-            const counted = { images: line.images, documents: line.documents };
-            const looked = await look(policy);
-            if (looked === undefined) {
-                if (how === "mask") {
-                    note({ ...egress, ...counted, verdict, action: "refused", protocol: `hooks:${channel}`, detail: line.unreadable });
-                }
-                return how === "mask" ? "unreadable" : [];
-            }
-            const found = await (await masker(policy)).find(looked.text, looked.keep);
-            if (found.spans.length === 0) {
-                return [];
-            }
-            await deps.vault.commit();
-            note({
-                ...egress,
-                ...counted,
-                verdict,
-                action: how === "mask" ? "refused" : "watched",
-                protocol: `hooks:${channel}`,
-                counts: countsOf(found.spans),
-                replacements: found.found,
-                detail: how === "mask" ? line.refused : undefined,
-            });
-            return how === "mask" ? kindsOf(found.spans) : [];
-        };
         return {
             provider,
             conversationId,
             mask: async (text, channel) => (await read(egress, text, { protocol: `hooks:${channel}`, log: "found" })).prompt,
             // A text in hand is always readable, so `judge` never answers unreadable for it.
             refuses: async (text, channel, refused) => {
-                const kinds = await judge(channel, async () => ({ text }), { refused });
+                const kinds = await judge(egress, `hooks:${channel}`, async () => ({ text }), { refused });
                 return kinds === "unreadable" ? [] : kinds;
             },
             refusesImage: (data, channel) =>
-                judge(
-                    channel,
-                    async (policy) => {
-                        if (policy.images === "allow") {
-                            return { text: "" };
-                        }
-                        const image = await deps.readers.readImage(data);
-                        return image === undefined
-                            ? undefined
-                            : { text: readingText(image.lines), keep: (spans: readonly FoundSpan[]) => distinctFinds(image.lines, spans) };
-                    },
-                    {
-                        refused: "an image read was refused: it shows personal data",
-                        unreadable: "an image read was refused: it could not be read on this machine to be checked",
-                        images: 1,
-                    },
-                ),
+                judge(egress, `hooks:${channel}`, lookAtImage(deps.readers, data), {
+                    refused: "an image read was refused: it shows personal data",
+                    unreadable: "an image read was refused: it could not be read on this machine to be checked",
+                    images: 1,
+                }),
             refusesDocument: (data, channel) =>
                 judge(
-                    channel,
+                    egress,
+                    `hooks:${channel}`,
                     async (policy) => {
                         const pdf = await deps.readers.readPdf(data);
                         // Pictures on its pages that no reader checked leave it as unread as a PDF that would not open,
@@ -366,14 +404,15 @@ export const createPrivacyShield = (deps: PrivacyShieldDeps): PrivacyShield => {
         policy: deps.policyStore.get,
         setPolicy: deps.policyStore.set,
         status: async () => {
-            const [policy, counts, ocr, model, capabilities] = await Promise.all([
+            const [policy, counts, ocr, model, capabilities, services] = await Promise.all([
                 deps.policyStore.get(),
                 deps.vault.counts(),
                 deps.readers.ocr(),
                 deps.recognizerInstalled(),
                 deps.capabilities(),
+                deps.services?.() ?? [],
             ]);
-            return { policy, known: counts.known, tokens: counts.tokens, readers: { ocr, model }, providers: privacyProviders(capabilities) };
+            return { policy, known: counts.known, tokens: counts.tokens, readers: { ocr, model }, providers: privacyProviders(capabilities, services) };
         },
         decide,
         refusal: async (egress) => {
@@ -393,6 +432,13 @@ export const createPrivacyShield = (deps: PrivacyShieldDeps): PrivacyShield => {
             direct !== true && runtimeRoute(provider, harness) === "gateway"
                 ? { prompt, restore: unchanged }
                 : read({ provider, conversationId, route: "sealed" }, prompt, { protocol: SEALED_PROTOCOL, log: "always" }),
+        mayGoAsIs: async ({ provider, conversationId, protocol, what }) => {
+            const egress = { provider, conversationId, route: "sealed" } as const;
+            const kept = await ("text" in what
+                ? judge(egress, protocol, async () => ({ text: what.text }), KEPT_TEXT)
+                : judge(egress, protocol, lookAtImage(deps.readers, what.picture), KEPT_PICTURE));
+            return kept.length === 0;
+        },
         forTurn: async (provider, harness, conversationId) => {
             if (runtimeRoute(provider, harness) !== "hooks" || reading((await decide({ provider, conversationId, route: "hooks" })).verdict) === undefined) {
                 return undefined;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modelPinKey } from "@intentic/sandbox-contract/models/model-pins";
 import {
     CloudVoiceProviderSchema,
     isCloudVoiceEngine,
@@ -9,25 +10,30 @@ import {
 import { WAKE_WORD_DEFAULT, WakeWordSchema } from "@intentic/sandbox-contract/schemas/speech";
 import { Icon, Notice, type NoticeModel, Row, RowGroup, RowNote, ToggleSwitch, ui } from "@intentic/ui";
 import { activeLocale, useT } from "@intentic/ui/i18n";
-import { computed, ref, useId } from "vue";
+import { computed, ref, useId, watchEffect } from "vue";
 import { rpcQuery } from "../../../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../../../client/sandbox/useSandboxQuery";
 import { SPEECH_VOICES } from "../../../../lib/queryKeys";
 import { queryClient } from "../../../../lib/queryPersistence";
 import { useSpeechPlayer } from "../../../../models/voice/speechPlayer";
+import { demandCatalog, endpointProviders, otherModels, providerDisplayLabel } from "../../../../models/providers/providerCatalog";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
 import {
+    connectionsMaking,
     defaultVoiceFor,
     initialLanguage,
     languageChoices,
     pickedVoices,
     PROVIDER_NAMES,
     sampleSentence,
+    speakerValue,
     speedChoices,
     voiceChoices,
     withCloudField,
-    withProvider,
+    withConnectedVoice,
+    withDictation,
+    withSpeaker,
     withVoiceFor,
 } from "./agentVoice";
 import DetailSwitch from "../../../../parts/sandbox/DetailSwitch.vue";
@@ -40,8 +46,8 @@ import { useDetailLevel } from "../../../../parts/sandbox/detailLevel";
 
 const t = useT();
 // Simple is what hands-free needs: whether it answers out loud, how fast, the name it answers to and in which voice.
-// Advanced adds talking over it and a speech provider of your own, which Simple still shows once one is set, so a
-// provider speaking for every language is never hidden by the simpler view.
+// Advanced adds talking over it and speech away from this sandbox, which Simple still shows once any is set, so a
+// provider speaking for every language, or hearing what is dictated, is never hidden by the simpler view.
 const level = useDetailLevel(`voice`, [`agent-speech-provider`]);
 const advanced = computed(() => level.value === `advanced`);
 
@@ -106,7 +112,7 @@ const commitWake = (): void => {
 
 // ---- which voice speaks a language ----
 
-const languages = computed(() => (view.value === undefined ? [] : languageChoices(view.value, voice.value.cloud, activeLocale.value)));
+const languages = computed(() => (view.value === undefined ? [] : languageChoices(view.value, voice.value, activeLocale.value)));
 // The language being looked at is the card's own state, not a setting: it opens on the reader's language and stays
 // where it was put, unless what it was put on stops being spoken (its provider went).
 const chosenLanguage = ref<string>();
@@ -129,7 +135,7 @@ const setVoice = (event: Event): void => {
     }
 };
 
-const picks = computed(() => pickedVoices(voice.value.voices, view.value, activeLocale.value));
+const picks = computed(() => pickedVoices(voice.value, view.value, activeLocale.value));
 const removePick = (pickedLanguage: string): void => saveVoice({ ...voice.value, voices: withVoiceFor(voice.value.voices, pickedLanguage, ``) });
 
 // ---- hearing it ----
@@ -138,7 +144,7 @@ const removePick = (pickedLanguage: string): void => saveVoice({ ...voice.value,
 // the pick, or what speaks the language without one.
 const player = useSpeechPlayer();
 const previewVoice = computed(() =>
-    picked.value !== `` ? picked.value : view.value === undefined ? undefined : defaultVoiceFor(view.value, voice.value.cloud, language.value),
+    picked.value !== `` ? picked.value : view.value === undefined ? undefined : defaultVoiceFor(view.value, voice.value, language.value),
 );
 const previewKey = computed(() => (previewVoice.value === undefined ? undefined : `preview:${previewVoice.value}`));
 const previewing = computed(() => previewKey.value !== undefined && player.speaking.value === previewKey.value);
@@ -146,7 +152,8 @@ const previewWaiting = computed(() => previewing.value && player.state.value !==
 // A local voice on a machine that cannot run one would only fail; a provider's voice still speaks there.
 const canPreview = computed(() => {
     const id = previewVoice.value;
-    return id !== undefined && (view.value?.provisioned !== false || isCloudVoiceEngine(voiceEngineOf(id)));
+    const engine = id === undefined ? undefined : voiceEngineOf(id);
+    return engine !== undefined && (view.value?.provisioned !== false || engine === `connected` || isCloudVoiceEngine(engine));
 });
 const previewLabel = computed(() => {
     if (!previewing.value) {
@@ -176,21 +183,60 @@ const togglePreview = (): void => {
     void player.say(sampleSentence(language.value), { key, voice: id, as: `plain`, lang: language.value }).then(refreshVoices);
 };
 
-// ---- a provider of the owner's own ----
+// ---- speech away from this sandbox ----
 
-const cloud = computed(() => voice.value.cloud);
-const providers = computed(() => [
-    { value: ``, label: t(`sandbox.agentVoice.none`) },
-    ...CloudVoiceProviderSchema.options.map((provider) => ({ value: provider, label: PROVIDER_NAMES[provider] })),
-]);
-const setProvider = (event: Event): void => {
-    const chosen = selectValue(event);
-    if (chosen === undefined) {
-        return;
+// What a connection serves is on its list, which this page may be the first to read.
+watchEffect(() => {
+    for (const { id } of endpointProviders.value) {
+        demandCatalog(id);
     }
-    const provider = CloudVoiceProviderSchema.safeParse(chosen);
-    saveVoice(withProvider(voice.value, provider.success ? provider.data : undefined));
+});
+const cloud = computed(() => voice.value.cloud);
+const connection = computed(() => voice.value.connection);
+const dictation = computed(() => voice.value.dictation);
+const away = computed(() => cloud.value !== undefined || connection.value !== undefined || dictation.value !== undefined);
+
+const connections = computed(() => endpointProviders.value.map(({ id }) => ({ id, label: providerDisplayLabel(id) })));
+const speaking = computed(() => connectionsMaking(`speech`, connections.value, otherModels.value, connection.value));
+const hearing = computed(() => connectionsMaking(`transcription`, connections.value, otherModels.value, dictation.value));
+const services = CloudVoiceProviderSchema.options.map((provider) => ({ value: provider, label: PROVIDER_NAMES[provider] }));
+
+const setSpeaker = (event: Event): void => {
+    const chosen = selectValue(event);
+    if (chosen !== undefined) {
+        saveVoice(withSpeaker(voice.value, chosen));
+    }
 };
+const setDictation = (event: Event): void => {
+    const chosen = selectValue(event);
+    if (chosen !== undefined) {
+        saveVoice(withDictation(voice.value, chosen));
+    }
+};
+
+// What the daemon found of the connection the settings name; a read from before a change speaks for the old one.
+const connectionRead = computed(() => {
+    const read = view.value?.connection;
+    const set = connection.value;
+    return read === undefined || set === undefined || modelPinKey(read) !== modelPinKey(set) ? undefined : read;
+});
+const dictationRead = computed(() => {
+    const read = view.value?.dictation;
+    const set = dictation.value;
+    return read === undefined || set === undefined || modelPinKey(read) !== modelPinKey(set) ? undefined : read;
+});
+const connectedVoiceList = useId();
+const commitConnectedVoice = (event: Event): void => {
+    if (event.target instanceof HTMLInputElement) {
+        saveVoice(withConnectedVoice(voice.value, event.target.value));
+    }
+};
+// Who the words go to, by the name the select showed.
+const speakerName = computed(() =>
+    connection.value !== undefined ? providerDisplayLabel(connection.value.provider) : cloud.value === undefined ? undefined : PROVIDER_NAMES[cloud.value.provider],
+);
+
+// ---- a service asked with a key of its own ----
 
 // Written when the field is left, not per keystroke; the field is put back to what was kept, so an emptied secret name
 // shows the one still in force.
@@ -362,21 +408,51 @@ const voicesFailure = computed<NoticeModel | undefined>(() =>
             <RowNote v-if="refusal !== undefined" variant="block"><Notice :of="refusal" /></RowNote>
         </RowGroup>
 
-        <!-- The owner's own account with a speech service: better voices, at the price of the words leaving the sandbox. -->
-        <RowGroup v-if="advanced || cloud !== undefined" data-setting="agent-speech-provider" :label="t(`sandbox.agentVoice.providerGroup`)">
-            <Row icon="cloud" :title="t(`sandbox.agentVoice.provider`)" :description="t(`sandbox.agentVoice.providerNote`)">
+        <!-- Speech off this sandbox: a model on one of its connections, or a service with a key of its own. -->
+        <RowGroup v-if="advanced || away" data-setting="agent-speech-provider" :label="t(`sandbox.agentVoice.providerGroup`)">
+            <Row icon="volume-up" :title="t(`sandbox.agentVoice.provider`)" :description="t(`sandbox.agentVoice.providerNote`)">
                 <template #control>
                     <select
-                        class="ui-field-box ui-field-sm w-36"
+                        class="ui-field-box ui-field-sm w-60"
                         :aria-label="t(`sandbox.agentVoice.provider`)"
-                        :value="cloud?.provider ?? ``"
+                        :value="speakerValue(voice)"
                         :disabled="!ready"
-                        @change="setProvider"
+                        @change="setSpeaker"
                     >
-                        <option v-for="choice in providers" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                        <option value="">{{ t(`sandbox.agentVoice.thisSandbox`) }}</option>
+                        <optgroup v-for="group in speaking" :key="group.provider" :label="group.label">
+                            <option v-for="model in group.models" :key="model.value" :value="model.value">{{ model.label }}</option>
+                        </optgroup>
+                        <optgroup :label="t(`sandbox.agentVoice.services`)">
+                            <option v-for="service in services" :key="service.value" :value="service.value">{{ service.label }}</option>
+                        </optgroup>
                     </select>
                 </template>
             </Row>
+            <template v-if="connection !== undefined">
+                <RowNote v-if="connectionRead?.ready === false" icon="exclamation-triangle" tone="warning">{{
+                    t(`sandbox.agentVoice.connectionGone`, { provider: speakerName ?? `` })
+                }}</RowNote>
+                <Row icon="waveform" :title="t(`sandbox.agentVoice.voice`)">
+                    <template #control>
+                        <input
+                            type="text"
+                            autocomplete="off"
+                            spellcheck="false"
+                            :list="connectedVoiceList"
+                            :placeholder="connectionRead?.voices[0] ?? t(`sandbox.agentVoice.cloudVoicePlaceholder`)"
+                            :aria-label="t(`sandbox.agentVoice.voice`)"
+                            :class="ui.input({ size: `sm` }, `w-60`)"
+                            :value="connection.voice"
+                            :disabled="!ready"
+                            @change="commitConnectedVoice"
+                        />
+                        <datalist :id="connectedVoiceList">
+                            <option v-for="name in connectionRead?.voices ?? []" :key="name" :value="name" />
+                        </datalist>
+                    </template>
+                </Row>
+            </template>
             <template v-if="cloud !== undefined">
                 <Row icon="key" :title="t(`sandbox.agentVoice.secret`)" :description="t(`sandbox.agentVoice.secretNote`)">
                     <template #control>
@@ -428,8 +504,33 @@ const voicesFailure = computed<NoticeModel | undefined>(() =>
                         />
                     </template>
                 </Row>
-                <RowNote icon="info-circle">{{ t(`sandbox.agentVoice.sentTo`, { provider: PROVIDER_NAMES[cloud.provider] }) }}</RowNote>
             </template>
+            <RowNote v-if="speakerName !== undefined" icon="info-circle">{{ t(`sandbox.agentVoice.sentTo`, { provider: speakerName }) }}</RowNote>
+
+            <!-- Only where a connection can hear: with none, this sandbox's own model is the only answer. -->
+            <Row v-if="hearing.length > 0" icon="microphone" :title="t(`sandbox.agentVoice.dictation`)" :description="t(`sandbox.agentVoice.dictationNote`)">
+                <template #control>
+                    <select
+                        class="ui-field-box ui-field-sm w-60"
+                        :aria-label="t(`sandbox.agentVoice.dictation`)"
+                        :value="dictation === undefined ? `` : modelPinKey(dictation)"
+                        :disabled="!ready"
+                        @change="setDictation"
+                    >
+                        <option value="">{{ t(`sandbox.agentVoice.thisSandbox`) }}</option>
+                        <optgroup v-for="group in hearing" :key="group.provider" :label="group.label">
+                            <option v-for="model in group.models" :key="model.value" :value="model.value">{{ model.label }}</option>
+                        </optgroup>
+                    </select>
+                </template>
+            </Row>
+            <RowNote v-if="dictationRead?.state === `kept`" icon="shield" tone="warning">{{ t(`sandbox.agentVoice.dictationKept`) }}</RowNote>
+            <RowNote v-else-if="dictationRead?.state === `gone`" icon="exclamation-triangle" tone="warning">{{
+                t(`sandbox.agentVoice.connectionGone`, { provider: dictationRead.label })
+            }}</RowNote>
+            <RowNote v-else-if="dictationRead?.error !== undefined" icon="exclamation-triangle" tone="warning">{{
+                t(`sandbox.agentVoice.dictationFailed`, { reason: dictationRead.error })
+            }}</RowNote>
         </RowGroup>
     </div>
 </template>

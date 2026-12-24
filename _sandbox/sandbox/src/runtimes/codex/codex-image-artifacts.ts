@@ -1,10 +1,9 @@
 import { constants } from "node:fs";
-import { lstat, mkdir, open, realpath } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { lstat, open, realpath } from "node:fs/promises";
+import { isAbsolute, resolve, sep } from "node:path";
 import { insideRel } from "@intentic/base/contained";
-import { stateRelPath } from "../../state-paths.js";
+import { MAX_IMAGE_BYTES, savePicture } from "../../agent/run/images/picture-file.js";
 
-const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 interface CodexImageResult {
@@ -12,12 +11,6 @@ interface CodexImageResult {
     readonly result: string;
     readonly saved_path?: string;
 }
-
-// Where a generated picture is filed under the turn's working tree, by the name Codex gave it; the turn's instructions
-// name this folder to the model (codex-instructions.ts IMAGEGEN_NOTE).
-export const CODEX_IMAGE_DIR = stateRelPath(".intentic/records/artifacts/", "imagegen");
-
-const codexImageOutputDir = (workspaceRoot: string): string => join(workspaceRoot, CODEX_IMAGE_DIR);
 
 const safeFilename = (id: string): string => {
     const safe = id
@@ -115,20 +108,5 @@ export const persistCodexImageArtifact = async (options: {
         options.image.saved_path === undefined ? decodedImage(options.image.result) : await savedImage(options.codexHome, options.image.saved_path);
     assertPng(bytes);
 
-    const outputDir = codexImageOutputDir(options.workspaceRoot);
-    await mkdir(outputDir, { recursive: true });
-    const realWorkspaceRoot = await realpath(options.workspaceRoot);
-    const realOutputDir = await realpath(outputDir);
-    if (!isInside(realWorkspaceRoot, realOutputDir)) {
-        throw new Error("Codex image output directory is outside the workspace");
-    }
-    const filename = `${safeFilename(options.image.id)}.png`;
-    const output = `${realOutputDir}${sep}${filename}`;
-    const file = await open(output, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
-    try {
-        await file.writeFile(bytes);
-    } finally {
-        await file.close();
-    }
-    return relative(options.workspaceRoot, `${outputDir}${sep}${filename}`).split(sep).join("/");
+    return await savePicture(options.workspaceRoot, `${safeFilename(options.image.id)}.png`, bytes);
 };

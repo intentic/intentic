@@ -1,6 +1,7 @@
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { modelPinKey, pinnedAccount } from "@intentic/sandbox-contract/models/model-pins";
 import { computed, type ComputedRef } from "vue";
+import type { JobKind } from "../../../../models/conversations/accounts/modelPickerState";
 import { pinKnobSummary } from "../../../../models/providers/pickerRunSettings";
 import { type DescribedPin, describePin } from "../../../../models/providers/modelPins";
 
@@ -26,8 +27,8 @@ export interface PinnedList {
     // Whether every job this list feeds is a one-shot helper, the only kind a helper-only model may be pinned to. Read as
     // the jobs stand, like the next: one is dragged onto a list long after the list was made.
     readonly helperJobs: ComputedRef<boolean>;
-    // Whether any job this list feeds takes decisions, so a decision model may be pinned to it.
-    readonly decisions: ComputedRef<boolean>;
+    // What the jobs this list feeds take beside text, so a model that does only that may be pinned to it.
+    readonly kinds: ComputedRef<readonly JobKind[]>;
     readonly entries: ComputedRef<readonly PinnedEntry[]>;
     // Every entry already in the list, so the picker can offer it without letting one be pinned twice. An entry naming
     // its account takes nothing: the same model on any account, or on another, is an entry of its own.
@@ -47,7 +48,7 @@ export function pinnedList<T>(list: {
     readonly knobs?: boolean;
     readonly accounts?: boolean;
     readonly helperJobs?: () => boolean;
-    readonly decisions?: () => boolean;
+    readonly kinds?: () => readonly JobKind[];
 }): PinnedList {
     const entries = computed<readonly PinnedEntry[]>(() => {
         const seen = new Map<string, number>();
@@ -74,7 +75,7 @@ export function pinnedList<T>(list: {
         knobs: list.knobs === true,
         accounts: list.accounts === true,
         helperJobs: computed(() => list.helperJobs?.() === true),
-        decisions: computed(() => list.decisions?.() === true),
+        kinds: computed(() => list.kinds?.() ?? []),
         entries,
         taken: computed(() =>
             entries.value.flatMap((entry) => (entry.choice === undefined || pinnedAccount(entry.choice) !== undefined ? [] : [modelPinKey(entry.choice)])),

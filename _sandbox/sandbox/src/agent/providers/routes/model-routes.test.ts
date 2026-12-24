@@ -39,6 +39,7 @@ const withEndpoint = async (sandbox: Services, id: string, config: { baseUrl: st
 const endpointCatalog = (models: readonly string[]): Pick<Services, "endpointModels"> => ({
     endpointModels: {
         models: async () => ({ models: models.map((id) => ({ id, label: id, contextWindow: 131_072 })), default: models[0] ?? "" }),
+        voices: async () => [],
         forget: async () => {},
     },
 });

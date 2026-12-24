@@ -4963,7 +4963,8 @@
             "notSharedFold": "Models not shared with you",
             "connectMore": "Connect more models",
             "connectNamed": "Connect {provider}",
-            "nothingShared": "None of this sandbox's AI accounts is shared with you."
+            "nothingShared": "None of this sandbox's AI accounts is shared with you.",
+            "imagesOnly": "Images only"
         },
         "modelPickerState": {
             "useCustomModelId": "use as custom model id"
@@ -6521,6 +6522,22 @@
             "found": "Already signed in on this computer",
             "oneClick": "one click",
             "staysHere": "Stays in this sandbox, never on the platform"
+        },
+        "speechModels": {
+            "group": "Voice",
+            "settings": "Voice settings",
+            "use": {
+                "dictation": "Dictation",
+                "speakers": "Tells speakers apart",
+                "voice": "Speaking"
+            },
+            "languages": "{count} language | {count} languages",
+            "otherLanguages": "every other language",
+            "whenUsed": "downloads when first used",
+            "percent": "{percent}%",
+            "failed": "Didn't download",
+            "builtIn": "Built in",
+            "deleteBody": "Frees {size} of this sandbox's disk. The next use downloads it again."
         }
     },
     "desktop": {
@@ -7973,7 +7990,8 @@
                 "fallback": "None draw · {provider} default instead",
                 "default": "Drawn by the {provider} default model",
                 "fallbackLine": "None of these models make images, so the {provider} default model draws instead.",
-                "nothingLine": "Nothing connected makes images, so agents can’t draw one."
+                "nothingLine": "Nothing connected makes images, so agents can’t draw one.",
+                "addLine": "Agents can't draw until this job's rung holds an image model."
             },
             "roles": {
                 "following": "Roles on the chat's model",
@@ -12120,7 +12138,11 @@
             "share": "Share",
             "focusAgent": "Focus agent",
             "showAll": "Show all {count}",
-            "showFewer": "Show fewer"
+            "showFewer": "Show fewer",
+            "jobs": {
+                "speech": "Spoken aloud",
+                "dictation": "Dictation"
+            }
         },
         "usageRhythm": {
             "activity": "Activity",
@@ -12224,7 +12246,7 @@
             },
             "image": {
                 "label": "Images",
-                "blurb": "The model that draws a picture when an agent asks for one; only models that can make images serve it, which today is GPT through Codex."
+                "blurb": "The model that draws a picture when an agent asks for one: GPT through Codex, or an image model from OpenRouter or another connection."
             },
             "workflowFix": {
                 "label": "Fixes",
@@ -12307,10 +12329,9 @@
             "removeOverride": "Use the default voice for {language}",
             "unprovisioned": "Voices on this sandbox can't run on its machine. A speech provider below still works.",
             "unavailable": "Couldn't read the voices this sandbox has",
-            "providerGroup": "Speech provider",
-            "provider": "Speech provider",
-            "providerNote": "A service of your own, for every language it speaks unless you picked a voice above.",
-            "none": "None",
+            "providerGroup": "Speech providers",
+            "provider": "Speaks replies",
+            "providerNote": "In every language it knows, unless you picked a voice above.",
             "secret": "API key",
             "secretNote": "The stored secret holding its key, by name, as Secrets lists it.",
             "model": "Model",
@@ -12325,7 +12346,15 @@
             "wakeWord": "Wake word",
             "wakeWordNote": "The name every device of this sandbox listens for, where its reader switched listening on in Settings ▸ Voice. Two or three syllables wake it reliably.",
             "wakeWordInvalid": "Use letters only, with a space, hyphen or apostrophe between them.",
-            "wakeWordShort": "A word this short wakes it by mistake. Two or three syllables work best."
+            "wakeWordShort": "A word this short wakes it by mistake. Two or three syllables work best.",
+            "thisSandbox": "This sandbox",
+            "services": "With a key of their own",
+            "connection": "Connection",
+            "connectionGone": "{provider} no longer offers this model here, so this sandbox does it instead.",
+            "dictation": "Writes down dictation",
+            "dictationNote": "The wake word is always heard on this sandbox.",
+            "dictationKept": "The privacy shield is on and can't read sound, so this sandbox writes it down instead.",
+            "dictationFailed": "This sandbox wrote down the last phrase instead: {reason}"
         },
         "aiLiteracy": {
             "title": "Working with AI",
@@ -12376,7 +12405,7 @@
                 "models": "AI models",
                 "messaging": "Mail and chat",
                 "connectors": "Connected services",
-                "speech": "Reading replies aloud",
+                "speech": "Speech",
                 "web": "The web",
                 "platform": "Account and access",
                 "maintenance": "Updates and downloads",
@@ -12434,7 +12463,8 @@
                 "updateCheck": "Update checks",
                 "modelDownload": "Model downloads",
                 "productAnalytics": "Product analytics",
-                "pushNotifications": "Push notifications"
+                "pushNotifications": "Push notifications",
+                "dictation": "Writing down dictation"
             },
             "data": {
                 "modelProvider": "Conversations, instructions and parts of documents the agent works on.",
@@ -12454,7 +12484,8 @@
                 "updateCheck": "The software version only. No personal data.",
                 "modelDownload": "The name of the model downloaded. No personal data.",
                 "productAnalytics": "Clicks and screen recordings in the editor, from people who agreed to them, and a daily count of which parts of the product this sandbox used.",
-                "pushNotifications": "The short text of a notification."
+                "pushNotifications": "The short text of a notification.",
+                "dictation": "Recordings of what is dictated into a message."
             },
             "personal": {
                 "yes": "personal data",
@@ -13169,7 +13200,7 @@
             "agentCommandOutput": "tokens, truncate, logs, compress, noise, shorten output",
             "agentChatPages": "html, chart, mockup, diagram, artifact, inline page, visual",
             "agentVoice": "tts, text to speech, speak, read aloud, talk, hands-free, spoken replies, speech speed",
-            "agentSpeechProvider": "elevenlabs, openai, tts provider, voice api, speech api key",
+            "agentSpeechProvider": "elevenlabs, openai, openrouter, tts provider, voice api, speech api key, cloud voice, cloud dictation, transcription",
             "agentOffload": "runner, remote machine, another computer, offload, builds, busy",
             "agentFinishedWork": "auto land, auto merge, commit, git, pull, sync, archive, version",
             "agentCommitAuthor": "author, committer, co-author, co-authored-by, git identity, user.name, user.email, email, noreply, attribution",

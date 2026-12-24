@@ -20,6 +20,9 @@ export const versionedBase = (baseUrl: string): string => {
 // API root without it, what ANTHROPIC_BASE_URL wants, since the harness appends /v1/messages itself.
 export const unversionedBase = (baseUrl: string): string => trimmed(baseUrl).replace(VERSION_SUFFIX, "");
 
+/** Whether an endpoint is OpenRouter, whose API has more than OpenAI's shape: kinds in its list, and its own for pictures. */
+export const isOpenRouter = (config: Pick<EndpointConfig, "baseUrl">): boolean => new URL(versionedBase(config.baseUrl)).hostname === "openrouter.ai";
+
 // Pasted Name: value lines; blank/# lines and colon-less lines are skipped rather than rejected. Only the first colon
 // splits, so a URL value keeps its own.
 export const parseHeaders = (headers: string | undefined): Record<string, string> => {

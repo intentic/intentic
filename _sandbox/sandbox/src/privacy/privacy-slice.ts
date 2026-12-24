@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { PrivacyShieldPolicy } from "@intentic/sandbox-contract/schemas/privacy";
+import type { CloudVoiceProvider } from "@intentic/sandbox-contract/schemas/voice";
 import { loadTextReader, type TextReader } from "@intentic/ocr/paddle-ocr";
 import type { EntityRecognizer } from "./masker.js";
 import { loadRecognizer, nerInstalled } from "./ner.js";
@@ -8,6 +9,7 @@ import { filePrivacyImages } from "./privacy-images.js";
 import { filePrivacyLedger, privacyLedgerDocument } from "./privacy-ledger.js";
 import { filePrivacyPolicy, privacyShieldDocument } from "./privacy-policy.js";
 import { createPrivacyShield, type PrivacyShield } from "./privacy-shield.js";
+import { speechService } from "./privacy-trust.js";
 import { filePrivacyVault, privacyVaultDocument } from "./privacy-vault.js";
 import { createLocalReaders } from "./readers.js";
 import { filePrivacyLeaks, type PrivacyLeakStore, privacyLeaksDocument } from "./leaks/leak-store.js";
@@ -26,6 +28,8 @@ export interface PrivacyDeps {
     readonly authRoot: string;
     readonly workspaceRoot: string;
     readonly capabilities: () => Promise<readonly Capability[]>;
+    // The speech service that speaks replies, where one is set.
+    readonly speaker?: () => Promise<CloudVoiceProvider | undefined>;
     // Where a runtime on this machine reaches the daemon's raw routes.
     readonly loopbackBase: () => string;
     readonly warn: (message: string, error: unknown) => void;
@@ -34,7 +38,7 @@ export interface PrivacyDeps {
     readonly pin?: (nameModel: () => Promise<boolean>) => Pin<PrivacyShieldPolicy>;
 }
 
-export const createPrivacySlice = ({ authRoot, workspaceRoot, capabilities, loopbackBase, warn, pin }: PrivacyDeps): PrivacySlice => {
+export const createPrivacySlice = ({ authRoot, workspaceRoot, capabilities, speaker, loopbackBase, warn, pin }: PrivacyDeps): PrivacySlice => {
     let recognizer: Promise<EntityRecognizer | undefined> | undefined;
     let textReader: Promise<TextReader | undefined> | undefined;
     return {
@@ -48,6 +52,7 @@ export const createPrivacySlice = ({ authRoot, workspaceRoot, capabilities, loop
             readers: createLocalReaders({ textReader: () => (textReader ??= loadTextReader(undefined, warn)) }),
             tokens: sessionTokens(join(authRoot, "privacy-gateway.key")),
             capabilities,
+            services: async () => speechService(await speaker?.()),
             loopbackBase,
             // Loaded once, on the first request that asks for it: a sandbox that never does pays nothing.
             recognizer: () => (recognizer ??= loadRecognizer(undefined, warn)),

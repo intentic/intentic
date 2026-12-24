@@ -25,7 +25,7 @@ const LOCAL_MODEL = "Llama-3.2-3B-Instruct-Q4_K_M";
 
 const withEndpoint = async (models: readonly { id: string; label: string; contextWindow?: number }[]): Promise<Services> => {
     const sandbox = services({
-        endpointModels: { models: async () => ({ models: [...models], default: models[0]?.id ?? "" }), forget: async () => {} },
+        endpointModels: { models: async () => ({ models: [...models], default: models[0]?.id ?? "" }), voices: async () => [], forget: async () => {} },
     });
     await sandbox.capabilities.upsert({
         id: "tiny",
@@ -57,6 +57,7 @@ test("a window on somebody else's server points at the server, not at a card", a
     const sandbox = services({
         endpointModels: {
             models: async () => ({ models: [{ id: "tiny", label: "tiny", contextWindow: 15_000 }], default: "tiny" }),
+            voices: async () => [],
             forget: async () => {},
         },
     });
@@ -81,7 +82,7 @@ test("a window on somebody else's server points at the server, not at a card", a
 // loads. The refusal has to say so and name what raises it, or it reads as a mistake with no way out.
 test("a window assumed for a model the owner's Ollama has not loaded says so, and names the ways to a larger one", async () => {
     const row = { id: "qwen3:32b", label: "qwen3:32b", contextWindow: 4_096, contextWindowSource: "assumed", contextWindowMax: 40_960, servedBy: "ollama" } as const;
-    const sandbox = services({ endpointModels: { models: async () => ({ models: [row], default: row.id }), forget: async () => {} } });
+    const sandbox = services({ endpointModels: { models: async () => ({ models: [row], default: row.id }), voices: async () => [], forget: async () => {} } });
     await sandbox.capabilities.upsert({ id: "ollama", kind: "endpoint", config: { baseUrl: "http://host.docker.internal:11434/v1", protocol: "openai" } });
 
     const declared = await declaredWindow(sandbox, "endpoint/ollama", row.id);

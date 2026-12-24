@@ -50,6 +50,8 @@ const fakeSpeech = (options: { readonly guessable?: boolean; readonly delayMs?: 
             return () => listeners.delete(listener);
         },
         background: unstubbed("speech.background", {}),
+        models: async () => [],
+        removeModel: async () => "unknown",
         close: () => {},
     };
     const move = (next: SpeechStatus): void => {
@@ -61,10 +63,11 @@ const fakeSpeech = (options: { readonly guessable?: boolean; readonly delayMs?: 
     return { speech, heard, prepared, move };
 };
 
-const stand = async (speech: Speech, query = "lang=pl-PL") => {
+const stand = async (speech: Speech, query = "lang=pl-PL", dictation = unstubbed<Services["dictation"]>("dictation", {})) => {
     // No auth: the loopback daemon, which takes no ticket.
     const services = unstubbed<Parameters<typeof createSpeechStreamRoute>[0]>("services", {
         speech,
+        dictation,
         auth: undefined,
         wsTickets: unstubbed<Services["wsTickets"]>("wsTickets", {}),
         logger: createLogger(testConfig),
@@ -209,6 +212,32 @@ test("a socket that asks for no guesses (the wake listener's) gets finals alone,
         expect(fake.heard).toEqual([]);
         wire.socket.send(JSON.stringify({ type: "end", id: 4, keep: 32_000 }));
         await waitFor(() => expect(finals(wire.said)).toEqual([expect.objectContaining({ id: 4, text: "heard 32000" })]));
+    } finally {
+        wire.close();
+    }
+});
+
+// The owner's connection hears a phrase only on a stream that says it goes into a message; `stand`'s own dictation throws
+// when asked, so every other test here also shows that a stream which does not say so never asks it.
+test("a phrase dictated into a message is the connection's to hear, and this sandbox's where it leaves one", async () => {
+    const fake = fakeSpeech();
+    const away: Heard[] = [];
+    const dictation = unstubbed<Services["dictation"]>("dictation", {
+        hear: async (samples, locale) => {
+            away.push({ samples: samples.length, locale });
+            return away.length === 1 ? "heard elsewhere" : undefined;
+        },
+    });
+    const wire = await stand(fake.speech, "lang=pl-PL&for=message", dictation);
+    try {
+        for (const id of [1, 2]) {
+            wire.socket.send(JSON.stringify({ type: "begin", id }));
+            wire.socket.send(frame(8_000));
+            wire.socket.send(JSON.stringify({ type: "end", id, keep: 8_000 }));
+        }
+        await waitFor(() => expect(finals(wire.said).map(({ id, text }) => ({ id, text }))).toEqual([{ id: 1, text: "heard elsewhere" }, { id: 2, text: "heard 8000" }]));
+        expect(away).toEqual([{ samples: 8_000, locale: "pl-PL" }, { samples: 8_000, locale: "pl-PL" }]);
+        expect(fake.heard).toEqual([{ samples: 8_000, locale: "pl-PL" }]);
     } finally {
         wire.close();
     }

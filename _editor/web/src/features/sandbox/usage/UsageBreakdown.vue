@@ -36,8 +36,15 @@ const dimensions = computed(() => [
 const { fleet } = useAgents();
 const agentTitle = (id: string): string => fleet.value.find((agent) => agent.id === id)?.title ?? `${id.slice(0, 8)}…`;
 // A job in the Jobs page's words, by the list that page reads; one no longer served (its extension removed) by its id.
+// Speech is no job: what speaks and hears is chosen under Voice, and only what it cost is filed here (endpoints/connected/request-spend.ts).
 const { roles } = useModelRoles();
 const jobName = (id: string): string => {
+    if (id === `speech`) {
+        return t(`sandbox.usageBreakdown.jobs.speech`);
+    }
+    if (id === `dictation`) {
+        return t(`sandbox.usageBreakdown.jobs.dictation`);
+    }
     const role = (roles.value ?? coreRoles()).find((entry) => entry.id === id);
     return role === undefined ? id : roleLabel(role);
 };

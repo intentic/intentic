@@ -1,13 +1,13 @@
 import type { TurnSpec } from "../../agent/providers/agent-request.js";
 import { opt } from "../../opt.js";
 import type { CodexInstructions, JsonValue } from "./codex-app-server.js";
-import { CODEX_IMAGE_DIR } from "./codex-image-artifacts.js";
+import { IMAGEGEN } from "../../agent/run/images/picture-file.js";
 
 // Where Codex's own pictures are to be looked for. Codex tells the model the file it saved under CODEX_HOME, which in
 // a sandbox is the credentials folder: a subagent handed its parent that path (2026-12-14), while the daemon had already
 // filed the same picture, by the same name, in the workspace (codex-agent.ts imageFrames). Said only on a turn whose
 // image generation is on.
-export const IMAGEGEN_NOTE = `Pictures you make with image generation are copied into the workspace as \`${CODEX_IMAGE_DIR}/<same file name>\`: name and use that path, never the one under CODEX_HOME.`;
+export const IMAGEGEN_NOTE = `Pictures you make with image generation are copied into the workspace as \`${IMAGEGEN}/<same file name>\`: name and use that path, never the one under CODEX_HOME.`;
 
 // The daemon's additions, with the picture note after them on a turn that can draw.
 const developer = (append: string | undefined, imageGeneration: boolean): string | undefined =>

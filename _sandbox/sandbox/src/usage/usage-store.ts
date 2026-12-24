@@ -60,8 +60,9 @@ const inWindow = (turn: UsageTurn, query: { from?: string | undefined; to?: stri
     (query.from === undefined || turn.day >= query.from) && (query.to === undefined || turn.day <= query.to);
 
 // Whether a turn belongs in the money rollup; a refused turn has all-zero fields and would add empty rows. Reads
-// `turns`, not `costUsd`, since a real turn can legitimately cost nothing.
-const billed = (turn: UsageTurn): boolean => turn.turns > 0;
+// `turns`, not `costUsd`, since a real turn can legitimately cost nothing; a request the sandbox sent itself counts no
+// turn and is written only once answered.
+const billed = (turn: UsageTurn): boolean => turn.turns > 0 || turn.purpose === "request";
 
 // A group's figures start as its first turn's. Optional fields are spread, never assigned, so an absent account, model
 // or job stays absent rather than an explicit undefined.

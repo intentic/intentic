@@ -62,8 +62,11 @@ type LinkState =
     | { readonly kind: SpeechTransport; readonly transport: Transport }
     | { readonly kind: `closed` };
 
-/** The seams a test replaces: how a socket address is minted and a socket opened, and how the daemon is asked. */
+/** What the link is for, and the seams a test replaces: how a socket address is minted and a socket opened, and how the daemon is asked. */
 export interface SpeechLinkDeps {
+    // Whether what is said goes into a message, whose phrases the owner may have set a connection to write down. Off
+    // unless a caller says so: a microphone waiting for its name keeps its sound on the sandbox.
+    readonly dictates: boolean;
     readonly socketUrl: (path: string, extra: Record<string, string>) => Promise<string | undefined>;
     readonly openSocket: (url: string) => WebSocket;
     readonly status: typeof sandboxRpc.speech.status;
@@ -77,6 +80,7 @@ export interface SpeechLinkDeps {
 }
 
 const DEFAULT_DEPS: SpeechLinkDeps = {
+    dictates: false,
     socketUrl,
     openSocket: (url) => new WebSocket(url),
     status: (...call) => sandboxRpc.speech.status(...call),
@@ -90,8 +94,8 @@ const DEFAULT_DEPS: SpeechLinkDeps = {
 // What goes out on the stream: the protocol's messages as JSON, and a phrase's audio as the bytes themselves.
 type StreamOut = SpeechClientMessage | ArrayBuffer;
 
-// What a stream's address asks: its language, and Opus where both ends speak it.
-type StreamAsk = { lang: string; codec?: `opus` };
+// What a stream's address asks: its language, that it is dictation, and Opus where both ends speak it.
+type StreamAsk = { lang: string; for?: `message`; codec?: `opus` };
 
 // How a stream socket's ops become its frames.
 interface Framer {
@@ -125,6 +129,9 @@ const pcmFramer = (send: (out: StreamOut) => void): Framer => ({
 const streamAddress = async (deps: SpeechLinkDeps, lang: string): Promise<{ readonly url: string | undefined; readonly opus: boolean }> => {
     const opus = await deps.opus();
     const asked: StreamAsk = { lang };
+    if (deps.dictates) {
+        asked.for = `message`;
+    }
     if (opus) {
         asked.codec = `opus`;
     }

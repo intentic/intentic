@@ -152,8 +152,14 @@ is a default, though, and a model chosen for the turn wins.
   sizing**, **Images**) and runs (**Fixes**, **Approvals queue**, **Extension update reviews**, **Loop iterations**).
   Extensions add theirs (`contributes.modelRoles`: **Pipeline fixes**, **Deployment fixes**, **Maintenance chores**,
   **Refactors**, **Documentation runs**, **Acceptance runs**). A helper with no models does not run. A run with none
-  opens on a connected provider. **Images** keeps only models that can draw (`make_image`). Records ▸ Usage shows **Cost
-  by job**.
+  opens on a connected provider. **Images** keeps only models that can draw (`make_image`): a signed-in provider that
+  draws, or an image model on a connection (OpenRouter, any OpenAI-compatible server), used only while the rung holds it
+  because each picture is paid for. Records ▸ Usage shows **Cost by job**.
+- **Speech** is no job. Dictation and spoken replies run on models of this sandbox, downloaded on first use and listed
+  (and deleted) under Sandbox ▸ Models ▸ **Local models** ▸ **Voice**. A connection's speech or transcription model, or
+  ElevenLabs, Cartesia or Deepgram with a stored key, is chosen in Agent ▸ Tools ▸ **Speech providers**. This sandbox
+  does it instead when that fails, or when the privacy shield would mask what is sent. The wake word never leaves it.
+  **Spoken replies** is the job that writes the short text to be spoken.
 - A **decision model** answers a question by picking one of the answers it is given, with how sure it is, and writes
   nothing, so no chat and no run can use one. Sandbox ▸ Models ▸ **Local models** offers the ones this machine has room
   for (d1 2B, d3 nano), downloaded and run on its processor beside a chat model. **New chat routing**, **Subagent

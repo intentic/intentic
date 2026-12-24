@@ -33,6 +33,7 @@ const fakeProcess = (heard: (spec: RecognizerSpec, samples: Float32Array) => str
             },
             loaded: (engine) => inMemory.has(engine),
             busy: () => false,
+            listening: () => false,
             close: () => inMemory.clear(),
         });
     return { asked, make };

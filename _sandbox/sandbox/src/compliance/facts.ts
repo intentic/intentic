@@ -85,8 +85,10 @@ export interface ComplianceFacts {
     readonly connectors: readonly ConnectorFact[];
     readonly webchats: readonly WebchatFact[];
     readonly browsers: number;
-    // The cloud voice provider replies are spoken by, when one is connected.
+    // The speech service replies are spoken by, when one is set, and the connections (`endpoint/<id>`) that speak them or
+    // write down what is dictated.
     readonly speechCloud: string | undefined;
+    readonly speechConnections: readonly { readonly use: "voice" | "dictation"; readonly provider: string }[];
     readonly platform: { readonly url: string; readonly state: AnnounceState["state"] };
     readonly ingress: { readonly by: "tunnel" | "loopback"; readonly ingressUrl: string; readonly publicUrl: string };
     readonly updateChecks: boolean;
@@ -251,7 +253,12 @@ export const gatherFacts = async (services: FactsServices): Promise<ComplianceFa
                 : [],
         ),
         browsers: capabilities.filter((capability) => capability.kind === "browser").length,
-        speechCloud: settings.voice.cloud?.provider,
+        // A connection speaks where both are set (@intentic/speech voice.ts speakerFor), so the service is asked nothing.
+        speechCloud: settings.voice.connection === undefined ? settings.voice.cloud?.provider : undefined,
+        speechConnections: [
+            ...(settings.voice.connection === undefined ? [] : [{ use: "voice" as const, provider: settings.voice.connection.provider }]),
+            ...(settings.voice.dictation === undefined ? [] : [{ use: "dictation" as const, provider: settings.voice.dictation.provider }]),
+        ],
         platform: { url: config.platform.url, state: services.announcer.status().state },
         ingress: {
             by: reachPosture({ url: config.ingress.url, grant: config.sandbox.grant, frontDoor: profileTraits(config).extraListeners }).by,

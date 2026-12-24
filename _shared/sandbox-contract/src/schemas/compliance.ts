@@ -26,6 +26,8 @@ export const DATA_FLOW_KINDS = [
     "webchat",
     "connector",
     "speech",
+    // Speech a person dictates, heard by a connection instead of on this machine.
+    "dictation",
     "web-search",
     "web-fetch",
     "browser",

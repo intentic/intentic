@@ -5,6 +5,7 @@ import { Button, SectionHeader } from "@intentic/ui";
 import { computed, inject } from "vue";
 import { RouterLink } from "vue-router";
 import { providerReady } from "../../../../models/providers/access";
+import { roleSources } from "../../../../models/providers/roleModel";
 import { modelsHref } from "../../../../lib/routes/modelsPath";
 import { IMAGE_ROLE, imageChoiceDetail, imageDrawer, imageWarning } from "./imageJob";
 import { JOB_STATE } from "./jobState";
@@ -43,7 +44,7 @@ const kind = computed(() => spec.value?.kind ?? `run`);
 // The Images job is served only by the models that draw, so each choice says what would draw there rather than its first
 // model (imageJob.ts), and a job placed where nothing draws says so above the choices.
 const isImage = computed(() => role === IMAGE_ROLE);
-const drawerOn = (pins: readonly ModelPin[]) => imageDrawer(pins, providerReady);
+const drawerOn = (pins: readonly ModelPin[]) => imageDrawer(pins, providerReady, roleSources.value);
 const onSetup = computed(() => !view.unassigned.includes(role));
 const ownDrawer = computed(() => (isImage.value ? drawerOn(view.setups.find((setup) => setup.roles.includes(role))?.pins ?? []) : undefined));
 const drawWarning = computed(() => (ownDrawer.value === undefined ? undefined : imageWarning(ownDrawer.value, onSetup.value)));
@@ -122,7 +123,7 @@ const choices = computed<readonly Choice[]>(() => [
             <span
                 >{{ drawWarning }}
                 <!-- Nothing connected draws: the way out is connecting one; a setup that only lacks one is fixed right here. -->
-                <RouterLink v-if="ownDrawer?.kind === `none`" :to="modelsHref()" class="text-link hover:underline">{{ t(`sandbox.agentModels.modelsLink`) }}</RouterLink></span
+                <RouterLink v-if="ownDrawer?.kind === `none` && !ownDrawer.offered" :to="modelsHref()" class="text-link hover:underline">{{ t(`sandbox.agentModels.modelsLink`) }}</RouterLink></span
             >
         </p>
 

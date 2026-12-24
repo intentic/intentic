@@ -5,6 +5,7 @@ import { UnusableAnswerError } from "../../engines/role-answer.js";
 import type { DecisionAnswers, DecisionRequest } from "../../engines/decision.js";
 import { localTolerantFetch } from "../../system/tls/local-tls.js";
 import { endpointHeaders, versionedBase } from "../endpoint-config.js";
+import { refusalOf } from "../server-refusal.js";
 
 // Asking a decision model: POST {base}/systemone, TypeSafe's API, which every server of these models this sandbox can
 // reach speaks: llama.cpp (tools/server/README.md, since 2026-10-02), Ollama from 0.35, LM Studio, Jev's own service and
@@ -21,24 +22,6 @@ const ChoiceSchema = z.object({
     confidence: z.number().optional(),
 });
 const ResponseSchema = z.object({ answers: z.record(z.string(), z.unknown()) });
-const ErrorSchema = z.object({ error: z.union([z.string(), z.object({ message: z.string() })]) });
-
-// Room for a server's own words in a refusal, never a page of HTML.
-const REASON_CHARS = 300;
-
-const refusalOf = (status: number, body: string): string => {
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(body);
-    } catch {
-        // allow(silent-catch): a refusal that is not JSON is quoted as it came.
-        parsed = undefined;
-    }
-    const said = ErrorSchema.safeParse(parsed);
-    const words = said.success ? (typeof said.data.error === "string" ? said.data.error : said.data.error.message) : body.trim();
-    return words === "" ? `the server answered ${status}` : words.slice(0, REASON_CHARS);
-};
-
 const answersOf = (request: DecisionRequest, body: unknown): DecisionAnswers => {
     const parsed = ResponseSchema.safeParse(body);
     if (!parsed.success) {

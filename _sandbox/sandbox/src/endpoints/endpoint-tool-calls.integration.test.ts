@@ -46,6 +46,7 @@ const chatServer = (behaviour: (model: string) => Behaviour) => {
 // The catalog below the tool-call layer, listing whatever `rows` holds now.
 const listing = (rows: { current: Model[] }): EndpointCatalog => ({
     models: async () => ({ models: rows.current, default: rows.current[0]?.id ?? "" }),
+    voices: async () => [],
     forget: async () => undefined,
 });
 

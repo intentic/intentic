@@ -4,7 +4,19 @@ import type { ModelState } from "../model-store.js";
 import type { VoiceModelStore } from "./voice-model-store.js";
 import type { VoiceProcess } from "./voice-process.js";
 import type { SynthAsk, SynthSpec } from "./voice-synth.js";
-import { createVoice, type SpeakEvents, type SpeakRequest, speakerFor, type SpokenReplyAsk, type SpokenWords, type VoiceDeps, VoiceUnprovisionedError } from "./voice.js";
+import {
+    createVoice,
+    type SpeakEvents,
+    type SpeakRequest,
+    speakerFor,
+    type SpeechEgress,
+    type SpokenReplyAsk,
+    type SpokenWords,
+    type VoiceConnection,
+    type VoiceDeps,
+    type VoiceSpend,
+    VoiceUnprovisionedError,
+} from "./voice.js";
 
 /* The voice facade over its seams: a fake voice process standing in for the models, a fake model store, a fake
    provider. What it pins is who speaks which language, what words a reply becomes, and that a provider failing part
@@ -35,6 +47,21 @@ describe("speakerFor", () => {
     });
 });
 
+describe("a model on a connection", () => {
+    const connection = { provider: "endpoint/openrouter", model: "hexgrad/kokoro-82m", voice: "" };
+    test("speaks every language, unless the owner picked a voice here for one", () => {
+        const settings = settingsOf({ connection, voices: { pl: "piper/pl_PL-darkman-medium" } });
+        expect(speakerFor(settings, "ka")).toEqual({ kind: "connected", connection });
+        expect(speakerFor(settings, "pl")).toMatchObject({ kind: "local", voice: { id: "piper/pl_PL-darkman-medium" } });
+        expect(speakerFor(settings, "pl", "connected/default")).toEqual({ kind: "connected", connection });
+    });
+    test("is asked before a speech service set beside it, and passed over once it is gone from the settings", () => {
+        const cloud = { provider: "elevenlabs" as const, secret: "EL", model: "", voice: "" };
+        expect(speakerFor(settingsOf({ connection, cloud }), "en")).toMatchObject({ kind: "connected" });
+        expect(speakerFor(settingsOf({ voices: { en: "connected/default" } }), "en")).toMatchObject({ kind: "local" });
+    });
+});
+
 // A process that "speaks" a tenth of a second per character, and records each sentence it was asked.
 const fakeProcess = () => {
     const said: { readonly spec: SynthSpec; readonly ask: SynthAsk }[] = [];
@@ -53,6 +80,7 @@ const fakeProcess = () => {
 const readyStore = (states: Partial<Record<string, ModelState>> = {}): VoiceModelStore => ({
     state: async (model) => states[model.id] ?? { state: "ready", dir: `/models/${model.id}` },
     ensure: async (model) => `/models/${model.id}`,
+    remove: async () => {},
 });
 
 const voiceWith = (overrides: Partial<VoiceDeps>) =>
@@ -183,6 +211,90 @@ describe("createVoice", () => {
         );
         expect(heard.notices[0]).toContain("MISSING");
         expect(said.map(({ ask }) => ask.text)).toEqual(["The tests pass now."]);
+    });
+
+    describe("on a connection", () => {
+        const connection = { provider: "endpoint/openrouter", model: "x-ai/grok-voice", voice: "" };
+        const bodies: Record<string, unknown>[] = [];
+        const held = (): VoiceConnection => ({
+            server: {
+                label: "openrouter",
+                base: "https://openrouter.ai/api/v1",
+                headers: {},
+                fetch: async (_url, init) => {
+                    bodies.push(JSON.parse(String(init.body)));
+                    return new Response(new Uint8Array(4_800), { headers: { "content-type": "audio/pcm", "x-generation-id": `gen-${bodies.length}` } });
+                },
+            },
+            listed: true,
+            voices: ["Ara", "Rex"],
+        });
+        beforeEach(() => {
+            bodies.length = 0;
+        });
+
+        test("the model speaks in its first published voice, and what it cost can be asked for", async () => {
+            const { said, process } = fakeProcess();
+            const spent: VoiceSpend[] = [];
+            const heard = await listen(
+                voiceWith({ process, settings: async () => settingsOf({ connection }), connection: async () => held(), spent: (spend) => void spent.push(spend) }),
+                { text: "The tests pass now.", as: "plain", conversationId: "c-1" },
+            );
+            expect(bodies).toEqual([{ model: "x-ai/grok-voice", input: "The tests pass now.", voice: "Ara", response_format: "pcm" }]);
+            expect(heard.spoken[0]?.voice).toBe("connected/default");
+            expect(heard.notices).toEqual([]);
+            expect(said).toEqual([]);
+            expect(spent).toEqual([
+                { provider: "endpoint/openrouter", model: "x-ai/grok-voice", conversationId: "c-1", durationMs: expect.any(Number), generations: ["gen-1"] },
+            ]);
+        });
+
+        test("text the privacy shield keeps here is spoken here, and nothing is sent", async () => {
+            const { said, process } = fakeProcess();
+            const asked: SpeechEgress[] = [];
+            const heard = await listen(
+                voiceWith({
+                    process,
+                    settings: async () => settingsOf({ connection }),
+                    connection: async () => held(),
+                    mayLeave: async (egress) => {
+                        asked.push(egress);
+                        return false;
+                    },
+                }),
+                { text: "I wrote to Anna Nowak.", as: "plain", conversationId: "c-1" },
+            );
+            expect(asked).toEqual([{ provider: "endpoint/openrouter", text: "I wrote to Anna Nowak.", conversationId: "c-1" }]);
+            expect(bodies).toEqual([]);
+            expect(said.map(({ ask }) => ask.text)).toEqual(["I wrote to Anna Nowak."]);
+            expect(heard.notices[0]).toContain("privacy shield");
+        });
+
+        test("a shield that can't answer keeps the text here too", async () => {
+            const { said, process } = fakeProcess();
+            await listen(
+                voiceWith({
+                    process,
+                    settings: async () => settingsOf({ connection }),
+                    connection: async () => held(),
+                    mayLeave: async () => {
+                        throw new Error("the policy could not be read");
+                    },
+                }),
+                { text: "The tests pass now.", as: "plain" },
+            );
+            expect(bodies).toEqual([]);
+            expect(said).toHaveLength(1);
+        });
+
+        test("a connection taken off the sandbox leaves its own voice speaking, and the settings page saying so", async () => {
+            const { said, process } = fakeProcess();
+            const voice = voiceWith({ process, settings: async () => settingsOf({ connection }), connection: async () => undefined });
+            const heard = await listen(voice, { text: "The tests pass now.", as: "plain" });
+            expect(heard.notices[0]).toContain("its connection is gone");
+            expect(said).toHaveLength(1);
+            expect((await voice.voices()).connection).toEqual({ provider: "endpoint/openrouter", model: "x-ai/grok-voice", label: "endpoint/openrouter", ready: false, voices: [] });
+        });
     });
 
     test("a preview speaks with the voice it names, whatever the text's language", async () => {

@@ -9,7 +9,7 @@ import PickerStatus from "../../../chat/accounts/PickerStatus.vue";
 import { usePickerAccounts } from "../../../chat/accounts/pickerAccounts";
 import type { TurnPick } from "../../../../models/conversations/run/turnDefaults";
 import { loopRowShown, offeredLoops } from "../../../../models/providers/offeredLoops";
-import { deciderEntries, type PickerEntry } from "../../../../models/conversations/accounts/modelPickerState";
+import { type JobKind, jobEntries, type PickerEntry } from "../../../../models/conversations/accounts/modelPickerState";
 import { runningHarness } from "../../../../models/providers/access";
 import { carryPinKnobs, defaultPinRunSettings, honoredPinKnobs, usePickerRunSettings } from "../../../../models/providers/pickerRunSettings";
 import { useChat } from "../../../../models/conversations/run/useChat";
@@ -27,7 +27,7 @@ const {
     accounts = false,
     taken = [],
     helperJobs = false,
-    decisions = false,
+    kinds = [],
 } = defineProps<{
     // Undefined while adding: nothing exists yet to configure until the entry's own row reopens this panel.
     pin?: ModelPin | undefined;
@@ -42,8 +42,8 @@ const {
     // Whether the list feeds one-shot helper jobs only (commit messages, titles): the one place a model that cannot run
     // a turn may be picked. A run job or a role is a turn.
     helperJobs?: boolean;
-    // Whether the list feeds a job that takes decisions: the one place a decision model may be picked.
-    decisions?: boolean;
+    // What the list's jobs take beside text: the one place a model that does only that may be picked.
+    kinds?: readonly JobKind[];
 }>();
 
 // What the list ticks is the job's own model, never the chat's: ticking the chat's model on a job that does not run it
@@ -55,8 +55,8 @@ const provider = computed<AgentProvider>(() => shown.value?.provider ?? chat.pro
 const model = computed(() => shown.value?.model ?? ``);
 const harness = computed<AgentHarness>(() => runningHarness(provider.value, pin?.harness ?? `native`));
 
-// A decision model is asked a question and answers it: no agent runs on it, so nothing about how one runs is its to set.
-const decides = computed(() => deciderEntries.value.some((entry) => entry.provider === provider.value && entry.value === model.value));
+// A model that decides or draws is asked once and answers: no agent runs on it, so nothing about how one runs is its to set.
+const askedOnce = computed(() => jobEntries.value.some((entry) => entry.provider === provider.value && entry.value === model.value));
 
 /* THE THREE CONTROLS FOR HOW THIS ENTRY IS RUN — effort, extended thinking, speed — are the shell picker's own (pickerRunSettings.ts). */
 const { hasContent: runSettingsOffered } = usePickerRunSettings(
@@ -67,12 +67,12 @@ const { hasContent: runSettingsOffered } = usePickerRunSettings(
     computed(() => pin?.effort),
 );
 
-const runSettingsShown = computed(() => !decides.value && runSettingsOffered.value);
+const runSettingsShown = computed(() => !askedOnce.value && runSettingsOffered.value);
 
 // The harness row: a choice where the daemon offers this provider several loops (offeredLoops, not a second list kept in
 // sync by hand), and either way what the loop can't do and what its vendor says, the honest half of a choice made for
 // runs nobody is watching.
-const loopShown = computed(() => !decides.value && loopRowShown(provider.value, offeredLoops(provider.value), harness.value));
+const loopShown = computed(() => !askedOnce.value && loopRowShown(provider.value, offeredLoops(provider.value), harness.value));
 
 // The account rows: only on an entry already in the list (adding has nothing to name an account on yet, as with the knobs),
 // and only where there is a choice to make. A routed provider's subscriptions, which nobody picks between, are no choice.
@@ -95,7 +95,7 @@ const configure = (patch: Partial<ModelPin>): void => {
 
 /* A pick answers and closes, like the composer; the controls below write through and stay open as entry settings. */
 const pick = (entry: PickerEntry): void => {
-    if (entry.decides === true) {
+    if (entry.only !== undefined) {
         emit(`pick`, { provider: entry.provider, model: entry.value });
         emit(`close`);
         return;
@@ -153,7 +153,7 @@ const unpickable = (entry: PickerEntry): boolean =>
         :latest="shown?.latest === true"
         :unpickable="unpickable"
         :helper-jobs="helperJobs"
-        :decisions="decisions"
+        :kinds="kinds"
         @pick="pick"
         @close="emit(`close`)"
     >

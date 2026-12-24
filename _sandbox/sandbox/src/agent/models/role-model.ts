@@ -1,6 +1,6 @@
 import { errorMessage } from "@intentic/base/errors";
 import { endpointProvider, isEndpointProvider } from "@intentic/sandbox-contract/models/agent-catalog";
-import { followLatest, followsLatest, jobPins, type ModelChoice, modelPinKey, type ModelSource, pinnedAccount, pinKinds, readyChain, rungKey, turnPins } from "@intentic/sandbox-contract/models/model-pins";
+import { followLatest, followsLatest, jobPins, type ModelChoice, modelPinKey, type ModelSource, pinnedAccount, pinDraws, pinKinds, readyChain, rungKey, turnPins } from "@intentic/sandbox-contract/models/model-pins";
 import type { AgentProvider, ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { ModelRole, PresetSetup } from "@intentic/sandbox-contract/models/model-roles";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
@@ -57,7 +57,7 @@ type Wanted = (provider: AgentProvider) => boolean;
 
 // Local-model endpoints as sources: ready simply by being installed, so there is no separate credential to check. One
 // with nothing published just never wins.
-const endpointSources = async (services: Services, wanted: Wanted): Promise<ModelSource[]> => {
+const endpointSources = async (services: Pick<Services, "capabilities" | "endpointModels">, wanted: Wanted): Promise<ModelSource[]> => {
     const endpoints = (await services.capabilities.list()).flatMap((capability) => {
         const config = endpointConfigOf(capability);
         return config === undefined || !wanted(endpointProvider(capability.id)) ? [] : [{ id: capability.id, config, installed: capability.kind === "localmodel" }];
@@ -122,6 +122,16 @@ export const textPins = async (services: Services, pins: readonly ModelPin[]): P
         return pins;
     }
     return turnPins(pins, await endpointSources(services, (provider) => served.some((pin) => pin.provider === provider)));
+};
+
+/** The entries of a list on a connection's model that a picture can be drawn on (contract pinDraws), read off the servers it names and no others. */
+export const connectedDrawing = async (services: Pick<Services, "capabilities" | "endpointModels">, pins: readonly ModelPin[]): Promise<readonly ModelPin[]> => {
+    const served = pins.filter((pin) => isEndpointProvider(pin.provider));
+    if (served.length === 0) {
+        return [];
+    }
+    const sources = await endpointSources(services, (provider) => served.some((pin) => pin.provider === provider));
+    return served.filter((pin) => sources.some((source) => source.provider === pin.provider) && pinDraws(sources, pin));
 };
 
 // Whether this role has any models to run on, read off its setup rather than the resolved chain, for a caller that must

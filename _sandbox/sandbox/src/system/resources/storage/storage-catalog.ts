@@ -111,9 +111,7 @@ const DAEMON_CACHES: readonly string[] = [
     "rendered/",
     "thumbnails/",
     "playable/",
-    // Speech and voice models the image does not bake, and the local models' digests (their weights are modelWeights).
-    "speech/",
-    "voices/",
+    // What a speech model from before 2026-10 left, and the local models' digests (every model's weights are modelWeights).
     "whisper/",
     "model-digests/",
     // Extensions' caches (extensionCacheDir), and the two that kept one here before it existed.
@@ -193,6 +191,9 @@ const PATH_RULES: readonly StoragePathRule[] = [
     { root: "workspace", prefix: folder(stateRelPath(".intentic/local/cache/")), category: "toolCaches", depth: 1 },
     ...DAEMON_CACHE_RULES,
     { root: "workspace", prefix: folder(stateRelPath(".intentic/local/cache/", "models")), category: "modelWeights", depth: 1 },
+    // Speech and voice models the image does not bake, a folder each (@intentic/speech model-store.ts).
+    { root: "workspace", prefix: folder(stateRelPath(".intentic/local/cache/", "speech")), category: "modelWeights", depth: 1 },
+    { root: "workspace", prefix: folder(stateRelPath(".intentic/local/cache/", "voices")), category: "modelWeights", depth: 1 },
     { root: "workspace", prefix: folder(stateRelPath(".intentic/local/.pnpm-store/")), category: "packageStores", depth: 0 },
     { root: "workspace", prefix: folder(stateRelPath(".intentic/local/tmp/")), category: "scratch", depth: 1 },
     { root: "workspace", prefix: folder(stateRelPath(".intentic/local/trash/")), category: "scratch", depth: 1 },

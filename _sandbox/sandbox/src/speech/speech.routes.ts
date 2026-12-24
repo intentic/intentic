@@ -3,7 +3,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { binaryFrame } from "@intentic/base/ws-tcp-pump";
 import { speechContract } from "@intentic/sandbox-contract/contracts/speech.contract";
 import { MAX_SPEECH_SAMPLES, SpeechClientMessageSchema, type SpeechServerMessage } from "@intentic/sandbox-contract/schemas/speech";
-import { implement } from "@orpc/server";
+import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import type { Services } from "../composition.js";
 import { redeemTicket } from "../auth/tokens/ws-tickets.js";
@@ -23,7 +23,9 @@ import { parseJsonOr } from "@intentic/base/json";
 //   silence; 501 means no runtime for this machine, 409 that the model is still on its way, unless `wait=1` asked to
 //   wait it out. Discord's calls and an older composer use it.
 // - `GET /speech/stream?lang=` is the composer's live wire (schemas/speech.ts): phrases stream in as they are spoken,
-//   running guesses and finals stream back, and the model's readiness with them.
+//   running guesses and finals stream back, and the model's readiness with them. `for=message` says what is said goes into
+//   a message, whose finished phrases may be heard on a connection the owner chose (endpoints/connected/dictation.ts); nothing else says it,
+//   so a wake listener's sound never leaves.
 // - `POST /speech/wake` is a device claiming a wake word it heard: the first of one person's devices to claim within a
 //   few seconds acts on it, the rest stand down.
 
@@ -54,12 +56,29 @@ export const createWakeClaims = (now: () => number = Date.now) => {
     };
 };
 
-export const createSpeechRoutes = (services: Pick<Services, "speech" | "voice">, wakeClaims = createWakeClaims()) => {
+export const createSpeechRoutes = (services: Pick<Services, "speech" | "voice" | "dictation">, wakeClaims = createWakeClaims()) => {
     const i = implement(speechContract).$context<OrpcContext>();
+    const listed = async () => ({ models: [...(await services.speech.models()), ...(await services.voice.models())] });
     return {
         status: i.status.handler(({ input }) => services.speech.status(input.lang)),
         prepare: i.prepare.handler(({ input }) => services.speech.prepare(input.query.lang, "guess")),
-        voices: i.voices.handler(() => services.voice.voices()),
+        voices: i.voices.handler(async () => ({ ...(await services.voice.voices()), ...(await services.dictation.view()) })),
+        models: i.models.handler(listed),
+        removeModel: i.removeModel.handler(async ({ input }) => {
+            // Each keeps its own store: what hears, and what speaks.
+            const heard = await services.speech.removeModel(input.model);
+            const refused = heard === "unknown" ? await services.voice.removeModel(input.model) : heard;
+            switch (refused) {
+                case "unknown":
+                    throw new ORPCError("NOT_FOUND", { message: `${input.model} is not a speech model this sandbox downloads` });
+                case "built-in":
+                    throw new ORPCError("CONFLICT", { message: "This model came with the sandbox, so there is no download to delete." });
+                case "in-use":
+                    throw new ORPCError("CONFLICT", { message: "This model is in use right now: try again once it has finished." });
+                case undefined:
+                    return await listed();
+            }
+        }),
         claimWake: i.claimWake.handler(({ input, context }) => ({
             granted: wakeClaims.claim(context.identity?.email.toLowerCase() ?? "", input.device, input.holdMs),
         })),
@@ -123,7 +142,7 @@ interface Phrase {
 }
 
 // What a stream's address asks: its language; `guesses=0`, finals alone (an editor's wake listener before it read them),
-// so no decode is spent on a running guess nobody reads; and `codec=opus`, asked only where the hello named it (voiceCodecs), under which each
+// so no decode is spent on a running guess nobody reads; `for=message`, dictation into a message; and `codec=opus`, asked only where the hello named it (voiceCodecs), under which each
 // binary frame is one 20 ms Opus packet for its phrase's own decoder rather than 16 kHz s16le.
 const streamAsks = (url: string) => {
     const asked = new URL(url).searchParams;
@@ -131,6 +150,7 @@ const streamAsks = (url: string) => {
     return {
         locale: asked.get("lang") ?? undefined,
         guesses: asked.get("guesses") !== "0",
+        dictates: asked.get("for") === "message",
         samplesOf: (): Phrase["samplesOf"] => (opus ? opusDecoder(SPEECH_SAMPLE_RATE) : pcm16Samples),
     };
 };
@@ -225,11 +245,16 @@ interface Socket {
     close(code?: number, reason?: string): void;
 }
 
-export type SpeechStreamDeps = Pick<Services, "speech" | "auth" | "wsTickets" | "logger" | "perf">;
+export type SpeechStreamDeps = Pick<Services, "speech" | "dictation" | "auth" | "wsTickets" | "logger" | "perf">;
+
+// A finished phrase's words: a connection's where it goes into a message and the owner chose one, else this machine's.
+const wordsOf = async ({ speech, dictation, perf }: SpeechStreamDeps, samples: Float32Array, locale: string | undefined, dictates: boolean): Promise<string> =>
+    (dictates ? await dictation.hear(samples, locale) : undefined) ??
+    (await perf.track("speech.hear", { samples: samples.length }, () => speech.hear(samples, locale)));
 
 export const createSpeechStreamRoute = (services: SpeechStreamDeps) =>
     upgradeWebSocket((c) => {
-        const { locale, guesses, samplesOf } = streamAsks(c.req.url);
+        const { locale, guesses, dictates, samplesOf } = streamAsks(c.req.url);
         const speech: Speech = services.speech;
         let closed = false;
         let phrase: Phrase | undefined;
@@ -255,7 +280,7 @@ export const createSpeechStreamRoute = (services: SpeechStreamDeps) =>
             const receivedAt = Date.now();
             finals = finals.then(async () => {
                 try {
-                    const text = await services.perf.track("speech.hear", { samples: samples.length }, () => speech.hear(samples, locale));
+                    const text = await wordsOf(services, samples, locale, dictates);
                     send(ws, { type: "final", id: ended.id, text, decodeMs: Date.now() - receivedAt });
                 } catch (error) {
                     services.logger.warn({ err: error }, "speech stream could not hear a phrase");

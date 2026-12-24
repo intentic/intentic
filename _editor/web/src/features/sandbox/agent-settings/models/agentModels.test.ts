@@ -103,7 +103,7 @@ let opened:
           readonly knobs?: boolean;
           readonly taken?: unknown;
           readonly helperJobs?: boolean;
-          readonly decisions?: boolean;
+          readonly kinds?: unknown;
       }
     | undefined;
 let answer: { pick: (pin: unknown) => void; configure: (pin: unknown) => void } | undefined;
@@ -111,7 +111,7 @@ jest.doMock(`./ModelPinPicker.vue`, () => ({
     // `__esModule` so the SFC interop reads `.default` the way it would off the real component.
     __esModule: true,
     default: defineComponent({
-        props: { open: Boolean, anchor: Object, header: String, pin: Object, current: Object, knobs: Boolean, taken: Array, helperJobs: Boolean, decisions: Boolean },
+        props: { open: Boolean, anchor: Object, header: String, pin: Object, current: Object, knobs: Boolean, taken: Array, helperJobs: Boolean, kinds: Array },
         emits: [`update:open`, `pick`, `configure`],
         setup(props, { emit }) {
             opened = props;
@@ -499,7 +499,7 @@ test("a job that takes decisions names the installed decision model it asks firs
     // Only a setup that feeds such a job is offered one to pin.
     button(card(host, setupHolding(`subagent-sizing`)), `Add a model to ${setupHolding(`subagent-sizing`)}`).click();
     await flush();
-    expect(opened?.decisions).toBe(true);
+    expect(opened?.kinds).toEqual([`decisions`]);
 });
 
 test("a job placed while the page is open changes what its setup may be given", async () => {
@@ -507,12 +507,12 @@ test("a job placed while the page is open changes what its setup may be given", 
     const host = await mountPage();
     button(card(host, `Low`), `Add a model to Low`).click();
     await flush();
-    expect([opened?.helperJobs, opened?.decisions]).toEqual([true, false]);
+    expect([opened?.helperJobs, opened?.kinds]).toEqual([true, []]);
 
     // Loop verdicts takes a decision model; a session is a whole turn, which a helper-only model cannot run.
     settings.value = { ...settings.value, roleSetups: { [COMMIT]: `low`, "loop-verdict": `low`, "loop-iteration": `low` } };
     await flush();
-    expect([opened?.helperJobs, opened?.decisions]).toEqual([false, true]);
+    expect([opened?.helperJobs, opened?.kinds]).toEqual([false, [`decisions`]]);
 });
 
 test("a second press on the trigger that opened the picker closes it", async () => {

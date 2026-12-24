@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { procedure } from "../protocol/route-meta.js";
-import { SpeechStatusSchema, SpeechWakeClaimSchema, SpeechWakeGrantSchema } from "../schemas/speech.js";
+import { SpeechModelsViewSchema, SpeechStatusSchema, SpeechWakeClaimSchema, SpeechWakeGrantSchema } from "../schemas/speech.js";
 import { VoicesViewSchema } from "../schemas/voice.js";
 
 // Dictation's model and the voices a sandbox speaks with. What is heard and said is audio, and stays on raw routes:
@@ -43,6 +43,25 @@ export const speechContract = {
         })
         .meta({ guest: true })
         .output(VoicesViewSchema),
+    models: procedure
+        .route({
+            method: "GET",
+            path: "/speech/models",
+            summary: "The speech models this sandbox runs itself",
+            description: "What hears and what speaks on this machine: each model with its languages, its size and whether it is on disk. Asking fetches nothing.",
+        })
+        .output(SpeechModelsViewSchema),
+    // The way back from a download, like a local model's: the next phrase or reply that needs it fetches it again.
+    removeModel: procedure
+        .route({
+            method: "POST",
+            path: "/speech/models/remove",
+            summary: "Delete a speech model's download",
+            description:
+                "Deletes one downloaded speech model from the workspace cache, stopping a download still running. Refused while it is hearing or speaking, and for a model that came with the image. It is downloaded again the next time it is needed. Answers with the list as it now stands.",
+        })
+        .input(z.object({ model: z.string().min(1) }))
+        .output(SpeechModelsViewSchema),
     // What a claimed wake opens is a turn, so the collaborator's.
     claimWake: procedure
         .route({

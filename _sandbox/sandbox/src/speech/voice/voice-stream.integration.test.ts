@@ -38,6 +38,8 @@ const fakeVoice = (): FakeVoice => {
                 yield { samples: new Float32Array(sentence.length).fill(0.5), sampleRate: 24_000 };
             }
         },
+        models: async () => [],
+        removeModel: async () => "unknown",
         close: () => {},
     };
     return { voice, asked };

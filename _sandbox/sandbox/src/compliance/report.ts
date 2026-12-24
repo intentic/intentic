@@ -55,7 +55,8 @@ const KEY_OPERATORS = new Map<string, Operator>([
     ["moonshot", { operator: "Moonshot AI", region: "CN", thirdCountry: true }],
 ]);
 
-// Cloud voices (@intentic/speech voice/cloud-voices.ts). Speech recognition is always local, so it has no row.
+// The speech services with an adapter of their own (@intentic/speech voice/cloud-voices.ts); a connection's operator is
+// its endpoint's.
 const SPEECH_DESTINATIONS = new Map<string, Destination>([
     ["elevenlabs", { hosts: ["api.elevenlabs.io"], operator: "ElevenLabs", region: "US", thirdCountry: true }],
     ["cartesia", { hosts: ["api.cartesia.ai"], operator: "Cartesia", region: "US", thirdCountry: true }],
@@ -97,6 +98,25 @@ const modelShield = (facts: ComplianceFacts, provider: { readonly id: string; re
     return provider.shieldable ? "masked" : "blocked";
 };
 
+// Who an endpoint's bytes reach: this machine, a vendor known by its host, or an operator the office has to name.
+const endpointPlace = (endpoint: ComplianceFacts["endpoints"][number], local: boolean) => {
+    const host = hostOf(endpoint.baseUrl);
+    const hosts = host === undefined ? [] : [host];
+    if (local || endpoint.kind === "localmodel" || (host !== undefined && LOCAL_HOSTS.has(host))) {
+        return { here: true, hosts, region: "this machine", thirdCountry: false };
+    }
+    const known = KEY_PROVIDERS.find((entry) => hostOf(entry.baseUrl) === host);
+    const operator = known === undefined ? undefined : KEY_OPERATORS.get(known.id);
+    return {
+        here: false,
+        hosts,
+        operator: operator?.operator,
+        region: operator?.region,
+        thirdCountry: operator?.thirdCountry,
+        question: operator === undefined ? "endpoint-operator" : undefined,
+    };
+};
+
 const modelFlows = (facts: ComplianceFacts): DataFlow[] =>
     facts.providers
         .filter((provider) => provider.connected)
@@ -117,23 +137,70 @@ const modelFlows = (facts: ComplianceFacts): DataFlow[] =>
                     thirdCountry: destination?.thirdCountry ?? true,
                 };
             }
-            const host = hostOf(endpoint.baseUrl);
-            if (provider.local || endpoint.kind === "localmodel" || (host !== undefined && LOCAL_HOSTS.has(host))) {
-                return { ...base, id: `local-model:${endpoint.id}`, kind: "local-model", hosts: host === undefined ? [] : [host], region: "this machine", thirdCountry: false };
-            }
-            const known = KEY_PROVIDERS.find((entry) => hostOf(entry.baseUrl) === host);
-            const operator = known === undefined ? undefined : KEY_OPERATORS.get(known.id);
-            return {
-                ...base,
-                id: `model-endpoint:${endpoint.id}`,
-                kind: "model-endpoint",
-                hosts: host === undefined ? [] : [host],
-                operator: operator?.operator,
-                region: operator?.region,
-                thirdCountry: operator?.thirdCountry,
-                question: operator === undefined ? "endpoint-operator" : undefined,
-            };
+            const { here, ...place } = endpointPlace(endpoint, provider.local);
+            return { ...base, ...place, id: `${here ? "local-model" : "model-endpoint"}:${endpoint.id}`, kind: here ? "local-model" : "model-endpoint" };
         });
+
+// What the shield does on a path that carries sound or words to be said. Neither can hold a token, so where it masks a
+// model's words it keeps these on this machine instead: a text it found personal data in, and any sound, which it can't
+// read (endpoints/connected/connected-speech.ts). While it only watches it says nothing of sound.
+const speechShield = (facts: ComplianceFacts, id: string, use: "voice" | "dictation"): ShieldCover => {
+    const cover = modelShield(facts, { id, local: false, shieldable: false });
+    return cover === "watched" && use === "dictation" ? "none" : cover;
+};
+
+// The speech service the owner chose, where one speaks for the sandbox.
+const speechServiceFlows = (facts: ComplianceFacts): DataFlow[] => {
+    const { speechCloud } = facts;
+    if (speechCloud === undefined) {
+        return [];
+    }
+    const destination = SPEECH_DESTINATIONS.get(speechCloud);
+    return [
+        {
+            id: `speech:${speechCloud}`,
+            group: "speech",
+            kind: "speech",
+            name: speechCloud,
+            hosts: [...(destination?.hosts ?? [])],
+            operator: destination?.operator,
+            region: destination?.region,
+            thirdCountry: destination?.thirdCountry ?? true,
+            active: true,
+            personalData: "yes",
+            shield: speechShield(facts, speechCloud, "voice"),
+            switch: "voice.cloud",
+        },
+    ];
+};
+
+// The connections that speak replies or write down what is dictated, a path each beside the one their chats take, since
+// sound is a kind of its own to an office. One this machine serves sends nothing anywhere.
+const speechFlows = (facts: ComplianceFacts): DataFlow[] =>
+    facts.speechConnections.flatMap(({ use, provider: id }): DataFlow[] => {
+        const provider = facts.providers.find((entry) => entry.id === id);
+        const endpoint = facts.endpoints.find((entry) => `endpoint/${entry.id}` === id);
+        if (provider === undefined || endpoint === undefined) {
+            return [];
+        }
+        const { here, ...place } = endpointPlace(endpoint, provider.local);
+        const shield = speechShield(facts, id, use);
+        return here
+            ? []
+            : [
+                  {
+                      ...place,
+                      id: `speech:${use}:${endpoint.id}`,
+                      group: "speech",
+                      kind: use === "voice" ? "speech" : "dictation",
+                      name: provider.label,
+                      active: use === "voice" || shield !== "blocked",
+                      personalData: "yes",
+                      shield,
+                      switch: use === "voice" ? "voice.connection" : "voice.dictation",
+                  },
+              ];
+    });
 
 // How the page words each kind of path a card declares (its `processors` in its extension's manifest): the group it is
 // drawn in, whether people's own words ride it, what opens or closes it, and what the office answers when the card names
@@ -218,7 +285,6 @@ export const flowsOf = (facts: ComplianceFacts): DataFlow[] => {
     const anyModel = facts.providers.some((provider) => provider.connected);
     const enabledChats = facts.webchats.filter((chat) => chat.enabled);
     const localModels = facts.endpoints.filter((entry) => entry.kind === "localmodel");
-    const speech = facts.speechCloud === undefined ? undefined : SPEECH_DESTINATIONS.get(facts.speechCloud);
     const pushShield: ShieldCover = facts.privacy.mode === "on" ? "masked" : "none";
     const webPersonal: PersonalDataReach = "possible";
     return [
@@ -239,24 +305,8 @@ export const flowsOf = (facts: ComplianceFacts): DataFlow[] => {
             shield: "none",
             switch: "guardrails: outside.strangers",
         },
-        ...(facts.speechCloud === undefined
-            ? []
-            : [
-                  {
-                      id: `speech:${facts.speechCloud}`,
-                      group: "speech" as const,
-                      kind: "speech" as const,
-                      name: facts.speechCloud,
-                      hosts: [...(speech?.hosts ?? [])],
-                      operator: speech?.operator,
-                      region: speech?.region,
-                      thirdCountry: speech?.thirdCountry ?? true,
-                      active: true,
-                      personalData: "yes" as const,
-                      shield: "none" as const,
-                      switch: "voice.cloud",
-                  },
-              ]),
+        ...speechServiceFlows(facts),
+        ...speechFlows(facts),
         // Search runs as the model provider's own tool, so the query rides the provider's traffic, unmasked.
         { id: "web-search", group: "web", kind: "web-search", name: "web search", hosts: [], active: anyModel, personalData: webPersonal, shield: "none" },
         { id: "web-fetch", group: "web", kind: "web-fetch", name: "web pages", hosts: [], active: anyModel, personalData: webPersonal, shield: "none", switch: "actionRules" },

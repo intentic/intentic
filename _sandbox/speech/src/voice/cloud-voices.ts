@@ -1,3 +1,4 @@
+import { chunksOf } from "@intentic/base/web-stream";
 import type { CloudVoiceProvider } from "@intentic/sandbox-contract/schemas/voice";
 
 // The speech providers an owner can connect with a key of their own, each asked over plain HTTPS for raw 16-bit PCM so
@@ -63,7 +64,7 @@ const concat = (first: Uint8Array, second: Uint8Array): Uint8Array => {
 };
 
 // A refusal in the owner's terms: a key that does not open, credits that ran out, or the provider's own words.
-const refusal = async (label: string, response: Response): Promise<CloudVoiceError> => {
+export const providerRefusal = async (label: string, response: Response): Promise<CloudVoiceError> => {
     // allow(silent-catch): the provider's own words are a courtesy on top of its status, which is said either way
     const said = (await response.text().catch(() => "")).replaceAll(/\s+/gu, " ").trim().slice(0, 200);
     if (response.status === 401 || response.status === 403) {
@@ -75,25 +76,9 @@ const refusal = async (label: string, response: Response): Promise<CloudVoiceErr
     return new CloudVoiceError(`${label} answered ${response.status}${said === "" ? "" : `: ${said}`}`);
 };
 
-// A response body's chunks through its reader, which every runtime's ReadableStream has.
-async function* chunksOf(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
-    const reader = stream.getReader();
-    try {
-        for (;;) {
-            const { done, value } = await reader.read();
-            if (done) {
-                return;
-            }
-            yield value;
-        }
-    } finally {
-        reader.releaseLock();
-    }
-}
-
 const streamed = async function* (label: string, response: Response): AsyncGenerator<VoiceChunk> {
     if (!response.ok || response.body === null) {
-        throw await refusal(label, response);
+        throw await providerRefusal(label, response);
     }
     yield* pcmChunks(chunksOf(response.body), RATE);
 };

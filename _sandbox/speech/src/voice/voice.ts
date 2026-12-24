@@ -2,7 +2,7 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import {
-    type CloudVoiceProvider,
+    CONNECTED_VOICE,
     isCloudVoiceEngine,
     type SpeakAs,
     type VoiceId,
@@ -12,20 +12,25 @@ import {
     type VoicesView,
     type VoiceStatus,
 } from "@intentic/sandbox-contract/schemas/voice";
+import type { SpeechModelInfo } from "@intentic/sandbox-contract/schemas/speech";
+import { type ListedModel, modelInfos, type ModelRemovalRefusal, removeListed } from "../held-models.js";
 import { runtimePresent } from "../transcribe.js";
-import { CLOUD_CHUNK_CHARS, CLOUD_VOICES, type CloudVoiceAdapter, CloudVoiceError, type HttpFetch, type VoiceChunk } from "./cloud-voices.js";
+import { type AwaySpeaker, type AwayVoiceDeps, connectionView, type Handover, speakAway } from "./away-voice.js";
+import { CLOUD_VOICES, type VoiceChunk } from "./cloud-voices.js";
 import { guessLanguage } from "./voice-language.js";
 import { createVoiceModelStore, type VoiceModelStore } from "./voice-model-store.js";
-import { LOCAL_DEFAULTS, LOCAL_VOICES, type LocalVoice, localDefault, localVoice, voiceInfo } from "./voice-models.js";
+import { LOCAL_DEFAULTS, LOCAL_VOICES, type LocalVoice, type LocalVoiceModel, localDefault, localVoice, voiceInfo } from "./voice-models.js";
 import { createVoiceProcess, type VoiceProcess } from "./voice-process.js";
 import { sentencesOf, speakableMarkdown, spokenFallback } from "./voice-text.js";
 
 // The sandbox's voice: text in, audio out, a sentence at a time. Which voice speaks is decided per utterance from the
-// text's own language and the owner's settings (schemas/voice.ts): a voice they picked for that language, else their
-// connected provider where it speaks the language, else this sandbox's default for it (Kokoro for the eight languages it
-// speaks, Piper for the rest). A provider that fails mid-reply hands the rest of it to the local voice and says so,
-// rather than leaving the listener in silence. Serves the editor's player (voice.routes.ts) and Discord's calls.
+// text's own language and the owner's settings (schemas/voice.ts): a voice they picked for that language, else a model on
+// one of their connections or their speech service where it speaks the language, else this sandbox's default for it
+// (Kokoro for the eight languages it speaks, Piper for the rest). A provider that fails mid-reply hands the rest of it to
+// the local voice and says so, rather than leaving the listener in silence; so does a text the privacy shield keeps here.
+// Serves the editor's player (voice.routes.ts) and Discord's calls.
 
+export type { SpeechEgress, VoiceConnection, VoiceSpend } from "./away-voice.js";
 export type { VoiceChunk } from "./cloud-voices.js";
 
 export interface SpeakRequest {
@@ -68,21 +73,23 @@ export interface Voice {
     readonly voices: () => Promise<VoicesView>;
     /** The text's audio, a sentence at a time, until it is said or `signal` aborts. */
     readonly speak: (request: SpeakRequest, signal: AbortSignal, events?: SpeakEvents) => AsyncGenerator<VoiceChunk>;
+    /** The voice models on this machine, for the page that lists what a sandbox runs. */
+    readonly models: () => Promise<readonly SpeechModelInfo[]>;
+    /** Gives back one's download, or says why not. */
+    readonly removeModel: (id: string) => Promise<ModelRemovalRefusal | undefined>;
     readonly close: () => void;
 }
 
-export interface VoiceDeps {
+export interface VoiceDeps extends AwayVoiceDeps {
     // The workspace's download cache; models land in a directory of their own under it.
     readonly cacheDir: string;
-    readonly log: (message: string) => void;
     // Read on every utterance, so a change in the settings is heard on the next one.
     readonly settings: () => Promise<VoiceSettings>;
-    // A stored secret's value by name, for a provider's key.
-    readonly secret: (name: string) => Promise<string | undefined>;
     // The `spoken-reply` job; undefined (or answering undefined) when no model is set for it.
     readonly spokenReply?: (ask: SpokenReplyAsk) => Promise<string | undefined>;
+    // Told as a voice's download moves, ends or is removed, for whoever lists them.
+    readonly modelsMoved?: () => void;
     // Injectable for tests.
-    readonly fetch?: HttpFetch;
     readonly process?: VoiceProcess;
     readonly store?: VoiceModelStore;
     readonly provisioned?: () => boolean;
@@ -100,40 +107,50 @@ export class VoiceUnprovisionedError extends Error {
 const THREADS = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
 
 // Who speaks one utterance.
-type Speaker =
-    | { readonly kind: "local"; readonly voice: LocalVoice }
-    | {
-          readonly kind: "cloud";
-          readonly provider: CloudVoiceProvider;
-          readonly adapter: CloudVoiceAdapter;
-          readonly voice: string;
-          readonly model: string;
-          readonly secret: string;
-      };
+type Speaker = { readonly kind: "local"; readonly voice: LocalVoice } | AwaySpeaker;
 
-const speakerId = (speaker: Speaker): VoiceId =>
-    speaker.kind === "local" ? speaker.voice.id : `${speaker.provider}/${speaker.voice === "" ? "default" : speaker.voice}`;
+const speakerId = (speaker: Speaker): VoiceId => {
+    switch (speaker.kind) {
+        case "local":
+            return speaker.voice.id;
+        case "connected":
+            return CONNECTED_VOICE;
+        case "cloud":
+            return `${speaker.provider}/${speaker.voice === "" ? "default" : speaker.voice}`;
+    }
+};
 
-// The settings' answer for one language: the owner's pick for it, their provider where it speaks it, this sandbox's
-// default otherwise. A pick naming a provider that is no longer connected, or a local voice no longer pinned, is
-// passed over rather than failing the utterance.
+// The voice a pick names, where it can still speak: undefined for a connection or a service since taken away, and for a
+// local voice no longer pinned, which are passed over rather than failing the utterance.
+const pickedSpeaker = ({ cloud, connection }: VoiceSettings, chosen: VoiceId): Speaker | undefined => {
+    const engine = voiceEngineOf(chosen);
+    if (engine === "connected") {
+        return connection === undefined ? undefined : { kind: "connected", connection };
+    }
+    if (!isCloudVoiceEngine(engine)) {
+        const voice = localVoice(chosen);
+        return voice === undefined ? undefined : { kind: "local", voice };
+    }
+    if (cloud?.provider !== engine) {
+        return undefined;
+    }
+    // `<provider>/default` is the provider's own default for the language, as the settings page offers it.
+    const name = voiceNameOf(chosen);
+    return { kind: "cloud", provider: engine, adapter: CLOUD_VOICES[engine], voice: name === "default" ? "" : name, model: cloud.model, secret: cloud.secret };
+};
+
+// The settings' answer for one language: the owner's pick for it, a model on their connection, their speech service where
+// it speaks the language, this sandbox's default otherwise. A connection is taken to speak every language: few of its
+// models say which they do, and one that can't is replaced for a language by picking a voice for it.
 export const speakerFor = (settings: VoiceSettings, language: string, explicit?: VoiceId): Speaker => {
-    const cloud = settings.cloud;
+    const { cloud, connection } = settings;
     const chosen = explicit ?? settings.voices[language];
-    if (chosen !== undefined) {
-        const engine = voiceEngineOf(chosen);
-        if (isCloudVoiceEngine(engine)) {
-            if (cloud?.provider === engine) {
-                // `<provider>/default` is the provider's own default for the language, as the settings page offers it.
-                const name = voiceNameOf(chosen);
-                return { kind: "cloud", provider: engine, adapter: CLOUD_VOICES[engine], voice: name === "default" ? "" : name, model: cloud.model, secret: cloud.secret };
-            }
-        } else {
-            const local = localVoice(chosen);
-            if (local !== undefined) {
-                return { kind: "local", voice: local };
-            }
-        }
+    const picked = chosen === undefined ? undefined : pickedSpeaker(settings, chosen);
+    if (picked !== undefined) {
+        return picked;
+    }
+    if (connection !== undefined) {
+        return { kind: "connected", connection };
     }
     if (cloud !== undefined && CLOUD_VOICES[cloud.provider].languages.includes(language)) {
         return { kind: "cloud", provider: cloud.provider, adapter: CLOUD_VOICES[cloud.provider], voice: cloud.voice, model: cloud.model, secret: cloud.secret };
@@ -141,22 +158,19 @@ export const speakerFor = (settings: VoiceSettings, language: string, explicit?:
     return { kind: "local", voice: localDefault(language) };
 };
 
-// Sentences grouped up to a provider request's size, in order.
-const groupsOf = (sentences: readonly string[], limit: number): string[][] => {
-    const groups: string[][] = [];
-    let size = 0;
-    for (const sentence of sentences) {
-        const last = groups.at(-1);
-        if (last !== undefined && size + sentence.length <= limit) {
-            last.push(sentence);
-            size += sentence.length + 1;
-        } else {
-            groups.push([sentence]);
-            size = sentence.length;
-        }
-    }
-    return groups;
-};
+// One row per model: Kokoro's 54 voices live in one, and each Piper voice in one of its own.
+const LISTED: readonly ListedModel<LocalVoiceModel>[] = [...new Map(LOCAL_VOICES.map((voice) => [voice.model.id, voice])).values()].map((voice) =>
+    voice.model.kind === "kokoro"
+        ? {
+              model: voice.model,
+              bytes: voice.model.bytes,
+              use: "voice",
+              name: "Kokoro",
+              languages: [...new Set(LOCAL_VOICES.filter(({ model }) => model.id === voice.model.id).map(({ language }) => language))],
+              always: true,
+          }
+        : { model: voice.model, bytes: voice.model.bytes, use: "voice", name: voice.label, languages: [voice.language] },
+);
 
 export const createVoice = (deps: VoiceDeps): Voice => {
     const { log } = deps;
@@ -171,10 +185,13 @@ export const createVoice = (deps: VoiceDeps): Voice => {
                 for (const listener of progress) {
                     listener(model);
                 }
+                deps.modelsMoved?.();
             },
         });
     const voiceProcess = deps.process ?? createVoiceProcess({ log });
-    const fetchHttp: HttpFetch = deps.fetch ?? ((url, init) => fetch(url, init));
+
+    // How many utterances each model is speaking right now, between their sentences included.
+    const speaking = new Map<string, number>();
 
     let present: boolean | undefined;
     const isProvisioned = (): boolean => (present ??= deps.provisioned === undefined ? runtimePresent(log) : deps.provisioned());
@@ -232,35 +249,22 @@ export const createVoice = (deps: VoiceDeps): Voice => {
         }
         const dir = await modelDir(voice, events);
         const spec = { kind: voice.model.kind, model: voice.model.id, dir, threads: THREADS };
-        for (const sentence of sentences) {
-            if (signal.aborted) {
-                return;
+        speaking.set(voice.model.id, (speaking.get(voice.model.id) ?? 0) + 1);
+        try {
+            for (const sentence of sentences) {
+                if (signal.aborted) {
+                    return;
+                }
+                const line = { text: sentence, sid: voice.sid, speed };
+                yield await voiceProcess.say(spec, voice.kokoroLang === undefined ? line : { ...line, lang: voice.kokoroLang });
             }
-            const line = { text: sentence, sid: voice.sid, speed };
-            yield await voiceProcess.say(spec, voice.kokoroLang === undefined ? line : { ...line, lang: voice.kokoroLang });
-        }
-    }
-
-    // A provider's audio, a request per group of sentences; `done` counts the sentences fully spoken, so a failure part
-    // way through hands only the rest to the local voice.
-    async function* speakCloud(
-        speaker: Extract<Speaker, { kind: "cloud" }>,
-        sentences: readonly string[],
-        language: string,
-        speed: number,
-        signal: AbortSignal,
-        done: { count: number },
-    ): AsyncGenerator<VoiceChunk> {
-        const key = await deps.secret(speaker.secret);
-        if (key === undefined || key === "") {
-            throw new CloudVoiceError(`the secret ${speaker.secret} holding the ${speaker.adapter.label} key is not stored`);
-        }
-        for (const group of groupsOf(sentences, CLOUD_CHUNK_CHARS)) {
-            if (signal.aborted) {
-                return;
+        } finally {
+            const left = (speaking.get(voice.model.id) ?? 1) - 1;
+            if (left === 0) {
+                speaking.delete(voice.model.id);
+            } else {
+                speaking.set(voice.model.id, left);
             }
-            yield* speaker.adapter.speak({ text: group.join(" "), language, voice: speaker.voice, model: speaker.model, speed, key, signal }, fetchHttp);
-            done.count += group.length;
         }
     }
 
@@ -279,6 +283,7 @@ export const createVoice = (deps: VoiceDeps): Voice => {
                 voices: LOCAL_VOICES.map((voice) => voiceInfo(voice, installed.get(voice.model.id))),
                 defaults: { ...LOCAL_DEFAULTS },
                 provisioned: isProvisioned(),
+                ...(await connectionView(deps, settings.connection)),
             };
             return cloud === undefined
                 ? listing
@@ -294,24 +299,27 @@ export const createVoice = (deps: VoiceDeps): Voice => {
             let speaker = speakerFor(settings, words.language, request.voice);
             events.spoken?.({ text: words.text, lang: words.language, voice: speakerId(speaker) });
             let sentences = sentencesOf(words.text);
-            if (speaker.kind === "cloud") {
+            if (speaker.kind !== "local") {
                 events.status?.({ voice: speakerId(speaker), model: "cloud" });
-                const done = { count: 0 };
-                try {
-                    yield* speakCloud(speaker, sentences, words.language, settings.speed, signal, done);
+                const handover: Handover = { spoken: 0 };
+                yield* speakAway(deps, speaker, sentences, { language: words.language, speed: settings.speed, conversationId: request.conversationId }, signal, handover);
+                if (handover.why === undefined) {
                     return;
-                } catch (error) {
-                    if (signal.aborted) {
-                        return;
-                    }
-                    const message = errorMessage(error);
-                    log(`${speaker.adapter.label} could not speak, this sandbox's voice takes over: ${message}`);
-                    events.notice?.(`${speaker.adapter.label} could not speak (${message}), so this sandbox's own voice is speaking instead.`);
-                    sentences = sentences.slice(done.count);
-                    speaker = { kind: "local", voice: localDefault(words.language) };
                 }
+                events.notice?.(handover.why);
+                sentences = sentences.slice(handover.spoken);
+                speaker = { kind: "local", voice: localDefault(words.language) };
             }
             yield* speakLocal(speaker.voice, sentences, settings.speed, signal, events);
+        },
+        models: async () => (isProvisioned() ? modelInfos(store, LISTED) : []),
+        removeModel: async (id) => {
+            const refused = await removeListed(store, LISTED, id, (model) => speaking.has(model.id));
+            if (refused === undefined && voiceProcess.loaded(id) && speaking.size === 0) {
+                // Its memory comes back only with the process; the next sentence starts one again.
+                voiceProcess.close();
+            }
+            return refused;
         },
         close: () => voiceProcess.close(),
     };

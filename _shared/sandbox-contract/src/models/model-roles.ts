@@ -132,12 +132,13 @@ export const CORE_MODEL_ROLES = [
         accepts: DECIDES,
     },
     {
-        // What draws when an agent calls the `images` tool (the daemon's agent/run/images/): only a model that makes pictures
-        // with a tool of its own (provider-traits.ts `draws`) serves it, so the setup's other models are stepped over, and a
-        // setup naming none that draws falls back to the first connected provider that does, on its default model.
+        // What draws when an agent calls the `images` tool (the daemon's agent/run/images/): a model that makes pictures with a
+        // tool of its own (provider-traits.ts `draws`), or an image model on a connection (model-pins.ts `pinDraws`). The setup's
+        // other models are stepped over, and a setup naming none that draws falls back to the first connected provider whose
+        // own loop does, on its default model.
         id: "image",
         label: "Images",
-        blurb: "The model that draws a picture when an agent asks for one; only models that can make images serve it, which today is GPT through Codex.",
+        blurb: "The model that draws a picture when an agent asks for one: GPT through Codex, or an image model from OpenRouter or another connection.",
         kind: "helper",
         icon: "image",
         setup: "medium",

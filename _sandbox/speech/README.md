@@ -1,6 +1,6 @@
 # speech
 
-Dictation, live transcription and spoken replies on this machine, with the owner's voice provider as an option for replies.
+Dictation, live transcription and spoken replies on this machine, with a voice provider or a model on one of the owner's connections as an option for dictation and replies.
 
 The routes stay in the daemon (`@intentic/sandbox`), which hands this package the cache directory.
 
@@ -10,7 +10,8 @@ The routes stay in the daemon (`@intentic/sandbox`), which hands this package th
 - From source under node, the child starts through `tsx`, which is why it is a dev dependency.
 - One speech process serves everyone and does one thing at a time. A person's phrase goes before a listener's.
 - Every model is pinned by size and sha256 and is never given its final name until the digest matches.
-- Everything runs on the CPU. The npm build of sherpa-onnx has no GPU support.
+- A provider that fails, or text the daemon says may not leave, falls back to this machine.
+- Everything here runs on the CPU. The npm build of sherpa-onnx has no GPU support.
 
 ## Key files
 
@@ -18,6 +19,9 @@ The routes stay in the daemon (`@intentic/sandbox`), which hands this package th
 - [src/speech-engine.ts](src/speech-engine.ts): the speech process and its queue.
 - [src/listen.ts](src/listen.ts): `createListener`, a long stream of sound to transcript segments.
 - [src/speech-models.ts](src/speech-models.ts): the pinned models.
+- [src/model-store.ts](src/model-store.ts): where each model is, fetching it and removing it.
+- [src/voice/voice-model-store.ts](src/voice/voice-model-store.ts): the same for a voice, which arrives as an archive.
+- [src/connected-hearing.ts](src/connected-hearing.ts): a phrase written down by a connection.
 - [src/voice/voice.ts](src/voice/voice.ts): which voice says a text.
 
 ## Commands

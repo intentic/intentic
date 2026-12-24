@@ -4963,7 +4963,8 @@
             "notSharedFold": "Nicht mit dir geteilte Modelle",
             "connectMore": "Weitere Modelle verbinden",
             "connectNamed": "{provider} verbinden",
-            "nothingShared": "Keines der KI-Konten dieser Sandbox ist mit dir geteilt."
+            "nothingShared": "Keines der KI-Konten dieser Sandbox ist mit dir geteilt.",
+            "imagesOnly": "Nur für Bilder"
         },
         "modelPickerState": {
             "useCustomModelId": "als eigene Modell-ID verwenden"
@@ -6521,6 +6522,22 @@
             "found": "Auf diesem Computer bereits angemeldet",
             "oneClick": "ein Klick",
             "staysHere": "Bleibt in dieser Sandbox, nie auf der Plattform"
+        },
+        "speechModels": {
+            "group": "Stimme",
+            "settings": "Stimmeinstellungen",
+            "use": {
+                "dictation": "Diktat",
+                "speakers": "Unterscheidet Sprecher",
+                "voice": "Sprechen"
+            },
+            "languages": "{count} Sprache | {count} Sprachen",
+            "otherLanguages": "alle anderen Sprachen",
+            "whenUsed": "wird bei der ersten Nutzung heruntergeladen",
+            "percent": "{percent} %",
+            "failed": "Nicht heruntergeladen",
+            "builtIn": "Mitgeliefert",
+            "deleteBody": "Gibt {size} auf der Festplatte dieser Sandbox frei. Bei der nächsten Nutzung wird es erneut heruntergeladen."
         }
     },
     "desktop": {
@@ -7973,7 +7990,8 @@
                 "fallback": "Keines zeichnet · stattdessen {provider}-Standard",
                 "default": "Gezeichnet vom {provider}-Standardmodell",
                 "fallbackLine": "Keines dieser Modelle erstellt Bilder, daher zeichnet stattdessen das {provider}-Standardmodell.",
-                "nothingLine": "Nichts Verbundenes erstellt Bilder, daher können Agenten keine zeichnen."
+                "nothingLine": "Nichts Verbundenes erstellt Bilder, daher können Agenten keine zeichnen.",
+                "addLine": "Agenten können erst zeichnen, wenn die Stufe dieser Aufgabe ein Bildmodell enthält."
             },
             "roles": {
                 "following": "Rollen auf dem Modell des Chats",
@@ -12120,7 +12138,11 @@
             "share": "Anteil",
             "focusAgent": "Agent fokussieren",
             "showAll": "Alle {count} zeigen",
-            "showFewer": "Weniger zeigen"
+            "showFewer": "Weniger zeigen",
+            "jobs": {
+                "speech": "Vorgelesen",
+                "dictation": "Diktat"
+            }
         },
         "usageRhythm": {
             "activity": "Aktivität",
@@ -12224,7 +12246,7 @@
             },
             "image": {
                 "label": "Bilder",
-                "blurb": "Das Modell, das ein Bild zeichnet, wenn ein Agent darum bittet; nur Modelle, die Bilder erstellen können, übernehmen das, heute GPT über Codex."
+                "blurb": "Das Modell, das ein Bild zeichnet, wenn ein Agent darum bittet: GPT über Codex oder ein Bildmodell von OpenRouter oder einer anderen Verbindung."
             },
             "workflowFix": {
                 "label": "Korrekturen",
@@ -12308,9 +12330,8 @@
             "unprovisioned": "Die Stimmen dieser Sandbox können auf ihrer Maschine nicht laufen. Ein Sprachanbieter unten funktioniert weiterhin.",
             "unavailable": "Die Stimmen dieser Sandbox konnten nicht gelesen werden",
             "providerGroup": "Sprachanbieter",
-            "provider": "Sprachanbieter",
-            "providerNote": "Ein eigener Dienst für jede unterstützte Sprache, sofern Sie oben keine Stimme gewählt haben.",
-            "none": "Keiner",
+            "provider": "Spricht Antworten",
+            "providerNote": "In jeder Sprache, die er kann, außer du hast oben eine Stimme gewählt.",
             "secret": "API-Schlüssel",
             "secretNote": "Der Name des gespeicherten Geheimnisses mit seinem Schlüssel, wie unter Geheimnisse aufgeführt.",
             "model": "Modell",
@@ -12325,7 +12346,15 @@
             "wakeWord": "Weckwort",
             "wakeWordNote": "Der Name, auf den jedes Gerät dieser Sandbox hört, auf dem das Zuhören unter Einstellungen ▸ Stimme eingeschaltet ist. Zwei oder drei Silben wecken ihn zuverlässig.",
             "wakeWordInvalid": "Nur Buchstaben, mit Leerzeichen, Bindestrich oder Apostroph dazwischen.",
-            "wakeWordShort": "Ein so kurzes Wort weckt ihn aus Versehen. Zwei oder drei Silben funktionieren am besten."
+            "wakeWordShort": "Ein so kurzes Wort weckt ihn aus Versehen. Zwei oder drei Silben funktionieren am besten.",
+            "thisSandbox": "Diese Sandbox",
+            "services": "Mit eigenem Schlüssel",
+            "connection": "Verbindung",
+            "connectionGone": "{provider} bietet dieses Modell hier nicht mehr an, deshalb übernimmt diese Sandbox.",
+            "dictation": "Schreibt Diktate auf",
+            "dictationNote": "Das Weckwort hört immer diese Sandbox.",
+            "dictationKept": "Der Datenschutzschild ist an und kann Ton nicht lesen, deshalb schreibt diese Sandbox mit.",
+            "dictationFailed": "Den letzten Satz hat stattdessen diese Sandbox aufgeschrieben: {reason}"
         },
         "aiLiteracy": {
             "title": "Arbeiten mit KI",
@@ -12376,7 +12405,7 @@
                 "models": "KI-Modelle",
                 "messaging": "E-Mail und Chat",
                 "connectors": "Verbundene Dienste",
-                "speech": "Antworten vorlesen",
+                "speech": "Sprache",
                 "web": "Web",
                 "platform": "Konto und Zugriff",
                 "maintenance": "Updates und Downloads",
@@ -12434,7 +12463,8 @@
                 "updateCheck": "Update-Prüfung",
                 "modelDownload": "Modell-Downloads",
                 "productAnalytics": "Produktanalyse",
-                "pushNotifications": "Push-Benachrichtigungen"
+                "pushNotifications": "Push-Benachrichtigungen",
+                "dictation": "Mitschreiben von Diktaten"
             },
             "data": {
                 "modelProvider": "Unterhaltungen, Anweisungen und Teile der Dokumente, an denen der Agent arbeitet.",
@@ -12454,7 +12484,8 @@
                 "updateCheck": "Nur die Softwareversion. Keine personenbezogenen Daten.",
                 "modelDownload": "Der Name des geladenen Modells. Keine personenbezogenen Daten.",
                 "productAnalytics": "Klicks und Bildschirmaufnahmen im Editor von Personen, die zugestimmt haben, und eine tägliche Zählung, welche Teile des Produkts diese Sandbox genutzt hat.",
-                "pushNotifications": "Der kurze Text einer Benachrichtigung."
+                "pushNotifications": "Der kurze Text einer Benachrichtigung.",
+                "dictation": "Aufnahmen dessen, was in eine Nachricht diktiert wird."
             },
             "personal": {
                 "yes": "personenbezogene Daten",
@@ -13169,7 +13200,7 @@
             "agentCommandOutput": "Tokens, kürzen, Logs, Protokolle, komprimieren, Rauschen, Ausgabe verkürzen",
             "agentChatPages": "html, Diagramm, Grafik, Mockup, Entwurf, Artefakt, Seite im Chat, visuell",
             "agentVoice": "tts, Sprachausgabe, Text zu Sprache, vorlesen, sprechen, freihändig, gesprochene Antworten, Sprechtempo",
-            "agentSpeechProvider": "elevenlabs, openai, TTS-Anbieter, Sprach-API, API-Schlüssel, api key",
+            "agentSpeechProvider": "elevenlabs, openai, openrouter, TTS-Anbieter, Sprach-API, API-Schlüssel, api key, Cloud-Stimme, Cloud-Diktat, Transkription",
             "agentOffload": "Runner, entfernter Rechner, anderer Computer, auslagern, Builds, ausgelastet",
             "agentFinishedWork": "automatisch übernehmen, auto merge, Commit, git, pull, synchronisieren, archivieren, Version",
             "agentCommitAuthor": "Autor, Committer, Co-Autor, co-authored-by, Git-Identität, user.name, user.email, E-Mail, noreply, Zuordnung",

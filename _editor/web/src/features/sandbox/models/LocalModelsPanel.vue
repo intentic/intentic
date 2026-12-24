@@ -16,6 +16,7 @@ import FoundKeyRows from "./keys/FoundKeyRows.vue";
 import { LOCAL_TILE } from "./providerGrid";
 import LocalModelLane from "./LocalModelLane.vue";
 import LocalModelsExplainer from "./LocalModelsExplainer.vue";
+import SpeechModelRows from "./speech/SpeechModelRows.vue";
 import OwnServerRow from "./windows/OwnServerRow.vue";
 import { here, page } from "../../../lib/routes/links";
 import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
@@ -29,6 +30,7 @@ import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
 // - On a server: a GPU's way in. Servers already pointed at, a gateway's key the grid's Find API keys found, and the
 //   servers already running on the computer hosting the sandbox, one press from being used (HostServerRows), or how to
 //   start one when none answers.
+// - Voice: what this sandbox hears and speaks with, fetched by whatever first needs it (SpeechModelRows).
 //
 // Each group adds from its own top right, as every list in the app does: another local model, another server. Those live
 // here and nowhere else on the page: somebody running Ollama is somebody who chose to run models themselves.
@@ -187,5 +189,7 @@ const madeCopy = (provider: AgentProvider): void => {
 
             <HostServerRows />
         </RowGroup>
+
+        <SpeechModelRows />
     </div>
 </template>

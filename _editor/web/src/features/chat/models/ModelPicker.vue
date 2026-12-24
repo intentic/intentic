@@ -16,6 +16,7 @@ import {
     customEntryFor,
     filterEntries,
     foldUnconnected,
+    type JobKind,
     lineBlocks,
     lineEntries,
     newerThanEntry,
@@ -26,7 +27,7 @@ import {
     pickerSections,
     promotesFreeAccess,
 } from "../../../models/conversations/accounts/modelPickerState";
-import { decidingSource, pickerSource } from "../../../models/conversations/accounts/pickerSource";
+import { jobSource, pickerSource } from "../../../models/conversations/accounts/pickerSource";
 import { readComputerHarnesses } from "../../../models/conversations/accounts/computerSignIn";
 import { loadAllProviderModels, loadProviderModels } from "../../../models/conversations/accounts/useChat-catalog";
 import { refreshConnections } from "../../../models/conversations/accounts/useChat-accounts";
@@ -60,7 +61,7 @@ const {
     leadRows,
     leadSelected,
     helperJobs = false,
-    decisions = false,
+    kinds = [],
     lines = false,
     latest = false,
 } = defineProps<{
@@ -77,8 +78,8 @@ const {
     // True where the pick is for one-shot helper jobs (a commit message, a title), the one place a helper-only model
     // may be picked. Everywhere else such a row is listed and refused, saying why.
     helperJobs?: boolean;
-    // True where the pick feeds a job that takes decisions, the one place a decision model is offered at all.
-    decisions?: boolean;
+    // What the jobs the pick feeds take beside text: the one place a model that does only that is offered at all.
+    kinds?: readonly JobKind[];
     // True where a pick is kept as an entry of a list, which may follow a line of models rather than name one release:
     // each line then leads its lane as one row ("Opus", at its latest), and the exact versions wait behind the fold.
     lines?: boolean;
@@ -98,7 +99,7 @@ const searching = computed(() => query.value.trim().length > 0);
 // Who answers for the providers: a sandbox, or this computer. What only a sandbox has (prices, the browsing
 // catalogue, vendors' terms, a typed model id) is asked of a sandbox alone.
 const sandboxSide = computed(() => pickerSource.value.kind === `sandbox`);
-const source = computed(() => (decisions && sandboxSide.value ? decidingSource : pickerSource.value));
+const source = computed(() => (kinds.length > 0 && sandboxSide.value ? jobSource(kinds) : pickerSource.value));
 
 // A lead row belongs to no provider, so every provider-shaped question about it has to be short-circuited: readiness
 // (or search would sink it below every connected model), and the lock badge below. It is a mode, not a credential.

@@ -58,6 +58,7 @@ const factsWith = (settings: SandboxSettings, privacy: PrivacyShieldPolicy = DEF
     webchats: [{ id: "chat", enabled: true, aiDisclosure: true, turnstile: false, googleSignIn: false }],
     browsers: 0,
     speechCloud: undefined,
+    speechConnections: [],
     platform: { url: "https://api.intentic.dev", state: "registered" },
     ingress: { by: "tunnel", ingressUrl: "https://ingress.sbx.intentic.dev", publicUrl: "https://abc.sbx.intentic.dev" },
     updateChecks: true,

@@ -5,7 +5,7 @@ import { noteHarnessAccountsRead } from "../../providers/computer/computerHarnes
 import { advertisedLoops } from "../../providers/offeredLoops";
 import { providerAccounts } from "../../providers/providerAccounts";
 import { acpProviders, endpointProviders, nativeReady, otherModels, perProvider, providerModels } from "../../providers/providerCatalog";
-import { decidingSource, pickerSource } from "./pickerSource";
+import { jobSource, type PickerSource, pickerSource } from "./pickerSource";
 
 // The one model picker asks the same questions of its providers on either side of the app (pickerSource.ts). In a folder
 // window where this computer runs agents the answers are the coding agents installed here, judged from what the sidecar
@@ -80,9 +80,9 @@ describe(`the model picker's source in a sandbox`, () => {
     });
 });
 
-// A decision model answers a chat with a refusal, so nothing a chat picks from may name one; a list that feeds a job
-// taking decisions offers it, saying what it is.
-describe(`a decision model`, () => {
+// A model that writes no text answers a chat with a refusal, so nothing a chat picks from may name one; a list that feeds
+// a job taking what it gives back offers it, saying what it is.
+describe(`a model that only decides or only draws`, () => {
     const D1 = `endpoint/d1`;
     const SERVER = `endpoint/lm-studio`;
     const JUDGE = { label: `d1 2B`, value: `/cache/d1.gguf`, produces: [`decisions`] };
@@ -95,9 +95,9 @@ describe(`a decision model`, () => {
             { id: SERVER, label: `lm-studio`, kind: `endpoint` },
         ];
         providerModels.value = { ...perProvider(() => []), [SERVER]: [{ label: `Gemma`, value: `gemma` }] };
-        otherModels.value = { [D1]: [JUDGE], [SERVER]: [JUDGE, { label: `Voice`, value: `tts`, produces: [`speech`] }] };
+        otherModels.value = { [D1]: [JUDGE], [SERVER]: [JUDGE, { label: `Flux`, value: `flux`, produces: [`image`] }, { label: `Voice`, value: `tts`, produces: [`speech`] }] };
     });
-    const rows = (source: typeof decidingSource): string[] =>
+    const rows = (source: PickerSource): string[] =>
         source.entries().filter((entry) => entry.provider.startsWith(`endpoint/`)).map((entry) => `${entry.provider} ${entry.label}`);
 
     it(`is on no list a chat picks from, nor is what serves only that`, () => {
@@ -108,9 +108,19 @@ describe(`a decision model`, () => {
     });
 
     it(`is offered to a list that feeds a job taking decisions, and the models of no other kind are`, () => {
-        expect(rows(decidingSource)).toEqual([`${SERVER} Gemma`, `${D1} d1 2B`, `${SERVER} d1 2B`]);
-        expect(decidingSource.entries().find((entry) => entry.provider === D1)).toMatchObject({ decides: true, description: `Decisions only` });
-        expect(decidingSource.offered(SERVER)).toContain(D1);
-        expect(decidingSource.runnable(D1)).toBe(true);
+        const deciding = jobSource([`decisions`]);
+        expect(rows(deciding)).toEqual([`${SERVER} Gemma`, `${D1} d1 2B`, `${SERVER} d1 2B`]);
+        expect(deciding.entries().find((entry) => entry.provider === D1)).toMatchObject({ only: `decisions`, description: `Decisions only` });
+        expect(deciding.offered(SERVER)).toContain(D1);
+        expect(deciding.runnable(D1)).toBe(true);
+    });
+
+    it(`is offered an image model where the list feeds the Images job, beside the decision models where it feeds both`, () => {
+        const drawing = jobSource([`image`]);
+        expect(rows(drawing)).toEqual([`${SERVER} Gemma`, `${SERVER} Flux`]);
+        expect(drawing.entries().find((entry) => entry.value === `flux`)).toMatchObject({ only: `image`, description: `Images only` });
+        // The server that only decides has nothing for this list.
+        expect(drawing.offered(SERVER)).not.toContain(D1);
+        expect(rows(jobSource([`decisions`, `image`]))).toEqual([`${SERVER} Gemma`, `${D1} d1 2B`, `${SERVER} d1 2B`, `${SERVER} Flux`]);
     });
 });

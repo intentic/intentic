@@ -1,6 +1,11 @@
+import { makes, type ModelKind } from "@intentic/sandbox-contract/models/endpoints/model-kinds";
+import { modelPinKey, parsePinned } from "@intentic/sandbox-contract/models/model-pins";
 import {
     type CloudVoice,
     type CloudVoiceProvider,
+    CloudVoiceProviderSchema,
+    CONNECTED_VOICE,
+    type ConnectedModel,
     isCloudVoiceEngine,
     VOICE_ID,
     type VoiceId,
@@ -15,10 +20,14 @@ import { t } from "@intentic/ui/i18n";
 
 // The Voice card's choices, worked out from the sandbox's answer to GET /speech/voices and the voice settings
 // (schemas/voice.ts). What speaks a language follows the daemon's own rule (speech/voice/voice.ts `speakerFor`): the
-// owner's pick for it, else the connected provider where it speaks the language, else this sandbox's default for it.
+// owner's pick for it, else a model on one of their connections, else their speech service where it speaks the language,
+// else this sandbox's default for it.
 
 /** Which voice the owner picked for each language, as the settings hold it. */
 type Picks = VoiceSettings[`voices`];
+
+/** What of the settings speaks beside this sandbox's own voices. */
+type Away = Pick<VoiceSettings, `cloud` | `connection`>;
 
 /** One option of a select: the value written, and the words shown. */
 export interface Choice {
@@ -69,13 +78,13 @@ export const speedChoices = (current: number): Choice[] => {
 const cloudLanguages = (view: VoicesView | undefined, cloud: CloudVoice | undefined): readonly string[] =>
     view?.cloud !== undefined && cloud !== undefined && view.cloud.provider === cloud.provider ? view.cloud.languages : [];
 
-/** The connected provider speaks this language, so it speaks it unless a voice here was picked for it. */
-export const providerSpeaks = (view: VoicesView | undefined, cloud: CloudVoice | undefined, language: string): boolean =>
-    cloudLanguages(view, cloud).includes(language);
+// What the owner set to speak a language: a connection's model, taken to speak every one, or their service where it does.
+const awaySpeaker = (view: VoicesView | undefined, { cloud, connection }: Away, language: string): `connection` | CloudVoice | undefined =>
+    connection !== undefined ? `connection` : cloud !== undefined && cloudLanguages(view, cloud).includes(language) ? cloud : undefined;
 
-/** Every language something can speak: this sandbox's voices', and the connected provider's. */
-export const languageChoices = (view: VoicesView, cloud: CloudVoice | undefined, locale: string): Choice[] =>
-    [...new Set([...Object.keys(view.defaults), ...cloudLanguages(view, cloud)])]
+/** Every language something can speak: this sandbox's voices', and the speech service's. */
+export const languageChoices = (view: VoicesView, away: Away, locale: string): Choice[] =>
+    [...new Set([...Object.keys(view.defaults), ...cloudLanguages(view, away.cloud)])]
         .map((language) => ({ value: language, label: languageName(language, locale) }))
         .toSorted((a, b) => a.label.localeCompare(b.label, locale));
 
@@ -107,63 +116,81 @@ const localChoiceLabel = (info: VoiceInfo): string =>
         ? t(`sandbox.agentVoice.downloads`, { voice: localVoiceLabel(info), size: downloadSize(info.bytes) })
         : localVoiceLabel(info);
 
-const cloudVoiceLabel = (provider: CloudVoiceProvider, name: string): string =>
+const awayVoiceLabel = (provider: string, name: string): string =>
     name === `` || name === `default`
-        ? t(`sandbox.agentVoice.providerDefault`, { provider: PROVIDER_NAMES[provider] })
-        : t(`sandbox.agentVoice.providerVoice`, { provider: PROVIDER_NAMES[provider], voice: name });
+        ? t(`sandbox.agentVoice.providerDefault`, { provider })
+        : t(`sandbox.agentVoice.providerVoice`, { provider, voice: name });
 
-/** Any voice id in words: a provider's, or one of this sandbox's by its name, accent and gender. */
-export const voiceLabel = (id: VoiceId, view: VoicesView | undefined): string => {
+// The connection by the name the daemon reads it under, and its provider id until that read lands.
+const connectionLabel = (view: VoicesView | undefined): string => view?.connection?.label ?? t(`sandbox.agentVoice.connection`);
+
+/** Any voice id in words: a connection's, a service's, or one of this sandbox's by its name, accent and gender. */
+export const voiceLabel = (id: VoiceId, view: VoicesView | undefined, connected = ``): string => {
     const engine = voiceEngineOf(id);
+    if (engine === `connected`) {
+        return awayVoiceLabel(connectionLabel(view), connected);
+    }
     if (isCloudVoiceEngine(engine)) {
-        return cloudVoiceLabel(engine, voiceNameOf(id));
+        return awayVoiceLabel(PROVIDER_NAMES[engine], voiceNameOf(id));
     }
     const info = view?.voices.find((voice) => voice.id === id);
     return info === undefined ? voiceNameOf(id) : localVoiceLabel(info);
 };
 
 /** What speaks a language nobody picked a voice for. */
-export const defaultVoiceFor = (view: VoicesView, cloud: CloudVoice | undefined, language: string): VoiceId | undefined =>
-    cloud !== undefined && providerSpeaks(view, cloud, language)
-        ? cloudVoiceId(cloud.provider, cloud.voice)
-        : (view.defaults[language] ?? view.defaults[FALLBACK_LANGUAGE]);
+export const defaultVoiceFor = (view: VoicesView, away: Away, language: string): VoiceId | undefined => {
+    const speaker = awaySpeaker(view, away, language);
+    if (speaker === `connection`) {
+        return CONNECTED_VOICE;
+    }
+    return speaker === undefined ? (view.defaults[language] ?? view.defaults[FALLBACK_LANGUAGE]) : cloudVoiceId(speaker.provider, speaker.voice);
+};
 
 // The default's own name inside "Default (…)": the provider by name alone, so the option does not nest brackets.
-const defaultLabel = (view: VoicesView, cloud: CloudVoice | undefined, language: string): string => {
-    const fallback = defaultVoiceFor(view, cloud, language);
+const defaultLabel = (view: VoicesView, away: Away, language: string): string => {
+    const fallback = defaultVoiceFor(view, away, language);
     if (fallback === undefined) {
         return ``;
     }
     const engine = voiceEngineOf(fallback);
+    const named = away.connection?.voice ?? ``;
+    if (engine === `connected` && named === ``) {
+        return connectionLabel(view);
+    }
     if (isCloudVoiceEngine(engine) && voiceNameOf(fallback) === `default`) {
         return PROVIDER_NAMES[engine];
     }
-    return voiceLabel(fallback, view);
+    return voiceLabel(fallback, view, named);
+};
+
+// The service's own default and the voice the settings name, as choices for a language it speaks. A connection needs none:
+// it speaks every language nobody picked a voice for, which the default says already.
+const serviceChoices = (view: VoicesView, away: Away, language: string): Choice[] => {
+    const cloud = awaySpeaker(view, away, language);
+    if (cloud === undefined || cloud === `connection`) {
+        return [];
+    }
+    const own = cloud.voice === `` ? undefined : cloudVoiceId(cloud.provider, cloud.voice);
+    return [
+        { value: `${cloud.provider}/default`, label: awayVoiceLabel(PROVIDER_NAMES[cloud.provider], ``) },
+        ...(own === undefined ? [] : [{ value: own, label: awayVoiceLabel(PROVIDER_NAMES[cloud.provider], cloud.voice) }]),
+    ];
 };
 
 /**
  * The voices a language can be given, in the order the card offers them: the default (which writes no pick), the
- * provider's default and the provider voice the settings name, where the provider speaks the language, then this
- * sandbox's own. A pick none of those covers (a voice since dropped) is kept as an option, so the select still says it.
+ * service's default and the voice the settings name, where the service speaks the language, then this sandbox's own. A
+ * pick none of those covers (a voice since dropped) is kept as an option, so the select still says it.
  */
 export const voiceChoices = (view: VoicesView, settings: VoiceSettings, language: string): Choice[] => {
-    const choices: Choice[] = [{ value: ``, label: t(`sandbox.agentVoice.defaultVoice`, { voice: defaultLabel(view, settings.cloud, language) }) }];
-    const cloud = settings.cloud;
-    if (cloud !== undefined && providerSpeaks(view, cloud, language)) {
-        choices.push({ value: `${cloud.provider}/default`, label: cloudVoiceLabel(cloud.provider, ``) });
-        const own = cloud.voice === `` ? undefined : cloudVoiceId(cloud.provider, cloud.voice);
-        if (own !== undefined) {
-            choices.push({ value: own, label: cloudVoiceLabel(cloud.provider, cloud.voice) });
-        }
-    }
-    for (const info of view.voices) {
-        if (info.languages.includes(language)) {
-            choices.push({ value: info.id, label: localChoiceLabel(info) });
-        }
-    }
+    const choices: Choice[] = [
+        { value: ``, label: t(`sandbox.agentVoice.defaultVoice`, { voice: defaultLabel(view, settings, language) }) },
+        ...serviceChoices(view, settings, language),
+        ...view.voices.filter((info) => info.languages.includes(language)).map((info) => ({ value: info.id, label: localChoiceLabel(info) })),
+    ];
     const picked = settings.voices[language];
     if (picked !== undefined && !choices.some((choice) => choice.value === picked)) {
-        choices.push({ value: picked, label: voiceLabel(picked, view) });
+        choices.push({ value: picked, label: voiceLabel(picked, view, settings.connection?.voice) });
     }
     return choices;
 };
@@ -176,9 +203,14 @@ export interface PickedVoice {
     readonly voiceLabel: string;
 }
 
-export const pickedVoices = (voices: Picks, view: VoicesView | undefined, locale: string): PickedVoice[] =>
-    Object.entries(voices)
-        .map(([language, voice]) => ({ language, languageLabel: languageName(language, locale), voice, voiceLabel: voiceLabel(voice, view) }))
+export const pickedVoices = (settings: Pick<VoiceSettings, `voices` | `connection`>, view: VoicesView | undefined, locale: string): PickedVoice[] =>
+    Object.entries(settings.voices)
+        .map(([language, voice]) => ({
+            language,
+            languageLabel: languageName(language, locale),
+            voice,
+            voiceLabel: voiceLabel(voice, view, settings.connection?.voice),
+        }))
         .toSorted((a, b) => a.languageLabel.localeCompare(b.languageLabel, locale));
 
 /** The picks with this language's set to `voice`, or removed when `voice` is empty (the default). */
@@ -195,28 +227,88 @@ export const withVoiceFor = (voices: Picks, language: string, voice: string): Pi
     return kept;
 };
 
-// A pick naming a provider that is no longer the connected one would be passed over by the daemon in silence, and go
-// on being listed here as if it spoke; dropped with the provider instead.
-const keptFor = (voices: Picks, provider: CloudVoiceProvider | undefined): Picks =>
+// A pick naming a provider that no longer speaks would be passed over by the daemon in silence, and go on being listed
+// here as if it spoke; dropped with the provider instead.
+const keptFor = (voices: Picks, speaker: CloudVoiceProvider | `connected` | undefined): Picks =>
     Object.fromEntries(
         Object.entries(voices).filter(([, voice]) => {
             const engine = voiceEngineOf(voice);
-            return !isCloudVoiceEngine(engine) || engine === provider;
+            return (engine !== `connected` && !isCloudVoiceEngine(engine)) || engine === speaker;
         }),
     );
 
-/** The settings with `provider` connected in place of any other, or with none. */
-export const withProvider = (settings: VoiceSettings, provider: CloudVoiceProvider | undefined): VoiceSettings => {
-    if (provider === settings.cloud?.provider) {
+/** A connection's models of one kind, as a group of a select: each valued `<provider>:<model>`, as a model pin is keyed. */
+export interface ConnectionModels {
+    readonly provider: string;
+    readonly label: string;
+    readonly models: readonly Choice[];
+}
+
+interface Listed {
+    readonly value: string;
+    readonly label: string;
+    readonly produces?: readonly string[];
+}
+
+/**
+ * The connections that serve a kind of model, with the models. A setting naming one a connection no longer lists (or whose
+ * list was not read yet) keeps it as an option, so the select still says what is set.
+ */
+export const connectionsMaking = (
+    kind: ModelKind,
+    endpoints: readonly { readonly id: string; readonly label: string }[],
+    others: Readonly<Record<string, readonly Listed[]>>,
+    set: ConnectedModel | undefined,
+): ConnectionModels[] => {
+    const groups = endpoints.map(({ id, label }) => {
+        const listed = (others[id] ?? []).filter((option) => makes(option, kind)).map((option) => ({ value: modelPinKey({ provider: id, model: option.value }), label: option.label }));
+        const key = set?.provider === id ? modelPinKey(set) : undefined;
+        return { provider: id, label, models: key === undefined || listed.some((choice) => choice.value === key) ? listed : [...listed, { value: key, label: set?.model ?? `` }] };
+    });
+    const gone = set !== undefined && !endpoints.some((endpoint) => endpoint.id === set.provider);
+    return [
+        ...groups.filter((group) => group.models.length > 0),
+        ...(gone ? [{ provider: set.provider, label: set.provider, models: [{ value: modelPinKey(set), label: set.model }] }] : []),
+    ];
+};
+
+/** What the speaking select shows as chosen: a connection's model, a service, or nothing. */
+export const speakerValue = ({ connection, cloud }: Away): string => (connection === undefined ? (cloud?.provider ?? ``) : modelPinKey(connection));
+
+/** The settings with what speaks them changed: a connection's model or a service, in place of any other, or neither. */
+export const withSpeaker = (settings: VoiceSettings, chosen: string): VoiceSettings => {
+    if (chosen === speakerValue(settings)) {
         return settings;
     }
-    const { cloud: _replaced, ...rest } = settings;
-    const voices = keptFor(settings.voices, provider);
-    if (provider === undefined) {
-        return { ...rest, voices };
+    const { cloud: _service, connection: _connection, ...rest } = settings;
+    const service = CloudVoiceProviderSchema.safeParse(chosen);
+    if (service.success) {
+        // Model and voice ids are each provider's own, so a new one starts on its defaults.
+        return {
+            ...rest,
+            voices: keptFor(settings.voices, service.data),
+            cloud: { provider: service.data, secret: PROVIDER_SECRETS[service.data], model: ``, voice: `` },
+        };
     }
-    // Model and voice ids are each provider's own, so a new provider starts on its defaults.
-    return { ...rest, voices, cloud: { provider, secret: PROVIDER_SECRETS[provider], model: ``, voice: `` } };
+    const connected = parsePinned(chosen);
+    if (connected === undefined) {
+        return { ...rest, voices: keptFor(settings.voices, undefined) };
+    }
+    return { ...rest, voices: keptFor(settings.voices, `connected`), connection: { provider: connected.provider, model: connected.model, voice: `` } };
+};
+
+/** The settings with the connection's voice changed. */
+export const withConnectedVoice = (settings: VoiceSettings, voice: string): VoiceSettings => {
+    const { connection } = settings;
+    const trimmed = voice.trim();
+    return connection === undefined || connection.voice === trimmed ? settings : { ...settings, connection: { ...connection, voice: trimmed } };
+};
+
+/** The settings with what writes down dictation changed; empty is this sandbox's own model. */
+export const withDictation = (settings: VoiceSettings, chosen: string): VoiceSettings => {
+    const connected = parsePinned(chosen);
+    const { dictation: _replaced, ...rest } = settings;
+    return connected === undefined ? rest : { ...rest, dictation: { provider: connected.provider, model: connected.model } };
 };
 
 /** The settings with one of the provider's fields changed; a secret is a name, so an emptied one is not written. */

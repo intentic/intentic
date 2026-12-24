@@ -2,7 +2,7 @@ import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { DownloadFetch } from "@intentic/base/download";
 import { forkedExec } from "@intentic/base/git";
-import { fetchPinned, type ModelStore, pinnedModelStore, sizeOf } from "../model-store.js";
+import { fetchPinned, type ModelStore, partOf, pinnedModelStore, sizeOf } from "../model-store.js";
 import { type LocalVoiceModel, voiceModelUrl } from "./voice-models.js";
 
 // Where a voice model is, and getting it there when it is not: an image's baked copy first, else the workspace cache,
@@ -34,9 +34,13 @@ const tarUnpack = async (archive: string, into: string): Promise<void> => {
 };
 
 export const createVoiceModelStore = ({ bakedDir, cacheDir, fetch: fetchFile, unpack = tarUnpack, log, onChange }: VoiceModelStoreDeps): VoiceModelStore => {
+    const archiveOf = (model: LocalVoiceModel): string => join(cacheDir, `${model.id}.tar.bz2`);
+    const stagingOf = (model: LocalVoiceModel): string => join(cacheDir, `.${model.id}.unpacking`);
+    const isWhole = async (dir: string): Promise<boolean> => (await sizeOf(join(dir, COMPLETE))) !== undefined;
+
     // Unpacked beside its final place and renamed in whole, so a half-unpacked model is never found.
     const install = async (model: LocalVoiceModel, archive: string): Promise<string> => {
-        const staging = join(cacheDir, `.${model.id}.unpacking`);
+        const staging = stagingOf(model);
         const dir = join(cacheDir, model.id);
         await rm(staging, { recursive: true, force: true });
         await mkdir(staging, { recursive: true });
@@ -61,17 +65,19 @@ export const createVoiceModelStore = ({ bakedDir, cacheDir, fetch: fetchFile, un
             named: (model) => `the voice model ${model.id}`,
             bytes: (model) => model.bytes,
             locate: async (model) => {
-                for (const root of bakedDir === undefined ? [cacheDir] : [bakedDir, cacheDir]) {
-                    const dir = join(root, model.id);
-                    if ((await sizeOf(join(dir, COMPLETE))) !== undefined) {
-                        return dir;
-                    }
+                const baked = bakedDir === undefined ? undefined : join(bakedDir, model.id);
+                if (baked !== undefined && (await isWhole(baked))) {
+                    return { dir: baked, baked: true };
                 }
-                return undefined;
+                const dir = join(cacheDir, model.id);
+                return (await isWhole(dir)) ? { dir } : undefined;
             },
-            fetch: async (model, received) => {
-                const archive = join(cacheDir, `${model.id}.tar.bz2`);
-                await fetchPinned({ name: model.id, host: "the release", url: voiceModelUrl(model), size: model.bytes, sha256: model.sha256 }, archive, fetchFile, received);
+            cached: (model) => [join(cacheDir, model.id), archiveOf(model), partOf(archiveOf(model)), stagingOf(model)],
+            fetch: async (model, received, signal) => {
+                const archive = archiveOf(model);
+                const pinned = { name: model.id, host: "the release", url: voiceModelUrl(model), size: model.bytes, sha256: model.sha256 };
+                await fetchPinned(pinned, archive, { fetch: fetchFile, onProgress: received, signal });
+                signal.throwIfAborted();
                 return await install(model, archive);
             },
         },

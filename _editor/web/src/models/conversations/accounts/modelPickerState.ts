@@ -3,7 +3,7 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { HelperOnly, ModelBadge } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { PROVIDERS, accessFor, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { lineLabelOf } from "@intentic/sandbox-contract/models/model-label";
-import { makes } from "@intentic/sandbox-contract/models/endpoints/model-kinds";
+import { makes, type ModelKind } from "@intentic/sandbox-contract/models/endpoints/model-kinds";
 import { compareModelIds, familyOf, latestInLine, releaseOf } from "@intentic/sandbox-contract/models/model-order";
 import { computed } from "vue";
 import {
@@ -29,6 +29,13 @@ import { browsingCatalog } from "../../providers/loadBrowsingCatalog";
 // owns only transient UI state. Harness is a separate axis (footer chips), not a row here. Tier and recency come
 // from the model id via model-order.ts; catalog order is only the tiebreak.
 
+// The kinds a job takes beside text (contract model-roles.ts `accepts`): what a model that writes none can still be put on.
+const JOB_KINDS = [`decisions`, `image`] as const satisfies readonly ModelKind[];
+export type JobKind = (typeof JOB_KINDS)[number];
+
+/** What a list's jobs take that is not text, given what each of them accepts. */
+export const jobKinds = (accepts: readonly (readonly ModelKind[])[]): readonly JobKind[] => JOB_KINDS.filter((kind) => accepts.some((taken) => taken.includes(kind)));
+
 // A picker row is a TurnPick (provider + model id) plus its display words; select via `selectModel(entry)`.
 export interface PickerEntry extends TurnPick {
     // `${provider}:${value}`; model id is unique within a provider's harness-independent catalog.
@@ -39,8 +46,8 @@ export interface PickerEntry extends TurnPick {
     // Set where the model may run one-shot helper jobs only. Listed and not pickable for a chat, so the reader sees why
     // a model they connected is not theirs to chat with; pickable for a helper job.
     readonly helperOnly?: HelperOnly;
-    // Takes decisions and writes no text: offered only on a list that feeds a job taking them (deciderEntries).
-    readonly decides?: true;
+    // The one thing it gives back, where that is not text: offered only on a list that feeds a job taking it (jobEntries).
+    readonly only?: JobKind;
     // Set on a row standing for the newest release of its line ("Claude Opus") rather than for one model: the label of
     // the model that is today, which is the row's own `value`. Only a list whose entries may follow a line draws these.
     readonly latest?: string;
@@ -69,9 +76,9 @@ export const pickerEntryFor = (provider: AgentProvider, option: ModelOption): Pi
     return option.helperOnly === undefined ? entry : { ...entry, helperOnly: option.helperOnly };
 };
 
-// Whether a chat may be put on this row: everything but a helper-only model and a decision model, which the daemon refuses
-// a turn on anyway.
-export const chatPickable = (entry: PickerEntry): boolean => entry.helperOnly === undefined && entry.decides === undefined;
+// Whether a chat may be put on this row: everything but a helper-only model and one that writes no text, which the daemon
+// refuses a turn on anyway.
+export const chatPickable = (entry: PickerEntry): boolean => entry.helperOnly === undefined && entry.only === undefined;
 
 // Every pickable model across providers, in PROVIDERS order, then endpoint providers' full catalogs, then one row
 // per ACP agent (empty model id: the agent owns its own model). A thinking level the catalog folds into another row
@@ -86,12 +93,22 @@ export const pickerEntries = computed<readonly PickerEntry[]>(() => [
     ...acpProviders.value.map((agent) => pickerEntryFor(agent.id, { label: agent.label, value: `` })),
 ]);
 
-/** The decision models the endpoints here serve, as rows for a list that feeds a job taking them: beside the list above, which a chat picks from. */
-export const deciderEntries = computed<readonly PickerEntry[]>(() =>
+const onlyWords = (kind: JobKind): string => {
+    switch (kind) {
+        case `decisions`:
+            return t(`chat.modelPicker.decisionsOnly`);
+        case `image`:
+            return t(`chat.modelPicker.imagesOnly`);
+    }
+};
+
+/** The models here that write no text and do a job, as rows for a list that feeds one: beside the list above, which a chat picks from. */
+export const jobEntries = computed<readonly PickerEntry[]>(() =>
     endpointProviders.value.flatMap((endpoint) =>
-        (otherModels.value[endpoint.id] ?? [])
-            .filter((option) => makes(option, `decisions`))
-            .map((option) => ({ ...pickerEntryFor(endpoint.id, option), description: t(`chat.modelPicker.decisionsOnly`), decides: true as const })),
+        (otherModels.value[endpoint.id] ?? []).flatMap((option) => {
+            const only = JOB_KINDS.find((kind) => makes(option, kind));
+            return only === undefined ? [] : [{ ...pickerEntryFor(endpoint.id, option), description: onlyWords(only), only }];
+        }),
     ),
 );
 

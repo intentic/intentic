@@ -61,7 +61,7 @@ test("a baked model is found where the image put it, and nothing is fetched", as
     writeFileSync(join(bakedDir, "parakeet", "tokens.txt"), TOKENS);
     const asked: Asked[] = [];
     const store = createModelStore({ bakedDir, cacheDir, fetch: huggingFace(asked), log: () => {} });
-    expect(await store.state(MODEL)).toEqual({ state: "ready", dir: join(bakedDir, "parakeet") });
+    expect(await store.state(MODEL)).toEqual({ state: "ready", dir: join(bakedDir, "parakeet"), baked: true });
     expect(await store.ensure(MODEL)).toBe(join(bakedDir, "parakeet"));
     expect(asked).toEqual([]);
 });
@@ -158,4 +158,29 @@ test("a refusal from Hugging Face is a failure with its status, not an empty mod
     const store = createModelStore({ bakedDir, cacheDir, fetch: async () => new Response("no", { status: 403 }), log: () => {} });
     await expect(store.ensure(MODEL)).rejects.toThrow("Hugging Face answered 403");
     expect(await store.state(MODEL)).toEqual({ state: "failed", error: "encoder.int8.onnx: Hugging Face answered 403" });
+});
+
+test("a removed model leaves nothing behind, and one being fetched is stopped first", async () => {
+    const { bakedDir, cacheDir } = dirs();
+    const store = createModelStore({ bakedDir, cacheDir, fetch: huggingFace([]), log: () => {} });
+    const dir = await store.ensure(MODEL);
+    await store.remove(MODEL);
+    expect(existsSync(dir)).toBe(false);
+    expect(await store.state(MODEL)).toEqual({ state: "absent" });
+
+    const told: string[] = [];
+    const stopped = createModelStore({
+        bakedDir,
+        cacheDir,
+        fetch: (_url, { signal }) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+        log: (message) => told.push(message),
+    });
+    const fetching = stopped.ensure(MODEL).catch((error: Error) => error.message);
+    await waitFor(async () => expect((await stopped.state(MODEL)).state).toBe("downloading"));
+    await stopped.remove(MODEL);
+    expect(await fetching).toContain("the parakeet speech model was removed");
+    // Asked to go, not failed: the page offers it again as it was before it was ever fetched.
+    expect(await stopped.state(MODEL)).toEqual({ state: "absent" });
+    expect(told.filter((message) => message.includes("failed"))).toEqual([]);
+    expect(existsSync(dir)).toBe(false);
 });

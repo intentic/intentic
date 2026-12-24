@@ -123,8 +123,9 @@ const RUNTIME_DOMAINS = [
     // A model connection's tool-call test starting or landing its verdict (endpoints/endpoint-tool-calls.ts).
     { domain: "endpoints", invalidates: [["endpoint-tool-calls"]] },
 
-    // Local model weights moving: a download's bytes (folded by the feed's window), its end, a delete.
-    { domain: "local-models", invalidates: [["local-model-fit"]] },
+    // Local model weights moving, a speech model's among them: a download's bytes (folded by the feed's window), its end,
+    // a delete.
+    { domain: "local-models", invalidates: [["local-model-fit"], ["speech-models"]] },
 
     // A credential ask raised to the owner's computers, or answered there (secrets/device/keyring-needs.ts): the waiting
     // list Secrets draws, kept under the auth root no file push watches.

@@ -60,7 +60,7 @@ describe(`staleRuntimeQueryKeys`, () => {
     it(`re-reads what a page used to ask about on a timer while it waited, each on its own domain`, () => {
         expect(staleRuntimeQueryKeys([`bundles`])).toEqual([[`bundle-exports`]]);
         expect(staleRuntimeQueryKeys([`endpoints`])).toEqual([[`endpoint-tool-calls`]]);
-        expect(staleRuntimeQueryKeys([`local-models`])).toEqual([[`local-model-fit`]]);
+        expect(staleRuntimeQueryKeys([`local-models`])).toEqual([[`local-model-fit`], [`speech-models`]]);
         expect(staleRuntimeQueryKeys([`keyring-needs`])).toEqual([[`secrets-wants`]]);
         expect(staleRuntimeQueryKeys([`directory`])).toEqual([[`s2s-listing`]]);
         expect(staleRuntimeQueryKeys([`sync`])).toEqual([[`sync-health`]]);

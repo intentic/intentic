@@ -5,6 +5,8 @@ import { capabilitiesOf, endpointIdOf, endpointProvider, loopsOf, providerLabel 
 import type { PrivacyProvider } from "@intentic/sandbox-contract/schemas/privacy";
 import { type PrivacyRoute, turnRoute } from "@intentic/sandbox-contract/schemas/privacy-egress";
 import { PROVIDER_SPECS } from "@intentic/sandbox-contract/models/provider-specs";
+import type { CloudVoiceProvider } from "@intentic/sandbox-contract/schemas/voice";
+import { CLOUD_VOICES } from "@intentic/speech/voice/cloud-voices";
 
 // What the shield's verdict (privacy-egress.ts) needs to know of this sandbox: which providers are models this machine
 // serves, which nothing they read leaves, and how a runtime's bytes reach its provider. Everything else is untrusted
@@ -43,9 +45,13 @@ export const isLocalProvider = (provider: string, capabilities: readonly Capabil
 // (agent-runtimes.ts `privacy`), or past both, which is the only runtime the shield refuses for what it is.
 export const runtimeRoute = (provider: string, harness: AgentHarness): PrivacyRoute => turnRoute(capabilitiesOf(provider, harness).privacy);
 
+/** A speech service set to speak replies, as the trusted list names one: text it speaks is read by it like any provider's. */
+export const speechService = (provider: CloudVoiceProvider | undefined): PrivacyProvider[] =>
+    provider === undefined ? [] : [{ id: provider, label: CLOUD_VOICES[provider].label, shieldable: true, local: false }];
+
 // Every provider this sandbox could run a turn on, for the trusted list: the native ones, then each endpoint, local
-// model and agent the owner connected.
-export const privacyProviders = (capabilities: readonly Capability[]): PrivacyProvider[] => {
+// model and agent the owner connected, then whatever else reads what it is sent (`services`).
+export const privacyProviders = (capabilities: readonly Capability[], services: readonly PrivacyProvider[] = []): PrivacyProvider[] => {
     const shieldable = (provider: string): boolean => loopsOf(provider).some((loop) => runtimeRoute(provider, loop) !== "runtime");
     const natives = PROVIDER_SPECS.map((spec) => ({ id: spec.id, label: spec.label, shieldable: shieldable(spec.id), local: false }));
     const connected = capabilities.flatMap((capability): PrivacyProvider[] => {
@@ -66,7 +72,7 @@ export const privacyProviders = (capabilities: readonly Capability[]): PrivacyPr
         return [];
     });
     const seen = new Set<string>();
-    return [...natives, ...connected].filter((entry) => {
+    return [...natives, ...connected, ...services].filter((entry) => {
         if (seen.has(entry.id)) {
             return false;
         }

@@ -25,6 +25,12 @@ On **Sandbox ▸ Models**, **Local models** runs one on the sandbox's processor,
 
 The same panel offers a **decision model**: a small one that cannot chat and answers quick questions, such as which model a new chat or a subagent should run on.
 
+## Speech and pictures
+
+Dictation and spoken replies run on the sandbox. **Local models ▸ Voice** lists those models and deletes their downloads. To use a cloud model instead, connect OpenRouter or another OpenAI-compatible server and pick it in **Sandbox ▸ Agent ▸ Tools**, under **Speech providers** (**Advanced**). The wake word is always heard on the sandbox.
+
+An image model on such a connection draws for your agents once it is on the **Images** job's rung.
+
 ## Good to know
 
 - A turn spends your provider's allowance. [When it runs out](chat-resources.md), the chat waits for you unless you set it to go on. **Sandbox ▸ Records ▸ Usage** shows what each account, model and job spent.

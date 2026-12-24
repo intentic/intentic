@@ -8,6 +8,7 @@ import { JOB_STATE } from "./jobState";
 import { type PinnedList, pinKnobSummary, pinnedList } from "./modelPinList";
 import ModelPinList from "./ModelPinList.vue";
 import { modelPinKey } from "@intentic/sandbox-contract/models/model-pins";
+import { jobKinds } from "../../../../models/conversations/accounts/modelPickerState";
 import { modelChoiceLabel, pinAccountLabel } from "../../../../models/providers/modelPins";
 import { modelLabelFor } from "../../../../models/providers/providerCatalog";
 import { shortModelLabel } from "../../../../models/providers/shortModelLabel";
@@ -71,8 +72,8 @@ const list = pinnedList({
     accounts: true,
     // A model that cannot run a turn may sit only on a setup that feeds nothing but one-shot jobs.
     helperJobs: () => setup.roles.length > 0 && setup.roles.every((role) => kindOf(role) === `helper`),
-    // A decision model may sit on any setup with a job for it; the setup's other jobs step over it.
-    decisions: () => setup.roles.some((role) => jobAccepts(role).includes(`decisions`)),
+    // A model that only decides or only draws may sit on any setup with a job for it; the setup's other jobs step over it.
+    kinds: () => jobKinds(setup.roles.map(jobAccepts)),
 });
 
 // An empty list says what it means for the jobs on it, which differs per kind of job: a one-shot does not run, a whole

@@ -342,7 +342,13 @@ const decisionModelOf = (row: CapabilitySummary) => (row.kind === `localmodel` ?
 export const ollamaConnection = (): string | undefined => connections().find(servesOllama)?.id;
 
 // What a connected model server lists when asked: a local model serves the one it runs, an Ollama the laptop's two, and
-// any other OpenAI-compatible server the open-weights pair a shop would point one at.
+// any other OpenAI-compatible server the open-weights pair a shop would point one at, beside what it speaks, hears and
+// draws with.
+const BESIDE_CHAT: readonly ServedModel[] = [
+    { id: `kokoro-82m`, label: `kokoro-82m`, produces: [`speech`] },
+    { id: `whisper-large-v3-turbo`, label: `whisper-large-v3-turbo`, produces: [`transcription`] },
+    { id: `flux.1-schnell`, label: `flux.1-schnell`, produces: [`image`] },
+];
 export const endpointModels = (id: string): SandboxHandlerOutput<`endpoints`, `models`> => {
     const endpoint = existing(id);
     if (endpoint.kind !== `endpoint` && endpoint.kind !== `localmodel`) {
@@ -359,9 +365,12 @@ export const endpointModels = (id: string): SandboxHandlerOutput<`endpoints`, `m
     if (decider !== undefined) {
         return { models: [], default: ``, others: [{ id: decider.id, label: decider.label, contextWindow: LOCAL_DECISION_WINDOW, produces: [`decisions`] }] };
     }
-    const listed = endpoint.kind === `localmodel` ? [String(endpoint.config[`model`] ?? `qwen3-coder-30b`)] : [`gpt-oss-120b`, `qwen3-coder-480b`];
-    const models = listed.map((model) => ({ id: model, label: model }));
-    return { models, default: listed[0] ?? `` };
+    if (endpoint.kind === `localmodel`) {
+        const model = String(endpoint.config[`model`] ?? `qwen3-coder-30b`);
+        return { models: [{ id: model, label: model }], default: model };
+    }
+    const served = [`gpt-oss-120b`, `qwen3-coder-480b`];
+    return { models: served.map((model) => ({ id: model, label: model })), others: [...BESIDE_CHAT], default: served[0] ?? `` };
 };
 
 // The Larger window press, as the daemon answers it (endpoints/larger-window.ts): the copy joins the server's list with

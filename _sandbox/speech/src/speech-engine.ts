@@ -50,6 +50,8 @@ export interface SpeechProcess {
     readonly loaded: (engine: SpeechEngine) => boolean;
     // Something is being heard, measured or loaded right now, or waits to be: what a running guess yields to.
     readonly busy: () => boolean;
+    // A listener's stream is open, whether or not anyone is speaking into it now.
+    readonly listening: () => boolean;
     readonly close: () => void;
 }
 
@@ -280,6 +282,10 @@ const streamTable = (ask: Ask, live: () => boolean, idle: () => void): StreamTab
     };
 };
 
+// Why the process is gone, with the last it wrote.
+const goneError = (reason: string, stderr: string): Error =>
+    new Error(`the speech process ${reason}${stderr === "" ? "" : `: ${stderr.split("\n").slice(-3).join(" | ")}`}`);
+
 export const createSpeechProcess = (deps: SpeechProcessDeps): SpeechProcess => {
     const { log, onChange, spawn = spawnWorker } = deps;
     let child: ChildProcess | undefined;
@@ -323,9 +329,7 @@ export const createSpeechProcess = (deps: SpeechProcessDeps): SpeechProcess => {
             }
             child = undefined;
             clock.cancel();
-            const failure = new Error(
-                `the speech process ${reason}${stderr.trim() === "" ? "" : `: ${stderr.trim().split("\n").slice(-3).join(" | ")}`}`,
-            );
+            const failure = goneError(reason, stderr.trim());
             if (pending.size > 0) {
                 log(failure.message);
             }
@@ -385,6 +389,7 @@ export const createSpeechProcess = (deps: SpeechProcessDeps): SpeechProcess => {
         stream: streams.open,
         loaded: (engine) => child !== undefined && inMemory.has(engine),
         busy: () => order.waiting() > 0 || [...pending.values()].some((waiter) => waiter.work),
+        listening: () => streams.count() > 0,
         close: stop,
     };
 };

@@ -126,6 +126,8 @@ const PUSHED_READS: Readonly<Record<string, readonly ProcedureName[]>> = {
     "secrets-wants": [`secrets.wants`, `hub.state`],
     settings: [`settings.get`],
     skills: [`skills.list`, `skills.read`],
+    // A speech model's download moving, ending or removed (the `local-models` domain too): the Voice group's list.
+    "speech-models": [`speech.models`],
     subagents: [`system.subagents`],
     terminals: [`system.terminals`],
     // An automatic update's state rides /info, beside everything else the update card reads.

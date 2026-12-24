@@ -63,10 +63,6 @@ import { createPortForwards } from "./ports/port-forwards.js";
 import { cachedScan, listenerFingerprint } from "./ports/port-scan.js";
 import { scanPortsWith } from "./ports/owned-ports.js";
 import { transcriptSearchMetrics } from "./sessions/search/transcript-search.js";
-import { createSpeech, type Speech } from "@intentic/speech/transcribe";
-import { shortOfMemory } from "./runners/fleet-advice.js";
-import { composeSpokenReply } from "./agent/models/spoken-reply.js";
-import { createVoice, type Voice } from "@intentic/speech/voice/voice";
 import { askDepsOf } from "./conversations/asks/ask-calls.js";
 import { type SafetyPolicyStore, fileSafetyPolicyStore } from "./safety/safety-policy-store.js";
 import { fileSandboxSettingsStore, type SandboxSettingsStore, settingsDocument } from "./settings/settings-store.js";
@@ -241,11 +237,6 @@ export interface Services
     readonly events: DomainEvents;
     // Everything a stopped conversation holds (processes, terminals, browsers, temp), reclaimed on its own clock.
     readonly reaper: ResourceReaper;
-    // Dictation, heard on this machine: the composer's microphone and Discord's calls (speech/transcribe.ts).
-    readonly speech: Speech;
-    // Speaking replies aloud, on this machine or through the owner's own provider: the editor's player and Discord's
-    // calls (speech/voice/voice.ts).
-    readonly voice: Voice;
     // What a panel's preview hostname actually serves; the panels list only advertises a URL where it answers.
     readonly panelUpstreamOf: PanelUpstreamResolver;
 }
@@ -511,27 +502,6 @@ const createDaemonMembers = (
     };
 };
 
-// Dictation (speech/transcribe.ts), bound to the daemon logger so a CLI run's lifecycle is attributable from daemon.log.
-// What it loads on a guess, and how long it keeps an idle model, yield to this sandbox's room as the fleet reads it
-// (runners/fleet-advice.ts shortOfMemory), read through `whole` since the budget is composed in the same object.
-const speechOf = (whole: () => Services, workspaceRoot: string, logger: Services["logger"]): Speech =>
-    createSpeech({
-        cacheDir: statePath(workspaceRoot, ".intentic/local/cache/"),
-        log: (message) => logger.info(`speech: ${message}`),
-        short: () => shortOfMemory(whole().resources),
-    });
-
-// Speaking replies aloud (speech/voice/voice.ts). Settings, secrets and the spoken-reply job are read through `whole` on
-// every utterance, so a change is heard on the next one.
-const voiceOf = (whole: () => Services, workspaceRoot: string, logger: Services["logger"], settings: Services["sandboxSettings"]): Voice =>
-    createVoice({
-        cacheDir: statePath(workspaceRoot, ".intentic/local/cache/"),
-        log: (message) => logger.info(`voice: ${message}`),
-        settings: async () => (await settings.get()).voice,
-        secret: async (name) => (await whole().secretRegistry()).find((secret) => secret.name === name)?.value,
-        spokenReply: (ask) => composeSpokenReply(whole(), ask),
-    });
-
 // Builds production services from config, one slice builder at a time in the order their dependencies ask for: each
 // takes what it reads as a typed argument, so a dependency missing here is a compile error, not a first-request crash.
 
@@ -743,6 +713,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
             authRoot,
             workspaceRoot: workspace.root,
             capabilities: () => capabilities.list(),
+            speaker: async () => (await sandboxSettings.get()).voice.cloud?.provider,
             loopbackBase: () => `http://127.0.0.1:${config.sandbox.port}`,
             warn: (message, error) => logger.warn({ err: error }, message),
             pin: orgPins.privacyPin,
@@ -803,8 +774,6 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         reaper,
         // Each source reads the finished services per call; none runs before composing returns.
         environmentSources: environmentSourcesOf(whole),
-        speech: speechOf(whole, workspace.root, logger),
-        voice: voiceOf(whole, workspace.root, logger, sandboxSettings),
     };
     wireReactions(services);
     // Registration only; nothing runs until a boot phase drives a moment, so a test build carries it unpaid for.

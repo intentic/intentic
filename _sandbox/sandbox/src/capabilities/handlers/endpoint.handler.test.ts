@@ -43,7 +43,7 @@ describe("what a server serves", () => {
     const row = (id: string, produces?: string[]): Model => ({ id, label: id, ...opt("produces", produces) });
     const ctx = (models: Model[], others?: Model[]) =>
         unstubbed<CapabilityCtx>("ctx", {
-            endpointModels: { models: async () => ({ models, ...opt("others", others), default: models[0]?.id ?? "" }), forget: async () => {} },
+            endpointModels: { models: async () => ({ models, ...opt("others", others), default: models[0]?.id ?? "" }), voices: async () => [], forget: async () => {} },
         });
     const config = { baseUrl: "http://localhost:8000/v1", protocol: "openai" as const };
 

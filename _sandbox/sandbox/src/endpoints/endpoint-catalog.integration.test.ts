@@ -340,7 +340,7 @@ test("Ollama and LM Studio say a decision model on their own APIs", async () => 
     }
 });
 
-test("OpenRouter is asked for its decision models too, which its plain list leaves out", async () => {
+test("OpenRouter is asked for every kind something here can use, which its plain list leaves out", async () => {
     const dir = await mkdtemp(join(tmpdir(), "endpoint-catalog-"));
     const asked: string[] = [];
     const rows = [
@@ -355,9 +355,25 @@ test("OpenRouter is asked for its decision models too, which its plain list leav
         { preconnect: () => undefined },
     );
     const catalog = await createEndpointCatalog(dir, fetchImpl).models("router", { baseUrl: "https://openrouter.ai/api/v1", protocol: "openai" });
-    expect(asked).toContain("https://openrouter.ai/api/v1/models?output_modalities=text,decisions");
+    expect(asked).toContain("https://openrouter.ai/api/v1/models?output_modalities=text,decisions,image,speech,transcription");
     expect(catalog.models.map((model) => model.id)).toEqual(["openai/gpt-6-luna"]);
     expect(catalog.others?.map((model) => model.id)).toEqual(["openai/gpt-6-luna-decisions"]);
+});
+
+test("a speech model's voices are asked for apart from the list, and are still known once the server is gone", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "endpoint-catalog-"));
+    const config = { baseUrl: "https://openrouter.ai/api/v1", protocol: "openai" } as const;
+    const rows = [
+        { id: "hexgrad/kokoro-82m", architecture: { output_modalities: ["speech"] }, supported_voices: ["af_heart", "ef_dora"] },
+        { id: "openai/gpt-6-luna", architecture: { output_modalities: ["text"] } },
+    ];
+    const serving = createEndpointCatalog(dir, nativeFetch([], { "/api/v1/models": { data: rows } }));
+    const catalog = await serving.models("router", config);
+    expect(catalog.others).toEqual([{ id: "hexgrad/kokoro-82m", label: "kokoro-82m", produces: ["speech"] }]);
+    expect(await serving.voices("router", config, "hexgrad/kokoro-82m")).toEqual(["af_heart", "ef_dora"]);
+    expect(await serving.voices("router", config, "openai/gpt-6-luna")).toEqual([]);
+    const gone = createEndpointCatalog(dir, nativeFetch([], {}));
+    expect(await gone.voices("router", config, "hexgrad/kokoro-82m")).toEqual(["af_heart", "ef_dora"]);
 });
 
 test("the last known list is replaced whole, never rewritten in place", async () => {
