@@ -19,10 +19,12 @@ export interface PastRebuild {
 
 // `v: 2` marks a record whose holds were taken out of the step they fell in. Before it, a hold that began once the
 // restart's own narration had shown was left in the restart step: one run on rog (2026-12-15) taught the next card that
-// "Restarting onto it" takes 56 minutes, and the card said "About 57 minutes left" over a two-minute compile. Such a
-// record cannot be mended after the fact, so it is read as none and the next watched run replaces it.
+// "Restarting onto it" takes 56 minutes, and the card said "About 57 minutes left" over a two-minute compile.
+// `v: 3` marks one whose restart began at the restart. Before it, any sentence ic said while still building opened that step
+// (devRebuildStages.ts SWAP_LINE), so a restart of a minute or two was kept with the environment's build in it (rog,
+// 2026-12-24). Neither record can be mended after the fact, so it is read as none and the next watched run replaces it.
 const PastRebuildSchema = z.object({
-    v: z.literal(2),
+    v: z.literal(3),
     ms: z.object({ compile: z.number().nonnegative(), image: z.number().nonnegative(), swap: z.number().nonnegative() }),
     tasks: z.number().int().positive().optional(),
     at: z.number(),
@@ -78,7 +80,7 @@ export const keepRebuild = (slug: string, run: FinishedRebuild): PastRebuild | u
         return undefined;
     }
     const kept: PastRebuild = { ms, tasks: run.tasks, at: endedAt };
-    storeValue(keyOf(slug), JSON.stringify({ v: 2, ...kept }));
+    storeValue(keyOf(slug), JSON.stringify({ v: 3, ...kept }));
     return kept;
 };
 

@@ -24,20 +24,28 @@ it(`moves off the compile the moment the prepare script says the trees are ready
     expect(read?.stage).toBe(`image`);
 });
 
-it(`reads ic's own narration as the swap, whatever the docker lines above it said`, () => {
-    const read = readRebuildProgress([
-        `#24 exporting layers`,
-        `#24 naming to docker.io/library/intentic-sandbox:dev`,
-        `intentic: [recreate] starting the container`,
-    ]);
+// Everything recreate.rs and preflight.rs say past the gate, as rog's log of 2026-12-24 has it. Each alone, since a tail may
+// hold only the last of them; none of its words go under the step, which has room for a few and no use for an image's name.
+it.each([
+    `pre-flighting the state conversions of intentic-sandbox-dev-env-box:56efb36f2e47 on this sandbox's data (read-only)…`,
+    `backed up box's state before the swap (snapshot 479bdfba).`,
+    `recreating the sandbox from intentic-sandbox-dev-env-box:56efb36f2e47…`,
+    `the agents' turns this restart cuts are picked up again once the sandbox is back.`,
+    `waiting for the sandbox daemon to come up…`,
+    `sandbox is live on intentic-sandbox-dev-env-box:56efb36f2e47 — docker logs -f intentic-sandbox-box`,
+])(`reads "%s" as the restart, and keeps its words in the log`, (said) => {
+    const read = readRebuildProgress([`#24 naming to docker.io/library/intentic-sandbox:dev`, `intentic: ${said}`]);
 
-    expect(read).toEqual({ stage: `swap`, detail: `[recreate] starting the container`, layers: undefined });
+    expect(read).toEqual({ stage: `swap`, detail: undefined, layers: undefined });
 });
 
-// The swap's own recreate rebuilds the approved overlay, which is a second docker build. A tail holding both must not
-// read as the image stage coming round again.
-it(`stays on the swap when the recreate's own docker build prints after it`, () => {
-    const read = readRebuildProgress([`intentic: [recreate] re-basing the overlay`, `#3 [stage-1 2/4] RUN apt-get install -y ripgrep`]);
+// What docker or ic prints once the restart is on must not read as the image stage coming round again.
+it(`stays on the swap whatever prints after it`, () => {
+    const read = readRebuildProgress([
+        `intentic: recreating the sandbox from intentic-sandbox-dev-env-box:56efb36f2e47…`,
+        `#3 [stage-1 2/4] RUN apt-get install -y ripgrep`,
+        `intentic:   Converging agent skills…`,
+    ]);
 
     expect(read?.stage).toBe(`swap`);
 });
@@ -84,7 +92,7 @@ it(`reads the build that comes before the swap as the image step, not the restar
 
     expect(read?.stage).toBe(`image`);
     expect(read?.layers).toEqual({ done: 18, total: 23 });
-    expect(read?.detail).toContain(`building intentic-sandbox-dev-env-box`);
+    expect(read?.detail).toBeUndefined();
 });
 
 it(`reads a warning before the gate as the image step's, not the restart starting`, () => {
@@ -107,6 +115,23 @@ it(`reads the hand-over to ic as the image step's, since the overlay is built af
 
     expect(read?.stage).toBe(`image`);
     expect(read?.layers).toEqual({ done: 11, total: 15 });
+});
+
+// rog's log of 2026-12-24. The first sentence was on nobody's list and so was read as the restart: the card said "Restarting
+// onto it" over the fourteen minutes of docker after it, with its own words, cut short, under the step. A sentence this file
+// has never heard of is the build still going.
+it(`reads a sentence it does not know as the build still going, and never shows its words`, () => {
+    const caution = `intentic: intentic-sandbox:dev could not compose this sandbox's environment (its composer exited with status 1: Error: attempt to write a readonly database), so the recipe the running version composed is built on it; the Environment card may ask for one more rebuild once it runs.`;
+
+    expect(readRebuildProgress([`intentic: [running-ic] handing over to ic…`, caution])).toEqual({ stage: `image`, detail: undefined, layers: undefined });
+    expect(
+        readRebuildProgress([
+            caution,
+            `intentic: building intentic-sandbox-dev-env-box:56efb36f2e47 — the overlay's tooling on top of intentic-sandbox:dev…`,
+            `intentic: building in layers: 13 of the recipe's steps on intentic-sandbox:dev's tools stage, 0 after its daemon.`,
+            `#16 [stage-1 11/15] COPY --link --parents --from=sandbox-image /opt/sandbox /`,
+        ]),
+    ).toEqual({ stage: `image`, detail: undefined, layers: { done: 11, total: 15 } });
 });
 
 it(`fills the compile's share from turbo's own count of the tasks it has started`, () => {

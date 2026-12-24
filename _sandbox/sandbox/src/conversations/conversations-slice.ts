@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { politeGit } from "@intentic/base/git";
+import { IN_MEMORY } from "@intentic/base/sqlite";
 import type { Logger } from "pino";
 import { sqliteTurnCheckpoints, type TurnCheckpoints } from "../store/journals/turn-checkpoints.js";
 import { filePromptRecord, type PromptRecord } from "../store/journals/prompt-record.js";
@@ -9,8 +10,9 @@ import type { Services } from "../composition.js";
 import type { TurnEngine } from "../seams/turn-engine.js";
 import type { TurnStarter } from "../seams/turn-starter.js";
 import { conversationUnits, type ConversationUnits } from "../store/conversation-units.js";
-import type { ConversationsDb } from "../store/conversations-db.js";
+import { type ConversationsDb, openConversationsDb } from "../store/conversations-db.js";
 import { openConversationsDbAtBoot } from "../store/conversations-db-recovery.js";
+import type { DatabasesIn } from "../store/evolution/sqlite-migrations.js";
 import type { PerfTracker } from "../system/resources/perf.js";
 import type { WorkspaceScopeDeps } from "../workspace/layout/workspace-scope.js";
 import type { WorkspacePaths } from "../workspace/workspace.js";
@@ -78,6 +80,7 @@ export interface ConversationsSlice {
 
 export interface ConversationsDeps {
     readonly historyRoot: string;
+    readonly databases: DatabasesIn;
     readonly workspace: WorkspacePaths;
     readonly logger: Logger;
     // Worktree ops file into the same tracker the summary line reads.
@@ -163,13 +166,17 @@ const cardSources = ({ whole, logger }: Pick<ConversationsDeps, "whole" | "logge
 
 // Builds the conversations slice: one database for the registry and everything keyed by a conversation, so a fact
 // spanning its tables is one write.
-export const createConversationsSlice = ({ historyRoot, workspace, logger, perf, whole, turns, turnEngine, previousRunDied, cardSettled, away }: ConversationsDeps): ConversationsParts => {
+export const createConversationsSlice = ({ historyRoot, databases, workspace, logger, perf, whole, turns, turnEngine, previousRunDied, cardSettled, away }: ConversationsDeps): ConversationsParts => {
     // Opened so a missing or damaged file never keeps the daemon from coming up: set aside, salvaged or made again,
     // logged and reported (store/conversations-db-recovery.ts). Checked up front only after a run that died unannounced.
-    const { db: conversationsDb, recovery } = openConversationsDbAtBoot({ historyRoot, check: previousRunDied(), logger });
+    const { db: conversationsDb, recovery } =
+        databases === "memory"
+            ? { db: openConversationsDb(IN_MEMORY), recovery: undefined }
+            : openConversationsDbAtBoot({ historyRoot, check: previousRunDied(), logger });
     const agentsStore = sqliteAgentsStore(conversationsDb, logger);
-    // A database made again this boot does not name the directories on the volume, so the orphan sweep holds off.
-    const units = conversationUnits(historyRoot, { has: agentsStore.has, any: agentsStore.any, recreated: recovery !== undefined });
+    // A database made again this boot, or kept in memory, does not name the directories on the volume, so the orphan sweep
+    // holds off.
+    const units = conversationUnits(historyRoot, { has: agentsStore.has, any: agentsStore.any, recreated: databases === "memory" || recovery !== undefined });
     // Shared by the turn path and worktree creation so both read one capability probe.
     const turnIsolation = createTurnIsolation({
         root: workspace.root,

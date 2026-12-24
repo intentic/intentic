@@ -22,9 +22,11 @@ if (values.base !== undefined && values.base.trim() !== "") {
 }
 
 // Warnings (a fragment skipped, a policy unreadable) go to stderr, which ic keeps in its log; stdout is the answer alone.
-// No log files: the volumes are mounted read-only, and a file's failed open would end this process after it composed.
+// The volumes are mounted read-only. No log files: a file's failed open would end this process after it composed. And no
+// database of the sandbox's: opening one takes this image's schema steps, so a release that added one could not answer, and
+// the sandbox was built from its old recipe with one more rebuild asked for after (rog, 2026-12-24). No recipe reads either.
 const logger = pino({ level: "warn" }, destination(2));
-const composed = await composedOverlay(createServices(loadConfig(), logger, NO_LOG_FILES));
+const composed = await composedOverlay(createServices(loadConfig(), logger, NO_LOG_FILES, "memory"));
 const line: ComposedOverlayLine = {
     compose: COMPOSE_OVERLAY_FORMAT,
     overlay: composed?.content ?? null,

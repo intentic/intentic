@@ -577,15 +577,16 @@ it(`picks the rebuild back up when the sandbox answers again`, async () => {
     await settleUi(OUT_OF_CONTACT_MS + POLL_MS);
     expect(el.textContent).toContain(LOST_CONTACT);
 
-    runDeviceCommand.mockResolvedValue(log(`2`, `#18 exporting to image`, `intentic: waiting for the new sandbox to answer`));
+    runDeviceCommand.mockResolvedValue(log(`2`, `#18 exporting to image`, `intentic: waiting for the sandbox daemon to come up…`));
     await settleUi(POLL_MS);
     expect(el.textContent).not.toContain(LOST_CONTACT);
     expect(codeUnder(READ_THERE)).toBeUndefined();
     expect(el.textContent).toContain(RESTARTING);
-    expect(el.textContent).toContain(`waiting for the new sandbox to answer`);
+    // Its words stay in the log: the heading already says what the sandbox is doing.
+    expect(el.textContent).not.toContain(`waiting for the sandbox daemon`);
     expect(el.querySelectorAll(`[data-spin]`)).toHaveLength(1);
 
-    runDeviceCommand.mockResolvedValue(log(`1`, `intentic: the new sandbox is up`, `${DEV_REBUILD_EXIT_MARK} 0`));
+    runDeviceCommand.mockResolvedValue(log(`1`, `intentic: sandbox is live on intentic-sandbox:dev — docker logs -f intentic-sandbox-box`, `${DEV_REBUILD_EXIT_MARK} 0`));
     await settleUi(POLL_MS);
     expect(el.textContent).toMatch(/Rebuilt\s*\d/);
     expect(el.textContent).not.toContain(LOST_CONTACT);
@@ -635,7 +636,7 @@ it(`paints a reload in the restart step as the silence it already was, not a fre
 // WHAT IS LEFT, said only from a run that was measured: the last rebuild this browser watched end to end.
 it(`says how long is left from the last run's own lengths, and how far turbo has got against its last total`, async () => {
     const slug = nextSlug();
-    localStorage.setItem(`intentic.devRebuild.${slug}.took`, JSON.stringify({ v: 2, ms: { compile: 60_000, image: 240_000, swap: 30_000 }, tasks: 48, at: 1 }));
+    localStorage.setItem(`intentic.devRebuild.${slug}.took`, JSON.stringify({ v: 3, ms: { compile: 60_000, image: 240_000, swap: 30_000 }, tasks: 48, at: 1 }));
     const el = mount({ slug, base: `intentic-sandbox:dev`, root: `/home/ada/intentic` });
     runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(
         log(`1`, `${DEV_REBUILD_HOLD_MARK} 0`, `${DEV_REBUILD_TASKS_MARK} 12 -`, `@intentic/sandbox:build: cache miss, executing 1a`),
@@ -767,10 +768,29 @@ it(`cancels after asking, and says the rebuild was cancelled`, async () => {
     expect(el.textContent).toContain(`Rebuild cancelled`);
 });
 
+// ic's caution about the environment's recipe comes before minutes of docker (rog, 2026-12-24). Read as the restart, it
+// took away both levers of a build that had not restarted anything, and put its own cut-off words under the step.
+it(`keeps the cancel and the choice of when to restart through a caution ic prints while it still builds`, async () => {
+    const slug = nextSlug();
+    const el = mount({ slug, base: `intentic-sandbox:dev`, root: `/home/ada/intentic` });
+    runDeviceCommand
+        .mockResolvedValueOnce(started)
+        .mockResolvedValue(
+            log(`1`, `${DEV_REBUILD_HOLD_MARK} 0`, `#24 naming to docker.io/library/intentic-sandbox:dev`, `intentic: intentic-sandbox:dev could not compose this sandbox's environment`),
+        );
+    await useDevRebuild(slug).start(`host-1`);
+    await settleUi(POLL_MS);
+
+    expect(el.textContent).not.toContain(`Restarting onto the new image`);
+    expect(el.textContent).not.toContain(`could not compose`);
+    expect(buttonSaying(`Cancel rebuild`)?.disabled).toBe(false);
+    expect(el.textContent).toContain(`As soon as it's built`);
+});
+
 it(`offers no cancel once the restart has begun`, async () => {
     const slug = nextSlug();
     const el = mount({ slug, base: `intentic-sandbox:dev`, root: `/home/ada/intentic` });
-    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`1`, `intentic: [recreate] starting the container`));
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`1`, `intentic: recreating the sandbox from intentic-sandbox:dev…`));
     await useDevRebuild(slug).start(`host-1`);
     await settleUi(POLL_MS);
 

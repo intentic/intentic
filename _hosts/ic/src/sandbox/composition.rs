@@ -84,24 +84,40 @@ pub(crate) fn for_target(
 ) -> Overlay {
     log.section(&format!("composing the environment in {composer}"));
     let answered = ask(container, slug, composer, base, extra, log);
-    log.line(&format!("composition: {answered:?}"));
+    // Why it failed is said here alone: it is a fault of the image, which nobody watching the swap can act on.
+    match &answered {
+        Err(Unanswered::Failed(why)) => log.line(&format!("composition failed: {why}")),
+        _ => log.line(&format!("composition: {answered:?}")),
+    }
     settle(answered, approved, base)
 }
 
-/// Say who composed the overlay a swap is about to build, when that is not the plain case: the target composing what
-/// the running daemon would have, or a sandbox with no overlay either way. Once per swap, for the overlay it builds.
+/// Say which recipe the environment is built from, when that is not the plain case: the target composing what the running
+/// daemon would have, or a sandbox with no overlay either way. Once per swap, for the overlay it builds.
 pub(crate) fn say(overlay: &Overlay, composer: &str, approved: &str, base: &str) {
+    let Some(said) = sentence(overlay, composer, approved, base) else {
+        return;
+    };
+    match overlay.by {
+        By::Running(Unanswered::Failed(_)) => ui::warn(&said),
+        _ => ui::note(&said),
+    }
+}
+
+/// What `say` says. Every one opens with what is happening: a card shows the first few words of it under the running step,
+/// where "could not compose this sandbox's environment" read as a fault to deal with (2026-12-24). Pure.
+fn sentence(overlay: &Overlay, composer: &str, approved: &str, base: &str) -> Option<String> {
     match &overlay.by {
-        By::Target if overlay.content != rebased(approved, base) => ui::note(&format!(
-            "{composer} composes this sandbox's environment differently from the running version (its own feature packs and fragments), so its composition is built and nothing is left pending."
+        By::Target if overlay.content != rebased(approved, base) => Some(format!(
+            "building the environment from {composer}'s own recipe, which differs from the running version's."
         )),
-        By::Target => {}
-        By::Running(_) if approved.is_empty() => {}
-        By::Running(Unanswered::Predates) => ui::note(&format!(
-            "{composer} predates composing environments for a swap, so the recipe the running version composed is built on it."
+        By::Target => None,
+        By::Running(_) if approved.is_empty() => None,
+        By::Running(Unanswered::Predates) => Some(format!(
+            "building the environment from its current recipe, since {composer} is too old to write its own."
         )),
-        By::Running(Unanswered::Failed(why)) => ui::warn(&format!(
-            "{composer} could not compose this sandbox's environment ({why}), so the recipe the running version composed is built on it; the Environment card may ask for one more rebuild once it runs."
+        By::Running(Unanswered::Failed(_)) => Some(format!(
+            "building the environment from its current recipe, since {composer} did not write its own. The Environment card may ask for one more rebuild afterwards."
         )),
     }
 }
@@ -281,6 +297,39 @@ mod tests {
             settle(Err(Unanswered::Failed("x".into())), "", "b").content,
             ""
         );
+    }
+
+    /// A card has room for the first few words only, and the image's own error is the log's.
+    #[test]
+    fn every_sentence_opens_with_the_build_and_none_carries_the_error() {
+        let approved = "FROM old\nRUN a\n";
+        let by = |content: &str, by: By| Overlay {
+            content: content.to_string(),
+            by,
+        };
+        let failed = || {
+            By::Running(Unanswered::Failed(
+                "its composer exited with status 1: Error: attempt to write a readonly database"
+                    .to_string(),
+            ))
+        };
+        let said = [
+            by("FROM b\nRUN new\n", By::Target),
+            by("FROM b\nRUN a\n", By::Running(Unanswered::Predates)),
+            by("FROM b\nRUN a\n", failed()),
+        ]
+        .map(|overlay| sentence(&overlay, "intentic-sandbox:dev", approved, "b").expect("said"));
+        for one in &said {
+            assert!(one.starts_with("building the environment from "), "{one}");
+            assert!(!one.contains("Error") && !one.contains("status"), "{one}");
+        }
+        assert!(said[2].contains("one more rebuild"), "{}", said[2]);
+        // The plain case, and a sandbox with no environment to build, say nothing.
+        assert_eq!(
+            sentence(&by("FROM b\nRUN a\n", By::Target), "i", approved, "b"),
+            None
+        );
+        assert_eq!(sentence(&by("", failed()), "i", "", "b"), None);
     }
 
     #[test]

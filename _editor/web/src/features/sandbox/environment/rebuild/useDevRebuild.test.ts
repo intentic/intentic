@@ -232,7 +232,7 @@ it(`goes back to the image step when the build outlives a silence, and still rea
     expect(run.layers).toEqual({ done: 30, total: 80 });
 
     runDeviceCommand.mockResolvedValue(
-        log(`1`, `#90 naming to docker.io/library/intentic-sandbox:dev done`, `intentic: swapping the sandbox onto the new image`),
+        log(`1`, `#90 naming to docker.io/library/intentic-sandbox:dev done`, `intentic: recreating the sandbox from intentic-sandbox:dev…`),
     );
     await nextPoll(1);
     runDeviceCommand.mockRejectedValue(severed);
@@ -648,13 +648,13 @@ it(`keeps asking once the restart is out of contact, and is back on the first re
     await nextPoll(3);
     expect(runDeviceCommand).toHaveBeenCalledTimes(asked + 3);
 
-    runDeviceCommand.mockResolvedValue(log(`3`, `#18 exporting to image`, `intentic: waiting for the new sandbox to answer`));
+    runDeviceCommand.mockResolvedValue(log(`3`, `#18 exporting to image`, `intentic: waiting for the sandbox daemon to come up…`));
     await nextPoll(1);
     expect(run.phase).toBe(`building`);
     expect(run.heardAt).toBe(Date.now());
     expect(outOfContact(run, Date.now())).toBe(false);
 
-    runDeviceCommand.mockResolvedValue(log(`1`, `intentic: the new sandbox is up`, `${DEV_REBUILD_EXIT_MARK} 0`));
+    runDeviceCommand.mockResolvedValue(log(`1`, `intentic: sandbox is live on intentic-sandbox:dev — docker logs -f intentic-sandbox-box`, `${DEV_REBUILD_EXIT_MARK} 0`));
     await nextPoll(1);
     expect(run.phase).toBe(`done`);
     expect(outOfContact(run, Date.now())).toBe(false);
@@ -682,7 +682,7 @@ it(`settles a restart that never answers as lost, and as out of contact`, async 
 // fresh "Restarting onto it" and granted the swap another fifteen minutes each time.
 it(`resumes a reload in the restart step on the silence it already had, not a fresh one`, async () => {
     const slug = nextSlug();
-    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`1`, `intentic: starting the new container`));
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`1`, `intentic: recreating the sandbox from intentic-sandbox:dev…`));
     const before = useDevRebuild(slug);
     await before.start(HOST);
     await nextPoll(1);
@@ -766,7 +766,7 @@ it(`waits through a gate held for longer than any quiet log is allowed, without 
     expect(run.hold).toBe(true);
     expect(run.quietFor).toBe(0);
 
-    runDeviceCommand.mockResolvedValue(log(`1`, `${DEV_REBUILD_HOLD_MARK} 0`, DEV_REBUILD_WAITING_MARK, DEV_REBUILD_SWAP_MARK, `intentic: [recreate] starting`));
+    runDeviceCommand.mockResolvedValue(log(`1`, `${DEV_REBUILD_HOLD_MARK} 0`, DEV_REBUILD_WAITING_MARK, DEV_REBUILD_SWAP_MARK, `intentic: recreating the sandbox from intentic-sandbox:dev…`));
     await nextPoll(1);
     expect(run.waiting).toBe(false);
     expect(run.swapping).toBe(true);
@@ -835,7 +835,7 @@ it(`asks the machine to cancel, and reads the log again at once rather than in f
 
 it(`hands back the machine's sentence when a cancel comes too late, and keeps the run going`, async () => {
     const slug = nextSlug();
-    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`1`, `intentic: [recreate] starting`));
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`1`, `intentic: recreating the sandbox from intentic-sandbox:dev…`));
     const follower = useDevRebuild(slug);
     await follower.start(HOST);
     await nextPoll(1);
@@ -955,7 +955,7 @@ it(`keeps the press through a read that finds the gate not yet looked, and lets 
     await nextPoll(1);
     expect(follower.run.waiting).toBe(false);
 
-    runDeviceCommand.mockResolvedValue(log(`1`, `${DEV_REBUILD_HOLD_MARK} 0`, DEV_REBUILD_WAITING_MARK, DEV_REBUILD_SWAP_MARK, `intentic: [recreate] starting`));
+    runDeviceCommand.mockResolvedValue(log(`1`, `${DEV_REBUILD_HOLD_MARK} 0`, DEV_REBUILD_WAITING_MARK, DEV_REBUILD_SWAP_MARK, `intentic: recreating the sandbox from intentic-sandbox:dev…`));
     await nextPoll(1);
     expect(follower.run.waiting).toBe(false);
     expect(follower.run.swapping).toBe(true);
@@ -1048,7 +1048,7 @@ it(`refuses a second pick of the timing while one is still out, from any card`, 
 // says it, and the last run's before then.
 it(`fills the compile from turbo's count against the last run's total`, async () => {
     const slug = nextSlug();
-    localStorage.setItem(`intentic.devRebuild.${slug}.took`, JSON.stringify({ v: 2, ms: { compile: 60_000, image: 240_000, swap: 30_000 }, tasks: 40, at: 1 }));
+    localStorage.setItem(`intentic.devRebuild.${slug}.took`, JSON.stringify({ v: 3, ms: { compile: 60_000, image: 240_000, swap: 30_000 }, tasks: 40, at: 1 }));
     runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`1`, `${DEV_REBUILD_TASKS_MARK} 20 -`, `@intentic/sandbox:build: cache miss, executing 1a`));
     const { run } = useDevRebuild(slug);
     await useDevRebuild(slug).start(HOST);
@@ -1068,9 +1068,9 @@ it(`keeps a finished run's step lengths for the next one`, async () => {
     await nextPoll(2);
     runDeviceCommand.mockResolvedValue(log(`1`, `#8 [builder 2/9] RUN pnpm install`));
     await nextPoll(2);
-    runDeviceCommand.mockResolvedValue(log(`1`, `intentic: [recreate] starting`));
+    runDeviceCommand.mockResolvedValue(log(`1`, `intentic: recreating the sandbox from intentic-sandbox:dev…`));
     await nextPoll(2);
-    runDeviceCommand.mockResolvedValue(log(`0`, `${DEV_REBUILD_TASKS_MARK} 48 48`, `intentic: done`, `${DEV_REBUILD_EXIT_MARK} 0`));
+    runDeviceCommand.mockResolvedValue(log(`0`, `${DEV_REBUILD_TASKS_MARK} 48 48`, `intentic: sandbox is live on intentic-sandbox:dev — docker logs -f intentic-sandbox-box`, `${DEV_REBUILD_EXIT_MARK} 0`));
     await nextPoll(1);
 
     expect(run.phase).toBe(`done`);

@@ -209,6 +209,7 @@ const imageSteps = (): Printed[] => {
         { at: 145_000, text: `intentic: building the checkout's ic CLI…` },
         { at: 145_200, text: `   Compiling ic v1.0.0 (${ROOT}/_hosts/ic)` },
         { at: 147_100, text: `    Finished \`release\` profile [optimized] target(s) in 1.94s` },
+        { at: 147_300, text: `intentic: building the environment from its current recipe, since ${BASE} did not write its own. The Environment card may ask for one more rebuild afterwards.` },
         { at: 147_400, text: `intentic: building ${ENV_IMAGE} — the overlay's tooling on top of ${BASE}…` },
         { at: 147_600, text: `#1 [internal] load build definition from environment.Dockerfile` },
         { at: 147_700, text: `#1 DONE 0.0s` },
@@ -231,7 +232,7 @@ const swapSteps = (): Step[] => [
     { at: GATE_AT + 5_000, text: `intentic: backed up ${SLUG}'s state before the swap (snapshot 479bdfba).` },
     { at: GATE_AT + 8_000, text: `intentic: recreating the sandbox from ${ENV_IMAGE}…` },
     { at: GATE_AT + 12_000, text: `intentic: waiting for the sandbox daemon to come up…` },
-    { at: GATE_AT + 28_000, text: `intentic: ${SLUG} is up on ${ENV_IMAGE} (took 27s).` },
+    { at: GATE_AT + 28_000, text: `intentic: sandbox is live on ${ENV_IMAGE} — docker logs -f intentic-sandbox-${SLUG}` },
     { at: GATE_AT + SWAP_MS, exit: 0 },
 ];
 
@@ -564,7 +565,7 @@ const seedBrowser = (): void => {
     const now = Date.now();
     window.localStorage.setItem(
         TOOK_KEY,
-        JSON.stringify({ v: 2, ms: { compile: COMPILE_MS, image: GATE_AT - COMPILE_MS, swap: SWAP_MS }, tasks: PACKAGES.length, at: now - 3 * HOUR }),
+        JSON.stringify({ v: 3, ms: { compile: COMPILE_MS, image: GATE_AT - COMPILE_MS, swap: SWAP_MS }, tasks: PACKAGES.length, at: now - 3 * HOUR }),
     );
     if (preset === undefined) {
         window.localStorage.removeItem(KEPT_KEY);

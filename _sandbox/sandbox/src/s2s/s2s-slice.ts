@@ -40,7 +40,7 @@ export const daemonAddressing = (config: CompositionCore["config"]) => {
 };
 
 export const s2sSlice = defineSlice<S2sSlice>({
-    build: ({ config, authRoot, logger, whole }: Pick<CompositionCore, "config" | "authRoot" | "logger" | "whole">) => {
+    build: ({ config, authRoot, logger, databases, whole }: Pick<CompositionCore, "config" | "authRoot" | "logger" | "databases" | "whole">) => {
         const { zone, problem, addressIo } = daemonAddressing(config);
         // Read through `whole` when they run: the contacts and the calls are made just below, the trash and the roster beside.
         const contactMirrors = createContactMirrors({
@@ -58,6 +58,7 @@ export const s2sSlice = defineSlice<S2sSlice>({
             contactMirrors,
             s2s: createS2s({
                 historyRoot: config.historyRoot,
+                databases,
                 authRoot,
                 // Read through `whole` when asked: the identity and the roster are composed beside this slice.
                 identity: () => whole().s2sIdentity,

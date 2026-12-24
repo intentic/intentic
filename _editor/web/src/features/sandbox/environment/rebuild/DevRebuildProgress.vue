@@ -101,8 +101,8 @@ const progress = computed<Progress>(() => ({
     measured: reweigh(props.run.fraction, props.run.stage, weights.value),
 }));
 
-// What the step is on this second, in the tool's own words — the package turbo is compiling, with how many of its tasks
-// have started; docker's layer count; the sentence ic printed. Only ever beside the running step.
+// What the step is on this second: the package turbo is compiling, with how many of its tasks have started, or docker's
+// layer count. Only ever beside the running step, and never a sentence ic printed: those are the log's, a press away.
 const detail = computed(() => {
     const { layers, tasks, detail: said, stage: on } = props.run;
     // Held at the gate, the strip below says it all: the image's last layer count is history by now.
@@ -129,9 +129,8 @@ const detail = computed(() => {
     if (quiet.value !== undefined) {
         return said === undefined ? quiet.value : `${said} · ${quiet.value}`;
     }
-    // In the restart, ic's own narration when it has said something, and nothing otherwise: the heading already says
-    // the sandbox is restarting.
-    return on === `swap` ? (said ?? ``) : said;
+    // Nothing under the restart: the heading already says the sandbox is restarting.
+    return on === `swap` ? `` : said;
 });
 
 // The run's state as the heading: the group above already says "Built from your checkout", so this says where it is.

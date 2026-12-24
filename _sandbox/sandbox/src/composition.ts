@@ -88,6 +88,7 @@ import { notifyAwaiting } from "./push/awaiting-detail.js";
 import { createDomainEvents, type DomainEvents } from "./seams/domain-events.js";
 import { type Announcer, createAnnouncer } from "./system/boot/announce.js";
 import { readPlatformRow, rememberPlatformRow } from "./store/platform-row.js";
+import type { DatabasesIn } from "./store/evolution/sqlite-migrations.js";
 import { createOrgPolicyHolder, type OrgPolicyHolder } from "./org/org-policy.js";
 import { platformOrgPolicyFetch } from "./system/org-policy-fetch.js";
 import { createOrgPins, type OrgPins } from "./compliance/org-pins.js";
@@ -420,6 +421,7 @@ export interface CompositionCore extends Pick<Services, CoreKeys> {
     readonly logger: Logger;
     readonly authRoot: string;
     readonly guardrailsPins: OrgPins["guardrails"];
+    readonly databases: DatabasesIn;
     readonly perf: PerfTracker;
     readonly peerTools: PeerToolMemory;
     // The finished services, read only when a member is called, never while a slice is being built.
@@ -578,7 +580,7 @@ const restandAsks =
             .then((grant) => whole().gateNeeds.restand(grant?.by))
             .catch((err: Error) => whole().logger.warn({ err, conversationId }, "conversation grants: the asks a yes reaches were not answered with it"));
 
-export const createServices = (config: Config, logger: Logger, logFiles = openLogFiles(config)): Services => {
+export const createServices = (config: Config, logger: Logger, logFiles = openLogFiles(config), databases: DatabasesIn = "volume"): Services => {
     // These services read the completed graph per call; none runs before composition returns.
     const whole = (): Services => services;
 
@@ -594,6 +596,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
     const perf = createPerfTracker(logger, logFiles.perf, logFiles.perfRollups);
     const conversationsParts = createConversationsSlice({
         historyRoot: config.historyRoot,
+        databases,
         workspace,
         logger,
         perf,
@@ -698,12 +701,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
     });
     // A review's code-only counts outlive the process: a restart reopening every review tab reads them back.
     keepCodeCounts(statePath(workspace.root, ".intentic/local/cache/", "code-counts.db"));
-    const bridged = createBridgedMembers({
-        config,
-        logger,
-        workspace,
-        heavyCommands: depsSlice.heavyCommands,
-    });
+    const bridged = createBridgedMembers({ config, logger, workspace, heavyCommands: depsSlice.heavyCommands });
     const providersSlice = providersSliceOf(providers.shared, { historyRoot: config.historyRoot, conversations, whole, acpConnections });
     // Every leaf slice (bootstrap/slices/slice-registry.ts), each built over this core alone.
     const leaves = buildLeafSlices({
@@ -723,6 +721,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         logger,
         authRoot,
         guardrailsPins: orgPins.guardrails,
+        databases,
         perf,
         // One tool table per connected peer, shared by every door: what a turn lists for a machine or a browser that is
         // asleep right now, and the reason a restart doesn't make one vanish from the next turn's tools.

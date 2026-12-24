@@ -1,9 +1,9 @@
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { immediateTransaction, openSqlite } from "@intentic/base/sqlite";
+import { IN_MEMORY, immediateTransaction, openSqlite } from "@intentic/base/sqlite";
 import { type AtRestSealer, loadAtRestSealer } from "../../store/encryption/at-rest.js";
-import { headerSchemaVersion, migrateSqlite, type SqliteStep, targetVersion } from "../../store/evolution/sqlite-migrations.js";
+import { type DatabasesIn, headerSchemaVersion, migrateSqlite, type SqliteStep, targetVersion } from "../../store/evolution/sqlite-migrations.js";
 import { defineStep } from "../../store/evolution/state-steps.js";
 
 // THE MESSAGE STORE: one SQLite database on the history volume holding the
@@ -204,8 +204,8 @@ export interface S2sDb {
     readonly sealer: () => Promise<AtRestSealer>;
 }
 
-export const openS2sDb = (historyRoot: string): S2sDb => {
-    const db = openSqlite(s2sDbPath(historyRoot));
+export const openS2sDb = (historyRoot: string, databases: DatabasesIn = "volume"): S2sDb => {
+    const db = openSqlite(databases === "memory" ? IN_MEMORY : s2sDbPath(historyRoot));
     // A value rewritten (sealed again, a thread removed) leaves no copy of what it was in a freed page of the file.
     db.exec("PRAGMA secure_delete = ON");
     migrateSqlite(db, SCHEMA, S2S_DB_STEPS);

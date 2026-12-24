@@ -9,6 +9,11 @@ import type { DatabaseSync } from "node:sqlite";
 // version was stamped simply takes it; every later step is appended, never edited, and adds rather than removes (a new
 // nullable column, a new table) so a rolled-back build still reads and writes what a newer one left.
 
+// Where composing opens the daemon's databases. `memory` is for a one-shot over read-only mounts of a running sandbox's
+// volumes, which keeps nothing (compose-overlay.ts): opening one on the volume brings it to this build's schema first, a
+// write, so a build that added a step to either could not compose at all for a sandbox it had not converted yet.
+export type DatabasesIn = "volume" | "memory";
+
 export interface SqliteStep {
     // One line for the plan and the ledger: "adds conversation.pinned".
     readonly describe: string;

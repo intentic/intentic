@@ -224,8 +224,8 @@ const settle = (run: DevRebuildRun, slug: string, { phase, trouble, unheard = fa
 // image build: the sandbox's tunnel went with it, `ic` restarted the sandbox to get it back, and every read failed for
 // minutes. The card took that for the swap, then called the build's failure (the image's first download, in the same
 // outage) a failure of "Restarting onto it", and drew the image step finished. The swap narrates under `intentic: `
-// before it takes the daemon down (dev-sandbox.sh, recreate.sh, ic), so the first log that lands settles it: the swap
-// is confirmed where that log shows it, and otherwise the run goes back to the step the log is on, never behind the
+// before it takes the daemon down (ic, past its gate), so the first log that lands settles it: the swap is confirmed
+// where that log shows it, by the gate's mark or ic's words, and otherwise the run goes back to the step the log is on, never behind the
 // furthest one it had already shown.
 const settleAssumption = (run: DevRebuildRun, lines: readonly string[]): void => {
     if (!run.swapAssumed) {
@@ -233,7 +233,7 @@ const settleAssumption = (run: DevRebuildRun, lines: readonly string[]): void =>
     }
     run.swapAssumed = false;
     const progress = readRebuildProgress(lines);
-    if (progress?.stage === `swap`) {
+    if (run.swapping || progress?.stage === `swap`) {
         return;
     }
     const shown = run.stageAt.image === undefined ? `compile` : `image`;
@@ -274,7 +274,7 @@ const absorb = (run: DevRebuildRun, slug: string, text: string): Ending | undefi
     }
     noteProgress(run, log.lines);
     noteTasks(run, slug);
-    // The gate's word is the swap's own start, where the narration under it may still be ic's last build lines.
+    // The gate's word is the swap's own start, whatever ic says under it.
     if (log.swapping && reach(run, `swap`)) {
         fill(run, stageStart(`swap`));
     }

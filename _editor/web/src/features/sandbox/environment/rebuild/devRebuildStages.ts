@@ -65,17 +65,17 @@ const weightOf = (stage: DevRebuildStage): number => DEV_REBUILD_STEPS.find((ste
 
 // Every line of a BuildKit build in a pipe opens with its step number; `=> ` is the classic renderer's form.
 const IMAGE_LINE = /^(?:#\d+(?:\s|$)|\s*=>[ >])/;
-// ic, recreate.sh and dev-sandbox.sh all narrate under this one prefix.
-const SWAP_LINE = /^intentic: /;
-// …but not all of it is the swap. Before ic touches the container it still builds: dev-sandbox.sh mounts the compiled
-// trees and compiles the checkout's own ic, and ic builds the environment's overlay on top of the image (minutes of
-// docker on rog, 2026-10-26). Read as the swap, those minutes drew "Restarting onto it" while the sandbox had not even
-// begun to restart. They are the image step's tail; the swap is what ic says after them.
-// A warning is no step at all: dev-sandbox.sh says one when the checkout's ic fails to build and it falls back to the
-// released one, before the gate. Read as the swap, it dated the restart at the gate's start, and a held restart's whole
-// hold was taken for the restart's length (rog, 2026-12-15: "~56m 15s" for "Restarting onto it").
-// `[running-ic]` is recreate.sh handing over to ic, which builds the overlay after it.
-const PREP_LINE = /^intentic: (?:(?:mounting|building|warning)\b|\[running-ic\])/;
+// ic, recreate.sh and dev-sandbox.sh all narrate under this one prefix, and most of what they say there comes before the
+// restart: the compiled trees mounted, the checkout's ic built, the environment's overlay built on the image for minutes,
+// and any caution on the way. So a line under it is the image step's, unless it is one that opens the restart.
+const NARRATION = /^intentic: /;
+// WHAT IC SAYS ONCE NOTHING IS LEFT TO BUILD (recreate.rs, preflight.rs, past the swap gate), named one by one. Read the
+// other way round, every sentence nobody had listed was the restart: a caution that the environment was built from its
+// current recipe drew "Restarting onto it, longer than usual" over fourteen minutes of docker, with the build's cancel and
+// its choice of when to restart both gone (rog, 2026-12-24). A sentence missing here costs nothing: the gate's own mark
+// (dev-rebuild-log.ts) says the restart too, and so does the daemon going quiet.
+const SWAP_LINE =
+    /^intentic: (?:pre-flighting |skipping the state-conversion pre-flight|backed up |recreating the sandbox |the agents' turns this restart cuts|waiting for the sandbox daemon|sandbox is live on |the previous sandbox container was restored)/;
 // The prepare script's last word: the only marker for the gap between the compile ending and docker's first line.
 const TREES_READY = /image trees ready in/;
 // BuildKit's own step counter — the one honest fraction anything in this build reports.
@@ -90,7 +90,7 @@ export interface DevRebuildLayers {
 
 export interface DevRebuildProgress {
     readonly stage: DevRebuildStage;
-    /** What the stage is on right now, in the tool's own words; absent when the tail says nothing specific. */
+    /** The package turbo is on, the one thing a tool says that fits under a step; absent in every other stage. */
     readonly detail: string | undefined;
     readonly layers: DevRebuildLayers | undefined;
 }
@@ -106,12 +106,10 @@ const layersIn = (line: string): DevRebuildLayers | undefined => {
 };
 
 const classify = (line: string): DevRebuildProgress | undefined => {
-    if (PREP_LINE.test(line)) {
-        return { stage: `image`, detail: line.slice(`intentic: `.length).trim(), layers: undefined };
-    }
-    if (SWAP_LINE.test(line)) {
-        const said = line.slice(`intentic: `.length).trim();
-        return { stage: `swap`, detail: said === `` ? undefined : said, layers: undefined };
+    // Never with its words as the detail: they are a log's sentences, an image's name and an error in them, and the line
+    // under a step holds a few words. Cut there, "…could not compose thi…" read as a fault nobody could act on.
+    if (NARRATION.test(line)) {
+        return { stage: SWAP_LINE.test(line) ? `swap` : `image`, detail: undefined, layers: undefined };
     }
     if (IMAGE_LINE.test(line)) {
         return { stage: `image`, detail: undefined, layers: layersIn(line) };

@@ -48,7 +48,7 @@ export interface DevRebuildRun {
     stage: DevRebuildStage;
     /** When each stage was first seen, so the card can time a step it watched begin. */
     stageAt: Partial<Record<DevRebuildStage, number>>;
-    /** The stage's own last word — the package turbo is on, the sentence ic printed. */
+    /** The package turbo is on, while it compiles. */
     detail: string | undefined;
     /** Docker's step counter, the one real fraction inside the longest stage. */
     layers: DevRebuildLayers | undefined;

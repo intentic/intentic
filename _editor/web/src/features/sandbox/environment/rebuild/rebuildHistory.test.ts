@@ -45,6 +45,13 @@ it(`reads a record from before holds were split by step as no record`, () => {
     expect(pastRebuild(`box`)).toBeUndefined();
 });
 
+// Its restart began at any sentence ic said, so it holds the environment's build too, and nothing says which part.
+it(`reads a record from before the restart was told apart from the build as no record`, () => {
+    localStorage.setItem(`intentic.devRebuild.box.took`, JSON.stringify({ v: 2, ms: { compile: 4 * MINUTE, image: 23 * MINUTE, swap: 17 * MINUTE }, at: 1 }));
+
+    expect(pastRebuild(`box`)).toBeUndefined();
+});
+
 it(`learns nothing from a run adopted mid-flight, whose steps were dated whenever it happened to look`, () => {
     const kept = keepRebuild(`box`, { startedAt: undefined, endedAt: 5, stageAt: { compile: 1, image: 2, swap: 3 }, waits: [], tasks: undefined });
 

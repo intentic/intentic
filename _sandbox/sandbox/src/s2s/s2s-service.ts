@@ -31,6 +31,7 @@ import { sqliteThreadsStore, type ThreadsStore } from "./messages/threads-store.
 import { createTyping, type Typing } from "./messages/typing.js";
 import { type SeenIds, sqliteSeenIds } from "./seen-ids.js";
 import { openS2sDb, type S2sDb } from "./store/s2s-db.js";
+import type { DatabasesIn } from "../store/evolution/sqlite-migrations.js";
 
 // THE SANDBOX-TO-SANDBOX SERVICE: the contacts, the one admission, the inbox's kinds and
 // threads, and the one outbox, composed over this sandbox's identity. Built from plain dependencies so two of them can
@@ -41,6 +42,8 @@ import { openS2sDb, type S2sDb } from "./store/s2s-db.js";
 
 export interface S2sDeps {
     readonly historyRoot: string;
+    // Absent, the messages are the volume's; a one-shot that composes and keeps nothing asks for memory.
+    readonly databases?: DatabasesIn | undefined;
     readonly authRoot: string;
     readonly identity: () => S2sIdentity;
     // DNS TXT and GET https://<host>/s2s/identity, as resolveAddress takes them.
@@ -158,7 +161,7 @@ export const createS2s = (deps: S2sDeps): S2s => {
     const changed = deps.changed ?? (() => undefined);
     const contacts = announcedContacts(fileContactsStore(join(deps.historyRoot, s2sContactsDocument.path)), changed);
     const secrets = fileWakeSecrets(join(deps.authRoot, s2sSecretsDocument.path), deps.now);
-    const store = openS2sDb(deps.historyRoot);
+    const store = openS2sDb(deps.historyRoot, deps.databases);
     const { threads, looks } = threadsOver(store, { contacts, changed, logger: deps.logger });
     const seen = sqliteSeenIds(store, deps.now);
     // The outbox moves a contact pinned under s2s/1 onto the document it serves now, and looks for one that stopped answering,
