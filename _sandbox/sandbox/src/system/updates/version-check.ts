@@ -2,6 +2,7 @@
 // background timer, never on the /info request path; no Docker socket is needed.
 
 import { isNewer } from "@intentic/sandbox-contract/state/versions";
+import { onMachineWoke } from "../../seams/sleep/machine-woke.js";
 import { isDevBuild } from "../../version.js";
 
 export { isNewer };
@@ -225,8 +226,11 @@ export const startVersionCheck = (): VersionCheck => {
     // allow(product-polling): the registry's `:stable` tag pushes nothing; one HEAD, and GitHub asked only once it moved.
     const stableTimer = setInterval(() => void watchStableOnce(), STABLE_POLL_MS);
     stableTimer.unref();
+    // A sleep stops both timers with the clock they run on: a sandbox that slept a day looks as it wakes.
+    const unhearWoke = onMachineWoke(() => void refreshLatestVersion());
     return {
         stop: () => {
+            unhearWoke();
             clearInterval(timer);
             clearInterval(stableTimer);
             checking = false;

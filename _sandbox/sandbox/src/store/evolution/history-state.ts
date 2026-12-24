@@ -106,6 +106,8 @@ export const HISTORY_FILES_WITHOUT_DOCUMENT: readonly StateFile[] = [
     { path: "storage-scan.json", portability: "derived" },
     // The artifacts each conversation's messages name (sessions/record/named-artifacts.ts), read off their records again when lost.
     { path: "named-artifacts.json", portability: "derived" },
+    // The contract's routes as this build fingerprints them (system/hello/route-surface.ts), worked out again by any other build.
+    { path: "route-surface.json", portability: "derived" },
     // What remote turns on this sandbox's runners booked that no usage frame has accounted for yet
     // (agent/run/settle/runner-spend.ts); about this sandbox's own runs, and lost, a restart only nets fewer of them.
     { path: "runner-spend-booked.json", portability: "derived" },

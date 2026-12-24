@@ -242,6 +242,63 @@ describe("startIdleStop", () => {
         });
     });
 
+    // (2026-12-24) Sleeping by suspend: the check is frozen halfway and carries on in the same process.
+    describe("a sleep by suspend", () => {
+        it("comes after the last word, and a machine that woke goes on, measuring a whole new window", async () => {
+            const order: string[] = [];
+            const stop = jest.fn();
+            const woke = Promise.withResolvers<boolean>();
+            const suspend = jest.fn(() => {
+                order.push("suspend");
+                return woke.promise;
+            });
+            const beforeStop = jest.fn(async () => void order.push("last word"));
+            const dispose = startIdleStop({ minutes: 5, logger }, probesOf({ beforeStop, suspend }), stop);
+            await minutes(5);
+            expect(order).toEqual(["last word", "suspend"]);
+            // Nothing else is checked, or stopped, while it sleeps.
+            await minutes(10);
+            expect(suspend).toHaveBeenCalledTimes(1);
+            woke.resolve(true);
+            await minutes(4);
+            expect(suspend).toHaveBeenCalledTimes(1);
+            await minutes(2);
+            expect(suspend).toHaveBeenCalledTimes(2);
+            expect(stop).not.toHaveBeenCalled();
+            dispose();
+        });
+
+        it("forgets who was here before it, so an alarm's resume that nobody joins sleeps after the short grace", async () => {
+            let connected = 1;
+            const suspend = jest.fn(async () => true);
+            const dispose = startIdleStop(
+                { minutes: 20, logger },
+                probesOf({ connected: () => connected, alarmBoot: () => true, suspend }),
+                jest.fn(),
+            );
+            await minutes(1);
+            connected = 0;
+            await minutes(20);
+            expect(suspend).toHaveBeenCalledTimes(1);
+            await minutes(6);
+            expect(suspend).toHaveBeenCalledTimes(2);
+            dispose();
+        });
+
+        it.each([
+            ["refused", async () => false],
+            ["failing", () => Promise.reject(new Error("no such route"))],
+        ])("stops the machine when it is %s", async (_name, suspend) => {
+            const stop = jest.fn();
+            const dispose = startIdleStop({ minutes: 5, logger }, probesOf({ suspend }), stop);
+            await minutes(5);
+            expect(stop).toHaveBeenCalledTimes(1);
+            await minutes(5);
+            expect(stop).toHaveBeenCalledTimes(1);
+            dispose();
+        });
+    });
+
     describe("an alarm's boot", () => {
         const alarmBoot = () => true;
 

@@ -184,6 +184,10 @@ export const configSchema = z.object({
             maxMachines: z.coerce.number().int().nonnegative().default(0),
             // Idle minutes before the daemon exits and the machine stops; 0 disables (always-on).
             idleStopMinutes: z.coerce.number().int().nonnegative().default(20),
+            // (2026-12-24) The largest machine, in MB of memory, that is suspended when idle instead of stopped, so its
+            // wake resumes its memory rather than booting (hosted/wake/hosted-suspend.ts). 0 suspends none. Fly supports
+            // it up to 4096, which is the free rung; a machine above this, or one Fly refuses to suspend, stops as before.
+            suspendMaxMemoryMb: z.coerce.number().int().nonnegative().default(0),
             // The free rung's awake hours per month; a paid rung's ceiling is its own (hosted-tiers). 0 unmeters the
             // free rung entirely. Charged only while awake, enforced at wake.
             monthlyHours: z.coerce.number().int().nonnegative().default(FREE_TIER.monthlyHours),

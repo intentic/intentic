@@ -11,7 +11,6 @@ import { type DueAt, nudgedPass } from "../workload/nudged-pass.js";
 import { subscribeWorkspaceChanges } from "../workspace/watch/workspace-watch.js";
 import { onSettingsFileChange } from "../settings/settings-store.js";
 import { onRuntimeChange } from "../seams/runtime-feed.js";
-import { onMachineWoke } from "../system/resources/loop/loop-watchdog.js";
 import { expireAutomation } from "./watch/automation-end.js";
 import { forgetHeldWake } from "./durable/fire-admission.js";
 import { withdrawApprovalPush } from "./held-wake-answers.js";
@@ -267,8 +266,9 @@ const releaseCountdownHolds = async (services: Services, now: number, due: DueAt
 };
 
 // What can move a schedule's moment besides a save and a settled turn (boot-schedulers.ts nudges those): the manifest
-// edited by hand or arriving with a definition, the sandbox's zone every schedule without its own is read on, a
-// countdown hold filed by a fire outside a pass, and the machine waking from a sleep. Answers the unsubscribe.
+// edited by hand or arriving with a definition, the sandbox's zone every schedule without its own is read on, and a
+// countdown hold filed by a fire outside a pass. The machine waking from a sleep the pass hears itself (nudged-pass.ts).
+// Answers the unsubscribe.
 const scheduleChanges = (services: Services, changed: () => void): (() => void) => {
     const stops = [
         subscribeWorkspaceChanges((paths) => {
@@ -283,9 +283,6 @@ const scheduleChanges = (services: Services, changed: () => void): (() => void) 
                 changed();
             }
         }),
-        // The due timer runs on the monotonic clock, which stands still while the host sleeps: woken, the pass reads the
-        // wall clock again and fires what came due meanwhile, where the timer alone would ring the whole sleep late.
-        onMachineWoke(changed),
     ];
     return () => {
         for (const stop of stops) {

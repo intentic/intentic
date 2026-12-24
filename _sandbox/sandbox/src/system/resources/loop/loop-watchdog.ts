@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, readlinkSync } from "node:fs";
 import type { Logger } from "pino";
 import type { Activity } from "../../../seams/gates/activity.js";
+import { sayMachineWoke } from "../../../seams/sleep/machine-woke.js";
 import { readPressure } from "../cgroup.js";
 import { ioPoolState, startIoPoolProbe } from "./io-pool-probe.js";
 import { loopTicked } from "./loop-deaf.js";
@@ -24,8 +25,8 @@ const TICK_MS = 500;
      interval (a three-second stall about one time in ten). Nobody was waiting on the loop, and the stalls that hit a
      person (the heap paged back in from swap as they return) come once they are here, at full rate;
    - a sleep is still measured whole, wall clock against monotonic, but heard up to IDLE_TICK_MS after the machine woke,
-     so onMachineWoke's listeners (the automations scheduler, firing what came due during the sleep) hear it that late at
-     most, or the moment work or a person arrives, whichever is first. */
+     so onMachineWoke's listeners (seams/sleep/machine-woke.ts: the automations scheduler, firing what came due during the
+     sleep) hear it that late at most, or the moment work or a person arrives, whichever is first. */
 const IDLE_TICK_MS = 30_000;
 // A loop this daemon runs (timers, SSE heartbeats, SDK stream parsing) is never legitimately away this long.
 const STALL_THRESHOLD_MS = 1_500;
@@ -46,28 +47,6 @@ export const PAUSED_LINE =
 export const pausedFor = (wallMs: number, monotonicMs: number): number | undefined => {
     const lead = wallMs - monotonicMs;
     return lead >= PAUSE_MS ? Math.round(lead) : undefined;
-};
-
-// Node's timers run on the monotonic clock, which stood still through the sleep, so a timer due during it fires late by
-// the whole of it. What keeps a wall-clock schedule hears the wake here and looks again, instead of a backstop timer.
-const wokeListeners = new Set<() => void>();
-
-/** Hears each pause the watchdog sees, the moment the machine has woken from it; returns the unsubscribe. */
-export const onMachineWoke = (listener: () => void): (() => void) => {
-    wokeListeners.add(listener);
-    return () => {
-        wokeListeners.delete(listener);
-    };
-};
-
-const sayWoke = (logger: Logger): void => {
-    for (const listener of wokeListeners) {
-        try {
-            listener();
-        } catch (error) {
-            logger.warn({ err: error }, "a listener for the machine waking threw; the others still heard it");
-        }
-    }
 };
 
 // The remote-port column of /proc/net/udp{,6} is hex, so a DNS query reads as `:0035`; the inode column ties such a row
@@ -207,7 +186,7 @@ export const startLoopWatchdog = (logger: Logger): LoopWatchdog => {
         const paused = pausedFor(wall - lastWall, tickMs);
         if (paused !== undefined) {
             logger.warn({ pausedMs: paused, from: new Date(lastWall).toISOString(), to: new Date(wall).toISOString() }, PAUSED_LINE);
-            sayWoke(logger);
+            sayMachineWoke(logger);
         }
         lastWall = wall;
         const cpu = process.cpuUsage(lastCpu);

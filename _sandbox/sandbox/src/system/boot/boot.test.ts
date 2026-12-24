@@ -1,7 +1,8 @@
 import type { Logger } from "pino";
 import { createBootTracker } from "./boot.js";
 
-const silent = { info: jest.fn(), warn: jest.fn(), error: jest.fn() } as unknown as Logger;
+const info = jest.fn();
+const silent = { info, warn: jest.fn(), error: jest.fn() } as unknown as Logger;
 
 const tracker = () => {
     const boot = createBootTracker(silent);
@@ -53,6 +54,47 @@ test("a tolerated step that fails reads failed, is reported, and lets the chain 
     );
     expect(boot.progress().steps[1]?.state).toBe("done");
     expect(reported).toHaveLength(1);
+});
+
+test("the step that stops the boot is named, not one it could go on without", async () => {
+    const boot = tracker();
+    expect(boot.stoppedBy()).toBeUndefined();
+    await boot.tolerate(
+        "registry",
+        () => Promise.reject(new Error("no disk")),
+        () => undefined,
+    );
+    expect(boot.stoppedBy()).toBeUndefined();
+    await expect(boot.step("links", () => Promise.reject(new Error("no link")))).rejects.toThrow("no link");
+    expect(boot.stoppedBy()).toBe("Linking state");
+});
+
+test("the gate opening says what it was closed for in one line: each step's time, slowest first, and what failed", async () => {
+    info.mockClear();
+    const boot = tracker();
+    await boot.step("links", async () => undefined);
+    await boot.tolerate(
+        "registry",
+        async () => {
+            await new Promise((resolve) => {
+                setTimeout(resolve, 20);
+            });
+            throw new Error("no disk");
+        },
+        () => undefined,
+    );
+    boot.finish();
+    const lines = info.mock.calls.filter(([, message]) => message === "boot: converged");
+    expect(lines).toHaveLength(1);
+    const [reading] = lines[0] as [Record<string, unknown> & { stepMs: Record<string, number> }];
+    expect(reading).toMatchObject({
+        steps: 2,
+        gateMs: expect.any(Number),
+        loopBusy: expect.any(Number),
+        afterStepsMs: expect.any(Number),
+        failed: ["registry"],
+    });
+    expect(Object.keys(reading.stepMs)).toEqual(["registry", "links"]);
 });
 
 test("an undeclared step throws rather than running unnamed", async () => {

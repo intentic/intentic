@@ -6,7 +6,7 @@ import { DAY_MS } from "../../durations.js";
 import { compedEmail, isOnPlan } from "./plan/hosted-plan.js";
 import { onPaidPlan } from "./plan/plan-change.js";
 import { hostedTierIn } from "./hosted-shape.js";
-import { getMachineDetail, isFlyGone, LIVE_STATES } from "./fly/fly.js";
+import { getMachineDetail, isFlyGone, LIVE_STATES, SUSPENDED_STATES } from "./fly/fly.js";
 import { carriedFreeMinutes, carriedStandingOf, GOOGLE_SUBJECT_SELECT } from "./abuse/carried-standing.js";
 
 /* Charge each awake minute once: account free hours (including released machines) or the paid slot's machine-specific month.
@@ -242,7 +242,8 @@ export const settleHostedStretch = async (
     if (minutes === undefined) {
         return;
     }
-    if (state !== `gone` && state.oomKilled) {
+    // A suspended machine never ended, so the newest exit on file is an earlier stretch's, which recorded it.
+    if (state !== `gone` && state.oomKilled && !SUSPENDED_STATES.has(state.state)) {
         await recordHostedOom(prisma, logger, machine);
     }
     logger.info({ app: machine.appName, minutes }, `hosted meter: stretch settled`);

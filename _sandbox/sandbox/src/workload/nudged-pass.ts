@@ -1,4 +1,5 @@
 import { SingleFlight } from "@intentic/base/async";
+import { onMachineWoke } from "../seams/sleep/machine-woke.js";
 
 /* A PASS THAT RUNS WHEN SOMETHING CHANGES, NOT ON THE NEXT TICK. The resume pass and the automations pass each walked
    everything on an interval (5 s, 30 s), so whatever an event had just made due waited for the next beat: a context
@@ -16,7 +17,11 @@ import { SingleFlight } from "@intentic/base/async";
    A BACKSTOP ONLY WHILE SOMETHING IS THERE TO MISS (2026-12-07). A caller whose events can only be missed for what it
    already holds (the resume pass: a held turn's later move may go unannounced, but every hold is recorded by an event it
    hears) names that with `backstopWhile`, read after every pass: the backstop beats while it answers true and is taken
-   down when a pass leaves nothing held, so a sandbox holding nothing wakes for nothing, and the next event re-arms it. */
+   down when a pass leaves nothing held, so a sandbox holding nothing wakes for nothing, and the next event re-arms it.
+
+   A MACHINE THAT SLEPT IS AN EVENT (2026-12-24). The due timer runs on the monotonic clock, which stands still while the
+   machine sleeps, so on its own it rings the whole sleep late: a started pass runs once the machine is heard waking, which
+   reads the wall clock again. */
 
 export interface NudgedPassOptions {
     // The backstop: a pass at least this often whatever was heard, for an event that can be missed. Absent, there is
@@ -79,6 +84,28 @@ const backstopBeat = ({ backstopMs, backstopWhile }: Pick<NudgedPassOptions, "ba
     };
 };
 
+// The one timer for the nearest instant that falls due. It may ring a moment early, and a pass run then would find its
+// instant not yet come and leave it to the backstop: it waits out the rest first. An instant already past waits `lateMs`.
+const dueTimer = (fire: () => void) => {
+    let timer: NodeJS.Timeout | undefined;
+    return {
+        set: (at: number, lateMs: number): void => {
+            const ring = (): void => {
+                const left = at - Date.now();
+                timer = left > 0 ? unrefd(setTimeout(ring, Math.min(left, TIMER_CEILING_MS))) : undefined;
+                if (timer === undefined) {
+                    fire();
+                }
+            };
+            timer = unrefd(setTimeout(ring, at > Date.now() ? Math.min(at - Date.now(), TIMER_CEILING_MS) : lateMs));
+        },
+        clear: (): void => {
+            clearTimeout(timer);
+            timer = undefined;
+        },
+    };
+};
+
 export const nudgedPass = (pass: (now: number, due: DueAt) => Promise<void>, options: NudgedPassOptions): NudgedPass => {
     const settleMs = options.settleMs ?? SETTLE_MS;
     const floorMs = options.floorMs ?? FLOOR_MS;
@@ -86,14 +113,14 @@ export const nudgedPass = (pass: (now: number, due: DueAt) => Promise<void>, opt
     let started = false;
     const backstop = backstopBeat(options, () => fire());
     let soon: NodeJS.Timeout | undefined;
-    let dueTimer: NodeJS.Timeout | undefined;
+    const due = dueTimer(() => fire());
     // A nudge heard while a pass ran: that pass may have read the state before the event, so one more follows it.
     let again = false;
+    let unhearWoke: (() => void) | undefined;
 
     // Only a started pass arms its own timers: a test driving `run` with its own clock gets none.
     const armDue = (instants: readonly number[], passNow: number): void => {
-        clearTimeout(dueTimer);
-        dueTimer = undefined;
+        due.clear();
         if (!started || instants.length === 0) {
             return;
         }
@@ -102,18 +129,10 @@ export const nudgedPass = (pass: (now: number, due: DueAt) => Promise<void>, opt
         if (backstop.beating() && options.backstopMs !== undefined && at - Date.now() >= options.backstopMs) {
             return;
         }
-        // A timer may ring a moment early, and a pass run then would find its instant not yet come and leave it to the
-        // backstop: it waits out the rest first. An instant already past waits the floor, unless it fell due while the
-        // pass that reported it ran (after that pass's clock): no pass has looked at it yet, so it is owed one at once, not a
-        // floor late. A slow pass under load used to cost a moment due inside it a whole second (2026-10-21).
-        const ring = (): void => {
-            const left = at - Date.now();
-            dueTimer = left > 0 ? unrefd(setTimeout(ring, Math.min(left, TIMER_CEILING_MS))) : undefined;
-            if (dueTimer === undefined) {
-                fire();
-            }
-        };
-        dueTimer = unrefd(setTimeout(ring, at > Date.now() ? Math.min(at - Date.now(), TIMER_CEILING_MS) : at > passNow ? settleMs : floorMs));
+        // An instant already past waits the floor, unless it fell due while the pass that reported it ran (after that pass's
+        // clock): no pass has looked at it yet, so it is owed one at once, not a floor late. A slow pass under load used to
+        // cost a moment due inside it a whole second (2026-10-21).
+        due.set(at, at > passNow ? settleMs : floorMs);
     };
     const run = (now: number = Date.now()): Promise<void> =>
         passes.run("pass", async () => {
@@ -168,14 +187,15 @@ export const nudgedPass = (pass: (now: number, due: DueAt) => Promise<void>, opt
             started = true;
             // No pass at start: the first comes with the first event, due instant or backstop, as the interval's did.
             backstop.set(true);
+            unhearWoke = onMachineWoke(nudge);
         },
         stop: () => {
             started = false;
+            unhearWoke?.();
             backstop.set(false);
+            due.clear();
             clearTimeout(soon);
-            clearTimeout(dueTimer);
             soon = undefined;
-            dueTimer = undefined;
         },
     };
 };

@@ -311,20 +311,43 @@ const handCertificate = (phase: BootPhase, link: NetdLink): void => {
     shutdown.push(() => renewal.stop());
 };
 
-const handTunnel = ({ config, logger, traits, standby }: BootPhase, link: NetdLink): ReachPosture => {
+// The ingress tunnel as the daemon can let it go and take it up again: around a sleep by suspend
+// (sleep/hosted-suspend.ts), whose resume finds the held one dead with nothing to say so. netd closes what it holds at
+// `drop`, so the edge forgets it at once, and dials afresh at `dial`, on no backoff.
+export interface TunnelDoor {
+    readonly drop: () => void;
+    readonly dial: () => void;
+}
+
+// How this daemon is reached, and its tunnel when that is what reaches it.
+export interface NetdDoor {
+    readonly reach: ReachPosture;
+    readonly tunnel?: TunnelDoor;
+}
+
+const tunnelDoorOf = ({ config }: Pick<BootPhase, "config">, link: Pick<NetdLink, "tell">): TunnelDoor => ({
+    drop: () => link.tell({ kind: "tunnel" }),
+    dial: () => link.tell({ kind: "tunnel", tunnel: { url: tunnelUrl(config.ingress.url), grant: config.sandbox.grant, bulk: tunnelBulkRoutes() } }),
+});
+
+export const handTunnel = (
+    { config, logger, traits, standby }: Pick<BootPhase, "config" | "logger" | "traits" | "standby">,
+    link: Pick<NetdLink, "tell">,
+): NetdDoor => {
     const reach = reachPosture({ url: config.ingress.url, grant: config.sandbox.grant, frontDoor: traits.extraListeners });
     // A standby copy dials nothing: netd stands down until a later boot of the active copy hands it a tunnel again.
     if (reach.by === "tunnel" && standby !== undefined) {
         link.tell({ kind: "tunnel", superseded: hostWords(standby.activeHost) });
-        return reach;
+        return { reach };
     }
     if (reach.by === "tunnel") {
-        link.tell({ kind: "tunnel", tunnel: { url: tunnelUrl(config.ingress.url), grant: config.sandbox.grant, bulk: tunnelBulkRoutes() } });
-        return reach;
+        const tunnel = tunnelDoorOf({ config }, link);
+        tunnel.dial();
+        return { reach, tunnel };
     }
     link.tell({ kind: "tunnel" });
     logger.info(`reachable over loopback only: ${reach.reason}`);
-    return reach;
+    return { reach };
 };
 
 // What takes netd's runner report, set once the link it reports on is up.
@@ -402,7 +425,7 @@ export const requireNetdSockets = (env: NodeJS.ProcessEnv = process.env): NetdSo
     return { controlPath, httpPath };
 };
 
-export const startNetdDoor = async (phase: BootPhase, host: string, { controlPath, httpPath }: NetdSockets): Promise<ReachPosture> => {
+export const startNetdDoor = async (phase: BootPhase, host: string, { controlPath, httpPath }: NetdSockets): Promise<NetdDoor> => {
     const { logger, services, shutdown } = phase;
     const refusal = netdDoorRefusal({ role: phase.role, traits: phase.traits, controlPath, ownerControlPath });
     if (refusal !== undefined) {
@@ -487,12 +510,12 @@ export const startNetdDoor = async (phase: BootPhase, host: string, { controlPat
 
     await handListen(phase, host, link);
     handCertificate(phase, link);
-    const reach = handTunnel(phase, link);
+    const door = handTunnel(phase, link);
     const generation = generationOf(process.env);
     link.tell({ kind: "hello", build: buildId(), pid: process.pid, ...(generation === undefined ? {} : { generation }) });
     logger.info(
         { socket: httpPath, workspace: phase.config.workspaceRoot, profile: phase.config.sandbox.profile },
         "intentic sandbox daemon serving behind netd",
     );
-    return reach;
+    return door;
 };

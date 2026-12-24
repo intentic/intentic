@@ -161,6 +161,9 @@ services:
             # 0 = never sleep, which bills around the clock; the default stops an unused machine after 20 quiet
             # minutes and the platform wakes it on the next visit.
             HOSTED_IDLE_STOP_MINUTES: ${HOSTED_IDLE_STOP_MINUTES:-}
+            # The largest machine, in MB of memory, that is suspended when idle rather than stopped, so it comes back
+            # in seconds. 0 (the default) stops them all; Fly suspends up to 4096.
+            HOSTED_SUSPEND_MAX_MEMORY_MB: ${HOSTED_SUSPEND_MAX_MEMORY_MB:-}
             # The free plan's ceiling (awake hours per calendar month for a non-member) and its expiry (days
             # since last wake before the disk is collected, with one warning email first). Either at 0 disables.
             HOSTED_MONTHLY_HOURS: ${HOSTED_MONTHLY_HOURS:-}

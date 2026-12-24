@@ -17,6 +17,8 @@ import { connectedCount } from "../presence.js";
 //   (2026-11-27), so a stray wake costs a boot and five minutes.
 // - the last word before the stop (`beforeStop`): the note that this stop is a sleep and every extension's before-sleep
 //   hook, under one deadline; once asked, the stop goes ahead.
+// - (2026-12-24) a hosted machine the platform can suspend sleeps by that rather than by stopping (`suspend`): this
+//   process is frozen in the middle of its check and carries on from there when the machine wakes, as from a new boot.
 // Webhook and listener automations do not hold a hosted machine up: an always-on receiver would spend a month's hours
 // in days. Instead (2026-11-27) every sleep saves its wake doors with the alarm (hosted-sleep.ts, wake-doors.ts): an
 // enabled webhook automation's fire URL and an extension's `wakes` routes. A request at one while the machine sleeps is
@@ -65,6 +67,9 @@ export interface IdleStopProbes {
     // (2026-11-27) The last word before the stop, once every check passed: bounded by its own deadline, and the stop goes
     // ahead whatever it answers.
     readonly beforeStop?: () => Promise<void>;
+    // (2026-12-24) Sleeps by suspend instead of a stop where the machine can (sleep/suspend.ts): true once it has slept and
+    // woken again in this same process, false to stop after all.
+    readonly suspend?: () => Promise<boolean>;
 }
 
 // Everything the daemon can answer about itself. What its conversations are doing is not among it: turns, children and
@@ -82,6 +87,26 @@ const CHECK_INTERVAL_MS = 60 * 1000;
 const NOT_WORTH_SLEEPING_MS = 7 * 60_000;
 // The quiet an alarm's boot that no person joined needs before it sleeps again (ic's ALARM_GRACE_MS).
 const ALARM_GRACE_MS = 5 * 60_000;
+
+// Nothing due needs no alarm, so a platform that does not answer cannot hold the machine up: the retraction is asked
+// for and its answer ignored, and an old alarm left standing costs one spurious wake. A deadline must be acknowledged.
+const armed = async (probes: IdleStopProbes, wakeAt: number, personAt: number): Promise<boolean> => {
+    if (wakeAt === 0) {
+        await probes.cancelSleep?.(personAt);
+        return true;
+    }
+    return probes.prepareSleep === undefined ? false : probes.prepareSleep(wakeAt, personAt);
+};
+
+// Whether the machine slept by suspend and is awake again; anything else, a failure too, leaves it to be stopped.
+const suspended = async (probes: IdleStopProbes, logger: Logger): Promise<boolean> => {
+    try {
+        return (await probes.suspend?.()) === true;
+    } catch (error) {
+        logger.warn({ err: error }, "idle-stop: the machine could not be suspended; stopping it instead");
+        return false;
+    }
+};
 
 // Starts the watchdog; returns a disposer. `stop` defaults to SIGTERM-ing self, which main.ts answers with an orderly
 // exit 0.
@@ -108,15 +133,6 @@ export const startIdleStop = (
     };
     const windowNow = (): number =>
         personAt === 0 && probes.alarmBoot?.() === true && (probes.leftRunning?.() ?? 0) === 0 ? Math.min(windowMs, ALARM_GRACE_MS) : windowMs;
-    // Nothing due needs no alarm, so a platform that does not answer cannot hold the machine up: the retraction is asked
-    // for and its answer ignored, and an old alarm left standing costs one spurious wake. A deadline must be acknowledged.
-    const armed = async (wakeAt: number): Promise<boolean> => {
-        if (wakeAt === 0) {
-            await probes.cancelSleep?.(personAt);
-            return true;
-        }
-        return probes.prepareSleep === undefined ? false : probes.prepareSleep(wakeAt, personAt);
-    };
     const check = async (): Promise<void> => {
         if (busy()) {
             quietSince = Date.now();
@@ -135,7 +151,7 @@ export const startIdleStop = (
         if (now - quietSince < limit) {
             return;
         }
-        if (!(await armed(wakeAt))) {
+        if (!(await armed(probes, wakeAt, personAt))) {
             return;
         }
         let stopping = false;
@@ -151,9 +167,14 @@ export const startIdleStop = (
                 { minutes: args.minutes, graced: limit < windowMs, wakeAt: wakeAt === 0 ? undefined : wakeAt },
                 "idle-stop: nobody connected and nothing running for the whole window, stopping",
             );
-            disposed = true;
             stopping = true;
             await probes.beforeStop?.().catch((error: Error) => args.logger.warn({ err: error }, "idle-stop: the last word before the stop failed; stopping anyway"));
+            if (await suspended(probes, args.logger)) {
+                quietSince = Date.now();
+                personAt = 0;
+                return;
+            }
+            disposed = true;
             stop();
         } finally {
             if (!stopping && wakeAt > 0) {

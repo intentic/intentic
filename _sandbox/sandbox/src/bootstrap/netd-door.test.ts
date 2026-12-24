@@ -1,9 +1,12 @@
+import type { FromNode } from "@intentic/sandbox-contract/netd-wire";
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
+import { pino } from "pino";
 import type { TunnelReport } from "../netd/netd-link.js";
 import type { PreviewDeps } from "../panels/preview-routes.js";
 import { testConfig } from "../env.config.testing.js";
+import { opt } from "../opt.js";
 import { profileTraits } from "../system/boot/profile.js";
-import { listenConfigOf, netdDoorRefusal, netdDoorServer, generationOf, tunnelReports } from "./netd-door.js";
+import { handTunnel, listenConfigOf, netdDoorRefusal, netdDoorServer, generationOf, tunnelReports } from "./netd-door.js";
 
 describe(`the netd door's HTTP server`, () => {
     // A stall past a keep-alive timer let Node close a pooled socket netd had just written a request into; the
@@ -44,6 +47,31 @@ describe(`the start netd says this daemon is`, () => {
         expect(generationOf({})).toBeUndefined();
         expect(generationOf({ INTENTIC_NODE_GENERATION: "0" })).toBeUndefined();
         expect(generationOf({ INTENTIC_NODE_GENERATION: "x" })).toBeUndefined();
+    });
+});
+
+describe(`the ingress tunnel handed to netd`, () => {
+    const logger = pino({ level: "silent" });
+    const handed = (over: { readonly grant?: string; readonly standby?: { v: 1; since: number } } = {}) => {
+        const told: FromNode[] = [];
+        const config = { ...testConfig, ingress: { ...testConfig.ingress, url: "https://edge.test" }, sandbox: { ...testConfig.sandbox, grant: over.grant ?? "grant" } };
+        const phase = { config, logger, traits: profileTraits({ ...config, sandbox: { ...config.sandbox, profile: "container" } }), ...opt("standby", over.standby) };
+        return { told, door: handTunnel(phase, { tell: (message) => void told.push(message) }) };
+    };
+
+    // (2026-12-24) netd changes nothing for a tunnel it already holds, so a dead one is let go before it is dialled again.
+    it(`is let go and dialled again around a sleep, on the same grant`, () => {
+        const { told, door } = handed();
+        expect(door.reach).toEqual({ by: "tunnel" });
+        door.tunnel?.drop();
+        door.tunnel?.dial();
+        expect(told.map((message) => (message.kind === "tunnel" ? message.tunnel?.grant : message.kind))).toEqual(["grant", undefined, "grant"]);
+        expect(told[2]).toEqual(told[0]);
+    });
+
+    it(`is nobody's to dial on a standby copy, or where nothing is dialled`, () => {
+        expect(handed({ standby: { v: 1, since: 1 } }).door.tunnel).toBeUndefined();
+        expect(handed({ grant: "" }).door.tunnel).toBeUndefined();
     });
 });
 

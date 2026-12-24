@@ -12,6 +12,10 @@ export interface FakeFlyMachine {
     createdAt: string;
     updatedAt: string;
     exit?: { exitCode?: number; oomKilled?: boolean };
+    /** The memory snapshot a suspend left, until a stop, a config change or its resume spends it. */
+    snapshot?: boolean;
+    /** How its last start brought it up: from a snapshot, or by booting. */
+    cameUp?: "resumed" | "booted";
 }
 
 export interface FakeFlyVolume {
@@ -53,6 +57,8 @@ export interface FakeFlyFaults {
     /** A start that takes leaves the machine `starting` for this many reads of it before it reads `started`; with
      * `Infinity` it never does. What a slow boot looks like to anything that needs `started` rather than a start. */
     readonly startingReads?: number;
+    /** A start of a suspended machine is refused for as long as its snapshot stands; one without it boots. */
+    readonly snapshotWontResume?: boolean;
     /** Every request answers this status with Fly's error envelope; for the "provider is down" branches. */
     readonly status?: number;
 }
@@ -119,6 +125,56 @@ let counter = 0;
 const nextId = (prefix: string): string => {
     counter += 1;
     return `${prefix}_${counter.toString(16).padStart(6, "0")}`;
+};
+
+// The most memory a machine Fly suspends may have, in MB (docs.fly.io/reference/suspend-resume).
+const SUSPEND_MAX_MB = 4_096;
+
+const memoryMbOf = (machine: FakeFlyMachine): number => {
+    const guest = machine.config["guest"] as { readonly memory_mb?: number } | undefined;
+    return guest?.memory_mb ?? 256;
+};
+
+/* POST /apps/{app}/machines/{id}/suspend: a running machine within the size limit is frozen, its memory kept beside it. */
+const suspendRoute = (machines: ReadonlyMap<string, FakeFlyMachine>, now: () => string): Route => ({
+    method: "POST",
+    pattern: /^\/v1\/apps\/[^/]+\/machines\/([^/]+)\/suspend$/u,
+    handle: (match) => {
+        // SAFETY: the pattern's one capture group always matches, so `match[1]` is the id.
+        const machine = machines.get(match[1] as string);
+        if (machine === undefined) {
+            return refuse(404, `Machine '${match[1] ?? ""}' not found`);
+        }
+        if (machine.state !== "started") {
+            return refuse(412, `failed_precondition: machine ${machine.id} is ${machine.state}, not started`);
+        }
+        if (memoryMbOf(machine) > SUSPEND_MAX_MB) {
+            return refuse(412, `failed_precondition: machines with more than ${SUSPEND_MAX_MB}MB of memory can't be suspended`);
+        }
+        machine.state = "suspended";
+        machine.snapshot = true;
+        machine.updatedAt = now();
+        return json({ ok: true });
+    },
+});
+
+/* POST /apps/{app}/machines/{id}/start: a suspended machine resumes its snapshot, and any other boots. */
+const start = (machine: FakeFlyMachine, faults: FakeFlyFaults, startingLeft: Map<string, number>, now: () => string): Response => {
+    const wont = faults.machineWontStart === true || (faults.imageWontStart !== undefined && machine.config["image"] === faults.imageWontStart);
+    const resumes = machine.state === "suspended" && machine.snapshot === true;
+    if (resumes && faults.snapshotWontResume === true) {
+        return refuse(500, `internal: could not resume machine ${machine.id} from its snapshot`);
+    }
+    machine.cameUp = resumes ? "resumed" : "booted";
+    machine.snapshot = false;
+    const reads = wont ? 0 : (faults.startingReads ?? 0);
+    machine.state = wont ? "stopped" : "started";
+    if (reads > 0) {
+        machine.state = "starting";
+        startingLeft.set(machine.id, reads);
+    }
+    machine.updatedAt = now();
+    return json({ ok: true });
 };
 
 /* POST /apps/{app}/volumes/{id}/snapshots, answered as Fly answers it: the backup job it scheduled, whose `graph_id` is
@@ -407,6 +463,7 @@ export const installFakeFly = (
                 // A config replacement leaves a stopped machine stopped; the caller's own start is the real operation.
                 found(machines, match[1] as string, "Machine", (machine) => {
                     machine.config = (body["config"] ?? machine.config) as Record<string, unknown>;
+                    machine.snapshot = false;
                     machine.updatedAt = now();
                     return json(wireMachine(machine));
                 }),
@@ -424,17 +481,7 @@ export const installFakeFly = (
             method: "POST",
             pattern: /^\/v1\/apps\/[^/]+\/machines\/([^/]+)\/start$/u,
             handle: (match) =>
-                found(machines, match[1] as string, "Machine", (machine) => {
-                    const wont = faults.machineWontStart === true || (faults.imageWontStart !== undefined && machine.config["image"] === faults.imageWontStart);
-                    const reads = wont ? 0 : (faults.startingReads ?? 0);
-                    machine.state = wont ? "stopped" : "started";
-                    if (reads > 0) {
-                        machine.state = "starting";
-                        startingLeft.set(machine.id, reads);
-                    }
-                    machine.updatedAt = now();
-                    return json({ ok: true });
-                }),
+                found(machines, match[1] as string, "Machine", (machine) => start(machine, faults, startingLeft, now)),
         },
         {
             method: "POST",
@@ -442,10 +489,12 @@ export const installFakeFly = (
             handle: (match) =>
                 found(machines, match[1] as string, "Machine", (machine) => {
                     machine.state = "stopped";
+                    machine.snapshot = false;
                     machine.updatedAt = now();
                     return json({ ok: true });
                 }),
         },
+        suspendRoute(machines, now),
         execRoute(machines, commands),
         { method: "POST", pattern: /^\/v1\/apps\/[^/]+\/machines\/[^/]+\/metadata\/[^/]+$/u, handle: () => json({ ok: true }) },
     ];

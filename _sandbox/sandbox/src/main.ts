@@ -57,6 +57,7 @@ import { type LoopWatchdog, startLoopWatchdog } from "./system/resources/loop/lo
 import { startDaemonCgroupKeeper } from "./system/resources/daemon-cgroup.js";
 import { readRunnerIdentity } from "./runners/runner-identity.js";
 import { type RunnerModeEnv, runnerModeRequested, startRunnerMode } from "./runners/runner-mode.js";
+import { buildId } from "./version.js";
 import { join } from "node:path";
 import { authRootOf } from "./state-paths.js";
 import { agentDomainPolicyDocument, fileAgentDomainPolicy } from "./workload/domain/agent-domain-policy.js";
@@ -102,6 +103,19 @@ const superviseServices = async (services: Services, historyRoot: string, runner
     }
     for (const teardown of servicesTeardown(services)) {
         shutdown.push(teardown);
+    }
+};
+
+// The ssh agent, its SSH half: the owner's socket, and every conversation socket a background job may still hold from
+// before a restart (broker/ssh-agent-sockets.ts). A socket that cannot bind is logged, and ssh then signs nothing.
+// Bound one after the other, so a sandbox with many conversations takes a while: it goes on beside the steps up to the
+// door, and its end is waited for before the boot chain, whose git and terminals are the first to dial it.
+const startSshAgent = async (services: Services, shutdown: DisposableStore, logger: BootPhase["logger"]): Promise<void> => {
+    shutdown.push(() => services.sshAgent.stop());
+    try {
+        await services.sshAgent.start();
+    } catch (error) {
+        logger.warn({ err: error }, "ssh agent: could not start; ssh keys are unusable until restart");
     }
 };
 
@@ -160,8 +174,9 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     // forbid. Kept as the entrypoint meant it, and said when it was not (daemon-cgroup.ts).
     shutdown.push(startDaemonCgroupKeeper(logger, { container: traits.containerCapabilities }).stop);
     // Names the function behind a boot stall, which the watchdog can only time: kept under logs/ when one happened.
-    // Started ahead of the state convergence below, so an update's first boot is profiled too.
-    const bootProfile = startBootProfile(logger, logsRoot(config.historyRoot));
+    // Started ahead of the state convergence below, so an update's first boot is profiled too, and only on the starts
+    // with something to learn (boot-profile.ts).
+    const bootProfile = startBootProfile(logger, logsRoot(config.historyRoot), { build: buildId() });
     shutdown.push(() => bootProfile.stop());
     // Claims container ownership before anything container-wide runs, since a container can hold more than one daemon
     // (container-owner.ts). LOCAL never claims: it owns nothing container-wide, and its role is pinned, not derived.
@@ -222,12 +237,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     // The audit trail's checks (retention, an audit setting saved outside a route, the inbox), each on its own change.
     services.audit.start((changed) => onSettingsFileChange(services.sandboxSettings, changed));
     shutdown.push(services.audit.stop);
-    // The ssh agent, its SSH half: the owner's socket, and every conversation socket a background job may still hold from
-    // before a restart (broker/ssh-agent-sockets.ts). A socket that cannot bind is logged, and ssh then signs nothing.
-    await services.sshAgent
-        .start()
-        .catch((error: unknown) => logger.warn({ err: error }, "ssh agent: could not start; ssh keys are unusable until restart"));
-    shutdown.push(() => services.sshAgent.stop());
+    const sshAgentUp = startSshAgent(services, shutdown, logger);
     // The speech and voice processes each hold a model's memory; they would exit with the daemon's IPC anyway, this just
     // says so first.
     shutdown.push(() => {
@@ -263,12 +273,13 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
     // state, and a browser is told which step is running. Before the listeners, or a request could slip past it.
     declareBootSteps(services);
     attempt.stage = "Opening the netd door";
-    const reach = await startNetdDoor(phase, host, netdSockets);
+    const { reach, tunnel } = await startNetdDoor(phase, host, netdSockets);
     // The netd door has dialled its sockets: no child inherits them from here on (daemon-env.ts).
     forgetDaemonOnlyEnv();
     startPlatformPresence(phase, reach);
-    const sleep = startPlatformSleep(phase);
+    const sleep = startPlatformSleep(phase, tunnel);
     attempt.stage = "Running the boot chain";
+    await sshAgentUp;
     await runBootSteps(phase, runnerEnv);
     wireDependencyCoordinator(services);
     // What a restart cut is read while the gate is still shut (bootstrap/restart/in-flight-kinds.ts); converged state then opens it.

@@ -99,15 +99,18 @@ fn counts(path: &Path) -> bool {
     )
 }
 
-// Every counted file under `dir`, with its size and mtime, sorted by path.
+// Every counted file under `dir`, with its size and mtime, sorted by path. Only those are asked for their size and mtime:
+// three in four files of the trees are declarations and maps, and every start waits for this walk before the daemon is
+// started (2026-12-24: 17,900 files on a dev sandbox, 0.4 s of a start whose directories were not in memory).
 fn files(dir: &Path, into: &mut Vec<(PathBuf, u64, u64)>) -> std::io::Result<()> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
-        let meta = entry.metadata()?;
+        let kind = entry.file_type()?;
         let path = entry.path();
-        if meta.is_dir() {
+        if kind.is_dir() {
             files(&path, into)?;
-        } else if meta.is_file() && counts(&path) {
+        } else if kind.is_file() && counts(&path) {
+            let meta = entry.metadata()?;
             let mtime = meta
                 .modified()
                 .ok()

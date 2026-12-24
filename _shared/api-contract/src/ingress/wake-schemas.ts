@@ -62,3 +62,16 @@ export const RequestWakeAnswerSchema = z.object({
     retryAfter: z.number().int().positive().max(3_600).optional(),
 });
 export type RequestWakeAnswer = z.infer<typeof RequestWakeAnswerSchema>;
+
+/* SLEEPING BY SUSPEND (2026-12-24). A hosted machine stops when idle, and its next wake is a cold boot of some twenty
+ * seconds. Where the platform's operator turned it on and the machine is small enough (api `hosted.suspendMaxMemoryMb`),
+ * the machine is suspended instead: the provider keeps its memory and the wake resumes it in place. The daemon asks as
+ * its last word before it would stop, and does what the answer says. `stop` is the answer whenever suspending is off,
+ * refused or unsupported, and is how a daemon reads a platform from before this route (404). */
+// `suspend`: put this machine to sleep. `woken`: only whether a wake was asked for since, from a daemon that expected to
+// be suspended by now and still runs; it changes nothing.
+export const HostedSleepBodySchema = z.object({ ask: z.enum(["suspend", "woken"]) });
+// `suspending`: the provider took the suspend, and the machine freezes within seconds. `woken`: a wake was asked for
+// meanwhile, so the daemon carries on as one that just resumed. `stop`: stop as before.
+export const HostedSleepAnswerSchema = IngressOkSchema.extend({ sleep: z.enum(["suspending", "woken", "stop"]) });
+export type HostedSleepAnswer = z.infer<typeof HostedSleepAnswerSchema>;

@@ -1,19 +1,24 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { crc32 } from "node:zlib";
+import { pollUntil } from "@intentic/base/async";
 import { defaultSandboxSwapGib } from "@intentic/sandbox-run";
 import { workloadMemoryMax } from "./system/resources/memory-records.js";
 
 const entrypoint = readFileSync(fileURLToPath(new URL("../docker-entrypoint.sh", import.meta.url)), "utf8");
+// The one-line helpers the sections below share, and where the sections run here end: before sshd, which no test starts.
+const helpers = (entrypoint.match(/^(?:cgroup_get|has_word|cgroup_set)\(\) .*$/gmu) ?? []).join("\n");
+const beforeSshd = entrypoint.indexOf("# SSHD, BESIDE THE REST OF THE START");
 
 /* The heap and the memory.high brake are sized from what the box HAS, and an owner's cap past the engine never binds. */
 describe(`entrypoint memory sizing`, () => {
     const GIB = 1024 ** 3;
     // The WSL guest's MemTotal behind a 20 GB .wslconfig, in KiB.
     const GUEST_KIB = 20_479_632;
-    const sizing = entrypoint.slice(entrypoint.indexOf("heap_mb=1536"), entrypoint.indexOf("exec /opt/sandbox/netd/intentic-netd"));
+    const sizing = `${helpers}\n${entrypoint.slice(entrypoint.indexOf("heap_mb=1536"), beforeSshd)}`;
     // The sizing lines run against a staged memory.max, memory.high and meminfo; answers the heap and the brake written.
     const size = (memoryMax: string, engineKib: number): { heapMb: number; high: string } => {
         const dir = mkdtempSync(join(tmpdir(), "entrypoint-"));
@@ -44,6 +49,76 @@ describe(`entrypoint memory sizing`, () => {
     });
 });
 
+/* A wake finds nothing of the daemon in memory once the host has dropped its page cache (2026-12-24): what Node loads first
+   is read beside the script, which waits for none of it. */
+describe(`entrypoint read-ahead`, () => {
+    const block = /^if \[ "\$\{SANDBOX_VM:-\}" != "1" \]; then\n(?:.*\n)*?fi\n/mu.exec(entrypoint)?.[0] ?? "";
+    const READ_AHEAD = "/opt/sandbox/netd/intentic-netd /opt/sandbox/dist/main.js /nowhere/cache/node-compile/*/4452df37";
+    // A `cat` ahead of the real one on PATH, which reads nothing until `go` exists, and then notes what it was asked for.
+    const stage = () => {
+        const bin = mkdtempSync(join(tmpdir(), "entrypoint-bin-"));
+        const [go, asked] = [join(bin, "go"), join(bin, "asked")];
+        writeFileSync(join(bin, "cat"), `#!/bin/sh\nuntil [ -e "${go}" ]; do sleep 0.02; done\necho "$*" >> "${asked}"\n`, { mode: 0o755 });
+        const run = (script: string, env: Record<string, string> = {}): number | null =>
+            // The limit only ends a script that waits for its reads, which the assertion on its status then names.
+            spawnSync("sh", ["-ec", script], {
+                stdio: "ignore",
+                timeout: 10_000,
+                env: { PATH: `${bin}:${process.env["PATH"] ?? ""}`, HISTORY_ROOT: "/nowhere", ...env },
+            }).status;
+        return {
+            run,
+            release: () => writeFileSync(go, ""),
+            reads: (): string[] => (existsSync(asked) ? readFileSync(asked, "utf8").trim().split("\n") : []),
+        };
+    };
+
+    it(`reads Node and the daemon's code without the script waiting for either`, async () => {
+        const { run, release, reads } = stage();
+        try {
+            expect(run(block)).toBe(0);
+            // The script is over and neither read has begun: nothing it did waited for them.
+            expect(reads()).toEqual([]);
+        } finally {
+            release();
+        }
+        expect(await pollUntil(() => reads().length === 2, { intervalMs: 20, timeoutMs: 15_000 })).toBe(true);
+        expect(reads().toSorted()).toEqual([READ_AHEAD, "/usr/local/bin/node"]);
+        // What it reads is what the script starts, and it comes first.
+        expect(entrypoint.indexOf("exec /opt/sandbox/netd/intentic-netd")).toBeGreaterThan(entrypoint.indexOf(block));
+    });
+
+    it(`names the entry Node keeps the daemon's bundle under`, () => {
+        // An ES module's kind is the byte 1. A Node that names its entries otherwise fails here, not silently in a start.
+        const entryOf = (path: string): string =>
+            crc32(pathToFileURL(path).href, crc32(Buffer.of(1)))
+                .toString(16)
+                .padStart(8, "0");
+        const dir = realpathSync(mkdtempSync(join(tmpdir(), "entrypoint-compiled-")));
+        const [module, cache] = [join(dir, "main.mjs"), join(dir, "cache")];
+        writeFileSync(module, "export const answer = () => 42;\n");
+        expect(spawnSync("node", [module], { stdio: "ignore", env: { PATH: process.env["PATH"] ?? "", NODE_COMPILE_CACHE: cache } }).status).toBe(0);
+        expect(readdirSync(cache).flatMap((version) => readdirSync(join(cache, version)))).toEqual([entryOf(module)]);
+        const bundle = /^exec .*\s(\/\S+\/main\.js)\b/mu.exec(entrypoint)?.[1] ?? "";
+        expect(READ_AHEAD).toBe(`/opt/sandbox/netd/intentic-netd ${bundle} /nowhere/cache/node-compile/*/${entryOf(bundle)}`);
+    });
+
+    it(`reads nothing on a hosted machine`, () => {
+        // Every process the section starts holds the substitution's pipe as its fd 3, so this script ends after the last of
+        // them, and what was read by then is all there is.
+        const toTheEnd = `: "$({ ${block}} 3>&1)"`;
+        for (const [env, read] of [
+            [{ SANDBOX_VM: "1" }, 0],
+            [{}, 2],
+        ] as const) {
+            const { run, release, reads } = stage();
+            release();
+            expect(run(toTheEnd, env)).toBe(0);
+            expect(reads()).toHaveLength(read);
+        }
+    });
+});
+
 /* The daemon's young generation (docker-entrypoint.test.ts says why): with the entrypoint's flags, a run whose objects
    outlive a scavenge stays inside two 16 MiB halves, where Node's own default grew the same run to 64 MiB or more. */
 describe(`entrypoint young generation`, () => {
@@ -68,10 +143,7 @@ describe(`entrypoint young generation`, () => {
 
 /* The cgroup section runs against a staged root, and against a staged mount table and namespace beside it: the root's
    cgroup2 mount as Docker made it (read-write when privileged, read-only otherwise) and this container's own cgroup. */
-const cgroupSetup = (): string => {
-    const helper = entrypoint.match(/^cgroup_set\(\) .*$/m)?.[0] ?? "";
-    return `${helper}\n${entrypoint.slice(entrypoint.indexOf("cgroup_root=/sys/fs/cgroup"), entrypoint.indexOf("# UV_THREADPOOL_SIZE"))}`;
-};
+const cgroupSetup = (): string => `${helpers}\n${entrypoint.slice(entrypoint.indexOf("cgroup_root=/sys/fs/cgroup"), beforeSshd)}`;
 // Where the staged mount table and namespace file live: beside the root, never inside it, as /proc is beside /sys.
 const proc = (root: string) => ({ mounts: `${root}.mounts`, self: `${root}.self-cgroup` }) as const;
 const stageMount = (root: string, options: string, self = "/"): void => {

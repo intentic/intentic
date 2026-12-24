@@ -9,7 +9,7 @@ import { unstubbed } from "@intentic/testing";
 import { listenerContribution } from "./listener/listener.testing.js";
 import { testConfig } from "../env.config.testing.js";
 import { readWorkspaceFile } from "../workspace/files/workspace-files.js";
-import { extensionProcessIndex, reconcileListenerProcesses, startAllExtensionProcesses } from "./extension-processes.js";
+import { extensionProcessIndex, reconcileListenerProcesses, restartListenerProcesses, startAllExtensionProcesses } from "./extension-processes.js";
 import { extensionProcessKey } from "../capabilities/extension-dirs.js";
 
 const GATEWAY_KEY = extensionProcessKey("intentic.discord", "gateway");
@@ -143,4 +143,27 @@ test("extensionProcessIndex maps each declared process's panel key to its extens
     const index = await extensionProcessIndex(services);
     expect(index.get(GATEWAY_KEY)).toEqual({ extensionId: "intentic.discord", processName: "gateway" });
     expect(index.get(extensionProcessKey("acme.tool", "watcher"))).toEqual({ extensionId: "acme.tool", processName: "watcher" });
+});
+
+// (2026-12-24) After a resume from suspend: a gateway's connection died in it, while a process that holds none, and one
+// that was not running, are left as they are.
+test("a listener extension's running processes start over, and nobody else's", async () => {
+    const baked = mkdtempSync(join(tmpdir(), "ext-proc-baked-"));
+    await writeManifest(join(baked, "intentic.discord"), discordManifest);
+    await writeManifest(join(baked, "acme.tool"), plainManifest);
+    const { services, started, stopped } = fakeServices(baked, [], [discordConnector]);
+    let running: readonly string[] = [];
+    const restart = (): Promise<void> =>
+        restartListenerProcesses({
+            ...services,
+            serviceProcesses: {
+                ...services.serviceProcesses,
+                statusOf: (key) => (running.includes(key) ? { key, state: "running", port: 1, restarts: 0, since: 0, cwd: join(baked, "intentic.discord") } : undefined),
+            },
+        });
+    await restart();
+    expect([started, stopped]).toEqual([[], []]);
+    running = [GATEWAY_KEY, extensionProcessKey("acme.tool", "watcher")];
+    await restart();
+    expect([started, stopped]).toEqual([[GATEWAY_KEY], [GATEWAY_KEY]]);
 });

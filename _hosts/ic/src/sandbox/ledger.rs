@@ -129,23 +129,22 @@ pub fn note(slug: &str, kind: &str, auto: bool) {
     let Some(holder) = inside::holder(slug) else {
         return;
     };
-    note_on(&holder, None, kind, auto);
+    note_on(&holder, kind, auto);
 }
 
-/// `note`, on the container a caller has just inspected (power.rs, before a start or restart), which holds the volume.
-/// `running` is what that inspect said, when it is still true: a stopped container's moment is this machine's clock
-/// without an exec that could only fail, and the write goes in by `docker cp` without asking again whether it runs.
-/// None asks both, as `note` does. (2026-10-19: the note cost a start from sleep five docker calls before anything
-/// started; on the container the start just looked at, it costs two, the read and the write.)
-pub fn note_on(holder: &str, running: Option<bool>, kind: &str, auto: bool) {
-    let now = match running {
-        Some(false) => crate::sandbox::now_ms(),
-        _ => inside::now_for(holder),
-    };
-    let next = read(holder).noted(kind, now, auto);
-    // The budget `inside::write_stamped` gives every write.
-    let budget = crate::docker::READ_LIMIT * 2;
-    let _ = inside::write_stamped_known(holder, FILE, &next.json(), running, budget);
+/// `note`, on the container a caller has just inspected (power.rs, before a restart, or a start of one that runs),
+/// which holds the volume.
+pub fn note_on(holder: &str, kind: &str, auto: bool) {
+    note_at(holder, inside::now_for(holder), kind, auto);
+}
+
+/// `note_on` for a repair made at `at`, a moment the caller took before making it: a start from a stop is counted once
+/// docker has been asked for it, so nothing the count costs stands in front of it (power.rs), and the moment still falls
+/// before the daemon start it explains. The write asks whether the container runs by then, since it goes into a running
+/// one through a rename (inside.rs).
+pub fn note_at(holder: &str, at: u64, kind: &str, auto: bool) {
+    let next = read(holder).noted(kind, at, auto);
+    let _ = inside::write_stamped(holder, FILE, &next.json());
 }
 
 #[cfg(test)]

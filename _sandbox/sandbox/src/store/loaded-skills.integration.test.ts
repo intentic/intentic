@@ -38,6 +38,25 @@ test("writing a skill lands the canonical file and Claude's one link to the tree
     await expect(stat(join(root, "AGENTS.md"))).rejects.toThrow();
 });
 
+test("a skill written as it already stands is left alone, and one that differs is written", async () => {
+    const root = mkdtempSync(join(tmpdir(), "loaded-skills-"));
+    const written: string[] = [];
+    const files: SkillFiles = {
+        ...FILES,
+        write: async (path, content) => {
+            written.push(path);
+            await writeWorkspaceFile(path, content);
+        },
+    };
+    await writeLoadedSkill(files, root, "quill", SKILL, "approvals");
+    await writeLoadedSkill(files, root, "quill", SKILL, "approvals");
+    expect(written).toEqual([loadedSkillFile(root, "quill")]);
+
+    await writeFile(loadedSkillFile(root, "quill"), "edited by hand\n");
+    await writeLoadedSkill(files, root, "quill", SKILL, "approvals");
+    expect(await readFile(loadedSkillFile(root, "quill"), "utf8")).toBe(stampSkill(SKILL, "approvals"));
+});
+
 test("removing a skill clears both filesystem projections", async () => {
     const root = mkdtempSync(join(tmpdir(), "loaded-skills-"));
     await writeLoadedSkill(FILES, root, "quill", SKILL, "owner");

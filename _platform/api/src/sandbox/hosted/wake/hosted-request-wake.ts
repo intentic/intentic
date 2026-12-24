@@ -7,6 +7,7 @@ import type { Config } from "../../../config.js";
 import { ingressServer } from "../../../ingress.js";
 import { sameToken } from "../../edge-certificate.js";
 import { hostedEnabled } from "../hosted.js";
+import { hostedSuspendRoutes } from "./hosted-suspend.js";
 import { HOSTED_WAKE_BOOT_MS, hostedWakeAlarmRoutes } from "./hosted-wake-alarm.js";
 import { type HostedWakeContext, type HostedWakeSandbox, wakeHostedSandbox } from "./hosted-wake.js";
 
@@ -191,4 +192,4 @@ const hostedRequestWakeRoutes = ({
 
 // Every hosted-wake route a machine calls: the daemon's alarm and doors, and the edge's ask.
 export const hostedWakeRoutes = (deps: { readonly prisma: PrismaClient; readonly config: Config; readonly logger: Logger }) =>
-    new Hono<{ Variables: { logger: Logger } }>().route(`/`, hostedWakeAlarmRoutes(deps)).route(`/`, hostedRequestWakeRoutes(deps));
+    new Hono<{ Variables: { logger: Logger } }>().route(`/`, hostedWakeAlarmRoutes(deps)).route(`/`, hostedRequestWakeRoutes(deps)).route(`/`, hostedSuspendRoutes(deps));

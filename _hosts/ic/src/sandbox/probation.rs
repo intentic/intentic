@@ -384,9 +384,12 @@ fn file_json(container: &str, path: &str) -> Option<Value> {
 
 /// The daemon start this look saw, folded into what the probation already knew: a start the watch has not seen
 /// before, after one it had, is a restart, unless the container identity changed or ic started or restarted the
-/// sandbox since the start it had seen (`by_ic`, the ledger's latest; power.rs notes it BEFORE it acts, so it falls
-/// between the two starts it explains and never explains a later one). A host/container restart, a person's restart,
-/// or the keeper's is not a daemon crash. Pure.
+/// sandbox since the start it had seen (`by_ic`, the ledger's latest, at a moment power.rs takes BEFORE it acts, so it
+/// falls between the two starts it explains and never explains a later one). A host/container restart, a person's
+/// restart, or the keeper's is not a daemon crash.
+/// A restart is in the ledger before it is made. A start from a stop is written there only after docker was asked for
+/// it (2026-12-24, power.rs), so a look can come before the entry: that start gave the container a new PID 1, and the
+/// changed start ticks explain it without the ledger. Pure.
 pub fn restarts_seen(
     swap: &Swap,
     started: Option<u64>,
@@ -1334,6 +1337,37 @@ mod tests {
         assert_eq!(
             restarts_seen(&tracked, Some(at + 90), Some(400), None),
             (Some(at + 90), Some(400), 1)
+        );
+    }
+
+    #[test]
+    fn a_start_from_a_stop_is_no_crash_before_or_after_the_ledger_has_it() {
+        let at = 1_000;
+        let slept = Swap {
+            daemon_start: Some(at + 10),
+            container_start_ticks: Some(100),
+            ..swap(at, None)
+        };
+        // Asked for at 40, up at 50, and the ledger (None, or ic's start before this one) not written yet.
+        for ledger in [None, Some(at + 5)] {
+            assert_eq!(
+                restarts_seen(&slept, Some(at + 50), Some(200), ledger),
+                (Some(at + 50), Some(200), 0)
+            );
+        }
+        let woken = Swap {
+            daemon_start: Some(at + 50),
+            container_start_ticks: Some(200),
+            ..slept
+        };
+        // The entry that arrives after the look adds nothing, and does not excuse the daemon's own restart later on.
+        assert_eq!(
+            restarts_seen(&woken, Some(at + 50), Some(200), Some(at + 40)),
+            (Some(at + 50), Some(200), 0)
+        );
+        assert_eq!(
+            restarts_seen(&woken, Some(at + 90), Some(200), Some(at + 40)),
+            (Some(at + 90), Some(200), 1)
         );
     }
 

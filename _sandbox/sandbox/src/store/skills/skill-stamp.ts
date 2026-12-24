@@ -28,13 +28,13 @@ export const skillWriterOf = (text: string): string | undefined => {
 // tracked: they are the owner's text.
 // The stamped folders directly under `skillsRoot`, name-ordered; an unreadable or absent SKILL.md is not generated.
 export const generatedSkillNames = async (skillsRoot: string): Promise<string[]> => {
-    const names: string[] = [];
-    for (const name of await skillFolderNames(skillsRoot)) {
-        // allow(silent-catch): a folder without a readable SKILL.md names no writer, so it is nobody's generated skill.
-        const text = await readFile(join(skillsRoot, name, SKILL_FILE), "utf8").catch(() => undefined);
-        if (text !== undefined && skillWriterOf(text) !== undefined) {
-            names.push(name);
-        }
-    }
-    return names;
+    const names = await skillFolderNames(skillsRoot);
+    const generated = await Promise.all(
+        names.map(async (name) => {
+            // allow(silent-catch): a folder without a readable SKILL.md names no writer, so it is nobody's generated skill.
+            const text = await readFile(join(skillsRoot, name, SKILL_FILE), "utf8").catch(() => undefined);
+            return text !== undefined && skillWriterOf(text) !== undefined;
+        }),
+    );
+    return names.filter((_, at) => generated[at]);
 };

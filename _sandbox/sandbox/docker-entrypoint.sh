@@ -41,6 +41,21 @@ if [ "${SANDBOX_VM:-}" = "1" ]; then
     cd /work
 fi
 
+# WHAT THE DAEMON LOADS FIRST, READ AHEAD (2026-12-24). A sandbox that slept for hours seldom finds any of it in memory
+# (on a Windows PC the machine agent drops WSL's file cache whenever Windows runs short, _devices/machine's
+# wsl-cache-drop.ts), and Node then waits for its own binary, the daemon's bundle and its compiled code piece by piece.
+# They are read here beside this script, which leaves the disk idle: with nothing in memory, a start answered its first
+# request a quarter of a second sooner. Forked twice, so the container's init reaps them. Not on a machine of ours,
+# whose root disk this was never measured on.
+# Of the compiled code, only the bundle's own entry (10 MB): Node names an entry by the CRC-32 of a module's kind and
+# path, so this one has the same name in every release. NEVER THE WHOLE FOLDER, which only grows: each engine update
+# adds 1.3 MB and leaves the last version's behind, and one two months old held 103 MB. Read ahead whole, a folder like
+# it made a start on a slow disk (80 MB/s) more than two seconds longer, and one on a fast disk no shorter.
+if [ "${SANDBOX_VM:-}" != "1" ]; then
+    ( cat /usr/local/bin/node > /dev/null 2>&1 & )
+    ( cat /opt/sandbox/netd/intentic-netd /opt/sandbox/dist/main.js "${HISTORY_ROOT:-/history}"/cache/node-compile/*/4452df37 > /dev/null 2>&1 & )
+fi
+
 # THE HOST GPU'S LIBRARIES, OFF EVERY PROCESS'S LIBRARY PATH (2026-11-03). An engine older than 2026-11-03 put WSL's GPU
 # driver libraries on the whole container's LD_LIBRARY_PATH, so the daemon, every agent shell and every browser loaded
 # Mesa's d3d12 driver and rendered on the owner's display GPU without asking; one GPU hang powered rog off. They come off
@@ -138,11 +153,6 @@ if mkdir -p "$mutagen_caches" /root/.mutagen 2>/dev/null; then
     fi
 fi
 
-# /run/sshd may be a fresh tmpfs at runtime, so (re)create it here rather than relying on the build layer.
-mkdir -p /run/sshd
-# Only local sync rides it, so an sshd that will not start costs that and nothing else: netd and the daemon still start.
-/usr/sbin/sshd || echo "intentic: sshd did not start; local sync stays down until the next start" >&2
-
 # Add local subnet endpoints to /etc/hosts to avoid slow gateway PTR lookups blocking the daemon's event loop.
 # Bound other DNS retries at 2s per attempt: 1s failed under concurrent load, while defaults allowed long stalls.
 # Apply on every boot and write in place; recreate resets these bind mounts and sed -i's rename fails with EBUSY.
@@ -166,11 +176,19 @@ if [ -d /history/nix ] || [ -d /nix/var/nix ] || [ -f /history/environment-nix-s
     /usr/local/bin/environment nix boot || true
 fi
 
+# Read with the shell's own words, not a `cat` or a `grep` each: somebody waits for every start of this script, a wake from
+# sleep among them, and the sections below ran some twenty such processes, a quarter of its time (2026-12-24).
+# A control file's line in `value`, or $2 where it cannot be read.
+cgroup_get() { { read -r value < "$1"; } 2>/dev/null || value="${2:-}"; }
+# Whether $2 is one of the words of $1, as `grep -w` tells a word.
+has_word() { case " $1 " in *[!a-zA-Z0-9_]"$2"[!a-zA-Z0-9_]*) return 0 ;; *) return 1 ;; esac; }
+
 # Persist fatal-error reports on /history so the next boot can diagnose failures after container logs disappear.
 # Size V8's heap from this sandbox's cgroup cap, not host memory: use one quarter, clamped to 768 MiB-3 GiB.
 # Missing/unlimited cgroups use a bounded fallback; crossing the heap cap yields a report instead of unbounded growth and a kernel victim.
 heap_mb=1536
-cgroup_max="$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)"
+cgroup_get /sys/fs/cgroup/memory.max max
+cgroup_max="$value"
 # A cap past the engine's own total never binds, so the smaller of the two is what this box has.
 engine_kib="$(sed -n 's/^MemTotal: *\([0-9][0-9]*\) kB$/\1/p' /proc/meminfo 2>/dev/null || true)"
 if [ "$cgroup_max" != "max" ] && [ -n "$cgroup_max" ] && [ -n "$engine_kib" ] && [ "$engine_kib" -gt 0 ] && [ "$cgroup_max" -gt $((engine_kib * 1024)) ]; then
@@ -194,10 +212,12 @@ fi
 # it. Under the host's namespace (`--cgroupns=host`) the root is the host's, and it is left alone. A host security profile
 # that forbids mounts (AppArmor's docker-default) keeps it read-only; the daemon block below says so.
 cgroup_root=/sys/fs/cgroup
-cgroup_options() { awk -v root="$cgroup_root" '$2 == root && $3 == "cgroup2" { print $4; exit }' /proc/mounts 2>/dev/null; }
-cgroup_writable() { case ",$(cgroup_options)," in *,rw,*) return 0 ;; *) return 1 ;; esac; }
-if ! cgroup_writable && [ -n "$(cgroup_options)" ] && [ "$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null)" = "/" ]; then
+cgroup_look() { cgroup_options="$(awk -v root="$cgroup_root" '$2 == root && $3 == "cgroup2" { print $4; exit }' /proc/mounts 2>/dev/null || true)"; }
+cgroup_writable() { case ",$cgroup_options," in *,rw,*) return 0 ;; *) return 1 ;; esac; }
+cgroup_look
+if ! cgroup_writable && [ -n "$cgroup_options" ] && [ "$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null)" = "/" ]; then
     mount -o remount,rw "$cgroup_root" 2>/dev/null || true
+    cgroup_look
 fi
 
 # memory.high, the kernel's own brake, set below the hard cap so reclaim starts BEFORE the cliff rather than at it.
@@ -215,7 +235,8 @@ cgroup_set() { { echo "$2" > "$1"; } 2>/dev/null || true; }
 memory_high_percent="${INTENTIC_MEMORY_HIGH_PERCENT:-90}"
 case "$memory_high_percent" in '' | *[!0-9]*) memory_high_percent=0 ;; esac
 if [ "$memory_high_percent" -gt 0 ] && [ "$cgroup_max" != "max" ] && [ -n "$cgroup_max" ]; then
-    if [ "$(cat /sys/fs/cgroup/memory.high 2>/dev/null || echo max)" = "max" ]; then
+    cgroup_get /sys/fs/cgroup/memory.high max
+    if [ "$value" = "max" ]; then
         cgroup_set /sys/fs/cgroup/memory.high $((cgroup_max / 100 * memory_high_percent))
     fi
 fi
@@ -226,25 +247,29 @@ fi
 # a larger cpu and io weight keeps an agent's build from starving the process every keystroke waits on. netd keeps
 # the leaf to itself and the daemon, moving everything else into `workload` (_sandbox/netd, cgroup.rs). Silent on
 # refusal, like memory.high above, except where the filesystem itself stays read-only.
-if ! cgroup_writable && grep -qw memory "$cgroup_root/cgroup.controllers" 2>/dev/null; then
+cgroup_get "$cgroup_root/cgroup.controllers"
+cgroup_controllers="$value"
+if ! cgroup_writable && has_word "$cgroup_controllers" memory; then
     echo "intentic: $cgroup_root is read-only in this container, so the daemon's heap is not kept out of swap and the first visit after a long idle can wait while it pages back in; run the container privileged, or let it mount (security_opt apparmor=unconfined)" >&2
-elif grep -qw memory "$cgroup_root/cgroup.controllers" 2>/dev/null; then
+elif has_word "$cgroup_controllers" memory; then
     mkdir -p "$cgroup_root/daemon" "$cgroup_root/workload" 2>/dev/null || true
     # A cgroup whose children get controllers may hold no process itself, so every process here moves to a leaf first.
-    # Tried a few times: a process forked between the read and the write (sshd answering a local-sync connection as the
-    # container starts) is left in the root, and the kernel refuses every controller with EBUSY while one remains. A
-    # sandbox ran a day with its daemon's leaf at the defaults that way (2026-10-13), swapping the daemon's heap.
+    # Tried a few times: a process forked between the read and the write (a `docker exec` that lands here, or sshd
+    # answering a local-sync connection, while it still started before this) is left in the root, and the kernel refuses
+    # every controller with EBUSY while one remains. A sandbox ran a day with its daemon's leaf at the defaults that way
+    # (2026-10-13), swapping the daemon's heap.
     # allow(product-polling): three bounded retries against a process forked mid-move, once at container start.
     for attempt in 1 2 3; do
         while read -r pid; do
             cgroup_set "$cgroup_root/workload/cgroup.procs" "$pid"
         done < "$cgroup_root/cgroup.procs"
         for controller in cpu io memory; do
-            if grep -qw "$controller" "$cgroup_root/cgroup.controllers"; then
+            if has_word "$cgroup_controllers" "$controller"; then
                 cgroup_set "$cgroup_root/cgroup.subtree_control" "+$controller"
             fi
         done
-        grep -qw memory "$cgroup_root/cgroup.subtree_control" 2>/dev/null && break
+        cgroup_get "$cgroup_root/cgroup.subtree_control"
+        has_word "$value" memory && break
         sleep 0.2
     done
     cgroup_set "$cgroup_root/daemon/cgroup.procs" $$
@@ -253,7 +278,8 @@ elif grep -qw memory "$cgroup_root/cgroup.controllers" 2>/dev/null; then
     cgroup_set "$cgroup_root/daemon/io.weight" "default 1000"
     # The one knob worth a word when it did not take, unlike the tuning above: without it a short box pages the daemon's
     # heap out, and its event loop freezes while it comes back. The daemon checks again once it is up (daemon-cgroup.ts).
-    if [ "$(cat "$cgroup_root/daemon/memory.swap.max" 2>/dev/null)" != "0" ]; then
+    cgroup_get "$cgroup_root/daemon/memory.swap.max"
+    if [ "$value" != "0" ]; then
         echo "intentic: the daemon's cgroup is not yet kept out of swap; the daemon tries again once it starts" >&2
     fi
 
@@ -271,7 +297,8 @@ elif grep -qw memory "$cgroup_root/cgroup.controllers" 2>/dev/null; then
     # defaultSandboxSwapGib (_shared/sandbox-run/src/index.ts), the one source ic's shape.rs copies too; change the
     # source, change the copies (docker-entrypoint.integration.test.ts holds this one to it). The daemon keeps the same
     # bounds every minute after (daemon-cgroup.ts), which is also how a live reshape by ic reaches the leaf.
-    workload_cap="$(cat "$cgroup_root/memory.max" 2>/dev/null || echo max)"
+    cgroup_get "$cgroup_root/memory.max" max
+    workload_cap="$value"
     case "$workload_cap" in '' | *[!0-9]*) workload_cap=max ;; esac
     if [ "$workload_cap" != "max" ]; then
         # workloadMemoryMax: the cap less the daemon's reserve (a quarter of the cap, at most 3.5 GiB), down to a MiB.
@@ -283,7 +310,10 @@ elif grep -qw memory "$cgroup_root/cgroup.controllers" 2>/dev/null; then
     # container (SANDBOX_SWAP, `<n>g`), else a quarter of the cap between 1 and 4 (defaultSandboxSwapGib). Never 0: a
     # cgroup with no swap livelocks reclaiming file pages instead of reaching its OOM. With no cap at all, the machine's
     # own memory stands in for it, as it does for the daemon's heap above.
-    workload_swap_gib="$(sed -n 's/.*"swapGib"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' /run/intentic/workload-bounds.json 2>/dev/null | head -n 1)"
+    workload_swap_gib=""
+    if [ -f /run/intentic/workload-bounds.json ]; then
+        workload_swap_gib="$(sed -n 's/.*"swapGib"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' /run/intentic/workload-bounds.json 2>/dev/null | head -n 1)"
+    fi
     case "$workload_swap_gib" in '' | *[!0-9]* | 0) workload_swap_gib="" ;; esac
     if [ -z "$workload_swap_gib" ]; then
         case "${SANDBOX_SWAP:-}" in
@@ -306,10 +336,21 @@ elif grep -qw memory "$cgroup_root/cgroup.controllers" 2>/dev/null; then
     cgroup_set "$cgroup_root/workload/memory.swap.max" "$workload_swap_bytes"
     cgroup_set "$cgroup_root/workload/memory.oom.group" 0
     # The one bound worth a word when it did not take: without it a runaway pages the whole machine to a standstill.
-    if [ "$(cat "$cgroup_root/workload/memory.swap.max" 2>/dev/null)" != "$workload_swap_bytes" ]; then
+    cgroup_get "$cgroup_root/workload/memory.swap.max"
+    if [ "$value" != "$workload_swap_bytes" ]; then
         echo "intentic: the workload cgroup's swap is not yet bounded (${workload_swap_gib} GiB asked); the daemon tries again once it starts" >&2
     fi
 fi
+
+# SSHD, BESIDE THE REST OF THE START (2026-12-24): nothing the daemon serves waits for it, and only local sync rides it, so
+# one that will not start costs that and nothing else. After the leaves are made, and in `workload` from its first step (0
+# is the process that writes it): started before them, it was one more process to move, and the one whose forks held the
+# root back. Forked twice, so the container's init reaps it: netd takes this shell's place and does not know it.
+# /run/sshd may be a fresh tmpfs at runtime, so it is made here rather than relied on from the build layer.
+( (
+    cgroup_set "$cgroup_root/workload/cgroup.procs" 0
+    { mkdir -p /run/sshd && /usr/sbin/sshd; } || echo "intentic: sshd did not start; local sync stays down until the next start" >&2
+) & )
 
 # A DEV SANDBOX'S MANIFESTS, from its checkout. dev-sandbox.sh mounts the checkout's compiled dists over the packages
 # baked here, and the checkout itself read-only at /opt/sandbox/dev-checkout (dev-mounts.mjs). A dist built against a

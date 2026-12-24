@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Logger, pino } from "pino";
-import { claimBootMarker as claim, previousRun, previousRunDied, resetStopNoted, writeRestartIntent } from "./boot-marker.js";
+import { claimBootMarker as claim, markAsleep, previousRun, previousRunDied, resetStopNoted, writeRestartIntent } from "./boot-marker.js";
 import { announceStop } from "./daemon-stop.js";
 import { BOOT_AT, CONTAINER_ID, CULPRIT, jsonLines, KERNEL_ZERO, kmsgText, netdKills, NIGHT_SUMMARY, pressure, STARTED_AT } from "./memory-incident.testing.js";
 import { type PostMortemSources, readPostMortem, resetPostMortem } from "./post-mortem.js";
@@ -282,4 +282,19 @@ test("a killed run with nothing on file keeps the guess, and says what was looke
     claimBootMarker(dir, logger);
     expect(lines[0]).toMatchObject({ previous: { ended: "killed", postMortem: { cause: "unknown", culprits: [] } } });
     expect(messageOf(lines[0])).toContain("was killed without warning (SIGKILL, a kernel OOM kill, a forced container stop, netd killing a stuck daemon, or the host going down); nothing on file names the hand");
+});
+
+// (2026-12-24) A machine suspended with its memory (system/sleep/suspend.ts) never exits, and boots cold when the provider
+// dropped the snapshot: that boot must read the sleep, not a kill nobody announced.
+test("a run suspended and never resumed reads as a stop, and one that resumed is running again", async () => {
+    const { dir, lines, logger } = await setup();
+    claimBootMarker(dir, logger);
+    const markAwake = markAsleep("suspended while idle");
+    expect(JSON.parse(await readFile(join(dir, "daemon-exit.json"), "utf8"))).toMatchObject({ state: "exited", graceful: true, exitCode: 0 });
+    claimBootMarker(dir, logger);
+    expect(lines.at(-1)).toMatchObject({ level: 30, previous: { ended: "stopped", graceful: true, reason: "suspended while idle" } });
+    expect(previousRunDied()).toBe(false);
+
+    markAwake();
+    expect(JSON.parse(await readFile(join(dir, "daemon-exit.json"), "utf8"))).toMatchObject({ state: "running", ...self() });
 });

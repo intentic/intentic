@@ -1,12 +1,20 @@
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { Session } from "node:inspector/promises";
 import { join } from "node:path";
 import { monitorEventLoopDelay } from "node:perf_hooks";
+import { writeFileAtomic } from "@intentic/base/fs";
 import type { Logger } from "pino";
+import { z } from "zod";
 
 // The daemon's first two minutes, sampled from the start: a boot stall (the editor's whole reconnect burst waits on it)
 // is over before anyone could attach a profiler, so this one is already running, and its profile is kept only when the
 // loop stalled. `fileq` reads the file as functions ranked by cost.
+//
+// ONLY A START WITH SOMETHING TO LEARN IS SAMPLED (2026-12-24). Starting the profiler holds the event loop while V8 lists
+// every function the daemon has loaded: 140 ms of each start, before anything listened, and each wake of a sleeping
+// sandbox is a start somebody waits for. So it samples a build's first start (an update's, whatever it converts) and
+// every start after one that stalled, until one passes without a stall. Any other start only measures the loop's
+// longest pause: a stall there is logged with its length, and the start after it is sampled.
 
 // Covers the reconnect burst that follows a restart; every boot stall measured began within 5 s and lasted under 25.
 const WINDOW_MS = 120_000;
@@ -18,17 +26,38 @@ const SAMPLE_US = 2_000;
 const KEEP = 3;
 const PREFIX = "boot-";
 const SUFFIX = ".cpuprofile";
+// What the last start to pass its window left, beside the profiles: which build ran, and whether its loop stalled. A
+// start that ended sooner leaves it as it was, so the next is decided the same way.
+const LAST_FILE = "boot-profile.json";
+const LastStart = z.object({ build: z.string(), stalled: z.boolean() });
 
 export interface BootProfile {
     readonly stop: () => void;
-    /** Resolves once the profiler is sampling, so what came before it is in no profile; rejects if it could not start. */
+    /**
+     * Resolves once the profiler is sampling, so what came before it is in no profile (at once on a start that is not
+     * sampled); rejects if it could not start.
+     */
     readonly ready: Promise<void>;
 }
 
 export interface BootProfileOptions {
+    /** The build that is starting (version.ts buildId). */
+    readonly build: string;
     readonly windowMs?: number;
     readonly stallMs?: number;
 }
+
+// Whether this start is sampled: the last one on file ran another build, or stalled. Nothing on file, or nothing that
+// reads, is a first start.
+const isDue = async (dir: string, build: string): Promise<boolean> => {
+    try {
+        const last = LastStart.parse(JSON.parse(await readFile(join(dir, LAST_FILE), "utf8")));
+        return last.stalled || last.build !== build;
+    } catch {
+        // allow(silent-catch): as said above, a record that cannot be read costs one more sampled start.
+        return true;
+    }
+};
 
 const prune = async (dir: string): Promise<void> => {
     const kept = (await readdir(dir)).filter((name) => name.startsWith(PREFIX) && name.endsWith(SUFFIX));
@@ -41,31 +70,53 @@ const prune = async (dir: string): Promise<void> => {
     );
 };
 
-export const startBootProfile = (logger: Logger, dir: string, options: BootProfileOptions = {}): BootProfile => {
+export const startBootProfile = (logger: Logger, dir: string, options: BootProfileOptions): BootProfile => {
+    const { build } = options;
     const windowMs = options.windowMs ?? WINDOW_MS;
     const stallMs = options.stallMs ?? STALL_MS;
     const startedAt = new Date();
-    const session = new Session();
+    // Set once this start is known to be sampled.
+    let session: Session | undefined;
     const delay = monitorEventLoopDelay({ resolution: 20 });
     let over = false;
     const started = (async (): Promise<void> => {
-        session.connect();
         delay.enable();
+        if (!(await isDue(dir, build))) {
+            return;
+        }
+        session = new Session();
+        session.connect();
         await session.post("Profiler.enable");
         await session.post("Profiler.setSamplingInterval", { interval: SAMPLE_US });
         await session.post("Profiler.start");
     })();
-    const end = async (keep: boolean): Promise<void> => {
-        await started;
+    const sampled = async (): Promise<unknown> => {
+        if (session === undefined) {
+            return undefined;
+        }
         const { profile } = await session.post("Profiler.stop");
         session.disconnect();
+        return profile;
+    };
+    const end = async (keep: boolean): Promise<void> => {
+        await started;
+        const profile = await sampled();
         delay.disable();
+        if (!keep) {
+            return;
+        }
         const worstStallMs = Math.round(delay.max / 1e6);
-        if (!keep || worstStallMs < stallMs) {
+        const stalled = worstStallMs >= stallMs;
+        await mkdir(dir, { recursive: true });
+        await writeFileAtomic(join(dir, LAST_FILE), JSON.stringify({ build, stalled }));
+        if (!stalled) {
+            return;
+        }
+        if (profile === undefined) {
+            logger.warn({ worstStallMs }, "boot: the event loop stalled while starting; the next start is profiled");
             return;
         }
         const file = join(dir, `${PREFIX}${startedAt.toISOString().replaceAll(":", "-")}${SUFFIX}`);
-        await mkdir(dir, { recursive: true });
         await writeFile(file, JSON.stringify(profile));
         await prune(dir);
         logger.warn({ file, worstStallMs }, "boot: the event loop stalled while starting; the CPU profile of those minutes is kept");

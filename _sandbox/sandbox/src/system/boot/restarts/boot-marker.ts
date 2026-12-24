@@ -149,6 +149,19 @@ export const resetStopNoted = (): void => {
     noted = undefined;
 };
 
+// Writes this run's marker, once it claimed one; nothing for a run that did not.
+let writeOwn: ((asleep: string | undefined) => void) | undefined;
+
+/**
+ * (2026-12-24) This run is about to be suspended with its memory (system/sleep/suspend.ts), and may never run again: a
+ * snapshot the provider dropped boots cold. Its marker says it stopped gracefully, and why, so that boot reads a sleep
+ * rather than a kill nobody announced. Answers the undo, for the run that did wake: it is running again.
+ */
+export const markAsleep = (reason: string): (() => void) => {
+    writeOwn?.(reason);
+    return () => writeOwn?.(undefined);
+};
+
 // How the run before this one ended (restart-record.ts), for what tells an agent what a restart cost it.
 let lastPrevious: PreviousRun | undefined;
 
@@ -315,6 +328,8 @@ export const claimBootMarker = (
         ...opt("containerStartTicks", processIdentity(1)?.startTimeTicks),
     };
     write(running);
+    writeOwn = (asleep) =>
+        write(asleep === undefined ? running : { ...running, state: "exited", endedAt: Date.now(), exitCode: 0, graceful: true, stopReason: asleep });
     return {
         claimed: true,
         markExited: (code) => {

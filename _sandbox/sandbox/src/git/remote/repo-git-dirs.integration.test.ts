@@ -3,6 +3,7 @@ import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { repoGitDir } from "../../workspace/layout/git-layout.js";
 import { createLogger } from "../../logger.js";
 import { workspacePaths } from "../../workspace/workspace.js";
@@ -154,6 +155,31 @@ test("every repo's own config syncs objects, refs and the index before git repor
 
     expect(await git(repo, "config", "--local", "--get", "core.fsync")).toBe("all");
     expect(await git(repo, "config", "--local", "--get", "core.fsyncMethod")).toBe("batch");
+});
+
+// The steady state every boot repeats, for every repository of the workspace while the data routes are held.
+test("a converged repo costs one git process, and a setting changed since is put back whichever it is", async () => {
+    const { root, historyRoot, repo } = await workspace();
+    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger);
+    const ran: (readonly string[])[] = [];
+    const counted: GitRunner = (dir, args, env) => {
+        ran.push(args);
+        return defaultGit(dir, args, env);
+    };
+
+    await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger, counted);
+    expect(ran).toHaveLength(1);
+
+    for (const [key, changed, kept] of [
+        ["core.fileMode", "true", "false"],
+        ["gc.worktreePruneExpire", "now", "never"],
+        ["core.fsync", "none", "all"],
+        ["core.fsyncMethod", "fsync", "batch"],
+    ] as const) {
+        await git(repo, "config", "--local", key, changed);
+        await ensureRepoGitDirs(workspacePaths(root), historyRoot, logger, counted);
+        expect(await git(repo, "config", "--local", "--get", key)).toBe(kept);
+    }
 });
 
 // The daemon's runtime door: a repo cloned after boot, moved before a conversation's first checkout links to it.

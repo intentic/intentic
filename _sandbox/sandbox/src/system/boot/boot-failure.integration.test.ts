@@ -6,6 +6,7 @@ import type { BootProgress } from "@intentic/sandbox-contract/events/system-even
 import { pino } from "pino";
 import { z } from "zod";
 import { version } from "../../version.js";
+import { createBootTracker } from "./boot.js";
 import { type BootAttempt, type BootFailure, bootFailureDocument, clearBootFailure, describeBootError, failBoot } from "./boot-failure.js";
 
 // A boot that fails before its gate opens leaves the host a record of why, stops what it had started and exits
@@ -70,6 +71,29 @@ test("a failure in the boot chain is recorded with the step it failed in, what h
     expect(lines).toEqual([
         expect.objectContaining({ level: 60, step: "Opening the conversations", msg: expect.stringContaining("failed before the daemon was ready") }),
     ]);
+});
+
+// Steps overlap, so one the boot goes on without can fail after the one that stops it, and lower in the list.
+test("the step that stopped the boot is the one recorded, whichever other step failed beside it", async () => {
+    const root = historyRoot();
+    const boot = createBootTracker(pino({ level: "silent" }));
+    boot.declare([
+        { key: "secrets", label: "Securing stored credentials" },
+        { key: "note", label: "Writing the note" },
+    ]);
+    const error = new Error("the vault is locked");
+    await expect(boot.step("secrets", () => Promise.reject(error))).rejects.toThrow(error);
+    await boot.tolerate(
+        "note",
+        () => Promise.reject(new Error("no room")),
+        () => undefined,
+    );
+
+    await expect(
+        failBoot({ stage: "Running the boot chain", historyRoot: root, logger, role: { container: true }, services: { boot } }, error, exit),
+    ).rejects.toThrow(new Exited(1));
+
+    expect(recordIn(root).step).toBe("Securing stored credentials");
 });
 
 test("a stop that fails cannot keep the daemon from exiting, and is named in the log", async () => {

@@ -8,7 +8,7 @@ import type { TerminalsList } from "@intentic/sandbox-contract/schemas/terminal"
 import type { SandboxPresentation } from "@intentic/sandbox-contract/schemas/system";
 import type { HeldPresentation } from "./presentation/presentation-store.js";
 import type { UsageAccount } from "@intentic/sandbox-contract/schemas/providers/usage";
-import { ROUTE_ADDRESSES, SANDBOX_ROUTE_NAMES, sandboxRouteSurface } from "@intentic/sandbox-contract";
+import { ROUTE_ADDRESSES, SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 import { systemContract } from "@intentic/sandbox-contract/contracts/system.contract";
 import { AGENT_SESSION_PREFIX, agentSessionName, JOB_SESSION_PREFIX, PANEL_SESSION_PREFIX, WEB_SESSION_PREFIX } from "@intentic/sandbox-contract/session-names";
 import { errorMessage } from "@intentic/base/errors";
@@ -50,6 +50,7 @@ import { runningSandboxOf } from "../environment/sandbox-info.js";
 import { buildId } from "../version.js";
 import { manifestProblems } from "../store/manifest/manifest-problems.js";
 import { repairManifest } from "../store/manifest/manifest-repair.js";
+import { routeSurface } from "./hello/route-surface.js";
 import { workspaceIdentity } from "./workspace-identity.js";
 import { framedEvent, framedMetrics, framedSubagents } from "../auth/fleet-scope.js";
 import { draftOwnerOf } from "../conversations/drafts/composer-drafts.js";
@@ -68,10 +69,10 @@ const shownProjectDir = (config: Services["config"], fence: Fence): { readonly p
 // The stream's first frame: workspace identity (a wipe/recreate gets a new one), the routes and prints this build serves, the
 // codings its uploads and voice sockets speak, build id, boot progress, project folder, that turns record switches, and the
 // runtime domains it pushes (a page drops its timer for each).
-// The prints are worked out once, on the first hello, in slices that let the daemon serve between them (sandbox-contract).
+// The prints are worked out once per build and kept (hello/route-surface.ts), in slices that let the daemon serve between them.
 const helloFrame = async (services: Services, fence: Fence): Promise<Hello> => {
     const workspaceId = await workspaceIdentity(services);
-    const { fingerprints, rawFingerprints, prints } = await sandboxRouteSurface();
+    const { fingerprints, rawFingerprints, prints } = await routeSurface({ historyRoot: services.config.historyRoot, logger: services.logger });
     return {
         kind: "hello",
         workspaceId,

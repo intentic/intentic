@@ -92,8 +92,10 @@ export const retireSkills = async (
     const trashed: { name: string; to: string; why: string }[] = [];
     const skipped: { name: string; why: string }[] = [];
     let kept = 0;
-    for (const name of await skillFolderNames(loadedSkillsRoot(root), "throw")) {
-        const text = await services.files.read(join(loadedSkillsRoot(root), name, SKILL_FILE));
+    const names = await skillFolderNames(loadedSkillsRoot(root), "throw");
+    const texts = await Promise.all(names.map((name) => services.files.read(join(loadedSkillsRoot(root), name, SKILL_FILE))));
+    for (const [at, name] of names.entries()) {
+        const text = texts[at];
         if (text === undefined) {
             skipped.push({ name, why: `${SKILL_FILE} missing or unreadable` });
             continue;

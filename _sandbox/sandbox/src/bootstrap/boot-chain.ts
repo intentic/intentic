@@ -34,6 +34,7 @@ import type { RunnerModeEnv } from "../runners/runner-mode.js";
 import { linkClaudeState } from "../sessions/session-store.js";
 import { retireSkills } from "../settings/skill-retirement.js";
 import { reconcileBakedSkills } from "../settings/skills.js";
+import { type OrderedStep, runInOrder } from "./chain/boot-order.js";
 import type { BootPhase } from "./boot-phase.js";
 import { convergeProjectNote, dropProjectNote } from "./projects/project-note.js";
 import { inBackground } from "../system/background-git.js";
@@ -45,8 +46,7 @@ interface BootRun extends BootPhase {
     freshRoot: boolean;
 }
 
-interface BootChainStep {
-    readonly key: string;
+interface BootChainStep extends OrderedStep {
     readonly label: string;
     // Absent runs on every daemon; a step this daemon skips still reads done.
     readonly when?: (run: BootRun) => boolean;
@@ -153,18 +153,21 @@ const reconcileSkills = async ({ logger, services }: BootRun): Promise<void> => 
 // A credential written into the agent-readable manifest or settings file by hand rather than through a save is moved to
 // the private store before any turn can read it; best-effort.
 const vaultLooseSecrets = async ({ logger, services }: BootRun): Promise<void> => {
-    const moved = await services.vaultManifestSecrets().catch((error: unknown) => {
-        logger.warn({ err: error }, "capability credentials: could not be moved out of the manifest, they stay readable to the agent");
-        return [];
-    });
+    // Together: each sweeps a file and a vault of its own.
+    const [moved, settings] = await Promise.all([
+        services.vaultManifestSecrets().catch((error: unknown) => {
+            logger.warn({ err: error }, "capability credentials: could not be moved out of the manifest, they stay readable to the agent");
+            return [];
+        }),
+        // Unlike the manifest this file is tracked, so an unswept secret would be committed, not just readable.
+        services.vaultExtensionSettingSecrets().catch((error: unknown) => {
+            logger.warn({ err: error }, "extension setting secrets: could not be moved out of the tracked file, they stay readable to the agent");
+            return [];
+        }),
+    ]);
     if (moved.length > 0) {
         logger.info({ capabilities: moved }, "capability credentials moved out of the workspace manifest into the private store");
     }
-    // Unlike the manifest this file is tracked, so an unswept secret would be committed, not just readable.
-    const settings = await services.vaultExtensionSettingSecrets().catch((error: unknown) => {
-        logger.warn({ err: error }, "extension setting secrets: could not be moved out of the tracked file, they stay readable to the agent");
-        return [];
-    });
     if (settings.length > 0) {
         logger.info({ extensions: settings }, "extension setting secrets moved out of the tracked settings file into the private store");
     }
@@ -218,14 +221,20 @@ const noteProjectFolder = async ({ config, logger }: BootRun): Promise<void> => 
     }
 };
 
-// The converging work every held data route waits on, in the order it runs. A request arriving mid-boot queues on the
-// gate rather than reading half-built state, and the browser is told which step is running. `role.container` owns the
-// shared ~/.ssh and ~/.claude; `role.roots` owns the workspace and history roots.
-const BOOT_STEPS: readonly BootChainStep[] = [
+// Starts a repair nothing behind the gate needs once the gate opens, so its git does not compete with the steps still
+// holding it. The step that arms it is over at once.
+const pastTheGate = (services: Services, repair: () => Promise<void>): void => void services.boot.converged.then(repair);
+
+// The converging work every held data route waits on, in the order the browser lists it. A request arriving mid-boot
+// queues on the gate rather than reading half-built state, and the browser is told which steps are running. Steps
+// overlap where `after` says so (chain/boot-order.ts), and each comment says what a step must not run before.
+// `role.container` owns the shared ~/.ssh and ~/.claude; `role.roots` owns the workspace and history roots.
+export const BOOT_STEPS: readonly BootChainStep[] = [
     // authorized_keys is container-local and rebuilt from /history's enrollments before sshd serves a reconnect.
     {
         key: "authorizedKeys",
         label: "Restoring desktop enrollments",
+        after: [],
         when: ({ role }) => role.container,
         run: ({ services }) => restoreAuthorizedKeys(services),
         failure: "authorized_keys not restored, enrolled machines will be refused until they re-enroll",
@@ -234,6 +243,7 @@ const BOOT_STEPS: readonly BootChainStep[] = [
     {
         key: "claudeState",
         label: "Linking conversation state",
+        after: [],
         when: ({ role }) => role.container,
         run: ({ services }) => linkClaudeState(services.workspace.root),
         failure: "claude session state not persisted, sessions will not survive a rebuild whole",
@@ -241,6 +251,7 @@ const BOOT_STEPS: readonly BootChainStep[] = [
     {
         key: "sshHosts",
         label: "Linking ssh hosts",
+        after: [],
         when: ({ role }) => role.container,
         run: ({ config }) => linkSshHosts(config.historyRoot),
         failure: "ssh hosts dir not persisted, git access and ssh aliases will not survive a rebuild",
@@ -250,6 +261,7 @@ const BOOT_STEPS: readonly BootChainStep[] = [
     {
         key: "sshKeys",
         label: "Moving ssh keys into the key store",
+        after: ["sshHosts"],
         when: ({ role }) => role.container,
         run: async ({ services, logger }) => {
             const moved = await adoptLegacySshKeys(services.sshKeys);
@@ -263,17 +275,20 @@ const BOOT_STEPS: readonly BootChainStep[] = [
     {
         key: "deploySecrets",
         label: "Moving deploy secrets into the sandbox's store",
+        after: [],
         when: ({ role }) => role.roots,
         run: moveDeploySecrets,
         failure: "the desired-state repo's secrets were not copied into the sandbox's own store; the next boot tries again",
     },
-    { key: "vaultSecrets", label: "Securing stored credentials", run: vaultLooseSecrets },
+    { key: "vaultSecrets", label: "Securing stored credentials", after: ["sshKeys", "deploySecrets"], run: vaultLooseSecrets },
     // Before any step that starts a process of its own.
-    { key: "staleSessions", label: "Sweeping stale sessions", when: ({ role }) => role.container, run: sweepStaleSessions },
-    // A failure reads as not fresh, so the baseline commit is skipped; local roots are taken as they stand.
+    { key: "staleSessions", label: "Sweeping stale sessions", after: [], when: ({ role }) => role.container, run: sweepStaleSessions },
+    // The first step that starts git and the first that can commit, so after the sweep and after the secrets are out of
+    // the tracked files. A failure reads as not fresh, so the baseline commit is skipped; local roots are taken as they stand.
     {
         key: "rootRepo",
         label: "Preparing the workspace repo",
+        after: ["vaultSecrets", "staleSessions"],
         when: ({ role }) => role.roots,
         run: async (boot) => {
             const { services, config, traits } = boot;
@@ -288,6 +303,7 @@ const BOOT_STEPS: readonly BootChainStep[] = [
     {
         key: "projectRepo",
         label: "Making your project folder a repo",
+        after: ["rootRepo"],
         when: ({ role, traits, config }) => role.roots && traits.relocateGitDirs && projectDirOf(config) !== undefined,
         run: ensureProjectFolderRepo,
         failure: "project folder not made a repo, its files read as the workspace's own in the Changes review",
@@ -296,6 +312,7 @@ const BOOT_STEPS: readonly BootChainStep[] = [
     {
         key: "referenceShelf",
         label: "Ensuring the reference shelf",
+        after: [],
         when: ({ role, traits }) => role.roots && traits.ownsWorkspaceConfig,
         run: ({ config }) => mkdir(join(config.workspaceRoot, REFERENCE_DIR), { recursive: true }),
         failure: "reference shelf not ensured, refs/ drops have no target",
@@ -304,6 +321,7 @@ const BOOT_STEPS: readonly BootChainStep[] = [
     {
         key: "staleExports",
         label: "Sweeping interrupted exports and arrivals",
+        after: [],
         when: ({ role }) => role.roots,
         run: ({ config, logger }) =>
             Promise.all([
@@ -319,9 +337,11 @@ const BOOT_STEPS: readonly BootChainStep[] = [
     {
         key: "repoGitDirs",
         label: "Healing repository git dirs",
+        after: ["projectRepo"],
         when: ({ role, traits }) => role.roots && traits.relocateGitDirs,
         run: ({ services, config, logger }) => ensureRepoGitDirs(services.workspace, config.historyRoot, logger),
     },
+    // After every step above it: it writes settings, connections and automations through the stores they converge.
     {
         key: "definitionSeed",
         label: "Seeding the sandbox definition",
@@ -333,6 +353,7 @@ const BOOT_STEPS: readonly BootChainStep[] = [
     {
         key: "agentsRegistry",
         label: "Loading conversations",
+        after: ["definitionSeed"],
         run: ({ services }) => services.agents.init(),
         failure: "agents registry not initialized, the fleet starts empty",
     },
@@ -340,39 +361,50 @@ const BOOT_STEPS: readonly BootChainStep[] = [
     {
         key: "pendingVersions",
         label: "Committing lands a restart cut",
+        after: ["agentsRegistry"],
         when: ({ role }) => role.roots,
         run: async ({ services }) => settlePendingVersions(services),
         failure: "lands a restart cut were not versioned, their paths stay uncommitted in the main tree",
     },
-    // Once per repository, in the background under each repo's lock: a diff of the whole tree, which a big repository
-    // takes seconds over, and nothing before the gate needs it.
+    // Once per repository, past the gate and under each repo's lock: a diff of the whole tree, which a big repository
+    // takes seconds over.
     {
         key: "execBits",
         label: "Repairing scripts stored without their executable bit",
+        after: ["pendingVersions"],
         when: ({ role, traits }) => role.roots && traits.relocateGitDirs,
         run: async ({ services, logger }) => {
-            void repairWorkspaceExecutableBits(services, logger);
+            pastTheGate(services, () => repairWorkspaceExecutableBits(services, logger));
         },
     },
-    // In the background, a branch at a time under its own locks: a card that offers to land nothing waits a moment longer.
+    // Past the gate, a branch at a time under its own locks: a card that offers to land nothing waits a moment longer.
     {
         key: "lostSubmodules",
         label: "Repairing conversations that lost a submodule with their checkout",
+        after: ["pendingVersions"],
         when: ({ role, traits }) => role.roots && traits.relocateGitDirs,
         run: async ({ services, logger }) => {
-            void restoreLostSubmodules(services, logger);
+            pastTheGate(services, () => restoreLostSubmodules(services, logger));
         },
     },
-    { key: "skills", label: "Converging agent skills", when: ({ role, traits }) => role.roots && traits.ownsWorkspaceConfig, run: convergeSkills },
+    // After the root repo, which converges the same links and excludes, and after the seed, whose settings name the tools.
+    {
+        key: "skills",
+        label: "Converging agent skills",
+        after: ["definitionSeed"],
+        when: ({ role, traits }) => role.roots && traits.ownsWorkspaceConfig,
+        run: convergeSkills,
+    },
     // Before the baseline, so a fresh root's first commit already holds the note.
     {
         key: "projectNote",
         label: "Telling agents about your project folder",
+        after: ["definitionSeed"],
         when: ({ role, traits }) => role.roots && traits.ownsWorkspaceConfig,
         run: noteProjectFolder,
         failure: "project note not written, agents are not told which folder is the owner's",
     },
-    // After every daemon-owned file exists, so Changes starts clean.
+    // After every step above it, so every daemon-owned file exists and Changes starts clean.
     {
         key: "baseline",
         label: "Taking the workspace baseline",
@@ -384,6 +416,7 @@ const BOOT_STEPS: readonly BootChainStep[] = [
     {
         key: "agentToken",
         label: "Writing the agent token",
+        after: [],
         when: ({ traits }) => traits.containerCapabilities,
         run: ({ services }) => writeAgentToken(services.agentToken),
         failure: "agent token: could not write",
@@ -395,7 +428,7 @@ export const declareBootSteps = (services: Services): void => services.boot.decl
 
 export const runBootSteps = async (phase: BootPhase, runnerEnv: RunnerModeEnv | undefined): Promise<void> => {
     const boot: BootRun = { ...phase, runnerEnv, freshRoot: false };
-    for (const step of BOOT_STEPS) {
+    await runInOrder(BOOT_STEPS, async (step) => {
         // Its git, and whatever it arms, counted as `bg boot.<key>`: before the phases past the gate, nothing names it.
         const run = async (): Promise<void> => {
             if (step.when?.(boot) !== false) {
@@ -407,5 +440,5 @@ export const runBootSteps = async (phase: BootPhase, runnerEnv: RunnerModeEnv | 
         await (failure === undefined
             ? phase.services.boot.step(step.key, run)
             : phase.services.boot.tolerate(step.key, run, (error) => phase.logger.warn({ err: error }, failure)));
-    }
+    });
 };

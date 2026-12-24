@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { access, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import type { ChildProcess } from "node:child_process";
 import { killGroup } from "../../workload/process-group.js";
 import { detachedStamp } from "../../seams/workload-stamp.js";
@@ -18,6 +18,7 @@ import { invalidateContributions } from "../../capabilities/contributions.js";
 import type { ExtensionGrant } from "../../auth/grants.js";
 import { extensionRuntimeAbsent, RUNTIME_ABSENT_DETAIL } from "../../capabilities/extension-inventory/extension-readiness.js";
 import { enabledExtensions, type ExtensionHost, type InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
+import { pluginMcpWarning } from "../../capabilities/extension-inventory/plugin-mcp-warning.js";
 import { listenerOwnershipOf } from "../listener/listener-state.js";
 import { prepareExtensionDirs } from "../runtime/extension-state.js";
 import { whilePresent } from "../../system/presence.js";
@@ -65,6 +66,9 @@ export interface ExtensionBackend {
     // Debounced converge; safe to call in bursts (toggle, install, workspace-extension edit). Restarts the host only when
     // what it would run changed.
     restart(): void;
+    // (2026-12-24) A new host over the same extensions, whatever changed: a machine resumed from suspend carries backends
+    // that were told it was about to sleep and whose connections are dead, and each starts over as after a boot.
+    respawn(): Promise<void>;
     stop(): void;
     status(): ExtensionBackendState;
     // Calls `listener` after every move of `status()`; answers the unsubscribe. What a request held across a restart
@@ -210,22 +214,7 @@ export const createExtensionBackend = (
     // A refused listener declaration is said once per extension per daemon, at load; the Extensions list says it too.
     const warnedListener = new Set<string>();
 
-    // A plugin's `.mcp.json` is deprecated for `contributes.tools`; said once per extension per daemon, at load.
-    const warnedPluginMcp = new Set<string>();
-    const warnPluginMcp = async (extension: InstalledExtension): Promise<void> => {
-        const agent = extension.manifest.contributes?.agent;
-        if (agent === undefined || warnedPluginMcp.has(extension.id)) {
-            return;
-        }
-        const declared = join(agent.path === undefined ? extension.dir : join(extension.dir, agent.path), ".mcp.json");
-        if (await access(declared).then(() => true, () => false)) {
-            warnedPluginMcp.add(extension.id);
-            logger.warn(
-                { extension: extension.id, file: declared },
-                "extension ships MCP servers in its agent plugin's .mcp.json, which only Claude Code turns read and is deprecated: declare contributes.tools instead",
-            );
-        }
-    };
+    const warnPluginMcp = pluginMcpWarning(logger);
 
     let desired = false;
     let host: SpawnedHost | undefined;
@@ -575,6 +564,14 @@ export const createExtensionBackend = (
                 return;
             }
             void debounce.trigger(converge);
+        },
+        respawn: async () => {
+            if (!desired) {
+                return;
+            }
+            kill();
+            setState({ state: "starting", extensions: lastReported });
+            await converge();
         },
         stop: () => {
             desired = false;

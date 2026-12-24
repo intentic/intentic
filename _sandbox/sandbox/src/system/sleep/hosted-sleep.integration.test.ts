@@ -168,12 +168,57 @@ describe("wake doors", () => {
 
     test("a stop noted as a sleep is what the next boot follows, once", async () => {
         const first = createHostedSleep({ ...testConfig, historyRoot: root }, logger, recording().save);
-        expect(first.afterSleep).toBe(false);
+        expect(first.afterSleep()).toBe(false);
         await first.sleeping();
         const next = createHostedSleep({ ...testConfig, historyRoot: root }, logger, recording().save);
-        expect(next.afterSleep).toBe(true);
+        expect(next.afterSleep()).toBe(true);
         await next.retractAtBoot();
         expect(await next.bootFacts()).toEqual({ afterSleep: true, requestWake: false });
-        expect(createHostedSleep({ ...testConfig, historyRoot: root }, logger, recording().save).afterSleep).toBe(false);
+        expect(createHostedSleep({ ...testConfig, historyRoot: root }, logger, recording().save).afterSleep()).toBe(false);
+    });
+});
+
+// (2026-12-24) A machine that slept by suspend wakes in the same process, which has to answer for the sleep as a boot would.
+describe("waking in the same process", () => {
+    const sleeping = (answers: readonly { saved: boolean; requestWake?: boolean }[]) => {
+        const writes: (number | null)[] = [];
+        const pauses: number[] = [];
+        let next = 0;
+        const save = async ({ at }: AlarmWrite) => {
+            writes.push(at);
+            return writes.length <= 2 ? { saved: true } : (answers[next++] ?? { saved: true });
+        };
+        const wait = async (ms: number): Promise<void> => void pauses.push(ms);
+        return { writes, pauses, sleep: createHostedSleep({ ...testConfig, historyRoot: root }, logger, save, undefined, wait) };
+    };
+
+    test("takes the alarm up as a boot does, and says what woke it", async () => {
+        const { writes, sleep } = sleeping([{ saved: true, requestWake: true }]);
+        await sleep.retractAtBoot();
+        expect(await sleep.prepare(9_000_000, 0)).toBe(true);
+        await sleep.sleeping();
+        expect([sleep.alarmBoot(), sleep.requestBoot(), sleep.afterSleep()]).toEqual([false, false, false]);
+        const charged = sleep.resumed();
+        expect(sleep.afterSleep()).toBe(true);
+        expect(await sleep.bootFacts()).toEqual({ afterSleep: true, requestWake: true });
+        expect(await charged).toBe(true);
+        expect([sleep.alarmBoot(), sleep.requestBoot()]).toEqual([true, true]);
+        expect(writes).toEqual([null, 9_000_000, null]);
+        // Read once: a boot after this one follows no sleep.
+        const later = sleepOf(async () => true);
+        await later.retractAtBoot();
+        expect([later.alarmBoot(), later.afterSleep()]).toEqual([false, false]);
+    });
+
+    test("asks again while the platform does not answer, and a sleep after it waits its turn", async () => {
+        const { writes, pauses, sleep } = sleeping([{ saved: false }, { saved: false }, { saved: true }]);
+        await sleep.retractAtBoot();
+        await sleep.prepare(9_000_000, 0);
+        const charged = sleep.resumed();
+        const next = sleep.prepare(12_000_000, 0);
+        expect(await charged).toBe(true);
+        expect(await next).toBe(true);
+        expect(pauses).toEqual([1_000, 3_000]);
+        expect(writes).toEqual([null, 9_000_000, null, null, null, 12_000_000]);
     });
 });

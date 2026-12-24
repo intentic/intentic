@@ -4,7 +4,7 @@ import { pathExists } from "@intentic/base/fs";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { STATE_DIR } from "@intentic/constants";
 import { REFERENCE_DIR } from "@intentic/workspace-ignore";
-import { defaultGit, gitInit, gitStageAll, type GitRunner, persistGitDurability } from "@intentic/base/git";
+import { defaultGit, gitInit, gitStageAll, type GitRunner } from "@intentic/base/git";
 import { repoGitDir, rootExcludes, syncRootExcludes } from "../../workspace/layout/git-layout.js";
 import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
 import { detachFromSharedLine } from "../../workspace/layout/worktree-links.js";
@@ -15,7 +15,7 @@ import { commitIndex, stageAll, unstagePaths } from "../changes/changes-index.js
 import { scratchOf, scratchScopeOf } from "../changes/scratch.js";
 import { absentSubmodules, committedGitlinks, submodulePaths } from "../gitlinks/gitlinks.js";
 import { AGENT_GIT_AUTHOR } from "../../git-identity.js";
-import { ignoreFileMode, keepWorktreeRecords } from "./repo-git-dirs.js";
+import { convergeSharedConfig } from "./repo-git-dirs.js";
 import { ensureLines } from "../../store/plain-files/text-file.js";
 import { syncSkillLinkExcludes } from "../../store/git/skill-link-excludes.js";
 import { generatedSkillNames } from "../../store/skills/skill-stamp.js";
@@ -296,9 +296,7 @@ export const ensureRootRepo = async (
     } else if (!(await pathExists(join(workspace.root, ".git")))) {
         await writeFile(join(workspace.root, ".git"), `gitdir: ${gitDir}\n`);
     }
-    await ignoreFileMode(workspace.root, git);
-    await keepWorktreeRecords(workspace.root, git);
-    await persistGitDurability(workspace.root, git);
+    await convergeSharedConfig(workspace.root, git);
     // Exclude list lives in $GIT_DIR/info/exclude, outside /work, and is re-synced before every baseline commit. The
     // generated-skills block first, so the root rewrite carries the current one onto the history scope.
     await syncSkillLinkExcludes(workspace.root);

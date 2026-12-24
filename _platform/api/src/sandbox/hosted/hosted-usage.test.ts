@@ -499,6 +499,18 @@ describe(`the hosted hour meter`, () => {
             expect(create).not.toHaveBeenCalled();
         });
 
+        // (2026-12-24) A suspended machine ended nothing: the exit on file is an earlier stretch's, already written down.
+        it.each([`suspended`, `suspending`])(`settles a %s machine's stretch to when it fell asleep, and writes no kill`, async (state) => {
+            oomKilled(state);
+            const create = jest.fn();
+            const wokeAt = new Date(`2026-08-13T10:00:00.000Z`);
+            const prisma = holding(wokeAt, { hostedOom: { create } });
+            await settleHostedStretch(prisma, config(), logger, { ...machine, wokeAt });
+            expect(create).not.toHaveBeenCalled();
+            expect(prisma.hostedUsage.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ minutes: 30 }) }));
+            expect(prisma.hostedMachine.update).toHaveBeenCalledWith({ where: { id: `h1` }, data: { wokeAt: null } });
+        });
+
         // A bookkeeping row must never be the thing that leaves a stretch open and a machine billing forever.
         it(`settles the stretch even when the kill cannot be written down`, async () => {
             oomKilled(`stopped`);

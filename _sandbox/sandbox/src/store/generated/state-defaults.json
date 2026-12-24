@@ -37,6 +37,12 @@
         "value": [],
         "since": "2026-12-03"
       }
+    ],
+    "tools": [
+      {
+        "value": [],
+        "since": "unreleased"
+      }
     ]
   },
   "auth:guardrails.json": {
@@ -755,6 +761,20 @@
           "transcriptDays": 0
         },
         "since": "v1.464.0"
+      },
+      {
+        "value": {
+          "activityKeepDays": 90,
+          "cacheKeepDays": 30,
+          "cameraFrameKeepDays": 7,
+          "privacyVaultDays": 0,
+          "rawOutputKeepDays": 14,
+          "recordingKeepDays": 7,
+          "restorePointKeepDays": 30,
+          "screenshotKeepDays": 30,
+          "transcriptDays": 0
+        },
+        "since": "unreleased"
       }
     ],
     "roleRouting": [
@@ -926,6 +946,13 @@
           "questions": "decide"
         },
         "since": "v1.469.0"
+      },
+      {
+        "value": {
+          "afterMinutes": 30,
+          "carryOn": true
+        },
+        "since": "unreleased"
       }
     ],
     "workspaceMap": [

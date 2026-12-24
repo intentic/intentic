@@ -75,6 +75,7 @@ import { startGpuWatch } from "../hosts/gpu/gpu-watch.js";
 import { batchMatters, gitMatters } from "../workspace/watch/batch-relevance.js";
 import { subscribeRepoChanges } from "../workspace/watch/repo-watch.js";
 import { announceUnwatchedWrite, subscribeUnwatchedWrites, subscribeWorkspaceChanges } from "../workspace/watch/workspace-watch.js";
+import { onMachineWoke } from "../seams/sleep/machine-woke.js";
 import { onRuntimeChange } from "../seams/runtime-feed.js";
 import { projectDirOf } from "../system/project-dir.js";
 import { startMemoryKillFollower } from "../agent/tools/jobs/memory-kills.js";
@@ -409,6 +410,21 @@ const startAudio = (services: BootPhase["services"], shutdown: BootPhase["shutdo
     void services.watching.recover().catch((error: Error) => services.logger.warn({ err: error }, "watching: sessions left running could not be marked stopped"));
 };
 
+// Armed, not polled: the deadline is the item's own scheduledAt on disk, so dropping the timer loses nothing.
+const startApprovals = ({ role, services, logger, shutdown }: Pick<BootPhase, "role" | "services" | "logger" | "shutdown">): void => {
+    const approvalsExecutor = approvalsExecutorFor(services);
+    shutdown.push(() => approvalsExecutor.stop());
+    if (role.container) {
+        const arm = (): void =>
+            void approvalsExecutor.arm().catch((error: unknown) => logger.warn({ err: error }, "approvals executor not armed"));
+        inBackground("approvals", arm);
+        // What waits behind the items a turn was carrying out goes once that turn ends.
+        shutdown.push(services.events.subscribe("run.settled", ({ conversationId }) => (isApprovalTurn(conversationId) ? arm() : undefined)));
+        // Its deadline is a timer, which a machine that slept rings late: armed again from the wall clock as it wakes.
+        shutdown.push(onMachineWoke(arm));
+    }
+};
+
 // "I'm leaving", on the Agents board, ends as the owner is back at the editor (agent/away/owner-back.ts). Only the
 // container's daemon: a dev daemon beside it sees nobody at its editor and would hear every connection as a return.
 const startAwayWatch = ({ role, services, shutdown }: Pick<BootPhase, "role" | "services" | "shutdown">): void => {
@@ -541,17 +557,7 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
         shutdown.push(followKeepWarm(services));
     }
 
-    // Armed, not polled: the deadline is the item's own scheduledAt on disk, so dropping the timer loses nothing.
-    const approvalsExecutor = approvalsExecutorFor(services);
-    shutdown.push(() => approvalsExecutor.stop());
-    if (role.container) {
-        const arm = (): void =>
-            void approvalsExecutor.arm().catch((error: unknown) => logger.warn({ err: error }, "approvals executor not armed"));
-        inBackground("approvals", arm);
-        // What waits behind the items a turn was carrying out goes once that turn ends.
-        shutdown.push(services.events.subscribe("run.settled", ({ conversationId }) => (isApprovalTurn(conversationId) ? arm() : undefined)));
-    }
-
+    startApprovals({ role, services, logger, shutdown });
     startCi({ role, services, shutdown });
 
     startEnvironmentWatches({ role, services, shutdown });

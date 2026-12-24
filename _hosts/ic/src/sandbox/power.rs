@@ -7,8 +7,8 @@ use crate::record;
 use crate::sandbox::intent::{self, Action};
 use crate::sandbox::recreate::{self, Preflight};
 use crate::sandbox::{
-    container_of, desired, ledger, lock, mirror, parked_of, probation, resolve_slug, resume,
-    CONTAINER_PREFIX, TUNNEL_PREFIX,
+    container_of, desired, ledger, lock, mirror, now_ms, parked_of, probation, resolve_slug,
+    resume, CONTAINER_PREFIX, TUNNEL_PREFIX,
 };
 use crate::shape::Ask;
 use crate::ui;
@@ -118,12 +118,18 @@ pub(crate) fn run_by_reading(
     by: By,
     read: impl FnOnce(Option<&str>),
 ) -> Result<()> {
-    docker::require_daemon()?;
+    // Which sandbox is meant, when nobody said, is docker's to answer, so docker is checked before it is asked.
+    if slug.is_none() {
+        docker::require_daemon()?;
+    }
     let slug = resolve_slug(slug, &format!("ic sandbox {}", power.verb()))?;
     let _held = lock::hold_for_person(&slug)?;
     let container = format!("{CONTAINER_PREFIX}{slug}");
     let tunnel = format!("{TUNNEL_PREFIX}{slug}");
     let mut found = look(&container, &tunnel);
+    if !answered_for(found.as_ref()) {
+        docker::require_daemon()?;
+    }
     let exists = match &found {
         Some(found) => found.sandbox.is_some(),
         None => docker::container_exists(&container),
@@ -196,20 +202,30 @@ pub(crate) fn run_by_reading(
             power.verb()
         ));
     }
-    /* NOTED BEFORE IT IS MADE: the ledger's moment then falls before the daemon start it causes, which is how the
-    probation watch tells a start made through ic from a crash (probation.rs restarts_seen). A start or restart docker
-    refuses still counts as one tried. */
-    match power {
-        Power::Restart => note(&slug, &container, inspect, power, ledger::RESTART, by),
-        Power::Start => note(&slug, &container, inspect, power, ledger::START, by),
-        Power::Stop => {}
+    /* COUNTED AT A MOMENT BEFORE IT IS MADE: the ledger's moment then falls before the daemon start it causes, which is
+    how the probation watch tells a start made through ic from a crash (probation.rs restarts_seen). A start or restart
+    docker refuses still counts as one tried.
+    (2026-12-24) A start from a stop takes that moment and is written down once docker has been asked for it, still under
+    the lock: the two `docker cp` calls of the write stood between somebody opening a sleeping sandbox and its start. */
+    let from_stop = power == Power::Start && stopped(inspect);
+    let asked_at = now_ms();
+    if !from_stop {
+        match power {
+            Power::Restart => note(&slug, &container, inspect, ledger::RESTART, by),
+            Power::Start => note(&slug, &container, inspect, ledger::START, by),
+            Power::Stop => {}
+        }
     }
-    power_all(power, &container, sidecar)?;
+    let powered = power_all(power, &container, sidecar);
     // Its egress rules, before anyone is told it is up (sandbox/egress): a fenced sandbox whose rules cannot go in is
     // stopped again there, with the reason.
-    if power != Power::Stop {
+    if powered.is_ok() && power != Power::Stop {
         crate::sandbox::egress::after_start(&slug);
     }
+    if from_stop {
+        ledger::note_at(&container, asked_at, ledger::START, by == By::Keeper);
+    }
+    powered?;
     rest(
         &slug,
         if power == Power::Stop {
@@ -261,6 +277,19 @@ asked the old way, one question at a time. */
 struct Found {
     sandbox: Option<Value>,
     tunnel: bool,
+}
+
+/// Whether the look settles what `docker::require_daemon` asks: a docker that printed this sandbox's own container
+/// answers, and runs Linux containers. A wake skips that call (2026-12-24), one more docker CLI run in front of the start.
+/// Pure.
+fn answered_for(found: Option<&Found>) -> bool {
+    found.is_some_and(|found| found.sandbox.is_some())
+}
+
+/// Whether the look saw the sandbox stopped, a moment ago under the lock with nothing in between. A look that did not
+/// read, or does not say, is not a stop. Pure.
+fn stopped(inspect: Option<&Value>) -> bool {
+    inspect.is_some_and(|inspect| inspect["State"]["Running"].as_bool() == Some(false))
 }
 
 /// The look; None when docker's answer does not read, so the caller asks the old way.
@@ -347,19 +376,13 @@ fn remember_key(slug: &str, env: Option<&str>) {
     }
 }
 
-/// A start's or restart's note in the ledger, on the container the look found, so the ledger need not ask again which
-/// container holds the volume (ledger.rs `note_on`). A start also takes whether it runs from the look, a moment ago under
-/// the lock with nothing in between; a restart, which tells the sandbox why and asks it to resume its turns first, asks
-/// again. Without a look, the note asks everything itself, as it always did.
-fn note(slug: &str, container: &str, inspect: Option<&Value>, power: Power, kind: &str, by: By) {
+/// A restart's note in the ledger (or a start's of a sandbox not seen stopped), on the container the look found, so the
+/// ledger need not ask again which container holds the volume (ledger.rs `note_on`). Without a look, the note asks
+/// everything itself, as it always did.
+fn note(slug: &str, container: &str, inspect: Option<&Value>, kind: &str, by: By) {
     let auto = by == By::Keeper;
     match inspect {
-        Some(inspect) => {
-            let running = (power == Power::Start)
-                .then(|| inspect["State"]["Running"].as_bool())
-                .flatten();
-            ledger::note_on(container, running, kind, auto);
-        }
+        Some(_) => ledger::note_on(container, kind, auto),
         None => ledger::note(slug, kind, auto),
     }
 }
@@ -593,6 +616,23 @@ mod tests {
             assert_eq!(found_of(said, container, tunnel), None, "{said}");
         }
         assert_eq!(env_of(&serde_json::json!({})), "");
+    }
+
+    #[test]
+    fn a_look_that_found_it_spares_the_docker_check_and_a_seen_stop_is_counted_after() {
+        let found = |sandbox: Option<Value>| Found {
+            sandbox,
+            tunnel: true,
+        };
+        let down = serde_json::json!({ "State": { "Running": false } });
+        let up = serde_json::json!({ "State": { "Running": true } });
+        assert!(answered_for(Some(&found(Some(down.clone())))));
+        assert!(!answered_for(Some(&found(None))), "missing here");
+        assert!(!answered_for(None), "docker's answer did not read");
+        assert!(stopped(Some(&down)));
+        for unseen in [Some(&up), Some(&serde_json::json!({})), None] {
+            assert!(!stopped(unseen), "{unseen:?}");
+        }
     }
 
     #[test]

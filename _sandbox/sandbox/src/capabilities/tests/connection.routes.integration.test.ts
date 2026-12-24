@@ -22,6 +22,7 @@ const appWith = (permissions: readonly string[]) =>
             extensionBackend: {
                 start: async () => {},
                 restart: () => {},
+                respawn: async () => {},
                 stop: () => {},
                 status: () => ({ state: "stopped", extensions: [] }),
                 onStateChange: () => () => {},

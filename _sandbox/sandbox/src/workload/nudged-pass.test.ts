@@ -1,4 +1,5 @@
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import { sayMachineWoke } from "../seams/sleep/machine-woke.js";
 import { type DueAt, FAILED_RETRY_MS, nudgedPass, TIMER_CEILING_MS } from "./nudged-pass.js";
 
 // A pass that records when it ran and can be held open, for the nudges and timers around it.
@@ -276,4 +277,24 @@ test("an instant past a backstop that is down is still run at its moment", async
     } finally {
         passes.stop();
     }
+});
+
+// (2026-12-24) The due timer runs on a clock that stands still while the machine sleeps, so on its own a moment that passed
+// in the sleep rings a whole sleep late.
+test("a machine that woke runs one pass at once, while the pass is started", async () => {
+    const counter = counted((due) => due(Date.now() + 3_600_000));
+    const passes = nudgedPass(counter.pass, { settleMs: 10, failed });
+    passes.start();
+    try {
+        await passes.run();
+        jest.setSystemTime(Date.now() + 8 * 3_600_000);
+        sayMachineWoke({ warn: () => undefined });
+        await advanceTimersByTimeAsync(10);
+        expect(counter.runs).toHaveLength(2);
+    } finally {
+        passes.stop();
+    }
+    sayMachineWoke({ warn: () => undefined });
+    await advanceTimersByTimeAsync(10);
+    expect(counter.runs).toHaveLength(2);
 });

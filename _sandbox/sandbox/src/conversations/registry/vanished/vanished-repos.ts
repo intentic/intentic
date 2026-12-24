@@ -20,19 +20,29 @@ export interface VanishedRepoDeps {
 // "root" is the workspace repo itself (worktrees.mainDir); it can never vanish.
 const ROOT = "root";
 
-// One pass; returns the repos it dropped. Costs one `access` per distinct named repo when nothing is gone. Archived
-// conversations are swept alongside live ones, since an archived agent is a likely holder of an unused repo's row.
-export const dropVanishedRepos = async (deps: VanishedRepoDeps): Promise<string[]> => {
-    const { agents, agentWorktrees, logger } = deps;
+// The conversations naming each repo. Each list is appended to in place: a copy per conversation held the thread 0.4 s
+// over 7,500 of them (2026-12-24), just as the boot gate opened.
+const holdersByRepo = (agents: Pick<AgentsRegistry, "ids" | "entry">): Map<string, string[]> => {
     const named = new Map<string, string[]>();
     for (const id of agents.ids()) {
         const entry = agents.entry(id);
         for (const { repo } of entry === undefined ? [] : reposOf(entry)) {
-            if (repo !== ROOT) {
-                named.set(repo, [...(named.get(repo) ?? []), id]);
+            const holders = named.get(repo);
+            if (holders !== undefined) {
+                holders.push(id);
+            } else if (repo !== ROOT) {
+                named.set(repo, [id]);
             }
         }
     }
+    return named;
+};
+
+// One pass; returns the repos it dropped. Costs one `access` per distinct named repo when nothing is gone. Archived
+// conversations are swept alongside live ones, since an archived agent is a likely holder of an unused repo's row.
+export const dropVanishedRepos = async (deps: VanishedRepoDeps): Promise<string[]> => {
+    const { agents, agentWorktrees, logger } = deps;
+    const named = holdersByRepo(agents);
     // Only ENOENT reads as deleted: EACCES, EIO or ENOTDIR say nothing about whether the repo is still there.
     const gone: string[] = [];
     for (const repo of named.keys()) {

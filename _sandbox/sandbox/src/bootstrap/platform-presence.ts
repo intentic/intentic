@@ -9,6 +9,8 @@ import type { ActiveHost,WakeDoor } from "@intentic/api-contract/ingress";
 import { clearStandby, standbyNotice, standbyTurn, writeStandby } from "../system/standby/standby.js";
 import { LINK_LOST_EXIT } from "../system/boot/restarts/daemon-stop.js";
 import { opt } from "../opt.js";
+import { hostedSuspend } from "./sleep/hosted-suspend.js";
+import type { TunnelDoor } from "./netd-door.js";
 import { nextPromisedWake } from "./promised-wakes.js";
 import { workingNow } from "./working-now.js";
 import { createHostedSleep } from "../system/sleep/hosted-sleep.js";
@@ -177,13 +179,17 @@ export interface PlatformSleep {
     readonly takeCharge: () => void;
 }
 
-export const startPlatformSleep = ({ config, logger, role, services, shutdown }: BootPhase): PlatformSleep | undefined => {
+export const startPlatformSleep = ({ config, logger, role, services, shutdown }: BootPhase, tunnel?: TunnelDoor): PlatformSleep | undefined => {
     // A hosted machine retracts its last alarm even when idle-stop has since been switched off; 0 means always-on.
     if (!role.container || (config.idleStopMinutes === 0 && !config.sandbox.vm)) {
         return undefined;
     }
     const alarm = createHostedSleep(config, logger, undefined, () => wakeDoorsFor(services));
-    setSleepBootFacts({ afterSleep: alarm.afterSleep, requestWake: false }, alarm.bootFacts);
+    setSleepBootFacts({ afterSleep: alarm.afterSleep(), requestWake: false }, alarm.bootFacts);
+    // (2026-12-24) Only a hosted machine reached down a tunnel sleeps by suspend, and only once its boot took charge: one that
+    // stalled before then is stopped, so its next start is a fresh one.
+    const suspend = config.sandbox.vm && tunnel !== undefined ? hostedSuspend({ phase: { config, logger, services }, tunnel, alarm }) : undefined;
+    let inCharge = false;
     if (config.idleStopMinutes > 0) {
         shutdown.push(
             startIdleStop(
@@ -207,6 +213,7 @@ export const startPlatformSleep = ({ config, logger, role, services, shutdown }:
                             logger.warn({ told, answered }, "idle-stop: not every extension finished its before-sleep hook in time; stopping anyway");
                         }
                     },
+                    suspend: async () => inCharge && suspend !== undefined && (await suspend()),
                 },
                 // Named as the initiator before the SIGTERM main.ts answers, so the stop and the next boot say why.
                 () => {
@@ -222,6 +229,7 @@ export const startPlatformSleep = ({ config, logger, role, services, shutdown }:
     }
     return {
         takeCharge: () => {
+            inCharge = true;
             void alarm.retractAtBoot();
         },
     };

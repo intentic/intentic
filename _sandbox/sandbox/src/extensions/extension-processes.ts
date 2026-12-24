@@ -121,6 +121,21 @@ export const reconcileListenerProcesses = async (services: Services): Promise<vo
     }
 };
 
+// (2026-12-24) Starts every listener extension's running processes over: after the machine resumed from suspend, their
+// connections are dead without a word, and what each did on being told of the sleep is undone at its start. The others hold
+// no connection of the kind and keep running, so a heavy one (a document server) costs the wake nothing.
+export const restartListenerProcesses = async (services: Services): Promise<void> => {
+    try {
+        for (const extension of await enabledExtensions(services)) {
+            if (extension.manifest.contributes?.listener !== undefined) {
+                await moveProcesses(services, extension, true);
+            }
+        }
+    } catch (error) {
+        services.logger.warn({ err: error }, "restarting the listener extensions' processes failed");
+    }
+};
+
 // Which workspace extensions wait for approval moves both ways at once now: a land's files reach the watcher, which
 // stops what the pending ones run, as the land's own approval starts them (landed-extensions.ts). Run one after the
 // other, the stop never reads the list from before the yes and then stops what the yes just started.

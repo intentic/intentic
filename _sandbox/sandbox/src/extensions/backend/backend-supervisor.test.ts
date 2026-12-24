@@ -270,3 +270,29 @@ test("a request held across a restart is let go the moment the host serves, with
     await held;
     expect(answered).toEqual({ port: 41_000, hostToken: expect.any(String) });
 });
+
+// (2026-12-24) A resume leaves the host running what it already ran, over sockets that died: nothing changed, and yet it
+// starts over.
+test("a respawn replaces a host nothing changed about, and holds requests meanwhile", async () => {
+    const backend = backendOf();
+    await backend.start();
+    expect(spawnAs).toHaveBeenCalledTimes(1);
+    const respawned = backend.respawn();
+    expect(backend.proxyTarget()).toBeUndefined();
+    expect(backend.status().state).toBe("starting");
+    await respawned;
+    expect(killGroup).toHaveBeenCalledWith(hosts[0]);
+    expect(spawnAs).toHaveBeenCalledTimes(2);
+    expect(backend.status().state).toBe("running");
+    // The old host's death, seen late, is not the new one's.
+    die(hosts[0]!);
+    expect(backend.status().state).toBe("running");
+});
+
+test("a respawn starts nothing that was stopped", async () => {
+    const backend = backendOf();
+    await backend.start();
+    backend.stop();
+    await backend.respawn();
+    expect(spawnAs).toHaveBeenCalledTimes(1);
+});

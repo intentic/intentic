@@ -4,6 +4,7 @@ test.each([
     ["started", "awake"],
     ["stopped", "asleep"],
     ["suspended", "asleep"],
+    ["suspending", "asleep"],
     ["created", "starting"],
     ["starting", "starting"],
     ["replacing", "starting"],

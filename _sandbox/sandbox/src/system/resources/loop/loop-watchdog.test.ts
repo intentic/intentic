@@ -1,6 +1,7 @@
 import pino from "pino";
 import { activityCell } from "../../../seams/gates/activity.js";
-import { onMachineWoke, parseDnsSocketInodes, pausedFor, startLoopWatchdog } from "./loop-watchdog.js";
+import { onMachineWoke } from "../../../seams/sleep/machine-woke.js";
+import { parseDnsSocketInodes, pausedFor, startLoopWatchdog } from "./loop-watchdog.js";
 
 // Real /proc/net/udp rows, captured in the container. The remote column is little-endian hex, so Docker's
 // embedded resolver at 127.0.0.11:53 reads as `0B00007F:0035`: that row is a lookup still awaiting an answer.

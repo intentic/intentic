@@ -165,9 +165,15 @@ export const stampSkill = (text: string, writer: SkillWriter): string => {
 };
 
 // Writes one loaded skill stamped with its writer, then converges its loader projection; a runtime without a loader
-// reads the canonical set via `loadedSkillCatalogNote` on its next conversation.
+// reads the canonical set via `loadedSkillCatalogNote` on its next conversation. A file that already says it is left
+// alone: every boot asks this of the skills it bakes, and a rewrite would tell each watcher of the folder it changed.
 export const writeLoadedSkill = async (files: SkillFiles, root: string, name: string, text: string, writer: SkillWriter): Promise<void> => {
-    await files.write(loadedSkillFile(root, name), stampSkill(text, writer));
+    const file = loadedSkillFile(root, name);
+    const next = stampSkill(text, writer);
+    // allow(silent-catch): a file that cannot be read is written, whose own failure is the caller's to hear.
+    if ((await readFile(file, "utf8").catch(() => undefined)) !== next) {
+        await files.write(file, next);
+    }
     await queueConverge(root);
 };
 

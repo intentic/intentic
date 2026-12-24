@@ -2,7 +2,8 @@ import { copyFile, cp, lstat, mkdir, readdir, readlink, rename, rm, symlink, wri
 import type { Stats } from "node:fs";
 import { dirname, join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
-import { defaultGit, type GitRunner, persistGitDurability } from "@intentic/base/git";
+import { mapPool } from "@intentic/base/async";
+import { defaultGit, GIT_DURABILITY_CONFIG, type GitRunner, persistGitDurability } from "@intentic/base/git";
 import type { Logger } from "pino";
 import { gitDirOf } from "../../store/git/git-dir.js";
 import { freeGitDirFor } from "../../workspace/layout/git-dir-owners.js";
@@ -66,13 +67,72 @@ export const ignoreFileMode = async (repoDir: string, git: GitRunner = defaultGi
 // Worktree records are the daemon's to drop (conversations/worktrees/worktrees.ts), never gc's: auto-gc runs `worktree
 // prune --expire`, and in the privacy jail every other conversation's checkout reads as missing, so a record old enough
 // would go with a live conversation still standing on it (workspace/layout/worktree-links.ts).
-export const keepWorktreeRecords = async (repoDir: string, git: GitRunner = defaultGit): Promise<void> => {
+const keepWorktreeRecords = async (repoDir: string, git: GitRunner = defaultGit): Promise<void> => {
     // allow(silent-catch): `config --get` exits 1 for a key nobody set, which is the answer "not set yet".
     const current = await git(repoDir, ["config", "--local", "--get", "gc.worktreePruneExpire"]).catch(() => undefined);
     if (current?.stdout.trim() === "never") {
         return;
     }
     await git(repoDir, ["config", "--local", "gc.worktreePruneExpire", "never"]);
+};
+
+// What a repository's shared config says on every repo here once ignoreFileMode, keepWorktreeRecords and
+// persistGitDurability have run on it.
+const SHARED_CONFIG: readonly (readonly [key: string, value: string])[] = [
+    ["core.fileMode", "false"],
+    ["gc.worktreePruneExpire", "never"],
+    ...GIT_DURABILITY_CONFIG,
+];
+
+interface ConfigEntry {
+    // Where git read it: `local` is the shared config, `command` the daemon's own `-c`, the rest the machine's.
+    readonly scope: string;
+    // As git prints it: section and name in lower case.
+    readonly key: string;
+    readonly value: string;
+}
+
+// `git config --show-scope -z --list` prints `<scope>\0<key>\n<value>\0`, a key set with no value without its newline.
+const configEntries = (stdout: string): readonly ConfigEntry[] => {
+    const fields = stdout.split("\0");
+    return Array.from({ length: Math.floor(fields.length / 2) }, (_, at) => {
+        const [scope = "", setting = ""] = fields.slice(at * 2);
+        const newline = setting.indexOf("\n");
+        return newline === -1 ? { scope, key: setting, value: "" } : { scope, key: setting.slice(0, newline), value: setting.slice(newline + 1) };
+    });
+};
+
+// Every setting git reads in this repository, by one process; undefined where git could not say, which leaves each pass
+// to ask for its own key and report its own failure. Includes are left out, as they are when `--local` names the file.
+const readConfig = async (repoDir: string, git: GitRunner): Promise<readonly ConfigEntry[] | undefined> =>
+    // allow(silent-catch): the caller runs every pass where this answers nothing, and each says what it could not do.
+    git(repoDir, ["config", "--no-includes", "--show-scope", "-z", "--list"]).then(({ stdout }) => configEntries(stdout), () => undefined);
+
+const lastValue = (entries: readonly ConfigEntry[], key: string): string | undefined => entries.findLast((entry) => entry.key === key.toLowerCase())?.value;
+
+const sharedConfigHeld = (entries: readonly ConfigEntry[]): boolean => {
+    const local = entries.filter(({ scope }) => scope === "local");
+    return SHARED_CONFIG.every(([key, value]) => lastValue(local, key) === value);
+};
+
+// Whether the repository's config already says all five passes of convergeConfig: no pin, not bare, the shared settings held.
+const configConverged = (entries: readonly ConfigEntry[]): boolean =>
+    sharedConfigHeld(entries) &&
+    !entries.some(({ scope, key }) => scope === "local" && key === "core.worktree") &&
+    lastValue(entries, "core.bare") !== "true";
+
+/**
+ * The settings a repository's shared config must carry, for the workspace's own repository (root-repo.ts). One read where
+ * they are all there, which is every boot but the first.
+ */
+export const convergeSharedConfig = async (repoDir: string, git: GitRunner = defaultGit): Promise<void> => {
+    const entries = await readConfig(repoDir, git);
+    if (entries !== undefined && sharedConfigHeld(entries)) {
+        return;
+    }
+    await ignoreFileMode(repoDir, git);
+    await keepWorktreeRecords(repoDir, git);
+    await persistGitDurability(repoDir, git);
 };
 
 // Where an in-tree git dir waits while its copy is brought level, beside the checkout it belongs to (same mount, so the
@@ -129,6 +189,12 @@ const syncTree = async (from: string, to: string, rel = ""): Promise<void> => {
     }
 };
 
+// Whether a repo has a git dir to move or an unfinished move to settle; two lstats, and no for every repo already converged.
+const relocationDue = async (repoDir: string): Promise<boolean> => {
+    const [kind, aside] = await Promise.all([gitEntryKind(repoDir), lstat(join(repoDir, ASIDE)).catch(undefinedIfMissing)]);
+    return kind === "dir" || aside !== undefined;
+};
+
 // A relocation the daemon did not live to finish: the copy already took the pointer's place (only the aside is left
 // to drop), or it did not, and the original goes back under its own name.
 const recoverAside = async (repoDir: string, repo: string, logger: Logger): Promise<void> => {
@@ -161,6 +227,9 @@ const recoverAside = async (repoDir: string, repo: string, logger: Logger): Prom
 // into place. A failure before that rename puts the original back untouched.
 const relocateOne = async (repo: string, repos: readonly string[], workspace: WorkspacePaths, historyRoot: string, logger: Logger, git: GitRunner): Promise<void> => {
     const repoDir = join(workspace.root, repo);
+    if (!(await relocationDue(repoDir))) {
+        return;
+    }
     await recoverAside(repoDir, repo, logger);
     if ((await gitEntryKind(repoDir)) !== "dir") {
         return;
@@ -205,8 +274,7 @@ const relocateOne = async (repo: string, repos: readonly string[], workspace: Wo
     logger.info({ repo, target }, "git dirs: relocated in-tree git dir off the workspace root");
 };
 
-// One repo brought to the shape below. Best-effort: each step's failure is said and costs only that step.
-const convergeRepo = async (
+const relocate = async (
     repo: string,
     repos: readonly string[],
     workspace: WorkspacePaths,
@@ -217,6 +285,15 @@ const convergeRepo = async (
     await relocateOne(repo, repos, workspace, historyRoot, logger, git).catch((err) =>
         logger.warn({ err, repo }, "git dirs: relocation failed, repo keeps its in-tree git dir"),
     );
+};
+
+// One repo's config brought to the shape below: one read where it is there already, else every pass. Best-effort: each
+// pass's failure is said and costs only that pass.
+const convergeConfig = async (repo: string, workspace: WorkspacePaths, logger: Logger, git: GitRunner): Promise<void> => {
+    const entries = await readConfig(join(workspace.root, repo), git);
+    if (entries !== undefined && configConverged(entries)) {
+        return;
+    }
     await unpinWorktree(join(workspace.root, repo), git).catch((err) =>
         logger.warn({ err, repo }, "git dirs: could not unpin core.worktree, an isolated turn's checkout may resolve to the main one"),
     );
@@ -249,11 +326,15 @@ export const convergeJoinedRepo = async (
         return;
     }
     const repoDir = join(workspace.root, repo);
-    if ((await gitEntryKind(repoDir)) !== "dir" && (await lstat(join(repoDir, ASIDE)).catch(undefinedIfMissing)) === undefined) {
+    if (!(await relocationDue(repoDir))) {
         return;
     }
-    await convergeRepo(repo, await discoverRepos(workspace.root), workspace, historyRoot, logger, git);
+    await relocate(repo, await discoverRepos(workspace.root), workspace, historyRoot, logger, git);
+    await convergeConfig(repo, workspace, logger, git);
 };
+
+// How many repositories' configs are read at once: each is one short git process.
+const CONFIGS_AT_ONCE = 8;
 
 // Converges every repo onto an out-of-tree git dir, unpinned, non-bare, mode-blind, and syncing its writes to disk. Best-effort: one repo's failure
 // costs only its own isolation, never the boot; repairs run on every repo so a stale pin can't persist.
@@ -264,7 +345,9 @@ export const ensureRepoGitDirs = async (
     git: GitRunner = defaultGit,
 ): Promise<void> => {
     const repos = await discoverRepos(workspace.root);
+    // One at a time: a move asks which other repo still uses the place it goes to.
     for (const repo of repos) {
-        await convergeRepo(repo, repos, workspace, historyRoot, logger, git);
+        await relocate(repo, repos, workspace, historyRoot, logger, git);
     }
+    await mapPool(repos, CONFIGS_AT_ONCE, (repo) => convergeConfig(repo, workspace, logger, git));
 };

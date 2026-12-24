@@ -9,7 +9,7 @@ import { buildId, version } from "../../version.js";
 // calls of comparing mtimes. The source commit comes from INTENTIC_COMMIT (or SOURCE_COMMIT) when the image sets it,
 // else from build-info.json inside the compiled tree, which the image build writes (prepare-image-trees.sh); without
 // either the commit is simply absent, as it is for a checkout's dist mounted over the image's. builtAt falls back to
-// the newest file under the compiled tree, the same instant buildId() names.
+// the instant buildId() names (version.ts).
 
 export interface BuildInfo {
     readonly version: string;

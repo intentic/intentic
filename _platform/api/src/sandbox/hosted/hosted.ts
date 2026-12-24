@@ -26,7 +26,6 @@ import {
     FlyError,
     type FlyVolumeSummary,
     flySandboxRole,
-    getMachine,
     getMachineConfig,
     getMachineLaunch,
     isFlyCapacity,
@@ -34,9 +33,7 @@ import {
     listAppNames,
     listMachines,
     listVolumes,
-    startMachine,
     updateMachine,
-    LIVE_STATES,
 } from "./fly/fly.js";
 import { withHostedAppLock } from "./hosted-app-lock.js";
 import { hostedInstanceId } from "./fly/hosted-identity.js";
@@ -48,6 +45,7 @@ import { ENV_PROJECT_DIR, hostedProjectOf, projectOfEnv } from "./hosted-project
 import { hostedShapeFor, shapeOfRow, volumeOptions } from "./hosted-shape.js";
 import { dropHostedMachine } from "./hosted-usage.js";
 import { startAfterUpdate } from "./gate/start-after-update.js";
+import { startHosted } from "./wake/start-hosted.js";
 import {
     type HostedComposer,
     type HostedGateRecord,
@@ -381,27 +379,13 @@ export const wakeHosted = async (
     // the meter) hold it for moments, so a person's wake waits those out rather than sending them back to the browser's
     // minute-long retry; only a change that keeps it longer (a move, a rebuild) answers busy.
     const started = await withHostedAppLock(config, hosted.appName, { withinMs: WAKE_LOCK_WAIT_MS }, async () => {
-        await startHosted(config, hosted);
+        await startHosted(config, hosted, logger);
         return true;
     });
     if (started === undefined) {
         throw new HostedMachineBusy(`this sandbox is being changed right now; try again in a moment`);
     }
     return false;
-};
-
-// Starts a stopped machine; Fly's refusal for one that's already live or mid-replace both read as success here — the
-// browser's own probe decides when the sandbox is truly back.
-const startHosted = async (config: Config, hosted: { appName: string; machineId: string }): Promise<void> => {
-    try {
-        await startMachine(config.hosted.flyApiToken, hosted.appName, hosted.machineId);
-    } catch (error) {
-        const machine = await getMachine(config.hosted.flyApiToken, hosted.appName, hosted.machineId).catch(() => undefined);
-        if (machine !== undefined && LIVE_STATES.has(machine.state)) {
-            return;
-        }
-        throw error;
-    }
 };
 
 // Claims a warm machine for this sandbox or returns undefined for the cold path. A guarded ready-to-claimed update

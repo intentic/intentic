@@ -62,7 +62,14 @@ import {
     WalletCardsBodySchema,
     WalletCardsSchema,
 } from "./wallet-card-schemas.js";
-import { RequestWakeAnswerSchema, RequestWakeBodySchema, WakeAlarmAnswerSchema, WakeAlarmBodySchema } from "./wake-schemas.js";
+import {
+    HostedSleepAnswerSchema,
+    HostedSleepBodySchema,
+    RequestWakeAnswerSchema,
+    RequestWakeBodySchema,
+    WakeAlarmAnswerSchema,
+    WakeAlarmBodySchema,
+} from "./wake-schemas.js";
 import { SleepHeardBodySchema, SleepHeardSchema, SleepWatchAnswerSchema, SleepWatchBodySchema } from "./sleep-watch-schemas.js";
 import {
     DirectoryAnnounceBodySchema,
@@ -166,6 +173,17 @@ export const PLATFORM_INGRESS = {
         answer: "json",
         input: WakeAlarmBodySchema,
         output: WakeAlarmAnswerSchema,
+    },
+    // (2026-12-24) The hosted machine's last word before it stops, asking to be suspended instead (wake-schemas.ts). A
+    // platform from before it answers 404, which the daemon reads as `stop`.
+    hostedSleep: {
+        method: "POST",
+        path: "/sandbox/hosted/sleep",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: HostedSleepBodySchema,
+        output: HostedSleepAnswerSchema,
     },
     // (2026-11-27) The connections a hosted machine's owner let the platform hold while it sleeps (a Discord bot's token,
     // per connection, on the owner's yes; sleep-watch-schemas.ts), handed over right before it stops; `[]` drops them.

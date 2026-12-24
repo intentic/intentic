@@ -218,4 +218,40 @@ describe("what the fake records", () => {
         expect(await answered.json()).toEqual({ from: "elsewhere" });
         expect(elsewhere).toHaveBeenCalledTimes(1);
     });
+
+    /* SUSPEND AS FLY DOCUMENTS IT: a running machine of up to 4 GB keeps its memory and resumes on the next start; a stop or
+     * a config change spends the snapshot, and the start after boots. */
+    it("resumes a suspended machine, and boots one whose snapshot a stop or a config change dropped", async () => {
+        const fly = install();
+        const { machine } = fly.seedSandbox("app");
+        const at = `/apps/app/machines/${machine.id}`;
+        expect((await call("POST", `${at}/suspend`)).status).toBe(200);
+        expect(machine.state).toBe("suspended");
+        expect((await call("POST", `${at}/suspend`)).status).toBe(412);
+        await call("POST", `${at}/start`);
+        expect([machine.state, machine.cameUp]).toEqual(["started", "resumed"]);
+        for (const drop of [() => call("POST", `${at}/stop`), () => call("POST", at, { config: { image: "next" } })]) {
+            await call("POST", `${at}/suspend`);
+            await drop();
+            await call("POST", `${at}/start`);
+            expect([machine.state, machine.cameUp]).toEqual(["started", "booted"]);
+        }
+    });
+
+    it("refuses to suspend a machine past the size Fly suspends, and to resume while told not to", async () => {
+        const fly = install();
+        const { machine } = fly.seedSandbox("app");
+        const at = `/apps/app/machines/${machine.id}`;
+        machine.config = { guest: { memory_mb: 8_192 } };
+        expect((await call("POST", `${at}/suspend`)).status).toBe(412);
+        expect(machine.state).toBe("started");
+        machine.config = { guest: { memory_mb: 4_096 } };
+        await call("POST", `${at}/suspend`);
+        fly.fail({ snapshotWontResume: true });
+        expect((await call("POST", `${at}/start`)).status).toBe(500);
+        expect(machine.state).toBe("suspended");
+        await call("POST", `${at}/stop`);
+        expect((await call("POST", `${at}/start`)).status).toBe(200);
+        expect(machine.cameUp).toBe("booted");
+    });
 });

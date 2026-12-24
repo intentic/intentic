@@ -77,15 +77,10 @@ const bakedExtensions = async (services: ExtensionHost, enabledOf: (manifest: Ex
         }
         throw error;
     }
-    const found: InstalledExtension[] = [];
-    for (const name of names) {
-        const dir = join(root, name);
-        const manifest = await readExtensionManifest(dir);
-        if (manifest !== undefined) {
-            found.push({ id: extensionIdOf(manifest), dir, manifest, source: "builtin", enabled: enabledOf(manifest) });
-        }
-    }
-    return found;
+    const read = await Promise.all(names.map(async (name) => ({ dir: join(root, name), manifest: await readExtensionManifest(join(root, name)) })));
+    return read.flatMap(({ dir, manifest }) =>
+        manifest === undefined ? [] : [{ id: extensionIdOf(manifest), dir, manifest, source: "builtin" as const, enabled: enabledOf(manifest) }],
+    );
 };
 
 // Workspace-extension directories, plus ones that failed to be one; `taken` holds every id other sources answer for.

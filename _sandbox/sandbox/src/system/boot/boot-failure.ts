@@ -68,15 +68,17 @@ export interface BootAttempt {
     // Unset until the container is claimed: a failure before that is the host's own daemon's.
     role?: { readonly container: boolean };
     // The boot chain's tracker, once the services exist: it names the step that failed.
-    services?: { readonly boot: { readonly progress: () => BootProgress } };
+    services?: { readonly boot: { readonly progress: () => BootProgress; readonly stoppedBy?: () => string | undefined } };
     // What had started, stopped before the exit as a SIGTERM would.
     shutdown?: Teardown;
 }
 
-// The boot step that failed, when the chain's own tracker saw it: more exact than the stage around it. The last one, since
-// a tolerated step can read failed ahead of the fatal one that stopped the chain.
-const failedStep = (attempt: BootAttempt): string | undefined =>
-    attempt.services?.boot.progress().steps.findLast((step) => step.state === "failed")?.label;
+// The boot step that stopped the chain, when its tracker saw it: more exact than the stage around it. Asked of the tracker,
+// since steps overlap and a tolerated one can read failed on either side of it.
+const failedStep = (attempt: BootAttempt): string | undefined => {
+    const boot = attempt.services?.boot;
+    return boot?.stoppedBy?.() ?? boot?.progress().steps.findLast((step) => step.state === "failed")?.label;
+};
 
 // Records why this boot failed where the host looks, logs it, and exits non-zero so netd restarts the daemon with
 // backoff. Only the daemon that owns the container records anything: a second daemon sharing the volume is not the one

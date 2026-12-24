@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { RequestWakeAnswerSchema, RequestWakeBodySchema, WAKE_DIGESTS_MAX, WAKE_DOORS_MAX, WakeAlarmAnswerSchema, WakeAlarmBodySchema, wakeDoorCovers } from "./wake-schemas.js";
+import { HostedSleepAnswerSchema, HostedSleepBodySchema, RequestWakeAnswerSchema, RequestWakeBodySchema, WAKE_DIGESTS_MAX, WAKE_DOORS_MAX, WakeAlarmAnswerSchema, WakeAlarmBodySchema, wakeDoorCovers } from "./wake-schemas.js";
 
 // Wake doors ride the alarm a hosted daemon already saves, so every alarm an older daemon sends keeps parsing, and a
 // door list that does not parse costs the doors, never the alarm.
@@ -63,5 +63,20 @@ describe("the edge's ask", () => {
         expect(RequestWakeAnswerSchema.parse({ waking: true, listening: true, retryAfter: 60 })).toEqual({ waking: true, listening: true, retryAfter: 60 });
         expect(RequestWakeAnswerSchema.parse({ waking: false, listening: false })).toEqual({ waking: false, listening: false });
         expect(RequestWakeAnswerSchema.safeParse({ waking: true, listening: true, retryAfter: 0 }).success).toBe(false);
+    });
+});
+
+describe("a machine asking to sleep by suspend", () => {
+    it("asks one of its two questions, and nothing else", () => {
+        expect(HostedSleepBodySchema.parse({ ask: "suspend" })).toEqual({ ask: "suspend" });
+        expect(HostedSleepBodySchema.parse({ ask: "woken" })).toEqual({ ask: "woken" });
+        expect(HostedSleepBodySchema.safeParse({}).success).toBe(false);
+        expect(HostedSleepBodySchema.safeParse({ ask: "hibernate" }).success).toBe(false);
+    });
+
+    // A word this daemon does not know must not read as leave to go on waiting.
+    it("reads no answer in a word it does not know", () => {
+        expect(HostedSleepAnswerSchema.parse({ ok: true, sleep: "stop" })).toEqual({ ok: true, sleep: "stop" });
+        expect(HostedSleepAnswerSchema.safeParse({ ok: true, sleep: "later" }).success).toBe(false);
     });
 });

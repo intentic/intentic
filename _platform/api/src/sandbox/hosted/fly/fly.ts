@@ -150,6 +150,8 @@ const machinesFetch = (path: string, request: Omit<FlyRequest, `unanswered`>): P
 
 // Fly states billed as running (meter, idle sweep, wake); replacing counts, stopped/suspended/destroyed don't.
 export const LIVE_STATES = new Set([`created`, `starting`, `started`, `replacing`]);
+// (2026-12-24) Asleep with its memory kept, or on the way there: nothing is billed as running, and a start resumes it.
+export const SUSPENDED_STATES = new Set([`suspended`, `suspending`]);
 
 const appsSchema = z.object({ apps: z.array(z.object({ name: z.string() })) });
 const idSchema = z.object({ id: z.string() });
@@ -557,6 +559,16 @@ export const updateMachine = async (token: string, app: string, machineId: strin
 
 export const stopMachine = async (token: string, app: string, machineId: string): Promise<void> => {
     await call(token, `POST`, `/apps/${encodeURIComponent(app)}/machines/${encodeURIComponent(machineId)}/stop`);
+};
+
+// Past this an ask to suspend went unanswered: the machine asking is waiting on the word, and waits the freeze out itself.
+const SUSPEND_DEADLINE_MS = 10_000;
+
+// (2026-12-24) Snapshots a running machine's memory and freezes it: its next start resumes there, or boots cold when Fly
+// no longer holds the snapshot (docs.fly.io/reference/suspend-resume). Refused for a shape Fly cannot suspend. A stop of
+// a suspended machine, or any change to its config, throws the snapshot away.
+export const suspendMachine = async (token: string, app: string, machineId: string): Promise<void> => {
+    await call(token, `POST`, `/apps/${encodeURIComponent(app)}/machines/${encodeURIComponent(machineId)}/suspend`, undefined, SUSPEND_DEADLINE_MS);
 };
 
 // One metadata key, written on its own. Unlike updateMachine this replaces no config, so it never takes a machine
