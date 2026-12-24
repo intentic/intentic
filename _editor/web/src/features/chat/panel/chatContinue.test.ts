@@ -671,6 +671,31 @@ it(`continues on the other account in one daemon command when the conversation i
     expect(resume).not.toHaveBeenCalled();
 });
 
+// The reported bug (2026-12-24): "Move to second" pressed, and for a moment the pill read "Move to third", since the chat
+// stood on the second account before its turn was running again. Here on the pick-then-press move, which has to put the
+// chat on the account first; the daemon's own move takes it only as the turn opens (turnClient.test.ts).
+it(`names the account a move goes to until the turn runs again`, async () => {
+    twoAccounts(100, 10);
+    providerAccounts.value = { ...providerAccounts.value, claude: [...(providerAccounts.value[`claude`] ?? []), { id: `acc-3`, email: `third@b.c` }] as never };
+    setAccountUsage(`claude`, `acc-3`, {
+        groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:5h`, periodSeconds: 18_000, utilization: 40, gates: `all` }] }],
+        measuredAt: Date.now(),
+    });
+    const conversation = limitChat();
+    const resume = jest.spyOn(conversation.turn, `resumeHeldTurn`).mockReturnValue(Promise.withResolvers<never>().promise);
+    await mountPanel();
+    const before = answerPills().map((pill) => pill.textContent?.trim());
+    expect(before).toEqual([`Wait for me`, `Send again`, `Move to second`]);
+
+    answerPill(`Move to second`)!.click();
+    await settle();
+
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(conversation.selection.account.value).toBe(`acc-2`);
+    expect(answerPills().map((pill) => pill.textContent?.trim())).toEqual(before);
+    expect(waysButton()?.disabled).toBe(true);
+});
+
 // The reported bug (2026-12-17): a turn held on a spent Gemini allowance, the composer moved to Claude, offered "Continue
 // on" a Claude account, and the one daemon command re-ran it on Gemini with the Claude account pinned, since switchAccount
 // keeps the held turn's provider. Across providers the press goes instead, naming Claude and its model, and no row

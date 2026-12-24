@@ -13,7 +13,7 @@ import { accountsOutdated } from "../../../models/providers/accountsOutdated";
 import { modelLabelFor, modelOptionsFor } from "../../../models/providers/providerCatalog";
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
-import { fallbackAccount, fallbackLabel } from "../session/limitFallback";
+import { fallbackAccount, fallbackLabel, heldOffer } from "../session/limitFallback";
 import { askLimitReset, claimAndContinue, limitResetFor, limitResetKey, limitResetNote, limitResetRun } from "../session/limitReset";
 import { atReopenPhrase, type ContinueOptions, handoffPicked, memoryKilled, pickUpNext, pickUpStatus, pickUpWhen, pressCost, pressOnlyStop } from "../../../models/conversations/endings/pickUp";
 import { pressWayOf } from "../../../models/conversations/endings/pressWay";
@@ -248,7 +248,7 @@ const resetTip = computed((): Tip => ({
 // The way on that skips waiting entirely: read off the reason since this needs only another pool with room.
 // limitFallback.ts judges which account may be offered, and the same reading names the `move` answer below. A sandbox too
 // old to move a conversation (accountsOutdated) is offered none: the card says it needs an update instead.
-const fallback = computed(() =>
+const fallback = heldOffer(() => continuing.value, () =>
     !allowanceWall.value || accountsOutdated.value
         ? undefined
         : fallbackAccount(provider.value, account.value, accounts.value, model.value === `` ? undefined : { id: model.value }),

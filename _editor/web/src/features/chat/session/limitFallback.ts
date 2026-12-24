@@ -3,6 +3,7 @@ import { reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catal
 import { moveDestination } from "@intentic/sandbox-contract/models/account-moves";
 import type { ModelRef } from "@intentic/sandbox-contract/models/plan-pools";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
+import { computed, type ComputedRef } from "vue";
 import { accountFacts, accountState } from "../../../models/providers/usage/usageStatus";
 
 // Offers an account to continue a refused turn on, as a free alternative to the session-limit reset (limitReset.ts), which
@@ -24,6 +25,14 @@ export const fallbackAccount = (
         accounts.filter((account) => account.id !== current).map((account) => ({ account, state: accountState(provider, accountFacts(account), model) })),
         reportsPlanLimits(provider),
     )?.account;
+
+/**
+ * The account a stopped turn's card offers, `pick` read afresh until a press is under way (`pressing`) and held from then
+ * on: a move names the account it goes to until its turn opens, though the chat may stand on that account by then, and
+ * picked again the offer would name the next one along.
+ */
+export const heldOffer = (pressing: () => boolean, pick: () => OauthAccount | undefined): ComputedRef<OauthAccount | undefined> =>
+    computed((offered) => (pressing() && offered !== undefined ? offered : pick()));
 
 // Short identifier for a button: the email's local part when there is one, otherwise the label — the fallback for
 // a credential with no identity of its own, such as a pasted API key.

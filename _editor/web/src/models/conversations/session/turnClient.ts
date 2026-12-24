@@ -33,6 +33,7 @@ import { type ChatAttachment, continuationFor, sentBubble } from "../transcript/
 import { refusalWords } from "../transcript/sandboxNotice";
 import type { TurnHost } from "./turnHost";
 import { followSteered, type Heard, leftTo, type LeftTo } from "./steeredWords";
+import { moveHeldTurn } from "../endings/heldMove";
 import { accepted, advance, IDLE, phaseEnding, type RunEvent, type RunPhase, type TurnEnding } from "./runPhase";
 
 // One conversation's runs, as this window drives them: a message is sent (opened, then taken at the daemon's ack),
@@ -900,40 +901,29 @@ export class TurnClient {
     // `handoff`, where the held turn offers a choice, says which of the three ways it continues and wins over `carry`.
     // False, doing nothing, where no held turn is this sandbox's to move (none, another box, or one on another provider,
     // 2026-12-17): the caller picks the account and presses. Never offered by a sandbox too old for it (accountsOutdated).
+    // A press under way like Continue's (`continuing`), so no second one moves it again.
     async continueOn(account: string, carry: boolean, handoff?: HandoffMode): Promise<boolean> {
+        if (this.continuing.value) {
+            return true;
+        }
         const { host } = this;
         const provider = host.selection.provider.value;
         const held = host.registered.value && host.pickUp.value?.held !== undefined && (host.session.value?.provider ?? provider) === provider;
         if (this.streaming.value || !held || host.box.value !== undefined) {
             return false;
         }
-        if (this.stopping !== undefined) {
-            await this.stopping;
-        }
-        host.selection.apply({ kind: `accountMoved`, account });
-        // A trimmed copy is cut from the session, so only a summary (or a fresh move) starts the conversation over.
-        const keepsSession = handoff === undefined ? carry : handoff !== `summary`;
-        if (!keepsSession) {
-            this.cutSegment();
-        }
-        host.selection.apply({ kind: `rerun` });
+        this.continuing.value = true;
         try {
-            const moved = await orRefusal(
-                sandboxRpc.agent.switchAccount(
-                    { conversationId: host.conversationId, account, run: true, carry, ...(handoff === undefined ? {} : { handoff }) },
-                    { context: { at: host.box.value } },
-                ),
-            );
-            if (moved instanceof SandboxHttpError) {
-                host.error.value = moved.message;
-                return true;
+            if (this.stopping !== undefined) {
+                await this.stopping;
             }
+            await moveHeldTurn(this, host, { account, carry, handoff }, () => this.cutSegment());
         } catch (error) {
             // Unreachable, not refused: said on the error line, and the held turn stays for the next press.
             host.error.value = messageOr(error, t(`chat.turnClient.sandboxNoAnswer`));
-            return true;
+        } finally {
+            this.continuing.value = false;
         }
-        await this.reattach();
         return true;
     }
 
@@ -1197,7 +1187,7 @@ export class TurnClient {
     // Attach to a turn already running daemon-side (before a reload, from another window or device, or one the queue
     // started). False when nothing is live, so the caller falls back to hydration; undefined when the daemon could not be
     // asked (FollowEnd), which is no answer at all. `passed` is a run this window has already seen to its end, which a
-    // head naming it stands down for; `heard` sees each head this window takes, just before it is drawn.
+    // head naming it stands down for; `heard` sees each head this window takes, before the turn opens on it and it is drawn.
     async reattach(passed?: string, heard?: Heard): Promise<FollowEnd> {
         return (await this.follows(passed, undefined, heard)).end;
     }
@@ -1227,12 +1217,12 @@ export class TurnClient {
             if (!engaged && (this.streaming.value || head.run === passed)) {
                 return undefined;
             }
+            heard?.(head);
             if (!engaged) {
                 engaged = true;
                 // The daemon is streaming this run at us, so it's already its own record; nothing here is undelivered.
                 this.beginTurn({ kind: `attached`, controller, startedAt: head.startedAt, run: head.run });
             }
-            heard?.(head);
             // This window may have drawn this run already; the head's rows replace what it holds, nothing draws twice.
             host.transcript.attachRun(head);
             // No `sent`: this window did not type these words, so a refusal has nothing of its own to hand back and

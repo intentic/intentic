@@ -659,6 +659,74 @@ describe(`a run's lifecycle`, () => {
         setDaemonRoutes(undefined);
     });
 
+    // A chat held on a spent account, moved to another one from its card, with the moves the window made of it in order.
+    const movedChat = () => {
+        switchAccount.mockReset();
+        const applied: string[] = [];
+        const made = clientOf(SETTINGS, { apply: jest.fn((action: PickAction) => void applied.push(action.kind)) });
+        watch(made.client.streaming, (live) => void applied.push(live ? `opened` : `closed`), { flush: `sync` });
+        made.host.registered.value = true;
+        made.host.pickUp.value = { reason: `limit`, held: { ran: true } };
+        made.host.session.value = { id: `s-left`, provider: `claude`, account: `acct-spent`, harness: `native` };
+        return { ...made, applied };
+    };
+
+    // The card stands until the moved turn opens here. On the new account from the press on, it read that account as the
+    // one to leave and offered the next one along (2026-12-24).
+    it(`takes the account a held turn moved to as its turn opens here, and moves it once however often it is pressed`, async () => {
+        const { client, host, applied } = movedChat();
+        const answer = Promise.withResolvers<{ run: string }>();
+        switchAccount.mockImplementationOnce(() => answer.promise);
+        attach.mockImplementation(async () => attached(`r-moved`, 4_000, `clean the sandbox`));
+
+        const first = client.continueOn(`acct-room`, false);
+        expect(client.continuing.value).toBe(true);
+        expect(await client.continueOn(`acct-third`, false)).toBe(true);
+        expect(applied).toEqual([]);
+        expect(host.session.value?.id).toBe(`s-left`);
+
+        answer.resolve({ run: `r-moved` });
+        expect(await first).toBe(true);
+        expect(applied.slice(0, 3)).toEqual([`accountMoved`, `rerun`, `opened`]);
+        expect(applied.filter((kind) => kind === `accountMoved`)).toHaveLength(1);
+        expect(host.session.value).toBeUndefined();
+        expect(client.continuing.value).toBe(false);
+        expect(switchAccount.mock.calls.map(([input]) => input)).toEqual([{ conversationId: `c1`, account: `acct-room`, run: true, carry: false }]);
+    });
+
+    it(`stays on its account and session when the move is refused, saying why`, async () => {
+        const { client, host, applied } = movedChat();
+        switchAccount.mockRejectedValueOnce(new SandboxHttpError(409, `A turn is running in that conversation.`));
+
+        expect(await client.continueOn(`acct-room`, false)).toBe(true);
+        expect(applied).toEqual([]);
+        expect(host.session.value?.id).toBe(`s-left`);
+        expect(host.pickUp.value).toEqual({ reason: `limit`, held: { ran: true } });
+        expect(host.error.value).toBe(`A turn is running in that conversation.`);
+        expect(client.continuing.value).toBe(false);
+    });
+
+    // The roster can say the turn runs before the move is answered, and the pane then attaches to it first.
+    it(`keeps the session the moved turn opened when another attach drew it before the move was answered`, async () => {
+        const { client, host, applied } = movedChat();
+        const answer = Promise.withResolvers<{ run: string }>();
+        switchAccount.mockImplementationOnce(() => answer.promise);
+        const closed = Promise.withResolvers<void>();
+        attach.mockImplementation(async () => unwinding(`r-moved`, 4_000, `clean the sandbox`, closed.promise));
+
+        const moving = client.continueOn(`acct-room`, false);
+        const seen = client.reattach();
+        await waitFor(() => expect(client.streaming.value).toBe(true));
+        host.session.value = { id: `s-moved`, provider: `claude`, account: `acct-room`, harness: `native` };
+        answer.resolve({ run: `r-moved` });
+        await moving;
+
+        expect(applied).toEqual([`opened`, `accountMoved`, `rerun`]);
+        expect(host.session.value.id).toBe(`s-moved`);
+        closed.resolve();
+        await seen;
+    });
+
     // The press goes on the pick-up the pane shows, the card's where it says (useChat-view pickUpView): a window reloaded
     // after the refusal never saw the frame, and its own reading holds nothing, so it carried the session on beside a
     // turn the daemon held, instead of re-running it.
