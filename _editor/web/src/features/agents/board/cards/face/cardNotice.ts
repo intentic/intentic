@@ -1,8 +1,8 @@
 // ONE NOTICE ON A CARD AT A TIME: the composer's rule for the strips over its box (composerStrips.ts) carried to the
-// lines a full card reports under its title. A card could say five things at once (it failed, its landed work was taken
-// out, its last turn's work went where nobody lands it, what its land did in the owner's folder, how much disk its
-// checkout holds), each its own line, and a card that should read at a glance read as a log. Now the one that matters
-// most stands; the rest wait behind a quiet "2 more" at its end, which opens them on that card in the same order.
+// lines a full card reports under its title. A card could say four things at once (it failed, its landed work was taken
+// out, its last turn's work went where nobody lands it, what its land did in the owner's folder), each its own line, and
+// a card that should read at a glance read as a log. Now the one that matters most stands; the rest wait behind a quiet
+// "2 more" at its end, which opens them on that card in the same order.
 //
 // THE ORDER, most pressing first, by what the reader has to do about it:
 //
@@ -12,13 +12,14 @@
 // | `away`     | Work it landed is no longer in the tree, and Land again  | The worst wrong to miss: the tree is missing part of it |
 // | `reach`    | Its last turn put work where nobody will land it, and the clones' ways out | Work at risk, but not lost      |
 // | `delivery` | What its land did in the owner's folder                  | A receipt, warm only when there is something to do  |
-// | `disk`     | Its checkout holds more than a gigabyte                  | Housekeeping                                        |
+//
+// Nothing about the machine is a notice: what a checkout holds on disk is read and freed on the Disk card.
 //
 // Not notices, and never folded: what the card is read for at a glance (title, standing, when, the facts line, where it
 // came from, a loop's goal, the search's evidence) and its way forward (answer the permission, resolve, the owner's hold,
 // retry, land), which are presses the card is there to ask for.
 
-export const NOTICE_PRIORITY = [`failure`, `away`, `reach`, `delivery`, `disk`] as const;
+export const NOTICE_PRIORITY = [`failure`, `away`, `reach`, `delivery`] as const;
 export type CardNotice = (typeof NOTICE_PRIORITY)[number];
 
 export interface NoticesDrawn {

@@ -1238,10 +1238,6 @@
             "unlink": "Délier",
             "unlinkNote": "Part de la ligne principale"
         },
-        "cardDiskUse": {
-            "onDisk": "{bytes} sur le disque",
-            "lastScan": "Lors du dernier scan du disque. À libérer depuis la carte Disque."
-        },
         "sealedCard": {
             "open": "Ouvrir la conversation privée de {name}",
             "reviewDiff": "Examiner les modifications"

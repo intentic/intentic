@@ -1,8 +1,7 @@
 import type { CheckoutPress, CheckoutUsage, StorageReport } from "@intentic/sandbox-contract/schemas/metrics";
 
 // How the Disk card reads the per-conversation checkouts (StorageReport.checkouts, the daemon's checkout-usage.ts): what
-// one holds in all, which parts to name, and what the report says once a press has gone through. Pure, so the card and
-// the agent cards draw the same figures.
+// one holds in all, which parts to name, and what the report says once a press has gone through. Pure.
 
 export const checkoutTotal = (row: CheckoutUsage): number => row.bytes + row.buildOutputBytes + row.overlayBytes;
 
@@ -39,6 +38,3 @@ export const landedReleasable = (rows: readonly CheckoutUsage[]): readonly Check
 
 // How many rows the card lists before folding the rest behind one "show all": a sandbox can hold a hundred checkouts.
 export const LEADING_CHECKOUTS = 8;
-
-// A conversation's checkout is worth a mark on its board card from this size up; under it the card stays quiet.
-export const CARD_DISK_MARK_BYTES = 1024 ** 3;

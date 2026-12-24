@@ -1238,10 +1238,6 @@
             "unlink": "Unlink",
             "unlinkNote": "Starts from the main line"
         },
-        "cardDiskUse": {
-            "onDisk": "{bytes} on disk",
-            "lastScan": "At the last disk scan. Free it from the Disk card."
-        },
         "sealedCard": {
             "open": "Open {name}'s private conversation",
             "reviewDiff": "Review diff"

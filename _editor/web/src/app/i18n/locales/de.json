@@ -1238,10 +1238,6 @@
             "unlink": "Verknüpfung lösen",
             "unlinkNote": "Startet von der Hauptlinie"
         },
-        "cardDiskUse": {
-            "onDisk": "{bytes} auf der Festplatte",
-            "lastScan": "Beim letzten Scan. Freigeben auf der Speicher-Karte."
-        },
         "sealedCard": {
             "open": "Private Unterhaltung von {name} öffnen",
             "reviewDiff": "Änderungen prüfen"

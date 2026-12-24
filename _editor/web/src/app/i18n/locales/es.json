@@ -1238,10 +1238,6 @@
             "unlink": "Desvincular",
             "unlinkNote": "Empieza desde la línea principal"
         },
-        "cardDiskUse": {
-            "onDisk": "{bytes} en disco",
-            "lastScan": "En el último análisis del disco. Libéralo desde la tarjeta Disco."
-        },
         "sealedCard": {
             "open": "Abrir la conversación privada de {name}",
             "reviewDiff": "Revisar cambios"

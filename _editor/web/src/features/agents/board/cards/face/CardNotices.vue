@@ -1,6 +1,6 @@
 <!-- THE CARD'S NOTICES, one at a time by priority (cardNotice.ts): what a full agent card reports under its title (why it
-     stopped, landed work taken back out, work left where nobody lands it, what its land did in the owner's folder, its
-     checkout's size), the most pressing alone and the rest behind a quiet "2 more" at the end of its line, opened on this
+     stopped, landed work taken back out, work left where nobody lands it, what its land did in the owner's folder), the
+     most pressing alone and the rest behind a quiet "2 more" at the end of its line, opened on this
      card only. Each keeps the look it had on a line of its own (AgentCard). -->
 <script setup lang="ts">
 import { Button, ui } from "@intentic/ui";
@@ -12,9 +12,6 @@ import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
 import LandingWords from "../../../../../parts/fleet/LandingWords.vue";
 import { useVocabulary } from "../../../../../workbench/views/vocabulary";
 import { type LandedAway, landedDelivery } from "../../../fleet/agentStatus-land";
-import { CARD_DISK_MARK_BYTES, checkoutTotal } from "../../../../sandbox/overview/storage/checkoutsView";
-import { useCheckoutSizes } from "../../../../sandbox/overview/storage/useCheckoutSizes";
-import CardDiskUse from "../CardDiskUse.vue";
 import CardStrandedClones from "../CardStrandedClones.vue";
 import { type CardNotice, noticesDrawn } from "./cardNotice";
 import CardFailure from "./CardFailure.vue";
@@ -37,12 +34,6 @@ const emit = defineEmits<{ reland: [] }>();
 // What its last land did in the folder on the owner's computer, for a project folder attached to this computer's own
 // sandbox (landedDelivery): a fact with no press, so the archive keeps it too.
 const delivery = computed(() => landedDelivery(props.agent));
-// What its checkout held at the last scan, once that is worth freeing: this sandbox's cards only, the scan is this daemon's.
-const checkoutSizes = useCheckoutSizes();
-const diskMark = computed(() => {
-    const row = props.agent.sandboxId === undefined ? checkoutSizes.value.get(props.agent.id) : undefined;
-    return row !== undefined && checkoutTotal(row) >= CARD_DISK_MARK_BYTES ? row : undefined;
-});
 
 const open = ref(false);
 const present = computed(
@@ -53,7 +44,6 @@ const present = computed(
             // The clones' ways out stand under the reach line, which a clone holding work always makes a warning.
             reach: props.reach?.tone === `warning`,
             delivery: delivery.value !== undefined,
-            disk: diskMark.value !== undefined,
         }) satisfies Record<CardNotice, boolean>,
 );
 const notices = computed(() => noticesDrawn(present.value, open.value));
@@ -126,9 +116,6 @@ watch(
         >
             <Icon :name="delivery.icon" class="shrink-0 text-2xs" /><span class="line-clamp-2 min-w-0">{{ delivery.text }}</span>
         </p>
-
-        <!-- What its checkout held at the last scan, once that is worth freeing (CardDiskUse). -->
-        <CardDiskUse v-if="diskMark !== undefined && notices.drawn.has(`disk`)" :row="diskMark" class="col-start-1" />
 
         <!-- The rest of them, at the end of the first one's line, opened on this card alone in the same order. -->
         <button
