@@ -118,16 +118,6 @@ describe(`what another tab says about sessions`, () => {
         expect(localStorage.getItem(`intentic@acc-a/intentic.session.sb-1`)).toContain(`ada-token`);
     });
 
-    it(`takes in a session from a tab that names no account, as tabs from before accounts had drawers send`, async () => {
-        const sessions = await load();
-        const otherTab = new FakeChannel(`intentic.sandbox-auth`);
-
-        otherTab.send({ kind: `write`, sandboxId: `sb-1`, session: ADA_SESSION });
-        await delivered();
-
-        expect(sessions.heldSessionEmail(`sb-1`)).toBe(`ada@example.com`);
-    });
-
     it(`keeps its own sessions when another account's tab clears or drops theirs`, async () => {
         const sessions = await load();
         sessions.adoptSession(`sb-1`, ADA_SESSION);

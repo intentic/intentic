@@ -80,7 +80,7 @@ export class HostedBuildRefused extends Error {
     }
 }
 
-export const buildStateOf = (row: HostedBuild): HostedBuildState => ({
+const buildStateOf = (row: HostedBuild): HostedBuildState => ({
     state: row.state === BUILD_STATES.built ? `built` : row.state === BUILD_STATES.failed ? `failed` : `building`,
     hash: row.hash,
     startedAt: row.createdAt.toISOString(),

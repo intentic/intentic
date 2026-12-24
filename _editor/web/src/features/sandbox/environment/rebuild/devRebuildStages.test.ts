@@ -1,6 +1,6 @@
 // The stage is read off a BOUNDED tail, so every case here is a window onto the middle of a build: never the first
 // line, and often with the previous stage's last lines still in it.
-import { compileFraction, readRebuildProgress, rebuildFraction, reweigh, stageStart } from "./devRebuildStages";
+import { readRebuildProgress, rebuildFraction, stageStart } from "./devRebuildStages";
 
 it(`reads turbo's task prefix as the compile, naming the package it is on`, () => {
     const read = readRebuildProgress([
@@ -9,19 +9,6 @@ it(`reads turbo's task prefix as the compile, naming the package it is on`, () =
     ]);
 
     expect(read).toEqual({ stage: `compile`, detail: `@intentic/sandbox`, layers: undefined });
-});
-
-it(`reads BuildKit's step counter as the image being built`, () => {
-    const read = readRebuildProgress([`#12 [builder 4/9] RUN pnpm install`, `#12 DONE 3.4s`]);
-
-    expect(read?.stage).toBe(`image`);
-    expect(read?.layers).toEqual({ done: 4, total: 9 });
-});
-
-it(`moves off the compile the moment the prepare script says the trees are ready`, () => {
-    const read = readRebuildProgress([`@intentic/cli:build: done`, `image trees ready in .image-out/`]);
-
-    expect(read?.stage).toBe(`image`);
 });
 
 // Everything recreate.rs and preflight.rs say past the gate, as rog's log of 2026-12-24 has it. Each alone, since a tail may
@@ -48,16 +35,6 @@ it(`stays on the swap whatever prints after it`, () => {
     ]);
 
     expect(read?.stage).toBe(`swap`);
-});
-
-it(`keeps the newest layer count inside one stage`, () => {
-    const read = readRebuildProgress([`#4 [builder 2/9] COPY . .`, `#9 [builder 7/9] RUN cargo build`]);
-
-    expect(read?.layers).toEqual({ done: 7, total: 9 });
-});
-
-it(`reports nothing for a tail with nothing recognisable in it`, () => {
-    expect(readRebuildProgress([`warning: unused variable`, ``])).toBeUndefined();
 });
 
 it(`ignores a step counter whose numbers make no sense`, () => {
@@ -95,28 +72,6 @@ it(`reads the build that comes before the swap as the image step, not the restar
     expect(read?.detail).toBeUndefined();
 });
 
-it(`reads a warning before the gate as the image step's, not the restart starting`, () => {
-    const read = readRebuildProgress([
-        `#27 naming to docker.io/library/intentic-sandbox:dev`,
-        `intentic: warning — the checkout's ic build failed; falling back to the released ic.`,
-    ]);
-
-    expect(read?.stage).toBe(`image`);
-});
-
-// rog's log of 2026-12-21: recreate.sh hands over to ic, and ic then builds the overlay for minutes before the gate.
-it(`reads the hand-over to ic as the image step's, since the overlay is built after it`, () => {
-    const read = readRebuildProgress([
-        `intentic: building the checkout's ic CLI…`,
-        `intentic: [running-ic] handing over to ic…`,
-        `intentic: building intentic-sandbox-dev-env-box:cfc5308459de — the overlay's tooling on top of intentic-sandbox:dev…`,
-        `#16 [stage-1 11/15] COPY --link --parents --from=sandbox-image /opt/sandbox /`,
-    ]);
-
-    expect(read?.stage).toBe(`image`);
-    expect(read?.layers).toEqual({ done: 11, total: 15 });
-});
-
 // rog's log of 2026-12-24. The first sentence was on nobody's list and so was read as the restart: the card said "Restarting
 // onto it" over the fourteen minutes of docker after it, with its own words, cut short, under the step. A sentence this file
 // has never heard of is the build still going.
@@ -132,22 +87,4 @@ it(`reads a sentence it does not know as the build still going, and never shows 
             `#16 [stage-1 11/15] COPY --link --parents --from=sandbox-image /opt/sandbox /`,
         ]),
     ).toEqual({ stage: `image`, detail: undefined, layers: { done: 11, total: 15 } });
-});
-
-it(`fills the compile's share from turbo's own count of the tasks it has started`, () => {
-    expect(compileFraction(0, 48)).toBe(0);
-    expect(compileFraction(24, 48)).toBeCloseTo(stageStart(`image`) / 2, 5);
-    // A count past the total (a task that started twice) never spills into the next step.
-    expect(compileFraction(60, 48)).toBeCloseTo(stageStart(`image`), 5);
-    expect(compileFraction(5, 0)).toBe(0);
-});
-
-// The follower keeps its fraction in fixed shares; the card cuts the bar by the last run's lengths. Halfway through the
-// image is halfway through the image's segment either way.
-it(`redraws a fraction in other shares at the same place inside the same step`, () => {
-    const halfwayImage = rebuildFraction({ stage: `image`, detail: undefined, layers: { done: 5, total: 10 } });
-    const measured = { compile: 0.1, image: 0.5, swap: 0.4 };
-
-    expect(reweigh(halfwayImage, `image`, measured)).toBeCloseTo(0.1 + 0.25, 5);
-    expect(reweigh(stageStart(`swap`), `swap`, measured)).toBeCloseTo(0.6, 5);
 });

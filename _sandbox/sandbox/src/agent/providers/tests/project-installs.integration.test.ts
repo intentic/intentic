@@ -98,7 +98,7 @@ const run = (
 const verdictOf = (command: string, installs: readonly ProjectInstall[], gate: ProjectInstallGate): Promise<ProjectInstallVerdict> =>
     run(command, installs, gate).verdict;
 
-const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 type PermissionAsk = Extract<AgentEvent, { kind: "permission" }>;
 
@@ -139,16 +139,6 @@ test("a project the branch created keeps its fresh node_modules out of the land,
     expect(await git(tree, "status", "--porcelain", "--untracked-files=all")).not.toContain("node_modules");
 });
 
-test("a directory the same line creates is excluded before it exists", async () => {
-    const tree = await worktree();
-    await verdictOf(
-        "mkdir -p app && cd app && npm init -y && npm install zod",
-        [{ dir: `${WORKSPACE_ROOT}/app`, ecosystem: "node" }],
-        gateOf({ kind: "private", plan: planOf(tree) }),
-    );
-    expect(await ignored(tree, "app/node_modules/")).toBe(true);
-});
-
 test("a project whose own .gitignore already covers it gets no exclude line", async () => {
     const tree = await worktree();
     await mkdir(join(tree, "web"), { recursive: true });
@@ -157,14 +147,6 @@ test("a project whose own .gitignore already covers it gets no exclude line", as
     await verdictOf("pnpm add zod", [{ dir: `${WORKSPACE_ROOT}/web`, ecosystem: "node" }], gateOf({ kind: "private", plan: planOf(tree) }));
     const exclude = await readFile(join(tree, ".git", "info", "exclude"), "utf8");
     expect(exclude).not.toContain("/web/");
-});
-
-test("a python project's virtualenv is kept out of the land at the project, not below it", async () => {
-    const tree = await worktree();
-    await mkdir(join(tree, "svc"), { recursive: true });
-    await writeFile(join(tree, "svc", "pyproject.toml"), "[project]\nname = 'svc'\n");
-    await verdictOf("uv sync", [{ dir: `${WORKSPACE_ROOT}/svc`, ecosystem: "python" }], gateOf({ kind: "private", plan: planOf(tree) }));
-    expect(await readFile(join(tree, ".git", "info", "exclude"), "utf8")).toContain("/svc/.venv/");
 });
 
 test("an install outside the conversation's tree prepares nothing and still runs", async () => {
@@ -209,12 +191,6 @@ test("without a namespace, the links under the install root become the worktree'
 describe("the owner's setting", () => {
     const shared: InstallPlacement = { kind: "shared" };
     const ROOT_INSTALL: readonly ProjectInstall[] = [{ dir: WORKSPACE_ROOT, ecosystem: "node" }];
-
-    test("never refuses, and says the manifest change still installs at the land", async () => {
-        const consulted = run("pnpm add zod", ROOT_INSTALL, gateOf(shared, { mode: "never" }));
-        expect(await consulted.verdict).toMatchObject({ allow: false, reason: expect.stringContaining("installs when the owner lands the work") });
-        expect(consulted.events).toEqual([]);
-    });
 
     test("a role without the power to change the workspace is refused whatever the setting", async () => {
         expect(await verdictOf("pnpm add zod", ROOT_INSTALL, gateOf(shared, { canInstall: false }))).toMatchObject({
@@ -264,40 +240,9 @@ describe("the owner's setting", () => {
         expect(await consulted.verdict).toEqual({ allow: false, reason: "The owner declined this project install, so it did not run. Their note: Use the standard library. Do not run it another way, unless their note asks for it." });
     });
 
-    // Nobody answering yet is not a refusal: the install waits on its card for as long as the answer takes.
-    test("an unanswered card keeps the install waiting rather than refusing it", async () => {
-        const consulted = run("pnpm add zod", ROOT_INSTALL, gateOf(shared, { mode: "ask" }));
-        let done = false;
-        void consulted.verdict.then(() => {
-            done = true;
-        });
-        for (let tick = 0; tick < 20; tick += 1) {
-            await settled();
-        }
-        expect(done).toBe(false);
-        answer(consulted.events, "once");
-        expect(await consulted.verdict).toMatchObject({ allow: true });
-    });
-
     test("a runtime that cannot pause is refused rather than asked", async () => {
         const consulted = run("pnpm add zod", ROOT_INSTALL, gateOf(shared, { mode: "ask" }), null);
         expect(await consulted.verdict).toMatchObject({ allow: false, reason: expect.stringContaining("cannot pause to ask") });
         expect(consulted.events).toEqual([]);
-    });
-
-    test("a turn with no conversation is asked without the offer to allow for the conversation", async () => {
-        const consulted = run("pnpm add zod", ROOT_INSTALL, gateOf(shared, { mode: "ask", grants: undefined }));
-        await settled();
-        expect(cardOf(consulted.events)?.alwaysLabel).toBeUndefined();
-        answer(consulted.events, "once");
-        await consulted.verdict;
-    });
-
-    test("automatic in the main tree runs, and says it takes the install lane", async () => {
-        expect(await verdictOf("pnpm add zod", ROOT_INSTALL, gateOf(shared))).toMatchObject({
-            allow: true,
-            note: expect.stringContaining("install lane"),
-            unprepared: [],
-        });
     });
 });

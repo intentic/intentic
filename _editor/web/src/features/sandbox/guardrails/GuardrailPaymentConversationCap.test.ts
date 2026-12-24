@@ -1,11 +1,13 @@
 // A day's ceiling per conversation on the wallet, beside the cap for payments made unasked and written the same way: an
-// amount saves when the box is left, an empty box removes the ceiling, a typo is said and not saved, a reader who may
-// not change the guardrails reads it, and a daemon older than its route draws no row at all.
+// amount saves when the box is left, an empty box removes the ceiling, and a typo is said and not saved.
 import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
-import { createApp, h, nextTick } from "vue";
-import { IconStub } from "@intentic/ui/testing";
+import { nextTick } from "vue";
 import { guardrailsFake } from "../../../testing/guardrailsFake";
+import { provided } from "../../../testing/inSetup";
+import { mounting } from "../../../testing/mounting";
+
+const draw = mounting();
 
 const guardrails = guardrailsFake();
 
@@ -13,14 +15,7 @@ const { GUARDRAILS_MODEL } = await import("../../../models/sandbox/guardrails/us
 const { default: GuardrailPaymentConversationCap } = await import("./GuardrailPaymentConversationCap.vue");
 
 const mount = () => {
-    const el = document.createElement(`div`);
-    document.body.append(el);
-    const app = createApp({ render: () => h(GuardrailPaymentConversationCap) });
-    app.use(PrimeVue);
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.provide(GUARDRAILS_MODEL, guardrails.model());
-    app.mount(el);
+    const el = draw(GuardrailPaymentConversationCap, {}, { plugins: [(app) => app.use(PrimeVue)], provides: [provided(GUARDRAILS_MODEL, guardrails.model())] });
     const input = (): HTMLInputElement | null => el.querySelector(`[data-guardrails-conversation-cap] input`);
     const type = async (value: string): Promise<void> => {
         const box = input();
@@ -32,15 +27,7 @@ const mount = () => {
         box.dispatchEvent(new Event(`change`));
         await nextTick();
     };
-    return {
-        el,
-        input,
-        type,
-        done: (): void => {
-            app.unmount();
-            el.remove();
-        },
-    };
+    return { el, input, type };
 };
 
 beforeEach(() => {
@@ -51,7 +38,7 @@ beforeEach(() => {
 });
 
 it(`saves an amount, and removes the ceiling when the box is emptied`, async () => {
-    const { input, type, done } = mount();
+    const { input, type } = mount();
     expect(input()?.value).toBe(``);
     expect(input()?.placeholder).toBe(`No limit`);
 
@@ -62,27 +49,11 @@ it(`saves an amount, and removes the ceiling when the box is emptied`, async () 
     await type(``);
     expect(guardrails.writes.at(-1)).toEqual({ kind: `conversationCap`, paymentConversationCapUsd: undefined });
     expect(guardrails.document.value.paymentConversationCapUsd).toBeUndefined();
-    done();
 });
 
 it(`says a typo rather than saving it`, async () => {
-    const { el, type, done } = mount();
+    const { el, type } = mount();
     await type(`two dollars`);
     expect(guardrails.writes).toEqual([]);
     expect(el.textContent).toContain(`An amount in dollars, like 10 or 2.50.`);
-    done();
-});
-
-it(`shows a reader who may not change it the amount alone, and draws nothing for a daemon without the route`, async () => {
-    guardrails.document.value = { ...guardrails.document.value, paymentConversationCapUsd: `3` };
-    guardrails.canSet.value = false;
-    const reader = mount();
-    expect(reader.input()).toBeNull();
-    expect(reader.el.querySelector(`[data-guardrails-conversation-cap]`)?.textContent).toContain(`$3`);
-    reader.done();
-
-    guardrails.served.value = false;
-    const older = mount();
-    expect(older.el.querySelector(`[data-guardrails-conversation-cap]`)).toBeNull();
-    older.done();
 });

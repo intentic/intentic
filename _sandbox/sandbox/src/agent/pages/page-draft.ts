@@ -291,27 +291,21 @@ export class PageDrafts implements StreamedDrafts {
 
     *delta(index: number, partial: string): Generator<AgentEvent> {
         const draft = this.byBlock.get(index);
-        if (draft === undefined) {
-            return;
-        }
-        draft.feed(partial);
-        const frame = draft.next(this.now(), false);
-        if (frame !== undefined) {
-            this.open.add(draft.callId);
-            yield frame;
-        }
+        draft?.feed(partial);
+        yield* this.said(draft, false);
     }
 
     // The block closed: whatever is still unsaid goes now.
     *stop(index: number): Generator<AgentEvent> {
         const draft = this.byBlock.get(index);
-        if (draft === undefined) {
-            return;
-        }
         this.byBlock.delete(index);
-        const frame = draft.next(this.now(), true);
+        yield* this.said(draft, true);
+    }
+
+    private *said(draft: PageDraft | undefined, force: boolean): Generator<AgentEvent> {
+        const frame = draft?.next(this.now(), force);
         if (frame !== undefined) {
-            this.open.add(draft.callId);
+            this.open.add(frame.callId);
             yield frame;
         }
     }

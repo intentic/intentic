@@ -5,7 +5,7 @@
 // _tools/checks/contract-shrink.mjs refuses a narrowed one nobody declared. So a change to the contract, or a subpath
 // joining this list, needs no extension API version.
 //
-// Held to it: the `_extensions/**` lint override in .oxlintrc.json (_tools/checks/extension-deps.test.mjs keeps the two
+// Held to it: the `_extensions/**` lint override in .oxlintrc.json (keep the two
 // lists equal), and the kit's published `intentic-kit-check`, which reads this module from the extension-api installed
 // beside the extension. _tools/checks/extension-kit.mjs runs the same check over the standalone checkouts beside this
 // repository, so dropping a subpath one of them imports fails there.

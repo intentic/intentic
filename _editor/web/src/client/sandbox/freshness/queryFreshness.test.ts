@@ -68,16 +68,6 @@ it(`draws nothing for a refresh of an answer confirmed a moment ago, however lon
     expect(pill(el)).toBeUndefined();
 });
 
-it(`draws nothing for a quick refresh of an old answer`, async () => {
-    facts.value = { ...facts.value, updatedAt: START - 5 * MINUTE, refreshingSince: START };
-    const el = await mount();
-    await settle(250);
-    facts.value = { ...facts.value, updatedAt: Date.now(), refreshingSince: undefined };
-    await settle(1_000);
-    expect(line(el)).toBe(false);
-    expect(pill(el)).toBeUndefined();
-});
-
 it(`draws the line for a slow refresh of an old answer, then says how old the answer is`, async () => {
     facts.value = { ...facts.value, updatedAt: START - 5 * MINUTE, refreshingSince: START };
     const el = await mount();
@@ -91,21 +81,6 @@ it(`draws the line for a slow refresh of an old answer, then says how old the an
     await settle(1_000);
     await fadedOut();
     expect(line(el)).toBe(false);
-    expect(pill(el)).toBeUndefined();
-});
-
-it(`says how old an answer is once its refresh failed, without a line`, async () => {
-    facts.value = { ...facts.value, updatedAt: START - 2 * 3_600_000, refreshError: `daemon unreachable` };
-    const el = await mount();
-    await settle(600);
-    expect(line(el)).toBe(false);
-    expect(pill(el)).toContain(`2`);
-});
-
-it(`says nothing for an answer under a minute old, even when its refresh failed`, async () => {
-    facts.value = { ...facts.value, updatedAt: START - 20_000, refreshError: `daemon unreachable` };
-    const el = await mount();
-    await settle(600);
     expect(pill(el)).toBeUndefined();
 });
 

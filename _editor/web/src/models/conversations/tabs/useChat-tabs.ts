@@ -185,9 +185,9 @@ export const active = computed<Conversation>(() => {
 
 // How the next turn runs, restored per tab: these describe THIS chat, never picks made in another tab since. The
 // stopped-turn offer itself doesn't restore here; only the daemon knows if it's still held (useChat-sessions).
-const restoredPicks = (tab: StoredTab, isolated: boolean): Partial<Picks> => ({
+const restoredPicks = (tab: StoredTab): Partial<Picks> => ({
     // Posture isn't part of the snapshot; a restored tab starts from its tree's mode, like a fresh one.
-    modePick: startingMode(isolated),
+    modePick: startingMode(tab.isolated),
     ...(tab.harness === undefined ? {} : { harness: tab.harness }),
     ...(tab.provider === undefined
         ? {}
@@ -211,7 +211,6 @@ const restoredPicks = (tab: StoredTab, isolated: boolean): Partial<Picks> => ({
 });
 
 // One persisted tab, back as a live conversation.
-
 export const restoreTab = (tab: StoredTab): Conversation => {
     const conversation = new Conversation(tab.conversationId);
     conversation.isolated.value = tab.isolated;
@@ -220,7 +219,7 @@ export const restoreTab = (tab: StoredTab): Conversation => {
     conversation.box.value = tab.box;
     // A tab stored before it named a model (or on a seed nobody changed) is still on a seed, re-resolved when a catalog answers.
     const seededModel = tab.provider !== undefined && (tab.model === undefined || tab.modelSeeded === true);
-    conversation.selection.apply({ kind: `set`, picks: restoredPicks(tab, tab.isolated), seededModel });
+    conversation.selection.apply({ kind: `set`, picks: restoredPicks(tab), seededModel });
     // A looked-at tab restores as still looking; it's always the focused tab, swept by the next click elsewhere.
     conversation.peek.value = tab.peek === true;
     conversation.leftAt.value = tab.leftAt;
@@ -265,25 +264,30 @@ export const conversations = sandboxShallowRef<Conversation[]>(
 // `stored.active` names one of the tabs, the reader guarantees it; the blank is the only tab when nothing was stored.
 export const activeId = sandboxRef<string>(() => opening.value?.active ?? conversations.value[0]!.conversationId);
 
+/** Runs `opened` for each chat as it opens, those open now included, and what it answers once that chat closes. */
+export const whileOpen = (opened: (conversation: Conversation) => () => void, flush: `pre` | `sync` = `pre`): void => {
+    const held = new Map<Conversation, () => void>();
+    watch(
+        conversations,
+        (open) => {
+            for (const [conversation, closed] of held) {
+                if (!open.includes(conversation)) {
+                    closed();
+                    held.delete(conversation);
+                }
+            }
+            for (const conversation of open) {
+                if (!held.has(conversation)) {
+                    held.set(conversation, opened(conversation));
+                }
+            }
+        },
+        { immediate: true, flush },
+    );
+};
+
 // Every open chat's composer is its conversation's draft (composerBinding.ts), from the moment it opens until it closes.
-const bound = new Map<Conversation, () => void>();
-watch(
-    conversations,
-    (open) => {
-        for (const [conversation, unbind] of bound) {
-            if (!open.includes(conversation)) {
-                unbind();
-                bound.delete(conversation);
-            }
-        }
-        for (const conversation of open) {
-            if (!bound.has(conversation)) {
-                bound.set(conversation, bindComposer(conversation));
-            }
-        }
-    },
-    { immediate: true, flush: `sync` },
-);
+whileOpen(bindComposer, `sync`);
 
 // Chats on screen at once, in the order they were opened, not the rail's lane order (which would reshuffle
 // columns mid-read). The focused pane (activeId) is always a member; the stored order comes back with the tabs,
@@ -365,16 +369,16 @@ export const focusComposer = (): void => {
 // allow(module-state): an event counter a mounted surface watches; setting it back would itself be an event
 export const tabReveal = ref(0);
 
+const isOpen = (conversationId: string): boolean => conversations.value.some((conversation) => conversation.conversationId === conversationId);
+
 // Focuses a tab through the one writer, so an untouched draft leaves in the same write. An id naming no open
 // tab is ignored, not written, so a stale click can't surface the wrong chat.
 export const setActive = (conversationId: string): void => {
-    if (conversations.value.some((conversation) => conversation.conversationId === conversationId)) {
+    if (isOpen(conversationId)) {
         setConversations(conversations.value, conversationId, `select`);
         tabReveal.value++;
     }
 };
-
-const isOpen = (conversationId: string): boolean => conversations.value.some((conversation) => conversation.conversationId === conversationId);
 
 // Three verbs change how many chats are on screen; everything else goes through setActive and swaps a column
 // instead of adding one. openBeside gives a chat its own column beside the focus (or just refocuses it if

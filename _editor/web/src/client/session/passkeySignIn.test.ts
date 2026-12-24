@@ -101,7 +101,8 @@ it(`refuses to run a ceremony the daemon says cannot succeed, before any browser
     expect(get).not.toHaveBeenCalled();
 });
 
-it(`registers under the given bearer: user handle and exclusions as bytes, the attestation back as base64url, the label along`, async () => {
+// The daemon's two answers of an enrolment: the options, then the passkey with its session.
+const enrolling = (): void => {
     fetchMock
         .mockResolvedValueOnce(
             json({
@@ -121,6 +122,10 @@ it(`registers under the given bearer: user handle and exclusions as bytes, the a
                 session: { token: `sess`, expiresAt: 1, email: `o@x.com` },
             }),
         );
+};
+
+it(`registers under the given bearer: user handle and exclusions as bytes, the attestation back as base64url, the label along`, async () => {
+    enrolling();
     create.mockResolvedValue(new FakeCredential(`Bg`, bytes(6), new FakeAttestation(bytes(7), bytes(8))));
 
     const registered = await registerPasskey(TARGET, sameBearer(`google-proof`), `laptop`);
@@ -148,25 +153,7 @@ it(`registers under the given bearer: user handle and exclusions as bytes, the a
 // A daemon spends an identity assertion once, so an email account enrolling its first passkey presents a fresh one on
 // each call of the ceremony.
 it(`asks the bearer afresh for each call, so each call of an email account's enrolment carries its own assertion`, async () => {
-    fetchMock
-        .mockResolvedValueOnce(
-            json({
-                rp: { id: `app.test`, name: `work` },
-                user: { id: `AQI`, name: `o@x.com`, displayName: `o@x.com · work` },
-                challenge: `AwQ`,
-                pubKeyCredParams: [{ type: `public-key`, alg: -7 }],
-                timeout: 1,
-                attestation: `none`,
-                excludeCredentials: [],
-                authenticatorSelection: { residentKey: `required`, requireResidentKey: true, userVerification: `required` },
-            }),
-        )
-        .mockResolvedValueOnce(
-            json({
-                passkey: { id: `Bg`, email: `o@x.com`, label: `laptop`, rpId: `app.test`, createdAt: 1, backedUp: false },
-                session: { token: `sess`, expiresAt: 1, email: `o@x.com` },
-            }),
-        );
+    enrolling();
     create.mockResolvedValue(new FakeCredential(`Bg`, bytes(6), new FakeAttestation(bytes(7), bytes(8))));
     let minted = 0;
     await registerPasskey(TARGET, async () => `pa1.assertion-${++minted}`, undefined);

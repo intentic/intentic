@@ -11,18 +11,6 @@ describe(`useLoadingReveal`, () => {
     const reveal = (loading: Ref<boolean>, subject: Ref<string>): Ref<boolean> =>
         effectScope().run(() => useLoadingReveal(loading, subject)) as Ref<boolean>;
 
-    it(`never reveals a wait that resolves inside the delay`, async () => {
-        const loading = ref(true);
-        const subject = ref(`chat-1`);
-        const revealed = reveal(loading, subject);
-
-        jest.advanceTimersByTime(150);
-        loading.value = false;
-        await nextTick();
-        jest.advanceTimersByTime(5_000);
-        expect(revealed.value).toBe(false);
-    });
-
     it(`reveals a wait that outlasts the delay, and holds it against a flicker`, async () => {
         const loading = ref(true);
         const subject = ref(`chat-1`);

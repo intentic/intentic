@@ -85,13 +85,13 @@ const neverCopied = (name: string, top: boolean): boolean => {
     return lower === ".env" || (top && (lower === COMPLETE || lower === DEPLOY_RECORD || lower === STACK_STATE_DIR));
 };
 
-export type CopyStep =
+type CopyStep =
     | { readonly kind: "folder"; readonly to: string }
     | { readonly kind: "file"; readonly from: string; readonly to: string }
     // A link in the repository replaces a link of the same name, never a file or a folder: a link is only a name.
     | { readonly kind: "link"; readonly target: string; readonly to: string; readonly replaces: boolean };
 
-export interface CopyPlan {
+interface CopyPlan {
     // In the order they are applied: each folder before what goes in it.
     readonly steps: readonly CopyStep[];
     // The paths whose kind in the stack's folder differs from the repository's, each with both; any one stops the copy
@@ -120,7 +120,7 @@ const planEntry = async (from: string, to: string, path: string, kind: EntryKind
 
 // What copying `source` over `dest` would do, read off both trees without writing. Links in the repository are copied
 // as links and never followed, so the copy reads nothing outside the pushed folder.
-export const planCopy = async (source: string, dest: string): Promise<CopyPlan> => {
+const planCopy = async (source: string, dest: string): Promise<CopyPlan> => {
     const steps: CopyStep[] = [];
     const clashes: string[] = [];
     const walk = async (at: readonly string[]): Promise<void> => {
@@ -185,7 +185,7 @@ export const copyIntoStack = async (source: string, dir: string): Promise<void> 
 // arguments), which alone may deploy, drive or read it from then on, and the sha256 of the `.env` the last managed deploy
 // wrote (`envDigest`), so a `.env` changed since by hand is told from the agent's own. A record from before either is
 // ownerless, and the next deploy claims it.
-export const DeployRecordSchema = z.object({
+const DeployRecordSchema = z.object({
     commit: z.string(),
     composeFile: z.string(),
     deployedAt: z.string(),

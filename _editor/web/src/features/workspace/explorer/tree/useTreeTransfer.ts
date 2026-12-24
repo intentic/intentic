@@ -167,15 +167,19 @@ export const useTreeTransfer = (host: TreeTransferHost) => {
     const { selection, lead } = selecting;
     const { clipboard } = store;
 
-    // Stages the selection, or the lead alone when nothing is selected. `async` also writes the paths as text to the OS
+    // What a verb takes: the selection, or the lead alone when nothing is selected.
+    const picked = (): readonly string[] => {
+        const led = lead.value;
+        return rules.unlockedOnly(selection.value.size > 0 ? [...selection.value] : led !== null ? [led] : []);
+    };
+    // Stages what is picked. `async` also writes the paths as text to the OS
     // clipboard, since the menu has no clipboard event to hook.
     // Nothing is staged for a paste the backend could not make (a folder on this computer moves and copies nothing).
     const stage = (mode: "copy" | "cut", system: "async" | "event"): readonly string[] => {
         if (!supportsRoute(mode === `cut` ? VERB_ROUTES.cut : VERB_ROUTES.copy)) {
             return [];
         }
-        const led = lead.value;
-        const paths = rules.unlockedOnly(selection.value.size > 0 ? [...selection.value] : led !== null ? [led] : []);
+        const paths = picked();
         // A cut is a move made later, which takes its entries away from where they are: the member must be able to change
         // them, as the menu says, and a folder holding the sandbox's settings is refused now, while the reader still has
         // the selection in front of them.
@@ -271,16 +275,11 @@ export const useTreeTransfer = (host: TreeTransferHost) => {
     // A copy of each selected entry beside itself, under a free name ("<name> copy"), as Finder's ⌘D: the lead alone
     // when nothing is selected.
     const duplicate = async (): Promise<void> => {
-        const led = lead.value;
-        const paths = rules.unlockedOnly(selection.value.size > 0 ? [...selection.value] : led !== null ? [led] : []);
+        const paths = picked();
         if (paths.length === 0 || !supportsRoute(VERB_ROUTES.copy)) {
             return;
         }
-        const byDir = new Map<string, string[]>();
-        for (const path of paths) {
-            byDir.set(parentDir(path), [...(byDir.get(parentDir(path)) ?? []), path]);
-        }
-        for (const [dir, siblings] of byDir) {
+        for (const [dir, siblings] of Map.groupBy(paths, parentDir)) {
             if (!rules.refuseIn(dir)) {
                 await copyInto(siblings, dir, t(`workspace.fileVerbs.couldntPaste`));
             }
@@ -310,7 +309,7 @@ export const useTreeTransfer = (host: TreeTransferHost) => {
         const modified = !copies && (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey);
         // A backend that moves nothing (a folder on this computer) has no drag to offer: the press stays a click.
         // Dragging a selected entry moves the whole selection; otherwise just that entry.
-        const picked =
+        const pressed =
             modified || (edit.kind === `renaming` && edit.path === path) || !supportsRoute(copies ? VERB_ROUTES.copy : VERB_ROUTES.cut)
                 ? []
                 : rules.unlockedOnly(selection.value.has(path) ? [...selection.value] : [path]);
@@ -318,7 +317,7 @@ export const useTreeTransfer = (host: TreeTransferHost) => {
         // never `.intentic` or one of its groups: the press stays a click, quietly, since a notice on every press of the
         // row would answer a click nobody meant as a drag. Where it lands is held to their fence by the drop targets
         // themselves (useTreeRules' noDrops).
-        const held = copies || (picked.every(rules.writable) && !picked.some(holdsLockedWorkspacePath)) ? picked : [];
+        const held = copies || (pressed.every(rules.writable) && !pressed.some(holdsLockedWorkspacePath)) ? pressed : [];
         const onDrop = copies
             ? (dir: string) => void (rules.refuseIn(dir) ? undefined : copyInto(held, dir, t(`workspace.fileVerbs.couldntPaste`)))
             : (dir: string) => void dragOnto(held, dir);

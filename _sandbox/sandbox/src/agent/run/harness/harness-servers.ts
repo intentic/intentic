@@ -23,7 +23,6 @@ import { mayDelegate, type TurnRole } from "../../../roles/roles.js";
 import { gateTargetOf } from "../../../secrets/credential-gates.js";
 import { createDepsServer } from "../../../workspace/deps/deps-tools.js";
 import type { TurnContext } from "../../providers/adapter.js";
-import type { TurnTools } from "../../providers/agent-request.js";
 import { type SubagentToolsWrap, subagentWaitServer } from "../../subagents/waiting/subagent-wait.js";
 import { childResultDoor } from "../../subagents/child-records.js";
 import { dispatchedResultDoor } from "../../../runners/held-turns/dispatched-child-notes.js";
@@ -204,7 +203,7 @@ export const turnSecretAccess = (deps: HarnessServersDeps, input: Pick<AgentTurn
 });
 
 // What the secret typist reads of the turn: the places it may type into are exactly the ones the turn mounted.
-export interface TypistTurn {
+interface TypistTurn {
     readonly browser: BrowserTurnTools;
     // Whether the sandbox's own desktop is mounted (TurnRemoteTools.desktop).
     readonly desktop: boolean;
@@ -291,7 +290,7 @@ const dependencyServer = (deps: HarnessServersDeps, input: AgentTurn, context: T
 // Each daemon server a turn may get, with the decision whether it gets it: one place for every loop that mounts them, the
 // Claude Code loop in-process (harnessServers below) and every other runtime through the MCP door (daemon-servers.ts),
 // so a role's powers withhold the same server whichever runtime serves the turn. Undefined is withheld.
-export interface DaemonServerTurn {
+interface DaemonServerTurn {
     readonly input: AgentTurn;
     readonly context: TurnContext;
     readonly role: TurnRole;
@@ -400,8 +399,7 @@ export const audioServerFor = (
     if (role.powers.files === "none") {
         return undefined;
     }
-    const cards = granted.filter((capability) => capability.kind === "device").map((capability) => capability.id);
-    const devices = audioDevicesOf(cards, (device) => deps.hostHub.state(device).facts);
+    const devices = audioDevicesOf(cardsOf(granted, "device"), (device) => deps.hostHub.state(device).facts);
     return devices.length === 0
         ? undefined
         : createAudioServer({ sources: () => deps.audio.sources(), listening: deps.listening, devices, conversationId: input.conversationId, signal: context.base.signal });
@@ -417,8 +415,7 @@ export const cameraServerFor = (
     if (role.powers.files === "none") {
         return undefined;
     }
-    const cards = granted.filter((capability) => capability.kind === "device").map((capability) => capability.id);
-    const devices = cameraDevicesOf(cards, (device) => deps.hostHub.state(device).facts);
+    const devices = cameraDevicesOf(cardsOf(granted, "device"), (device) => deps.hostHub.state(device).facts);
     return devices.length === 0
         ? undefined
         : createCameraServer({
@@ -456,7 +453,7 @@ export const blocksServerFor = (deps: HarnessServersDeps, { input: { conversatio
 // Pictures drawn by a model of this sandbox that can (agent/run/images/): only while one can, judged from the runtimes' health
 // sweep so building the turn waits on nothing (`ready`); never for a turn whose own loop draws (a native Codex turn has its
 // own picture tool), nor a core-tools turn, nor a `none` card, since a picture lands in the workspace.
-export const imagesOffered = ({ input, context, role }: DaemonServerTurn, ready: () => boolean): boolean =>
+const imagesOffered = ({ input, context, role }: DaemonServerTurn, ready: () => boolean): boolean =>
     role.powers.files !== "none" && !coreToolsOnly(context) && !drawsNatively(input.agent ?? "claude", input.harness ?? "native") && ready();
 
 export const imagesServerFor = (deps: HarnessServersDeps, turn: DaemonServerTurn, ready: () => boolean = picturesReadyNow): McpSdkServerConfigWithInstance | undefined => {
@@ -549,14 +546,4 @@ export const accountsFactoryFor = (
             return verdict.allow ? { ok: true } : { refusal: verdict.reason };
         },
     });
-};
-
-export const harnessAccounts = (
-    deps: HarnessServersDeps,
-    input: AgentTurn,
-    context: TurnContext,
-    granted: readonly Capability[],
-): Pick<TurnTools, "accountsServer"> => {
-    const factory = accountsFactoryFor(deps, input, context, granted);
-    return factory === undefined ? {} : { accountsServer: factory };
 };

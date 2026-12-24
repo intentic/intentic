@@ -8,7 +8,7 @@ import { useAuth } from "../../../client/auth/useAuth";
 import { presenceOthers } from "../../../workbench/presence/usePresence";
 import MatchEvidence from "../../../components/match/MatchEvidence.vue";
 import OwnerMark from "./session/OwnerMark.vue";
-import { markSegments } from "../../../lib/markSegments";
+import MarkedText from "../../../components/match/MarkedText.vue";
 import { sessionMark } from "../../../models/agent-status/ownership";
 import { agentDisplayTitle, agentStandingMeta, cornerInk } from "../../../models/agent-status/agentStatus-meta";
 import { sandboxNow } from "../../../models/agent-status/sandboxClock";
@@ -78,13 +78,12 @@ const found = computed(() =>
         ...props.sessions.map((session) => ({ kind: `session` as const, at: session.updatedAt, session })),
     ]),
 );
-const marks = (text: string) => markSegments(text, props.needle, props.matchCase);
 // Every fact a row draws, read once per row rather than once per binding, and only for the rows on screen.
 const rows = computed(() =>
     found.value.slice(0, shown.value).map((hit) => {
         if (hit.kind === `session`) {
             const { session } = hit;
-            return { ...hit, key: `session:${session.id}`, title: session.title, titleRuns: marks(session.title), snippet: session.snippet };
+            return { ...hit, key: `session:${session.id}`, title: session.title, snippet: session.snippet };
         }
         const { agent } = hit;
         const meta = agentStandingMeta(agent);
@@ -93,7 +92,6 @@ const rows = computed(() =>
             ...hit,
             key: agent.id,
             title,
-            titleRuns: marks(title),
             standing: { ...meta, class: cornerInk(meta.class) },
             owner: sessionMark(agent, user.value?.email, presenceOthers.value),
             snippet: props.snippetOf(agent),
@@ -122,7 +120,6 @@ const HEADING = `sticky top-0 z-10 flex items-baseline gap-1.5 bg-card px-2.5 pb
 const ROW = `ui-row-select group relative flex min-w-0 items-start gap-2.5 rounded-lg px-2.5 py-1`;
 // The title is the row's press, stretched over the whole row; the row's own presses sit above it (`relative`).
 const PRESS = `min-w-0 truncate rounded-sm text-left text-xs font-medium text-content outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-primary-500/60`;
-const HIT = `rounded-sm bg-primary-600/30 text-content`;
 // The bar the panel folds into: one slim line under the lanes.
 const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs`;
 </script>
@@ -178,7 +175,7 @@ const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs
                                     >
                                         <!-- The status glyph keeps its own colour and shape: the title alone takes the pick's ink. -->
                                         <span data-select-title
-                                            ><span v-for="(run, at) in row.titleRuns" :key="at" :class="run.hit ? HIT : ''">{{ run.text }}</span></span
+                                            ><MarkedText :text="row.title" :needle="needle" :match-case="matchCase" /></span
                                         >
                                     </button>
                                     <OwnerMark v-if="row.owner !== undefined" :mark="row.owner" class="relative ml-auto shrink-0 text-2xs text-subtle" />
@@ -209,7 +206,7 @@ const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs
                             <div class="flex min-w-0 flex-1 flex-col">
                                 <div class="flex h-6 min-w-0 items-center">
                                     <button type="button" v-tooltip.top.overflow="row.title" :class="PRESS" @click="emit(`openSession`, row.session.id)">
-                                        <span v-for="(run, at) in row.titleRuns" :key="at" :class="run.hit ? HIT : ''">{{ run.text }}</span>
+                                        <MarkedText :text="row.title" :needle="needle" :match-case="matchCase" />
                                     </button>
                                 </div>
                                 <MatchEvidence :snippet="row.snippet" :needle="needle" :match-case="matchCase" :lines="1" class="pb-0.5" />

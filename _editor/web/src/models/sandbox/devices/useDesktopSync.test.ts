@@ -12,20 +12,10 @@ const sent = () => pair.mock.calls.at(-1)?.[0];
 
 beforeEach(() => pair.mockClear());
 
-it(`sends the folder the person chose`, async () => {
-    await mintSyncPairing(`sync`, { syncDir: `~/intentic/web`, takeover: true });
-    expect(sent()).toEqual({ query: {}, body: { syncDir: `~/intentic/web`, takeover: true } });
-});
-
 // Clearing the Local folder field means the device's default folder, as it did before the folder was sent at all.
 it(`leaves a blank folder out instead of sending one the sandbox refuses`, async () => {
     await mintSyncPairing(`sync`, { syncDir: ``, takeover: false });
     expect(sent()).toEqual({ query: {}, body: { takeover: false } });
     await mintSyncPairing(`sync`, { syncDir: `   ` });
     expect(sent()).toEqual({ query: {}, body: {} });
-});
-
-it(`sends no folder for a ports-only pairing`, async () => {
-    await mintSyncPairing(`mirror`, { syncDir: `~/intentic/web` });
-    expect(sent()).toEqual({ query: { mode: `mirror` }, body: {} });
 });

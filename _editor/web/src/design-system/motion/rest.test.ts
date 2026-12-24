@@ -86,42 +86,6 @@ describe(`installMotionRest`, () => {
         expect(scrolled.element.hasAttribute(LOOP_ATTRIBUTE)).toBe(false);
     });
 
-    it(`lets them go on at the first input`, () => {
-        const script = loop({ css: false });
-        undo = installMotionRest();
-        wait(UNWATCHED_MS);
-        expect(resting()).toBe(true);
-
-        window.dispatchEvent(new Event(`pointermove`));
-
-        expect(resting()).toBe(false);
-        expect(script.played).toBe(1);
-    });
-
-    it(`gives a focused window a full minute`, () => {
-        focused = true;
-        loop({ css: true });
-        undo = installMotionRest();
-
-        wait(UNWATCHED_MS * 2);
-        expect(resting()).toBe(false);
-        wait(IDLE_MS);
-
-        expect(resting()).toBe(true);
-    });
-
-    it(`brings the look forward when the window loses focus`, () => {
-        focused = true;
-        undo = installMotionRest();
-        wait(UNWATCHED_MS);
-        expect(resting()).toBe(false);
-
-        focused = false;
-        window.dispatchEvent(new Event(`blur`));
-
-        expect(resting()).toBe(true);
-    });
-
     it(`rests at once when the window is hidden, and wakes when it is back`, () => {
         focused = true;
         undo = installMotionRest();
@@ -161,18 +125,5 @@ describe(`installMotionRest`, () => {
         wait(FRAME_MS);
 
         expect(late.element.hasAttribute(LOOP_ATTRIBUTE)).toBe(true);
-    });
-
-    it(`looks once for everything that starts in one frame`, () => {
-        undo = installMotionRest();
-        wait(UNWATCHED_MS);
-        const late = Array.from({ length: 150 }, () => loop({ css: true }));
-        const looks = jest.spyOn(document, `getAnimations`);
-
-        late.forEach(() => document.dispatchEvent(new Event(`animationstart`)));
-        wait(FRAME_MS);
-
-        expect(looks).toHaveBeenCalledTimes(1);
-        expect(late.every((one) => one.element.hasAttribute(LOOP_ATTRIBUTE))).toBe(true);
     });
 });

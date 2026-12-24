@@ -2,10 +2,9 @@
 <script setup lang="ts">
 import type { InlineRenameControl } from "@intentic/ui/inline-rename";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
-import { markSegments } from "../../../../../lib/markSegments";
+import MarkedText from "../../../../../components/match/MarkedText.vue";
 
-const props = defineProps<{
+defineProps<{
     edit: InlineRenameControl;
     title: string;
     // The filter's term, case-folded unless `Aa` is on, so the mark follows the rule the search used.
@@ -25,7 +24,6 @@ const props = defineProps<{
 const emit = defineEmits<{ open: [event: MouseEvent]; enter: [] }>();
 
 const t = useT();
-const runs = computed(() => markSegments(props.title, props.needle, props.matchCase));
 // `break-words` because a clamp only ellipsises a VERTICAL overrun: one long token (a path, a branch) ran past the edge.
 const CLAMP = { 1: `truncate`, 2: `line-clamp-2 break-words leading-snug`, 3: `line-clamp-3 break-words leading-snug` } as const;
 </script>
@@ -55,6 +53,6 @@ const CLAMP = { 1: `truncate`, 2: `line-clamp-2 break-words leading-snug`, 3: `l
         @click.stop="(event: MouseEvent) => emit(`open`, event)"
         @dblclick.stop="emit(`enter`)"
     >
-        <span v-for="(run, at) in runs" :key="at" :class="run.hit ? 'rounded-sm bg-primary-600/30 text-content' : ''">{{ run.text }}</span>
+        <MarkedText :text="title" :needle="needle" :match-case="matchCase" />
     </button>
 </template>

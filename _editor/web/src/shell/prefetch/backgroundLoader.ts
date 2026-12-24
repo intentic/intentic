@@ -62,7 +62,7 @@ export interface LoaderBeat {
 
 // Gap after a read: proportional to its cost, clamped to [MIN_GAP_MS, MAX_GAP_MS]. Exported so tests
 // reuse this arithmetic instead of duplicating it.
-export const gapAfter = (elapsedMs: number): number => Math.min(MAX_GAP_MS, Math.max(MIN_GAP_MS, elapsedMs * GAP_RATIO));
+const gapAfter = (elapsedMs: number): number => Math.min(MAX_GAP_MS, Math.max(MIN_GAP_MS, elapsedMs * GAP_RATIO));
 
 // A wish's question to the cache; one that throws (cache torn down) answers yes, the default that reads nothing.
 const askCache = (question: () => boolean): boolean => {
@@ -86,14 +86,24 @@ const wanted = (task: WarmTask, satisfied: ReadonlySet<string>): boolean => !inH
 // Linear scan each beat over a plan bounded at PLAN_LIMIT; cheap even past hundreds of satisfied wishes,
 // and lets a wish gone cold again be picked up without notice. `resting` maps a stalled wish's key to
 // when it was set aside.
-const nextTask = (plan: readonly WarmTask[], resting: ReadonlyMap<string, number>, satisfied: ReadonlySet<string>, now: number): WarmTask | undefined =>
+const nextTask = (
+    plan: readonly WarmTask[],
+    resting: ReadonlyMap<string, number>,
+    satisfied: ReadonlySet<string>,
+    now: number,
+): WarmTask | undefined =>
     plan.find((task) => {
         const restedAt = resting.get(task.key);
         return (restedAt === undefined || now - restedAt >= STALL_RETRY_MS) && wanted(task, satisfied);
     });
 
 // How long until the soonest stalled wish still wanted may be tried again; undefined while none rests.
-const nextRetryIn = (plan: readonly WarmTask[], resting: ReadonlyMap<string, number>, satisfied: ReadonlySet<string>, now: number): number | undefined => {
+const nextRetryIn = (
+    plan: readonly WarmTask[],
+    resting: ReadonlyMap<string, number>,
+    satisfied: ReadonlySet<string>,
+    now: number,
+): number | undefined => {
     const due = plan.flatMap((task) => {
         const restedAt = resting.get(task.key);
         return restedAt === undefined || !wanted(task, satisfied) ? [] : [restedAt + STALL_RETRY_MS - now];
@@ -104,7 +114,13 @@ const nextRetryIn = (plan: readonly WarmTask[], resting: ReadonlyMap<string, num
 // Waits until the loop has something it may do: not paused, and a wish wanted (`work`) or a rested one due again
 // (`retryIn`, the only time it arms, and never while paused). A change that leaves nothing to do is answered by these
 // checks alone, without a beat: a busy cache moves often, and a window hiding is no reason to wake.
-const untilWork = async (pace: LoaderPace, paused: () => boolean, stopped: () => boolean, work: () => boolean, retryIn: () => number | undefined): Promise<void> => {
+const untilWork = async (
+    pace: LoaderPace,
+    paused: () => boolean,
+    stopped: () => boolean,
+    work: () => boolean,
+    retryIn: () => number | undefined,
+): Promise<void> => {
     for (;;) {
         const how = await pace.change(paused() ? undefined : retryIn());
         if (stopped() || (!paused() && (how === `elapsed` || work()))) {

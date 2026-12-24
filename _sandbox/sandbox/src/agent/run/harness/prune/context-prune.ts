@@ -132,9 +132,9 @@ interface LegEnd {
     readonly refusal: string | undefined;
 }
 
-export type PruneLegArgs = Omit<StreamSdkArgs, "prompt" | "legEnds">;
+type PruneLegArgs = Omit<StreamSdkArgs, "prompt" | "legEnds">;
 
-export interface ContextPruneDeps {
+interface ContextPruneDeps {
     readonly sessionStore: string;
     readonly conversationId: string | undefined;
     readonly conversations: Pick<ConversationActors, "holdings">;

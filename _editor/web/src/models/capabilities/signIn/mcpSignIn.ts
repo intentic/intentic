@@ -28,7 +28,7 @@ export interface McpSignInCalls {
     readonly wait: (flow: string) => Promise<McpSignInWait>;
 }
 
-export const SANDBOX_MCP_CALLS: McpSignInCalls = {
+const SANDBOX_MCP_CALLS: McpSignInCalls = {
     check: (url) => sandboxRpc.capabilities.mcpAuth({ url }),
     start: (input) => sandboxRpc.capabilities.mcpSignIn(input),
     wait: (flow) => sandboxRpc.capabilities.mcpSignInWait({ flow }),

@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { composingKey, isModEnter } from "@intentic/ui/keys";
 import { growTextarea, Icon, type IconName, useDevice } from "@intentic/ui";
+import { basename } from "@intentic/ui/path";
 import { type AskQuestion, sharedOwnWords } from "@intentic/sandbox-contract/events/requests";
 import { AWAY_MINUTES_DEFAULT } from "@intentic/sandbox-contract/schemas/when-away";
 import { type ComponentPublicInstance, computed, inject, nextTick, ref, shallowRef, watch } from "vue";
@@ -249,7 +250,7 @@ const decidedOptions = (question: AskQuestion): DecidedOption[] => {
 
 // The files that went with a decided answer, drawn as a sent prompt's are.
 const decidedFiles = (question: AskQuestion): { name: string; path: string }[] =>
-    (card.value.attachments?.[question.question] ?? []).map((path) => ({ name: path.split(`/`).at(-1) ?? path, path }));
+    (card.value.attachments?.[question.question] ?? []).map((path) => ({ name: basename(path), path }));
 </script>
 
 <template>

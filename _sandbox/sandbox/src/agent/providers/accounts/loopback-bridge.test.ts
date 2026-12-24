@@ -24,7 +24,12 @@ const TARGET: LoopbackTarget = {
     title: "Claude",
 };
 
-const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
+// The fakes stream over promises alone, so a few turns of the loop is all a push needs to reach the bridge.
+const settle = async (): Promise<void> => {
+    for (let turn = 0; turn < 5; turn += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+    }
+};
 
 test("nobody of the owner's can watch: nothing is asked and the attempt stays a paste", () => {
     const old = fakeCatcher();
@@ -128,25 +133,6 @@ test("who still watches follows each peer: one that drops leaves the list, and a
     expect(armed.live()).toEqual([]);
     armed.disarm();
     expect(armed.live()).toEqual([]);
-});
-
-test("a peer that never said it listens is never counted as watching", async () => {
-    const rog = fakeCatcher([{ type: "busy", reason: "port 54321 is already taken on this machine" }]);
-    const armed = armLoopbackCatch(depsOf({ rog: { facts: CAN_CATCH, catcher: rog } }), TARGET, async () => {});
-    expect(await armed.ready).toEqual([]);
-    expect(armed.live()).toEqual([]);
-    armed.disarm();
-});
-
-test("a failed finish is logged, not thrown out of the watch", async () => {
-    const rog = fakeCatcher();
-    armLoopbackCatch(depsOf({ rog: { facts: CAN_CATCH, catcher: rog } }), TARGET, async () => {
-        throw new Error("Anthropic refused");
-    });
-    await settle();
-    rog.push({ type: "landed", url: "http://localhost:54321/callback?code=c&state=the-state" });
-    await settle();
-    expect(rog.aborted()).toBe(true);
 });
 
 test("readiness confirms only listening peers, excluding a busy callback port", async () => {

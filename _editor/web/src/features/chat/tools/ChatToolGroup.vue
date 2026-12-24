@@ -6,7 +6,8 @@ import ChatToolCard from "./ChatToolCard.vue";
 import ShellTokens from "./shell/ShellTokens.vue";
 import { readShell } from "./shell/shellOutput";
 import { TRANSCRIPT_HOLD } from "../transcript/useStickToBottom";
-import { type ToolGroup, groupDiffSummary } from "./toolGrouping";
+import { diffSummary } from "./chatToolDiff";
+import type { ToolGroup } from "./toolGrouping";
 import { delegates, present, readableToolName } from "./toolPresentation";
 import { useT } from "@intentic/ui/i18n";
 import { useAudience } from "../../../app/useAudience";
@@ -67,7 +68,7 @@ const running = computed(() => props.group.tools.some((tool) => tool.status === 
 // Whether any tool in the group failed.
 const failed = computed(() => props.group.tools.some((tool) => tool.status === `failed`));
 
-const summary = computed(() => groupDiffSummary(props.group.tools));
+const summary = computed(() => diffSummary(props.group.tools));
 
 // The location for the clickable target chip: same as ChatToolCard, from the first tool, and never a command's.
 const location = computed(() => {

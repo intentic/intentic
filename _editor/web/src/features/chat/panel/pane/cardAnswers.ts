@@ -1,5 +1,6 @@
 import type { Ref } from "vue";
 import { composerAnswer, planFeedback } from "../../../../models/conversations/session/cardReplies";
+import type { Conversation } from "../../../../models/conversations/session/conversation";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import type { SendHost } from "./composerSend";
 
@@ -9,6 +10,33 @@ import type { SendHost } from "./composerSend";
 // Whether a press may go at all: the sandbox answers, and the reader may drive this chat.
 export const pressable = (host: Pick<SendHost, "reachable" | "canDrive">): boolean => host.reachable.value && host.canDrive.value;
 
+type AnswerHost = Pick<SendHost, "view" | "staging" | "editorContext" | "history" | "pin">;
+
+// Empties the box into the card's answer. Awaited: an answer the daemon did not take puts the words and files back, ahead
+// of what was typed while it was out, and the card stays answerable (its error line says why).
+const replyWithWords = async (
+    { view, editorContext, history, pin }: AnswerHost,
+    requestId: string,
+    reply: Parameters<Conversation["requests"]["reply"]>[1],
+    settle: () => void,
+): Promise<void> => {
+    const { draft, attachments } = view;
+    const text = draft.value.trim();
+    const staging = attachments.value;
+    attachments.value = [];
+    editorContext.include.value = false;
+    settle();
+    if (!(await view.conversation.value.requests.reply(requestId, reply))) {
+        draft.value = [text, draft.value].filter((words) => words !== ``).join(`\n`);
+        attachments.value = [...staging, ...attachments.value];
+        return;
+    }
+    if (text.length > 0) {
+        history.value?.record(text);
+    }
+    pin();
+};
+
 // Approval carries the composer's notes into execution. Restore the notes if the decision was refused.
 // Keep planning sends the same notes as revision feedback.
 export const planAnswers = (
@@ -16,39 +44,20 @@ export const planAnswers = (
     planMessage: Readonly<Ref<ChatMessage | undefined>>,
     composer: { readonly settle: () => void; readonly sendDraft: () => void },
 ) => {
-    const { view, history, editorContext } = host;
-    const { draft, attachments, staged } = view;
+    const { view } = host;
+    const { draft, staged } = view;
     const approvePlan = async (): Promise<void> => {
         const plan = planMessage.value?.plan;
         if (plan === undefined || !pressable(host)) {
             return;
         }
         const text = draft.value.trim();
-        const staging = attachments.value;
         const files = host.staging.snapshot();
-        const notes = text.length > 0 || files.length > 0;
-        if (notes) {
-            attachments.value = [];
-            editorContext.include.value = false;
-            composer.settle();
-        }
-        const approved = await view.conversation.value.requests.reply(plan.requestId, {
-            kind: `plan`,
-            approve: true,
-            feedback: notes ? planFeedback(text, files) : undefined,
-        });
-        if (!notes) {
+        if (text.length === 0 && files.length === 0) {
+            await view.conversation.value.requests.reply(plan.requestId, { kind: `plan`, approve: true, feedback: undefined });
             return;
         }
-        if (!approved) {
-            draft.value = text;
-            attachments.value = staging;
-            return;
-        }
-        if (text.length > 0) {
-            history.value?.record(text);
-        }
-        host.pin();
+        await replyWithWords(host, plan.requestId, { kind: `plan`, approve: true, feedback: planFeedback(text, files) }, composer.settle);
     };
     const keepPlanning = (): void => {
         const plan = planMessage.value?.plan;
@@ -68,35 +77,20 @@ export const planAnswers = (
 // with them at once. They used to wait behind the card as a message "for after" (2026-11-03), so a reader whose answer
 // was none of the options had to pick one to be heard, and wrote what they meant into a note beside the pick.
 export const useAskAnswer = (
-    host: Pick<SendHost, "view" | "staging" | "editorContext" | "history" | "pin">,
+    host: AnswerHost,
     askMessage: Readonly<Ref<ChatMessage | undefined>>,
     settle: () => void,
 ) => {
-    const { view, editorContext, history } = host;
-    const { draft, attachments } = view;
-    // Awaited, like a plan's approval with notes: an answer the daemon did not take puts the words and files back in the
-    // box, and the card stays answerable (its error line says why).
+    const { draft } = host.view;
     const answer = async (): Promise<void> => {
         const message = askMessage.value;
         const requestId = message?.question?.requestId ?? message?.pageAsk?.requestId;
         const text = draft.value.trim();
-        const staging = attachments.value;
         const reply = composerAnswer(message, text, host.staging.snapshot());
         if (requestId === undefined || reply === undefined) {
             return;
         }
-        attachments.value = [];
-        editorContext.include.value = false;
-        settle();
-        if (!(await view.conversation.value.requests.reply(requestId, reply))) {
-            draft.value = text;
-            attachments.value = staging;
-            return;
-        }
-        if (text.length > 0) {
-            history.value?.record(text);
-        }
-        host.pin();
+        await replyWithWords(host, requestId, reply, settle);
     };
     return { answer };
 };

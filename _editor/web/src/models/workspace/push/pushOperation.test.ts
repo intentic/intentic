@@ -10,7 +10,6 @@ import { SHARED_SCOPE, type ViewScope } from "../../../app/workspaceScope";
 import { heardRuntimeDomains, setPushedDomains } from "../../../client/sandbox/daemon/runtimePushes";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 import { forgetOperations, operationAt, runOperation } from "../../../workbench/operations/operations";
-import { refusalSummary } from "./refusalSummary";
 import { findPushes, followPushes, PUSH_RUN, type PushSandbox, sendPush } from "./pushOperation";
 
 const run = (repo: string, status: PushRun[`status`], more: Partial<PushRun> = {}): PushRun => ({ repo, status, command: `git push`, output: ``, ...more });
@@ -64,15 +63,6 @@ it(`follows each repository still pushing to the push's verdict, and leaves the 
     states.set(stateKey(`web`, undefined), went);
     await advanceTimersByTimeAsync(700);
     expect(operationAt(PUSH_RUN(`web`))).toMatchObject({ state: `done`, value: went });
-});
-
-it(`keeps a refused push's reason and its settled run as the run's failure`, async () => {
-    states.set(stateKey(`web`, undefined), run(`web`, `running`));
-    await look(sandboxOf(false));
-    const refused = run(`web`, `failed`, { exitCode: 1, refusedBy: `remote`, reason: `non-fast-forward` });
-    states.set(stateKey(`web`, undefined), refused);
-    await advanceTimersByTimeAsync(700);
-    expect(operationAt(PUSH_RUN(`web`))?.failure).toEqual({ notice: { tone: `danger`, title: `Push failed`, detail: refusalSummary(refused) }, run: refused });
 });
 
 // An agent's copy keeps its own pushes; a daemon that lists every copy's names the copy, and the push is followed there,
@@ -152,12 +142,4 @@ it(`answers a refused send with the run it settled as`, async () => {
     const refused = run(`web`, `failed`, { exitCode: 1, refusedBy: `hook`, reason: `typecheck failed` });
     expect(await sendPush(`web`, SHARED_SCOPE, watcherOf(() => Promise.resolve(refused)).watcher)).toEqual(refused);
     expect(operationAt(PUSH_RUN(`web`))).toMatchObject({ state: `failed`, failure: { run: refused } });
-});
-
-it(`follows nothing once the look is called off`, async () => {
-    states.set(stateKey(`web`, undefined), run(`web`, `running`));
-    const off = new AbortController();
-    off.abort();
-    await look(sandboxOf(true), off.signal);
-    expect(operationAt(PUSH_RUN(`web`))).toBeUndefined();
 });

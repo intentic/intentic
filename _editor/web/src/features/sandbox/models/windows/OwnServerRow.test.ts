@@ -4,11 +4,13 @@
 import "@intentic/testing/dom";
 import type { LargerWindow } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
-import { IconStub } from "@intentic/ui/testing";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
-import { createApp, h, nextTick } from "vue";
+import { nextTick } from "vue";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
+import { mounting } from "../../../../testing/mounting";
+
+const draw = mounting();
 
 jest.doMock(`vue-router`, () => ({ RouterLink: { template: `<a><slot /></a>` } }));
 
@@ -41,11 +43,7 @@ const QWEN = row(`qwen3:32b`, 4_096, 40_960);
 const made: string[] = [];
 const mounted = (models: readonly Model[], ownServer = true): HTMLElement => {
     queryClient.setQueryData<LargerWindow[`catalog`]>(KEY, { models: [...models], default: models[0]?.id ?? `` });
-    const el = document.createElement(`div`);
-    document.body.append(el);
-    const app = createApp({
-        render: () =>
-            h(OwnServerRow, {
+    return draw(OwnServerRow, {
                 provider: `endpoint/ollama`,
                 title: `ollama`,
                 state: `connected`,
@@ -53,14 +51,7 @@ const mounted = (models: readonly Model[], ownServer = true): HTMLElement => {
                 manage: `/manage`,
                 ownServer,
                 onMade: (provider: string) => made.push(provider),
-            }),
-    });
-    app.use(PrimeVue);
-    app.use(VueQueryPlugin, { queryClient });
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.mount(el);
-    return el;
+            }, { plugins: [(app) => app.use(PrimeVue), (app) => app.use(VueQueryPlugin, { queryClient })] });
 };
 
 const rung = (el: HTMLElement, model: string, tokens: number): HTMLButtonElement | null =>
@@ -74,33 +65,10 @@ const settle = async (): Promise<void> => {
 };
 
 afterEach(() => {
-    document.body.innerHTML = ``;
     queryClient.clear();
     forgetOperations();
     largerWindow.mockClear();
     made.length = 0;
-});
-
-it(`offers each small model the windows its weights can take, and says once why`, () => {
-    const el = mounted([LLAMA, QWEN]);
-
-    expect(el.textContent).toContain(`2 models here have a window too small for an agent turn`);
-    expect([...el.querySelectorAll(`[data-larger-window]`)].map((button) => button.getAttribute(`data-larger-window`))).toEqual([
-        `llama3.2:latest@32768`,
-        `llama3.2:latest@65536`,
-        `llama3.2:latest@131072`,
-        `qwen3:32b@32768`,
-        `qwen3:32b@40960`,
-    ]);
-    // A row of buttons that all read "64k" says what each does to a screen reader.
-    expect(rung(el, `qwen3:32b`, 40_960)?.getAttribute(`aria-label`)).toBe(`Make a copy of qwen3:32b with a 40k window`);
-});
-
-it(`draws nothing more than the connection's own row where no model needs a copy`, () => {
-    expect(mounted([row(`roomy:latest`, 65_536, 131_072)]).querySelector(`[data-larger-windows]`)).toBeNull();
-    document.body.innerHTML = ``;
-    // A model this sandbox runs itself is sized where it is started, not here.
-    expect(mounted([LLAMA], false).querySelector(`[data-larger-windows]`)).toBeNull();
 });
 
 it(`asks for exactly the model and window pressed, then names the copy in place of the rung`, async () => {

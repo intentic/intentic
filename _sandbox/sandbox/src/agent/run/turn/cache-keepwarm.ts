@@ -26,7 +26,6 @@ import { recordFrame } from "../frames/frame-effects.js";
 import { KEYED_PARTS } from "../prompt-fingerprint.js";
 import { costOf } from "../settle/turn-settlement.js";
 import { BUSY_RETRY_MS, KEEPABLE, type Keepable, liveHold, stopColdRequests } from "./keepable-request.js";
-import { withCacheTtl } from "./prompt-cache.js";
 import { sumUsage, type UsageFrame } from "./turn-usage.js";
 import { nextPromptDayAt } from "../../../conversations/actor/conversation-state.js";
 
@@ -50,7 +49,7 @@ const UNASKED: Holding<true> = { name: "keep-warm nobody pressed for" };
 const DUE = deadlineKind("keep-warm");
 
 // Holds per account at once: every one re-reads its whole context on the same allowance.
-export const MAX_WARM_PER_ACCOUNT = 3;
+const MAX_WARM_PER_ACCOUNT = 3;
 
 const HOUR_MS = 3_600_000;
 // What a hold for working subagents asks for: no end of its own, so the cap (what refreshing is worth, and midnight)
@@ -306,7 +305,7 @@ interface Heard {
     drift: string[] | undefined;
     opening: { readonly read: number; readonly written: number } | undefined;
     usage: UsageFrame | undefined;
-    clock: { readonly at: number; readonly ttlMs: number } | undefined;
+    cachedAt: number | undefined;
     failure: Extract<AgentEvent, { kind: "error" }> | undefined;
 }
 
@@ -328,13 +327,9 @@ const hear = (deps: KeepWarmDeps, keepable: Keepable, heard: Heard, event: Agent
         case "usage":
             heard.usage = sumUsage(heard.usage, event);
             return;
-        case "context_usage": {
-            const done = withCacheTtl(event, keepable.provider, true);
-            if (done.cachedAt !== undefined && done.cacheTtlMs !== undefined) {
-                heard.clock = { at: done.cachedAt, ttlMs: done.cacheTtlMs };
-            }
+        case "context_usage":
+            heard.cachedAt = event.cachedAt ?? heard.cachedAt;
             return;
-        }
         case "allowance_usage":
         case "account_usage":
             recordFrame(deps, event, { provider: keepable.provider, account: keepable.account, record: () => undefined });
@@ -353,10 +348,11 @@ const hear = (deps: KeepWarmDeps, keepable: Keepable, heard: Heard, event: Agent
 const verdictOf = (heard: Heard, aborted: boolean, contextTokens: number | undefined, fallback: { readonly at: number; readonly ttlMs: number }): Refresh => {
     const opening = heard.opening;
     const read = opening !== undefined && opening.read > 0 && opening.written <= rewriteCeiling(contextTokens);
-    if (heard.drift !== undefined && read) {
-        // The request landed on the cache whatever part was said to have moved: the entry was read, so it lives on. The CLI
-        // resumes a session on the system prompt it was saved with, so a different one here changes nothing it sends.
-        return { kind: "refreshed", at: heard.clock?.at ?? fallback.at, ttlMs: fallback.ttlMs, readTokens: opening.read };
+    // A request that landed on the cache did so whatever part was said to have moved: the entry was read, so it lives on.
+    // The CLI resumes a session on the system prompt it was saved with, so a different one here changes nothing it sends.
+    // A read restarts the entry under the lifetime it was written with; the refresh's own tail may go in under another.
+    if (read && (heard.drift !== undefined || (!aborted && heard.failure === undefined))) {
+        return { kind: "refreshed", at: heard.cachedAt ?? fallback.at, ttlMs: fallback.ttlMs, readTokens: opening.read };
     }
     if (heard.drift !== undefined) {
         return { kind: "ended", reason: "changed", detail: heard.drift.join(", ") };
@@ -370,11 +366,7 @@ const verdictOf = (heard: Heard, aborted: boolean, contextTokens: number | undef
     if (opening === undefined) {
         return { kind: "ended", reason: "failed", detail: "No request reached the provider." };
     }
-    if (!read) {
-        return { kind: "ended", reason: "cold", detail: `a refresh wrote ${opening.written} tokens again` };
-    }
-    // A read restarts the entry under the lifetime it was written with; the refresh's own tail may go in under another.
-    return { kind: "refreshed", at: heard.clock?.at ?? fallback.at, ttlMs: fallback.ttlMs, readTokens: opening.read };
+    return { kind: "ended", reason: "cold", detail: `a refresh wrote ${opening.written} tokens again` };
 };
 
 // The ledger row a refresh leaves: billed like a turn, marked as not being one.
@@ -397,13 +389,13 @@ const recordRefresh = (deps: KeepWarmDeps, conversationId: string, keepable: Kee
 };
 
 /** One refresh of one conversation's cache: sent by its provider, heard out, recorded, and judged. */
-export const refreshCache = async (deps: KeepWarmDeps, conversationId: string, keepable: Keepable, now: number = Date.now()): Promise<Refresh> => {
+const refreshCache = async (deps: KeepWarmDeps, conversationId: string, keepable: Keepable, now: number = Date.now()): Promise<Refresh> => {
     const { conversations } = deps;
     const state = conversations.state(conversationId);
     const fallback = { at: now, ttlMs: state?.turn.promptCache?.ttlMs ?? HOUR_MS };
     const controller = new AbortController();
     conversations.holdings(REFRESHING).hold(conversationId, conversationId, controller);
-    const heard: Heard = { drift: undefined, opening: undefined, usage: undefined, clock: undefined, failure: undefined };
+    const heard: Heard = { drift: undefined, opening: undefined, usage: undefined, cachedAt: undefined, failure: undefined };
     try {
         for await (const event of keepable.send(controller.signal)) {
             // A turn that began meanwhile refreshes the cache itself.
@@ -526,9 +518,6 @@ export const tendKeepWarm = async (deps: KeepWarmDeps, conversationId: string, n
         end(verdict.reason, verdict.detail);
     }
 };
-
-/** When this conversation's hold is next looked at; undefined when nothing is set. */
-export const keepWarmDueOf = (deps: Pick<KeepWarmDeps, "conversations" | "logger">, conversationId: string): number | undefined => dueOf(deps).at(conversationId);
 
 /** Clears every deadline here, for a daemon shutting down; the holds and requests themselves go with the process. */
 export const stopKeepWarm = (deps: Pick<KeepWarmDeps, "conversations" | "logger">): void => {

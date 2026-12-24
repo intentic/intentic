@@ -23,27 +23,20 @@ const verdict = (payload: unknown) => {
     return load.success ? verificationFromLoad(load.data) : "unparsed";
 };
 
-test("an account Google lists as ineligible for want of verification waits on its owner, at the page Google names", () => {
-    expect(verdict(WAITING)).toStrictEqual({ wanted: true, url: PAGE });
-});
+const TIER = WAITING.ineligibleTiers[0];
+const ASKED = { wanted: true, url: PAGE } as const;
+const CLEAR = { wanted: false } as const;
 
-test("an account Google names a current tier for is clear", () => {
-    expect(verdict(SERVED)).toStrictEqual({ wanted: false });
-});
-
-test("an ask outranks a current tier named beside it", () => {
-    expect(verdict({ ...SERVED, ...WAITING })).toStrictEqual({ wanted: true, url: PAGE });
-});
-
-test("an answer that says neither proves nothing, and neither does an ask with no page to send the owner to", () => {
-    expect(verdict({ allowedTiers: [{ id: "free-tier" }] })).toBeUndefined();
-    expect(verdict({ ineligibleTiers: [{ reasonCode: "VALIDATION_REQUIRED" }] })).toBeUndefined();
-    expect(verdict({ ineligibleTiers: [{ reasonCode: "VALIDATION_REQUIRED", validationUrl: "javascript:alert(1)" }] })).toBeUndefined();
-    // Another reason a tier is out of reach is not this one.
-    expect(verdict({ ...SERVED, ineligibleTiers: [{ reasonCode: "INELIGIBLE_ACCOUNT" }] })).toStrictEqual({ wanted: false });
-});
-
-test("a malformed tier is skipped, never read as either verdict", () => {
-    expect(verdict({ currentTier: "free-tier", ineligibleTiers: "VALIDATION_REQUIRED" })).toBeUndefined();
-    expect(verdict({ ineligibleTiers: [7, WAITING.ineligibleTiers[0]] })).toStrictEqual({ wanted: true, url: PAGE });
+test.each<[string, unknown, ReturnType<typeof verdict>]>([
+    ["ineligible for want of verification", WAITING, ASKED],
+    ["served on a current tier", SERVED, CLEAR],
+    ["an ask beside a current tier", { ...SERVED, ...WAITING }, ASKED],
+    ["another reason a tier is out of reach", { ...SERVED, ineligibleTiers: [{ reasonCode: "INELIGIBLE_ACCOUNT" }] }, CLEAR],
+    ["neither said", { allowedTiers: [{ id: "free-tier" }] }, undefined],
+    ["an ask with no page", { ineligibleTiers: [{ reasonCode: "VALIDATION_REQUIRED" }] }, undefined],
+    ["an ask with a page that is no web page", { ineligibleTiers: [{ reasonCode: "VALIDATION_REQUIRED", validationUrl: "javascript:alert(1)" }] }, undefined],
+    ["malformed tiers", { currentTier: "free-tier", ineligibleTiers: "VALIDATION_REQUIRED" }, undefined],
+    ["a malformed tier beside the ask", { ineligibleTiers: [7, TIER] }, ASKED],
+])("%s", (_name, payload, expected) => {
+    expect(verdict(payload)).toStrictEqual(expected);
 });

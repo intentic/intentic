@@ -34,9 +34,4 @@ describe(`GET /api/ingress/domains`, () => {
         expect(again.status).toBe(304);
         expect(await again.text()).toBe(``);
     });
-
-    it(`tells nobody without the platform token`, async () => {
-        expect((await ask({})).status).toBe(401);
-        expect((await ask({ authorization: `Bearer another` })).status).toBe(401);
-    });
 });

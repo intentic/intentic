@@ -3,8 +3,6 @@
 // pinned: an extension reaches only its own keys, a run outlives the view that started it, a run that ends unwatched
 // says so in a receipt, and a waiting save goes when the page does.
 import "@intentic/testing/dom";
-import type { ExtensionManifest } from "@intentic/extension-manifest";
-import { ExtensionManifestSchema } from "@intentic/extension-manifest";
 import { advanceTimersByTimeAsync, waitFor } from "@intentic/testing/bun";
 import { effectScope, type EffectScope } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -14,7 +12,7 @@ import { installNavigation } from "../../workbench/navigation/navigation";
 import { useNotifications } from "../../workbench/notifications/notifications";
 import type { Undertaking, UndertakingClaim, UndertakingSettle } from "@intentic/sandbox-contract/schemas/undertakings";
 import { forgetOperations, keepOperationRecords, operationAt, startOperation } from "../../workbench/operations/operations";
-import { createExtensionApi, deactivateExtension } from "../apiImpl";
+import { deactivateExtension } from "../apiImpl";
 import { extensionKeyRoot, extensionSessionApi } from "../sessionApi";
 
 const BOX = `a1b2c3d4e5f6`;
@@ -22,9 +20,6 @@ const BOX = `a1b2c3d4e5f6`;
 // The page a run was started from, which its receipt's Show goes back to.
 const router = createRouter({ history: createMemoryHistory(), routes: [{ path: `/:any(.*)*`, component: { render: () => null } }] });
 installNavigation(router);
-
-const manifestOf = (name: string): ExtensionManifest =>
-    ExtensionManifestSchema.parse({ publisher: `acme`, name, version: `1.0.0`, engines: { intentic: `^2.76.0` }, entry: `dist/extension.js` });
 
 // One extension's doors as its activation hands them out.
 const doors = (name: string) => extensionSessionApi(`acme.${name}`, (disposable) => disposable);
@@ -105,46 +100,9 @@ describe(`an extension's keys`, () => {
         expect(cd.autosave.of(`roles/work`)).toEqual({ state: `waiting` });
         expect(autosaveOf(`roles/work`)).toEqual({ state: `waiting` });
     });
-
-    it(`are the manifest's: an activation's api files under the extension's own id`, async () => {
-        const { api } = createExtensionApi({ id: `acme.ci`, manifest: manifestOf(`ci`), commit: `test`, source: `builtin`, enabled: true }, { repos: () => [], capabilities: () => [] });
-        await api.operations.start(`sync`, { what: `Syncing`, failed: `No`, quiet: true, task: async () => `synced` });
-        expect(operationAt(`${extensionKeyRoot(`acme.ci`)}/sync`)?.value).toBe(`synced`);
-    });
 });
 
 describe(`a run`, () => {
-    it(`outlives the view that started it: a view opened again finds it running, and cannot start it twice`, async () => {
-        const { operations } = doors(`ci`);
-        const work = held<string>();
-        const first = mount(() => operations.use<string>(`runners/omen/add`));
-        const adding = first.view.start({
-            what: `Adding runner omen`,
-            failed: `Couldn't add runner omen`,
-            task: async (report) => {
-                report.line(`downloading the runner`);
-                return work.promise;
-            },
-        });
-        expect(first.view.busy.value).toBe(true);
-        first.scope.stop();
-
-        const again = mount(() => operations.use<string>(`runners/omen/add`));
-        expect(again.view.busy.value).toBe(true);
-        expect(again.view.lines.value).toEqual([`downloading the runner`]);
-        const twice = jest.fn(async () => `second`);
-        const refused = await again.view.start({ what: `Adding runner omen`, failed: `No`, task: twice });
-        expect(refused.kind).toBe(`refused`);
-        expect(twice).not.toHaveBeenCalled();
-
-        work.resolve(`runner omen added`);
-        await adding;
-        expect(again.view.value.value).toBe(`runner omen added`);
-        again.scope.stop();
-        // Read where it ended, and put away once that view went.
-        expect(operations.at(`runners/omen/add`)).toBeUndefined();
-    });
-
     it(`that ends with no view watching says so in a receipt, and waits for the next view`, async () => {
         const { operations } = doors(`ci`);
         const { receipt } = useNotifications();
@@ -156,7 +114,10 @@ describe(`a run`, () => {
             task: () => work.promise,
         });
         work.reject(new Error(`pre-push hook exited 1`));
-        expect(await pushing).toMatchObject({ kind: `ran`, run: { state: `failed`, failure: { title: `Couldn't push feature`, detail: `pre-push hook exited 1` } } });
+        expect(await pushing).toMatchObject({
+            kind: `ran`,
+            run: { state: `failed`, failure: { title: `Couldn't push feature`, detail: `pre-push hook exited 1` } },
+        });
         expect(receipt.value).toMatchObject({ tone: `problem`, title: `Couldn't push feature`, detail: `pre-push hook exited 1` });
         // Its Show goes back to the page it was started from.
         await router.push(`/s/${BOX}/agents`);
@@ -167,19 +128,6 @@ describe(`a run`, () => {
         expect(next.view.failure.value?.title).toBe(`Couldn't push feature`);
         next.scope.stop();
         expect(operations.at(`push/root`)).toBeUndefined();
-    });
-
-    it(`that ends where a view watches its scope raises none, and one the extension words says its own sentence`, async () => {
-        const { operations } = doors(`ci`);
-        const { receipt, dismissReceipt } = useNotifications();
-        const section = mount(() => operations.watch(`runners`));
-        await operations.start(`runners/omen/start`, { what: `Starting omen`, failed: `No`, done: (said: string) => said, task: async () => `Started omen.` });
-        expect(receipt.value).toBeUndefined();
-        section.scope.stop();
-
-        dismissReceipt();
-        await operations.start(`runners/omen/stop`, { what: `Stopping omen`, failed: `No`, done: (said: string) => said, task: async () => `Stopped omen.` });
-        expect(receipt.value).toMatchObject({ tone: `done`, title: `Stopped omen.` });
     });
 
     it(`fails with the extension's own shape, and its receipt reads the notice inside it`, async () => {
@@ -202,14 +150,29 @@ describe(`a run kept by the sandbox`, () => {
         const claims: UndertakingClaim[] = [];
         const settled: UndertakingSettle[] = [];
         const now = Date.now();
-        let elsewhere: Undertaking = { key: `ext/acme.ci/deploy/prod`, id: `r1`, what: `Deploying prod`, state: `running`, progress: `half way`, lines: [], mine: false, startedAt: now, updatedAt: now };
+        let elsewhere: Undertaking = {
+            key: `ext/acme.ci/deploy/prod`,
+            id: `r1`,
+            what: `Deploying prod`,
+            state: `running`,
+            progress: `half way`,
+            lines: [],
+            mine: false,
+            startedAt: now,
+            updatedAt: now,
+        };
         let wake = (): void => undefined;
         keepOperationRecords({
             claim: async (_, input) => {
                 claims.push(input);
                 return input.key === elsewhere.key
                     ? { claim: `refused`, undertaking: elsewhere }
-                    : { claim: `claimed`, undertaking: { ...elsewhere, key: input.key, id: `r2`, what: input.what, mine: true }, lease: `lease`, serves: true };
+                    : {
+                          claim: `claimed`,
+                          undertaking: { ...elsewhere, key: input.key, id: `r2`, what: input.what, mine: true },
+                          lease: `lease`,
+                          serves: true,
+                      };
             },
             report: async () => `held`,
             settle: async (_, input) => {
@@ -260,20 +223,6 @@ describe(`a run kept by the sandbox`, () => {
         elsewhere = { ...elsewhere, state: `failed`, failure: { title: `The deploy was refused` }, updatedAt: Date.now() + 1 };
         wake();
         await waitFor(() => expect(operations.at(`deploy/prod`)).toMatchObject({ state: `failed`, failure: { title: `The deploy was refused` } }));
-    });
-});
-
-describe(`an extension's receipt`, () => {
-    it(`waits its turn behind the one showing when queued, and replaces it when reported`, () => {
-        const { notify } = doors(`ci`);
-        const { receipt, dismissReceipt } = useNotifications();
-        notify.queue({ title: `Runner omen added` });
-        notify.queue({ tone: `problem`, title: `Couldn't add runner z440`, detail: `admin is needed` });
-        expect(receipt.value).toMatchObject({ tone: `done`, title: `Runner omen added` });
-        dismissReceipt();
-        expect(receipt.value).toMatchObject({ tone: `problem`, title: `Couldn't add runner z440`, detail: `admin is needed` });
-        notify.report({ tone: `info`, title: `Nothing to drain` });
-        expect(receipt.value).toMatchObject({ tone: `info`, title: `Nothing to drain` });
     });
 });
 

@@ -139,7 +139,7 @@ export const coldTrimTurn = async <T extends ConversationTurn>(
         if (!cold(basis) || (estimateCopy(read.chain, basis?.contextTokens)?.cleared ?? 0) === 0) {
             return undefined;
         }
-        const arm = armOf(EXPERIMENTS.coldTrim, settings, turn.conversationId);
+        const arm = armOf("coldTrim", settings, turn.conversationId);
         if (arm === false) {
             return { turn, event: undefined, stamps: EXPERIMENTS.coldTrim.stamps({ arm }) };
         }

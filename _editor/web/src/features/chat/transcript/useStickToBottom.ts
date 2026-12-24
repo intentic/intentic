@@ -97,14 +97,10 @@ export const useStickToBottom = (
     scroller: Ref<HTMLElement | null>,
     content: Ref<HTMLElement | null>,
 ): { pin: () => void; follow: () => void; leave: () => void; hold: TranscriptHold; parked: Readonly<Ref<boolean>> } => {
-    // Closure state, not refs: reads happen inside DOM callbacks where reactivity buys nothing.
-    let pinned = true;
-    // The same, for a reader outside the DOM callbacks (the row window, paneWindow.ts, which may take rows above down
-    // only while the reader is at the newest). Written on every change of `pinned`; a ref set to the value it holds
-    // triggers nothing, so a scroll that leaves the state alone costs no effect.
+    // Whether the reader is at the newest. A ref for the row window (paneWindow.ts), which may take rows above down only
+    // while they are; set to the value it holds it triggers nothing, so a scroll that leaves it alone costs no effect.
     const parked = ref(true);
     const park = (value: boolean): void => {
-        pinned = value;
         parked.value = value;
     };
     let lastTop = 0;
@@ -138,7 +134,7 @@ export const useStickToBottom = (
     // transcript-changed watch, since a resize observation can be coalesced or deferred past the growth that caused it.
     // Never under a finger (watchFinger says why).
     const follow = (): void => {
-        if (pinned && !touching()) {
+        if (parked.value && !touching()) {
             pin();
         }
     };

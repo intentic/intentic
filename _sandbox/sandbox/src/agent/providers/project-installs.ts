@@ -145,7 +145,7 @@ const INSTALL_DIRS = {
 // its fresh `node_modules` would ride onto the branch. Excluded in the repo's own info/exclude, anchored to the
 // project, and only where nothing already ignores it; git reads that file for every worktree, the main one included,
 // so the main tree's install after the land stays out of `git status` too.
-export const ensureInstallDirIgnored = async (root: string, ecosystem: ProjectInstall["ecosystem"]): Promise<void> => {
+const ensureInstallDirIgnored = async (root: string, ecosystem: ProjectInstall["ecosystem"]): Promise<void> => {
     const { name, nested } = INSTALL_DIRS[ecosystem];
     // A line like `mkdir app && cd app && npm install x` names a directory that does not exist yet: git is asked from
     // the nearest one that does, about the path the install will create.

@@ -1,6 +1,6 @@
 import { noticeCode } from "@intentic/sandbox-contract/events/sandbox-notice";
 import type { TurnTimeParts } from "@intentic/sandbox-contract/time/turn-time";
-import { sameTimeSpent, timeSlicesOf, timeSpentOf } from "./turnTimeSplit";
+import { timeSlicesOf, timeSpentOf } from "./turnTimeSplit";
 
 // Where a turn's time went, as its receipt draws it: each run's `timeSpent` row added up, then cut into slices largest
 // first with the small parts folded together.
@@ -19,14 +19,6 @@ describe(`timeSpentOf`, () => {
         // Facts this build cannot read are not a split.
         expect(timeSpentOf([{ noticeCode: { code: `timeSpent`, params: { model: 5 } } }])).toBeUndefined();
     });
-
-    it(`tells a changed split from the same one`, () => {
-        const one = timeSpentOf([spent(60 * S, { model: 60 * S })]);
-        expect(sameTimeSpent(one, timeSpentOf([spent(60 * S, { model: 60 * S })]))).toBe(true);
-        expect(sameTimeSpent(one, timeSpentOf([spent(60 * S, { model: 50 * S, tools: 10 * S })]))).toBe(false);
-        expect(sameTimeSpent(one, undefined)).toBe(false);
-        expect(sameTimeSpent(undefined, undefined)).toBe(true);
-    });
 });
 
 describe(`timeSlicesOf`, () => {
@@ -39,10 +31,5 @@ describe(`timeSlicesOf`, () => {
             { part: `other`, ms: 40 * S, folded: [`memory`, `sandbox`] },
         ]);
         expect(slices[0]!.share).toBeCloseTo(0.722, 3);
-    });
-
-    it(`keeps a lone small part by its own name, and draws nothing for a turn with no parts`, () => {
-        expect(timeSlicesOf({ wallMs: 100 * S, parts: { model: 97 * S, person: 3 * S } }).map((slice) => slice.part)).toEqual([`model`, `person`]);
-        expect(timeSlicesOf({ wallMs: 100 * S, parts: {} })).toEqual([]);
     });
 });

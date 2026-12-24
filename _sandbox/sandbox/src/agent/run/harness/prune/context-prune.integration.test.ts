@@ -86,20 +86,30 @@ interface Seen {
 // The tools/call answer the test reads.
 const ReplySchema = z.object({ result: z.object({ content: z.array(z.object({ text: z.string() })) }) });
 
-// The prune tool, called over the server's own MCP connection as the CLI would.
-const callPrune = async (server: McpSdkServerConfigWithInstance): Promise<string> => {
-    let answered: (reply: unknown) => void = () => undefined;
-    const reply = new Promise<unknown>((resolve) => {
-        answered = resolve;
-    });
-    const transport: Parameters<McpSdkServerConfigWithInstance["instance"]["connect"]>[0] = {
-        start: async () => undefined,
-        close: async () => undefined,
-        send: async (message) => answered(message),
-    };
-    await server.instance.connect(transport);
-    transport.onmessage?.({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "prune", arguments: ASK } });
-    return ReplySchema.parse(await reply).result.content[0]?.text ?? "";
+// A server's tool, called over the server's own MCP connection as the CLI would. The instance outlives each leg's CLI, and
+// an MCP server takes one transport, so each server keeps its connection.
+const connections = new Map<unknown, (name: string, args: object) => Promise<string>>();
+const callTool = async (server: McpSdkServerConfigWithInstance, name: string, args: object): Promise<string> => {
+    let call = connections.get(server.instance);
+    if (call === undefined) {
+        let answered: (reply: unknown) => void = () => undefined;
+        let id = 0;
+        const transport: Parameters<McpSdkServerConfigWithInstance["instance"]["connect"]>[0] = {
+            start: async () => undefined,
+            close: async () => undefined,
+            send: async (message) => answered(message),
+        };
+        await server.instance.connect(transport);
+        call = async (tool, input) => {
+            const { promise, resolve } = Promise.withResolvers<unknown>();
+            answered = resolve;
+            id += 1;
+            transport.onmessage?.({ jsonrpc: "2.0", id, method: "tools/call", params: { name: tool, arguments: { ...input } } });
+            return ReplySchema.parse(await promise).result.content[0]?.text ?? "";
+        };
+        connections.set(server.instance, call);
+    }
+    return call(name, args);
 };
 
 // Every hook the turn registered for the prune tool at one event, run as the CLI runs them.
@@ -143,7 +153,7 @@ async function* prunedLeg(options: Options, sessionFile: string, seen: Seen): As
     entry(sessionFile, callLine("p1", PRUNE_TOOL, ASK, 34_000));
     await runHooks(options, hookInput("PreToolUse"));
     // SAFETY: the runner mounts the prune's server under its name on a turn that has it (claude-code-runner.ts).
-    seen.answer = await callPrune(options.mcpServers?.[CONTEXT_SERVER] as McpSdkServerConfigWithInstance);
+    seen.answer = await callTool(options.mcpServers?.[CONTEXT_SERVER] as McpSdkServerConfigWithInstance, "prune", ASK);
     entry(sessionFile, resultLine("p1", [{ type: "text", text: seen.answer }]));
     seen.stopped = await runHooks(options, hookInput("PostToolUse"));
     yield { type: "user", session_id: ORIGIN, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "p1", content: seen.answer }] } };
@@ -309,33 +319,6 @@ test("a trimmed copy the API refuses falls back to the untrimmed session, and th
     expect(totals(events)?.contextPrune).toEqual({ calls: 1, cleared: 0, fellBack: 1 });
 });
 
-// The `devices` loader on the reach server, over one connection for the whole turn: the server instance outlives each
-// leg's CLI, as it does in a real turn, and an MCP server takes one transport.
-const devicesLoader = () => {
-    let call: (() => Promise<string>) | undefined;
-    return async (server: McpSdkServerConfigWithInstance): Promise<string> => {
-        if (call === undefined) {
-            let answered: (reply: unknown) => void = () => undefined;
-            let id = 0;
-            const transport: Parameters<McpSdkServerConfigWithInstance["instance"]["connect"]>[0] = {
-                start: async () => undefined,
-                close: async () => undefined,
-                send: async (message) => answered(message),
-            };
-            await server.instance.connect(transport);
-            call = async () => {
-                const reply = new Promise<unknown>((resolve) => {
-                    answered = resolve;
-                });
-                id += 1;
-                transport.onmessage?.({ jsonrpc: "2.0", id, method: "tools/call", params: { name: "devices", arguments: {} } });
-                return ReplySchema.parse(await reply).result.content[0]?.text ?? "";
-            };
-        }
-        return call();
-    };
-};
-
 // A turn that loaded the owner's computers and then pruned: the CLI the prune restarts it in must still list them, or
 // Claude Code tells the model the server disconnected, and the loader must not answer "loaded" in a CLI that lacks them.
 test("devices its loader added stay mounted in the CLI a prune restarts the turn in, and the loader there adds nothing again", async () => {
@@ -343,18 +326,17 @@ test("devices its loader added stay mounted in the CLI a prune restarts the turn
     const seen: Seen = {};
     const added: (string[] | undefined)[] = [];
     const said: string[] = [];
-    const loader = devicesLoader();
     // SAFETY: a turn granted devices mounts the loader as an in-process server under its name (devices-on-demand.ts).
-    const reachOf = (options: Options) => options.mcpServers?.[REACH_SERVER] as McpSdkServerConfigWithInstance;
+    const loadDevices = (options: Options) => callTool(options.mcpServers?.[REACH_SERVER] as McpSdkServerConfigWithInstance, "devices", {});
     const { started, events } = await runTurn(
         store,
         [
             async function* (options) {
-                said.push(await loader(reachOf(options)));
+                said.push(await loadDevices(options));
                 yield* prunedLeg(options, sessionFile, seen);
             },
             async function* (options) {
-                said.push(await loader(reachOf(options)));
+                said.push(await loadDevices(options));
                 yield* answeredLeg(String(options.resume), "Still working on rog.");
             },
         ],

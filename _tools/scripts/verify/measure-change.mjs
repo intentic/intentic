@@ -1,10 +1,8 @@
-// ONE READING OF WHAT A CHANGE BROUGHT IN, for the push check (verify-push.mjs) and the turn check (verify-turn.mjs): the
-// linter's findings, one per line it printed, and the checks the tree fails judged against the commit the change is
-// built on.
+// What a change brought in: the linter's findings, one per line it printed (verify-push.mjs), and what the checks the
+// tree fails charge it with against the commit it is built on (verify-turn.mjs).
 import { spawnSync } from "node:child_process";
 import { allowedInRange } from "../../checks/lib/allow.mjs";
 import { reportsAt } from "./check-snapshot.mjs";
-import { judgeAgainstBase } from "./turn-findings.mjs";
 
 // `[Error/rule]` for a rule's finding, bare `[Error]` for a file oxlint could not parse at all.
 const LINT_LINE = /^(.+?):\d+:\d+: (.*) \[\w+(?:\/(.+))?\]$/;
@@ -70,6 +68,3 @@ export const heldAt = (root, base, failing, known = undefined, until = undefined
     const asked = failing.filter(({ id, added }) => added === undefined && (known === undefined || known.has(id))).map(({ id }) => id);
     return asked.length === 0 ? new Map() : reportsAt(root, base, asked, { until });
 };
-
-/** The tidy checks the tree fails, judged against `base` and sorted by what the change is charged with (sortJudged). */
-export const judgeTidy = (root, base, untidy) => sortJudged(root, base, judgeAgainstBase(untidy, heldAt(root, base, untidy), root));

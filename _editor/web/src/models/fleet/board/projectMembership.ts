@@ -16,7 +16,7 @@ type Member = Pick<AgentSummary, "id" | "startIn" | "actsAs" | "workflow">;
 const touches = (folder: string, project: string): boolean => inProject(folder, project) || inProject(project, folder);
 
 // Whether a role card reaches the project: starts in it, or carries a repository inside or around it.
-export const roleInProject = (role: Role, project: string): boolean => {
+const roleInProject = (role: Role, project: string): boolean => {
     const startIn = role.workspace?.startIn;
     if (startIn !== undefined && startIn !== `` && inProject(startIn, project)) {
         return true;

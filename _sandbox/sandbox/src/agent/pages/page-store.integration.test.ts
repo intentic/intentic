@@ -15,7 +15,6 @@ describe("publishPage", () => {
         const page = await publishPage({ workspaceRoot: root, conversationId: "conv-1", title: "  Q3  ", html: "<p>q3</p>", height: 5000, measured: 412.4 });
         expect(page.path).toBe(`.intentic/records/artifacts/pages/conv-1/${page.id}.r0.html`);
         expect(page).toMatchObject({ title: "Q3", height: 2000, measured: 412 });
-        expect(page.revision).toBeUndefined();
         const stored = readFileSync(join(root, page.path), "utf8");
         expect(stored).toContain("<p>q3</p>");
         expect(stored).toContain(`id="intentic-page-defaults"`);

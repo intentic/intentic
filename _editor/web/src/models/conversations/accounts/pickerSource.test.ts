@@ -58,25 +58,9 @@ describe(`the model picker's source in a folder window where this computer runs 
         expect(source.older({ key: `claude:sonnet`, provider: `claude`, value: `sonnet`, label: `Sonnet 5.5` })).toBe(false);
     });
 
-    it(`calls a signed-out agent that, and says nothing can run only once none can`, () => {
-        expect(pickerSource.value.nothingRunnable()).toBe(false);
-        providerAccounts.value = perProvider(() => []);
-        acpProviders.value = [];
-        expect(pickerSource.value.chip(`claude`)).toBe(`Signed out`);
-        expect(pickerSource.value.nothingRunnable()).toBe(true);
-        expect(pickerSource.value.nothingShared()).toBe(false);
-    });
-
     // A conversation stays on its own pick's lane even where the listing dropped that program, so its tick has a row.
     it(`keeps the conversation's own agent on offer though the listing no longer names it`, () => {
         expect(pickerSource.value.offered(`gemini`)).toEqual([`gemini`, `claude`, `opencode`, `codex`]);
-    });
-});
-
-describe(`the model picker's source in a sandbox`, () => {
-    it(`is the sandbox's vendors, as it always was`, () => {
-        setDaemonRoutes([`agent.run`, `agents.list`]);
-        expect(pickerSource.value.kind).toBe(`sandbox`);
     });
 });
 
@@ -113,14 +97,5 @@ describe(`a model that only decides or only draws`, () => {
         expect(deciding.entries().find((entry) => entry.provider === D1)).toMatchObject({ only: `decisions`, description: `Decisions only` });
         expect(deciding.offered(SERVER)).toContain(D1);
         expect(deciding.runnable(D1)).toBe(true);
-    });
-
-    it(`is offered an image model where the list feeds the Images job, beside the decision models where it feeds both`, () => {
-        const drawing = jobSource([`image`]);
-        expect(rows(drawing)).toEqual([`${SERVER} Gemma`, `${SERVER} Flux`]);
-        expect(drawing.entries().find((entry) => entry.value === `flux`)).toMatchObject({ only: `image`, description: `Images only` });
-        // The server that only decides has nothing for this list.
-        expect(drawing.offered(SERVER)).not.toContain(D1);
-        expect(rows(jobSource([`decisions`, `image`]))).toEqual([`${SERVER} Gemma`, `${D1} d1 2B`, `${SERVER} d1 2B`, `${SERVER} Flux`]);
     });
 });

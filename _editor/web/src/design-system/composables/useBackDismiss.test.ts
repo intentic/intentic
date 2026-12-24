@@ -8,7 +8,7 @@ import { overlayBackSettled, useBackDismiss } from "../../../../ui/src/composabl
 
 const page: RouteComponent = { render: () => null };
 // An in-shell view whose chunk arrives after the sheet's traversal would have landed.
-const lateChunk = (): Promise<RouteComponent> => new Promise((resolve) => setTimeout(() => resolve(page), 50));
+const lateChunk = (): Promise<RouteComponent> => new Promise((resolve) => setTimeout(() => resolve(page), 10));
 
 const settle = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -46,7 +46,7 @@ describe(`a pick that closes a sheet and navigates`, () => {
         [`to a view already loaded`, `/agents/picked`],
         [`to a view whose chunk arrives late`, `/ext/workflows`],
     ] as const) {
-        it(`is still on the picked route a second later, ${what}`, async () => {
+        it(`is still on the picked route once every traversal has landed, ${what}`, async () => {
             await withRouter(async (router, open) => {
                 open.value = true;
                 await nextTick();
@@ -54,7 +54,7 @@ describe(`a pick that closes a sheet and navigates`, () => {
                 open.value = false;
                 const navigated = router.push(target);
                 await navigated;
-                await settle(1000);
+                await settle(40);
                 expect(router.currentRoute.value.path).toBe(target);
                 expect(location.pathname).toBe(target);
             });
@@ -71,7 +71,7 @@ it(`a link in the sheet, which navigates before the sheet closes, still lands on
         const navigated = router.push(`/agents/picked`);
         open.value = false;
         const failure = await navigated;
-        await settle(1000);
+        await settle(40);
         expect(failure).toBeUndefined();
         expect(router.currentRoute.value.path).toBe(`/agents/picked`);
         expect(location.pathname).toBe(`/agents/picked`);
@@ -108,11 +108,11 @@ it(`closing a sheet opened over another leaves the one underneath open`, async (
             await nextTick();
             inner.value = false;
             await nextTick();
-            await settle(100);
+            await settle(20);
             expect(outer.value).toBe(true);
             outer.value = false;
             await nextTick();
-            await settle(100);
+            await settle(20);
         } finally {
             scope.stop();
         }

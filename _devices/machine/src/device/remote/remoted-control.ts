@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { connect, type Socket } from "node:net";
 import { join, posix } from "node:path";
+import { pollUntil } from "@intentic/base/async";
 import { parseJsonWith } from "@intentic/base/json";
 import { readTextIfExists } from "@intentic/base/fs";
 import { isProcessAlive } from "@intentic/local-agent";
@@ -180,6 +181,7 @@ export const controlProtocolsOf = (path: string): readonly number[] | undefined 
 };
 
 const STOP_WAIT_MS = 5_000;
+const GONE_WAIT_MS = 2_000;
 
 /** How asking this environment's remoted to leave went, for uninstall to say. */
 export type RemotedStopped =
@@ -195,9 +197,9 @@ export type RemotedStopped =
 export const stopRemotedAt = async (
     endpoint: string = remotedEndpoint(),
     pidPath: string = remotedPidPath,
-    { connectTo = connectRemoted, alive = isProcessAlive, waitMs = STOP_WAIT_MS }: { readonly connectTo?: ConnectRemoted; readonly alive?: (pid: number) => boolean; readonly waitMs?: number } = {},
+    { alive = isProcessAlive, waitMs = STOP_WAIT_MS }: { readonly alive?: (pid: number) => boolean; readonly waitMs?: number } = {},
 ): Promise<RemotedStopped> => {
-    const connection = await connectTo(endpoint);
+    const connection = await connectRemoted(endpoint);
     if (connection === undefined) {
         const recorded = parseJsonWith((await readTextIfExists(pidPath)) ?? "", z.looseObject({ pid: z.int().positive() }))?.pid;
         return recorded !== undefined && alive(recorded) ? { kind: "still-running", pid: recorded } : { kind: "none" };
@@ -215,5 +217,7 @@ export const stopRemotedAt = async (
             // allow(silent-catch): gone between the check and the kill, which is what was asked
         }
     }
-    return alive(pid) ? { kind: "still-running", pid } : { kind: "stopped", pid };
+    // Its connection closes, and a kill is sent, a moment before the process is gone.
+    const gone = await pollUntil(() => !alive(pid), { timeoutMs: GONE_WAIT_MS, intervalMs: 50 });
+    return gone ? { kind: "stopped", pid } : { kind: "still-running", pid };
 };

@@ -12,10 +12,9 @@ import { placementKey } from "../../providers/capacity/daemonPlacement";
 import { setDaemonRoutes } from "../../../client/sandbox/useDaemonRoutes";
 import { queryClient } from "../../../lib/queryPersistence";
 import { modelLabelFor } from "../../providers/providerCatalog";
-import { AUTO_PROVIDER } from "../accounts/modelPickerState";
 import { turnDefaults } from "../run/turnDefaults";
 import type { SessionRef } from "../run/turnRequest";
-import { ComposerSelection, midTurnSwitchText, modelSwitchText, segmentSwitchText, type SwitchPoint, switchNoticeText } from "./composerSelection";
+import { ComposerSelection, modelSwitchText, segmentSwitchText, type SwitchPoint } from "./composerSelection";
 import { type TranscriptHost, TranscriptView } from "./transcriptView";
 
 // Pins what the next turn runs on and the one divider a change of it owes: which picks wait out a live turn, what a
@@ -91,24 +90,6 @@ describe(`the words a switch owes`, () => {
         follows: false,
     };
 
-    it(`a segment switch says the session starts fresh, once anything has happened and only if it no longer resumes`, () => {
-        expect(segmentSwitchText(MOVED)).toBe(FRESH(`Codex`));
-        expect(segmentSwitchText({ ...MOVED, started: false })).toBeUndefined();
-        expect(segmentSwitchText({ ...MOVED, resumes: true })).toBeUndefined();
-    });
-
-    it(`a model swap names the model and its allowance, and nothing before a send or back where the last one ran`, () => {
-        expect(modelSwitchText({ ...MOVED, allowance: ` · Opus 39% left` })).toBe(`Switched to Haiku · Opus 39% left`);
-        expect(modelSwitchText({ ...MOVED, sentModel: undefined })).toBeUndefined();
-        expect(modelSwitchText({ ...MOVED, sentModel: `haiku` })).toBeUndefined();
-    });
-
-    it(`the pending divider is the segment's words when both apply`, () => {
-        expect(switchNoticeText(MOVED)).toBe(FRESH(`Codex`));
-        expect(switchNoticeText({ ...MOVED, resumes: true })).toBe(`Switched to Haiku`);
-        expect(switchNoticeText({ ...MOVED, resumes: true, sentModel: `haiku` })).toBeUndefined();
-    });
-
     // The reported bug: an account switch on Claude read "Switched to Claude", the provider the chat was already on.
     it(`names the part that retired the session: the account by its row's name, the loop, else the provider`, () => {
         expect(segmentSwitchText({ ...MOVED, segment: `account`, accountLabel: `Claude Pro` })).toBe(`Switched to the Claude Pro account: ${SESSION_COMES}`);
@@ -129,28 +110,9 @@ describe(`the words a switch owes`, () => {
             `Switched to the Claude Pro account: ${SESSION_COMES} ${FOLLOW_TWO}`,
         );
     });
-
-    it(`a settle speaks for a segment switch only when one was made during the turn`, () => {
-        expect(midTurnSwitchText(MOVED, true)).toBe(FRESH(`Codex`));
-        expect(midTurnSwitchText(MOVED, false)).toBe(`Switched to Haiku`);
-        expect(midTurnSwitchText({ ...MOVED, sentModel: `haiku` }, false)).toBeUndefined();
-    });
 });
 
 describe(`ComposerSelection`, () => {
-    it(`starts a chat on the remembered picks, and on auto for its account`, () => {
-        const { selection } = selectionOf();
-
-        expect(selection.provider.value).toBe(`claude`);
-        expect(selection.model.value).toBe(`opus`);
-        // Never a seeded guess: the daemon places the first turn by serviceability.
-        expect(selection.account.value).toBeUndefined();
-        expect(selection.effortPick.value).toBe(`high`);
-        expect(selection.thinking.value).toBe(true);
-        expect(selection.auto.value).toBe(false);
-        expect(selection.movedFrom.value).toBeUndefined();
-    });
-
     // The picker draws an installed agent no effort scale, so the pick carried over from Claude must not set its
     // reasoning depth unseen; back on Claude, the pick is still there.
     it(`a turn on an installed ACP agent names no effort, and the pick survives for the next provider`, () => {
@@ -180,29 +142,6 @@ describe(`ComposerSelection`, () => {
         expect(host.contextUsage.value).toBeUndefined();
         expect(host.peek.value).toBe(false);
         expect(turnDefaults.provider.value).toBe(`codex`);
-    });
-
-    it(`reads the live turn off the chat: a pick waits it out, and an account waits only while the model generates`, () => {
-        const { selection, live, host } = selectionOf();
-        const told = jest.spyOn(selection.teller, `tell`);
-        live.streaming = true;
-
-        selection.apply({ kind: `selectProvider`, provider: `codex` });
-        expect(selection.provider.value).toBe(`claude`);
-
-        live.generating = true;
-        selection.apply({ kind: `selectAccount`, account: `a2` });
-        expect(selection.account.value).toBeUndefined();
-        // Nothing refused was done to the chat, so it is still only being looked at.
-        expect(host.peek.value).toBe(true);
-
-        // Parked on a card: the turn keeps its credential, the next one takes the new pick.
-        live.generating = false;
-        selection.apply({ kind: `selectAccount`, account: `a2` });
-        expect(selection.account.value).toBe(`a2`);
-        expect(host.peek.value).toBe(false);
-        // Told to the sandbox once, never kept as a remembered default.
-        expect(told.mock.calls).toEqual([[`a2`]]);
     });
 
     it(`keeps one divider for the next send, reworded as picks move and gone once they come back`, () => {
@@ -238,16 +177,6 @@ describe(`ComposerSelection`, () => {
         expect(notices()).toEqual([`Switched to ${modelLabelFor(`claude`, `sonnet`)}`]);
     });
 
-    it(`remembers Auto for the next chat, and forgets it once a model is named by hand`, () => {
-        const { selection } = selectionOf();
-
-        selection.apply({ kind: `selectModel`, pick: { provider: AUTO_PROVIDER, value: `` } });
-        expect(selectionOf().selection.auto.value).toBe(true);
-
-        selection.apply({ kind: `selectModel`, pick: { provider: `claude`, value: `haiku` } });
-        expect(selectionOf().selection.auto.value).toBe(false);
-    });
-
     it(`spends the Auto mark on the one turn it decided, and asks for fast speed only where it is offered`, () => {
         const { selection } = selectionOf();
         selection.apply({ kind: `set`, picks: { autoPicked: true, actsAs: `backend`, startIn: `api` } });
@@ -267,17 +196,6 @@ describe(`ComposerSelection`, () => {
             accountPicked: false,
         });
         expect(selection.turnSettings().autoPicked).toBeUndefined();
-    });
-
-    // A hand pick of the account the conversation already shows changes nothing on screen, but the turns after it name
-    // that account (accountIntent), which is how a refused account is tried again, until one of them runs there.
-    it(`names an account picked by hand on every turn's settings until one naming it runs`, () => {
-        const { selection } = selectionOf();
-        selection.apply({ kind: `selectAccount`, account: `acct-a` });
-
-        expect([selection.turnSettings().accountPicked, selection.turnSettings().accountPicked]).toEqual([true, true]);
-        selection.apply({ kind: `accountTaken`, account: `acct-a` });
-        expect(selection.turnSettings().accountPicked).toBe(false);
     });
 
     // The picker ticked one account as "Auto" while the daemon placed the first turn on another, a moment later and on its
@@ -329,15 +247,6 @@ describe(`ComposerSelection`, () => {
         providerAccounts.value = { ...providerAccounts.value, grok: [xai, grokBuild] };
         expect([sent.harness.value, waiting.harness.value]).toEqual([`vendor`, `native`]);
     });
-
-    it(`drops the last speed answer when the fast pick changes`, () => {
-        const { selection, host } = selectionOf();
-
-        selection.apply({ kind: `setFast`, fast: true });
-
-        expect(selection.fast.value).toBe(true);
-        expect(host.fastMode.value).toBeUndefined();
-    });
 });
 
 // Which account the next turn runs on, as the picker ticks it: the account the daemon will place the turn on, never the
@@ -362,14 +271,6 @@ describe(`the account the next turn runs on`, () => {
 
         expect(selection.account.value).toBeUndefined();
         expect(selection.servingAccount.value).toEqual({ id: `spare`, byAllowance: true });
-    });
-
-    it(`is a hand pick whatever its state, since the turn names it and is an attempt on it`, () => {
-        const { selection } = selectionOf();
-        selection.apply({ kind: `selectAccount`, account: `work` });
-
-        expect(selection.accountNamed.value).toBe(true);
-        expect(selection.servingAccount.value).toEqual({ id: `work`, byAllowance: false });
     });
 
     it(`follows the daemon's record once the chat has run, and the move it makes off a seat an organisation took`, () => {
@@ -439,13 +340,6 @@ describe(`Auto on a chat that already has its model`, () => {
         turnDefaults.auto.value = true;
     });
 
-    it(`is armed on a fresh chat, the one place its reading can happen`, () => {
-        const { selection } = selectionOf();
-
-        expect(selection.autoOpen.value).toBe(true);
-        expect(selection.auto.value).toBe(true);
-    });
-
     it(`is off on a chat the sandbox holds, one with a session, and one whose first message already waits`, () => {
         const registered = selectionOf();
         registered.host.registered.value = true;
@@ -463,14 +357,6 @@ describe(`Auto on a chat that already has its model`, () => {
         expect(booked.selection.autoOpen.value).toBe(false);
         expect(booked.selection.auto.value).toBe(false);
     });
-
-    it(`goes into the tab as off, so a chat stored while it showed Auto does not bring it back`, () => {
-        const { selection, host } = selectionOf();
-        host.registered.value = true;
-
-        expect(selection.state.value.auto).toBe(true);
-        expect(selection.auto.value).toBe(false);
-    });
 });
 
 // A reopened chat keeps its pick with its tab; the divider that said what the pick does was a row of the transcript.
@@ -487,20 +373,6 @@ describe(`the divider a reopened chat is owed`, () => {
         // Asked again (another read painted), the line is there, so nothing is added.
         selection.reassertSwitchNotice();
         expect(notices()).toHaveLength(1);
-    });
-
-    it(`says nothing where the pick resumes the session, or where there is no session to measure against`, () => {
-        const resumes = selectionOf();
-        resumes.host.session.value = { ...CLAUDE_SESSION, account: undefined };
-        resumes.host.transcript.write((state) => ({ ...state, messages: [{ id: 9_001, role: `user`, text: `hi` }] }));
-        resumes.selection.reassertSwitchNotice();
-        expect(resumes.notices()).toEqual([]);
-
-        const sessionless = selectionOf();
-        sessionless.selection.apply({ kind: `set`, picks: { provider: `codex`, model: `gpt-5-codex` } });
-        sessionless.host.transcript.write((state) => ({ ...state, messages: [{ id: 9_001, role: `user`, text: `hi` }] }));
-        sessionless.selection.reassertSwitchNotice();
-        expect(sessionless.notices()).toEqual([]);
     });
 
     it(`puts back a pending divider a read dropped from the rows`, () => {

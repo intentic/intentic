@@ -660,18 +660,7 @@
     },
     "_site/site/src/lib/visit.ts": "standing when the check arrived (2026-10-16)",
     "_tools/checks/lib/allow.mjs": "standing when the check arrived (2026-10-16)",
-    "_tools/checks/lib/ignored-imports.mjs": "standing when the check arrived (2026-10-16)",
-    "_tools/checks/lib/layers.mjs": "standing when the check arrived (2026-10-16)",
-    "_tools/checks/lib/lockfile.mjs": "standing when the check arrived (2026-10-16)",
-    "_tools/checks/lib/repo.mjs": "standing when the check arrived (2026-10-16)",
-    "_tools/checks/lib/visible-text.mjs": {
-        "count": 3,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_tools/checks/lib/workflows.mjs": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
+    "_tools/checks/lib/workflows.mjs": "standing when the check arrived (2026-10-16)",
     "_tools/constants/src/heavy/heavy-turn.cjs": {
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"

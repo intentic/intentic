@@ -26,7 +26,7 @@ export const keyOf = (id: string): string => id.replace(/[-.]([a-z])/gu, (_, let
 // The protection a preset item changes. The page used to list the preset as a second list below the protections, so
 // the same switch was read twice in two vocabularies; filed under its protection, a recommendation is read once, where
 // what it protects is explained. Exhaustive over the contract's groups, so a new group fails this file's typecheck.
-export const measureOfItem = (item: PresetItem): MeasureId => {
+const measureOfItem = (item: PresetItem): MeasureId => {
     switch (item.group) {
         case `privacy`: {
             return item.id === `privacy.images` ? `privacy-images` : item.id === `privacy.names` ? `privacy-names` : `privacy-shield`;
@@ -258,7 +258,7 @@ const AUDIT_KEEPING = page.sandboxSettings(`retention`, { hash: `setting-retenti
 // its period always was, and whether reads are recorded and where a copy goes were the audit log's own "How it is kept"
 // until 2026-10-17. Running the agent without administrator rights has no control in the
 // editor (only its route, Full access's), so it has no link: it went to Agent, which says nothing about it.
-export const MEASURE_LINKS = new Map<MeasureId, PageLink>([
+const MEASURE_LINKS = new Map<MeasureId, PageLink>([
     [`privacy-shield`, SHIELD],
     [`privacy-images`, SHIELD_TOLD],
     [`privacy-names`, SHIELD_TOLD],
@@ -352,3 +352,9 @@ export const questionText = (question: string): string => t(`sandbox.dataProtect
 
 // The two languages the documents are written in; the UI's own language picks the first, any other gets English.
 export const documentLanguageFor = (locale: string): `pl` | `en` => (locale === `pl` ? `pl` : `en`);
+
+/** What a protection is called, what it does and where it stands, and why a change to it cannot be made. */
+export const measureName = (measure: Measure): string => t(`sandbox.dataProtection.measure.${keyOf(measure.id)}.name`);
+export const measureWhat = (measure: Measure): string => t(`sandbox.dataProtection.measure.${keyOf(measure.id)}.what`);
+export const measureStatus = (measure: Measure): string => t(`sandbox.dataProtection.status.${measure.status}`);
+export const unavailableWhy = (item: PresetItem): string => t(`sandbox.dataProtection.unavailable.${keyOf(item.id)}`);

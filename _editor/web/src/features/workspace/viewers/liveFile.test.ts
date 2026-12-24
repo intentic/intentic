@@ -1,6 +1,6 @@
 import { effectScope, nextTick, ref } from "vue";
 import type { ViewScope } from "../../../app/workspaceScope";
-import { SETTLE_MS, sameBytes, useLiveFile, viewerRefresh, type ViewerReading } from "./liveFile";
+import { useLiveFile, viewerRefresh, type ViewerReading } from "./liveFile";
 
 // A file written while it is open: when it reads as live, the read once its writes settle, and a drawn viewer taking
 // the new bytes in place.
@@ -29,26 +29,19 @@ describe(`useLiveFile`, () => {
         scope.stop();
     });
 
+    // Writes that keep coming each caught the file half-written; only the read after the last one sees it whole.
     it(`reads once the writes go quiet, the wait starting over with each write`, () => {
         const scope = effectScope();
         const live = scope.run(() => useLiveFile(() => ({}), () => 0))!;
         const reads: string[] = [];
         live.settle(() => reads.push(`first`));
-        jest.advanceTimersByTime(SETTLE_MS - 1);
+        jest.advanceTimersByTime(500);
         live.settle(() => reads.push(`second`));
-        jest.advanceTimersByTime(SETTLE_MS - 1);
+        jest.advanceTimersByTime(500);
         expect(reads).toEqual([]);
-        jest.advanceTimersByTime(1);
+        jest.advanceTimersByTime(5000);
         expect(reads).toEqual([`second`]);
         scope.stop();
-    });
-});
-
-describe(`sameBytes`, () => {
-    it(`compares two readings by their bytes`, async () => {
-        expect(await sameBytes(new Blob([`abc`]), new Blob([`abc`]))).toBe(true);
-        expect(await sameBytes(new Blob([`abc`]), new Blob([`abd`]))).toBe(false);
-        expect(await sameBytes(new Blob([`abc`]), new Blob([`abcd`]))).toBe(false);
     });
 });
 

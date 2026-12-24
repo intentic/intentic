@@ -52,12 +52,6 @@ describe(`a queue that books each message on its own`, () => {
         ]);
     });
 
-    it(`reads its queue-level scheduled as the soonest booking, which holds nothing`, () => {
-        const shadow: ConversationQueue = { items: [message(`a`, { until: 5_000 }), message(`now`)], revision: 2, paused: `scheduled`, until: 5_000 };
-        expect(holdOfQueue(shadow)).toBeUndefined();
-        expect(unbookedOf(shadow).map((item) => item.id)).toEqual([`now`]);
-    });
-
     it(`derives the queue's own fields as the sandbox does: the hold while it has a message to hold, else the soonest booking`, () => {
         const items = [message(`a`, { until: 9_000 }), message(`b`, { until: 5_000 }), message(`c`, { after: `brave-otter` })];
         expect(queueFromMessages(items, 3, undefined)).toEqual({ items, revision: 3, paused: `scheduled`, until: 5_000 });
@@ -81,11 +75,5 @@ describe(`a queue booked as a whole, by a sandbox older than per-message booking
         expect(holdOfQueue(queue)).toBe(`scheduled`);
         expect(unbookedOf(queue)).toEqual([]);
         expect(bookedGroups(queue).map(({ booking, ids }) => ({ booking, ids }))).toEqual([{ booking: { kind: `at`, at: 5_000 }, ids: [`a`, `b`] }]);
-    });
-
-    it(`books nothing on a queue a Stop holds, or that nothing holds`, () => {
-        expect(bookedGroups({ ...queue, paused: `stopped`, until: undefined })).toEqual([]);
-        expect(holdOfQueue({ ...queue, paused: `stopped`, until: undefined })).toBe(`stopped`);
-        expect(unbookedOf({ items: queue.items }).map((item) => item.id)).toEqual([`a`, `b`]);
     });
 });

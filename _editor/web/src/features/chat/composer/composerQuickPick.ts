@@ -364,9 +364,3 @@ export const quickRowGroups = (
         trail: rows.filter((entry) => entry.level < MEANT).map((entry) => entry.row),
     };
 };
-
-// The same rows as one list, the weak matches last: what the picker shows when no files sit between them.
-export const quickRows = (sources: QuickPickSources, token: { readonly kind: QuickKind | undefined; readonly query: string }): readonly QuickRow[] => {
-    const { lead, trail } = quickRowGroups(sources, token);
-    return [...lead, ...trail];
-};

@@ -1,14 +1,11 @@
-import { type Role, type TurnBriefingNoteId, TURN_BRIEFING_FIXTURES, TURN_BRIEFING_NOTES } from "@intentic/sandbox-contract/schemas/roles";
+import type { Role, TurnBriefingNoteId } from "@intentic/sandbox-contract/schemas/roles";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
-import { ROLE_NOTE_TITLE, UNATTENDED_ACCOUNTS_TITLE } from "../../roles/roles.js";
-import { GATED_CREDENTIALS_TITLE } from "../../secrets/credential-gating.js";
 import { SKILL_CATALOG_NOTE_TITLE } from "../../store/loaded-skills.js";
 import { REPO_SYNC_NOTE_TITLE } from "../../workspace/layout/sync-repos.js";
 import { SETUP_NOTICE_TITLE, STALE_NOTICE_TITLE } from "../../workspace/layout/workspace-setup.js";
 import { HANDOFF_STATE_NOTE_TITLE } from "./handoff-state.js";
-import { LITERAL_SLASH_NOTE, WORKTREE_NOTE_TITLE } from "./turn-preamble.js";
 import { WORKSPACE_MAP_NOTE_TITLE } from "@intentic/agent-context/workspace-map";
-import { SPAWN_NOTE_TITLE, LANDING_CHECKS_NOTE_TITLE, MEMORY_NOTE_TITLE, CONTEXT_NOTE_TITLE, SPEAKER_NOTE_TITLE } from "../../sessions/vocabulary/prompt-envelope.js";
+import { CONTEXT_NOTE_TITLE, LANDING_CHECKS_NOTE_TITLE, SPAWN_NOTE_TITLE } from "../../sessions/vocabulary/prompt-envelope.js";
 
 // Which of the sandbox's own preamble notes a card still wants. The card names ids; the notes themselves are titled
 // prose written at a dozen sites, so this is the one place the two meet.
@@ -54,23 +51,3 @@ export const briefingOf = (card: Role | undefined, without: readonly TurnBriefin
         keep: (notes) => notes.filter((note) => !droppedTitles.has(note.title)),
     };
 };
-
-// The notes no card may drop, by the title constants at each one's own definition. Listed for the same reason as the
-// map above: the editor tells the owner these are always sent, and a reworded note would make that list wrong in a
-// way nothing else would catch.
-const FIXTURE_TITLES: ReadonlySet<string> = new Set([
-    WORKTREE_NOTE_TITLE,
-    ROLE_NOTE_TITLE,
-    MEMORY_NOTE_TITLE,
-    SPEAKER_NOTE_TITLE,
-    GATED_CREDENTIALS_TITLE,
-    UNATTENDED_ACCOUNTS_TITLE,
-    LITERAL_SLASH_NOTE.title,
-]);
-
-// Every label the card editor shows, droppable or not, is the title the transcript shows for that note. Exported for
-// the test that holds it; nothing at runtime needs it.
-export const briefingLabelMismatches = (): string[] => [
-    ...TURN_BRIEFING_NOTES.filter((note) => !BRIEFING_NOTE_TITLES[note.id].includes(note.label)).map((note) => note.id),
-    ...TURN_BRIEFING_FIXTURES.filter((fixture) => !FIXTURE_TITLES.has(fixture.label)).map((fixture) => fixture.label),
-];

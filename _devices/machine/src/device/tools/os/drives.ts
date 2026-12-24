@@ -20,8 +20,7 @@ import { deviceTool } from "../../device-tool.js";
 import { assertScope } from "../../policy.js";
 import type { IcRun } from "../ic-run.js";
 import { holdIcFlow } from "../sandboxes.js";
-import { answerOf, OS_DEPS, type OsDeps, said } from "./os.js";
-import { answerJson, icOs, MANAGING, readOs, type Refusal, SEEING, sentenceOf } from "./verb.js";
+import { answerJson, answerOf, icOs, MANAGING, OS_DEPS, type OsDeps, readOs, type Refusal, said, SEEING, sentenceOf } from "./verb.js";
 
 // THE DRIVES A PERSON PLUGS INTO THIS MACHINE, on Intentic OS: the USB sticks and disks and memory cards `ic os drives`
 // lists, what is on one folder by folder, a copy of all of it or of one folder or file into a sandbox, and Eject. Part of
@@ -40,7 +39,7 @@ const noRoom = (device: string, sandbox: string): Refusal => ({
         `There is not enough room in the sandbox "${sandbox}" for what is on ${device}, so nothing was copied. ${sentenceOf(output)}`.trim(),
 });
 
-export const drivesList = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
+const drivesList = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
     answerJson(
         await readOs(
             scopes,
@@ -51,7 +50,7 @@ export const drivesList = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): 
     );
 
 // One folder of a drive, its top unless `path` names one inside it. ic opens the drive read-only the first time.
-export const driveFiles = async (device: string, path: string | undefined, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
+const driveFiles = async (device: string, path: string | undefined, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
     answerJson(
         await readOs(
             scopes,
@@ -61,7 +60,7 @@ export const driveFiles = async (device: string, path: string | undefined, scope
         ),
     );
 
-export interface DriveImportAsk {
+interface DriveImportAsk {
     readonly device: string;
     readonly sandbox: string;
     // A folder inside the sandbox's /work; ic's own `/work/Imports/<label>-<date>` when unset.
@@ -92,7 +91,7 @@ export const driveImport = async ({ device, sandbox, path, from }: DriveImportAs
     return `Copied ${plural(copied.files, "file")} (${sizeLabel(copied.bytes)}) from ${copied.device} into the sandbox "${copied.sandbox}", at ${copied.path}.\n\nThe drive is still plugged in: os_drive_eject before it is pulled out.`;
 };
 
-export const driveEject = async (device: string, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
+const driveEject = async (device: string, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
     assertScope(scopes, "sandboxes");
     const run = await icOs(deps, {
         args: icOsDriveEjectArgs(device),

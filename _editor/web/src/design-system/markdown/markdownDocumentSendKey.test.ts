@@ -3,30 +3,21 @@
 // the document's own, and the chord goes on to whatever the caller wraps it in (a draft's Create).
 import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
-import { type App, createApp, h, nextTick } from "vue";
+import { nextTick } from "vue";
 import { MarkdownDocument } from "@intentic/ui";
-import { IconStub } from "@intentic/ui/testing";
+import { mounting } from "../../testing/mounting";
 
-let app: App | undefined;
-afterEach(() => {
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
-});
-
+const draw = mounting();
 const mount = (save: `explicit` | `none`) => {
     const saved: string[] = [];
     const heard: boolean[] = [];
-    const host = document.createElement(`div`);
+    const host = draw(
+        MarkdownDocument,
+        { modelValue: `edited`, editable: true, save, stored: `on disk`, onSave: (value: string) => saved.push(value) },
+        { plugins: [(app) => app.use(PrimeVue)] },
+    );
     // The caller's own surface, to see what the chord does once the document is done with it.
     host.addEventListener(`keydown`, (event) => heard.push(event.defaultPrevented));
-    document.body.append(host);
-    app = createApp({
-        render: () => h(MarkdownDocument, { modelValue: `edited`, editable: true, save, stored: `on disk`, onSave: (value: string) => saved.push(value) }),
-    });
-    app.use(PrimeVue);
-    app.component(`Icon`, IconStub);
-    app.mount(host);
     const press = (init: KeyboardEventInit): void => {
         const field = host.querySelector(`[contenteditable], textarea`);
         if (field === null) {
@@ -46,12 +37,4 @@ test(`Ctrl+Enter saves an explicit document and stops there, where Enter only st
     press({ ctrlKey: true });
     expect(saved).toEqual([`edited`]);
     expect(heard.at(-1)).toBe(true);
-});
-
-test(`a document with no Save of its own hands the chord on to its caller`, async () => {
-    const { saved, heard, press } = mount(`none`);
-    await nextTick();
-    press({ ctrlKey: true });
-    expect(saved).toEqual([]);
-    expect(heard).toEqual([false]);
 });

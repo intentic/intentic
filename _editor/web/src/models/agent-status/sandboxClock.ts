@@ -14,7 +14,7 @@ import { sandboxRef, sandboxValue } from "@intentic/extension-api";
 export const SAMPLE_TTL_MS = 10 * 60 * 1_000;
 // Offsets under this are delivery delay, not a wrong clock, and are left alone: correcting by them would only make a
 // fresh turn's first second jitter.
-export const SKEW_FLOOR_MS = 2_000;
+const SKEW_FLOOR_MS = 2_000;
 // Readings kept at most; the minimum of a few dozen is as good as the minimum of hundreds.
 const MAX_SAMPLES = 64;
 
@@ -30,10 +30,7 @@ const samples = sandboxValue<Sample[]>(() => []);
 export const clockOffset = sandboxRef(() => 0);
 
 // The best reading among `offsets`: the smallest, since every delay only ever adds to it; zero under the floor.
-export const offsetOf = (offsets: readonly number[]): number => {
-    if (offsets.length === 0) {
-        return 0;
-    }
+const offsetOf = (offsets: readonly number[]): number => {
     const least = Math.min(...offsets);
     return Math.abs(least) < SKEW_FLOOR_MS ? 0 : least;
 };

@@ -185,43 +185,39 @@ it(`picks up an upload a previous drawing of the card started, and drafts it onc
     ]);
 });
 
+it(`answers a multi-select with every pick, Other's own words among them, and waits for those words`, async () => {
+    const card = mount({ ...CARD, question: { ...CARD.question!, questions: [{ ...CARD.question!.questions[0]!, multiSelect: true }] } });
+    await press(card, `MIT`);
+    await press(card, `Apache-2.0`);
+    await press(card, `Other`);
+    await press(card, `Submit`);
+    expect(sent).toEqual([]);
+
+    const words = card.querySelector(`textarea`)!;
+    words.value = `BSD for the docs`;
+    words.dispatchEvent(new Event(`input`));
+    await press(card, `MIT`);
+    await press(card, `Submit`);
+    expect(sent).toEqual([{ kind: `question`, answers: { "Which licence?": [`Apache-2.0`, `BSD for the docs`] } }]);
+});
+
 // Answered for a reader who was away (agent/away): the card says the sandbox chose, and a question saved for them draws no
 // pick, since the words the agent was handed are no answer of the reader's.
-const awayCard = (outcome: `picked` | `saved`, answer: string, why: object = { until: `00:00`, away: true, minutes: 30 }): ChatMessage => ({
-    ...CARD,
-    question: { ...CARD.question!, status: `answered`, answers: { "Which licence?": [answer] }, night: { outcome, until: `07:00`, ...why } },
-});
-
-it(`a pick made in the night hours of a card from before says so, beside the pick it made`, () => {
-    const card = mount(awayCard(`picked`, `MIT`, {}));
-
-    expect(card.textContent).toContain(`Picked for you`);
-    expect(card.querySelector(`.ui-row-select-on`)?.textContent).toContain(`MIT`);
-    expect(card.textContent).toContain(`Your night hours were on (until 07:00)`);
-});
-
-it(`a pick made because nobody had been at the editor says so, and names no hour`, () => {
-    const card = mount(awayCard(`picked`, `MIT`));
-
-    expect(card.textContent).toContain(`Picked for you`);
-    expect(card.textContent).toContain(`Nobody had been at the editor for 30 minutes`);
+it.each<[string, `picked` | `saved`, object, string]>([
+    [`in the night hours of a card from before`, `picked`, {}, `Your night hours were on (until 07:00)`],
+    [`because nobody had been at the editor`, `picked`, { until: `00:00`, away: true, minutes: 30 }, `Nobody had been at the editor for 30 minutes`],
+    [`after the reader said they were leaving`, `picked`, { until: `00:00`, away: true, left: true }, `You said you were leaving`],
+    [`not at all, but saved for the reader`, `saved`, { until: `00:00`, away: true, minutes: 30 }, `ends with this question`],
+])(`says who answered: %s`, (_name, outcome, why, said) => {
+    const answer = outcome === `picked` ? `MIT` : `Nobody answered: the owner is away…`;
+    const card = mount({
+        ...CARD,
+        question: { ...CARD.question!, status: `answered`, answers: { "Which licence?": [answer] }, night: { outcome, until: `07:00`, ...why } },
+    });
+    expect(card.textContent).toContain(said);
     expect(card.textContent).not.toContain(`00:00`);
-});
-
-it(`a pick made after the reader said they were leaving says that`, () => {
-    const card = mount(awayCard(`picked`, `MIT`, { until: `00:00`, away: true, left: true }));
-
-    expect(card.textContent).toContain(`Picked for you`);
-    expect(card.textContent).toContain(`You said you were leaving`);
-});
-
-it(`a question saved for the reader draws no pick, and says the agent went on without one`, () => {
-    const card = mount(awayCard(`saved`, `Nobody answered: the owner is away (nobody has been at the editor for 30 minutes)…`));
-
-    expect(card.textContent).toContain(`Saved for you`);
-    expect(card.querySelector(`.ui-row-select-on`)).toBeNull();
     expect(card.textContent).not.toContain(`Nobody answered`);
-    expect(card.textContent).toContain(`ends with this question`);
+    expect([...card.querySelectorAll(`.ui-row-select-on`)].map((row) => row.textContent?.trim())).toEqual(outcome === `picked` ? [`Chosen:MIT`] : []);
 });
 
 const redraw = async (): Promise<void> => {

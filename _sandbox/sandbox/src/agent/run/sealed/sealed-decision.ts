@@ -10,7 +10,7 @@ import { assertAgentExecutionContext, type AgentExecutionContext } from "../../.
 // no agent loop can run on, since it writes nothing. The daemon asks its server itself, so no runtime is planned and no
 // gateway stands in front; the shield reads the whole question here instead, as it reads a sealed prompt.
 
-export interface SealedDecisionAsk {
+interface SealedDecisionAsk {
     // The daemon-issued execution context the job runs under: the authority to ask anything at all.
     readonly execution: AgentExecutionContext;
     readonly provider: AgentProvider;
@@ -23,7 +23,7 @@ export interface SealedDecisionAsk {
     readonly signal: AbortSignal;
 }
 
-export type SealedDecisionDeps = Pick<Services, "capabilities" | "logger" | "privacyShield" | "wakeLocalModel">;
+type SealedDecisionDeps = Pick<Services, "capabilities" | "logger" | "privacyShield" | "wakeLocalModel">;
 
 // The questions as the provider may read them, and the answers read back against the job's own. Read back by place, never
 // by restoring words: an option's name is what the job switches on, and the shield may have masked one (a role called

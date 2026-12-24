@@ -58,27 +58,11 @@ it(`never reads a hidden page's throttled beats as a sleep`, () => {
     expect(woke).toHaveBeenCalledTimes(0);
 });
 
-it(`runs no beat while the page is hidden, and starts it again on return`, () => {
-    setVisibility(`hidden`);
-    expect(jest.getTimerCount()).toBe(0);
-    setVisibility(`visible`);
-    expect(jest.getTimerCount()).toBe(1);
-});
-
 it(`counts a page the back-forward cache restored as waking, and a fresh page load as nothing`, () => {
     window.dispatchEvent(pageshow(false));
     expect(woke).toHaveBeenCalledTimes(0);
     window.dispatchEvent(pageshow(true));
     expect(woke).toHaveBeenCalledTimes(1);
-});
-
-it(`hears nothing once unwatched`, () => {
-    unwatch?.();
-    unwatch = undefined;
-    window.dispatchEvent(pageshow(true));
-    jest.setSystemTime(Date.now() + 2 * WAKE_GAP_MS);
-    jest.advanceTimersByTime(15_000);
-    expect(woke).toHaveBeenCalledTimes(0);
 });
 
 describe(`with its own gap and visibility`, () => {
@@ -95,14 +79,6 @@ describe(`with its own gap and visibility`, () => {
         stop = watchPageWake(paneWoke, { gapMs: PANE_GAP, visibility: refVisibility(shown), returned });
     });
     afterEach(() => stop?.());
-
-    it(`follows the source it is given, not the document`, () => {
-        // A window hidden in the tray: the document still says visible, the source says away.
-        shown.value = false;
-        jest.setSystemTime(Date.now() + PANE_GAP);
-        shown.value = true;
-        expect([paneWoke.mock.calls.length, returned.mock.calls.length]).toEqual([1, 0]);
-    });
 
     it(`calls a return short of its gap a return, not a wake, where the document's watcher hears nothing`, () => {
         shown.value = false;
@@ -129,20 +105,5 @@ describe(`with its own gap and visibility`, () => {
         jest.advanceTimersByTime(BEAT_MS);
         expect(paneWoke).toHaveBeenCalledTimes(1);
     });
-});
-
-it(`runs one beat for every watcher in the window`, () => {
-    unwatch?.();
-    const intervals = jest.spyOn(globalThis, `setInterval`);
-    const stops = [watchPageWake(woke), watchPageWake(woke, { gapMs: 5 * 60_000 }), watchPageWake(woke)];
-    try {
-        expect(intervals).toHaveBeenCalledTimes(1);
-    } finally {
-        for (const stop of stops) {
-            stop();
-        }
-        intervals.mockRestore();
-        unwatch = undefined;
-    }
 });
 

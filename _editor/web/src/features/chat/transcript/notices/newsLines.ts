@@ -89,7 +89,7 @@ export type NameOf = (id: string) => string;
 const blockerLine = (blocker: ChildBlocker, nameOf: NameOf): string => t(`chat.noticeNews.blocker.${blocker.stands}`, { name: nameOf(blocker.child) });
 
 /** One piece of news as one sentence: what became of the subagent, and why where the news says. */
-export const newsSentence = (news: TranscriptChildNews, nameOf: NameOf = (id) => id): string => {
+const newsSentence = (news: TranscriptChildNews, nameOf: NameOf = (id) => id): string => {
     const label = capital(newsLabel(news));
     if (news.kind === `waiting` && news.blockers !== undefined) {
         return `${label}: ${news.blockers.map((blocker) => blockerLine(blocker, nameOf)).join(`; `)}`;

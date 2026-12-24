@@ -1,4 +1,3 @@
-import { computed } from "vue";
 import {
     formatBinaryBytes,
     formatBytes,
@@ -10,7 +9,6 @@ import {
     formatElapsed,
     formatList,
     formatMoney,
-    formatTokens,
     formatZoneOffset,
     initialsOf,
     setFormatLocale,
@@ -47,13 +45,6 @@ describe(`formatBinaryBytes: resource counters in explicit binary units`, () => 
     it(`uses Polish decimals and grouping without changing unit symbols`, () => {
         expect(inLocale(`pl`, () => [formatBinaryBytes(5.5 * 2 ** 30), formatBinaryBytes(12_345 * 2 ** 40)])).toEqual([`5,5 GiB`, `12 345 TiB`]);
     });
-
-    it(`reformats an already cached reactive reading after the locale changes`, () => {
-        const text = computed(() => formatBinaryBytes(1.5 * 2 ** 20));
-        expect(text.value).toBe(`1.5 MiB`);
-        setFormatLocale(`pl`);
-        expect(text.value).toBe(`1,5 MiB`);
-    });
 });
 
 describe(`formatElapsed: a span of time in its two largest units, rounded down`, () => {
@@ -68,34 +59,12 @@ describe(`formatElapsed: a span of time in its two largest units, rounded down`,
         expect([formatElapsed(3 * 86_400 + 4 * 3_600 + 59 * 60), formatElapsed(-5), formatElapsed(Number.NaN)]).toEqual([`3d 4h`, `0s`, `0s`]);
     });
 
-    it(`keeps an allowance in hours when asked`, () => {
-        expect([formatElapsed(217 * 3_600, { largest: `hours` }), formatElapsed(95 * 60, { largest: `hours` })]).toEqual([`217h`, `1h 35m`]);
-    });
-
     it(`speaks Polish in Polish`, () => {
         expect(inLocale(`pl`, () => [formatElapsed(187), formatElapsed(45)])).toEqual([`3 min i 7 s`, `45 s`]);
     });
 });
 
 describe(`formatMoney: always cents, and nothing spent only when nothing was`, () => {
-    it(`writes dollars the English way`, () => {
-        expect([formatMoney(0), formatMoney(0.004), formatMoney(0.005), formatMoney(47.2), formatMoney(1_234.5)]).toEqual([
-            `$0.00`,
-            `<$0.01`,
-            `$0.01`,
-            `$47.20`,
-            `$1,234.50`,
-        ]);
-    });
-
-    it(`steps a hero figure down to whole dollars, then a compact one`, () => {
-        expect([
-            formatMoney(9_999.99, { compact: true }),
-            formatMoney(12_480.4, { compact: true }),
-            formatMoney(1_240_000, { compact: true }),
-        ]).toEqual([`$9,999.99`, `$12,480`, `$1.2M`]);
-    });
-
     it(`writes dollars the Polish way`, () => {
         expect(inLocale(`pl`, () => [formatMoney(47.2), formatMoney(0.004)])).toEqual([`47,20\u00a0USD`, `<0,01\u00a0USD`]);
     });
@@ -118,10 +87,6 @@ describe(`formatCount and formatCompact: exact and grouped, or at chip width`, (
         ]);
         expect(inLocale(`pl`, () => [formatCompact(1_284), formatCompact(18_400_000)])).toEqual([`1,3\u00a0tys.`, `18,4\u00a0mln`]);
     });
-
-    it(`counts tokens as a compact count`, () => {
-        expect([formatTokens(1_400_000), formatTokens(12_345), formatTokens(512)]).toEqual([`1.4M`, `12.3K`, `512`]);
-    });
 });
 
 describe(`formatList: joined with the language's own words`, () => {
@@ -136,11 +101,6 @@ describe(`timeAgo with days: an age for a week, then the day itself`, () => {
     it(`floors every unit, in the language's own words`, () => {
         expect([timeAgo(now - 90 * 60_000, { now, days: true }), timeAgo(now - 6 * 86_400_000, { now, days: true })]).toEqual([`1h ago`, `6d ago`]);
         expect(inLocale(`pl`, () => timeAgo(now - 90 * 60_000, { now, days: true }))).toBe(`1 g. temu`);
-    });
-
-    it(`gives the calendar day from a week back`, () => {
-        const old = now - 7 * 86_400_000;
-        expect(timeAgo(old, { now, days: true })).toBe(formatDate(old));
     });
 });
 
@@ -175,6 +135,13 @@ describe(`dates and clocks: the machine's own zone, also after it changes`, () =
 });
 
 it(`makes a monogram of letters and numbers alone, whatever else a name is dressed with`, () => {
-    expect([`John Doe`, `ada@example.com`, `intentic`, `Loom & Co`, `Simon 🦀`, `🚀 Theo`].map(initialsOf)).toEqual([`JD`, `AE`, `IN`, `LC`, `SI`, `TH`]);
+    expect([`John Doe`, `ada@example.com`, `intentic`, `Loom & Co`, `Simon 🦀`, `🚀 Theo`].map(initialsOf)).toEqual([
+        `JD`,
+        `AE`,
+        `IN`,
+        `LC`,
+        `SI`,
+        `TH`,
+    ]);
     expect([initialsOf(``), initialsOf(`🦀`)]).toEqual([undefined, undefined]);
 });

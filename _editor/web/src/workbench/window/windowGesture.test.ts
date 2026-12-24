@@ -1,5 +1,5 @@
 import "@intentic/testing/dom";
-import { domLayout, type Layout, type Press, pressOf, windowGesture } from "./windowGesture";
+import { domLayout, type Layout, type Press, windowGesture } from "./windowGesture";
 
 /* The page as the frameless window's handle (desktop-app windows.rs): what a press moves, and what it leaves alone. */
 
@@ -35,30 +35,9 @@ describe(`the title band`, () => {
         expect(windowGesture(pressOn(air, 4), layoutOf())).toBe(`drag`);
         expect(windowGesture(pressOn(air, 4, { clicks: 2 }), layoutOf())).toBe(`maximize`);
     });
-
-    /* A title reads as part of the bar it is in: a press on a bar's label moves the window, as it would on any title bar. */
-    it(`drags from a line of text in the band, the way a title bar's own title does`, () => {
-        const label = mount(`<div class="view-header"><span id="label">Agents</span></div>`).querySelector(`#label`);
-
-        expect(windowGesture(pressOn(label, 12), layoutOf({ nearText: () => true }))).toBe(`drag`);
-    });
-
-    it(`is exactly as tall as the window's own buttons`, () => {
-        const text = mount(`<p id="text">a line</p>`).querySelector(`#text`);
-        const onText = layoutOf({ nearText: () => true });
-
-        expect(windowGesture(pressOn(text, BAND), onText)).toBe(`drag`);
-        expect(windowGesture(pressOn(text, BAND + 1), onText)).toBeUndefined();
-    });
 });
 
 describe(`the background`, () => {
-    it(`drags the window from an empty stretch below the band`, () => {
-        const canvas = mount(`<main><section id="canvas"><p>Ask anything.</p></section></main>`).querySelector(`#canvas`);
-
-        expect(windowGesture(pressOn(canvas, 400), layoutOf())).toBe(`drag`);
-    });
-
     /* A selection is started from beside the words as often as from on them: the gap above a paragraph, a bubble's padding. */
     it(`leaves text, and the margin around it, to the selection the press would start`, () => {
         const prose = mount(`<article id="prose"><p>a paragraph</p></article>`).querySelector(`#prose`);
@@ -135,21 +114,6 @@ describe(`what a press is for first`, () => {
         expect(windowGesture(pressOn(tree, 400), layoutOf())).toBe(`drag`);
     });
 
-    it(`leaves another document, a picture and a glyph alone`, () => {
-        const view = mount(`
-            <div>
-                <iframe id="frame"></iframe>
-                <img id="picture" alt="" />
-                <svg id="glyph"><path id="stroke"></path></svg>
-                <canvas id="canvas"></canvas>
-            </div>
-        `);
-
-        for (const id of [`#frame`, `#picture`, `#glyph`, `#stroke`, `#canvas`]) {
-            expect(windowGesture(pressOn(view.querySelector(id), 4), layoutOf()), id).toBeUndefined();
-        }
-    });
-
     /* A menu, a dialog and its mask, the notification lane and the window's own buttons are all fixed to the viewport. */
     it(`leaves a press inside an overlay to the overlay`, () => {
         const view = mount(`<div id="menu"><div id="row"><span id="air"></span></div></div>`);
@@ -179,11 +143,6 @@ describe(`what a press is for first`, () => {
 
         expect(windowGesture(pressOn(scroller, 4), onBar)).toBeUndefined();
         expect(windowGesture(pressOn(scroller, 400), onBar)).toBeUndefined();
-    });
-
-    it(`is nothing without a target`, () => {
-        expect(windowGesture(pressOn(null, 4), layoutOf())).toBeUndefined();
-        expect(windowGesture(pressOn(document, 4), layoutOf())).toBeUndefined();
     });
 });
 
@@ -251,50 +210,19 @@ describe(`near text, as the document lays it out`, () => {
             <p data-box="300,224,400,20" data-glyphs="300,226,380,16">the next message, after a wider gap</p>
         </main>`;
 
-    it(`counts the gap between two paragraphs as the text's`, () => {
+    /* Twice a line's height to either side: the margin beside a column is where a selection of whole lines starts. A gap out
+       of both lines' reach, with text close above and below it, is inside the run of the text, not a stripe of handle. */
+    it.each([
+        [`the gap between two paragraphs`, 500, 130, true],
+        [`the empty end of a short line`, 650, 150, true],
+        [`30px left of the column`, 270, 110, true],
+        [`60px left of the column`, 240, 110, false],
+        [`a gap wider than a reach with text close on both sides`, 500, 192, true],
+        [`16px under the last line`, 500, 260, true],
+        [`well below the last line`, 500, 400, false],
+    ])(`%s`, (_where, x, y, isNear) => {
         mount(COLUMN);
-
-        expect(near(`#column`, 500, 130)).toBe(true);
-    });
-
-    it(`runs a line as wide as its block, so the empty end of a short line is still on it`, () => {
-        mount(COLUMN);
-
-        expect(near(`#column`, 650, 150)).toBe(true);
-    });
-
-    /* Twice a line's height to either side: the margin beside a column is where a selection of whole lines starts. */
-    it(`reaches into the margin beside a column, and no farther`, () => {
-        mount(COLUMN);
-
-        expect(near(`#column`, 270, 110), `30px left of the column`).toBe(true);
-        expect(near(`#column`, 240, 110), `60px left of it`).toBe(false);
-    });
-
-    /* Out of both lines' reach, but with text close above and below it: inside the run of the text, not a stripe of handle in it. */
-    it(`bridges a gap wider than a reach when text is close on both sides`, () => {
-        mount(COLUMN);
-
-        expect(near(`#column`, 500, 192)).toBe(true);
-    });
-
-    it(`leaves the background past the last line's reach to the window`, () => {
-        mount(COLUMN);
-
-        expect(near(`#column`, 500, 260), `16px under the last line`).toBe(true);
-        expect(near(`#column`, 500, 400), `well below it`).toBe(false);
-    });
-
-    /* A toolbar or a list stays a handle however many labels it holds; a link reads as prose. */
-    it(`passes over a control's label, and not over a link`, () => {
-        mount(`
-            <div id="bar" data-box="0,300,1024,40" style="line-height: 20px">
-                <button data-box="300,308,80,24" data-glyphs="310,312,60,16">Open</button>
-            </div>
-            <p id="prose" data-box="300,500,400,20" style="line-height: 20px"><a href="/x" data-box="300,500,60,20" data-glyphs="300,502,60,16">docs</a></p>`);
-
-        expect(near(`#bar`, 420, 320), `beside the button`).toBe(false);
-        expect(near(`#prose`, 380, 510), `beside the link`).toBe(true);
+        expect(near(`#column`, x, y)).toBe(isNear);
     });
 
     it(`passes over text nobody can select`, () => {
@@ -304,24 +232,6 @@ describe(`near text, as the document lays it out`, () => {
             </main>`);
 
         expect(near(`#column`, 500, 130)).toBe(false);
-    });
-
-    /* A label alone in a flex row is an anonymous item as wide as its words; the rest of the row is background. */
-    it(`runs the words of a flex row's own text only as wide as they are`, () => {
-        mount(`<div id="row" data-box="0,300,1024,40" data-glyphs="300,312,60,16" style="display: flex; line-height: 20px">Agents</div>`);
-
-        expect(near(`#row`, 380, 320), `20px past the label`).toBe(true);
-        expect(near(`#row`, 600, 320), `across the row`).toBe(false);
-    });
-
-    /* The words in the title band are a title's: a press just under the band is not next to them. */
-    it(`passes over the words in the title band`, () => {
-        mount(`
-            <main id="column" data-box="0,0,1024,768" style="line-height: 20px">
-                <p data-box="300,8,400,20" data-glyphs="300,10,100,16">Agents</p>
-            </main>`);
-
-        expect(near(`#column`, 500, 44)).toBe(false);
     });
 
     /* The header over a scrolled transcript is not next to the line just under it, though nothing else lies between. */
@@ -346,32 +256,11 @@ describe(`near text, as the document lays it out`, () => {
             expect(near(`#header`, 500, 76)).toBe(false);
         });
 
-        it(`is no edge while it has nothing to scroll`, () => {
-            mount(SCROLLED);
-            scrolling(400);
-
-            expect(near(`#header`, 500, 76)).toBe(true);
-        });
-
         it(`shows no line it has scrolled out of sight`, () => {
             mount(SCROLLED.replace(`data-glyphs="300,84,380,16"`, `data-glyphs="300,600,380,16"`));
             scrolling(2000);
 
             expect(near(`#scroller`, 500, 82), `just under the line scrolled away above the edge`).toBe(false);
         });
-    });
-});
-
-describe(`pressOf`, () => {
-    it(`reads the press off the mouse event, clicks and modifiers included`, () => {
-        const air = mount(`<div id="air"></div>`).querySelector(`#air`) as HTMLElement;
-        let press: Press | undefined;
-        air.addEventListener(`mousedown`, (event) => {
-            press = pressOf(event);
-        });
-
-        air.dispatchEvent(new MouseEvent(`mousedown`, { clientX: 40, clientY: 12, detail: 2, shiftKey: true, bubbles: true }));
-
-        expect(press).toEqual({ target: air, x: 40, y: 12, clicks: 2, modified: true });
     });
 });

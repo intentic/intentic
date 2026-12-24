@@ -81,10 +81,6 @@ const locked = (): Record<string, LockedFile> => ({
     ".git": { subject: `.git`, holds: t(`workspace.lockedFile.holds.git`) },
 });
 
-// Exported for the completeness test alone; the app asks `lockedFile` below. A function for the same reason the
-// table is one: its words are read when something draws them, not when this module loads.
-export const lockedFileEntries = locked;
-
 // Resolves `path` to its entry, or a fallback for a path the rule doesn't hold: unreachable via the viewer
 // (same rule decides it's locked at all), but reachable by a pasted link, so it names the leaf honestly.
 export const lockedFile = (path: string): LockedFile => {

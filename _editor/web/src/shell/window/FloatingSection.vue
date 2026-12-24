@@ -122,14 +122,9 @@ if (panel === `chat`) {
     // may be one too: without a host of its own this window has none, and every such file opens on "Preview isn't
     // available". Idempotent, and exclusive with the shell's by route, like the commands above.
     useExtensionHost();
-    const coreSideViews = registerCoreSideViews();
+    registerCoreSideViews();
     watch(mobile, (narrow) => (sideDocked.value = !narrow), { immediate: true });
-    onUnmounted(() => {
-        sideDocked.value = false;
-        for (const view of coreSideViews) {
-            view.dispose();
-        }
-    });
+    onUnmounted(() => (sideDocked.value = false));
 }
 const sideShown = computed(() => panel === `chat` && !mobile.value && shownSideTabs.value.length > 0);
 const boardShown = computed(() => panel === `chat` && !mobile.value);
@@ -150,7 +145,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-<!-- The chat panel styles itself with `grid-area: chat`, so its slot's parent must be a grid with that area; the board
+    <!-- The chat panel styles itself with `grid-area: chat`, so its slot's parent must be a grid with that area; the board
          takes `board` left of it and the side panel `side` right of it. The other two fill a plain flex column. -->
     <div v-if="panel === `chat`" class="grid h-screen w-screen overflow-hidden" :style="layoutStyle">
         <FloatingBoard v-if="boardShown" style="grid-area: board" />

@@ -4,7 +4,7 @@ import { settledRequests } from "@intentic/sandbox-contract/policy/request-statu
 import { t } from "@intentic/ui/i18n";
 import { ref } from "vue";
 import { type AnsweredPark, cardAnswered } from "./cardAnswered";
-import { sendTurnControl } from "../../../client/sandbox/streams/turnStream";
+import { sendReply } from "../../../client/sandbox/streams/turnStream";
 import { accessReasonOf } from "../../../client/sandbox/access/accessReason";
 import { accessWords } from "../../../client/sandbox/access/accessWords";
 import type { ChatAttachment, ChatMessage } from "../transcript/transcript";
@@ -55,7 +55,7 @@ const FIELD_OF: Readonly<Record<CardAnswer["kind"], RequestField>> = {
 };
 
 // What the error line says when the daemon didn't take an answer, in the words each card has always used.
-export const refusalOf = (answer: CardAnswer): string => {
+const refusalOf = (answer: CardAnswer): string => {
     switch (answer.kind) {
         case `plan`:
             return t(`chat.cardReplies.planNotRecorded`);
@@ -81,7 +81,7 @@ export const refusalOf = (answer: CardAnswer): string => {
 // What a landed answer does to the turn: a dismissed question ends it (both lines, "Question dismissed." and
 // "Stopped.", are the daemon's own); a denial with nothing to steer by stops it; anything else lets it go on, and the
 // daemon says into it whatever waited behind the card, for every window at once.
-export const afterReply = (answer: CardAnswer): "end" | "stop" | "go on" => {
+const afterReply = (answer: CardAnswer): "end" | "stop" | "go on" => {
     if (answer.kind === `question` && answer.cancelled === true) {
         return `end`;
     }
@@ -178,7 +178,7 @@ export class CardReplies {
         this.replying.value = new Set(this.replying.value).add(requestId);
         try {
             const body = { ...answer, requestId } as AgentReply;
-            const failed = await sendTurnControl(this.host.box.value, `reply`, body);
+            const failed = await sendReply(this.host.box.value, body);
             if (failed !== undefined) {
                 // Refused on the reader's access (a viewer, agents off): said as that, never as an expired card or one
                 // that "may not be yours".

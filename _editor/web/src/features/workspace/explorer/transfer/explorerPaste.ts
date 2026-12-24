@@ -8,20 +8,24 @@ const splitExtension = (name: string): readonly [string, string] => {
     return dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ``];
 };
 
-// Name a paste lands under: original if free, else VSCode's "<stem> copy<ext>", "<stem> copy 2<ext>"... Never
-// overwrites; the daemon's cp would silently replace a same-named file.
-export const freeName = (name: string, taken: ReadonlySet<string>): string => {
+/** `name` where it is free, else its first free numbering: `suffix(1)`, `suffix(2)`… before the extension. */
+export const unusedName = (name: string, taken: ReadonlySet<string>, suffix: (copy: number) => string): string => {
     if (!taken.has(name)) {
         return name;
     }
     const [stem, extension] = splitExtension(name);
     for (let copy = 1; ; copy++) {
-        const candidate = `${stem} copy${copy === 1 ? `` : ` ${copy}`}${extension}`;
+        const candidate = `${stem}${suffix(copy)}${extension}`;
         if (!taken.has(candidate)) {
             return candidate;
         }
     }
 };
+
+// Name a paste lands under: original if free, else VSCode's "<stem> copy<ext>", "<stem> copy 2<ext>"... Never
+// overwrites; the daemon's cp would silently replace a same-named file.
+export const freeName = (name: string, taken: ReadonlySet<string>): string =>
+    unusedName(name, taken, (copy) => (copy === 1 ? ` copy` : ` copy ${copy}`));
 
 // from→to pairs for a copy-paste into `dir`. Each landed name joins `taken`, so same-named files from different folders
 // land side by side. A directory pasted into itself or its own subtree is dropped; the rest still lands.

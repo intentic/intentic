@@ -37,6 +37,15 @@ export interface SlugJob {
 // ic's last output line names the outcome or, on failure, what broke.
 export const lastLine = (output: string): string | undefined => output.split(/\r?\n/).findLast((line) => line.trim() !== "");
 
+// Says `line` unless what it is about (`key`) was last said the same: `what` is what counts as the same, for a line that
+// carries a figure which moves every time.
+export const sayOnce = (said: Map<string, string>, key: string, line: string, log: Log, what = line): void => {
+    if (said.get(key) !== what) {
+        said.set(key, what);
+        log(line);
+    }
+};
+
 const runOne = async (state: RoundState, slug: string, job: SlugJob, log: Log): Promise<void> => {
     const release = holdIcFlow(slug, { moves: false });
     let run: IcRun;

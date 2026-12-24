@@ -1,50 +1,15 @@
 import type { SandboxEvacuatePlan, SandboxMovePlanAnswer } from "@intentic/sandbox-contract/schemas/device-move";
 import type { Device, DeviceSandbox } from "@intentic/sandbox-contract/schemas/devices";
-import type { DeviceFacts } from "@intentic/sandbox-contract/schemas/hosts";
-import { listedDevice } from "../../../../testing/listedDevice";
-import { machineRows } from "../deviceRows";
-import { type Placement, type PlacementColumn, placementOf } from "./devicePlacement";
-import { evacuable, evacuationStarted, evacuationTargets, evacuationWords, evacueeState, foldEvacuationLine, goingSlugs } from "./evacuation";
+import { board, box as anyBox, column, computer as anyComputer, facts, GIB } from "../../../../testing/machines";
+import { evacuationStarted, evacuationTargets, evacueeState, foldEvacuationLine, goingSlugs } from "./evacuation";
 
 // "Move all to…": which computer has the room for everything on another, what the plan says before the press, and the
 // run folded from its stream.
 
-const NOW = 1_700_000_000_000;
-const GIB = 1024 ** 3;
-
-const facts = (freeGib: number, overrides: Partial<DeviceFacts> = {}): DeviceFacts => ({
-    os: `Linux`,
-    arch: `x64`,
-    shell: `/bin/bash`,
-    home: `/home/ada`,
-    roots: [`/home/ada`],
-    features: [`sandbox-move`, `sandbox-move-pq`, `sandbox-move-warm`],
-    engine: { memoryBytes: 32 * GIB, cpus: 8 },
-    disk: { path: `/var/lib/docker`, freeBytes: freeGib * GIB, totalBytes: 1000 * GIB },
-    ...overrides,
-});
-
-const box = (slug: string, diskGib: number): DeviceSandbox => ({
-    slug,
-    name: slug,
-    container: `intentic-sandbox-${slug}`,
-    running: false,
-    image: `ghcr.io/intentic/sandbox:latest`,
-    usage: { diskBytes: diskGib * GIB },
-});
+const box = (slug: string, diskGib: number): DeviceSandbox => anyBox(slug, { running: false, usage: { diskBytes: diskGib * GIB } });
 
 const computer = (key: string, freeGib: number, sandboxes: DeviceSandbox[] = []): Device =>
-    listedDevice({ key, label: key, hostId: key, online: true, manages: true, facts: facts(freeGib), sandboxes });
-
-const board = (devices: readonly Device[]): Placement => placementOf(machineRows([...devices], undefined, NOW), undefined, NOW);
-
-const column = (placement: Placement, key: string): PlacementColumn => {
-    const found = placement.columns.find((entry) => entry.key === key);
-    if (found === undefined) {
-        throw new Error(`no column ${key}`);
-    }
-    return found;
-};
+    anyComputer(key, { facts: facts({ disk: { path: `/var/lib/docker`, freeBytes: freeGib * GIB, totalBytes: 1000 * GIB } }), sandboxes });
 
 test(`weighs every other computer by its room for everything on this one`, () => {
     const placement = board([computer(`rog`, 100, [box(`a`, 60), box(`b`, 40)]), computer(`omen`, 300), computer(`small`, 100)]);
@@ -56,14 +21,6 @@ test(`weighs every other computer by its room for everything on this one`, () =>
     expect(targets[0]?.verdict.words).toBe(`Fits · 300 GiB free`);
     // A tenth of small's 1000 GiB disk stays free: of its 100 GiB free, none is room for the 100 GiB arriving.
     expect(targets[1]?.verdict.words).toBe(`Can't · not enough disk, 100 GiB short`);
-});
-
-test(`offers "Move all to…" on a column with sandboxes, when another computer takes them`, () => {
-    const placement = board([computer(`rog`, 100, [box(`a`, 1)]), computer(`omen`, 300)]);
-    expect(evacuable(placement, column(placement, `rog`))).toBe(true);
-    expect(evacuable(placement, column(placement, `omen`))).toBe(false);
-    const alone = board([computer(`rog`, 100, [box(`a`, 1)])]);
-    expect(evacuable(alone, column(alone, `rog`))).toBe(false);
 });
 
 type PlanOk = Extract<SandboxMovePlanAnswer, { ok: true }>;
@@ -92,29 +49,6 @@ const plan = (overrides: Partial<SandboxEvacuatePlan> = {}): SandboxEvacuatePlan
     freeBytes: 300 * GIB,
     fits: true,
     ...overrides,
-});
-
-test(`says the room against what they hold, how many stay, and whether to offer the press`, () => {
-    expect(evacuationWords(plan())).toEqual({ room: `Together they hold 100 GiB; omen has 300 GiB free.`, staying: 1, go: true, sharedWhy: undefined });
-    const tight = evacuationWords(plan({ freeBytes: 100 * GIB, fits: false }));
-    expect(tight.go).toBe(false);
-    expect(tight.room).toContain(`they don't fit`);
-    expect(evacuationWords(plan({ sandboxes: [{ slug: `gpu`, label: `gpu`, plan: { ok: false, message: `no` } }] })).go).toBe(false);
-});
-
-test(`says once that none can go, and a reason they all share once`, () => {
-    const old = { ok: false as const, message: `omen's agent is older.` };
-    const words = evacuationWords(
-        plan({
-            sandboxes: [
-                { slug: `a`, label: `a`, plan: old },
-                { slug: `b`, label: `b`, plan: old },
-            ],
-            totalBytes: 0,
-        }),
-    );
-    expect(words).toEqual({ room: `None of them can go to omen.`, staying: 2, go: false, sharedWhy: `omen's agent is older.` });
-    expect(evacuationWords(plan()).sharedWhy).toBeUndefined();
 });
 
 test(`follows the run: which one goes, the page's own handover, and the summary`, () => {

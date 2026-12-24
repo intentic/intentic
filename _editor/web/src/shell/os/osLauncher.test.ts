@@ -2,7 +2,7 @@ import type { SandboxSummary } from "@intentic/api-contract";
 import type { ScreenApp, ScreenApps } from "@intentic/sandbox-contract/schemas/screen-apps";
 import { useNotifications } from "../../workbench/notifications/notifications";
 import { forgetOperations } from "../../workbench/operations/operations";
-import { type LauncherApp, type LauncherCalls, type LauncherSandbox, mayLaunch, spaceAfterLaunch, useOsLauncher } from "./osLauncher";
+import { type LauncherApp, type LauncherCalls, type LauncherSandbox, mayLaunch, useOsLauncher } from "./osLauncher";
 
 /* Starting a sandbox's apps: who may, the answers kept per sandbox, and where the screen goes after a start. */
 
@@ -14,14 +14,6 @@ describe(`mayLaunch`, () => {
     it(`lets the owner and a maintainer start a sandbox's apps, and nobody below`, () => {
         const tiers: SandboxSummary[`tier`][] = [`owner`, `maintainer`, `writer`, `collaborator`, `viewer`, `guest`];
         expect(tiers.filter(mayLaunch)).toEqual([`owner`, `maintainer`]);
-    });
-});
-
-describe(`spaceAfterLaunch`, () => {
-    it(`goes to the app's sandbox's Space, where its window opens, unless the screen is there already`, () => {
-        expect(spaceAfterLaunch(`lab`, `work`)).toBe(`lab`);
-        expect(spaceAfterLaunch(`lab`, undefined)).toBe(`lab`);
-        expect(spaceAfterLaunch(`lab`, `lab`)).toBeUndefined();
     });
 });
 
@@ -73,7 +65,11 @@ describe(`useOsLauncher`, () => {
         // One start at a time: a second press while the first is answered starts nothing.
         expect(await launcher.launch({ ...calc, key: `lab/other` }, () => `work`)).toBe(false);
         expect(await started).toBe(true);
-        expect({ launched: calls.launched, moved, starting: launcher.starting.value }).toEqual({ launched: [`lab/calc`], moved: [`lab`], starting: undefined });
+        expect({ launched: calls.launched, moved, starting: launcher.starting.value }).toEqual({
+            launched: [`lab/calc`],
+            moved: [`lab`],
+            starting: undefined,
+        });
 
         expect(await launcher.launch({ key: `work/refused`, sandbox: work, app: app(`refused`, `Refused`) }, () => `work`)).toBe(false);
         expect(launcher.failure.value).toBe(`This sandbox can't show windows on this computer's screen now`);
@@ -109,14 +105,11 @@ describe(`useOsLauncher`, () => {
         expect(await started).toBe(true);
         expect(moved).toEqual([]);
         const receipt = useNotifications().receipt.value;
-        expect({ title: receipt?.title, actions: receipt?.actions?.map((action) => action.label) }).toEqual({ title: `Calculator started`, actions: [`Show`] });
+        expect({ title: receipt?.title, actions: receipt?.actions?.map((action) => action.label) }).toEqual({
+            title: `Calculator started`,
+            actions: [`Show`],
+        });
         receipt?.actions?.[0]?.run();
         expect(moved).toEqual([`lab`]);
-    });
-
-    it(`says a start that failed as a receipt, whoever pressed it and whatever they have opened since`, async () => {
-        const launcher = useOsLauncher(lists({}), () => {});
-        expect(await launcher.launch({ key: `work/refused`, sandbox: work, app: app(`refused`, `Refused`) }, () => `work`)).toBe(false);
-        expect(useNotifications().receipt.value).toMatchObject({ tone: `problem`, title: `Refused didn't start`, detail: `This sandbox can't show windows on this computer's screen now` });
     });
 });

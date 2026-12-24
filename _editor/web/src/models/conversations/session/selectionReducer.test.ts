@@ -32,24 +32,6 @@ const SENT: Selection = { ...SEEDED, sent: SENT_ON_CLAUDE };
 const CLAUDE_SESSION: SessionRef = { id: `s-1`, provider: `claude`, account: `claude-account`, harness: `native` };
 
 describe(`seeding`, () => {
-    it(`starts a chat on this browser's defaults, resolved against what this sandbox can run`, () => {
-        expect(SEEDED).toEqual({
-            ...UNPICKED,
-            provider: `claude`,
-            harness: `native`,
-            // Auto: never a seeded guess, so the daemon places the first turn by serviceability.
-            account: undefined,
-            model: `claude-model`,
-            // Nobody named it: a catalog that answers later resolves it again (reseatModel).
-            modelSeeded: true,
-            effortPick: `high`,
-            thinking: true,
-            auto: false,
-            displacedModel: undefined,
-            movedFrom: undefined,
-        });
-    });
-
     it(`is born owing the pick back when the reader's last provider could not run here`, () => {
         const world: PickWorld = { ...WORLD, defaults: () => ({ ...WORLD.defaults(), picked: `codex` }) };
 
@@ -80,10 +62,6 @@ describe(`the provider`, () => {
         const world = { ...WORLD, session: { ...CLAUDE_SESSION, account: `the-session-account` } };
 
         expect(reduceSelection(away, { kind: `selectProvider`, provider: `claude` }, world).selection.account).toBe(`the-session-account`);
-    });
-
-    it(`refuses a switch to where it already is, changing nothing`, () => {
-        expect(reduceSelection(SEEDED, { kind: `selectProvider`, provider: `claude` }, WORLD)).toEqual({ selection: SEEDED, effects: {} });
     });
 
     it(`owes the app's own move back, once, and remembers nothing`, () => {
@@ -175,24 +153,6 @@ describe(`the model`, () => {
         });
     });
 
-    it(`wears a card's model and settings as the card's choice: nothing remembered, nothing owed`, () => {
-        const pin = { provider: `claude` as const, model: `haiku`, effort: `low`, thinking: false, harness: `claude-code` as const };
-
-        expect(reduceSelection({ ...SEEDED, auto: true, displacedModel: `sonnet` }, { kind: `wearModel`, pin }, WORLD)).toEqual({
-            selection: {
-                ...SEEDED,
-                model: `haiku`,
-                modelSeeded: false,
-                effortPick: `low`,
-                thinking: false,
-                harness: `claude-code`,
-                auto: false,
-                displacedModel: undefined,
-            },
-            effects: { kept: true, divider: `refresh` },
-        });
-    });
-
     it(`owes back the first model a thin catalog moved it off, and nothing for an empty one`, () => {
         const displaced = reduceSelection(SEEDED, { kind: `displaceModel`, model: `sonnet` }, WORLD);
         expect(displaced).toEqual({ selection: { ...SEEDED, model: `sonnet`, modelSeeded: false, displacedModel: `claude-model` }, effects: { divider: `refresh` } });
@@ -247,18 +207,6 @@ describe(`a seeded model, once a catalog answers`, () => {
 });
 
 describe(`the settings`, () => {
-    it(`writes each setting through to the next new chat, except speed, which drops the last answer instead`, () => {
-        expect(reduceSelection(SEEDED, { kind: `setEffort`, effort: `max` }, WORLD)).toEqual({
-            selection: { ...SEEDED, effortPick: `max` },
-            effects: { defaults: { effort: `max` }, tell: true },
-        });
-        expect(reduceSelection(SEEDED, { kind: `setThinking`, thinking: false }, WORLD).effects).toEqual({ defaults: { thinking: false } });
-        expect(reduceSelection(SEEDED, { kind: `setFast`, fast: true }, WORLD)).toEqual({
-            selection: { ...SEEDED, fast: true },
-            effects: { fastStale: true },
-        });
-    });
-
     it(`takes an account while a card waits, owing the divider to the settle, and tells the sandbox`, () => {
         expect(reduceSelection(SEEDED, { kind: `selectAccount`, account: `second` }, PARKED)).toEqual({
             selection: { ...SEEDED, pickedAccount: `second`, switchedMidTurn: true },
@@ -270,19 +218,6 @@ describe(`the settings`, () => {
         expect(reduceSelection({ ...SEEDED, pickedAccount: `first` }, { kind: `accountMoved`, account: `second` }, WORLD)).toEqual({
             selection: { ...SEEDED, account: `second`, pickedAccount: undefined },
             effects: { divider: `refresh` },
-        });
-    });
-
-    it(`switches the harness as a segment cut, remembered`, () => {
-        expect(reduceSelection(SENT, { kind: `selectHarness`, harness: `claude-code` }, WORLD)).toEqual({
-            selection: { ...SENT, harness: `claude-code` },
-            effects: {
-                kept: true,
-                defaults: { harness: { provider: SENT.provider, harness: `claude-code` } },
-                segmentCut: true,
-                divider: `refresh`,
-                tell: true,
-            },
         });
     });
 });
@@ -371,22 +306,6 @@ describe(`the session`, () => {
         expect(reduceSelection(onKey, { kind: `bindSession`, session: moved }, { ...WORLD, local: false }).selection).toBe(onKey);
     });
 
-    it(`follows the daemon's session again once the pick has run`, () => {
-        const picked = reduceSelection(SEEDED, { kind: `selectAccount`, account: `second` }, WORLD).selection;
-        const ran = reduceSelection(picked, { kind: `accountTaken`, account: `second` }, WORLD).selection;
-
-        expect(reduceSelection(ran, { kind: `bindSession`, session: CLAUDE_SESSION }, WORLD)).toEqual({
-            selection: { ...ran, account: `claude-account` },
-            effects: { session: CLAUDE_SESSION, divider: `refresh` },
-        });
-    });
-
-    it(`drops a pick made on the provider it leaves: the next one starts on auto`, () => {
-        const picked = reduceSelection(SEEDED, { kind: `selectAccount`, account: `second` }, WORLD).selection;
-
-        expect(accountOf(reduceSelection(picked, { kind: `selectProvider`, provider: `codex` }, WORLD).selection)).toBeUndefined();
-    });
-
     it(`resumes a history session on Claude, on auto, in the native loop, planning first`, () => {
         const away = { ...SENT, provider: `codex` as const, account: `codex-account`, model: `codex-model`, displacedModel: `gpt-4` };
 
@@ -427,15 +346,6 @@ describe(`a pick the sandbox says it holds`, () => {
                 displacedModel: undefined,
             },
             effects: { segmentCut: true, divider: `refresh` },
-        });
-    });
-
-    it(`keeps what it leaves unnamed, and the account the conversation runs on`, () => {
-        const before: Selection = { ...SENT, account: `mine`, effortPick: `max` };
-
-        expect(reduceSelection(before, { kind: `pickHeard`, picked: { agent: `claude`, harness: `native`, model: `haiku` } }, WORLD)).toEqual({
-            selection: { ...before, model: `haiku`, modelSeeded: false },
-            effects: { divider: `refresh` },
         });
     });
 

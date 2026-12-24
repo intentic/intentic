@@ -6,7 +6,7 @@ import { computed } from "vue";
 import { harnessSignOuts } from "../../../../models/conversations/accounts/computerSignIn";
 import { computerHarness } from "../../../../models/providers/computer/computerHarnesses";
 import PickerFooter from "../PickerFooter.vue";
-import { useHarnessPresses } from "./harnessAttempt";
+import { firstLine, useHarnessPresses } from "./harnessAttempt";
 
 // THE MODEL PICKER'S FOOTER, WHERE THE CODING AGENT IS THIS COMPUTER'S (ChatModelPicker.vue): the same first line a
 // sandbox's footer has (PickerStatus.vue), the account group's header with a live turn's note at its end, over the one
@@ -27,9 +27,8 @@ const harness = computed(() => computerHarness(provider));
 const account = computed(() => harness.value?.account);
 const signOut = computed(() => harnessSignOuts.value[provider]);
 const named = computed(() => ({ harness: harness.value?.label ?? provider }));
-// A reason as the sidecar or the harness wrote it can run to a paragraph: its first line says it.
 const failure = computed(() =>
-    signOut.value?.phase === `failed` ? t(`chat.computer.harness.failedSignOut`, { ...named.value, reason: signOut.value.error.split(`\n`)[0] ?? `` }) : undefined,
+    signOut.value?.phase === `failed` ? t(`chat.computer.harness.failedSignOut`, { ...named.value, reason: firstLine(signOut.value.error) }) : undefined,
 );
 </script>
 

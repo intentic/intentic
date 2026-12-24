@@ -2,7 +2,7 @@ import type { RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import type { IconName, Tip } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { computed, type Ref } from "vue";
-import { ahead, behind, syncable, unpublished } from "../../../../models/workspace/push/outgoingWork";
+import { ahead, behind, outOfStep, unpublished } from "../../../../models/workspace/push/outgoingWork";
 import { useVocabulary } from "../../../../workbench/views/vocabulary";
 
 // THE SYNC PRESS on the Changes panel's bar (ReviewPanel.vue), read off the listed repos: which verb it offers, how many
@@ -42,7 +42,7 @@ export const useSyncPress = (scannable: Readonly<Ref<readonly RepoChanges[]>>) =
 
     // VSCode's post-commit move: the slot just used to Commit becomes the sync the repos need, once the commit
     // box has nothing left to show. Per-row pills remain the granular control for a set whose repos need different things.
-    const syncRepos = computed(() => scannable.value.filter((repo) => syncable(repo) && (ahead(repo) > 0 || behind(repo) > 0 || unpublished(repo))));
+    const syncRepos = computed(() => scannable.value.filter(outOfStep));
     const aheadTotal = computed(() => syncRepos.value.reduce((total, repo) => total + ahead(repo), 0));
     const behindTotal = computed(() => syncRepos.value.reduce((total, repo) => total + behind(repo), 0));
     const toPublish = computed(() => syncRepos.value.some((repo) => unpublished(repo)));
@@ -66,7 +66,7 @@ export const useSyncPress = (scannable: Readonly<Ref<readonly RepoChanges[]>>) =
     // `running` is the word the status line says while the verb is in flight.
     const SYNC_VERB = computed<
         Record<
-            "push" | "pull" | "sync" | "publish",
+            SyncVerb,
             { readonly label: string; readonly running: string; readonly icon: "arrow-up" | "arrow-down" | "sync" | "cloud-upload" }
         >
     >(() => ({

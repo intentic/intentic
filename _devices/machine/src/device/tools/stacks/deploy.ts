@@ -20,8 +20,8 @@ import {
     clipped,
     composeArgs,
     type Docker,
+    inStackTurn,
     machineDocker,
-    oneAtATime,
     outputOf,
     readStacks,
     READ_TIMEOUT_MS,
@@ -40,10 +40,10 @@ import {
    ceiling: each step is given what is left of it, rather than ten minutes of its own. */
 
 // The daemon waits 15 minutes for a device call (DEVICE_CALL_CEILING_MS); the minute left is the answer's way back.
-export const DEPLOY_DEADLINE_MS = 14 * 60_000;
+const DEPLOY_DEADLINE_MS = 14 * 60_000;
 
 // A hook, run by the machine's shell in the stack's folder.
-export type HookRunner = (
+type HookRunner = (
     script: string,
     options: { readonly cwd: string; readonly env: Readonly<Record<string, string>>; readonly timeoutMs: number },
 ) => Promise<ExecResult>;
@@ -72,7 +72,7 @@ const isManaged = (args: DeployStackToolArgs): boolean => MANAGED_FIELDS.some((f
 
 // What compose runs, in order. `images` pulls what the files name and never builds; `build` is every earlier deploy's.
 // `recreate` makes every container again from this folder, for a project another tool started (refuseTakeover).
-export const deploySteps = (name: string, files: readonly string[], mode: StackDeployMode, recreate = false): string[][] => {
+const deploySteps = (name: string, files: readonly string[], mode: StackDeployMode, recreate = false): string[][] => {
     const up = ["up", "-d", ...(mode === "images" ? [] : ["--build"]), ...(recreate ? ["--force-recreate"] : []), "--remove-orphans"];
     return mode === "images" ? [[...composeArgs(name, files), "pull"], [...composeArgs(name, files), ...up]] : [[...composeArgs(name, files), ...up]];
 };
@@ -135,13 +135,13 @@ const placeState = async (dir: string, args: DeployStackToolArgs, seams: DeployS
 
 // The record a deploy leaves: the `.env` digest is the one it wrote, or, when it wrote none, the one there before (that
 // `.env` is still the agent's).
-const recordOf = (args: DeployStackToolArgs, owner: string, envDigest: string | undefined): DeployRecord => {
-    const record: DeployRecord = { commit: args.commit, composeFile: args.composeFile, deployedAt: new Date().toISOString(), owner };
-    if (envDigest !== undefined) {
-        record.envDigest = envDigest;
-    }
-    return record;
-};
+const recordOf = (args: DeployStackToolArgs, owner: string, envDigest: string | undefined): DeployRecord => ({
+    commit: args.commit,
+    composeFile: args.composeFile,
+    deployedAt: new Date().toISOString(),
+    owner,
+    ...(envDigest === undefined ? {} : { envDigest }),
+});
 
 const HOOK_AFTER = {
     preDeploy: "so compose was not run: the containers that ran before still run, and the folder holds the new files",
@@ -199,18 +199,14 @@ const deployInto = async (args: DeployStackToolArgs, source: string, run: Deploy
     if (!isManaged(args)) {
         return { path: dir, output: composed };
     }
-    const after = await afterUp(args, dir, hookEnv, run);
-    const result: DeployStackToolResult = { path: dir, output: clipped([...before, composed, after.printed].filter((text) => text !== "").join("\n")) };
-    if (after.digests !== undefined) {
-        result.digests = after.digests;
-    }
-    if (placed.envDigest !== undefined) {
-        result.envDigest = placed.envDigest;
-    }
-    if (after.healthySeconds !== undefined) {
-        result.healthySeconds = after.healthySeconds;
-    }
-    return result;
+    const { printed, digests, healthySeconds } = await afterUp(args, dir, hookEnv, run);
+    return {
+        path: dir,
+        output: clipped([...before, composed, printed].filter((text) => text !== "").join("\n")),
+        ...(digests === undefined ? {} : { digests }),
+        ...(placed.envDigest === undefined ? {} : { envDigest: placed.envDigest }),
+        ...(healthySeconds === undefined ? {} : { healthySeconds }),
+    };
 };
 
 export const deployStack = async (
@@ -228,7 +224,7 @@ export const deployStack = async (
     // Checked before the stack's folder is touched, so a wrong name changes nothing there.
     await composeFileIn(source, args.composeFile, "the pushed repository");
     const secrets = secretsOf(args);
-    return await oneAtATime(args.name, async () => {
+    return await inStackTurn(args.name, async () => {
         try {
             const answer = await deployInto(args, source, { owner: sandboxUrl, docker, seams, deadline });
             return JSON.stringify({ ...answer, output: hideSecrets(answer.output, secrets) });

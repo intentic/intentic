@@ -62,7 +62,7 @@ export type JobPlan = (io: JobIo) => Promise<void>;
 const STEP_MS = 60 * 60_000;
 
 // ANSI colour and cursor sequences, which winget and brew write even to a pipe on some builds.
-const ANSI = /\u001b\[[0-9;?]*[A-Za-z]|\u001b\][^\u0007]*\u0007/g;
+export const ANSI = /\u001b\[[0-9;?]*[A-Za-z]|\u001b\][^\u0007]*\u0007/g;
 export const cleanLine = (line: string): string => line.replace(ANSI, "").trim();
 
 // A line that is only a progress bar or a spinner, which a log keeps one of at most.
@@ -90,6 +90,12 @@ const failedWith = (what: string, outcome: StepOutcome): JobFailure => {
     }
     const said = lastWords(outcome.lines);
     return new JobFailure(`${what} failed (exit ${String(outcome.exitCode)})${said === "" ? "." : `: ${said}`}`);
+};
+
+const assertDone = (what: string, outcome: StepOutcome): void => {
+    if (outcome.spawnError !== undefined || outcome.exitCode !== 0) {
+        throw failedWith(what, outcome);
+    }
 };
 
 /* WINGET */
@@ -244,9 +250,7 @@ export const windowsUninstaller =
             ["-NoProfile", "-NonInteractive", "-Command", `$p = Start-Process -FilePath ${psText(split.program)}${argumentList} -Wait -PassThru; exit $p.ExitCode`],
             { look: quiet ? elevationLook : undefined, finishes: true, timeoutMs: STEP_MS },
         );
-        if (outcome.spawnError !== undefined || outcome.exitCode !== 0) {
-            throw failedWith("Its uninstaller", outcome);
-        }
+        assertDone("Its uninstaller", outcome);
     };
 
 /* FLATPAK */
@@ -264,14 +268,10 @@ export const flatpakInstall =
     async (io) => {
         io.set({ phase: "setup", detail: "Adding Flathub for this user" });
         const remote = await io.run("flatpak", ["remote-add", "--user", "--if-not-exists", "flathub", FLATHUB], { timeoutMs: 120_000 });
-        if (remote.spawnError !== undefined || remote.exitCode !== 0) {
-            throw failedWith("Adding Flathub", remote);
-        }
+        assertDone("Adding Flathub", remote);
         io.set({ phase: "install", detail: null });
         const outcome = await io.run("flatpak", ["install", "--user", "-y", "--noninteractive", "flathub", pkg], { read: percentLine, timeoutMs: STEP_MS });
-        if (outcome.spawnError !== undefined || outcome.exitCode !== 0) {
-            throw failedWith("flatpak", outcome);
-        }
+        assertDone("flatpak", outcome);
     };
 
 export const flatpakRemove =
@@ -279,15 +279,13 @@ export const flatpakRemove =
     async (io) => {
         io.set({ phase: "install", detail: scope === "system" ? "Installed for every user: this computer may ask for a password" : null });
         const outcome = await io.run("flatpak", ["uninstall", `--${scope}`, "-y", "--noninteractive", pkg], { read: percentLine, timeoutMs: STEP_MS });
-        if (outcome.spawnError !== undefined || outcome.exitCode !== 0) {
-            throw failedWith("flatpak", outcome);
-        }
+        assertDone("flatpak", outcome);
     };
 
 /* APT */
 
 // How a command gets root here: as root already, sudo that asks no password, or pkexec with a screen for its prompt.
-export interface RootRoute {
+interface RootRoute {
     readonly prefix: readonly string[];
     readonly asks: boolean;
 }
@@ -359,16 +357,14 @@ const asRoot = async (io: JobIo, phase: "download" | "install", script: string, 
     io.set(route.asks ? { phase: "waiting", waiting: "password" } : { phase });
     const [command = "sh", ...rest] = [...route.prefix, "sh", "-c", script, "sh", pkg];
     const outcome = await io.run(command, rest, { read: aptLine, finishes: true, stopsOnEof: true, timeoutMs: STEP_MS });
-    if (outcome.spawnError !== undefined || outcome.exitCode !== 0) {
-        // pkexec's own codes: 126 is the prompt dismissed, 127 no agent to show it.
-        if (route.asks && outcome.exitCode === 126) {
-            throw new JobFailure("The password prompt on this computer was dismissed.");
-        }
-        if (route.asks && outcome.exitCode === 127 && outcome.lines.some((line) => /authentication agent/i.test(line))) {
-            throw new JobFailure("This computer has no password prompt to show (no polkit agent is running on its desktop).");
-        }
-        throw failedWith("apt", outcome);
+    // pkexec's own codes: 126 is the prompt dismissed, 127 no agent to show it.
+    if (route.asks && outcome.exitCode === 126) {
+        throw new JobFailure("The password prompt on this computer was dismissed.");
     }
+    if (route.asks && outcome.exitCode === 127 && outcome.lines.some((line) => /authentication agent/i.test(line))) {
+        throw new JobFailure("This computer has no password prompt to show (no polkit agent is running on its desktop).");
+    }
+    assertDone("apt", outcome);
 };
 
 export const aptInstall =
@@ -377,17 +373,15 @@ export const aptInstall =
         await asRoot(io, "download", APT_INSTALL, pkg, await route());
 
 // What `apt-get -s remove` would take out: every `Remv <package> [...]` line. Pure.
-export const simulatedRemovals = (lines: readonly string[]): string[] => lines.flatMap((line) => /^Remv (\S+)/.exec(line)?.[1] ?? []);
+const simulatedRemovals = (lines: readonly string[]): string[] => lines.flatMap((line) => /^Remv (\S+)/.exec(line)?.[1] ?? []);
 
 export const aptRemove =
     (pkg: string, route: () => Promise<RootRoute | undefined> = rootRoute): JobPlan =>
     async (io) => {
         io.set({ phase: "setup", detail: "Asking apt what the removal would take" });
         const simulated = await io.run("apt-get", ["-s", "remove", "--", pkg], { env: { ...process.env, LC_ALL: "C" }, timeoutMs: 120_000 });
+        assertDone("apt", simulated);
         const removed = simulatedRemovals(simulated.lines);
-        if (simulated.spawnError !== undefined || simulated.exitCode !== 0) {
-            throw failedWith("apt", simulated);
-        }
         if (removed.length === 0) {
             throw new JobFailure(`apt would remove nothing: "${pkg}" is not installed as a Debian package.`);
         }
@@ -420,9 +414,7 @@ export const brewInstall =
     async (io) => {
         io.set({ phase: "download" });
         const outcome = await io.run(brew, ["install", "--cask", pkg], { env: { ...process.env, ...BREW_ENV }, read: brewLine, finishes: true, timeoutMs: STEP_MS });
-        if (outcome.spawnError !== undefined || outcome.exitCode !== 0) {
-            throw failedWith("brew", outcome);
-        }
+        assertDone("brew", outcome);
     };
 
 export const brewRemove =
@@ -430,37 +422,17 @@ export const brewRemove =
     async (io) => {
         io.set({ phase: "install" });
         const outcome = await io.run(brew, ["uninstall", "--cask", pkg], { env: { ...process.env, ...BREW_ENV }, read: brewLine, finishes: true, timeoutMs: STEP_MS });
-        if (outcome.spawnError !== undefined || outcome.exitCode !== 0) {
-            throw failedWith("brew", outcome);
-        }
+        assertDone("brew", outcome);
     };
 
 /* WHICH MANAGERS ARE HERE */
 
-export interface ManagerHost {
-    readonly platform: NodeJS.Platform;
-    readonly has: (program: string) => Promise<boolean>;
-    readonly wingetAnswers: () => Promise<boolean>;
-    readonly brew: () => Promise<string | undefined>;
-    readonly root: () => Promise<RootRoute | undefined>;
-}
-
-// The managers this computer installs with, in the order it prefers them: on Linux Flatpak first, which installs for
-// this user with no password, then apt where a way to root exists.
-export const availableManagers = async (host: ManagerHost): Promise<DeviceAppManager[]> => {
-    switch (host.platform) {
-        case "win32":
-            return (await host.wingetAnswers()) ? ["winget"] : [];
-        case "darwin":
-            return (await host.brew()) === undefined ? [] : ["brew"];
-        case "linux": {
-            const [flatpak, apt, dpkg] = await Promise.all([host.has("flatpak"), host.has("apt-get"), host.has("dpkg")]);
-            const debian = apt && dpkg && (await host.root()) !== undefined;
-            return [...(flatpak ? (["flatpak"] as const) : []), ...(debian ? (["debian"] as const) : [])];
-        }
-        default:
-            return [];
-    }
+// The managers a Linux computer installs with, in the order it prefers them: Flatpak first, which installs for this user
+// with no password, then apt where a way to root exists.
+export const linuxManagers = async (has: RootHost["has"], root: () => Promise<RootRoute | undefined>): Promise<DeviceAppManager[]> => {
+    const [flatpak, apt, dpkg] = await Promise.all([has("flatpak"), has("apt-get"), has("dpkg")]);
+    const debian = apt && dpkg && (await root()) !== undefined;
+    return [...(flatpak ? (["flatpak"] as const) : []), ...(debian ? (["debian"] as const) : [])];
 };
 
 export const wingetAnswers = async (): Promise<boolean> => {

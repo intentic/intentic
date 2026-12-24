@@ -30,7 +30,7 @@ const isDocumentName = (name: string): boolean => {
 
 // How well a file answers for the cover `name`: lower is better, undefined not at all. The exact spelling, then any
 // capitalisation, then (for a document) the same stem in another notation, in DOCUMENT_EXTENSIONS order.
-export const coverRank = (file: string, name: string): number | undefined => {
+const coverRank = (file: string, name: string): number | undefined => {
     if (file === name) {
         return 0;
     }

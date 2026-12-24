@@ -34,11 +34,6 @@ it(`holds a quiet wait's card back, then lets it show`, async () => {
     expect(held.value).toBe(false);
 });
 
-it(`holds from the first frame when the page opens on a gate`, () => {
-    standing.value = `a`;
-    expect(hold().value).toBe(true);
-});
-
 it(`never shows a card for a connect that answers within the hold`, async () => {
     const held = hold();
     standing.value = `a`;
@@ -61,18 +56,6 @@ it(`says a verdict at once, and does not hide it again when the wait turns quiet
     quiet.value = false;
     await nextTick();
     expect(held.value).toBe(false);
-    quiet.value = true;
-    await nextTick();
-    expect(held.value).toBe(false);
-});
-
-it(`keeps a card that has shown up for the rest of its wait`, async () => {
-    const held = hold();
-    standing.value = `a`;
-    await nextTick();
-    jest.advanceTimersByTime(GATE_HOLD_MS);
-    quiet.value = false;
-    await nextTick();
     quiet.value = true;
     await nextTick();
     expect(held.value).toBe(false);

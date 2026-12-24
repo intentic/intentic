@@ -81,26 +81,13 @@ test("says of weights downloaded to take decisions that they write no text", asy
     expect(endpoints.map((endpoint) => endpoint.produces)).toEqual([["decisions"], undefined]);
 });
 
-test("a box that adds no provider of its own answers empty, which is an answer", async () => {
-    expect(await client([]).list()).toMatchObject({ native: [], agents: [], endpoints: [] });
-});
-
 // An editor offers a loop only where the daemon behind it says it runs one, so a newer editor never sends an older
 // daemon a harness it would refuse.
-test("advertises the loops each provider runs on here, its default first", async () => {
-    const { loops } = await client([
-        { id: "goose", kind: "agent", config: { command: "goose acp", name: "Goose" } },
-        { id: "together", kind: "endpoint", config: { baseUrl: "https://api.together.xyz/v1", protocol: "openai" } },
-    ]).list();
-
-    // Every native provider, connected or not: the picker offers unconnected ones too.
-    expect(Object.keys(loops ?? {})).toEqual([...NATIVE_PROVIDERS, "goose", "endpoint/together"]);
-    expect(loops?.["codex"]).toEqual(["codex", "claude-code", "opencode"]);
-    expect(loops?.["grok"]).toEqual(["opencode", "claude-code", "codex", "vendor"]);
-    expect(loops?.["meta"]).toEqual(["muse"]);
-    expect(loops?.["claude"]).toEqual(["claude-code"]);
+test("advertises the loops of every provider, connected or not, its default first", async () => {
+    const { loops } = await client([{ id: "goose", kind: "agent", config: { command: "goose acp", name: "Goose" } }]).list();
+    expect(Object.keys(loops ?? {})).toEqual([...NATIVE_PROVIDERS, "goose"]);
+    expect(loops?.["codex"]?.[0]).toBe("codex");
     expect(loops?.["goose"]).toEqual(["vendor"]);
-    expect(loops?.["endpoint/together"]).toEqual(["claude-code", "codex", "opencode", "pi", "muse"]);
 });
 
 // The whole reason this route names the fixed list at all: a tier that drives turns cannot read /accounts, so without

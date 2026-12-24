@@ -29,7 +29,7 @@ export const MAX_CAP_CONTINUATIONS = 6;
 const chains = new Map<string, { readonly run: string; readonly count: number }>();
 
 /** What the failure notice adds for a turn carried on (its place in the chain), or for one that stood down. */
-export const capContinuationClause = (count: number): string =>
+const capContinuationClause = (count: number): string =>
     count <= MAX_CAP_CONTINUATIONS
         ? `It was still working, so it carries on by itself in a fresh turn of the same session (${String(count)} of ${String(MAX_CAP_CONTINUATIONS)} in a row).`
         : `It was still working, but it has already carried on by itself ${String(MAX_CAP_CONTINUATIONS)} times in a row, so the next move is yours: press Continue to carry on.`;

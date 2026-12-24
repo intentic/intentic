@@ -2,32 +2,15 @@ import "@intentic/testing/dom";
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
-import { t } from "@intentic/ui/i18n";
 import { type EffectScope, effectScope, ref, shallowRef } from "vue";
 import { NO_ATTENTION } from "../../../../../models/agent-status/agentStatus-lanes";
 import { type FleetAgent, laneGroups } from "../../../../../models/fleet/useAgents-fleet";
 import type { DropTarget } from "../../laneDrop";
-import { dropClass, laneHeads, useBoardLanes } from "../boardLanes";
+import { useBoardLanes } from "../boardLanes";
 import { ARCHIVE_PAGE, type BoardView, VIEW_START } from "../boardView";
 import { foldChildren } from "../../../../../models/fleet/board/childFold";
+import { fleetAgent as card, idsOf as ids } from "../../../../../testing/fleetAgent";
 
-// Pins what each lane draws and what the board says about it: Finished's window and the card it pins, the archive's page
-// in Finished's place, runs above their lane and capped with it, a filter lifting the window but not the archive's page,
-// and the counts (the tally, the tail rows, the empty screens) taken from those same rows.
-
-const card = (id: string, over: Partial<FleetAgent> = {}): FleetAgent => ({
-    id,
-    title: `agent ${id}`,
-    status: `landed`,
-    provider: `claude`,
-    harness: `native`,
-    updatedAt: 1_000,
-    attention: NO_ATTENTION,
-    open: false,
-    unread: false,
-    unsent: false,
-    ...over,
-});
 // Newest first, as Finished sorts them: f0 is the most recent.
 const finished = (count: number): FleetAgent[] => Array.from({ length: count }, (_unused, at) => card(`f${at}`, { updatedAt: 10_000 - at }));
 const run = (runId: string, over: Partial<WorkflowRun> = {}): WorkflowRun =>
@@ -39,7 +22,6 @@ const run = (runId: string, over: Partial<WorkflowRun> = {}): WorkflowRun =>
         steps: [],
         ...over,
     }) as WorkflowRun;
-const ids = (agents: readonly { readonly id: string }[]): string[] => agents.map((agent) => agent.id);
 const runIds = (runs: readonly WorkflowRun[]): string[] => runs.map((entry) => entry.runId);
 
 const running: EffectScope[] = [];
@@ -104,50 +86,33 @@ const boardOf = (
 };
 
 describe(`Finished's window`, () => {
-    it(`draws the newest seven and folds the rest behind its tail row`, () => {
-        const { lanes } = boardOf(finished(8));
+    it(`draws the newest seven and folds the rest, but never the card wearing the ring`, () => {
+        const { lanes, selected } = boardOf(finished(9));
         expect(ids(lanes.cardsFor(`finished`))).toEqual([`f0`, `f1`, `f2`, `f3`, `f4`, `f5`, `f6`]);
+        expect(lanes.hiddenFinished.value).toBe(2);
+        selected.value = `f8`;
+        expect(ids(lanes.cardsFor(`finished`))).toEqual([`f0`, `f1`, `f2`, `f3`, `f4`, `f5`, `f6`, `f8`]);
         expect(lanes.hiddenFinished.value).toBe(1);
-    });
-
-    it(`keeps the card wearing the ring where the lane puts it, however far down`, () => {
-        const { lanes, selected } = boardOf(finished(8));
-        selected.value = `f7`;
-        expect(ids(lanes.cardsFor(`finished`))).toEqual([`f0`, `f1`, `f2`, `f3`, `f4`, `f5`, `f6`, `f7`]);
-        expect(lanes.hiddenFinished.value).toBe(0);
     });
 
     it(`lifts for the lane's own expand and for a filter, since a result set must not hide its own matches`, () => {
         const { lanes, view, filterBy } = boardOf(finished(8));
         view.value = { ...VIEW_START, all: true };
         expect(lanes.cardsFor(`finished`)).toHaveLength(8);
-        // Nothing asked, nothing counted: a board at rest is not "8 matches".
-        expect(lanes.matchTally.value).toBe(``);
-
         view.value = VIEW_START;
         filterBy(`agent f`);
         expect(lanes.cardsFor(`finished`)).toHaveLength(8);
-        expect(lanes.matchTally.value).toBe(`8 matches`);
+        expect(ids(lanes.hits.value)).toHaveLength(8);
     });
 
-    it(`leads with the card a query names by its id, the cards that mention it following in the lane's own order`, () => {
-        const mentions = (id: string, updatedAt: number): FleetAgent => card(id, { title: `wait for f5`, updatedAt });
-        const { lanes, filterBy } = boardOf([mentions(`m0`, 20_000), ...finished(8), mentions(`m1`, 1)]);
-        filterBy(`f5`);
-        expect(ids(lanes.cardsFor(`finished`))).toEqual([`f5`, `m0`, `m1`]);
-        filterBy(`wait`);
-        expect(ids(lanes.cardsFor(`finished`))).toEqual([`m0`, `m1`]);
-    });
-
-    it(`puts the cards titled with the words ahead of the ones that only mention them`, () => {
+    it(`leads with the card a query names by its id, then the ones titled with its words, then those that mention them`, () => {
         const { lanes, filterBy } = boardOf([
-            card(`says`, { title: `the wallet, and checkout`, updatedAt: 3 }),
-            card(`about`, { title: `checkout wallet`, updatedAt: 2 }),
-            card(`also`, { title: `a checkout`, updatedAt: 1 }),
+            card(`says`, { title: `the wallet, and f5`, updatedAt: 20_000 }),
+            card(`about`, { title: `f5 wallet`, updatedAt: 2 }),
+            ...finished(8),
         ]);
-        expect(ids(lanes.cardsFor(`finished`))).toEqual([`says`, `about`, `also`]);
-        filterBy(`checkout`);
-        expect(ids(lanes.cardsFor(`finished`))).toEqual([`about`, `says`, `also`]);
+        filterBy(`f5`);
+        expect(ids(lanes.cardsFor(`finished`))).toEqual([`f5`, `about`, `says`]);
     });
 
     it(`caps the lane's runs with its cards, and counts the ones it capped in the tail row`, () => {
@@ -172,10 +137,11 @@ describe(`runs in their lanes`, () => {
         expect(lanes.needingYou.value).toEqual(new Set([`asks`]));
     });
 
-    it(`keeps a run under a query when its name, its request or one of its steps answers it`, () => {
-        const { lanes, filterBy } = boardOf([], { runs: [run(`kept`, { request: `tidy the login page` }), run(`dropped`)] });
-        filterBy(`login`);
-        expect(runIds(lanes.runsFor(`finished`))).toEqual([`kept`]);
+    it(`keeps a run under a query one of its steps answers, and names that step`, () => {
+        const step = card(`s1`, { title: `write the parser`, workflow: { runId: `r1`, name: `x`, step: `s`, index: 0, total: 1 } });
+        const { lanes, filterBy } = boardOf([step], { runs: [run(`r1`), run(`dropped`)] });
+        filterBy(`parser`);
+        expect([runIds(lanes.runsFor(`finished`)), lanes.foundStep(run(`r1`))?.id]).toEqual([[`r1`], `s1`]);
     });
 });
 
@@ -198,13 +164,13 @@ describe(`the archive in Finished's place`, () => {
         expect(lanes.archiveSize.value).toBe(71);
     });
 
-    it(`filters the whole pile before paging it, and tallies the matches rather than the page`, () => {
+    it(`filters the whole pile before paging it, and counts the matches rather than the page`, () => {
         const { lanes, view, filterBy } = boardOf(finished(2), { archived: pile });
         view.value = { ...VIEW_START, archive: true };
         filterBy(`even`);
         expect(lanes.cardsFor(`finished`)).toHaveLength(ARCHIVE_PAGE);
         expect(lanes.archiveHidden.value).toBe(5);
-        expect(lanes.matchTally.value).toBe(`35 matches`);
+        expect(lanes.hits.value).toHaveLength(35);
     });
 
     it(`files a run's steps with their run: one row in the archive, not one per step`, () => {
@@ -216,26 +182,22 @@ describe(`the archive in Finished's place`, () => {
 });
 
 describe(`what the board says it holds`, () => {
-    it(`is a first run while only an untouched draft is on the board`, () => {
-        expect(boardOf([]).lanes.first.value).toBe(true);
-        expect(boardOf([card(`d`, { status: `draft` })]).lanes.first.value).toBe(true);
+    it(`is a first run only until something but an untouched draft was ever on the board or in the archive`, () => {
+        const first = (...board: Parameters<typeof boardOf>): boolean => boardOf(...board).lanes.first.value;
+        expect([first([]), first([card(`d`, { status: `draft` })])]).toEqual([true, true]);
+        expect([
+            first([card(`a`)]),
+            first([], { held: [{ id: `w1`, automationId: `nightly`, createdAt: 1 }] }),
+            first([], { archived: [card(`old`, { archivedAt: 5 })] }),
+        ]).toEqual([false, false, false]);
     });
 
-    it(`counts a held wake as something started, and an archive as a history rather than a first run`, () => {
-        const held = boardOf([], { held: [{ id: `w1`, automationId: `nightly`, createdAt: 1 }] });
-        expect(held.lanes.first.value).toBe(false);
-        const cleared = boardOf([], { archived: [card(`old`, { archivedAt: 5 })] });
-        expect(cleared.lanes.first.value).toBe(false);
-        cleared.view.value = { ...VIEW_START, archive: true };
-        expect(cleared.lanes.first.value).toBe(false);
-    });
-
-    it(`never says none: the board says that, and only once the daemon's half is in`, () => {
+    it(`says nothing matched only once the daemon's half of the answer is in`, () => {
         const { lanes, filter, filterBy } = boardOf(finished(3));
         filterBy(`nothing like it`);
-        expect([lanes.matchTally.value, lanes.noMatches.value]).toEqual([``, true]);
+        expect(lanes.noMatches.value).toBe(true);
         filter.partial.value = true;
-        expect([lanes.matchTally.value, lanes.noMatches.value]).toEqual([``, false]);
+        expect(lanes.noMatches.value).toBe(false);
     });
 
     it(`narrows the held wakes with the cards, by what they are called and what fired them`, () => {
@@ -243,38 +205,23 @@ describe(`what the board says it holds`, () => {
         const { lanes, filterBy } = boardOf([card(`a`)], {
             held: [wake(`w1`, { title: `Answer the Checkout form` }), wake(`w2`, { payload: `first line\nabout checkout` }), wake(`w3`, {})],
         });
-        expect(lanes.held.value).toHaveLength(3);
         filterBy(`checkout`);
         expect(ids(lanes.held.value)).toEqual([`w1`, `w2`]);
-        expect([lanes.keptIn(`attention`), lanes.keptIn(`finished`), lanes.matchTally.value]).toEqual([2, 0, `2 matches`]);
+        expect([lanes.keptIn(`attention`), lanes.keptIn(`finished`)]).toEqual([2, 0]);
     });
 
-    it(`names the step a run was kept for`, () => {
-        const step = card(`s1`, { title: `write the parser`, workflow: { runId: `r1`, name: `x`, step: `s`, index: 0, total: 1 } });
-        const { lanes, filterBy } = boardOf([step], { runs: [run(`r1`)] });
-        filterBy(`parser`);
-        expect([runIds(lanes.runsFor(`finished`)), lanes.foundStep(run(`r1`))?.id]).toEqual([[`r1`], `s1`]);
-    });
-
-    it(`names what a query found off the board, leaving out a filed run's steps, and hides it while the archive is open`, () => {
+    it(`counts what a query found off the board, leaving out a filed run's steps, and hides it while the archive is open`, () => {
         const { lanes, filter, view, filterBy } = boardOf([card(`a`)], { archivedRuns: [run(`filed`, { archivedAt: 1 })] });
         filterBy(`agent`);
         const step = card(`step`, { archivedAt: 1, workflow: { runId: `filed`, name: `x`, step: `s`, index: 0, total: 1 } });
         filter.archivedMatches.value = [card(`old`, { archivedAt: 1 }), step];
         filter.sessionMatches.value = [{ id: `s1` }, { id: `s2` }];
-        expect(lanes.beyondLabel.value).toBe(`1 in the archive · 2 in earlier chats`);
+        expect(ids(lanes.archivedHits.value)).toEqual([`old`]);
         expect(lanes.beyondVisible.value).toBe(true);
         expect(lanes.noMatches.value).toBe(false);
 
         view.value = { ...VIEW_START, archive: true };
         expect(lanes.beyondVisible.value).toBe(false);
-    });
-
-    it(`offers Clear for exactly this sandbox's own Finished lane, and orders a Shift+click range left to right`, () => {
-        const board = [card(`waits`, { attention: { ...NO_ATTENTION, question: true } }), card(`works`, { status: `running` }), ...finished(2)];
-        const { lanes } = boardOf(board);
-        expect(lanes.clearable.value).toBe(2);
-        expect(ids(lanes.paneOrder.value)).toEqual([`waits`, `works`, `f0`, `f1`]);
     });
 });
 
@@ -282,11 +229,10 @@ describe(`children riding under their parent`, () => {
     const parent = card(`p`, { status: `running`, startedAt: 1, title: `orchestrate the release` });
     const helper = (id: string, over: Partial<FleetAgent> = {}): FleetAgent => card(id, { startedBy: `agent:p`, title: `helper ${id}`, ...over });
 
-    it(`draws them under their parent's card rather than as cards of their own, and counts the family as one row`, () => {
-        const { lanes } = boardOf([parent, helper(`h1`, { status: `running`, startedAt: 2 }), helper(`h2`), helper(`h3`)]);
-        expect(ids(lanes.cardsFor(`active`))).toEqual([`p`]);
-        expect(lanes.cardsFor(`finished`)).toEqual([]);
-        expect(ids(lanes.childrenOf(parent))).toEqual([`h1`, `h2`, `h3`]);
+    it(`draws them under their parent's card rather than as cards of their own`, () => {
+        const { lanes } = boardOf([parent, helper(`h1`, { status: `running`, startedAt: 2 }), helper(`h2`)]);
+        expect([ids(lanes.cardsFor(`active`)), lanes.cardsFor(`finished`)]).toEqual([[`p`], []]);
+        expect(ids(lanes.childrenOf(parent))).toEqual([`h1`, `h2`]);
         expect(lanes.cardOf(helper(`h2`)).id).toBe(`p`);
     });
 
@@ -297,7 +243,7 @@ describe(`children riding under their parent`, () => {
         expect(ids(lanes.cardsFor(`finished`))).toEqual([]);
         expect(ids(lanes.trayFor(parent)?.lead ?? [])).toEqual([`h1`]);
         // The parent is where the match is, not the match: the child is what is counted and walked to.
-        expect([lanes.foundAs(parent), lanes.matchTally.value, ids(lanes.hits.value)]).toEqual([`kin`, `1 match`, [`h1`]]);
+        expect([lanes.foundAs(parent), ids(lanes.hits.value)]).toEqual([`kin`, [`h1`]]);
         filterBy(`release`);
         expect([lanes.foundAs(parent), ids(lanes.hits.value)]).toEqual([`hit`, [`p`]]);
     });
@@ -339,13 +285,8 @@ describe(`children riding under their parent`, () => {
         expect(lanes.withFamilies([`p`, `h2`], (id) => [parent, busy].find((agent) => agent.id === id))).toEqual([`p`, `h2`]);
     });
 
-    it(`leaves a working parent's settled children out of Clear, and clears a finished parent's with it`, () => {
-        const done = card(`done`);
-        const { lanes } = boardOf([parent, helper(`h1`), done, card(`d1`, { startedBy: `agent:done` })]);
-        expect(lanes.clearable.value).toBe(2);
-    });
-
-    it(`leaves out of Clear a finished parent its family lifted out of Finished, however far down the live one is`, () => {
+    it(`clears a finished parent with its children, and neither a parent its live family lifted out of Finished nor a working one's`, () => {
+        expect(boardOf([parent, helper(`h1`), card(`done`), card(`d1`, { startedBy: `agent:done` })]).lanes.clearable.value).toBe(2);
         const { lanes } = boardOf([
             card(`done`),
             card(`mid`, { startedBy: `agent:done` }),
@@ -353,8 +294,7 @@ describe(`children riding under their parent`, () => {
             card(`spent`, { startedBy: `agent:other`, status: `error`, failureCode: `rate_limit` }),
             card(`other`),
         ]);
-        expect(ids(lanes.cardsFor(`active`))).toEqual([`done`]);
-        expect(ids(lanes.cardsFor(`attention`))).toEqual([`other`]);
+        expect([ids(lanes.cardsFor(`active`)), ids(lanes.cardsFor(`attention`))]).toEqual([[`done`], [`other`]]);
         expect(lanes.clearable.value).toBe(0);
     });
 
@@ -365,49 +305,5 @@ describe(`children riding under their parent`, () => {
         expect(ids(lanes.cardsFor(`finished`))).toEqual([`p`]);
         expect(lanes.archiveSize.value).toBe(1);
         expect(lanes.familyIds(filed[0]!)).toEqual([`p`, `h1`, `h2`]);
-    });
-});
-
-describe(`a lane under a dragged card`, () => {
-    it(`says nothing until a card is in flight, then whether it takes the card and whether the card is over it`, () => {
-        const { lanes, drag, view } = boardOf([]);
-        expect(lanes.laneDropClass(`finished`)).toBe(``);
-        drag.dragging.value = true;
-        expect(lanes.laneDropClass(`finished`)).toBe(`min-h-24 ring-1 ring-line-strong/60`);
-        drag.over.value = `finished`;
-        expect(lanes.laneDropClass(`finished`)).toBe(`min-h-24 bg-primary-600/5 ring-2 ring-primary-500/60`);
-        expect(lanes.laneDropClass(`active`)).toBe(`min-h-24 opacity-40`);
-        view.value = { ...VIEW_START, archive: true };
-        expect(lanes.laneDropClass(`finished`)).toBe(`min-h-24 opacity-40`);
-    });
-
-    it(`never advertises the archive as a lane, even where the card would be taken`, () => {
-        expect(dropClass(`finished`, { accepts: true, archive: true, over: `finished` })).toBe(`min-h-24 opacity-40`);
-        expect(dropClass(`active`, { accepts: true, archive: true, over: `active` })).toBe(`min-h-24 bg-primary-600/5 ring-2 ring-primary-500/60`);
-    });
-});
-
-describe(`the lanes' heads`, () => {
-    it(`runs Attention, Active, Finished, each with what it says empty and what it says on a first run`, () => {
-        expect(laneHeads()).toEqual([
-            {
-                key: `attention`,
-                label: t(`shared.attention`),
-                empty: t(`agents.agentsView.nothingNeedsRightNow`),
-                first: t(`agents.agentsView.nothingNeedsRightNow`),
-            },
-            {
-                key: `active`,
-                label: t(`shared.active`),
-                empty: t(`agents.agentsView.noAgentsWorkingStart`),
-                first: t(`agents.agentsView.noAgentsWorkingStart`),
-            },
-            {
-                key: `finished`,
-                label: t(`shared.finished`),
-                empty: t(`agents.agentsView.finishedAgentsLandWork`),
-                first: t(`agents.agentsView.finishedFirst`),
-            },
-        ]);
     });
 });

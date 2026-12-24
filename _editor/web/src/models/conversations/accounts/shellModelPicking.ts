@@ -100,18 +100,9 @@ export const shellModelPicking = (): ModelPicking => ({
     allowance: runAllowance,
     pick: async (options) => {
         const choice = await requestModelPick({
-            anchor: options.anchor,
+            ...options,
             provider: options.provider as AgentProvider,
-            model: options.model,
-            ...(options.account !== undefined ? { account: options.account } : {}),
-            ...(options.harness !== undefined ? { harness: options.harness as AgentHarness } : {}),
-            ...(options.effort !== undefined ? { effort: options.effort } : {}),
-            ...(options.thinking !== undefined ? { thinking: options.thinking } : {}),
-            ...(options.fast !== undefined ? { fast: options.fast } : {}),
-            ...(options.action !== undefined ? { action: options.action } : {}),
-            ...(options.chooseRun === true ? { chooseRun: true } : {}),
-            ...(options.attempt !== undefined ? { attempt: options.attempt } : {}),
-            schedules: options.schedules,
+            harness: options.harness as AgentHarness | undefined,
         });
         return choice === undefined ? undefined : namedChoice(choice);
     },

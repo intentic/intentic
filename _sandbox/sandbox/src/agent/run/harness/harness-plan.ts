@@ -34,7 +34,7 @@ import { agentMounts } from "./agent-mounts.js";
 import { devicesNoteOf } from "./devices-on-demand.js";
 import { skillsOutOfReach } from "./withheld-tools.js";
 import { harnessHooks, type HarnessHooksDeps } from "./harness-hooks.js";
-import { harnessAccounts, harnessServers, type HarnessServersDeps, pagesOffered, turnSecretAccess } from "./harness-servers.js";
+import { accountsFactoryFor, harnessServers, type HarnessServersDeps, pagesOffered, turnSecretAccess } from "./harness-servers.js";
 import { surroundingsNote } from "../../prompt/surroundings.js";
 import { claudeCodeRuntime } from "../../prompt/guidance.js";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
@@ -291,7 +291,7 @@ export const planHarnessTurn = async (
         ownBrowsers,
         ownPhones,
         ...opt("fleetPressure", pressure),
-        ...harnessAccounts(deps, input, context, granted),
+        ...opt("accountsServer", accountsFactoryFor(deps, input, context, granted)),
         ...shellTools(deps, settings),
         outputLogsDir: join(deps.config.historyRoot, "logs"),
         // Pages drawn in the chat, unless the owner switched them off; an unattended turn still may, its card waiting, but

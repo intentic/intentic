@@ -5,7 +5,7 @@ import { basename, parentDir } from "@intentic/ui/path";
 // answers the same query over the whole workspace; the home answers it where the reader is. Pure, no framework code.
 
 // Enough to read, few enough to lay out at once; a query this wide wants a narrower one, not a longer page.
-export const RESULTS_CAP = 400;
+const RESULTS_CAP = 400;
 
 export interface HomeResult {
     readonly entry: WorkspaceTreeEntry;
@@ -15,7 +15,7 @@ export interface HomeResult {
 
 const relativeTo = (path: string, dir: string): string => (dir === `` ? path : path.slice(dir.length + 1));
 
-export const whereOf = (path: string, dir: string): string => parentDir(relativeTo(path, dir));
+const whereOf = (path: string, dir: string): string => parentDir(relativeTo(path, dir));
 
 const under = (path: string, dir: string): boolean => dir === `` || path === dir || path.startsWith(`${dir}/`);
 

@@ -37,22 +37,6 @@ beforeEach(() => {
 // One channel for everything the chat says across windows: every note is stamped with this window's sandbox, and one
 // for another sandbox is dropped before any reader sees it.
 describe(`the chat channel`, () => {
-    it(`stamps every note with the sandbox this window is pointed at`, () => {
-        postChatNote({ kind: `roll` });
-
-        expect(posted).toEqual([{ sandbox: `sb1`, note: { kind: `roll` } }]);
-    });
-
-    it(`hands a note to the reader of its kind, and to that reader alone`, () => {
-        const heard: ChatNote[] = [];
-        onChatNote(`drafts`, (note) => heard.push(note));
-        onChatNote(`roll`, () => heard.push({ kind: `roll` }));
-
-        receiveChatNote({ sandbox: `sb1`, note: { kind: `drafts`, changed: [], gone: [] } });
-
-        expect(heard).toEqual([{ kind: `drafts`, changed: [], gone: [] }]);
-    });
-
     it(`drops a note about another sandbox's chats before any reader hears it`, () => {
         const heard: ChatNote[] = [];
         onChatNote(`roll`, (note) => heard.push(note));

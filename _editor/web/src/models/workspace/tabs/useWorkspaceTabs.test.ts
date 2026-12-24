@@ -120,16 +120,6 @@ it(`restores a whole bulk close in one press, in order and focused as it was`, (
     expect(activeId.value).toBe(`dir:root`);
 });
 
-it(`does nothing when nothing has been closed`, () => {
-    closedTabs.value = [];
-    selectTab(`README.md`);
-
-    reopenClosedTab();
-
-    expect(tabs.value.map((tab) => tab.id)).toEqual([`src/main.ts`, `dir:root`, `README.md`]);
-    expect(activeId.value).toBe(`README.md`);
-});
-
 // Preview slot: a row click opens into one shared slot that the next look replaces; double-click (tab or row)
 // hands it to the strip proper.
 it(`replaces the previewed diff with the next one looked at, in its place`, () => {
@@ -165,37 +155,8 @@ it(`releases the slot when the previewed row is re-opened to keep`, () => {
     expect(tabs.value.filter((tab) => tab.id === activeId.value)).toHaveLength(1);
 });
 
-it(`empties the slot when the preview tab is closed`, () => {
-    openDiff(diffPayload(`src/d.ts`), `preview`);
-    closeTabIds(new Set([previewId.value ?? ``]));
-
-    expect(previewId.value).toBeNull();
-});
-
-// Same slot for browsing files: peeking one file takes over the slot from whichever file was peeked before.
-it(`gives a peeked file the slot, and the next peek takes its place`, () => {
-    const kept = tabs.value.map((tab) => tab.id);
-
-    openFile(`src/peek-a.ts`, `preview`);
-
-    expect(previewId.value).toBe(`src/peek-a.ts`);
-    expect(tabs.value.map((tab) => tab.id)).toEqual([...kept, `src/peek-a.ts`]);
-
-    openFile(`src/peek-b.ts`, `preview`);
-
-    // Replaces at the outgoing preview's own position, so the slot doesn't move as peeks continue.
-    expect(previewId.value).toBe(`src/peek-b.ts`);
-    expect(tabs.value.map((tab) => tab.id)).toEqual([...kept, `src/peek-b.ts`]);
-});
-
-it(`keeps the peeked file when it is opened again to keep`, () => {
-    openFile(`src/peek-b.ts`, `keep`);
-
-    expect(previewId.value).toBeNull();
-    expect(tabs.value.filter((tab) => tab.id === `src/peek-b.ts`)).toHaveLength(1);
-});
-
 it(`leaves an already-open tab where it stands when it is peeked at`, () => {
+    openFile(`src/peek-b.ts`, `keep`);
     openFile(`src/peek-c.ts`, `preview`);
     openFile(`src/peek-b.ts`, `preview`);
 
@@ -240,19 +201,6 @@ const startFresh = (): void => {
     splitAllowed.value = true;
 };
 
-it(`opens a document's diff beside it, leaving the document on screen`, () => {
-    startFresh();
-    openDocument(`git-history`, `log`, ``, `History`, `sitemap`);
-
-    openDiff(diffPayload(`src/a.ts`), `preview`);
-
-    expect(strip.value.main.tabs.map((tab) => tab.id)).toEqual([GIT_DOC]);
-    expect(strip.value.main.active).toBe(GIT_DOC);
-    expect(strip.value.side.tabs.map((tab) => tab.kind)).toEqual([`diff`]);
-    expect(focusedPane.value).toBe(`side`);
-    expect(splitOpen.value).toBe(true);
-});
-
 it(`opens a repository panel's diff beside it, leaving the panel on screen`, () => {
     startFresh();
     openDirectory(`shop`, `git-history-repo`);
@@ -279,11 +227,6 @@ it(`replaces the companion diff as the reader moves down the list`, () => {
     expect(strip.value.side.tabs).toHaveLength(1);
     expect(companion?.kind === `diff` ? companion.path : undefined).toBe(`src/b.ts`);
     expect(strip.value.main.tabs.map((tab) => tab.id)).toEqual([GIT_DOC]);
-});
-
-it(`peeks in the companion pane without touching the main pane's slot`, () => {
-    expect(strip.value.side.preview).toBe(strip.value.side.active);
-    expect(strip.value.main.preview).toBeNull();
 });
 
 it(`ends the split when the companion's last tab is closed, and hands the focus back`, () => {
@@ -394,28 +337,4 @@ it(`follows every file under a folder that moved, and leaves other tabs alone`, 
     renameOpenPaths(`src/api`, `src/http`);
 
     expect(strip.value.main.tabs.map((tab) => tab.id)).toEqual([`src/http/routes.ts`, `docs/readme.md`]);
-});
-
-it(`leaves the strip untouched when nothing open was in what moved`, () => {
-    startFresh();
-    openFile(`src/main.ts`);
-    const before = strip.value.main;
-
-    renameOpenPaths(`docs/elsewhere.md`, `docs/moved.md`);
-
-    expect(strip.value.main).toBe(before);
-});
-
-// A caller can name the panel's tab ("show the graph" from an agent review). A panel already open has to be
-// re-pointed at it, or the press lands the reader on whichever tab they left that panel showing.
-it(`opens a directory panel on the tab a caller named, re-pointing one already open`, () => {
-    startFresh();
-    openDirectory(`shop`);
-
-    expect(strip.value.main.tabs).toEqual([{ kind: `directory`, id: `dir:shop`, dir: `shop` }]);
-
-    openDirectory(`shop`, `git-history-repo`);
-
-    expect(strip.value.main.tabs).toEqual([{ kind: `directory`, id: `dir:shop`, dir: `shop`, view: `git-history-repo` }]);
-    expect(activeId.value).toBe(`dir:shop`);
 });

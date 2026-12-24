@@ -49,6 +49,7 @@ const DAEMON_SRC = join(packageRoot(import.meta.url), "src");
 // A dependency nothing reads while a server is built and listed: touching it fails the test by name.
 const unread = <T extends object>(name: string, provided: NoInfer<Partial<T>> = {}): T => unstubbed<T>(name, provided);
 
+const Effect = z.looseObject({ annotations: z.looseObject({ readOnlyHint: z.boolean(), destructiveHint: z.boolean() }) });
 const Listing = z.object({
     result: z.object({ tools: z.array(z.looseObject({ name: z.string(), inputSchema: z.record(z.string(), z.unknown()).optional() })) }),
 });
@@ -111,7 +112,7 @@ const BUILT = {
             }),
         ),
     "agent/run/harness/devices-on-demand.ts": async () => {
-        const loader = (await devicesOnDemand({ devices: { type: "http", url: "http://127.0.0.1:1/mcp/devices" } }, unread("session"), undefined)).servers[REACH_SERVER];
+        const loader = (await devicesOnDemand({ devices: { type: "http", url: "http://127.0.0.1:1/mcp/devices" } }, unread("session"), undefined))[REACH_SERVER];
         return loader?.type === "sdk" && "instance" in loader ? sdkListed(loader) : [];
     },
     "blocks/blocks-tools.ts": () => sdkListed(createBlocksServer({ blocks: unread("blocks"), conversationId: "c" })),
@@ -178,12 +179,14 @@ const BUILT = {
     "workspace/deps/deps-tools.ts": () => sdkListed(createDepsServer(unread("deps", { canInstall: true }))),
 } satisfies Record<string, () => Promise<readonly ServedTool[]>>;
 
-// How many tools each file's server lists today: a server that lists none was not built as a turn is handed it.
+// Its effect too: without both hints the Claude Code binary runs a tool alone and counts it a destructive write. And one
+// input shape the SDK's converter throws on (z.record, an intersection) empties the server's whole listing.
 for (const [file, listed] of Object.entries(BUILT)) {
-    test(`${file}: every tool it builds is listed to a local model inside what llama.cpp reads`, async () => {
+    test(`${file}: every tool it builds is listed, says what effect it has, and fits what llama.cpp reads for a local model`, async () => {
         const tools = await listed();
         expect(tools.length).toBeGreaterThan(0);
         expect(projectedOutsideSubset(tools)).toEqual([]);
+        expect(tools.filter((tool) => !Effect.safeParse(tool).success).map((tool) => tool.name)).toEqual([]);
     });
 }
 

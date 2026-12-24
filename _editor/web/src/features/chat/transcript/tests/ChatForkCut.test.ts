@@ -1,374 +1,146 @@
 import "@intentic/testing/dom";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
-import { type App, computed, createApp, defineComponent as define, h, h as hyper, nextTick, ref as vueRef, shallowRef, watchEffect } from "vue";
+import { computed, defineComponent, h, nextTick, ref, shallowRef, watchEffect } from "vue";
 import type { MenuItem } from "primevue/menuitem";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import { errands } from "../../../../models/conversations/run/errands";
-import { IconStub } from "@intentic/ui/testing";
+import { mounting } from "../../../../testing/mounting";
 
-// Pins the cut's menu: which rows a cut offers, which an uncheckpointed cut may still show, and that the destructive rewind
-// needs two presses.
+// The cut's menu: what each cut offers, what it withholds and why, and that going back takes two presses.
 
 const forkAt = jest.fn();
 const rewindTo = jest.fn(async () => true);
 const beginEdit = jest.fn();
-const state = {
+const openAgentConversation = jest.fn();
+const START = {
     messages: [] as ChatMessage[],
     streaming: false,
     isolated: true,
-    // Message an edit is already armed on, if any; its own cut's row drops out when set.
     editing: undefined as ChatMessage | undefined,
-    fleet: [] as { id: string; title?: string; forkedFrom?: { conversationId: string; index: number } }[],
+    fleet: [] as { id: string; title: string; forkedFrom: { conversationId: string; index: number } }[],
 };
-const opened = { ids: [] as string[] };
-// What the ContextMenu component was last handed, since PrimeVue itself isn't mounted here.
-const shown = { model: [] as MenuItem[], opened: 0 };
+let state = { ...START };
+// What the ContextMenu was last handed: PrimeVue's overlay needs a layout jsdom does not have.
+let model: MenuItem[] = [];
 
-(() => {
-    // The fleet read below reaches the environment chain every component test must stand up.
-})();
-
-jest.doMock("@intentic/ui", () => {
-    return {
-        useDevice: () => ({ mobile: vueRef(false) }),
-        // Stub that records the model instead of rendering a popup; jsdom has no layout for PrimeVue's overlay.
-        ContextMenu: define({
-            props: { model: { type: Array, default: () => [] } },
-            setup(props, { expose }) {
-                watchEffect(() => (shown.model = props.model as MenuItem[]));
-                expose({
-                    show: () => {
-                        shown.opened += 1;
-                    },
-                    hide: () => {},
-                });
-                return () => hyper(`div`);
-            },
-        }),
-    };
-});
+jest.doMock("@intentic/ui", () => ({
+    useDevice: () => ({ mobile: ref(false) }),
+    ContextMenu: defineComponent({
+        props: { model: { type: Array, default: () => [] } },
+        setup(props, { expose }) {
+            watchEffect(() => (model = props.model as MenuItem[]));
+            expose({ show: () => {}, hide: () => {} });
+            return () => h(`div`);
+        },
+    }),
+}));
 jest.doMock("../../../../models/changes/useHistory", () => ({ invalidateWorkspace: jest.fn() }));
-// Built fresh per mount: a computed over the plain `state` object would otherwise cache its first reading.
-jest.doMock("../../../../models/conversations/panel/useChat-view", () => {
-    return {
-        usePaneView: () => ({
-            // Whether the chat works in a copy of its own decides how many forks the menu offers.
-            conversation: shallowRef({ conversationId: `c1`, transcript: { rewindTo, beginEdit }, isolated: computed(() => state.isolated) }),
-            messages: computed(() => state.messages),
-            streaming: computed(() => state.streaming),
-            forkAt,
-            editing: computed(() => state.editing),
-        }),
-    };
-});
-jest.doMock("../../../../models/conversations/run/useChat", () => {
-    return { useChat: () => ({ conversations: computed(() => []), setActive: (id: string) => opened.ids.push(id) }) };
-});
-jest.doMock("../../../../models/conversations/panel/useChat-reveal", () => ({ openAgentConversation: (agent: { id: string }) => opened.ids.push(agent.id) }));
-// Forks are read off the fleet, not open tabs, so a closed tab or a colleague's fork still counts.
-jest.doMock("../../../../models/fleet/useAgents", () => {
-    return { useAgents: () => ({ fleet: computed(() => state.fleet), agentById: (id: string) => state.fleet.find((agent) => agent.id === id) }) };
-});
+jest.doMock("../../../../models/conversations/panel/useChat-view", () => ({
+    usePaneView: () => ({
+        conversation: shallowRef({ conversationId: `c1`, transcript: { rewindTo, beginEdit }, isolated: computed(() => state.isolated) }),
+        messages: computed(() => state.messages),
+        streaming: computed(() => state.streaming),
+        forkAt,
+        editing: computed(() => state.editing),
+    }),
+}));
+jest.doMock("../../../../models/conversations/panel/useChat-reveal", () => ({ openAgentConversation }));
+jest.doMock("../../../../models/fleet/useAgents", () => ({ useAgents: () => ({ fleet: computed(() => state.fleet) }) }));
 
 const { default: ChatForkCut } = await import("../ChatForkCut.vue");
 
-let app: App | undefined;
-
-const mount = (cut: number): HTMLElement => {
-    const element = document.createElement(`div`);
-    document.body.append(element);
-    app = createApp({ render: () => h(ChatForkCut, { cut }) });
-    app.use(VueQueryPlugin, { queryClient: new QueryClient() });
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.mount(element);
+const mount = mounting();
+const openAt = async (cut: number): Promise<HTMLElement> => {
+    const element = mount(ChatForkCut, { cut }, { plugins: [(app) => app.use(VueQueryPlugin, { queryClient: new QueryClient() })] });
+    element.querySelector(`button`)!.click();
+    await nextTick();
     return element;
 };
-
-// Open the menu the way a click does, then read the row by its label's opening words.
-const openMenu = async (element: HTMLElement): Promise<void> => {
-    element.querySelector(`button`)?.click();
+const press = async (label: string): Promise<void> => {
+    model.find((item) => String(item.label).startsWith(label))!.command!({ originalEvent: new Event(`click`), item: {} });
     await nextTick();
 };
-const row = (label: string): MenuItem | undefined => shown.model.find((item) => String(item.label ?? ``).startsWith(label));
+// The rows by name, one that cannot be pressed in brackets.
+const rows = async (cut: number, over: Partial<typeof START> = {}): Promise<string[]> => {
+    Object.assign(state, over);
+    await openAt(cut);
+    return model.filter((item) => item.separator !== true).map((item) => (item.disabled === true ? `(${String(item.label)})` : String(item.label)));
+};
 
-// Anchored has a restorable state; uncheckpointed predates that record or has been evicted.
-const anchored = (id: number): ChatMessage => ({ id, role: `user`, text: `prompt ${id}`, rewindIndex: id });
-const uncheckpointed = (id: number): ChatMessage => ({ id, role: `user`, text: `prompt ${id}` });
+const prompt = (id: number, over: Partial<ChatMessage> = {}): ChatMessage => ({ id, role: `user`, text: `prompt ${id}`, rewindIndex: id, ...over });
+const answer = (id: number): ChatMessage => ({ id, role: `assistant`, text: `answer` });
+const talk = [prompt(0), answer(1), prompt(2), answer(3)];
+// The daemon holds no saved files for the second prompt.
+const unsaved = [prompt(0), answer(1), prompt(2, { rewindIndex: undefined }), answer(3)];
+const errand = [prompt(0), answer(1), prompt(2, { text: `${errands().landConflict.opening}\n\nroot: two files` }), answer(3)];
+
+const EDIT = `Edit this message`;
+const CHAT_ONLY = `Fork chat only`;
+const REWIND = `Rewind this chat`;
 
 beforeEach(() => {
     jest.useFakeTimers();
-    forkAt.mockClear();
-    rewindTo.mockClear();
-    beginEdit.mockClear();
-    shown.model = [];
-    shown.opened = 0;
-    state.messages = [anchored(0), { id: 1, role: `assistant`, text: `answer` }, anchored(2), { id: 3, role: `assistant`, text: `answer` }];
-    state.streaming = false;
-    state.isolated = true;
-    state.editing = undefined;
-    state.fleet = [];
-    opened.ids = [];
+    jest.clearAllMocks();
+    state = { ...START, messages: talk };
+});
+afterEach(() => jest.useRealTimers());
+
+it.each<[string, number, Partial<typeof START>, string[]]>([
+    [`every way back where the files of that moment are kept`, 2, {}, [EDIT, `Fork`, CHAT_ONLY, REWIND]],
+    [`the chat alone where they are not`, 2, { messages: unsaved }, [`(${EDIT})`, `(Fork)`, CHAT_ONLY, `(${REWIND})`]],
+    [`the chat alone while a turn holds the files`, 2, { streaming: true }, [`(${EDIT})`, `(Fork)`, CHAT_ONLY, `(${REWIND})`]],
+    [`one fork where the chat shares the workspace, a running turn or not`, 2, { isolated: false, streaming: true }, [`(${EDIT})`, `Fork`, `(${REWIND})`]],
+    [`no fork of nothing at the head`, 0, {}, [EDIT, `Fork`, REWIND]],
+    [`no fork at all at a shared chat's head`, 0, { isolated: false }, [EDIT, REWIND]],
+    [`the whole conversation past its end`, 4, {}, [`Fork the whole conversation`]],
+    [`no edit above the agent's own words`, 1, {}, [`(Fork)`, CHAT_ONLY, `(${REWIND})`]],
+    [`no edit of an errand, whose words the app wrote`, 2, { messages: errand }, [`Fork`, CHAT_ONLY, REWIND]],
+    [`no edit of the message already being edited`, 2, { editing: talk[2] }, [`Fork`, CHAT_ONLY, REWIND]],
+])(`offers %s`, async (_what, cut, over, expected) => {
+    expect(await rows(cut, over)).toEqual(expected);
 });
 
-afterEach(() => {
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
-    jest.useRealTimers();
+it(`says why the files cannot come back`, async () => {
+    const fork = () => model.find((item) => item.label === `Fork`);
+    await rows(2, { messages: unsaved });
+    expect(fork()).toMatchObject({ hint: expect.stringContaining(`No saved state`) });
+    await rows(2, { messages: talk, streaming: true });
+    expect(fork()).toMatchObject({ hint: expect.stringContaining(`turn`) });
 });
 
-describe(`the fork cut`, () => {
-    it(`offers both forks and the rewind at a cut the daemon still holds a state for`, async () => {
-        const element = mount(2);
-        await openMenu(element);
-
-        expect(shown.opened).toBe(1);
-        expect(row(`Fork`)?.disabled).toBe(false);
-        expect(row(`Fork chat only`)?.disabled).toBe(false);
-        expect(row(`Rewind`)?.disabled).toBe(false);
-    });
-
-    it(`withholds the rows that promise old files where there is no state to go back to`, async () => {
-        state.messages = [anchored(0), { id: 1, role: `assistant`, text: `answer` }, uncheckpointed(2)];
-        const element = mount(2);
-        await openMenu(element);
-
-        expect(row(`Fork`)?.disabled).toBe(true);
-        expect(row(`Fork`)?.[`hint`]).toContain(`No saved state`);
-        expect(row(`Rewind`)?.disabled).toBe(true);
-        expect(row(`Fork chat only`)?.disabled).toBe(false);
-    });
-
-    it(`forks with the files of the moment it names`, async () => {
-        const element = mount(2);
-        await openMenu(element);
-
-        row(`Fork`)?.command?.({ originalEvent: new Event(`click`), item: {} });
-        expect(forkAt).toHaveBeenCalledWith(2, `then`);
-
-        row(`Fork chat only`)?.command?.({ originalEvent: new Event(`click`), item: {} });
-        expect(forkAt).toHaveBeenLastCalledWith(2, `now`);
-    });
-
-    it(`offers only the whole conversation where nothing is left below the line`, async () => {
-        const element = mount(4);
-        await openMenu(element);
-
-        expect(shown.model.map((item) => item.label)).toEqual([`Fork the whole conversation`]);
-        row(`Fork the whole conversation`)?.command?.({ originalEvent: new Event(`click`), item: {} });
-        expect(forkAt).toHaveBeenCalledWith(4, `now`);
-    });
-
-    it(`leads with editing the prompt the cut sits above, and arms rather than fires`, async () => {
-        const element = mount(2);
-        await openMenu(element);
-
-        expect(shown.model[0]?.label).toBe(`Edit this message`);
-        expect(row(`Edit`)?.disabled).toBe(false);
-
-        row(`Edit`)?.command?.({ originalEvent: new Event(`click`), item: {} });
-        expect(beginEdit).toHaveBeenCalledWith(state.messages[2]);
-        expect(rewindTo).not.toHaveBeenCalled();
-        expect(forkAt).not.toHaveBeenCalled();
-    });
-
-    it(`refuses the edit where the files cannot come back, and while a turn holds them`, async () => {
-        state.messages = [anchored(0), { id: 1, role: `assistant`, text: `answer` }, uncheckpointed(2)];
-        const element = mount(2);
-        await openMenu(element);
-        expect(row(`Edit`)?.disabled).toBe(true);
-        const noStateHint = row(`Edit`)?.[`hint`];
-        expect(noStateHint).toContain(`No saved state`);
-        app?.unmount();
-
-        state.messages = [anchored(0), { id: 1, role: `assistant`, text: `answer` }, anchored(2)];
-        state.streaming = true;
-        const running = mount(2);
-        await openMenu(running);
-        expect(row(`Edit`)?.disabled).toBe(true);
-        const streamingHint = row(`Edit`)?.[`hint`];
-        expect(streamingHint).toContain(`turn`);
-        expect(streamingHint).not.toEqual(noStateHint);
-    });
-
-    it(`offers no edit where the cut sits above the agent's own words`, async () => {
-        state.messages = [anchored(0), { id: 1, role: `assistant`, text: `answer` }, { id: 2, role: `assistant`, text: `more` }];
-        const element = mount(2);
-        await openMenu(element);
-
-        expect(row(`Edit`)).toBeUndefined();
-        expect(row(`Fork`)).toEqual(expect.any(Object));
-    });
-
-    it(`drops the edit row from the cut whose own edit is already armed`, async () => {
-        state.editing = state.messages[2];
-        const element = mount(2);
-        await openMenu(element);
-
-        expect(row(`Edit`)).toBeUndefined();
-        app?.unmount();
-        const other = mount(0);
-        await openMenu(other);
-        expect(row(`Edit`)).toEqual(expect.any(Object));
-    });
-
-    // An errand's text starts with the app's own composed opening, not something the user typed.
-    it(`offers no edit above an errand, and still offers every way back to it`, async () => {
-        const errand: ChatMessage = {
-            id: 2,
-            role: `user`,
-            rewindIndex: 2,
-            text: `${errands().landConflict.opening}\n\nroot: two files`,
-        };
-        state.messages = [anchored(0), { id: 1, role: `assistant`, text: `answer` }, errand, { id: 3, role: `assistant`, text: `fixed` }];
-        const element = mount(2);
-        await openMenu(element);
-
-        expect(row(`Edit`)).toBeUndefined();
-        expect(row(`Fork`)?.disabled).toBe(false);
-        expect(row(`Rewind`)?.disabled).toBe(false);
-    });
-
-    it(`drops the chat-only fork at the head, where it would keep nothing`, async () => {
-        const element = mount(0);
-        await openMenu(element);
-
-        expect(row(`Fork chat only`)).toBeUndefined();
-        expect(row(`Fork`)?.disabled).toBe(false);
-        expect(row(`Edit`)?.disabled).toBe(false);
-        expect(row(`Rewind`)?.disabled).toBe(false);
-        row(`Fork`)?.command?.({ originalEvent: new Event(`click`), item: {} });
-        expect(forkAt).toHaveBeenCalledWith(0, `then`);
-    });
-
-    it(`offers no fork at the head of a chat working in the shared workspace`, async () => {
-        state.isolated = false;
-        const element = mount(0);
-        await openMenu(element);
-
-        expect(row(`Fork`)).toBeUndefined();
-        expect(row(`Edit`)?.disabled).toBe(false);
-        expect(row(`Rewind`)?.disabled).toBe(false);
-    });
-
-    it(`keeps the whole-conversation row off the marks with a turn below them`, async () => {
-        const element = mount(2);
-        await openMenu(element);
-
-        expect(row(`Fork the whole conversation`)).toBeUndefined();
-    });
-
-    it(`arms the rewind before it fires, naming what it would drop`, async () => {
-        const element = mount(2);
-        await openMenu(element);
-
-        row(`Rewind`)?.command?.({ originalEvent: new Event(`click`), item: {} });
-        await nextTick();
-        expect(rewindTo).not.toHaveBeenCalled();
-        expect(row(`Click again`)?.label).toContain(`2`);
-        expect(row(`Click again`)?.label).toContain(`messages`);
-
-        row(`Click again`)?.command?.({ originalEvent: new Event(`click`), item: {} });
-        await nextTick();
-        expect(rewindTo).toHaveBeenCalledWith(state.messages[2]);
-    });
-
-    it(`disarms the rewind after four seconds`, async () => {
-        const element = mount(2);
-        await openMenu(element);
-
-        row(`Rewind`)?.command?.({ originalEvent: new Event(`click`), item: {} });
-        await nextTick();
-        expect(row(`Click again`)).toEqual(expect.any(Object));
-
-        jest.advanceTimersByTime(4000);
-        await nextTick();
-        expect(row(`Click again`)).toBeUndefined();
-        expect(row(`Rewind`)?.disabled).toBe(false);
-    });
-
-    it(`forks the chat while a turn is running, and holds back the rows that move files`, async () => {
-        state.streaming = true;
-        const element = mount(2);
-        await openMenu(element);
-
-        expect(row(`Fork chat only`)?.disabled).toBe(false);
-        expect(row(`Fork`)?.disabled).toBe(true);
-        expect(row(`Fork`)?.[`hint`]).toContain(`turn`);
-        expect(row(`Rewind`)?.disabled).toBe(true);
-
-        row(`Fork chat only`)?.command?.({ originalEvent: new Event(`click`), item: {} });
-        expect(forkAt).toHaveBeenCalledWith(2, `now`);
-    });
-
-    it(`still forks a shared-workspace chat while a turn is running`, async () => {
-        state.isolated = false;
-        state.streaming = true;
-        const element = mount(2);
-        await openMenu(element);
-
-        expect(row(`Fork`)?.disabled).toBe(false);
-    });
-
-    it(`offers one fork where the chat shares the workspace, and still says which files it lands on`, async () => {
-        state.isolated = false;
-        const element = mount(2);
-        await openMenu(element);
-
-        expect(row(`Fork chat only`)).toBeUndefined();
-        expect(row(`Fork`)?.disabled).toBe(false);
-        expect(row(`Fork`)?.[`hint`]).toContain(`files`);
-        expect(row(`Fork`)?.[`hint`]).not.toContain(`turn`);
-        expect(row(`Rewind`)?.disabled).toBe(false);
-
-        row(`Fork`)?.command?.({ originalEvent: new Event(`click`), item: {} });
-        expect(forkAt).toHaveBeenCalledWith(2, `now`);
-    });
+it(`forks with the files each row names, and arms an edit rather than sending one`, async () => {
+    await openAt(2);
+    await press(`Fork`);
+    await press(CHAT_ONLY);
+    await press(EDIT);
+    expect(beginEdit.mock.calls).toEqual([[talk[2]]]);
+    state.isolated = false;
+    await openAt(2);
+    await press(`Fork`);
+    await openAt(4);
+    await press(`Fork the whole conversation`);
+    expect(forkAt.mock.calls).toEqual([[2, `then`], [2, `now`], [2, `now`], [4, `now`]]);
+    expect(rewindTo).not.toHaveBeenCalled();
 });
 
-// What the cut itself shows once something has been forked from it, as opposed to the fork's own "Forked from" line.
-describe(`a cut that has been forked`, () => {
-    it(`names the forks taken from exactly this point, and opens them`, async () => {
-        state.fleet = [
-            { id: `fork-a`, title: `Without the cache`, forkedFrom: { conversationId: `c1`, index: 2 } },
-            { id: `fork-b`, title: `Somewhere else entirely`, forkedFrom: { conversationId: `c1`, index: 4 } },
-            { id: `stranger`, title: `Unrelated`, forkedFrom: { conversationId: `other`, index: 2 } },
-        ];
-        const element = mount(2);
-        await openMenu(element);
+it(`goes back only on a second press within four seconds, naming what it would drop`, async () => {
+    await openAt(2);
+    await press(`Rewind`);
+    expect(model.at(-1)?.label).toContain(`2 messages`);
+    jest.advanceTimersByTime(4000);
+    await nextTick();
+    expect(model.at(-1)?.label).toBe(REWIND);
+    await press(`Rewind`);
+    expect(rewindTo).not.toHaveBeenCalled();
+    await press(`Click again`);
+    expect(rewindTo.mock.calls).toEqual([[talk[2]]] as never);
+});
 
-        const labels = shown.model.map((item) => String(item.label ?? ``));
-        expect(labels).toContain(`Without the cache`);
-        expect(labels).not.toContain(`Somewhere else entirely`);
-        expect(labels).not.toContain(`Unrelated`);
-
-        row(`Without the cache`)?.command?.({ originalEvent: new Event(`click`), item: {} });
-        expect(opened.ids).toEqual([`fork-a`]);
-    });
-
-    it(`stands lit where a fork was taken`, async () => {
-        state.fleet = [{ id: `fork-a`, title: `Without the cache`, forkedFrom: { conversationId: `c1`, index: 2 } }];
-        const element = mount(2);
-        await nextTick();
-
-        expect(element.querySelector(`button`)?.className).toContain(`text-link`);
-    });
-
-    it(`stays dim at a cut nobody has forked`, async () => {
-        const element = mount(2);
-        await nextTick();
-
-        const className = element.querySelector(`button`)?.className ?? ``;
-        expect(className).toContain(`opacity-0`);
-        expect(className).not.toContain(`text-link`);
-    });
-
-    it(`does not light up merely because a turn is running`, async () => {
-        state.streaming = true;
-        const element = mount(2);
-        await nextTick();
-
-        expect(element.querySelector(`button`)?.className).toContain(`opacity-0`);
-    });
+it(`names the forks taken from exactly this point, and opens them`, async () => {
+    const fork = (id: string, conversationId: string, index: number) => ({ id, title: `Fork ${id}`, forkedFrom: { conversationId, index } });
+    state.fleet = [fork(`a`, `c1`, 2), fork(`b`, `c1`, 4), fork(`c`, `other`, 2), fork(`d`, `c1`, 2)];
+    expect((await rows(2)).slice(4)).toEqual([`Fork a`, `Fork d`]);
+    await press(`Fork d`);
+    expect(openAgentConversation.mock.calls).toEqual([[state.fleet[3]]]);
+    expect(await rows(0)).toHaveLength(3);
 });

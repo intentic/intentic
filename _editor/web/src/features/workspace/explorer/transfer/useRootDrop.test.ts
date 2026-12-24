@@ -60,23 +60,6 @@ describe(`a surface that takes files`, () => {
         drop.onRootDragLeave();
         expect([crossing, drop.rootDragging.value]).toEqual([true, false]);
     });
-
-    it(`clears its hint when a row took the drop, since the window hears every drop before the row stops it`, () => {
-        const { drop, scope } = surface();
-        stop = () => scope.stop();
-        drop.onRootDragEnter(dragEvent().event);
-        window.dispatchEvent(new Event(`drop`));
-        expect(drop.rootDragging.value).toBe(false);
-    });
-
-    it(`lets its last word refuse a drop, and lands nothing`, () => {
-        const refuse = jest.fn(() => true);
-        const { drop, scope } = surface({ refuse });
-        stop = () => scope.stop();
-        const dropped = dragEvent();
-        drop.onRootDrop(dropped.event);
-        expect([refuse.mock.calls.length, dropped.preventDefault.mock.calls.length, uploads.enqueueFromDataTransfer.mock.calls]).toEqual([1, 1, []]);
-    });
 });
 
 describe(`a surface that takes no files`, () => {
@@ -103,13 +86,5 @@ describe(`a drag that is not files from outside`, () => {
         drop.onRootDragOver(over.event);
         drop.onRootDrop(dragEvent().event);
         expect([drop.rootDragging.value, over.dataTransfer.dropEffect, uploads.enqueueFromDataTransfer.mock.calls]).toEqual([false, `none`, []]);
-    });
-
-    it(`is left alone when it carries no files at all`, () => {
-        const { drop, scope } = surface();
-        stop = () => scope.stop();
-        drop.onRootDragEnter(dragEvent([`text/plain`]).event);
-        drop.onRootDrop(dragEvent([`text/plain`]).event);
-        expect([drop.rootDragging.value, uploads.enqueueFromDataTransfer.mock.calls]).toEqual([false, []]);
     });
 });

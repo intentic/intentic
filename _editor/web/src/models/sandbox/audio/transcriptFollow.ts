@@ -2,8 +2,9 @@ import { sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { ListeningSession, TranscriptSegment } from "@intentic/sandbox-contract/schemas/audio";
 import { TRANSCRIPT_QUERY_WAIT_MAX_SECONDS, type TranscriptQuery, type TranscriptRead } from "@intentic/sandbox-contract/schemas/audio-sessions";
-import { type MaybeRefOrGetter, onScopeDispose, shallowRef, type ShallowRef, toValue, watch } from "vue";
+import type { MaybeRefOrGetter, ShallowRef } from "vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
+import { followViews } from "../live/followViews";
 import { audioApi } from "./audioApi";
 
 // A LISTENING SESSION'S TRANSCRIPT AS IT GROWS (2026-12-01): its final segments, read from the start and then from the
@@ -102,36 +103,8 @@ export async function* transcriptViews(seams: TranscriptSeams, id: string, signa
     }
 }
 
+const SEAMS: TranscriptSeams = { read: (input, signal) => audioApi.transcript(input, signal), wait: (ms, signal) => sleep(ms, { signal }) };
+
 /** Session `id`'s transcript, read while the calling component lives and started afresh when `id` changes. */
-export const useTranscript = (id: MaybeRefOrGetter<string | undefined>): ShallowRef<TranscriptView> => {
-    const seams: TranscriptSeams = { read: (input, signal) => audioApi.transcript(input, signal), wait: (ms, signal) => sleep(ms, { signal }) };
-    const view = shallowRef<TranscriptView>(EMPTY);
-    let run: AbortController | undefined;
-    const stop = (): void => {
-        run?.abort();
-        run = undefined;
-    };
-    watch(
-        () => toValue(id),
-        (session) => {
-            stop();
-            view.value = EMPTY;
-            if (session === undefined) {
-                return;
-            }
-            const mine = new AbortController();
-            run = mine;
-            void (async () => {
-                for await (const next of transcriptViews(seams, session, mine.signal)) {
-                    if (mine.signal.aborted) {
-                        return;
-                    }
-                    view.value = next;
-                }
-            })();
-        },
-        { immediate: true },
-    );
-    onScopeDispose(stop);
-    return view;
-};
+export const useTranscript = (id: MaybeRefOrGetter<string | undefined>): ShallowRef<TranscriptView> =>
+    followViews(id, EMPTY, (session, signal) => transcriptViews(SEAMS, session, signal));

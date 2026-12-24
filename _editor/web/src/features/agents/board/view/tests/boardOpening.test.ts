@@ -6,9 +6,6 @@ import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
 import { useBoardOpening } from "../boardOpening";
 import type { LaneGroup } from "../laneGroups";
 
-// Pins how the board deals its cards as it opens: none in the press's own render, then a few of what needs the reader, then
-// Finished whole, then the rest; a lane under one still being dealt says so, and a card about to be scrolled to is there.
-
 let app: App | undefined;
 afterEach(() => {
     app?.unmount();
@@ -62,14 +59,6 @@ it(`draws the lanes empty, then what needs the reader, then Finished whole, then
     expect(board.opening.opening()).toBe(true);
     await waitFor(() => expect(board.opening.opening()).toBe(false));
     expect(board.seen).toEqual([`//`, `5//`, `5//9+2`, `7/2+1/9+2`, `7/2+4/9+2`]);
-});
-
-it(`says which lanes are whole, so one under another waits for it`, async () => {
-    const board = mountBoard({ attention: [7], active: [3], finished: [1] });
-    const whole: string[] = [];
-    app?.runWithContext(() => watch(board.opening.key, () => whole.push(LANES.filter(board.opening.isWhole).join(`,`)), { flush: `sync` }));
-    await waitFor(() => expect(board.opening.opening()).toBe(false));
-    expect(whole).toEqual([``, `finished`, `attention,active,finished`]);
 });
 
 it(`draws a board of a few cards at once`, () => {

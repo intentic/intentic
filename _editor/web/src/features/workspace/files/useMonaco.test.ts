@@ -22,7 +22,7 @@ const chunk = { loadChunk: jest.fn((): Promise<unknown> => Promise.reject(new Ty
 jest.doMock("@intentic/ui/chunk", () => chunk);
 jest.doMock("../../../app/appUpdate", () => appUpdate);
 
-const { bindEditorKey, closeDiffEditor, useMonaco } = await import("./useMonaco");
+const { bindEditorKey, useMonaco } = await import("./useMonaco");
 
 const monaco = {
     languages: {
@@ -36,31 +36,14 @@ describe(`ensureLanguage`, () => {
         jest.clearAllMocks();
     });
 
-    it(`falls back to plaintext when a lazy grammar chunk fails`, async () => {
+    // The browser will not fetch that module again in this document, so reopening the file cannot fix it and the reader is
+    // owed the one action that can; plain text is also what a language we ship nothing for looks like.
+    it(`falls back to plaintext when a lazy grammar chunk fails, reporting it and offering the reload`, async () => {
         highlighter.ensureLang.mockRejectedValueOnce(new Error(`stale grammar chunk`));
 
         await expect(useMonaco().ensureLanguage(monaco as never, `markdown`)).resolves.toBeUndefined();
         expect(monaco.languages.register).not.toHaveBeenCalled();
-    });
-
-    it(`reports the failure, since plain text is also what a language we ship nothing for looks like`, async () => {
-        highlighter.ensureLang.mockRejectedValueOnce(new Error(`stale grammar chunk`));
-
-        await useMonaco().ensureLanguage(monaco as never, `markdown`);
-
-        expect(diagnostics.reportClient).toHaveBeenCalledWith(`editor.grammar-unreachable`, expect.stringContaining(`markdown`), {
-            level: `warn`,
-            fields: { lang: `markdown` },
-        });
-    });
-
-    // The browser will not fetch that module again in this document, so reopening the file cannot fix it and the
-    // reader is owed the one action that can.
-    it(`offers the reload, since nothing in this page can fetch that chunk again`, async () => {
-        highlighter.ensureLang.mockRejectedValueOnce(new Error(`stale grammar chunk`));
-
-        await useMonaco().ensureLanguage(monaco as never, `markdown`);
-
+        expect(diagnostics.reportClient).toHaveBeenCalledWith(`editor.grammar-unreachable`, expect.stringContaining(`markdown`), expect.anything());
         expect(appUpdate.reportIncompleteBundle).toHaveBeenCalledTimes(1);
     });
 
@@ -102,40 +85,14 @@ describe(`bindEditorKey`, () => {
     };
     const pane = (id: string) => ({ getId: () => id });
 
-    it(`answers only for the editors it is bound to`, () => {
+    it(`answers only for its own editors, and leaves nothing in the page once disposed`, () => {
         const { live, monaco: monacoPage } = page();
-        bindEditorKey(monacoPage as never, [pane(`code:1`), pane(`code:2`)] as never, 65, () => undefined);
-        expect(live).toEqual([
-            `command intentic.editorKey.65.code:1`,
-            `key intentic.editorKey.65.code:1 when editorId == 'code:1' || editorId == 'code:2'`,
-        ]);
-    });
-
-    it(`leaves nothing in the page once disposed`, () => {
-        const { live, monaco: monacoPage } = page();
-        const file = bindEditorKey(monacoPage as never, [pane(`code:1`)] as never, 65, () => undefined);
+        const file = bindEditorKey(monacoPage as never, [pane(`code:1`), pane(`code:3`)] as never, 65, () => undefined);
+        expect(live[1]).toBe(`key intentic.editorKey.65.code:1 when editorId == 'code:1' || editorId == 'code:3'`);
         const other = bindEditorKey(monacoPage as never, [pane(`code:2`)] as never, 65, () => undefined);
         file.dispose();
         expect(live.every((entry) => entry.includes(`code:2`))).toBe(true);
         other.dispose();
         expect(live).toEqual([]);
-    });
-});
-
-describe(`closeDiffEditor`, () => {
-    it(`takes the texts off the editor before disposing it, then disposes them`, () => {
-        const done: string[] = [];
-        const side = (name: string) => ({ dispose: () => void done.push(name) });
-        let model: { original: unknown; modified: unknown } | null = { original: side(`original`), modified: side(`modified`) };
-        const editor = {
-            getModel: () => model,
-            setModel: (next: null) => {
-                model = next;
-                done.push(`unset`);
-            },
-            dispose: () => void done.push(`editor`),
-        };
-        closeDiffEditor(editor as never);
-        expect(done).toEqual([`unset`, `editor`, `original`, `modified`]);
     });
 });

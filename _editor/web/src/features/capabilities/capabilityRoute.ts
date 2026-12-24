@@ -87,7 +87,7 @@ const MOVES: Moves = {
 };
 
 // The table is keyed by the move's own kind, so the entry read always takes the move it is handed.
-export const pageStep = (route: PageRoute, move: PageMove): PageStep =>
+const pageStep = (route: PageRoute, move: PageMove): PageStep =>
     (MOVES[move.kind] as (route: PageRoute, move: PageMove) => PageStep)(route, move);
 
 export interface RouteHost {

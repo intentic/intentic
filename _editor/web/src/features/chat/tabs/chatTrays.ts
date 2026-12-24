@@ -1,7 +1,6 @@
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
-import { computed, type Ref } from "vue";
+import { computed, ref, type Ref } from "vue";
 import type { ChildRowsBoard } from "../../../models/fleet/board/childRows";
-import type { IdMatch } from "../../agents/board/idMatch";
 import { useBoardTrays } from "../../../models/fleet/board/boardTrays";
 import { withoutSteps } from "../../../models/fleet/board/boardScope";
 import { type ChildFold, foldChildren, steadyFold } from "../../../models/fleet/board/childFold";
@@ -29,14 +28,6 @@ import { openLinkedSubagent } from "../../../models/fleet/linkedSubagent";
 // transcript in its parent's column (subagentView.ts).
 
 export interface ChatTraysHost {
-    // The list's filter, the board's own rule (useAgentFilter).
-    readonly filter: {
-        readonly active: Readonly<Ref<boolean>>;
-        readonly needle: Readonly<Ref<string>>;
-        readonly matchCase: Readonly<Ref<boolean>>;
-        readonly matches: (agent: FleetAgent) => boolean;
-    };
-    readonly idMatchOf: (agent: FleetAgent) => IdMatch | undefined;
     // The chat in focus, which a tray keeps in sight inside a closed fold.
     readonly activeId: Readonly<Ref<string>>;
     // Whether a chat is on screen here: the focused one, or one holding a column.
@@ -45,6 +36,10 @@ export interface ChatTraysHost {
     readonly isOpen: (id: string) => boolean;
     readonly press: (event: MouseEvent, id: string) => void;
 }
+
+// The trays under the cards are not filtered: a card the search keeps keeps its tray. Finding a chat by what was said in it
+// is Past chats' search.
+const NO_FILTER = { active: ref(false), needle: ref(``), matchCase: ref(false), matches: (): boolean => true };
 
 export const useChatTrays = (host: ChatTraysHost) => {
     const agents = useAgents();
@@ -64,7 +59,7 @@ export const useChatTrays = (host: ChatTraysHost) => {
             ledgerRunIds,
         },
         archived: agents.archived,
-        filter: host.filter,
+        filter: NO_FILTER,
         roster,
         selected: ringed,
     });
@@ -95,9 +90,9 @@ export const useChatTrays = (host: ChatTraysHost) => {
         toggle: trays.toggleTray,
         // A spawned child's chat on screen, or the in-process one whose transcript this window shows.
         selected: (id) => subagentOnScreen.value?.id === id || host.showing(id),
-        needle: host.filter.needle,
-        matchCase: host.filter.matchCase,
-        idMatchOf: host.idMatchOf,
+        needle: NO_FILTER.needle,
+        matchCase: NO_FILTER.matchCase,
+        idMatchOf: () => undefined,
         open,
         openSubagent,
         // The child's page is the app's, reached in the window the app is in, never this one if it is the chat's own.
@@ -107,16 +102,15 @@ export const useChatTrays = (host: ChatTraysHost) => {
     };
 
     /**
-     * Whether a chat rides in the tray of another chat in this list, rather than standing as a card of its own. `listed`
-     * says which chats the list draws, every open one unless the list is scoped: a child's parent scoped out of it
-     * leaves the child standing on its own rather than riding under a card nobody can see.
+     * Whether a chat rides in the tray of another chat in this list, rather than standing as a card of its own: only under a
+     * parent that is open here, so no child rides under a card nobody can see.
      */
-    const ridesUnder = (agent: FleetAgent | undefined, listed: (id: string) => boolean = host.isOpen): boolean => {
+    const ridesUnder = (agent: FleetAgent | undefined): boolean => {
         if (agent === undefined) {
             return false;
         }
         const card = trays.cardOf(agent);
-        return card !== agent && listed(card.id);
+        return card !== agent && host.isOpen(card.id);
     };
-    return { board, ridesUnder, answers: trays.answers };
+    return { board, ridesUnder };
 };

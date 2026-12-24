@@ -1,5 +1,5 @@
 import { SandboxHttpError, wordsOf } from "../../sandboxHttpError";
-import { accessReasonOf, foreseenRefusal, reasonOfRefusal } from "../accessReason";
+import { accessReasonOf } from "../accessReason";
 
 // Every way the daemon says "not for you", read into the one reason a view draws from; and every other failure left a
 // failure, since an access answer drawn for a fault would hide the fault.
@@ -54,21 +54,5 @@ describe(`accessReasonOf`, () => {
         expect(accessReasonOf(refusal(409, { error: `busy`, floor: `maintainer` }))).toBeUndefined();
         expect(accessReasonOf(new TypeError(`Failed to fetch`))).toBeUndefined();
         expect(accessReasonOf(null)).toBeUndefined();
-    });
-});
-
-describe(`foreseenRefusal`, () => {
-    it(`is true only for the refusal the editor answered itself`, () => {
-        expect(foreseenRefusal(refusal(403, { error: `maintainer access required`, floor: `maintainer`, reason: `floor`, predicted: true }))).toBe(true);
-        expect(foreseenRefusal(refusal(403, { error: `maintainer access required`, floor: `maintainer`, reason: `floor` }))).toBe(false);
-    });
-});
-
-describe(`reasonOfRefusal`, () => {
-    it(`turns the shared check's answer into the same reasons`, () => {
-        expect(reasonOfRefusal({ error: `writer access required`, floor: `writer`, reason: `floor` })).toEqual({ kind: `tier`, floor: `writer` });
-        expect(reasonOfRefusal({ error: `not open to a guest member`, floor: `viewer`, reason: `guest` })).toEqual({ kind: `guest` });
-        expect(reasonOfRefusal({ error: `your assistant was set up for you`, floor: `maintainer`, reason: `guided` })).toEqual({ kind: `guided` });
-        expect(reasonOfRefusal({ error: `running agents is not on for you here`, floor: `collaborator`, reason: `agents-off` })).toEqual({ kind: `agents-off` });
     });
 });

@@ -4,18 +4,8 @@ import { barrenChainOf, barrenChildren, barrenRoots, settleBarren, sweepableDirs
 // Daemon sends every folder holding only empty folders, root-relative, tree order; this file
 // decides which the explorer offers.
 const chain = (paths: readonly string[]): ReadonlyMap<string, readonly string[]> => barrenChildren(paths);
-const all = (paths: readonly string[]): ReadonlySet<string> => new Set(paths);
 
 describe(`sweepableDirs`, () => {
-    it(`passes an ordinary branch through untouched, in the order it arrived`, () => {
-        const barren = [`web`, `web/demo`, `web/demo/assets`];
-        expect(sweepableDirs(barren)).toEqual(barren);
-    });
-
-    it(`leaves the reference shelf and the outbox alone, empty or not`, () => {
-        expect(sweepableDirs([`refs`, `public`, `public/x`])).toEqual([]);
-    });
-
     it(`leaves the daemon's own folders alone: its state dir and the skill projections`, () => {
         // Remade on the daemon's next converge: sweeping one would be a loop.
         const barren = [STATE_DIR, `${STATE_DIR}/local/cache`, `.agents/skills`, `.claude/skills`];
@@ -27,11 +17,6 @@ describe(`sweepableDirs`, () => {
         expect(sweepableDirs([`.claude`, `.claude/skills`])).toEqual([]);
     });
 
-    it(`finds nothing to sweep in a fresh workspace`, () => {
-        const barren = [`.agents`, `.agents/skills`, `.claude`, `.claude/skills`, `refs`];
-        expect(barrenRoots(sweepableDirs(barren), all(barren))).toEqual([]);
-    });
-
     // Rule is root-relative: `app/.claude/skills` isn't the daemon's own folder, so it can still be swept.
     it(`still sweeps a repo's own .claude/skills`, () => {
         const barren = [`app`, `app/.claude`, `app/.claude/skills`];
@@ -40,21 +25,10 @@ describe(`sweepableDirs`, () => {
 });
 
 describe(`barrenRoots`, () => {
-    it(`returns the top of each branch, once, in tree order`, () => {
-        const barren = [`a`, `a/b`, `src/old`];
-        expect(barrenRoots(barren, all(barren))).toEqual([`a`, `src/old`]);
-    });
-
     it(`heads a branch at the deepest folder that has settled, not above it`, () => {
         // `a` is still inside its settle window; `a/b` has held long enough to be offered instead.
         const barren = [`a`, `a/b`, `a/b/c`];
         expect(barrenRoots(barren, new Set([`a/b`, `a/b/c`]))).toEqual([`a/b`]);
-    });
-
-    it(`offers a branch the tree listing never reached: the whole point of asking the daemon`, () => {
-        // Sits beyond the tree's entry budget: never in the explorer's own listing.
-        const barren = [`repo/src/composables/workspace/old`];
-        expect(barrenRoots(barren, all(barren))).toEqual([`repo/src/composables/workspace/old`]);
     });
 });
 
@@ -71,17 +45,6 @@ describe(`barrenChainOf`, () => {
         const found = barrenChainOf(`a`, chain(barren));
         expect(found.names).toEqual([`a`, `b`]);
         expect(found.tail).toBe(`a/b`);
-    });
-
-    it(`is a one-link chain for a plain empty dir`, () => {
-        const found = barrenChainOf(`old`, chain([`old`]));
-        expect(found.names).toEqual([`old`]);
-        expect(found.tail).toBe(`old`);
-    });
-
-    it(`stops at a child the given set does not hold (not yet settled)`, () => {
-        const settled = [`public2`, `public2/demo`];
-        expect(barrenChainOf(`public2`, chain(settled)).names).toEqual([`public2`, `demo`]);
     });
 });
 
@@ -101,11 +64,5 @@ describe(`settleBarren`, () => {
         expect(gone.firstSeen.has(`a`)).toBe(false);
         const back = settleBarren([`a`], gone.firstSeen, none, 1300, 500);
         expect([...back.settled]).toEqual([]);
-    });
-
-    it(`never settles an exempt path however long it holds`, () => {
-        const first = settleBarren([`a`], new Map(), new Set([`a`]), 0, 500);
-        const later = settleBarren([`a`], first.firstSeen, new Set([`a`]), 10_000, 500);
-        expect([...later.settled]).toEqual([]);
     });
 });

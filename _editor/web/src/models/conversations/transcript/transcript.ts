@@ -242,24 +242,14 @@ export const allowedAsStep = (message: ChatMessage): boolean => {
     );
 };
 
+/** Whether a reply's row holds any work of its own, a card it carries aside. */
+export const saysAnything = (row: Pick<ChatMessage, "text" | "thinking" | "tools" | "todos">): boolean =>
+    row.text.length > 0 || (row.thinking?.length ?? 0) > 0 || (row.tools?.length ?? 0) > 0 || (row.todos?.length ?? 0) > 0;
+
 // Count of rows the daemon's record holds for these bubbles, the prefix count a fork copies. Excludes `local` rows and
 // an opened-but-unwritten bubble, which the daemon drops rather than records.
 export const recordedRows = (messages: readonly ChatMessage[]): number =>
-    messages.filter((message) => {
-        if (message.local === true) {
-            return false;
-        }
-        if (message.role !== `assistant`) {
-            return true;
-        }
-        return (
-            message.text.length > 0 ||
-            (message.thinking?.length ?? 0) > 0 ||
-            (message.tools?.length ?? 0) > 0 ||
-            (message.todos?.length ?? 0) > 0 ||
-            holdsRequest(message)
-        );
-    }).length;
+    messages.filter((message) => message.local !== true && (message.role !== `assistant` || saysAnything(message) || holdsRequest(message))).length;
 
 // Names the refusal after a denied tool; plain "Continue" would read as re-running the declined command.
 export const CONTINUATIONS = {

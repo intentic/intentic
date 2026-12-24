@@ -55,16 +55,20 @@ const IMAGE_EXTENSIONS = Object.keys(IMAGE_TYPES).join("|");
 
 const extensionOf = (path: string): string => path.slice(path.lastIndexOf(".") + 1).toLowerCase();
 
+// A font's type by its own first bytes: Google Fonts serves one from an address naming none (`…/s/inter/v13/abc`).
+const FONT_SIGNATURES: Readonly<Record<string, string>> = { wOF2: "font/woff2", wOFF: "font/woff", OTTO: "font/otf", "\0\x01\0\0": "font/ttf", true: "font/ttf" };
+const fontTypeOf = (bytes: Uint8Array): string | undefined => FONT_SIGNATURES[String.fromCharCode(...bytes.subarray(0, 4))];
+
 // Whether bytes are what their name says, so a renamed file or a link cannot carry some other file into a page under a
 // picture's name.
 const isMediaBytes = (bytes: Uint8Array, extension: string): boolean => {
-    const head = String.fromCharCode(...bytes.subarray(0, 12));
     if (extension === "svg") {
         return /<svg[\s>/]/i.test(new TextDecoder().decode(bytes.subarray(0, 4096)));
     }
     if (extension in FONT_TYPES) {
-        return head.startsWith("wOFF") || head.startsWith("wOF2") || head.startsWith("OTTO") || head.startsWith("\0\x01\0\0") || head.startsWith("true");
+        return fontTypeOf(bytes) !== undefined;
     }
+    const head = String.fromCharCode(...bytes.subarray(0, 12));
     return (
         head.startsWith("\x89PNG") ||
         head.startsWith("\xff\xd8\xff") ||
@@ -239,22 +243,22 @@ const carrierFor = (context: PageCarryContext) => {
         return { bytes, name: url.pathname, base: url };
     };
 
-    // A picture, font or other media as a data address. A file named without an extension the browser can type (a
-    // Google Fonts face) takes the type its bytes say.
+    // A picture, font or other media as a data address. A file named without an extension the browser can type takes the
+    // type its bytes say.
     const dataUrl = async (ref: string, base: string | URL): Promise<string | undefined> => {
         const found = await bytesOf(
             ref,
             base,
             (bytes, name) => {
                 const extension = extensionOf(name);
-                return extension in MEDIA_TYPES ? isMediaBytes(bytes, extension) : sniffedType(bytes) !== undefined;
+                return extension in MEDIA_TYPES ? isMediaBytes(bytes, extension) : fontTypeOf(bytes) !== undefined;
             },
             true,
         );
         if (found === undefined) {
             return undefined;
         }
-        const type = MEDIA_TYPES[extensionOf(found.name)] ?? sniffedType(found.bytes) ?? "application/octet-stream";
+        const type = MEDIA_TYPES[extensionOf(found.name)] ?? fontTypeOf(found.bytes) ?? "application/octet-stream";
         return `data:${type};base64,${Buffer.from(found.bytes).toString("base64")}`;
     };
 
@@ -277,24 +281,6 @@ type Carrier = ReturnType<typeof carrierFor>;
 // file was refused (and the reason recorded). Undefined for a reference that names no file on disk, which is carried, or
 // left out, like any other.
 type Streamer = (ref: string, base: string) => Promise<{ readonly ref?: string } | undefined>;
-
-// A font or picture fetched from an address whose path names no type (Google Fonts serves `…/s/inter/v13/abc`).
-const sniffedType = (bytes: Uint8Array): string | undefined => {
-    const head = String.fromCharCode(...bytes.subarray(0, 4));
-    if (head === "wOF2") {
-        return "font/woff2";
-    }
-    if (head === "wOFF") {
-        return "font/woff";
-    }
-    if (head === "OTTO") {
-        return "font/otf";
-    }
-    if (head === "\0\x01\0\0" || head === "true") {
-        return "font/ttf";
-    }
-    return undefined;
-};
 
 // Every match of `pattern` replaced by what `replace` answers for it, the answers awaited together.
 const replaceAsync = async (text: string, pattern: RegExp, replace: (match: RegExpExecArray) => Promise<string>): Promise<string> => {

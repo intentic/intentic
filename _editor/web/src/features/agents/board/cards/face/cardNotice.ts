@@ -19,7 +19,7 @@
 // came from, a loop's goal, the search's evidence) and its way forward (answer the permission, resolve, the owner's hold,
 // retry, land), which are presses the card is there to ask for.
 
-export const NOTICE_PRIORITY = [`failure`, `away`, `reach`, `delivery`] as const;
+const NOTICE_PRIORITY = [`failure`, `away`, `reach`, `delivery`] as const;
 export type CardNotice = (typeof NOTICE_PRIORITY)[number];
 
 export interface NoticesDrawn {

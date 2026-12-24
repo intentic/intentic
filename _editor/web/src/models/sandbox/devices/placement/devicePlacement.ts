@@ -10,7 +10,7 @@ import {
 import type { Tone } from "@intentic/ui";
 import { formatBinaryBytes } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
-import { type MachineRow, ownMachineFirst } from "../deviceRows";
+import { firstBySlug, machineContainers, type MachineRow, ownMachineFirst } from "../deviceRows";
 
 // WHICH COMPUTER RUNS WHICH SANDBOX, AND WHERE ONE WOULD FIT (2026-12-09). The Devices view's Placement board reads the
 // same machines the Computers board does (deviceRows.ts), as columns: each computer that can take a sandbox, its room
@@ -58,11 +58,19 @@ export interface Capacity {
     readonly usedBytes: number;
 }
 
+/** A computer's room, as this board measures it: memory against its engine, disk against the engine's data root. */
+export interface Room {
+    readonly memory: Capacity | undefined;
+    readonly disk: Capacity | undefined;
+    /** The GPUs its engine can hand a container; empty is "looked, none", undefined "did not say". */
+    readonly gpus: readonly string[] | undefined;
+}
+
 /** What the computer's own power settings do to work left on it overnight; absent when it did not say. */
 export type PowerHabit = `always-on` | `sleeps`;
 
 /** A computer that can take a sandbox, as a column. */
-export interface PlacementColumn {
+export interface PlacementColumn extends Room {
     readonly key: string;
     readonly label: string;
     readonly machine: MachineRow;
@@ -72,10 +80,6 @@ export interface PlacementColumn {
     readonly sandboxes: readonly PlacedSandbox[];
     /** Runners on it: they take room, and are not moved from here. */
     readonly runners: number;
-    readonly memory: Capacity | undefined;
-    readonly disk: Capacity | undefined;
-    /** The GPUs its engine can hand a container; empty is "looked, none", undefined "did not say". */
-    readonly gpus: readonly string[] | undefined;
     readonly power: PowerHabit | undefined;
     /** Stopped copies it still keeps of sandboxes that moved away: what makes moving one back fast. */
     readonly movedAway: readonly MovedAway[];
@@ -149,34 +153,8 @@ const placed = (sandbox: DeviceSandbox, ownSlug: string | undefined): PlacedSand
 const bySeat = (a: PlacedSandbox, b: PlacedSandbox): number =>
     Number(b.self) - Number(a.self) || Number(b.running) - Number(a.running) || a.name.localeCompare(b.name);
 
-// Every side of a PC lists the same engine's containers; each is kept once.
-const containersOf = (machine: MachineRow): DeviceSandbox[] => {
-    const seen = new Map<string, DeviceSandbox>();
-    for (const sandbox of machine.environments.flatMap((side) => side.device.sandboxes ?? [])) {
-        if (!seen.has(sandbox.slug)) {
-            seen.set(sandbox.slug, sandbox);
-        }
-    }
-    return [...seen.values()];
-};
-
-const keptCopies = (machine: MachineRow, now: number): MovedAway[] => {
-    const seen = new Map<string, MovedAway>();
-    for (const copy of machine.environments.flatMap((side) => side.device.movedAway ?? [])) {
-        if (copy.keepUntil > now && !seen.has(copy.slug)) {
-            seen.set(copy.slug, copy);
-        }
-    }
-    return [...seen.values()];
-};
-
-/** A computer's room, as this board measures it: memory against its engine, disk against the engine's data root. */
-export interface Room {
-    readonly memory: Capacity | undefined;
-    readonly disk: Capacity | undefined;
-    /** The GPUs its engine can hand a container; empty is "looked, none", undefined "did not say". */
-    readonly gpus: readonly string[] | undefined;
-}
+const keptCopies = (machine: MachineRow, now: number): MovedAway[] =>
+    firstBySlug(machine.environments.flatMap((side) => side.device.movedAway ?? []).filter((copy) => copy.keepUntil > now));
 
 /** The room a computer has, whether or not it can take a sandbox from this board: what its own page draws at its foot. */
 export const machineRoom = (machine: MachineRow): Room => {
@@ -184,16 +162,15 @@ export const machineRoom = (machine: MachineRow): Room => {
     const disk = factOf(machine, `disk`);
     return {
         memory:
-            engine === undefined ? undefined : { totalBytes: engine.memoryBytes, usedBytes: containersOf(machine).reduce((sum, sandbox) => sum + (memoryOf(sandbox) ?? 0), 0) },
+            engine === undefined ? undefined : { totalBytes: engine.memoryBytes, usedBytes: machineContainers(machine.environments).reduce((sum, sandbox) => sum + (memoryOf(sandbox) ?? 0), 0) },
         disk: disk === undefined ? undefined : { totalBytes: disk.totalBytes, usedBytes: Math.max(0, disk.totalBytes - disk.freeBytes) },
         gpus: factOf(machine, `gpus`)?.map((gpu) => gpu.name),
     };
 };
 
 const columnOf = (machine: MachineRow, door: Device, ownSlug: string | undefined, now: number): PlacementColumn => {
-    const containers = containersOf(machine);
+    const containers = machineContainers(machine.environments);
     const people = containers.filter((sandbox) => sandbox.runnerOf === undefined || sandbox.runnerOf === null);
-    const room = machineRoom(machine);
     return {
         key: machine.key,
         label: machine.label,
@@ -201,9 +178,7 @@ const columnOf = (machine: MachineRow, door: Device, ownSlug: string | undefined
         hostId: door.hostId ?? machine.key,
         sandboxes: people.map((sandbox) => placed(sandbox, ownSlug)).toSorted(bySeat),
         runners: containers.length - people.length,
-        memory: room.memory,
-        disk: room.disk,
-        gpus: room.gpus,
+        ...machineRoom(machine),
         power: powerHabit(factOf(machine, `power`)),
         movedAway: keptCopies(machine, now),
         warm: deviceSupports(door.facts, DEVICE_FEATURE_SANDBOX_MOVE_WARM),
@@ -311,6 +286,9 @@ const verdictOf = (kind: VerdictKind, why: VerdictWhy | undefined, base = false,
     movable,
 });
 
+// It still holds this sandbox's stopped copy from an earlier move.
+const keepsCopy = (column: PlacementColumn, sandbox: PlacedSandbox): boolean => column.movedAway.some((copy) => copy.slug === sandbox.slug);
+
 /** What a move asks of the target: memory while it runs, and the copy's bytes unless the target already keeps it. */
 export interface MoveNeed {
     readonly memoryBytes: number;
@@ -318,10 +296,10 @@ export interface MoveNeed {
     readonly diskBytes: number | undefined;
 }
 
-export const moveNeed = (sandbox: PlacedSandbox, to: PlacementColumn): MoveNeed => {
-    const base = to.movedAway.some((copy) => copy.slug === sandbox.slug);
-    return { memoryBytes: sandbox.running ? (sandbox.memoryBytes ?? 0) : 0, diskBytes: base ? 0 : sandbox.diskBytes };
-};
+export const moveNeed = (sandbox: PlacedSandbox, to: PlacementColumn): MoveNeed => ({
+    memoryBytes: sandbox.running ? (sandbox.memoryBytes ?? 0) : 0,
+    diskBytes: keepsCopy(to, sandbox) ? 0 : sandbox.diskBytes,
+});
 
 const isColumn = (to: PlacementColumn | FoldedComputer): to is PlacementColumn => !(`blocker` in to);
 
@@ -376,7 +354,7 @@ export const moveVerdict = (sandbox: PlacedSandbox, from: PlacementColumn | unde
     if (from?.key === to.key) {
         return verdictOf(`same`, { kind: `same` });
     }
-    const base = to.movedAway.some((copy) => copy.slug === sandbox.slug);
+    const base = keepsCopy(to, sandbox);
     if (sandbox.gpu && to.gpus?.length === 0) {
         return verdictOf(`cannot`, { kind: `gpu` }, base);
     }
@@ -493,7 +471,7 @@ export const hintWords = (hint: PlacementHint): string =>
 
 /** The computer that still keeps this sandbox's stopped copy from an earlier move, which "Move back" offers. */
 export const moveBackTo = (sandbox: PlacedSandbox, from: PlacementColumn, columns: readonly PlacementColumn[]): PlacementColumn | undefined =>
-    columns.find((column) => column.key !== from.key && column.movedAway.some((copy) => copy.slug === sandbox.slug));
+    columns.find((column) => column.key !== from.key && keepsCopy(column, sandbox));
 
 /** One computer in a sandbox's "Move to…", with its verdict. */
 export interface MoveTarget {

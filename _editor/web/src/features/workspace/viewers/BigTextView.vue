@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { WorkspaceFileWindow } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
-import { Button, formatBytes, vAction } from "@intentic/ui";
+import { Button, formatBytes } from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { FILE_WINDOW_BYTES, readFileWindow } from "../../../models/workspace/files/fileWindow";

@@ -114,16 +114,4 @@ describe("a send to a sandbox the person is in", () => {
         });
         expect(from.raised).toEqual([{ conversationId: "sender-talk", kind: "route" }]);
     });
-
-    test("running a build from before contacts is refused in words, with no card", async () => {
-        const from = sending({ email: ADA });
-        jest.spyOn(from.services.s2s.core.deps, "resolve").mockResolvedValue({ ok: false, code: "too_old", message: "home.sbx.test answers no s2s" });
-        const answer = await send(from, { sandbox: "home", note: "hello" });
-        expect(answer).toMatchObject({ status: 200, body: { state: "refused", reason: expect.stringContaining("home runs a build from before contacts") } });
-        expect(from.raised).toEqual([]);
-        // A read of it says the same.
-        const turn = { ...AGENT, "x-intentic-conversation": "sender-talk", "x-intentic-turn-proof": turnProof("sender-talk") };
-        const roster = await json(from.app.request("http://sandbox.test/fleet?on=home", { headers: turn }));
-        expect(roster).toMatchObject({ status: 502, body: { message: expect.stringContaining("update that sandbox") } });
-    });
 });

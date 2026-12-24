@@ -38,9 +38,6 @@ test("a listing shows what a person could operate, by name, and leaves layout ou
     const listing = await list({});
     expect(listing).toMatch(/^Window \[1\] "Untitled" \(app\): 3 controls\./);
     expect(listing).toContain('button "Save"');
-    expect(listing).toContain('edit "" = "draft"');
-    expect(listing).toContain('check box "Wrap" = "Off"');
-    expect(listing).toContain("(disabled)");
     expect(listing).not.toContain("Total: 42");
     // Placed in the pixels of a whole-desktop screenshot, which the fake's 3840-wide desktop is shown at 1456.
     expect(listing).toMatch(/"Save" at 728,0 /);

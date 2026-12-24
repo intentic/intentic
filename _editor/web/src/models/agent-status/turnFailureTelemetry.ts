@@ -9,8 +9,6 @@ import type { WayOut, WayOutKind } from "../conversations/endings/wayOut";
    the editor: a failure's words can hold a path, a command or the person's own message, so they are read here (to tell
    one failure from the next) and never sent. */
 
-type Capture = Track;
-
 /** The card's facts these events are read off: its standing, and how many times in a row it failed the same way. */
 export type FailureCard = AgentStanding & Pick<AgentSummary, `id` | `updatedAt`> & Partial<Pick<AgentSummary, `failureRepeats`>>;
 
@@ -31,7 +29,7 @@ const keyOf = (sandbox: string | undefined, id: string): string => JSON.stringif
 // Which failure this is: the same failure come back again counts again, since its count moved.
 const signatureOf = (card: FailureCard): string => JSON.stringify([failureFingerprint(card.failureCode, card.failure), card.failureRepeats ?? 1]);
 
-export const createTurnFailureTelemetry = (capture: Capture) => {
+export const createTurnFailureTelemetry = (capture: Track) => {
     const failed = new Map<string, string>();
     const shown = new Set<string>();
     const pending = new Map<string, Pending>();

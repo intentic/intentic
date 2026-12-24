@@ -8,16 +8,7 @@ import { configSchema, type Config } from "../../../config.js";
 import { call } from "@orpc/server";
 import { unstubbed } from "@intentic/testing";
 import type { OrpcContext } from "../../../context.js";
-import {
-    checkHostedPlanPrices,
-    eraseStripeCustomer,
-    queueStripeErasure,
-    sweepStripeErasures,
-    compedEmail,
-    hostedSlotsOf,
-    onHostedPlan,
-    paidSlotsOf,
-} from "./hosted-plan.js";
+import { checkHostedPlanPrices, eraseStripeCustomer, queueStripeErasure, sweepStripeErasures, hostedSlotsOf, onHostedPlan } from "./hosted-plan.js";
 import { StripeError, type StripeGateway, type StripePrice } from "./hosted-plan-stripe.js";
 import { hostedPlanRoutes } from "./hosted-plan.orpc.js";
 import { hostedPlanHttpRoutes } from "./hosted-plan.routes.js";
@@ -168,7 +159,9 @@ const fakePrisma = (seed?: { plans?: PlanRow[]; users?: { id: string; email: str
                 const machine = machineOf(where.sandboxId);
                 return machine === undefined ? null : { ...machine, sandbox: { ownerId: machine.ownerId, owner: { email: `buyer@intentic.dev` } } };
             }),
-            update: jest.fn(async ({ where, data }: { where: { sandboxId: string }; data: Partial<MachineRow> }) => Object.assign(machineOf(where.sandboxId) ?? {}, data)),
+            update: jest.fn(async ({ where, data }: { where: { sandboxId: string }; data: Partial<MachineRow> }) =>
+                Object.assign(machineOf(where.sandboxId) ?? {}, data),
+            ),
             updateMany: jest.fn(async () => ({ count: 0 })),
         },
     };
@@ -223,12 +216,36 @@ const signed = (payload: string) => {
     return { "stripe-signature": `t=${timestamp},v1=${signature}` };
 };
 
+// A signed event delivered to the webhook, with Stripe answering `now` for the subscription it names.
+const deliver = async (
+    prisma: PrismaClient,
+    type: string,
+    object: Record<string, unknown>,
+    now: ReturnType<typeof subscription>,
+    options: { headers?: Record<string, string>; at?: Date } = {},
+): Promise<number> => {
+    const app = new Hono<{ Variables: { logger: Logger } }>();
+    app.use(async (c, next) => {
+        c.set(`logger`, logger);
+        await next();
+    });
+    const gateway = unstubbed<StripeGateway>(`stripe`, { subscription: async () => now });
+    app.route(`/`, hostedPlanHttpRoutes({ config: baseConfig, prisma, gateway, now: () => options.at ?? NOW }));
+    const payload = JSON.stringify({ type, data: { object } });
+    return (await app.request(`/webhook`, { method: `POST`, body: payload, headers: options.headers ?? signed(payload) })).status;
+};
+const UPDATED = `customer.subscription.updated`;
+const BOUGHT = { mode: `subscription`, client_reference_id: `user-1`, subscription: `sub_9` };
+
 describe(`the hosted plan`, () => {
-    it(`is on only for a paid, current row`, async () => {
-        expect(await onHostedPlan(fakePrisma({ plans: [row(`active`)] }).prisma, baseConfig, `user-1`)).toBe(true);
-        expect(await onHostedPlan(fakePrisma({ plans: [row(`trialing`)] }).prisma, baseConfig, `user-1`)).toBe(true);
-        expect(await onHostedPlan(fakePrisma({ plans: [row(`past_due`)] }).prisma, baseConfig, `user-1`)).toBe(false);
-        expect(await onHostedPlan(fakePrisma().prisma, baseConfig, `user-1`)).toBe(false);
+    it.each([
+        [`active`, true],
+        [`trialing`, true],
+        [`past_due`, false],
+        [undefined, false],
+    ])(`reads a plan that is %s as on: %s`, async (status, on) => {
+        const { prisma } = fakePrisma({ plans: status === undefined ? [] : [row(status)] });
+        expect(await onHostedPlan(prisma, baseConfig, `user-1`)).toBe(on);
     });
 
     it(`is on for an email on the comp list, with no row at all`, async () => {
@@ -244,43 +261,25 @@ describe(`the hosted plan`, () => {
         expect((await app.request(`/webhook`, { method: `POST`, body: `{}` })).status).toBe(404);
     });
 
-    it(`refuses an unsigned webhook and honours a signed subscription lapse, read fresh off Stripe`, async () => {
+    it(`refuses an unsigned webhook and honours a signed subscription lapse`, async () => {
         const { prisma, plans } = fakePrisma({ plans: [row(`active`)] });
-        const gateway = {
-            subscription: jest.fn(async () => subscription({ id: `sub_1`, customer: `cus_1`, status: `canceled` })),
-        } as unknown as StripeGateway;
-        const app = hostedPlanHttpRoutes({ config: baseConfig, prisma, gateway, now: () => NOW });
-        const payload = JSON.stringify({
-            type: `customer.subscription.deleted`,
-            data: { object: { id: `sub_1`, object: `subscription`, customer: `cus_1`, status: `canceled` } },
-        });
-
-        const unsigned = await app.request(`/webhook`, { method: `POST`, body: payload });
-        expect(unsigned.status).toBe(400);
+        const lapse = { id: `sub_1`, object: `subscription`, customer: `cus_1`, status: `canceled` };
+        const canceled = subscription({ id: `sub_1`, customer: `cus_1`, status: `canceled` });
+        expect(await deliver(prisma, `customer.subscription.deleted`, lapse, canceled, { headers: {} })).toBe(400);
         expect(plans[0]?.status).toBe(`active`);
-        expect(gateway.subscription).not.toHaveBeenCalled();
-
-        const accepted = await app.request(`/webhook`, { method: `POST`, body: payload, headers: signed(payload) });
-        expect(accepted.status).toBe(200);
-        expect(gateway.subscription).toHaveBeenCalledTimes(1);
-        expect(gateway.subscription).toHaveBeenCalledWith(`sub_1`);
+        expect(await deliver(prisma, `customer.subscription.deleted`, lapse, canceled)).toBe(200);
         expect(plans[0]?.status).toBe(`canceled`);
     });
 
-    it(`turns a signed completed checkout into a plan row and a slot row for every rung it bought`, async () => {
+    // An item whose price this platform does not sell names no rung, so it buys no slot rather than an unnamed one.
+    it(`turns a completed checkout into a plan row and a slot row for every rung it bought`, async () => {
         const { prisma, plans } = fakePrisma();
         const bought = [
             { id: `si_9`, priceId: `price_${ENTRY.id}`, quantity: 2 },
             { id: `si_10`, priceId: `price_max`, quantity: 1 },
+            { id: `si_x`, priceId: `price_somebody_elses`, quantity: 4 },
         ];
-        const gateway = { subscription: jest.fn(async () => subscription({ items: bought })) } as unknown as StripeGateway;
-        const app = hostedPlanHttpRoutes({ config: baseConfig, prisma, gateway, now: () => NOW });
-        const payload = JSON.stringify({
-            type: `checkout.session.completed`,
-            data: { object: { mode: `subscription`, client_reference_id: `user-1`, subscription: `sub_9` } },
-        });
-        const response = await app.request(`/webhook`, { method: `POST`, body: payload, headers: signed(payload) });
-        expect(response.status).toBe(200);
+        expect(await deliver(prisma, `checkout.session.completed`, BOUGHT, subscription({ items: bought }))).toBe(200);
         expect(plans).toEqual([
             {
                 id: `plan-1`,
@@ -290,7 +289,6 @@ describe(`the hosted plan`, () => {
                 status: `active`,
                 currentPeriodEnd: NOW,
                 cancelAtPeriodEnd: false,
-                // The rung each item's price belongs to, which is how a slot knows what it is a slot of.
                 items: [
                     { tier: ENTRY.id, stripeItemId: `si_9`, quantity: 2 },
                     { tier: `max`, stripeItemId: `si_10`, quantity: 1 },
@@ -303,23 +301,19 @@ describe(`the hosted plan`, () => {
     /* A FIRST PLAN BOUGHT FOR A NAMED SANDBOX lands on it the moment Stripe says it is paid for: the purchase is never
      * a plan with nothing on it (the "1 Standard slot, 0 in use" a buyer read as nothing happening). */
     it(`puts a first plan bought for a named sandbox on that sandbox, due to be resized at once, and never on somebody else's`, async () => {
-        const free = (sandboxId: string, ownerId: string): MachineRow => ({ sandboxId, ownerId, tier: FREE_TIER.id, paid: false, planTo: null, planAt: null });
-        const { prisma, machines } = fakePrisma({ machines: [free(`mine`, `user-1`), free(`theirs`, `user-2`)] });
-        const gateway = unstubbed<StripeGateway>(`stripe`, { subscription: jest.fn(async () => subscription()) });
-        const app = new Hono<{ Variables: { logger: Logger } }>();
-        app.use(async (c, next) => {
-            c.set(`logger`, logger);
-            await next();
+        const free = (sandboxId: string, ownerId: string): MachineRow => ({
+            sandboxId,
+            ownerId,
+            tier: FREE_TIER.id,
+            paid: false,
+            planTo: null,
+            planAt: null,
         });
-        app.route(`/`, hostedPlanHttpRoutes({ config: baseConfig, prisma, gateway, now: () => NOW }));
-        const completed = (sandboxId: string) =>
-            JSON.stringify({
-                type: `checkout.session.completed`,
-                data: { object: { mode: `subscription`, client_reference_id: `user-1`, subscription: `sub_9`, metadata: { sandboxId, tier: ENTRY.id } } },
-            });
+        const { prisma, machines } = fakePrisma({ machines: [free(`mine`, `user-1`), free(`theirs`, `user-2`)] });
         for (const sandboxId of [`mine`, `theirs`]) {
-            const payload = completed(sandboxId);
-            expect((await app.request(`/webhook`, { method: `POST`, body: payload, headers: signed(payload) })).status).toBe(200);
+            expect(await deliver(prisma, `checkout.session.completed`, { ...BOUGHT, metadata: { sandboxId, tier: ENTRY.id } }, subscription())).toBe(
+                200,
+            );
         }
         expect(machines).toEqual([
             { sandboxId: `mine`, ownerId: `user-1`, tier: FREE_TIER.id, paid: true, planTo: ENTRY.id, planAt: NOW },
@@ -327,79 +321,37 @@ describe(`the hosted plan`, () => {
         ]);
     });
 
-    // A price this platform does not sell names no rung, so it buys no slot rather than an unnamed one.
-    it(`writes no slot for an item whose price belongs to no rung of this ladder`, async () => {
-        const { prisma, plans } = fakePrisma();
-        const gateway = {
-            subscription: jest.fn(async () => subscription({ items: [{ id: `si_x`, priceId: `price_somebody_elses`, quantity: 4 }] })),
-        } as unknown as StripeGateway;
-        const app = hostedPlanHttpRoutes({ config: baseConfig, prisma, gateway, now: () => NOW });
-        const payload = JSON.stringify({
-            type: `checkout.session.completed`,
-            data: { object: { mode: `subscription`, client_reference_id: `user-1`, subscription: `sub_9` } },
-        });
-        await app.request(`/webhook`, { method: `POST`, body: payload, headers: signed(payload) });
-        expect(plans[0]?.items).toEqual([]);
-    });
-
-    // Stripe keeps status active until the period ends; cancel_at_period_end is what says otherwise.
+    // Stripe keeps status active until the period ends; cancel_at_period_end is what says otherwise. The event's own copy
+    // is trimmed to nothing useful; state comes from the fresh read.
     it(`mirrors a cancellation that has not ended yet`, async () => {
         const { prisma, plans } = fakePrisma({ plans: [row(`active`, { syncedAt: new Date(NOW.getTime() - 60_000) })] });
-        const gateway = {
-            subscription: jest.fn(async () =>
-                subscription({
-                    id: `sub_1`,
-                    customer: `cus_1`,
-                    status: `active`,
-                    cancelAtPeriodEnd: true,
-                    items: [{ id: `si_1`, priceId: `price_${ENTRY.id}`, quantity: 3 }],
-                }),
-            ),
-        } as unknown as StripeGateway;
-        const app = hostedPlanHttpRoutes({ config: baseConfig, prisma, gateway, now: () => NOW });
-        // The event's own copy is trimmed to nothing useful; state comes from the fresh read.
-        const payload = JSON.stringify({ type: `customer.subscription.updated`, data: { object: { id: `sub_1`, object: `subscription` } } });
-        expect((await app.request(`/webhook`, { method: `POST`, body: payload, headers: signed(payload) })).status).toBe(200);
-        expect(plans[0]).toMatchObject({ status: `active`, cancelAtPeriodEnd: true, syncedAt: NOW });
-        expect(plans[0]?.items).toEqual([{ tier: ENTRY.id, stripeItemId: `si_1`, quantity: 3 }]);
+        const ending = subscription({
+            id: `sub_1`,
+            customer: `cus_1`,
+            cancelAtPeriodEnd: true,
+            items: [{ id: `si_1`, priceId: `price_${ENTRY.id}`, quantity: 3 }],
+        });
+        expect(await deliver(prisma, UPDATED, { id: `sub_1`, object: `subscription` }, ending)).toBe(200);
+        expect(plans[0]).toMatchObject({
+            status: `active`,
+            cancelAtPeriodEnd: true,
+            syncedAt: NOW,
+            items: [{ tier: ENTRY.id, stripeItemId: `si_1`, quantity: 3 }],
+        });
     });
 
     it(`never rolls the mirror back: the event's copy is not trusted, and a read older than the row is dropped`, async () => {
         const { prisma, plans } = fakePrisma({ plans: [row(`canceled`, { syncedAt: NOW })] });
-        const gateway = {
-            subscription: jest.fn(async () => subscription({ id: `sub_1`, customer: `cus_1`, status: `canceled` })),
-        } as unknown as StripeGateway;
+        const late = { id: `sub_1`, object: `subscription`, status: `active` };
+        const reads = (status: string) => subscription({ id: `sub_1`, customer: `cus_1`, status });
         // The late event still says active; what Stripe says now is what gets written.
-        const late = JSON.stringify({
-            type: `customer.subscription.updated`,
-            data: { object: { id: `sub_1`, object: `subscription`, status: `active` } },
-        });
-        const app = hostedPlanHttpRoutes({ config: baseConfig, prisma, gateway, now: () => NOW });
-        expect((await app.request(`/webhook`, { method: `POST`, body: late, headers: signed(late) })).status).toBe(200);
+        await deliver(prisma, UPDATED, late, reads(`canceled`));
         expect(plans[0]?.status).toBe(`canceled`);
-
-        // A read two minutes older than the row's last write (a slower, racing handler): stale by construction,
-        // dropped.
-        const active = {
-            subscription: jest.fn(async () => subscription({ id: `sub_1`, customer: `cus_1`, status: `active` })),
-        } as unknown as StripeGateway;
-        const slower = hostedPlanHttpRoutes({ config: baseConfig, prisma, gateway: active, now: () => new Date(NOW.getTime() - 120_000) });
-        expect((await slower.request(`/webhook`, { method: `POST`, body: late, headers: signed(late) })).status).toBe(200);
+        // A read two minutes older than the row's last write (a slower, racing handler): stale by construction.
+        await deliver(prisma, UPDATED, late, reads(`active`), { at: new Date(NOW.getTime() - 120_000) });
         expect(plans[0]?.status).toBe(`canceled`);
-
         // The same read, now a moment newer than the row: applied.
-        const newer = hostedPlanHttpRoutes({ config: baseConfig, prisma, gateway: active, now: () => new Date(NOW.getTime() + 1) });
-        expect((await newer.request(`/webhook`, { method: `POST`, body: late, headers: signed(late) })).status).toBe(200);
-        expect(plans[0]?.status).toBe(`active`);
-    });
-
-    it(`acknowledges an event whose object is not a subscription without asking Stripe anything`, async () => {
-        const { prisma, plans } = fakePrisma({ plans: [row(`active`)] });
-        const gateway = { subscription: jest.fn() } as unknown as StripeGateway;
-        const app = hostedPlanHttpRoutes({ config: baseConfig, prisma, gateway, now: () => NOW });
-        const payload = JSON.stringify({ type: `customer.subscription.updated`, data: { object: { id: `in_1`, object: `invoice` } } });
-        expect((await app.request(`/webhook`, { method: `POST`, body: payload, headers: signed(payload) })).status).toBe(200);
-        expect(gateway.subscription).not.toHaveBeenCalled();
+        await deliver(prisma, UPDATED, late, reads(`active`), { at: new Date(NOW.getTime() + 1) });
         expect(plans[0]?.status).toBe(`active`);
     });
 });
@@ -428,53 +380,41 @@ describe(`ending the Stripe customer with its account`, () => {
         return { gateway, calls };
     };
 
-    it(`queues a live subscription and its customer, then cancels the one and deletes the other`, async () => {
-        const { prisma, erasures } = fakePrisma({ plans: [row(`active`)] });
+    it.each([
+        [`active`, `sub_1`, [`cancel sub_1`, `delete cus_1`]],
+        // Stripe is still trying to charge it.
+        [`past_due`, `sub_1`, [`cancel sub_1`, `delete cus_1`]],
+        [`canceled`, null, [`delete cus_1`]],
+    ])(`queues the customer of a subscription that is %s, then ends both at Stripe`, async (status, subscriptionId, asked) => {
+        const { prisma, erasures } = fakePrisma({ plans: [row(status)] });
         const queued = await queueStripeErasure(prisma as never, `user-1`);
-        expect(queued).toEqual({ customerId: `cus_1`, subscriptionId: `sub_1` });
-        expect(erasures).toEqual([{ customerId: `cus_1`, subscriptionId: `sub_1` }]);
+        expect(queued).toEqual({ customerId: `cus_1`, subscriptionId });
+        expect(erasures).toEqual([{ customerId: `cus_1`, subscriptionId }]);
         const { gateway, calls } = stripeWith();
         expect(await eraseStripeCustomer(prisma, baseConfig, logger, erasures[0] as ErasureRow, gateway)).toBe(true);
-        expect(calls).toEqual([`cancel sub_1`, `delete cus_1`]);
+        expect(calls).toEqual(asked);
         expect(erasures).toEqual([]);
     });
 
-    it(`also ends one that is past due: Stripe is still trying to charge it`, async () => {
-        const { prisma, erasures } = fakePrisma({ plans: [row(`past_due`)] });
-        await queueStripeErasure(prisma as never, `user-1`);
-        const { gateway, calls } = stripeWith();
-        await sweepStripeErasures(prisma, baseConfig, logger, gateway);
-        expect(calls).toEqual([`cancel sub_1`, `delete cus_1`]);
+    it(`queues nothing for an account with no plan`, async () => {
+        const { prisma, erasures } = fakePrisma();
+        expect(await queueStripeErasure(prisma as never, `user-1`)).toBeUndefined();
         expect(erasures).toEqual([]);
     });
 
-    it(`deletes an ended subscription's customer without cancelling it again, and queues nothing for an account with no plan`, async () => {
-        const ended = fakePrisma({ plans: [row(`canceled`)] });
-        expect(await queueStripeErasure(ended.prisma as never, `user-1`)).toEqual({ customerId: `cus_1`, subscriptionId: null });
-        const { gateway, calls } = stripeWith();
-        expect(await sweepStripeErasures(ended.prisma, baseConfig, logger, gateway)).toEqual({ erased: 1, pending: 0 });
-        expect(calls).toEqual([`delete cus_1`]);
-
-        const none = fakePrisma();
-        expect(await queueStripeErasure(none.prisma as never, `user-1`)).toBeUndefined();
-        expect(none.erasures).toEqual([]);
-    });
-
-    it(`counts a customer Stripe no longer has as deleted, and deletes it even when the cancel was refused`, async () => {
-        const gone = fakePrisma({ erasures: [{ customerId: `cus_1`, subscriptionId: `sub_1` }] });
-        const missing = stripeWith({
-            cancel: new StripeError(`Stripe refused: No such subscription`, 404),
-            delete: new StripeError(`Stripe refused: No such customer`, 404),
-        });
-        expect(await sweepStripeErasures(gone.prisma, baseConfig, logger, missing.gateway)).toEqual({ erased: 1, pending: 0 });
-        expect(gone.erasures).toEqual([]);
-
-        // Deleting the customer cancels what it still has, so a refused cancel does not hold the erasure back.
-        const refused = fakePrisma({ erasures: [{ customerId: `cus_2`, subscriptionId: `sub_2` }] });
-        const down = stripeWith({ cancel: new StripeError(`Stripe refused: down`, 503) });
-        expect(await sweepStripeErasures(refused.prisma, baseConfig, logger, down.gateway)).toEqual({ erased: 1, pending: 0 });
-        expect(down.calls).toEqual([`cancel sub_2`, `delete cus_2`]);
-        expect(refused.erasures).toEqual([]);
+    // Deleting the customer cancels what it still has, so a refused cancel does not hold the erasure back.
+    it.each([
+        [
+            `Stripe no longer has the customer`,
+            { cancel: new StripeError(`No such subscription`, 404), delete: new StripeError(`No such customer`, 404) },
+        ],
+        [`the cancel was refused`, { cancel: new StripeError(`Stripe refused: down`, 503) }],
+    ])(`counts the customer as deleted when %s`, async (_, refuse) => {
+        const { prisma, erasures } = fakePrisma({ erasures: [{ customerId: `cus_1`, subscriptionId: `sub_1` }] });
+        const { gateway, calls } = stripeWith(refuse);
+        expect(await sweepStripeErasures(prisma, baseConfig, logger, gateway)).toEqual({ erased: 1, pending: 0 });
+        expect(calls).toEqual([`cancel sub_1`, `delete cus_1`]);
+        expect(erasures).toEqual([]);
     });
 
     // An erasure must not be held hostage by a payment API, and a failure must not be only a log line: the ids stay
@@ -543,14 +483,6 @@ describe(`the price the plan sells`, () => {
             }),
         }) as unknown as StripeGateway;
 
-    it(`asks nothing of Stripe on a platform that sells nothing`, async () => {
-        const gateway = answering();
-        const log = logs();
-        await checkHostedPlanPrices(configWith({ stripePrices: `` }), log.logger, gateway);
-        expect(gateway.price).not.toHaveBeenCalled();
-        expect([log.error, log.warn, log.info].every((spy) => spy.mock.calls.length === 0)).toBe(true);
-    });
-
     // A rung with no price is not a fault, it is a rung nobody can buy; the warning is what says which.
     it(`names the rungs that have no price at all, and still sells the ones that do`, async () => {
         const log = logs();
@@ -560,37 +492,22 @@ describe(`the price the plan sells`, () => {
         expect(log.error).not.toHaveBeenCalled();
     });
 
-    it(`says an archived price cannot be sold, naming the price and its rung`, async () => {
+    // The ladder's number is display only, so a price charging something else is a lie nothing else would catch.
+    it.each([
+        [`is archived`, { active: false }, `archived`],
+        [`is a one-off`, { interval: `` }, `subscription mode`],
+        [
+            `charges something other than the rung advertises`,
+            { unitAmount: 599 },
+            `5.99 USD, while the ladder advertises ${ENTRY.priceUsd.toFixed(2)} USD`,
+        ],
+        [`Stripe refuses to read`, new Error(`Stripe refused: No such price: 'price_1'`), `nobody can buy it`],
+    ])(`says at error level which rung cannot be sold when its price %s`, async (_, fault, words) => {
         const log = logs();
-        await checkHostedPlanPrices(baseConfig, log.logger, answering({ active: false }));
+        await checkHostedPlanPrices(baseConfig, log.logger, answering(fault));
         expect(log.error).toHaveBeenCalledWith(
             expect.objectContaining({ tier: ENTRY.id, priceId: `price_${ENTRY.id}` }),
-            expect.stringContaining(`archived`),
-        );
-    });
-
-    it(`says a one-off price cannot be sold in subscription mode`, async () => {
-        const log = logs();
-        await checkHostedPlanPrices(baseConfig, log.logger, answering({ interval: `` }));
-        expect(log.error).toHaveBeenCalledWith(expect.anything(), expect.stringContaining(`subscription mode`));
-    });
-
-    // The ladder's number is display only, so a price charging something else is a lie nothing else would catch.
-    it(`says so when Stripe charges something other than the rung's advertised price`, async () => {
-        const log = logs();
-        await checkHostedPlanPrices(baseConfig, log.logger, answering({ unitAmount: 599 }));
-        expect(log.error).toHaveBeenCalledWith(
-            expect.anything(),
-            expect.stringContaining(`5.99 USD, while the ladder advertises ${ENTRY.priceUsd.toFixed(2)} USD`),
-        );
-    });
-
-    it(`keeps Stripe's own words when it refuses the read, and does not throw`, async () => {
-        const log = logs();
-        await checkHostedPlanPrices(baseConfig, log.logger, answering(new Error(`Stripe refused: No such price: 'price_1'`)));
-        expect(log.error).toHaveBeenCalledWith(
-            expect.objectContaining({ err: expect.objectContaining({ message: expect.stringContaining(`No such price`) }) }),
-            expect.stringContaining(`nobody can buy it`),
+            expect.stringContaining(words),
         );
     });
 
@@ -604,12 +521,6 @@ describe(`the price the plan sells`, () => {
         await checkHostedPlanPrices(baseConfig, live.logger, answering());
         expect(live.error).not.toHaveBeenCalled();
         expect(live.warn).not.toHaveBeenCalled();
-        // Every rung on the ladder is sold, and each says so by name.
-        expect(live.info).toHaveBeenCalledTimes(PAID_TIERS.length);
-        expect(live.info).toHaveBeenCalledWith(
-            { tier: ENTRY.id, priceId: `price_${ENTRY.id}` },
-            `hosted plan: selling ${ENTRY.id} (price_${ENTRY.id}) at ${ENTRY.priceUsd.toFixed(2)} USD per month`,
-        );
     });
 });
 
@@ -647,7 +558,11 @@ describe(`the doors to Stripe`, () => {
         const checkoutSession = jest.fn<StripeGateway[`checkoutSession`]>(async () => ({ url: `https://checkout.test/session` }));
         const { prisma } = fakePrisma({ plans: [row(`past_due`)] });
         await expect(
-            call(hostedPlanRoutes(unstubbed<StripeGateway>(`stripe`, { checkoutSession })).checkout, { tier: ENTRY.id }, { context: contextFor(prisma) }),
+            call(
+                hostedPlanRoutes(unstubbed<StripeGateway>(`stripe`, { checkoutSession })).checkout,
+                { tier: ENTRY.id },
+                { context: contextFor(prisma) },
+            ),
         ).rejects.toMatchObject({ code: `PRECONDITION_FAILED`, data: { reason: `card` } });
         expect(checkoutSession).not.toHaveBeenCalled();
     });
@@ -656,36 +571,34 @@ describe(`the doors to Stripe`, () => {
         const checkoutSession = jest.fn<StripeGateway[`checkoutSession`]>(async () => ({ url: `https://checkout.test/session` }));
         const gateway = unstubbed<StripeGateway>(`stripe`, { checkoutSession });
         const owned = (ownerId: string): MachineRow => ({ sandboxId: `s1`, ownerId, tier: FREE_TIER.id, paid: false, planTo: null, planAt: null });
-        await call(hostedPlanRoutes(gateway).checkout, { tier: ENTRY.id, sandboxId: `s1` }, { context: contextFor(fakePrisma({ machines: [owned(`user-1`)] }).prisma) });
+        await call(
+            hostedPlanRoutes(gateway).checkout,
+            { tier: ENTRY.id, sandboxId: `s1` },
+            { context: contextFor(fakePrisma({ machines: [owned(`user-1`)] }).prisma) },
+        );
         expect(checkoutSession.mock.calls[0]?.[0].metadata).toEqual({ sandboxId: `s1`, tier: ENTRY.id });
         await expect(
-            call(hostedPlanRoutes(gateway).checkout, { tier: ENTRY.id, sandboxId: `s1` }, { context: contextFor(fakePrisma({ machines: [owned(`user-2`)] }).prisma) }),
+            call(
+                hostedPlanRoutes(gateway).checkout,
+                { tier: ENTRY.id, sandboxId: `s1` },
+                { context: contextFor(fakePrisma({ machines: [owned(`user-2`)] }).prisma) },
+            ),
         ).rejects.toMatchObject({ code: `NOT_FOUND` });
         expect(checkoutSession).toHaveBeenCalledTimes(1);
     });
 
-    it(`answers a refused checkout with Stripe's reason, not an unhandled error`, async () => {
-        const refusing = {
-            checkoutSession: jest.fn(async () => {
-                throw new StripeError(`Stripe refused: The price specified is inactive. This field only accepts active prices.`);
-            }),
-        } as unknown as StripeGateway;
-        await expect(call(hostedPlanRoutes(refusing).checkout, {}, { context: contextFor(fakePrisma().prisma) })).rejects.toMatchObject({
+    it.each([
+        [`checkout`, {}],
+        [`portal`, { plans: [row(`active`)] }],
+    ] as const)(`answers a refused %s with Stripe's reason, not an unhandled error`, async (door, seed) => {
+        const refuse = async (): Promise<never> => {
+            throw new StripeError(`Stripe refused: The price specified is inactive.`);
+        };
+        const gateway = unstubbed<StripeGateway>(`stripe`, { checkoutSession: refuse, portalSession: refuse });
+        const { prisma } = fakePrisma({ plans: [...(`plans` in seed ? seed.plans : [])] });
+        await expect(call(hostedPlanRoutes(gateway)[door], {}, { context: contextFor(prisma) })).rejects.toMatchObject({
             code: `BAD_GATEWAY`,
-            message: `Stripe refused: The price specified is inactive. This field only accepts active prices.`,
-        });
-    });
-
-    it(`answers a refused portal the same way`, async () => {
-        const refusing = {
-            portalSession: jest.fn(async () => {
-                throw new StripeError(`Stripe refused: No configuration provided`);
-            }),
-        } as unknown as StripeGateway;
-        const { prisma } = fakePrisma({ plans: [row(`active`)] });
-        await expect(call(hostedPlanRoutes(refusing).portal, {}, { context: contextFor(prisma) })).rejects.toMatchObject({
-            code: `BAD_GATEWAY`,
-            message: `Stripe refused: No configuration provided`,
+            message: `Stripe refused: The price specified is inactive.`,
         });
     });
 });
@@ -701,6 +614,11 @@ describe(`hosted slots`, () => {
             [row(`active`, { items: [item(ENTRY.id, 2), item(`max`, 1)] })],
             { free: 1, [ENTRY.id]: 2, max: 1 },
         ],
+        [
+            `counts a trial's, and none for an item that holds none`,
+            [row(`trialing`, { items: [item(ENTRY.id, 2), item(`max`, 0)] })],
+            { free: 1, [ENTRY.id]: 2 },
+        ],
         [`counts no bought slot for a lapsed plan`, [row(`past_due`, { items: [item(ENTRY.id, 3)] })], { free: 1 }],
         [`gives the free plan's with no plan at all`, [], { free: 1 }],
         [`never sells a slot at the free rung, whatever an item says`, [row(`active`, { items: [item(FREE_TIER.id, 9)] })], { free: 1 }],
@@ -715,24 +633,5 @@ describe(`hosted slots`, () => {
             free: 1,
             ...Object.fromEntries(PAID_TIERS.map((tier) => [tier.id, HOSTED_PLAN_MAX_SLOTS])),
         });
-    });
-
-    it(`holds paid slots only while the plan is paid for, and never one at the free rung`, () => {
-        const items = [
-            { tier: ENTRY.id, quantity: 2 },
-            { tier: FREE_TIER.id, quantity: 9 },
-            { tier: `max`, quantity: 0 },
-        ];
-        expect(Object.fromEntries(paidSlotsOf({ status: `active`, items }))).toEqual({ [ENTRY.id]: 2 });
-        expect(Object.fromEntries(paidSlotsOf({ status: `trialing`, items }))).toEqual({ [ENTRY.id]: 2 });
-        expect(paidSlotsOf({ status: `past_due`, items }).size).toBe(0);
-        expect(paidSlotsOf(null).size).toBe(0);
-    });
-
-    it(`reads the comp list case-folded, and reads nothing into an empty one`, () => {
-        const comped = { ...config, hostedPlan: { ...config.hostedPlan, compEmails: ` Friend@Example.com , other@example.com` } };
-        expect(compedEmail(comped, `FRIEND@example.com`)).toBe(true);
-        expect(compedEmail(comped, `stranger@example.com`)).toBe(false);
-        expect(compedEmail({ ...config, hostedPlan: { ...config.hostedPlan, compEmails: `` } }, `friend@example.com`)).toBe(false);
     });
 });

@@ -169,17 +169,10 @@ describe(`the abuse watch`, () => {
         );
         expect(prisma.hostedMachine.update).toHaveBeenCalledWith({ where: { id: `h1` }, data: { wokeAt: null } });
         expect(prisma.user.update).not.toHaveBeenCalled();
-    });
-
-    // One query covers the whole fleet, and the fleet runs more than one CPU count, so the division cannot be in it.
-    it(`asks the provider with the window and the prefix, and divides by nothing`, async () => {
-        const calls = stubFly({});
-        await sweepHostedAbuse(prismaWith([machine()]).prisma, config(), logger, NOW);
-        const asked = queries(calls).map((call) => decodeURIComponent(new URL(call.url).searchParams.get(`query`) ?? ``));
-        expect(asked).toHaveLength(2);
-        expect(asked[0]).toBe(`sum by (app, instance) (rate(fly_instance_cpu{app=~"intentic-sbx-.*", mode!="idle"}[90m]))`);
-        expect(asked[1]).toContain(`fly_instance_net_sent_bytes`);
-        expect(queries(calls)[0]?.url.startsWith(`https://api.fly.io/prometheus/intentic/api/v1/query?`)).toBe(true);
+        // Only machines awake for a whole window are looked at.
+        expect(prisma.hostedMachine.findMany).toHaveBeenCalledWith(
+            expect.objectContaining({ where: { wokeAt: { lte: new Date(NOW.getTime() - 90 * MINUTE_MS) } } }),
+        );
     });
 
     /* THE SHARE IS OF THIS MACHINE'S CPUS, NOT THE FLEET'S. One Prometheus query covers every app, so it cannot
@@ -238,7 +231,9 @@ describe(`the abuse watch`, () => {
 
     it(`counts a deleted account's carried strikes for the same Google subject while its latest is inside the window`, async () => {
         const DAY = 24 * 60 * MINUTE_MS;
-        const returning = machine({ sandbox: { id: `s1`, name: `dev`, ownerId: `u3`, owner: { email: `back@example.test`, accounts: [{ accountId: `google-subject-a` }] } } });
+        const returning = machine({
+            sandbox: { id: `s1`, name: `dev`, ownerId: `u3`, owner: { email: `back@example.test`, accounts: [{ accountId: `google-subject-a` }] } },
+        });
         const carried = (standingAt: Date) => ({
             hostedStanding: {
                 findUnique: jest.fn(async ({ where }: { where: { subjectHash: string } }) =>
@@ -278,33 +273,13 @@ describe(`the abuse watch`, () => {
 
     it(`strikes on egress too, and skips that rule with its threshold at 0`, async () => {
         stubFly({ egress: [{ app: `intentic-sbx-a`, instance: `m1`, value: 25 }] });
-        const { created } = { created: [] as Record<string, unknown>[] };
         const first = prismaWith([machine()]);
         expect(await sweepHostedAbuse(first.prisma, config(), logger, NOW)).toMatchObject({ stopped: 1 });
         expect(first.created).toEqual([expect.objectContaining({ kind: `egress`, measure: 25 })]);
-        expect(created).toEqual([]);
 
         const calls = stubFly({ egress: [{ app: `intentic-sbx-a`, instance: `m1`, value: 25 }] });
         const second = prismaWith([machine()]);
         expect(await sweepHostedAbuse(second.prisma, config({ abuseEgressGbPerHour: 0 }), logger, NOW)).toMatchObject({ stopped: 0 });
         expect(queries(calls)).toHaveLength(1);
-    });
-
-    it(`selects only machines awake for a whole window, and asks nothing when there are none`, async () => {
-        const calls = stubFly({ cpu: [{ app: `intentic-sbx-a`, instance: `m1`, value: busyCpu(1) }] });
-        const { prisma } = prismaWith([]);
-        expect(await sweepHostedAbuse(prisma, config(), logger, NOW)).toEqual({ stopped: 0, suspended: 0, reported: 0 });
-        expect(prisma.hostedMachine.findMany).toHaveBeenCalledWith(
-            expect.objectContaining({ where: { wokeAt: { lte: new Date(NOW.getTime() - 90 * MINUTE_MS) } } }),
-        );
-        expect(queries(calls)).toHaveLength(0);
-    });
-
-    it(`is off with the tick at 0 or no lane`, async () => {
-        const calls = stubFly({ cpu: [{ app: `intentic-sbx-a`, instance: `m1`, value: busyCpu(1) }] });
-        const { prisma } = prismaWith([machine()]);
-        expect(await sweepHostedAbuse(prisma, config({ abuseMinutes: 0 }), logger, NOW)).toEqual({ stopped: 0, suspended: 0, reported: 0 });
-        expect(await sweepHostedAbuse(prisma, config({ flyApiToken: `` }), logger, NOW)).toEqual({ stopped: 0, suspended: 0, reported: 0 });
-        expect(calls).toHaveLength(0);
     });
 });

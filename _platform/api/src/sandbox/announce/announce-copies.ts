@@ -9,9 +9,9 @@ import { isActiveCopy } from "../active/active-host.js";
  * Updates are unlocked: racing announces may lose an entry temporarily, repaired by the next heartbeat. */
 
 // How long two copies' known running stretches must overlap before they are called two copies rather than a cutover.
-export const SIDE_BY_SIDE_MS = 10 * 60_000;
+const SIDE_BY_SIDE_MS = 10 * 60_000;
 // The other copy silent this long: the announcing one is alone, and the flag clears.
-export const ALONE_MS = HOUR_MS;
+const ALONE_MS = HOUR_MS;
 // Both copies silent this long: nothing is running to warn about, whatever the flag says (the hourly heartbeat, with
 // its jitter, and room for one missed beat).
 const QUIET_MS = 2 * HOUR_MS + 15 * 60_000;
@@ -78,18 +78,8 @@ const overlapMs = (left: SeenCopy, right: SeenCopy): number =>
 export const noteAnnounce = (held: CopiesState, copy: AnnouncedCopy, now: Date): CopiesState => {
     const at = now.toISOString();
     const known = held.seen.find((entry) => entry.instance === copy.instance);
-    const host = copy.host ?? known?.host;
-    const os = copy.os ?? known?.os;
-    // The engine as it is now, not as it was: a move between engines keeps the instance only until the next start.
-    const engine = copy.engine ?? known?.engine;
-    const self: SeenCopy = {
-        instance: copy.instance,
-        ...(host === undefined ? {} : { host }),
-        ...(os === undefined ? {} : { os }),
-        ...(engine === undefined ? {} : { engine }),
-        firstAt: known?.firstAt ?? at,
-        at,
-    };
+    // What this announce says wins over what the last one did; `announcedCopyOf` leaves out what it does not say.
+    const self: SeenCopy = { ...known, ...copy, firstAt: known?.firstAt ?? at, at };
     const [other] = held.seen
         .filter((entry) => entry.instance !== copy.instance)
         .toSorted((left, right) => Date.parse(right.at) - Date.parse(left.at));

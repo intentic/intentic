@@ -1,3 +1,5 @@
+// The composer's Start fresh: offered over the reader's own words where it pays, off until pressed, and standing once
+// on, since it is then what Send does.
 import "@intentic/testing/dom";
 import { chatStateOf } from "@intentic/sandbox-contract/models/board/chat-situation";
 import { computed, ref, shallowRef } from "vue";
@@ -7,69 +9,42 @@ import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 import { inSetup } from "../../../../testing/inSetup";
 import { useComposerFresh } from "./composerFresh";
 
-// The composer's Start fresh: on the row once words are in the box of a conversation it pays for, off until pressed, and
-// standing once on, since it is then what Send does.
-
 // SAFETY: the switch reads only what the card says of its context, its cache and whether a turn runs.
-const LARGE = {
-    status: `ready`,
-    attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false },
-    contextTokens: 346_000,
-    freshPays: `now`,
-    updatedAt: 0,
-} as unknown as FleetAgent;
+const LARGE = { status: `ready`, contextTokens: 346_000, freshPays: `now`, updatedAt: 0 } as unknown as FleetAgent;
+// A held turn that already asks how the conversation goes on, which is the same question.
+const ending = { reason: `limit`, held: { ran: true, handoff: { suggested: `trim`, basis: `size` } } } as const;
+const HELD: FleetAgent = { ...LARGE, status: `error`, chat: chatStateOf({ status: `error`, ending, continues: { id: `r1` } }) };
 
-let stop: (() => void) | undefined;
-const pill = () => {
+const pressable = (words: string, on: FleetAgent, claims: boolean) => {
     const chat = new Conversation(`c1`);
-    const card = shallowRef<FleetAgent | undefined>(LARGE);
-    const claimed = ref(false);
-    const setUp = inSetup(() => useComposerFresh(conversationView(computed(() => chat)), card, () => claimed.value));
-    stop = setUp.stop;
-    return { chat, card, claimed, fresh: setUp.result };
+    chat.draft.value = words;
+    const card = shallowRef<FleetAgent | undefined>(on);
+    const claimed = ref(claims);
+    const { result: fresh, stop } = inSetup(() => useComposerFresh(conversationView(computed(() => chat)), card, () => claimed.value));
+    return { chat, card, claimed, fresh, stop };
 };
 
-afterEach(() => {
-    stop?.();
-    stop = undefined;
+it.each([
+    [true, `the reader's words`, `now the lexer`, LARGE, false],
+    [false, `an empty box`, ``, LARGE, false],
+    [false, `a command`, `/compact`, LARGE, false],
+    [false, `a Send something else already settles`, `now the lexer`, LARGE, true],
+    [false, `a chat it does not pay for`, `now the lexer`, { ...LARGE, freshPays: undefined }, false],
+    [false, `a held turn asking the same`, `continue`, HELD, false],
+])(`is offered %s over %s`, (offered, _name, words, card, claimed) => {
+    const { fresh, stop } = pressable(words, card, claimed);
+    expect([fresh.shown.value, fresh.on.value]).toEqual([offered, false]);
+    stop();
 });
 
-it(`is offered over the reader's own words, off until pressed`, () => {
-    const { chat, fresh } = pill();
-    chat.draft.value = `now the lexer`;
-    expect([fresh.shown.value, fresh.on.value, fresh.tokens.value]).toEqual([true, false, 346_000]);
-    fresh.toggle();
-    expect(chat.startFresh.value).toBe(true);
-    fresh.toggle();
-    expect(chat.startFresh.value).toBe(false);
-});
-
-it(`is not offered where starting fresh does not pay, over a command, or while something else settles what Send does`, () => {
-    const { chat, card, claimed, fresh } = pill();
-    chat.draft.value = `/compact`;
-    expect(fresh.shown.value).toBe(false);
-    chat.draft.value = `now the lexer`;
-    claimed.value = true;
-    expect(fresh.shown.value).toBe(false);
-    claimed.value = false;
-    expect(fresh.shown.value).toBe(true);
-    card.value = { ...LARGE, freshPays: undefined };
-    expect(fresh.shown.value).toBe(false);
-});
-
-it(`leaves the question to a held turn that already asks how the conversation goes on`, () => {
-    const { chat, card, fresh } = pill();
-    chat.draft.value = `continue`;
-    const ending = { reason: `limit`, held: { ran: true, handoff: { suggested: `trim`, basis: `size` } } } as const;
-    card.value = { ...LARGE, status: `error`, chat: chatStateOf({ status: `error`, ending, continues: { id: `r1` } }) };
-    expect(fresh.shown.value).toBe(false);
-});
-
-it(`stands once on, whatever changes around it`, () => {
-    const { chat, card, claimed, fresh } = pill();
+it(`stands once on, whatever changes around it, until pressed off`, () => {
+    const { chat, card, claimed, fresh, stop } = pressable(`now the lexer`, LARGE, false);
     fresh.toggle();
     claimed.value = true;
     card.value = undefined;
     chat.draft.value = ``;
-    expect(fresh.shown.value).toBe(true);
+    expect([fresh.shown.value, chat.startFresh.value]).toEqual([true, true]);
+    fresh.toggle();
+    expect(chat.startFresh.value).toBe(false);
+    stop();
 });

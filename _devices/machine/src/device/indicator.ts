@@ -84,8 +84,8 @@ export interface Indicator {
 
 const PAUSED = `Refused: paused by the person at this computer: they pressed ${PAUSE_HOTKEY}, which stops agents from using its mouse and keyboard until they press it again. Tell the user; do not look for another way to do this on the screen.`;
 
-// A link as a person can recognise it on the notice.
-const hostOf = (sandboxUrl: string): string => URL.parse(sandboxUrl)?.host ?? sandboxUrl;
+// A link as a person can recognise it, on the notice, in the audit and in a report.
+export const hostOf = (sandboxUrl: string): string => URL.parse(sandboxUrl)?.host ?? sandboxUrl;
 
 // Which kind of connection the notice names when people are connected in several ways: the screen this person sits at
 // comes first, so someone driving it outranks someone watching it, who outranks someone in a terminal, which shows them
@@ -102,7 +102,7 @@ const foremostPerson = (people: readonly PersonOnScreen[]): PersonOnScreen | und
     people.toSorted((a, b) => PERSON_RANK[b.kind] - PERSON_RANK[a.kind])[0];
 
 // What the notice says of the people connected, by the foremost kind among them; undefined for nobody. Pure.
-export const peopleSentence = (people: readonly PersonOnScreen[]): string | undefined => {
+const peopleSentence = (people: readonly PersonOnScreen[]): string | undefined => {
     const foremost = foremostPerson(people);
     if (foremost === undefined) {
         return undefined;
@@ -130,18 +130,10 @@ const sandboxPhrases = (uses: readonly { readonly sandboxUrl: string; readonly l
     return phrases.length === 0 ? undefined : phrases.join(" · ");
 };
 
-// What the notice says of the sandboxes hearing this computer, one phrase per sandbox naming what it hears; undefined
-// for none. Pure.
-export const listeningSentence = (listeners: readonly Listener[]): string | undefined => sandboxPhrases(listeners, "listening to");
-
-// What the notice says of the sandboxes watching its cameras, one phrase per sandbox naming the cameras; undefined for
-// none. Pure.
-export const watchingSentence = (watchers: readonly Watcher[]): string | undefined => sandboxPhrases(watchers, "watching");
-
 // What the notice shows: an agent driving first, under its sandbox (`agentUrl`, the link that acted last); people
 // connected after it, under theirs when no agent drives; the sandboxes listening, then those watching a camera, each
 // under its own name; and the hotkey, unless another program holds it. Pure.
-export interface NoticeState {
+interface NoticeState {
     readonly driving: boolean;
     readonly agentUrl: string | undefined;
     readonly people: readonly PersonOnScreen[];
@@ -158,7 +150,7 @@ const noticeText = ({ driving, agentUrl, people, listeners, watchers, paused, ho
     ];
     const host = driving ? agentUrl : person?.sandboxUrl;
     const who = host === undefined ? "" : ` · ${hostOf(host)}`;
-    const sensors = [listeningSentence(listeners), watchingSentence(watchers)].filter((said) => said !== undefined).join(" · ");
+    const sensors = [sandboxPhrases(listeners, "listening to"), sandboxPhrases(watchers, "watching")].filter((said) => said !== undefined).join(" · ");
     const sensing = sensors === "" ? "" : `${parts.length > 0 ? " · " : ""}${sensors}${paused ? " (paused)" : ""}`;
     const keys = hotkey ? ` · ${PAUSE_HOTKEY} ${paused ? "resumes" : "pauses"}` : "";
     return `${parts.join(" · ")}${who}${sensing}${keys}`;
@@ -244,13 +236,16 @@ export const createIndicator = (deps: IndicatorDeps): Indicator => {
     // The notice as it should be now: up while anyone drives, is connected, listens or watches, else down.
     const settle = (): void =>
         driving.size > 0 || connected.length > 0 || listeners.length > 0 || watchers.length > 0 ? helper.up() : helper.down();
-    // The pause as the notice words it, read from disk the first time someone is connected, listening or watching.
-    const readPause = async (): Promise<void> => {
-        if (paused === undefined) {
+    // The notice after remoted said who is connected, listening or watching, wording the pause read from disk the first
+    // time anyone is.
+    const remotedSaid = async (now: readonly unknown[], said: Log): Promise<void> => {
+        peopleLog = said;
+        if (now.length > 0 && paused === undefined) {
             // allow(silent-catch): a pause that cannot be read is remoted's to apply from its config; the notice only words it
             const onDisk = await deps.paused().catch(() => undefined);
             paused ??= onDisk;
         }
+        settle();
     };
 
     const release = (sandboxUrl: string): void => {
@@ -284,27 +279,15 @@ export const createIndicator = (deps: IndicatorDeps): Indicator => {
         release,
         people: async (people, said) => {
             connected = people;
-            peopleLog = said;
-            if (people.length > 0) {
-                await readPause();
-            }
-            settle();
+            await remotedSaid(people, said);
         },
         listening: async (now, said) => {
             listeners = now;
-            peopleLog = said;
-            if (now.length > 0) {
-                await readPause();
-            }
-            settle();
+            await remotedSaid(now, said);
         },
         watching: async (now, said) => {
             watchers = now;
-            peopleLog = said;
-            if (now.length > 0) {
-                await readPause();
-            }
-            settle();
+            await remotedSaid(now, said);
         },
     };
 };

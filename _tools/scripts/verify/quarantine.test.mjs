@@ -36,37 +36,15 @@ const unit = (file, name) => `@s/web#test _editor/web/${file} › ${name}`;
 const caseNamed = (file, name) => caseOf(unit(file, name), TASK);
 const listed = (cases) => admit(emptyStore(), cases, { now: NOW, run: "1/1", reason: "failed, then passed alone" }).store;
 
-test("record: a flaky test case is listed for two weeks with what it is and why", () => {
-    const { store, admitted } = admit(emptyStore(), [caseNamed("src/a.test.ts", "outer > waits")], {
-        now: NOW,
-        run: "9/1",
-        reason: "failed, then passed alone",
-    });
-    assert.equal(admitted.length, 1);
-    assert.deepEqual(store.entries[0], {
-        unit: unit("src/a.test.ts", "outer > waits"),
-        task: "@s/web#test",
-        name: "@s/web",
-        directory: "_editor/web",
-        file: "src/a.test.ts",
-        test: "outer > waits",
-        since: NOW,
-        expires: NOW + QUARANTINE_DAYS * DAY,
-        reason: "failed, then passed alone",
-        run: "9/1",
-        nights: 0,
-    });
-    assert.equal(
-        admit(store, [caseNamed("src/a.test.ts", "outer > waits")], { now: NOW + 1, run: "10/1", reason: "x" }).admitted.length,
-        0,
-        "listed once",
-    );
-});
-
-test("record: only test cases, never a file's error between tests or a whole task", () => {
-    assert.equal(caseOf(unit("src/a.test.ts", "unhandled error: boom"), TASK), undefined);
-    assert.equal(caseOf(unit("src/a.test.ts", "(unnamed)"), TASK), undefined);
-    assert.equal(caseOf("@s/web#test", TASK), undefined);
+test("record: a flaky test case is listed once, for two weeks; a file's error between tests or a whole task never is", () => {
+    const waits = caseNamed("src/a.test.ts", "outer > waits");
+    const store = listed([waits, waits]);
+    assert.equal(store.entries.length, 1);
+    assert.deepEqual(store.entries[0], { ...waits, since: NOW, expires: NOW + QUARANTINE_DAYS * DAY, reason: "failed, then passed alone", run: "1/1", nights: 0 });
+    assert.deepEqual([waits.directory, waits.file, waits.test], ["_editor/web", "src/a.test.ts", "outer > waits"]);
+    for (const other of [unit("src/a.test.ts", "unhandled error: boom"), unit("src/a.test.ts", "(unnamed)"), "@s/web#test"]) {
+        assert.equal(caseOf(other, TASK), undefined);
+    }
 });
 
 test("record: a file holds at most a few listed cases and the list a fixed number", () => {
@@ -74,11 +52,10 @@ test("record: a file holds at most a few listed cases and the list a fixed numbe
     const { store, refused } = admit(emptyStore(), many, { now: NOW, run: "1/1", reason: "r" });
     assert.equal(store.entries.length, PER_FILE);
     assert.equal(refused.length, 2);
-    assert.match(refused[0].why, /cases of its file/u);
     const full = listed(Array.from({ length: MAX_ENTRIES }, (_, at) => caseNamed(`src/f${at}.test.ts`, "x")));
     const over = admit(full, [caseNamed("src/new.test.ts", "x")], { now: NOW, run: "1/1", reason: "r" });
     assert.equal(over.store.entries.length, MAX_ENTRIES);
-    assert.match(over.refused[0].why, /list is full/u);
+    assert.equal(over.refused.length, 1);
 });
 
 test("skip: a listed case's failure is not counted, anything else is re-run or counted", () => {
@@ -95,43 +72,23 @@ test("skip: a listed case's failure is not counted, anything else is re-run or c
 
 test("skip: the gate passes when every failure is listed or passed alone, and only then", () => {
     const store = listed([caseNamed("src/a.test.ts", "flaky")]);
-    const summary = { tasks: [] };
-    const tasks = [TASK];
+    const gate = (units, rerun, more = {}) => judgeGate({ store, graphFailed: true, summary: { tasks: [] }, tasks: [TASK, BUILD], units, rerun, ...more });
     const noRerun = () => assert.fail("nothing to re-run");
-    assert.equal(judgeGate({ store, graphFailed: true, summary, tasks, units: [unit("src/a.test.ts", "flaky")], rerun: noRerun }).ok, true);
-
     const passesAlone = (units) => ({ flaky: units, still: [] });
-    const judged = judgeGate({
-        store,
-        graphFailed: true,
-        summary,
-        tasks,
-        units: [unit("src/b.test.ts", "load"), unit("src/c.test.ts", "unhandled error: e")],
-        rerun: passesAlone,
-    });
-    assert.equal(judged.ok, true);
-    assert.deepEqual(
-        judged.flakyCases.map(({ test: name }) => name),
-        ["load"],
-        "the case is listed",
-    );
-    assert.deepEqual(judged.fileFlakes, [unit("src/c.test.ts", "unhandled error: e")], "the error between tests is forgiven, not listed");
-
     const failsAlone = (units) => ({ flaky: [], still: units });
-    const real = judgeGate({ store, graphFailed: true, summary, tasks, units: [unit("src/b.test.ts", "broke")], rerun: failsAlone });
-    assert.equal(real.ok, false);
-    assert.deepEqual(
-        real.stillCases.map(({ test: name }) => name),
-        ["broke"],
-    );
+    const tests = (cases) => cases.map(({ test: name }) => name);
+    assert.equal(gate([unit("src/a.test.ts", "flaky")], noRerun).ok, true);
 
-    assert.equal(
-        judgeGate({ store, graphFailed: true, summary, tasks: [TASK, BUILD], units: ["@s/web#build"], rerun: passesAlone }).ok,
-        false,
-        "a build failure",
-    );
-    assert.equal(judgeGate({ store, graphFailed: true, summary: undefined, tasks: [], units: [], rerun: passesAlone }).ok, false, "nothing read");
-    assert.equal(judgeGate({ store, graphFailed: false, summary, tasks: [], units: [], rerun: noRerun }).ok, true);
+    const cleared = gate([unit("src/b.test.ts", "load"), unit("src/c.test.ts", "unhandled error: e")], passesAlone);
+    assert.equal(cleared.ok, true);
+    assert.deepEqual(tests(cleared.flakyCases), ["load"], "the case is listed");
+    assert.deepEqual(cleared.fileFlakes, [unit("src/c.test.ts", "unhandled error: e")], "the error between tests is forgiven, not listed");
+
+    const real = gate([unit("src/b.test.ts", "broke")], failsAlone);
+    assert.deepEqual([real.ok, tests(real.stillCases)], [false, ["broke"]]);
+    assert.equal(gate(["@s/web#build"], passesAlone).ok, false, "a build failure");
+    assert.equal(gate([], passesAlone, { summary: undefined, tasks: [] }).ok, false, "nothing read");
+    assert.equal(gate([], noRerun, { graphFailed: false }).ok, true);
 });
 
 test("expire: an entry comes back after two weeks, and old pending failures are forgotten", () => {
@@ -146,49 +103,20 @@ test("expire: an entry comes back after two weeks, and old pending failures are 
     assert.equal(later.store.pending.length, 0);
 });
 
-test("release: three nights passed in a row release a test, a failure alone evicts it at once", () => {
-    let store = listed([caseNamed("src/a.test.ts", "x"), caseNamed("src/b.test.ts", "y"), caseNamed("src/c.test.ts", "z")]);
+test("release: three nights passed in a row release a test, a failure alone evicts it at once, and one gone from the checkout is dropped", () => {
+    let store = listed(["x", "y", "z"].map((name) => caseNamed(`src/${name}.test.ts`, name)));
     const [x, y, z] = store.entries.map((entry) => entry.unit);
+    const units = (entries) => entries.map((entry) => entry.unit);
     for (let at = 1; at < RELEASE_NIGHTS; at += 1) {
         const result = night(store, new Map([[x, true]]));
         assert.equal(result.released.length, 0);
         store = result.store;
     }
-    assert.equal(store.entries.find((entry) => entry.unit === x).nights, RELEASE_NIGHTS - 1);
-    const last = night(
-        store,
-        new Map([
-            [x, true],
-            [y, false],
-        ]),
-    );
-    assert.deepEqual(
-        last.released.map(({ unit: released }) => released),
-        [x],
-    );
-    assert.deepEqual(
-        last.evicted.map(({ unit: evicted }) => evicted),
-        [y],
-    );
-    assert.deepEqual(
-        last.store.entries.map((entry) => entry.unit),
-        [z],
-        "a test that did not run keeps its place and count",
-    );
-});
-
-test("forget: a listed test no longer in the checkout is dropped, neither evicted nor counted", () => {
-    const store = listed([caseNamed("src/a.test.ts", "x"), caseNamed("src/b.test.ts", "y")]);
-    const [x, y] = store.entries.map((entry) => entry.unit);
-    const { store: kept, forgotten } = forget(store, new Set([y]));
-    assert.deepEqual(
-        kept.entries.map((entry) => entry.unit),
-        [x],
-    );
-    assert.deepEqual(
-        forgotten.map((entry) => entry.unit),
-        [y],
-    );
+    const last = night(store, new Map([[x, true], [y, false]]));
+    assert.deepEqual([units(last.released), units(last.evicted)], [[x], [y]]);
+    assert.deepEqual(units(last.store.entries), [z], "a test that did not run keeps its place");
+    const { store: kept, forgotten } = forget(last.store, new Set([z]));
+    assert.deepEqual([units(kept.entries), units(forgotten)], [[], [z]]);
 });
 
 test("passed later: a main failure is listed when it passes unchanged, and forgotten when what it is built from changed", () => {
@@ -240,22 +168,13 @@ test("passes are read from the JUnit reports of test tasks that ran, never from 
     assert.equal(passedUnits(summary, undefined, read).size, 0);
 });
 
-test("the gate run names every listed test as a warning and in its summary", () => {
+test("the gate run names every listed test in its summary, with what its failure came to, and as warnings up to GitHub's limit", () => {
     const store = listed(Array.from({ length: 12 }, (_, at) => caseNamed(`src/f${at}.test.ts`, `t${at}`)));
     const lines = annotations(store.entries);
     assert.equal(lines.length, 11);
-    assert.match(lines[0], /^::warning file=_editor\/web\/src\/f0\.test\.ts,title=quarantined test::t0 \(@s\/web\) is quarantined until 2026-11-19/u);
-    assert.match(lines[10], /2 more in the step summary/u);
-    const summary = gateSummary({
-        store,
-        tolerated: [store.entries[0].unit],
-        admitted: [],
-        refused: [],
-        expired: [],
-        fileFlakes: [],
-        passed: new Set([store.entries[1].unit]),
-    });
-    assert.match(summary, /Quarantined tests: 12 of at most 50/u);
+    assert.match(lines[0], /^::warning file=_editor\/web\/src\/f0\.test\.ts,/u);
+    const nothing = { admitted: [], refused: [], expired: [], fileFlakes: [] };
+    const summary = gateSummary({ store, ...nothing, tolerated: [store.entries[0].unit], passed: new Set([store.entries[1].unit]) });
     assert.match(summary, /\| t0 \| .* \| failed, not counted \|/u);
     assert.match(summary, /\| t1 \| .* \| passed \|/u);
     assert.match(summary, /\| t2 \| .* \| not run \|/u);

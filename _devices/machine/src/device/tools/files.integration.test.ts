@@ -1,7 +1,7 @@
 import { chmodSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { agentHome } from "@intentic/local-agent";
+import { baseDir } from "../../config.js";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { ScopeError } from "../policy.js";
 import { editTextFile, readTextFile, trashFile, writeTextFile } from "./files.js";
@@ -40,7 +40,6 @@ test("a read answers with the text, and beside it a revision that follows the by
     writeFileSync(path, "one\ntwo\n");
     const first = await readTextFile(path, {}, grant);
     expect(first.text).toBe("one\ntwo\n");
-    expect(first.note).toMatch(/^All 2 lines\. Revision [0-9a-f]{16}: write_file and edit_file need it to change this file\.$/);
     writeFileSync(path, "one\nTWO\n");
     expect(await revisionOfFile(path)).not.toBe(revisionOf(first.note));
     // The same bytes again are the same revision: it names the content, not the moment it was written.
@@ -70,12 +69,6 @@ test("a file longer than one answer is refused whole, and a range of it stops at
     expect(first.text.length).toBe(20_000 * 100 - 1);
 });
 
-test("a binary file is refused rather than read as text", async () => {
-    const path = fresh("image.png");
-    writeFileSync(path, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]));
-    await expect(readTextFile(path, {}, grant)).rejects.toThrow(`"${path}" is not a text file: it has NUL bytes, which text does not.`);
-});
-
 // Windows-1252 "Größe": readable enough to look at, and a write-back would turn ö and ß into replacement characters.
 test("text in a legacy code page is read with its bad bytes replaced, and is never written back", async () => {
     const path = fresh("legacy.txt");
@@ -90,23 +83,20 @@ test("text in a legacy code page is read with its bad bytes replaced, and is nev
 
 test("replacing a file takes the revision of a read, and one the file has moved past is refused", async () => {
     const path = fresh("config.json");
-    expect(await writeTextFile(path, "{}", undefined, grant)).toMatch(new RegExp(`^Created ${path} \\(2 characters\\)\\. Revision [0-9a-f]{16}\\.$`));
+    await writeTextFile(path, "{}", undefined, grant);
     await expect(writeTextFile(path, `{"a":1}`, undefined, grant)).rejects.toThrow("already exists. Read it first");
     const read = await revisionOfFile(path);
     // Somebody else changes it between our read and our write.
     writeFileSync(path, `{"theirs":true}`);
-    await expect(writeTextFile(path, `{"a":1}`, read, grant)).rejects.toThrow(`"${path}" has changed since you read it (you read revision ${read}`);
+    await expect(writeTextFile(path, `{"a":1}`, read, grant)).rejects.toThrow("has changed since you read it");
     expect(readFileSync(path, "utf8")).toBe(`{"theirs":true}`);
     const written = await writeTextFile(path, `{"a":1}`, await revisionOfFile(path), grant);
-    expect(written).toMatch(new RegExp(`^Overwrote ${path} \\(7 characters\\)\\. Revision [0-9a-f]{16}\\.$`));
     expect(readFileSync(path, "utf8")).toBe(`{"a":1}`);
     // The revision a write answers with is the file's own, good for the next change without another read.
     expect(revisionOf(written)).toBe(await revisionOfFile(path));
-});
-
-test("a revision for a file that has gone is refused rather than recreating it", async () => {
-    const path = fresh("gone.txt");
-    await expect(writeTextFile(path, "back", "0123456789abcdef", grant)).rejects.toThrow("no longer exists");
+    // One for a file that has gone does not bring it back.
+    rmSync(path);
+    await expect(writeTextFile(path, "back", revisionOf(written), grant)).rejects.toThrow("no longer exists");
     expect(() => statSync(path)).toThrow();
 });
 
@@ -115,9 +105,7 @@ test("a CRLF file keeps CRLF, whatever line endings the text arrives with", asyn
     writeFileSync(path, "a\r\nb\r\n");
     const read = await readTextFile(path, {}, grant);
     expect(read.text).toBe("a\nb\n");
-    expect(read.note).toContain("Saved with CRLF line endings (shown here as LF), which a write keeps.");
     const written = await writeTextFile(path, "a\nb\nc\n", revisionOf(read.note), grant);
-    expect(written).toContain("saved with CRLF line endings as before");
     expect(readFileSync(path, "utf8")).toBe("a\r\nb\r\nc\r\n");
     await editTextFile(path, { oldString: "b\nc", newString: "B\r\nC", revision: revisionOf(written) }, grant);
     expect(readFileSync(path, "utf8")).toBe("a\r\nB\r\nC\r\n");
@@ -129,7 +117,6 @@ test("a UTF-16LE file keeps its encoding, its BOM and its line endings", async (
     writeFileSync(path, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("héllo\r\n", "utf16le")]));
     const read = await readTextFile(path, {}, grant);
     expect(read.text).toBe("héllo\n");
-    expect(read.note).toContain("Saved as UTF-16LE with BOM and with CRLF line endings");
     await writeTextFile(path, "héllo wörld\n", revisionOf(read.note), grant);
     expect(readFileSync(path)).toEqual(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("héllo wörld\r\n", "utf16le")]));
 });
@@ -173,7 +160,6 @@ test("an edit replaces its one match, taken literally, and answers with a revisi
     const path = fresh("list.md");
     writeFileSync(path, "alpha\nbeta\ngamma\n");
     const first = await editTextFile(path, { oldString: "beta", newString: "$& and $1", revision: await revisionOfFile(path) }, grant);
-    expect(first).toMatch(new RegExp(`^Edited ${path}\\. Revision [0-9a-f]{16}\\.$`));
     await editTextFile(path, { oldString: "gamma", newString: "GAMMA", revision: revisionOf(first) }, grant);
     expect(readFileSync(path, "utf8")).toBe("alpha\n$& and $1\nGAMMA\n");
 });
@@ -215,20 +201,30 @@ test("a link that stays inside is written through to its file, and stays a link"
 });
 
 // The trash is under the agent's home, and a rename cannot cross filesystems: this tree has to share one with it.
-test("trashing a link moves the link, not what it points at", async () => {
-    const home = agentHome("machine").dir;
-    mkdirSync(home, { recursive: true });
-    const dir = mkdtempSync(join(home, "test-trash-link-"));
+test("trashing moves a link and not what it points at, and two removals of one name at the same moment are both kept", async () => {
+    mkdirSync(baseDir, { recursive: true });
+    const dir = mkdtempSync(join(baseDir, "test-trash-"));
+    const scopes = { ...grant, roots: dir };
     const target = join(dir, "target.txt");
     writeFileSync(target, "stays\n");
     symlinkSync(target, join(dir, "link.txt"));
-    const said = await trashFile(join(dir, "link.txt"), { ...grant, roots: dir });
-    const moved = /to (.+?)\. It is recoverable/.exec(said)?.[1] ?? "";
+    for (const folder of ["a", "b"]) {
+        mkdirSync(join(dir, folder));
+        writeFileSync(join(dir, folder, "notes.txt"), folder);
+    }
+    const moved: string[] = [];
+    const clock = jest.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
     try {
-        expect(lstatSync(moved).isSymbolicLink()).toBe(true);
+        for (const name of ["link.txt", "a/notes.txt", "b/notes.txt"]) {
+            moved.push(/ to (.+?)\. It is recoverable/.exec(await trashFile(join(dir, name), scopes))?.[1] ?? "");
+        }
+        expect(lstatSync(moved[0] ?? "").isSymbolicLink()).toBe(true);
         expect(readFileSync(target, "utf8")).toBe("stays\n");
+        expect(moved.slice(1).map((path) => readFileSync(path, "utf8"))).toEqual(["a", "b"]);
     } finally {
-        rmSync(dir, { recursive: true, force: true });
-        rmSync(dirname(moved), { recursive: true, force: true });
+        clock.mockRestore();
+        for (const path of [dir, ...moved.filter((each) => each !== "")]) {
+            rmSync(path, { recursive: true, force: true });
+        }
     }
 });

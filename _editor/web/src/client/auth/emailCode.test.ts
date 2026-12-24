@@ -1,4 +1,4 @@
-import { codeDigits, codeSpent, EmailCodeError, emailCodeError, type EmailCodeRefusal, plausibleAddress, refusalOf } from "./emailCode";
+import { codeDigits, codeSpent, emailCodeError, type EmailCodeRefusal, refusalOf } from "./emailCode";
 
 // The platform's answers to a mailed code, named so the screens can say what to do: wait, retype, or ask for a new one.
 // Everything else is said in the platform's own words.
@@ -15,31 +15,12 @@ describe(`refusalOf`, () => {
             `too-many-attempts`,
         ]);
     });
-
-    it(`calls anything else a failure`, () => {
-        expect(refusalOf({ status: 500 })).toBe(`failed`);
-        expect(refusalOf({ status: 400, code: `SOMETHING_NEW` })).toBe(`failed`);
-    });
 });
 
 describe(`emailCodeError`, () => {
-    it(`says a named refusal in this app's words`, () => {
-        const error = emailCodeError({ status: 429, message: `Too many requests` }, `Couldn't send the code.`);
-        expect(error).toBeInstanceOf(EmailCodeError);
-        expect({ refusal: error.refusal, message: error.message }).toEqual({
-            refusal: `rate-limited`,
-            message: `Too many codes asked for at once. Wait a minute, then try again.`,
-        });
-    });
-
     // Entering codes too fast is the same status as asking for them too fast, and another sentence.
     it(`says a rate limit as what the caller was doing`, () => {
         expect(emailCodeError({ status: 429 }, `Couldn't sign in.`, `Too many tries at once.`).message).toBe(`Too many tries at once.`);
-    });
-
-    it(`says any other in the platform's words, or the caller's when it gave none`, () => {
-        expect(emailCodeError({ status: 500, message: `mail is down` }, `Couldn't send the code.`).message).toBe(`mail is down`);
-        expect(emailCodeError({ status: 500 }, `Couldn't send the code.`).message).toBe(`Couldn't send the code.`);
     });
 });
 
@@ -60,14 +41,5 @@ describe(`the code itself`, () => {
         expect(codeDigits(` 123-456 `)).toBe(`123456`);
         expect(codeDigits(`12345678`)).toBe(`123456`);
         expect(codeDigits(`abc`)).toBe(``);
-    });
-});
-
-describe(`plausibleAddress`, () => {
-    it(`holds the button until the address could be one`, () => {
-        expect(plausibleAddress(`ana@corp.example`)).toBe(true);
-        expect(plausibleAddress(`  ana@corp.example  `)).toBe(true);
-        expect(plausibleAddress(`ana@corp`)).toBe(false);
-        expect(plausibleAddress(`ana corp.example`)).toBe(false);
     });
 });

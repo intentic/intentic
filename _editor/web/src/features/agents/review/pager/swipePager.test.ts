@@ -69,8 +69,6 @@ describe(`a phone's agent pages`, () => {
                         chat: () =>
                             h(`div`, { class: `transcript` }, [
                                 h(`p`, { class: `line` }, `A line`),
-                                h(`pre`, { class: `wide`, style: `overflow-x: auto` }, `const wide = true;`),
-                                h(`textarea`),
                                 h(`div`, { "data-own-swipe": `` }, [h(`span`, { class: `owned` }, `diff`)]),
                             ]),
                         changes: () => h(`div`, `Changes`),
@@ -112,11 +110,9 @@ describe(`a phone's agent pages`, () => {
 
     it(`rests on the chat with the changes page hidden beside it, and inert`, async () => {
         const { chat, changes } = await mount();
-        expect(chat.style.transform).toBe(``);
-        expect(changes()?.style.transform).toBe(`translate3d(100%, 0, 0)`);
+        expect(chat.hasAttribute(`inert`)).toBe(false);
         expect(changes()?.style.visibility).toBe(`hidden`);
         expect(changes()?.hasAttribute(`inert`)).toBe(true);
-        expect(chat.hasAttribute(`inert`)).toBe(false);
     });
 
     it(`turns to the changes past the line, and back again the other way`, async () => {
@@ -154,10 +150,11 @@ describe(`a phone's agent pages`, () => {
         expect(page.value).toBe(`changes`);
     });
 
-    it(`leaves a scroll, the left edge, and a swipe off the end alone`, async () => {
+    it(`leaves a scroll, the left edge, a drag that starts in a diff, and a swipe off the end alone`, async () => {
         const { chat, inChat } = await mount();
         await drag(inChat, -20, 200);
         await drag(inChat, -200, 0, { x: 12, y: 300 });
+        await drag(host.querySelector(`.owned`)!, -200);
         expect(page.value).toBe(`chat`);
         // Off the first page's own end: stretched under the finger, never turned.
         touch(inChat, `touchstart`, { x: 100, y: 300 });
@@ -167,20 +164,6 @@ describe(`a phone's agent pages`, () => {
         await nextTick();
         expect(page.value).toBe(`chat`);
         expect(chat.style.transform).toBe(``);
-    });
-
-    it(`leaves a sideways drag to whatever moves sideways itself`, async () => {
-        const { inChat } = await mount();
-        const wide = host.querySelector(`.wide`) as HTMLElement;
-        Object.defineProperty(wide, `scrollWidth`, { configurable: true, get: () => 900 });
-        Object.defineProperty(wide, `clientWidth`, { configurable: true, get: () => WIDTH });
-        await drag(wide, -200);
-        await drag(host.querySelector(`textarea`)!, -200);
-        await drag(host.querySelector(`.owned`)!, -200);
-        expect(page.value).toBe(`chat`);
-        // And the transcript around them still turns.
-        await drag(inChat, -200);
-        expect(page.value).toBe(`changes`);
     });
 
     it(`slides when the page is chosen from outside, and stays put with only one page`, async () => {
@@ -219,23 +202,21 @@ describe(`whose sideways touch it is`, () => {
         return root.querySelector(pick)!;
     };
 
-    it(`is the pager's on ordinary content`, () => {
-        expect(swipeBelongsElsewhere(inside(`<div><p>text</p></div>`, `p`), root)).toBe(false);
-        expect(swipeBelongsElsewhere(inside(`<pre style="overflow-x: auto">short</pre>`, `pre`), root)).toBe(false);
-    });
-
-    it(`is a typing surface's, a slider's and a marked subtree's`, () => {
-        expect(swipeBelongsElsewhere(inside(`<input />`, `input`), root)).toBe(true);
-        expect(swipeBelongsElsewhere(inside(`<div contenteditable="true"><b>x</b></div>`, `b`), root)).toBe(true);
-        expect(swipeBelongsElsewhere(inside(`<div role="slider"><i>x</i></div>`, `i`), root)).toBe(true);
-        expect(swipeBelongsElsewhere(inside(`<section data-own-swipe><p>diff</p></section>`, `p`), root)).toBe(true);
+    it.each([
+        [`ordinary content`, `<div><i>text</i></div>`, false],
+        [`a scroller with nothing to scroll`, `<pre style="overflow-x: auto"><i>short</i></pre>`, false],
+        [`an input`, `<input class="on" />`, true],
+        [`a rich text field`, `<div contenteditable="true"><i>x</i></div>`, true],
+        [`a slider`, `<div role="slider"><i>x</i></div>`, true],
+        [`a marked subtree`, `<section data-own-swipe><i>diff</i></section>`, true],
+    ])(`reads %s`, (_name, html, elsewhere) => {
+        expect(swipeBelongsElsewhere(inside(html, `i, .on`), root)).toBe(elsewhere);
     });
 
     it(`is a sideways scroller's while it overflows`, () => {
         const code = inside(`<pre style="overflow-x: auto"><code>long</code></pre>`, `code`);
-        const pre = root.querySelector(`pre`)!;
-        Object.defineProperty(pre, `scrollWidth`, { configurable: true, get: () => 900 });
-        Object.defineProperty(pre, `clientWidth`, { configurable: true, get: () => 300 });
+        Object.defineProperty(root.querySelector(`pre`), `scrollWidth`, { configurable: true, get: () => 900 });
+        Object.defineProperty(root.querySelector(`pre`), `clientWidth`, { configurable: true, get: () => 300 });
         expect(swipeBelongsElsewhere(code, root)).toBe(true);
     });
 

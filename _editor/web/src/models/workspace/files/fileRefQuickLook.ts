@@ -7,12 +7,12 @@ import { resolveFile } from "../tree/fileType";
 
 // Lines above and below the named one. Twelve rows in all, kept at twelve near either end of the file (the window
 // slides rather than shrinks), so the card is one height whichever line it opens on.
-export const PEEK_ABOVE = 3;
-export const PEEK_BELOW = 8;
+const PEEK_ABOVE = 3;
+const PEEK_BELOW = 8;
 export const PEEK_SPAN = PEEK_ABOVE + 1 + PEEK_BELOW;
 
 // Lines read ahead of the window only to colour it: a comment or string opened above it still reads as one.
-export const PEEK_LEAD = 30;
+const PEEK_LEAD = 30;
 
 // Characters of one line drawn; a minified line is cut, since a glance can't use the rest and colouring it would cost a
 // long task.
@@ -21,7 +21,7 @@ export const PEEK_LINE_CHARS = 240;
 // The first read: most source files whole in one cheap round trip. A line past it asks again, each read as long as all
 // the reads before it, while the total stays within PEEK_REACH; a line beyond that is left to opening the file.
 export const PEEK_FIRST_BYTES = 64 * 1024;
-export const PEEK_REACH_BYTES = 2 * 1024 * 1024;
+const PEEK_REACH_BYTES = 2 * 1024 * 1024;
 
 // Names a folder's card lists; the count says the rest.
 export const PEEK_FOLDER_NAMES = 6;
@@ -138,7 +138,7 @@ const fromWindow = (path: string, window: Extract<WorkspaceFile, { present: true
 // Appends the next window to what was read. The daemon skips a partial line at a window's start, which only happens
 // after a single line longer than the last window: that line is ended where it was cut, so the numbering below it
 // holds. A read that moved nothing, or found the file gone, stops the reading rather than looping.
-export const extendPeek = (file: Extract<PeekFile, { kind: "text" }>, window: WorkspaceFile): PeekFile => {
+const extendPeek = (file: Extract<PeekFile, { kind: "text" }>, window: WorkspaceFile): PeekFile => {
     if (!window.present || window.bytes === 0 || window.offset < file.bytes) {
         return { ...file, done: true };
     }

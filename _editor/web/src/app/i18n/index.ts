@@ -5,7 +5,7 @@ type AppMessages = typeof base;
 
 // en.json defines fallback and the full message schema, merged with the kit's ui slice; i18n-keys.mjs catches typos because t accepts strings.
 // Feature keys live under <area>, core views under views, shell under shell, and common components under common.
-// ui.action/status owns shared verbs/progress; shared.* holds cross-feature nouns/states only, enforced by i18n-shared.mjs.
+// ui.action/status owns shared verbs/progress; shared.* holds cross-feature nouns/states only.
 // Keep feature vocabulary in <area>.words and component copy in <area>.<component>; identical English alone does not justify sharing.
 declare module "vue-i18n" {
     // oxlint-disable-next-line typescript/no-empty-object-type -- module augmentation merges only into an interface, so en.json's whole tree enters by `extends`

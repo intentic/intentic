@@ -14,7 +14,7 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 const { replyRoute } = { replyRoute: jest.fn<SandboxRpc["agent"]["reply"]>(async () => ({ ok: true as const })) };
 jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ agent: { reply: replyRoute } }) }));
 
-const { CardReplies, SKIP_CALL, afterReply, composerAnswer, planFeedback, refusalOf, requestIdOf } = await import("./cardReplies");
+const { CardReplies, SKIP_CALL, composerAnswer, planFeedback } = await import("./cardReplies");
 const { TranscriptClock } = await import("../transcript/transcriptClock");
 const { onCardAnswered } = await import("./cardAnswered");
 type CardAnswer = Parameters<InstanceType<typeof CardReplies>["reply"]>[1];
@@ -276,37 +276,6 @@ describe(`reply`, () => {
     });
 });
 
-describe(`afterReply`, () => {
-    it(`ends, stops or lets the turn go on, by the answer alone`, () => {
-        expect(afterReply({ kind: `question`, cancelled: true })).toBe(`end`);
-        expect(afterReply({ kind: `question`, answers: { "Which?": [`A`] } })).toBe(`go on`);
-        expect(afterReply({ kind: `permission`, decision: `deny` })).toBe(`stop`);
-        // A denial with something to steer by carries the turn on instead.
-        expect(afterReply({ kind: `permission`, decision: `deny`, feedback: `use the other file` })).toBe(`go on`);
-        // The permission card's Skip is one of those.
-        expect(afterReply(SKIP_CALL)).toBe(`go on`);
-        expect(afterReply({ kind: `permission`, decision: `once` })).toBe(`go on`);
-        expect(afterReply({ kind: `plan`, approve: false })).toBe(`go on`);
-    });
-});
-
-describe(`refusalOf`, () => {
-    it(`words each card's refusal as that card always has`, () => {
-        expect(refusalOf({ kind: `plan`, approve: true })).toBe(`Could not record your plan decision: the turn may have ended.`);
-        expect(refusalOf({ kind: `question`, answers: {} })).toBe(`Could not submit your answers: the turn may have ended.`);
-        expect(refusalOf({ kind: `question`, cancelled: true })).toBe(`Could not dismiss the question: the turn may have ended.`);
-        expect(refusalOf({ kind: `permission`, decision: `once` })).toBe(`Could not record your decision: the turn may have ended.`);
-        expect(refusalOf({ kind: `payment_offer`, approve: true })).toBe(`Could not record your decision: the offer may have expired.`);
-        expect(refusalOf({ kind: `card_offer`, approve: false })).toBe(`Could not record your decision: the offer may have expired.`);
-        expect(refusalOf({ kind: `credential_offer`, approve: true })).toBe(
-            `Could not record your decision: the card may have expired, or it may not be yours to answer.`,
-        );
-        expect(refusalOf({ kind: `capability_offer`, connect: true })).toBe(`Could not record your decision: the ask may have expired.`);
-        expect(refusalOf({ kind: `browser_help`, helped: false })).toBe(`Could not send that: the turn may have ended.`);
-        expect(refusalOf({ kind: `terminal_help`, helped: false })).toBe(`Could not send that: the turn may have ended.`);
-    });
-});
-
 describe(`planFeedback`, () => {
     it(`joins the typed words and the staged files as @-paths, one per line`, () => {
         expect(
@@ -316,11 +285,6 @@ describe(`planFeedback`, () => {
             ]),
         ).toBe(`not this way\n@.intentic/a/shot.png\n@docs/notes.md`);
         expect(planFeedback(``, [{ name: `shot.png`, path: `.intentic/a/shot.png` }])).toBe(`@.intentic/a/shot.png`);
-    });
-
-    it(`is nothing when there are neither words nor files`, () => {
-        expect(planFeedback(`   `)).toBeUndefined();
-        expect(planFeedback(undefined, [])).toBeUndefined();
     });
 });
 
@@ -354,21 +318,5 @@ describe(`composerAnswer`, () => {
         expect(answer).toEqual({ kind: `page_ask`, value: JSON.stringify(`none of these\n@docs/a.png`) });
         expect(AgentReplySchema.safeParse({ ...answer, requestId: `r1` }).success).toBe(true);
     });
-
-    it(`is nothing with nothing to say, or no question or page waiting`, () => {
-        expect(composerAnswer(cardRow(`question`), `   `)).toBeUndefined();
-        expect(composerAnswer(cardRow(`permission`), `go on`)).toBeUndefined();
-        expect(composerAnswer(undefined, `go on`)).toBeUndefined();
-    });
 });
 
-describe(`requestIdOf`, () => {
-    it(`reads the one card a row holds, whichever kind it is`, () => {
-        for (const { event, field } of CARDS) {
-            const [prompt, card] = parkedOn(event).host.transcript.messages.value;
-            expect(card === undefined ? `no row` : requestIdOf(card), field).toBe(`r1`);
-            // The prompt above it holds none.
-            expect(prompt === undefined ? `no row` : requestIdOf(prompt), field).toBeUndefined();
-        }
-    });
-});

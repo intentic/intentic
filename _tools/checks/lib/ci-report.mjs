@@ -1,4 +1,4 @@
-// HOW A REPORTED FINDING STAYS VISIBLE WITHOUT FAILING THE JOB. In CI, `--report` (run.mjs, verify-push.mjs) lets only
+// HOW A REPORTED FINDING STAYS VISIBLE WITHOUT FAILING THE JOB. In CI, `--report` (run.mjs) lets only
 // the checks ci-gates.mjs lists in CI_BLOCKING fail; everything else a run finds is said here instead: a warning
 // annotation on each line a finding names, which GitHub draws on the file in the run's page and in a pull request's
 // diff, and a block in the job's step summary, which is the first thing the run's page shows. Outside GitHub Actions

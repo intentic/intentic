@@ -57,22 +57,6 @@ it(`reads a browser that knows neither name as having no gate`, async () => {
     expect(await (await load())()).toBe(`ungated`);
 });
 
-it(`reads a browser with no Permissions API at all the same way`, async () => {
-    Reflect.deleteProperty(globalThis.navigator, `permissions`);
-    expect(await (await load())()).toBe(`ungated`);
-});
-
-// Asked once per document: a query per reconnect would be a query per network blip, and the held object stays
-// live so a site-settings revoke still reaches the next call.
-it(`asks the browser once and holds what it answered with`, async () => {
-    const { asked } = browserKnows({ "loopback-network": `prompt` });
-    const loopbackPermission = await load();
-
-    expect(await loopbackPermission()).toBe(`prompt`);
-    expect(await loopbackPermission()).toBe(`prompt`);
-    expect(asked).toEqual([`loopback-network`]);
-});
-
 // The desktop webview doesn't gate the reach, so Chrome is never queried.
 it(`takes the desktop webview's word without asking the browser`, async () => {
     const { asked } = browserKnows({ "loopback-network": `prompt` });

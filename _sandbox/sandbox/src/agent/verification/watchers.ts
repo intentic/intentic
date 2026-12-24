@@ -184,6 +184,9 @@ const discard = async (live: WatcherRuntime, record: WatcherRecord): Promise<voi
     await dropEntry(live, record.id);
 };
 
+// A record no timer, signal or check is on yet.
+const AT_REST = { timer: undefined, cancelled: false, recheck: false, unsignal: undefined } satisfies Partial<WatcherRecord>;
+
 // Tells the fleet card what the conversation is parked on, on every transition, nowhere else; a tick publishes nothing.
 // The empty array publishes like any value, letting the registry turn it back into absence.
 const publish = (live: WatcherRuntime, conversationId: string): void => {
@@ -352,7 +355,17 @@ const hold = async (live: WatcherRuntime, record: WatcherRecord): Promise<void> 
     const { conversationId } = record.spec;
     live.conversations.holdings(WATCHES).hold(conversationId, record.id, record);
     // Written before the first timer, so a crash leaves an armed watch restorable, never an orphan timer.
-    await live.journal.record(entryOf(record));
+    try {
+        await live.journal.record(entryOf(record));
+    } catch (error) {
+        // Nothing would ever check it: left held, it would count against the budget and keep the machine awake for good.
+        live.conversations.holdings(WATCHES).drop(record.id);
+        throw error;
+    }
+    if (record.cancelled) {
+        // Stopped while its entry was being written: a timer now would check, or wake at a time that was called off.
+        return;
+    }
     schedule(live, record);
     follow(live, record);
     // The card learns in the same breath the holding does: this is the moment the conversation stops looking finished.
@@ -388,10 +401,7 @@ export const armWatcher = async (spec: WatcherSpec, options: ArmOptions = {}): P
         deadlineAt: now + timeoutSeconds * 1000,
         checks: 1,
         last: firstCheck,
-        timer: undefined,
-        cancelled: false,
-        recheck: false,
-        unsignal: undefined,
+        ...AT_REST,
     };
     if (firstCheck.exitCode === 0) {
         fire(live, record, "met");
@@ -429,10 +439,7 @@ export const armTime = async ({
         deadlineAt: now + wait * 1000,
         checks: 0,
         last: NOTHING_CHECKED,
-        timer: undefined,
-        cancelled: false,
-        recheck: false,
-        unsignal: undefined,
+        ...AT_REST,
     };
     await hold(live, record);
     live.logger.info({ watch: record.id, conversationId: spec.conversationId, seconds: wait, note: spec.note }, "watch: time set");
@@ -493,10 +500,7 @@ const restoreOne = async (live: WatcherRuntime, entry: JournalledWatch, env: Rec
                 : entry.command === undefined
                   ? NOTHING_CHECKED
                   : await live.runCheck(entry.command, checkOptions(spec)),
-        timer: undefined,
-        cancelled: false,
-        recheck: false,
-        unsignal: undefined,
+        ...AT_REST,
     };
     if (firing !== undefined) {
         live.logger.info(context, "watch: it fired before the restart and its wake had not landed, delivering it now");

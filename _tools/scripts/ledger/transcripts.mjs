@@ -41,7 +41,7 @@ const PAGE_TOOLS = { "Show page": "show_page", "Ask on a page": "ask_page" };
  * displayNameOf): a browser call as "Browser navigate" (`take_screenshot` as "screenshot") with its server beside it, a
  * page tool as "Show page", and another loop's MCP call as "Calling <tool> from <server>".
  */
-export const toolNameOf = (tool) => {
+const toolNameOf = (tool) => {
     const name = String(tool.name ?? "");
     const server = tool.server === undefined || tool.server === null ? undefined : String(tool.server);
     const verb = /^Browser (.+)$/u.exec(name)?.[1];

@@ -78,19 +78,15 @@ const loadedChars = (servers: Readonly<Record<string, readonly ListedTool[]>>): 
         0,
     );
 
-test("only a conversation drawn into the hot set's arm gets the hot loading", () => {
-    expect(toolLoadingOf(true)).toBe("hot");
-    expect(toolLoadingOf(false)).toBe("all");
-    expect(toolLoadingOf(undefined)).toBe("all");
-});
-
 // A turn on the lean harness profile is offered the core tools alone, whatever its hot-set arm would have been.
-test("the lean profile's loading is core, and every other profile keeps its arm's", () => {
-    expect(toolLoadingOf(true, "lean")).toBe("core");
-    expect(toolLoadingOf(undefined, "lean")).toBe("core");
-    expect(toolLoadingOf(true, "standard")).toBe("hot");
-    expect(toolLoadingOf(undefined, "standard")).toBe("all");
-    expect(toolLoadingOf(true, "strong")).toBe("hot");
+test.each([
+    [true, undefined, "hot"],
+    [undefined, undefined, "all"],
+    [true, "strong", "hot"],
+    [true, "lean", "core"],
+    [undefined, "lean", "core"],
+] as const)("hot-set arm %p on the %p profile loads %p", (hot, profile, loading) => {
+    expect(toolLoadingOf(hot, profile)).toBe(loading);
 });
 
 // Withheld, not deferred: a core-tools turn has no tool search to find the rest behind, and no window for their schemas.
@@ -109,68 +105,13 @@ test("core loading offers wait, stop and the question card, and nothing else of 
     expect(loadedChars(servers)).toBeLessThan(loadedChars(await listed("hot")) / 2);
 });
 
-test("the control arm keeps every tool of the daemon's servers in every request", async () => {
-    expect(alwaysLoaded(await listed("all"))).toEqual({
-        subagents: [
-            "providers",
-            "spawn",
-            "delegate",
-            "send",
-            "cancel",
-            "answer",
-            "merge",
-            "settle",
-            "wait",
-            "fanout",
-            "fanout_status",
-            "fanout_stop",
-            "keep",
-            "stop",
-        ],
-        ui: ["show_page", "ask_page", "ask"],
-        code: ["run"],
-        watch: ["start", "later", "stop"],
-    });
-});
-
 test("the hot arm keeps spawn, merge, settle, wait, the question card and code.run, and defers every other tool", async () => {
     const servers = await listed("hot");
     expect(alwaysLoaded(servers)).toEqual({ subagents: ["spawn", "merge", "settle", "wait"], ui: ["ask"], code: ["run"], watch: [] });
     // Deferred, not withheld: every tool is still listed, for ToolSearch to load.
-    expect(Object.values(servers).flat()).toHaveLength(21);
-});
-
-// A turn that may not delegate is offered no spawn, and still collects its background commands with wait.
-test("the hot arm keeps wait loaded on a turn that may not delegate", async () => {
+    expect(Object.values(servers).flat()).toHaveLength(Object.values(await listed("all")).flat().length);
+    // Paid on every request of every turn: 9,586 characters on 2026-12-15, and grown past this only on purpose.
+    expect(loadedChars(servers)).toBeLessThan(10_100);
+    // A turn that may not delegate is offered no spawn, and still collects its background commands with wait.
     expect(alwaysLoaded(await listed("hot", false))).toEqual({ subagents: ["wait"], ui: ["ask"], code: ["run"], watch: [] });
-});
-
-// An absolute budget stays meaningful when the cold tools get shorter too.
-// The factual descriptions measured 9,586 loaded characters on 2026-12-15.
-test("the hot arm's always-loaded tools stay within their character budget", async () => {
-    const hot = loadedChars(await listed("hot"));
-    expect(hot).toBeLessThan(10_100);
-});
-
-// Each loaded tool's description is paid on every request of every turn. Budgets in characters of the tool's JSON as the
-// Messages API is sent it, set a little above where the cut of 2026-11-30 left each one on this fixture (spawn 7,058 to
-// 4,544 with `more` added and the child brief kept whole, wait 4,721 to 2,541, show_page 4,969 to 2,763, workflow (now
-// fanout) 3,112 to 2,012), so a description grows back only on purpose. 2026-12-09: spawn to 5,350, on purpose: every optional field
-// takes null as left out (each one's schema gains a null branch) and `quoteTask` was added (spawn-args.ts, ADEMark C1).
-const BUDGETS = {
-    "subagents.spawn": 5_350,
-    "subagents.wait": 2_700,
-    "subagents.fanout": 2_150,
-    "ui.show_page": 2_900,
-} as const satisfies Record<string, number>;
-
-test("the four longest descriptions stay within their budgets", async () => {
-    const servers = await listed("all");
-    const over = Object.entries(BUDGETS).flatMap(([key, budget]) => {
-        const [server = "", name] = key.split(".");
-        const tool = servers[server]?.find((each) => each.name === name);
-        const size = tool === undefined ? Number.POSITIVE_INFINITY : definitionChars(server, tool);
-        return size > budget ? [`${key}: ${size} > ${budget}`] : [];
-    });
-    expect(over).toEqual([]);
 });

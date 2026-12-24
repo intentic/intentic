@@ -28,10 +28,6 @@ const props = defineProps<{
     base: string;
     // Host path of that checkout; absent on a sandbox handed a local image without one, which leaves only the command.
     root?: string | undefined;
-    // Whether an approved recipe is waiting to be built. This rebuild applies it either way — the overlay rides the
-    // image it builds — so the confirmation says so, at the moment the reader weighs it. It is also what makes the
-    // rebuild the step this card is asking for (accent) rather than a tool kept to hand (boring).
-    recipePending?: boolean;
 }>();
 
 // The door that can reach `root`, not merely one that reports the container: a PC answers through its Windows side
@@ -299,7 +295,7 @@ const checkout = computed(() => {
                     @focusout="onBlur"
                 >
                     <!-- A hammer, not the bolt a swap onto an image that already exists wears: this one builds it first. -->
-                    <Button :label="t(`sandbox.devRebuild.rebuildCheckout`)" size="small" :tier="recipePending ? `accent` : `boring`" @click="onButtonClick">
+                    <Button :label="t(`sandbox.devRebuild.rebuildCheckout`)" size="small" tier="boring" @click="onButtonClick">
                         <template #icon><Icon name="hammer" /></template>
                     </Button>
                 </div>
@@ -353,13 +349,6 @@ const checkout = computed(() => {
                     <p class="flex items-center gap-2 text-2xs text-muted">
                         <Icon name="check" class="shrink-0 text-success" />
                         <span>{{ t(`sandbox.devRebuild.workKept`) }}</span>
-                    </p>
-
-                    <!-- Said here and nowhere on the card: whether this also settles the pending recipe is the question
-                         at the moment of asking, and the card's badge already says one is waiting. -->
-                    <p v-if="recipePending" class="flex items-center gap-2 text-2xs text-muted">
-                        <Icon name="check" class="shrink-0 text-success" />
-                        <span>{{ t(`sandbox.devRebuild.approvedRecipeAppliedPart`) }}</span>
                     </p>
 
                     <!-- The cost nobody can see from here: what is running now, and whether the restart hands it back. Only

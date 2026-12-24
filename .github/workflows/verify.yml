@@ -25,7 +25,7 @@ on:
       lanes:
         description: >-
           JSON array of this group's lanes, each on a runner of its own: `name` (unique across every group, it names the
-          lane's caches and reports), `tasks` and `filters` for turbo, `concurrency` for turbo's tasks at once, and
+          lane's caches and test results), `tasks` and `filters` for turbo, `concurrency` for turbo's tasks at once, and
           optionally `shard`, the part of its packages' suites it runs ("2/3", see suites.mjs).
         required: true
         type: string
@@ -78,7 +78,6 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     env:
-      LANE: ${{ matrix.name }}
       # In turbo's hash of every `test` (turbo.json), so one part's pass is never replayed as another's. Empty is the
       # whole suite.
       SUITES_SHARD: ${{ matrix.shard }}
@@ -156,11 +155,11 @@ jobs:
         run: node _tools/scripts/verify/quarantine.mjs gate --graph "$GRAPH"
       - name: Audit sampled Turbo cache hits
         if: ${{ steps.graph.outcome == 'success' }}
-        run: node _tools/scripts/verify/cache-audit.mjs .turbo/runs "/__w/_temp/cache-reports/${LANE}/audit.json" >> "$GITHUB_STEP_SUMMARY"
+        run: node _tools/scripts/verify/cache-audit.mjs .turbo/runs >> "$GITHUB_STEP_SUMMARY"
 
       # WHAT THE NEXT RUN STARTS FROM, saved by main alone and whatever the verdict was: a failing push's passed tasks are
-      # as good as a passing one's, a cancelled run saves nothing, and nor does one that replayed everything. Pruned first (turbo-cache-prune.mjs says why), so
-      # before the report below, which clears the summary the pruning reads.
+      # as good as a passing one's, a cancelled run saves nothing, and nor does one that replayed everything. Pruned first
+      # (turbo-cache-prune.mjs says why).
       - name: Drop the results of earlier commits
         id: prune
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (steps.graph.outcome == 'success' || steps.graph.outcome == 'failure') }}
@@ -198,18 +197,6 @@ jobs:
           path: /__w/_cache/pnpm-store
           key: ${{ steps.setup.outputs.store-key }}
 
-      - name: Report cache measurements
-        if: ${{ !cancelled() && (steps.graph.outcome == 'success' || steps.graph.outcome == 'failure') }}
-        run: node _tools/scripts/verify/cache-report.mjs .turbo/runs "/__w/_temp/cache-reports/${LANE}/turbo.json" >> "$GITHUB_STEP_SUMMARY"
-      - name: Keep cache measurements
-        continue-on-error: true
-        if: ${{ always() }}
-        uses: ./.github/actions/upload-artifact-retry
-        with:
-          name: cache-report-${{ matrix.name }}-${{ github.run_attempt }}
-          path: /__w/_temp/cache-reports/${{ matrix.name }}
-          if-no-files-found: ignore
-          retention-days: '30'
       - name: Keep test results
         continue-on-error: true
         if: ${{ always() }}

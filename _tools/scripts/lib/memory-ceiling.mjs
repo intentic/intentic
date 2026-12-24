@@ -70,29 +70,6 @@ export const heldBytes = (pid, procRoot = "/proc") => {
     return (kib("VmRSS") + kib("VmSwap")) * 1024;
 };
 
-// The first process of `root`'s tree holding more than `ceiling`, with what it holds, or undefined.
-export const overCeiling = (root, ceiling, procRoot = "/proc") => {
-    for (const pid of processTree(root, procRoot)) {
-        const held = heldBytes(pid, procRoot);
-        if (held > ceiling) {
-            return { pid, held };
-        }
-    }
-    return undefined;
-};
-
-// The process of `root`'s tree holding the most, with what it holds, or undefined for a tree with nothing in it.
-export const largestProcess = (root, procRoot = "/proc") => {
-    let largest;
-    for (const pid of processTree(root, procRoot)) {
-        const held = heldBytes(pid, procRoot);
-        if (held > (largest?.held ?? 0)) {
-            largest = { pid, held };
-        }
-    }
-    return largest;
-};
-
 // Watches a spawned child's tree every `intervalMs`; the first process past the ceiling gets the whole tree killed and
 // `onExceed` called once with it. Returns the stop function, which answers with the most any one process of the tree
 // was seen holding, and the most the whole tree held at one look (`total`), or undefined when nothing was sampled: how

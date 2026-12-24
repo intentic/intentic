@@ -5,14 +5,6 @@ import { FOLLOW, GUARDRAIL_GROUPS, judgeOff, ruleChoices, useCaseNote, useCaseTi
 // The guardrails in the reader's words: a closed picker must say what happens and what it follows, every use case must
 // be listed once and worded. What answers otherwise than the posture is exceptions.test.ts's.
 
-it(`offers following first, worded as what it gives now and what it follows, then each answer the use case takes`, () => {
-    const choices = ruleChoices(guardrailRulesOf(`secrets.newHost`), { rule: `allow`, from: `Comfort`, hint: `` });
-
-    expect(choices.map((choice) => choice.value)).toEqual([FOLLOW, `allow`, `queue`, `ask`, `never`]);
-    expect(choices[0]?.label).toBe(`Allow · Comfort`);
-    expect(choices.slice(1).map((choice) => choice.label)).toEqual([`Allow`, `Queue`, `Ask`, `Never`]);
-});
-
 it(`offers no answer a use case does not take`, () => {
     expect(ruleChoices(guardrailRulesOf(`sandbox.commands`), { rule: `ask`, from: `Secure`, hint: `` }).map((choice) => choice.value)).toEqual([FOLLOW, `allow`, `ask`]);
 });

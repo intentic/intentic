@@ -40,7 +40,7 @@ const guarded = (scopes: DeviceScopes): void => {
     linuxOnly();
 };
 
-export const ciRunners = async (scopes: DeviceScopes): Promise<string> => {
+const ciRunners = async (scopes: DeviceScopes): Promise<string> => {
     guarded(scopes);
     return JSON.stringify(await readFleet());
 };
@@ -118,8 +118,8 @@ const InArgsSchema = z.looseObject({ in: IN.optional() });
 const WINDOWS_NOTE =
     "On this Windows computer the runners live in a WSL distro: the sandbox sends the call to that distro's own agent, the one connected or the one `in` names.";
 
-/** What the Windows side answers a ci_runner call that reached it: none of its distros' agents took it. Exported for its test. */
-export const windowsRunnersAnswer = (name: string, distros: readonly string[] | undefined, named: string | undefined): string => {
+/** What the Windows side answers a ci_runner call that reached it: none of its distros' agents took it. */
+const windowsRunnersAnswer = (name: string, distros: readonly string[] | undefined, named: string | undefined): string => {
     const asked = named === undefined ? "" : ` (in: "${named}")`;
     const where =
         `This is the Windows side of this computer, and ${name}${asked} reached it because none of its WSL distros has its agent connected to the sandbox: ` +

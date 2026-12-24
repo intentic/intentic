@@ -37,7 +37,7 @@ const loadClause = (reading: Load | undefined): string | undefined => {
 };
 
 /** The refusal's sentence: what happened, what the sandbox measured, and whether it goes again by itself. */
-export const setupRefusalSentence = (reading: Load | undefined, resends: boolean): string => {
+const setupRefusalSentence = (reading: Load | undefined, resends: boolean): string => {
     const load = loadClause(reading);
     const why = load === undefined ? "the sandbox was too slow to prepare it" : `the sandbox was too busy (${load})`;
     const first = `This conversation's copy of the workspace could not be set up in time: ${why}.`;

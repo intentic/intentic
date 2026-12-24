@@ -5,7 +5,6 @@ import { type InjectionKey, type Ref, watch } from "vue";
 import type { RowAction } from "../../../features/workspace/explorer/rowActions";
 import { withinScope } from "../../../app/projectScope";
 import { workspaceDir } from "../../../app/workspaceScope";
-import type { SearchScope } from "../search/useWorkspaceSearch";
 
 // The home: the main pane's "nothing open" surface drawn as large tiles of one folder. Which folder, and which entry
 // is current, are module-level state shared with the explorer tree: a click in either view lands in the same two refs,
@@ -20,7 +19,7 @@ export const HOME_DIR_ACTIONS: InjectionKey<(dir: string) => readonly RowAction[
 // over the loaded tree; text is the daemon's, and the home draws the files its groups name.
 export interface HomeSearch {
     readonly filter: Ref<string>;
-    readonly scope: Ref<"name" | SearchScope>;
+    readonly scope: Ref<"name" | "text">;
     readonly contentMode: Ref<boolean>;
     readonly groups: Ref<readonly WorkspaceSearchGroup[]>;
     readonly searching: Ref<boolean>;

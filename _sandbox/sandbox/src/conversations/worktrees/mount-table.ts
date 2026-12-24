@@ -32,7 +32,7 @@ export interface MountFacts {
     readonly warm?: readonly WarmMount[];
 }
 
-// Where one mirror's overlay layer lives, outside the worktree; the fenced sandbox shares the convention (layerOf).
+// Where one mirror's overlay layer lives, outside the worktree; the fenced sandbox shares the convention.
 export const layerDirOf = (plan: Pick<IsolationPlan, "overlays">, rel: string): string => join(plan.overlays, encodeURIComponent(rel));
 
 // The namespace's mounts, in the order they are made. Ordering is the whole argument: the root bound aside before the

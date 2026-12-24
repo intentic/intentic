@@ -1,7 +1,7 @@
 import type { DeviceSandboxFlow, DeviceSandboxMove } from "@intentic/sandbox-contract/schemas/devices";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { assertScope } from "../../policy.js";
-import { fleet, findIn, icFlow } from "../sandboxes.js";
+import { fleet, findIn, icDone } from "../sandboxes.js";
 
 /* CARRYING A SANDBOX TO ANOTHER OF THE OWNER'S COMPUTERS (2026-11-11, `sandboxes move`). The daemon of a sandbox that
 reaches both machines runs three ops here, each one `ic` run (ic's sandbox/device_move): `move-out` on the computer that
@@ -14,8 +14,10 @@ under them, and they run in their own process group (runStreamed), so an agent t
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
+type MoveOp = "move-prepare" | "move-out" | "move-in";
+
 // The ic argv each move op runs, the one place they are spelled. Pure, so the argv is asserted without an ic.
-export const icMoveArgs = (op: "move-prepare" | "move-out" | "move-in", slug: string, move: DeviceSandboxMove): string[] => {
+export const icMoveArgs = (op: MoveOp, slug: string, move: DeviceSandboxMove): string[] => {
     switch (op) {
         case "move-out":
             return move.stage === "plan"
@@ -41,7 +43,7 @@ export const icMoveArgs = (op: "move-prepare" | "move-out" | "move-in", slug: st
 };
 
 // What each op needs of its `move` before ic runs: refused here with the field named, never handed to ic half-filled.
-const missing = (op: "move-prepare" | "move-out" | "move-in", move: DeviceSandboxMove): string | undefined => {
+const missing = (op: MoveOp, move: DeviceSandboxMove): string | undefined => {
     if (op === "move-prepare") {
         return move.plan === undefined ? "a move's prepare carries the source's plan" : undefined;
     }
@@ -55,7 +57,7 @@ const missing = (op: "move-prepare" | "move-out" | "move-in", move: DeviceSandbo
 };
 
 export const moveSandbox = async (
-    op: "move-prepare" | "move-out" | "move-in",
+    op: MoveOp,
     { slug, move }: Pick<DeviceSandboxFlow, "slug" | "move">,
     scopes: DeviceScopes,
     onLine: (line: string) => void,
@@ -84,9 +86,6 @@ export const moveSandbox = async (
     const moves = op === "move-prepare" || (op === "move-out" && move.stage === "send");
     // The plan rides ic's stdin, never its argv: it is long, and a command line is readable by anyone on the machine.
     const input = op === "move-prepare" ? JSON.stringify(move.plan) : undefined;
-    const run = await icFlow(slug, icMoveArgs(op, slug, move), onLine, { moves, input });
-    if (run.code !== 0) {
-        throw new Error(`That ${op} failed on this device.\n\n${run.output}`);
-    }
+    await icDone(`That ${op} failed on this device.`, slug, icMoveArgs(op, slug, move), onLine, { moves, input });
     return op === "move-out" && move.stage === "plan" ? `Planned the move of ${slug}.` : `${op} of ${slug} finished on this device.`;
 };

@@ -1,4 +1,5 @@
 import { appendFile, mkdir, rename, stat } from "node:fs/promises";
+import { serialLock } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { LOG_ROTATE_BYTES } from "@intentic/local-agent";
 import { baseDir } from "../config.js";
@@ -14,15 +15,7 @@ import { auditPath } from "./config.js";
    one queue in this process, so a roll never lands between a size check and the line it was for. */
 export const AUDIT_ROLL_BYTES = LOG_ROTATE_BYTES;
 
-let queue: Promise<void> = Promise.resolve();
-const inTurn = async <T>(work: () => Promise<T>): Promise<T> => {
-    const turn = queue.then(work);
-    queue = turn.then(
-        () => undefined,
-        () => undefined,
-    );
-    return await turn;
-};
+const inTurn = serialLock();
 
 // Whether it rolled. A record that is not there is not too big.
 const rollNow = async (path: string, limit: number): Promise<boolean> => {

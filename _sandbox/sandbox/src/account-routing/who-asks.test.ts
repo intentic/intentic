@@ -9,16 +9,12 @@ const deps = (people: Readonly<Record<string, readonly string[]>>, mayHandOn = t
     mayHandOn: () => mayHandOn,
 });
 
-test("a proven conversation acting for one person routes as that person", async () => {
-    expect(await routeCallerFrom(deps({ "brave-fox": ["ada@acme.test"] }), "brave-fox", turnProof("brave-fox"))).toEqual({
-        conversationId: "brave-fox",
-        people: ["ada@acme.test"],
-        person: "ada@acme.test",
-    });
-});
-
-test("a proven conversation acting for nobody acts for the owner", async () => {
-    expect(await routeCallerFrom(deps({}), "job", turnProof("job"))).toEqual({ conversationId: "job", people: ["owner@acme.test"], person: "owner@acme.test" });
+test.each([
+    ["one person routes as them", ["ada@acme.test"], { people: ["ada@acme.test"], person: "ada@acme.test" }],
+    ["nobody routes as the owner", [], { people: ["owner@acme.test"], person: "owner@acme.test" }],
+    ["several people names none of them", ["bo@acme.test", "ada@acme.test"], { people: ["bo@acme.test", "ada@acme.test"] }],
+])("a proven conversation acting for %s", async (_name, people, expected) => {
+    expect(await routeCallerFrom(deps({ child: people }), "child", turnProof("child"))).toEqual({ conversationId: "child", ...expected });
 });
 
 test("a name without its proof, or with another conversation's, is nobody: never the owner", async () => {
@@ -26,11 +22,6 @@ test("a name without its proof, or with another conversation's, is nobody: never
     expect(await routeCallerFrom(all, "brave-fox", undefined)).toEqual({ people: [] });
     expect(await routeCallerFrom(all, "brave-fox", turnProof("other"))).toEqual({ people: [] });
     expect(await routeCallerFrom(all, undefined, undefined)).toEqual({ people: [] });
-});
-
-test("a conversation acting for several people names none of them", async () => {
-    const caller = await routeCallerFrom(deps({ child: ["bo@acme.test", "ada@acme.test"] }), "child", turnProof("child"));
-    expect(caller).toEqual({ conversationId: "child", people: ["bo@acme.test", "ada@acme.test"] });
 });
 
 test("a turn that may not hand work on is refused, whoever it acts for", async () => {

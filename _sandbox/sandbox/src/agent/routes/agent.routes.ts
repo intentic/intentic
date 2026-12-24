@@ -80,7 +80,7 @@ const openingOf = (
 
 // A guest drives only its own conversations (auth/fleet-scope.ts); one the registry has never seen is nobody's yet, and
 // becomes the caller's on its first turn.
-const ownedBy = (services: Services, context: OrpcContext, conversationId: string | undefined): void => {
+const ownedBy = (services: Pick<Services, "agents">, context: OrpcContext, conversationId: string | undefined): void => {
     const entry = conversationId === undefined ? undefined : services.agents.entry(conversationId);
     if (entry !== undefined) {
         refuseUnlessVisible(context.identity, provenanceOf(entry));
@@ -90,7 +90,7 @@ const ownedBy = (services: Services, context: OrpcContext, conversationId: strin
 // What a write into a conversation asks besides: a home-only member writes into their own home and nothing else
 // (home-conversation.ts refuseUnlessHome). Reading a run, and answering a card, stay with `ownedBy`: the sessions their
 // home started are theirs to watch, and a permission one of them waits on is their consent to give.
-const drivenBy = (services: Services, context: OrpcContext, conversationId: string): void => {
+export const drivenBy = (services: Pick<Services, "agents" | "auth">, context: OrpcContext, conversationId: string): void => {
     ownedBy(services, context, conversationId);
     refuseUnlessHome(services, context, conversationId);
 };

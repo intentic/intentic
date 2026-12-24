@@ -75,15 +75,6 @@ export const hearingsOf = (frame: AudioWatchFrame | undefined): Hearing[] => {
 /** `rog — Speakers`: the computer, then what of it is heard. */
 export const hearingName = (hearing: Pick<Hearing, `device` | `label`>): string => `${hearing.device} — ${hearing.label}`;
 
-/** What the indicator says after "Listening": the one source by name, several as a count. */
-export const hearingSummary = (hearings: readonly Hearing[]): string => {
-    const [only] = hearings;
-    if (only !== undefined && hearings.length === 1) {
-        return hearingName(only);
-    }
-    return t(`sandbox.listening.count`, { count: hearings.length }, hearings.length);
-};
-
 /** The running session on each ref, for marking a source live. */
 export const sessionsByRef = (frame: AudioWatchFrame | undefined): ReadonlyMap<string, ListeningSession> =>
     new Map((frame?.sessions ?? []).filter(running).map((session) => [session.source, session]));

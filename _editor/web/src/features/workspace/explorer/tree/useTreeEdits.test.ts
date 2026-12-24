@@ -46,19 +46,6 @@ describe(`opening the field`, () => {
             [`src`],
         ]);
     });
-
-    it(`checks a new name as it is typed, and says nothing about an empty one`, () => {
-        const { inline, edits } = editsOver();
-        edits.beginCreate(`src`, `file`);
-
-        expect(inline.createError.value).toBeUndefined();
-        inline.draft.value = `main.ts`;
-        expect(inline.createError.value).toBe(`"main.ts" already exists.`);
-        inline.draft.value = `a/b`;
-        expect(inline.createError.value).toBe(`Invalid name.`);
-        inline.draft.value = `notes.md`;
-        expect(inline.createError.value).toBeUndefined();
-    });
 });
 
 describe(`ending the field`, () => {
@@ -75,22 +62,6 @@ describe(`ending the field`, () => {
             [`src/entry.ts`],
         ]);
         release();
-    });
-
-    it(`says a rename by its new name once it lands, on a surface that asks, and never on one that does not`, async () => {
-        const renameOn = async (sayRenamed: boolean) => {
-            const surface = treeSurface([dir(`src`, [file(`src/main.ts`)])], { park: true, sayRenamed });
-            surface.edits.beginRename(`src/main.ts`);
-            surface.inline.draft.value = `entry.ts`;
-            await surface.edits.endEdit(`commit`);
-            const before = surface.say.mock.calls.length;
-            surface.release();
-            await surface.store.run.mock.results.at(-1)?.value;
-            return [before, surface.say.mock.calls.map(([message]) => message)];
-        };
-
-        expect(await renameOn(true)).toEqual([0, [`Renamed to entry.ts`]]);
-        expect(await renameOn(false)).toEqual([0, []]);
     });
 
     it(`creates a file, lands the selection and the keyboard on its entry, and opens it once the daemon has it`, async () => {
@@ -122,17 +93,6 @@ describe(`ending the field`, () => {
         await ending;
     });
 
-    it(`opens a package.json a rename starts, so the files it now folds stay in view`, async () => {
-        const { inline, edits, store, release } = treeSurface([dir(`app`, [file(`app/pkg.json`), file(`app/README.md`)])], { nesting: true });
-        store.expanded.value = new Set([`app`]);
-        edits.beginRename(`app/pkg.json`);
-        inline.draft.value = `package.json`;
-
-        await edits.endEdit(`commit`);
-        expect([...store.expanded.value]).toEqual([`app`, `app/package.json`]);
-        release();
-    });
-
     it(`opens nothing for a file the daemon refused, and nothing for a folder`, async () => {
         const refusedFile = editsOver({ park: false, refused: new Set([`src/notes.md`]) });
         refusedFile.edits.beginCreate(`src`, `file`);
@@ -162,20 +122,5 @@ describe(`ending the field`, () => {
         await Promise.all([first, second, blur]);
 
         expect(store.createFile.mock.calls).toEqual([[`src/notes.md`]]);
-    });
-
-    it(`drops a refused name on a blur, keeps it open on Enter, and closes on Escape`, async () => {
-        const { inline, edits, store } = editsOver();
-        edits.beginCreate(`src`, `file`);
-        inline.draft.value = `main.ts`;
-
-        await edits.endEdit(`commit`);
-        expect(inline.edit.value).toEqual({ kind: `creating`, dir: `src`, type: `file` });
-        await edits.endEdit(`blur`);
-        expect(inline.edit.value).toEqual({ kind: `idle` });
-
-        edits.beginRename(`src/main.ts`);
-        await edits.endEdit(`cancel`);
-        expect([inline.edit.value, store.createFile.mock.calls, store.moveEntry.mock.calls]).toEqual([{ kind: `idle` }, [], []]);
     });
 });

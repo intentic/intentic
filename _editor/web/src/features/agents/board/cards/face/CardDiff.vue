@@ -3,10 +3,11 @@
      green mark a live diff; a receipt flattens it to the line's own ink. Drawn only once it counts a line, since renames
      alone change none. -->
 <script setup lang="ts">
+import { formatCompact } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
-import { diffCount, diffTip } from "../cardPresses";
+import { diffTip } from "../cardPresses";
 
 const props = defineProps<{ agent: FleetAgent; receipt: boolean }>();
 
@@ -22,7 +23,7 @@ const diff = computed(() => (props.agent.diff === undefined || props.agent.diff.
         v-tooltip.top="diffTip(diff)"
         data-card-diff
     >
-        <span :class="receipt ? '' : 'text-success'">+{{ diffCount(diff.insertions) }}</span>
-        <span :class="receipt ? '' : 'text-danger'"> −{{ diffCount(diff.deletions) }}</span>
+        <span :class="receipt ? '' : 'text-success'">+{{ formatCompact(diff.insertions) }}</span>
+        <span :class="receipt ? '' : 'text-danger'"> −{{ formatCompact(diff.deletions) }}</span>
     </span>
 </template>

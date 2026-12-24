@@ -3,7 +3,7 @@ import type { PrismaClient, SandboxDomain as DomainRow } from "@intentic/prisma"
 import type { Config } from "../../config.js";
 import { decryptSecret } from "../../crypto.js";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../../durations.js";
-import { sameToken } from "../edge/edge-certificate.js";
+import { edgeCertificateEnabled, presentsPlatformToken } from "../edge/edge-certificate.js";
 import { ingressEnabled } from "../reachability.js";
 import { certificateDue, type DomainDeps, orderDomainCertificate } from "./domain-certificate.js";
 import { allThere, type DomainDns, type DomainLook, DomainLookSchema, type DomainTarget, lookAtDomain, recordsOf } from "./domain-dns.js";
@@ -22,11 +22,7 @@ export const domainTargetOf = (config: Config, tunnelId: string, domain: string)
 });
 
 // Everything a certificate for a domain of somebody else's takes: the edge's own, and the zone its challenges go in.
-export const ownDomainsConfigured = (config: Config): boolean =>
-    ingressEnabled(config) &&
-    config.ingress.platformToken !== `` &&
-    config.intenticCloudflare.apiToken !== `` &&
-    config.intenticCloudflare.zone !== ``;
+export const ownDomainsConfigured = (config: Config): boolean => ingressEnabled(config) && edgeCertificateEnabled(config);
 
 // Names of the platform's own, which no sandbox may be pointed at by.
 export const isPlatformName = (config: Config, domain: string): boolean =>
@@ -172,8 +168,7 @@ export const edgeDomainsFor = async (
     if (!ownDomainsConfigured(config)) {
         return { status: 404, error: `this platform serves no own domains` };
     }
-    const presented = authorization?.startsWith(`Bearer `) === true ? authorization.slice(`Bearer `.length) : ``;
-    if (!sameToken(presented, config.ingress.platformToken)) {
+    if (!presentsPlatformToken(config, authorization)) {
         return { status: 401, error: `an edge presents the platform token` };
     }
     const issued = { certificate: { not: null } };

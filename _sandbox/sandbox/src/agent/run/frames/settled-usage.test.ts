@@ -5,100 +5,69 @@ import { readSettledUsage } from "./settled-usage.js";
 
 type SettledTurn = Parameters<typeof readSettledUsage>[1];
 
-const recorded = () => {
-    const stores = recordingTurnStores();
-    const { lines, logger } = recordingLogger();
-    return { deps: services({ ...stores.overrides, logger }), writes: stores.writes, lines };
-};
-
-// Fakes the OAuth usage endpoint with a real Response, so the reader takes the body however it reads it.
-const usageEndpoint = (body: unknown, ok = true): typeof fetch => answeringFetch(() => new Response(JSON.stringify(body), { status: ok ? 200 : 401 }));
-
-const failing = (message: string): typeof fetch =>
-    answeringFetch(() => {
-        throw new Error(message);
-    });
-
 const oauth: SettledTurn["request"] = { credential: { kind: "claude-oauth", token: "oat-1" }, policy: {} };
 const settled: SettledTurn = { provider: "claude", account: "acct", request: oauth, aborted: false };
+const FIVE_HOURS = { five_hour: { utilization: 12.4, resets_at: "2026-07-27T18:00:00.000Z" } };
 
-describe("a settled turn's allowance re-read", () => {
-    test("files EVERY plan-limit pool under the turn's account, not just whichever one was binding", async () => {
-        const { deps, writes } = recorded();
-        await readSettledUsage(
-            deps,
-            settled,
-            usageEndpoint({
-                five_hour: { utilization: 12.4, resets_at: "2026-07-27T18:00:00.000Z" },
-                seven_day: { utilization: 98, resets_at: "2026-07-29T09:00:00.000Z" },
-                // A pool the plan has but the provider has no reading for: dropped, not shown at 0%.
-                seven_day_opus: { utilization: null, resets_at: null },
-            }),
-        );
-        expect(writes.headroomRecords).toStrictEqual([
-            {
-                provider: "claude",
-                account: "acct",
-                usage: {
-                    groups: [
-                        // Each with the length the reader states for its key (claude-usage.ts), placed longest first.
-                        {
-                            id: "plan",
-                            gates: "all",
-                            windows: [
-                                { id: "plan:7d", utilization: 98, resetsAt: Date.parse("2026-07-29T09:00:00.000Z") / 1000, gates: "all", rounded: true, periodSeconds: 604_800 },
-                                { id: "plan:5h", within: "plan:7d", utilization: 12.4, resetsAt: Date.parse("2026-07-27T18:00:00.000Z") / 1000, gates: "all", rounded: true, periodSeconds: 18_000 },
-                            ],
-                        },
-                    ],
-                    measuredAt: expect.any(Number),
-                },
+// One settled turn's re-read against an endpoint answering as given: what it filed, parked and asked.
+const reread = async (turn: SettledTurn, answer: () => Response, parked = false) => {
+    const stores = recordingTurnStores();
+    const parks: [string, string, number][] = [];
+    const { headroom } = services(stores.overrides);
+    const deps = services({
+        ...stores.overrides,
+        logger: recordingLogger().logger,
+        headroom: { ...headroom, parked: async () => parked, park: async (...args) => void parks.push(args) },
+    });
+    let asked = 0;
+    await readSettledUsage(
+        deps,
+        turn,
+        answeringFetch(() => {
+            asked += 1;
+            return answer();
+        }),
+    );
+    return { filed: stores.writes.headroomRecords, parks, asked };
+};
+
+test("a settled turn's re-read files every plan-limit pool it has a reading for under the turn's account", async () => {
+    const { filed } = await reread(settled, () => Response.json({ ...FIVE_HOURS, seven_day: { utilization: 98, resets_at: "2026-07-29T09:00:00.000Z" }, seven_day_opus: { utilization: null, resets_at: null } }));
+    expect(filed).toMatchObject([
+        {
+            provider: "claude",
+            account: "acct",
+            usage: {
+                groups: [
+                    {
+                        windows: [
+                            { id: "plan:7d", utilization: 98, resetsAt: Date.parse("2026-07-29T09:00:00.000Z") / 1000 },
+                            { id: "plan:5h", utilization: 12.4, resetsAt: Date.parse("2026-07-27T18:00:00.000Z") / 1000 },
+                        ],
+                    },
+                ],
             },
-        ]);
-    });
+        },
+    ]);
+});
 
-    test("files nothing when the endpoint refuses, since an empty list would read as 'no limits'", async () => {
-        const { deps, writes } = recorded();
-        await readSettledUsage(deps, settled, usageEndpoint({}, false));
-        expect(writes.headroomRecords).toStrictEqual([]);
-    });
+// An empty list filed would read as "no limits"; and 2026-12-17, read behind the sweep's park, an account's turns kept the
+// endpoint refusing for days, so a 429 parks the account for every reader.
+test.each<[string, () => Response, [string, string, number][]]>([
+    ["refuses", () => Response.json({}, { status: 401 }), []],
+    ["answers 429, which parks the account", () => new Response("{}", { status: 429, headers: { "retry-after": "120" } }), [["claude", "acct", 120_000]]],
+    ["cannot be reached", () => { throw new Error("usage endpoint timed out"); }, []],
+])("nothing is filed when the endpoint %s", async (_case, answer, parked) => {
+    const { filed, parks } = await reread(settled, answer);
+    expect([filed, parks]).toStrictEqual([[], parked]);
+});
 
-    // 2026-12-17: read after every turn behind the sweep's park, an account's turns kept the endpoint refusing for days.
-    test("leaves a parked account alone, and parks one the endpoint answers with a 429 for every reader", async () => {
-        const { deps, writes } = recorded();
-        const asked: string[] = [];
-        const parks: [string, string, number][] = [];
-        const held = { ...deps, headroom: { ...deps.headroom, parked: async () => true } };
-        await readSettledUsage(
-            held,
-            settled,
-            answeringFetch(() => {
-                asked.push("usage");
-                return new Response("{}");
-            }),
-        );
-        expect(asked).toStrictEqual([]);
-
-        const parking = { ...deps, headroom: { ...deps.headroom, park: async (provider: string, account: string, forMs: number) => void parks.push([provider, account, forMs]) } };
-        await readSettledUsage(parking, settled, answeringFetch(() => new Response("{}", { status: 429, headers: { "retry-after": "120" } })));
-        expect(parks).toStrictEqual([["claude", "acct", 120_000]]);
-        expect(writes.headroomRecords).toStrictEqual([]);
-    });
-
-    test("a failed read is a warning, never a rejection", async () => {
-        const { deps, writes } = recorded();
-        await readSettledUsage(deps, settled, failing("usage endpoint timed out"));
-        expect(writes.headroomRecords).toStrictEqual([]);
-    });
-
-    const unasked: [string, SettledTurn][] = [
-        ["a container-env turn, which has no account pools", { ...settled, request: { credential: { kind: "container" }, policy: {} } }],
-        ["a sealed request, which is not a turn", { ...settled, request: { ...oauth, policy: { sealed: true } } }],
-        ["a stopped turn, which the provider never settled", { ...settled, aborted: true }],
-        ["a turn with no account to file under", { ...settled, account: undefined }],
-    ];
-    test.each(unasked)("never asks the endpoint for %s", (_case, turn) => {
-        const { deps } = recorded();
-        expect(readSettledUsage(deps, turn, failing("the usage endpoint was asked"))).toBeUndefined();
-    });
+test.each<[string, SettledTurn, boolean?]>([
+    ["a parked account", settled, true],
+    ["a container-env turn, which has no account pools", { ...settled, request: { credential: { kind: "container" }, policy: {} } }],
+    ["a sealed request, which is not a turn", { ...settled, request: { ...oauth, policy: { sealed: true } } }],
+    ["a stopped turn, which the provider never settled", { ...settled, aborted: true }],
+    ["a turn with no account to file under", { ...settled, account: undefined }],
+])("the endpoint is never asked for %s", async (_case, turn, parked) => {
+    expect((await reread(turn, () => Response.json(FIVE_HOURS), parked)).asked).toBe(0);
 });

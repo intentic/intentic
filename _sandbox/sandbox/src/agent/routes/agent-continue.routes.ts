@@ -1,12 +1,11 @@
 import { agentContract } from "@intentic/sandbox-contract/contracts/agent.contract";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
-import { provenanceOf, refuseUnlessVisible } from "../../auth/fleet-scope.js";
 import type { Services } from "../../composition.js";
-import { refuseUnlessHome } from "../../conversations/home/home-conversation.js";
 import { queueView } from "../../conversations/actor/conversation-queue.js";
 import type { ContinueBooked } from "../../seams/turn-starter.js";
 import { speakerOf, spokenBy } from "../../seams/turn-speaker.js";
+import { drivenBy } from "./agent.routes.js";
 
 // `POST /agent/queue/continue`: a Continue booked for later, a continuation in the queue rather than words
 // (agent/run/turn/continuation.ts). Beside agent.routes.ts rather than in it: router.ts merges the two into the `agent`
@@ -31,12 +30,7 @@ export const createAgentContinueRoutes = (services: Pick<Services, "agents" | "c
     return {
         // Answered with the queue it left, which holds no continuation when its time had already come and it carried on now.
         queueContinue: i.queueContinue.handler(async ({ input, context }) => {
-            // A guest drives only its own conversations (auth/fleet-scope.ts), as every other queue change does.
-            const entry = services.agents.entry(input.conversationId);
-            if (entry !== undefined) {
-                refuseUnlessVisible(context.identity, provenanceOf(entry));
-            }
-            refuseUnlessHome(services, context, input.conversationId);
+            drivenBy(services, context, input.conversationId);
             const refusal = refusalOf(await services.turns.continueAt({ ...input, ...spokenBy(speakerOf(context.identity, context.principal)) }));
             if (refusal !== undefined) {
                 throw refusal;

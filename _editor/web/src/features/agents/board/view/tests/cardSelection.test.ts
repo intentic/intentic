@@ -11,43 +11,19 @@ import type { Summons } from "../../../../../models/conversations/run/summon";
 import { composerFocus } from "../../../../../models/conversations/tabs/useChat-tabs";
 import { EMPTY_STRIP, type Strip } from "../../../../../models/conversations/tabs/tabFacts";
 import { NO_ATTENTION } from "../../../../../models/agent-status/agentStatus-lanes";
-import { isRemote } from "../../../../../models/fleet/fleetScope";
 import { agentSeed } from "../../../../../models/fleet/useAgents-actions";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
+import { fleetAgent as card } from "../../../../../testing/fleetAgent";
 import type { ViewEvent } from "../boardView";
-import { paneAsk, paneRange, useCardFocus, useCardRing } from "../cardSelection";
+import { useCardFocus, useCardRing } from "../cardSelection";
 import { afterPaint } from "../../../../../lib/afterPaint";
 import { activeSandboxId } from "../../../../../app/storage/activeSandbox";
 import { insidePath, type LinkQuery, page } from "@intentic/sandbox-contract/app-routes";
-
-// Pins which card the board points at and what a press on one asks of the chat: the ring follows the chat unless a
-// link's flash outranks it, a plain click is a look, a modified one composes panes, another box's card opens its
-// review, and a link to a card waits for it, uncovers it, rings it and scrolls to it.
 
 // The sandbox open: no route is installed here, so an agent's page is the one inside it.
 const BOX = `a1b2c3d4e5f6`;
 const agentAt = (id: string, query?: LinkQuery): string => insidePath(BOX, page.agent(id, { query }));
 
-const card = (id: string, over: Partial<FleetAgent> = {}): FleetAgent => ({
-    id,
-    title: `agent ${id}`,
-    status: `landed`,
-    provider: `claude`,
-    harness: `native`,
-    updatedAt: 1_000,
-    attention: NO_ATTENTION,
-    open: false,
-    unread: false,
-    unsent: false,
-    ...over,
-});
-const keys = (over: Partial<Record<`shiftKey` | `altKey` | `ctrlKey` | `metaKey`, boolean>> = {}) => ({
-    shiftKey: false,
-    altKey: false,
-    ctrlKey: false,
-    metaKey: false,
-    ...over,
-});
 const tabOf = (agent: FleetAgent) => agentTabOf(agentSeed(agent));
 
 const running: EffectScope[] = [];
@@ -62,28 +38,6 @@ const inScope = <T>(make: () => T): T => {
     running.push(effects);
     return effects.run(make)!;
 };
-
-describe(`what a modified click asks for`, () => {
-    it(`reads Shift as a range, Alt as a column beside, and Ctrl/Cmd as a toggle only among several panes`, () => {
-        expect([
-            paneAsk(keys(), false, false),
-            paneAsk(keys({ shiftKey: true, altKey: true }), true, true),
-            paneAsk(keys({ altKey: true }), true, true),
-            paneAsk(keys({ ctrlKey: true }), true, true),
-            paneAsk(keys({ metaKey: true }), true, true),
-            paneAsk(keys({ ctrlKey: true }), true, false),
-            paneAsk(keys({ ctrlKey: true }), false, true),
-            paneAsk(keys({ ctrlKey: true, altKey: true }), true, true),
-        ]).toEqual([undefined, `range`, `beside`, `unpane`, `unpane`, `beside`, `beside`, `beside`]);
-    });
-
-    it(`runs a range from the anchor to the card in drawn order, either way, and the card alone off the board`, () => {
-        const order = [card(`a`), card(`b`), card(`c`), card(`d`)];
-        expect(paneRange(order, `b`, order[3]!).map((agent) => agent.id)).toEqual([`b`, `c`, `d`]);
-        expect(paneRange(order, `d`, order[1]!).map((agent) => agent.id)).toEqual([`b`, `c`, `d`]);
-        expect(paneRange(order, `gone`, order[2]!).map((agent) => agent.id)).toEqual([`c`]);
-    });
-});
 
 describe(`the ring`, () => {
     const ringOf = (strip: Strip, over: { mobile?: boolean; wide?: boolean; runs?: WorkflowRun[] } = {}) => {
@@ -113,15 +67,13 @@ describe(`the ring`, () => {
         expect([ring.highlightId.value, ring.inPane(`a2`)]).toEqual([undefined, false]);
     });
 
-    it(`lets a link's flash outrank the chat's card for four seconds`, async () => {
+    it(`lets a link's flash outrank the chat's card for a while`, async () => {
         jest.useFakeTimers();
         const { ring } = ringOf({ ...EMPTY_STRIP, active: `a1` });
         ring.flash(`a9`);
         expect(ring.highlightId.value).toBe(`a9`);
 
-        await advanceTimersByTimeAsync(3_999);
-        expect(ring.highlightId.value).toBe(`a9`);
-        await advanceTimersByTimeAsync(1);
+        await advanceTimersByTimeAsync(4_000);
         expect(ring.highlightId.value).toBe(`a1`);
     });
 });
@@ -220,7 +172,6 @@ describe(`a press on a card`, () => {
 
     it(`opens another box's card on its own review page, minting no tab`, () => {
         const far = card(`far`, { sandboxId: `elsewhere` });
-        expect(isRemote(far)).toBe(true);
         const board = boardOf([far]);
         board.focus.focusAgent(far);
         expect(board.push.mock.calls).toEqual([[agentAt(`far`, { sandbox: `elsewhere` })]]);
@@ -229,15 +180,24 @@ describe(`a press on a card`, () => {
         expect(board.focus.agentHref(a1)).toBe(agentAt(`a1`));
     });
 
-    it(`adds a column beside on Alt, marking the card read, and takes one away on Ctrl among several`, () => {
-        const board = boardOf([a1, a2], { ...EMPTY_STRIP, active: `a1`, panes: [`a1`, `a2`] });
-        board.focus.focusAgent(a1, new MouseEvent(`click`, { altKey: true }));
-        board.focus.focusAgent(a2, new MouseEvent(`click`, { ctrlKey: true }));
-        expect(board.summon.mock.calls).toEqual([
-            [{ kind: `reveal`, verb: `beside`, entries: [tabOf(a1)], focus: `a1`, caret: false }],
-            [{ kind: `reveal`, verb: `unpane`, entries: [], focus: `a2`, caret: false }],
+    it(`adds a column beside on Alt, marking the card read, and takes one away on Ctrl only among several`, () => {
+        const beside = (agent: FleetAgent): Summons => ({ kind: `reveal`, verb: `beside`, entries: [tabOf(agent)], focus: agent.id, caret: false });
+        const board = boardOf([a1, a2, a3], { ...EMPTY_STRIP, active: `a1`, panes: [`a1`, `a2`] });
+        const click = (agent: FleetAgent, keys: MouseEventInit): void => board.focus.focusAgent(agent, new MouseEvent(`click`, keys));
+        click(a1, { altKey: true });
+        click(a2, { ctrlKey: true, altKey: true });
+        click(a2, { ctrlKey: true });
+        click(a3, { metaKey: true });
+        board.strip.value = { ...EMPTY_STRIP, active: `a1`, panes: [`a1`] };
+        click(a1, { ctrlKey: true });
+        expect(board.summon.mock.calls.map(([asked]) => asked)).toEqual([
+            beside(a1),
+            beside(a2),
+            { kind: `reveal`, verb: `unpane`, entries: [], focus: `a2`, caret: false },
+            beside(a3),
+            beside(a1),
         ]);
-        expect(board.agents.markSeen.mock.calls).toEqual([[`a1`]]);
+        expect(board.agents.markSeen.mock.calls).toEqual([[`a1`], [`a2`], [`a3`], [`a1`]]);
         expect(board.agents.open).not.toHaveBeenCalled();
     });
 

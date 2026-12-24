@@ -171,7 +171,11 @@ export const iconSvg = (mark: TabMark | undefined, logo?: string, crop?: LogoCro
     const own = drawableLogo(logo);
     const lotusArt = own === undefined && letter === undefined;
     const art =
-        own !== undefined ? picture(own, offline, crop) : letter !== undefined ? monogramArt(letter, offline) : lotus(offline ? LOTUS_OFFLINE : LOTUS);
+        own !== undefined
+            ? picture(own, offline, crop)
+            : letter !== undefined
+              ? monogramArt(letter, offline)
+              : lotus(offline ? LOTUS_OFFLINE : LOTUS);
     // Under the lotus, the quadrant above and right of the disc goes too: only the outer petal's tip reaches there,
     // and past the ring it would float as a speck. A logo or a letter's plate fills its square, so there it is only the ring.
     const corner = disc === undefined || !lotusArt ? `` : `<rect x="${disc.at}" width="${32 - disc.at}" height="${disc.at}" fill="#000"/>`;
@@ -228,58 +232,46 @@ export const overlaySvg = (mark: TabMark): string => {
 
 const svgUrl = (svg: string): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
-/** The SVG drawn as a PNG `size` pixels square, as a data URL, or undefined where this page cannot draw one. */
-export const drawPng = (svg: string, size: number): Promise<string | undefined> =>
+// `src` drawn on a canvas `size` pixels square, or as large as the picture is, and what `read` makes of it; undefined where
+// this page cannot draw it, or may not read it back.
+const drawn = <Read>(
+    src: string,
+    size: number | undefined,
+    read: (canvas: HTMLCanvasElement, context: CanvasRenderingContext2D) => Read,
+): Promise<Read | undefined> =>
     new Promise((resolve) => {
         const image = new Image(size, size);
         image.addEventListener(`load`, () => {
             try {
                 const canvas = document.createElement(`canvas`);
-                canvas.width = size;
-                canvas.height = size;
-                const context = canvas.getContext(`2d`);
-                if (context === null) {
+                canvas.width = size ?? image.naturalWidth;
+                canvas.height = size ?? image.naturalHeight;
+                // Only a picture is read pixel by pixel.
+                const context = canvas.getContext(`2d`, { willReadFrequently: size === undefined });
+                if (context === null || canvas.width === 0 || canvas.height === 0) {
                     resolve(undefined);
                     return;
                 }
-                context.drawImage(image, 0, 0, size, size);
-                resolve(canvas.toDataURL(`image/png`));
-                // allow(silent-catch): A canvas the page may not read back (or none at all) leaves the icon to the caller's fallback.
+                context.drawImage(image, 0, 0, canvas.width, canvas.height);
+                resolve(read(canvas, context));
+                // allow(silent-catch): A canvas the page may not read back leaves the icon to the caller's fallback, a picture drawn whole.
             } catch {
                 resolve(undefined);
             }
         });
         image.addEventListener(`error`, () => resolve(undefined));
-        image.src = svgUrl(svg);
+        image.src = src;
     });
+
+/** The SVG drawn as a PNG `size` pixels square, as a data URL, or undefined where this page cannot draw one. */
+export const drawPng = (svg: string, size: number): Promise<string | undefined> =>
+    drawn(svgUrl(svg), size, (canvas) => canvas.toDataURL(`image/png`));
 
 // Measured once per logo: the page keeps one or two, and a mark changing must not read the pixels again.
 const crops = new Map<string, Promise<LogoCrop | undefined>>();
 
 const measure = (logo: string): Promise<LogoCrop | undefined> =>
-    new Promise((resolve) => {
-        const image = new Image();
-        image.addEventListener(`load`, () => {
-            try {
-                const { naturalWidth: width, naturalHeight: height } = image;
-                const canvas = document.createElement(`canvas`);
-                canvas.width = width;
-                canvas.height = height;
-                const context = canvas.getContext(`2d`, { willReadFrequently: true });
-                if (context === null || width === 0 || height === 0) {
-                    resolve(undefined);
-                    return;
-                }
-                context.drawImage(image, 0, 0);
-                resolve(visibleSquare(context.getImageData(0, 0, width, height).data, width, height));
-                // allow(silent-catch): A picture the page may not read back is drawn whole, margin and all.
-            } catch {
-                resolve(undefined);
-            }
-        });
-        image.addEventListener(`error`, () => resolve(undefined));
-        image.src = logo;
-    });
+    drawn(logo, undefined, ({ width, height }, context) => visibleSquare(context.getImageData(0, 0, width, height).data, width, height));
 
 export const cropOf = (logo: string | undefined): Promise<LogoCrop | undefined> => {
     if (logo === undefined || readLogoStyle(logo) !== undefined) {

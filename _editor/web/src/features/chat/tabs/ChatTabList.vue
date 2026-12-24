@@ -81,12 +81,7 @@ const runOnScreen = (run: WorkflowRun): boolean => chatRun.value?.runId === run.
 
 // The board's trays under the list's cards: every agent a chat's conversation started, riding under its card (chatTrays.ts).
 const openIds = computed(() => new Set(conversations.value.map((conversation) => conversation.conversationId)));
-// The trays under the cards are not filtered: a card the search keeps keeps its tray. Finding a chat by what was said in it
-// is Past chats' search.
-const NO_FILTER = { active: ref(false), needle: ref(``), matchCase: ref(false), matches: (): boolean => true };
 const trays = useChatTrays({
-    filter: NO_FILTER,
-    idMatchOf: () => undefined,
     activeId,
     showing: actions.isSelected,
     isOpen: (id) => openIds.value.has(id),
@@ -106,7 +101,7 @@ const lanes = computed<Record<FleetLane, OpenChat[]>>((drawn) => {
     for (const conversation of conversations.value) {
         const agent = agentById(conversation.conversationId);
         // A run's step rides in the run's row, and a child's own chat in its parent's tray while the parent is listed.
-        if ((agent !== undefined && insideRun(agent, ledger)) || trays.ridesUnder(agent, (id) => openIds.value.has(id))) {
+        if ((agent !== undefined && insideRun(agent, ledger)) || trays.ridesUnder(agent)) {
             continue;
         }
         if (!titled(tabLabel(conversation))) {

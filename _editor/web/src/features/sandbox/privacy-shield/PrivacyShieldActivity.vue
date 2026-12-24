@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { PersonalDataClass, PrivacyLedgerEntry, PrivacyProvider, PrivacyShieldPolicy } from "@intentic/sandbox-contract/schemas/privacy";
+import type { PrivacyLedgerEntry, PrivacyProvider, PrivacyShieldPolicy } from "@intentic/sandbox-contract/schemas/privacy";
 import {
     Button,
     formatDateTime,
@@ -19,6 +19,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { allowKey } from "@intentic/sandbox-contract/schemas/privacy";
 import { type ActivityFinding, activityFindings, activitySummary, excerptParts, findingTokens } from "./privacyShield";
+import { kindWords } from "./privacyOwn";
 import PrivacyImagePeek from "./PrivacyImagePeek.vue";
 import PrivacyProviderMark from "./PrivacyProviderMark.vue";
 import { usePrivacyReveal } from "../../../models/sandbox/usePrivacyShield";
@@ -45,20 +46,7 @@ const { entries, providers, policy, ready, error, notice } = defineProps<{
 const emit = defineEmits<{ neverMask: [value: string] }>();
 
 // The short word a row's kind chip uses, the same as the checkboxes' long names above say in full.
-const KINDS = computed(
-    () =>
-        ({
-            "person-name": t(`sandbox.agentPrivacyShield.short.personName`),
-            "national-id": t(`sandbox.agentPrivacyShield.short.nationalId`),
-            "tax-id": t(`sandbox.agentPrivacyShield.short.taxId`),
-            "identity-document": t(`sandbox.agentPrivacyShield.short.identityDocument`),
-            "bank-account": t(`sandbox.agentPrivacyShield.short.bankAccount`),
-            "payment-card": t(`sandbox.agentPrivacyShield.short.paymentCard`),
-            email: t(`sandbox.agentPrivacyShield.short.email`),
-            phone: t(`sandbox.agentPrivacyShield.short.phone`),
-            address: t(`sandbox.agentPrivacyShield.short.address`),
-        }) satisfies Record<PersonalDataClass, string>,
-);
+const KINDS = computed(kindWords);
 
 const summary = computed(() => activitySummary(entries));
 const findings = computed(() => activityFindings(entries));

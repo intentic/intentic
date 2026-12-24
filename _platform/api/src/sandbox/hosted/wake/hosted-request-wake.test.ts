@@ -63,7 +63,10 @@ test("a sandbox with no doors, one on somebody's own computer, or one removed is
     for (const row of [bare, local, removed, unreadable]) {
         expect((await requestWake(context, ask(row), NOW, wake)).answer).toEqual({ waking: false, listening: false });
     }
-    expect((await requestWake(context, { sandboxId: "000000000000", path: FIRE, digests: [] }, NOW, wake)).answer).toEqual({ waking: false, listening: false });
+    expect((await requestWake(context, { sandboxId: "000000000000", path: FIRE, digests: [] }, NOW, wake)).answer).toEqual({
+        waking: false,
+        listening: false,
+    });
     expect(wake).not.toHaveBeenCalled();
 });
 
@@ -71,11 +74,15 @@ test("no second start while one boots, and another once the daemon has spoken or
     const row = doored();
     const { context } = setUp([row]);
     const wake = wakeSpy();
-    await (await requestWake(context, ask(row), NOW, wake)).started;
+    await (
+        await requestWake(context, ask(row), NOW, wake)
+    ).started;
     const again = await requestWake(context, ask(row), new Date(NOW.getTime() + HOSTED_WAKE_BOOT_MS - 1), wake);
     expect(again).toEqual({ answer: { waking: true, listening: true, retryAfter: HOSTED_REQUEST_RETRY_AFTER_S } });
     expect(wake).toHaveBeenCalledTimes(1);
-    await (await requestWake(context, ask(row), new Date(NOW.getTime() + HOSTED_WAKE_BOOT_MS), wake)).started;
+    await (
+        await requestWake(context, ask(row), new Date(NOW.getTime() + HOSTED_WAKE_BOOT_MS), wake)
+    ).started;
     expect(wake).toHaveBeenCalledTimes(2);
     expect(row.requestWakeCount).toBe(2);
 });
@@ -97,13 +104,17 @@ test("a day's starts are capped, and the next UTC day starts counting again", as
     row.requestWakeCount = HOSTED_REQUEST_WAKES_PER_DAY - 1;
     const { context } = setUp([row]);
     const wake = wakeSpy();
-    await (await requestWake(context, ask(row), NOW, wake)).started;
+    await (
+        await requestWake(context, ask(row), NOW, wake)
+    ).started;
     expect(row.requestWakeCount).toBe(HOSTED_REQUEST_WAKES_PER_DAY);
     const spent = new Date(NOW.getTime() + HOSTED_WAKE_BOOT_MS);
     expect((await requestWake(context, ask(row), spent, wake)).answer).toEqual({ waking: false, listening: true });
     expect(wake).toHaveBeenCalledTimes(1);
     const tomorrow = new Date("2026-11-28T00:00:01Z");
-    await (await requestWake(context, ask(row), tomorrow, wake)).started;
+    await (
+        await requestWake(context, ask(row), tomorrow, wake)
+    ).started;
     expect(wake).toHaveBeenCalledTimes(2);
     expect([row.requestWakeDay, row.requestWakeCount]).toEqual([new Date("2026-11-28T00:00:00Z"), 1]);
 });
@@ -116,7 +127,9 @@ test("a start that fails is no boot to wait out, and still counts against the da
     await outcome.started;
     expect(outcome.answer.waking).toBe(true);
     expect([row.requestWakeAt, row.requestWakeCount]).toEqual([null, 1]);
-    await (await requestWake(context, ask(row), new Date(NOW.getTime() + 1_000), wake)).started;
+    await (
+        await requestWake(context, ask(row), new Date(NOW.getTime() + 1_000), wake)
+    ).started;
     expect(wake).toHaveBeenCalledTimes(2);
 });
 
@@ -145,54 +158,33 @@ describe("the routes", () => {
         expect(row.requestWakeAt).toBeNull();
     });
 
-    test("an unmatched ask is answered without a start", async () => {
-        const row = doored();
-        const response = await edgeAsk(routes([row]), ask(row, "/elsewhere"));
-        expect([response.status, await response.json()]).toEqual([200, { waking: false, listening: true }]);
-        expect(row.requestWakeAt).toBeNull();
-    });
+    const alarm = (app: ReturnType<typeof hostedWakeRoutes>, row: WakeAlarmRow, body: object) =>
+        app.request("/sandbox/wake-alarm", {
+            method: "POST",
+            headers: { "content-type": "application/json", [CONNECT_TOKEN_HEADER]: row.token },
+            body: JSON.stringify(body),
+        });
 
     test("the daemon's alarm saves its doors, its retraction clears them, and an older daemon's leaves them standing", async () => {
         const row = wakeAlarmRow(null);
-        const app = routes([row]);
-        const alarm = (body: object) =>
-            app.request("/sandbox/wake-alarm", {
-                method: "POST",
-                headers: { "content-type": "application/json", [CONNECT_TOKEN_HEADER]: row.token },
-                body: JSON.stringify(body),
-            });
-        const doors = [{ path: FIRE, digest: digest("token-s1") }];
-        expect(await (await alarm({ at: null, personAt: 0, doors })).json()).toEqual({ ok: true });
-        expect(row.wakeDoors).toEqual(doors);
-        expect((await alarm({ at: null })).status).toBe(200);
-        expect(row.wakeDoors).toEqual(doors);
-        expect((await alarm({ at: null, doors: [] })).status).toBe(200);
-        expect(row.wakeDoors).toEqual([]);
-    });
-
-    test("every alarm write lets go of what the sandbox let the platform hold while it slept", async () => {
-        const row = wakeAlarmRow(null);
         const { prisma, sleepWatch } = fakeWakeAlarms([row]);
         const app = hostedWakeRoutes({ prisma, config: hostedWakeConfig(), logger });
-        const response = await app.request("/sandbox/wake-alarm", {
-            method: "POST",
-            headers: { "content-type": "application/json", [CONNECT_TOKEN_HEADER]: row.token },
-            body: JSON.stringify({ at: null, personAt: 0, doors: [] }),
-        });
-        expect(response.status).toBe(200);
-        expect(sleepWatch.deleteMany).toHaveBeenCalledWith({ where: { sandboxId: row.id } });
+        const doors = [{ path: FIRE, digest: digest("token-s1") }];
+        expect(await (await alarm(app, row, { at: null, personAt: 0, doors })).json()).toEqual({ ok: true });
+        expect(row.wakeDoors).toEqual(doors);
+        await alarm(app, row, { at: null });
+        expect(row.wakeDoors).toEqual(doors);
+        await alarm(app, row, { at: null, doors: [] });
+        expect(row.wakeDoors).toEqual([]);
+        // Every write also lets go of what the sandbox let the platform hold while it slept (sleep-watch.ts).
+        expect(sleepWatch.deleteMany.mock.calls).toEqual(Array.from({ length: 3 }, () => [{ where: { sandboxId: row.id } }]));
     });
 
     test("the first word of a boot a request started says so, once, and ends the boot's hold", async () => {
         const row = doored();
         row.requestWakeAt = new Date(Date.now() - 30_000);
         const app = routes([row]);
-        const retract = () =>
-            app.request("/sandbox/wake-alarm", {
-                method: "POST",
-                headers: { "content-type": "application/json", [CONNECT_TOKEN_HEADER]: row.token },
-                body: JSON.stringify({ at: null, personAt: 0, doors: [] }),
-            });
+        const retract = () => alarm(app, row, { at: null, personAt: 0, doors: [] });
         expect(await (await retract()).json()).toEqual({ ok: true, requestWake: true });
         expect(row.requestWakeAt).toBeNull();
         expect(await (await retract()).json()).toEqual({ ok: true });

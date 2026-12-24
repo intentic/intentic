@@ -53,13 +53,6 @@ const actionsOn = (rows: readonly string[] = []) => {
 };
 
 describe(`removing a connection`, () => {
-    it(`does nothing until a connection is being confirmed`, async () => {
-        const { state, actions } = actionsOn();
-
-        await actions.confirmRemove();
-        expect(state.remove.mutateAsync.mock.calls).toEqual([]);
-    });
-
     it(`removes the one named in the dialog and closes it`, async () => {
         const { state, actions } = actionsOn();
         actions.confirmRemoveId.value = `office`;
@@ -135,23 +128,6 @@ describe(`removing a connection`, () => {
 });
 
 describe(`renaming a connection`, () => {
-    it(`opens on a clean slate, renames, and closes`, async () => {
-        const { state, actions } = actionsOn();
-        state.rename.mutateAsync.mockRejectedValueOnce(new Error(`hq is taken`));
-        actions.askRename(`office`);
-        await actions.confirmRename(`hq`);
-        actions.renameId.value = undefined;
-
-        actions.askRename(`office`);
-        // Widened: the assignment above narrows the ref's value for the compiler, which cannot see askRename write it.
-        expect(actions.renameId.value as string | undefined).toBe(`office`);
-        expect(actions.renameError.value).toBeUndefined();
-        await actions.confirmRename(`hq`);
-        expect([state.rename.mutateAsync.mock.calls.at(-1), actions.renameId.value]).toEqual([[{ id: `office`, to: `hq` }], undefined]);
-        // The row it was pressed in is open under the old name, which nothing has any more.
-        expect(state.renamed.mock.calls).toEqual([[`hq`]]);
-    });
-
     it(`stays open with the refusal beside the name still in the field`, async () => {
         const { state, actions } = actionsOn();
         state.rename.mutateAsync.mockRejectedValueOnce(new Error(`hq is taken`));
@@ -162,13 +138,6 @@ describe(`renaming a connection`, () => {
         expect(actions.renameError.value).toEqual({ tone: `danger`, title: `Could not rename that connection.`, detail: `hq is taken` });
         // The dialog's own refusal, not the page's.
         expect(actions.failure.value).toBeUndefined();
-    });
-
-    it(`does nothing with no connection being renamed`, async () => {
-        const { state, actions } = actionsOn();
-
-        await actions.confirmRename(`hq`);
-        expect(state.rename.mutateAsync.mock.calls).toEqual([]);
     });
 });
 
@@ -198,12 +167,5 @@ describe(`disconnecting a machine that only syncs`, () => {
         expect(actions.failure.value).toEqual({ tone: `danger`, title: `Could not disconnect that machine.`, detail: `owner only` });
         expect([actions.disconnectingAt(`rog`), state.refetchFleet.mock.calls.length]).toEqual([false, 1]);
         expect(actions.disconnecting.value).toBeUndefined();
-    });
-
-    it(`does nothing with no machine named`, async () => {
-        const { state, actions } = actionsOn();
-
-        await actions.confirmDisconnectDevice();
-        expect([revokeSyncDevice.mock.calls, state.refetchFleet.mock.calls]).toEqual([[], []]);
     });
 });

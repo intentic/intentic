@@ -3,7 +3,7 @@ import { asChildNews } from "@intentic/sandbox-contract/events/child-news";
 import { asSandboxWords } from "@intentic/sandbox-contract/events/arrivals/sandbox-words";
 import { REQUEST_FIELDS, type TranscriptPatch, type TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { patchedRow } from "@intentic/sandbox-contract/transcript-fold";
-import type { ChatMessage } from "./transcript";
+import { type ChatMessage, saysAnything } from "./transcript";
 
 // The transcript as a value, with every transition as a pure function. Sources are the daemon's already-folded rows
 // (transcript-fold.ts) plus lines this window writes itself; transitions here only attach a run's rows, apply patches,
@@ -267,7 +267,7 @@ export const mergeRecorded = (held: TranscriptState, rows: readonly Omit<ChatMes
     return { messages, nextId, pending, attached: { ...state.attached, base: baseFor(messages, state.attached.run, undefined) } };
 };
 
-const mapMessage = (state: TranscriptState, id: number, fn: (message: ChatMessage) => ChatMessage): TranscriptState => ({
+export const mapMessage = (state: TranscriptState, id: number, fn: (message: ChatMessage) => ChatMessage): TranscriptState => ({
     ...state,
     messages: state.messages.map((message) => (message.id === id ? fn(message) : message)),
 });
@@ -308,12 +308,7 @@ const withoutCards = (messages: readonly ChatMessage[], raised: ReadonlySet<stri
                 delete stripped[field];
             }
         }
-        const said =
-            stripped.text.length > 0 ||
-            (stripped.thinking?.length ?? 0) > 0 ||
-            (stripped.tools?.length ?? 0) > 0 ||
-            (stripped.todos?.length ?? 0) > 0;
-        return said || cardIds(stripped).length > 0 ? [stripped] : [];
+        return saysAnything(stripped) || cardIds(stripped).length > 0 ? [stripped] : [];
     });
 
 /* TAKE A RUN'S ROWS, WHOLE, from where that run begins: everything below the base is this run's and the head is the
@@ -360,7 +355,9 @@ export const applyPatch = (state: TranscriptState, patch: TranscriptPatch, typew
         return { ...state, messages: state.messages.filter((message) => message.id !== target.id), pending };
     }
     const writing = patch.op === `text` || patch.op === `thinking` ? { writing: target.id } : {};
-    if (patch.op === `text` && typewriter) {
+    // Words of this row still waiting to be revealed keep their place ahead of these, watched or not: the clock flushes the
+    // buffer of an unwatched transcript in the same tick.
+    if (patch.op === `text` && (typewriter || state.pending?.id === target.id)) {
         return { ...enqueueText(state, target.id, patch.text), ...writing };
     }
     return { ...mapMessage(state, target.id, (message) => ({ ...readRow(patchedRow(message, patch)), id: message.id })), pending, ...writing };

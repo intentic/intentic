@@ -17,7 +17,7 @@ import type { DeviceConnection } from "./model/deviceConnections";
 // recommendation behind the tile.
 
 // The extension serving an instance's processes, resolved per instance since one tile's providers can differ.
-export const servingExtension = (instance: CapabilitySummary, enabled: readonly ExtensionSummary[]): string | undefined => {
+const servingExtension = (instance: CapabilitySummary, enabled: readonly ExtensionSummary[]): string | undefined => {
     if (instance.kind === `extension`) {
         return instance.id;
     }
@@ -31,7 +31,7 @@ export const servingExtension = (instance: CapabilitySummary, enabled: readonly 
 
 // The gateways serving a tile's connections; empty until something is connected, since an idle gateway on an
 // unconfigured tile is noise, not health.
-export const tileProcesses = (
+const tileProcesses = (
     rows: readonly BackgroundProcessRow[],
     instances: readonly CapabilitySummary[],
     enabled: readonly ExtensionSummary[],

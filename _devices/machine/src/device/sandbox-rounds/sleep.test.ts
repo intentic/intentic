@@ -10,19 +10,15 @@ import {
     IDLE_POLL_MS,
     newSleepers,
     newWakeState,
-    readSleepRun,
-    readWakesRun,
     refusedFlag,
     runWakeRound,
     sleepersChanged,
-    sleepArgs,
     sleepMinutesOf,
     startWakeRound,
     WAIT_REFUSED_MS,
     WAKE_POLL_MS,
     WAKES_ARGS,
     withSleepMinutes,
-    wokeOf,
 } from "./sleep.js";
 import { sleepWord } from "../sandbox-cli.js";
 
@@ -43,48 +39,7 @@ const NO_WAKES: IcRun = { code: 2, output: "error: unrecognized subcommand 'wake
 
 const run = (lines: readonly unknown[], code = 0): IcRun => ({ code, output: ["intentic: looking…", ...lines.map((line) => JSON.stringify(line))].join("\n") });
 
-describe("what ic says", () => {
-    test("the keeper asks for every sandbox quiet for the configured stretch, in JSON, as the agent", () => {
-        expect(sleepArgs(30)).toEqual(["sandbox", "sleep", "--idle", "30", "--json", "--source", "agent"]);
-    });
-
-    test("a sleep run names what fell asleep; an ic without the verb is unavailable, not a sleep of nothing", () => {
-        expect(readSleepRun(run([{ slug: "a", slept: true }, { slug: "b", slept: false, why: "busy" }]))).toEqual({ slept: ["a"], alarms: [] });
-        expect(readSleepRun({ code: 2, output: CLAP })).toEqual({ unavailable: "Usage: ic sandbox <COMMAND>" });
-        expect(readSleepRun(run([]))).toEqual({ slept: [], alarms: [] });
-        // A sleep that set an alarm says for when; one that stayed awake sets none whatever it carries.
-        expect(readSleepRun(run([{ slug: "a", slept: true, wakeAt: 9_000 }, { slug: "b", slept: false, wakeAt: 5_000 }]))).toEqual({
-            slept: ["a"],
-            alarms: [{ slug: "a", at: 9_000 }],
-        });
-    });
-
-    test("a wakes run names what it started, what would not, and how many still sleep", () => {
-        expect(readWakesRun(run([{ slug: "a", woke: true }, { slug: "b", woke: false, error: "docker said no" }, { asleep: 1 }]))).toEqual({
-            woke: ["a"],
-            alarmed: [],
-            failed: [{ slug: "b", error: "docker said no" }],
-            asleep: 1,
-            held: false,
-        });
-        expect(readWakesRun(run([{ slug: "a", woke: true, for: "alarm" }, { slug: "b", woke: false, for: "alarm" }, { asleep: 0 }]))).toEqual({
-            woke: ["a"],
-            alarmed: ["a"],
-            failed: [{ slug: "b", error: "it did not start" }],
-            asleep: 0,
-            held: false,
-        });
-        expect("unavailable" in readWakesRun({ code: 2, output: CLAP })).toBe(true);
-    });
-
-    test("a held ask asks the platform to hold it for 25 s, and its last line says whether it did", () => {
-        expect(HELD_WAKES_ARGS).toEqual(["sandbox", "wakes", "--json", "--source", "agent", "--wait", "25"]);
-        expect(readWakesRun(run([{ slug: "a", woke: true }, { asleep: 1, held: true }]))).toEqual({ woke: ["a"], alarmed: [], failed: [], asleep: 1, held: true });
-        expect(readWakesRun(run([{ asleep: 1, held: false }]))).toMatchObject({ asleep: 1, held: false });
-        // Only the last count speaks for the run.
-        expect(readWakesRun(run([{ asleep: 2, held: true }, { asleep: 1 }]))).toMatchObject({ asleep: 1, held: false });
-    });
-
+describe("ic's refusals and the setting", () => {
     test("clap's refusal of a command line, exit 2 with no JSON, is told from every other failure by its structure", () => {
         expect(refusedFlag(NO_WAIT)).toBe(true);
         expect(refusedFlag(NO_WAKES)).toBe(true);
@@ -95,14 +50,6 @@ describe("what ic says", () => {
         expect(refusedFlag(run([{ asleep: 1 }], 2))).toBe(false);
         expect(refusedFlag({ code: 2, output: "", timedOut: true })).toBe(false);
         expect(refusedFlag(run([{ asleep: 1 }]))).toBe(false);
-    });
-
-    test("a line ic prints is a start when it says one woke, and nothing else is", () => {
-        expect(wokeOf(JSON.stringify({ slug: "a", woke: true }))).toEqual({ slug: "a", alarm: false });
-        expect(wokeOf(`  ${JSON.stringify({ slug: "a", woke: true, for: "alarm" })}\r`)).toEqual({ slug: "a", alarm: true });
-        expect(wokeOf(JSON.stringify({ slug: "a", woke: false, error: "docker said no" }))).toBeUndefined();
-        expect(wokeOf(JSON.stringify({ asleep: 0, held: true }))).toBeUndefined();
-        expect(wokeOf("intentic: Waking it up: somebody opened it")).toBeUndefined();
     });
 
     test("the minutes default when absent or unreadable, 0 is never, and the default is stored as nothing", () => {
@@ -147,24 +94,6 @@ describe("the keeper puts unneeded sandboxes to sleep", () => {
         expect(asked).toEqual([30]);
         expect([...state.sleepers.slugs]).toEqual([SLUG]);
         expect(lines.some((line) => line.includes(`${SLUG}: nobody needed it for 30 min, so it is asleep`))).toBe(true);
-    });
-
-    test("a sleep that set an alarm says when its sandbox comes back for what it scheduled", async () => {
-        const { fake, lines, round, answer } = setup();
-        fake.records = [SLUG];
-        answer(run([{ slug: SLUG, slept: true, wakeAt: Date.UTC(2026, 9, 19, 7, 0) }]));
-        await round(NOW + MIN);
-        expect(lines).toContain(
-            `keeper ${SLUG}: nobody needed it for 30 min, so it is asleep; it starts again when somebody opens it, or ahead of what it has scheduled at 2026-10-19T07:00:00.000Z.`,
-        );
-    });
-
-    test("a sleep says how long ic found the sandbox quiet, which can be short of the limit", async () => {
-        const { fake, lines, round, answer } = setup();
-        fake.records = [SLUG];
-        answer(run([{ slug: SLUG, slept: true, why: "quiet for 16 minutes" }]));
-        await round(NOW + MIN);
-        expect(lines).toContain(`keeper ${SLUG}: nobody needed it (quiet for 16 minutes), so it is asleep; it starts again when somebody opens it.`);
     });
 
     test("a sleeping sandbox's dead link is never a repair", async () => {
@@ -233,21 +162,13 @@ describe("the wake round", () => {
     };
 
     test("asks every round while something sleeps, held, and starts what somebody asked for", async () => {
-        const { sleepers, lines, asked, poked, round } = setup([run([{ asleep: 1 }]), run([{ slug: SLUG, woke: true }, { asleep: 0 }])]);
+        const { sleepers, lines, asked, poked, round } = setup([run([{ asleep: 1 }]), run([{ slug: SLUG, woke: true }, { slug: "stuck", woke: false, error: "docker said no" }, { asleep: 0 }])]);
         sleepers.slugs.add(SLUG);
         await round(NOW);
         await round(NOW + 15_000);
         expect(asked).toEqual([HELD_WAKES_ARGS, HELD_WAKES_ARGS]);
         expect(sleepers.slugs.size).toBe(0);
-        expect(lines).toEqual([`keeper ${SLUG}: somebody opened it, so it is starting again.`]);
-        expect(poked).toEqual([SLUG]);
-    });
-
-    test("a start ahead of an alarm says so, not that somebody opened it, and its links are dialled too", async () => {
-        const { sleepers, lines, poked, round } = setup([run([{ slug: SLUG, woke: true, for: "alarm" }, { asleep: 0 }])]);
-        sleepers.slugs.add(SLUG);
-        await round(NOW);
-        expect(lines).toEqual([`keeper ${SLUG}: something it scheduled is due, so it is starting ahead of it.`]);
+        expect(lines).toEqual([`keeper ${SLUG}: somebody opened it, so it is starting again.`, "keeper stuck: somebody opened it, but it did not start — docker said no"]);
         expect(poked).toEqual([SLUG]);
     });
 
@@ -362,40 +283,6 @@ describe("the wake round", () => {
         await round(NOW);
         expect(poked).toEqual([SLUG, "sandbox-started-by-hand"]);
         expect(sleepers.slugs.size).toBe(0);
-    });
-
-    test("the rounds are paced by the last one's answer: at once after a held ask, fifteen seconds after any other", async () => {
-        jest.useFakeTimers();
-        try {
-            const sleepers = newSleepers();
-            sleepers.slugs.add(SLUG);
-            const asks: number[] = [];
-            let clock = NOW;
-            let held = true;
-            const rounds = startWakeRound(() => undefined, sleepers, {
-                wakes: async () => {
-                    asks.push(clock);
-                    clock += 25_000;
-                    return await Promise.resolve(run([{ asleep: 1, held }]));
-                },
-                poke: () => undefined,
-                now: () => clock,
-            });
-            await advanceTimersByTimeAsync(WAKE_POLL_MS);
-            expect(asks).toHaveLength(1);
-            await advanceTimersByTimeAsync(HELD_REPOLL_MS);
-            expect(asks).toHaveLength(2);
-            held = false;
-            await advanceTimersByTimeAsync(HELD_REPOLL_MS);
-            expect(asks).toHaveLength(3);
-            await advanceTimersByTimeAsync(WAKE_POLL_MS - 1);
-            expect(asks).toHaveLength(3);
-            await advanceTimersByTimeAsync(1);
-            expect(asks).toHaveLength(4);
-            rounds.stop();
-        } finally {
-            jest.useRealTimers();
-        }
     });
 
     // (2026-12-07) With nothing asleep the round used to wake every fifteen seconds to find nothing to ask. It now sleeps

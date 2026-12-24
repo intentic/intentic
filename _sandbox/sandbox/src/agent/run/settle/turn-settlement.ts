@@ -50,7 +50,7 @@ export type TurnHold =
 // What a conversation's card records of the turn that just ended: the proof it showed of its own work, read off its
 // tool calls. Absent for a turn that touched no code and looked at nothing, which leaves the card's last record standing,
 // since the work on the branch has not changed; and for a spawned child, whose parent's report carries its proof.
-export interface ProofNote {
+interface ProofNote {
     readonly conversationId: string;
     readonly proof: TurnProof;
 }
@@ -85,7 +85,7 @@ export interface SettlementPlan {
 }
 
 // What settling reads of the request: the model it resolved, and what the allowance re-read is made with, where known.
-export type SettledRequest = { readonly spec: Pick<AgentRequest["spec"], "model"> } & Partial<Pick<AgentRequest, "credential" | "policy">>;
+type SettledRequest = { readonly spec: Pick<AgentRequest["spec"], "model"> } & Partial<Pick<AgentRequest, "credential" | "policy">>;
 
 // How the turn ended, as far as settling it goes.
 export interface TurnEnd {
@@ -138,6 +138,9 @@ const holdOf = (end: TurnEnd): TurnHold => {
     return { kind: "got-somewhere", conversationId: end.input.conversationId };
 };
 
+// The check that spoke, cut to a line.
+const checkOf = ({ check }: { readonly check: string | undefined }): { readonly check?: string } => opt("check", check?.slice(0, VERIFICATION_CHECK_CHARS));
+
 // How the turn ended beyond its outcome, gated on the provider speaking rather than on being billed.
 const endingOf = (
     end: TurnEnd,
@@ -152,7 +155,7 @@ const endingOf = (
     const proven = end.frames.verification.standing();
     return {
         verification: proven.state,
-        ...(proven.check !== undefined ? { check: proven.check.slice(0, VERIFICATION_CHECK_CHARS) } : {}),
+        ...checkOf(proven),
         filesEdited: end.frames.verification.edited().length,
         // Recorded on every turn, not just the quiet ones: zero is only legible beside the turns that acted.
         toolCalls: end.frames.metrics.calls(),
@@ -306,7 +309,7 @@ const proofOf = (end: TurnEnd, now: number): ProofNote | undefined => {
         proof: {
             at: now,
             verification: proven.state,
-            ...(proven.check !== undefined ? { check: proven.check.slice(0, VERIFICATION_CHECK_CHARS) } : {}),
+            ...checkOf(proven),
             ...(unviewed > 0 ? { unviewed } : {}),
         },
     };

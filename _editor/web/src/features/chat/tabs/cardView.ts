@@ -1,9 +1,8 @@
 import type { IconName } from "@intentic/ui";
-import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { type StandingChip, standingChip } from "../../../models/agent-status/agentStatus-chips";
 import { type TileRim, tileRim } from "../../../models/agent-status/agentStatus-lanes";
-import { activityIcon, activityLine } from "../../../models/agent-status/agentStatus-meta";
+import { activityLine } from "../../../models/agent-status/agentStatus-meta";
 import { endingByHand, turnInFlight } from "../../../models/agent-status/agentStatus-standing";
 import type { Stamp } from "../../../models/fleet/board/stamps";
 import { cardStampsOf } from "../../../models/fleet/board/useCardStamps";
@@ -33,8 +32,9 @@ export interface CardView {
     readonly status: { name: IconName; spin?: boolean; class: string; "aria-label": string } | undefined;
     readonly chip: StandingChip | undefined;
     readonly rim: TileRim | undefined;
-    readonly live: { icon: IconName; text: string; since: number | undefined } | undefined;
-    readonly snippet: MatchSnippet | undefined;
+    // When the turn in flight started, drawn as its running time. What it is doing (liveOf's `text`) stays out: it changes
+    // every few seconds, and a card's view that held it redrew the row each time for words the row never drew.
+    readonly since: number | undefined;
     readonly model: string | undefined;
     // The board's cooling chip at rail width: the glyph and its sentence, without the countdown, since a second clock
     // beside the title would read as the turn's own.
@@ -80,7 +80,7 @@ export const modelOrProvider = (entry: OpenChat): string =>
 
 // Live-line text prefers the registry's activity frames (richer); falls back to the conversation's own streaming state
 // so a working card stays findable even when the fleet join is cold.
-export const liveOf = (entry: OpenChat): CardView[`live`] => {
+export const liveOf = (entry: OpenChat): { readonly text: string; readonly since: number | undefined } | undefined => {
     const { agent, conversation } = entry;
     // Ended by a person and only unwinding: the corner's glyph already says how, and a working line under a clock still
     // counting would say the Stop had not taken.
@@ -88,18 +88,14 @@ export const liveOf = (entry: OpenChat): CardView[`live`] => {
         return undefined;
     }
     if (agent !== undefined && turnInFlight(agent)) {
-        return {
-            icon: (agent.subagents?.running ?? 0) > 0 ? `users` : activityIcon(agent.activity?.tool),
-            text: activityLine(agent) ?? t(`ui.status.working`),
-            since: agent.startedAt,
-        };
+        return { text: activityLine(agent) ?? t(`ui.status.working`), since: agent.startedAt };
     }
     if (conversation.turn.streaming.value) {
         // On the sandbox's clock the rail counts against (sandboxClock.ts): a turn attached to already is, one this browser
         // sent is put on it.
         const since = conversation.turn.turnStartedAt.value;
         const onSandbox = since === undefined || conversation.turn.turnOnSandboxClock.value ? since : sandboxNow(since);
-        return { icon: activityIcon(undefined), text: t(`ui.status.working`), since: onSandbox };
+        return { text: t(`ui.status.working`), since: onSandbox };
     }
     return undefined;
 };
@@ -116,7 +112,7 @@ const hasMeta = (entry: OpenChat, reach: ReachLine | undefined): boolean =>
 
 export interface CardViews {
     /** This card's view model, the held one when its fields are value-equal to the last pass. */
-    readonly of: (entry: OpenChat, snippet: MatchSnippet | undefined, now: number) => CardView;
+    readonly of: (entry: OpenChat, now: number) => CardView;
     /** Drops every card no longer drawn; call once per pass, after building them all. */
     readonly prune: (alive: ReadonlySet<string>) => void;
 }
@@ -124,13 +120,12 @@ export interface CardViews {
 /**
  * Per-list view models, held while their fields are value-equal: a row compares its props by identity, so a fresh
  * object for unchanged facts redraws every row in the lane on any pass — and a pass is as cheap as a keystroke. One
- * cache per list rather than one per module, since two lists (docked and floating) filter separately and would
- * otherwise evict each other's snippets.
+ * cache per list rather than one per module, since each list prunes the cards it does not draw.
  */
 export const createCardViews = (): CardViews => {
     const held = new Map<string, { print: string; view: CardView }>();
     return {
-        of: (entry, snippet, now) => {
+        of: (entry, now) => {
             // Only a roster agent has work anything checked; an unfiled chat has none.
             const stamps = entry.agent === undefined ? [] : cardStampsOf(entry.agent, fleet.value);
             const reach = entry.agent === undefined ? undefined : reachLine(entry.agent.reach);
@@ -142,8 +137,7 @@ export const createCardViews = (): CardViews => {
                 // archived one needs nothing (laneOfTab): its row's archive mark is the word, not an ask it no longer makes.
                 chip: entry.agent === undefined || entry.agent.archivedAt !== undefined ? undefined : standingChip(entry.agent),
                 rim: entry.agent === undefined ? undefined : tileRim(entry.agent, { quiet: false }),
-                live: liveOf(entry),
-                snippet,
+                since: liveOf(entry)?.since,
                 // A filed agent always names what it runs on, its provider at least; an unfiled draft only a model picked.
                 model: shortRecordedModel(entry) ?? (entry.agent === undefined ? undefined : providerLabel(entry.agent.provider)),
                 cooling: entry.agent === undefined ? undefined : cacheCooling(entry.agent, now),

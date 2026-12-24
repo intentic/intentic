@@ -21,3 +21,15 @@ export const devLineOf = (extension: ExtensionSummary): string | undefined => {
     const count = current.uncommitted ?? 0;
     return count === 0 ? running : `${running} · ${t(`sandbox.extensionRow.devUncommitted`, { count }, count)}`;
 };
+
+/** Where an extension's code comes from, in words. */
+export const sourceWordsOf = (source: ExtensionSummary[`source`]): string => {
+    switch (source) {
+        case `builtin`:
+            return t(`sandbox.extensionRow.sourceBuiltin`);
+        case `workspace`:
+            return t(`sandbox.extensionRow.sourceWorkspace`);
+        default:
+            return t(`sandbox.extensionRow.sourceInstalled`);
+    }
+};

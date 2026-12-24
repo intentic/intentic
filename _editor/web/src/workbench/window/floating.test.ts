@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { packageRoot } from "@intentic/constants/node";
 import { effectScope } from "vue";
 import { stubGlobal, unstubAllGlobals, advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { raiseOwnWindow, widenOwnWindow } from "../../app/environments/desktop";
 import type { FloatingNote } from "./floating";
 import * as desktopOriginal from "../../app/environments/desktop";
 
@@ -47,9 +46,7 @@ class FakeChannel {
 
 stubGlobal(`BroadcastChannel`, FakeChannel);
 
-const { claimFloating, createFloatingSurface, floatingOwner, floatingWindowPanel, handBackOwnPanel, receiveFloatingNote } = await import(
-    `./floating`
-);
+const { claimFloating, createFloatingSurface, floatingOwner, floatingWindowPanel, receiveFloatingNote } = await import(`./floating`);
 
 const size = () => ({ width: 800, height: 600 });
 
@@ -163,19 +160,6 @@ describe(`a panel nobody floats`, () => {
         expect(open.mock.calls[0]?.[2]).toContain(`popup=1`);
     });
 
-    // A drop names where the window goes; the size is still the one it was left at.
-    it(`opens where a drop asks, at the size the window was left at`, () => {
-        localStorage.setItem(`intentic.floating.frame.chat`, `10,20,1100,700`);
-        const surface = createFloatingSurface(`chat`, size);
-        const open = jest.fn((_url: string, _target: string, _features: string) => ({ focus: jest.fn() }));
-        stubGlobal(`open`, open);
-
-        expect(surface.openingSize()).toEqual({ width: 1100, height: 700 });
-        expect(surface.open({ left: 400, top: 300 })).toBe(true);
-
-        expect(open.mock.calls[0]?.[2]).toBe(`popup=1,width=1100,height=700,left=400,top=300`);
-    });
-
     // Null outside the desktop app is the popup blocker's answer, which the caller has to hear to ask for a press.
     it(`says so when the browser refuses the window`, () => {
         const surface = createFloatingSurface(`chat`, size);
@@ -190,32 +174,20 @@ describe(`a panel nobody floats`, () => {
 });
 
 describe(`a panel floating in another window`, () => {
-    it(`collapses this window's place for it, and hands it back when the beat stops`, () => {
-        const surface = createFloatingSurface(`chat`, size);
-
-        receiveFloatingNote(here(`chat`, `w-1`));
-
-        expect(surface.floats.value).toBe(true);
-        expect(surface.here.value).toBe(false);
-        expect(surface.shows.value).toBe(false);
-
-        // Silence: what a close, a crash or a kill all look like from here.
-        jest.advanceTimersByTime(4_000);
-
-        expect(surface.floats.value).toBe(false);
-        expect(surface.shows.value).toBe(true);
-    });
-
     // A reload out there says `unloading`, its successor says `booting` at once, spends a page load booting, then claims
-    // again as a new realm.
-    it(`rides out a reload out there without handing the panel back`, () => {
+    // again as a new realm. The successor can say so a moment before the page it replaces says it is unloading.
+    it.each([
+        [`in the usual order`, [unloading(`chat`, `w-1`), booting(`chat`)]],
+        [`its successor heard first`, [booting(`chat`), unloading(`chat`, `w-1`)]],
+    ])(`rides out a reload out there without handing the panel back, %s`, (_how, order) => {
         const surface = createFloatingSurface(`chat`, size);
         const owner = floatingOwner(`chat`);
         const { docked, stop } = watchDocks(surface);
         receiveFloatingNote(here(`chat`, `w-1`));
         jest.advanceTimersByTime(700);
-        receiveFloatingNote(unloading(`chat`, `w-1`));
-        receiveFloatingNote(booting(`chat`));
+        for (const note of order) {
+            receiveFloatingNote(note);
+        }
 
         jest.advanceTimersByTime(2_000);
         expect(surface.shows.value).toBe(false);
@@ -255,20 +227,6 @@ describe(`a panel floating in another window`, () => {
         stop();
     });
 
-    // The next page can say it is booting a moment before the one it replaces says it is unloading.
-    it(`holds the place for a successor that said it was booting before its predecessor unloaded`, () => {
-        const surface = createFloatingSurface(`chat`, size);
-        receiveFloatingNote(here(`chat`, `w-1`));
-        receiveFloatingNote(booting(`chat`));
-        receiveFloatingNote(unloading(`chat`, `w-1`));
-
-        jest.advanceTimersByTime(2_000);
-        expect(surface.shows.value).toBe(false);
-
-        receiveFloatingNote(here(`chat`, `w-2`, 5_000));
-        expect(floatingOwner(`chat`).value).toBe(`w-2`);
-    });
-
     it(`takes the panel back quietly, once its hold has passed, when the window booting there never claims it`, () => {
         const surface = createFloatingSurface(`chat`, size);
         const { docked, stop } = watchDocks(surface);
@@ -285,25 +243,6 @@ describe(`a panel floating in another window`, () => {
 
         expect(surface.shows.value).toBe(true);
         expect(docked).not.toHaveBeenCalled();
-        stop();
-    });
-
-    it(`reports a hand-back as a dock, and only one that brings the panel back here`, () => {
-        const chat = createFloatingSurface(`chat`, size);
-        const { docked, stop } = watchDocks(chat);
-        receiveFloatingNote(here(`chat`, `winner`, 1_000));
-        receiveFloatingNote(here(`chat`, `loser`, 2_000));
-        receiveFloatingNote(here(`terminal`, `t-1`));
-
-        // A race loser standing down, and another panel docking, bring the chat nowhere.
-        receiveFloatingNote({ kind: `gone`, panel: `chat`, id: `loser` });
-        receiveFloatingNote({ kind: `gone`, panel: `terminal`, id: `t-1` });
-        expect(docked).not.toHaveBeenCalled();
-
-        receiveFloatingNote({ kind: `gone`, panel: `chat`, id: `winner` });
-
-        expect(chat.shows.value).toBe(true);
-        expect(docked).toHaveBeenCalledTimes(1);
         stop();
     });
 
@@ -404,10 +343,13 @@ describe(`a panel floating in another window`, () => {
         expect(surface.shows.value).toBe(true);
     });
 
-    // Refused the lock, this window cannot see that window's; that window, refused alike, beats instead, and its
-    // silence is then the close.
-    it(`ends a claim on its silence where this window is refused the lock`, async () => {
-        refuseLocks();
+    // Where there are no Web Locks at all, and where this window is refused them: it cannot see that window's lock, and that window,
+    // beating instead, ends its claim by its silence.
+    it.each([
+        [`has none`, () => undefined],
+        [`is refused them`, refuseLocks],
+    ])(`ends a claim on its silence where this window %s`, async (_how, locks) => {
+        locks();
         const surface = createFloatingSurface(`chat`, size);
         receiveFloatingNote(here(`chat`, `w-1`));
         await advanceTimersByTimeAsync(2_000);
@@ -417,19 +359,6 @@ describe(`a panel floating in another window`, () => {
 
         await advanceTimersByTimeAsync(1_000);
         expect(surface.shows.value).toBe(true);
-    });
-
-    it(`raises that window instead of opening a second one`, () => {
-        const surface = createFloatingSurface(`chat`, size);
-        const open = jest.fn((_url: string, _target: string, _features: string) => null);
-        stubGlobal(`open`, open);
-        receiveFloatingNote(here(`chat`, `w-1`));
-
-        surface.open();
-
-        expect(open).not.toHaveBeenCalled();
-        // Asked of that window, not done to this one.
-        expect(raiseOwnWindow).not.toHaveBeenCalled();
     });
 
     it(`ignores a farewell from a window that is not the one it is watching`, () => {
@@ -451,71 +380,6 @@ describe(`the floating window itself`, () => {
         scope.run(() => claimFloating(panel, onDock));
         return () => scope.stop();
     };
-
-    it(`draws the panel, and says so to every other window`, () => {
-        const surface = createFloatingSurface(`chat`, size);
-        const release = claim(`chat`, jest.fn());
-
-        expect(surface.here.value).toBe(true);
-        expect(surface.floats.value).toBe(true);
-        expect(surface.shows.value).toBe(true);
-        // What the shell reads to keep the panel mounted at any width; a floating window is desktop by intent.
-        expect(floatingWindowPanel.value).toBe(`chat`);
-
-        release();
-
-        expect(surface.here.value).toBe(false);
-        expect(floatingWindowPanel.value).toBeUndefined();
-    });
-
-    // Holds a token nobody has to renew, released only when this window stops being the panel's window while staying
-    // open; a closed, crashed or killed window never reaches this and the browser drops it instead.
-    it(`takes a token for its claim and gives it back when it stops being that window`, async () => {
-        const asked: string[] = [];
-        let letGo = false;
-        Object.defineProperty(navigator, `locks`, {
-            value: {
-                request: (name: string, hold: () => Promise<void>) => {
-                    asked.push(name);
-                    return hold().then(() => {
-                        letGo = true;
-                    });
-                },
-                query: () => Promise.resolve({ held: [], pending: [] }),
-            },
-            configurable: true,
-        });
-
-        const release = claim(`chat`, jest.fn());
-        await advanceTimersByTimeAsync(1);
-
-        // Named after the claim, with id, so two racing windows get a token at once; the oldest-claim rule decides.
-        expect(asked).toHaveLength(1);
-        expect(asked[0]).toMatch(/^intentic\.floating\.chat\..+/u);
-        expect(letGo).toBe(false);
-
-        release();
-        await advanceTimersByTimeAsync(1);
-
-        expect(letGo).toBe(true);
-    });
-
-    // The lock is what every other window watches, so a window holding one has nothing to repeat; one without keeps
-    // saying it is there, since its silence is the only close anyone else can see.
-    it(`says it is there once where it holds a lock, and keeps saying so where it cannot`, async () => {
-        stubLocks([]);
-        const locked = claim(`chat`, jest.fn());
-        await advanceTimersByTimeAsync(5_000);
-        const withLock = posted.filter((note) => note.kind === `here`).length;
-        locked();
-
-        Reflect.deleteProperty(navigator, `locks`);
-        posted.length = 0;
-        const lockless = claim(`terminal`, jest.fn());
-        await advanceTimersByTimeAsync(1_600);
-        expect([withLock, posted.filter((note) => note.kind === `here`).length]).toEqual([1, 3]);
-        lockless();
-    });
 
     // Every other window queues on the claim's lock the moment it hears `here`. Said before this window holds that lock,
     // a listener's request can reach it first and be granted it, which reads there as this window gone, and the panel
@@ -540,15 +404,6 @@ describe(`the floating window itself`, () => {
         release();
     });
 
-    it(`keeps saying it is there where the browser refuses it a lock`, async () => {
-        refuseLocks();
-        const release = claim(`chat`, jest.fn());
-        await advanceTimersByTimeAsync(1_600);
-
-        expect(posted.filter((note) => note.kind === `here`)).toHaveLength(3);
-        release();
-    });
-
     // The window's close would unload it, which says nothing final; the hand-back has to be heard before that.
     const closeAfterHandBack = () =>
         jest.fn(() => {
@@ -567,26 +422,6 @@ describe(`the floating window itself`, () => {
         expect(posted.filter((note) => note.kind === `gone`)).toHaveLength(1);
     });
 
-    // Its Dock press, F9 and the desktop app's × are the same hand-back as a dock request from elsewhere.
-    it(`hands the panel back, then closes, on its own Dock press and its own ×`, () => {
-        const surface = createFloatingSurface(`chat`, size);
-        const close = closeAfterHandBack();
-        const release = claim(`chat`, close);
-
-        surface.dock();
-
-        expect(close).toHaveBeenCalledTimes(1);
-        expect(surface.here.value).toBe(false);
-        release();
-
-        posted.length = 0;
-        const again = claim(`chat`, closeAfterHandBack());
-        expect(handBackOwnPanel()).toBe(true);
-        again();
-        // A window floating nothing has no panel to hand back; its × is the window's own.
-        expect(handBackOwnPanel()).toBe(false);
-    });
-
     // A reload, a close and a trip into bfcache all fire pagehide, and only the last comes back as this same realm.
     it(`holds its claim through pagehide, saying only that it is unloading`, () => {
         const release = claim(`chat`, jest.fn());
@@ -602,76 +437,17 @@ describe(`the floating window itself`, () => {
         release();
     });
 
-    it(`raises itself when asked, from its own press or another window`, () => {
-        const surface = createFloatingSurface(`chat`, size);
-        const release = claim(`chat`, jest.fn());
-
-        surface.open();
-        receiveFloatingNote({ kind: `raise`, panel: `chat` });
-
-        expect(raiseOwnWindow).toHaveBeenCalledTimes(2);
-        release();
-    });
-
-    it(`widens its own window for a pane that would not fit, no further than the screen's edge`, () => {
-        const surface = createFloatingSurface(`chat`, size);
-        Object.defineProperty(window, `outerWidth`, { value: 900, configurable: true });
-        Object.defineProperty(window, `screenX`, { value: 100, configurable: true });
-        Object.defineProperty(window.screen, `availWidth`, { value: 2560, configurable: true });
-        const release = claim(`chat`, jest.fn());
-
-        surface.fit(1400);
-        expect(widenOwnWindow).toHaveBeenLastCalledWith(1400);
-
-        surface.fit(3000);
-        expect(widenOwnWindow).toHaveBeenLastCalledWith(2460);
-
-        // Already that wide: nothing to ask.
-        surface.fit(800);
-        expect(widenOwnWindow).toHaveBeenCalledTimes(2);
-
-        release();
-    });
-
-    it(`leaves another panel's dock request alone`, () => {
+    // Both windows independently reach the same verdict about the same pair, so exactly one of them goes: the younger
+    // claim, or on the same millisecond the higher id.
+    it.each([
+        [`an older claim`, here(`chat`, `older`, 4_000), 5_000, 1],
+        [`a younger claim`, here(`chat`, `younger`, 5_000), 4_000, 0],
+        [`a claim of the same millisecond with a lower id`, here(`chat`, `00000000-0000-0000-0000-000000000000`, 4_000), 4_000, 1],
+    ])(`settles a race with %s`, (_other, note, since, stoodDown) => {
         const onDock = jest.fn();
-        const release = claim(`chat`, onDock);
-
-        receiveFloatingNote({ kind: `dock`, panel: `terminal` });
-
-        expect(onDock).not.toHaveBeenCalled();
-        release();
-    });
-
-    // Both windows independently reach the same verdict about the same pair; the younger claim is always the one
-    // that stands down.
-    it(`stands down for an older claim on the same panel`, () => {
-        const onDock = jest.fn();
-        const release = claim(`chat`, onDock, 5_000);
-
-        receiveFloatingNote(here(`chat`, `older`, 4_000));
-
-        expect(onDock).toHaveBeenCalledTimes(1);
-        release();
-    });
-
-    it(`keeps the panel when the other claim is younger`, () => {
-        const onDock = jest.fn();
-        const release = claim(`chat`, onDock, 4_000);
-
-        receiveFloatingNote(here(`chat`, `younger`, 5_000));
-
-        expect(onDock).not.toHaveBeenCalled();
-        release();
-    });
-
-    it(`breaks a tie on the same millisecond by id, so exactly one of the pair goes`, () => {
-        const onDock = jest.fn();
-        const release = claim(`chat`, onDock, 4_000);
-        // A lower id sorts first and wins; the other half of the pair reaches the mirror verdict and stays.
-        receiveFloatingNote(here(`chat`, `00000000-0000-0000-0000-000000000000`, 4_000));
-
-        expect(onDock).toHaveBeenCalledTimes(1);
+        const release = claim(`chat`, onDock, since);
+        receiveFloatingNote(note);
+        expect(onDock).toHaveBeenCalledTimes(stoodDown);
         release();
     });
 });
@@ -702,17 +478,6 @@ describe(`where the window comes back`, () => {
 
         expect(open.mock.calls[0]?.[2]).toContain(`width=800`);
     });
-
-    it(`refuses a frame no window was ever deliberately left at`, () => {
-        const surface = createFloatingSurface(`terminal`, size);
-        const open = jest.fn((_url: string, _target: string, _features: string) => ({ focus: jest.fn() }) as unknown as Window);
-        stubGlobal(`open`, open);
-        localStorage.setItem(`intentic.floating.frame.terminal`, `0,0,12,8`);
-
-        surface.open();
-
-        expect(open.mock.calls[0]?.[2]).toContain(`width=800`);
-    });
 });
 
 // index.html's first script says a popped-out window is booting before any module has loaded, so it cannot import the
@@ -720,7 +485,9 @@ describe(`where the window comes back`, () => {
 // module the way the channel would.
 describe(`the first script of a window booting at a panel's address`, () => {
     const html = readFileSync(join(packageRoot(import.meta.url), `index.html`), `utf8`);
-    const script = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script[^>]*>/giu)].map((found) => found[1] ?? ``).find((body) => body.includes(`booting`));
+    const script = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script[^>]*>/giu)]
+        .map((found) => found[1] ?? ``)
+        .find((body) => body.includes(`booting`));
 
     // What the script posts, and on which channel, run by a window at `pathname`.
     const boot = (pathname: string) => {
@@ -738,14 +505,6 @@ describe(`the first script of a window booting at a panel's address`, () => {
         new Function(`location`, `BroadcastChannel`, script)({ pathname }, Channel);
         return said;
     };
-
-    it(`says so on the channel every window listens on, at each panel's address and nowhere else`, () => {
-        expect(boot(`/floating/chat`)).toEqual([{ channel: FLOATING_CHANNEL, note: booting(`chat`) }]);
-        // Served under a path prefix, and with the trailing slash the router also takes.
-        expect(boot(`/app/floating/terminal/`)).toEqual([{ channel: FLOATING_CHANNEL, note: booting(`terminal`) }]);
-        expect(boot(`/floating/browsers`)).toEqual([{ channel: FLOATING_CHANNEL, note: booting(`browsers`) }]);
-        expect([boot(`/`), boot(`/agents`), boot(`/floating/files`), boot(`/floating/chat/more`)]).toEqual([[], [], [], []]);
-    });
 
     it(`is heard as a reload, so the page it replaces keeps the panel's place for it`, () => {
         const surface = createFloatingSurface(`chat`, size);

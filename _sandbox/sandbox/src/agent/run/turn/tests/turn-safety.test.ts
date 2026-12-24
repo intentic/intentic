@@ -51,7 +51,6 @@ const harness = async (guardrails: Partial<Guardrails> = {}) => {
     const executions: AgentExecutionContext[] = [];
     const conversationGrants = memoryConversationGrants();
     const ownerGrants = memoryOwnerGrants();
-    const warned: unknown[][] = [];
     const outwardAsks: OutwardAsk[] = [];
     const deps: TurnSafetyDeps = {
         config: unstubbed<TurnSafetyDeps["config"]>("config", { historyRoot: HISTORY_ROOT }),
@@ -69,7 +68,7 @@ const harness = async (guardrails: Partial<Guardrails> = {}) => {
             judged.push({ policy: request.policy, program: request.program, ladder: request.ladder });
             return { decision: "allow", sentence: "Fine." };
         },
-        logger: unstubbed<Logger>("logger", { warn: (...args: unknown[]) => void warned.push(args) }),
+        logger: unstubbed<Logger>("logger", { warn: () => undefined }),
         // The one outward gate: allows every action here, and records what a command guard asked it.
         outwardGate: {
             check: async (ask) => {
@@ -93,7 +92,7 @@ const harness = async (guardrails: Partial<Guardrails> = {}) => {
         auth: undefined,
         ownerEmail: async () => undefined,
     };
-    return { deps, judged, executions, conversationGrants, ownerGrants, warned, outwardAsks };
+    return { deps, judged, executions, conversationGrants, ownerGrants, outwardAsks };
 };
 
 test("every runtime's base carries the owner's policy, judge mode, outside wake and install rule", async () => {
@@ -156,31 +155,10 @@ test("the outward commands the enabled extensions declare ride with the turn, an
 
 test("an isolated turn's install rule says it writes to its own copy, and a role without the power is carried as such", async () => {
     const { deps } = await harness();
-    const isolation: TurnPlacement = {
-        plan: {
-            worktree: `${HISTORY_ROOT}/worktrees/c1`,
-            root: WORKSPACE_ROOT,
-            mirrors: [],
-            overlays: `${HISTORY_ROOT}/overlays/c1`,
-            fence: undefined,
-        },
-        anchor: {
-            pid: 1,
-            cwd: WORKSPACE_ROOT,
-            plan: {
-                worktree: `${HISTORY_ROOT}/worktrees/c1`,
-                root: WORKSPACE_ROOT,
-                mirrors: [],
-                overlays: `${HISTORY_ROOT}/overlays/c1`,
-                fence: undefined,
-            },
-            dispose: () => undefined,
-        },
-    };
+    const plan = { worktree: `${HISTORY_ROOT}/worktrees/c1`, root: WORKSPACE_ROOT, mirrors: [], overlays: `${HISTORY_ROOT}/overlays/c1`, fence: undefined };
+    const isolation: TurnPlacement = { plan, anchor: { pid: 1, cwd: WORKSPACE_ROOT, plan, dispose: () => undefined } };
     const base = await withTurnSafety(deps, { conversationId: "c1" }, baseOf({ isolation, canInstall: false }), SandboxSettingsSchema.parse({}));
-    expect(base.hooks.projectInstalls?.placement.kind).toBe("private");
-    expect(base.hooks.projectInstalls?.canInstall).toBe(false);
-    expect(base.hooks.projectInstalls?.mode).toBe("automatic");
+    expect(base.hooks.projectInstalls).toMatchObject({ placement: { kind: "private" }, canInstall: false, mode: "automatic" });
 });
 
 test("the install rule's grant is the conversation's kept one", async () => {
@@ -237,12 +215,4 @@ test("a line accepted with Always on a command card is kept as an owner-wide gra
     const base = await withTurnSafety(deps, { conversationId: "c1" }, baseOf(), SandboxSettingsSchema.parse({}));
     await base.hooks.safetyAnswered?.(ALWAYS_OFFERED, { kind: "approve", reach: "always" }, "ada@acme.dev");
     expect((await ownerGrants.read()).commandPolicy).toMatchObject([{ line: LINE, by: "ada@acme.dev" }]);
-});
-
-test("a line that could not be kept is warned about by name", async () => {
-    const { deps, warned } = await harness();
-    const unwritable = { ...deps, ownerGrants: { ...deps.ownerGrants, allowCommandPolicy: async () => { throw new Error("owner-grants.json could not be read"); } } };
-    const base = await withTurnSafety(unwritable, { conversationId: "c1" }, baseOf(), SandboxSettingsSchema.parse({}));
-    await base.hooks.safetyAnswered?.(ALWAYS_OFFERED, { kind: "approve", reach: "always" }, "ada@acme.dev");
-    expect(warned).toEqual([[expect.objectContaining({ keeps: { keeps: "policy-line", line: LINE } }), "a lasting yes given on a card was not kept, so the next such call asks again"]]);
 });

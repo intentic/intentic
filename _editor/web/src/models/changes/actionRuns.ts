@@ -11,7 +11,7 @@ import { supportsRouteAt } from "../../client/sandbox/useDaemonRoutes";
 import { useTier } from "../../client/sandbox/useTier";
 import { dismissOperation, operationAt, operationRunning, operationsUnder, runOperation } from "../../workbench/operations/operations";
 import type { AgentFix } from "../fixes/agentFix";
-import { refusalSummary } from "../workspace/push/refusalSummary";
+import { PushRefused } from "../workspace/push/refusalSummary";
 
 // THE GIT ACTIONS' RUNS, AND THE FAILURES THEY LEAVE. Every git verb of the Changes and Save panels (fetch, pull, push,
 // discard, stage, commit…) runs as a batch of per-repository tasks under one busy span, each failing on its own. Each task
@@ -41,13 +41,6 @@ export interface ActionFailure {
 // As the ledger keeps one: the notice every run's failure carries, which is all a record of it holds.
 interface ActionFailed extends ActionFailure {
     readonly notice: NoticeModel;
-}
-
-/** Thrown when a push settles as refused, so the batch files its run alongside the failure message. */
-export class PushRefused extends Error {
-    constructor(readonly run: PushRun) {
-        super(refusalSummary(run));
-    }
 }
 
 /** The commit box spans every repo, so its failures cannot belong to any one of them. */

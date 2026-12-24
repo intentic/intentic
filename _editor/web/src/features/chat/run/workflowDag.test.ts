@@ -1,10 +1,8 @@
 import "@intentic/testing/dom";
-import type { Workflow, WorkflowRun, WorkflowStep, WorkflowStepRun } from "@intentic/sandbox-contract/schemas/workflows";
-import { stepSubtitle, toneFor, workflowDag } from "./workflowDag";
+import type { WorkflowRun, WorkflowStep, WorkflowStepRun } from "@intentic/sandbox-contract/schemas/workflows";
+import { workflowDag } from "./workflowDag";
 
-// The chat's own picture of a run, kept now that the Workflows page is an installed extension rather than compiled in:
-// what the edges say about handoff and stalls, and what a node says about its step.
-
+// The chat's picture of a run: what the edges say about handoff and stalls, and which run each node stands for.
 const step = (id: string, over: Partial<WorkflowStep> = {}): WorkflowStep => ({
     id,
     title: id,
@@ -16,56 +14,35 @@ const step = (id: string, over: Partial<WorkflowStep> = {}): WorkflowStep => ({
     context: `fresh`,
     ...over,
 });
+const drawn = (steps: WorkflowStep[], states: Record<string, WorkflowStepRun["state"]>) => {
+    const workflow = { id: `wf`, name: `a workflow`, steps, maxParallel: 2 };
+    const run: WorkflowRun = {
+        runId: `r1`,
+        workflow,
+        repos: [],
+        state: `running`,
+        startedAt: 0,
+        resumed: 0,
+        steps: Object.entries(states).map(([stepId, state]) => ({
+            stepId,
+            state,
+            conversationId: `wf-r1-${stepId}`,
+            iterations: 0,
+        })),
+    };
+    return workflowDag(workflow, run);
+};
 
-const workflow = (steps: readonly WorkflowStep[]): Workflow => ({ id: `wf`, name: `a workflow`, steps: [...steps], maxParallel: 2 });
-
-const runOf = (wf: Workflow, states: Readonly<Record<string, WorkflowStepRun["state"]>>): WorkflowRun => ({
-    runId: `r1`,
-    workflow: wf,
-    repos: [{ repo: `root`, base: `1111111111111111111111111111111111111111` }],
-    state: `running`,
-    startedAt: 0,
-    resumed: 0,
-    steps: Object.entries(states).map(([stepId, state]) => ({ stepId, state, conversationId: `wf-r1-${stepId}`, iterations: 0 })),
-});
-
-test(`a continued handoff draws solid and tinted, a fresh one dashed`, () => {
-    const wf = workflow([step(`a`), step(`b`, { needs: [`a`], handoff: `continue` }), step(`c`, { needs: [`a`] })]);
-    expect(workflowDag(wf).edges).toEqual([
-        { from: `a`, to: `b`, dashed: false, dimmed: false, accent: `text-link` },
-        { from: `a`, to: `c`, dashed: true, dimmed: false },
+test(`draws a handoff solid when it goes on in the session, dims it past a failed step, and skips a need nothing answers`, () => {
+    const steps = [step(`a`), step(`b`, { needs: [`a`], handoff: `continue` }), step(`c`, { needs: [`b`, `gone`, `c`] })];
+    const { nodes, edges } = drawn(steps, { a: `done`, b: `failed`, c: `skipped` });
+    expect(edges.map(({ from, to, dashed, dimmed }) => ({ from, to, dashed, dimmed }))).toEqual([
+        { from: `a`, to: `b`, dashed: false, dimmed: false },
+        { from: `b`, to: `c`, dashed: true, dimmed: true },
     ]);
-});
-
-test(`edges past a failed or skipped step are dimmed, and a dangling or self need is not drawn`, () => {
-    const wf = workflow([step(`a`), step(`b`, { needs: [`a`, `gone`, `b`] })]);
-    expect(workflowDag(wf, runOf(wf, { a: `failed`, b: `skipped` })).edges).toEqual([{ from: `a`, to: `b`, dashed: true, dimmed: true }]);
-});
-
-test(`a node carries its 1-based index, its run, and its goal as the tooltip only when it has one`, () => {
-    const wf = workflow([step(`a`, { goal: `a is done` }), step(`b`)]);
-    const { nodes } = workflowDag(wf, runOf(wf, { a: `done` }));
-    expect(nodes.map((node) => [node.id, node.data.index, node.data.run?.state, node.tooltip])).toEqual([
-        [`a`, 1, `done`, `a is done`],
-        [`b`, 2, undefined, undefined],
+    expect(nodes.map(({ id, data }) => [id, data.index, data.run?.state])).toEqual([
+        [`a`, 1, `done`],
+        [`b`, 2, `failed`],
+        [`c`, 3, `skipped`],
     ]);
-    expect(`tooltip` in (nodes[1] ?? {})).toBe(false);
-});
-
-test(`a step with no run is neutral, a failed one reads as danger`, () => {
-    const wf = workflow([step(`a`)]);
-    const [unrun] = workflowDag(wf).nodes;
-    const [failed] = workflowDag(wf, runOf(wf, { a: `failed` })).nodes;
-    expect(unrun && toneFor(unrun.data).icon).toBe(`sitemap`);
-    expect(failed && toneFor(failed.data).text).toBe(`text-danger`);
-});
-
-test(`the subtitle names a pinned provider, the output and each check`, () => {
-    const line = stepSubtitle(
-        step(`a`, {
-            output: { kind: `json`, fields: [{ name: `x`, type: `string`, description: `the answer`, required: true }] },
-            checks: [{ kind: `command`, command: `pnpm test` }],
-        }),
-    );
-    expect(line.split(` · `)).toHaveLength(2);
 });

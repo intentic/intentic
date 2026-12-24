@@ -7,7 +7,6 @@ import { useTier } from "../client/sandbox/useTier";
 import TileMark from "../components/TileMark.vue";
 import GettingStartedRing from "../features/gettingStarted/GettingStartedRing.vue";
 import TourMark from "../features/tour/TourMark.vue";
-import type { MarkStep } from "../features/tour/tourMarks";
 import { askForAttention } from "../models/fleet/board/attentionOutside";
 import PresenceAvatars from "../workbench/presence/PresenceAvatars.vue";
 import { presenceOthers } from "../workbench/presence/usePresence";
@@ -21,7 +20,7 @@ import PhoneRailMore from "./rail/phone/PhoneRailMore.vue";
 import PhoneSandboxTile from "./rail/phone/PhoneSandboxTile.vue";
 import ListeningTile from "./rail/tools/ListeningTile.vue";
 import { phoneRailFrame } from "./rail/railFrame";
-import { useRailSplit } from "./rail/railSplit";
+import { railMarks, useRailSplit } from "./rail/railSplit";
 import { tileLabel, useSectionTiles } from "./rail/sectionTiles";
 
 // THE PHONE'S RAIL, down the left of its board the way a chat app keeps its servers beside its channels, and drawn only
@@ -54,14 +53,6 @@ const isNavActive = (to: string): boolean => tileShows(route, to);
 const { tiles } = useSectionTiles();
 const { onRailTiles } = useRailSplit(tiles, isNavActive);
 const sectionBands = computed(() => railBands(onRailTiles.value, (tile) => tile.id));
-
-// Which getting-started marks a tile carries, as on the desktop rail: the page each step is done on. The Sandbox hub's
-// (models) rides the More tile, behind which its page now is (PhoneRailMore.vue).
-const RAIL_MARKS = new Map<string, readonly MarkStep[]>([
-    [`workspace`, [`work`]],
-    [`agents`, [`agent`, `board`, `land`]],
-]);
-const railMarks = (id: string): readonly MarkStep[] => RAIL_MARKS.get(id) ?? [];
 
 // The rail's measures at a finger's size, whatever the desktop rail is set to (railFrame.ts).
 const frame = phoneRailFrame();

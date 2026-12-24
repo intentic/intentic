@@ -4,7 +4,14 @@ import { Hono } from "hono";
 import { pino } from "pino";
 import { decryptSecret } from "../../../crypto.js";
 import { hostedWakeConfig } from "../wake/hosted-wake.testing.js";
-import { holdSleepWatches, recordSleepHeard, SLEEP_WATCH_SETTLE_MS, SLEEP_WATCHES_PER_ACCOUNT, sleepWatchRoutes, takeSleepHeard } from "./sleep-watch.js";
+import {
+    holdSleepWatches,
+    recordSleepHeard,
+    SLEEP_WATCH_SETTLE_MS,
+    SLEEP_WATCHES_PER_ACCOUNT,
+    sleepWatchRoutes,
+    takeSleepHeard,
+} from "./sleep-watch.js";
 import { type FakeSandbox, fakeSleepWatchDb } from "./sleep-watch.testing.js";
 
 // What the platform holds while a hosted sandbox sleeps: a bot's token, encrypted, only for a hosted sandbox, at most
@@ -104,16 +111,13 @@ describe("the daemon's routes", () => {
         });
         app.route("/", sleepWatchRoutes({ prisma: db.prisma, config }));
         const post = (path: string, id: string, body: object) =>
-            app.request(path, { method: "POST", headers: { "content-type": "application/json", [CONNECT_TOKEN_HEADER]: `connect-${id}` }, body: JSON.stringify(body) });
+            app.request(path, {
+                method: "POST",
+                headers: { "content-type": "application/json", [CONNECT_TOKEN_HEADER]: `connect-${id}` },
+                body: JSON.stringify(body),
+            });
         return { db, post };
     };
-
-    test("a hosted sandbox hands its bots over and is told how many are held", async () => {
-        const { db, post } = routes([sandbox("s1")]);
-        const res = await post("/sandbox/sleep-watch", "s1", { watches: [bot("discord-team")] });
-        expect(await res.json()).toEqual({ ok: true, held: 1 });
-        expect(db.watches).toHaveLength(1);
-    });
 
     test("a sandbox on somebody's own computer, or one removed, hands nothing over", async () => {
         const removed = { ...sandbox("gone"), removedAt: NOW };
@@ -130,17 +134,19 @@ describe("the daemon's routes", () => {
         expect(db.watches).toEqual([]);
     });
 
-    test("asking what was heard answers it once and lets the holds go", async () => {
+    test("a hosted sandbox hands its bots over, and asking what they heard answers it and lets the holds go", async () => {
         const { db, post } = routes([sandbox("s1")]);
-        await post("/sandbox/sleep-watch", "s1", { watches: [bot("discord-team")] });
+        const handed = await post("/sandbox/sleep-watch", "s1", { watches: [bot("discord-team")] });
+        expect(await handed.json()).toEqual({ ok: true, held: 1 });
         const [row] = db.watches;
         if (row === undefined) {
             throw new Error("nothing held");
         }
         await recordSleepHeard(db.prisma, row, { channelId: "100", messageId: "1", guildId: "9" }, NOW);
         const first = await (await post("/sandbox/sleep-watch/heard", "s1", { connections: ["discord-team"] })).json();
-        expect(first).toEqual({ heard: [{ service: "discord", connection: "discord-team", channelId: "100", messageId: "1", guildId: "9", at: NOW.getTime() }] });
+        expect(first).toEqual({
+            heard: [{ service: "discord", connection: "discord-team", channelId: "100", messageId: "1", guildId: "9", at: NOW.getTime() }],
+        });
         expect(db.watches).toEqual([]);
-        expect(await (await post("/sandbox/sleep-watch/heard", "s1", { connections: ["discord-team"] })).json()).toEqual({ heard: [] });
     });
 });

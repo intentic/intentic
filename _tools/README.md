@@ -2,7 +2,7 @@
 
 Shared config, test tools, checks and maintainer scripts for people changing the code.
 
-Any part may depend on `_tools/`. A package here that depends on another part loses that standing for `_shared/` ([checks/shared-boundary.mjs](checks/shared-boundary.mjs)).
+Any part may depend on `_tools/`. A package here that depends on another part loses that standing for `_shared/`.
 
 | Package | What it is |
 | --- | --- |

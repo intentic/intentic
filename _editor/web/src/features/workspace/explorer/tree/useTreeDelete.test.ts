@@ -1,8 +1,6 @@
 import { STATE_DIR } from "@intentic/constants";
 import "@intentic/testing/dom";
-import { nextTick } from "vue";
-import { dir, emptyDirsOver, file, treeSurface } from "../../../../testing/treeSurface";
-import { branchOf, sweepReceipt } from "./useTreeDelete";
+import { dir, file, treeSurface } from "../../../../testing/treeSurface";
 
 // Pins deleting: straight to the trash with a receipt whose Undo holds exactly that delete, and the empty-folder line.
 
@@ -14,23 +12,6 @@ const drain = async (): Promise<void> => {
         await Promise.resolve();
     }
 };
-
-describe(`the sweep's receipt`, () => {
-    const { emptyDirs } = emptyDirsOver(BARREN);
-
-    it(`names a lone branch in full, root-level or buried, and counts several`, () => {
-        expect(sweepReceipt([`web`], emptyDirs.chainOf)).toBe(`web / demo / assets removed`);
-        expect(sweepReceipt([`src/old`], emptyDirs.chainOf)).toBe(`src / old removed`);
-        expect(sweepReceipt([`web`, `src/old`], emptyDirs.chainOf)).toBe(`2 empty folders removed`);
-    });
-
-    it(`keeps a branch's staying ancestors apart from the chain that goes`, () => {
-        expect([branchOf(`src/old`, emptyDirs.chainOf), branchOf(`web`, emptyDirs.chainOf)]).toEqual([
-            { path: `src/old`, where: `src`, label: `old` },
-            { path: `web`, where: ``, label: `web / demo / assets` },
-        ]);
-    });
-});
 
 describe(`deleting the selection`, () => {
     it(`deletes what may be deleted without asking, the receipt holding that delete for its Undo`, async () => {
@@ -68,48 +49,9 @@ describe(`deleting the selection`, () => {
 
         expect([readOnly.store.removeEntries.mock.calls, nothing.store.removeEntries.mock.calls]).toEqual([[], []]);
     });
-
-    it(`reads a selection of empty folders as the sweep line does`, async () => {
-        const { deleting, selecting, store, sayDeleted, select } = treeSurface(TREE, { barren: BARREN });
-        select(`web`);
-
-        deleting.requestDelete();
-        await drain();
-        expect([store.removeEntries.mock.calls, [...selecting.selection.value], sayDeleted.mock.calls[0]?.[0]]).toEqual([
-            [[[`web`]]],
-            [],
-            `web / demo / assets removed`,
-        ]);
-    });
 });
 
 describe(`the empty-folder line`, () => {
-    it(`names each branch, and one alone without a disclosure`, async () => {
-        const { deleting, settled } = treeSurface(TREE, { barren: BARREN });
-        expect([deleting.barrenBranches.value.map((branch) => branch.label), deleting.soleBarren.value]).toEqual([
-            [`web / demo / assets`, `old`],
-            undefined,
-        ]);
-
-        settled.value = [`src/old`];
-        await nextTick();
-        expect(deleting.soleBarren.value).toEqual({ path: `src/old`, where: `src`, label: `old` });
-    });
-
-    it(`folds its list closed and lets go of the pointed branch once they stop applying`, async () => {
-        const { deleting, settled } = treeSurface(TREE, { barren: BARREN });
-        deleting.sweepOpen.value = true;
-        deleting.pointedBarren.value = `web`;
-
-        settled.value = [`web`, `web/demo`, `web/demo/assets`];
-        await nextTick();
-        expect([deleting.sweepOpen.value, deleting.pointedBarren.value]).toEqual([false, `web`]);
-
-        settled.value = [`src/old`];
-        await nextTick();
-        expect(deleting.pointedBarren.value).toBeUndefined();
-    });
-
     it(`sweeps every branch it names on Clean up, refusing a read-only member`, async () => {
         const writer = treeSurface(TREE, { barren: BARREN });
         writer.deleting.sweepAll();

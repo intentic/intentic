@@ -77,7 +77,7 @@ const nextOr = async <T>(pending: Promise<T>, ms: number): Promise<T | typeof TI
     }
 };
 
-export interface PromptWaitTiming {
+interface PromptWaitTiming {
     readonly afterMs?: number;
     readonly everyMs?: number;
 }

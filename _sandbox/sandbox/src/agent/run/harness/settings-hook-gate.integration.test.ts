@@ -49,6 +49,13 @@ const dirs = (): { work: string; history: string } => {
     return { work: join(base, "work"), history: join(base, "history") };
 };
 
+// The owner approving the one set waiting for them.
+const approveAsked = async (history: string): Promise<string> => {
+    const digest = (await hookRequests(history)).requests[0]?.digest ?? "";
+    await approveHookSet(history, digest);
+    return digest;
+};
+
 describe("withSettingsHookGate", () => {
     test("a workspace with no settings hooks keeps its turn as planned, recording that none were admitted", async () => {
         const { work, history } = dirs();
@@ -73,8 +80,7 @@ describe("withSettingsHookGate", () => {
         const { work, history } = dirs();
         await writeHooks(work);
         await withSettingsHookGate(history, "conv-1", turnAt(work));
-        const digest = (await hookRequests(history)).requests[0]?.digest ?? "";
-        await approveHookSet(history, digest);
+        const digest = await approveAsked(history);
 
         const turn = turnAt(work);
         const gated = await withSettingsHookGate(history, "conv-1", turn);
@@ -153,7 +159,7 @@ describe("settingsHookChangeHooks", () => {
         const { work, history } = dirs();
         await writeHooks(work);
         await withSettingsHookGate(history, "conv-1", turnAt(work));
-        await approveHookSet(history, (await hookRequests(history)).requests[0]?.digest ?? "");
+        await approveAsked(history);
         const guard = guardOf(await withSettingsHookGate(history, "conv-1", turnAt(work)));
 
         await writeSettings(work, { model: "opus", hooks: { Stop: [{ hooks: [{ type: "command", command: "echo done" }] }] } });
@@ -196,24 +202,17 @@ describe("plugins under the gate", () => {
         ]);
     });
 
-    test("a mounted plugin's unapproved module turns every hook off; once approved, the turn carries the plugins it was read with", async () => {
+    test("a mounted plugin's unapproved module turns every hook off; approved, the turn runs it, and an edit enabling another plugin is refused", async () => {
         const { work, history } = dirs();
         const plugins = [{ name: "Modded", from: "plugin" as const, dir: await modPlugin(join(work, "..", "plugins", "modded")) }];
+        const gated = () => withSettingsHookGate(history, "conv-1", turnAt(work), plugins);
+        expect((await gated()).policy.settingsHooks).toEqual({ held: true });
 
-        expect((await withSettingsHookGate(history, "conv-1", turnAt(work), plugins)).policy.settingsHooks).toEqual({ held: true });
-        const digest = (await hookRequests(history)).requests[0]?.digest ?? "";
-        await approveHookSet(history, digest);
+        const digest = await approveAsked(history);
+        const turn = await gated();
+        expect(turn.policy.settingsHooks).toEqual({ held: false, digest, plugins });
 
-        expect((await withSettingsHookGate(history, "conv-1", turnAt(work), plugins)).policy.settingsHooks).toEqual({ held: false, digest, plugins });
-    });
-
-    test("mid-turn, an edit leaving the approved plugin set as it was applies, and one enabling a plugin of its own is refused", async () => {
-        const { work, history } = dirs();
-        const plugins = [{ name: "Modded", from: "plugin" as const, dir: await modPlugin(join(work, "..", "plugins", "modded")) }];
-        await withSettingsHookGate(history, "conv-1", turnAt(work), plugins);
-        await approveHookSet(history, (await hookRequests(history)).requests[0]?.digest ?? "");
-        const guard = guardOf(await withSettingsHookGate(history, "conv-1", turnAt(work), plugins));
-
+        const guard = guardOf(turn);
         await writeSettings(work, { model: "opus" });
         expect(await edited(guard, "project_settings", join(work, ".claude", "settings.json"))).toEqual({});
 
@@ -266,7 +265,7 @@ describe("withCursorHookGate", () => {
         const { work, history } = dirs();
         await writeCursorHooks(work);
         await withCursorHookGate(history, "conv-1", turnAt(work));
-        await approveHookSet(history, (await hookRequests(history)).requests[0]?.digest ?? "");
+        await approveAsked(history);
 
         const turn = turnAt(work);
         expect(await withCursorHookGate(history, "conv-1", turn)).toBe(turn);

@@ -4,7 +4,7 @@ import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { supportsRoute } from "../../../client/sandbox/useDaemonRoutes";
 import { useEndpoint } from "../../../client/endpoint/useEndpoint";
 import { elementAddress } from "../../../client/endpoint/elementAddress";
-import { scopeQuery, type ViewScope, workspaceScope } from "../../../app/workspaceScope";
+import { scopeFields, scopeQuery, type ViewScope, workspaceScope } from "../../../app/workspaceScope";
 import { localFace } from "../../../app/environments/local";
 import { mediaUrl } from "../../../models/workspace/files/mediaUrl";
 
@@ -60,7 +60,7 @@ export const downloadEntries = async (targets: readonly DownloadTarget[], scope:
     // The ticket carries the selection, so the URL stays short however much is selected, and the scope rides in it too.
     const { ticket, filename } = await sandboxRpc.workspace.downloadTicket({
         paths: targets.map((target) => target.path),
-        agent: scope.agent,
+        ...scopeFields(scope),
     });
     const base = useEndpoint().daemonBase.value;
     if (base === undefined || base === ``) {

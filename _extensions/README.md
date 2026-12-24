@@ -5,7 +5,7 @@ The first-party extensions that sit on the small core: the panels, connection ca
 ## Rules
 
 - The manifest is what the user approves. The host refuses anything it does not declare.
-- An extension imports only the SDK packages, the contract subpaths in `EXTENSION_WIRE` and `base`. `_tools/checks/extension-deps.mjs` enforces it, and limits which hosts may import an extension.
+- An extension imports only the SDK packages, the contract subpaths in `EXTENSION_WIRE` and `base`; `.oxlintrc.json` refuses the rest.
 - [delivery.json](delivery.json) is the one place saying whether an extension is baked into the image or installed from the registry.
 
 ## Delivery

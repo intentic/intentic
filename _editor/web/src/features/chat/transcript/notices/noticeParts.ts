@@ -4,7 +4,7 @@ import { t } from "@intentic/ui/i18n";
 import type { Audience } from "../../../../app/useAudience";
 import { harnessSubject, noticeFailure, noticeLine, type NoticePlace } from "../../../../models/conversations/transcript/sandboxNotice";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
-import { agentNoticeLookOf, isTurnChecks, noticeIconOf } from "./noticeLook";
+import { AGENT_NOTICE_LOOK, isTurnChecks, noticeIconOf } from "./noticeLook";
 
 /* A NOTICE AS AN EVENT, not a sentence: who or what it is about first, then how it ended in its own colour, then where
    or after how long. The sandbox's sentence buried the subject mid-line ('Subagent "Optimizations slice E: …" finished on
@@ -62,14 +62,13 @@ const arrivalParts = (row: ChatMessage): NoticeParts | undefined => {
 
 // A runtime's own notice (an extension, the loop, the end-of-turn checks): its level's tone, and who said it.
 const runtimeParts = (row: ChatMessage, line: string): NoticeParts | undefined => {
-    const look = agentNoticeLookOf(row);
-    if (look === undefined) {
+    if (row.agentNotice === undefined) {
         return undefined;
     }
-    const level = row.agentNotice?.level;
-    const loud: Tone | undefined = level === `error` ? `danger` : level === `warning` ? `warning` : undefined;
-    // The end-of-turn checks are always worth their own glyph; another runtime's info line is as quiet as any notice.
-    return isTurnChecks(row) ? parts(line, loud ?? `info`, `list-check`) : parts(line, loud ?? `neutral`, look.icon, undefined, row.agentNotice?.source);
+    const { level, source } = row.agentNotice;
+    const { tone, icon } = AGENT_NOTICE_LOOK[level];
+    // The end-of-turn checks are always worth their own glyph.
+    return isTurnChecks(row) ? parts(line, level === `info` ? `info` : tone, `list-check`) : parts(line, tone, icon, undefined, source);
 };
 
 // An answered need, as its card says it ended.
@@ -78,9 +77,8 @@ const needParts = (row: ChatMessage): NoticeParts | undefined => {
     if (need === undefined) {
         return undefined;
     }
-    return need.outcome === `met`
-        ? parts(need.title, `success`, noticeIconOf(row, false), t(`chat.noticeParts.given`))
-        : parts(need.title, `danger`, noticeIconOf(row, false), t(`chat.noticeParts.declined`));
+    const met = need.outcome === `met`;
+    return parts(need.title, met ? `success` : `danger`, noticeIconOf(row), met ? t(`chat.noticeParts.given`) : t(`chat.noticeParts.declined`));
 };
 
 /** The parts a notice row reads in, in the reader's language and words. */
@@ -99,5 +97,5 @@ export const noticePartsOf = (row: ChatMessage, audience: Audience, place: Notic
     if (noticeFailure(row) !== undefined) {
         return parts(line, WORKING.has(code ?? ``) ? `info` : `warning`, `exclamation-triangle`);
     }
-    return parts(line, LAND_TONES.get(code ?? ``) ?? `neutral`, noticeIconOf(row, false));
+    return parts(line, LAND_TONES.get(code ?? ``) ?? `neutral`, noticeIconOf(row));
 };

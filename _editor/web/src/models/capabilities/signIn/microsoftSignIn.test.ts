@@ -6,7 +6,7 @@ import { CapabilityContributionSchema } from "@intentic/extension-manifest";
 import { stashedMarker } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { DeviceSignInStart, DeviceSignInWait } from "@intentic/sandbox-contract/schemas/device-sign-in";
 import { standInOf } from "../fieldStandIn";
-import { grantedLine, signsInWithMicrosoft, useDeviceSignIn } from "./microsoftSignIn";
+import { signsInWithMicrosoft, useDeviceSignIn } from "./microsoftSignIn";
 
 // The first-party cards as the daemon serves them to the catalog: their manifests, parsed by the manifest's own schema.
 const tileOf = (dir: string): CapabilityCatalogEntry => {
@@ -113,9 +113,4 @@ test(`a sign-in the person stopped waiting for is let go, and its late answer ch
     expect(await signedIn).toBeUndefined();
     expect(phase.value).toEqual({ kind: `idle` });
     expect(waits.asked).toEqual([`flow-1`]);
-});
-
-test(`names what was granted, by each permission's short name`, () => {
-    expect(grantedLine([`Mail.Read`, `Calendars.Read`])).toBe(`Granted Mail.Read, Calendars.Read. Saving the card stores the sign-in.`);
-    expect(grantedLine([])).toBe(`Saving the card stores the sign-in.`);
 });

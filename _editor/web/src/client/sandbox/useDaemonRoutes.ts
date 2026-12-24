@@ -214,18 +214,6 @@ export const supportsRouteAt = (id: string | undefined, name: string): boolean =
 // that has said nothing yet would only replace a working answer with a pending one.
 export const advertisesRoute = (name: string): boolean => advertisedFor(name) !== undefined && supportsRoute(name);
 
-// How many calls each side names, which is what makes a drift count mean anything: "7 disagree" out of a surface
-// neither side's size is stated for is a number with no scale. A procedure advertised by its name and its address is one
-// call. Undefined for a daemon that never said.
-export const advertisedRouteCount = computed<number | undefined>(() => {
-    const addresses = ownRoutes.value?.addresses;
-    return advertised.value === undefined
-        ? undefined
-        : new Set([...[...advertised.value].map((name) => addresses?.get(name) ?? name), ...(advertisedRaw.value ?? [])]).size;
-});
-
-export const ourRouteCount = computed(() => (ownRoutes.value === undefined ? 0 : ownRoutes.value.names.length + ownRoutes.value.rawNames.length));
-
 // How far behind the sandbox is; empty when the daemon is level or newer (extra daemon routes are never asked about).
 // Each kind is read off its own field, so a daemon that advertises procedures and not raw routes is checked on
 // procedures and assumed level on the rest, rather than reading as missing every raw route there is.

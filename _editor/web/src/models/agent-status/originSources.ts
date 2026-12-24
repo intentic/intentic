@@ -20,7 +20,7 @@ export interface OriginSource {
 }
 
 // Each listener provider an enabled extension declares, as its conversations' origin reads.
-export const listenerOrigins = (manifests: readonly ExtensionManifest[]): ReadonlyMap<string, OriginSource> =>
+const listenerOrigins = (manifests: readonly ExtensionManifest[]): ReadonlyMap<string, OriginSource> =>
     new Map(
         manifests.flatMap((manifest): (readonly [string, OriginSource])[] => {
             const listener = manifest.contributes?.listener;

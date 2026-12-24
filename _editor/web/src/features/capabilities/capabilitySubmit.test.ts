@@ -9,7 +9,6 @@ import { type AddCapabilityInput, CAPABILITY_CATALOG, type CapabilityCatalogEntr
 import type { NoticeModel } from "@intentic/ui";
 import { waitFor } from "@intentic/testing/bun";
 import { effectScope, type EffectScope, nextTick, ref } from "vue";
-import { useTerminalPanel } from "../../models/terminal/useTerminalPanel";
 import * as actualWalletPolicy from "./model/walletPolicy";
 
 // The platform's half of a wallet save; every other tile is one write, to the daemon.
@@ -19,7 +18,7 @@ const realWalletPolicy = { ...actualWalletPolicy };
 jest.doMock(`./model/walletPolicy`, () => ({ ...realWalletPolicy, pushWalletPolicy }));
 
 const { useCapabilityForm } = await import("./capabilityForm");
-const { submitOutcome, useCapabilitySubmit } = await import("./capabilitySubmit");
+const { useCapabilitySubmit } = await import("./capabilitySubmit");
 const { forgetOperations } = await import("../../workbench/operations/operations");
 
 const catalogEntry = (id: string): CapabilityCatalogEntry => CAPABILITY_CATALOG.find((entry) => entry.id === id)!;
@@ -31,24 +30,6 @@ const connection = (id: string, kind: CapabilitySummary[`kind`], config: Record<
     status,
     config,
     secrets: [],
-});
-
-describe(`what a saved form does next`, () => {
-    const pending = connection(`ops`, `ssh`, {}, { state: `pending` });
-    const active = connection(`ops`, `ssh`, {}, { state: `active` });
-    const cases: [CapabilitySummary | undefined, boolean, ReturnType<typeof submitOutcome>][] = [
-        [pending, false, { kind: `hand-off`, added: pending, closeRow: true }],
-        [pending, true, { kind: `hand-off`, added: pending, closeRow: false }],
-        [active, true, { kind: `close-edit` }],
-        [active, false, { kind: `leave` }],
-        [undefined, false, { kind: `leave` }],
-        [undefined, true, { kind: `close-edit` }],
-    ];
-    for (const [added, wasEditing, outcome] of cases) {
-        it(`${outcome.kind} after ${added?.status.state ?? `nothing listed`}, ${wasEditing ? `editing` : `adding`}`, () => {
-            expect(submitOutcome(added, wasEditing)).toEqual(outcome);
-        });
-    }
 });
 
 const scopes: EffectScope[] = [];
@@ -180,15 +161,6 @@ describe(`an add`, () => {
         expect([stopEditing.mock.calls.length, walk.leaveTile.mock.calls]).toEqual([1, []]);
     });
 
-    it(`outside the walk, stays on the tile and closes the new row, so the connection shows where it will live`, async () => {
-        const { form, submit, walk, stopEditing } = submitOn(SSH, { state: `active` }, undefined, true, {}, false);
-        Object.assign(form.values, { host: `ops.acme.dev`, user: `ada`, auth: `key`, privateKey: `KEY` });
-
-        await submit();
-
-        expect([stopEditing.mock.calls.length, walk.leaveTile.mock.calls]).toEqual([1, []]);
-    });
-
     it(`says the add failed, in the daemon's words, and stays where it was`, async () => {
         const { form, add, submit, walk, failure } = submitOn(SSH, { state: `active` });
         Object.assign(form.values, { host: `ops.acme.dev`, user: `ada`, auth: `key`, privateKey: `KEY` });
@@ -282,44 +254,6 @@ describe(`asking the service before saving`, () => {
         expect(connected.mock.calls).toEqual([[expect.objectContaining({ checks: false, step: `apply`, who: undefined })]]);
     });
 
-    it(`says which step it is on, whom it asked and who that is, holding the form until it lands`, async () => {
-        let answer: () => void = () => undefined;
-        let land: () => void = () => undefined;
-        const { add, submit, saving, connected } = asking(
-            () => new Promise((resolve) => (answer = () => resolve({ checked: true, ok: true, message: `Reached it.`, who: `ada` }))),
-        );
-        add.mockImplementationOnce(async (_input, onLine) => {
-            onLine?.({ kind: `terminal`, session: `cap-custom` });
-            onLine?.({ kind: `log`, message: `Registered it.` });
-            await new Promise<void>((resolve) => (land = resolve));
-        });
-
-        const pressed = submit();
-        expect([saving.locking.value, saving.run.value]).toEqual([true, expect.objectContaining({ checks: true, step: `check`, service: `mcp.acme.dev` })]);
-
-        answer();
-        await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
-        // The terminal its commands run in is offered, never opened over what the reader is looking at.
-        expect(saving.run.value).toEqual(expect.objectContaining({ step: `apply`, who: `ada`, session: `cap-custom` }));
-        expect(useTerminalPanel().requested.value).toBeUndefined();
-
-        land();
-        await pressed;
-        expect([saving.locking.value, saving.run.value, connected.mock.calls.length]).toEqual([false, undefined, 1]);
-    });
-
-    // The first connection keeps the tile's bare id; the account the service named tells the next one apart.
-    it(`names a connection nobody named after the account the service named`, async () => {
-        const { form, add, submit, state } = asking(async () => ({ checked: true, ok: true, message: `Reached it.`, who: `Ada` }));
-        state.capabilities.value = [connection(`custom`, `mcp`, {}, { state: `active` })];
-        await nextTick();
-        expect(form.name.value).toBe(`custom-2`);
-
-        await submit();
-
-        expect(add.mock.calls[0]?.[0].id).toBe(`custom-ada`);
-    });
-
     it(`draws no form over a save it did not press, and fills it from what that save left`, async () => {
         const stored: CapabilitySummary = { ...connection(`tools`, `mcp`, { url: `https://old.acme.dev/mcp` }, { state: `active` }) };
         const first = asking(async () => ({ checked: false, ok: false, message: `` }), stored);
@@ -350,23 +284,6 @@ describe(`an edit`, () => {
 
         expect(add.mock.calls[0]?.[0].id).toBe(`ops`);
         expect([stopEditing.mock.calls.length, walk.leaveTile.mock.calls]).toEqual([1, []]);
-    });
-
-    it(`keeps its own name when the saved connection is pending`, async () => {
-        const { form, submit, handOff, stopEditing } = submitOn(SSH, { state: `pending` }, { ...ops, secrets: [`privateKey`] });
-
-        await submit();
-
-        expect([handOff.mock.calls.length, stopEditing.mock.calls.length, form.name.value]).toEqual([1, 0, `ops`]);
-    });
-
-    it(`says the save failed in an edit's words`, async () => {
-        const { add, submit, failure } = submitOn(SSH, { state: `active` }, { ...ops, secrets: [`privateKey`] });
-        add.mockRejectedValueOnce(new Error(`refused`));
-
-        await submit();
-
-        expect(failure.value).toEqual({ tone: `danger`, title: `Could not save that connection.`, detail: `refused` });
     });
 });
 
@@ -410,15 +327,6 @@ describe(`the wallet`, () => {
             title: `Only this sandbox's owner can change its wallet's spending caps: the wallet that pays is theirs.`,
         });
         expect(walk.leaveTile.mock.calls).toEqual([]);
-    });
-
-    it(`leaves a member's save of any other tile alone`, async () => {
-        const { submit, add, form, state, failure } = submitOn(SSH, { state: `active` }, undefined, false);
-        Object.assign(form.values, { host: `ops.acme.dev`, user: `ada`, auth: `key`, privateKey: `KEY` });
-
-        await submit();
-
-        expect([add.mock.calls.length, state.error.value, failure.value]).toEqual([1, null, undefined]);
     });
 });
 

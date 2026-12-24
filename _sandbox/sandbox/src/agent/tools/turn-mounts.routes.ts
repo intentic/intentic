@@ -186,23 +186,22 @@ const leaving = async (
     return result === masked ? answer : { ...answer, result };
 };
 
-export const createTurnMountRoute =
-    (
-        mounts: Pick<TurnMounts, "resolve">,
-        endpoints: MountEndpoints,
-        clean?: CleanResult,
-        // Every stored secret's value masked to its reference in what a tool answered, for every target and every
-        // runtime: the one place every mounted call's result passes. Claude's PostToolUse hook also masks; masking twice
-        // finds nothing the second time. Until 2026-10-25 only Claude, Pi and Cursor masked, so a script the code server
-        // ran printed a resolved secret straight to a Codex, OpenCode, ACP or Muse model.
-        mask?: MaskResult,
-        // Told each tools/list answer a mounted server gave, so what its definitions cost a turn's context is on record
-        // (logs/tool-schemas-log.ts). Extension endpoints that speak the transport themselves and remote servers are
-        // forwarded whole and not read here.
-        listed?: ListingObserver,
-        resumable = createResumableCalls(),
-    ) =>
-    async (c: Context<AppEnv>): Promise<Response> => {
+export const createTurnMountRoute = (
+    mounts: Pick<TurnMounts, "resolve">,
+    endpoints: MountEndpoints,
+    clean?: CleanResult,
+    // Every stored secret's value masked to its reference in what a tool answered, for every target and every
+    // runtime: the one place every mounted call's result passes. Claude's PostToolUse hook also masks; masking twice
+    // finds nothing the second time. Until 2026-10-25 only Claude, Pi and Cursor masked, so a script the code server
+    // ran printed a resolved secret straight to a Codex, OpenCode, ACP or Muse model.
+    mask?: MaskResult,
+    // Told each tools/list answer a mounted server gave, so what its definitions cost a turn's context is on record
+    // (logs/tool-schemas-log.ts). Extension endpoints that speak the transport themselves and remote servers are
+    // forwarded whole and not read here.
+    listed?: ListingObserver,
+): ((c: Context<AppEnv>) => Promise<Response>) => {
+    const resumable = createResumableCalls();
+    return async (c) => {
         const name = c.req.param("mount") ?? "";
         const bearer = bearerFrom(c.req.header("authorization"));
         const reach = mounts.resolve(bearer, name);
@@ -246,3 +245,4 @@ export const createTurnMountRoute =
             answerRpc(c, (payload) => resumable.answer(c, payload, (signal) => answersTo(payload, answering(signal)), owner, exchangeLimitMs))
         );
     };
+};

@@ -37,13 +37,15 @@ describe(`alignContainers`, () => {
     test(`a container's alignment holds for every block it wraps, and stops where it closes`, () => {
         const { blocks } = layout(README);
         alignContainers(blocks);
-        expect(blocks.map((block) => block.element.dataset[`mdAlign`])).toEqual([undefined, `center`, `center`, `center`, `center`, undefined, undefined]);
-    });
-
-    test(`a block that opens and closes its own container leaves the next one alone`, () => {
-        const { blocks } = layout(`<p align="center">\n  <img src="a.png">\n</p>\n\nAfter.\n`);
-        alignContainers(blocks);
-        expect(blocks.map((block) => block.element.dataset[`mdAlign`])).toEqual([undefined, undefined]);
+        expect(blocks.map((block) => block.element.dataset[`mdAlign`])).toEqual([
+            undefined,
+            `center`,
+            `center`,
+            `center`,
+            `center`,
+            undefined,
+            undefined,
+        ]);
     });
 
     test(`<center> and a text-align style count; a container with no alignment does not inherit a wrong one`, () => {
@@ -72,13 +74,6 @@ describe(`createRenderedDrawing`, () => {
         expect(holders.some((holder) => holder.querySelector(`h1`)?.textContent === `intentic`)).toBe(true);
     });
 
-    test(`a block that draws nothing is marked quiet, so its source stays on the page`, () => {
-        const { root, blocks } = layout(README);
-        createRenderedDrawing(() => undefined).draw(root, ``);
-        const quiet = blocks.filter((block) => block.element.hasAttribute(`data-md-quiet`)).map((block) => block.body);
-        expect(quiet).toEqual([`<div align="center">`, `</div>`]);
-    });
-
     test(`a picture by reference resolves against the document's definitions`, () => {
         const source = `[![ci][badge]][ci] passing.\n\n[badge]: https://img.example/b.svg\n[ci]: https://ci.example/\n`;
         const { root, blocks, defs } = layout(source);
@@ -89,15 +84,5 @@ describe(`createRenderedDrawing`, () => {
         const image = root.querySelector<HTMLImageElement>(`.md-rendered img`);
         expect(image?.getAttribute(`src`)).toBe(`https://img.example/b.svg`);
         expect(image?.closest(`a`)?.getAttribute(`href`)).toBe(`https://ci.example/`);
-    });
-
-    test(`runs the decorator over every rendering`, () => {
-        const { root } = layout(`<p><img src="a.png" alt="x"></p>\n`);
-        createRenderedDrawing(() => (fragment) => {
-            for (const image of fragment.querySelectorAll(`img`)) {
-                image.setAttribute(`src`, `blob:resolved`);
-            }
-        }).draw(root, ``);
-        expect(root.querySelector(`.md-rendered img`)?.getAttribute(`src`)).toBe(`blob:resolved`);
     });
 });

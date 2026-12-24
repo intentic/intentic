@@ -1,6 +1,7 @@
 import { resetSandboxScope } from "@intentic/extension-api";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { effectScope, type EffectScope, nextTick } from "vue";
+import { NO_ATTENTION } from "../../agent-status/agentStatus-lanes";
 import { Conversation } from "../../conversations/session/conversation";
 import type { HeldPick } from "../../conversations/session/selectionReducer";
 import { conversations } from "../../conversations/tabs/useChat-tabs";
@@ -17,7 +18,7 @@ const board = async (picked: HeldPick | undefined): Promise<void> => {
         provider: `claude`,
         harness: `native`,
         updatedAt: 1_000,
-        attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false },
+        attention: NO_ATTENTION,
         ...(picked === undefined ? {} : { picked }),
     };
     setAgents([card], (rev += 1));
@@ -58,33 +59,18 @@ it(`moves the composer to a pick made in another window, once, without telling t
     expect(conversation.selection.model.value).toBe(`sonnet`);
 });
 
-it(`leaves a composer whose own pick is on its way: the card still says the one before it`, async () => {
+// The card still says the pick before the one on its way; once answered, what it then says is the last word.
+it.each([
+    [`a pick on its way to the sandbox`, (chat: Conversation) => chat.selection.teller.telling],
+    [`a pick moving a turn not yet sent`, (chat: Conversation) => chat.turn.moves.moving],
+])(`leaves a composer alone while it holds %s`, async (_case, holding) => {
     const conversation = open();
-    conversation.selection.teller.telling.value = true;
+    holding(conversation).value = true;
     await board({ agent: `codex`, harness: `native`, model: `gpt-6` });
     expect(standsAt(conversation)).toEqual({ provider: `claude`, model: `opus`, account: `home` });
-
-    // Answered: what the card then says is the last word.
-    conversation.selection.teller.telling.value = false;
+    holding(conversation).value = false;
     await nextTick();
     expect(standsAt(conversation)).toMatchObject({ provider: `codex`, model: `gpt-6` });
-});
-
-it(`leaves a composer whose pick is moving a turn not yet sent, as the card changes under it`, async () => {
-    const conversation = open();
-    conversation.turn.moves.moving.value = true;
-    await board({ agent: `codex`, harness: `native`, model: `gpt-6` });
-    expect(standsAt(conversation)).toEqual({ provider: `claude`, model: `opus`, account: `home` });
-    conversation.turn.moves.moving.value = false;
-    await nextTick();
-    expect(standsAt(conversation)).toMatchObject({ provider: `codex`, model: `gpt-6` });
-});
-
-it(`says nothing to a chat whose card never held a pick`, async () => {
-    const conversation = open();
-    const applied = jest.spyOn(conversation.selection, `apply`);
-    await board(undefined);
-    expect(applied).not.toHaveBeenCalled();
 });
 
 it(`takes a spent hand pick down once the turn that ran on it has begun`, async () => {

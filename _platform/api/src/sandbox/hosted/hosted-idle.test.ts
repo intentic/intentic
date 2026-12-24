@@ -105,57 +105,55 @@ describe(`collecting the machines nobody came back to`, () => {
         expect(prisma.sandbox.update).toHaveBeenCalledWith({ where: { id: `s1` }, data: { daemonUrl: null } });
     });
 
-    it(`warns once inside the notice period and destroys nothing`, async () => {
+    const seen = (days: number | null, over: Record<string, unknown> = {}) => ({
+        ...machine().sandbox,
+        personSeenAt: days === null ? null : daysAgo(days),
+        ...over,
+    });
+    const [NOTHING, WARNED, DESTROYED] = [
+        { warned: 0, destroyed: 0, dropped: 0 },
+        { warned: 1, destroyed: 0, dropped: 0 },
+        { warned: 0, destroyed: 1, dropped: 0 },
+    ];
+    // Collected at 21 days, warned at 14: a notice has to have stood for the seven between.
+    it.each<[string, Record<string, unknown>, object, string]>([
+        [`leaves one inside its first two weeks alone`, { sandbox: seen(5) }, NOTHING, `stopped`],
+        [`warns one two weeks unopened`, { sandbox: seen(15) }, WARNED, `stopped`],
+        [`does not warn a second time while the first notice stands`, { idleWarnedAt: daysAgo(1), sandbox: seen(15) }, NOTHING, `stopped`],
+        // Lowering idleDays puts a machine past the deadline the first time the sweep sees it: warned, not collected.
+        [`warns one past the deadline that nobody was told about`, { sandbox: seen(40) }, WARNED, `stopped`],
+        [`holds one past the deadline while its notice is younger than the notice period`, { idleWarnedAt: daysAgo(2) }, NOTHING, `stopped`],
+        [`warns again when the person came back after the last notice`, { idleWarnedAt: daysAgo(25), sandbox: seen(22) }, WARNED, `stopped`],
+        // An alarm boots the machine for a nightly cron: its daemon announces every night, and no person does.
+        [
+            `measures from the last person, not from the boots its own alarm made`,
+            { sandbox: seen(15, { lastSeenAt: daysAgo(0) }) },
+            WARNED,
+            `stopped`,
+        ],
+        [
+            `measures one never opened from when it was made`,
+            { createdAt: daysAgo(40), idleWarnedAt: daysAgo(8), sandbox: seen(null) },
+            DESTROYED,
+            `stopped`,
+        ],
+        // Running is not a person, so the notice stands rather than being withdrawn and mailed again after every scheduled run.
+        [`spares a running one, however stale its person stamp, its notice standing`, { idleWarnedAt: daysAgo(8) }, NOTHING, `started`],
+    ])(`%s`, async (_, over, tally, state) => {
+        const fly = stubFly(state);
+        const prisma = prismaWith([machine(over)]);
+        expect(await reapIdleHosted(prisma, config(), logger)).toEqual(tally as never);
+        expect(fly.calls.filter((entry) => entry.method === `DELETE`)).toHaveLength(tally === DESTROYED ? 1 : 0);
+        expect(prisma.hostedMachine.update).toHaveBeenCalledTimes(tally === WARNED ? 1 : 0);
+    });
+
+    it(`never touches a member's machine, nor any while the sweep is switched off`, async () => {
         const fly = stubFly(`stopped`);
-        const prisma = prismaWith([machine({ sandbox: { ...machine().sandbox, personSeenAt: daysAgo(15) } })]);
-        expect(await reapIdleHosted(prisma, config(), logger)).toEqual({ warned: 1, destroyed: 0, dropped: 0 });
-        expect(fly.calls.filter((entry) => entry.method === `DELETE`)).toHaveLength(0);
-        expect(prisma.hostedMachine.update).toHaveBeenCalledWith({ where: { id: `h1` }, data: { idleWarnedAt: expect.any(Date) } });
-    });
-
-    it(`does not warn a second time while the first notice stands`, async () => {
-        stubFly(`stopped`);
-        const prisma = prismaWith([machine({ idleWarnedAt: daysAgo(1), sandbox: { ...machine().sandbox, personSeenAt: daysAgo(15) } })]);
-        expect(await reapIdleHosted(prisma, config(), logger)).toEqual({ warned: 0, destroyed: 0, dropped: 0 });
-        expect(prisma.hostedMachine.update).not.toHaveBeenCalled();
-    });
-
-    /* LOWERING idleDays MUST NOT COLLECT WHAT IT HAS NEVER WARNED. A machine sitting between the old threshold
-     * and a tighter new one is past the deadline the first time the sweep sees it, and the destroy branch used
-     * to be reached on the clock alone — so the mail promising notice was never sent and the owner's first news
-     * was an empty sandbox. It is warned instead, and collected a notice period later. */
-    it(`warns a machine already past the deadline rather than collecting one nobody was told about`, async () => {
-        const fly = stubFly(`stopped`);
-        const prisma = prismaWith([machine({ sandbox: { ...machine().sandbox, personSeenAt: daysAgo(40) } })]);
-        expect(await reapIdleHosted(prisma, config(), logger)).toEqual({ warned: 1, destroyed: 0, dropped: 0 });
-        expect(fly.calls.filter((entry) => entry.method === `DELETE`)).toHaveLength(0);
-        expect(prisma.hostedMachine.update).toHaveBeenCalledWith({ where: { id: `h1` }, data: { idleWarnedAt: expect.any(Date) } });
-    });
-
-    // The notice has to have STOOD for the notice period (21 - 14 here), not merely to have been sent at some point.
-    it(`holds a machine past the deadline while its notice is younger than the notice period`, async () => {
-        const fly = stubFly(`stopped`);
-        const prisma = prismaWith([machine({ idleWarnedAt: daysAgo(2) })]);
-        expect(await reapIdleHosted(prisma, config(), logger)).toEqual({ warned: 0, destroyed: 0, dropped: 0 });
-        expect(fly.calls.filter((entry) => entry.method === `DELETE`)).toHaveLength(0);
-    });
-
-    it(`never touches a member's machine`, async () => {
-        const fly = stubFly(`stopped`);
-        const prisma = prismaWith([machine()], { hostedPlan: { findUnique: jest.fn().mockResolvedValue({ status: `active`, items: [] }) } });
-        expect(await reapIdleHosted(prisma, config(), logger)).toEqual({ warned: 0, destroyed: 0, dropped: 0 });
-        expect(fly.calls).toHaveLength(0);
-    });
-
-    // A person's stamp moves when they wake it or its daemon next sleeps, not while they work in it.
-    it(`spares a machine that is actually running, however stale its person stamp`, async () => {
-        const fly = stubFly(`started`);
-        const prisma = prismaWith([machine({ idleWarnedAt: daysAgo(2) })]);
-        expect(await reapIdleHosted(prisma, config(), logger)).toEqual({ warned: 0, destroyed: 0, dropped: 0 });
-        expect(fly.calls.filter((entry) => entry.method === `DELETE`)).toHaveLength(0);
-        // Running is not a person (its alarm starts it for schedules), so the notice stands: withdrawing it here would
-        // mail a fresh one after every scheduled run. A person coming back withdraws it by moving their stamp.
-        expect(prisma.hostedMachine.update).not.toHaveBeenCalled();
+        const due = [machine({ idleWarnedAt: daysAgo(8) })];
+        const member = prismaWith(due, { hostedPlan: { findUnique: jest.fn().mockResolvedValue({ status: `active`, items: [] }) } });
+        expect(await reapIdleHosted(member, config(), logger)).toEqual(NOTHING);
+        expect(await reapIdleHosted(prismaWith(due), config({ idleDays: 0 }), logger)).toEqual(NOTHING);
+        expect(fly.calls).toEqual([]);
     });
 
     /* A WAKE RACING THE COLLECTION (specs/HostedStretch.tla, NoDestroyWhileRunning). The sweep reads its candidates and
@@ -170,10 +168,10 @@ describe(`collecting the machines nobody came back to`, () => {
             let looks = 0;
             stubGlobal(`fetch`, async (input: RequestInfo | URL, init?: RequestInit) => {
                 const answer = await flyFetch(input, init);
-                const seen = fly.machines.get(`m1`);
+                const held = fly.machines.get(`m1`);
                 // The owner's wake starts the machine right after the sweep's first look at it.
-                if ((init?.method ?? `GET`) === `GET` && String(input).endsWith(`/machines/m1`) && ++looks === 1 && seen !== undefined) {
-                    fly.machines.set(`m1`, { ...seen, state: `started` });
+                if ((init?.method ?? `GET`) === `GET` && String(input).endsWith(`/machines/m1`) && ++looks === 1 && held !== undefined) {
+                    fly.machines.set(`m1`, { ...held, state: `started` });
                 }
                 return answer;
             });
@@ -213,42 +211,6 @@ describe(`collecting the machines nobody came back to`, () => {
             expect(fly.calls.filter((entry) => entry.method === `DELETE`)).toHaveLength(0);
             expect(prisma.hostedMachine.delete).not.toHaveBeenCalled();
         });
-    });
-
-    // 2026-10-18: a machine its alarm boots for a nightly cron announces every night, and was never collected.
-    it(`measures from the last person, not from the boots its own alarm made`, async () => {
-        stubFly(`stopped`);
-        const prisma = prismaWith([machine({ sandbox: { ...machine().sandbox, personSeenAt: daysAgo(15), lastSeenAt: daysAgo(0) } })]);
-        expect(await reapIdleHosted(prisma, config(), logger)).toEqual({ warned: 1, destroyed: 0, dropped: 0 });
-    });
-
-    it(`a notice sent before the person last came back no longer stands, and a new one is sent rather than collecting`, async () => {
-        const fly = stubFly(`stopped`);
-        const prisma = prismaWith([machine({ idleWarnedAt: daysAgo(25), sandbox: { ...machine().sandbox, personSeenAt: daysAgo(22) } })]);
-        expect(await reapIdleHosted(prisma, config(), logger)).toEqual({ warned: 1, destroyed: 0, dropped: 0 });
-        expect(fly.calls.filter((entry) => entry.method === `DELETE`)).toHaveLength(0);
-    });
-
-    it(`measures a machine that never announced from when it was created`, async () => {
-        stubFly(`stopped`);
-        const prisma = prismaWith([
-            machine({ createdAt: daysAgo(40), idleWarnedAt: daysAgo(8), sandbox: { ...machine().sandbox, personSeenAt: null } }),
-        ]);
-        expect(await reapIdleHosted(prisma, config(), logger)).toEqual({ warned: 0, destroyed: 1, dropped: 0 });
-    });
-
-    it(`leaves a machine inside the notice period alone entirely`, async () => {
-        const fly = stubFly(`stopped`);
-        const prisma = prismaWith([machine({ createdAt: daysAgo(5), sandbox: { ...machine().sandbox, personSeenAt: daysAgo(5) } })]);
-        expect(await reapIdleHosted(prisma, config(), logger)).toEqual({ warned: 0, destroyed: 0, dropped: 0 });
-        expect(fly.calls).toHaveLength(0);
-    });
-
-    // Either day at zero switches the whole sweep off.
-    it(`does nothing when the sweep is disabled`, async () => {
-        const prisma = prismaWith([machine()]);
-        expect(await reapIdleHosted(prisma, config({ idleDays: 0 }), logger)).toEqual({ warned: 0, destroyed: 0, dropped: 0 });
-        expect(prisma.hostedMachine.findMany).not.toHaveBeenCalled();
     });
 
     it(`carries on past a machine that fails, and still collects the others`, async () => {

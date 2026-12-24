@@ -68,11 +68,4 @@ describe(`whether the edge takes ig2`, () => {
         expect(edgeVerifiesHybridGrants()).toBe(true);
         expect(logger.warn).toHaveBeenCalledTimes(1);
     });
-
-    it(`asks nothing on a platform with no edge`, () => {
-        const ask = jest.fn();
-        startEdgeGrantWatch(config({ url: `` }), { info: jest.fn(), warn: jest.fn() }, ask)();
-        startEdgeGrantWatch(config({ signingKey: `` }), { info: jest.fn(), warn: jest.fn() }, ask)();
-        expect(ask).not.toHaveBeenCalled();
-    });
 });

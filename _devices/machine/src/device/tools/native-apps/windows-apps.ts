@@ -1,7 +1,9 @@
 import { basename, win32 } from "node:path";
+import { cachedAsync } from "@intentic/base/held";
 import { runBounded } from "@intentic/base/process";
 import { PS_UTF8_OUTPUT, psText } from "@intentic/desktop-automation";
 import { z } from "zod";
+import { ANSI } from "./managers.js";
 import { appIdFrom, ICON_MAX_CHARS, type PlatformApp, type RunningMatch, type RunningPrograms } from "./app-reading.js";
 
 /* THE PROGRAMS WITH A WINDOW ON A WINDOWS COMPUTER (2026-12-21): the Start menu's shortcuts, the all-users and this
@@ -59,13 +61,13 @@ const EntrySchema = z.object({
 });
 // A list PowerShell may write as null when it holds nothing.
 const listOf = <T extends z.ZodType>(schema: T) => z.array(schema).nullable().catch([]).transform((list) => list ?? []);
-export const WindowsListingSchema = z.object({ shortcuts: listOf(ShortcutSchema), entries: listOf(EntrySchema), windows: z.string().catch("C:\\Windows") });
+const WindowsListingSchema = z.object({ shortcuts: listOf(ShortcutSchema), entries: listOf(EntrySchema), windows: z.string().catch("C:\\Windows") });
 export type WindowsListing = z.infer<typeof WindowsListingSchema>;
 type Shortcut = z.infer<typeof ShortcutSchema>;
 type Entry = z.infer<typeof EntrySchema>;
 
 // One row of `winget list`: the name winget shows (the Uninstall entry's DisplayName, cut with "…" when long) and its id.
-export interface WingetRow {
+interface WingetRow {
     readonly name: string;
     readonly id: string;
     readonly version: string;
@@ -211,9 +213,6 @@ const readIcons = async (programs: readonly string[]): Promise<Map<string, strin
     }));
 };
 
-// ANSI colour and cursor sequences, which winget writes even to a pipe on some builds.
-const ANSI = /\u001b\[[0-9;?]*[A-Za-z]|\u001b\][^\u0007]*\u0007/g;
-
 // `winget list`, read by the columns its separator line sets under its header: whatever language the header is in,
 // the name, the id and the version are the first three. A row whose id winget cut short (with "…") is no id. Pure.
 export const parseWingetList = (text: string): WingetRow[] => {
@@ -239,21 +238,15 @@ export const parseWingetList = (text: string): WingetRow[] => {
 
 // winget's own list, held ten minutes: it takes seconds, and what winget knows changes only with an install.
 const WINGET_LIST_MS = 10 * 60_000;
-let wingetRows: { readonly at: number; readonly rows: Promise<WingetRow[]> } | undefined;
+const wingetRows = cachedAsync<"", WingetRow[]>({ ttlMs: WINGET_LIST_MS, maxEntries: 1 });
 
-export const forgetWingetList = (): void => {
-    wingetRows = undefined;
-};
+export const forgetWingetList = (): void => wingetRows.clear();
 
-const readWingetRows = async (): Promise<WingetRow[]> => {
-    if (wingetRows === undefined || Date.now() - wingetRows.at > WINGET_LIST_MS) {
-        const rows = runBounded("winget.exe", ["list", "--source", "winget", "--accept-source-agreements", "--disable-interactivity"], { timeoutMs: 60_000 }).then((result) =>
-            result.spawnError === undefined ? parseWingetList(result.stdout.text) : [],
-        );
-        wingetRows = { at: Date.now(), rows };
-    }
-    return await wingetRows.rows;
-};
+const readWingetRows = async (): Promise<WingetRow[]> =>
+    await wingetRows.get("", async () => {
+        const result = await runBounded("winget.exe", ["list", "--source", "winget", "--accept-source-agreements", "--disable-interactivity"], { timeoutMs: 60_000 });
+        return result.spawnError === undefined ? parseWingetList(result.stdout.text) : [];
+    });
 
 export const readWindowsApps = async (): Promise<PlatformApp[]> => {
     const listing = WindowsListingSchema.parse(JSON.parse((await powershell(WINDOWS_APPS_SCRIPT, 60_000)).trim()));

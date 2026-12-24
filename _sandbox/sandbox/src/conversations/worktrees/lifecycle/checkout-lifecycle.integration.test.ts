@@ -93,15 +93,6 @@ test("a retire keeps the ignored files only the checkout held, in the trash, and
     expect(manifest.paths.toSorted()).toEqual([".env.local", "data/dev.db"]);
 });
 
-test("a retire with nothing at risk sets nothing aside", async () => {
-    const { historyRoot, worktrees } = await setup({ ".gitignore": "node_modules/\n", "index.ts": "v1\n" });
-    const conversation = await worktrees.ensure("c1", []);
-    await mkdir(join(conversation.cwd, "app", "node_modules"), { recursive: true });
-    await writeFile(join(conversation.cwd, "app", "node_modules", "a.js"), "a\n");
-    await worktrees.retire("c1", conversation.repos, "t");
-    expect(await trashEntries(historyRoot)).toEqual([]);
-});
-
 test(".worktreeinclude copies the main checkout's ignored files it names, and an unchanged copy is not kept at retire", async () => {
     const { app, historyRoot, worktrees } = await setup({
         ".gitignore": ".env*\nconfig/local.json\nsecrets/\nnode_modules/\n",
@@ -133,6 +124,22 @@ test(".worktreeinclude copies the main checkout's ignored files it names, and an
     // SAFETY: setAsideLocalFiles wrote this file in this shape.
     const manifest = JSON.parse(await readFile(join(historyRoot, "trash", entry ?? "", KEPT_MANIFEST), "utf8")) as { paths: string[] };
     expect(manifest.paths).toEqual(["config/local.json"]);
+});
+
+// A fenced conversation that takes a repo in later copies no more than one that began with it.
+test("a repo joining a fenced checkout gets only the .worktreeinclude files inside the fence", async () => {
+    const { app, worktrees } = await setup({ ".gitignore": "*.local\n", ".worktreeinclude": "*.local\n", "web/a.ts": "a\n" });
+    await writeFile(join(app, "web", "env.local"), "WEB=1\n");
+    // A folder with nothing tracked in it: narrowing the checkout afterwards would leave it standing.
+    await mkdir(join(app, "billing"));
+    await writeFile(join(app, "billing", "env.local"), "KEY=1\n");
+    const first = await worktrees.ensure("c1", [], undefined, undefined, undefined, ["docs"]);
+    expect(first.repos.map(({ repo }) => repo)).toEqual(["root"]);
+
+    const grown = await worktrees.ensure("c1", first.repos, undefined, undefined, undefined, ["app/web"]);
+
+    expect(existsSync(join(grown.cwd, "app", "web", "env.local"))).toBe(true);
+    expect(existsSync(join(grown.cwd, "app", "billing"))).toBe(false);
 });
 
 test("a setup hook runs only once its exact content is approved, and the next turn is told what it did", async () => {

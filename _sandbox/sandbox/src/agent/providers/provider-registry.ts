@@ -48,7 +48,7 @@ export const providerCatalogsOf = (
 // A model leaving the picker (its grace window over, the plan refusing it, a fallback to the seed list) used to leave
 // no trace: a chat pinned to it moved to the default and nobody could say when the row went. One line per provider per
 // change of the ids served, naming what came and went; the first answer after boot is logged as the starting list.
-export const createCatalogChangeLog = (): { readonly note: (logger: Pick<Logger, "info">, provider: string, models: readonly Model[]) => void } => {
+const createCatalogChangeLog = (): { readonly note: (logger: Pick<Logger, "info">, provider: string, models: readonly Model[]) => void } => {
     const last = new Map<string, ReadonlySet<string>>();
     return {
         note: (logger, provider, models) => {

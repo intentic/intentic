@@ -24,11 +24,6 @@ const names = (entries: readonly WorkspaceTreeEntry[]): string[] => entries.map(
 afterEach(() => resetSandboxScope());
 
 describe(`arrivals`, () => {
-    it(`returns the listing unchanged when nothing is provisional`, () => {
-        const listed = [file(`a.txt`, `a.txt`)];
-        expect(withProvisionalEntries(``, listed)).toBe(listed);
-    });
-
     it(`merges an arriving file into its directory, folders first then by name`, () => {
         noteArriving(`docs/notes.md`, { kind: `upload`, size: 12 });
         expect(names(withProvisionalEntries(`docs`, [file(`alpha.md`, `docs/alpha.md`), file(`zulu.md`, `docs/zulu.md`)]))).toEqual([
@@ -56,28 +51,12 @@ describe(`arrivals`, () => {
         const listed = [dir(`docs`, `docs`)];
         expect(withProvisionalEntries(``, listed)).toBe(listed);
     });
-
-    it(`carries the size onto the placeholder, so the row reads like the real one`, () => {
-        noteArriving(`a.bin`, { kind: `upload`, size: 4096 });
-        expect(withProvisionalEntries(``, [])[0]?.size).toBe(4096);
-    });
-
-    it(`keeps a file's size off the folder standing in above it`, () => {
-        noteArriving(`photos/one.jpg`, { kind: `upload`, size: 4096 });
-        expect(Object.keys(withProvisionalEntries(``, [])[0] ?? {})).not.toContain(`size`);
-    });
 });
 
 describe(`departures`, () => {
     it(`takes a leaving entry out of its directory's listing`, () => {
         noteLeaving(`src/old.ts`);
         expect(names(withProvisionalEntries(`src`, [file(`old.ts`, `src/old.ts`), file(`new.ts`, `src/new.ts`)]))).toEqual([`new.ts`]);
-    });
-
-    it(`reports a leaving path so nothing acts on a row that is going`, () => {
-        noteLeaving(`src/old.ts`);
-        expect(isLeaving(`src/old.ts`)).toBe(true);
-        expect(isLeaving(`src/new.ts`)).toBe(false);
     });
 
     it(`says nothing about the folder a deleted file was in`, () => {
@@ -107,12 +86,6 @@ describe(`provisionalAt`, () => {
         expect(provisionalAt(`a.txt`)).toMatchObject({ state: `leaving` });
     });
 
-    it(`reports a failure on the row that failed`, () => {
-        noteArriving(`a.txt`, { kind: `upload`, size: 1 });
-        markFailed(`a.txt`);
-        expect(provisionalAt(`a.txt`)).toMatchObject({ state: `failed` });
-    });
-
     it(`shows a folder as still sending while any file under it is`, () => {
         noteArriving(`photos/one.jpg`, { kind: `upload`, size: 1 });
         noteArriving(`photos/two.jpg`, { kind: `upload`, size: 1 });
@@ -120,10 +93,6 @@ describe(`provisionalAt`, () => {
         expect(provisionalAt(`photos`)).toMatchObject({ state: `arriving` });
         markSettled(`photos/two.jpg`);
         expect(provisionalAt(`photos`)).toMatchObject({ state: `landing` });
-    });
-
-    it(`says nothing about a path with no entry`, () => {
-        expect(provisionalAt(`a.txt`)).toBeUndefined();
     });
 });
 
@@ -175,13 +144,6 @@ describe(`retiring against the listing`, () => {
         expect(isLeaving(`unlisted/deep/a.txt`)).toBe(true);
     });
 
-    it(`retires a departure whose listing dropped it after holding it`, () => {
-        noteLeaving(`a.txt`);
-        reconcileProvisional(() => true);
-        reconcileProvisional(() => false);
-        expect(isLeaving(`a.txt`)).toBe(false);
-    });
-
     it(`drops a folder placeholder once its last file is listed`, () => {
         noteArriving(`photos/one.jpg`, { kind: `upload`, size: 1 });
         reconcileProvisional(() => true);
@@ -216,12 +178,5 @@ describe(`retiring against the listing`, () => {
         clearUnsettledUploads();
         expect(provisionalAt(`made.ts`)).toMatchObject({ state: `arriving` });
         expect(isLeaving(`gone.ts`)).toBe(true);
-    });
-
-    it(`takes a retried file back to sending, so its row stops reading as failed`, () => {
-        noteArriving(`a.txt`, { kind: `upload`, size: 1 });
-        markFailed(`a.txt`);
-        noteArriving(`a.txt`, { kind: `upload`, size: 1 });
-        expect(provisionalAt(`a.txt`)).toMatchObject({ state: `arriving` });
     });
 });

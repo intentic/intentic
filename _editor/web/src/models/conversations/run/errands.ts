@@ -147,9 +147,6 @@ const current = (): NonNullable<typeof built> => {
 
 export const errands = (): ReturnType<typeof errandTable> => current().table;
 
-// The prompt an errand actually sends: its opening, then the parts describing this instance.
-export const errandPrompt = (errand: Errand & { readonly opening: string }, parts: readonly string[]): string => [errand.opening, ...parts].join(`\n\n`);
-
 /** The one line an errand's row says: what this prompt names where it names more, else the errand's own words. */
 export const errandLine = (errand: Errand, message: ChatMessage): { readonly label: string; readonly detail: string } =>
     errand.lineOf?.(withoutResumeNote(message.text.trim())) ?? { label: errand.label, detail: errand.detail };

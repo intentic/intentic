@@ -30,7 +30,7 @@ const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/u;
 const DEFAULT_PORT = "5432";
 
 // The cluster identity the compose service printed, or undefined when what it printed is not one.
-export const parseSystemIdentifier = (output) => {
+const parseSystemIdentifier = (output) => {
     const answer = output.trim();
     return IDENTIFIER.test(answer) ? answer : undefined;
 };
@@ -59,7 +59,7 @@ export const targetOf = (databaseUrl) => {
 };
 
 // The refusal for a DATABASE_URL that reaches some other cluster, naming where to look.
-export const mismatchMessage = ({ host, port }) => {
+const mismatchMessage = ({ host, port }) => {
     const refusal = `DATABASE_URL (${host}:${port}) reaches a different Postgres than the compose service "${SERVICE}", so migrating would write to the wrong database.`;
     return LOOPBACK.test(host)
         ? `${refusal} Something else holds that port on this machine — an intentic sandbox's mirrored port can (intentic-machine sync mirror ignore --sandbox <id> --port ${port}). See who: ss -ltnp | grep :${port} (Linux), lsof -iTCP:${port} -sTCP:LISTEN (macOS).`
@@ -88,7 +88,7 @@ export const composeIdentity = ({ code, stdout, stderr }) => {
 
 // Prisma's own words from a failed `db execute`, on one line. Its config banner, and the box pnpm draws after an exec
 // that failed, say nothing about the database.
-export const prismaSaid = (stderr) => {
+const prismaSaid = (stderr) => {
     const lines = stderr.split("\n");
     const box = lines.findIndex((line) => line.includes("ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL"));
     return oneLine(lines.slice(0, box === -1 ? undefined : box).filter((line) => !line.startsWith("Loaded Prisma config")));

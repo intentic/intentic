@@ -9,6 +9,7 @@ import {
     attachRun,
     emptyTranscriptState,
     flushPending,
+    mapMessage,
     mergeRecorded,
     positioned,
     readRows,
@@ -196,10 +197,7 @@ export class TranscriptClock {
     // Freezes a card the instant the daemon accepts it, closing the gap before the matching `resolved` patch arrives,
     // so its buttons aren't offered a second time.
     attachCard(id: number, cards: TranscriptRequests): void {
-        this.write((state) => ({
-            ...state,
-            messages: state.messages.map((message) => (message.id === id ? { ...message, ...cards } : message)),
-        }));
+        this.write((state) => mapMessage(state, id, (message) => ({ ...message, ...cards })));
     }
 
     // Flushes the buffer first, so a patch from an earlier attach can't land on rows that just replaced its target.
@@ -212,10 +210,7 @@ export class TranscriptClock {
     // Rewords a bubble THIS window drew for a send the daemon hasn't heard yet: an errand's opening becomes its whole
     // prompt once composed. Refuses a row carrying a `run` stamp, whose words are the daemon's.
     reword(id: number, text: string): void {
-        this.write((state) => ({
-            ...state,
-            messages: state.messages.map((message) => (message.id === id && message.run === undefined ? { ...message, text } : message)),
-        }));
+        this.write((state) => mapMessage(state, id, (message) => (message.run === undefined ? { ...message, text } : message)));
     }
 
     // Names a bubble THIS window drew by the id its words go out under, which the daemon's row for them carries too. The
@@ -223,10 +218,9 @@ export class TranscriptClock {
     // mirror; named, the run's head or the record still finds it as their own prompt (transcriptState.ts sentPrompt).
     // Named before the words leave, so a mirror written meanwhile already holds the name. Returns the id it named.
     nameSent(id: number, messageId: string): string {
-        this.write((state) => ({
-            ...state,
-            messages: state.messages.map((message) => (message.id === id && message.run === undefined && message.rowId === undefined ? { ...message, messageId } : message)),
-        }));
+        this.write((state) =>
+            mapMessage(state, id, (message) => (message.run === undefined && message.rowId === undefined ? { ...message, messageId } : message)),
+        );
         return messageId;
     }
 
@@ -286,10 +280,7 @@ export class TranscriptClock {
         if (held === undefined) {
             return this.append({ role: `user`, ...message, local: true, unsent: true });
         }
-        this.write((state) => ({
-            ...state,
-            messages: state.messages.map((standing) => (standing === held ? { ...standing, messageId: message.messageId, local: true, unsent: true } : standing)),
-        }));
+        this.write((state) => mapMessage(state, held.id, (standing) => ({ ...standing, messageId: message.messageId, local: true, unsent: true })));
         return held.id;
     }
 
@@ -310,16 +301,15 @@ export class TranscriptClock {
 
     // The words went out: their bubble is an ordinary sent bubble again, which the run's head (or a drop) takes from here.
     sentUnsent(id: number): void {
-        this.write((state) => ({
-            ...state,
-            messages: state.messages.map((message) => {
-                if (message.id !== id || message.unsent !== true) {
+        this.write((state) =>
+            mapMessage(state, id, (message) => {
+                if (message.unsent !== true) {
                     return message;
                 }
                 const { unsent: _sent, local: _drawn, ...sent } = message;
                 return sent;
             }),
-        }));
+        );
     }
 
     // Keeps existing ids from the local mirror; the allocator resumes above them so a notice can't collide.

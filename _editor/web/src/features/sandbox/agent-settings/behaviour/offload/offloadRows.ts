@@ -35,10 +35,6 @@ const KIND_DETAILS: Readonly<Record<string, () => string>> = {
 };
 export const kindDetail = (kind: OffloadKind): string => KIND_DETAILS[kind.id]?.() ?? t(`sandbox.agentOffload.kindCustomDetail`, { pattern: kind.pattern });
 
-// The name a person gave the runner, else its id: two runners on one computer are told apart by it, which the computer's
-// name (what this said until 2026-11-21) could not do.
-export const runnerName = (runner: Pick<RunnerSummary, `id` | `label`>): string => runnerTitle(runner);
-
 // This sandbox first, then whichever runner has room, then every runner by name, an offline one still offered (a choice
 // made now binds once it is back) but saying so.
 export const targetOptions = (runners: readonly RunnerSummary[]): PickerOption<string>[] => [
@@ -46,11 +42,11 @@ export const targetOptions = (runners: readonly RunnerSummary[]): PickerOption<s
     { value: OFFLOAD_ANY_RUNNER, label: t(`sandbox.agentOffload.anyRunner`), icon: `sparkles`, description: t(`sandbox.agentOffload.anyRunnerDetail`) },
     ...runners.map((runner) => ({
         value: runner.id,
-        label: runnerName(runner),
+        label: runnerTitle(runner),
         icon: `desktop` as const,
         // Which computer it is on, beside whether it is there now: the name alone may not say.
         description: [runner.host, runner.online ? t(`sandbox.agentOffload.runnerOnline`) : t(`sandbox.agentOffload.runnerOffline`)]
-            .filter((part): part is string => part !== undefined && part !== runnerName(runner))
+            .filter((part): part is string => part !== undefined && part !== runnerTitle(runner))
             .join(` · `),
     })),
 ];
@@ -79,7 +75,7 @@ export const unavailableRunner = (runner: string | undefined, runners: readonly 
     if (known === undefined) {
         return t(`sandbox.agentOffload.runnerGone`, { runner });
     }
-    return known.online ? undefined : t(`sandbox.agentOffload.runsHereUntilBack`, { machine: runnerName(known) });
+    return known.online ? undefined : t(`sandbox.agentOffload.runsHereUntilBack`, { machine: runnerTitle(known) });
 };
 
 // "New chats when this machine is busy" (settings `offload.sessions`): what the composer does while this sandbox is busy

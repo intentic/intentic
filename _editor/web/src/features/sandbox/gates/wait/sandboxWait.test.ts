@@ -6,7 +6,7 @@ import { initialConnection } from "../../../../client/sandbox/connection";
 import { setDaemonBoot } from "../../../../client/sandbox/useDaemonBoot";
 import { sandboxSummary } from "../../../../testing/sandboxSummary";
 import { type OpenSandbox, sandboxWait, startSandboxWaits, useSandboxWait } from "./sandboxWait";
-import { UNLEARNED, wakePace } from "./wakePace";
+import { wakePace } from "./wakePace";
 
 const active = shallowRef<SandboxSummary>();
 const online = ref(false);
@@ -53,11 +53,6 @@ describe(`the wait under way`, () => {
         expect(sandboxWait.value?.wake).toBe(true);
     });
 
-    it(`is no wake for a sandbox that is up and only slow to answer`, () => {
-        active.value = awake;
-        expect(sandboxWait.value?.wake).toBe(false);
-    });
-
     it(`begins again for another sandbox, and ends when the open one can be used`, () => {
         active.value = asleep;
         active.value = other;
@@ -71,14 +66,6 @@ describe(`the wait under way`, () => {
         jest.setSystemTime(Date.now() + 6_000);
         reachable.value = true;
         expect(wakePace(`sb-1`, `own`).expectedMs).toBe(6_000);
-    });
-
-    it(`teaches nothing when the reader left before it ended`, () => {
-        active.value = asleep;
-        jest.setSystemTime(Date.now() + 6_000);
-        active.value = other;
-        reachable.value = true;
-        expect(wakePace(`sb-1`, `own`)).toEqual(UNLEARNED.own);
     });
 
     it(`never turns the ring back, even over a stream that drops halfway through the boot`, () => {

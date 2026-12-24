@@ -3,8 +3,7 @@ import type { LocalTaskHandoff } from "../../../app/environments/localHost";
 import { TASK_QUERY } from "../../../app/environments/localHost";
 import type { RouteLocationNormalized, RouteLocationRaw } from "vue-router";
 import { z } from "zod";
-
-export { TASK_QUERY };
+import { fromBase64Url } from "./localHandoff";
 
 const SENT_KEY = `intentic.firstTask.sent`;
 
@@ -14,23 +13,8 @@ const HandoffSchema = z.object({
     text: z.string().min(1).max(20_000),
 });
 
-const fromBase64Url = (value: string): string | undefined => {
-    if (!/^[A-Za-z0-9_-]+={0,2}$/u.test(value)) {
-        return undefined;
-    }
-    const base64 = value.replaceAll(`-`, `+`).replaceAll(`_`, `/`);
-    try {
-        const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, `=`));
-        return new TextDecoder(`utf-8`, { fatal: true }).decode(Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0));
-    } catch {
-        // allow(silent-catch): a `?task=` value that is not base64url UTF-8 is a malformed link, which parseTaskHandoff
-        // answers with undefined by contract (and the router then drops it from the address).
-        return undefined;
-    }
-};
-
 /** The handoff a `?task=` value carries, or undefined for one that does not decode or validate. */
-export const parseTaskHandoff = (raw: string): LocalTaskHandoff | undefined => {
+const parseTaskHandoff = (raw: string): LocalTaskHandoff | undefined => {
     const text = fromBase64Url(raw);
     return text === undefined ? undefined : parseJsonWith(text, HandoffSchema);
 };
@@ -48,7 +32,7 @@ const storage = (): Storage | undefined => {
 };
 
 // Without storage nothing was remembered, so the task counts as not sent: this page load sends it once.
-export const taskAlreadySent = (id: string): boolean => {
+const taskAlreadySent = (id: string): boolean => {
     const raw = storage()?.getItem(SENT_KEY);
     if (raw === null || raw === undefined) {
         return false;
@@ -73,7 +57,6 @@ export const rememberTaskSent = (id: string): void => {
 };
 
 let kept: LocalTaskHandoff | undefined;
-let looked = false;
 
 /**
  * Router half: a `task` query is kept and the navigation replayed without it. Inert in a local window.
@@ -88,7 +71,6 @@ export const receiveTaskHandoff = (
         return true;
     }
     const raw = to.query[TASK_QUERY];
-    looked = true;
     if (raw === undefined) {
         return true;
     }
@@ -104,9 +86,6 @@ export const receiveTaskHandoff = (
 
 /** Takes the kept handoff for this navigation, if any. */
 export const takeTaskHandoff = (): LocalTaskHandoff | undefined => {
-    if (!looked) {
-        return undefined;
-    }
     const handoff = kept;
     kept = undefined;
     return handoff;

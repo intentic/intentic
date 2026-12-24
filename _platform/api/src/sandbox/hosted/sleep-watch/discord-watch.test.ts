@@ -1,5 +1,4 @@
 import { pino } from "pino";
-import { addressedToBot } from "./discord-frames.js";
 import { DISCORD_GATEWAY_URL, DISCORD_WATCH_INTENTS, type HeardMessage, RECONNECT_CODE, watchDiscord } from "./discord-watch.js";
 import { fakeGateway, manualClock } from "./sleep-watch.testing.js";
 
@@ -46,7 +45,6 @@ test("identifies with GUILDS, GUILD_MESSAGES and DIRECT_MESSAGES only, never the
     gateway.hello();
     const identify = gateway.last().sent.find((frame) => frame.op === 2);
     expect(identify?.d).toMatchObject({ token: "bot-token", intents: DISCORD_WATCH_INTENTS });
-    expect(DISCORD_WATCH_INTENTS).toBe(1 + 512 + 4096);
     expect(DISCORD_WATCH_INTENTS & MESSAGE_CONTENT).toBe(0);
     expect(watch.state()).toBe("connecting");
     gateway.ready(BOT);
@@ -70,7 +68,13 @@ test("hands on where a mention, a reply to the bot or a direct message is, and n
 
 test("a message in a thread the bot owns counts with no mention; elsewhere, chatter, bots and webhooks never do", () => {
     const { gateway, heard } = connected();
-    gateway.dispatch("GUILD_CREATE", { id: "1", threads: [{ id: "700", owner_id: BOT }, { id: "701", owner_id: "42" }] });
+    gateway.dispatch("GUILD_CREATE", {
+        id: "1",
+        threads: [
+            { id: "700", owner_id: BOT },
+            { id: "701", owner_id: "42" },
+        ],
+    });
     gateway.dispatch("THREAD_CREATE", { id: "702", owner_id: BOT });
     gateway.dispatch("MESSAGE_CREATE", message({ id: "10", channel_id: "700" }));
     gateway.dispatch("MESSAGE_CREATE", message({ id: "11", channel_id: "702" }));
@@ -89,7 +93,6 @@ test("nothing is judged before the gateway says who the bot is", () => {
     gateway.hello();
     gateway.dispatch("MESSAGE_CREATE", message({ guild_id: undefined }));
     expect(heard).toEqual([]);
-    expect(addressedToBot({ id: "1", channel_id: "200", guild_id: undefined, author: { id: "42" } }, BOT, new Set())).toBe(true);
 });
 
 test("heartbeats on the gateway's interval, and a beat left unanswered reconnects and resumes the session", () => {

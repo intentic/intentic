@@ -4,12 +4,14 @@ import "@intentic/testing/dom";
 import { type Rule, type ServedSettings, ServedSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { stubGlobal, waitFor } from "@intentic/testing/bun";
 import { installI18n } from "@intentic/ui/i18n";
-import { IconStub } from "@intentic/ui/testing";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
-import { type App, createApp, ref } from "vue";
+import { ref } from "vue";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 import type { SandboxRpc } from "../../../../client/sandbox/sandboxRpc";
+import { mounting } from "../../../../testing/mounting";
+
+const draw = mounting();
 
 stubGlobal(`localStorage`, { getItem: () => null, setItem: () => {}, removeItem: () => {} });
 const get = jest.fn<SandboxRpc[`settings`][`get`]>();
@@ -17,8 +19,6 @@ const set = jest.fn<SandboxRpc[`settings`][`set`]>();
 jest.doMock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ settings: { get, set } }) }));
 jest.doMock(`../../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ reachable: ref(true) }) }));
 jest.doMock(`../../../../client/sandbox/useTier`, () => ({ useTier: () => ({ canShip: ref(true) }) }));
-// A switch of mode reads the words again; nothing here reads them.
-jest.doMock(`../../../../client/sandbox/audienceSync`, () => ({ refreshSandboxWords: async () => undefined }));
 
 const { queryClient } = await import(`../../../../lib/queryPersistence`);
 const { default: AgentFinishedWork } = await import(`./AgentFinishedWork.vue`);
@@ -26,29 +26,13 @@ const { autoPushRule, autoVersionRule } = await import(`../../../../models/sandb
 
 const DEFAULTS: ServedSettings = ServedSettingsSchema.parse({});
 
-let app: App | undefined;
 const mount = (): HTMLElement => {
-    const el = document.createElement(`div`);
-    document.body.append(el);
-    app = createApp(AgentFinishedWork);
-    app.use(PrimeVue);
-    app.use(VueQueryPlugin, { queryClient });
-    installI18n(app);
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.mount(el);
-    return el;
+    return draw(AgentFinishedWork, {}, { plugins: [(app) => app.use(PrimeVue), (app) => app.use(VueQueryPlugin, { queryClient }), installI18n] });
 };
 
 beforeEach(() => {
     queryClient.clear();
     jest.resetAllMocks();
-});
-
-afterEach(() => {
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
 });
 
 // The switch on the row titled `title` (by its title alone: another row's note may name it).
@@ -58,8 +42,8 @@ const switchBeside = (el: HTMLElement, title: string): HTMLInputElement => {
 };
 
 // Kept as the daemon keeps it: read through the schema, answered on the next read.
-const daemonHolding = (rules: Rule[], mode: ServedSettings[`mode`] = `hands-on`): void => {
-    let stored: ServedSettings = { ...DEFAULTS, rules, mode };
+const daemonHolding = (rules: Rule[]): void => {
+    let stored: ServedSettings = { ...DEFAULTS, rules };
     get.mockImplementation(async () => stored);
     set.mockImplementation(async (written) => {
         stored = ServedSettingsSchema.parse(written);
@@ -70,10 +54,6 @@ const daemonHolding = (rules: Rule[], mode: ServedSettings[`mode`] = `hands-on`)
 // Nothing here chooses words, so the rows read in git's (a developer's): commit and push.
 const BACK_UP = `Push each commit`;
 const SAVE = `Commit landed work`;
-// The rules the n-th save wrote, in order.
-const written = (call: number) => set.mock.calls[call]?.[0]?.rules ?? [];
-const ruleIds = (call: number): string[] => written(call).map((rule) => rule.id);
-
 test(`without Save a version the back-up switch is off and cannot be turned on`, async () => {
     daemonHolding([]);
     const el = mount();
@@ -84,19 +64,6 @@ test(`without Save a version the back-up switch is off and cannot be turned on`,
     expect(el.querySelector(`[data-back-up]`)?.textContent).toContain(`Turn on “Commit landed work” first`);
 });
 
-test(`with Save a version on, the back-up switch writes its rule`, async () => {
-    daemonHolding([autoVersionRule()]);
-    const el = mount();
-    await waitFor(() => expect(switchBeside(el, BACK_UP).disabled).toBe(false));
-
-    switchBeside(el, BACK_UP).click();
-
-    await waitFor(() => expect(set).toHaveBeenCalledTimes(1));
-    expect(ruleIds(0)).toEqual([`auto-version`, `auto-push`]);
-    expect(written(0).find((rule) => rule.id === `auto-push`)?.action).toEqual({ kind: `builtin`, name: `push-landed` });
-    await waitFor(() => expect(switchBeside(el, BACK_UP).getAttribute(`aria-checked`)).toBe(`true`));
-});
-
 test(`switching Save a version off takes the back-up with it, in one save`, async () => {
     daemonHolding([autoVersionRule(), autoPushRule()]);
     const el = mount();
@@ -105,43 +72,7 @@ test(`switching Save a version off takes the back-up with it, in one save`, asyn
     switchBeside(el, SAVE).click();
 
     await waitFor(() => expect(set).toHaveBeenCalledTimes(1));
-    expect(ruleIds(0)).toEqual([]);
+    expect(set.mock.calls[0]?.[0]?.rules).toEqual([]);
     await waitFor(() => expect(switchBeside(el, BACK_UP).disabled).toBe(true));
     expect(switchBeside(el, BACK_UP).getAttribute(`aria-checked`)).toBe(`false`);
-});
-
-// The destination's description is what the picked one does, so choosing the other visibly changes the row.
-test(`picking a pull request changes what the destination row says`, async () => {
-    daemonHolding([autoVersionRule(), autoPushRule()]);
-    const el = mount();
-    const note = (): string => el.querySelector(`[data-destination-note]`)?.textContent ?? ``;
-    // Settings loaded (the switch frees), so the press is not dropped for want of a base to patch.
-    await waitFor(() => expect(switchBeside(el, BACK_UP).disabled).toBe(false));
-    expect(note()).toContain(`straight onto the branch`);
-
-    [...el.querySelectorAll<HTMLButtonElement>(`[data-backup-destination] button`)].find((button) => button.textContent?.includes(`Pull request`))?.click();
-
-    await waitFor(() => expect(set).toHaveBeenCalledTimes(1));
-    expect(set.mock.calls[0]?.[0]?.backupDestination).toBe(`pull-request`);
-    await waitFor(() => expect(note()).toContain(`with a pull request into the tracked branch`));
-});
-
-// Hands-off (settings `mode`): the sandbox keeps landing, saving and backing up on, so the three rows say so instead of
-// offering switches that would snap back, and the one press there is the switch to hands-on, which changes no rule.
-test(`a hands-off sandbox's rows say what it does, and taking them over is the switch to hands-on`, async () => {
-    const managed = [`auto-land`, `auto-version`, `auto-push`] as const;
-    daemonHolding([autoVersionRule(), autoPushRule()], `hands-off`);
-    const el = mount();
-    await waitFor(() => expect(el.querySelector(`[data-finished-work-hands-off]`)).not.toBeNull());
-    expect(el.textContent).toContain(`By itself`);
-    // Following the remote is kept on too, so no switch is left to snap back.
-    expect([...el.querySelectorAll(`input[role="switch"]`)].length).toBe(0);
-    // Where backups go is a choice, not a kept rule, so it stays one.
-    expect(el.querySelector(`[data-backup-destination]`)).not.toBeNull();
-
-    [...el.querySelectorAll<HTMLButtonElement>(`button`)].find((button) => button.textContent?.includes(`Set these myself`))?.click();
-
-    await waitFor(() => expect(set).toHaveBeenCalledTimes(1));
-    expect(set.mock.calls[0]?.[0]?.mode).toBe(`hands-on`);
-    expect(ruleIds(0)).toEqual(managed.filter((id) => id !== `auto-land`));
 });

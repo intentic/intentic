@@ -1,5 +1,6 @@
 import { sharedTitleOf } from "../seal/seal-family.js";
 import { errorMessage } from "@intentic/base/errors";
+import { mapBounded } from "../../git/review/scan-repos.js";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { parentOfActor } from "../../auth/principal.js";
 import type { Logger } from "pino";
@@ -89,19 +90,6 @@ const endFamily = async (deps: AgentArchiveDeps, family: Family | undefined, why
 // anyway.
 const TEARDOWN_CONCURRENCY = 4;
 
-// Runs `worker` over `[0, count)` with at most `TEARDOWN_CONCURRENCY` in flight, off a shared cursor rather than fixed
-// chunks, so one slow agent only holds up its own slot.
-const pooled = async (count: number, worker: (index: number) => Promise<void>): Promise<void> => {
-    let cursor = 0;
-    await Promise.all(
-        Array.from({ length: Math.min(TEARDOWN_CONCURRENCY, count) }, async () => {
-            for (let index = cursor++; index < count; index = cursor++) {
-                await worker(index);
-            }
-        }),
-    );
-};
-
 // What an archive did, and what it could not: failures are reported here rather than only logged, since a silent drop
 // reads to the board as `nothing to archive` when a card plainly refused.
 export interface AgentArchiveResult {
@@ -138,34 +126,27 @@ const cancelBookings = (deps: AgentArchiveDeps, id: string): void => {
 // intact. Retires run concurrently; the marker is still one persist and broadcast for the batch.
 export const archiveAgents = async (deps: AgentArchiveDeps, ids: readonly string[], now: number): Promise<AgentArchiveResult> => {
     const pending = ids.filter((id) => deps.agents.entry(id) !== undefined);
-    // Written by slot, not pushed, so out-of-order workers still leave the result in the order the caller picked.
-    const done: (string | undefined)[] = Array.from({ length: pending.length });
-    const refused: ({ id: string; reason: string } | undefined)[] = Array.from({ length: pending.length });
-    const retire = async (index: number): Promise<void> => {
-        const id = pending[index];
-        const entry = id === undefined ? undefined : deps.agents.entry(id);
-        if (id === undefined || entry === undefined) {
-            return;
-        }
+    // Each answers its refusal, or undefined once its checkout is gone, in the order the caller picked.
+    const refusals = await mapBounded(pending, TEARDOWN_CONCURRENCY, async (id): Promise<string | undefined> => {
         // A message booked for later would go out by itself at its time, into a conversation it would find archived
         // and be refused there. Filing the conversation away says it is done with, so its bookings are cancelled, before
         // the checkout goes, so none fires into a checkout being retired. The aged sweep never reaches one (archivable).
         cancelBookings(deps, id);
+        const entry = deps.agents.entry(id);
         // A workspace conversation has no checkout to retire; archiving it is only the registry's presentation change.
-        if (!isIsolated(entry)) {
-            done[index] = id;
-            return;
+        if (entry === undefined || !isIsolated(entry)) {
+            return undefined;
         }
         try {
             await deps.agentWorktrees.retire(id, entry.placement.repos, sharedTitleOf(entry));
-            done[index] = id;
+            return undefined;
         } catch (error) {
             deps.logger.warn({ err: error, id }, "agents: archive skipped, worktree retire failed");
-            refused[index] = { id, reason: reasonOf(error) };
+            return reasonOf(error);
         }
-    };
-    await pooled(pending.length, retire);
-    const archived = done.filter((id) => id !== undefined);
+    });
+    const archived = pending.filter((_id, index) => refusals[index] === undefined);
+    const failed = pending.flatMap((id, index) => (refusals[index] === undefined ? [] : [{ id, reason: refusals[index] }]));
     if (archived.length > 0) {
         await deps.agents.setArchived(archived, now);
         // After the registry write on purpose, so a half-failed archive can't kill shells of agents still on the board.
@@ -178,7 +159,7 @@ export const archiveAgents = async (deps: AgentArchiveDeps, ids: readonly string
         // stopped now tells its parent nothing and lands as any conversation does.
         await endFamily(deps, familyBelow(deps, archived), "archived");
     }
-    return { archived, failed: refused.filter((entry) => entry !== undefined) };
+    return { archived, failed };
 };
 
 // Empties the archive, `discard` applied to everything filed away, the fleet's only irreversible bulk action; drops the
@@ -189,32 +170,23 @@ export const purgeArchived = async (deps: AgentArchiveDeps): Promise<string[]> =
         .map((id) => deps.agents.entry(id))
         .filter((entry) => entry !== undefined)
         .filter((entry) => entry.archivedAt !== undefined && !deps.conversations.running(entry.id));
-    const done: (string | undefined)[] = Array.from({ length: targets.length });
-    await pooled(targets.length, async (index) => {
-        const entry = targets[index];
-        if (entry === undefined) {
-            return;
-        }
-        if (!isIsolated(entry)) {
-            done[index] = entry.id;
-            return;
-        }
+    const released = await mapBounded(targets, TEARDOWN_CONCURRENCY, async (entry): Promise<boolean> => {
         try {
-            await deps.agentWorktrees.remove(entry.id, entry.placement.repos);
-            done[index] = entry.id;
+            if (isIsolated(entry)) {
+                await deps.agentWorktrees.remove(entry.id, entry.placement.repos);
+            }
+            return true;
         } catch (error) {
             deps.logger.warn({ err: error, id: entry.id }, "agents: purge skipped, worktree removal failed");
+            return false;
         }
     });
-    const removed = done.filter((id) => id !== undefined);
+    const gone = targets.filter((_entry, index) => released[index] === true);
+    const removed = gone.map((entry) => entry.id);
     if (removed.length > 0) {
-        const removedSet = new Set(removed);
         // Anything their children took up again since the archive stops before the records go with the parents.
         await endFamily(deps, familyBelow(deps, removed), "purged");
-        await forgetConversations(
-            deps,
-            targets.filter((entry) => removedSet.has(entry.id)),
-        );
+        await forgetConversations(deps, gone);
         deps.logger.info({ count: removed.length }, "agents: purged archived agents");
     }
     return removed;
@@ -265,13 +237,7 @@ export const agedFamilies = (live: readonly AgentSummary[], now: number, retenti
     if (retentionMs <= 0) {
         return [];
     }
-    const childrenOf = new Map<string, AgentSummary[]>();
-    for (const agent of live) {
-        const parent = parentOfActor(agent.startedBy);
-        if (parent !== undefined) {
-            childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), agent]);
-        }
-    }
+    const childrenOf = Map.groupBy(live, (agent) => parentOfActor(agent.startedBy));
     const filed = new Set<string>();
     const file = (parent: AgentSummary): void => {
         for (const child of childrenOf.get(parent.id) ?? []) {
@@ -300,15 +266,18 @@ export const sweepAgedAgents = async (deps: AgentArchiveDeps, now: number, reten
     return archived;
 };
 
+// Whether anything of the card's own still needs its working copy: a watch checks in it, queued words and an unsent draft
+// open their turn in it.
+const waitsOnCheckout = (agent: AgentSummary): boolean =>
+    (agent.watches ?? []).length > 0 || (agent.queue?.items.length ?? 0) > 0 || agent.unsentAt !== undefined;
+
 // Held work stays on the board. Review and land read the parked refs without a checkout, and ensure unparks them
 // and brings the working copy back on the next turn. Watches, queued words and unsent drafts still need their working copy.
 export const heldCheckoutByAge = (agent: AgentSummary, now: number, retentionMs: number): boolean =>
     retentionMs > 0 &&
     agent.archivedAt === undefined &&
     ["ready", "error", "interrupted", "conflict"].includes(agent.status) &&
-    (agent.watches ?? []).length === 0 &&
-    (agent.queue?.items.length ?? 0) === 0 &&
-    agent.unsentAt === undefined &&
+    !waitsOnCheckout(agent) &&
     now - agent.updatedAt >= retentionMs;
 
 // WHAT STILL WORKS IN A HELD CHECKOUT, which the reclaim must not pull the working copy out from under (2026-10-18). The
@@ -409,7 +378,7 @@ export const checkoutReleaseRefusal = (deps: AgentArchiveDeps, runningJobs: Runn
     if (deps.conversations.running(id) || (agent.archivedAt === undefined && !SETTLED.has(agent.status))) {
         return "a turn is under way in it";
     }
-    if (agent.archivedAt === undefined && ((agent.watches ?? []).length > 0 || (agent.queue?.items.length ?? 0) > 0 || agent.unsentAt !== undefined)) {
+    if (agent.archivedAt === undefined && waitsOnCheckout(agent)) {
         return "it waits on a watch, a queued message or an unsent draft, which need its checkout";
     }
     return stillWorking(deps, runningJobs, id);
@@ -462,24 +431,11 @@ export const NORMAL_QUIET: BuildOutputQuiet = {
 // Under disk pressure or a person's press, every settled checkout qualifies; the order decides which goes first.
 export const NO_QUIET: BuildOutputQuiet = { quietMs: 0, landedQuietMs: 0 };
 
-// The sweep's clock for a given idle time (NORMAL_QUIET is six hours; the setting `buildOutputIdleHours` that named another
-// went on 2026-12-19); a landed card's and the incremental caches' hour stays an hour, unless it is asked for less than that.
-export const quietOfSettings = (idleHours: number): BuildOutputQuiet => {
-    const quietMs = idleHours * 60 * 60 * 1000;
-    return {
-        quietMs,
-        landedQuietMs: Math.min(LANDED_BUILD_OUTPUT_QUIET_MS, quietMs),
-        incrementalQuietMs: Math.min(INCREMENTAL_QUIET_MS, quietMs),
-    };
-};
-
 // Settled, and waiting on nothing that would use the checkout's build again: the clock may run.
 export const sweepable = (agent: AgentSummary): boolean =>
     agent.archivedAt === undefined &&
     SETTLED.has(agent.status) &&
-    (agent.watches ?? []).length === 0 &&
-    (agent.queue?.items.length ?? 0) === 0 &&
-    agent.unsentAt === undefined;
+    !waitsOnCheckout(agent);
 
 // How much of a checkout's build output is due now: all of it, only the incremental caches, or none.
 export const buildOutputsDue = (agent: AgentSummary, now: number, quiet: BuildOutputQuiet = NORMAL_QUIET): PruneScope | undefined => {
@@ -498,7 +454,7 @@ export const buildOutputsQuiet = (agent: AgentSummary, now: number, quiet: Build
 
 // Which goes first when not every checkout need go: landed work before work still to be landed, then the card that has
 // sat idle longest.
-export const reapOrder = (left: AgentSummary, right: AgentSummary): number =>
+const reapOrder = (left: AgentSummary, right: AgentSummary): number =>
     Number(right.status === "landed") - Number(left.status === "landed") || left.updatedAt - right.updatedAt;
 
 // Which card was last pruned at which `updatedAt`, and how far, so a quiet checkout is walked once per scope, not every

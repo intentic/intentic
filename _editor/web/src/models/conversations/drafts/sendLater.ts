@@ -113,7 +113,7 @@ export interface HourChoice {
 
 // How many hours the grid offers: half a day, four to a row. A later day, or a minute that is not on the hour, is the
 // panel's other time (LaterTimePicker), one row below.
-export const HOUR_CHOICES = 12;
+const HOUR_CHOICES = 12;
 
 /**
  * THE SEND MENU'S FIRST CHOICE IS AN HOUR. People schedule against the clock ("at 2, when the limit is back", "at 9,
@@ -121,7 +121,7 @@ export const HOUR_CHOICES = 12;
  * next whole hour still a minute ahead, then each one after it, on the reader's own clock (summer time moves the
  * instants, never the labels). A date is the advanced case, behind its own row.
  */
-export const hourChoices = (now: number, count: number = HOUR_CHOICES): readonly HourChoice[] => {
+export const hourChoices = (now: number): readonly HourChoice[] => {
     const cursor = new Date(now);
     cursor.setMinutes(0, 0, 0);
     cursor.setHours(cursor.getHours() + 1);
@@ -130,7 +130,7 @@ export const hourChoices = (now: number, count: number = HOUR_CHOICES): readonly
     }
     const today = new Date(now).toDateString();
     const hours: HourChoice[] = [];
-    while (hours.length < count) {
+    while (hours.length < HOUR_CHOICES) {
         hours.push({ at: cursor.getTime(), nextDay: cursor.toDateString() !== today });
         cursor.setHours(cursor.getHours() + 1);
     }

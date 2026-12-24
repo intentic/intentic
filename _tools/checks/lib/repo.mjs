@@ -12,16 +12,15 @@ import { cannotMeasure } from "./report.mjs";
 export const root = repoRoot(import.meta.url);
 
 // Discovered: every `_`-prefixed root directory is a package group, matching pnpm-workspace.yaml's globs.
-export const WORKSPACES = readdirSync(root, { withFileTypes: true })
+const WORKSPACES = readdirSync(root, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && entry.name.startsWith("_"))
     .map((entry) => entry.name);
 export const SKIP_DIRS = new Set(["node_modules", "dist", ".cache", ".turbo", "out-tsc", "generated", ".git", "target"]);
 export const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
-export const VUE_FILE = /\.vue$/;
 
 // Directories pnpm-workspace.yaml negates: not importers, so the lockfile and per-package type-check owe them nothing.
 // Matches exact paths only, as the negations are written; a glob negation here would go unrecognized.
-export const EXCLUDED = new Set();
+const EXCLUDED = new Set();
 {
     let inPackages = false;
     for (const line of readFileSync(join(root, "pnpm-workspace.yaml"), "utf8").split("\n")) {
@@ -78,7 +77,7 @@ const SOURCE_CONDITION = "@intentic/src";
 // A copy of a conditions tree (JSON, as package.json holds it) with every target's `*` replaced by what it matched.
 const substituted = (node, matched) => JSON.parse(JSON.stringify(node).replaceAll("*", JSON.stringify(matched).slice(1, -1)));
 // The `exports` entry for one subpath as Node picks it: the exact key, else the `*` pattern with the longest head.
-export const exportEntry = (exports, subpath) => {
+const exportEntry = (exports, subpath) => {
     if (exports?.[subpath] !== undefined) {
         return exports[subpath];
     }
@@ -90,7 +89,7 @@ export const exportEntry = (exports, subpath) => {
             .toSorted(([, a], [, b]) => b.length - a.length)[0] ?? [];
     return pattern === undefined ? undefined : substituted(exports[pattern], subpath.slice(head.length, subpath.length - tail.length));
 };
-export const workspaceSource = (specifier) => {
+const workspaceSource = (specifier) => {
     const segments = specifier.split("/");
     // A scoped name is two segments, a bare one is one; what follows is the export subpath.
     const depth = specifier.startsWith("@") ? 2 : 1;
@@ -150,21 +149,18 @@ export const git = (...args) => {
 // file whose deletion is unstaged.
 export const trackedFiles = (...patterns) => {
     const listed = git("ls-files", "-z", ...patterns);
-    // An empty list is a check that read nothing and vouches for everything; to layout.mjs, which removes ghosts, it reads
-    // every directory as one.
+    // An empty list is a check that read nothing and vouches for everything.
     if (listed === undefined) {
         throw new Error(`git ls-files failed in ${root}: a check cannot judge a tree it cannot list`);
     }
     return listed.split("\0").filter((path) => path !== "" && existsSync(join(root, path)));
 };
 
-// Every path git sees, untracked and not ignored: a land's brand-new package before `git add`. Lets a ghost
-// (all-ignored or empty) be told apart from a directory merely not yet committed.
+// Every path git sees, untracked and not ignored: work not committed yet.
 export const untrackedFiles = () => {
     const listed = git("ls-files", "--others", "--exclude-standard", "-z");
-    // An empty list reads a directory of uncommitted work as a ghost, and layout.mjs removes ghosts.
     if (listed === undefined) {
-        throw new Error(`git ls-files --others failed in ${root}: a check cannot tell new work from a ghost without it`);
+        throw new Error(`git ls-files --others failed in ${root}: a check cannot judge new work it cannot list`);
     }
     return listed.split("\0").filter((path) => path !== "");
 };

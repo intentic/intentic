@@ -1,160 +1,114 @@
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { DeliveryHost, WakeConversation } from "./wakeDelivery";
 
-// Pins the moment between words said to the agent and their going: they wait on the card bound where the rule says, go
-// by themselves when the moment passes or at once on a press, go to the other place when switched, go nowhere when
-// dropped, and what they went to becomes the exchange the next words go on in.
-
 jest.doMock(`../../../app/analytics`, () => ({ track: jest.fn(), replaySessionId: () => undefined }));
-
 const { GLANCE_MS, WakeDelivery } = await import(`./wakeDelivery`);
 
+// The moment between words said to the agent and their going: they wait on a card bound where the rule says, and then go,
+// go elsewhere, or go nowhere; what they went to is where the next words go on.
 const NOW = 1_800_000_000_000;
+const RECENT: WakeConversation = { id: `a`, title: `Chat a`, asking: false, running: false, lastSaidAt: NOW - 60_000 };
 
-const harness = (open: WakeConversation[] = [], focused?: string, waits = false) => {
-    const calls: string[] = [];
-    let minted = 0;
-    let answers = true;
+const listening = ({ focused, waits = false }: { focused?: WakeConversation; waits?: boolean } = {}) => {
+    const open = focused === undefined ? [] : [focused];
+    // What was done with the words, in order.
+    const done: string[] = [];
+    const answer = jest.fn<DeliveryHost[`answer`]>(() => true);
     const host: DeliveryHost = {
         now: () => NOW,
         waitsForSend: () => waits,
         lookup: (id) => open.find((conversation) => conversation.id === id),
-        focused: () => open.find((conversation) => conversation.id === focused),
+        focused: () => focused,
         startNew: (text) => {
-            minted += 1;
-            const id = `new-${minted}`;
-            calls.push(`new:${id}:${text}`);
-            open.push({ id, title: undefined, asking: false, running: text !== ``, lastSaidAt: undefined });
+            const id = `new-${done.length}`;
+            done.push(`new: ${text}`);
+            open.push({
+                id,
+                title: undefined,
+                asking: false,
+                running: text !== ``,
+                lastSaidAt: undefined,
+            });
             return id;
         },
-        continueIn: (id, text) => calls.push(`continue:${id}:${text}`),
-        answer: (id, text) => {
-            calls.push(`answer:${id}:${text}`);
-            return answers;
-        },
-        unclear: () => calls.push(`unclear`),
-        expectRequest: () => calls.push(`expect`),
-        hold: () => calls.push(`hold`),
-        sent: () => calls.push(`sent`),
-        dropped: () => calls.push(`dropped`),
-        notify: (to) => calls.push(`notify:${to.route.kind}`),
+        continueIn: (id, text) => done.push(`${id}: ${text}`),
+        answer,
+        unclear: () => done.push(`unclear`),
+        expectRequest: () => done.push(`expects a request`),
+        hold: () => undefined,
+        sent: () => undefined,
+        notify: () => undefined,
+        dropped: () => done.push(`dropped`),
     };
-    return {
-        delivery: new WakeDelivery(host),
-        calls,
-        refuseAnswers: () => {
-            answers = false;
-        },
-    };
+    return { delivery: new WakeDelivery(host), done, answer };
 };
 
-const chat = (id: string, fields: Partial<WakeConversation> = {}): WakeConversation => ({
-    id,
-    title: `Chat ${id}`,
-    asking: false,
-    running: false,
-    lastSaidAt: undefined,
-    ...fields,
-});
+beforeEach(() => jest.useFakeTimers());
+afterEach(() => jest.useRealTimers());
 
-afterEach(() => {
-    jest.useRealTimers();
-});
-
-test(`words wait on the card for a moment, then go where it said by themselves`, async () => {
-    jest.useFakeTimers();
-    const { delivery, calls } = harness();
+test(`words wait on the card for a moment, then go by themselves, and the next ones go on in the same session`, async () => {
+    const { delivery, done } = listening();
     delivery.heard({ text: `fix the build`, via: `wake` });
-    expect(delivery.pending.value?.to.route).toEqual({ kind: `new`, why: `nothing-recent` });
-    expect(calls).toEqual([]);
-    await advanceTimersByTimeAsync(GLANCE_MS);
-    expect(calls).toEqual([`new:new-1:fix the build`, `hold`, `sent`, `notify:new`]);
-    expect(delivery.pending.value).toBeUndefined();
-    expect(delivery.sent.value?.id).toBe(`new-1`);
-    expect(delivery.thread.value?.id).toBe(`new-1`);
-});
-
-test(`a press sends them at once`, () => {
-    const { delivery, calls } = harness([chat(`a`, { lastSaidAt: NOW - 60_000 })], `a`);
-    delivery.heard({ text: `and add tests`, via: `wake` });
-    expect(delivery.pending.value?.to).toEqual({ route: { kind: `continue`, id: `a`, why: `screen` }, title: `Chat a` });
+    await advanceTimersByTimeAsync(GLANCE_MS - 1);
+    expect([done, delivery.pending.value?.to.route.kind]).toEqual([[], `new`]);
+    await advanceTimersByTimeAsync(1);
+    expect([done, delivery.pending.value, delivery.sent.value?.id]).toEqual([[`new: fix the build`], undefined, `new-0`]);
+    delivery.heard({ text: `and the lint too`, via: `wake` });
     delivery.sendNow();
-    expect(calls[0]).toBe(`continue:a:and add tests`);
+    expect(done.at(-1)).toBe(`new-0: and the lint too`);
+    // Sent on the press, never a second time by the clock.
+    await advanceTimersByTimeAsync(GLANCE_MS * 2);
+    expect(done).toHaveLength(2);
 });
 
-test(`switched, they go to the other place instead`, () => {
-    const { delivery, calls } = harness([chat(`a`, { lastSaidAt: NOW - 60_000 })], `a`);
+test(`switched they go to the other place, and dropped nowhere`, async () => {
+    const { delivery, done } = listening({ focused: RECENT });
     delivery.heard({ text: `look at the logs`, via: `wake` });
+    expect(delivery.pending.value?.to).toEqual({ route: { kind: `continue`, id: `a`, why: `screen` }, title: `Chat a` });
     delivery.switchRoute();
-    expect(delivery.pending.value?.to.route).toEqual({ kind: `new`, why: `asked` });
-    expect(delivery.pending.value?.switched).toBe(true);
     delivery.sendNow();
-    expect(calls[0]).toBe(`new:new-1:look at the logs`);
-});
-
-test(`dropped, they go nowhere`, () => {
-    const { delivery, calls } = harness();
     delivery.heard({ text: `never mind`, via: `wake` });
     delivery.cancel();
-    expect(calls).toEqual([`dropped`]);
-    expect(delivery.pending.value).toBeUndefined();
+    await advanceTimersByTimeAsync(GLANCE_MS * 2);
+    expect(done).toEqual([`new: look at the logs`, `dropped`]);
 });
 
-test(`the next words go on in the session the last ones opened`, () => {
-    const { delivery, calls } = harness();
-    delivery.heard({ text: `fix the build`, via: `wake` });
-    delivery.sendNow();
-    delivery.heard({ text: `and the lint too`, via: `wake` });
-    expect(delivery.pending.value?.to.route).toEqual({ kind: `continue`, id: `new-1`, why: `thread` });
-    delivery.sendNow();
-    expect(calls).toContain(`continue:new-1:and the lint too`);
-});
-
-test(`"new session" alone opens one and takes the next phrase as what goes in it`, () => {
-    const { delivery, calls } = harness([chat(`a`, { running: true })], `a`);
+test.each([
+    [`goes there at once`, false, [`new: `, `expects a request`, `new-0: write the release notes`]],
+    [`waits on the card for a reader who sends spoken words themselves`, true, [`new: `, `expects a request`]],
+])(`"new session" alone opens one, and the phrase after it %s`, async (_name, waits, went) => {
+    const { delivery, done } = listening({ focused: { ...RECENT, running: true }, waits });
     delivery.heard({ text: `new session`, via: `wake` });
-    expect(calls).toEqual([`new:new-1:`, `expect`]);
-    expect(delivery.pending.value).toBeUndefined();
     delivery.heard({ text: `write the release notes`, via: `called` });
-    expect(calls).toContain(`continue:new-1:write the release notes`);
-});
-
-test(`words that answer a waiting card answer it; words that do not are said back as unclear`, () => {
-    const { delivery, calls, refuseAnswers } = harness([chat(`a`, { asking: true, lastSaidAt: NOW - 30_000 })], `a`);
-    delivery.heard({ text: `yes`, via: `following` });
-    expect(delivery.pending.value?.to.route).toEqual({ kind: `answer`, id: `a`, why: `screen` });
-    delivery.sendNow();
-    expect(calls.slice(0, 2)).toEqual([`answer:a:yes`, `hold`]);
-    refuseAnswers();
-    calls.length = 0;
-    delivery.heard({ text: `banana`, via: `following` });
-    delivery.sendNow();
-    expect(calls).toEqual([`answer:a:banana`, `unclear`]);
-});
-
-test(`for a reader who sends spoken words themselves, the words wait on the card until sent, switched or dropped`, async () => {
-    jest.useFakeTimers();
-    const { delivery, calls } = harness([chat(`a`, { lastSaidAt: NOW - 60_000 })], `a`, true);
-    delivery.heard({ text: `and add tests`, via: `wake` });
-    expect(delivery.pending.value?.until).toBeUndefined();
     await advanceTimersByTimeAsync(GLANCE_MS * 10);
-    expect(calls).toEqual([]);
+    expect(done).toEqual(went);
+    delivery.sendNow();
+    expect(done.at(-1)).toBe(`new-0: write the release notes`);
+});
+
+test(`words said over a waiting card answer it, or are said back as unclear`, () => {
+    const { delivery, done, answer } = listening({ focused: { ...RECENT, asking: true } });
+    for (const text of [`yes`, `banana`]) {
+        delivery.heard({ text, via: `following` });
+        delivery.sendNow();
+        answer.mockReturnValue(false);
+    }
+    expect([answer.mock.calls, done]).toEqual([
+        [
+            [`a`, `yes`],
+            [`a`, `banana`],
+        ],
+        [`unclear`],
+    ]);
+});
+
+test(`for a reader who sends spoken words themselves, they never go by the clock, switched or not`, async () => {
+    const { delivery, done } = listening({ focused: RECENT, waits: true });
+    delivery.heard({ text: `and add tests`, via: `wake` });
+    await advanceTimersByTimeAsync(GLANCE_MS * 10);
     delivery.switchRoute();
     await advanceTimersByTimeAsync(GLANCE_MS * 10);
-    expect(calls).toEqual([]);
-    expect(delivery.pending.value?.until).toBeUndefined();
+    expect(done).toEqual([]);
     delivery.sendNow();
-    expect(calls).toEqual([`new:new-1:and add tests`, `hold`, `sent`, `notify:new`]);
-});
-
-test(`for that reader, the request a new session was opened for waits on the card too`, async () => {
-    jest.useFakeTimers();
-    const { delivery, calls } = harness([], undefined, true);
-    delivery.heard({ text: `new session`, via: `wake` });
-    delivery.heard({ text: `write the release notes`, via: `called` });
-    await advanceTimersByTimeAsync(GLANCE_MS * 10);
-    expect(calls).toEqual([`new:new-1:`, `expect`]);
-    expect(delivery.pending.value?.to.route).toEqual({ kind: `continue`, id: `new-1`, why: `thread` });
-    delivery.sendNow();
-    expect(calls).toEqual([`new:new-1:`, `expect`, `continue:new-1:write the release notes`, `hold`, `sent`, `notify:continue`]);
+    expect(done).toEqual([`new: and add tests`]);
 });

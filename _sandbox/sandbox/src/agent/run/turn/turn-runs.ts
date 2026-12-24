@@ -517,7 +517,6 @@ export function startTurnRun(
                 }
                 // Session the provider minted, folded into the journal entry once known; a resume without it starts
                 // over. Rewritten once the frame is folded.
-                const rejournal = event.kind === "session";
                 if (event.kind === "session") {
                     sessionId = event.sessionId;
                 }
@@ -526,7 +525,7 @@ export function startTurnRun(
                     rerun = bookedRerun(event);
                 }
                 run.push(event);
-                if (rejournal) {
+                if (event.kind === "session") {
                     journalEntry();
                 }
             }

@@ -1,7 +1,6 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import type { Services } from "../../../../composition.js";
-import { STARTED_WORK_NOTE_TITLE } from "../../../../conversations/home/home-rollover.js";
 import { services as routeServices, recordingTurnStores } from "../../../../harness/route-services.testing.js";
 import { collect } from "../../../../harness/route-client.testing.js";
 import type { TurnInput } from "../../../../seams/turn-starter.js";
@@ -41,40 +40,26 @@ const nextTurn = async (sent: Pick<TurnInput, "startFresh" | "sessionId">, { ran
     return { started: frames.find((frame) => frame.kind === "fresh_start"), told, session: sessions.at(-1), prompt: prompts.at(-1) ?? "", deps };
 };
 
-test("a message that asks is answered in a fresh session opened on the record, and the chat says so", async () => {
-    const { started, session, prompt, deps } = await nextTurn({ startFresh: true });
-
+test("a message that asks is answered in a fresh session opened on the record, and the chat is told what it opened on", async () => {
+    const { started, told, session, prompt, deps } = await nextTurn({ startFresh: true });
     expect(started).toEqual({ kind: "fresh_start", why: "asked", summarized: false });
     expect(session).toBeUndefined();
-    expect(prompt).toContain("Left to do: the lexer.");
-    expect(prompt).toContain("Do the lexer");
-    // An ordinary chat, which started no subagents: neither a home's policy nor a list of them.
-    expect(prompt).not.toContain("How Your assistant works");
-    expect(prompt).not.toContain(STARTED_WORK_NOTE_TITLE);
+    // Word for word as the prompt carries it, and once: the chat's copy is never sent as a note of its own.
+    const carried = told.find((note) => note.carries === "messages")?.text;
+    expect(carried).toContain("Left to do: the lexer.");
+    expect(prompt).toContain(`${carried}\n\n---\n\nDo the lexer`);
+    expect(prompt.split("Left to do: the lexer.")).toHaveLength(2);
     // The conversation goes on in the session it opened.
     expect(deps.conversations.sessionIdOf(CHAT)).toBe("fresh");
 });
 
-test("the chat is told the messages the fresh session opened on, word for word as the prompt carries them", async () => {
-    const { told, prompt } = await nextTurn({ startFresh: true });
-
-    const carried = told.find((note) => note.carries === "messages");
-    expect(carried?.text).toContain("Left to do: the lexer.");
-    expect(prompt).toContain(`${carried?.text}\n\n---\n\nDo the lexer`);
-    // Said once in the prompt: the chat's copy of it is never sent as a note of its own.
-    expect(prompt.split("Left to do: the lexer.")).toHaveLength(2);
-});
-
-test("a message that does not ask resumes the session", async () => {
-    const { started, told, session } = await nextTurn({ sessionId: "fresh" });
+test.each([
+    ["a message that does not ask", {}],
+    ["the re-run of one that already opened its fresh session", { startFresh: true }],
+] as const)("%s goes on in the session it names", async (_, asked) => {
+    const { started, told, session } = await nextTurn({ ...asked, sessionId: "fresh" });
     expect(started).toBeUndefined();
     expect(told.some((note) => note.carries !== undefined)).toBe(false);
-    expect(session).toBe("fresh");
-});
-
-test("the re-run of one that already opened its fresh session goes on in it, rather than in another", async () => {
-    const { started, session } = await nextTurn({ startFresh: true, sessionId: "fresh" });
-    expect(started).toBeUndefined();
     expect(session).toBe("fresh");
 });
 

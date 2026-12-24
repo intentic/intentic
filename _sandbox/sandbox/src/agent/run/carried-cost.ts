@@ -10,7 +10,7 @@ import { thawClaudeSession } from "../../sessions/session-freeze.js";
 
 // A clean exit leaves the record last, so the first chunk finds it; a crashed exit leaves an older one further up.
 export const CHUNK_BYTES = 64 * 1024;
-export const TAIL_LIMIT_BYTES = 4 * 1024 * 1024;
+const TAIL_LIMIT_BYTES = 4 * 1024 * 1024;
 
 const COST_STATE_MARK = `"type":"cost-state"`;
 

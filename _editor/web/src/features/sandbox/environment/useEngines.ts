@@ -22,7 +22,7 @@ import { t } from "@intentic/ui/i18n";
 // daemon's own batch (engines.updateAll), which goes on to its end if the page closes; the daemon marks every
 // engine it will reach as installing, so every window draws the whole batch.
 
-export const ENGINES_KEY = ENGINES.of();
+const ENGINES_KEY = ENGINES.of();
 
 const SCOPE = `environment/engines`;
 const ALL = `all`;

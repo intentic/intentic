@@ -181,8 +181,6 @@ const StatusSchema = z.looseObject({
 });
 export type RemotedStatus = z.infer<typeof StatusSchema>;
 export type RemotedPerson = RemotedStatus["people"][number];
-export type RemotedListening = NonNullable<RemotedStatus["listening"]>[number];
-export type RemotedWatching = NonNullable<RemotedStatus["watching"]>[number];
 
 // One stdout line of remoted's as its status, or undefined for anything else: a line that is not JSON, or another type.
 export const parseStatusLine = (line: string): RemotedStatus | undefined => {

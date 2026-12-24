@@ -1,9 +1,11 @@
 import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
+import type { TipRow } from "@intentic/ui";
+import { t } from "@intentic/ui/i18n";
 import { delegates as startsSubagent } from "./toolPresentation";
 
-// Summary of a turn's tool-call run for its node on the spine (ChatTurnAsides.vue): how many top-level calls it made (a
-// sub-agent's own calls count as the one delegation that spawned them), what kinds they were, and how it went. The
-// node itself shows only the count; the kinds are what its hover card breaks that count into.
+// Summary of a turn's tool-call run for its band on the spine (ChatTurnAsides.vue, ChatStepGroup.vue): how many
+// top-level calls it made (a sub-agent's own calls count as the one delegation that spawned them), what kinds they were,
+// and how it went. The band itself shows only the count; the kinds are what its hover card breaks that count into.
 
 // What a call did, by consequence rather than by which tool it was. Declared in the order the card lists them: what
 // changed the world first, what only looked at it last.
@@ -70,3 +72,23 @@ export const summarizeRun = (tools: readonly TranscriptTool[]): ToolRun | undefi
         running: tools.some((tool) => tool.status === `pending` || tool.status === `in_progress`),
     };
 };
+
+// The most calls the band grows by, so a long run is a band, not a wall.
+export const WASH_CAP = 16;
+
+const KIND_LABELS = {
+    subagents: () => t(`chat.chatTurnAsides.kindSubagents`),
+    edits: () => t(`chat.chatTurnAsides.kindEdits`),
+    commands: () => t(`chat.chatTurnAsides.kindCommands`),
+    web: () => t(`chat.chatTurnAsides.kindWeb`),
+    searches: () => t(`chat.chatTurnAsides.kindSearches`),
+    reads: () => t(`chat.chatTurnAsides.kindReads`),
+    other: () => t(`chat.chatTurnAsides.kindOther`),
+} satisfies Record<RunKind, () => string>;
+
+/** The run's count broken into what its calls did, for the band's hover card. */
+export const kindRows = (run: ToolRun, maker: boolean): TipRow[] =>
+    run.kinds.map(({ kind, count }) => ({
+        label: kind === `subagents` && maker ? t(`chat.chatTurnAsides.kindSubagentsMaker`) : KIND_LABELS[kind](),
+        value: count,
+    }));

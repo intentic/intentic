@@ -77,14 +77,6 @@ runs:
         # ignored stays, which is every cache and install; prepare-workspace is what clears those.
         git clean -ffd
 
-    - name: Drop the directories a rename left behind
-      shell: bash
-      run: |
-        # Prune ghost package directories left by renames on retained checkouts; preserved node_modules/dist can keep untracked shells alive.
-        # A fresh clone cannot expose this runner-only state, and rerunning the same checkout cannot repair it.
-        # --prune removes exactly the layout check's ghosts; live mounts belong to agent worktrees and must remain.
-        node _tools/checks/layout.mjs --prune
-
     - name: Drop stale pruned deploy trees
       shell: bash
       run: |

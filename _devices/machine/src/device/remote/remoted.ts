@@ -106,7 +106,7 @@ type State =
 const FIRST_BACKOFF_MS = 1_000;
 
 // How a run ended, as the log says it.
-export const exitWords = (exit: RemotedExit, lastLine: string | undefined): string => {
+const exitWords = (exit: RemotedExit, lastLine: string | undefined): string => {
     const how = exit.error ?? (exit.signal === null ? `exited with code ${exit.code ?? 1}` : `was ended by ${exit.signal}`);
     return lastLine === undefined ? how : `${how}; its last line: ${lastLine}`;
 };
@@ -170,9 +170,6 @@ const killPid = (pid: number): void => {
 // watching (a stale remoted swapped mid-call would cut a live transcription or a camera stream). Pure.
 export const idleStatus = (status: RemotedStatus): boolean =>
     status.terminals === 0 && status.people.length === 0 && (status.listening ?? []).length === 0 && (status.watching ?? []).length === 0;
-
-// Whether an adopted remoted is of another build than this agent starts. Pure.
-export const staleBuild = (adopted: string, ours: string | undefined): boolean => ours !== undefined && adopted !== ours;
 
 const LogMessageSchema = z.object({ type: z.literal("log"), line: z.string() });
 const NoticeSchema = z.looseObject({ type: z.enum(["refused", "replaced"]), reason: z.string().optional() });
@@ -364,7 +361,7 @@ const reach = async (sv: Supervisor, path: string): Promise<Reached> => {
             await endIncompatible(sv, found);
         } else {
             const { pid, build } = found.hello;
-            const stale = staleBuild(build, control.build);
+            const stale = control.build !== undefined && build !== control.build;
             seams.log(`remoted: adopted the one running (pid ${pid}, ${build})${stale ? `; replaced by ${control.build ?? ""} once nothing is open on it` : ""}`);
             return { child: adopted, stale };
         }

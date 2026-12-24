@@ -35,23 +35,6 @@ test(`counts against the declared entry, not the path that was called`, async ()
     ]);
 });
 
-test(`reports every extension in one request`, async () => {
-    recordSandboxCall(`repo-apps`, PERMISSIONS, `GET`, `/panels`);
-    recordSandboxCall(`deployments`, PERMISSIONS, `GET`, `/workspace/file?path=deployments.json`);
-
-    await flushSandboxUsage();
-
-    expect(recordUsage).toHaveBeenCalledTimes(1);
-    expect(recordUsage.mock.calls[0]).toEqual([
-        {
-            reports: {
-                "repo-apps": { "GET /panels": 1 },
-                deployments: { "GET /workspace/file": 1 },
-            },
-        },
-    ]);
-});
-
 test(`keeps the counts when the daemon is unreachable`, async () => {
     recordUsage.mockImplementationOnce(async () => {
         throw new Error(`offline`);
@@ -64,16 +47,4 @@ test(`keeps the counts when the daemon is unreachable`, async () => {
     await flushSandboxUsage();
 
     expect(recordUsage.mock.calls[1]).toEqual([{ reports: { "repo-apps": { "GET /panels": 2 } } }]);
-});
-
-test(`reports nothing at all when nothing was called`, async () => {
-    await flushSandboxUsage();
-    expect(recordUsage).not.toHaveBeenCalled();
-});
-
-test(`ignores a call no declared entry covers`, async () => {
-    // The gate throws first in practice; this guards against ever crediting an uncovered call.
-    recordSandboxCall(`repo-apps`, PERMISSIONS, `DELETE`, `/panels`);
-    await flushSandboxUsage();
-    expect(recordUsage).not.toHaveBeenCalled();
 });

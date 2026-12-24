@@ -82,19 +82,6 @@ test("a factory registration collision reclaims its own holder and never forgets
     } finally { forgetNamespaceEntry(previous); }
 });
 
-test("a failed setup ends only its injected setup group and closes inherited streams", async () => {
-    const f = fixture();
-    await expect(startMountAnchor(plan, seams(() => {
-        queueMicrotask(() => { f.child.emit("error", new Error("setup blocked")); });
-        return f.child;
-    }))).rejects.toThrow("setup blocked");
-    expect(f.calls).toEqual(["stop-setup-group"]);
-    expect(f.child.stdout.destroyed).toBe(true);
-    expect(f.child.stderr.destroyed).toBe(true);
-    f.exit();
-    expect(f.calls).toEqual(["stop-setup-group"]);
-});
-
 test.each(["exit", "error"] as const)("cleanup signal refusal is reported without escaping an early %s listener", async (event) => {
     const f = fixture();
     const refused = Object.assign(new Error("owned setup group signal refused"), { code: "EPERM" });

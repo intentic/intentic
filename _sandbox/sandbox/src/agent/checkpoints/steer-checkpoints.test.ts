@@ -58,6 +58,8 @@ test("a second capture waits for the first, and each files its state under the b
         { kind: "tree", snapshot: "snap-1" },
         { kind: "tree", snapshot: "snap-2" },
     ]);
+    // Emptied, so nothing carries into the next turn and is filed under one of its rows.
+    expect(taken(deps, "c1")).toEqual([]);
 });
 
 // The steer's answer no longer waits for its capture, so the turn's settle does: a box taken before its capture filed
@@ -92,15 +94,6 @@ test("a conversation whose state is elsewhere leaves an empty box rather than no
     await checkpointSteeredMessage(deps, "c1");
 
     expect(taken(deps, "c1")).toEqual([undefined, { kind: "tree", snapshot: "snap-1" }]);
-});
-
-// The queue always drains; a box left behind would be picked up by the next turn and filed under one of its rows.
-test("draining empties the queue, so nothing carries into the next turn", async () => {
-    const deps = services(mainTree.agents, { history: history().history });
-
-    await checkpointSteeredMessage(deps, "c1");
-    expect(taken(deps, "c1")).toHaveLength(1);
-    expect(taken(deps, "c1")).toEqual([]);
 });
 
 // An unknown conversation has nothing to checkpoint against, and a failing capture isn't fatal: both just mean no bookmark.

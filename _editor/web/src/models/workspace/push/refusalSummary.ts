@@ -9,7 +9,7 @@ import { t } from "@intentic/ui/i18n";
 
 // A predicate following the command (drawn in the same monospace). Empty for a plain failure; the terminal already says
 // the rest.
-export const outcomeSummary = (run: CommandRun): string => {
+const outcomeSummary = (run: CommandRun): string => {
     if (run.timedOut === true) {
         return t(`workspace.refusalSummary.timedOut`);
     }
@@ -60,6 +60,13 @@ export const refusalSummary = (run: PushRun): string => {
     }
     return outcomeSummary(run);
 };
+
+/** Thrown when a push settles as refused, so whatever files the failure keeps its run. */
+export class PushRefused extends Error {
+    constructor(readonly run: PushRun) {
+        super(refusalSummary(run));
+    }
+}
 
 // A push the remote turned away for want of a credential, and the git host that did: what connecting that account as a
 // capability fixes, so the card can lead there rather than only to the terminal. Undefined for every other refusal,

@@ -183,6 +183,3 @@ export const untouchedDraft = (conversation: Conversation): boolean =>
 // it. Either half changing (a word typed, a turn sent, a name given) turns it into an ordinary draft.
 export const unasked = (tab: Pick<TabFacts, "standIn" | "registered" | "standing" | "unsent" | "title">): boolean =>
     tab.standIn && untouched(tab);
-
-// The same question asked of a live conversation, for the same reason as untouchedDraft.
-export const unaskedDraft = (conversation: Conversation): boolean => conversation.standIn.value && untouchedDraft(conversation);

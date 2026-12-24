@@ -7,7 +7,8 @@ import { useSandbox } from "../sandbox/useSandbox";
  * The open sandbox's addresses read under its owner's domain wherever a person reads, copies or opens one, once the
  * platform says the sandbox answers there (`ownDomain` on its row). Called once at boot (main.ts).
  */
-export const installShownAddresses = ({ active }: Pick<ReturnType<typeof useSandbox>, `active`> = useSandbox()): void => {
+export const installShownAddresses = (): void => {
+    const { active } = useSandbox();
     provideShownAddress((url) => {
         const { ownDomain: domain, daemonUrl } = active.value ?? {};
         const sandboxId = typeof daemonUrl === `string` && URL.canParse(daemonUrl) ? hostOwnerId(new URL(daemonUrl).host) : undefined;

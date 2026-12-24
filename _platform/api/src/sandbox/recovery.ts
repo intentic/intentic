@@ -44,7 +44,7 @@ export const identityField = async (prisma: PrismaClient): Promise<{ identity?: 
 
 // The pin (DATABASE_EXPECTED_IDENTITY): a deployment that names its database refuses to serve any other, before it
 // answers anyone. Unpinned, every database is accepted, which is what a developer's reset database needs.
-export const identityRefusal = (expected: string, actual: PlatformIdentity): string | undefined =>
+const identityRefusal = (expected: string, actual: PlatformIdentity): string | undefined =>
     expected === `` || expected === actual.identity
         ? undefined
         : `DATABASE_URL reaches database ${actual.identity}, but this platform is pinned to ${expected}: refusing to serve a registry that is not its own`;
@@ -77,12 +77,7 @@ const IDENTITY_WATCH_MS = 60_000;
 // The process's own pin, for its lifetime: the identity it booted on. A different one later means the database under
 // it changed, and `onChange` is told once (the api exits, so it never serves a registry it did not boot on). A read
 // that fails is not a change: the database being briefly unreachable says nothing about which one it is.
-export const watchPlatformIdentity = (
-    prisma: PrismaClient,
-    booted: PlatformIdentity,
-    onChange: (now: PlatformIdentity) => void,
-    everyMs = IDENTITY_WATCH_MS,
-): (() => void) => {
+export const watchPlatformIdentity = (prisma: PrismaClient, booted: PlatformIdentity, onChange: (now: PlatformIdentity) => void): (() => void) => {
     let told = false;
     const timer = setInterval(() => {
         void readPlatformIdentity(prisma).then(
@@ -94,7 +89,7 @@ export const watchPlatformIdentity = (
             },
             () => undefined,
         );
-    }, everyMs);
+    }, IDENTITY_WATCH_MS);
     timer.unref();
     return () => clearInterval(timer);
 };

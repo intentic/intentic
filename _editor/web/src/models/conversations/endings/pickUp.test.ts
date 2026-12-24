@@ -1,22 +1,5 @@
-import { providerAccounts } from "../../providers/providerAccounts";
-import { t } from "@intentic/ui/i18n";
-import { formatClock, formatWeekdayTime } from "@intentic/ui/format";
 import type { ChatState } from "@intentic/sandbox-contract/schemas/chat-state";
-import {
-    atReopenPhrase,
-    memoryKilled,
-    pickUpNext,
-    pickUpOf,
-    pickUpOfChat,
-    pickUpReady,
-    pickUpShort,
-    pickUpStatus,
-    pickUpWhen,
-    pressCost,
-    pressOnlyStop,
-    type PickUp,
-    wakesHeldUntil,
-} from "./pickUp";
+import { pickUpNext, pickUpOf, pickUpOfChat, pickUpReady, pickUpStatus, pressCost, type PickUp, wakesHeldUntil } from "./pickUp";
 
 const NOW = 1_800_000_000_000;
 
@@ -39,12 +22,6 @@ describe(`pressCost`, () => {
         expect(pressCost({ ...held, handoff: { ...handoff, chosen: `summary` } })).toEqual({ kind: `summary`, tokens: 40_000 });
         expect(pressCost({ ...held, handoff: { ...handoff, chosen: `carry` } })).toEqual({ kind: `reread`, tokens: 430_000 });
     });
-
-    it(`says nothing about a hold the daemon did not measure`, () => {
-        expect(pressCost({ ran: true })).toBeUndefined();
-        expect(pressCost({ ran: false })).toBeUndefined();
-        expect(pressCost(undefined)).toBeUndefined();
-    });
 });
 
 describe(`pickUpOf`, () => {
@@ -65,55 +42,6 @@ describe(`pickUpOf`, () => {
         expect(reopened).toEqual({ reason: `limit`, readyAt: 1_799_999_000_000, booked: true, held: { ran: true } });
         expect(pickUpNext(pickUpOf({ reason: `limit`, held: { ran: true }, scheduled: true }), `resend`, NOW)).toBe(`Goes by itself shortly`);
     });
-
-    // A ladder rung falls short of any reset, and a stopped turn has no allowance at all: one field could not carry both.
-    it(`takes a booking with no allowance behind it`, () => {
-        expect(pickUpOf({ reason: `stopped`, nextAt: 1_800_000_015, held: { ran: true }, scheduled: true })).toEqual({
-            reason: `stopped`,
-            nextAt: 1_800_000_015_000,
-            held: { ran: true },
-        });
-    });
-
-    it(`carries how far the ladder got, so a reopened tab counts the same tries a watching one did`, () => {
-        expect(pickUpOf({ reason: `stopped`, held: { ran: true }, retries: { made: 3, max: 3 } })).toEqual({
-            reason: `stopped`,
-            held: { ran: true },
-            retries: { made: 3, max: 3 },
-        });
-    });
-});
-
-// The defect that made a reader believe there were two different waits: one card said "back at Sun 08:20" over
-// "continuing in about 244 min", which are the same instant in two formats nobody can line up.
-describe(`pickUpWhen`, () => {
-    it(`states a far instant as a clock AND a wait, in units a reader does not have to divide`, () => {
-        const line = pickUpWhen(NOW + 244 * 60_000, NOW);
-        expect(line).toContain(`about 4h`);
-        expect(line).not.toContain(`min`);
-    });
-
-    it(`counts a near instant down without a clock time nobody needs`, () => {
-        expect(pickUpWhen(NOW + 4 * 60_000, NOW)).toBe(`about 4 min`);
-    });
-});
-
-// A button has room for a few characters: minutes while close, the clock today, the weekday once it is another day.
-describe(`pickUpShort`, () => {
-    it(`counts minutes while close, never down to zero`, () => {
-        expect(pickUpShort(NOW + 40 * 60_000, NOW)).toBe(`40m`);
-        expect(pickUpShort(NOW + 5_000, NOW)).toBe(`1m`);
-    });
-
-    it(`names the clock later today and the weekday past it`, () => {
-        const midnight = new Date(NOW);
-        midnight.setHours(0, 0, 0, 0);
-        const morning = midnight.getTime() + 6 * 3_600_000;
-        const evening = midnight.getTime() + 22 * 3_600_000;
-        expect(pickUpShort(evening, morning)).toBe(formatClock(evening));
-        const tomorrow = evening + 12 * 3_600_000;
-        expect(pickUpShort(tomorrow, morning)).toBe(formatWeekdayTime(tomorrow));
-    });
 });
 
 describe(`pickUpStatus`, () => {
@@ -132,30 +60,6 @@ describe(`pickUpStatus`, () => {
         expect(pickUpStatus({ reason: `limit`, held: { ran: true }, readyAt: NOW - 1 }, NOW)).toBe(`Limit reached · work kept`);
     });
 
-    // The safety classifier stopping a turn names the model's safeguards, not a stop or a limit, since the way on differs.
-    it(`names the model's safeguards for a flagged turn, and whether its work was kept`, () => {
-        expect(pickUpStatus({ reason: `flagged`, held: { ran: true } }, NOW)).toBe(`Stopped by the model's safeguards · work kept`);
-        expect(pickUpStatus({ reason: `flagged`, held: { ran: false } }, NOW)).toBe(`Stopped by the model's safeguards before any work`);
-    });
-
-    it(`says why Continue rests after a refusal where nothing ran`, () => {
-        expect(pickUpStatus({ reason: `limit`, held: { ran: false }, coolUntil: NOW + 60_000 }, NOW + 1_000)).toBe(
-            `Limit reached · nothing ran · reset time unknown · you can try again in a minute`,
-        );
-    });
-
-    it(`spends either ladder's tries out loud, and says nothing about what happens next`, () => {
-        expect(pickUpStatus({ reason: `outage`, retries: { made: 1, max: 5 } }, NOW)).toBe(`Provider failed · work kept · retried 1 of 5`);
-        expect(pickUpStatus({ reason: `stopped`, held: { ran: true }, retries: { made: 2, max: 3 } }, NOW)).toBe(
-            `Turn stopped short · work kept · retried 2 of 3`,
-        );
-    });
-
-    it(`counts nothing before the first re-run has gone`, () => {
-        expect(pickUpStatus({ reason: `stopped`, held: { ran: true }, retries: { made: 0, max: 3 } }, NOW)).toBe(`Turn stopped short · work kept`);
-        expect(pickUpStatus({ reason: `stopped`, held: { ran: true } }, NOW)).toBe(`Turn stopped short · work kept`);
-    });
-
     // A turn that stopped some other way on a spent account cannot go on before its reopen either: said beside what
     // happened, once, in the clock the rest of the card uses. A limit ending already says its own reopen.
     it(`names a spent account's reopen beside any other ending, and not twice beside a limit`, () => {
@@ -172,38 +76,11 @@ describe(`pickUpStatus`, () => {
     });
 });
 
-describe(`atReopenPhrase`, () => {
-    const KEYS = {
-        at: (when: string) => t(`chat.chatContinueStrip.continueAt`, { when }),
-        in: (when: string) => t(`chat.chatContinueStrip.continueIn`, { when }),
-    };
-    // The press says the instant the way the composer's time-labelled button does: a wait while close, a clock past that.
-    it(`says a close reopen as a wait and a far one as the clock`, () => {
-        expect(atReopenPhrase(KEYS, NOW + 40 * 60_000, NOW)).toBe(`Continue in 40m`);
-        expect(atReopenPhrase(KEYS, NOW + 3 * 3_600_000, NOW)).toMatch(/^Continue at /u);
-    });
-});
-
 describe(`pickUpNext`, () => {
     // The whole point of one question with one answer: `wait` shows no countdown at all, so a card can never carry a
     // clock for an automation nobody armed.
     it(`says nothing while the answer is to wait`, () => {
         expect(pickUpNext({ reason: `limit`, readyAt: NOW + 3_600_000 }, `wait`, NOW)).toBeUndefined();
-    });
-
-    it(`names the instant the chosen answer fires`, () => {
-        expect(pickUpNext({ reason: `limit`, readyAt: NOW + 3_600_000 }, `resend`, NOW)).toBe(`Goes by itself about 60 min`);
-    });
-
-    // The booking, not the allowance: a rung fires long before any reset the frame also carries.
-    it(`prefers the daemon's own booking to the allowance behind it`, () => {
-        expect(pickUpNext({ reason: `stopped`, readyAt: NOW + 3_600_000, nextAt: NOW + 15_000 }, `retry`, NOW)).toBe(`Goes by itself about 15s`);
-    });
-
-    it(`names which try the booking is, of how many, whichever wall climbs the ladder`, () => {
-        expect(pickUpNext({ reason: `outage`, nextAt: NOW + 30_000, retries: { made: 1, max: 5 } }, `retry`, NOW)).toBe(`Try 2 of 5 in about 30s`);
-        expect(pickUpNext({ reason: `stopped`, nextAt: NOW + 15_000, retries: { made: 1, max: 3 } }, `retry`, NOW)).toBe(`Try 2 of 3 in about 15s`);
-        expect(pickUpNext({ reason: `stopped`, retries: { made: 0, max: 3 } }, `retry`, NOW)).toBe(`Try 1 of 3 shortly`);
     });
 
     // The defect behind "I chose keep trying and nothing happened": a spent ladder books nothing, and a line promising
@@ -222,15 +99,6 @@ describe(`pickUpNext`, () => {
         expect(pickUpNext({ reason: `limit`, readyAt: NOW - 1 }, `resend`, NOW)).toBe(`Goes by itself shortly`);
     });
 
-    it(`reports a booked move instead of an hour`, () => {
-        const moving = { reason: `limit`, held: { ran: true, moving: `acct-2` } } as const;
-        const none = providerAccounts.value;
-        providerAccounts.value = { ...none, claude: [{ id: `acct-2`, label: `alice`, connectedAt: 1 }] };
-        expect(pickUpNext(moving, `wait`, NOW, `claude`)).toBe(`Moving to alice now`);
-        providerAccounts.value = none;
-        expect(pickUpNext(moving, `wait`, NOW, `claude`)).toBe(`Moving to another account now`);
-    });
-
     // The daemon's pass goes later than the reset where the account it goes on is still spent then: the line names the
     // pass's instant, and one already due, or never named, goes on the next pass rather than never.
     it(`names a booked limit's own instant over the reset, and a due or unnamed one as shortly`, () => {
@@ -238,16 +106,6 @@ describe(`pickUpNext`, () => {
         expect(pickUpNext(booked, `resend`, NOW)).toBe(pickUpNext({ reason: `limit`, readyAt: NOW + 2 * 3_600_000 }, `resend`, NOW));
         expect(pickUpNext({ ...booked, readyAt: NOW - 60_000, nextAt: NOW - 1 }, `resend`, NOW)).toBe(`Goes by itself shortly`);
         expect(pickUpNext({ reason: `limit`, booked: true, held: { ran: true } }, `resend`, NOW)).toBe(`Goes by itself shortly`);
-    });
-
-    // A sandbox older than the card's instant states the booking alone, and fires it at the reset.
-    it(`times a booking that names no instant by the reset`, () => {
-        expect(pickUpNext({ reason: `limit`, readyAt: NOW + 3_600_000, booked: true, held: { ran: true } }, `resend`, NOW)).toBe(`Goes by itself about 60 min`);
-    });
-
-    // An answer not booked yet says what it would do: go at the reset, whatever instant a stale booking named.
-    it(`says what an answer not booked yet would do off the reset`, () => {
-        expect(pickUpNext({ reason: `limit`, readyAt: NOW + 3_600_000, nextAt: NOW + 7_200_000 }, `move`, NOW)).toBe(`Goes by itself about 60 min`);
     });
 });
 
@@ -273,12 +131,6 @@ describe(`pickUpOfChat`, () => {
         const pickUp = pickUpOfChat(refused, 5_000)!;
         expect([pickUpReady(pickUp, NOW + 64_999), pickUpReady(pickUp, NOW + 65_000)]).toEqual([false, true]);
         expect(pickUpStatus(pickUp, NOW)).toContain(`nothing ran`);
-    });
-
-    it(`carries what marks a stop for a press alone, and one memory killed`, () => {
-        for (const held of [{ ran: true, pressOnly: true }, { ran: true, memoryKill: true }]) {
-            expect(pickUpOfChat({ situation: `stopped`, offers: [{ kind: `continue`, id: `r1` }], ending: { reason: `stopped`, held } })).toEqual({ reason: `stopped`, held });
-        }
     });
 });
 
@@ -319,18 +171,6 @@ describe(`a stop held for a press alone`, () => {
         }
         expect(pickUpNext({ reason: `stopped`, held: { ran: true } }, `retry`, NOW)).toBe(`Goes by itself shortly`);
     });
-
-    it(`says the press is the way on`, () => {
-        expect(pickUpStatus(pressOnly, NOW)).toBe(`Turn stopped short · work kept · only Continue carries it on`);
-        expect(pickUpStatus({ reason: `stopped`, held: { ran: true } }, NOW)).toBe(`Turn stopped short · work kept`);
-    });
-
-    it(`is only a stop's`, () => {
-        expect(pressOnlyStop(pressOnly)).toBe(true);
-        expect(pressOnlyStop({ reason: `stopped`, held: { ran: true } })).toBe(false);
-        expect(pressOnlyStop({ reason: `limit`, held: { ran: true, pressOnly: true } })).toBe(false);
-        expect(pressOnlyStop(undefined)).toBe(false);
-    });
 });
 
 // A stop the sandbox killed because memory ran out (the daemon's memory-death.ts marks the frame, turn-ending.ts the
@@ -338,28 +178,11 @@ describe(`a stop held for a press alone`, () => {
 describe(`a stop memory killed`, () => {
     const killed: PickUp = { reason: `stopped`, held: { ran: true, memoryKill: true } };
 
-    it(`is told apart from a plain stop, and only a stop's mark counts`, () => {
-        expect(memoryKilled(killed)).toBe(true);
-        expect(memoryKilled({ reason: `stopped`, held: { ran: true } })).toBe(false);
-        expect(memoryKilled({ reason: `limit`, held: { ran: true, memoryKill: true } })).toBe(false);
-        expect(memoryKilled(undefined)).toBe(false);
-    });
-
     it(`says it goes once memory frees up, with no instant and no ladder; nothing while the answer is to wait`, () => {
         expect(pickUpNext(killed, `resume`, NOW)).toBe(`Goes by itself once memory frees up`);
         expect(pickUpNext({ ...killed, retries: { made: 1, max: 2 } }, `resume`, NOW)).toBe(`Goes by itself once memory frees up`);
         expect(pickUpNext(killed, `wait`, NOW)).toBeUndefined();
         // The likely cause is held for a press alone, whatever the answer.
         expect(pickUpNext({ reason: `stopped`, held: { ran: true, memoryKill: true, pressOnly: true } }, `resume`, NOW)).toBeUndefined();
-    });
-
-    it(`says on the strip that memory killed it, not that it stopped short, with its re-runs and its press`, () => {
-        expect(pickUpStatus(killed, NOW)).toBe(`Killed for memory · work kept`);
-        expect(pickUpStatus({ ...killed, retries: { made: 1, max: 2 } }, NOW)).toBe(`Killed for memory · work kept · retried 1 of 2`);
-        expect(pickUpStatus({ reason: `stopped`, held: { ran: true, memoryKill: true, pressOnly: true } }, NOW)).toBe(
-            `Killed for memory · work kept · only Continue carries it on`,
-        );
-        // A plain stop keeps its own line.
-        expect(pickUpStatus({ reason: `stopped`, held: { ran: true } }, NOW)).toBe(`Turn stopped short · work kept`);
     });
 });

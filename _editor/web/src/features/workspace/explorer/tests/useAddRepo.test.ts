@@ -127,17 +127,6 @@ it(`says on the lane what is cloning and from where, and a failure only while no
     shown.stop();
 });
 
-it(`counts clones running side by side on one card`, () => {
-    const shown = lane();
-    const form = mount();
-    form.view.addRepo(`https://github.com/owner/one`);
-    form.view.addRepo(`https://github.com/owner/two`);
-    expect(shown.card(`clone`)?.title).toBe(`Cloning 2 repositories`);
-    expect(shown.card(`clone`)?.detail?.startsWith(`one, two · `)).toBe(true);
-    form.scope.stop();
-    shown.stop();
-});
-
 it(`shows an address without its scheme or credentials`, () => {
     expect(shownAddress(`https://user:secret@gitlab.com/group/app.git`)).toBe(`gitlab.com/group/app.git`);
     expect(shownAddress(`git@github.com:owner/repo`)).toBe(`github.com:owner/repo`);

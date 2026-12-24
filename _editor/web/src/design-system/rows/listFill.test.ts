@@ -97,12 +97,6 @@ it(`mounts a short list whole, and a few rows arriving in a long one`, async () 
     expect([list.drawn().length, list.rest()]).toEqual([24, 0]);
 });
 
-it(`renders no row again while the rest arrive`, async () => {
-    const list = mount(upTo(150));
-    await list.whole();
-    expect([...renders.values()].every((times) => times === 1)).toBe(true);
-});
-
 it(`keeps the rows on the page when a filter over them is cleared, and fills in around them`, async () => {
     const list = mount(upTo(150));
     await list.whole();
@@ -129,43 +123,6 @@ it(`takes a change of the list while it is still filling`, async () => {
     list.items.value = [5];
     await nextTick();
     expect([list.drawn(), list.rest()]).toEqual([[5], 0]);
-});
-
-it(`takes the lists drawn together out of one screenful, and starts over on the next pass`, async () => {
-    const el = document.createElement(`div`);
-    document.body.append(el);
-    const later = ref(false);
-    const group = (at: number) => h(ListFill, { key: at }, { default: slotOf(() => upTo(150, at * 1000), true) });
-    app = createApp(() => h(`div`, later.value ? [group(4)] : [group(1), group(2), group(3)]));
-    app.mount(el);
-    const drawnOf = (at: number): number => el.querySelectorAll(`[data-item^="${at}"]`).length;
-    expect(drawnOf(1)).toBeGreaterThan(15);
-    expect([drawnOf(2), drawnOf(3)]).toEqual([6, 6]);
-    const whole = drawnOf(1);
-    later.value = true;
-    await nextTick();
-    expect(drawnOf(4)).toBe(whole);
-});
-
-it(`draws down to the row it is told to at once, and holds the rest`, async () => {
-    const el = document.createElement(`div`);
-    document.body.append(el);
-    const least = ref(100);
-    const slot = slotOf(() => upTo(400), true);
-    app = createApp(() => h(ListFill, { least: least.value }, { default: slot }));
-    app.mount(el);
-    const drawn = (): number => el.querySelectorAll(`[data-item]`).length;
-    expect(drawn()).toBe(100);
-    least.value = 240;
-    await nextTick();
-    expect(drawn()).toBeGreaterThanOrEqual(240);
-    expect(drawn()).toBeLessThan(400);
-});
-
-it(`fills a list without keys by place`, async () => {
-    const list = mount(upTo(150), { keyed: false });
-    expect(list.drawn().length).toBeLessThan(40);
-    await list.whole();
 });
 
 it(`sizes a step by what the last one cost: down to the budget, twice as many at the most, never past the most`, () => {

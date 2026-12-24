@@ -15,7 +15,7 @@ jest.doMock("../../sandbox/live/fleetAcross", () => ({
 const setAutoLand = jest.fn(async (_id: string, _on: boolean | null) => undefined);
 jest.doMock("../useAgents", () => ({ useAgents: () => ({ agentById: (id: string) => stub.cards.get(id), setAutoLand }) }));
 
-const { answerForeign, asksFirst, cleared, foreignAsk, foreignOwner, foreignShare } = await import("./foreignPress");
+const { answerForeign, asksFirst, cleared, foreignAsk, foreignShare } = await import("./foreignPress");
 const { pressAutoLand } = await import("./autoLandPress");
 
 afterEach(() => {
@@ -24,23 +24,11 @@ afterEach(() => {
     setAutoLand.mockClear();
 });
 
-describe(`foreignOwner`, () => {
-    it(`names the owner only when it is somebody else`, () => {
-        expect(foreignOwner({ owner: { email: `anna@example.com`, since: 0 } }, `me@example.com`, [])?.email).toBe(`anna@example.com`);
-        expect(foreignOwner({ owner: { email: `ME@example.com`, since: 0 } }, `me@example.com`, [])).toBeUndefined();
-    });
-
-    it(`has nobody to ask about for an unowned card, a missing card, or a reader with no address`, () => {
-        expect(foreignOwner({}, `me@example.com`, [])).toBeUndefined();
-        expect(foreignOwner(undefined, `me@example.com`, [])).toBeUndefined();
-        expect(foreignOwner({ owner: { email: `anna@example.com`, since: 0 } }, undefined, [])).toBeUndefined();
-    });
-});
-
 describe(`cleared`, () => {
-    it(`lets the reader's own conversation through without asking`, async () => {
-        stub.cards.set(`mine`, { owner: { email: `me@example.com` } });
-        await expect(cleared(`land`, `mine`, undefined)).resolves.toBe(true);
+    // An unowned card was started by a program: there is no person to surprise.
+    it.each([[`the reader's own`, { owner: { email: `ME@example.com` } }], [`an unowned`, {}]])(`lets %s conversation through without asking`, async (_case, card) => {
+        stub.cards.set(`c`, card);
+        await expect(cleared(`land`, `c`, undefined)).resolves.toBe(true);
         expect(foreignAsk.value).toBeUndefined();
     });
 

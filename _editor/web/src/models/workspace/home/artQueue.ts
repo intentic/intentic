@@ -74,8 +74,5 @@ export const queueArt = (start: () => Promise<void>): (() => void) => {
     };
 };
 
-/** How many asks wait and how many are out, for a test. */
-export const artQueueState = () => ({ waiting: waiting.length, running });
-
 // Scroll events do not bubble, but the window sees every one of them on the way down.
 globalThis.addEventListener?.(`scroll`, () => noteScroll(), { capture: true, passive: true });

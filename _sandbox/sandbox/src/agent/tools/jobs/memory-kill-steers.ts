@@ -18,7 +18,7 @@ export interface KillSteers {
 }
 
 // One kill as said alone, several as one list under a line that counts them.
-export const steerText = (said: readonly string[]): string =>
+const steerText = (said: readonly string[]): string =>
     said.length === 1 ? (said[0] ?? "") : [`${String(said.length)} processes this conversation started were killed for memory:`, ...said.map((line) => `- ${line}`)].join("\n");
 
 export const killSteers = (conversations: Pick<ConversationActors, "steer" | "send" | "holdings">, windowMs = KILL_STEER_WINDOW_MS): KillSteers => {

@@ -2,7 +2,7 @@ import { LAND_FIX_OPENING } from "@intentic/sandbox-contract/events/land-breakag
 import { RESUME_NOTES, withResumeNote } from "@intentic/sandbox-contract/events/resume";
 import { TurnErrandSchema } from "@intentic/sandbox-contract/schemas/speaker";
 import { VERIFY_NUDGE_OPENING, verifyNudgePrompt } from "@intentic/sandbox-contract/events/verify-nudge";
-import { type Errand, errandLine, errands, errandOf, errandPrompt } from "./errands";
+import { type Errand, errandLine, errands, errandOf } from "./errands";
 
 /* Errand classification keeps app-generated prose out of user turns. */
 
@@ -11,14 +11,14 @@ const user = (text: string) => ({ id: 1, role: `user`, text }) as const;
 
 describe(`errandOf`, () => {
     it(`recognises a composed errand by the opening it was composed from`, () => {
-        expect(errandOf(user(errandPrompt(errand, [`whatever this instance had to say`])))?.opening).toBe(errand.opening);
+        expect(errandOf(user(`${errand.opening}\n\nwhatever this instance had to say`))?.opening).toBe(errand.opening);
     });
 
     // A turn the daemon restarted repeats its prompt behind a note explaining why (events.ts). It is the same
     // chore, still deferring to the same question, and nothing else on the hydrate path strips that note.
     it(`sees through the note a resumed turn carries`, () => {
         for (const note of Object.values(RESUME_NOTES)) {
-            expect(errandOf(user(withResumeNote(errandPrompt(errand, [`blocked`]), note)))?.opening, note).toBe(errand.opening);
+            expect(errandOf(user(withResumeNote(`${errand.opening}\n\nblocked`, note)))?.opening, note).toBe(errand.opening);
         }
     });
 

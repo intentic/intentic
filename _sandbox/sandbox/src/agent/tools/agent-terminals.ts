@@ -125,7 +125,14 @@ export const queueWhole =
     async (command: string): Promise<string> =>
         `${heavyEnvPrefix(await heavy(), { queueRun: queueRunOf() })}bash -c ${shellQuote(command)}`;
 
-// The start row is written inside the live turn, since the settle that adopts the job runs after the record closes.
+// The job's card row, written inside the live turn, since the settle that adopts the job runs after the record closes.
+const noteJob = (seed: BackgroundJobSeed, job: BackgroundJob, command: string): void =>
+    turnRunOf(seed.conversations, job.conversationId)?.note({
+        role: "notice",
+        text: `Background job: ${job.label}`,
+        backgroundJob: { id: job.id, label: job.label, command: jobCommandLine(command), startedAt: job.startedAt },
+    });
+
 const startJob = (
     seed: BackgroundJobSeed,
     call: { readonly command: string; readonly session: string; readonly description: unknown; readonly toolUseId: string },
@@ -137,11 +144,7 @@ const startJob = (
         toolUseId: call.toolUseId,
     });
     if (job !== undefined) {
-        turnRunOf(seed.conversations, job.conversationId)?.note({
-            role: "notice",
-            text: `Background job: ${job.label}`,
-            backgroundJob: { id: job.id, label: job.label, command: jobCommandLine(call.command), startedAt: job.startedAt },
-        });
+        noteJob(seed, job, call.command);
     }
     return job;
 };
@@ -273,9 +276,7 @@ const holdForeground = (
     if (soft !== undefined) {
         writeRunFile(call.dir, "soft", `${String(soft)}\n`);
     }
-    if (foreground !== undefined) {
-        foreground.set(call.toolUseId, followForeground(call, call.owner));
-    }
+    foreground?.set(call.toolUseId, followForeground(call, call.owner));
     return waitThroughQueue ? maxMs : call.timeoutMs;
 };
 
@@ -313,11 +314,7 @@ export const settleForeground = (jobs: BackgroundJobSeed, call: ForegroundCall, 
         // nothing and gave up. Read only where its result passed here; a finished run's dir is gone with it.
         return jobs.handoff !== undefined && result !== undefined && endsAtPersonPrompt(result) ? endedHint(jobs.handoff) : undefined;
     }
-    turnRunOf(jobs.conversations, job.conversationId)?.note({
-        role: "notice",
-        text: `Background job: ${job.label}`,
-        backgroundJob: { id: job.id, label: job.label, command: jobCommandLine(call.command), startedAt: job.startedAt },
-    });
+    noteJob(jobs, job, call.command);
     // A job at a prompt only waits to be stopped: nothing new would ever be said of it.
     const news = waiting === undefined ? jobs.news : undefined;
     news?.(job);
@@ -424,11 +421,7 @@ export const paneHop = (isolation: TurnPlacement | undefined): string => {
     return anchor === undefined || anchor.sandbox !== undefined || anchor.domain !== undefined ? "" : nsenterPrefix(namespaceTargetOf(anchor), anchor.cwd);
 };
 
-type HeavySources = {
-    readonly heavy: (() => Promise<HeavyCommands>) | undefined;
-    readonly offload: (() => Promise<Readonly<Record<string, string>>>) | undefined;
-    readonly learned: LearnedPeaks | undefined;
-};
+type HeavySources = Pick<BashHookOptions, "heavy" | "offload" | "learned">;
 type HeavyLine = { readonly command: string; readonly executed: string; readonly cwd: string; readonly dir: string; readonly background: boolean };
 
 // The table every program of the line is judged by as it starts, with the prefix that hands it down; undefined where
@@ -474,29 +467,39 @@ const fileCaller = (dir: string, agentId: string | undefined): void => {
     }
 };
 
-export const bashTmuxHooks = (
-    envKeys: readonly string[] = [],
+export interface BashHookOptions {
+    readonly envKeys?: readonly string[] | undefined;
     // An isolated turn's Bash must land in the same tree as its Edit/Write:
     // - anchored: nsenter wraps the command inside the window
     // - uncheckpointed: absolute paths in the command are rewritten into the worktree
-    isolation?: TurnPlacement,
+    readonly isolation?: TurnPlacement | undefined;
     // Stamped onto the pane command too, since tmux-forked processes inherit nothing from the CLI; charset-guarded.
-    owner?: string,
+    readonly owner?: string | undefined;
     // Turn's secret registry, if any; resolved inline so its order versus the wrapper stays known.
-    secrets?: SecretAccess,
+    readonly secrets?: SecretAccess | undefined;
     // Reads .intentic/config/heavy-commands.json per call; absent when this sandbox does not queue at all.
-    heavy?: () => Promise<HeavyCommands>,
+    readonly heavy?: (() => Promise<HeavyCommands>) | undefined;
     // Which heavy rules' lines run on a runner instead (settings `offload.commands`), read per call like the rules.
-    offload?: () => Promise<Readonly<Record<string, string>>>,
+    readonly offload?: (() => Promise<Readonly<Record<string, string>>>) | undefined;
     // Conversation and routing a background job's completion wakes; absent leaves such a job ordinary, so it still
     // dies with the turn — a conversationless turn has nowhere to deliver the wake anyway.
-    jobs?: BackgroundJobSeed,
+    readonly jobs?: BackgroundJobSeed | undefined;
     // What lines that grew heavy outside the queue took (queue/learned-lines.ts); absent, none is queued for it.
-    learned?: LearnedPeaks,
+    readonly learned?: LearnedPeaks | undefined;
     // The longest foreground call the turn's CLI lets run (its BASH_MAX_TIMEOUT_MS, pinned-env.ts bashMaxTimeoutMs): the
     // wall and soft waits stay below it, and a call that waits through the queue is raised to it.
-    maxTimeoutMs: number = BASH_MAX_TIMEOUT_MS,
-): Partial<Record<HookEvent, HookCallbackMatcher[]>> => {
+    readonly maxTimeoutMs?: number;
+}
+
+export const bashTmuxHooks = ({
+    envKeys = [],
+    isolation,
+    owner,
+    secrets,
+    jobs,
+    maxTimeoutMs = BASH_MAX_TIMEOUT_MS,
+    ...heavySources
+}: BashHookOptions = {}): Partial<Record<HookEvent, HookCallbackMatcher[]>> => {
     const envFlags = envKeyFlags(envKeys);
     // Only a turn that can file a job keeps its foreground calls to look at.
     const foreground = jobs === undefined ? undefined : new Map<string, ForegroundCall>();
@@ -555,7 +558,7 @@ export const bashTmuxHooks = (
                         const dir = job?.dir ?? mkdtempSync(join(runRootFor(isolation), "intentic-run-"));
                         mkdirSync(dir, { recursive: true, mode: 0o700 });
                         const agentFile = writeAgentFile(dir, executed, command);
-                        const heavyLine = await heavyPrefixes({ command, executed, cwd: input.cwd, dir, background: job !== undefined }, { heavy, offload, learned });
+                        const heavyLine = await heavyPrefixes({ command, executed, cwd: input.cwd, dir, background: job !== undefined }, heavySources);
                         // gpu-run in front only where the owner gave every agent command the GPU (settings gpu.shells);
                         // PULSE_SERVER only while the sandbox's audio server offers the owner's computers' sound.
                         const run = `${POLITE_PREFIX}${NO_PROMPTS}${heavyLine}${audioShellPrefix()}${gpuShellPrefix()}${agentScript(agentFile)}`;

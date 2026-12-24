@@ -387,7 +387,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
         <!-- What the counter's pulse can't tell a screen reader; covers every archive so the visual pill stays purely visual. -->
         <span class="sr-only" aria-live="polite">{{ announcement }}</span>
         <span class="sr-only" aria-live="polite">{{ foundAnnouncement }}</span>
-        <!-- ALWAYS THE LANES, a first run and a cleared board included (firstScreen.ts): the board a reader meets first is the
+        <!-- ALWAYS THE LANES, a first run and a cleared board included (boardLanes.ts, `first`): the board a reader meets first is the
              one they keep, and the first agent's card arrives in the slot drawn where it will sit. -->
         <!-- No padding: sticky lane headers pin to top-0. `relative`: absolute descendants (sr-only spans, a leaving card) are clipped here, not against the board, whose page then scrolled it off a black band. -->
         <div ref="scrollerEl" class="scrollbar-stable relative min-h-0 flex-1 overflow-auto">

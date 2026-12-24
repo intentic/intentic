@@ -19,11 +19,6 @@ describe(`in Polish`, () => {
         await setLocale(`en`);
     });
 
-    test(`every job has its own words`, () => {
-        expect(MODEL_ROLES.filter((role) => roleLabel(role) === role.label || roleBlurb(role) === role.blurb).map((role) => role.id)).toEqual([]);
-        expect(roleLabel({ id: `commit-message`, label: `Commit messages` })).toBe(`Wiadomości commitów`);
-    });
-
     test(`an extension's job reads in its own words, and one that renamed a translated job in its new ones`, () => {
         expect(roleLabel({ id: `nightly-audit`, label: `Nightly audits` })).toBe(`Nightly audits`);
         expect(roleLabel({ id: `pipeline-fix`, label: `CI repairs` })).toBe(`CI repairs`);

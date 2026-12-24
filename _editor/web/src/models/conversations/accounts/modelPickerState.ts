@@ -174,7 +174,7 @@ export const entryMatch = (entry: PickerEntry, query: string): number =>
 // One lane per provider, except every local-model provider shares one folded lane, and a vendor's API key draws in the
 // lane of the sign-in it is the alternative to (an Anthropic key under Claude): a row still routes via its own provider.
 // Grouping is otherwise `providerGroup` (providerCatalog.ts), shared with the Usage tab, which keeps a key's spend apart.
-export const laneKeyOf = (provider: AgentProvider): string => keyedBeside(provider) ?? providerGroup(provider);
+const laneKeyOf = (provider: AgentProvider): string => keyedBeside(provider) ?? providerGroup(provider);
 
 export interface PickerLane {
     // The rail filter's value and section key: a provider id, or LOCAL_MODELS_GROUP for the folded lane.

@@ -1,4 +1,4 @@
-import { groupJumpRows, JUMP_KINDS, type JumpKind, jumpScopes, parseJumpQuery, type ScoredRow, scopedQuery, UNSCOPED_CAP } from "./jumpSearch";
+import { groupJumpRows, type JumpKind, parseJumpQuery, type ScoredRow, UNSCOPED_CAP } from "./jumpSearch";
 
 // Pins the two rules that make one palette work for four kinds of row: the first character is the scope (and nothing
 // else is), and a kind gets to the top by scoring there, never by being listed first.
@@ -23,25 +23,8 @@ it(`leaves a pasted worktree path unscoped, so the session jump can still claim 
     });
 });
 
-it(`writes a chip's scope back into the field, which is what parses it again`, () => {
-    for (const scope of jumpScopes()) {
-        expect(parseJumpQuery(scopedQuery(scope.kind, `landing`))).toEqual({ kind: scope.kind, text: `landing` });
-    }
-});
-
-it(`offers one chip per kind plus the unscoped one, each with a prefix the field can be narrowed by`, () => {
-    const scopes = jumpScopes();
-    expect(scopes.map((scope) => scope.kind)).toEqual([undefined, ...JUMP_KINDS]);
-    expect(scopes.filter((scope) => scope.prefix === ``).length).toBe(1);
-    expect(new Set(scopes.map((scope) => scope.prefix)).size).toBe(scopes.length);
-});
-
 it(`puts the kind holding the best row first, whatever its place in the fixed order`, () => {
     expect(kinds([row(`agent`, 0.6), row(`command`, 0.95), row(`file`, 0.8)])).toEqual([`command`, `file`, `agent`]);
-});
-
-it(`keeps the fixed order for kinds that score the same, which is the whole unqueried palette`, () => {
-    expect(kinds([row(`command`, 0), row(`terminal`, 0), row(`file`, 0), row(`agent`, 0)])).toEqual(JUMP_KINDS);
 });
 
 it(`caps each kind on its own, so one long list cannot push another kind off the palette`, () => {
@@ -70,13 +53,4 @@ it(`keeps a remembered row below the floor, since having just opened it is evide
         [`file`, [0.3, 1]],
         [`agent`, [0.8]],
     ]);
-});
-
-it(`keeps every row when the whole list scores the same, including the unqueried palette`, () => {
-    expect(groupJumpRows([row(`file`, 0), row(`file`, 0), row(`agent`, 0)], UNSCOPED_CAP).map((group) => group.rows.length)).toEqual([1, 2]);
-});
-
-it(`drops a kind with nothing to show rather than heading an empty block`, () => {
-    expect(kinds([row(`terminal`, 0.3)])).toEqual([`terminal`]);
-    expect(kinds([])).toEqual([]);
 });

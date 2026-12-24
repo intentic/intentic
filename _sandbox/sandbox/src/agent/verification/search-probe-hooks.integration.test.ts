@@ -42,12 +42,9 @@ const grep = async (toolInput: Record<string, unknown>): Promise<string | undefi
     return specific?.hookEventName === "PostToolUse" ? specific.additionalContext : undefined;
 };
 
-test("a casing miss names the file any case finds", async () => {
-    expect(await grep({ pattern: "foobar" })).toBe('no matches. Would match: case-insensitive ("-i": true) → 1 file (src/widget.ts)');
-});
-
-test("a match only in a gitignored file is named; Grep's own --hidden means a hidden file needs no probe", async () => {
-    expect(await grep({ pattern: "onlyBuilt" })).toContain("in gitignored files, which Grep skips (rg -u in Bash searches them) → 1 file (dist/bundle.js)");
-    // Grep searched .config already, so a miss there is a real miss.
+test("a miss names what another casing or a gitignored file holds, and a real miss names nothing", async () => {
+    expect(await grep({ pattern: "foobar" })).toContain("(src/widget.ts)");
+    expect(await grep({ pattern: "onlyBuilt" })).toContain("(dist/bundle.js)");
+    // Grep searched the hidden .config already.
     expect(await grep({ pattern: "absentSetting" })).toBeUndefined();
 });

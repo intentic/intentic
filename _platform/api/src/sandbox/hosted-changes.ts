@@ -18,11 +18,11 @@ import { hoursSpent, paymentRequired } from "./hosted-refusals.js";
 // stop and settle before a change, a start whose row went missing, and the gates a new machine passes. Apart from the
 // routes (sandbox.routes.ts) so the file of procedures reads as procedures.
 
-// The hosted lane is switched off for the machine's OWNER (hosted-standing.ts): FORBIDDEN, in the suspension's own
-// words, for every act that would start a machine. Checked before anything is settled, counted or built.
 // What a change to a hosted machine reads: never the session, so a sandbox's own change runs on the same steps.
 export type HostedChangeContext = Pick<OrpcContext, "prisma" | "config" | "logger">;
 
+// The hosted lane is switched off for the machine's OWNER (hosted-standing.ts): FORBIDDEN, in the suspension's own
+// words, for every act that would start a machine. Checked before anything is settled, counted or built.
 export const requireHostedStanding = async (context: Pick<OrpcContext, "prisma" | "config">, ownerId: string): Promise<void> => {
     try {
         await assertHostedStanding(context.prisma, context.config, ownerId);

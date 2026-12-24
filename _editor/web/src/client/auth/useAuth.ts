@@ -15,7 +15,6 @@ import { accountWaysIn } from "./signInMethods";
 import { invalidatePlatformAuth, onPlatformAuthInvalidated } from "../../lib/authLifecycle";
 import { apiClient } from "../../lib/useApi";
 import { forgetAccount } from "../directory/deviceDirectory";
-import { noteAppAccount } from "./appAccounts";
 import { directMode } from "../directory/directState";
 import { z } from "zod";
 import { platformHealth, reportedFetch } from "../../lib/platform/platformHealth";
@@ -54,6 +53,36 @@ const client = createAuthClient({
             await checkAnswerAccount(context.response);
         },
     },
+});
+
+// What a call to the platform answered, or its refusal thrown, in the platform's words where it gave some.
+const answeredOr = <T>(
+    { data, error }: { readonly data: T; readonly error: { readonly message?: string | undefined } | null },
+    failed: () => string,
+): T => {
+    if (error) {
+        throw new Error(error.message ?? failed());
+    }
+    return data;
+};
+const sessionCheckFailed = (): string => t(`auth.useAuth.sessionCheckFailed`);
+
+// An account as the session names it; how it signs in is asked beside it (accountFactsOf).
+const accountOf = ({
+    id,
+    email,
+    name,
+    image,
+}: {
+    readonly id: string;
+    readonly email: string;
+    readonly name: string;
+    readonly image?: string | null | undefined;
+}): User => ({
+    id,
+    email,
+    name,
+    image: image ?? null,
 });
 
 const { retireAccountAccess } = useSandboxSession();
@@ -118,9 +147,6 @@ const accountFactsOf = async (id: string, ahead?: Promise<MeAnswer>): Promise<Ac
 // The account as every reader holds it, with its ways in written beside it for the session module (signInMethods.ts).
 const holdAccount = (account: User | null): void => {
     user.value = account;
-    if (account !== null) {
-        void noteAppAccount(account.email);
-    }
     accountWaysIn.value = account === null ? undefined : { email: account.email, methods: account.signInMethods };
 };
 
@@ -151,18 +177,16 @@ const SessionAnswerSchema = z.union([z.null(), z.looseObject({ user: z.looseObje
 const refresh = async (): Promise<User | null> => {
     const pending = (refreshing ??= (async () => {
         const ahead = askedAhead();
-        const { data, error } = await client.getSession();
+        const answer = await client.getSession();
         // The platform's answer to the start's session check (app/perf/boot.ts; only the first one counts).
         markBoot(`session`);
-        if (error) {
-            throw new Error(error.message ?? t(`auth.useAuth.sessionCheckFailed`));
-        }
+        const data = answeredOr(answer, sessionCheckFailed);
         // Only the platform's own word is an answer: a session, or `null` for none. Anything else that came back 200 (a
         // captive portal's or a proxy's page, text where JSON belongs) is no answer at all, and must not sign the window
         // out and throw away its daemon sessions as an authoritative "no session" would (2026-11-09).
         if (!SessionAnswerSchema.safeParse(data).success) {
             platformHealth.noteUnreachable();
-            throw new Error(t(`auth.useAuth.sessionCheckFailed`));
+            throw new Error(sessionCheckFailed());
         }
         if (data?.user === undefined) {
             // Only tears down when there was a session to lose; invalidating on a cold signed-out load would cancel
@@ -174,7 +198,7 @@ const refresh = async (): Promise<User | null> => {
             }
             return null;
         }
-        const account: User = { id: data.user.id, email: data.user.email, name: data.user.name, image: data.user.image ?? null };
+        const account = accountOf(data.user);
         // The account this page is drawn for, or another one now (a switch in another tab, a sign-in that ended
         // somewhere else): then the page is reloading as it, and draws nothing more as the one it was.
         if (enterAccount(account) === `reloading`) {
@@ -215,11 +239,8 @@ const signInWithGoogle = async (callbackPath = `/`, options: { readonly chooseAc
     // Cancelled or refused there, the reader is back on the page they pressed it on, which says so (googleReturn.ts).
     const errorCallbackURL = googleErrorReturn(globalThis.location.href);
     if (options.chooseAccount !== true) {
-        const { error } = await client.signIn.social({ provider: `google`, callbackURL, errorCallbackURL });
         // Said by the caller: a platform that refused or could not be reached left the press doing nothing at all.
-        if (error) {
-            throw new Error(error.message ?? t(`auth.useAuth.googleUnreachable`));
-        }
+        answeredOr(await client.signIn.social({ provider: `google`, callbackURL, errorCallbackURL }), () => t(`auth.useAuth.googleUnreachable`));
         return;
     }
     const { data, error } = await client.signIn.social({ provider: `google`, callbackURL, errorCallbackURL, disableRedirect: true });
@@ -234,11 +255,8 @@ const signInWithGoogle = async (callbackPath = `/`, options: { readonly chooseAc
 // Who the browser's active session is, asked of the platform without taking it as this page's (refresh does that): what
 // an account added, switched to or left for is, before the page leaves for it (deviceAccounts.ts).
 const activeAccount = async (): Promise<User | null> => {
-    const { data, error } = await client.getSession();
-    if (error) {
-        throw new Error(error.message ?? t(`auth.useAuth.sessionCheckFailed`));
-    }
-    return data?.user === undefined ? null : { id: data.user.id, email: data.user.email, name: data.user.name, image: data.user.image ?? null };
+    const data = answeredOr(await client.getSession(), sessionCheckFailed);
+    return data?.user === undefined ? null : accountOf(data.user);
 };
 
 // What a sign-in does once the platform took it: taken as this page's account, or, for an account being added beside
@@ -257,10 +275,7 @@ const afterSignIn = async (adding: boolean): Promise<void> => {
 // trust never depends on the platform's honesty. Throws on refusal; the credential stays uncleared, since that
 // says nothing about whether the sandbox will refuse it too.
 const signInWithGoogleCredential = async (idToken: string, options: { readonly adding?: boolean } = {}): Promise<void> => {
-    const { error } = await client.$fetch(`/one-tap/callback`, { method: `POST`, body: { idToken } });
-    if (error) {
-        throw new Error(error.message ?? t(`auth.useAuth.googleRefused`));
-    }
+    answeredOr(await client.$fetch(`/one-tap/callback`, { method: `POST`, body: { idToken } }), () => t(`auth.useAuth.googleRefused`));
     await afterSignIn(options.adding === true);
 };
 
@@ -297,15 +312,13 @@ const linkGoogle = async (callbackPath = `/`): Promise<void> => {
     // A Google account that cannot be linked (another address than this account's) comes back to the same page, to say so.
     // Google is told which account that is, since only the one with this account's own address can be linked.
     const loginHint = user.value?.email;
-    const { error } = await client.linkSocial({
+    const linked = await client.linkSocial({
         provider: `google`,
         callbackURL,
         errorCallbackURL: googleErrorReturn(callbackURL),
         ...(loginHint === undefined ? {} : { loginHint }),
     });
-    if (error) {
-        throw new Error(error.message ?? t(`auth.useAuth.linkGoogleFailed`));
-    }
+    answeredOr(linked, () => t(`auth.useAuth.linkGoogleFailed`));
 };
 
 // The accounts signed in on this browser (Better Auth's device sessions), each with the token that names it to the
@@ -317,32 +330,23 @@ export interface DeviceSession {
 }
 
 const listDeviceSessions = async (): Promise<readonly DeviceSession[]> => {
-    const { data, error } = await client.multiSession.listDeviceSessions();
-    if (error) {
-        throw new Error(error.message ?? t(`auth.useAuth.sessionCheckFailed`));
-    }
-    return (data ?? []).map((entry) => ({
-        token: entry.session.token,
-        user: { id: entry.user.id, email: entry.user.email, name: entry.user.name, image: entry.user.image ?? null },
-    }));
+    const sessions = answeredOr(await client.multiSession.listDeviceSessions(), sessionCheckFailed);
+    return (sessions ?? []).map((entry) => ({ token: entry.session.token, user: accountOf(entry.user) }));
 };
 
 // Makes one of the browser's signed-in accounts the active one: the platform answers as it from then on, in every tab.
 // Refused when that sign-in has ended meanwhile.
 const activateDeviceSession = async (token: string): Promise<User> => {
-    const { data, error } = await client.multiSession.setActive({ sessionToken: token });
-    if (error || data === null) {
-        throw new Error(error?.message ?? t(`auth.useAuth.sessionCheckFailed`));
+    const active = answeredOr(await client.multiSession.setActive({ sessionToken: token }), sessionCheckFailed);
+    if (active === null) {
+        throw new Error(sessionCheckFailed());
     }
-    return { id: data.user.id, email: data.user.email, name: data.user.name, image: data.user.image ?? null };
+    return accountOf(active.user);
 };
 
 // Ends one of the browser's accounts; ending the active one makes the platform activate another still signed in.
 const revokeDeviceSession = async (token: string): Promise<void> => {
-    const { error } = await client.multiSession.revoke({ sessionToken: token });
-    if (error) {
-        throw new Error(error.message ?? t(`auth.useAuth.signOutFailed`));
-    }
+    answeredOr(await client.multiSession.revoke({ sessionToken: token }), () => t(`auth.useAuth.signOutFailed`));
 };
 
 // Signs out of EVERY account this browser holds: Better Auth's sign-out ends each device session, so each is forgotten
@@ -353,10 +357,7 @@ const signOut = async (): Promise<void> => {
     // allow(silent-catch): an unanswered list forgets only the account in hand; the others' memory is harmless.
     const others = await listDeviceSessions().catch((): readonly DeviceSession[] => []);
     // Server session goes first; a blocked local storage must never block the authoritative logout.
-    const { error } = await client.signOut();
-    if (error) {
-        throw new Error(error.message ?? t(`auth.useAuth.signOutFailed`));
-    }
+    answeredOr(await client.signOut(), () => t(`auth.useAuth.signOutFailed`));
     // Only an explicit sign-out: a refused session (the teardown below) is when this device's memory is needed most.
     const signedOut = new Set([...others.map((entry) => entry.user.email), ...(user.value === null ? [] : [user.value.email])]);
     for (const email of signedOut) {
@@ -382,10 +383,7 @@ const enterDirect = (account: User): void => {
 // Settings profile update via Better Auth's update-user endpoint (validated server-side by auth.ts's user.update
 // hook); re-reads the session so `user` picks up the change.
 const updateProfile = async (input: { name?: string; image?: string }): Promise<void> => {
-    const { error } = await client.updateUser(input);
-    if (error) {
-        throw new Error(error.message ?? t(`auth.useAuth.profileUpdateFailed`));
-    }
+    answeredOr(await client.updateUser(input), () => t(`auth.useAuth.profileUpdateFailed`));
     await refresh();
 };
 
@@ -395,10 +393,7 @@ const updateProfile = async (input: { name?: string; image?: string }): Promise<
 // (deviceAccounts.ts `deleteAndContinue`), so `continuing` leaves the page in place for it instead of signing it out.
 const deleteAccount = async (sandboxes: readonly SandboxSummary[], options: { readonly continuing?: boolean } = {}): Promise<void> => {
     await retireAccountAccess(sandboxes);
-    const { error } = await client.deleteUser();
-    if (error) {
-        throw new Error(error.message ?? t(`auth.useAuth.accountDeletionFailed`));
-    }
+    answeredOr(await client.deleteUser(), () => t(`auth.useAuth.accountDeletionFailed`));
     if (user.value !== null) {
         forgetAccount(user.value.email);
     }

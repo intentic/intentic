@@ -9,6 +9,3 @@ export const truncatedOn = (repo: RepoChanges, side: GitDiffSide): number =>
 
 // Conflicts aren't truncated — they block every commit, so all of them always reach the user.
 export const truncatedTotal = (repo: RepoChanges): number => (repo.truncated?.staged ?? 0) + (repo.truncated?.unstaged ?? 0);
-
-// One side's true count: the rows shipped plus however many didn't fit.
-export const sideTotal = (repo: RepoChanges, side: GitDiffSide, shown: number): number => shown + truncatedOn(repo, side);

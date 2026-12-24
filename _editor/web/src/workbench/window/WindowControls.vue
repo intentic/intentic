@@ -10,7 +10,7 @@ import {
     workDesktopWindow,
 } from "../../app/environments/desktop";
 import { announceBarReady } from "../../lib/windows/firstScreenDrawn";
-import { BAR, type BarEdges, barsChanged, type Corner, CORNER_MARK, cornerHolders, SURFACE } from "./controlsReserve";
+import { BAR, type BarEdges, cameOrWent, type Corner, CORNER_MARK, cornerHolders, OCCUPANT, SURFACE } from "./controlsReserve";
 import { handBackOwnPanel } from "./floating";
 import { themeRowValue } from "../../skins/themeRow";
 import { useSkin } from "../../skins/useSkin";
@@ -119,12 +119,16 @@ const measure = (): void => {
     const visible = (list: readonly HTMLElement[]): HTMLElement[] =>
         list.filter((box) => (boxes.get(box)?.left ?? 0) < corner.right && box.checkVisibility?.({ visibilityProperty: true }) !== false);
     const holders = cornerHolders(visible(bars), visible(surfaces), (bar) => boxes.get(bar) ?? NOWHERE, corner);
-    const next = holders.map(
-        ({ box, gives }): Reserved => ({ box, gives, value: valueOf(gives, corner.right - (boxes.get(box)?.right ?? corner.right)) }),
-    );
+    const next = holders.map(({ box, gives }): Reserved => ({
+        box,
+        gives,
+        value: valueOf(gives, corner.right - (boxes.get(box)?.right ?? corner.right)),
+    }));
     const same =
         next.length === reserved.length &&
-        next.every((entry, index) => entry.box === reserved[index]?.box && entry.gives === reserved[index]?.gives && entry.value === reserved[index]?.value);
+        next.every(
+            (entry, index) => entry.box === reserved[index]?.box && entry.gives === reserved[index]?.gives && entry.value === reserved[index]?.value,
+        );
     if (same) {
         return;
     }
@@ -152,7 +156,7 @@ const schedule = (): void => {
 // frame: this runs at the microtask checkpoint after the patch that inserted the bar, still before that patch is
 // painted, so no frame paints a bar's control under the window's buttons.
 const onArrivals = (records: MutationRecord[]): void => {
-    if (!barsChanged(records)) {
+    if (!cameOrWent(records, OCCUPANT)) {
         return;
     }
     if (scheduled !== 0) {

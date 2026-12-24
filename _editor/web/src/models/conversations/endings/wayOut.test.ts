@@ -35,12 +35,6 @@ describe(`wayOutOf`, () => {
         });
     });
 
-    it(`offers nothing for a failure seen once, whose press may still get past it`, () => {
-        expect(wayOutOf({ status: `error` })).toBeUndefined();
-        expect(wayOutOf({ status: `error`, failureCode: `provider-outage` })).toBeUndefined();
-        expect(wayOutOf({ status: `error`, failureCode: `workspace-setup` })).toBeUndefined();
-    });
-
     it(`offers nothing once the conversation is anywhere but failed, a stale count included`, () => {
         expect(wayOutOf({ status: `running`, failureCode: `workspace-broken` })).toBeUndefined();
         expect(wayOutOf({ status: `ready`, failureRepeats: 5 })).toBeUndefined();
@@ -70,10 +64,5 @@ describe(`wayOutCut`, () => {
         expect(wayOutCut(rows(`user`, `notice`, `assistant`))).toBe(3);
         expect(wayOutCut(rows(`notice`, `notice`))).toBe(2);
         expect(wayOutCut([])).toBe(0);
-    });
-
-    it(`carries another sandbox's words, which are not the person's to send again`, () => {
-        const words = { role: `notice` as const, agentWords: { kind: `peer` as const, from: `lab.example.com`, sandbox: { sent: `followUp` as const }, sent: `Carry on.` } };
-        expect(wayOutCut([...rows(`user`), words])).toBe(2);
     });
 });

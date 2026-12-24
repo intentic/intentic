@@ -47,7 +47,7 @@ export interface HarnessAttemptView {
 }
 
 // A reason as the sidecar or the harness wrote it can run to a paragraph or a stack: its first line says it.
-const firstLine = (reason: string): string => reason.split(`\n`).find((line) => line.trim() !== ``)?.trim() ?? reason;
+export const firstLine = (reason: string): string => reason.split(`\n`).find((line) => line.trim() !== ``)?.trim() ?? reason;
 
 export const useHarnessAttempt = (harness: () => ComputerHarness | undefined): HarnessAttemptView => {
     const named = computed(() => ({ harness: harness()?.label ?? `` }));

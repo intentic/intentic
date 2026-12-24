@@ -118,7 +118,7 @@ const groups = computed<readonly OriginGroup[]>(() => {
     const byOrigin = new Map<string, ChangedFile[]>();
     for (const repo of scannable.value) {
         for (const file of fileRows(repo)) {
-            const id = originsOf(repo, file.path)[0] ?? YOURS;
+            const id = originsOf(repo, file)[0] ?? YOURS;
             byOrigin.set(id, [...(byOrigin.get(id) ?? []), file]);
         }
     }
@@ -199,10 +199,12 @@ const doSave = async (): Promise<void> => {
     if (!saveReady.value) {
         return;
     }
+    const name = actions.versionName.value;
     // `true`: staging the whole tree first is what makes one press record everything, index or no index.
     await changes.commitRepos(actions.dirtyRepos.value, savedAs.value, true, { label: t(`ui.action.save`), count: pending.value });
-    // Keeps the name on failure — it's the one thing here the maker typed by hand.
-    if (changes.failures.value.get(COMMIT_SCOPE) === undefined) {
+    // Keeps the name on failure — it's the one thing here the maker typed by hand — and one typed while the save ran,
+    // which is the next version's.
+    if (changes.failures.value.get(COMMIT_SCOPE) === undefined && actions.versionName.value === name) {
         actions.versionName.value = ``;
     }
 };

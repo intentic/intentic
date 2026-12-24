@@ -22,7 +22,7 @@ const LIVE_FOR_MS = 30_000;
 // How long writes must go quiet before the file is read once more. A document written in several strokes (a zip
 // rewritten in place, a script saving each section) is caught half-written by the read its first stroke set off;
 // this read is the one that sees it whole.
-export const SETTLE_MS = 800;
+const SETTLE_MS = 800;
 
 export interface LiveFile {
     // Whether the file is being written now, which is when the Live chip shows.
@@ -69,7 +69,7 @@ export const useLiveFile = (scope: () => ViewScope, epoch: () => number): LiveFi
 };
 
 /** Whether two readings of a file hold the same bytes, so a read that found nothing new redraws nothing. */
-export const sameBytes = async (a: Blob, b: Blob): Promise<boolean> => {
+const sameBytes = async (a: Blob, b: Blob): Promise<boolean> => {
     if (a.size !== b.size) {
         return false;
     }

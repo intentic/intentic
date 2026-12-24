@@ -17,6 +17,7 @@ jest.doMock("../../client/sandbox/sandboxClient", () => ({ sandboxJson: jest.fn(
 
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { nextTick, ref } from "vue";
+import { NO_ATTENTION } from "../agent-status/agentStatus-lanes";
 import { Conversation } from "../conversations/session/conversation";
 import { useChat } from "../conversations/run/useChat";
 import { useAgents } from "./useAgents";
@@ -42,7 +43,7 @@ const worked = (id: string): AgentSummary => ({
     harness: `native`,
     updatedAt: 2_000,
     seenAt: 1_000,
-    attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false },
+    attention: NO_ATTENTION,
 });
 
 beforeEach(() => {
@@ -52,26 +53,14 @@ beforeEach(() => {
 
 afterEach(() => show(document, true));
 
-describe(`the unread badge`, () => {
-    it(`clears for the focused chat while this window is on screen`, async () => {
-        show(document, true);
-        useChat().conversations.value = [new Conversation(`a1`)];
-
-        setAgents([worked(`a1`)], 1);
-        await nextTick();
-
-        expect(fleet.value.map((agent) => agent.id)).toEqual([`a1`]);
-        expect(seen).toHaveBeenCalledWith({ id: `a1` });
-    });
-
-    it(`stands while this window is away`, async () => {
-        show(document, false);
-        useChat().conversations.value = [new Conversation(`a2`)];
-
-        setAgents([worked(`a2`)], 1);
-        await nextTick();
-
-        // What the badge is for: a turn landing with nobody looking is news, whichever conversation was active.
-        expect(seen).not.toHaveBeenCalledWith({ id: `a2` });
-    });
+it.each([
+    [`clears`, true],
+    [`stands`, false],
+] as const)(`%s for the focused chat with this window on screen: %p`, async (_badge, visible) => {
+    show(document, visible);
+    useChat().conversations.value = [new Conversation(`a1`)];
+    setAgents([worked(`a1`)], 1);
+    await nextTick();
+    expect(fleet.value.map((agent) => agent.id)).toEqual([`a1`]);
+    expect(seen.mock.calls).toEqual(visible ? [[{ id: `a1` }]] : []);
 });

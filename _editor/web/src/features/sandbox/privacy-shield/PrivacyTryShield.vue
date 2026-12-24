@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
     PRIVACY_PREVIEW_MAX,
-    type PersonalDataClass,
     type PrivacyPreviewSpan,
     type PrivacyShieldPolicy,
 } from "@intentic/sandbox-contract/schemas/privacy";
@@ -9,7 +8,7 @@ import { Notice, Row, ui } from "@intentic/ui";
 import { formatFixed } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import { rulesOf } from "./privacyOwn";
+import { kindWords, rulesOf } from "./privacyOwn";
 import { usePrivacyPreview } from "../../../models/sandbox/usePrivacyShield";
 
 // The shield tried on a text somebody pastes: what it would mask with everything above as saved (the detectors, the
@@ -23,20 +22,7 @@ const { policy } = defineProps<{ policy: PrivacyShieldPolicy | undefined }>();
 const text = ref(``);
 const { preview, isFetching, error } = usePrivacyPreview(text);
 
-const SHORT = computed(
-    () =>
-        ({
-            "person-name": t(`sandbox.agentPrivacyShield.short.personName`),
-            "national-id": t(`sandbox.agentPrivacyShield.short.nationalId`),
-            "tax-id": t(`sandbox.agentPrivacyShield.short.taxId`),
-            "identity-document": t(`sandbox.agentPrivacyShield.short.identityDocument`),
-            "bank-account": t(`sandbox.agentPrivacyShield.short.bankAccount`),
-            "payment-card": t(`sandbox.agentPrivacyShield.short.paymentCard`),
-            email: t(`sandbox.agentPrivacyShield.short.email`),
-            phone: t(`sandbox.agentPrivacyShield.short.phone`),
-            address: t(`sandbox.agentPrivacyShield.short.address`),
-        }) satisfies Record<PersonalDataClass, string>,
-);
+const SHORT = computed(kindWords);
 
 const foundBy = (span: PrivacyPreviewSpan): string => {
     switch (span.by) {

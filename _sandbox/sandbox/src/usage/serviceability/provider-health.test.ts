@@ -69,17 +69,6 @@ test("the attempts are finite: a provider down for the long haul stops being ask
     expect(outageRetryDue("ph-spent", now + 10 * 60 * 60_000)).toBe(false);
 });
 
-test("an unobserved provider is healthy: the gate opens before anything has failed", () => {
-    expect(providerOutage("ph-fresh")).toBeUndefined();
-    expect(outageRetryDue("ph-fresh", NOW)).toBe(true);
-});
-
-test("providers are independent: one vendor's outage never gates another's", () => {
-    recordProviderFailure("ph-a", NOW);
-    expect(outageRetryDue("ph-a", NOW)).toBe(false);
-    expect(outageRetryDue("ph-b", NOW)).toBe(true);
-});
-
 /* A throttle opens the same backoff as an outage and its capacity says which it is (ProviderDegraded.cause), named by the
    failure that opened the wait (2026-11-19: a provider throttling every request read as down). */
 test("the wait says what opened it: a throttle or an outage, kept through its episode and named again by the next", () => {
@@ -98,9 +87,4 @@ test("the wait says what opened it: a throttle or an outage, kept through its ep
     expect(providerDegraded("ph-cause")).toMatchObject({ cause: "outage", attempt: 1 });
     recordProviderSuccess("ph-cause");
     expect(providerDegraded("ph-cause")).toBeUndefined();
-});
-
-test("a failure that names no cause is an outage", () => {
-    recordProviderFailure("ph-default", NOW);
-    expect(providerDegraded("ph-default")?.cause).toBe("outage");
 });

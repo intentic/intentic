@@ -15,7 +15,7 @@ import { conditionHolds } from "../../rules/rules.js";
 // long enough, and the check is reported as one that could not run.
 export const TURN_CHECK_CEILING_MS = 180_000;
 // How much of what the checks printed rides back, across all of them: room for a list of findings, not for a log.
-export const TURN_CHECK_OUTPUT_BYTES = 6_000;
+const TURN_CHECK_OUTPUT_BYTES = 6_000;
 // What the SDK allows the hook beyond the checks' own ceilings, for reading what the turn changed.
 const HOOK_SLACK_SECONDS = 60;
 
@@ -26,7 +26,7 @@ export interface TurnChange {
 }
 
 // One rule's command, run in the repository the rule names, in the turn's own tree.
-export type TurnCheckRunner = (command: string, timeoutMs: number, repo: string | undefined) => Promise<EditCommandRun>;
+type TurnCheckRunner = (command: string, timeoutMs: number, repo: string | undefined) => Promise<EditCommandRun>;
 
 /** The repositories' `turn` checks, bound to one isolated turn (run/harness/harness-hooks.ts). */
 export interface TurnChecks {

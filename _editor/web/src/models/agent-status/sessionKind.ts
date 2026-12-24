@@ -81,17 +81,6 @@ export const sessionKind = (session: SessionFacts | undefined, listeners?: Reado
     return { name: `solo`, icon: undefined, label: t(`agents.sessionKind.solo`) };
 };
 
-// The package a session works in, its most-changed one, named in the tile's hover. Words only: as a colour it was
-// a key nobody could read.
-export interface SessionModule {
-    readonly name: string;
-}
-
-export const sessionModule = (session: SessionFacts | undefined): SessionModule | undefined => {
-    const name = session?.modules?.[0];
-    return name === undefined ? undefined : { name };
-};
-
 // How close a session is to its context window's end, as the tile's colour: nothing below 70%, `filling` from 70%
 // (the next long turn may be compacted), `full` from 90% (start a fresh session rather than resume this one). Amber,
 // never red, since red on a card is a failure (the corner, the stamps). The exact figure is in the tile's hover.

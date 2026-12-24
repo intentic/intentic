@@ -22,6 +22,25 @@ export const overlayOptions = (lower: string, upper: string, work: string): stri
     return `lowerdir=${lower},upperdir=${upper},workdir=${work}`;
 };
 
+/** Whether `attempt` succeeds over a scratch overlay's four directories in `dir`, made fresh and removed again: how each capability here is probed. */
+export const probeOverlay = async (dir: string, attempt: (parts: { readonly lower: string; readonly upper: string; readonly work: string; readonly merged: string }) => Promise<unknown>): Promise<boolean> => {
+    const parts = { lower: join(dir, "lower"), upper: join(dir, "upper"), work: join(dir, "work"), merged: join(dir, "merged") };
+    try {
+        await rm(dir, { recursive: true, force: true });
+        for (const part of Object.values(parts)) {
+            await mkdir(part, { recursive: true });
+        }
+        await attempt(parts);
+        return true;
+    } catch {
+        // allow(silent-catch): any failure is the answer: this container cannot do it.
+        return false;
+    } finally {
+        // allow(silent-catch): the probe's scratch is removed again by the next probe's first step.
+        await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+};
+
 // The kernel's id for this boot. A layer mounted volatile is trusted again only within the boot that wrote it.
 const BOOT_ID = "/proc/sys/kernel/random/boot_id";
 // Beside a layer's upper and work: the boot it was last mounted volatile in.

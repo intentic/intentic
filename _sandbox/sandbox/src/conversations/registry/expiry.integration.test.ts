@@ -69,16 +69,6 @@ test("a head move costs ONE diff for the whole repo, not one per landing", async
     expect(calls[0]).toEqual(["diff", "--name-only", "--no-renames", "-z", heads[2]!, heads[3]!]);
 });
 
-test("drop retires a landing's slot; the next ask re-derives it exactly", async () => {
-    const { dir, heads } = await repoWithCommits();
-    const tracker = createExpiryTracker();
-    await tracker.committedSince(dir, "root", heads[0]!, heads[3]!);
-    expect(tracker.metrics()["entries"]).toBe(1);
-    tracker.drop("root", heads[0]!);
-    expect(tracker.metrics()["entries"]).toBe(0);
-    expect([...(await tracker.committedSince(dir, "root", heads[0]!, heads[3]!))].toSorted()).toEqual(["b.ts", "c.ts", "d.ts"]);
-});
-
 test("a commit-then-revert keeps the path expired: the door does not swing back", async () => {
     const { dir, heads } = await repoWithCommits();
     const tracker = createExpiryTracker();

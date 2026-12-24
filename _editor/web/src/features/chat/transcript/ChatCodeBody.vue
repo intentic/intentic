@@ -31,10 +31,7 @@ const lineCount = computed(() => code.split(`\n`).length);
 const gutter = computed(() =>
     firstLine === undefined
         ? undefined
-        : code
-              .split(`\n`)
-              .map((_, index) => firstLine + index)
-              .join(`\n`),
+        : Array.from({ length: lineCount.value }, (_, index) => firstLine + index).join(`\n`),
 );
 
 // v-html trusts Shiki's escaped output; `seq` drops a stale highlight if props change before it resolves.

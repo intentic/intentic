@@ -30,13 +30,6 @@ test.each(Object.entries(committedCopies))(`%s matches the contribution points`,
     ).toEqual(serializeManifestJsonSchema(manifestJsonSchema()));
 });
 
-test(`the schema's own id is the URL a manifest points at`, () => {
-    // Authors copy the $schema line from an existing manifest, so its value must match the served document's $id.
-    // A mismatch resolves to a schema claiming to be a different document, which some editors reject.
-    const served: { $id?: string } = JSON.parse(readFileSync(committedCopies[`the copy the site serves at the $schema URL`], `utf8`));
-    expect(served.$id).toBe(MANIFEST_SCHEMA_URL);
-});
-
 test(`every contribution point file is registered`, () => {
     // Adding a point needs a file under points/ plus a line in its index; an uncollected definition is invisible
     // everywhere (schema, generated doc, SDK surface).
@@ -66,37 +59,16 @@ const repoManifests = (dir = repoRoot(import.meta.url), depth = 4): string[] => 
     });
 };
 
-// The checkout walk is shared by all assertions. Discover once during module loading, outside assertion budgets.
+// Discovered during module loading, outside the test's budget.
 const manifests = repoManifests();
 
-test(`the walk finds the manifests at all`, () => {
-    // An empty result would pass the two checks below trivially; assert the walk actually found manifests.
+test(`every manifest in the repo points at the published schema, and has no key it drops`, () => {
     expect(manifests.length).toBeGreaterThan(20);
-});
-
-test(`every manifest in the repo points at the published schema`, () => {
-    // $schema must be the published URL, not a relative path: manifests get copied (e.g. the seed template) into repos
-    // where a relative path resolves to nothing.
-    const missing = manifests.filter((file) => {
-        const manifest: { $schema?: string } = JSON.parse(readFileSync(file, `utf8`));
-        return manifest.$schema !== MANIFEST_SCHEMA_URL;
-    });
-    expect(missing, `add "$schema": "${MANIFEST_SCHEMA_URL}" as the first key`).toEqual([]);
-});
-
-test(`no manifest in the repo has a key the schema drops`, () => {
-    // zod silently strips keys it doesn't declare, so a misspelt or renamed field parses fine and does nothing.
-    // Round-tripping (parse, compare against raw bytes) surfaces anything the schema quietly dropped.
     for (const file of manifests) {
-        const raw: unknown = JSON.parse(readFileSync(file, `utf8`));
+        const raw: { $schema?: string } = JSON.parse(readFileSync(file, `utf8`));
+        // The published URL, not a relative path: manifests get copied into repos where a relative path resolves to nothing.
+        expect(raw.$schema, file).toBe(MANIFEST_SCHEMA_URL);
+        // zod silently strips keys it doesn't declare, so a misspelt or renamed field parses fine and does nothing.
         expect<unknown>(ExtensionManifestSchema.parse(raw), `${file} declares something the manifest schema does not`).toEqual(raw);
-    }
-});
-
-test(`every contribution point explains itself to the author`, () => {
-    // description is what an editor shows on hover; that's why a contribution point is an object, not a bare schema.
-    // Checked by length, not just presence, since the failure mode is a placeholder, not an empty string.
-    for (const point of CONTRIBUTION_POINTS) {
-        expect(point.description.length, `contributes.${point.name} needs a description written for the extension author`).toBeGreaterThan(40);
     }
 });

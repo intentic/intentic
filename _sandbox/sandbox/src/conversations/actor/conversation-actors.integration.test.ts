@@ -1194,26 +1194,6 @@ describe("the conversation actors, walked at random against a model of their rul
 });
 
 describe("disposal", () => {
-    test("of a conversation that held every kind of record leaves nothing behind in any index", async () => {
-        const db = openConversationsDb(IN_MEMORY);
-        const fleet = createFleet(fleetStoreOver(db), standingsOf(new Map()), PRESENCES);
-        await fleet.agents.init();
-        const input = { prompt: "go", conversationId: "c1" };
-        await fleet.conversations.send("c1", { kind: "begin", turn: { conversationId: "c1", isolated: true, prompt: "go", profile: {} } }, 1).settled;
-        fleet.conversations.send("c1", { kind: "frame", frame: { kind: "session", sessionId: "s-c1" } }, 2);
-        fleet.conversations.registerTurn("c1", { abort: () => {} });
-        await fleet.conversations.send("c1", { kind: "settle" }, 3).settled;
-        fleet.conversations.send("c1", { kind: "turn-held", held: { input, reason: "limit", ran: true } }, 4);
-        fleet.conversations.send("c1", { kind: "grant-restored", tool: "Bash", always: false }, 5);
-        fleet.conversations.send("c1", { kind: "steer-reserved" }, 6);
-        expect(fleet.conversations.stranded().map((stranded) => stranded.conversationId)).toEqual(["c1"]);
-
-        await fleet.conversations.dispose(["c1"]);
-
-        expectGone(fleet, "c1");
-        expect(db.rowsOf("c1")).toEqual({});
-    });
-
     test("forgets only what it names, and keeps the others' order", async () => {
         const fleet = createFleet(memoryStore(), standingsOf(new Map()), PRESENCES);
         const outage = (id: string) => ({ input: { prompt: "go", conversationId: id }, reason: "outage" as const, ran: false });

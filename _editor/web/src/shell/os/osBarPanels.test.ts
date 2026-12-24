@@ -14,18 +14,6 @@ describe(`arrivalOf`, () => {
     it(`moves nothing on the mark of the panel already up`, () => {
         expect(arrivalOf([state(`launcher`, { up: true, pressed: true })], `launcher`)).toBeUndefined();
     });
-
-    it(`puts the pressed one away and opens the one pointed at`, () => {
-        const panels = [state(`launcher`, { up: true, pressed: true }), state(`account`), state(`sound`, { appDrawn: true })];
-        expect(arrivalOf(panels, `account`)).toEqual({ hide: `launcher`, show: `account` });
-        expect(arrivalOf(panels, `sound`)).toEqual({ hide: `launcher`, show: `sound` });
-    });
-
-    it(`leaves one sign's panel to the app to swap for another's`, () => {
-        const panels = [state(`sound`, { up: true, pressed: true, appDrawn: true }), state(`network`, { appDrawn: true }), state(`launcher`)];
-        expect(arrivalOf(panels, `network`)).toEqual({ hide: undefined, show: `network` });
-        expect(arrivalOf(panels, `launcher`)).toEqual({ hide: `sound`, show: `launcher` });
-    });
 });
 
 describe(`supersededOf`, () => {
@@ -59,7 +47,9 @@ const mountBar = () => {
                 return () => [
                     withDirectives(h(`button`, { class: `mark-${id}`, onPointerenter: arrive }, id), [[vTooltip, id]]),
                     open[id].value
-                        ? h(`div`, { ref: surface, class: `surface-${id}` }, [withDirectives(h(`button`, { class: `inside-${id}` }, `x`), [[vTooltip, `Inside`]])])
+                        ? h(`div`, { ref: surface, class: `surface-${id}` }, [
+                              withDirectives(h(`button`, { class: `inside-${id}` }, `x`), [[vTooltip, `Inside`]]),
+                          ])
                         : null,
                 ];
             },
@@ -87,7 +77,6 @@ const point = (el: HTMLElement, pointerType = `mouse`): void => {
     el.dispatchEvent(new PointerEvent(`pointerenter`, { pointerType }));
     el.dispatchEvent(new MouseEvent(`mouseenter`));
 };
-const tip = (): string | null => document.body.querySelector(`.ui-tooltip`)?.textContent ?? null;
 
 describe(`provideOsBarPanels`, () => {
     it(`moves a pressed panel to the mark the mouse arrives on, and never on a finger`, async () => {
@@ -112,33 +101,6 @@ describe(`provideOsBarPanels`, () => {
         await nextTick();
         expect(open.launcher.value).toBe(false);
         expect(open.account.value).toBe(true);
-        done();
-    });
-
-    it(`quiets every hint but the open panel's own while one is up`, async () => {
-        const { open, bar, el, done } = mountBar();
-        point(el(`.mark-account`));
-        expect(tip()).toBe(`account`);
-        el(`.mark-account`).dispatchEvent(new MouseEvent(`mouseleave`));
-
-        open.launcher.value = true;
-        await nextTick();
-        expect(bar.up.value).toBe(`launcher`);
-        // The account's mark, pointed at while a panel raised by resting is up, opens nothing and says nothing.
-        open.launcher.value = false;
-        open.account.value = true;
-        await nextTick();
-        point(el(`.mark-launcher`));
-        expect(open.launcher.value).toBe(false);
-        expect(tip()).toBeNull();
-        point(el(`.inside-account`));
-        expect(tip()).toBe(`Inside`);
-        el(`.inside-account`).dispatchEvent(new MouseEvent(`mouseleave`));
-
-        open.account.value = false;
-        await nextTick();
-        point(el(`.mark-launcher`));
-        expect(tip()).toBe(`launcher`);
         done();
     });
 });

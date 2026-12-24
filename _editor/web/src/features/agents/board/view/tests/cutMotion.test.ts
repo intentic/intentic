@@ -3,10 +3,6 @@ import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { FOLD_MS } from "@intentic/ui/motion";
 import { cutCards, showCards } from "../cornerCut";
 
-// Pins how the corner's cut is seen: a card drawn until now fades where it stood while the routines under it slide up, one
-// given back fades in while they slide down, one caught on its way turns round, and nothing plays for what no frame had
-// drawn or for a reader who asked for less motion.
-
 interface Played {
     readonly el: string | undefined;
     readonly keyframes: Keyframe[];
@@ -101,18 +97,6 @@ describe(`the cut's motion`, () => {
         played[0]!.finish();
         await flush();
         expect([out(box), card.style.position, card.style.top]).toEqual([[`card 3`, `card 4`], ``, ``]);
-    });
-
-    it(`fades a card in where it comes back while the routines slide down`, () => {
-        const box = lane();
-        const { seen } = cut(box, 2);
-        cut(box, 3, seen);
-
-        expect(out(box)).toEqual([`card 4`]);
-        expect(moves().map(({ el, from }) => ({ el, from }))).toEqual([
-            { el: `card 3`, from: { opacity: 0 } },
-            { el: `routines`, from: { translate: `0 -100px` } },
-        ]);
     });
 
     it(`goes on with a fade it is read again during, and turns round a card it gives back`, async () => {

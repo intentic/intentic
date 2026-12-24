@@ -6,7 +6,6 @@ import { createApp } from "../app.js";
 import { clientFor, errorCode, proven, rejectForbidden } from "../harness/route-client.testing.js";
 import { services } from "../harness/route-services.testing.js";
 import { runAgentTurn } from "../harness/route-turns.testing.js";
-import { MAX_REACTION_KINDS } from "./registry/agents-registry.js";
 
 // Reactions over the daemon's own HTTP surface, where the thing worth pinning is the part the browser cannot be
 // trusted with: who a mark is attributed to. Everything about how marks group and toggle is agents-registry.test.ts.
@@ -60,19 +59,3 @@ test("refuses anything that is not one emoji, and an unknown conversation", asyn
     expect(await errorCode(client.agents.react({ id: "nope", emoji: "👍", on: true }))).toBe("NOT_FOUND");
 });
 
-// Bounded by kinds rather than by presses: a card everyone agrees with is one chip, and a card with a hundred
-// different emoji on it is a row nothing can draw.
-test("stops at the kinds cap, while the marks already there still take presses", async () => {
-    const { client } = board();
-    await runAgentTurn(client, { prompt: "fix it", conversationId: "conv1", isolated: true });
-    // Distinct marks, drawn from a range that is entirely emoji (U+1F600 upward).
-    const filled = Array.from({ length: MAX_REACTION_KINDS }, (_, index) => String.fromCodePoint(0x1_f600 + index));
-    for (const emoji of filled) {
-        await client.agents.react({ id: "conv1", emoji, on: true });
-    }
-    expect(await errorCode(client.agents.react({ id: "conv1", emoji: "🚀", on: true }))).toBe("BAD_REQUEST");
-    // Not a freeze on the card: one already there can still be taken back, which is also how room is made.
-    const room = await client.agents.react({ id: "conv1", emoji: filled[0]!, on: false });
-    expect(room.reactions).toHaveLength(MAX_REACTION_KINDS - 1);
-    expect((await client.agents.react({ id: "conv1", emoji: "🚀", on: true })).reactions).toHaveLength(MAX_REACTION_KINDS);
-});

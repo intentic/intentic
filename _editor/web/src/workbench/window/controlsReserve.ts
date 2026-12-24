@@ -71,10 +71,11 @@ export const cornerHolders = <Box>(
     return bar === undefined ? strips : [{ box: bar, gives: `width` }, ...strips];
 };
 
-/* A bar or surface arriving or leaving is the only DOM change that can make the corner belong to a different one than it did. */
-const holdsBar = (nodes: NodeList): boolean =>
-    [...nodes].some((node) => node instanceof Element && (node.matches(OCCUPANT) || node.querySelector(OCCUPANT) !== null));
+/* What is watched for (OCCUPANT, or the notification lane's walls and floors) arriving or leaving is the only DOM change
+   that can move a corner; anything else is a resize, which the observers already see. */
+const holds = (nodes: NodeList, selector: string): boolean =>
+    [...nodes].some((node) => node instanceof Element && (node.matches(selector) || node.querySelector(selector) !== null));
 
-/** Whether a batch of DOM records put a bar (or a surface) into the document or took one out of it. */
-export const barsChanged = (records: readonly MutationRecord[]): boolean =>
-    records.some((record) => holdsBar(record.addedNodes) || holdsBar(record.removedNodes));
+/** Whether a batch of DOM records put something matching `selector` into the document or took one out of it. */
+export const cameOrWent = (records: readonly MutationRecord[], selector: string): boolean =>
+    records.some((record) => holds(record.addedNodes, selector) || holds(record.removedNodes, selector));

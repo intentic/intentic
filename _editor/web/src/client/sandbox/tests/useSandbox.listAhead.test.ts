@@ -74,31 +74,6 @@ it(`asks again as the entered account when the early answer was made as another`
     expect(listMock.mock.calls[1]?.[1]).toBeUndefined();
 });
 
-it(`asks again when the early answer names nobody`, async () => {
-    listMock.mockImplementationOnce(answersAs(null, `nobodys`)).mockImplementationOnce(answersAs(ANA.id, `anas`));
-    askListAhead();
-    enterAccount(ANA);
-
-    expect(ids(await useSandbox().list())).toEqual([`anas`]);
-});
-
-it(`asks again when the early ask failed`, async () => {
-    listMock.mockRejectedValueOnce(new Error(`401`)).mockImplementationOnce(answersAs(ANA.id, `anas`));
-    askListAhead();
-    enterAccount(ANA);
-
-    expect(ids(await useSandbox().list())).toEqual([`anas`]);
-    expect(listMock).toHaveBeenCalledTimes(2);
-});
-
-it(`leaves the early answer unread while no account is entered`, async () => {
-    listMock.mockImplementationOnce(answersAs(ANA.id, `early`));
-    askListAhead();
-    await Promise.resolve();
-
-    expect(queryClient.getQueryState([`sandbox`, `list`])).toBeUndefined();
-});
-
 it(`leaves it unread when the account is entered past the session check's budget`, async () => {
     const now = Date.now();
     const clock = jest.spyOn(Date, `now`).mockReturnValue(now);

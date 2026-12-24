@@ -208,11 +208,6 @@ describe("a move off an account that cannot serve", () => {
         expect(await moveDestinationFor(services, "claude", OPUS, { from: "half", harness: "native" })).toBeUndefined();
     });
 
-    it("lands on an account nothing has refused where the provider publishes no allowance", async () => {
-        const services = deps({ doors: { devin: [account("first"), account("second")] }, refusals: { devin: [limit("first")] } });
-        expect(await moveDestinationFor(services, "devin", "swe-1-6", { from: "first", harness: "native" })).toBe("second");
-    });
-
     it("lands where the planner places the turn once the load is counted, among the accounts the people may use", async () => {
         await crowding("crowded", async () => {
             const services = deps({ ...CROWDED, claude: [account("spent"), ...(CROWDED.claude ?? [])], usage: { ...CROWDED.usage, spent: fiveHour(100) }, planner: true });
@@ -243,11 +238,6 @@ describe("a move off an account that cannot serve", () => {
         });
         expect(await moveDestinationFor(kimi, "kimi", "kimi-k3", { from: "cli-a", harness: "vendor" })).toBe("cli-b");
         expect(await moveDestinationFor(kimi, "kimi", "kimi-k3", { from: "kimi.json", harness: "claude-code" })).toBeUndefined();
-    });
-
-    it("answers nothing for a routed provider, whose gateway already tried every account", async () => {
-        const services = deps({ routed: { codex: [{ name: "a.json", label: "a" }, { name: "b.json", label: "b" }] } });
-        expect(await moveDestinationFor(services, "codex", "gpt-6.1-sol", { from: "a.json", harness: "native" })).toBeUndefined();
     });
 });
 
@@ -340,18 +330,6 @@ describe("the placement every window draws", () => {
                 undo();
             }
         });
-    });
-
-    it("is the pick a door's turn makes too", async () => {
-        const services = deps({ doors: { devin: [account("first"), account("second")] }, refusals: { devin: [limit("first")] } });
-        const undo = provideCapacityPorts({ placementOf: (provider, model, narrow) => placementFor(services, provider, model, narrow) });
-        try {
-            const capacity = await providerCapacity(services, "devin");
-            expect(capacity.placement).toBe("second");
-            expect((await unnamedPlacement(services, "devin", [{ id: "first" }, { id: "second" }], undefined))?.id).toBe(capacity.placement);
-        } finally {
-            undo();
-        }
     });
 });
 

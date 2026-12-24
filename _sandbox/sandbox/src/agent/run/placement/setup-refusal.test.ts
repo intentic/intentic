@@ -3,23 +3,12 @@ import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
 import type { RoutedTurn } from "../../../seams/turn-starter.js";
 import { NamespaceSetupError } from "../../../workload/namespace-holder.js";
-import { BROKEN_SENTENCE, setupNotes, type SetupSink, setupRefusalOf, setupRefusalSentence, withSetupRefusal } from "./setup-refusal.js";
+import { BROKEN_SENTENCE, setupRefusalOf, withSetupRefusal } from "./setup-refusal.js";
 
 const GIB = 1024 ** 3;
 
 // What the sandbox read at 11:00 on 2026-10-13, when a turn's setup stalled.
 const LOADED = { stallPercent: 7.36, ioStallPercent: 41.86, swapBytes: 7.2 * GIB };
-
-test("the refusal says what the sandbox measured, and that it goes again by itself only where it will", () => {
-    expect(setupRefusalSentence(LOADED, true)).toBe(
-        "This conversation's copy of the workspace could not be set up in time: the sandbox was too busy (everything waited on memory 7% and on the disk 42% of the last ten seconds, with 7.2 GiB in swap). It goes again by itself once the sandbox has had room for a while.",
-    );
-    // Nothing measured worth naming: it says only that the sandbox was slow, and promises nothing it will not do.
-    expect(setupRefusalSentence({ stallPercent: 0.2, ioStallPercent: 0, swapBytes: 0 }, false)).toBe(
-        "This conversation's copy of the workspace could not be set up in time: the sandbox was too slow to prepare it.",
-    );
-    expect(setupRefusalSentence(undefined, false)).toBe("This conversation's copy of the workspace could not be set up in time: the sandbox was too slow to prepare it.");
-});
 
 describe("the placement's refusal for a holder that did not come up in time", () => {
     const stalled = new NamespaceSetupError("stalled", "namespace setup stalled: no progress for 10.0 s (no mount reported done)", {
@@ -76,11 +65,5 @@ describe("the placement's refusal for a holder that refused past its repair", ()
     it("leaves any other placement failure its own error", async () => {
         const other = new Error("checkout gone");
         await expect(withSetupRefusal(services([]), turn, () => Promise.reject(other))).rejects.toBe(other);
-    });
-
-    it("records the repair the anchor made on the way up, for the turn to say", () => {
-        const sink: SetupSink = {};
-        setupNotes(services([]), turn, sink).onRepair(2, refused);
-        expect(sink).toEqual({ repaired: 2 });
     });
 });

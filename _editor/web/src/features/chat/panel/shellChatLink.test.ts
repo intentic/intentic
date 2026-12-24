@@ -1,43 +1,32 @@
 import "@intentic/testing/dom";
 import { waitFor } from "@intentic/testing/bun";
-import { createApp, h } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
+import { inSetup } from "../../../testing/inSetup";
 import { useShellChatLink } from "./shellChatLink";
 
-const mount = async (path: string) => {
-    let opened = 0;
+const opening = async (path: string) => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: `/:all(.*)*`, component: { render: () => null } }] });
     await router.push(path);
-    const app = createApp({ setup() { useShellChatLink(() => { opened++; }); return () => h(`div`); } });
-    app.use(router);
-    app.mount(document.createElement(`div`));
-    return { router, opened: () => opened, unmount: () => app.unmount() };
+    const open = jest.fn();
+    const { stop } = inSetup(() => useShellChatLink(open), { plugins: [(app) => app.use(router)] });
+    /** Once the address settled there: the drafts opened so far. */
+    const at = async (address: string): Promise<number> => {
+        await waitFor(() => expect(router.currentRoute.value.fullPath).toBe(address));
+        return open.mock.calls.length;
+    };
+    return { router, at, stop };
 };
 
-it(`opens a draft once on a cold shell link, retaining the named sandbox`, async () => {
-    const page = await mount(`/chat?sandbox=box-a&shellChat=first`);
-    await waitFor(() => expect(page.router.currentRoute.value.fullPath).toBe(`/chat?sandbox=box-a`));
-    expect(page.opened()).toBe(1);
-    await page.router.replace(`/chat?sandbox=box-a`);
-    expect(page.opened()).toBe(1);
-    page.unmount();
+it(`opens one draft per press of the shell's link, on a cold start or an open chat, keeping the sandbox it names`, async () => {
+    const { router, at, stop } = await opening(`/chat?sandbox=box-a&shellChat=first`);
+    expect(await at(`/chat?sandbox=box-a`)).toBe(1);
+    await router.push(`/chat?sandbox=box-b&shellChat=second`);
+    expect(await at(`/chat?sandbox=box-b`)).toBe(2);
+    stop();
 });
 
-it(`hears a second press while chat is already open`, async () => {
-    const page = await mount(`/chat`);
-    expect(page.opened()).toBe(0);
-    await page.router.push(`/chat?sandbox=box-b&shellChat=second`);
-    await waitFor(() => expect(page.opened()).toBe(1));
-    await waitFor(() => expect(page.router.currentRoute.value.fullPath).toBe(`/chat?sandbox=box-b`));
-    await page.router.push(`/chat?sandbox=box-b&shellChat=third`);
-    await waitFor(() => expect(page.opened()).toBe(2));
-    page.unmount();
-});
-
-it(`ignores empty and repeated query values`, async () => {
-    for (const path of [`/chat?shellChat=`, `/chat?shellChat=a&shellChat=b`]) {
-        const page = await mount(path);
-        expect(page.opened()).toBe(0);
-        page.unmount();
-    }
+it.each([`/chat`, `/chat?shellChat=`, `/chat?shellChat=a&shellChat=b`])(`opens none for %s`, async (path) => {
+    const { at, stop } = await opening(path);
+    expect(await at(path)).toBe(0);
+    stop();
 });

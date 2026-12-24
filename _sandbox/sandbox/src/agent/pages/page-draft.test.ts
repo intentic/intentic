@@ -32,9 +32,15 @@ describe("PartialJsonStrings", () => {
         expect(json.value("html")).toBe("<b>a☃</b");
     });
 
-    it("never reads a key nested inside another value", () => {
-        const json = fedInPieces(`{"meta":{"html":"inner"},"html":"outer"}`, 3);
-        expect(json.value("html")).toBe("outer");
+    // A scalar has no closing quote, so it is known once the comma or brace after it arrives.
+    it("keeps a wanted scalar's literal once it has ended, and holds no other", () => {
+        const json = new PartialJsonStrings(new Set(["replace_all", "file_path"]));
+        json.feed(`{"height":400,"file_path":"a.md","replace_all": tr`);
+        expect(json.scalar("replace_all")).toBeUndefined();
+        json.feed(`ue }`);
+        expect(json.scalar("replace_all")).toBe("true");
+        expect(json.scalar("file_path")).toBeUndefined();
+        expect(json.scalar("height")).toBeUndefined();
     });
 });
 
@@ -60,18 +66,14 @@ describe("PageDrafts", () => {
         expect(drain(drafts.settled("call-1"))).toEqual([]);
     });
 
-    it("reads nothing from any other tool's arguments", () => {
+    it("reads no other tool's arguments, nor a block the last message opened", () => {
         const drafts = new PageDrafts(isPageTool, () => 0);
         drafts.start(0, { type: "tool_use", id: "call-2", name: "Write" });
+        drafts.start(1, { type: "tool_use", id: "call-3", name: "mcp__ui__show_page" });
         expect(drain(drafts.delta(0, `{"html":"<p>secret</p>"}`))).toEqual([]);
-        expect(drain(drafts.stop(0))).toEqual([]);
         expect(drain(drafts.settled("call-2"))).toEqual([]);
-    });
-
-    it("counts a new message's blocks from zero again", () => {
-        const drafts = new PageDrafts(isPageTool, () => 0);
-        drafts.start(0, { type: "tool_use", id: "call-3", name: "mcp__ui__show_page" });
+        // A new message counts its blocks from zero again.
         drafts.reset();
-        expect(drain(drafts.delta(0, `{"html":"<p>"}`))).toEqual([]);
+        expect(drain(drafts.delta(1, `{"html":"<p>"}`))).toEqual([]);
     });
 });

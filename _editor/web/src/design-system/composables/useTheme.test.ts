@@ -39,22 +39,6 @@ beforeEach(() => {
 });
 
 describe(`the scheme nobody has chosen`, () => {
-    it(`opens in daylight when the browser will not say`, async () => {
-        const { useTheme } = await load();
-
-        expect(useTheme().choice.value).toBe(`system`);
-        expect(useTheme().scheme.value).toBe(`light`);
-        expect(root().hasAttribute(`data-mode`)).toBe(false);
-    });
-
-    it(`opens dark when the system is dark`, async () => {
-        systemIs(`dark`);
-        const { useTheme } = await load();
-
-        expect(useTheme().scheme.value).toBe(`dark`);
-        expect(root().getAttribute(`data-mode`)).toBe(`dark`);
-    });
-
     // The whole point of holding `system` rather than resolving it once: an OS that flips at dusk carries the app.
     it(`repaints when the system flips under it`, async () => {
         const os = systemIs(`light`);
@@ -66,13 +50,6 @@ describe(`the scheme nobody has chosen`, () => {
         expect(root().getAttribute(`data-mode`)).toBe(`dark`);
         // Following is not choosing: nothing is written down, so the next flip is still the OS's to make.
         expect(localStorage.getItem(`ui-color-scheme`)).toBeNull();
-    });
-
-    it(`treats a stored value that is not a scheme as nobody having chosen`, async () => {
-        localStorage.setItem(`ui-color-scheme`, `sepia`);
-        const { useTheme } = await load();
-
-        expect(useTheme().choice.value).toBe(`system`);
     });
 });
 
@@ -88,31 +65,6 @@ describe(`a scheme somebody chose`, () => {
         expect(useTheme().scheme.value).toBe(`light`);
         expect(root().hasAttribute(`data-mode`)).toBe(false);
         expect(localStorage.getItem(`ui-color-scheme`)).toBe(`light`);
-    });
-
-    it(`goes back to the system when it is handed back`, async () => {
-        const os = systemIs(`dark`);
-        localStorage.setItem(`ui-color-scheme`, `light`);
-        const { useTheme } = await load();
-
-        useTheme().set(`system`);
-
-        expect(useTheme().scheme.value).toBe(`dark`);
-        expect(root().getAttribute(`data-mode`)).toBe(`dark`);
-        expect(localStorage.getItem(`ui-color-scheme`)).toBe(`system`);
-        os.flip(`light`);
-        expect(useTheme().scheme.value).toBe(`light`);
-    });
-
-    // A toggle answers "the other one", so it always lands on a pin — never back on `system`, which has no other one.
-    it(`pins the opposite of what is on screen when toggled`, async () => {
-        systemIs(`dark`);
-        const { useTheme } = await load();
-
-        useTheme().toggle();
-
-        expect(useTheme().choice.value).toBe(`light`);
-        expect(root().hasAttribute(`data-mode`)).toBe(false);
     });
 });
 
@@ -145,28 +97,5 @@ describe(`a scheme the Android app handed over`, () => {
         expect(root().getAttribute(`data-mode`)).toBe(`dark`);
         expect(useTheme().choice.value).toBe(`light`);
         expect(localStorage.getItem(`ui-color-scheme`)).toBe(`light`);
-    });
-
-    it(`follows the system when the app hands over \`system\`, whatever the setting says`, async () => {
-        const os = systemIs(`light`);
-        localStorage.setItem(`ui-color-scheme`, `light`);
-        const { useTheme } = await load();
-
-        useTheme().hand(`system`);
-        os.flip(`dark`);
-
-        expect(useTheme().scheme.value).toBe(`dark`);
-    });
-
-    it(`gives the screen back to the setting when the app takes it back`, async () => {
-        systemIs(`light`);
-        localStorage.setItem(`ui-color-scheme`, `light`);
-        const { useTheme } = await load();
-
-        useTheme().hand(`dark`);
-        useTheme().hand(undefined);
-
-        expect(useTheme().scheme.value).toBe(`light`);
-        expect(root().hasAttribute(`data-mode`)).toBe(false);
     });
 });

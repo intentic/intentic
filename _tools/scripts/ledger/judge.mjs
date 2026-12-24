@@ -5,16 +5,16 @@
 //   file (`> path`, not `2>&1`), and an interpreter one-liner must itself call a write.
 // - a turn-end note is "fixed" when every file it flagged was written after it and the same check's next note in the
 //   session does not repeat a finding; that pass judged only per-edit notes, which re-run, by the second half alone.
-import { basename, extname } from "node:path";
+import { basename } from "node:path";
 import { findingsOf, openingKey, ruleParts, splitNotes, unrunKind } from "./catalog.mjs";
 import { runnable } from "./mentions.mjs";
 
 // The agent's own checks: a typecheck, a test run, a linter, the repository's check runner.
 export const TYPECHECK = /\b(?:tsc|tsgo|vue-tsc|typecheck|lsp\s+diag\w*|bun\s+check|svelte-check|astro\s+check)\b/u;
-export const TESTRUN = /\b(?:vitest|bun\s+test|jest|pytest|cargo\s+test|pnpm\s+(?:-\S+\s+)*test|npm\s+test|node\s+--test|suites)\b/u;
-export const PYCHECK = /\b(?:pyright|mypy|ruff|pytest)\b/u;
-export const LINTRUN = /\b(?:oxlint|eslint|biome|lint-edit\.mjs|pnpm\s+(?:-\S+\s+)*lint)\b/u;
-export const CHECKRUN = /(?:_tools\/checks\/run\.mjs|verify-turn\.mjs|\bpnpm\s+(?:-\S+\s+)*(?:checks|verify)\b)/u;
+const TESTRUN = /\b(?:vitest|bun\s+test|jest|pytest|cargo\s+test|pnpm\s+(?:-\S+\s+)*test|npm\s+test|node\s+--test|suites)\b/u;
+const PYCHECK = /\b(?:pyright|mypy|ruff|pytest)\b/u;
+const LINTRUN = /\b(?:oxlint|eslint|biome|lint-edit\.mjs|pnpm\s+(?:-\S+\s+)*lint)\b/u;
+const CHECKRUN = /(?:_tools\/checks\/run\.mjs|verify-turn\.mjs|\bpnpm\s+(?:-\S+\s+)*(?:checks|verify)\b)/u;
 
 const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 // What agent-diagnostics.ts type-checks (its CHECKED_EXTENSIONS).
@@ -25,10 +25,10 @@ const SHELL_WRITE =
     /\bsed\s+(?:-\S+\s+)*-i|\bperl\s+-\S*i|\bcat\s*>|\btee\b|(?<![\d&>])>{1,2}\s*(?![&\s])|\b(?:mv|cp|rm)\s|\b(?:apply_patch|patch)\b|\bgit\s+(?:checkout|restore|apply|mv|rm)\b|writeFileSync|writeFile\(|write_text|\.write\(|open\([^)]*["'][wa]\+?["']/u;
 const CODE_WRITE = /writeFile|appendFile|\brm\(|rename\(|unlink\(/u;
 // How many calls after a note "acted" looks at.
-export const ACT_WINDOW = 5;
+const ACT_WINDOW = 5;
 
 const norm = (path) => String(path ?? "").replace(/^\.\//u, "").replace(/^\/work\//u, "");
-export const samePath = (a, b) => {
+const samePath = (a, b) => {
     const x = norm(a);
     const y = norm(b);
     return x !== "" && y !== "" && (x === y || x.endsWith(`/${y}`) || y.endsWith(`/${x}`));
@@ -381,5 +381,3 @@ export const judgeSession = (events, ctx, tally) => {
         collectTurns(events, timeline, perTurn, tally);
     }
 };
-
-export const fileKind = (file) => (TS_FILE.test(file) ? "ts" : PY_FILE.test(file) ? "py" : extname(file) || "other");

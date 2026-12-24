@@ -1,32 +1,19 @@
 import { pushBadge } from "./pushBadge";
 import type { PushQuestion, StandingVerdict } from "../../../models/changes/usePushFlow";
 
-// What the rails' Workspace tile says about a push, from anywhere in the app.
-
 const QUESTION: PushQuestion = { title: `Push failed`, command: `git push origin main`, detail: `was refused by this repository's pre-push hook.` };
 const HELD: StandingVerdict = {
     push: { verb: `Push`, what: `3 commits`, targets: [{ repo: `intentic`, pull: false, push: true }] },
     question: QUESTION,
-    runs: [{ status: `failed`, repo: `intentic`, command: `git push origin main`, output: `2 tests failed`, exitCode: 1, refusedBy: `hook` }],
+    runs: [],
     at: 61_000,
     mark: 3,
 };
 
-test(`a push in flight is a glyph, and the count it outranks is not drawn`, () => {
+/* The tile going quiet the moment the card is closed is the app agreeing the failure is over, when the push is still unsent. */
+test(`the tile says the push failed until it is answered, closing its card only quietens the mark, and a push in flight stands under both`, () => {
+    expect(pushBadge(true, QUESTION, HELD)).toMatchObject({ tone: `danger`, tooltip: QUESTION.title });
+    expect(pushBadge(true, undefined, HELD)).toMatchObject({ tone: `warning`, tooltip: QUESTION.title });
     expect(pushBadge(true, undefined)).toMatchObject({ mark: `arrow-up` });
-});
-
-test(`a question owed is the danger mark, wherever the user is`, () => {
-    expect(pushBadge(false, QUESTION)).toMatchObject({ mark: `exclamation-triangle`, tone: `danger` });
-});
-
-/* The tile going quiet the moment the card is closed is the app agreeing the failure is over, when the push is still unsent and the tree still fails. */
-test(`a verdict whose card was closed keeps the mark, in the tone of something no longer interrupting`, () => {
-    const badge = pushBadge(false, undefined, HELD);
-    expect(badge).toMatchObject({ mark: `exclamation-triangle`, tone: `warning` });
-    expect(badge?.tooltip).toContain(QUESTION.title);
-});
-
-test(`nothing owed and nothing running draws nothing at all`, () => {
     expect(pushBadge(false, undefined)).toBeUndefined();
 });

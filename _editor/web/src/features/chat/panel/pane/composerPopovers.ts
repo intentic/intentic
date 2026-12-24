@@ -6,7 +6,7 @@ import { modelLabelFor } from "../../../../models/providers/providerCatalog";
 import type { QuickPick, QuickPickSources } from "../../composer/composerQuickPick";
 import { drillMention, fileMention, mentionQueryAt, replaceMention } from "../../composer/useMentions";
 import { type SendLater, timeChoices } from "../../../../models/conversations/drafts/sendLater";
-import { chatPickable } from "../../../../models/conversations/accounts/modelPickerState";
+import { chatPickable, type PickerEntry } from "../../../../models/conversations/accounts/modelPickerState";
 import { pickerSource } from "../../../../models/conversations/accounts/pickerSource";
 import { effortsFor } from "../../../../models/providers/effortScale";
 import { ensureProviderCommands, loadAllProviderModels } from "../../../../models/conversations/accounts/useChat-catalog";
@@ -61,6 +61,14 @@ export interface PopoversHost {
 }
 
 // What the `@` picker may change, mirroring the pill row control for control: a kind the row refuses is `undefined`.
+// The models a pick by keyboard may land on, which has no use for a row that refuses it: helper-only models are left out,
+// so are the models of providers the reader may not run (Access ▸ People), and mid-turn every other provider's.
+// The window's side's own (pickerSource.ts): this computer's coding agents where it runs them.
+export const pickableEntries = ({ provider, streaming }: Pick<ConversationView, "provider" | "streaming">): readonly PickerEntry[] =>
+    pickerSource.value
+        .entries()
+        .filter((entry) => chatPickable(entry) && !providerWithheld(entry.provider) && (!streaming.value || entry.provider === provider.value));
+
 const quickSourcesOf = (chat: Conversation, host: PopoversHost): QuickPickSources => {
     const steered = host.steered.value;
     const { selection } = chat;
@@ -80,12 +88,7 @@ const quickSourcesOf = (chat: Conversation, host: PopoversHost): QuickPickSource
         model: steered
             ? undefined
             : {
-                  // A keyboard list has no use for a row that refuses the pick: helper-only models are left out here, and
-                  // so are the models of providers the reader may not run (Access ▸ People).
-                  // The window's side's own (pickerSource.ts): this computer's coding agents where it runs them.
-                  entries: pickerSource.value
-                      .entries()
-                      .filter((entry) => chatPickable(entry) && !providerWithheld(entry.provider) && (!host.view.streaming.value || entry.provider === provider)),
+                  entries: pickableEntries(host.view),
                   provider,
                   model: selection.model.value,
                   label: modelLabelFor(provider, selection.model.value),

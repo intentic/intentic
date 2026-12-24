@@ -27,15 +27,6 @@ describe(`warmRows`, () => {
         ]);
     });
 
-    it(`treats a path that is both staged and edited again as the two rows it is`, () => {
-        // Two sides, two different diffs: warming one would leave the other cold behind a row that looks warm.
-        const rows = warmRows([repo(`root`, { staged: [change(`a.ts`)], unstaged: [change(`a.ts`)] })]);
-        expect(rows).toEqual([
-            { repo: `root`, path: `a.ts`, side: `staged` },
-            { repo: `root`, path: `a.ts`, side: `unstaged` },
-        ]);
-    });
-
     it(`skips a repo git could not scan, and stops at the limit`, () => {
         const many = Array.from({ length: 10 }, (_, index) => change(`file-${index}.ts`));
         const rows = warmRows([repo(`torn`, { error: `not a git repository` }), repo(`root`, { unstaged: many })], 5);

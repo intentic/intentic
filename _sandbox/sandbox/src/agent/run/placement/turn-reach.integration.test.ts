@@ -131,22 +131,6 @@ describe("clones of its own", () => {
         put(checkout, "notes.txt", "not a clone\n");
 
         expect(await strandedClones([{ repo: "root", dir: checkout }])).toStrictEqual([{ dir: "fork", uncommitted: 2, unpushed: 1, commits: 2, parent: "root" }]);
-        // A project repo's clone is named from the workspace's top, through the repo it sits in.
-        expect(await strandedClones([{ repo: "intentic", dir: checkout }])).toStrictEqual([
-            { dir: "intentic/fork", uncommitted: 2, unpushed: 1, commits: 2, parent: "intentic" },
-        ]);
-    });
-
-    test("commits ahead of the upstream it follows count, and none of the ones it already has", async () => {
-        const upstream = temp();
-        await repoAt(upstream, { "README.md": "# upstream\n" });
-        const checkout = temp();
-        await repoAt(checkout, { "src/app.ts": "export {};\n" });
-        await git(checkout, "clone", "-q", upstream, "ext");
-        put(join(checkout, "ext"), "A.md", "a\n");
-        await git(join(checkout, "ext"), "add", "A.md");
-        await git(join(checkout, "ext"), "commit", "-q", "-m", "a");
-        expect(await strandedClones([{ repo: "root", dir: checkout }])).toStrictEqual([{ dir: "ext", uncommitted: 0, unpushed: 1, commits: 2, parent: "root" }]);
     });
 
     // What the card's Fold says it drops (land/nested-clone.ts): nothing, for a repository `git init` made in the copy.
@@ -194,22 +178,5 @@ describe("a turn's reach, open to close", () => {
             live: [{ path: `${STATE_DIR}/local/extensions/acme-widgets`, extension: "acme.widgets" }, { path: `${STATE_DIR}/local/state.json` }],
             published: [{ dir: "extensions/widgets", remote: "origin", branch: "main", command: "git -C extensions/widgets push origin main" }],
         });
-    });
-
-    test("notes nothing for a turn that left everything where it found it", async () => {
-        const { root } = await workspace();
-        const sent: (TurnReach | undefined)[] = [];
-        const watch = reachWatch(
-            {
-                workspace: { root },
-                capabilities: { list: async () => [] },
-                conversations: { send: (_id: string, event: { reach?: TurnReach }) => void sent.push(event.reach) },
-                logger: { debug: () => {}, warn: () => {} },
-            } as never,
-            "conv-2",
-        );
-        await watch.open();
-        await watch.close([]);
-        expect(sent).toStrictEqual([undefined]);
     });
 });

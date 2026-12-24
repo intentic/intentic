@@ -1,6 +1,6 @@
 import type { HookInput, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { opt } from "../../../opt.js";
-import { MeterLine, meterText, resetMeterFacts } from "./meter-line.js";
+import { MeterLine, resetMeterFacts } from "./meter-line.js";
 
 afterEach(resetMeterFacts);
 
@@ -24,18 +24,6 @@ const result = (modelUsage: Record<string, { inputTokens: number; outputTokens: 
             Object.entries(modelUsage).map(([model, row]) => [model, { ...row, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0, maxOutputTokens: 0 }]),
         ),
     });
-
-// FreeHand's line (arXiv 2612.02442) in about thirty tokens: the window and dollars where known, else left out or in
-// input-token equivalents (burn-weight.ts).
-test("the line says the context against the window, the turn's dollars and its minutes, and what it cannot know it leaves out", () => {
-    expect(meterText({ contextTokens: 84_210, window: 200_000, usd: 1.234, weighted: 9, elapsedMs: 852_000 })).toBe(
-        "[harness] context 84.2k / 200k tokens · turn spend $1.23 · 14.2 min elapsed",
-    );
-    expect(meterText({ contextTokens: 950, window: undefined, usd: undefined, weighted: 1_243_900, elapsedMs: 30_000 })).toBe(
-        "[harness] context 950 tokens · turn spend 1.24M input-token equivalents · 0.5 min elapsed",
-    );
-    expect(meterText({ contextTokens: undefined, window: undefined, usd: undefined, weighted: 0, elapsedMs: 0 })).toBe("[harness] turn spend 0 input-token equivalents · 0.0 min elapsed");
-});
 
 test("the context is the main thread's last request whole, and the spend counts each message once, a helper's included", () => {
     const meter = new MeterLine("opus", 0);

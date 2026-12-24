@@ -61,7 +61,13 @@ export const useAgentMenu = (anchor: () => Element | undefined) => {
         claim: (agent) => {
             const to = user.value?.email;
             if (to !== undefined) {
-                void assignAgent(agent.id, to, agent.sandboxId);
+                void startOperation(`${agentWork(agent.id)}/claim`, {
+                    what: t(`agents.agentDetail.handingOver`, { name: agent.title ?? agent.id, to }),
+                    // The card's owner moving is the answer; only a refusal says anything.
+                    quiet: true,
+                    failed: t(`agents.agentDetail.handOverFailed`),
+                    task: () => assignAgent(agent.id, to, agent.sandboxId),
+                });
             }
         },
         notify: (agent, level) =>

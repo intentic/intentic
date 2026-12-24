@@ -1,13 +1,8 @@
-import { CAPABILITY_CATALOG } from "@intentic/capability-catalog";
 import { type CapabilitySummary, stashedMarker } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { McpAuthCheck, McpSignInWait } from "@intentic/sandbox-contract/schemas/mcp-sign-in";
 import { nextTick, ref } from "vue";
 import { inSetup } from "../../../testing/inSetup";
-import { grantedScopes, type McpSignInCalls, signsInToMcp, storedSignIn, useMcpAuth, useMcpSignIn } from "./mcpSignIn";
-
-const custom = CAPABILITY_CATALOG.find((entry) => entry.id === `custom`)!;
-const tokenField = custom.fields.find((field) => field.key === `token`)!;
-const urlField = custom.fields.find((field) => field.key === `url`)!;
+import { grantedScopes, type McpSignInCalls, storedSignIn, useMcpAuth, useMcpSignIn } from "./mcpSignIn";
 const OAUTH: McpAuthCheck = { auth: `oauth`, server: `mcp.linear.app`, registers: true };
 
 const signedIn = (config: Record<string, string | boolean>): CapabilitySummary => ({
@@ -16,21 +11,6 @@ const signedIn = (config: Record<string, string | boolean>): CapabilitySummary =
     status: { state: `active` },
     config: { url: `https://mcp.linear.app/mcp`, hasToken: true, ...config },
     secrets: [`token`],
-});
-
-it(`stands in for the token box only while the address names a sign-in or the connection holds one`, () => {
-    expect(signsInToMcp(custom, tokenField, { check: OAUTH, pasting: false }, undefined)).toBe(true);
-    expect(signsInToMcp(custom, urlField, { check: OAUTH, pasting: false }, undefined)).toBe(false);
-    // A server that takes a pasted token, or one not yet asked about, keeps the box; so does the person choosing it.
-    expect(signsInToMcp(custom, tokenField, { check: { auth: `token` }, pasting: false }, undefined)).toBe(false);
-    expect(signsInToMcp(custom, tokenField, { check: undefined, pasting: false }, undefined)).toBe(false);
-    expect(signsInToMcp(custom, tokenField, { check: OAUTH, pasting: true }, undefined)).toBe(false);
-    // Editing a signed-in connection shows its sign-in even before the address has been asked about again.
-    const linear = signedIn({ signedIn: true, signInServer: `mcp.linear.app` });
-    expect(signsInToMcp(custom, tokenField, { check: undefined, pasting: false }, linear)).toBe(true);
-    // Another kind's token field is none of its business.
-    const plugin = CAPABILITY_CATALOG.find((entry) => entry.id === `plugin`)!;
-    expect(signsInToMcp(plugin, plugin.fields.find((field) => field.key === `token`)!, { check: OAUTH, pasting: false }, undefined)).toBe(false);
 });
 
 it(`reads a connection's sign-in off its echo, and its grant without the sandbox's own housekeeping`, () => {

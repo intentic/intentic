@@ -30,7 +30,7 @@ import type { WakeSignals } from "./local-wake/wake-signals.js";
  *   hostedStatus. */
 
 // As long as a setup code lives, for the same reason: long enough to re-run a pasted command, short enough to go stale.
-export const FIX_CODE_TTL_MS = 30 * 60 * 1000;
+const FIX_CODE_TTL_MS = 30 * 60 * 1000;
 
 // The shortest gap between two stored reports of one stage and outcome. `ic` posts on every check it finishes; the
 // editor needs the stage moving and the verdict, not every tick of it.
@@ -63,7 +63,7 @@ const keysMatch = (presented: string, expected: string): boolean => {
  * reporter. The summary still says the newest (`hostReport`) and adds them all (`hostReporters`). A read-modify-write
  * without a lock, like the rest of this route's writes: two reporters posting in the same instant can lose one report,
  * which that reporter's next post puts back. */
-export const HOST_REPORTERS = 3;
+const HOST_REPORTERS = 3;
 
 const ReportersSchema = z.object({ reporters: z.record(z.string(), z.unknown()) });
 
@@ -89,9 +89,6 @@ export const hostReportsOf = (stored: unknown): HostReport[] => {
         })
         .toSorted((left, right) => Date.parse(right.at) - Date.parse(left.at));
 };
-
-// The newest report, as the contract states it, or null: what the owner's summary has always carried.
-export const hostReportOf = (stored: unknown): HostReport | null => hostReportsOf(stored)[0] ?? null;
 
 // The column once `report` lands: its reporter's slot replaced, and the newest HOST_REPORTERS reporters kept.
 export const withHostReport = (stored: unknown, report: HostReport): Prisma.InputJsonValue => {

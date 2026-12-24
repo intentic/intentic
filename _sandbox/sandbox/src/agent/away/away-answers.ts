@@ -38,8 +38,8 @@ const planApproved = (mark: NightAnswer): string =>
 
 /** The labels picked for a question nobody is there to answer: the ones marked recommended, else the first; none for a free-form ask. */
 export const recommendedPicks = (question: AskQuestion): string[] => {
-    const marked = question.options.filter((option) => RECOMMENDED.test(option.label)).map((option) => option.label);
-    const picks = question.multiSelect ? marked : marked.slice(0, 1);
+    const recommended = question.options.filter((option) => RECOMMENDED.test(option.label)).map((option) => option.label);
+    const picks = question.multiSelect ? recommended : recommended.slice(0, 1);
     if (picks.length > 0) {
         return picks;
     }

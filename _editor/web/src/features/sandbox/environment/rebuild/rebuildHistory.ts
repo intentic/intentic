@@ -84,13 +84,8 @@ export const keepRebuild = (slug: string, run: FinishedRebuild): PastRebuild | u
     return kept;
 };
 
-export interface TimedStep extends DevRebuildStep {
-    /** How long this step took last time; absent with no past run. */
-    readonly expectedMs: number | undefined;
-}
-
 // The step's words stay getters, so each read says them in the language active at that moment.
-const timed = (step: DevRebuildStep, weight: number, expectedMs: number | undefined): TimedStep => ({
+const timed = (step: DevRebuildStep, weight: number): DevRebuildStep => ({
     key: step.key,
     get label() {
         return step.label;
@@ -99,16 +94,15 @@ const timed = (step: DevRebuildStep, weight: number, expectedMs: number | undefi
         return step.note;
     },
     weight,
-    expectedMs,
 });
 
 /**
  * The three steps, sized by how long each took last time, or by this repo's usual shares when nothing here has watched
  * one. A step so short it would round to nothing keeps a sliver, so a running one still has somewhere to fill.
  */
-export const timedSteps = (past: PastRebuild | undefined): readonly TimedStep[] => {
+export const timedSteps = (past: PastRebuild | undefined): readonly DevRebuildStep[] => {
     const whole = past === undefined ? 0 : past.ms.compile + past.ms.image + past.ms.swap;
     return DEV_REBUILD_STEPS.map((step) =>
-        past === undefined || whole <= 0 ? timed(step, step.weight, undefined) : timed(step, Math.max(0.04, past.ms[step.key] / whole), past.ms[step.key]),
+        past === undefined || whole <= 0 ? step : timed(step, Math.max(0.04, past.ms[step.key] / whole)),
     );
 };

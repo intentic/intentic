@@ -23,7 +23,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { type SidebarPanel, useLayout } from "../../../workbench/window/useLayout";
 import { reportOpenPath } from "../../../workbench/presence/usePresence";
-import { outgoingMark, outgoingSummary } from "../../../models/workspace/push/outgoingWork";
+import { useChangesChip } from "./sidebarParts";
 import { useDiffStat } from "../changes/useDiffStat";
 import { useChanges } from "../../../models/changes/useChanges";
 import { warmMonaco } from "../files/useMonaco";
@@ -171,20 +171,15 @@ const segment = computed<SidebarPanel>({
         void router.replace({ query: { ...route.query, panel: value === `files` ? undefined : value } });
     },
 });
-// The Changes tab's chip: the count while there's work to review, then the outgoing mark, so a clean tree
-// with commits to push doesn't read as empty.
-const changesMark = computed(() => {
-    const work = changes.outgoing.value;
-    return changes.count.value > 0 || work === undefined ? {} : { mark: outgoingMark(work), markTitle: outgoingSummary(work) };
-});
+const changesChip = useChangesChip(changes);
 const segmentOptions = computed(() => [
     // Touch has no hover; `markTitle` reaches the reader via the pill's accessible name (nameOf), not a tooltip.
     { label: t(`shared.files`), value: `files` as const },
-    { label: words.value.changes, value: `changes` as const, badge: changes.count.value, ...changesMark.value },
+    { label: words.value.changes, value: `changes` as const, ...changesChip.value },
 ]);
 
 // Same search state as desktop; match switches get their own row here, since a row is a better touch target.
-const { filter, scope: searchScope, contentMode, textMode, options: search, results, clear: clearFilter } = useExplorerSearch();
+const { filter, scope: searchScope, contentMode, options: search, results, clear: clearFilter } = useExplorerSearch();
 const {
     groups: searchGroups,
     total: searchTotal,
@@ -473,20 +468,18 @@ const onPick = (event: Event): void => {
                 </div>
                 <!-- Same switches as the desktop field: the three change what a pattern means, Ignored changes what's searched. -->
                 <div v-if="contentMode" class="flex shrink-0 items-center gap-1.5 px-2 pb-1.5">
-                    <template v-if="textMode">
-                        <button
-                            v-for="toggle in matchToggles()"
-                            :key="toggle.label"
-                            type="button"
-                            class="flex h-8 w-9 items-center justify-center rounded-lg font-mono text-xs leading-none text-muted transition-colors active:bg-overlay"
-                            :class="{ 'bg-primary-600/20 text-link': toggle.state.value }"
-                            :aria-pressed="toggle.state.value"
-                            :aria-label="toggle.title"
-                            @click="toggle.state.value = !toggle.state.value"
-                        >
-                            {{ toggle.label }}
-                        </button>
-                    </template>
+                    <button
+                        v-for="toggle in matchToggles()"
+                        :key="toggle.label"
+                        type="button"
+                        class="flex h-8 w-9 items-center justify-center rounded-lg font-mono text-xs leading-none text-muted transition-colors active:bg-overlay"
+                        :class="{ 'bg-primary-600/20 text-link': toggle.state.value }"
+                        :aria-pressed="toggle.state.value"
+                        :aria-label="toggle.title"
+                        @click="toggle.state.value = !toggle.state.value"
+                    >
+                        {{ toggle.label }}
+                    </button>
                     <span class="flex-1"></span>
                     <button
                         type="button"

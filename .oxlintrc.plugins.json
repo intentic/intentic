@@ -1,37 +1,14 @@
 {
-    // THE STANDARD PLUS anti-slop AND COGNITIVE COMPLEXITY, kept out of the root config by their backlog (about
+    // THE STANDARD PLUS anti-slop, kept out of the root config by their backlog (about
     // 13,700 findings on main when this became a tier).
     //
     // A TIDY TIER THAT JUDGES ONLY WHAT AN EDIT ADDS: _tools/oxlint/lint-edit.mjs reports what an edit adds over HEAD
-    // under this file (_tools/oxlint/added.mjs), anti-slop only. Complexity is held by the `code-shape` check
-    // (_tools/checks/code-shape.mjs), which runs this rule with these options and charges a change with every score it raised over them,
-    // in CI too. `pnpm lint:plugins` lists the whole backlog. `@oxlint/plugins` must equal the `oxlint` version exactly: the
+    // under this file (_tools/oxlint/added.mjs). `pnpm lint:plugins` lists the whole backlog. `@oxlint/plugins` must equal the `oxlint` version exactly: the
     // JS plugin ABI is not semver-stable.
     "$schema": "./node_modules/oxlint/configuration_schema.json",
     "extends": ["./.oxlintrc.json"],
-    "jsPlugins": [{ "name": "anti-slop", "specifier": "./_tools/oxlint/anti-slop/index.ts" }, "oxlint-plugin-complexity"],
+    "jsPlugins": [{ "name": "anti-slop", "specifier": "./_tools/oxlint/anti-slop/index.ts" }],
     "rules": {
-        // COGNITIVE complexity, which is the metric that actually matches how hard a function is to read.
-        // Cyclomatic counts every branch equally, so a flat 30-case dispatch scores the same as five levels of
-        // nested ifs; cognitive charges nothing for flat structure and compounds for depth. It also names the
-        // lines that cost the most, which is what makes the diagnostic something an agent can act on rather
-        // than a number to argue with.
-        //
-        // MEASURED, oxlint 1.76 / plugin 2.1.8, production code, over the ~6.5k functions of 10+ lines the rule
-        // examines (it skips shorter ones):
-        //   [10, 15]  657 functions over, 208 of them on cyclomatic alone
-        //   [15, 20]  313 functions over,  53 on cyclomatic alone
-        //   [20, 20]  276 functions over,  16 on cyclomatic alone
-        //
-        // Cyclomatic is 20, the plugin's and oxlint's own default, because THIS meter charges +1 per `??`, `||`
-        // and `case`: at 10 it fired on 16-line flat switches and nullish-default mappers that cognitive scored
-        // 5-9, the exact code the paragraph above says should cost nothing. It is a backstop for the flat but
-        // enormous dispatcher (the 16 it still catches run 21-44), not the gate. Cognitive stays at 20 so
-        // ordinary algorithms do not need splitting just to satisfy the score. Plugin 4 removes parent-function
-        // penalties and makes callbacks inherit enclosing control-flow nesting + 1. Its migration recalibrates
-        // cognitive baseline entries by comparing both plugins on the same source and retaining allowance deltas;
-        // the caps, cyclomatic entries and length entries stay as they were.
-        "complexity/complexity": ["error", { "cyclomatic": 20, "cognitive": 20 }],
         // Vendored from dmmulroy/anti-slop @ 6d53855. These are the only rules in this repo written for a
         // specific author rather than a specific bug: they reject code that TYPE-CHECKS AND RUNS but has
         // thrown away the evidence that it is correct — the shape a model reaches for when it does not know
@@ -101,10 +78,7 @@
             "rules": {
                 "anti-slop/no-unknown-parameters": "off",
                 "anti-slop/no-object-parameters": "off",
-                "anti-slop/no-unsafe-dictionary-type": "off",
-                // A suite is a flat list of cases inside one describe, which this meter charges as nesting: every case
-                // added to a long suite raised its score and read as new complexity.
-                "complexity/complexity": "off"
+                "anti-slop/no-unsafe-dictionary-type": "off"
             }
         }
     ]

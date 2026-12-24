@@ -21,7 +21,7 @@ export const googleErrorReturn = (href: string): string => {
 };
 
 /** What a refusal's code says, in the reader's words; `email` is the account's own address, where one is signed in. */
-export const googleReturnWords = (code: string, email?: string): string => {
+const googleReturnWords = (code: string, email?: string): string => {
     switch (code) {
         case `access_denied`: {
             return t(`auth.googleReturn.cancelled`);

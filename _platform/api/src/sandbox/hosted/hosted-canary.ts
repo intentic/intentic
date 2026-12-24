@@ -296,7 +296,7 @@ const failureMail = (config: Config, result: CanaryResult) => ({
 
 const alert = operatorAlert(`hosted canary`);
 
-export const sweepHostedCanary = async (
+const sweepHostedCanary = async (
     prisma: PrismaClient,
     config: Config,
     logger: Logger,

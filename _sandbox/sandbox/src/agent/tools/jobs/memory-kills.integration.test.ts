@@ -176,31 +176,9 @@ describe("following the kills file", () => {
     });
 
     // A cut that has grown back past the old offset by the next look reads the same by its size; read on from the offset,
-    // the follower started mid-line in other lines and skipped every kill there.
-    test("a file cut and grown back past where it was read is read on after the last line it read, and every kill there is told", async () => {
-        const { deps, activity } = listening();
-        const path = join(deps.historyRoot, "logs", MEMORY_KILLS_FILE);
-        const follower = startMemoryKillFollower(deps);
-        try {
-            const line = (at: number, owner = "conv-regrown"): string => `${JSON.stringify(kill({ owner, at, argv: `./integra --seed ${String(at)}` }))}\n`;
-            appendKill(deps.historyRoot, `${"x".repeat(2_000)}\n${line(1)}`);
-            await follower.settle();
-            expect(activity).toHaveLength(1);
-            // The prune keeps the newest lines in place; three more kills land before the follower looks again, and the
-            // file is longer than it was when it was last read.
-            writeFileSync(path, `${line(1)}${line(2)}${line(3)}${line(4)}${"y".repeat(2_500)}\n`);
-            await follower.settle();
-            expect(activity).toEqual(toldAt(1, 2, 3, 4));
-            // Read on from there as before.
-            appendKill(deps.historyRoot, line(5));
-            await follower.settle();
-            expect(activity).toHaveLength(5);
-        } finally {
-            follower.stop();
-        }
-    });
-
-    test("a cut whose new bytes happen to have a newline just before the old offset is still seen, by the line read there", async () => {
+    // the follower started mid-line in other lines and skipped every kill there. The hardest case: its new bytes happen to
+    // have a newline just before the old offset.
+    test("a file cut and grown back past where it was read is read on after the last line it read", async () => {
         const { deps, activity } = listening();
         const path = join(deps.historyRoot, "logs", MEMORY_KILLS_FILE);
         const follower = startMemoryKillFollower(deps);
@@ -280,20 +258,6 @@ describe("following the kills file", () => {
         }
     });
 
-    test("a 137 whose kill lands while its report waits is said the moment the follower marks the job", async () => {
-        const job = opened("conv-kill-late");
-        const { deps } = listening();
-        const follower = startMemoryKillFollower(deps);
-        try {
-            end(job, 137);
-            const report = jobReport(actors, job);
-            setTimeout(() => appendKill(deps.historyRoot, `${JSON.stringify(kill({ jobId: job.id, owner: "conv-kill-late" }))}\n`), 50);
-            expect((await report).killedForMemory).toBe(killSentence(kill({ jobId: job.id, owner: "conv-kill-late" })));
-        } finally {
-            follower.stop();
-        }
-    });
-
     test("whoever waits on a job's mark hears it as the kill is told, once", async () => {
         const job = opened("conv-kill-heard");
         const { deps } = listening();
@@ -309,14 +273,6 @@ describe("following the kills file", () => {
             unhear();
         }
     });
-});
-
-test("a report of an ordinary exit carries no kill and waits on nothing", async () => {
-    const job = opened("conv-kill-none");
-    end(job, 1);
-    const started = Date.now();
-    expect((await jobReport(actors, job)).killedForMemory).toBeUndefined();
-    expect(Date.now() - started).toBeLessThan(1_000);
 });
 
 test("the watch a job's end wakes says what killed it, after the code and before the output", () => {

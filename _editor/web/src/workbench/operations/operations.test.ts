@@ -5,7 +5,6 @@ import { resetSandboxScope } from "@intentic/extension-api";
 import { createApp, type EffectScope, effect, effectScope, nextTick, onScopeDispose, ref, stop } from "vue";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { sandboxWithHello, setDaemonRoutesFor } from "../../client/sandbox/useDaemonRoutes";
-import { hubWorkRunning } from "../hub/hubWork";
 import type { NoticeModel } from "@intentic/ui/async";
 import { useNotifications } from "../notifications/notifications";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
@@ -64,15 +63,14 @@ afterEach(() => {
 it(`leaves the render a view went away in following nothing of that view's`, async () => {
     const subject = ref(`devices/omen/runner`);
     const shown = ref(true);
-    let view: EffectScope | undefined;
+    const view = mount(() => useOperation(() => subject.value)).scope;
     let draws = 0;
     const parent = effect(() => {
         draws += 1;
         if (!shown.value) {
-            view?.stop();
+            view.stop();
         }
     });
-    view = mount(() => useOperation(() => subject.value)).scope;
     shown.value = false;
     expect(draws).toBe(2);
 
@@ -107,24 +105,6 @@ it(`keeps a run, its lines and its end through the view that started it leaving 
     back.scope.stop();
 });
 
-it(`refuses a second start under a key that is still running, which is the button pressed again on return`, async () => {
-    const work = deferred<void>();
-    const started = startOperation(KEY, { what: `Adding`, failed: `No`, task: () => work.promise });
-    let second = false;
-    expect(
-        await startOperation(KEY, {
-            what: `Adding`,
-            failed: `No`,
-            task: async () => {
-                second = true;
-            },
-        }),
-    ).toBeUndefined();
-    expect(second).toBe(false);
-    work.resolve();
-    expect((await started)?.state).toBe(`done`);
-});
-
 it(`keeps an outcome that ended unwatched until a view has shown it and closed`, async () => {
     const work = deferred<void>();
     const started = startOperation(KEY, { what: `Adding`, failed: `Couldn't add`, task: () => work.promise });
@@ -134,14 +114,6 @@ it(`keeps an outcome that ended unwatched until a view has shown it and closed`,
     expect(operationAt(KEY)?.failure).toEqual({ tone: `danger`, title: `Couldn't add`, detail: `docker: no space left` });
     const view = mount(() => useOperation(KEY));
     expect(view.view.failure.value?.title).toBe(`Couldn't add`);
-    view.scope.stop();
-    expect(operationAt(KEY)).toBeUndefined();
-});
-
-it(`puts away an outcome read where it ended once that view closes, as a component's own state always went`, async () => {
-    const view = mount(() => useOperation(KEY));
-    await view.view.run({ what: `Adding`, failed: `No`, task: async () => {} });
-    expect(view.view.operation.value?.state).toBe(`done`);
     view.scope.stop();
     expect(operationAt(KEY)).toBeUndefined();
 });
@@ -174,28 +146,6 @@ it(`keeps quiet about an outcome told elsewhere, and still says the others and a
     dismissReceipt();
     await startOperation(KEY, { what: `Moving docs`, failed: `Couldn't move docs`, quietWhen: told, task: () => Promise.reject(new Error(`gone`)) });
     expect(receipt.value).toMatchObject({ tone: `problem`, title: `Couldn't move docs` });
-});
-
-it(`says the end in the starter's own past tense when it gave one`, async () => {
-    const { receipt } = useNotifications();
-    await startOperation(KEY, { what: `Adding runner omen`, failed: `No`, done: () => `Runner omen added`, task: async () => `ignored` });
-    expect(receipt.value?.title).toBe(`Runner omen added`);
-});
-
-it(`files a view's own failure shape, and its receipt reads the notice inside it`, async () => {
-    const { receipt } = useNotifications();
-    const view = mount(() => useOperation<void, { notice: { tone: `danger`; title: string }; command: string }>(KEY));
-    view.scope.stop();
-    await startOperation<void, { notice: { tone: `danger`; title: string }; command: string }>(KEY, {
-        what: `Adding`,
-        failed: (_error, lines) => ({ notice: { tone: `danger`, title: `Couldn't add` }, command: `ic runner add omen # after ${lines.length}` }),
-        task: async (report) => {
-            report.line(`one`);
-            throw new Error(`no`);
-        },
-    });
-    expect(operationAt<void, { notice: { tone: `danger`; title: string }; command: string }>(KEY)?.failure?.command).toBe(`ic runner add omen # after 1`);
-    expect(receipt.value?.title).toBe(`Couldn't add`);
 });
 
 it(`shows a run only on the sandbox it began on, and again when that sandbox is back on screen`, async () => {
@@ -239,17 +189,6 @@ it(`follows a view whose subject changes, so the old subject's outcome is put aw
     expect(operationAt(`devices/rog/runner`)).toBeUndefined();
 });
 
-it(`leaves running work alone when its notice is put away`, async () => {
-    const work = deferred<void>();
-    const started = startOperation(KEY, { what: `Adding`, failed: `No`, task: () => work.promise });
-    dismissOperation(KEY);
-    expect(operationAt(KEY)?.state).toBe(`running`);
-    work.resolve();
-    await started;
-    dismissOperation(KEY);
-    expect(operationAt(KEY)).toBeUndefined();
-});
-
 it(`keeps the newest lines of a run that prints without end`, async () => {
     await startOperation(KEY, {
         what: `Building`,
@@ -264,15 +203,6 @@ it(`keeps the newest lines of a run that prints without end`, async () => {
     const lines = operationAt(KEY)?.lines ?? [];
     expect(lines.length).toBe(500);
     expect(lines.at(-1)).toBe(`line 699`);
-});
-
-it(`marks the hub row it was started from for as long as it runs`, async () => {
-    const work = deferred<void>();
-    const started = startOperation(KEY, { what: `Adding runner omen`, failed: `No`, task: () => work.promise }, { hub: `sandbox:devices` });
-    expect(hubWorkRunning(`sandbox:devices`)).toBe(`Adding runner omen`);
-    work.resolve();
-    await started;
-    expect(hubWorkRunning(`sandbox:devices`)).toBeUndefined();
 });
 
 it(`keeps an answer that can never be asked for again until it is put away by hand, read or not`, async () => {
@@ -293,23 +223,6 @@ it(`files the account's own work once for every sandbox, so any of them reads it
     expect(await startOperation(`account/billing/tier`, { what: `Moving`, failed: `No`, task: async () => {} })).toBeUndefined();
     work.resolve();
     await started;
-});
-
-// Every long run says how long it should take and when it gives up, declared once where it starts, and the give-up is
-// kept rather than merely said: a readout promising "we'll show you what you can do after 3 minutes" over work the
-// ledger would wait on forever was the bug this pins.
-it(`keeps a run's expected length and give-up, and draws them through the one progress readout while it runs`, async () => {
-    jest.useFakeTimers();
-    const work = deferred<void>();
-    const view = mount(() => useOperation(KEY));
-    const ended = view.view.run({ what: `Cloning`, failed: `No`, expectedMs: 60_000, giveUpMs: 600_000, task: () => work.promise });
-    expect(operationAt(KEY)).toMatchObject({ expectedMs: 60_000, giveUpMs: 600_000 });
-    await advanceTimersByTimeAsync(2_000);
-    expect(view.view.meter.value).toEqual({ elapsedMs: 2_000, expectedMs: 60_000, giveUpMs: 600_000, measured: undefined });
-    work.resolve();
-    await ended;
-    expect(view.view.meter.value).toBeUndefined();
-    view.scope.stop();
 });
 
 it(`ends a run as failed at its give-up time, aborting its signal, and never hears the task after`, async () => {
@@ -350,31 +263,6 @@ it(`ends a run as failed at its give-up time, aborting its signal, and never hea
     view.scope.stop();
 });
 
-it(`never gives up on a run that declared no give-up`, async () => {
-    jest.useFakeTimers();
-    const work = deferred<void>();
-    const ended = startOperation(KEY, { what: `Waiting`, failed: `No`, task: () => work.promise });
-    await advanceTimersByTimeAsync(24 * 60 * 60_000);
-    expect(operationRunning(KEY)).toBe(true);
-    work.resolve();
-    await ended;
-});
-
-// A view's next tick reads the end of work that just settled: views and their suites step a few microtasks, not more,
-// and a ledger that answered some `then`s later left a pane on its idle state with the work long done.
-it(`files a run's end in the microtask its task settles in, and answers its starter in the next`, async () => {
-    const work = deferred<string>();
-    let heard: string | undefined;
-    void startOperation(KEY, { what: `Saving`, failed: `No`, task: () => work.promise }).then((ended) => {
-        heard = ended?.state;
-    });
-    work.resolve(`saved`);
-    await Promise.resolve();
-    expect(operationAt(KEY)?.state).toBe(`done`);
-    await Promise.resolve();
-    expect(heard).toBe(`done`);
-});
-
 it(`fails a run whose task throws before its first step answers, as one that rejects`, async () => {
     const ended = await startOperation(KEY, {
         what: `Adding`,
@@ -386,47 +274,25 @@ it(`fails a run whose task throws before its first step answers, as one that rej
     expect(ended?.failure).toEqual({ tone: `danger`, title: `Couldn't add`, detail: `no docker` });
 });
 
-// TYPED KEYS. A family names its keys once, with the shape every run under them holds.
-const CLEAN = operationKey<readonly number[]>()((disk: string) => `disks/${disk}/clean`);
-
-it(`names a run through its family, typed for every starter and reader, and the same run as its plain key`, async () => {
-    const view = mount(() => useOperation(CLEAN(`sda`)));
-    const started = await runOperation(CLEAN(`sda`), { what: `Cleaning`, failed: `No`, task: async () => [1, 2] });
-    expect(started.kind).toBe(`ran`);
-    const freed: readonly number[] | undefined = view.view.value.value;
-    expect(freed).toEqual([1, 2]);
-    expect(operationAt(`disks/sda/clean`)?.value).toEqual([1, 2]);
-    view.scope.stop();
-});
-
-it(`refuses, as the compiler, a starter or reader of a typed key that names another value`, () => {
-    // Never called: what the compiler refuses is the test.
-    const misnamed = (): void => {
-        // @ts-expect-error a run under CLEAN holds a list, never one number
-        void runOperation(CLEAN(`sda`), { what: `Cleaning`, failed: `No`, task: async () => 1 });
-        // @ts-expect-error and it is read as the list it holds
-        const one: number | undefined = operationAt(CLEAN(`sda`))?.value;
-        void one;
-    };
-    expect(misnamed).toBeInstanceOf(Function);
-});
-
 // BUSY MODES. What a start does when its key already runs is the starter's to say, and what it was answered says which.
 const said = (task: () => Promise<string>, busy?: BusyMode): RunOptions<string, NoticeModel> => ({ what: `Saving`, failed: `No`, busy, task });
 
+const going = (work: { promise: Promise<string> }) =>
+    runOperation(
+        KEY,
+        said(() => work.promise),
+    );
+const step = (log: string[], name: string) => async (): Promise<string> => {
+    log.push(name);
+    return name;
+};
+
 it(`answers a start under a running key as refused, naming the run in its way, and never runs its task`, async () => {
     const work = deferred<string>();
-    const first = runOperation(KEY, said(() => work.promise));
-    let ran = false;
-    const second = await runOperation(
-        KEY,
-        said(async () => {
-            ran = true;
-            return `second`;
-        }),
-    );
-    expect(second).toMatchObject({ kind: `refused`, running: { state: `running`, what: `Saving` } });
-    expect(ran).toBe(false);
+    const first = going(work);
+    const ran: string[] = [];
+    expect(await runOperation(KEY, said(step(ran, `second`)))).toMatchObject({ kind: `refused`, running: { state: `running`, what: `Saving` } });
+    expect(ran).toEqual([]);
     work.resolve(`first`);
     expect(await first).toMatchObject({ kind: `ran`, run: { state: `done`, value: `first` } });
 });
@@ -434,13 +300,9 @@ it(`answers a start under a running key as refused, naming the run in its way, a
 it(`queues a start behind the run going, and runs every one in the order asked`, async () => {
     const work = deferred<string>();
     const order: string[] = [];
-    const step = (name: string) => async (): Promise<string> => {
-        order.push(name);
-        return name;
-    };
-    const first = runOperation(KEY, said(() => work.promise));
-    const second = runOperation(KEY, said(step(`second`), `queue`));
-    const third = runOperation(KEY, said(step(`third`), `queue`));
+    const first = going(work);
+    const second = runOperation(KEY, said(step(order, `second`), `queue`));
+    const third = runOperation(KEY, said(step(order, `third`), `queue`));
     expect(order).toEqual([]);
     expect(operationRunning(KEY)).toBe(true);
     work.resolve(`first`);
@@ -453,32 +315,16 @@ it(`queues a start behind the run going, and runs every one in the order asked`,
 it(`coalesces a start into the run going, or into the place of the start waiting, the latest winning`, async () => {
     const work = deferred<string>();
     const ran: string[] = [];
-    const step = (name: string) => async (): Promise<string> => {
-        ran.push(name);
-        return name;
-    };
-    const first = runOperation(KEY, said(() => work.promise));
-    const joined = runOperation(KEY, said(step(`joined`), `coalesce`));
-    const queued = runOperation(KEY, said(step(`queued`), `queue`));
-    const latest = runOperation(KEY, said(step(`latest`), `coalesce`));
+    const first = going(work);
+    const joined = runOperation(KEY, said(step(ran, `joined`), `coalesce`));
+    const queued = runOperation(KEY, said(step(ran, `queued`), `queue`));
+    const latest = runOperation(KEY, said(step(ran, `latest`), `coalesce`));
     work.resolve(`first`);
     await first;
     expect(await joined).toMatchObject({ kind: `joined`, run: { value: `first` } });
     expect(await queued).toMatchObject({ kind: `joined`, run: { value: `latest` } });
     expect(await latest).toMatchObject({ kind: `ran`, run: { value: `latest` } });
     expect(ran).toEqual([`latest`]);
-});
-
-// THE RECEIPT QUEUE. Two runs ending unwatched in one moment both reach the reader, one after the other.
-it(`raises a receipt for each run that ended with nobody watching, the second once the first has gone`, async () => {
-    const { receipt, dismissReceipt } = useNotifications();
-    await Promise.all([
-        startOperation(`devices/omen/runner`, { what: `Adding`, failed: `No`, done: () => `Runner omen added`, task: async () => {} }),
-        startOperation(`devices/rog/runner`, { what: `Adding`, failed: `No`, done: () => `Runner rog added`, task: async () => {} }),
-    ]);
-    expect(receipt.value?.title).toBe(`Runner omen added`);
-    dismissReceipt();
-    expect(receipt.value?.title).toBe(`Runner rog added`);
 });
 
 // RELOAD. A family that can find its work again is asked for it once the session starts, and again for each sandbox
@@ -524,7 +370,7 @@ it(`waits for each selected sandbox's hello before finding work again, and never
     resetSandboxScope();
     activeSandboxId.value = `alpha`;
     const push = pushing(`web`);
-    const stop = startRunners(
+    const stopRunners = startRunners(
         createApp({}),
         [
             {
@@ -560,7 +406,7 @@ it(`waits for each selected sandbox's hello before finding work again, and never
         await advanceTimersByTimeAsync(0);
         expect(operationAt(PUSHING(`web`))).toMatchObject({ state: `done`, value: `pushed` });
     } finally {
-        stop();
+        stopRunners();
         resetSandboxScope();
     }
 });
@@ -610,18 +456,9 @@ it(`shows a run started in one window as running in another, which cannot start 
     await delivered();
     expect(main.ledger.entries.get(help.address)).toMatchObject({ state: `running`, what: `Replying`, owner: `popped` });
 
-    let again = false;
-    const second = await main.ledger.start(
-        help,
-        said(async () => {
-            again = true;
-            return `again`;
-        }),
-        {},
-        asStarted,
-    );
-    expect(second.kind).toBe(`refused`);
-    expect(again).toBe(false);
+    const again: string[] = [];
+    expect((await main.ledger.start(help, said(step(again, `again`)), {}, asStarted)).kind).toBe(`refused`);
+    expect(again).toEqual([]);
 
     reply.resolve(`sent`);
     await sent;

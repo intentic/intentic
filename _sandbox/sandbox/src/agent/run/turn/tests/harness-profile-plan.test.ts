@@ -82,42 +82,27 @@ test("an endpoint on this machine is planned lean: the short prompt, and only wh
     expect(plan.contextTrim?.trim).toEqual({ window: 65_536, profile: "lean", notes: false, guidance: true, base: true });
 });
 
-test("a hosted endpoint nothing is known about is planned standard: everything mounted, nothing swapped", async () => {
-    const plan = await planned([TOGETHER], "endpoint/together", undefined);
-    const { spec, tools, policy } = plan.request;
-
-    expect(spec.harnessProfile).toBe("standard");
-    expect(spec.systemPrompt).toBeUndefined();
-    expect(spec.contextTrim).toBeUndefined();
-    expect(spec.guidanceOnDemand).toBe(true);
-    expect(spec.stablePrompt).toBe(true);
-    expect(policy.toolSearch).toBe(false);
-    expect(mounted(plan)).toEqual(["deps", "diagnostics", "subagents", "watch"]);
-    expect(tools.diagnostics).toBe(true);
-    expect(Object.keys(tools)).toContain("pages");
-    expect(browserServers.mock.calls.map((call) => call[3])).toEqual([true]);
-    expect(plan.contextTrim?.trim).toEqual({ profile: "standard", notes: false, guidance: false, base: false });
-});
-
-test("a first-party Claude turn is planned as it always was: the full profile, nothing trimmed, nothing said", async () => {
-    const plan = await planned([OLLAMA], "claude", undefined);
-    const { spec, tools } = plan.request;
-
-    expect(spec.harnessProfile).toBe("strong");
-    expect(spec.declaredWindow).toBeUndefined();
-    expect(spec.systemPrompt).toBeUndefined();
-    expect(spec.contextTrim).toBeUndefined();
-    expect(plan.contextTrim).toBeUndefined();
-    expect(mounted(plan)).toEqual(["deps", "diagnostics", "subagents", "watch"]);
-    expect(Object.keys(tools)).toContain("pages");
+test("a hosted endpoint nothing is known about is planned standard, and a first-party Claude turn strong: everything mounted, nothing swapped", async () => {
+    const plans = [await planned([TOGETHER], "endpoint/together", undefined), await planned([OLLAMA], "claude", undefined)];
+    expect(plans.map((plan) => [plan.request.spec.harnessProfile, plan.contextTrim?.trim])).toEqual([
+        ["standard", { profile: "standard", notes: false, guidance: false, base: false }],
+        ["strong", undefined],
+    ]);
+    for (const plan of plans) {
+        expect([plan.request.spec.systemPrompt, plan.request.spec.contextTrim]).toEqual([undefined, undefined]);
+        expect(mounted(plan)).toEqual(["deps", "diagnostics", "subagents", "watch"]);
+        expect(plan.request.tools).toHaveProperty("pages");
+    }
+    expect(browserServers.mock.calls.map((call) => call[3])).toEqual([true, true]);
 });
 
 // The owner knows better than the address: the card's text for one model wins over its own for the endpoint, which
 // wins over what the sandbox works out.
-test("the endpoint card's overrides are read from its text, the model's own first", async () => {
-    const pinned = (harness: string): Capability => ({ ...OLLAMA, config: { ...OLLAMA.config, harness } });
-
-    expect((await planned([pinned(`{"profile": "standard"}`)], "endpoint/ollama", 65_536)).request.spec.harnessProfile).toBe("standard");
-    expect((await planned([pinned(`{"profile": "standard", "models": {"qwen3:30b": "strong"}}`)], "endpoint/ollama", 65_536)).request.spec.harnessProfile).toBe("strong");
-    expect((await planned([pinned(`{"models": {"some-other-model": "strong"}}`)], "endpoint/ollama", 65_536)).request.spec.harnessProfile).toBe("lean");
+test.each<[string, "lean" | "standard" | "strong"]>([
+    [`{"profile": "standard"}`, "standard"],
+    [`{"profile": "standard", "models": {"qwen3:30b": "strong"}}`, "strong"],
+    [`{"models": {"some-other-model": "strong"}}`, "lean"],
+])("an endpoint card that says %s has its model planned %s", async (harness, profile) => {
+    const card: Capability = { ...OLLAMA, config: { ...OLLAMA.config, harness } };
+    expect((await planned([card], "endpoint/ollama", 65_536)).request.spec.harnessProfile).toBe(profile);
 });

@@ -42,12 +42,15 @@ export const sameModelElsewhereOf = (model: string, facts: ElsewhereFacts): Mode
     return same !== undefined && facts.serves(family, same) ? { provider: family, model: same } : undefined;
 };
 
+// The models a provider lists for a chat.
+const chatModels = (provider: AgentProvider): string[] => modelOptionsFor(provider).flatMap((option) => (option.helperOnly === undefined ? [option.value] : []));
+
 /** For the pick a conversation holds (`provider`, `model`): the same model elsewhere, read off the live stores. */
 export const sameModelElsewhere = (provider: AgentProvider, model: string): ModelRoute | undefined =>
     sameModelElsewhereOf(model, {
         family: keyedBeside(provider),
         runnable: providerRunnable,
-        options: (target) => modelOptionsFor(target).flatMap((option) => (option.helperOnly === undefined ? [option.value] : [])),
+        options: chatModels,
         // A key's switch lands on the sign-in's own default loop, as the picker's account rows read it (pickerAccounts.ts).
         serves: (target, same) => servesTurn(runServing({ provider: target, harness: `native`, model: same }).state),
     });
@@ -61,6 +64,6 @@ export const modelOnKeySignIn = (from: AgentProvider, to: AgentProvider, model: 
     if (keyedBeside(from) !== to) {
         return undefined;
     }
-    const options = modelOptionsFor(to).flatMap((option) => (option.helperOnly === undefined ? [option.value] : []));
+    const options = chatModels(to);
     return sameRelease(options, model) ?? (options.length === 0 ? model : undefined);
 };

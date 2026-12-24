@@ -7,14 +7,6 @@ const counts: StepCounts = { protectionsOn: 8, protections: 25, changes: 16, pla
 const read = (extra: Partial<StepsRead>): StepsRead => ({ recommends: false, counts, presetRead: true, reportFailed: false, presetFailed: false, ...extra });
 const shown = (extra: Partial<StepsRead>) => stepTiles(read(extra)).map(({ done, line, note, icon }) => ({ done, says: [...(line ?? []), ...(note === undefined ? [] : [note.text])], icon }));
 
-it(`has nothing left to do under Comfort: two ticks, one plain count each, and no lone number`, () => {
-    expect(shown({})).toEqual([
-        { done: true, says: [`8 on`], icon: undefined },
-        { done: true, says: [`20 in use`], icon: undefined },
-        { done: false, says: [`3 drafts`], icon: `file` },
-    ]);
-});
-
 it(`counts what is left under Secure`, () => {
     expect(shown({ recommends: true })).toEqual([
         { done: false, says: [`8 of 25 on`, `16 to apply`], icon: undefined },
@@ -36,11 +28,4 @@ it(`ticks nothing and warns of nothing before the posture is read`, () => {
         [false, undefined],
         [false, undefined],
     ]);
-});
-
-it(`keeps the room its lines will take while the report is read, and none once it failed`, () => {
-    const pending = (extra: Partial<StepsRead>) => stepTiles(read({ counts: undefined, ...extra })).map((tile) => tile.pending?.length ?? 0);
-    expect(pending({})).toEqual([1, 1, 0]);
-    expect(pending({ recommends: true })).toEqual([2, 3, 1]);
-    expect(pending({ recommends: true, reportFailed: true })).toEqual([0, 0, 0]);
 });

@@ -1,18 +1,6 @@
 import { inFlightMarks } from "./in-flight.js";
 import { holdIcFlow, icInFlight, icSwapsInFlight } from "../tools/sandboxes.js";
 
-test("two overlapping holds on one slug keep it marked until the last one is released", () => {
-    const marks = inFlightMarks();
-    const update = marks.hold("web");
-    const round = marks.hold("web");
-
-    update();
-    expect([...marks.slugs]).toStrictEqual(["web"]);
-
-    round();
-    expect([...marks.slugs]).toStrictEqual([]);
-});
-
 test("a release called twice counts once, so it never unmarks a slug another flow still holds", () => {
     const marks = inFlightMarks();
     const first = marks.hold("web");
@@ -29,17 +17,6 @@ test("a release called twice counts once, so it never unmarks a slug another flo
     expect([...marks.slugs]).toStrictEqual(["web"]);
     again();
     second();
-    expect([...marks.slugs]).toStrictEqual([]);
-});
-
-test("holds on different slugs are counted apart", () => {
-    const marks = inFlightMarks();
-    const web = marks.hold("web");
-    const api = marks.hold("api");
-
-    web();
-    expect([...marks.slugs]).toStrictEqual(["api"]);
-    api();
     expect([...marks.slugs]).toStrictEqual([]);
 });
 

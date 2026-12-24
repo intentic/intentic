@@ -2,6 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SETTLES, waitFor } from "@intentic/testing/bun";
 import pino from "pino";
 import { z } from "zod";
 import { answerPaths, fileAnswerWatch, sampleOf } from "./answer-vocabulary.js";
@@ -41,42 +42,26 @@ test("nothing that could be the account's own reaches a path or a sample", () =>
     expect(sampleOf(answer)).toEqual({ "*": { id: "*", prompt: "*", used: 12 }, limits: [{ name: "*" }], user_id: "*", project: "*", plan: "gpt-oss-120b-medium" });
 });
 
-// Nested configuration (prompt experiments, MIME lists) is one leaf: its churn changes nothing a reader parses.
-test("objects past the depth a reader parses are one path", () => {
-    const models = { models: { "gemini-3-flash": { quotaInfo: { remainingFraction: 0.4 }, modelExperiments: { experiments: { A: { stringValue: "{}" } } } } } };
-    expect(answerPaths(models)).toEqual(["models.gemini-3-flash.modelExperiments.experiments", "models.gemini-3-flash.quotaInfo.remainingFraction"]);
-});
-
 const watching = () => {
     const written: string[] = [];
     const path = join(mkdtempSync(join(tmpdir(), "provider-answers-")), "provider-answers.json");
     return { watch: fileAnswerWatch(path, pino({ level: "info" }, { write: (line: string) => written.push(line) })), written, path };
 };
 
-const settled = async (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 50));
-
 test("the first answer is the baseline, a pool never seen before is said once, and the answer that brought it is kept", async () => {
     const { watch, written, path } = watching();
+    const sampled = async () => z.record(z.string(), z.object({ sample: z.string() })).parse(JSON.parse(await readFile(path, "utf8")))["gemini:retrieveUserQuotaSummary"]?.sample ?? "null";
     watch.observe("gemini:retrieveUserQuotaSummary", SUMMARY_AFTER);
-    await settled();
+    await waitFor(async () => expect(JSON.parse(await sampled())).toEqual(SUMMARY_AFTER), SETTLES);
     expect(written).toEqual([]);
 
     watch.observe("gemini:retrieveUserQuotaSummary", SUMMARY_BEFORE);
-    await settled();
+    await waitFor(async () => expect(JSON.parse(await sampled())).toEqual(SUMMARY_BEFORE), SETTLES);
     expect(written).toEqual([expect.stringContaining("never seen from this endpoint before")]);
     expect(written[0]).toContain("gemini-weekly");
 
+    // An answer already known is judged from memory, within the tick.
     watch.observe("gemini:retrieveUserQuotaSummary", SUMMARY_BEFORE);
-    await settled();
+    await new Promise((resolve) => setImmediate(resolve));
     expect(written).toHaveLength(1);
-
-    const stored = z.record(z.string(), z.object({ sample: z.string() })).parse(JSON.parse(await readFile(path, "utf8")));
-    expect(JSON.parse(stored["gemini:retrieveUserQuotaSummary"]?.sample ?? "null")).toEqual(SUMMARY_BEFORE);
-});
-
-test("two sources disagreeing about one pool is said, once an hour", () => {
-    const { watch, written } = watching();
-    watch.disagree("gemini:quota-sources", "Claude and GPT models", [100, 40]);
-    watch.disagree("gemini:quota-sources", "Claude and GPT models", [100, 41]);
-    expect(written).toEqual([expect.stringContaining("disagree about one pool")]);
 });

@@ -23,15 +23,16 @@ const UPSTREAM_401 = JSON.stringify({
     },
 });
 
-test("a plan that does not cover the model is a refusal, quoted in the vendor's own words", () => {
-    const refusal = routedRefusal(AUTH_UNAVAILABLE);
-    expect(refusal).toBe("Your current subscription does not have access to kimi-for-coding-highspeed. Upgrade to higher-tier Kimi Code plans.");
-});
+const LACKS = "Your current subscription does not have access to kimi-for-coding-highspeed. Upgrade to higher-tier Kimi Code plans.";
 
-test("the same refusal before the proxy has filed the credential away reads the same", () => {
-    expect(routedRefusal(UPSTREAM_401)).toBe(
-        "Your current subscription does not have access to kimi-for-coding-highspeed. Upgrade to higher-tier Kimi Code plans.",
-    );
+test("a plan that does not cover the model is a refusal in the vendor's own words, before and after the proxy files the credential away", () => {
+    for (const body of [AUTH_UNAVAILABLE, UPSTREAM_401]) {
+        expect(routedRefusal(body)).toBe(LACKS);
+        expect(transientUpstream(body)).toBe(false);
+    }
+    // Unparseable, it is quoted as it stands; and the envelope alone is never read as an outage.
+    expect(routedRefusal("auth_unavailable: no auth available")).toBe("auth_unavailable: no auth available");
+    expect(transientUpstream("unexpected status 503 Service Unavailable: auth_unavailable: no auth available")).toBe(false);
 });
 
 test.each([
@@ -41,10 +42,6 @@ test.each([
     ["an empty body", ""],
 ])("%s keeps riding the retry ladder", (_case, body) => {
     expect(routedRefusal(body)).toBeUndefined();
-});
-
-test("an unparseable body that names a refusal is quoted as it stands", () => {
-    expect(routedRefusal("auth_unavailable: no auth available")).toBe("auth_unavailable: no auth available");
 });
 
 // The same envelope the plan refusal above arrives in, wrapped around a failure that never reached the model. All
@@ -69,15 +66,6 @@ const NO_CAPACITY = JSON.stringify({
     },
 });
 
-test.each([
-    ["a stalled name lookup", DNS_STALL],
-    ["a refused dial", REFUSED_DIAL],
-    ["an upstream with no capacity", NO_CAPACITY],
-])("%s wears the refusal envelope but keeps riding the retry ladder", (_case, body) => {
-    expect(transientUpstream(body)).toBe(true);
-    expect(routedRefusal(body)).toBeUndefined();
-});
-
 // The vendor's generic 500 inside the same envelope: an outage, never the plan (one hid kimi-k3.1-pro from the picker
 // for a day behind a Moonshot 500, 2026-12-18).
 const UPSTREAM_500 = JSON.stringify({
@@ -90,16 +78,14 @@ const UPSTREAM_500 = JSON.stringify({
     },
 });
 
-test("a generic upstream 500 wears the refusal envelope but keeps riding the retry ladder", () => {
-    expect(transientUpstream(UPSTREAM_500)).toBe(true);
-    expect(routedRefusal(UPSTREAM_500)).toBeUndefined();
-});
-
-test("a plan that does not cover the model is not transient, however often it is asked", () => {
-    expect(transientUpstream(AUTH_UNAVAILABLE)).toBe(false);
-    expect(transientUpstream(UPSTREAM_401)).toBe(false);
-    // The envelope every one of these 503s carries: read alone it would make a plan refusal look like an outage.
-    expect(transientUpstream("unexpected status 503 Service Unavailable: auth_unavailable: no auth available")).toBe(false);
+test.each([
+    ["a stalled name lookup", DNS_STALL],
+    ["a refused dial", REFUSED_DIAL],
+    ["an upstream with no capacity", NO_CAPACITY],
+    ["a generic upstream 500", UPSTREAM_500],
+])("%s wears the refusal envelope but keeps riding the retry ladder", (_case, body) => {
+    expect(transientUpstream(body)).toBe(true);
+    expect(routedRefusal(body)).toBeUndefined();
 });
 
 test("an endpoint is only routed when all three of its parts are there", () => {
@@ -130,22 +116,11 @@ test("the probe asks the endpoint the smallest question there is, and reports wh
     expect(asked?.body).toMatchObject({ model: "kimi-k2.7-code-highspeed", max_tokens: 1 });
 });
 
-test("an endpoint that answers is not a refusal", async () => {
-    const refusal = await probeRoutedEndpoint(
-        { baseUrl: "http://127.0.0.1:8789", authToken: "t", model: "kimi-k3" },
-        { fetchFn: (() => Promise.resolve({ ok: true, text: () => Promise.resolve("") })) as unknown as typeof fetch },
-    );
-    expect(refusal).toBeUndefined();
-});
-
-test("a probe that cannot reach the endpoint changes nothing", async () => {
-    const refusal = await probeRoutedEndpoint(
-        { baseUrl: "http://127.0.0.1:8789", authToken: "t", model: "kimi-k3" },
-        {
-            fetchFn: (() => Promise.reject(new Error("ECONNREFUSED"))) as unknown as typeof fetch,
-        },
-    );
-    expect(refusal).toBeUndefined();
+test("an endpoint that answers, or cannot be reached, is no refusal", async () => {
+    const endpoint = { baseUrl: "http://127.0.0.1:8789", authToken: "t", model: "kimi-k3" };
+    for (const answer of [Promise.resolve({ ok: true, text: () => Promise.resolve("") }), Promise.reject(new Error("ECONNREFUSED"))]) {
+        expect(await probeRoutedEndpoint(endpoint, { fetchFn: (() => answer) as unknown as typeof fetch })).toBeUndefined();
+    }
 });
 
 /* Asked for the words a loop kept back: whatever the endpoint says when it turns the request away, in each shape Z.ai uses.

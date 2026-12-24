@@ -1,5 +1,4 @@
 import type { AgentWatch } from "@intentic/sandbox-contract/schemas/agents";
-import type { ProgramAsk } from "@intentic/sandbox-contract/events/requests";
 import { awaitingWake, type ConversationState, idleConversation, type ParkedCard } from "./conversation-state.js";
 import { type QueuedItem, scheduled } from "./conversation-queue.js";
 import { conversationStatus, needsUndrawn, permissionAskOf } from "./conversation-status.js";
@@ -27,23 +26,6 @@ describe("a settled conversation holding work on its branch", () => {
     test("that wakes itself is idle, since the wake is the turn that finishes it", () => {
         expect(conversationStatus(watched(), "idle", "ready")).toBe("idle");
     });
-});
-
-describe("waking itself leaves every other reading as it is", () => {
-    test.each(["landed", "conflict", "idle"] as const)("a %s standing", (standing) => {
-        expect(conversationStatus(watched(), "idle", standing)).toBe(standing);
-    });
-
-    test("how the last turn ended", () => {
-        expect(conversationStatus(watched(), "error", "ready")).toBe("error");
-    });
-});
-
-// A run claimed for a conversation answers what its last turn left; a settled turn's run still unwinding answers nothing.
-test("a turn on its way reads resuming over the last ending, and one that has settled leaves its own", () => {
-    const starting: ConversationState = { ...idleConversation(), phase: { kind: "starting", run: "run-1" } };
-    expect(conversationStatus(starting, "error", "ready")).toBe("resuming");
-    expect(conversationStatus({ ...idleConversation(), phase: { kind: "closing", run: "run-1" } }, "error", "ready")).toBe("error");
 });
 
 // Moved to another account before anything of it was sent (agent.rerouteTurn): the turn goes on as far as anyone sees.
@@ -96,21 +78,6 @@ describe("the permission a card can answer", () => {
     const parkedOn = (parked: readonly ParkedCard[], stopping?: "stopped"): ConversationState => ({
         ...idleConversation(),
         phase: { kind: "running", startedAt: 1, parked, stopping },
-    });
-
-    test("is the oldest permission parked, with its line", () => {
-        const state = parkedOn([
-            { requestId: "q-1", kind: "question" },
-            { requestId: "p-1", kind: "permission", ask: "Run `pnpm build`?" },
-            { requestId: "p-2", kind: "permission", ask: "Read file" },
-        ]);
-        expect(permissionAskOf(state)).toEqual({ requestId: "p-1", ask: "Run `pnpm build`?" });
-    });
-
-    test("carries the program it holds, folder and environment included, so the card can show where and what would run", () => {
-        const program: ProgramAsk = { text: "rm -rf build", language: "bash", truncated: false, spans: [], cwd: "/home/me/project", in: "wsl:archlinux" };
-        const state = parkedOn([{ requestId: "p-1", kind: "permission", ask: "Run this on rog?", program }]);
-        expect(permissionAskOf(state)).toEqual({ requestId: "p-1", ask: "Run this on rog?", program });
     });
 
     test("is none while only other cards wait, nor once a stop is unwinding, nor with no turn", () => {

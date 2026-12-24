@@ -106,8 +106,7 @@ export const startAgent = (
         revealConversation(conversation);
         return conversation.conversationId;
     }
-    summonChat({ kind: `reveal`, verb: `show`, entries: [conversation], focus: conversation.conversationId, caret: true });
-    revealConversation(conversation);
+    showComposer(conversation);
     if (fitted === undefined) {
         return conversation.conversationId;
     }
@@ -154,6 +153,11 @@ export const startFix = (fix: AgentFix, run?: AgentRunChoice): string => {
 export const composeAgent = (prompt: string): void => {
     const conversation = composingConversation();
     conversation.draft.value = prompt;
+    showComposer(conversation);
+};
+
+/** Shows this chat in every window with the caret in its composer: the draft waits there for the reader's Send. */
+export const showComposer = (conversation: Conversation): void => {
     summonChat({ kind: `reveal`, verb: `show`, entries: [conversation], focus: conversation.conversationId, caret: true });
     revealConversation(conversation);
 };
@@ -173,7 +177,7 @@ export interface StrayCopy {
     readonly branch?: string | undefined;
     readonly uncommitted?: boolean | undefined;
 }
-export const strayPrompt = (strays: readonly StrayCopy[]): string =>
+const strayPrompt = (strays: readonly StrayCopy[]): string =>
     [
         `Some of your work is not on your own branch, so landing leaves it out:`,
         ...strays.map(
@@ -188,12 +192,10 @@ export const draftStrayAsk = (id: string, strays: readonly StrayCopy[]): void =>
         return;
     }
     conversation.draft.value = strayPrompt(strays);
-    summonChat({ kind: `reveal`, verb: `show`, entries: [conversation], focus: conversation.conversationId, caret: true });
-    revealConversation(conversation);
+    showComposer(conversation);
 };
 
-// The open conversation with this id, or none; exported for the one caller that needs it before a conversation exists
-// (sessionSuggestion.ts), so it derives the same id rather than minting a second daemon session.
+/** The open conversation with this id, or none. */
 export const openConversation = (id: string): Conversation | undefined =>
     useChat().conversations.value.find((candidate) => candidate.conversationId === id);
 

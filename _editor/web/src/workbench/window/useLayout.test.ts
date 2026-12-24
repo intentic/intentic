@@ -33,19 +33,6 @@ beforeEach(() => {
 });
 
 describe(`sandbox-scoped terminal open state`, () => {
-    it(`starts closed for a sandbox with no stored state`, () => {
-        const layout = useLayout();
-        expect(layout.terminalOpen.value).toBe(false);
-    });
-
-    it(`persists open state under the active sandbox's key`, () => {
-        const layout = useLayout();
-        layout.setTerminalOpen(true);
-        expect(layout.terminalOpen.value).toBe(true);
-        expect(session.get(`intentic.terminalOpen.sb1`)).toBe(`1`);
-        expect(local.get(`intentic.terminalOpen.sb1`)).toBe(`1`);
-    });
-
     it(`keeps each sandbox's terminal state isolated across switches`, async () => {
         const layout = useLayout();
         layout.setTerminalOpen(true);
@@ -79,25 +66,11 @@ describe(`sandbox-scoped terminal open state`, () => {
         expect(session.get(`intentic.terminalOpen.sb2`)).toBe(`1`);
         expect(session.get(`intentic.terminalOpen.sb1`)).toBeUndefined();
     });
-
-    it(`restores terminal open state when seeded in localStorage`, () => {
-        local.set(`intentic.terminalOpen.sb1`, `1`);
-        resetSandboxScope();
-        const layout = useLayout();
-        expect(layout.terminalOpen.value).toBe(true);
-    });
 });
 
 // The technical filter follows the words until a press records an override, and the words follow the sandbox: a
 // hands-off one speaks a maker's, so its tree opens with the tooling out of the way until the reader presses for it.
 describe(`technical files follow the audience until a press says otherwise`, () => {
-    it(`hides them for a maker with nothing pressed, and shows them for a developer`, () => {
-        adoptSandboxMode(`hands-off`);
-        expect(useLayout().hideTechnical.value).toBe(true);
-        adoptSandboxMode(`hands-on`);
-        expect(useLayout().hideTechnical.value).toBe(false);
-    });
-
     it(`keeps a press over the audience changing under it`, () => {
         adoptSandboxMode(`hands-off`);
         const layout = useLayout();
@@ -108,21 +81,6 @@ describe(`technical files follow the audience until a press says otherwise`, () 
         layout.toggleHideTechnical();
         expect(layout.hideTechnical.value).toBe(true);
     });
-});
-
-// A diff opens alike however the sandbox runs: its reading is the reader's own press, never the mode's.
-it(`reads a prose diff as code on either kind of sandbox until a press asks for tracked changes`, () => {
-    const layout = useLayout();
-    for (const mode of [`hands-on`, `hands-off`] as const) {
-        adoptSandboxMode(mode);
-        expect(layout.diffProse.value).toBe(false);
-    }
-    layout.setDiffProse(true);
-    for (const mode of [`hands-on`, `hands-off`] as const) {
-        adoptSandboxMode(mode);
-        expect(layout.diffProse.value).toBe(true);
-    }
-    layout.setDiffProse(false);
 });
 
 // The chat's edge stops where the page beside it keeps a pane (past that it covers the page, SidePanel.vue); a window

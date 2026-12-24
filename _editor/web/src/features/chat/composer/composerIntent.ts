@@ -369,19 +369,15 @@ export const continueVisible = (situation: ComposerSituation): boolean =>
 // ending (one another window started, a resume): an empty Enter there continued or booked beside a greyed Send, into a
 // turn already under way. The strip's own press is the way on in each. An armed edit or the agent's voice takes every
 // press for itself (composerSend.ts submit), so an "Enter to continue" taught under either was a key that did nothing.
-const bareFree = (situation: ComposerSituation): boolean =>
+//
+// It is also what may book the Continue for a time the reader picks (the send's caret on an empty box), whatever the account
+// reads, since a booked Continue reaches no provider before its time. It used to follow the bare press's own offer, so an
+// account read as blocked, or a turn resting after a refusal, left no way to say "carry on at 9".
+export const continueBookable = (situation: ComposerSituation): boolean =>
     continueVisible(situation) && situation.later !== true && !situation.streaming && !situation.waitingOnYou && !situation.editing && !situation.voiceAgent;
 
-/**
- * Whether a stopped turn's Continue may be booked for a time the reader picks (the send's caret on an empty box): wherever
- * the bare press is free of the box and the turn (bareFree), whatever the account reads, since a booked Continue reaches
- * no provider before its time. It used to follow the bare press's own offer, so an account read as blocked, or a turn
- * resting after a refusal, left no way to say "carry on at 9".
- */
-export const continueBookable = (situation: ComposerSituation): boolean => bareFree(situation);
-
 export const continueOffered = (situation: ComposerSituation): boolean =>
-    bareFree(situation) &&
+    continueBookable(situation) &&
     situation.pickUp?.ready === true &&
     situation.spentUntil === undefined &&
     situation.accountBlock === undefined &&
@@ -394,7 +390,7 @@ export const continueOffered = (situation: ComposerSituation): boolean =>
  */
 export const reopenPressOf = (situation: ComposerSituation): ReopenPress | undefined => {
     const press = situation.pickUp?.atReopen;
-    return bareFree(situation) && situation.spentUntil !== undefined && (press === `book` || press === `arm`) ? press : undefined;
+    return continueBookable(situation) && situation.spentUntil !== undefined && (press === `book` || press === `arm`) ? press : undefined;
 };
 
 /** The scheduled button's hover on an empty box with a turn to continue: what it books, when, or that it is booked. */

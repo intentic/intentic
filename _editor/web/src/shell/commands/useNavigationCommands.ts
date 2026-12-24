@@ -1,5 +1,5 @@
 import type { Disposable } from "@intentic/extension-api";
-import { computed, onMounted, onUnmounted, watch, type WatchStopHandle } from "vue";
+import { computed } from "vue";
 import { useRouter } from "vue-router";
 import { detectActivations, extensionPath } from "../../workbench/views/registry";
 import { useVocabulary } from "../../workbench/views/vocabulary";
@@ -16,7 +16,7 @@ import { useOrgPolicy } from "../../features/organisations/useOrgPolicy";
 import { useHostedPlan } from "../../models/hosted-plan/useHostedPlan";
 import { settingsDestinations } from "../../features/settings/settingsNav";
 import { GO_TO, SANDBOX, SETTINGS } from "../../workbench/commands/categories";
-import { registerCommand } from "../../workbench/commands/useCommands";
+import { commandsWhileMounted, registerCommand } from "../../workbench/commands/useCommands";
 import { t } from "@intentic/ui/i18n";
 import { useRequestAddSandbox } from "../../models/sandbox/addSandbox";
 
@@ -37,7 +37,13 @@ interface NavCommand {
 }
 
 // A maintainer's page: below that it is no destination (components/heldPlace.ts).
-const capabilitiesCommand = (): NavCommand => ({ command: `view.capabilities`, title: t(`shared.capabilities`), category: GO_TO, icon: `plus`, to: here(page.capabilities()) });
+const capabilitiesCommand = (): NavCommand => ({
+    command: `view.capabilities`,
+    title: t(`shared.capabilities`),
+    category: GO_TO,
+    icon: `plus`,
+    to: here(page.capabilities()),
+});
 
 // What a palette row shows: a command is registered again only when one of these changes, not on every navigation.
 const rowsOf = (list: readonly NavCommand[]): string =>
@@ -85,12 +91,27 @@ export function useNavigationCommands(): void {
         // The live app is a tab of Browsers now; this lands on the one most worth seeing, opening the view on the way, which
         // a bare push would not.
         { command: `view.preview`, title: words.value.preview, category: GO_TO, icon: `eye`, to: browsersPath(), run: () => openPreview(router) },
-        { command: `view.browsers`, title: t(`shared.browsers`), category: GO_TO, icon: `browsers`, to: browsersPath(), run: () => openBrowsers(router) },
+        {
+            command: `view.browsers`,
+            title: t(`shared.browsers`),
+            category: GO_TO,
+            icon: `browsers`,
+            to: browsersPath(),
+            run: () => openBrowsers(router),
+        },
         ...(capabilitiesDoor.value ? [capabilitiesCommand()] : []),
         // A rail view of its own since it left the sandbox hub; maintainer and up, as its tile is.
-        ...(canShip.value ? [{ command: `view.devices`, title: t(`sandbox.words.devicesSection`), category: GO_TO, icon: `desktop`, to: here(page.devices()) }] : []),
+        ...(canShip.value
+            ? [{ command: `view.devices`, title: t(`sandbox.words.devicesSection`), category: GO_TO, icon: `desktop`, to: here(page.devices()) }]
+            : []),
         // The account's deleted sandboxes, a page of the account's rather than of this sandbox: the restore is the account's own.
-        { command: `view.deletedSandboxes`, title: t(`sandbox.recentlyDeleted.paletteTitle`), category: GO_TO, icon: `trash`, to: here(page.deletedSandboxes()) },
+        {
+            command: `view.deletedSandboxes`,
+            title: t(`sandbox.recentlyDeleted.paletteTitle`),
+            category: GO_TO,
+            icon: `trash`,
+            to: here(page.deletedSandboxes()),
+        },
         // The daemon lets only a maintainer open the sandbox's desktop, since driving it is operating the sandbox.
         ...(canShip.value
             ? [
@@ -141,7 +162,14 @@ export function useNavigationCommands(): void {
                 to: sandboxSectionPath(activation.key),
             })),
         // The same add action as the switcher: a dialog here, with sign-in first only when needed.
-        { command: `sandbox.add`, title: t(`shell.useNavigationCommands.add`), category: SANDBOX, icon: `plus`, to: toHome(), run: requestAddSandbox },
+        {
+            command: `sandbox.add`,
+            title: t(`shell.useNavigationCommands.add`),
+            category: SANDBOX,
+            icon: `plus`,
+            to: toHome(),
+            run: requestAddSandbox,
+        },
     ]);
 
     const settingsPlaces = computed<readonly NavCommand[]>(() =>
@@ -166,30 +194,8 @@ export function useNavigationCommands(): void {
     const whereNow = (destination: NavCommand): string =>
         destinations.value.find((current) => current.command === destination.command)?.to ?? destination.to;
 
-    let disposables: readonly Disposable[] = [];
-    const release = (): void => {
-        for (const disposable of disposables) {
-            disposable.dispose();
-        }
-        disposables = [];
-    };
-
-    const sync = (list: readonly NavCommand[]): void => {
-        // Release before re-registering, so a hot-reloaded view isn't refused as duplicate of its own previous command.
-        release();
-        disposables = list.flatMap((destination) => registered(destination, (): void => void router.push(whereNow(destination))));
-    };
-
-    // Registered from onMounted, not setup, since WorkspaceShell may discard an instance before it ever mounts.
-    let stop: WatchStopHandle | undefined;
-
-    onMounted(() => {
-        stop = watch(() => rowsOf(destinations.value), () => sync(destinations.value), { immediate: true });
-    });
-
-    onUnmounted(() => {
-        stop?.();
-        stop = undefined;
-        release();
-    });
+    commandsWhileMounted(
+        () => destinations.value.flatMap((destination) => registered(destination, (): void => void router.push(whereNow(destination)))),
+        () => rowsOf(destinations.value),
+    );
 }

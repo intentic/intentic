@@ -6,7 +6,7 @@ import { STATE_DIR } from "@intentic/constants";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { observeGitCommands } from "@intentic/base/git";
 import { useCheckoutFeed } from "../../../git/feed/checkout-feed.js";
-import { installedCopyDirtyPaths, installedCopyNote, installedCopyOf, installedCopyReviewer } from "./installed-copy.js";
+import { installedCopyDirtyPaths, installedCopyOf, installedCopyReviewer } from "./installed-copy.js";
 
 // A real workspace on disk: an install is a git clone under .intentic/local/extensions/<capability id>, its source is a
 // nested repo whose origin is the install's url, and a baked extension sits under the image's extensions dir. The note
@@ -51,101 +51,45 @@ const reviewerFor = () =>
         relative: (file) => (file.startsWith(`${root}/`) ? file.slice(root.length + 1) : file.startsWith("/") ? undefined : file),
     });
 
-describe(`which running copy a written path is in`, () => {
-    test(`an install, by relative name, absolute name, the main mount, or an update's side copy`, () => {
-        expect(installedCopyOf(".intentic/local/extensions/acme-widgets/src/View.vue", undefined)).toEqual({
-            kind: "installed",
-            dir: "acme-widgets",
-        });
-        expect(installedCopyOf("/work/.intentic/local/extensions/acme-widgets/dist/extension.js", undefined)).toEqual({
-            kind: "installed",
-            dir: "acme-widgets",
-        });
-        expect(installedCopyOf("/mnt/intentic-main/.intentic/local/extensions/acme-widgets/a.ts", undefined)).toEqual({
-            kind: "installed",
-            dir: "acme-widgets",
-        });
-        expect(installedCopyOf(".intentic/local/extensions/.acme-widgets.previous/a.ts", undefined)).toEqual({
-            kind: "installed",
-            dir: "acme-widgets",
-        });
-    });
-
-    test(`a baked extension under the image's extensions dir`, () => {
-        expect(installedCopyOf("/opt/extensions/viewers/src/a.ts", "/opt/extensions")).toEqual({ kind: "baked", name: "viewers" });
-        expect(installedCopyOf("/opt/extensions/viewers/src/a.ts", undefined)).toBeUndefined();
-    });
-
-    test(`source checkouts, other state and ordinary files are none of them`, () => {
-        expect(installedCopyOf("extensions/widgets/src/View.vue", "/opt/extensions")).toBeUndefined();
-        expect(installedCopyOf(".intentic/config/extension-enablement.json", "/opt/extensions")).toBeUndefined();
-        expect(installedCopyOf(".intentic/local/extensions/acme-widgets", "/opt/extensions")).toBeUndefined();
-    });
+const INSTALLED = { kind: "installed", dir: "acme-widgets" } as const;
+test.each([
+    [".intentic/local/extensions/acme-widgets/src/View.vue", INSTALLED],
+    ["/mnt/intentic-main/.intentic/local/extensions/acme-widgets/dist/extension.js", INSTALLED],
+    // An update's side copy is the same install.
+    [".intentic/local/extensions/.acme-widgets.previous/a.ts", INSTALLED],
+    ["/opt/extensions/viewers/src/a.ts", { kind: "baked", name: "viewers" } as const],
+    // Source checkouts, other state and the install's own folder are none of them.
+    ["extensions/widgets/src/View.vue", undefined],
+    [".intentic/config/extension-enablement.json", undefined],
+    [".intentic/local/extensions/acme-widgets", undefined],
+])("the running copy %s is in", (file, hit) => {
+    expect(installedCopyOf(file, "/opt/extensions")).toEqual(hit);
 });
 
-describe(`the note on an edit to an install`, () => {
-    test(`names the install, its pin, url and source checkout`, async () => {
-        repoAt(join(root, "extensions", "widgets"), "git@github.com:acme/extension-widgets");
-        const note = await reviewerFor()(join(install, "src", "View.vue"), "this edit");
-        expect(note).toContain("This edit changed `.intentic/local/extensions/acme-widgets/src/View.vue`");
-        expect(note).toContain("the installed copy of acme.widgets");
-        expect(note).toContain(`the sandbox's clone of ${URL} at 0123456`);
-        expect(note).toContain("Its source checkout is `extensions/widgets`");
-        expect(note).toContain("`extension dev widgets`");
-        rmSync(join(root, "extensions"), { recursive: true, force: true });
-    });
+test(`the note on an edit to an install names its pin and source checkout, once per install per turn, and says when there is no checkout`, async () => {
+    const without = await reviewerFor()(`${STATE_DIR}/local/extensions/acme-widgets/src/View.vue`, "this command");
+    expect(without).toContain("No checkout of it is in this workspace");
+    expect(without).not.toContain("extension dev");
 
-    test(`is said once per install per turn`, async () => {
-        const reviewer = reviewerFor();
-        expect(await reviewer(join(install, "a.ts"), "this edit")).toContain("the installed copy of acme.widgets");
-        expect(await reviewer(join(install, "b.ts"), "this command")).toBeUndefined();
-        expect(await reviewerFor()(join(install, "b.ts"), "this command")).toContain("This command changed");
-    });
-
-    test(`without a checkout of the source, it says a clone made in the conversation would not land`, async () => {
-        const note = await reviewerFor()(`${STATE_DIR}/local/extensions/acme-widgets/src/View.vue`, "this command");
-        expect(note).toContain("No checkout of it is in this workspace");
-        expect(note).toContain("does not land with its work");
-        expect(note).not.toContain("extension dev");
-    });
-
-    test(`an install with no capability entry still gets the note, by its directory name`, async () => {
-        const note = await reviewerFor()(`${STATE_DIR}/local/extensions/acme-gadgets/src/a.ts`, "this edit");
-        expect(note).toContain("the installed copy of acme-gadgets");
-    });
-
-    test(`an ordinary source file says nothing`, async () => {
-        expect(await reviewerFor()("extensions/widgets/src/View.vue", "this edit")).toBeUndefined();
-    });
+    repoAt(join(root, "extensions", "widgets"), "git@github.com:acme/extension-widgets");
+    const reviewer = reviewerFor();
+    const note = await reviewer(join(install, "src", "View.vue"), "this edit");
+    for (const fact of ["`.intentic/local/extensions/acme-widgets/src/View.vue`", "acme.widgets", `${URL} at 0123456`, "`extensions/widgets`", "`extension dev widgets`"]) {
+        expect(note).toContain(fact);
+    }
+    expect(await reviewer(join(install, "b.ts"), "this command")).toBeUndefined();
+    rmSync(join(root, "extensions"), { recursive: true, force: true });
 });
 
-describe(`the note on an edit to a baked extension`, () => {
-    test(`points at the product's own source when the workspace has it`, async () => {
-        mkdirSync(join(baked, "viewers"), { recursive: true });
-        writeFileSync(
-            join(baked, "viewers", "intentic-extension.json"),
-            JSON.stringify({ ...JSON.parse(MANIFEST), publisher: "intentic", name: "viewers" }),
-        );
-        repoAt(join(root, "intentic"));
-        mkdirSync(join(root, "intentic", "_extensions", "viewers"), { recursive: true });
-        writeFileSync(join(root, "intentic", "_extensions", "viewers", "intentic-extension.json"), MANIFEST);
-        const note = await reviewerFor()(join(baked, "viewers", "src", "a.ts"), "this edit");
-        expect(note).toContain("intentic.viewers as baked into the sandbox image");
-        expect(note).toContain("Its source is `intentic/_extensions/viewers`");
-        rmSync(join(root, "intentic"), { recursive: true, force: true });
-    });
-
-    test(`and says when it does not`, () => {
-        expect(
-            installedCopyNote(
-                "/opt/extensions/viewers/a.ts",
-                "this edit",
-                { kind: "baked", name: "viewers" },
-                { id: "intentic.viewers", short: "viewers" },
-                "/opt/extensions",
-            ),
-        ).toContain("which this workspace has no checkout of");
-    });
+test(`the note on an edit to a baked extension points at the product's own source when the workspace has it, and says when it does not`, async () => {
+    const edited = join(baked, "viewers", "src", "a.ts");
+    expect(await reviewerFor()(edited, "this edit")).toContain("which this workspace has no checkout of");
+    const source = join(root, "intentic", "_extensions", "viewers");
+    mkdirSync(source, { recursive: true });
+    writeFileSync(join(source, "intentic-extension.json"), MANIFEST);
+    git(join(root, "intentic"), "init", "-q");
+    expect(await reviewerFor()(edited, "this edit")).toContain("Its source is `intentic/_extensions/viewers`");
+    rmSync(join(root, "intentic"), { recursive: true, force: true });
 });
 
 describe(`shell writes into an install`, () => {

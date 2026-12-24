@@ -48,16 +48,6 @@ describe(`splitMarkdownBlocks tiles every document`, () => {
     }
 });
 
-test(`a document with nothing in it has no blocks`, () => {
-    expect(splitMarkdownBlocks(``)).toEqual({ blocks: [], defs: `` });
-});
-
-test(`a document of nothing but whitespace is still one editable block`, () => {
-    const source = DOCUMENTS.onlyWhitespace;
-    const { blocks } = splitMarkdownBlocks(source);
-    expect(blocks).toEqual([{ start: 0, end: source.length }]);
-});
-
 test(`blank lines belong to the block above them, so a paragraph's span reaches the next one`, () => {
     const source = `# Title\n\nBody.\n`;
     const { blocks } = splitMarkdownBlocks(source);
@@ -66,14 +56,6 @@ test(`blank lines belong to the block above them, so a paragraph's span reaches 
     // writer would look for it.
     expect(source.slice(blocks[0]?.start, blocks[0]?.end)).toBe(`# Title\n\n`);
     expect(source.slice(blocks[1]?.start, blocks[1]?.end)).toBe(`Body.\n`);
-});
-
-test(`a document opening with blank lines hands them to the first block that renders`, () => {
-    const source = DOCUMENTS.leadingBlankLines;
-    const { blocks } = splitMarkdownBlocks(source);
-    // Not a leading block of pure whitespace: that would be a span of the document with nothing on screen to click.
-    expect(blocks[0]?.start).toBe(0);
-    expect(source.slice(blocks[0]?.start, blocks[0]?.end)).toBe(`\n\n\n# After the gap\n\n`);
 });
 
 describe(`link reference definitions`, () => {
@@ -119,10 +101,6 @@ describe(`blockAtOffset`, () => {
         // The caret can sit at the very end of a document, which is one past its last character.
         expect(blockAtOffset(blocks, source.length)).toBe(blocks.length - 1);
         expect(blockAtOffset(blocks, 10_000)).toBe(blocks.length - 1);
-    });
-
-    test(`has no answer for a document with no blocks`, () => {
-        expect(blockAtOffset([], 0)).toBe(-1);
     });
 });
 

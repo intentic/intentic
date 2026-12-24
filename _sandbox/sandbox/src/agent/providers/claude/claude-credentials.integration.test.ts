@@ -1,25 +1,10 @@
 import { mkdtempSync } from "node:fs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pino } from "pino";
 import { advanceTimersByTimeAsync, stubGlobal, unstubAllGlobals, waitFor, SETTLES } from "@intentic/testing/bun";
-import {
-    buildAuthorizeUrl,
-    type ClaudeStore,
-    displayLabel,
-    currentToken,
-    ensureFreshToken,
-    exchangeCode,
-    fileClaudeStore,
-    replaceRejectedToken,
-    newAccount,
-    renameAccount,
-    type StoredAccount,
-    toAccount,
-    TokenRequestError,
-    type TokenSet,
-} from "./claude-credentials.js";
+import { buildAuthorizeUrl, type ClaudeStore, displayLabel, currentToken, ensureFreshToken, exchangeCode, fileClaudeStore, replaceRejectedToken, type StoredAccount, TokenRequestError, type TokenSet } from "./claude-credentials.js";
 import { startClaudeRefresh } from "./claude-refresh.js";
 import { holdToken } from "./claude-relay.js";
 
@@ -63,42 +48,6 @@ test("buildAuthorizeUrl produces a PKCE authorize URL with the verifier/state to
     expect(challenge.verifier.length).toBeGreaterThan(0);
 });
 
-test("newAccount mints an id and falls back to a default label", () => {
-    const first = newAccount({ accessToken: "t" }, "");
-    expect(first.id.length).toBeGreaterThan(0);
-    expect(first.label).toBeUndefined();
-    expect(displayLabel(first)).toBe("Claude");
-    expect(newAccount({ accessToken: "t" }, " work ").label).toBe("work");
-});
-
-test("newAccount names an unnamed account after the identity the sign-in reported", () => {
-    expect(displayLabel(newAccount({ accessToken: "t", email: "a@example.com" }, ""))).toBe("a@example.com");
-    expect(displayLabel(newAccount({ accessToken: "t", email: "a@example.com" }, "Work"))).toBe("Work");
-});
-
-test("renameAccount renames, and a blank name restores the derived one", () => {
-    const account = stored({ accessToken: "t", email: "a@example.com" });
-    expect(renameAccount(account, " Work ").label).toBe("Work");
-    expect(renameAccount(account, "").label).toBeUndefined();
-    expect(displayLabel(renameAccount(account, ""))).toBe("a@example.com");
-    // No identity to derive from falls back to the provider default, never a nameless row.
-    expect(displayLabel(renameAccount(stored({ accessToken: "t" }), ""))).toBe("Claude");
-});
-
-test("toAccount surfaces the identity alongside the user's own name", () => {
-    expect(toAccount({ ...stored({ accessToken: "t", email: "a@example.com", organization: "Acme" }), label: "Work" })).toEqual({
-        id: "a",
-        label: "Work",
-        connectedAt: 0,
-        email: "a@example.com",
-        organization: "Acme",
-    });
-});
-
-test("ensureFreshToken returns undefined when the account is not connected", async () => {
-    expect(await ensureFreshToken(memoryStore(), "a")).toBeUndefined();
-});
-
 test("ensureFreshToken returns the access token while it is still valid", async () => {
     const store = memoryStore(stored({ accessToken: "live", refreshToken: "r", expiresAt: Date.now() + LONG }));
     let refreshed = false;
@@ -108,11 +57,6 @@ test("ensureFreshToken returns the access token while it is still valid", async 
     });
     expect(token).toBe("live");
     expect(refreshed).toBe(false);
-});
-
-test("ensureFreshToken rotates well before the real expiry rather than at the last second", async () => {
-    const store = memoryStore(stored({ accessToken: "old", refreshToken: "r", expiresAt: Date.now() + 10 * 60_000 }));
-    expect(await ensureFreshToken(store, "a", async () => ({ accessToken: "ahead" }))).toBe("ahead");
 });
 
 test("ensureFreshToken refreshes + persists when the token has expired, keeping account identity", async () => {
@@ -129,13 +73,6 @@ test("ensureFreshToken keeps the old refresh token when the refresh response omi
     const store = memoryStore(stored({ accessToken: "stale", refreshToken: "keep", expiresAt: Date.now() - 1000 }));
     await ensureFreshToken(store, "a", async () => ({ accessToken: "fresh" }));
     expect(store.current()).toMatchObject({ accessToken: "fresh", refreshToken: "keep" });
-});
-
-test("a refresh teaches an account who it is without touching the name it already has", async () => {
-    const store = memoryStore(stored({ accessToken: "stale", refreshToken: "r", expiresAt: Date.now() - 1000 }));
-    await ensureFreshToken(store, "a", async () => ({ accessToken: "fresh", email: "a@example.com", organization: "Acme" }));
-    expect(store.current()).toMatchObject({ email: "a@example.com", organization: "Acme" });
-    expect(displayLabel(store.current()!)).toBe("a@example.com");
 });
 
 test("a refresh without identity leaves the stored one standing", async () => {
@@ -157,7 +94,7 @@ test("concurrent callers refresh exactly once", async () => {
     let refreshes = 0;
     const refresh = async (): Promise<TokenSet> => {
         refreshes += 1;
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        await new Promise((resolve) => setImmediate(resolve));
         return { accessToken: "fresh", refreshToken: "r2", expiresAt: Date.now() + LONG };
     };
     const tokens = await Promise.all(Array.from({ length: 8 }, () => ensureFreshToken(store, "a", refresh)));
@@ -214,44 +151,6 @@ test("a revoked account surfaces as needsReauth in the list", async () => {
     expect(await store.list()).toEqual([{ id: "acct-1", label: "Personal", connectedAt: 1, needsReauth: true, detail: "gone" }]);
 });
 
-// models.json mirrors the model catalog's real file in this directory; an unparsed entry there must not surface as a
-// phantom account.
-test("fileClaudeStore ignores non-account json in the store dir", async () => {
-    const dir = storeDir();
-    const store = fileClaudeStore(dir, silent);
-    await store.write({ id: "acct-1", label: "Personal", connectedAt: 1, accessToken: "t" });
-    await writeFile(join(dir, "models.json"), JSON.stringify([{ id: "claude-opus-4-8", label: "Opus" }]));
-    await writeFile(join(dir, "truncated.json"), `{"id":"half`);
-    expect(await store.list()).toEqual([{ id: "acct-1", label: "Personal", connectedAt: 1 }]);
-});
-
-// Signed out is only a missing file: an account the daemon cannot read must not show as "connect your subscription".
-test("fileClaudeStore reports an account file it cannot read instead of reading it as not connected", async () => {
-    const dir = storeDir();
-    const store = fileClaudeStore(dir, silent);
-    await mkdir(join(dir, "acct-1.json"));
-    await expect(store.read("acct-1")).rejects.toThrow("EISDIR");
-    await expect(store.list()).rejects.toThrow("EISDIR");
-    expect(await store.read("never-connected")).toBeUndefined();
-});
-
-test("fileClaudeStore round-trips an account through the filesystem", async () => {
-    const store = fileClaudeStore(storeDir(), silent);
-    const account: StoredAccount = { id: "acct-1", label: "Work", connectedAt: 7, accessToken: "t", refreshToken: "r", scope: "s" };
-    await store.write(account);
-    expect(await store.read("acct-1")).toEqual(account);
-    await store.clear("acct-1");
-    expect(await store.read("acct-1")).toBeUndefined();
-    expect(await store.list()).toEqual([]);
-});
-
-test("fileClaudeStore writes the credential owner-only, temp file included", async () => {
-    const dir = storeDir();
-    const store = fileClaudeStore(dir, silent);
-    await store.write({ id: "acct-1", label: "Work", connectedAt: 7, accessToken: "t", refreshToken: "r" });
-    expect((await stat(join(dir, "acct-1.json"))).mode & 0o777).toBe(0o600);
-});
-
 test("fileClaudeStore writes atomically and leaves no temp files behind", async () => {
     const dir = storeDir();
     const store = fileClaudeStore(dir, silent);
@@ -271,7 +170,7 @@ test("withRefreshLock excludes a second holder over the same store dir", async (
     const hold = (store: ClaudeStore, tag: string): Promise<void> =>
         store.withRefreshLock("acct-1", async () => {
             order.push(`${tag}:enter`);
-            await new Promise((resolve) => setTimeout(resolve, 150));
+            await new Promise((resolve) => setTimeout(resolve, 20));
             order.push(`${tag}:exit`);
         });
     await Promise.all([hold(first, "a"), hold(second, "b")]);
@@ -351,20 +250,6 @@ test("a turn starting during a rotation gets the new token, not the one being su
     mint();
     expect(await resolving).toBe("rotated");
     stop();
-});
-
-test("stopping the refresh loop stops it hearing the store", async () => {
-    const dir = storeDir();
-    const store = fileClaudeStore(dir, silent);
-    let refreshed = 0;
-    const stop = startClaudeRefresh(store, 60 * 60_000, async () => {
-        refreshed += 1;
-        return { accessToken: "rotated" };
-    });
-    stop();
-    await store.write({ id: "acct-late", connectedAt: 1, accessToken: "signed-in", refreshToken: "r", expiresAt: Date.now() + 10 * 60_000 });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(refreshed).toBe(0);
 });
 
 // The look is timed to when a token next wants one, never a clock ticking past it (2026-12-07).

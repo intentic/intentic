@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount } from "vue";
 import { cacheWarm } from "../../../models/fleet/promptCache";
-import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
 import ChildRows from "../../../parts/fleet/ChildRows.vue";
 import { subagentOnScreen } from "../../../models/conversations/panel/subagentView";
 import { createCardViews, type OpenChat } from "./cardView";
@@ -13,26 +11,13 @@ import ChatTabRow from "./ChatTabRow.vue";
 import { laneOfTab } from "./tabs";
 import { injectChatRowActions } from "./useChatRowActions";
 
-// A run of open chats drawn as rail rows, the same rows whichever cut (lanes or roles) holds them: every gesture and
-// menu comes from the host's one set of verbs (useChatRowActions), so no cut can offer less than another.
+// A run of open chats drawn as rail rows: every gesture and menu comes from the host's one set of verbs
+// (useChatRowActions).
 
 const t = useT();
 const vocabulary = useVocabulary();
 
-const props = withDefaults(
-    defineProps<{
-        entries: readonly OpenChat[];
-        needle?: string;
-        matchCase?: boolean;
-        // Why a filtered row matched, for the lanes' filter; absent where nothing filters.
-        snippetOf?: (agent: FleetAgent) => MatchSnippet | undefined;
-        // False where the reader is looking at who a chat speaks as rather than what it set going (the Roles cut):
-        // each card is drawn alone, without the tray of agents it started, which the Agents cut and the board still hang
-        // under it. Defaulted here, not read as `!== false`: Vue hands an absent boolean prop over as `false`.
-        trays?: boolean;
-    }>(),
-    { trays: true },
-);
+const props = defineProps<{ entries: readonly OpenChat[]; needle?: string }>();
 
 const actions = injectChatRowActions();
 const { edit } = actions;
@@ -47,8 +32,7 @@ const rows = computed(() => {
     const alive = new Set<string>();
     const built = props.entries.map((entry) => {
         alive.add(entry.conversation.conversationId);
-        const snippet = entry.agent === undefined ? undefined : props.snippetOf?.(entry.agent);
-        return { ...entry, view: views.of(entry, snippet, now.value) };
+        return { ...entry, view: views.of(entry, now.value) };
     });
     views.prune(alive);
     return built;
@@ -94,7 +78,6 @@ onBeforeUnmount(actions.registerDrawn(() => drawnIds.value));
                 :agent="agent"
                 :view="view"
                 :needle="props.needle"
-                :match-case="props.matchCase"
                 :selected="selected(c.conversationId)"
                 :focused="actions.isFocused(c.conversationId)"
                 :attention="laneOfTab(c, agent) === 'attention'"
@@ -106,7 +89,7 @@ onBeforeUnmount(actions.registerDrawn(() => drawnIds.value));
                 @close="actions.close(c.conversationId)"
                 @middle-close="actions.middleClose(c.conversationId)"
             />
-            <ChildRows v-if="agent !== undefined && props.trays" :agent="agent" :focused="selected(c.conversationId)" rail />
+            <ChildRows v-if="agent !== undefined" :agent="agent" :focused="selected(c.conversationId)" rail />
         </div>
     </div>
 </template>

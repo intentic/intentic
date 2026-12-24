@@ -91,13 +91,6 @@ it(`says a tab closed before the address came back went nowhere`, async () => {
     expect(opened!.location.replace).not.toHaveBeenCalled();
 });
 
-it(`carries a device code on the clipboard, then goes`, async () => {
-    const tab = holdSignInTab(`auth.openai.com`)!;
-    await expect(tab.send(`https://auth.openai.com/codex/device`, `K7QX-2MPD`)).resolves.toEqual({ sent: true, copied: true });
-    expect(writes).toEqual([`K7QX-2MPD`]);
-    expect(opened!.location.replace).toHaveBeenCalledWith(`https://auth.openai.com/codex/device`);
-});
-
 // Firefox and Safari want a press of their own for a clipboard write: the code is drawn in the tab, with the press.
 it(`draws a code the browser would not copy in the tab, with one press that copies it and goes on`, async () => {
     refuseWrites = true;

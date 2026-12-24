@@ -3,7 +3,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { type Pump, pumpTcpWebSocket } from "@intentic/base/ws-tcp-pump";
 import type { DialLoopback } from "@intentic/sandbox-contract/schemas/device-artifacts";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
-import { assertScope } from "../../policy.js";
+import { assertReadable } from "../../policy.js";
 
 // THIS MACHINE'S END OF A `devices reach` TUNNEL (the daemon's is hosts/device-tunnels.ts). The sandbox accepted a
 // connection on its side and asks, over the link, for one to this machine's own loopback port, or (with `host`,
@@ -50,7 +50,7 @@ const dialLocal = async (port: number): Promise<Socket> => {
 };
 
 // What a failed dial to a host on the network means, in the words the sandbox's agent can act on. Pure.
-export const hostDialFailure = (host: string, port: number, code: string | undefined, raw: string): string => {
+const hostDialFailure = (host: string, port: number, code: string | undefined, raw: string): string => {
     switch (code) {
         case "ENOTFOUND":
         case "EAI_AGAIN":
@@ -87,9 +87,7 @@ const dialHost = (host: string, port: number): Promise<Socket> =>
     });
 
 export const dialLoopback = async (input: DialLoopback, scopes: DeviceScopes, base: string | undefined): Promise<{ ok: true }> => {
-    if (scopes.shell !== "on") {
-        assertScope(scopes, "programs");
-    }
+    assertReadable(scopes, "programs");
     if (base === undefined) {
         throw new Error("this link is not connected right now");
     }

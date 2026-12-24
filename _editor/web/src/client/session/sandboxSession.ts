@@ -152,13 +152,27 @@ const readStored = (sandboxId: string): StoredSession | undefined => {
         : undefined;
 };
 
+const storedSession = (sandboxId: string): StoredSession | undefined => sessions.value.get(sandboxId) ?? readStored(sandboxId);
+
+// The live session this browser holds on a sandbox, while it is good past the expiry guard: recovery can carry it to the
+// sandbox's own editor copy without asking the platform or the reader for a new proof.
+const heldSession = (sandboxId: string): StoredSession | undefined => {
+    const stored = storedSession(sandboxId);
+    return stored !== undefined && Date.now() < stored.expiresAt - EXPIRY_MARGIN_MS ? stored : undefined;
+};
+
+type Said = SessionMessage extends infer M ? (M extends SessionMessage ? Omit<M, `account`> : never) : never;
+const tellOtherTabs = (message: Said): void => {
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel has no targetOrigin.
+    channel?.postMessage({ ...message, account: accountOfMessages() });
+};
+
 const write = (sandboxId: string, session: StoredSession, broadcast = true): void => {
     sessions.value = new Map(sessions.value).set(sandboxId, session);
     forgetEmailRefusal(sandboxId);
     storeValue(storageKey(sandboxId), JSON.stringify(session));
     if (broadcast) {
-        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel has no targetOrigin.
-        channel?.postMessage({ kind: `write`, sandboxId, session, account: accountOfMessages() } satisfies SessionMessage);
+        tellOtherTabs({ kind: `write`, sandboxId, session });
     }
 };
 
@@ -236,14 +250,15 @@ const exchange = async (target: SandboxTarget, bearer: string, signal: AbortSign
     }
 };
 
+// Which sandbox the connect token says should answer; undefined for a member, who holds none.
+const expectedId = async ({ connectToken }: SandboxTarget): Promise<string | undefined> =>
+    connectToken === undefined || connectToken === `` ? undefined : await sandboxIdOf(connectToken);
+
 // Checks the daemon's unauthenticated /health before asking for a sign-in, paid only when the alternative is
 // prompting for a possibly offline machine. A member holds no connect token to say WHICH sandbox should answer, so
 // theirs asks only whether one answers at all: it used to answer yes unasked, and a member met Google's prompt for a
 // sandbox whose machine was off.
-const daemonAnswers = async (target: SandboxTarget): Promise<boolean> => {
-    const token = target.connectToken;
-    return healthAnswers(target.base, token === undefined || token === `` ? undefined : await sandboxIdOf(token));
-};
+const daemonAnswers = async (target: SandboxTarget): Promise<boolean> => healthAnswers(target.base, await expectedId(target));
 
 // A hosted sandbox's owner can present a signed platform ticket instead of a Google proof; asked only when no
 // Google proof is in hand, and any refusal falls through to Google. Never stored.
@@ -264,10 +279,7 @@ const ownerTicketFor = async (target: SandboxTarget, signal: AbortSignal): Promi
 type ScopedTarget = SandboxTarget & { readonly sandboxId: string };
 
 // The daemon answering, and the proofs it lists: read once per sign-in moment by the email road, which needs both.
-const daemonDoor = async (target: SandboxTarget): Promise<DaemonDoor> => {
-    const token = target.connectToken;
-    return readDaemonDoor(target.base, token === undefined || token === `` ? undefined : await sandboxIdOf(token));
-};
+const daemonDoor = async (target: SandboxTarget): Promise<DaemonDoor> => readDaemonDoor(target.base, await expectedId(target));
 
 type SignInChoice = { readonly kind: `google`; readonly idToken: string } | { readonly kind: `session`; readonly session: StoredSession };
 
@@ -580,7 +592,7 @@ const establish = async (target: ScopedTarget, background: boolean): Promise<San
 
 // One renewal per sandbox at a time; a caller meanwhile joins it. A failed renewal changes nothing: the session works
 // until expiry, a real rejection re-establishes next call.
-const renew = (target: SandboxTarget & { readonly sandboxId: string }, sessionToken: string): Promise<void> =>
+const renew = (target: ScopedTarget, sessionToken: string): Promise<void> =>
     renewals.run(target.sandboxId, async () => {
         const retired = retirementOf(target.sandboxId);
         const minted = await exchange(target, sessionToken, retired);
@@ -598,10 +610,10 @@ const googleBearer = async (background: boolean): Promise<SandboxBearer | undefi
 
 // A stored session still good past the guard, hydrated into the reactive mirror on first read this window, and
 // slid forward in the background once close enough to expiry.
-const servedSession = (target: SandboxTarget & { readonly sandboxId: string }): SandboxBearer | undefined => {
+const servedSession = (target: ScopedTarget): SandboxBearer | undefined => {
     const sandboxId = target.sandboxId;
-    const stored = sessions.value.get(sandboxId) ?? readStored(sandboxId);
-    if (stored === undefined || Date.now() >= stored.expiresAt - EXPIRY_MARGIN_MS) {
+    const stored = heldSession(sandboxId);
+    if (stored === undefined) {
         return undefined;
     }
     if (!sessions.value.has(sandboxId)) {
@@ -615,7 +627,7 @@ const servedSession = (target: SandboxTarget & { readonly sandboxId: string }): 
 
 // One establishment per sandbox at a time, and one per cooldown for background readers; an in-flight background
 // attempt never silently answers a foreground press.
-const establishShared = (target: SandboxTarget & { readonly sandboxId: string }, background: boolean): Promise<SandboxBearer | undefined> => {
+const establishShared = (target: ScopedTarget, background: boolean): Promise<SandboxBearer | undefined> => {
     if (!background) {
         return pressing.run(target.sandboxId, () => establish(target, false));
     }
@@ -673,8 +685,7 @@ const invalidateSession = (sandboxId = activeSandboxId.value, broadcast = true):
     sessions.value = rest;
     removeStoredValue(storageKey(sandboxId));
     if (broadcast) {
-        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel has no targetOrigin.
-        channel?.postMessage({ kind: `invalidate`, sandboxId, account: accountOfMessages() } satisfies SessionMessage);
+        tellOtherTabs({ kind: `invalidate`, sandboxId });
     }
 };
 
@@ -686,8 +697,7 @@ const rejectSessionToken = (target: SandboxTarget, rejected: SandboxBearer): voi
         return;
     }
     const sandboxId = target.sandboxId;
-    const stored = sandboxId === undefined ? undefined : (sessions.value.get(sandboxId) ?? readStored(sandboxId));
-    if (sandboxId !== undefined && stored?.token === rejected.token) {
+    if (sandboxId !== undefined && storedSession(sandboxId)?.token === rejected.token) {
         invalidateSession(sandboxId);
     }
 };
@@ -698,13 +708,15 @@ const clearSessions = (broadcast = true): void => {
         controller.abort();
     }
     retirements.clear();
+    // The next account in this tab is not refused, nor held back, by what the last one met.
+    failedAt.clear();
+    emailRefusals.value = new Map();
     sessions.value = new Map();
     for (const key of storedKeys(SESSION_KEY_PREFIX)) {
         removeStoredValue(key);
     }
     if (broadcast) {
-        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel has no targetOrigin.
-        channel?.postMessage({ kind: `clear`, account: accountOfMessages() } satisfies SessionMessage);
+        tellOtherTabs({ kind: `clear` });
     }
 };
 
@@ -751,10 +763,10 @@ const retireSandboxAccess = async (sandbox: SandboxSummary): Promise<void> => {
     if (base === null) {
         return;
     }
-    const stored = sessions.value.get(sandbox.id) ?? readStored(sandbox.id);
-    let bearer = stored !== undefined && Date.now() < stored.expiresAt - EXPIRY_MARGIN_MS ? stored.token : await removalProof(sandbox, base);
+    const held = heldSession(sandbox.id);
+    let bearer = held?.token ?? (await removalProof(sandbox, base));
     let response = await removalRequest(sandbox, base, bearer);
-    if (response.status === 401 && stored?.token === bearer) {
+    if (response.status === 401 && held?.token === bearer) {
         invalidateSession(sandbox.id);
         bearer = await removalProof(sandbox, base);
         response = await removalRequest(sandbox, base, bearer);
@@ -776,21 +788,19 @@ const retireAccountAccess = async (sandboxes: readonly SandboxSummary[]): Promis
     }
 };
 
+// The active sandbox's session while its daemon would still take it.
+const presented = computed<StoredSession | undefined>(() => {
+    const stored = activeSandboxId.value === undefined ? undefined : storedSession(activeSandboxId.value);
+    return stored !== undefined && Date.now() < stored.expiresAt ? stored : undefined;
+});
+
 // The identity this browser presents to the active daemon: the session's email when one exists, else the
 // Google credential's. Named by the gates (the mismatch bar, the no-access screen).
-const presentedEmail = computed<string | undefined>(() => {
-    const sandboxId = activeSandboxId.value;
-    const stored = sandboxId === undefined ? undefined : (sessions.value.get(sandboxId) ?? readStored(sandboxId));
-    return stored !== undefined && Date.now() < stored.expiresAt ? stored.email : signedInEmail.value;
-});
+const presentedEmail = computed<string | undefined>(() => presented.value?.email ?? signedInEmail.value);
 
 // When this browser's session on the active daemon expires; there's no device list since the daemon verifies a
 // signed claim rather than looking one up. Undefined for loopback or a pre-exchange daemon.
-const sessionExpiresAt = computed<number | undefined>(() => {
-    const sandboxId = activeSandboxId.value;
-    const stored = sandboxId === undefined ? undefined : (sessions.value.get(sandboxId) ?? readStored(sandboxId));
-    return stored !== undefined && Date.now() < stored.expiresAt ? stored.expiresAt : undefined;
-});
+const sessionExpiresAt = computed<number | undefined>(() => presented.value?.expiresAt);
 
 // Why the active sandbox last refused an email sign-in, while it stands: the no-access gate names it
 // (SandboxUnauthorized.vue), and its retry clears it so the next try asks the platform again at once.
@@ -802,13 +812,6 @@ const retryEmailSignIn = (sandboxId = activeSandboxId.value): void => {
     if (sandboxId !== undefined) {
         forgetEmailRefusal(sandboxId);
     }
-};
-
-// The live session this browser holds on a sandbox, while it is good past the same expiry guard as a presented one:
-// recovery can carry it to the sandbox's own editor copy without asking the platform or the reader for a new proof.
-const heldSession = (sandboxId: string): StoredSession | undefined => {
-    const stored = sessions.value.get(sandboxId) ?? readStored(sandboxId);
-    return stored !== undefined && Date.now() < stored.expiresAt - EXPIRY_MARGIN_MS ? stored : undefined;
 };
 
 // Who this browser's stored session on a sandbox names, while it is good: recovery's way to know the account when the

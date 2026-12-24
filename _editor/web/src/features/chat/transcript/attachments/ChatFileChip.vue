@@ -70,17 +70,13 @@ const truncated = computed(() => look !== undefined && (look.headBytes < look.si
 
 // What the card says when there is no text for it to say anything with.
 const nothingToShow = computed(() => {
-    if (look === undefined) {
-        // Unreachable while `looking` gates on the windows having landed; kept so the card can never draw a blank body.
-        return t(`chat.chatFileChip.reading`);
-    }
-    if (!look.present) {
+    if (look?.present === false) {
         return t(`chat.chatFileChip.gone`);
     }
-    if (look.binary) {
+    if (look?.binary) {
         return t(`chat.chatFileChip.binary`);
     }
-    return look.head === `` ? t(`chat.chatFileChip.empty`) : undefined;
+    return look?.head === `` ? t(`chat.chatFileChip.empty`) : undefined;
 });
 
 const omitted = computed(() => (look === undefined ? 0 : quickLookOmitted(look)));

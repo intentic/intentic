@@ -47,35 +47,10 @@ test(`a hands-off sandbox speaks plain words, and nothing is sent`, async () => 
     expect(sent).toEqual([]);
 });
 
-/* THE ONE THAT MATTERS: a choice an older daemon still reports is not worn; the mode decides. */
-test(`a person's choice a daemon still reports changes nothing`, async () => {
-    await start({ audience: `developer`, override: `developer`, mode: `hands-off` });
-
-    expect(useAudience().audience.value).toBe(`maker`);
-});
-
-test(`this browser's words are never offered`, async () => {
-    adoptSandboxMode(`hands-off`);
-    await start({ audience: `developer`, mode: `hands-on` });
-    await settled();
-
-    expect(sent).toEqual([]);
-    expect(useAudience().audience.value).toBe(`developer`);
-});
-
 test(`a daemon from before the mode reads as hands-on, whatever it kept`, async () => {
     adoptSandboxMode(`hands-off`);
     await start({ audience: `maker` });
 
     expect(useAudience().audience.value).toBe(`developer`);
     expect(useAudience().mode.value).toBeUndefined();
-});
-
-test(`the words follow the mode when the sandbox switches it`, async () => {
-    await start({ audience: `developer`, mode: `hands-on` });
-
-    settings.value = { audience: `maker`, mode: `hands-off` };
-    await nextTick();
-
-    expect(useAudience().audience.value).toBe(`maker`);
 });

@@ -4,7 +4,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import type { ChatIncident } from "../../../../models/conversations/transcript/chatIncidents";
-import { attemptTimes, cardCopy, otherWords, sharedLead, type WakeEntry, type WakeState, wakeEntries } from "./noticeCard";
+import { attemptTimes, cardCopy, leadName, otherWords, sharedLead, type WakeEntry, type WakeState, wakeEntries } from "./noticeCard";
 import NoticeFailureDetails from "./NoticeFailureDetails.vue";
 
 /* WHAT A NOTICE KEEPS BEHIND ITS ONE LINE, opened in place under it (NoticeRow, NoticeStrip): the line whole where the
@@ -36,7 +36,7 @@ const wakes = computed(() => wakeEntries(props.incident?.wakes ?? []));
 const lead = computed(() => sharedLead(wakes.value));
 const heldHeading = computed(() => {
     const count = wakes.value.length;
-    const from = lead.value.replace(/[\s:—–/-]+$/u, ``);
+    const from = leadName(lead.value);
     return from === `` ? t(`chat.noticeCard.held`, { count }) : t(`chat.noticeCard.heldFrom`, { count, from });
 });
 

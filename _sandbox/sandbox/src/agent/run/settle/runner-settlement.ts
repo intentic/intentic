@@ -141,7 +141,7 @@ async function* settledOnParent(
         await mirror.open();
         for await (const relayed of frames) {
             for (const event of spend.pass(relayed)) {
-                // A stopped turn's failure is no failure, as at a local turn's door (frame-decorators.ts abortSuppresses).
+                // A stopped turn's failure is no failure, as at a local turn's door (stream-agent.ts).
                 if (!(event.kind === "error" && aborted())) {
                     noteFrame(event);
                 }

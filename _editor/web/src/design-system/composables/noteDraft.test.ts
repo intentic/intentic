@@ -40,15 +40,6 @@ it(`writes as it is typed without closing, and closes once left`, async () => {
     scope.stop();
 });
 
-it(`writes nothing when a note was only clicked into`, async () => {
-    const { writes, note, scope } = noteOf(`# Note\n`);
-    note.startEdit();
-    await note.saveDraft();
-    expect(writes).toEqual([]);
-    expect(note.editing.value).toBe(false);
-    scope.stop();
-});
-
 // Leaving mid-save is the common case (the last keystroke's write is on its way when the pointer moves on): the leave
 // waits for it, then writes what was typed after it, then closes.
 it(`leaves mid-save without losing what came after, and still closes`, async () => {

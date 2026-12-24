@@ -2,22 +2,17 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, open, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
+import { serialLock } from "@intentic/base/async";
 import { readTextIfExists, writeFileAtomic } from "@intentic/base/fs";
 import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import { execBounded, windowsLauncher } from "@intentic/base/process";
 import { parseJsonOr } from "@intentic/base/json";
+import { isProcessAlive } from "@intentic/local-agent";
 import type { Desktop, WindowInfo } from "@intentic/desktop-automation";
 import { commandLineOf } from "@intentic/sandbox-contract/policy/device-programs";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
-import { assertPath, assertScope, ScopeError } from "../../policy.js";
-import {
-    assertNoDeviceGrant,
-    assertNoSandboxPower,
-    assertNoScreenTrust,
-    destructiveClasses,
-    destructiveRefusal,
-    markedAsAgentCommand,
-} from "../shell.js";
+import { assertPath, assertReadable, assertScope } from "../../policy.js";
+import { assertCommandAllowed, markedAsAgentCommand } from "../shell.js";
 import { waitForEarlyExit, waitForEnd } from "./app-wait.js";
 import { inRuns, listArtifacts, sandboxRunsDir } from "./artifacts.js";
 import { askThenForce, descendantsOf, processRows, snapshotTree, type StopOutcome } from "./process-tree.js";
@@ -89,7 +84,7 @@ const endings = new Map<string, Promise<void>>();
 // allow(silent-catch): a record that failed to write still means the program ended; a waiter re-reads its state.
 const holdEnding = (id: string, exited: Promise<void>): void => void endings.set(id, exited.finally(() => endings.delete(id)).catch(() => undefined));
 // One write at a time per registry, so two exits in one tick do not undo each other.
-let writing: Promise<void> = Promise.resolve();
+const inTurn = serialLock();
 
 // No record yet, or one torn by a crash: nothing is known to be running.
 export const readRuns = async (sandboxUrl: string): Promise<AppRun[]> => {
@@ -97,18 +92,13 @@ export const readRuns = async (sandboxUrl: string): Promise<AppRun[]> => {
     return Array.isArray(parsed) ? (parsed as AppRun[]) : [];
 };
 
-const updateRuns = async (sandboxUrl: string, change: (runs: AppRun[]) => AppRun[]): Promise<void> => {
-    const turn = writing.then(async () => {
+const updateRuns = async (sandboxUrl: string, change: (runs: AppRun[]) => AppRun[]): Promise<void> =>
+    await inTurn(async () => {
         const next = change(await readRuns(sandboxUrl));
         const ended = next.filter((run) => run.endedAt !== undefined);
         const kept = ended.length > KEEP_RUNS ? next.filter((run) => run.endedAt === undefined || ended.indexOf(run) >= ended.length - KEEP_RUNS) : next;
-        await mkdir(dirname(registryPath(sandboxUrl)), { recursive: true });
         await writeFileAtomic(registryPath(sandboxUrl), `${JSON.stringify(kept, null, 2)}\n`);
     });
-    // allow(silent-catch): the chain only orders the writes; this one's failure reaches its caller through `await turn`
-    writing = turn.catch(() => undefined);
-    await turn;
-};
 
 const ended = (sandboxUrl: string, id: string, exitCode: number | null, signal: string | null): Promise<void> =>
     updateRuns(sandboxUrl, (runs) =>
@@ -124,15 +114,11 @@ const ended = (sandboxUrl: string, id: string, exitCode: number | null, signal: 
         ),
     );
 
-// Whether a process with this id is alive. Only a hint for a run this agent did not start itself: an id can be reused.
-const pidAlive = (pid: number): boolean => {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error) {
-        return (error as NodeJS.ErrnoException).code === "EPERM";
-    }
-};
+// Who a stop came from, on the run's record, and that it is over.
+const recordStop = (sandboxUrl: string, id: string, by: string): Promise<void> =>
+    updateRuns(sandboxUrl, (runs) =>
+        runs.map((entry) => (entry.id === id ? { ...entry, endedAt: entry.endedAt ?? new Date().toISOString(), stoppedBy: by } : entry)),
+    );
 
 // How far apart a run's recorded start and its process's own may be and still be one process: the record is written
 // just after the spawn, so seconds at most, where a process handed a recycled id began long after or long before.
@@ -178,7 +164,7 @@ export const runState = async (run: AppRun): Promise<RunState> => {
     if (child !== undefined) {
         return child.exitCode === null && child.signalCode === null ? "running" : "ended";
     }
-    if (!pidAlive(run.pid)) {
+    if (!isProcessAlive(run.pid)) {
         return "ended";
     }
     const began = await processStartedAt(run.pid);
@@ -266,16 +252,7 @@ const idFor = (name: string): string => `${name.replace(/[^A-Za-z0-9._-]/g, "-")
 // same switches run_command does, reading the same command line (the contract's catalogue says which tools carry one):
 // "Run destructive commands" for `rm -rf ~/x`, or a shell handed one, and "Manage sandboxes on this device" for
 // `ic sandbox restart work`.
-const assertAsCommand = (program: string, args: readonly string[], scopes: DeviceScopes): void => {
-    const commandLine = commandLineOf(program, args);
-    const destructive = destructiveClasses(commandLine);
-    if (destructive.length > 0 && scopes.destructive !== "on") {
-        throw new ScopeError(destructiveRefusal(destructive));
-    }
-    assertNoSandboxPower(commandLine, scopes);
-    assertNoScreenTrust(commandLine);
-    assertNoDeviceGrant(commandLine);
-};
+const assertAsCommand = (program: string, args: readonly string[], scopes: DeviceScopes): void => assertCommandAllowed(commandLineOf(program, args), scopes);
 
 // The program as given resolved to a path where it is one, and the switch that covers starting it.
 const judgeProgram = async (program: string, args: readonly string[], scopes: DeviceScopes, sandboxUrl: string): Promise<string> => {
@@ -459,13 +436,6 @@ export const findRun = async (id: string, sandboxUrl: string): Promise<AppRun> =
     return run;
 };
 
-// A run is this sandbox's to look at when it could have started it: either switch covers looking.
-export const assertEither = (scopes: DeviceScopes): void => {
-    if (scopes.programs !== "on" && scopes.shell !== "on") {
-        assertScope(scopes, "programs");
-    }
-};
-
 const runLine = (run: AppRun, state: RunState): string => {
     const said =
         state === "running"
@@ -484,7 +454,7 @@ const judged = async (sandboxUrl: string, run: AppRun): Promise<{ readonly run: 
 };
 
 export const appStatus = async (id: string | undefined, scopes: DeviceScopes, sandboxUrl: string, screen: () => Desktop): Promise<string> => {
-    assertEither(scopes);
+    assertReadable(scopes, "programs");
     await refreshIsolated(sandboxUrl);
     if (id === undefined) {
         const runs = (await readRuns(sandboxUrl)).toReversed();
@@ -529,7 +499,7 @@ export const appStatus = async (id: string | undefined, scopes: DeviceScopes, sa
 };
 
 export const appLogs = async (id: string, lines: number, grep: string | undefined, scopes: DeviceScopes, sandboxUrl: string): Promise<string> => {
-    assertEither(scopes);
+    assertReadable(scopes, "programs");
     await refreshIsolated(sandboxUrl);
     const { run, line } = await judged(sandboxUrl, await findRun(id, sandboxUrl));
     const { text, total } = await runOutput(run, grep === undefined ? lines : MAX_LOG_LINES * 5);
@@ -559,7 +529,7 @@ export const waitGone = async (run: AppRun, ms: number, signal?: AbortSignal): P
 const UNNAMED_STOPPER = "app_stop";
 
 export const appStop = async (id: string, force: boolean, scopes: DeviceScopes, sandboxUrl: string, by: string = UNNAMED_STOPPER): Promise<string> => {
-    assertEither(scopes);
+    assertReadable(scopes, "programs");
     await refreshIsolated(sandboxUrl);
     const { run, state } = await judged(sandboxUrl, await findRun(id, sandboxUrl));
     if (state === "ended") {
@@ -574,9 +544,7 @@ export const appStop = async (id: string, force: boolean, scopes: DeviceScopes, 
     }
     if (run.isolated === true) {
         await stopWindowsSandbox();
-        await updateRuns(sandboxUrl, (runs) =>
-            runs.map((entry) => (entry.id === id ? { ...entry, endedAt: entry.endedAt ?? new Date().toISOString(), stoppedBy: by } : entry)),
-        );
+        await recordStop(sandboxUrl, id, by);
         return `Closed the Windows Sandbox ${run.id} ran in; everything inside it is gone.`;
     }
     // Read before anything is signalled (process-tree.ts): what a graceful close leaves behind is ended after it.
@@ -587,9 +555,7 @@ export const appStop = async (id: string, force: boolean, scopes: DeviceScopes, 
         // one that was still there.
         throw new Error(`${run.id} (pid ${run.pid}) is still running after being forced to stop: something holds it (a debugger, an elevated child).`);
     }
-    await updateRuns(sandboxUrl, (runs) =>
-        runs.map((entry) => (entry.id === id ? { ...entry, endedAt: entry.endedAt ?? new Date().toISOString(), stoppedBy: by } : entry)),
-    );
+    await recordStop(sandboxUrl, id, by);
     const left = await tree.endSurvivors();
     if (left.length > 0) {
         throw new Error(

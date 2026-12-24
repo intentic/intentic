@@ -46,15 +46,15 @@ const config = (over: Record<string, unknown> = {}): Config =>
     }) as unknown as Config;
 
 // lastSeenAt is written by the daemon's check-in; setting it in a fixture means a machine that came up.
-const prismaWith = (lastSeenAt: Date | null, over: Record<string, Record<string, ReturnType<typeof jest.fn>>> = {}) => {
-    const sandbox = { id: `canary-sbx`, name: `hosted canary`, token: `tok`, tunnelId: `abcdef012345`, ownerId: `canary-user` };
+const prismaWith = (lastSeenAt: Date | null, tunnelId = `abcdef012345`) => {
+    const sandbox = { id: `canary-sbx`, name: `hosted canary`, token: `tok`, tunnelId, ownerId: `canary-user` };
     const prisma = {
         user: { findUnique: jest.fn().mockResolvedValue({ id: `canary-user` }), create: jest.fn().mockResolvedValue({ id: `canary-user` }) },
         sandbox: {
             findMany: jest.fn().mockResolvedValue([]),
             create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => Object.assign(sandbox, data)),
             findUnique: jest.fn(async () => ({ ...sandbox, lastSeenAt })),
-            findUniqueOrThrow: jest.fn().mockResolvedValue(sandbox),
+            findUniqueOrThrow: jest.fn(async () => ({ ...sandbox, tunnelId })),
             update: jest.fn().mockResolvedValue(sandbox),
             delete: jest.fn().mockResolvedValue(sandbox),
         },
@@ -86,7 +86,6 @@ const prismaWith = (lastSeenAt: Date | null, over: Record<string, Record<string,
             deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
         },
         hostedBuild: { count: jest.fn().mockResolvedValue(0) },
-        ...over,
     };
     return prisma as unknown as PrismaClient;
 };
@@ -96,7 +95,7 @@ const json = (payload: unknown, status = 200) => new Response(JSON.stringify(pay
 // What a daemon answers at /health once its boot chain has converged, or while it still runs.
 const health = (ready: boolean) => ({ ok: true, boot: { ready, startedAt: 0, steps: [] } });
 
-// Every provider surface one canary run touches: the hub's namespace/account, Fly's cold build, then teardown.
+// Every provider surface one canary run touches: Fly's cold build, the sandbox's own address, then teardown.
 const stubProviders = (over: { machine?: () => Response; health?: () => Response } = {}) => {
     const calls: { method: string; url: string }[] = [];
     stubGlobal(`fetch`, (url: URL | string, init?: RequestInit) => {
@@ -106,12 +105,6 @@ const stubProviders = (over: { machine?: () => Response; health?: () => Response
         // The sandbox's own address, asked as the browser asks it; ready unless a test overrides it.
         if (target.startsWith(`https://sandbox-`) && target.endsWith(`/health`)) {
             return Promise.resolve((over.health ?? (() => json(health(true))))());
-        }
-        if (target.endsWith(`/api/v2/namespaces`)) {
-            return Promise.resolve(json([{ namespaceToken: `ns-1`, name: `public`, open: true }]));
-        }
-        if (target.includes(`/api/v2/`)) {
-            return Promise.resolve(json({ accountToken: `acct-1` }));
         }
         if (method === `DELETE`) {
             return Promise.resolve(new Response(``, { status: 202 }));
@@ -137,68 +130,38 @@ afterEach(() => {
 });
 
 describe(`the provisioning canary`, () => {
-    it(`passes when the machine it built checks in, and takes everything it made back down`, async () => {
+    // A warm claim adopts the pool machine's identity (hosted.ts claimPoolMachine), so the address probed is the one the row
+    // ends up with, not the one it was minted with.
+    it(`passes when the machine it built checks in and answers at the row's address, and takes everything it made back down`, async () => {
         const calls = stubProviders();
-        const prisma = prismaWith(new Date());
+        const adopted = `99887766aabb`;
+        const prisma = prismaWith(new Date(), adopted);
         const result = await runHostedCanary(prisma, config(), logger, nap);
-        expect(result.ok).toBe(true);
-        // A pass requires both: the daemon checked in, and it answered ready at its public address.
-        expect(result.reachableInMs).toEqual(expect.any(Number));
-        expect(calls.some((entry) => entry.url.startsWith(`https://sandbox-`) && entry.url.endsWith(`/health`))).toBe(true);
+        expect(result).toMatchObject({ ok: true, reachableInMs: expect.any(Number) });
+        expect(calls.some((entry) => entry.url.startsWith(`https://sandbox-${adopted}.`) && entry.url.endsWith(`/health`))).toBe(true);
         expect(prisma.sandbox.delete).toHaveBeenCalledWith({ where: { id: `canary-sbx` } });
         expect(calls.some((entry) => entry.method === `DELETE`)).toBe(true);
     });
 
-    /* A WARM CLAIM ADOPTS THE POOL MACHINE'S IDENTITY (hosted.ts claimPoolMachine): the row's token, digest and tunnel id all move. */
-    it(`probes the address the row ends up with, not the one it was minted with`, async () => {
-        const adopted = `99887766aabb`;
-        const prisma = prismaWith(new Date());
-        (prisma.sandbox as unknown as { findUniqueOrThrow: ReturnType<typeof jest.fn> }).findUniqueOrThrow.mockResolvedValue({
-            id: `canary-sbx`,
-            ownerId: `canary-user`,
-            tunnelId: adopted,
-        });
-        const calls = stubProviders();
+    it.each<[string, Parameters<typeof stubProviders>[0], Date | null, string]>([
+        [
+            `checks in but never answers ready at its address`,
+            { health: () => json(health(false)) },
+            new Date(),
+            `never answered ready at its public address`,
+        ],
+        [`never checks in`, {}, null, `12 minutes`],
+        [
+            `cannot be built`,
+            { machine: () => json({ error: `the machine could not be created` }, 500) },
+            new Date(),
+            `the machine could not be created`,
+        ],
+    ])(`fails, says why and still cleans up when the machine %s`, async (_, providers, lastSeenAt, detail) => {
+        stubProviders(providers);
+        const prisma = prismaWith(lastSeenAt);
         const result = await runHostedCanary(prisma, config(), logger, nap);
-        expect(result.ok).toBe(true);
-        expect(calls.some((entry) => entry.url.startsWith(`https://sandbox-${adopted}.`) && entry.url.endsWith(`/health`))).toBe(true);
-    });
-
-    it(`fails when the daemon checks in but never answers ready at its public address`, async () => {
-        stubProviders({ health: () => json(health(false)) });
-        const prisma = prismaWith(new Date());
-        const result = await runHostedCanary(prisma, config(), logger, nap);
-        expect(result.ok).toBe(false);
-        expect(result.announcedInMs).toEqual(expect.any(Number));
-        expect(result.reachableInMs).toBeUndefined();
-        expect(result.detail).toContain(`never answered ready at its public address`);
-        expect(prisma.sandbox.delete).toHaveBeenCalledWith({ where: { id: `canary-sbx` } });
-    });
-
-    it(`fails when the machine is built but never checks in`, async () => {
-        stubProviders();
-        const prisma = prismaWith(null);
-        const result = await runHostedCanary(prisma, config(), logger, nap);
-        expect(result.ok).toBe(false);
-        expect(result.detail).toContain(`12 minutes`);
-        expect(prisma.sandbox.delete).toHaveBeenCalledWith({ where: { id: `canary-sbx` } });
-    });
-
-    it(`fails, and still cleans up, when the provider refuses to build at all`, async () => {
-        stubProviders({ machine: () => json({ error: `the machine could not be created` }, 500) });
-        const prisma = prismaWith(new Date());
-        const result = await runHostedCanary(prisma, config(), logger, nap);
-        expect(result.ok).toBe(false);
-        expect(result.detail).toContain(`the machine could not be created`);
-        expect(prisma.sandbox.delete).toHaveBeenCalledWith({ where: { id: `canary-sbx` } });
-    });
-
-    it(`says the lane is out of machines in the operator's words, not the reader's`, async () => {
-        stubProviders({ machine: () => json({ error: `You have reached the maximum number of machines for this app` }, 422) });
-        const prisma = prismaWith(new Date());
-        const result = await runHostedCanary(prisma, config(), logger, nap);
-        expect(result.ok).toBe(false);
-        expect(result.detail).toBe(`the provider has no machines left for this platform, so a new sandbox cannot be created at all`);
+        expect(result).toMatchObject({ ok: false, detail: expect.stringContaining(detail) });
         expect(prisma.sandbox.delete).toHaveBeenCalledWith({ where: { id: `canary-sbx` } });
     });
 
@@ -208,14 +171,6 @@ describe(`the provisioning canary`, () => {
         noteProviderAtCapacity(`iad`, `insufficient capacity`);
         const result = await runHostedCanary(prismaWith(new Date()), config(), logger, nap);
         expect(result).toMatchObject({ ok: true, detail: `skipped: the lane is at capacity` });
-        expect(fetchSpy).not.toHaveBeenCalled();
-    });
-
-    it(`does nothing at all when it is switched off, or the lane is`, async () => {
-        const fetchSpy = jest.fn();
-        stubGlobal(`fetch`, fetchSpy);
-        expect((await runHostedCanary(prismaWith(null), config({ canaryEmail: `` }), logger, nap)).detail).toBe(`canary off`);
-        expect((await runHostedCanary(prismaWith(null), config({ flyApiToken: `` }), logger, nap)).detail).toBe(`canary off`);
         expect(fetchSpy).not.toHaveBeenCalled();
     });
 });

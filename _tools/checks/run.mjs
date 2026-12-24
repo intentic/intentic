@@ -41,23 +41,21 @@ const args = process.argv.slice(2);
 const USAGE = `node _tools/checks/run.mjs [options]     every check over the whole tree, new files included
   --list                 the checks: id, what each needs, its gate, whether it judges one file at a time
   --only a,b             only these checks
-  --skip a,b             every check but these
   --paths a,b            only the per-file checks, about these files
   --base <commit>        charge a per-file check only with what the tree added to that commit
   --within <seconds>     stop the whole-tree checks still running after this long; the rest keep their verdicts
   --standing             list the findings main already holds, which a run otherwise leaves out
-  --gate=code|tidy       only the checks of that gate
   --tidy=warn            a tidy finding is printed without failing the run
   --report               as CI runs it: only a check CI blocks on fails the run
   --json                 the verdicts as JSON`;
-const VALUED = new Set(["--only", "--skip", "--base", "--paths", "--within"]);
-const FLAGS = new Set(["--list", "--standing", "--report", "--json"]);
+const VALUED = new Set(["--only", "--base", "--paths", "--within"]);
+const FLAGS = new Set(["--list", "--standing", "--report", "--json", "--tidy=warn"]);
 if (args.includes("--help") || args.includes("-h")) {
     console.log(USAGE);
     process.exit(0);
 }
 // Refused rather than passed over: a misread option ran the whole set, minutes of it, on a question nobody asked.
-const unread = args.filter((arg, at) => !VALUED.has(arg) && !VALUED.has(args[at - 1]) && !FLAGS.has(arg) && !/^--(?:gate|tidy)=/u.test(arg));
+const unread = args.filter((arg, at) => !VALUED.has(arg) && !VALUED.has(args[at - 1]) && !FLAGS.has(arg));
 if (unread.length > 0) {
     console.error(`checks: no such option ${unread.join(" ")}\n\n${USAGE}`);
     process.exit(2);
@@ -66,8 +64,6 @@ const option = (name) => {
     const at = args.indexOf(name);
     return at === -1 ? undefined : (args[at + 1] ?? "").split(",").filter(Boolean);
 };
-// `--name=value` flags, for the two that take one word.
-const setting = (name) => args.find((arg) => arg.startsWith(`${name}=`))?.slice(name.length + 1);
 
 if (args.includes("--list")) {
     for (const check of CHECKS) {
@@ -77,9 +73,7 @@ if (args.includes("--list")) {
 }
 
 const only = option("--only");
-const skip = new Set(option("--skip") ?? []);
-const gate = setting("--gate");
-const tidyWarns = setting("--tidy") === "warn";
+const tidyWarns = args.includes("--tidy=warn");
 const reportOnly = args.includes("--report");
 const json = args.includes("--json");
 const every = args.includes("--standing");
@@ -94,20 +88,14 @@ const until = within === undefined ? Number.POSITIVE_INFINITY : performance.time
 // Repo-relative paths to judge. Present and empty is a real answer (nothing this run can judge), not a request for the
 // whole tree, so this keeps `[]` rather than collapsing it to `undefined`.
 const paths = args.includes("--paths") ? option("--paths").map((path) => (path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path)) : undefined;
-const unknown = [...(only ?? []), ...skip].filter((id) => !CHECKS.some((check) => check.id === id));
+const unknown = (only ?? []).filter((id) => !CHECKS.some((check) => check.id === id));
 if (unknown.length > 0) {
     console.error(`checks: no such check ${unknown.join(", ")} (see --list)`);
-    process.exit(2);
-}
-if (gate !== undefined && gate !== "code" && gate !== "tidy") {
-    console.error(`checks: --gate takes code or tidy, not ${gate}`);
     process.exit(2);
 }
 const selected = CHECKS.filter(
     (check) =>
         (only === undefined || only.includes(check.id)) &&
-        !skip.has(check.id) &&
-        (gate === undefined || check.gate === gate) &&
         (paths === undefined || check.scoped === true),
 );
 // `measured: false` is exit 2 (lib/report.mjs's cannotMeasure) or a process that never started: the check did not

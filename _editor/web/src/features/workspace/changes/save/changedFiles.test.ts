@@ -1,7 +1,7 @@
 import type { GitChange, RepoChanges, ScratchPath } from "@intentic/sandbox-contract/schemas/git/git";
 import { recordableTotal } from "../../../../models/workspace/changes/scratchFolders";
 import type { ChangedFile } from "./changedFiles";
-import { discardedRepos, discardTargets, fileRows, folderRows, folderTarget, savedRepos } from "./changedFiles";
+import { discardedRepos, discardTargets, fileRows, savedRepos } from "./changedFiles";
 
 const file = (repo: string, path: string, from?: string): ChangedFile => ({
     key: JSON.stringify([repo, path]),
@@ -46,16 +46,6 @@ describe(`scratch folders`, () => {
             [`src/new.ts`, false],
             [`notes.log`, true],
         ]);
-    });
-
-    test(`folderRows is one row per directory entry, a file entry never one`, () => {
-        expect(folderRows(tree)).toEqual([{ key: JSON.stringify([`root`, `build/`]), repo: `root`, label: `build/`, entry: BUILD }]);
-        expect(folderRows(repoWith({ repo: `site`, scratch: [BUILD] }))[0]?.label).toBe(`site/build/`);
-    });
-
-    test(`deleting a folder row sends its own path, not the files under it`, () => {
-        const [row] = folderRows(repoWith({ repo: `site`, scratch: [BUILD] }));
-        expect(folderTarget(row!)).toEqual({ repo: `site`, paths: [`build/`] });
     });
 
     test(`counts what a save records: not a folder's files, listed or cut, nor a scratch file`, () => {

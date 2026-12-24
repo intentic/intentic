@@ -65,7 +65,7 @@ export const placesFit = (places: readonly PlaceCall[], roomAll: number, room: n
 };
 
 /** How many tiles of `step` pixels fit in `width` after `fixed` pixels of what always stands there. Pure. */
-export const tilesIn = (width: number, fixed: number, step: number): number => (step <= 0 ? 0 : Math.max(0, Math.floor((width - fixed) / step)));
+const tilesIn = (width: number, fixed: number, step: number): number => (step <= 0 ? 0 : Math.max(0, Math.floor((width - fixed) / step)));
 
 // The strip's gap between two tiles, and This computer's own margin after it (`gap-0.5`, `me-1`), in pixels.
 const TILE_GAP_PX = 2;

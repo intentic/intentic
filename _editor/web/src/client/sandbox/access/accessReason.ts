@@ -55,7 +55,7 @@ export const reasonOfAnswer = (status: number, said: RefusalWords): AccessReason
 };
 
 /** Whether the editor refused this call itself, before sending it, because the person's access already said no. */
-export const foreseenRefusal = (error: Error | null | undefined): boolean => error instanceof SandboxHttpError && error.said.predicted === true;
+const foreseenRefusal = (error: Error | null | undefined): boolean => error instanceof SandboxHttpError && error.said.predicted === true;
 
 // The query cache's reading of a failed read (lib/queryPersistence.ts), which sits below this client and cannot import it.
 readRefusalsWith((error) => {

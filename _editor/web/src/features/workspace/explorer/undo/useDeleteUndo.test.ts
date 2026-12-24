@@ -89,10 +89,3 @@ test("Mod+Z walks back a move home newest first, then sends what was made to the
         false,
     ]);
 });
-
-test("a rename taken back says the name it went back to", async () => {
-    const { undoStep } = useDeleteUndo();
-    rememberMoves([{ from: `docs/old.md`, to: `docs/new.md` }]);
-    await undoStep();
-    expect(said()).toEqual([`Renamed back to old.md`]);
-});

@@ -38,7 +38,7 @@ const settle = async (until: () => boolean): Promise<void> => {
     }
 };
 
-const pagesOf = (): number => listBrowserSessions().find((session) => session.name === SESSION)?.pages.length ?? 0;
+const sessionNow = () => listBrowserSessions().find((session) => session.name === SESSION);
 
 test(
     "the agent's browser is listed, watchable, and closable while the MCP drives it",
@@ -112,7 +112,9 @@ test(
             const context = await browserSessionContext(SESSION);
             expect(context).toEqual(expect.any(Object));
 
-            const listed = listBrowserSessions().find((session) => session.name === SESSION);
+            // Chromium reports a page's title a moment after the page itself; until then the label is its host.
+            await settle(() => sessionNow()?.label === "Probe Page");
+            const listed = sessionNow();
             expect(listed?.running).toBe(true);
             expect(listed?.label).toBe("Probe Page");
             expect(listed?.server).toBe("web");
@@ -126,8 +128,8 @@ test(
             // New tab becomes active; ids stay distinct across a relist even for the same url.
             const opened = await call("tools/call", { name: "browser_tabs", arguments: { action: "new" } });
             expect(opened.result?.isError ?? false).toBe(false);
-            await settle(() => pagesOf() >= 2);
-            const twoTabs = listBrowserSessions().find((session) => session.name === SESSION);
+            await settle(() => (sessionNow()?.pages.length ?? 0) >= 2);
+            const twoTabs = sessionNow();
             expect(twoTabs?.pages.length).toBeGreaterThanOrEqual(2);
             expect(new Set(twoTabs?.pages.map((page) => page.id)).size).toBe(twoTabs!.pages.length);
             expect(twoTabs?.pages.filter((page) => page.active)).toHaveLength(1);
@@ -141,9 +143,11 @@ test(
             const back = await call("tools/call", { name: "browser_navigate", arguments: { url } });
             expect(back.result?.isError ?? false).toBe(false);
 
+            await settle(() => sessionNow()?.label === "Probe Page");
+
             // Closing ends the session but keeps its row, including where the agent went, listable afterward.
             await closeBrowserSession(SESSION);
-            const dead = listBrowserSessions().find((session) => session.name === SESSION);
+            const dead = sessionNow();
             expect(dead?.running).toBe(false);
             expect(dead?.pages.length).toBeGreaterThanOrEqual(2);
             expect(dead?.finishedAt).toBeGreaterThan(0);

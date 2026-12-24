@@ -90,7 +90,18 @@ it(`says the page is missing from a record that never drew it, and the conversat
     await waitFor(() => expect(gone.reading.value).toBe(`gone`));
 });
 
-it(`says a read failed, and reads again when asked`, async () => {
+it(`stops after a bounded number of pages rather than reading a whole long record`, async () => {
+    let asks = 0;
+    const older = async (_id: string, before: number): Promise<AgentTranscript> => {
+        asks += 1;
+        return { messages: [said(`more`)], from: before - 1, more: true };
+    };
+    const shown = screen({ opening: async () => ({ messages: [], from: 1000, more: true }), older }, `a1b2c3d4e5`);
+    await waitFor(() => expect(shown.reading.value).toBe(`missing`));
+    expect(asks).toBeLessThan(100);
+});
+
+it(`says a read failed until one succeeds, and never takes a drawn page away over a later failure`, async () => {
     let fails = true;
     const reader: PageRecordReader = {
         opening: async () => {
@@ -106,6 +117,10 @@ it(`says a read failed, and reads again when asked`, async () => {
 
     fails = false;
     await shown.read();
-    expect(shown.reading.value).toBe(`found`);
+    expect(shown.page.value?.id).toBe(`a1b2c3d4e5`);
+
+    // Coming back into view before the network is up keeps the page, and what the reader did on it.
+    fails = true;
+    await shown.read();
     expect(shown.page.value?.id).toBe(`a1b2c3d4e5`);
 });

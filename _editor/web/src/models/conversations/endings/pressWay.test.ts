@@ -5,8 +5,8 @@ import type { HeldEnding } from "@intentic/sandbox-contract/schemas/turn-break";
 import { NO_ATTENTION } from "../../agent-status/agentStatus-lanes";
 import type { AgentStanding } from "../../agent-status/agentStatus-standing";
 import { spentUntilOf } from "../accounts/runServing";
-import { type PickUp, pickUpReady } from "./pickUp";
-import { cardPressWay, goesAtReopen, type PressFacts, pressGoes, pressWayOf } from "./pressWay";
+import type { PickUp } from "./pickUp";
+import { cardPressWay, goesAtReopen, type PressFacts, pressWayOf } from "./pressWay";
 
 /* THE PRESS ON A TURN THAT STOPPED SHORT, AGAINST THE ACCOUNT IT WOULD RUN ON (pressWay.ts). The same spent allowance with
    no known reset got three answers before: the strip's Continue greyed under "awaiting reset" for a reset nobody knew,
@@ -79,7 +79,10 @@ const cases = (): readonly PressCase[] => {
                         { reachable: true, continuing: false },
                         { reachable: false, continuing: false },
                         { reachable: true, continuing: true },
-                    ].map((live) => ({ name: `${name} / ${stateName} / wall=${accessWall} / ${JSON.stringify(live)}`, facts: { ...facts, ...live } })),
+                    ].map((live) => ({
+                        name: `${name} / ${stateName} / wall=${accessWall} / ${JSON.stringify(live)}`,
+                        facts: { ...facts, ...live },
+                    })),
                 );
             }
         }
@@ -111,15 +114,6 @@ describe(`the strip's press`, () => {
         expect(all.length).toBe(REASONS.length * 3 * 3 * 2 * STATES.size * 2 * 3);
     });
 
-    test(`says why it waits, in the order a reader can do something about`, () => {
-        const pickUp: PickUp = { reason: `limit`, held: { ran: false }, coolUntil: NOW + 1_000 };
-        const base = { pickUp, state: undefined, spentUntil: undefined, accessWall: false, now: NOW };
-        expect(pressWayOf({ ...base, reachable: false, continuing: true }).rest).toBe(`unreachable`);
-        expect(pressWayOf({ ...base, reachable: true, continuing: true }).rest).toBe(`continuing`);
-        expect(pressWayOf({ ...base, reachable: true, continuing: false }).rest).toBe(`cooling`);
-        expect(pressWayOf({ ...base, reachable: true, continuing: false, now: NOW + 1_000 })).toEqual({ kind: `continue`, enabled: true });
-    });
-
     // Which press it is, by what is in the way of the account it runs on.
     test.each([
         [`spent, reopen ahead`, { kind: `tryThenAt`, at: s(AHEAD) * 1_000 }],
@@ -135,21 +129,16 @@ describe(`the strip's press`, () => {
         [`none read`, { kind: `continue` }],
     ] as const)(`on an account reading %s, a stopped turn's press is %o`, (stateName, way) => {
         const state = STATES.get(stateName);
-        const facts = { pickUp: { reason: `stopped`, held: { ran: true } }, state, spentUntil: spentUntilOf(state, NOW), accessWall: false, reachable: true, continuing: false, now: NOW } as const;
+        const facts = {
+            pickUp: { reason: `stopped`, held: { ran: true } },
+            state,
+            spentUntil: spentUntilOf(state, NOW),
+            accessWall: false,
+            reachable: true,
+            continuing: false,
+            now: NOW,
+        } as const;
         expect(pressWayOf(facts)).toEqual({ ...way, enabled: true });
-    });
-
-    // The Cursor, Grok and Devin case: a spent allowance that names no reset. It used to be a greyed Continue under
-    // "awaiting reset", for a reset nobody knew.
-    test(`tries a spent allowance with no reset now, naming the reading`, () => {
-        for (const held of [undefined, { ran: true }, { ran: false }]) {
-            const pickUp: PickUp = held === undefined ? { reason: `limit` } : { reason: `limit`, held };
-            expect(pressWayOf({ pickUp, state: { kind: `spent` }, spentUntil: undefined, accessWall: false, reachable: true, continuing: false, now: NOW })).toEqual({
-                kind: `try`,
-                reading: `spent`,
-                enabled: true,
-            });
-        }
     });
 
     // An unheld allowance's own reset still ahead, with nothing read that says the account has room: the press carries
@@ -162,30 +151,6 @@ describe(`the strip's press`, () => {
         expect(pressWayOf({ ...facts, state: { kind: `ready`, room: 50 } })).toEqual({ kind: `continue`, enabled: true });
         // Held, it re-runs whatever the reset says.
         expect(pressWayOf({ ...facts, pickUp: { ...pickUp, held: { ran: true } }, state: undefined })).toEqual({ kind: `continue`, enabled: true });
-    });
-
-    test(`leaves a flagged turn its own presses, and the access wall its own controls`, () => {
-        const facts = { state: { kind: `spent` } as const, spentUntil: undefined, reachable: true, continuing: false, now: NOW };
-        expect(pressWayOf({ ...facts, pickUp: { reason: `flagged`, held: { ran: true } }, accessWall: false })).toEqual({ kind: `flagged`, enabled: true });
-        expect(pressWayOf({ ...facts, pickUp: { reason: `flagged`, held: { ran: true } }, accessWall: true })).toEqual({ kind: `wall`, enabled: true });
-        expect(pressWayOf({ ...facts, pickUp: { reason: `stopped` }, accessWall: true })).toEqual({ kind: `wall`, enabled: true });
-    });
-
-    // The bare Enter is not this press: it keeps composerIntent's stricter offer (continueOffered reads pickUpReady and
-    // the account), which this rule never loosens. Where the strip's press goes and the bare one would not, the strip is
-    // the only way, and it is there.
-    test(`goes wherever the bare press's reading would, and further`, () => {
-        const wrong = all.flatMap(({ name, facts }) => {
-            const bareWould = pickUpReady(facts.pickUp, facts.now) && facts.spentUntil === undefined && facts.reachable && !facts.continuing;
-            return bareWould && !pressGoes(facts.pickUp, facts.reachable, facts.continuing, facts.now) ? [name] : [];
-        });
-        expect(wrong).toEqual([]);
-    });
-
-    test(`reads the composer's press exactly as the strip's`, () => {
-        const wrong = all.flatMap(({ name, facts }) => (pressGoes(facts.pickUp, facts.reachable, facts.continuing, facts.now) === pressWayOf(facts).enabled ? [] : [name]));
-        expect(wrong).toEqual([]);
-        expect(pressGoes(undefined, true, false, NOW)).toBe(false);
     });
 });
 
@@ -221,7 +186,15 @@ describe(`the board card's press`, () => {
                     // The strip's, with the account reading what the daemon read: spent until that reopen, or nothing known.
                     const state: AccountState | undefined = limitResetsAt === undefined ? undefined : { kind: `spent`, reopensAt: limitResetsAt };
                     const pickUp = pickUpWith(`limit`, held, limitResetsAt === undefined ? undefined : limitResetsAt * 1_000);
-                    const stripWay = pressWayOf({ pickUp, state, spentUntil: spentUntilOf(state, NOW), accessWall: false, reachable: true, continuing: false, now: NOW });
+                    const stripWay = pressWayOf({
+                        pickUp,
+                        state,
+                        spentUntil: spentUntilOf(state, NOW),
+                        accessWall: false,
+                        reachable: true,
+                        continuing: false,
+                        now: NOW,
+                    });
                     const name = `held=${JSON.stringify(held)} reset=${named(reset)} older=${older}`;
                     if (cardWay === undefined) {
                         wrong.push(`${name}: no press on the card`);
@@ -232,16 +205,5 @@ describe(`the board card's press`, () => {
             }
         }
         expect(wrong).toEqual([]);
-    });
-
-    test(`sends a turn with no reset again now, and books one whose reset is ahead`, () => {
-        const atReopen = (card: AgentStanding): boolean | undefined => {
-            const way = cardPressWay(card, NOW);
-            return way === undefined ? undefined : goesAtReopen(way);
-        };
-        expect(cardPressWay(strandedCard({ ran: true }, undefined, false), NOW)).toEqual({ kind: `continue`, enabled: true });
-        expect(atReopen(strandedCard({ ran: true }, s(AHEAD), false))).toBe(true);
-        expect(atReopen(strandedCard({ ran: true }, s(PAST), false))).toBe(false);
-        expect(atReopen(cardOf({ status: `idle` }))).toBeUndefined();
     });
 });

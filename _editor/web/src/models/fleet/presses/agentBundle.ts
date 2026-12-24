@@ -14,7 +14,7 @@ const BUNDLE = `GET /fleet/{handle}/bundle` as const;
 const DOWNLOAD_HOLD_MS = 10_000;
 
 /** The file it is saved as: the conversation's id, so bundles from one sandbox never share a name. */
-export const bundleFileName = (id: string): string => `${id}-bundle.json`;
+const bundleFileName = (id: string): string => `${id}-bundle.json`;
 
 /**
  * Reads the bundle from the sandbox the conversation runs in (`at`, as the board's other presses name another of the

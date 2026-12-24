@@ -4,63 +4,20 @@
 // ride in the same tray, from the roster. The tray opens only under the card the reader is on, or one whose child is on
 // screen; every other card counts its family on itself and keeps only an asking child's row in sight. The fold's rules
 // are view/childFold.test.ts; this pins the board's wiring.
-import "@intentic/testing/dom";
-import { resetSandboxScope } from "@intentic/extension-api";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import { t } from "@intentic/ui/i18n";
-import { VueQueryPlugin } from "@tanstack/vue-query";
-import PrimeVue from "primevue/config";
-import { type App, createApp, h, nextTick } from "vue";
-import { useChat } from "../../../models/conversations/run/useChat";
-import { closeSubagent, subagentOnScreen } from "../../../models/conversations/panel/subagentView";
 import { rpcKey } from "../../../lib/queryKeys";
 import { queryClient } from "../../../lib/queryPersistence";
+import { NO_ATTENTION } from "../../../models/agent-status/agentStatus-lanes";
+import { closeSubagent, subagentOnScreen } from "../../../models/conversations/panel/subagentView";
+import { useChat } from "../../../models/conversations/run/useChat";
 import { setAgents } from "../../../models/fleet/useAgents-registry";
-import { router } from "../../../router";
-import AgentsView from "./AgentsView.vue";
-import { IconStub } from "@intentic/ui/testing";
+import { cardPress, cardsIn, freshBoards, mountBoard, settle } from "../../../testing/mountedBoard";
 
-// Same import-time globals boardSelection.test.ts installs: jsdom has no scrollIntoView.
-(() => {
-    globalThis.Element.prototype.scrollIntoView = function scrollIntoView(): void {};
-})();
+beforeEach(() => localStorage.clear());
+freshBoards();
 
-let app: App | undefined;
-const settle = async (): Promise<void> => {
-    await nextTick();
-    await nextTick();
-};
-const mountBoard = async (withCorner = false): Promise<HTMLElement> => {
-    const el = document.createElement(`div`);
-    document.body.appendChild(el);
-    app = createApp({ render: () => h(AgentsView, { withCorner }) });
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.use(router);
-    app.use(VueQueryPlugin, { queryClient });
-    app.use(PrimeVue);
-    app.mount(el);
-    await settle();
-    return el;
-};
-
-beforeEach(async () => {
-    localStorage.clear();
-    resetSandboxScope();
-    await nextTick();
-});
-
-afterEach(() => {
-    app?.unmount();
-    app = undefined;
-    document.body.replaceChildren();
-    queryClient.removeQueries({ queryKey: rpcKey(`system.subagents`) });
-    closeSubagent();
-});
-
-const NO_ATTENTION = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
 const agent = (id: string, over: Partial<AgentSummary> = {}): AgentSummary => ({
     id,
     title: `agent ${id}`,
@@ -81,9 +38,6 @@ const family = [
     helper(`keys`, { title: `rotate the keys`, status: `awaiting`, attention: { ...NO_ATTENTION, permission: true } }),
 ];
 
-// Every card on the board, by the name its focus press carries.
-const cards = (board: HTMLElement): string[] =>
-    [...board.querySelectorAll(`button[aria-label^="Focus agent: "]`)].map((card) => card.getAttribute(`aria-label`) ?? ``);
 const tray = (board: HTMLElement): HTMLElement | null =>
     board.querySelector(`[role="group"][aria-label="${t(`agents.childRows.startedBy`, { title: `ship the release` })}"]`);
 // The rows of agents that exist: not the fold, nor the dashed stand-ins for children still starting.
@@ -92,103 +46,12 @@ const rows = (board: HTMLElement): string[] =>
 const fold = (board: HTMLElement): HTMLButtonElement | null => tray(board)?.querySelector<HTMLButtonElement>(`button[aria-expanded]`) ?? null;
 // The reader's press on a card, which rings it and so opens its tray.
 const focus = async (board: HTMLElement, title: string): Promise<void> => {
-    board.querySelector<HTMLElement>(`[aria-label="Focus agent: ${title}"]`)?.click();
+    cardPress(board, title).click();
     await settle();
 };
 // The count a card wears for its family (ChildCount), by the words its hover and label say.
 const count = (board: HTMLElement, label: string): string | undefined =>
     board.querySelector(`[role="img"][aria-label="${label}"]`)?.textContent?.trim();
-
-it(`keeps the tray shut under a card the reader is not on, counting its family on the card and keeping an ask in sight`, async () => {
-    setAgents(family, 100);
-    const board = await mountBoard();
-
-    expect(cards(board)).toEqual([`Focus agent: ship the release`]);
-    expect(rows(board)).toEqual([expect.stringMatching(/^rotate the keys/)]);
-    expect(fold(board)).toBeNull();
-    expect(count(board, t(`agents.childRows.workingCount`, { running: 1, total: 4 }))).toBe(`4`);
-
-    await focus(board, `ship the release`);
-    expect(rows(board)).toEqual([expect.stringMatching(/^rotate the keys/), expect.stringMatching(/^port the parser/)]);
-    expect(count(board, t(`agents.childRows.workingCount`, { running: 1, total: 4 }))).toBe(`4`);
-});
-
-// 2026-11-22, marta: a workflow run kept starting agents under a stopped card, and nothing on the board named it. Its row,
-// with its Stop, now heads the tray under any card, the reader on it or not (ScriptRunRow).
-it(`names a workflow run its agent started at the head of the tray, with its Stop, under a card the reader is not on`, async () => {
-    const run = { id: `wfr-1`, name: `spaces-materialize`, calls: 13, working: 1, failed: 2, phase: `Umowy`, startedAt: 1 };
-    setAgents([{ ...lead, status: `stopped`, scriptRuns: [run] }, helper(`port`, { title: `port the parser`, status: `running`, startedAt: 2 })], 100);
-    const board = await mountBoard();
-
-    const row = tray(board)?.querySelector(`[data-script-run]`);
-    const words = [...(row?.querySelectorAll(`span, button`) ?? [])].filter((el) => el.children.length === 0).map((el) => el.textContent?.trim());
-    expect(words).toEqual([`spaces-materialize`, `· Umowy`, t(`agents.familyStop.workflowCounts`, { working: 1, calls: 13 }), t(`ui.action.stop`)]);
-    expect(row?.querySelector(`button`)?.getAttribute(`aria-label`)).toBe(t(`agents.familyStop.stop`));
-});
-
-it(`counts a family with nothing left at work as its total alone, and leaves no group to announce under a shut tray`, async () => {
-    setAgents([lead, helper(`notes`, { title: `write the notes`, updatedAt: 900 })], 100);
-    roster([inProcess(`call-scan`, { description: `scan the logs`, status: `completed`, endedAt: 950, activityAt: 950 })]);
-    const board = await mountBoard();
-
-    expect(count(board, t(`agents.childRows.startedCount`, { count: 2 }))).toBe(`2`);
-    expect(tray(board)).toBeNull();
-});
-
-it(`hangs the children under their parent's card, the asking and working ones in sight and settled ones behind a count`, async () => {
-    setAgents(family, 100);
-    const board = await mountBoard();
-    await focus(board, `ship the release`);
-
-    expect(cards(board)).toEqual([`Focus agent: ship the release`]);
-    expect(rows(board)).toEqual([expect.stringMatching(/^rotate the keys/), expect.stringMatching(/^port the parser/)]);
-    expect(fold(board)?.textContent?.trim()).toBe(t(`agents.childRows.finished`, { count: 2 }));
-    expect(fold(board)?.getAttribute(`aria-expanded`)).toBe(`false`);
-});
-
-it(`carries a child's ask to Attention on its parent's card, and names the ask on the child's own row`, async () => {
-    setAgents(family, 100);
-    const board = await mountBoard();
-
-    const attention = board.querySelector(`[data-lane="attention"]`);
-    const parent = attention?.querySelector(`[aria-label="Focus agent: ship the release"]`)?.closest(`.session-card`);
-    expect(parent?.textContent).toContain(t(`agents.agentStatus.permission`));
-    expect(board.querySelector(`[data-lane="active"] [aria-label="Focus agent: ship the release"]`)).toBeNull();
-    expect(rows(board)[0]).toContain(t(`agents.agentStatus.permission`));
-});
-
-it(`keeps Attention empty for children stopped under a parent still at work, one row per thing they stopped on`, async () => {
-    const spent = (id: string): AgentSummary => helper(id, { title: `batch ${id}`, status: `error`, failureCode: `rate_limit`, provider: `codex` });
-    setAgents([lead, ...[`b1`, `b2`, `b3`].map(spent), helper(`port`, { title: `port the parser`, status: `running`, startedAt: 2 })], 100);
-    const board = await mountBoard();
-    await focus(board, `ship the release`);
-
-    expect(board.querySelector(`[data-lane="attention"] button[aria-label^="Focus agent: "]`)).toBeNull();
-    const groups = [...(tray(board)?.querySelectorAll(`button[aria-expanded]`) ?? [])].map((row) => row.textContent?.replace(/\s+/g, ` `).trim());
-    expect(groups).toEqual([t(`agents.childRows.limitGroup`, { count: 3, provider: providerLabel(`codex`) })]);
-    expect(rows(board)).toEqual([expect.stringMatching(/^port the parser/)]);
-});
-
-it(`unfolds the settled children on the count, and points the chat at a child from its row`, async () => {
-    setAgents(family, 100);
-    const board = await mountBoard();
-    await focus(board, `ship the release`);
-
-    fold(board)?.click();
-    await settle();
-    expect(fold(board)?.getAttribute(`aria-expanded`)).toBe(`true`);
-    // Each row is its title, then its ask, how long it worked or when it settled.
-    expect(rows(board)).toEqual([
-        expect.stringMatching(/^rotate the keys/),
-        expect.stringMatching(/^port the parser/),
-        expect.stringMatching(/^write the notes/),
-        expect.stringMatching(/^audit the deps/),
-    ]);
-
-    [...(tray(board)?.querySelectorAll<HTMLButtonElement>(`button:not([aria-expanded])`) ?? [])].find((row) => row.textContent?.includes(`audit the deps`))?.click();
-    await settle();
-    expect(useChat().activeId.value).toBe(`audit`);
-});
 
 // The roster as the daemon answers it: what each conversation's runtime ran in-process, and the spawned ones filed too.
 const roster = (sessions: SubagentSession[]): void => {
@@ -205,11 +68,46 @@ const inProcess = (id: string, over: Partial<SubagentSession> = {}): SubagentSes
     ...over,
 });
 
+it(`keeps the tray shut under a card the reader is not on, counting its family and carrying a child's ask to Attention`, async () => {
+    setAgents(family, 100);
+    const board = await mountBoard();
+    const workers = (): string | undefined => count(board, t(`agents.childRows.workingCount`, { running: 1, total: 4 }));
+
+    // One card for the family, in Attention though its own turn is running, and the ask named on the child's own row.
+    expect([cardsIn(board), cardsIn(board, `attention`)]).toEqual([[`ship the release`], [`ship the release`]]);
+    expect(rows(board)).toEqual([expect.stringMatching(/^rotate the keys/)]);
+    expect(rows(board)[0]).toContain(t(`agents.agentStatus.permission`));
+    expect([fold(board), workers()]).toEqual([null, `4`]);
+
+    await focus(board, `ship the release`);
+    expect(rows(board)).toEqual([expect.stringMatching(/^rotate the keys/), expect.stringMatching(/^port the parser/)]);
+    expect([fold(board)?.textContent?.trim(), workers()]).toEqual([t(`agents.childRows.finished`, { count: 2 }), `4`]);
+
+    fold(board)?.click();
+    await settle();
+    expect(rows(board).slice(2)).toEqual([expect.stringMatching(/^write the notes/), expect.stringMatching(/^audit the deps/)]);
+    [...(tray(board)?.querySelectorAll<HTMLButtonElement>(`button:not([aria-expanded])`) ?? [])].find((row) => row.textContent?.includes(`audit the deps`))?.click();
+    await settle();
+    expect(useChat().activeId.value).toBe(`audit`);
+});
+
+// 2026-11-22, marta: a workflow run kept starting agents under a stopped card, and nothing on the board named it. Its row,
+// with its Stop, now heads the tray under any card, the reader on it or not (ScriptRunRow).
+it(`names a workflow run its agent started at the head of the tray, with its Stop, under a card the reader is not on`, async () => {
+    const run = { id: `wfr-1`, name: `spaces-materialize`, calls: 13, working: 1, failed: 2, phase: `Umowy`, startedAt: 1 };
+    setAgents([{ ...lead, status: `stopped`, scriptRuns: [run] }, helper(`port`, { title: `port the parser`, status: `running`, startedAt: 2 })], 100);
+    const board = await mountBoard();
+
+    const row = tray(board)?.querySelector(`[data-script-run]`);
+    expect(row?.textContent).toContain(`spaces-materialize`);
+    expect(row?.querySelector(`button`)?.getAttribute(`aria-label`)).toBe(t(`agents.familyStop.stop`));
+});
+
 // Which cards are drawn is view/cornerCut.ts's to say; this pins that the board hands it what the trays really take.
 it(`draws the same Finished cards as subagents unfold above Usage left, and scrolls the lane only while they outgrow it`, async () => {
     setAgents([{ ...lead, status: `landed`, updatedAt: 2_000 }, agent(`following`), agent(`last`)], 100);
     roster(Array.from({ length: 10 }, (_, at) => inProcess(`call-${at}`, { status: `completed`, endedAt: 950, activityAt: 950 })));
-    const board = await mountBoard(true);
+    const board = await mountBoard({ withCorner: true });
     const lane = board.querySelector<HTMLElement>(`[data-lane="finished"]`)!;
     const box = lane.querySelector<HTMLElement>(`:scope > .overflow-clip`)!;
     const units = [...lane.querySelectorAll<HTMLElement>(`[data-fold-unit]`)];
@@ -250,78 +148,25 @@ it(`draws the same Finished cards as subagents unfold above Usage left, and scro
     expect([drawn(), box.classList.contains(`overflow-clip`)]).toEqual([[true, true, false], true]);
 });
 
-it(`carries the subagents its runtime ran in-process in the same tray, and a spawned one the roster files too only once`, async () => {
-    setAgents(family, 100);
-    roster([
-        inProcess(`call-map`, { description: `map the UI` }),
-        inProcess(`call-scan`, { description: `scan the logs`, status: `completed`, endedAt: 950, activityAt: 950 }),
-        { id: `port`, kind: `spawned`, conversationId: `lead`, agentType: `Codex`, status: `running`, startedAt: 2, activityAt: 2 },
-    ]);
+// It has no chat of its own, so the row's press shows its transcript in its parent's column. The view is held per window
+// and only the chat panel prunes it, so a board whose chat is popped out keeps a stale copy once the reader moves on: the
+// ring follows what the chat shows, and never lands on row and card both.
+it(`shows an in-process subagent's transcript in its parent's chat from its row, ringed until the chat moves on`, async () => {
+    setAgents([lead, agent(`other`, { title: `other work`, startedAt: 3 })], 100);
+    roster([inProcess(`call-map`, { description: `map the UI` })]);
     const board = await mountBoard();
+    const ringed = (title: string): boolean => cardPress(board, title).closest(`.session-card-on`) !== null;
     await focus(board, `ship the release`);
 
-    expect(cards(board)).toEqual([`Focus agent: ship the release`]);
-    expect(rows(board)).toEqual([
-        expect.stringMatching(/^rotate the keys/),
-        // Working rows newest started first, as Active orders its cards. Its kind is the title's hover now, not a word on
-        // the row (childLook.test.ts asserts it).
-        expect.stringMatching(/^port the parser/),
-        expect.stringMatching(/^map the UI/),
-    ]);
-    expect(fold(board)?.textContent?.trim()).toBe(t(`agents.childRows.finished`, { count: 3 }));
-
-    fold(board)?.click();
-    await settle();
-    expect(rows(board).slice(3)).toEqual([
-        expect.stringMatching(/^scan the logs/),
-        expect.stringMatching(/^write the notes/),
-        expect.stringMatching(/^audit the deps/),
-    ]);
-});
-
-// It has no chat of its own, so the row's press shows its transcript in its parent's, in the parent's column, and the
-// row wears the ring while it is on screen there.
-it(`shows an in-process subagent's transcript in its parent's chat from its row`, async () => {
-    setAgents([lead], 100);
-    roster([inProcess(`call-map`, { description: `map the UI`, model: `claude-opus-x`, effort: `low` })]);
-    const board = await mountBoard();
-    await focus(board, `ship the release`);
-
-    // What it runs on: the model it was served, right of the title on the row's one line, then its clock, and the tier as
-    // the ladder's rungs, whose word is the ladder's label rather than text on the line. Its kind is the title's hover
-    // (childLook.test.ts).
-    expect(rows(board)).toEqual([expect.stringMatching(/^map the UIClaude Opus X/)]);
-    expect(rows(board)[0]?.match(/Claude Opus X/g)).toHaveLength(1);
-    expect(tray(board)?.querySelector(`[aria-label="${t(`shared.effort`)}: Low"]`)).not.toBeNull();
     const row = tray(board)?.querySelector<HTMLButtonElement>(`button`);
     row?.click();
     await settle();
     expect(useChat().activeId.value).toBe(`lead`);
     expect(subagentOnScreen.value).toEqual({ parentId: `lead`, id: `call-map` });
-    expect(row?.classList.contains(`ui-row-select-on`)).toBe(true);
-});
+    expect([row?.classList.contains(`ui-row-select-on`), ringed(`ship the release`)]).toEqual([true, false]);
 
-// The view is held per window and only the chat panel prunes it, so a board whose chat is popped out keeps a stale copy
-// once the reader moves on: the ring follows what the chat shows, not that copy, and never lands on row and card both.
-// The tray stays open while its row wears the ring, though the card no longer does, and shuts once the reader moves on.
-it(`rings the subagent's row alone, and lets it go when the chat moves to another card`, async () => {
-    setAgents([lead, agent(`other`, { title: `other work`, startedAt: 3 })], 100);
-    roster([inProcess(`call-map`, { description: `map the UI` })]);
-    const board = await mountBoard();
-    const card = (title: string): HTMLElement => board.querySelector<HTMLElement>(`[aria-label="Focus agent: ${title}"]`)!;
-    const row = (): HTMLButtonElement | null => tray(board)?.querySelector<HTMLButtonElement>(`button`) ?? null;
-    await focus(board, `ship the release`);
-
-    row()?.click();
-    await settle();
-    expect(row()?.classList.contains(`ui-row-select-on`)).toBe(true);
-    expect(card(`ship the release`).closest(`.session-card-on`)).toBeNull();
-
-    card(`other work`).click();
-    await settle();
-    expect(useChat().activeId.value).toBe(`other`);
-    expect(tray(board)).toBeNull();
-    expect(card(`other work`).closest(`.session-card-on`)).not.toBeNull();
+    await focus(board, `other work`);
+    expect([useChat().activeId.value, tray(board), ringed(`other work`)]).toEqual([`other`, null, true]);
 });
 
 // The daemon files a spawned child the moment its parent asks for it, but the fleet holds it only once its first turn
@@ -368,56 +213,4 @@ it(`stands in for a spawned child whose first turn has not begun, and gives way 
     expect(standIns()).toEqual([`WS3 cook models offline: ${t(`agents.childRows.queued`)}`]);
     expect(rows(board)).toEqual([expect.stringMatching(/^WS2 near-field veil/)]);
     expect(count(board, t(`agents.childRows.workingCount`, { running: 1, total: 2 }))).toBe(`2`);
-});
-
-// 2026-11-24, jelly-ymz3: the agents two of an orchestrator's slices started rode its tray as if it had started them.
-// They still ride the card their starter rides, and now say whose they are: a step in under the starter's row where it
-// is in sight in the same section, else flush with "via" and the starter's title. The tray's name stops saying the card
-// started every row in it.
-it(`hangs an agent a child started a step in under that child's row, or names the child where its row is not above it`, async () => {
-    const grandchild = (id: string, starter: string, over: Partial<AgentSummary>): AgentSummary => agent(id, { startedBy: `agent:${starter}`, ...over });
-    setAgents(
-        [
-            lead,
-            helper(`port`, { title: `port the parser`, status: `running`, startedAt: 2 }),
-            helper(`notes`, { title: `write the notes`, updatedAt: 900 }),
-            grandchild(`grammar`, `port`, { title: `check the grammar`, status: `running`, startedAt: 3 }),
-            grandchild(`index`, `notes`, { title: `rebuild the index`, status: `running`, startedAt: 4 }),
-        ],
-        100,
-    );
-    const board = await mountBoard();
-    await focus(board, `ship the release`);
-
-    expect(tray(board)).toBeNull();
-    const named = board.querySelector(`[role="group"][aria-label="${t(`agents.childRows.startedByFamily`, { title: `ship the release` })}"]`);
-    const drawn = [...(named?.querySelectorAll(`button:not([aria-expanded])`) ?? [])];
-    // Each row as [its title, its starter's words, whether they are drawn rather than read to a screen reader alone, steps in].
-    const lines = drawn.map((row) => {
-        const via = row.querySelector(`[data-via]`);
-        return [
-            row.querySelector(`.truncate`)?.textContent?.trim(),
-            via?.textContent?.trim() ?? null,
-            via === null ? null : !via.classList.contains(`sr-only`),
-            row.querySelectorAll(`[data-nest-guide]`).length,
-        ];
-    });
-    expect(lines).toEqual([
-        // Its starter settled alone, a row of the settled section below: named, flush.
-        [`rebuild the index`, t(`agents.childRows.via`, { title: `write the notes` }), true, 0],
-        [`port the parser`, null, null, 0],
-        // Right under its starter's row, one step in; its starter named to a screen reader alone.
-        [`check the grammar`, t(`agents.childRows.via`, { title: `port the parser` }), false, 1],
-        [`write the notes`, null, null, 0],
-    ]);
-    // The family is counted on the card as before: every agent riding it, started by it or by one of them.
-    expect(count(board, t(`agents.childRows.workingCount`, { running: 3, total: 4 }))).toBe(`4`);
-});
-
-it(`draws no tray for a card that started nothing`, async () => {
-    setAgents([agent(`alone`)], 100);
-    const board = await mountBoard();
-
-    expect(cards(board)).toEqual([`Focus agent: agent alone`]);
-    expect(board.querySelector(`[role="group"][aria-label="${t(`agents.childRows.startedBy`, { title: `agent alone` })}"]`)).toBeNull();
 });

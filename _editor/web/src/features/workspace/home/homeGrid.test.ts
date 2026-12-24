@@ -1,72 +1,92 @@
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
-import { isGridKey, moveInGrid } from "./homeGrid";
-import { homeLayout, EMPTY_LAYOUT } from "./homeLayout";
+import { type GridKey, moveInGrid } from "./homeGrid";
+import { type HomeGallery, homeLayout } from "./homeLayout";
 import type { HomeGroup, HomeGroupKey } from "./homeOrder";
 
-const entriesOf = (prefix: string, count: number): WorkspaceTreeEntry[] =>
-    Array.from({ length: count }, (_, index) => ({ name: `${prefix}${index}.png`, path: `${prefix}${index}.png`, type: `file` as const }));
+const entriesOf = (prefix: string, count: number, extension = `.png`, type: `file` | `dir` = `file`): WorkspaceTreeEntry[] =>
+    Array.from({ length: count }, (_, index) => ({ name: `${prefix}${index}${extension}`, path: `${prefix}${index}${extension}`, type }));
 
-// Lays tiles out the way the home does: each group's entries wrap at `columns`, groups stacked in order. File groups,
-// since folders are chips of their own columns (homeLayout.test.ts travels those).
-const laidOut = (columns: number, ...groupSizes: number[]) => {
-    const keys: HomeGroupKey[] = [`code`, `documents`, `pictures`, `media`];
-    const groups: HomeGroup[] = groupSizes.map((size, at) => ({ key: keys[at]!, label: keys[at]!, entries: entriesOf(`${at}-`, size) }));
-    return homeLayout(groups, true, { columns, tileHeight: 100, labelHeight: 30, chipColumns: columns, chipHeight: 40, cardColumns: columns, cardHeight: 160 });
-};
-
-describe(`arrow travel over the home`, () => {
-    // Four tiles in three columns: [0 1 2] / [3], then a second group of two: [4 5].
-    const layout = laidOut(3, 4, 2);
-
-    it(`walks home order sideways, across a group boundary too`, () => {
-        expect(moveInGrid(layout, 0, `ArrowRight`)).toBe(1);
-        expect(moveInGrid(layout, 3, `ArrowRight`)).toBe(4);
-        expect(moveInGrid(layout, 4, `ArrowLeft`)).toBe(3);
+const METRICS = { columns: 3, tileHeight: 100, labelHeight: 30, chipColumns: 2, chipHeight: 40, cardColumns: 2, cardHeight: 160 };
+const group = (key: HomeGroupKey, entries: WorkspaceTreeEntry[]): HomeGroup => ({ key, label: key, entries });
+// The moves of `table` that landed somewhere else, with where they did.
+const strays = (layout: ReturnType<typeof homeLayout>, table: readonly (readonly [from: number, key: GridKey, to: number])[]) =>
+    table.flatMap(([from, key, to]) => {
+        const landed = moveInGrid(layout, from, key);
+        return landed === to ? [] : [{ from, key, to, landed }];
     });
 
-    it(`holds at either end rather than wrapping`, () => {
-        expect(moveInGrid(layout, 0, `ArrowLeft`)).toBe(0);
-        expect(moveInGrid(layout, 5, `ArrowRight`)).toBe(5);
+it(`travels tiles by row, across a group boundary, and holds at the edges`, () => {
+    // Four tiles in three columns, [0 1 2] / [3], then a second group of two, [4 5].
+    expect(
+        strays(homeLayout([group(`pictures`, entriesOf(`p`, 4)), group(`media`, entriesOf(`m`, 2, `.mp4`))], true, METRICS), [
+            [0, `ArrowRight`, 1],
+            [3, `ArrowRight`, 4],
+            [4, `ArrowLeft`, 3],
+            [0, `ArrowLeft`, 0],
+            [5, `ArrowRight`, 5],
+            [0, `ArrowDown`, 3],
+            [3, `ArrowUp`, 0],
+            // Nothing under column 2 in the shorter row: its last tile.
+            [2, `ArrowDown`, 3],
+            [3, `ArrowDown`, 4],
+            [1, `ArrowUp`, 1],
+            [5, `ArrowDown`, 5],
+            [-1, `ArrowDown`, 0],
+            [-1, `End`, 5],
+            [2, `Home`, 0],
+        ]),
+    ).toEqual([]);
+    expect(strays(homeLayout([], true, METRICS), [[0, `ArrowRight`, -1]])).toEqual([]);
+});
+
+it(`crosses between folder chips and tiles by where each stands across the pane`, () => {
+    // Two chips to a row, [0 1] / [2], over a row of three tiles, [3 4 5].
+    expect(
+        strays(homeLayout([group(`folders`, entriesOf(`d`, 3, ``, `dir`)), group(`pictures`, entriesOf(`p`, 3))], true, METRICS), [
+            [1, `ArrowDown`, 2],
+            [2, `ArrowDown`, 3],
+            [5, `ArrowUp`, 2],
+        ]),
+    ).toEqual([]);
+});
+
+describe(`over a gallery`, () => {
+    const gallery = (aspects: readonly number[]): HomeGallery => ({
+        width: 1000,
+        targetHeight: 200,
+        gap: 8,
+        captionHeight: 24,
+        rowGap: 12,
+        aspectOf: (entry) => aspects[Number.parseInt(entry.name.slice(1), 10)]!,
     });
 
-    it(`goes down to the tile under this one`, () => {
-        expect(moveInGrid(layout, 0, `ArrowDown`)).toBe(3);
-        expect(moveInGrid(layout, 3, `ArrowUp`)).toBe(0);
+    it(`moves Down from a chip onto the picture nearest under it, not the first one`, () => {
+        // Two chips across 1000px over three 200px squares: the left one's middle (250) is over the second picture, the
+        // right one's (750) past the third.
+        expect(
+            strays(
+                homeLayout(
+                    [group(`folders`, entriesOf(`d`, 2, ``, `dir`)), group(`pictures`, entriesOf(`p`, 3))],
+                    false,
+                    METRICS,
+                    gallery([1, 1, 1]),
+                ),
+                [
+                    [0, `ArrowDown`, 3],
+                    [1, `ArrowDown`, 4],
+                    [4, `ArrowUp`, 1],
+                ],
+            ),
+        ).toEqual([]);
     });
 
-    it(`lands on the nearest tile when the row below is shorter, and into the next group past it`, () => {
-        // Nothing under column 2 in the first group's second row: the closest tile there is the row's only one.
-        expect(moveInGrid(layout, 2, `ArrowDown`)).toBe(3);
-        // Down from the partial row crosses into the next group.
-        expect(moveInGrid(layout, 3, `ArrowDown`)).toBe(4);
-        expect(moveInGrid(layout, 5, `ArrowUp`)).toBe(3);
-    });
-
-    it(`holds where there is no row in that direction`, () => {
-        expect(moveInGrid(layout, 1, `ArrowUp`)).toBe(1);
-        expect(moveInGrid(layout, 5, `ArrowDown`)).toBe(5);
-    });
-
-    it(`starts from nothing at the first tile, or the last for End`, () => {
-        expect(moveInGrid(layout, -1, `ArrowDown`)).toBe(0);
-        expect(moveInGrid(layout, -1, `ArrowLeft`)).toBe(0);
-        expect(moveInGrid(layout, -1, `End`)).toBe(5);
-        expect(moveInGrid(layout, 2, `Home`)).toBe(0);
-    });
-
-    it(`has nowhere to go on an empty home`, () => {
-        expect(moveInGrid(EMPTY_LAYOUT, 0, `ArrowRight`)).toBe(-1);
-    });
-
-    it(`steps by the column count, not by a painted rectangle`, () => {
-        // The same six tiles at two columns: [0 1] / [2 3] / [4 5] within one group.
-        const narrow = laidOut(2, 6);
-        expect(moveInGrid(narrow, 0, `ArrowDown`)).toBe(2);
-        expect(moveInGrid(narrow, 5, `ArrowUp`)).toBe(3);
-    });
-
-    it(`names the keys it answers`, () => {
-        expect(isGridKey(`ArrowUp`)).toBe(true);
-        expect(isGridKey(`Enter`)).toBe(false);
+    it(`lands on the picture standing under the one left, even where a narrower one's middle is nearer`, () => {
+        const layout = homeLayout([group(`pictures`, entriesOf(`p`, 5))], false, METRICS, gallery([2, 2.5, 0.5, 2.5, 2.5]));
+        const [top, bottom] = layout.rows;
+        const from = top!.start + 1;
+        const [left, right] = top!.spans![1]!;
+        const [under, over] = bottom!.spans![moveInGrid(layout, from, `ArrowDown`) - bottom!.start]!;
+        expect(under).toBeLessThanOrEqual((left + right) / 2);
+        expect(over).toBeGreaterThanOrEqual((left + right) / 2);
     });
 });

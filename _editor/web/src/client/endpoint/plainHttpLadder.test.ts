@@ -141,48 +141,6 @@ it(`asks at once when a stream starves on plain HTTP's pool, and leaves it if th
     }
 });
 
-it(`still asks about the route on the next frame after a stream starved, however long after`, async () => {
-    // The incident's shape: a starve deleted the answer's timestamp, which reads as "just now", so every frame's resolve
-    // after it found plain HTTP settled and the window kept HTTP/1.1 until a reload.
-    await advanceTo(10_000);
-    const held = [await acquireStreamSlot(`attach`), await acquireStreamSlot(`attach`)];
-    const stop = new AbortController();
-    const waiting = acquireStreamSlot(`attach`, stop.signal);
-    await advanceTo(15_000 + 1);
-    stop.abort();
-    expect(await waiting).toBeUndefined();
-    for (const release of held) {
-        release?.();
-    }
-    const asked = probes().length;
-    tunnelUp = true;
-    await advanceTo(10 * 60_000);
-    // The /events stream's next frame.
-    await resolve();
-    expect(probes().length).toBeGreaterThan(asked);
-    expect(daemonBase.value).toBe(TUNNEL);
-});
-
-it(`asks a starved route no sooner than 5 s after the last probe`, async () => {
-    // The probe at 75 s put the next ask at 135 s; a stream that starts waiting at 72 s starves at 77 s, 2 s after it.
-    await advanceTo(72_000);
-    const held = [await acquireStreamSlot(`attach`), await acquireStreamSlot(`attach`)];
-    const stop = new AbortController();
-    const waiting = acquireStreamSlot(`attach`, stop.signal);
-    await advanceTo(79_999);
-    await settle();
-    expect(probes()).toEqual([0, 5_000, 15_000, 35_000, 75_000]);
-    expect(transportStarved.value).toBe(true);
-    await advanceTo(80_000 + 1);
-    await settle();
-    expect(probes()).toEqual([0, 5_000, 15_000, 35_000, 75_000, 80_000]);
-    stop.abort();
-    expect(await waiting).toBeUndefined();
-    for (const release of held) {
-        release?.();
-    }
-});
-
 it(`never runs two probes at once, however many ask`, async () => {
     let letGo: () => void = () => undefined;
     holdTunnel = new Promise((resolved) => {

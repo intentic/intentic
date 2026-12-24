@@ -19,7 +19,7 @@ import { cardKey, foldChildren } from "./childFold";
 // (metricsParentOf). Not the board's scope (project, owner, other boxes): the metrics are this sandbox's, and a family is
 // one family whichever of it a filter shows.
 
-export const metricsCardOf = (lanes: Readonly<Record<FleetLane, readonly FleetAgent[]>>, runs: readonly WorkflowRun[]): ((id: string) => string) => {
+const metricsCardOf = (lanes: Readonly<Record<FleetLane, readonly FleetAgent[]>>, runs: readonly WorkflowRun[]): ((id: string) => string) => {
     const ledger = runIdsInLedger(runs);
     const steps = new Map<string, string>();
     for (const run of runs) {
@@ -45,7 +45,7 @@ export const metricsCardOf = (lanes: Readonly<Record<FleetLane, readonly FleetAg
 // The conversation that spawned each one this sandbox's fleet holds, with the spawner on the board too, for its card to
 // count the child's whole tree (liveMetrics.cardUsages): a child of the subagents tool or of a workflow the agent ran.
 // A run's card answers for the conversation that spawned its steps, when one did.
-export const metricsParentOf = (lanes: Readonly<Record<FleetLane, readonly FleetAgent[]>>, runs: readonly WorkflowRun[]): ((key: string) => string | undefined) => {
+const metricsParentOf = (lanes: Readonly<Record<FleetLane, readonly FleetAgent[]>>, runs: readonly WorkflowRun[]): ((key: string) => string | undefined) => {
     const agents = [...lanes.attention, ...lanes.active, ...lanes.finished].filter((agent) => agent.sandboxId === undefined);
     const known = new Set(agents.map((agent) => agent.id));
     const parents = new Map<string, string>();

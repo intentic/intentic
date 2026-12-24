@@ -15,7 +15,6 @@ import {
     NO_QUIET,
     NORMAL_QUIET,
     type PrunedAt,
-    quietOfSettings,
     sweepBuildOutputs,
 } from "../archive.js";
 import { createLogger } from "../../../logger.js";
@@ -165,13 +164,6 @@ describe("incremental first", () => {
         expect(existsSync(join(dir, "app", "build", "intermediates"))).toBe(true);
         expect(existsSync(join(dir, "target", "debug", "incremental"))).toBe(false);
     });
-
-    it("follows the settings' idle hours: one hour takes everything at the hour", async () => {
-        const dir = withIncremental("c1");
-        const swept = await sweepBuildOutputs(sweepDeps([card({ status: "idle" })]), pass({ now: INCREMENTAL_QUIET_MS, quiet: quietOfSettings(1) }));
-        expect(swept).toEqual([{ id: "c1", removed: ["target"] }]);
-        expect(existsSync(join(dir, "target"))).toBe(false);
-    });
 });
 
 describe("a shared Cargo target's layers (cargo-warm.ts)", () => {
@@ -198,14 +190,6 @@ describe("a shared Cargo target's layers (cargo-warm.ts)", () => {
         expect(existsSync(join(layer, "warm-lower"))).toBe(false);
     });
 
-    it("takes only the layer's incremental caches after an idle hour, keeping its pin", async () => {
-        const { layer, overlaysOf } = await overlaid("c1");
-        const swept = await sweepBuildOutputs(sweepDeps([card({ status: "idle" })]), pass({ now: INCREMENTAL_QUIET_MS, overlaysOf }));
-        expect(swept).toEqual([{ id: "c1", removed: ["target/debug/incremental"] }]);
-        expect(existsSync(join(layer, "upper", "debug", "deps"))).toBe(true);
-        expect(existsSync(join(layer, "warm-lower"))).toBe(true);
-    });
-
     it("names a layer's path reapable by the conversation that owns it", () => {
         // Siblings, as worktrees/ and overlays/ are on the history volume.
         const overlays = join(root, "overlays");
@@ -230,14 +214,6 @@ describe("build-output reaper", () => {
         expect(existsSync(join(settled, "target"))).toBe(false);
         await expect(reaper.reapOne("busy")).rejects.toThrow(CheckoutBusy);
         await expect(reaper.reapOne("nobody")).rejects.toThrow(CheckoutBusy);
-    });
-
-    it("reads the sweep's clock from its settings each pass", async () => {
-        const dir = checkout("c1");
-        const cards = [card({ status: "idle", updatedAt: Date.now() - INCREMENTAL_QUIET_MS })];
-        const reaper = createBuildOutputReaper({ archive: sweepDeps(cards), worktreesRoot: root, runningJobs: () => 0, quiet: async () => quietOfSettings(1) });
-        expect(await reaper.sweep(Date.now())).toEqual([{ id: "c1", removed: ["target"] }]);
-        expect(existsSync(join(dir, "target"))).toBe(false);
     });
 
     it("names a checkout's build output reapable only while its conversation has nothing running", () => {

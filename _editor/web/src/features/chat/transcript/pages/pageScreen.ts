@@ -49,7 +49,8 @@ export const usePageScreen = (conversationId: () => string, pageId: () => string
             }
             reading.value = found.kind;
         } catch {
-            if (ask === reads) {
+            // A screen coming back into view reads before its network is up: the page it holds stays, with what was done on it.
+            if (ask === reads && reading.value !== `found`) {
                 reading.value = `failed`;
             }
         }

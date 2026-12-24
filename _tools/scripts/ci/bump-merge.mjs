@@ -24,7 +24,7 @@
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-export const BASE = "main";
+const BASE = "main";
 
 // The conclusions that let a pull request merge. Everything else a finished check can say (failure, cancelled,
 // timed_out, action_required, stale, startup_failure, a status's error) needs a person.

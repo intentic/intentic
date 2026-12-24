@@ -7,12 +7,12 @@ export interface TableDiffArgs {
 }
 
 // Worst-case cell comparisons a diff may run on the render thread: about 2 ms on a desktop, under a frame on a phone.
-export const INLINE_CELL_PAIRS = 1_000_000;
+const INLINE_CELL_PAIRS = 1_000_000;
 
 const widest = (sheet: Sheet): number => sheet.rows.reduce((most, row) => Math.max(most, row.length), 0);
 
 /** Rows times rows times width over the sheets both sides hold: what pairing costs when every row changed. */
-export const worstCaseCellPairs = ({ before, after }: TableDiffArgs): number => {
+const worstCaseCellPairs = ({ before, after }: TableDiffArgs): number => {
     const afterByName = new Map(after.map((sheet) => [sheet.name, sheet]));
     let pairs = 0;
     for (const sheet of before) {

@@ -298,7 +298,20 @@ const { landAsk, requestLand } = useLandRequest(
     () => ({ id: agentId.value, box: remoteBox.value, title: title.value }),
     (box) => box === undefined ? refresh() : Promise.resolve(refreshAcross()),
 );
-const requestingLand = landAsk.busy;
+
+// The one land press, wherever this form factor draws it.
+const landPress = computed(() => ({
+    canShip: canShip.value,
+    agent: fleetAgent.value,
+    landDisabled: !canLand.value,
+    requesting: landAsk.busy.value,
+    landHint: landHint.value,
+    requestHint: requestLandHint.value,
+    fix: fixPress.value,
+    onLand: pressLand,
+    onRequest: requestLand,
+    onFix: changes.fixConflicts,
+}));
 
 // What a remote review can't offer, gated in one place: rename/archive/auto-land address the fleet store (this
 // daemon's roster only), and asking the agent needs a conversation. Absent rather than disabled, with the
@@ -554,19 +567,7 @@ const confirmHandOver = async (): Promise<void> => {
                 <Icon v-if="changes.actionBusy.value" name="spinner" class="shrink-0 text-xs text-muted" spin />
                 <ReviewFocusButton v-if="!mobile" />
                 <!-- The page's one primary action: appearing only when something is pending is itself the "not landed" signal, replacing the toolbar's old pill. A phone draws it under the review instead (below). -->
-                <AgentLandPress
-                    v-if="landOffered"
-                    :can-ship="canShip"
-                    :agent="fleetAgent"
-                    :land-disabled="!canLand"
-                    :requesting="requestingLand"
-                    :land-hint="landHint"
-                    :request-hint="requestLandHint"
-                    :fix="fixPress"
-                    @land="pressLand"
-                    @request="requestLand"
-                    @fix="changes.fixConflicts()"
-                />
+                <AgentLandPress v-if="landOffered" v-bind="landPress" />
                 <button
                     v-if="sessionMenuShown"
                     type="button"
@@ -643,19 +644,7 @@ const confirmHandOver = async (): Promise<void> => {
                 />
                 <!-- The review ends in its one press, full width at the thumb, and leaves with its page. -->
                 <div v-if="landPending" class="shrink-0 border-t border-line bg-card px-4 py-3">
-                    <AgentLandPress
-                        block
-                        :can-ship="canShip"
-                        :agent="fleetAgent"
-                        :land-disabled="!canLand"
-                        :requesting="requestingLand"
-                        :land-hint="landHint"
-                        :request-hint="requestLandHint"
-                        :fix="fixPress"
-                        @land="pressLand"
-                        @request="requestLand"
-                        @fix="changes.fixConflicts()"
-                    />
+                    <AgentLandPress block v-bind="landPress" />
                 </div>
             </template>
         </SwipePages>
@@ -677,19 +666,7 @@ const confirmHandOver = async (): Promise<void> => {
                 />
                 <!-- A phone's review ends in its press, as the paged one above does; a desktop's is the header's (landOffered). -->
                 <div v-if="mobile && landPending" class="shrink-0 border-t border-line bg-card px-4 py-3">
-                    <AgentLandPress
-                        block
-                        :can-ship="canShip"
-                        :agent="fleetAgent"
-                        :land-disabled="!canLand"
-                        :requesting="requestingLand"
-                        :land-hint="landHint"
-                        :request-hint="requestLandHint"
-                        :fix="fixPress"
-                        @land="pressLand"
-                        @request="requestLand"
-                        @fix="changes.fixConflicts()"
-                    />
+                    <AgentLandPress block v-bind="landPress" />
                 </div>
             </template>
         </Await>

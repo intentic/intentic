@@ -1,200 +1,67 @@
-// Pins what the panel draws against the real DOM, not the store: a correctly picked chat, a run that releases cleanly,
-// and no column drawn for a chat that never arrived.
-import "@intentic/testing/dom";
-import { resetSandboxScope } from "@intentic/extension-api";
+// Which chat the panel draws, against the real DOM rather than the store.
+import { mountPanel, newChat, runs, settle, useMountedPanel } from "../../../testing/mountedChatPanel";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
-import { VueQueryPlugin } from "@tanstack/vue-query";
-import { type App, computed, createApp, h, nextTick, ref } from "vue";
 import { chatRun, showRun } from "../../../models/conversations/run/chatRun";
 import { useChat } from "../../../models/conversations/run/useChat";
-import { draftConversation, reveal } from "../../../models/conversations/panel/useChat-reveal";
-// The store half of "New agent", as summons applies it (agentActions.startAgent); the fixture these suites use to open
-// extra tabs.
-const newChat = () => {
-    const conversation = draftConversation();
-    reveal({ verb: `show`, entries: [conversation], focus: conversation.conversationId, caret: false });
-    return conversation;
-};
+import type { Conversation } from "../../../models/conversations/session/conversation";
 
-import { queryClient } from "../../../lib/queryPersistence";
-import { MIN_PANE_PX, useLayout } from "../../../workbench/window/useLayout";
-import { router } from "../../../router";
-import ChatPanel from "./ChatPanel.vue";
-import { IconStub } from "@intentic/ui/testing";
-import * as useWorkflowRunsOriginal from "../../../models/fleet/useWorkflowRuns";
-
-// useDevice reads matchMedia at module load (matches:false keeps it desktop, the only form factor with panes); jsdom
-// implements neither IntersectionObserver nor scrollIntoView.
-(() => {
-    globalThis.IntersectionObserver ??= class {
-        observe(): void {}
-        unobserve(): void {}
-        disconnect(): void {}
-    } as unknown as typeof globalThis.IntersectionObserver;
-    globalThis.Element.prototype.scrollIntoView = function scrollIntoView(): void {};
-})();
-
-// The workflow ledger as the panel sees it, driven directly by these tests.
-const runs = ref<WorkflowRun[]>([]);
-// An empty roster avoids driving the real fleet queries in a test about which chat the panel shows; none of these
-// fixtures fork.
-jest.doMock(`../../../models/fleet/useAgents`, () => {
-    return { useAgents: () => ({ fleet: computed(() => []), agentById: () => undefined }) };
+useMountedPanel();
+beforeEach(() => {
+    chatRun.value = undefined;
 });
-jest.doMock(`../../../models/fleet/useWorkflowRuns`, () => ({
-    ...useWorkflowRunsOriginal,
-    useWorkflowRuns: () => ({ runs, designs: ref([]), start: () => undefined, stop: () => undefined }),
-}));
-
-let app: App | undefined;
-
-const settle = async (): Promise<void> => {
-    await nextTick();
-    await nextTick();
-    await nextTick();
-};
-
-const mountPanel = async (): Promise<void> => {
-    const el = document.createElement(`div`);
-    document.body.appendChild(el);
-    app = createApp({ render: () => h(ChatPanel) });
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.use(router);
-    app.use(VueQueryPlugin, { queryClient });
-    app.mount(el);
-    await settle();
-};
 
 // Chats the panel drew, in column order, read from each conversation's self-naming message.
 const onScreen = (): string[] =>
     [...document.querySelectorAll(`.chat-pane`)].map((pane) => /shows-[a-z]+/.exec(pane.textContent ?? ``)?.[0] ?? `<empty>`);
-
-// A conversation the panel can show, named so the DOM says which one is on screen.
-const namedChat = (name: string, id?: string) => {
-    const chat = useChat();
-    const conversation = id === undefined ? newChat() : chat.active.value;
+const named = (conversation: Conversation, name: string): Conversation => {
     conversation.transcript.restoreMessages([{ role: `user`, text: `shows-${name}` }]);
     return conversation;
 };
 
-// A one-step run on one conversation; `running` is what makes the panel follow it.
-const runWithStep = (state: "running" | "done", conversationId: string): WorkflowRun =>
-    ({
-        runId: `run-1`,
-        state,
-        workflow: { name: `Six phases`, steps: [{ id: `s1`, needs: [] }] },
-        steps: [{ stepId: `s1`, conversationId, state }],
-    }) as unknown as WorkflowRun;
-
-beforeEach(async () => {
-    app?.unmount();
-    app = undefined;
-    localStorage.clear();
-    resetSandboxScope();
-    chatRun.value = undefined;
-    runs.value = [];
-    // Wide enough for the docked panel to draw its whole pane set.
-    useLayout().setChatWidth(2000);
-    await nextTick();
-});
-
-afterEach(() => {
-    app?.unmount();
-    app = undefined;
-});
-
-// jsdom does not lay anything out; this pins the floor arithmetic (MIN_PANE_PX), not an actual measured collision.
-it(`never lets the column stop narrower than one pane`, () => {
-    const layout = useLayout();
-    layout.setChatWidth(0);
-    expect(layout.chatWidth.value).toBe(MIN_PANE_PX);
-});
-
-it(`draws the chat that was picked`, async () => {
-    const chat = useChat();
-    const mine = namedChat(`mine`, chat.activeId.value);
-    const other = namedChat(`other`);
-    chat.setActive(mine.conversationId);
-    await mountPanel();
-    expect(onScreen()).toEqual([`shows-mine`]);
-
-    chat.setActive(other.conversationId);
-    await settle();
-
-    expect(onScreen()).toEqual([`shows-other`]);
-});
-
-// The pick must end the follow even though nothing can be looked up about the run yet, since the ledger just went empty
-// mid-push.
-it(`lets go of a run picked away from while the ledger has no reading for it`, async () => {
-    const chat = useChat();
-    const mine = namedChat(`mine`, chat.activeId.value);
-
-    await mountPanel();
-    runs.value = [runWithStep(`running`, `step-1`)];
-    showRun(`run-1`, `live`);
-    await settle();
-    expect(chat.panes.value).toEqual([`step-1`]);
-
-    runs.value = []; // the ledger blinks (goes empty)
-    await settle();
-    chat.setActive(mine.conversationId); // the reader picks their own chat during the blink
-    await settle();
-    expect(onScreen()).toEqual([`shows-mine`]);
-
-    runs.value = [runWithStep(`running`, `step-1`)]; // the ledger returns, run still going
-
-    await settle();
-
-    expect(chatRun.value).toBeUndefined();
-    expect(onScreen()).toEqual([`shows-mine`]);
-});
-
-it(`lets go of a run picked away from while the ledger holds it`, async () => {
-    const chat = useChat();
-    const mine = namedChat(`mine`, chat.activeId.value);
-
-    await mountPanel();
-    runs.value = [runWithStep(`running`, `step-1`)];
-    showRun(`run-1`, `live`);
-    await settle();
-
-    chat.setActive(mine.conversationId);
-    await settle();
-    runs.value = [runWithStep(`running`, `step-1`)];
-    await settle();
-
-    expect(chatRun.value).toBeUndefined();
-    expect(onScreen()).toEqual([`shows-mine`]);
-});
-
-it(`names the run that is driving it, docked, with the way out`, async () => {
-    namedChat(`mine`, useChat().activeId.value);
-    await mountPanel();
-
-    runs.value = [runWithStep(`running`, `step-1`)];
-    showRun(`run-1`, `live`);
-    await settle();
-
-    expect(document.querySelectorAll(`[aria-label="Leave the run"]`).length).toBe(1);
-    expect(document.body.textContent).toContain(`Six phases`);
-});
+// SAFETY: a one-step run, with only what the panel follows it by.
+const running = {
+    runId: `run-1`,
+    state: `running`,
+    workflow: { name: `Six phases`, steps: [{ id: `s1`, needs: [] }] },
+    steps: [{ stepId: `s1`, conversationId: `step-1`, state: `running` }],
+} as unknown as WorkflowRun;
 
 // openBeside reserves the column before the chat exists; between the claim and the open, the id names nothing yet.
-it(`draws no column for a chat that never arrived`, async () => {
+it(`draws the chat that was picked, and no column for one that never arrived`, async () => {
     const chat = useChat();
-    namedChat(`mine`, chat.activeId.value);
-    const other = namedChat(`other`);
-    chat.setActive(chat.conversations.value[0]!.conversationId);
+    const mine = named(chat.active.value, `mine`);
+    const other = named(newChat(), `other`);
+    chat.setActive(mine.conversationId);
     await mountPanel();
-
     chat.openBeside(`claimed-by-nobody`);
     await settle();
     expect(onScreen()).toEqual([`shows-mine`]);
 
     chat.setActive(other.conversationId);
     await settle();
-
     expect(onScreen()).toEqual([`shows-other`]);
+});
+
+// The ledger goes empty for a moment on a push, and a pick made in it must still end the follow.
+it.each([
+    [`holds it`, [running]],
+    [`has no reading for it`, []],
+])(`lets go of a run picked away from while the ledger %s`, async (_name, atPick) => {
+    const chat = useChat();
+    const mine = named(chat.active.value, `mine`);
+    await mountPanel();
+    runs.value = [running];
+    showRun(`run-1`, `live`);
+    await settle();
+    expect(chat.panes.value).toEqual([`step-1`]);
+
+    runs.value = atPick;
+    await settle();
+    chat.setActive(mine.conversationId);
+    await settle();
+    runs.value = [{ ...running }];
+    await settle();
+
+    expect(chatRun.value).toBeUndefined();
+    expect(onScreen()).toEqual([`shows-mine`]);
 });

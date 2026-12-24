@@ -126,7 +126,11 @@ export const uploadHeadline = (phase: UploadPhase, state: UploadState): UploadHe
         case `scanning`:
             return {
                 title: t(`shell.notificationSources.scanningDroppedFolder`),
-                detail: t(`shell.notificationSources.scannedSoFarSize`, { count: state.scanned, size: formatBytes(state.scannedBytes) }, state.scanned),
+                detail: t(
+                    `shell.notificationSources.scannedSoFarSize`,
+                    { count: state.scanned, size: formatBytes(state.scannedBytes) },
+                    state.scanned,
+                ),
                 tone: `info`,
                 spin: true,
             };
@@ -181,7 +185,7 @@ const holdTransportNotice = (activeSandboxId: Readonly<Ref<string | undefined>>)
 // where the app can open them, and not over a window already open in direct mode, whose own card carries the offer.
 // Dismissible when the active sandbox itself is still answering (so a reader working on remote sandboxes can put it
 // away for this outage), and kept standing when the open sandbox is down too.
-export const thisComputerCard = (input: {
+const thisComputerCard = (input: {
     readonly offered: boolean;
     readonly direct: boolean;
     readonly platform: Evidence[`platform`];
@@ -316,7 +320,9 @@ export const startNotificationSources = (): void => {
     const lost = computed(() => {
         const email = user.value?.email.toLowerCase();
         const account = email === undefined ? undefined : directory.value.accounts[email];
-        return (account?.sandboxes ?? []).filter((entry) => entry.missingSince !== undefined && entry.standing === `unknown` && entry.tier === `owner`).length;
+        return (account?.sandboxes ?? []).filter(
+            (entry) => entry.missingSince !== undefined && entry.standing === `unknown` && entry.tier === `owner`,
+        ).length;
     });
     hold(`lost-sandboxes`, () => {
         if (lost.value === 0 || lostDismissed.value || directMode.value || router.currentRoute.value.name === `recover`) {

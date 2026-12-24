@@ -77,7 +77,7 @@ export const kindLabel = (entry: Pick<WorkspaceTreeEntry, "name" | "type">): str
 };
 
 // Lines the card shows: enough to recognise a file, few enough to stay a glance.
-export const QUICK_LOOK_LINES = 14;
+const QUICK_LOOK_LINES = 14;
 // Bytes asked for: QUICK_LOOK_LINES of long lines, and a cheap round trip whatever the file's size.
 export const QUICK_LOOK_BYTES = 2048;
 

@@ -24,7 +24,7 @@ const PLAN_EXIT_TOOL = "ExitPlanMode";
  * Task, no checklist, no web tools, no notebook editor, no plan mode, no tool search. What the policy denies still
  * applies on top (a read-only role's Edit and Write).
  */
-export const profileBuiltins = (profile: HarnessProfile | undefined, planning: boolean): string[] | undefined =>
+const profileBuiltins = (profile: HarnessProfile | undefined, planning: boolean): string[] | undefined =>
     profileSettings(profile).tools === "core" ? [...CORE_BUILTINS, SKILL_TOOL, ...(planning ? [PLAN_EXIT_TOOL] : [])] : undefined;
 
 /**

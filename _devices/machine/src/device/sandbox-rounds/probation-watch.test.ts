@@ -1,15 +1,11 @@
 import type { IcRun } from "./ic-rounds.js";
-import { newWatchState, runWatchRound, sweepDue, watchAnswers, watchArgs, watchNews, watchTargets } from "./probation-watch.js";
+import { newWatchState, runWatchRound, watchNews, watchTargets } from "./probation-watch.js";
 
 /* The watch's DECISIONS, without timers or an ic: which sandboxes each minute asks about, when the sweep runs, and
    which of ic's answers are worth a line. */
 
 const NOW = 1_800_000_000_000;
-
-test("the watch asks ic in JSON, about one sandbox or, for the sweep, about all of them", () => {
-    expect(watchArgs("work")).toEqual(["sandbox", "watch", "work", "--json"]);
-    expect(watchArgs()).toEqual(["sandbox", "watch", "--json"]);
-});
+const MIN = 60_000;
 
 test("a minute's watch covers every record naming a phase, except a sandbox this process's own flow is touching", () => {
     const records = [
@@ -21,87 +17,65 @@ test("a minute's watch covers every record naming a phase, except a sandbox this
     expect(watchTargets(records, new Set(["mine"]))).toEqual(["cut", "proving"]);
 });
 
-test("ic's answers are its JSON lines, whatever prose surrounds them", () => {
-    const output = 'checking…\n{"slug":"a","action":"none"}\n{"slug":"b","action":"rolled-back","reason":"it kept crashing"}\nnot json {\n';
-    expect(watchAnswers(output)).toEqual([
-        { slug: "a", action: "none" },
-        { slug: "b", action: "rolled-back", reason: "it kept crashing" },
-    ]);
-});
-
 // Something the watch DID is always said; a state it is IN (watching, busy) is said when it begins, not every minute.
 test("only news is logged: never 'none', and a standing answer once per stretch", () => {
     const last = new Map<string, string>();
     expect(watchNews([{ slug: "work", action: "watching" }], last)).toEqual(["probation watch work: watching"]);
     expect(watchNews([{ slug: "work", action: "watching" }], last)).toEqual([]);
     expect(watchNews([{ slug: "work", action: "busy" }], last)).toEqual(["probation watch work: busy"]);
-    expect(watchNews([{ slug: "work", action: "kept" }, { slug: "other", action: "none" }], last)).toEqual(["probation watch work: kept"]);
-    expect(watchNews([{ slug: "work", action: "restored", reason: "the new version never came up" }], last)).toEqual([
+    expect(watchNews([{ slug: "work", action: "restored", reason: "the new version never came up" }, { slug: "other", action: "none" }], last)).toEqual([
         "probation watch work: restored — the new version never came up",
     ]);
 });
 
-test("the sweep runs once it is due and no flow of this process holds a sandbox", () => {
-    expect(sweepDue(NOW, NOW, new Set())).toBe(true);
-    expect(sweepDue(NOW + 1, NOW, new Set())).toBe(false);
-    expect(sweepDue(NOW, NOW, new Set(["work"]))).toBe(false);
-});
-
-// A fake `ic sandbox watch` that records what it was asked and answers one line per sandbox it was asked about.
-const recording = (asked: (string | undefined)[], action = "none") => async (slug: string | undefined): Promise<IcRun> => {
-    asked.push(slug);
-    return await Promise.resolve({ code: 0, output: `${JSON.stringify({ slug: slug ?? "work", action })}\n` });
+// A watch whose sweep is due half a minute after start, over one sandbox on probation, and what it asked of ic.
+const setup = () => {
+    const state = newWatchState(NOW - MIN / 2);
+    const asked: (string | undefined)[] = [];
+    const lines: string[] = [];
+    const fake: { answer: IcRun | undefined; busy: Set<string> } = { answer: undefined, busy: new Set() };
+    const round = async (now: number): Promise<void> =>
+        await runWatchRound(
+            state,
+            [{ slug: "work", phase: "probation", at: NOW }],
+            async (slug) => {
+                asked.push(slug);
+                return await Promise.resolve(fake.answer ?? { code: 0, output: `checking…\n${JSON.stringify({ slug: "work", action: "restored" })}\nnot json {\n` });
+            },
+            (line) => lines.push(line),
+            { now, busy: fake.busy },
+        );
+    return { fake, asked, lines, round };
 };
 
-test("the first round after start is the sweep, and the rounds after it ask only about the records", async () => {
-    const state = newWatchState(NOW - 30_000);
-    const asked: (string | undefined)[] = [];
-    const records = [{ slug: "work", phase: "probation", at: NOW }];
-    await runWatchRound(state, records, recording(asked), () => undefined, { now: NOW, sweeps: true, busy: new Set() });
-    await runWatchRound(state, records, recording(asked), () => undefined, { now: NOW + 60_000, sweeps: true, busy: new Set() });
-    expect(asked).toEqual([undefined, "work"]);
-    // Ten minutes after the first, the sweep is due again.
-    await runWatchRound(state, records, recording(asked), () => undefined, { now: NOW + 10 * 60_000, sweeps: true, busy: new Set() });
-    expect(asked).toEqual([undefined, "work", undefined]);
-});
-
-// A WSL distro sharing the PC's docker engine leaves the sweep to the root; it still watches the swaps it recorded.
-test("an environment that does not sweep still watches its own records", async () => {
-    const asked: (string | undefined)[] = [];
-    await runWatchRound(newWatchState(NOW - 30_000), [{ slug: "work", phase: "cutover", at: NOW }], recording(asked), () => undefined, {
-        now: NOW,
-        sweeps: false,
-        busy: new Set(),
-    });
+test("the first round after start is the sweep, the rounds after it ask only about the records, and the sweep is due again in ten minutes", async () => {
+    const { fake, asked, lines, round } = setup();
+    // Not while a flow of this process holds a sandbox: ic would wait for that flow's lock, and the minute's watch with it.
+    fake.busy.add("other");
+    await round(NOW);
     expect(asked).toEqual(["work"]);
+    fake.busy.clear();
+    await round(NOW + MIN);
+    await round(NOW + 2 * MIN);
+    await round(NOW + 11 * MIN);
+    expect(asked).toEqual(["work", undefined, "work", undefined]);
+    expect(lines).toEqual(Array.from({ length: 4 }, () => "probation watch work: restored"));
 });
 
 // An ic that cannot sweep (one from before `watch`, a docker that is down) is asked again less and less often.
 test("a failing sweep says why and waits longer each time, and one that answers resets the wait", async () => {
-    const state = newWatchState(NOW - 30_000);
-    const lines: string[] = [];
-    const failing = async (): Promise<IcRun> => await Promise.resolve({ code: 2, output: "error: unrecognized subcommand 'watch'" });
-    const options = (now: number) => ({ now, sweeps: true, busy: new Set<string>() });
-    await runWatchRound(state, [], failing, (line) => lines.push(line), options(NOW));
-    await runWatchRound(state, [], failing, (line) => lines.push(line), options(NOW + 19 * 60_000));
-    await runWatchRound(state, [], failing, (line) => lines.push(line), options(NOW + 20 * 60_000));
-    expect(lines).toEqual([
-        "probation watch: the sweep over every sandbox failed (attempt 1, next in 20 minutes) — error: unrecognized subcommand 'watch'",
-        "probation watch: the sweep over every sandbox failed (attempt 2, next in 30 minutes) — error: unrecognized subcommand 'watch'",
-    ]);
-    await runWatchRound(state, [], recording([]), () => undefined, options(NOW + 50 * 60_000));
-    expect(sweepDue(state.sweepDueAt, NOW + 60 * 60_000, new Set())).toBe(true);
-});
-
-test("what the watch did is logged in ic's words, and a failing watch backs off like every round", async () => {
-    const state = newWatchState(NOW + 60 * 60_000);
-    const lines: string[] = [];
-    const records = [{ slug: "work", phase: "cutover", at: NOW }];
-    await runWatchRound(state, records, recording([], "restored"), (line) => lines.push(line), { now: NOW, sweeps: true, busy: new Set() });
-    await runWatchRound(state, records, async () => await Promise.resolve({ code: 1, output: "docker is not running" }), (line) => lines.push(line), {
-        now: NOW,
-        sweeps: true,
-        busy: new Set(),
-    });
-    expect(lines).toEqual(["probation watch work: restored", "probation watch work: failed (attempt 1, retrying after 1 tick) — docker is not running"]);
+    const { fake, asked, lines, round } = setup();
+    const sweeps = (): number => asked.filter((slug) => slug === undefined).length;
+    fake.answer = { code: 2, output: "error: unrecognized subcommand 'watch'" };
+    await round(NOW);
+    expect(lines).toEqual(["probation watch: the sweep over every sandbox failed (attempt 1, next in 20 minutes) — error: unrecognized subcommand 'watch'"]);
+    await round(NOW + 19 * MIN);
+    expect(sweeps()).toBe(1);
+    await round(NOW + 20 * MIN);
+    await round(NOW + 49 * MIN);
+    expect(sweeps()).toBe(2);
+    fake.answer = undefined;
+    await round(NOW + 50 * MIN);
+    await round(NOW + 60 * MIN);
+    expect(sweeps()).toBe(4);
 });

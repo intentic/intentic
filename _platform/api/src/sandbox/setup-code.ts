@@ -14,7 +14,7 @@ import { z } from "zod";
 // from — so the composition lives here rather than being written twice and kept in step by review.
 
 // Long enough to retry a failed install command; short enough that a leaked pasted command goes stale fast.
-export const SETUP_CODE_TTL_MS = 30 * 60 * 1000;
+const SETUP_CODE_TTL_MS = 30 * 60 * 1000;
 
 /** The platform has no reachability fabric, so no sandbox it mints for could be reached. Each door words its own refusal. */
 export class ReachabilityUnavailable extends Error {}

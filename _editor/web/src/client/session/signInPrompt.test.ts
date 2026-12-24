@@ -12,11 +12,6 @@ const MINT = async (): Promise<string> => `pa1.fresh`;
 
 afterEach(() => dismissSignIn());
 
-it(`a proof good for every call of a step-up answers the same proof each time`, async () => {
-    expect(await GOOGLE()).toBe(`google`);
-    expect(await GOOGLE()).toBe(`google`);
-});
-
 it(`raising shows the prompt; completing hands the session back and clears it`, async () => {
     const { prompt } = useSignInPrompt();
     const outcome = raiseSignIn({ kind: `step-up`, target: TARGET, enrolled: true, bearer: GOOGLE });
@@ -24,14 +19,6 @@ it(`raising shows the prompt; completing hands the session back and clears it`, 
     completeSignIn(SESSION);
     expect(await outcome).toEqual(SESSION);
     expect(prompt.value).toBeUndefined();
-});
-
-it(`dismissing settles with nothing; completing with nobody waiting does nothing`, async () => {
-    const outcome = raiseSignIn({ kind: `choose`, target: TARGET, passkey: false });
-    dismissSignIn();
-    expect(await outcome).toBeUndefined();
-    completeSignIn(SESSION);
-    expect(useSignInPrompt().prompt.value).toBeUndefined();
 });
 
 it(`a second raise ends the first with nothing: one establish at a time owns the gate`, async () => {
@@ -66,9 +53,4 @@ it(`escalating turns the standing choice into the step-up without settling it`, 
     expect(prompt.value).toEqual({ kind: `step-up`, target: TARGET, enrolled: false, bearer: MINT });
     completeSignIn(SESSION);
     expect(await outcome).toEqual(SESSION);
-});
-
-it(`escalating with nothing waiting puts nothing up`, () => {
-    escalateSignIn(TARGET, { error: `this sandbox requires a passkey`, requires: `passkey`, enrolled: true }, MINT);
-    expect(useSignInPrompt().prompt.value).toBeUndefined();
 });

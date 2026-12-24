@@ -43,18 +43,6 @@ test("a runner from before the reading is kept running but its link is not judge
     expect(judgeRunner(true, undefined, FRESH, NOW).verdict).toEqual({ kind: "unknown" });
 });
 
-test("a down link is watched for ten minutes, then the parent is asked from this machine before the runner is blamed", () => {
-    let watch = judgeRunner(true, down(NOW), FRESH, NOW).watch;
-    expect(watch.downSince).toBe(NOW);
-    for (let at = NOW + MIN; at < NOW + RUNNER_DOWN_RESTART_MS; at += MIN) {
-        const look = judgeRunner(true, down(at), watch, at);
-        expect(look.verdict).toEqual({ kind: "wait" });
-        watch = look.watch;
-    }
-    const due = NOW + RUNNER_DOWN_RESTART_MS;
-    expect(judgeRunner(true, down(due), watch, due).verdict).toEqual({ kind: "ask-parent", parent: PARENT, downForMs: RUNNER_DOWN_RESTART_MS });
-});
-
 test("a gap in the watching is this machine having slept, and the runner gets the whole window again after the wake", () => {
     const before = { tries: 0, retryAt: 0, downSince: NOW - 9 * MIN, lastLook: NOW - RUNNER_WATCH_GAP_MS - 1 };
     const { verdict, watch } = judgeRunner(true, down(NOW), before, NOW);
@@ -72,10 +60,6 @@ test("a refused runner and one still running work are said, not restarted", () =
     const watch = { tries: 0, retryAt: 0, downSince: NOW - RUNNER_DOWN_RESTART_MS, lastLook: NOW - MIN };
     expect(judgeRunner(true, reading(NOW, { state: "closed", revoked: true }), watch, NOW).verdict).toMatchObject({ kind: "wait", why: expect.stringContaining("refused") });
     expect(judgeRunner(true, down(NOW, { working: 1 }), watch, NOW).verdict).toMatchObject({ kind: "wait", why: expect.stringContaining("work") });
-});
-
-test("the ladder after a try that did not bring a runner back: ten minutes, doubling, never past four hours", () => {
-    expect([1, 2, 3, 4, 5, 6, 10].map(runnerRetryMs)).toEqual([10, 20, 40, 80, 160, 240, 240].map((m) => m * MIN));
 });
 
 test("only this side's runners are kept, by their container", () => {

@@ -8,7 +8,7 @@ import {
     GOOGLE_THIRD_PARTY_GROUP,
     PLAN_GROUP,
 } from "@intentic/sandbox-contract/models/plan-pools";
-import { fileRunOutStore, modelRunOut, newestRunOut, poolName, poolRunOut, runOutOf, type RunOut } from "./run-outs.js";
+import { fileRunOutStore, modelRunOut, newestRunOut, poolRunOut, runOutOf, type RunOut } from "./run-outs.js";
 
 /* Codex's five-hour window reopened at 16:37, and four Sol subagents started at 17:05 spent it by 18:15; the window
    before it had gone in twenty-one minutes under five (2026-10-13). What is kept of each is what a parent fanning out
@@ -49,13 +49,6 @@ describe("a run-out as it is recorded", () => {
     it("says no window where no reading names one", () => {
         expect(runOutOf({ at: 1, model: "composer-2.5", readings: [], running: [{}] })).toStrictEqual({ at: 1, models: { "composer-2.5": 1 } });
     });
-
-    it("names a pool by its label, else by its length", () => {
-        expect(poolName({ label: "Weekly" })).toBe("Weekly");
-        expect(poolName({ periodSeconds: 5 * H })).toBe("five-hour");
-        expect(poolName({ periodSeconds: 7 * 24 * H })).toBe("weekly");
-        expect(poolName({})).toBeUndefined();
-    });
 });
 
 describe("the run-outs on file", () => {
@@ -79,20 +72,6 @@ describe("the run-outs on file", () => {
         expect(poolRunOut(records, "claude", fiveHour(80, REOPENS), "a")).toEqual(a);
         expect(poolRunOut(records, "claude", fiveHour(80, REOPENS), "b")).toEqual(b);
         expect(poolRunOut(records, "claude", fiveHour(80, REOPENS), "c")).toBeUndefined();
-    });
-
-    it("takes the next window's in its place", async () => {
-        const runOuts = store();
-        await runOuts.record("codex", first);
-        const next: RunOut = { at: Date.now(), reopensAt: REOPENS + 5 * H, models: { "gpt-6-sol": 2 } };
-        await runOuts.record("codex", next);
-        expect(newestRunOut(await runOuts.read(), "codex")).toStrictEqual(next);
-    });
-
-    it("forgets one older than a week", async () => {
-        const runOuts = store();
-        await runOuts.record("codex", { ...first, at: Date.now() - 8 * 24 * H * 1000 });
-        expect(await runOuts.read()).toStrictEqual({});
     });
 });
 

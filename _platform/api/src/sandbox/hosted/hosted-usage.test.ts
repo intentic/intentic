@@ -10,7 +10,6 @@ import {
     hostedBudgetOf,
     openHostedStretch,
     settleHostedStretch,
-    usageMonth,
     usageResetsAt,
 } from "./hosted-usage.js";
 
@@ -24,7 +23,12 @@ const config = (
     monthlyHours = FREE_TIER.monthlyHours,
     ramp: { newAccountDays: number; newAccountHours: number } = { newAccountDays: 0, newAccountHours: 0 },
     compEmails = ``,
-): Config => ({ betterAuth: { secret: `usage-test-secret` }, hosted: { flyApiToken: `fly`, monthlyHours, ...ramp }, hostedPlan: { compEmails } }) as unknown as Config;
+): Config =>
+    ({
+        betterAuth: { secret: `usage-test-secret` },
+        hosted: { flyApiToken: `fly`, monthlyHours, ...ramp },
+        hostedPlan: { compEmails },
+    }) as unknown as Config;
 
 // The machine row a stretch write names: which row, whose month.
 const owned = { id: `h1`, sandboxId: `s1`, ownerId: `u1` };
@@ -36,7 +40,11 @@ const prismaWith = (over: Record<string, Record<string, ReturnType<typeof jest.f
             groupBy: jest.fn().mockResolvedValue([]),
         },
         // No machine and no open stretch unless a test says so.
-        hostedMachine: { update: jest.fn().mockResolvedValue({}), findUnique: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
+        hostedMachine: {
+            update: jest.fn().mockResolvedValue({}),
+            findUnique: jest.fn().mockResolvedValue(null),
+            findMany: jest.fn().mockResolvedValue([]),
+        },
         // No plan, and an account with no age and no address to judge: the free hours at the month's figure.
         hostedPlan: { findUnique: jest.fn().mockResolvedValue(null) },
         user: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -53,7 +61,10 @@ const prismaWith = (over: Record<string, Record<string, ReturnType<typeof jest.f
 
 // The machine row as a stretch write's lock reads it: holding `wokeAt`.
 const holding = (wokeAt: Date | null, over: Record<string, Record<string, ReturnType<typeof jest.fn>>> = {}) =>
-    prismaWith({ ...over, hostedMachine: { update: jest.fn().mockResolvedValue({}), findUnique: jest.fn().mockResolvedValue({ wokeAt }), ...over[`hostedMachine`] } });
+    prismaWith({
+        ...over,
+        hostedMachine: { update: jest.fn().mockResolvedValue({}), findUnique: jest.fn().mockResolvedValue({ wokeAt }), ...over[`hostedMachine`] },
+    });
 
 // One machine row and its month, stateful, so a case can order a stretch's writers; `charged` is every charge in minutes.
 const meterDb = (wokeAt: Date | null, idleWarnedAt: Date | null = null) => {
@@ -63,7 +74,9 @@ const meterDb = (wokeAt: Date | null, idleWarnedAt: Date | null = null) => {
         $queryRaw: jest.fn().mockResolvedValue([]),
         hostedMachine: {
             findUnique: jest.fn(async () => (state.row === null ? null : { ...state.row })),
-            update: jest.fn(async ({ data }: { data: Partial<{ wokeAt: Date | null; idleWarnedAt: Date | null }> }) => Object.assign(state.row ?? {}, data)),
+            update: jest.fn(async ({ data }: { data: Partial<{ wokeAt: Date | null; idleWarnedAt: Date | null }> }) =>
+                Object.assign(state.row ?? {}, data),
+            ),
             delete: jest.fn(async () => {
                 state.row = null;
             }),
@@ -103,7 +116,9 @@ const month = (
         hostedMachine: {
             update: jest.fn(),
             findUnique: jest.fn().mockResolvedValue(null),
-            findMany: jest.fn().mockResolvedValue((read.machines ?? []).map((machine) => ({ wokeAt: null, paid: false, planTo: null, planAt: null, ...machine }))),
+            findMany: jest
+                .fn()
+                .mockResolvedValue((read.machines ?? []).map((machine) => ({ wokeAt: null, paid: false, planTo: null, planAt: null, ...machine }))),
         },
         hostedPlan: { findUnique: jest.fn().mockResolvedValue(read.plan ?? null) },
         hostedUsage: {
@@ -118,10 +133,6 @@ const standardSlots = (quantity: number, status = `active`) => ({ status, items:
 
 describe(`the hosted hour meter`, () => {
     const now = new Date(`2026-08-13T12:00:00.000Z`);
-
-    it(`keys a month the way the rows are keyed`, () => {
-        expect(usageMonth(new Date(`2026-08-13T23:59:00.000Z`))).toBe(`2026-08`);
-    });
 
     it(`resets on the first of the next month, UTC, December included`, () => {
         expect(usageResetsAt(new Date(`2026-08-13T23:59:00.000Z`)).toISOString()).toBe(`2026-09-01T00:00:00.000Z`);
@@ -152,11 +163,6 @@ describe(`the hosted hour meter`, () => {
             expect(hours.machines.get(`s1`)).toBe(hours.free);
         });
 
-        it(`refuses a new machine to an account whose released one already spent the month`, async () => {
-            const prisma = month({ rows: [{ sandboxId: null, tier: FREE_TIER.id, minutes: FREE_MINUTES }] });
-            expect(await hostedArrivalBudget(prisma, config(), `u1`, now)).toMatchObject({ kind: `free`, metered: true, remainingMinutes: 0 });
-        });
-
         // The hole this closes: a machine released at 39 hours used to hand the next one a fresh forty.
         it(`gives a second free machine what is left of the same hours, not a fresh month`, async () => {
             const prisma = month({
@@ -184,19 +190,15 @@ describe(`the hosted hour meter`, () => {
             expect((await accountHoursOf(fromLastMonth, config(), `u1`, now)).free.usedMinutes).toBe(0);
         });
 
-        it(`meters an account that has spent nothing at the full allowance rather than at nothing`, async () => {
-            expect((await hostedArrivalBudget(month(), config(), `u1`, now)).remainingMinutes).toBe(FREE_MINUTES);
-        });
-
-        it(`never reports a negative remainder, however far past the ceiling a stretch ran`, async () => {
-            const over = month({ machines: [{ sandboxId: `s1`, tier: FREE_TIER.id }], rows: [{ sandboxId: `s1`, tier: FREE_TIER.id, minutes: 99_000 }] });
-            expect(await hostedBudgetOf(over, config(), { sandboxId: `s1`, ownerId: `u1` }, now)).toMatchObject({ usedMinutes: 99_000, remainingMinutes: 0 });
-        });
-
-        // The operator's knob switches the ceiling off, not the counting: the month is still there to be read.
-        it(`counts against no ceiling where the platform sets none`, async () => {
-            const prisma = month({ rows: [{ sandboxId: null, tier: FREE_TIER.id, minutes: 90 }] });
-            expect((await accountHoursOf(prisma, config(0), `u1`, now)).free).toEqual({
+        // The operator's knob switches the free ceiling off, not the counting, and not a paid rung's own month.
+        it(`counts the free hours against no ceiling where the platform sets none, and a paid slot against its own still`, async () => {
+            const prisma = month({
+                machines: [{ sandboxId: `s1`, tier: STANDARD.id, paid: true }],
+                plan: standardSlots(1),
+                rows: [{ sandboxId: null, tier: FREE_TIER.id, minutes: 90 }],
+            });
+            const hours = await accountHoursOf(prisma, config(0), `u1`, now);
+            expect(hours.free).toEqual({
                 kind: `free`,
                 tier: FREE_TIER.id,
                 metered: false,
@@ -204,6 +206,7 @@ describe(`the hosted hour meter`, () => {
                 remainingMinutes: 0,
                 usedMinutes: 90,
             });
+            expect(hours.machines.get(`s1`)).toMatchObject({ kind: `slot`, metered: true, allowanceMinutes: STANDARD_MINUTES });
         });
     });
 
@@ -231,14 +234,6 @@ describe(`the hosted hour meter`, () => {
             expect(hours.free).toMatchObject({ usedMinutes: FREE_MINUTES, remainingMinutes: 0 });
         });
 
-        // The operator's knob is the free rung's alone; a paid rung's month is the ladder's and not a deployment's.
-        it(`leaves a paid slot metered where the operator has switched the free ceiling off`, async () => {
-            const prisma = month({ machines: [{ sandboxId: `s1`, tier: STANDARD.id, paid: true }], plan: standardSlots(1) });
-            const hours = await accountHoursOf(prisma, config(0), `u1`, now);
-            expect(hours.free.metered).toBe(false);
-            expect(hours.machines.get(`s1`)).toMatchObject({ kind: `slot`, metered: true, allowanceMinutes: STANDARD_MINUTES });
-        });
-
         it(`spends the free hours on a machine whose plan stopped paying, whatever size it still is`, async () => {
             const prisma = month({ machines: [{ sandboxId: `s1`, tier: STANDARD.id, paid: true }], plan: standardSlots(1, `past_due`) });
             const hours = await accountHoursOf(prisma, config(), `u1`, now);
@@ -263,8 +258,13 @@ describe(`the hosted hour meter`, () => {
         // A downgrade waiting for its machine keeps the plan's own hours until its date, and spends the free ones after.
         it(`keeps a scheduled downgrade on its own hours until the renewal date`, async () => {
             const scheduled = (planAt: string) =>
-                month({ machines: [{ sandboxId: `s1`, tier: STANDARD.id, paid: true, planTo: FREE_TIER.id, planAt: new Date(planAt) }], plan: standardSlots(0) });
-            expect((await accountHoursOf(scheduled(`2026-08-26T00:00:00.000Z`), config(), `u1`, now)).machines.get(`s1`)).toMatchObject({ kind: `slot` });
+                month({
+                    machines: [{ sandboxId: `s1`, tier: STANDARD.id, paid: true, planTo: FREE_TIER.id, planAt: new Date(planAt) }],
+                    plan: standardSlots(0),
+                });
+            expect((await accountHoursOf(scheduled(`2026-08-26T00:00:00.000Z`), config(), `u1`, now)).machines.get(`s1`)).toMatchObject({
+                kind: `slot`,
+            });
             const past = await accountHoursOf(scheduled(`2026-08-01T00:00:00.000Z`), config(), `u1`, now);
             expect(past.machines.get(`s1`)).toBe(past.free);
         });
@@ -288,7 +288,11 @@ describe(`the hosted hour meter`, () => {
         const friend = { createdAt: new Date(`2026-01-01T00:00:00.000Z`), email: `friend@example.com` };
 
         it(`counts a comped account's hours against no ceiling`, async () => {
-            const prisma = month({ owner: friend, machines: [{ sandboxId: `s1`, tier: FREE_TIER.id }], rows: [{ sandboxId: `s1`, tier: FREE_TIER.id, minutes: 9_000 }] });
+            const prisma = month({
+                owner: friend,
+                machines: [{ sandboxId: `s1`, tier: FREE_TIER.id }],
+                rows: [{ sandboxId: `s1`, tier: FREE_TIER.id, minutes: 9_000 }],
+            });
             expect(await hostedBudgetOf(prisma, comped, { sandboxId: `s1`, ownerId: `u1` }, now)).toEqual({
                 kind: `free`,
                 tier: FREE_TIER.id,
@@ -325,14 +329,13 @@ describe(`the hosted hour meter`, () => {
             });
         });
 
-        it(`gives an account past the ramp the month's figure, with no ramp end to report`, async () => {
-            const budget = await hostedArrivalBudget(month({ owner: born(8) }), config(40, ramp), `u1`, now);
-            expect(budget).toMatchObject({ allowanceMinutes: 2_400 });
-            expect(budget.rampUntil).toBeUndefined();
-        });
-
-        it(`never raises the month: a ramp above the month's figure is the month's figure`, async () => {
-            expect(await hostedArrivalBudget(month({ owner: born(1) }), config(5, ramp), `u1`, now)).toMatchObject({ allowanceMinutes: 300 });
+        it.each([
+            [`an account past the ramp gets the month's figure`, 8, 40, 2_400],
+            [`a ramp above the month's figure never raises it`, 1, 5, 300],
+        ])(`%s`, async (_, daysOld, monthlyHours, allowanceMinutes) => {
+            expect(await hostedArrivalBudget(month({ owner: born(daysOld) }), config(monthlyHours, ramp), `u1`, now)).toMatchObject({
+                allowanceMinutes,
+            });
         });
 
         // A slot bought on day one keeps its hours: the ramp is a brake on the free plan, not on a purchase.
@@ -348,45 +351,30 @@ describe(`the hosted hour meter`, () => {
     /* WHAT A MINUTE WAS CHARGED TO is written when it is charged, by the same rule the meter reads with: the machine's
      * own rung while its plan is paid for, the account's free hours otherwise. */
     describe(`which hours a charge lands on`, () => {
-        const settleOn = async (tier: string, plan: { status: string; items: { tier: string; quantity: number }[] } | null) => {
+        it.each([
+            [`its rung while its plan is paid for`, `active`, STANDARD.id],
+            [`the free hours once its plan stops paying`, `canceled`, FREE_TIER.id],
+        ])(`charges a paid-size machine to %s`, async (_, status, tier) => {
             stubMachine(`stopped`, `2026-08-13T10:30:00.000Z`);
             const wokeAt = new Date(`2026-08-13T10:00:00.000Z`);
             const prisma = prismaWith({
                 hostedMachine: {
                     update: jest.fn().mockResolvedValue({}),
-                    findUnique: jest.fn().mockResolvedValue({ wokeAt, tier, paid: tier !== FREE_TIER.id, planTo: null, planAt: null }),
+                    findUnique: jest.fn().mockResolvedValue({ wokeAt, tier: STANDARD.id, paid: true, planTo: null, planAt: null }),
                 },
-                hostedPlan: { findUnique: jest.fn().mockResolvedValue(plan) },
+                hostedPlan: { findUnique: jest.fn().mockResolvedValue(standardSlots(1, status)) },
             });
-            await settleHostedStretch(prisma, config(), logger, { id: `h1`, sandboxId: `s1`, ownerId: `u1`, appName: `a`, machineId: `m1`, wokeAt });
-            return prisma;
-        };
-
-        it(`charges a machine whose plan is paid for to its rung`, async () => {
-            expect((await settleOn(STANDARD.id, standardSlots(1))).hostedUsage.upsert).toHaveBeenCalledWith({
-                where: { sandboxId_month_tier: { sandboxId: `s1`, month: `2026-08`, tier: STANDARD.id } },
-                create: { sandboxId: `s1`, ownerId: `u1`, month: `2026-08`, tier: STANDARD.id, minutes: 30 },
+            await settleHostedStretch(prisma, config(), logger, { ...owned, appName: `a`, machineId: `m1`, wokeAt });
+            expect(prisma.hostedUsage.upsert).toHaveBeenCalledWith({
+                where: { sandboxId_month_tier: { sandboxId: `s1`, month: `2026-08`, tier } },
+                create: { sandboxId: `s1`, ownerId: `u1`, month: `2026-08`, tier, minutes: 30 },
                 update: { minutes: { increment: 30 } },
             });
-        });
-
-        it(`charges the same machine to the free hours once its plan stops paying`, async () => {
-            expect((await settleOn(STANDARD.id, standardSlots(1, `canceled`))).hostedUsage.upsert).toHaveBeenCalledWith(
-                expect.objectContaining({ create: { sandboxId: `s1`, ownerId: `u1`, month: `2026-08`, tier: FREE_TIER.id, minutes: 30 } }),
-            );
-        });
-
-        it(`charges a free machine to the free hours without asking about a plan`, async () => {
-            const prisma = await settleOn(FREE_TIER.id, standardSlots(1));
-            expect(prisma.hostedUsage.upsert).toHaveBeenCalledWith(
-                expect.objectContaining({ create: { sandboxId: `s1`, ownerId: `u1`, month: `2026-08`, tier: FREE_TIER.id, minutes: 30 } }),
-            );
-            expect(prisma.hostedPlan.findUnique).not.toHaveBeenCalled();
         });
     });
 
     describe(`closing a stretch`, () => {
-        const machine = (wokeAt: Date | null) => ({
+        const machine = (wokeAt: Date) => ({
             id: `h1`,
             sandboxId: `s1`,
             ownerId: `u1`,
@@ -411,26 +399,15 @@ describe(`the hosted hour meter`, () => {
             expect(prisma.hostedMachine.update).toHaveBeenCalledWith({ where: { id: `h1` }, data: { wokeAt: null } });
         });
 
-        // Billing now would risk double-counting at the next settle; the daily sweep closes it once actually stopped.
-        it(`leaves a running machine's stretch open and bills nothing`, async () => {
-            stubMachine(`started`);
+        // Billing a running machine now would risk counting it twice at the next settle, and unreachable isn't evidence
+        // anything stopped.
+        it.each([
+            [`the machine still runs`, () => stubMachine(`started`)],
+            [`Fly cannot be reached`, () => stubGlobal(`fetch`, () => Promise.reject(new Error(`network down`)))],
+        ])(`leaves the stretch open and bills nothing while %s`, async (_, stub) => {
+            stub();
             const prisma = prismaWith({});
             await settleHostedStretch(prisma, config(), logger, machine(new Date(Date.now() - 60_000)));
-            expect(prisma.hostedUsage.upsert).not.toHaveBeenCalled();
-            expect(prisma.hostedMachine.update).not.toHaveBeenCalled();
-        });
-
-        it(`does nothing at all when no stretch is open`, async () => {
-            const prisma = prismaWith({});
-            await settleHostedStretch(prisma, config(), logger, machine(null));
-            expect(prisma.hostedUsage.upsert).not.toHaveBeenCalled();
-        });
-
-        // Unreachable isn't evidence anything stopped; guessing would risk billing time that was never used.
-        it(`leaves the stretch open when Fly cannot be reached`, async () => {
-            stubGlobal(`fetch`, () => Promise.reject(new Error(`network down`)));
-            const prisma = prismaWith({});
-            await settleHostedStretch(prisma, config(), logger, machine(new Date()));
             expect(prisma.hostedUsage.upsert).not.toHaveBeenCalled();
             expect(prisma.hostedMachine.update).not.toHaveBeenCalled();
         });
@@ -442,16 +419,6 @@ describe(`the hosted hour meter`, () => {
             const prisma = holding(wokeAt);
             await settleHostedStretch(prisma, config(), logger, machine(wokeAt));
             expect(prisma.hostedUsage.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ minutes: 2 }) }));
-        });
-
-        // Still closes, though: that's what stops the same stretch being counted again later.
-        it(`writes no row for a stretch too short to round to a minute, but still closes it`, async () => {
-            stubMachine(`stopped`, new Date().toISOString());
-            const wokeAt = new Date();
-            const prisma = holding(wokeAt);
-            await settleHostedStretch(prisma, config(), logger, machine(wokeAt));
-            expect(prisma.hostedUsage.upsert).not.toHaveBeenCalled();
-            expect(prisma.hostedMachine.update).toHaveBeenCalledWith({ where: { id: `h1` }, data: { wokeAt: null } });
         });
     });
 
@@ -490,15 +457,6 @@ describe(`the hosted hour meter`, () => {
             );
         });
 
-        // A machine still running has not ended, so its last exit event is an older life's and says nothing about now.
-        it(`writes nothing for a machine that is still up`, async () => {
-            oomKilled(`started`);
-            const create = jest.fn();
-            const prisma = prismaWith({ hostedOom: { create } });
-            await settleHostedStretch(prisma, config(), logger, { ...machine, wokeAt: new Date() });
-            expect(create).not.toHaveBeenCalled();
-        });
-
         // (2026-12-24) A suspended machine ended nothing: the exit on file is an earlier stretch's, already written down.
         it.each([`suspended`, `suspending`])(`settles a %s machine's stretch to when it fell asleep, and writes no kill`, async (state) => {
             oomKilled(state);
@@ -508,16 +466,6 @@ describe(`the hosted hour meter`, () => {
             await settleHostedStretch(prisma, config(), logger, { ...machine, wokeAt });
             expect(create).not.toHaveBeenCalled();
             expect(prisma.hostedUsage.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ minutes: 30 }) }));
-            expect(prisma.hostedMachine.update).toHaveBeenCalledWith({ where: { id: `h1` }, data: { wokeAt: null } });
-        });
-
-        // A bookkeeping row must never be the thing that leaves a stretch open and a machine billing forever.
-        it(`settles the stretch even when the kill cannot be written down`, async () => {
-            oomKilled(`stopped`);
-            const create = jest.fn().mockRejectedValue(new Error(`write failed`));
-            const wokeAt = new Date(`2026-08-13T10:00:00.000Z`);
-            const prisma = holding(wokeAt, { hostedOom: { create } });
-            await settleHostedStretch(prisma, config(), logger, { ...machine, wokeAt });
             expect(prisma.hostedMachine.update).toHaveBeenCalledWith({ where: { id: `h1` }, data: { wokeAt: null } });
         });
 

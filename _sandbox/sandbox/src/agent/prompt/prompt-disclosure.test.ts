@@ -68,29 +68,6 @@ test("each composed piece is read back whole, under its own source", () => {
     expect(textOf(disclosure, "memory")).toBe(MEMORY);
 });
 
-// The order the model reads them in is the order the reader is shown: this is what makes "my AGENTS.md is last and
-// closest to the conversation" checkable rather than claimed.
-test("the sections are in the order they were sent", () => {
-    const { systemAppend = "" } = turnPromptPlacement({
-        capabilities: CLAUDE,
-        mode: "intentic",
-        systemPrompt: "",
-        roleNote: ROLE,
-        memoryNote: MEMORY,
-    });
-    expect(systemAppend.indexOf(ROLE)).toBeLessThan(systemAppend.indexOf(MEMORY));
-});
-
-// The Claude Code loop's own paragraphs never ride the append (sdkSystemPrompt adds them), so a disclosure that only
-// split the append would show a prompt missing most of what was sent.
-test("the harness arm's own guidance is shown, though it never rode the append", () => {
-    const claude = disclosureOf(CLAUDE, "intentic");
-    expect(claude.base).toEqual({ kind: "intentic" });
-    expect(textOf(claude, "guidance")).toContain("You run inside Intentic");
-    // The unattended card state is disclosed with the factual guidance.
-    expect(textOf(claude, "guidance")).toContain("Nobody is watching this turn right now");
-});
-
 // The disclosure recomposes the block from the request, so what it shows is what the turn was sent.
 test("the guidance shown is the block the turn was sent", () => {
     const claude = promptDisclosure({
@@ -126,34 +103,18 @@ test("the guidance shown is the block the turn was sent", () => {
         at: AT,
     });
     expect(textOf(codex, "guidance")).toBe(guidanceBlock(OTHER));
+    expect([claude.base, codex.base]).toEqual([{ kind: "intentic" }, { kind: "runtime" }]);
 });
 
-test("a runtime that keeps its own prompt says so, and its guidance is the append's own head", () => {
-    const codex = disclosureOf(CODEX, "intentic");
-    expect(codex.base).toEqual({ kind: "runtime" });
-    expect(codex.runtime).toBe("codex");
-    // What that runtime actually got: the same registry, without the Claude Code loop's own tools.
-    expect(textOf(codex, "guidance")).toContain("`refs/`");
-    expect(textOf(codex, "guidance")).toContain("You run inside Intentic");
-    expect(textOf(codex, "guidance")).not.toContain("AskUserQuestion");
-});
-
-// A custom prompt drops this product's guidance outright; showing a "guidance" row for it would be showing words
-// nobody sent.
-test("a custom prompt is the base, with the owner's rules still beside it", () => {
+// A custom prompt drops this product's guidance outright; showing a "guidance" row for it would be showing words nobody
+// sent. A runtime with no seam to replace has it on the append, and it must still read back as the base.
+test("a custom prompt is the base on either seam, with the owner's rules beside it", () => {
     const own = "You are a release-notes writer.";
-    const custom = disclosureOf(CLAUDE, "custom", own);
-    expect(custom.base).toEqual({ kind: "custom", text: own });
-    expect(custom.sections.map((section) => section.source)).toEqual(["memory"]);
-});
-
-// The same custom prompt on a runtime with no seam to replace: it rides the append ahead of the owner's rules, and
-// must still be read back as the base rather than as guidance.
-test("a custom prompt that could only be appended is still the base", () => {
-    const own = "You are a release-notes writer.";
-    const codex = disclosureOf(CODEX, "custom", own);
-    expect(codex.base).toEqual({ kind: "custom", text: own });
-    expect(codex.sections.map((section) => section.source)).toEqual(["memory"]);
+    for (const capabilities of [CLAUDE, CODEX]) {
+        const custom = disclosureOf(capabilities, "custom", own);
+        expect(custom.base).toEqual({ kind: "custom", text: own });
+        expect(custom.sections.map((section) => section.source)).toEqual(["memory"]);
+    }
 });
 
 test("a header quoted mid-sentence does not open a section", () => {
@@ -164,12 +125,6 @@ test("a header quoted mid-sentence does not open a section", () => {
         at: AT,
     });
     expect(disclosure.sections.map((section) => section.source)).toEqual(["guidance", "memory"]);
-});
-
-test("a turn with nothing added discloses the base alone", () => {
-    const disclosure = promptDisclosure({ capabilities: CODEX, request: { spec: { systemPromptMode: "intentic" }, policy: {}, tools: {} }, at: AT });
-    expect(disclosure.sections).toEqual([]);
-    expect(disclosure.base).toEqual({ kind: "runtime" });
 });
 
 // Claude Code renders a different preset per model, so a built-in base is read back for the model the turn ran on.

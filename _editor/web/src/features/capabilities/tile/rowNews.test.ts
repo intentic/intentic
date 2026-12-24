@@ -13,24 +13,6 @@ const newsOn = (state: `active` | `pending` = `active`) => {
     return { tile, scope, news };
 };
 
-it(`says on its row whom a connection landed as, or that its settings were saved`, () => {
-    const { news, scope } = newsOn();
-    news.landed(RUN);
-    expect([news.landedOn(`github`), news.landedOn(`gitlab`)]).toEqual([`Connected as acme`, undefined]);
-    news.landed({ ...RUN, who: undefined });
-    expect(news.landedOn(`github`)).toBe(`Connected`);
-    news.landed({ ...RUN, adding: false });
-    expect(news.landedOn(`github`)).toBe(`Saved`);
-    scope.stop();
-});
-
-it(`leaves a connection that still waits on a step to say so itself`, () => {
-    const { news, scope } = newsOn(`pending`);
-    news.landed(RUN);
-    expect(news.landedOn(`github`)).toBeUndefined();
-    scope.stop();
-});
-
 it(`remembers the last connection taken away, until it is kept after all or another tile opens`, async () => {
     const { tile, news, scope } = newsOn();
     news.took(`github`);

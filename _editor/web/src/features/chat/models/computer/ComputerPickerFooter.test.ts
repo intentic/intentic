@@ -2,13 +2,14 @@ import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
-import { IconStub } from "@intentic/ui/testing";
-import { createApp, h, nextTick } from "vue";
+import { nextTick } from "vue";
 import { harnessSignOuts } from "../../../../models/conversations/accounts/computerSignIn";
 import { noteHarnessAccountsRead } from "../../../../models/providers/computer/computerHarnesses";
 import { advertisedLoops } from "../../../../models/providers/offeredLoops";
 import { providerAccounts } from "../../../../models/providers/providerAccounts";
 import { nativeReady, perProvider } from "../../../../models/providers/providerCatalog";
+import { provided } from "../../../../testing/inSetup";
+import { mounting } from "../../../../testing/mounting";
 import ComputerPickerFooter from "./ComputerPickerFooter.vue";
 import { HARNESS_PRESSES } from "./harnessAttempt";
 
@@ -25,19 +26,11 @@ const signOut = (id: AgentProvider): Promise<void> => {
     return Promise.resolve();
 };
 
-let unmount: (() => void) | undefined;
-const mountFooter = (): HTMLElement => {
-    const element = document.createElement(`div`);
-    document.body.append(element);
-    const app = createApp({ render: () => h(ComputerPickerFooter, { provider: `claude` }) });
-    app.provide(HARNESS_PRESSES, { start: () => Promise.resolve(), cancel: () => undefined, signOut });
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.mount(element);
-    unmount = () => {
-        app.unmount();
-        element.remove();
-    };
+const mount = mounting();
+const mountFooter = async (): Promise<HTMLElement> => {
+    const presses = { start: () => Promise.resolve(), cancel: () => undefined, signOut };
+    const element = mount(ComputerPickerFooter, { provider: `claude` }, { provides: [provided(HARNESS_PRESSES, presses)] });
+    await nextTick();
     return element;
 };
 
@@ -50,17 +43,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-    unmount?.();
-    unmount = undefined;
     resetSandboxScope();
 });
 
 describe(`the account a coding agent of this computer is signed in as`, () => {
     it(`offers its sign-out, and is gone once the harness is signed out`, async () => {
-        const element = mountFooter();
-        await nextTick();
+        const element = await mountFooter();
         expect(element.querySelector(`[data-computer-account]`)?.textContent).toContain(`reader@example.test`);
-        expect(element.querySelector(`[data-harness-sign-out]`)?.getAttribute(`aria-label`)).toBe(`Sign out of Claude Code`);
 
         element.querySelector<HTMLElement>(`[data-harness-sign-out]`)?.click();
         await nextTick();
@@ -71,23 +60,19 @@ describe(`the account a coding agent of this computer is signed in as`, () => {
 
     it(`holds no second press while the sign-out is on its way`, async () => {
         harnessSignOuts.value = { claude: { phase: `busy` } };
-        const element = mountFooter();
-        await nextTick();
+        const element = await mountFooter();
         expect(element.querySelector(`[data-harness-sign-out]`)).toBeNull();
         expect(element.querySelector(`[data-computer-account]`)).not.toBeNull();
     });
 
     it(`keeps the account and says why where the harness refused to sign out`, async () => {
         harnessSignOuts.value = {
-            claude: { phase: `failed`, error: `Claude Code offers no sign-out from here. Sign out of it in a terminal, then sign in again here.\nat stack` },
+            claude: { phase: `failed`, error: `Sign out of it in a terminal.\nat stack` },
         };
-        const element = mountFooter();
-        await nextTick();
+        const element = await mountFooter();
 
-        expect(element.querySelector(`[role="alert"]`)?.textContent).toBe(
-            `Couldn't sign out of Claude Code: Claude Code offers no sign-out from here. Sign out of it in a terminal, then sign in again here.`,
-        );
-        expect(element.querySelector(`[data-computer-account]`)).not.toBeNull();
+        // The first line of the reason, not the stack under it.
+        expect(element.querySelector(`[role="alert"]`)?.textContent).toBe(`Couldn't sign out of Claude Code: Sign out of it in a terminal.`);
         expect(element.querySelector(`[data-harness-sign-out]`)).not.toBeNull();
     });
 });

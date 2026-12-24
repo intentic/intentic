@@ -88,7 +88,7 @@ export const onHostedPlan = async (prisma: PrismaClient, config: Config, userId:
 };
 
 /** The paid slots a plan row holds, by rung: none for no plan or a lapsed one, since a slot is only held while it is paid for. */
-export const paidSlotsOf = (plan: { status: string; items: readonly { tier: string; quantity: number }[] } | null): ReadonlyMap<string, number> => {
+const paidSlotsOf = (plan: { status: string; items: readonly { tier: string; quantity: number }[] } | null): ReadonlyMap<string, number> => {
     const slots = new Map<string, number>();
     if (plan === null || !isOnPlan(plan)) {
         return slots;
@@ -147,7 +147,7 @@ export const hostedSlotUse = async (
 const money = (cents: number, currency: string): string => `${(cents / 100).toFixed(2)} ${currency.toUpperCase()}`;
 
 /* WHAT STOPS A RUNG'S CONFIGURED PRICE FROM BEING SOLD, in the words an operator can act on; empty when checkout will take it. */
-export const priceFaults = (price: StripePrice, tier: HostedTier): readonly string[] => {
+const priceFaults = (price: StripePrice, tier: HostedTier): readonly string[] => {
     const faults: string[] = [];
     if (!price.active) {
         faults.push(`it is archived in Stripe, and checkout only accepts active prices`);

@@ -38,7 +38,7 @@ const median = (values: readonly number[]): number => {
 };
 
 /** The pace `took` (the last wakes, in ms) gives, else the lane's own. Late is twice as long, and by no less than 8 s. */
-export const paceOf = (took: readonly number[], lane: WakeLane): WakePace => {
+const paceOf = (took: readonly number[], lane: WakeLane): WakePace => {
     if (took.length === 0) {
         return UNLEARNED[lane];
     }

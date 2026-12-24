@@ -40,23 +40,19 @@ const labelOf = (repo: string, path: string): string => (repo === `root` ? path 
 // line, any other file its own.
 const lines = computed<Line[]>(() =>
     props.ignored.flatMap((group) => {
-        const folders = new Map<string, File[]>();
-        for (const output of group.paths) {
-            const file = { key: `${group.repo}:${output.path}`, repo: group.repo, output, label: labelOf(group.repo, output.path) };
-            const folder = parentDir(output.path);
-            folders.set(folder, [...(folders.get(folder) ?? []), file]);
-        }
-        return [...folders].flatMap(([folder, files]): Line[] =>
-            files.length < FOLD_AT
-                ? files.map((file) => ({ kind: `file`, file }))
+        const files = group.paths.map((output): File => ({ key: `${group.repo}:${output.path}`, repo: group.repo, output, label: labelOf(group.repo, output.path) }));
+        const folders = Map.groupBy(files, (file) => parentDir(file.output.path));
+        return [...folders].flatMap(([folder, held]): Line[] =>
+            held.length < FOLD_AT
+                ? held.map((file) => ({ kind: `file`, file }))
                 : [
                       {
                           kind: `folder`,
                           key: `${group.repo}:${folder}/`,
                           repo: group.repo,
                           label: labelOf(group.repo, folder),
-                          files,
-                          bytes: files.reduce((total, file) => total + file.output.bytes, 0),
+                          files: held,
+                          bytes: held.reduce((total, file) => total + file.output.bytes, 0),
                       },
                   ],
         );
@@ -66,7 +62,7 @@ const lines = computed<Line[]>(() =>
 const listed = computed(() => props.ignored.reduce((total, group) => total + group.paths.length, 0));
 const more = computed(() => props.ignored.reduce((total, group) => total + (group.more ?? 0), 0));
 const count = computed(() => listed.value + more.value);
-const bytes = computed(() => props.ignored.reduce((total, group) => total + group.paths.reduce((sum, output) => sum + output.bytes, 0), 0));
+const bytes = computed(() => props.ignored.flatMap((group) => group.paths).reduce((total, output) => total + output.bytes, 0));
 const locked = computed(() => props.busy || props.streaming);
 
 // Whether the list under the line is open; folded at first, since the line already says what and how much.

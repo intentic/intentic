@@ -22,7 +22,7 @@ const TRAILER_LINE = /^[A-Za-z][\w-]*: \S/;
 
 // Joins the message's own trailer paragraph when it ends with one, since git reads only the LAST paragraph as trailers:
 // a second paragraph after `Allow:` or `Test-Note:` would hide them from `git log --format=%(trailers)`, which is how
-// the push check and the assertion ratchet read them. A message of one paragraph is all subject, even one shaped
+// the push check reads them. A message of one paragraph is all subject, even one shaped
 // `Agent: title`, so the trailers always open a paragraph of their own there. A line the message already carries is
 // not added twice.
 export const withTrailers = (message: string, trailers: readonly string[]): string => {

@@ -129,7 +129,7 @@ export const writeIn = (file: DraftsFile, person: string, write: DraftWrite, now
 };
 
 /** One person's drafts, newest first. */
-export const draftsOf = (file: DraftsFile, person: string): readonly ComposerDraft[] =>
+const draftsOf = (file: DraftsFile, person: string): readonly ComposerDraft[] =>
     Object.entries(file.people[person] ?? {})
         .map(([conversationId, stored]) => asDraft(conversationId, stored))
         .toSorted((a, b) => b.revision - a.revision);

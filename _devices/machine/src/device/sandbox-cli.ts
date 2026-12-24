@@ -129,7 +129,7 @@ export interface SwitchStatus {
     readonly later: readonly Footnote[];
 }
 
-export const keeperStatus = (on: boolean): SwitchStatus =>
+const keeperStatus = (on: boolean): SwitchStatus =>
     on
         ? {
               item: { tone: "ok", name: "keeper", meta: "on" },
@@ -180,7 +180,7 @@ const keeper = buildCommand<Record<never, never>, [KeeperWord | undefined]>({
     },
 });
 
-export const sleepStatus = (minutes: number): SwitchStatus =>
+const sleepStatus = (minutes: number): SwitchStatus =>
     minutes === 0
         ? {
               item: { tone: "skip", name: "sleep", meta: "off" },

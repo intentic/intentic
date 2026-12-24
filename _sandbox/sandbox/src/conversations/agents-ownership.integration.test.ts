@@ -38,19 +38,13 @@ const board = (): {
     };
 };
 
-test("the member who starts a conversation owns it, by the identity the daemon verified", async () => {
-    const { client, actAs } = board();
-    actAs(`bob@example.com`, `collaborator`, `Bob`);
-    await runAgentTurn(client, { prompt: "fix it", conversationId: "conv1", isolated: true });
-    const { agents } = await client.agents.list();
-    expect(agents[0]?.startedBy).toBe(`bob@example.com`);
-    expect(agents[0]?.owner).toEqual({ email: `bob@example.com`, name: `Bob`, since: expect.any(Number) });
-});
-
 test("its owner hands it over, a collaborator cannot take another's, a maintainer can", async () => {
     const { client, actAs } = board();
     actAs(`bob@example.com`, `collaborator`, `Bob`);
     await runAgentTurn(client, { prompt: "fix it", conversationId: "conv1", isolated: true });
+
+    // Whoever starts it owns it, by the identity the daemon verified.
+    expect((await client.agents.list()).agents[0]).toMatchObject({ startedBy: `bob@example.com`, owner: { email: `bob@example.com`, name: `Bob`, since: expect.any(Number) } });
 
     // A colleague named by address: no name is known for them, so none is invented.
     const handed = await client.agents.assign({ id: "conv1", to: "Cy@Example.com" });

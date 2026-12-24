@@ -473,17 +473,17 @@ const baseOptions = (
                 // tmux wrapper carries the secret exit so the rewrites compose in order; without tmux the exit stands
                 // alone.
                 namedHooks("terminal", tmuxEnabled
-                    ? bashTmuxHooks(
-                          Object.keys(request.tools.cliEnv ?? {}),
-                          request.spec.isolation,
-                          request.spec.conversationId,
-                          request.tools.secrets,
-                          request.tools.heavyCommands,
-                          request.tools.offloadCommands,
-                          withTerminalHandoff(request.hooks.backgroundJobs, terminalMounted(tmuxEnabled, request.spec.harnessProfile), request.policy.toolSearch === true),
-                          request.tools.learnedPeaks,
-                          bashMaxTimeoutMs(request.spec.spawnDepth, request.policy.unattended === true),
-                      )
+                    ? bashTmuxHooks({
+                          envKeys: Object.keys(request.tools.cliEnv ?? {}),
+                          isolation: request.spec.isolation,
+                          owner: request.spec.conversationId,
+                          secrets: request.tools.secrets,
+                          heavy: request.tools.heavyCommands,
+                          offload: request.tools.offloadCommands,
+                          jobs: withTerminalHandoff(request.hooks.backgroundJobs, terminalMounted(tmuxEnabled, request.spec.harnessProfile), request.policy.toolSearch === true),
+                          learned: request.tools.learnedPeaks,
+                          maxTimeoutMs: bashMaxTimeoutMs(request.spec.spawnDepth, request.policy.unattended === true),
+                      })
                     : request.tools.secrets !== undefined
                       ? secretCommandHooks(request.tools.secrets)
                       : {}),
@@ -538,7 +538,7 @@ const baseOptions = (
 
 // Most recent document the turn wrote, handed to every card it parks on. Filled as the turn runs rather than asking the
 // model to repeat its write-up into the question.
-export interface TurnDocuments {
+interface TurnDocuments {
     latest: RequestDocument | undefined;
 }
 

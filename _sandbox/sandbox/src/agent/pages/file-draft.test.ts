@@ -1,33 +1,13 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import { PartialJsonStrings } from "./page-draft.js";
 import { FILE_DRAFT_MAX_CHARS, FileDrafts } from "./file-draft.js";
 
-const CWD = WORKSPACE_ROOT;
 const drain = (frames: Generator<AgentEvent>): AgentEvent[] => [...frames];
-
-describe("PartialJsonStrings scalars", () => {
-    it("keeps a wanted scalar's literal once it has ended, and never a string's", () => {
-        const json = new PartialJsonStrings(new Set(["replace_all", "file_path"]));
-        json.feed(`{"file_path":"a.md","replace_all": tr`);
-        expect(json.scalar("replace_all")).toBeUndefined();
-        json.feed(`ue }`);
-        expect(json.scalar("replace_all")).toBe("true");
-        expect(json.scalar("file_path")).toBeUndefined();
-    });
-
-    it("skips an unwanted scalar without holding it", () => {
-        const json = new PartialJsonStrings(new Set(["html"]));
-        json.feed(`{"height":400,"html":"<p>"}`);
-        expect(json.scalar("height")).toBeUndefined();
-        expect(json.value("html")).toBe("<p>");
-    });
-});
 
 describe("FileDrafts", () => {
     it("streams a Write's content once its file is named, at most every so often, and the rest when the block stops", () => {
         let now = 0;
-        const drafts = new FileDrafts(CWD, () => now);
+        const drafts = new FileDrafts(WORKSPACE_ROOT, () => now);
         drafts.start(undefined, 1, { type: "tool_use", id: "call-1", name: "Write" });
         // No file yet: nothing to draw it over.
         expect(drain(drafts.delta(undefined, 1, `{"file_path":"${WORKSPACE_ROOT}/docs/re`))).toEqual([]);
@@ -51,7 +31,7 @@ describe("FileDrafts", () => {
 
     it("sends an Edit's old text whole on its first frame, then the replacement, and replace_all once known", () => {
         let now = 0;
-        const drafts = new FileDrafts(CWD, () => now);
+        const drafts = new FileDrafts(WORKSPACE_ROOT, () => now);
         drafts.start(undefined, 0, { type: "tool_use", id: "e1", name: "Edit" });
         // The replacement means nothing until the text it replaces is whole.
         expect(drain(drafts.delta(undefined, 0, `{"file_path":"notes.md","old_string":"old par`))).toEqual([]);
@@ -66,25 +46,16 @@ describe("FileDrafts", () => {
     });
 
     it("drafts nothing for a file outside the workspace, nor settles one", () => {
-        const drafts = new FileDrafts(CWD, () => 0);
+        const drafts = new FileDrafts(WORKSPACE_ROOT, () => 0);
         drafts.start(undefined, 0, { type: "tool_use", id: "out", name: "Write" });
         expect(drain(drafts.delta(undefined, 0, `{"file_path":"/etc/passwd","content":"root"}`))).toEqual([]);
         expect(drain(drafts.stop(undefined, 0))).toEqual([]);
         expect(drain(drafts.settled("out"))).toEqual([]);
     });
 
-    it("reads nothing from any other tool's arguments", () => {
-        const drafts = new FileDrafts(CWD, () => 0);
-        drafts.start(undefined, 0, { type: "tool_use", id: "bash", name: "Bash" });
-        drafts.start(undefined, 1, { type: "text" });
-        expect(drain(drafts.delta(undefined, 0, `{"file_path":"a.md","content":"x"}`))).toEqual([]);
-        expect(drain(drafts.stop(undefined, 0))).toEqual([]);
-        expect(drain(drafts.settled("bash"))).toEqual([]);
-    });
-
     it("stops at the cap, saying so once, and streams nothing after", () => {
         let now = 0;
-        const drafts = new FileDrafts(CWD, () => now);
+        const drafts = new FileDrafts(WORKSPACE_ROOT, () => now);
         drafts.start(undefined, 0, { type: "tool_use", id: "big", name: "Write" });
         const big = "x".repeat(FILE_DRAFT_MAX_CHARS + 10);
         const [frame] = drain(drafts.delta(undefined, 0, `{"file_path":"big.txt","content":"${big}`));
@@ -98,7 +69,7 @@ describe("FileDrafts", () => {
     });
 
     it("keeps a subagent's blocks apart from the main thread's, whose indexes count from zero too", () => {
-        const drafts = new FileDrafts(CWD, () => 0);
+        const drafts = new FileDrafts(WORKSPACE_ROOT, () => 0);
         drafts.start(undefined, 0, { type: "tool_use", id: "main", name: "Write" });
         drafts.start("task-1", 0, { type: "tool_use", id: "sub", name: "Write" });
         expect(drain(drafts.delta("task-1", 0, `{"file_path":"b.md","content":"sub"`))).toEqual([

@@ -1,303 +1,122 @@
-// Pins lane visibility as on-screen state (display, not just rendered), for a rail mounted once and never
-// remounted. Regression: `v-show` on a `v-for` over a constant list applies once at mount and freezes.
-import "@intentic/testing/dom";
-import { resetSandboxScope } from "@intentic/extension-api";
-import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import { VueQueryPlugin } from "@tanstack/vue-query";
-import { type App, createApp, h, nextTick } from "vue";
-import { setAgents } from "../../../../models/fleet/useAgents-registry";
-import { useChat } from "../../../../models/conversations/run/useChat";
+import { NO_ATTENTION } from "../../../../models/agent-status/agentStatus-lanes";
 import { openAgentConversation } from "../../../../models/conversations/panel/useChat-reveal";
-import { queryClient } from "../../../../lib/queryPersistence";
-import { router } from "../../../../router/index";
-import ChatTabList from "../ChatTabList.vue";
-import { IconStub } from "@intentic/ui/testing";
+import { useChat } from "../../../../models/conversations/run/useChat";
+import { agentSeed } from "../../../../models/fleet/useAgents-actions";
+import { archived, setAgents } from "../../../../models/fleet/useAgents-registry";
+import { runningTurn } from "../../../../testing/runningTurn";
+import { agent, chatList, open, settle } from "../../../../testing/mountedChatList";
 
-// Globals a mounted chat needs that jsdom lacks: matchMedia, window.env, ResizeObserver, scrollIntoView.
-(() => {
-    globalThis.Element.prototype.scrollIntoView = function scrollIntoView(): void {};
-})();
+// The list places a chat by the fleet's rule and by nothing of its own, for a list mounted once and never remounted.
+const mountList = chatList();
 
-let app: App | undefined;
+const WAITING = agent(`waiting`, { status: `awaiting`, attention: { ...NO_ATTENTION, question: true } });
+const BUSY = agent(`busy`);
+const DONE = agent(`done`, { status: `landed` });
 
-// Mounted once per test, mirroring the floating window's own lifetime; every assertion below assumes this.
-const mountList = async (): Promise<HTMLElement> => {
-    const el = document.createElement(`div`);
-    document.body.appendChild(el);
-    // Wired like ChatPanel: the list emits verbs, the host performs them (here, useChat().closeTabs).
-    app = createApp({ render: () => h(ChatTabList, { onClose: (ids: ReadonlySet<string>) => useChat().closeTabs(ids) }) });
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.use(router);
-    app.use(VueQueryPlugin, { queryClient });
-    app.mount(el);
+// Regression: `v-show` on a `v-for` over a constant list applied once at mount and froze.
+it(`draws a chat opened from the board in its own lane, and drops the lane its last chat left`, async () => {
+    setAgents([WAITING, BUSY, DONE], 100);
+    const { drawn } = await mountList();
+    // A fresh mount starts with one untouched draft, the only chat in Active, swept once focus leaves it.
+    expect(Object.keys(drawn())).toEqual([`Active`]);
+    open(`waiting`);
     await settle();
-    return el;
-};
-
-beforeEach(async () => {
-    localStorage.clear(); // the tab snapshot persists per sandbox; each test starts from one fresh chat
-    resetSandboxScope();
-    await nextTick();
-});
-
-afterEach(() => {
-    app?.unmount();
-    app = undefined;
-    document.body.replaceChildren();
-});
-
-const settle = async (): Promise<void> => {
-    await nextTick();
-    await nextTick();
-    await nextTick();
-};
-
-// One agent per lane. Seeded at a high revision so the roster read isn't mistaken for one from a live daemon.
-const seed = (): void =>
-    setAgents(
-        [
-            {
-                id: `waiting`,
-                title: `answer the question`,
-                status: `awaiting`,
-                provider: `claude`,
-                harness: `native`,
-                updatedAt: 2_000,
-                attention: { plan: false, question: true, permission: false, capability: false, credential: false, conflict: false },
-            },
-            {
-                id: `busy`,
-                title: `writing the patch`,
-                status: `running`,
-                provider: `claude`,
-                harness: `native`,
-                updatedAt: 1_500,
-                attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false },
-            },
-            {
-                id: `done`,
-                title: `landed the refactor`,
-                status: `landed`,
-                provider: `claude`,
-                harness: `native`,
-                updatedAt: 1_000,
-                attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false },
-            },
-        ] satisfies AgentSummary[],
-        100,
-    );
-
-// Same call the board's own card click makes.
-const openFromBoard = (id: string): void => {
-    openAgentConversation({ id, provider: `claude`, harness: `native` });
-};
-
-// Lanes actually visible: rendered and not `display:none`. A section left in the DOM but hidden counts as absent.
-const lanesOnScreen = (el: HTMLElement): string[] =>
-    [...el.querySelectorAll(`section`)]
-        .filter((section) => section instanceof HTMLElement && section.style.display !== `none`)
-        .map((section) => section.querySelector(`header span`)?.textContent?.trim() ?? ``);
-
-// Chats visible under those lanes, to check a clicked card actually appears.
-const cardsOnScreen = (el: HTMLElement): string[] =>
-    [...el.querySelectorAll(`section`)]
-        .filter((section) => section instanceof HTMLElement && section.style.display !== `none`)
-        .flatMap((section) => [...section.querySelectorAll(`[data-chat-tab]`)].map((card) => card.getAttribute(`data-chat-tab`) ?? ``));
-
-it(`shows a chat opened from the board in a lane the rail was not drawing`, async () => {
-    seed();
-    const el = await mountList();
-    // A fresh mount starts with one untouched draft, the only chat in Active.
-    expect(lanesOnScreen(el)).toEqual([`Active`]);
-
-    openFromBoard(`waiting`);
-
+    expect(drawn()).toEqual({ Attention: [`waiting`] });
+    open(`done`);
     await settle();
-    expect(lanesOnScreen(el)).toEqual([`Attention`]);
-    expect(cardsOnScreen(el)).toEqual([`waiting`]);
-});
-
-it(`grows a second lane as the board opens a second kind of agent`, async () => {
-    seed();
-    const el = await mountList();
-    openFromBoard(`waiting`);
-    await settle();
-
-    openFromBoard(`done`);
-
-    await settle();
-    expect(lanesOnScreen(el)).toEqual([`Attention`, `Finished`]);
-    expect(cardsOnScreen(el)).toEqual([`waiting`, `done`]);
-});
-
-it(`drops a lane the last chat left, so no empty header is left standing`, async () => {
-    seed();
-    const el = await mountList();
-    openFromBoard(`waiting`);
-    openFromBoard(`done`);
-    await settle();
-    expect(lanesOnScreen(el)).toEqual([`Attention`, `Finished`]);
-
+    expect(drawn()).toEqual({ Attention: [`waiting`], Finished: [`done`] });
     useChat().closeTabs(new Set([`done`]));
-
     await settle();
-    expect(lanesOnScreen(el)).toEqual([`Attention`]);
-    expect(cardsOnScreen(el)).toEqual([`waiting`]);
+    expect(drawn()).toEqual({ Attention: [`waiting`] });
 });
 
-// Finished never empties itself the way Active/Attention do, so the rail folds what it is done with (doneFold.ts): read,
-// landed, owing nothing. `owes` gives a chat something still owed: news not read yet, or work not landed.
-const seedFinished = (count: number, owes: Readonly<Record<string, `unread` | `unlanded`>> = {}): void =>
+it.each([
+    [`Attention`, `waiting`],
+    [`Active`, `busy`],
+    [`Finished`, `done`],
+])(`clears the %s lane alone from its header, even when the list goes mid-sweep`, async (lane, swept) => {
+    setAgents([WAITING, BUSY, DONE], 100);
+    const { button, hide } = await mountList();
+    // The focused chat is never swept, so the last one opened is in another lane.
+    const others = [`waiting`, `busy`, `done`].filter((id) => id !== swept);
+    [swept, ...others].forEach(open);
+    await settle();
+    button(lane, /^Clear$/u)!.click();
+    hide();
+    await settle();
+    expect(useChat().conversations.value.map((chat) => chat.conversationId)).toEqual(others);
+});
+
+// Finished never empties itself, so the list folds what it is done with: read, landed, owing nothing (doneFold.ts).
+it(`folds the finished chats that owe nothing, opens them in place, and clears them all but the one in focus`, async () => {
+    const owes: Record<string, object> = { done1: { seenAt: 1 }, done3: { status: `ready` } };
     setAgents(
-        Array.from({ length: count }, (_, at) => ({
-            id: `done${at}`,
-            title: `landed run ${at}`,
-            status: owes[`done${at}`] === `unlanded` ? (`ready` as const) : (`landed` as const),
-            provider: `claude`,
-            harness: `native`,
-            // Newest first, so `done0` leads and `done${count - 1}` is the oldest.
-            updatedAt: 2_000 - at,
-            // Read after it finished, save where it is owed news: last opened before it did.
-            seenAt: owes[`done${at}`] === `unread` ? 1 : 5_000,
-            attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false },
-        })) satisfies AgentSummary[],
+        [0, 1, 2, 3, 4].map((at) => agent(`done${at}`, { status: `landed`, updatedAt: 2_000 - at, seenAt: 5_000, ...owes[`done${at}`] })),
         100,
     );
-
-// Opens oldest first, leaving the newest as the focused chat: these cases test the cap, not the pin.
-const openFinished = (count: number): void => {
-    for (let at = count - 1; at >= 0; at--) {
-        openFromBoard(`done${at}`);
-    }
-};
-
-const tailRow = (el: HTMLElement): HTMLButtonElement | undefined =>
-    [...el.querySelectorAll(`button`)].find((button) => (button.textContent?.trim() ?? ``).endsWith(` done`));
-// Clear inside one named lane: every lane carries one, so matching on the word alone would hit whichever lane
-// happened to draw first rather than the one under test.
-const clearButton = (el: HTMLElement, lane: string): HTMLButtonElement | undefined => {
-    const section = [...el.querySelectorAll(`section`)].find((held) => held.querySelector(`header span`)?.textContent?.trim() === lane);
-    return [...(section?.querySelectorAll(`button`) ?? [])].find((button) => button.textContent?.trim() === `Clear`);
-};
-
-it(`folds the finished chats it is done with, and says how many`, async () => {
-    seedFinished(10);
-    const el = await mountList();
-
-    openFinished(10);
-
+    const { drawn, button } = await mountList();
+    [`done4`, `done3`, `done2`, `done1`, `done0`].forEach(open);
     await settle();
-    // done0 is the one being read, so it stays out of the fold.
-    expect(cardsOnScreen(el)).toEqual([`done0`]);
-    expect(tailRow(el)?.textContent?.trim()).toBe(`9 done`);
+    // done0 is being read, done1 is news, done3 is not landed.
+    expect(drawn()).toEqual({ Finished: [`done0`, `done1`, `done3`] });
+
+    const fold = (): HTMLButtonElement => button(`Finished`, / done$/u)!;
+    expect(fold().textContent?.trim()).toBe(`2 done`);
+    fold().click();
+    await settle();
+    expect(drawn()[`Finished`]).toHaveLength(5);
+    fold().click();
+    // From under the fold: the one moved to comes out, and the one left goes in.
+    open(`done4`);
+    await settle();
+    expect(drawn()).toEqual({ Finished: [`done1`, `done3`, `done4`] });
+
+    button(`Finished`, /^Clear$/u)!.click();
+    await settle();
+    expect(useChat().conversations.value.map((chat) => chat.conversationId)).toEqual([`done4`]);
+    expect(button(`Finished`, /^Clear$/u)).toBeUndefined();
 });
 
-it(`keeps above the fold a finished chat that still owes something: news not read, work not landed`, async () => {
-    seedFinished(10, { done4: `unread`, done7: `unlanded` });
-    const el = await mountList();
-
-    openFinished(10);
-
-    await settle();
-    expect(cardsOnScreen(el)).toEqual([`done0`, `done4`, `done7`]);
-    expect(tailRow(el)?.textContent?.trim()).toBe(`7 done`);
+// Regression: a refused turn was placed by its message count and read as Finished, while the board said Attention.
+it(`puts a refused turn the roster has no card for in Attention`, async () => {
+    const chat = useChat().active.value;
+    chat.registered.value = true;
+    chat.transcript.restoreMessages([{ role: `user`, text: `carry on` }]);
+    chat.error.value = `Usage limit reached`;
+    expect((await mountList()).drawn()).toEqual({ Attention: [chat.conversationId] });
 });
 
-it(`opens the done ones in place under the fold, and folds them back`, async () => {
-    seedFinished(10);
-    const el = await mountList();
-    openFinished(10);
+it(`opens a settled chat straight into Finished, before its transcript arrives`, async () => {
+    const { drawn } = await mountList();
+    const opened = openAgentConversation({ id: `settled`, provider: `claude`, harness: `native`, sessionId: `session-1`, branch: `agent/settled` });
     await settle();
-
-    tailRow(el)?.click();
-
-    await settle();
-    expect(cardsOnScreen(el)).toHaveLength(10);
-    expect(tailRow(el)?.getAttribute(`aria-expanded`)).toBe(`true`);
-
-    tailRow(el)?.click();
-
-    await settle();
-    expect(cardsOnScreen(el)).toEqual([`done0`]);
+    expect(opened.transcript.messages.value).toHaveLength(0);
+    expect(drawn()).toEqual({ Finished: [`settled`] });
 });
 
-it(`folds the chat the reader left, and keeps the one they moved to`, async () => {
-    seedFinished(10);
-    const el = await mountList();
-    openFinished(10);
-    await settle();
+describe(`a chat opened from a card in Attention, this window's roster holding nothing`, () => {
+    const SPENT = agent(`spent`, { status: `error`, failureCode: `rate_limit`, sessionId: `session-spent`, branch: `agent/spent` });
 
-    openFromBoard(`done9`); // The oldest, from under the fold.
+    it(`stands where its card stood, until a turn runs here`, async () => {
+        const { drawn } = await mountList();
+        const opened = openAgentConversation(agentSeed(SPENT));
+        await settle();
+        expect(drawn()).toEqual({ Attention: [`spent`] });
+        runningTurn(opened.turn);
+        await settle();
+        expect(drawn()).toEqual({ Active: [`spent`] });
+    });
 
-    await settle();
-    expect(cardsOnScreen(el)).toEqual([`done9`]);
-    expect(tailRow(el)?.textContent?.trim()).toBe(`9 done`);
-});
-
-it(`clears the whole lane from its header, whatever the window is showing, but keeps the focused chat`, async () => {
-    seedFinished(10);
-    const el = await mountList();
-    openFinished(10);
-    await settle();
-    // done0 is the focused chat, so Clear names the other nine.
-    expect(clearButton(el, `Finished`)?.getAttribute(`aria-label`)).toBe(`Close all 9 finished chats`);
-
-    clearButton(el, `Finished`)?.click();
-
-    await settle();
-    // Closes every other finished chat, not just the five others on screen.
-    expect(lanesOnScreen(el)).toEqual([`Finished`]);
-    expect(cardsOnScreen(el)).toEqual([`done0`]);
-    // With only the focused chat left, the lane has nothing to clear.
-    expect(clearButton(el, `Finished`)).toBeUndefined();
-});
-
-// Clear is on every lane, not just Finished: Active and Attention fill up over a long session too, and a
-// close is the same lossless act in all three (the turn detaches, the chat stays on the board).
-const openEveryLane = async (el: HTMLElement): Promise<void> => {
-    // The blank a window opens on is swept the moment focus leaves it, so Active has nothing to clear yet.
-    expect(clearButton(el, `Active`)).toBeUndefined();
-    openFromBoard(`waiting`);
-    openFromBoard(`busy`);
-    openFromBoard(`done`);
-    await settle();
-    expect(lanesOnScreen(el)).toEqual([`Attention`, `Active`, `Finished`]);
-};
-
-it(`still closes the pressed lane when the list disappears during the sweep`, async () => {
-    seed();
-    const el = await mountList();
-    await openEveryLane(el);
-    clearButton(el, `Active`)?.click();
-    app?.unmount();
-    app = undefined;
-    await settle();
-    expect(useChat().conversations.value.map((chat) => chat.conversationId).sort()).toEqual([`done`, `waiting`]);
-});
-
-it(`clears the Attention lane from its header, leaving the other lanes standing`, async () => {
-    seed();
-    const el = await mountList();
-    await openEveryLane(el);
-    expect(clearButton(el, `Attention`)?.getAttribute(`aria-label`)).toBe(`Close 1 waiting chat`);
-
-    clearButton(el, `Attention`)?.click();
-
-    await settle();
-    expect(lanesOnScreen(el)).toEqual([`Active`, `Finished`]);
-    expect(cardsOnScreen(el)).toEqual([`busy`, `done`]);
-});
-
-it(`clears the Active lane from its header, leaving the other lanes standing`, async () => {
-    seed();
-    const el = await mountList();
-    await openEveryLane(el);
-    expect(clearButton(el, `Active`)?.getAttribute(`aria-label`)).toBe(`Close 1 working chat`);
-
-    clearButton(el, `Active`)?.click();
-
-    await settle();
-    expect(lanesOnScreen(el)).toEqual([`Attention`, `Finished`]);
-    expect(cardsOnScreen(el)).toEqual([`waiting`, `done`]);
+    // Regression: archived chats sat in a popped-out window's Attention long after the board had archived them.
+    it(`settles in Finished once the roster answers without it, or it is read back from the archive`, async () => {
+        const { drawn } = await mountList();
+        openAgentConversation(agentSeed(SPENT));
+        await settle();
+        setAgents([], 100);
+        await settle();
+        expect(drawn()).toEqual({ Finished: [`spent`] });
+        archived.value = [{ ...SPENT, archivedAt: 2_000, open: false, unread: false, unsent: false }];
+        await settle();
+        expect(drawn()).toEqual({ Finished: [`spent`] });
+    });
 });

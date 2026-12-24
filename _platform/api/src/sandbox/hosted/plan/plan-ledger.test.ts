@@ -37,7 +37,7 @@ interface Machine {
 }
 
 // One owner with a live subscription holding `items`, and these sandboxes; every write lands on the arrays.
-const ledger = (items: { tier: string; quantity: number }[], machines: Machine[], cancelAtPeriodEnd = false) => {
+const ledger = (items: { tier: string; quantity: number }[], machines: Machine[]) => {
     const plan = {
         id: `plan-1`,
         userId: `u1`,
@@ -45,7 +45,7 @@ const ledger = (items: { tier: string; quantity: number }[], machines: Machine[]
         stripeSubscriptionId: `sub_1`,
         status: `active`,
         currentPeriodEnd: RENEWAL,
-        cancelAtPeriodEnd,
+        cancelAtPeriodEnd: false,
         items: items.map((item) => ({ ...item, stripeItemId: `si_${item.tier}` })),
     };
     const updates: { where: { sandboxId: string }; data: Partial<Machine> }[] = [];
@@ -73,7 +73,14 @@ const ledger = (items: { tier: string; quantity: number }[], machines: Machine[]
     return { prisma, updates };
 };
 
-const answered: StripeSubscription = { id: `sub_1`, customer: `cus_1`, status: `active`, currentPeriodEnd: RENEWAL, cancelAtPeriodEnd: false, items: [] };
+const answered: StripeSubscription = {
+    id: `sub_1`,
+    customer: `cus_1`,
+    status: `active`,
+    currentPeriodEnd: RENEWAL,
+    cancelAtPeriodEnd: false,
+    items: [],
+};
 
 const machine = (sandboxId: string, tier: string, extra: Partial<Machine> = {}): Machine => ({
     sandboxId,
@@ -84,26 +91,48 @@ const machine = (sandboxId: string, tier: string, extra: Partial<Machine> = {}):
     ...extra,
 });
 
+// `sandboxId` asked onto `tier`, on the rows given: what Stripe was sent, and what was written to the rows.
+const carriedOut = async (items: { tier: string; quantity: number }[], machines: Machine[], sandboxId: string, tier: string) => {
+    const setItems = jest.fn<StripeGateway[`setItems`]>(async () => answered);
+    const { prisma, updates } = ledger(items, machines);
+    const refused = await carryOutPlanChange(prisma, config, unstubbed<StripeGateway>(`stripe`, { setItems }), `u1`, sandboxId, (read) =>
+        decidePlanChange(read.account, read.machines, sandboxId, tier, NOW),
+    ).then(
+        () => undefined,
+        (error: unknown) => error,
+    );
+    return { sent: setItems.mock.calls, updates, refused };
+};
+
 describe(`carrying out a plan change`, () => {
     it(`upgrades by raising the tier's quantity, prorated, then marks the sandbox paid with its resize due`, async () => {
-        const setItems = jest.fn<StripeGateway[`setItems`]>(async () => answered);
-        const { prisma, updates } = ledger([{ tier: STANDARD.id, quantity: 1 }], [machine(`a`, STANDARD.id), machine(`b`, FREE_TIER.id)]);
-        await carryOutPlanChange(prisma, config, unstubbed<StripeGateway>(`stripe`, { setItems }), `u1`, `b`, (read) =>
-            decidePlanChange(read.account, read.machines, `b`, STANDARD.id, NOW),
+        const { sent, updates } = await carriedOut(
+            [{ tier: STANDARD.id, quantity: 1 }],
+            [machine(`a`, STANDARD.id), machine(`b`, FREE_TIER.id)],
+            `b`,
+            STANDARD.id,
         );
-        expect(setItems.mock.calls).toEqual([
-            [`sub_1`, [{ itemId: `si_${STANDARD.id}`, priceId: `price_${STANDARD.id}`, quantity: 2 }], { proration: `create_prorations`, cancelAtPeriodEnd: false }],
+        expect(sent).toEqual([
+            [
+                `sub_1`,
+                [{ itemId: `si_${STANDARD.id}`, priceId: `price_${STANDARD.id}`, quantity: 2 }],
+                { proration: `create_prorations`, cancelAtPeriodEnd: false },
+            ],
         ]);
         expect(updates).toEqual([{ where: { sandboxId: `b` }, data: { paid: true, planTo: STANDARD.id, planAt: NOW } }]);
     });
 
-    it(`adds an item for a tier the subscription does not carry yet, and deletes one a downgrade empties`, async () => {
-        const setItems = jest.fn<StripeGateway[`setItems`]>(async () => answered);
-        const { prisma } = ledger([{ tier: MAX.id, quantity: 1 }, { tier: STANDARD.id, quantity: 1 }], [machine(`a`, MAX.id), machine(`b`, STANDARD.id)]);
-        await carryOutPlanChange(prisma, config, unstubbed<StripeGateway>(`stripe`, { setItems }), `u1`, `a`, (read) =>
-            decidePlanChange(read.account, read.machines, `a`, STANDARD.id, NOW),
+    it(`raises one tier's item and deletes the one a downgrade empties`, async () => {
+        const { sent } = await carriedOut(
+            [
+                { tier: MAX.id, quantity: 1 },
+                { tier: STANDARD.id, quantity: 1 },
+            ],
+            [machine(`a`, MAX.id), machine(`b`, STANDARD.id)],
+            `a`,
+            STANDARD.id,
         );
-        expect(setItems.mock.calls).toEqual([
+        expect(sent).toEqual([
             [
                 `sub_1`,
                 [
@@ -116,23 +145,14 @@ describe(`carrying out a plan change`, () => {
     });
 
     it(`ends the subscription at renewal, touching no item, when the last paid sandbox is scheduled to Free`, async () => {
-        const setItems = jest.fn<StripeGateway[`setItems`]>(async () => answered);
-        const { prisma, updates } = ledger([{ tier: STANDARD.id, quantity: 1 }], [machine(`a`, STANDARD.id)]);
-        await carryOutPlanChange(prisma, config, unstubbed<StripeGateway>(`stripe`, { setItems }), `u1`, `a`, (read) =>
-            decidePlanChange(read.account, read.machines, `a`, FREE_TIER.id, NOW),
-        );
-        expect(setItems.mock.calls).toEqual([[`sub_1`, [], { proration: `none`, cancelAtPeriodEnd: true }]]);
+        const { sent, updates } = await carriedOut([{ tier: STANDARD.id, quantity: 1 }], [machine(`a`, STANDARD.id)], `a`, FREE_TIER.id);
+        expect(sent).toEqual([[`sub_1`, [], { proration: `none`, cancelAtPeriodEnd: true }]]);
         expect(updates).toEqual([{ where: { sandboxId: `a` }, data: { paid: true, planTo: FREE_TIER.id, planAt: RENEWAL } }]);
     });
 
     it(`writes nothing at all for a refusal`, async () => {
-        const setItems = jest.fn<StripeGateway[`setItems`]>(async () => answered);
-        const { prisma, updates } = ledger([{ tier: STANDARD.id, quantity: 1 }], [machine(`a`, STANDARD.id)]);
-        await expect(
-            carryOutPlanChange(prisma, config, unstubbed<StripeGateway>(`stripe`, { setItems }), `u1`, `a`, (read) =>
-                decidePlanChange(read.account, read.machines, `a`, STANDARD.id, NOW),
-            ),
-        ).rejects.toBeInstanceOf(PlanRefused);
-        expect({ stripe: setItems.mock.calls.length, rows: updates.length }).toEqual({ stripe: 0, rows: 0 });
+        const { sent, updates, refused } = await carriedOut([{ tier: STANDARD.id, quantity: 1 }], [machine(`a`, STANDARD.id)], `a`, STANDARD.id);
+        expect(refused).toBeInstanceOf(PlanRefused);
+        expect([sent, updates]).toEqual([[], []]);
     });
 });

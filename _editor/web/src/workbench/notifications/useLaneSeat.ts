@@ -1,5 +1,6 @@
 import { onBeforeUnmount, type Ref, ref, watch } from "vue";
-import { LANE_FLOOR, LANE_WALL, type LaneBox, type LaneSeat, laneSeat, marksChanged } from "./laneSeat";
+import { LANE_FLOOR, LANE_WALL, type LaneBox, type LaneSeat, laneSeat } from "./laneSeat";
+import { cameOrWent } from "../window/controlsReserve";
 
 /* Keeps the lane's corner measured while it has something to show (laneSeat.ts). Nothing is observed while the lane is
    empty: the watchers come up with the first card and go with the last. */
@@ -35,7 +36,12 @@ export const useLaneSeat = (lane: Ref<HTMLElement | undefined>, active: Ref<bool
         );
         follow([...walls, ...floors, ...(lane.value === undefined ? [] : [lane.value])]);
         const box = (element: Element): LaneBox => element.getBoundingClientRect();
-        const next = laneSeat(walls.map(box), floors.map(box), { width: window.innerWidth, height: window.innerHeight }, lane.value?.offsetWidth ?? 0);
+        const next = laneSeat(
+            walls.map(box),
+            floors.map(box),
+            { width: window.innerWidth, height: window.innerHeight },
+            lane.value?.offsetWidth ?? 0,
+        );
         if (next.left !== seat.value?.left || next.bottom !== seat.value?.bottom) {
             seat.value = next;
         }
@@ -52,7 +58,7 @@ export const useLaneSeat = (lane: Ref<HTMLElement | undefined>, active: Ref<bool
     // A view's floor arrives through a dynamic import, after every event above has passed: measured on the spot, at the
     // microtask after the patch that inserted it, so no frame paints a card over it.
     const onArrivals = (records: MutationRecord[]): void => {
-        if (marksChanged(records)) {
+        if (cameOrWent(records, `${LANE_WALL}, ${LANE_FLOOR}`)) {
             cancelAnimationFrame(frame);
             measure();
         }

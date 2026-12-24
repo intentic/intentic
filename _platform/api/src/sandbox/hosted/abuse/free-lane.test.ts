@@ -15,13 +15,19 @@ const day = (n: number): Date => new Date(Date.UTC(2026, 11, n));
 // The two reads the rule makes, over a list of people; the user read honours the filters it is asked with.
 const database = (people: readonly Person[]) =>
     ({
-        account: { count: async ({ where }: { where: { userId: string } }) => (people.find((person) => person.id === where.userId)?.google === true ? 1 : 0) },
+        account: {
+            count: async ({ where }: { where: { userId: string } }) => (people.find((person) => person.id === where.userId)?.google === true ? 1 : 0),
+        },
         user: {
             findUnique: async ({ where }: { where: { id: string } }) => {
                 const person = people.find((candidate) => candidate.id === where.id);
                 return person === undefined ? null : { emailVerified: true, ...person };
             },
-            findMany: async ({ where }: { where: { createdAt: { lt: Date }; AND: [{ email: { startsWith: string } }, { OR: { email: { endsWith: string } }[] }] } }) =>
+            findMany: async ({
+                where,
+            }: {
+                where: { createdAt: { lt: Date }; AND: [{ email: { startsWith: string } }, { OR: { email: { endsWith: string } }[] }] };
+            }) =>
                 people.filter(
                     (person) =>
                         person.createdAt < where.createdAt.lt &&
@@ -34,20 +40,16 @@ const database = (people: readonly Person[]) =>
 const open = (people: readonly Person[], id: string): Promise<boolean> => freeLaneOpen(database(people), id);
 
 describe(`freeLaneOpen`, () => {
-    it(`opens for a linked Google account, whatever its address`, async () => {
-        expect(await open([{ id: `a`, email: `ada@acme.test`, createdAt: day(1), google: true }], `a`)).toBe(true);
-    });
-
-    it(`opens for a Gmail inbox signed in with a mailed code`, async () => {
-        expect(await open([{ id: `a`, email: `ada.lovelace@gmail.com`, createdAt: day(1) }], `a`)).toBe(true);
-        expect(await open([{ id: `a`, email: `ada@googlemail.com`, createdAt: day(1) }], `a`)).toBe(true);
-    });
-
-    it(`stays closed to any other address, and to a Gmail one nobody proved`, async () => {
-        expect(await open([{ id: `a`, email: `ada@acme.test`, createdAt: day(1) }], `a`)).toBe(false);
-        expect(await open([{ id: `a`, email: `ada@notgmail.com`, createdAt: day(1) }], `a`)).toBe(false);
-        expect(await open([{ id: `a`, email: `ada@gmail.com`, createdAt: day(1), emailVerified: false }], `a`)).toBe(false);
-        expect(await open([], `a`)).toBe(false);
+    it.each<[boolean, string, Partial<Person>]>([
+        [true, `ada@acme.test`, { google: true }],
+        [true, `ada.lovelace@gmail.com`, {}],
+        [true, `ada@googlemail.com`, {}],
+        [false, `ada@acme.test`, {}],
+        [false, `ada@notgmail.com`, {}],
+        // Nobody proved the inbox.
+        [false, `ada@gmail.com`, { emailVerified: false }],
+    ])(`is %s for %s %j`, async (opens, email, over) => {
+        expect(await open([{ id: `a`, email, createdAt: day(1), ...over }], `a`)).toBe(opens);
     });
 
     it(`gives one inbox one lane, the earliest account's, however the address is spelled`, async () => {

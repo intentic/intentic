@@ -36,7 +36,7 @@ import { failedTasks, junitCases, junitFile, newestSummary, unitsOf } from "./fa
 import { rerunFailures, testUnitParts } from "./flakes.mjs";
 
 // What a run by hand reads and writes; the workflows name their lane's.
-export const DEFAULT_FILE = join(tmpdir(), "intentic-quarantine.json");
+const DEFAULT_FILE = join(tmpdir(), "intentic-quarantine.json");
 const DAY_MS = 86_400_000;
 
 // Two weeks: the window the evidence above covers, and long enough that a test flaking once a week is seen again
@@ -53,9 +53,9 @@ export const MAX_ENTRIES = 50;
 export const PER_FILE = 3;
 // A failing job with failures in more files than this is a break, not a flake: re-running them would cost minutes and
 // clear nothing. 96 of the 107 gate jobs that failed a test between 10-23 and 11-05 failed in five files or fewer.
-export const MAX_RERUN_FILES = 5;
+const MAX_RERUN_FILES = 5;
 // GitHub keeps 10 warning annotations per step; the summary lists the rest.
-export const ANNOTATIONS = 10;
+const ANNOTATIONS = 10;
 
 export const emptyStore = () => ({ entries: [], pending: [] });
 
@@ -79,7 +79,7 @@ export const expire = (store, now) => {
     };
 };
 
-export const isListed = (store, unit) => store.entries.some((entry) => entry.unit === unit);
+const isListed = (store, unit) => store.entries.some((entry) => entry.unit === unit);
 
 // Adds `cases` to the list, refusing one already there, one past the file's or the list's cap.
 export const admit = (store, cases, { now, run, reason }) => {

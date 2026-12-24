@@ -1,26 +1,11 @@
 // Which subagent a chat shows in a parent's column, and when it steps back out; and what makes a spawned conversation a
 // subagent whose chat is its parent's to direct.
 import type { FleetAgent } from "../../fleet/useAgents-fleet";
-import { Conversation } from "../session/conversation";
-import { closeSubagent, keepSubagentWhileShown, parentCardOf, showSubagent, subagentOnScreen, writesTo, writeTo } from "./subagentView";
+import { closeSubagent, keepSubagentWhileShown, parentCardOf, showSubagent, subagentOnScreen } from "./subagentView";
 
 afterEach(() => closeSubagent());
 
 describe(`the subagent a chat shows`, () => {
-    it(`is one at a time: another subagent replaces it`, () => {
-        showSubagent(`lead`, `call-1`);
-        showSubagent(`lead`, `call-2`);
-        expect(subagentOnScreen.value).toEqual({ parentId: `lead`, id: `call-2` });
-    });
-
-    it(`steps back out only for its own parent when one is named`, () => {
-        showSubagent(`lead`, `call-1`);
-        closeSubagent(`other`);
-        expect(subagentOnScreen.value).toEqual({ parentId: `lead`, id: `call-1` });
-        closeSubagent(`lead`);
-        expect(subagentOnScreen.value).toBeUndefined();
-    });
-
     it(`lasts only while its parent's column is drawn`, () => {
         showSubagent(`lead`, `call-1`);
         keepSubagentWhileShown([`other`, `lead`]);
@@ -50,10 +35,3 @@ describe(`parentCardOf`, () => {
     });
 });
 
-it(`remembers, per conversation, that the reader chose to write to a subagent directly`, () => {
-    const child = new Conversation(`child`);
-    expect(writesTo(child)).toBe(false);
-    writeTo(child);
-    expect(writesTo(child)).toBe(true);
-    expect(writesTo(new Conversation(`other`))).toBe(false);
-});

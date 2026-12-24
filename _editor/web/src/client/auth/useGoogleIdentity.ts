@@ -99,9 +99,18 @@ let settle: ((token: string | undefined) => void) | undefined;
 // True only while a real mint is waiting, so a callback queued before sign-out can't repopulate the cache after.
 let acceptingCredential = false;
 
-const acceptCredential = (credential: string): boolean => {
+// Margin against serving a token that's about to die; a caller handing it off needs more (see `usableFor`).
+const NEAR_EXPIRY_MS = 60_000;
+
+// What a credential says, while it is readable and has more life than the near-expiry guard.
+const usableClaims = (credential: string): ReturnType<typeof idTokenClaims> => {
     const claims = idTokenClaims(credential);
-    if (claims === undefined || Date.now() >= claims.expiresAt - 60_000) {
+    return claims !== undefined && Date.now() < claims.expiresAt - NEAR_EXPIRY_MS ? claims : undefined;
+};
+
+const acceptCredential = (credential: string): boolean => {
+    const claims = usableClaims(credential);
+    if (claims === undefined) {
         return false;
     }
     if (transient) {
@@ -124,8 +133,8 @@ const restore = (): string | undefined => {
     if (stored === undefined) {
         return undefined;
     }
-    const claims = idTokenClaims(stored);
-    if (claims === undefined || Date.now() >= claims.expiresAt - 60_000) {
+    const claims = usableClaims(stored);
+    if (claims === undefined) {
         removeStoredValue(key);
         return undefined;
     }
@@ -342,8 +351,7 @@ const mint = async (mode: MintMode): Promise<string | undefined> => {
     acceptingCredential = true;
     if (picking) {
         openChooser(mode);
-    }
-    if (!picking) {
+    } else {
         trySilent(signal);
     }
     const result = await minted;
@@ -386,9 +394,6 @@ const joinMint = (mode: MintMode): Promise<string | undefined> | undefined => {
     }
     return inflight;
 };
-
-// Margin against serving a token that's about to die; a caller handing it off needs more (see `usableFor`).
-const NEAR_EXPIRY_MS = 60_000;
 
 // The cached credential while still valid past the caller's margin; re-reads storage first if the in-memory copy
 // is missing or near expiry, since another tab may have renewed it. Undefined means a mint is due.

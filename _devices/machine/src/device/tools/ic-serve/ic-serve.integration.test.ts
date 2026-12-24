@@ -1,71 +1,40 @@
-import { existsSync } from "node:fs";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { repoRoot } from "@intentic/constants/node";
 import { requires } from "@intentic/testing/requires";
-import { createIcServe, startIcServe } from "./ic-serve.js";
+import { createIcServe, type IcServe, startIcServe } from "./ic-serve.js";
 
-/* The client over real children: the ic built from this checkout (_tools/scripts/build/build-ic.sh linux-x64) answering as its own
-   process would, and an ic from before `serve` (a script refusing it as clap does) given up for per-call runs. */
+/* The client over a real child: a script that speaks ic's serve protocol, and one that refuses it as clap does in an ic
+   from before the verb, which has already ended by the time its client listens. */
 
-const BUILT_IC = join(repoRoot(import.meta.url), "_hosts/ic/dist-bin/ic-linux-amd64");
 const posix = requires(process.platform !== "win32", "POSIX shell scripts");
-// Never on CI: its runners keep ignored files between jobs, so an ic found there is another job's (a release's, downloaded
-// without its executable bit), not this checkout's.
-const built = requires(!process.env["CI"] && existsSync(BUILT_IC), "an ic built by _tools/scripts/build/build-ic.sh linux-x64", {
-    absentOnCi: "the TypeScript jobs do not build ic; ic's own serve_tests.blood checks the same answers from its side",
-});
 
 let dir: string;
-const HOME_BEFORE = process.env["INTENTIC_HOME"];
-
 beforeAll(async () => {
     dir = await mkdtemp(join(tmpdir(), "intentic-ic-serve-"));
-    // An empty ic home: `sandbox swaps --json` answers `[]` from it, whatever this machine holds.
-    process.env["INTENTIC_HOME"] = dir;
 });
+afterAll(async () => await rm(dir, { recursive: true, force: true }));
 
-afterAll(async () => {
-    if (HOME_BEFORE === undefined) {
-        delete process.env["INTENTIC_HOME"];
-    } else {
-        process.env["INTENTIC_HOME"] = HOME_BEFORE;
-    }
-    await rm(dir, { recursive: true, force: true });
-});
+const over = async (name: string, script: string, log: (line: string) => void): Promise<IcServe> => {
+    const path = join(dir, name);
+    await writeFile(path, `#!/bin/sh\n${script}\n`);
+    await chmod(path, 0o755);
+    return createIcServe({ file: async () => ({ path, signature: name }), start: startIcServe, log });
+};
+const SWAPS = ["sandbox", "swaps", "--json"];
 
-test.skipIf(!built.runs)(built.title("the built ic serves `sandbox swaps --json` with the bytes and exit code its own process prints"), async () => {
+test.skipIf(!posix.runs)(posix.title("an ic that serves answers from one process, and one from before `serve` is given up, said once"), async () => {
     const logs: string[] = [];
-    const serve = createIcServe({ file: async () => ({ path: BUILT_IC, signature: "built" }), start: startIcServe, log: (line) => logs.push(line) });
-    try {
-        expect(await serve.ask(["sandbox", "swaps", "--json"], 15_000)).toEqual({ code: 0, stdout: "[]\n", stderr: "", output: "[]\n" });
-        expect(await serve.ask(["sandbox", "swaps", "--json"], 15_000)).toMatchObject({ stdout: "[]\n" });
-        // Not one of the verbs it serves: no answer, and the caller spawns ic for it.
-        expect(await serve.ask(["sandbox", "remove", "x", "-y"], 15_000)).toBeUndefined();
-        expect(logs).toEqual([]);
-    } finally {
-        serve.stop();
-    }
-});
+    const answer = '{"id":%s,"code":0,"stdout":"%s","stderr":"","output":"[]"}\\n';
+    const serving = await over("serving", `printf '{"serve":1,"verbs":[["sandbox","swaps","--json"]]}\\n'\nid=0\nwhile read -r _; do id=$((id+1)); printf '${answer}' $id $$; done`, (line) => logs.push(line));
+    const first = await serving.ask(SWAPS, 15_000);
+    expect(first).toMatchObject({ code: 0, output: "[]" });
+    expect(await serving.ask(SWAPS, 15_000)).toEqual(first);
+    serving.stop();
+    expect(logs).toEqual([]);
 
-test.skipIf(!posix.runs)(posix.title("an ic from before `serve` is asked per call: no answer, said once, and not started again"), async () => {
-    const old = join(dir, "old-ic");
-    await writeFile(old, "#!/bin/sh\necho \"error: unrecognized subcommand 'serve'\" >&2\nexit 2\n");
-    await chmod(old, 0o755);
-    let starts = 0;
-    const logs: string[] = [];
-    const serve = createIcServe({
-        file: async () => ({ path: old, signature: "old" }),
-        start: async (path, signature) => {
-            starts += 1;
-            return await startIcServe(path, signature);
-        },
-        log: (line) => logs.push(line),
-    });
-    expect(await serve.ask(["sandbox", "swaps", "--json"], 15_000)).toBeUndefined();
-    expect(await serve.ask(["sandbox", "swaps", "--json"], 15_000)).toBeUndefined();
-    expect(starts).toBe(1);
-    expect(logs).toHaveLength(1);
-    expect(logs[0]).toContain("does not serve");
+    const old = await over("old", "echo \"error: unrecognized subcommand 'serve'\" >&2\nexit 2", (line) => logs.push(line));
+    expect(await old.ask(SWAPS, 15_000)).toBeUndefined();
+    expect(await old.ask(SWAPS, 15_000)).toBeUndefined();
+    expect(logs).toEqual([expect.stringContaining("does not serve")]);
 });

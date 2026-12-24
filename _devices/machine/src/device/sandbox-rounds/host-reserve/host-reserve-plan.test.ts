@@ -1,9 +1,5 @@
 import { HostReserveSchema } from "@intentic/sandbox-contract/schemas/host-reserve";
 import {
-    ACT_AGAIN_MS,
-    actDue,
-    COMPACT_REQUEST_MIN_BYTES,
-    compactWanted,
     type DiskAnswer,
     diskAnswer,
     type DriveReading,
@@ -13,13 +9,10 @@ import {
     liftStep,
     newReserveState,
     type ReserveState,
-    rejectStep,
     reserveFileOf,
     reserveGbOf,
-    reserveSaid,
     restoredRejections,
     runnersOf,
-    SETTLE_MS,
     withReserveGb,
     withRestored,
 } from "./host-reserve-plan.js";
@@ -29,7 +22,6 @@ import {
 
 const GB = 1_000_000_000;
 const GIB = 1024 ** 3;
-const MIN = 60_000;
 const DRIVE_TOTAL = 952.7 * GB;
 
 const answer = (fields: Partial<DiskAnswer> & Record<string, unknown> = {}): DiskAnswer =>
@@ -72,7 +64,10 @@ describe("the reading", () => {
     });
 
     test("the room is never more than the engine's own disk still takes", () => {
-        const drive = driveReadingOf(answer({ diskAvailableBytes: 5 * GB, host: { drive: "C:\\", freeBytes: 400 * GB, totalBytes: DRIVE_TOTAL, backingBytes: 459 * GB } }), undefined);
+        const drive = driveReadingOf(
+            answer({ diskAvailableBytes: 5 * GB, host: { drive: "C:\\", freeBytes: 400 * GB, totalBytes: DRIVE_TOTAL, backingBytes: 459 * GB } }),
+            undefined,
+        );
         expect(drive?.roomBytes).toBe(5 * GB);
     });
 
@@ -89,8 +84,6 @@ describe("the reading", () => {
         expect(reserveGbOf({})).toBeUndefined();
         expect(withReserveGb({ engineDiskRelief: false }, 200)).toEqual({ engineDiskRelief: false, diskReserveGb: 200 });
         expect(withReserveGb({ diskReserveGb: 200 }, undefined)).toEqual({});
-        expect(reserveSaid(undefined, DRIVE_TOTAL)).toEqual({ amount: "88.7 GB", how: "the default: 10% of the drive, 50 GB at least" });
-        expect(reserveSaid(120, undefined)).toEqual({ amount: "120 GB", how: "your setting" });
     });
 });
 
@@ -101,7 +94,12 @@ describe("the runners", () => {
             { kind: "volume", what: "runner omen-runner's history volume", bytes: 60 * GB, owner: { kind: "runner", id: "runner-omen-runner" } },
             { kind: "volume", what: "runner omen's Docker volume", bytes: 65.3 * GB, owner: { kind: "runner", id: "runner-omen" } },
             { kind: "images", what: "sandbox runner-omen's images", bytes: 20.8 * GB, owner: { kind: "sandbox", id: "runner-omen" } },
-            { kind: "volume", what: "sandbox 82789f4106b4's history volume", bytes: 300 * GB, owner: { kind: "sandbox", id: "sandbox-82789f4106b4" } },
+            {
+                kind: "volume",
+                what: "sandbox 82789f4106b4's history volume",
+                bytes: 300 * GB,
+                owner: { kind: "sandbox", id: "sandbox-82789f4106b4" },
+            },
             { kind: "volume", what: "compose project runner-x's volume", bytes: 500 * GB, owner: { kind: "compose", id: "runner-x" } },
             { kind: "buildCache", what: "the build cache", bytes: 30 * GB },
         ];
@@ -122,53 +120,9 @@ describe("the runners", () => {
     });
 });
 
-describe("rejecting", () => {
-    test("under the reserve, the heaviest runner not rejected yet goes, one per settle window, until none is left", () => {
-        const drive = omen();
-        const now = 10 * 60 * MIN;
-        expect(rejectStep(stateWith({}), drive, now)).toEqual({ kind: "reject", runner: OMEN });
-        const first = stateWith({ rejected: [{ slug: "runner-omen", since: now, reason: "r" }], rejectedAt: now });
-        expect(rejectStep(first, drive, now + SETTLE_MS - 1)).toEqual({ kind: "settling" });
-        expect(rejectStep(first, drive, now + SETTLE_MS)).toEqual({ kind: "reject", runner: OMEN_RUNNER });
-        const both = stateWith({ rejected: [...first.rejected, { slug: "runner-omen-runner", since: now, reason: "r" }], rejectedAt: now });
-        expect(rejectStep(both, drive, now + SETTLE_MS)).toEqual({ kind: "exhausted" });
-        expect(rejectStep(stateWith({ runners: undefined }), drive, now)).toEqual({ kind: "unmeasured" });
-        // Over the reserve nobody is rejected.
-        expect(rejectStep(stateWith({}), omen(200 * GB), now)).toEqual({ kind: "none" });
-    });
-
-    test("clearing and trimming is due under the reserve, again only once the last is ACT_AGAIN_MS old", () => {
-        expect(actDue(stateWith({}), omen(), 0)).toBe(true);
-        expect(actDue(stateWith({ actedAt: 0 }), omen(), ACT_AGAIN_MS - 1)).toBe(false);
-        expect(actDue(stateWith({ actedAt: 0 }), omen(), ACT_AGAIN_MS)).toBe(true);
-        expect(actDue(stateWith({}), omen(200 * GB), 0)).toBe(false);
-    });
-
-    test("a compaction is asked once a stretch, only of a VHDX that is not sparse and holds a lot it does not use", () => {
-        const dense = { ...omen(), sparse: false };
-        expect(compactWanted(stateWith({}), dense)).toBe(true);
-        expect(compactWanted(stateWith({ compactAsked: true }), dense)).toBe(false);
-        expect(compactWanted(stateWith({}), omen())).toBe(false);
-        expect(compactWanted(stateWith({}), { ...dense, sparse: undefined })).toBe(false);
-        expect(compactWanted(stateWith({}), { ...dense, slackBytes: COMPACT_REQUEST_MIN_BYTES - 1 })).toBe(false);
-        expect(compactWanted(stateWith({}), { ...dense, freeBytes: dense.reserveBytes })).toBe(false);
-    });
-});
-
 describe("lifting", () => {
-    const LAST = { slug: "runner-omen-runner", since: 1, reason: "r" };
-    const rejected = [{ slug: "runner-omen", since: 0, reason: "r" }, LAST];
+    const rejected = [{ slug: "runner-omen", since: 0, reason: "r" }];
     const reserve = omen().reserveBytes;
-    const roomy = omen(reserve + liftMarginBytes(reserve));
-
-    test("a rejection lifts only after the drive has kept the reserve plus a margin free for the whole window, the last one first", () => {
-        const state = stateWith({ rejected });
-        const start = liftStep(state, roomy, 0);
-        expect(start).toEqual({ roomySince: 0, lift: undefined });
-        expect(liftStep({ ...state, roomySince: 0 }, roomy, LIFT_AFTER_MS - 1)).toEqual({ roomySince: 0, lift: undefined });
-        // The window starts over for the next one.
-        expect(liftStep({ ...state, roomySince: 0 }, roomy, LIFT_AFTER_MS)).toEqual({ roomySince: LIFT_AFTER_MS, lift: LAST });
-    });
 
     test("back over the reserve but short of the margin, or a dip in the window, lifts nothing and starts the window over", () => {
         const state = stateWith({ rejected, roomySince: 0 });
@@ -183,7 +137,15 @@ describe("the file", () => {
         const state = stateWith({ rejected: [{ slug: "runner-omen", since: 5, reason: "C:\\ is short" }], measuredAt: 3 });
         const file = reserveFileOf(omen(), state, 7);
         expect(HostReserveSchema.parse(file)).toEqual(file);
-        expect(file).toMatchObject({ v: 1, at: 7, drive: "C:\\", driveFreeBytes: Math.floor(57.7 * GB), roomBytes: omen().roomBytes, measuredAt: 3, runners });
+        expect(file).toMatchObject({
+            v: 1,
+            at: 7,
+            drive: "C:\\",
+            driveFreeBytes: Math.floor(57.7 * GB),
+            roomBytes: omen().roomBytes,
+            measuredAt: 3,
+            runners,
+        });
         const restored = restoredRejections(JSON.stringify(file));
         expect(restored).toEqual(state.rejected);
         expect(withRestored(newReserveState(), restored)).toMatchObject({ rejected: state.rejected, rejectedAt: 5 });

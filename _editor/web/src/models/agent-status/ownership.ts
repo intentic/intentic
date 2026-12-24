@@ -43,8 +43,7 @@ export const ownerLook = (owner: { readonly email: string; readonly name?: strin
 
 // Who started a conversation when it was not a person (a control token's program, a parent conversation): the
 // contract's models/agent-starter.ts since 2026-10-16, since which card a child rides under is the daemon's count too.
-export { parentOf, starterLook } from "@intentic/sandbox-contract/models/agent-starter";
-export type { StarterLook } from "@intentic/sandbox-contract/models/agent-starter";
+export { parentOf } from "@intentic/sandbox-contract/models/agent-starter";
 
 // What a card says about whose it is, decided in one place so the mark and the line it rides agree on whether there
 // is anything to draw. The reader's own says nothing at all; somebody else's is a person; an unowned one is the program

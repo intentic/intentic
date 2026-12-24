@@ -143,7 +143,7 @@ export interface HostedOverlay {
     readonly image: string | null;
     readonly environmentHash: string | null;
 }
-export const STOCK_OVERLAY: HostedOverlay = { image: null, environmentHash: null };
+const STOCK_OVERLAY: HostedOverlay = { image: null, environmentHash: null };
 
 export const hostedMachineConfig = (
     config: Config,
@@ -208,7 +208,7 @@ export interface HostedProvisioned {
 
 // Whether a machine's environment carries the tunnel this platform would give it now: the edge's address, and a grant
 // the edge accepts for this sandbox (signed by today's keys, either version, naming the id its hostname carries).
-export const tunnelEnvCurrent = (config: Config, connectToken: string, env: Readonly<Record<string, string>>): boolean => {
+const tunnelEnvCurrent = (config: Config, connectToken: string, env: Readonly<Record<string, string>>): boolean => {
     const grant = env[ENV_SANDBOX_GRANT];
     return (
         env[ENV_INGRESS_URL] === config.ingress.url &&

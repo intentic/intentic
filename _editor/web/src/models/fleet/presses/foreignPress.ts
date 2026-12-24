@@ -36,7 +36,7 @@ interface OwnedCard {
 // Whose the card is when that is somebody other than the reader. Nothing for the reader's own, for one nobody owns (a
 // program started it: there is no person to surprise), and for a reader with no address to compare (a sandbox nobody
 // signs in to has one driver).
-export const foreignOwner = (card: OwnedCard | undefined, me: string | undefined, roster: readonly KnownMember[]): OwnerLook | undefined => {
+const foreignOwner = (card: OwnedCard | undefined, me: string | undefined, roster: readonly KnownMember[]): OwnerLook | undefined => {
     if (card?.owner === undefined || me === undefined) {
         return undefined;
     }

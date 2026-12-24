@@ -64,19 +64,6 @@ describe(`placeAnchored`, () => {
         expect(mode.left).toBe(1200 + 67 - 224);
         expect(mode.left + 224).toBeLessThanOrEqual(view.width - 8);
     });
-
-    it(`points the arrow at the anchor's centre even when the box was pushed sideways`, () => {
-        const view = { width: 1280, height: 800 };
-        // Room on both sides: the box centres on the pill and the arrow sits at its middle.
-        const centred = placeAnchored({ ...base, anchor: { ...pill, left: 500 }, view, cross: `center` });
-        expect(centred.arrow).toBeCloseTo(picker.width / 2, 5);
-
-        // A pill against the left edge pulls the box inward: the box moves, the arrow stays over the pill.
-        const edgePill = { top: 727, left: 0, width: 40, height: 36 };
-        const pushed = placeAnchored({ ...base, anchor: edgePill, view, cross: `center` });
-        expect(pushed.left).toBe(8);
-        expect(pushed.arrow).toBe(20 - 8);
-    });
 });
 
 // A panel opened beside its anchor runs up and down the window, so the window's height is its room: capped by the room

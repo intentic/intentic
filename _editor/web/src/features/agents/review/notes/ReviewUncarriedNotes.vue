@@ -4,6 +4,7 @@ import { useT } from "@intentic/ui/i18n";
 import type { OutsideCheckout } from "@intentic/sandbox-contract/schemas/git/git";
 import { computed } from "vue";
 import { draftStrayAsk } from "../../../../models/fleet/agentActions";
+import { NOTE_LINE } from "./noteLine";
 import type { useAgentChanges } from "../useAgentChanges";
 
 // The review's two quiet lines about work no land carries (AgentReviewPanel draws them under its bar): copies stranded
@@ -17,9 +18,6 @@ const { agentId, at, changes } = defineProps<{
     at?: string;
     changes: ReturnType<typeof useAgentChanges>;
 }>();
-
-// A notice that needs no decision: one line under the bar, no box, so only the bar reads as something to act on.
-const NOTE_LINE = `mx-2 mt-1.5 flex shrink-0 items-center gap-1.5 px-2 text-2xs text-muted`;
 
 // Files written where the copy carries no repository, said as what it means: they are on no branch, so nothing lands
 // them. Why each folder is outside is the hover's, with what clears it.

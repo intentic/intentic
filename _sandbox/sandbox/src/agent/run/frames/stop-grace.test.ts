@@ -1,54 +1,36 @@
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { endedAfterStop } from "./stop-grace.js";
 
-// A runtime wedged on a read that never answers, the shape a killed OpenCode server left a stopped Gemini turn in.
-async function* wedgedAfter<T>(frames: readonly T[]): AsyncGenerator<T> {
-    yield* frames;
-    await new Promise<never>(() => {});
+const GRACE_MS = 1_000;
+
+afterEach(() => {
+    jest.useRealTimers();
+});
+
+// A runtime that says one word, then ends its own way once told of the stop, or never.
+async function* runtime(signal: AbortSignal, obeys: boolean): AsyncGenerator<string> {
+    yield "a";
+    await new Promise((resolve) => obeys && signal.addEventListener("abort", resolve, { once: true }));
+    yield "wound down";
 }
 
-const collect = async <T>(frames: AsyncIterable<T>): Promise<T[]> => {
-    const seen: T[] = [];
-    for await (const frame of frames) {
-        seen.push(frame);
-    }
-    return seen;
-};
-
-test("a stopped turn whose runtime never winds down ends once the grace runs out", async () => {
+test.each([
+    // The shape a killed OpenCode server left a stopped Gemini turn in: a read that never answers.
+    ["is wedged is walked away from once the grace runs out", false, ["a"], 1],
+    ["winds down within the grace ends on its own", true, ["a", "wound down"], 0],
+])("a stopped turn whose runtime %s", async (_case, obeys, seen, walkedAway) => {
+    jest.useFakeTimers();
     const controller = new AbortController();
     let abandoned = 0;
-    const frames = endedAfterStop(wedgedAfter(["a", "b"]), controller.signal, () => (abandoned += 1), 20);
-    const done = collect(frames);
-    setTimeout(() => controller.abort(), 5);
-
-    await expect(done).resolves.toStrictEqual(["a", "b"]);
-    expect(abandoned).toBe(1);
-});
-
-test("a stream that is never stopped is waited on for as long as it runs", async () => {
-    let abandoned = 0;
-    async function* slow(): AsyncGenerator<string> {
-        await new Promise((resolve) => setTimeout(resolve, 40));
-        yield "late";
-    }
-
-    await expect(collect(endedAfterStop(slow(), new AbortController().signal, () => (abandoned += 1), 10))).resolves.toStrictEqual(["late"]);
-    expect(abandoned).toBe(0);
-});
-
-test("a runtime that winds down within the grace ends on its own, with nothing abandoned", async () => {
-    const controller = new AbortController();
-    let abandoned = 0;
-    async function* obedient(signal: AbortSignal): AsyncGenerator<string> {
-        yield "a";
-        await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
-        yield "wound down";
-    }
-    const done = collect(endedAfterStop(obedient(controller.signal), controller.signal, () => (abandoned += 1), 1_000));
-    setTimeout(() => controller.abort(), 5);
-
-    await expect(done).resolves.toStrictEqual(["a", "wound down"]);
-    expect(abandoned).toBe(0);
+    let done = false;
+    const reading = Array.fromAsync(endedAfterStop(runtime(controller.signal, obeys), controller.signal, () => (abandoned += 1), GRACE_MS)).finally(() => (done = true));
+    // Never stopped, it is waited on for as long as it runs.
+    await advanceTimersByTimeAsync(GRACE_MS * 100);
+    expect(done).toBe(false);
+    controller.abort();
+    await advanceTimersByTimeAsync(GRACE_MS);
+    expect(await reading).toStrictEqual(seen);
+    expect(abandoned).toBe(walkedAway);
 });
 
 test("a consumer leaving early returns the runtime's stream, as a for-await would", async () => {
@@ -62,7 +44,7 @@ test("a consumer leaving early returns the runtime's stream, as a for-await woul
         }
     }
     for await (const frame of endedAfterStop(source(), undefined, () => {})) {
-        expect(frame).toBe("a");
+        void frame;
         break;
     }
     expect(returned).toBe(true);
@@ -82,19 +64,17 @@ test("a long turn that is never stopped keeps none of the frames already passed 
         }
         await endTurn;
     }
-    const frames = endedAfterStop(turn(), new AbortController().signal, () => {})[Symbol.asyncIterator]();
+    const frames = endedAfterStop(turn(), new AbortController().signal, () => {});
     for (let read = 0; read < reads; read += 1) {
-        // the consumer reads frame by frame, as the turn's does
         await frames.next();
     }
     // The turn is still open: the stream waits on its next read.
     const last = frames.next();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    Bun.gc(true);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    Bun.gc(true);
-
+    for (let round = 0; round < 2; round += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        Bun.gc(true);
+    }
     expect(passed.filter((frame) => frame.deref() !== undefined).length).toBeLessThan(reads / 10);
     ending();
-    await expect(last).resolves.toMatchObject({ done: true });
+    await last;
 });

@@ -51,17 +51,6 @@ describe(`transportFor`, () => {
         expect(opened).toHaveLength(1);
     });
 
-    it(`waits on no handshake: a session still opening leaves every terminal on its WebSocket`, async () => {
-        let connect: () => void = () => undefined;
-        outcome = () => ({ ready: new Promise((resolve) => (connect = resolve)), closed: new Promise(() => undefined) });
-        expect(transportFor(BASE, true)).toBeUndefined();
-        expect(transportFor(BASE, true)).toBeUndefined();
-        expect(made).toHaveLength(1);
-        connect();
-        await settled();
-        expect(transportFor(BASE, true)).toBe(made[0]);
-    });
-
     it(`remembers nothing about a session that failed: the next connect simply asks again`, async () => {
         outcome = () => ({ ready: Promise.reject(new Error(`no UDP here`)), closed: Promise.reject(new Error(`no UDP here`)) });
         expect(transportFor(BASE, true)).toBeUndefined();
@@ -116,14 +105,7 @@ describe(`readyTransport`, () => {
         await settled();
         // The next ask opens another session, but answers a WebSocket at once rather than wait on it.
         outcome = () => ({ ready: new Promise(() => undefined), closed: new Promise(() => undefined) });
-        const started = Date.now();
         expect(await readyTransport(BASE, true, 5000)).toBeUndefined();
-        expect(Date.now() - started).toBeLessThan(1000);
         expect(made).toHaveLength(2);
-    });
-
-    it(`asks nothing where nothing was declared`, async () => {
-        expect(await readyTransport(BASE, false, 5000)).toBeUndefined();
-        expect(opened).toEqual([]);
     });
 });

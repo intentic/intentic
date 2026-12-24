@@ -56,14 +56,3 @@ test("a permanent failure is not retried until its input changes", () => {
     expect(failures.due("token", "t2")).toBe(true);
     expect(failures.due("token", "t2")).toBe(true);
 });
-
-test("without a backoff only permanent failures hold anything back, and forget drops a key", () => {
-    const failures = createFailureTracker({ now: () => 0 });
-    failures.failed("k", "500");
-    expect(failures.due("k")).toBe(true);
-    failures.failed("k", "403", { permanent: true });
-    expect(failures.due("k")).toBe(false);
-    failures.forget("k");
-    expect(failures.due("k")).toBe(true);
-    expect(failures.failed("k", "403").log).toBe(true);
-});

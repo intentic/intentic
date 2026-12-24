@@ -5,9 +5,9 @@ import { createJobLanes, type LaneRelease } from "./job-lanes.js";
 
 const open = new AbortController().signal;
 
-// Settles on the next turn of the event loop, so a pending enter reads as pending.
+// What an enter answered by the next turn of the event loop: a pending one reads as pending.
 const settledNow = async <T>(promise: Promise<T>): Promise<{ readonly value: T } | undefined> =>
-    await Promise.race([promise.then((value) => ({ value })), new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 10))]);
+    await Promise.race([promise.then((value) => ({ value })), new Promise<undefined>((resolve) => setImmediate(() => resolve(undefined)))]);
 
 const entered = async (promise: Promise<LaneRelease | undefined>): Promise<LaneRelease> => {
     const release = await promise;

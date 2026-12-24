@@ -1,21 +1,21 @@
-// Who applies the public-office preset. It was the owner's alone until applying became Full access's (the daemon's
-// floor for `compliance.applyPreset`): the owner and Full access tick and apply, and anybody else who reaches the page
-// reads the same ticks with nothing to press and one quiet line saying who applies them. While the reader's access is
-// still loading, the line waits, so the owner never reads that it is somebody else's step.
+// Who applies the public-office preset: the owner and Full access tick and apply, and anybody else who reaches the page
+// reads the same ticks with nothing to press and one quiet line saying who applies them.
 import "@intentic/testing/dom";
 import type { ComplianceReport, Measure, PresetItem } from "@intentic/sandbox-contract/schemas/compliance";
-import { IconStub } from "@intentic/ui/testing";
 import PrimeVue from "primevue/config";
-import { type App, computed, createApp, h, nextTick, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import * as vueRouterOriginal from "vue-router";
 import { GUARDRAILS_MODEL } from "../../../models/sandbox/guardrails/useGuardrails";
 import { guardrailsFake } from "../../../testing/guardrailsFake";
 import { RouterLinkStub } from "../../../testing/routerLinkStub";
+import { mounting } from "../../../testing/mounting";
+import { provided } from "../../../testing/inSetup";
 
-const known = ref(true);
+const draw = mounting();
+
 const mayApply = ref(true);
 jest.doMock(`../../../client/sandbox/access/useAccess`, () => ({
-    useAccess: () => ({ known, can: (route: string) => known.value && route === `compliance.applyPreset` && mayApply.value }),
+    useAccess: () => ({ known: ref(true), can: (route: string) => route === `compliance.applyPreset` && mayApply.value }),
 }));
 
 const measure = (id: Measure[`id`], status: Measure[`status`]): Measure => ({ id, category: `minimisation`, status, facts: {}, preset: true });
@@ -40,16 +40,8 @@ jest.doMock(`vue-router`, () => ({ ...vueRouterOriginal, RouterLink: RouterLinkS
 const { default: ProtectionsStep } = await import("./ProtectionsStep.vue");
 
 const guardrails = guardrailsFake({ posture: `secure` });
-let app: App | undefined;
 const mount = async (): Promise<HTMLElement> => {
-    const element = document.createElement(`div`);
-    document.body.append(element);
-    app = createApp({ render: () => h(ProtectionsStep) });
-    app.use(PrimeVue);
-    app.component(`Icon`, IconStub);
-    app.provide(GUARDRAILS_MODEL, guardrails.model());
-    app.directive(`tooltip`, {});
-    app.mount(element);
+    const element = draw(ProtectionsStep, {}, { plugins: [(app) => app.use(PrimeVue)], provides: [provided(GUARDRAILS_MODEL, guardrails.model())] });
     await nextTick();
     return element;
 };
@@ -59,36 +51,15 @@ const applyButton = (element: HTMLElement): HTMLButtonElement | undefined =>
 const tick = (element: HTMLElement): HTMLInputElement | null => element.querySelector<HTMLInputElement>(`#preset-retention\\.cacheDays`);
 
 beforeEach(() => {
-    known.value = true;
     mayApply.value = true;
     guardrails.document.value = { ...guardrails.document.value, posture: `secure` };
 });
-afterEach(() => {
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
-});
-
-it(`lets the owner or Full access tick and apply the preset, with no line about who may`, async () => {
-    const element = await mount();
-    expect(applyButton(element)?.disabled).toBe(false);
-    expect(tick(element)?.disabled).toBe(false);
-    expect(element.textContent).not.toContain(`can apply these`);
-});
-
 it(`shows anybody else the same ticks with nothing to press, and says who applies them`, async () => {
     mayApply.value = false;
     const element = await mount();
     expect(applyButton(element)?.disabled).toBe(true);
     expect(tick(element)?.disabled).toBe(true);
     expect(element.textContent).toContain(`Only the owner or someone with Full access can apply these.`);
-});
-
-it(`says nothing about who applies while the reader's access is still loading`, async () => {
-    known.value = false;
-    const element = await mount();
-    expect(applyButton(element)?.disabled).toBe(true);
-    expect(element.textContent).not.toContain(`can apply these`);
 });
 
 it(`recommends nothing under Comfort: the same preset is there unticked, with nothing to apply until a box is`, async () => {

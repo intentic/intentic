@@ -1,111 +1,100 @@
 import "@intentic/testing/dom";
 import type { SandboxMetrics } from "@intentic/sandbox-contract/schemas/metrics";
-import { IconStub } from "@intentic/ui/testing";
-import { type App, createApp, h, nextTick } from "vue";
+import { computed, nextTick } from "vue";
+import { provided } from "../../../testing/inSetup";
+import { mounting } from "../../../testing/mounting";
 
-// The overlay's placing and dismissing are the kit's own suite; here only what the board's header draws and when it opens.
+// The overlay's placing and dismissing are the kit's own suite; here only when the readout opens, and what a row opens.
 jest.doMock("@intentic/ui", async () => {
     const vue = await import("vue");
+    const Bare = vue.defineComponent({ setup: () => () => null });
     return {
-        Meter: vue.defineComponent({ setup: () => () => vue.h(`div`, { "data-meter": `` }) }),
-        // Open, its slot; shut, nothing: the popover as the reader meets it.
+        Meter: Bare,
+        SectionHeader: Bare,
+        StatusBadge: Bare,
         ResponsiveOverlay: vue.defineComponent({
             props: { modelValue: Boolean },
             setup: (props, { slots }) => () => (props.modelValue ? vue.h(`div`, { "data-overlay": `` }, slots[`default`]?.()) : null),
         }),
-        SectionHeader: vue.defineComponent({
-            props: { label: String, heading: Number },
-            setup: (props) => () => vue.h(`div`, [vue.h(props.heading === undefined ? `span` : `h${props.heading}`, props.label)]),
-        }),
-        // The verdict is the kit's own tag.
-        StatusBadge: (await import("../../../../../ui/src/components/feedback/StatusBadge.vue")).default,
         ui: (await import("@intentic/ui/recipes")).ui,
     };
 });
-// The readout's session rows name conversations the way the board does; none are open in this suite.
-jest.doMock("../../../models/fleet/useAgents", () => ({ useAgents: () => ({ agentById: (_id: string) => undefined }) }));
-jest.doMock("../../../models/fleet/useAgents-actions", () => ({ openById: () => undefined }));
+const opened = jest.fn();
+jest.doMock("../../../models/fleet/useAgents", () => ({
+    useAgents: () => ({ agentById: (id: string) => (id === `a1` ? { title: `Wire the checkout`, status: `running` } : undefined) }),
+}));
+jest.doMock("../../../models/fleet/useAgents-actions", () => ({ openById: opened }));
 
 const { default: BoardMetrics } = await import("./BoardMetrics.vue");
 const { metricsAsked } = await import("./boardMetricsAsk");
+const { CARD_METRICS_KEY, cardUsages, runCardKey } = await import("../../../models/sandbox/liveMetrics");
 
-const GIB = 2 ** 30;
-
-let app: App | undefined;
-
-const mount = (sandbox: Partial<SandboxMetrics[`sandbox`]> = {}): HTMLElement => {
-    const element = document.createElement(`div`);
-    document.body.append(element);
-    app = createApp({ render: () => h(BoardMetrics, { metrics: reading(sandbox) }) });
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.mount(element);
-    return element;
-};
-
-const reading = (sandbox: Partial<SandboxMetrics[`sandbox`]> = {}): SandboxMetrics => ({
+const MIB = 2 ** 20;
+const none = { processes: 0, rssBytes: 0 };
+const metrics: SandboxMetrics = {
     at: 1,
     windowMs: 3_000,
     sandbox: {
-        cpuPercent: 23.4,
         cores: 16,
-        memoryBytes: 5.5 * GIB,
-        memoryLimitBytes: 16 * GIB,
-        swapBytes: 0,
-        diskBytes: 400 * GIB,
-        diskTotalBytes: 1_000 * GIB,
+        memoryBytes: 1,
+        memoryLimitBytes: 2,
         memoryRoom: { reservedBytes: 0, personNeedBytes: 1, stallPercent: 0, stallLimitPercent: 20 },
-        loadAverage: [1.5, 1.25, 1],
-        processes: 104,
-        ...sandbox,
+        loadAverage: [0, 0, 0],
+        processes: 1,
     },
-    daemon: { rssBytes: 0.4 * GIB, heapUsedBytes: 0.1 * GIB },
-    sessions: {},
+    daemon: { rssBytes: 0, heapUsedBytes: 0 },
+    sessions: { a1: { processes: 2, rssBytes: 300 * MIB }, step: { processes: 1, rssBytes: 200 * MIB }, filed: { processes: 1, rssBytes: 100 * MIB } },
     roles: {},
-    unattributed: { daemon: { processes: 1, rssBytes: 1 }, shared: { processes: 0, rssBytes: 0 }, unstamped: { processes: 0, rssBytes: 0, programs: [] } },
-    processTotal: { processes: 104, rssBytes: 5.5 * GIB },
-});
+    unattributed: { daemon: none, shared: none, unstamped: { ...none, programs: [] } },
+    processTotal: none,
+};
 
-const press = (element: HTMLElement): HTMLButtonElement => element.querySelector<HTMLButtonElement>(`[data-board-metrics]`)!;
-const figures = (element: HTMLElement): string[] => [...press(element).querySelectorAll(`[data-figure]`)].map((figure) => figure.textContent ?? ``);
-
+const onPage = mounting();
+const mount = (): HTMLElement => {
+    // As the board groups them: one of the conversations is a step of a run, which has a card and no chat of its own.
+    const run = runCardKey(`r1`);
+    const cards = computed(() => ({
+        usage: cardUsages(metrics.sessions, (id) => (id === `step` ? run : id), () => undefined),
+        runs: new Map([[run, { title: `Nightly review`, opens: `step` }]]),
+    }));
+    return onPage(BoardMetrics, { metrics }, { provides: [provided(CARD_METRICS_KEY, cards)] });
+};
 afterEach(() => {
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
     metricsAsked.value = false;
 });
 
-describe(`the board's metrics`, () => {
-    it(`draw three small meters, naming each figure to a screen reader, and nothing more until pressed`, () => {
-        const element = mount();
-        expect(figures(element)).toEqual([`CPU23%`, `Memory5.5 / 16 GiB`, `Disk400 / 1,000 GiB`]);
-        expect(element.querySelector(`[data-overlay]`)).toBeNull();
-        expect(press(element).getAttribute(`aria-expanded`)).toBe(`false`);
-    });
+const shown = (element: HTMLElement): boolean => element.querySelector(`[data-overlay]`) !== null;
 
-    it(`trade the meters for one line once a figure nears its limit`, () => {
-        const element = mount({ diskBytes: 950 * GIB });
-        expect(figures(element)).toEqual([]);
-        expect(press(element).querySelector(`[data-verdict]`)?.textContent).toBe(`Disk950 / 1,000 GiB`);
-    });
+it(`opens the full readout on a press, or by itself when the rail asked for it, and spends the ask`, async () => {
+    const element = mount();
+    expect(shown(element)).toBe(false);
+    const press = async (): Promise<void> => {
+        element.querySelector<HTMLElement>(`[data-board-metrics]`)!.click();
+        await nextTick();
+    };
+    await press();
+    expect(shown(element)).toBe(true);
+    await press();
+    expect(shown(element)).toBe(false);
 
-    it(`open the full readout as a popover off them, and shut it on a second press`, async () => {
-        const element = mount();
-        press(element).click();
-        await nextTick();
-        expect(press(element).getAttribute(`aria-expanded`)).toBe(`true`);
-        expect(element.querySelector(`[data-overlay] h3`)?.textContent).toBe(`Sandbox resources`);
-        press(element).click();
-        await nextTick();
-        expect(element.querySelector(`[data-overlay]`)).toBeNull();
-    });
+    metricsAsked.value = true;
+    await nextTick();
+    expect([shown(element), metricsAsked.value]).toEqual([true, false]);
+});
 
-    it(`open by themselves when the rail asked for them, and spend the ask`, async () => {
-        metricsAsked.value = true;
-        const element = mount();
-        await nextTick();
-        expect(element.querySelector(`[data-overlay]`)).not.toBeNull();
-        expect(metricsAsked.value).toBe(false);
-    });
+// The one eating the box is a press from being stopped.
+it(`opens the conversation behind a row: its own, a run's step, or one the board has no card for by its id`, async () => {
+    metricsAsked.value = true;
+    const element = mount();
+    await nextTick();
+    const rows = [...element.querySelectorAll<HTMLElement>(`[data-section="sessions"] [data-figure] button`)];
+    expect(rows.map((row) => row.textContent?.trim())).toEqual([`Wire the checkout`, `Nightly review`, `filed`]);
+    for (const row of rows) {
+        row.click();
+    }
+    expect(opened.mock.calls).toEqual([
+        [`a1`, `Wire the checkout`],
+        [`step`, undefined],
+        [`filed`, undefined],
+    ]);
 });

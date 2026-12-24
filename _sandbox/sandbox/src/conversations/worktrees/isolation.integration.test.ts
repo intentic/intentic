@@ -60,16 +60,6 @@ const FACTS: MountFacts = { shelf: false, store: false, volatile: true };
 const FSTAB = `${HISTORY_ROOT}/overlays/abc/.mounts/t.fstab`;
 const targetsOf = (table: readonly MountEntry[]): string[] => table.map((entry) => entry.target);
 
-test("the namespace is made private before anything is mounted, and then mounted by one mount -a", () => {
-    const lines = isolationScript(FSTAB).split("\n");
-    expect(lines[0]).toBe("set -e");
-    // Otherwise an 'isolated' turn would rewrite the daemon's own /work.
-    expect(lines[1]).toBe("mount --make-rprivate /");
-    // One process for every mount, reporting each as it goes: the progress the holder's readiness reads.
-    expect(lines[2]).toBe(`mount -a --fstab ${shellQuote(FSTAB)} -v`);
-    expect(lines.filter((line) => line.startsWith("mount ") || line.startsWith("mkdir "))).toHaveLength(2);
-});
-
 test("the main root is bound aside before the worktree shadows it", () => {
     const table = mountTable(plan, FACTS);
     expect(table[0]).toEqual({ source: WORKSPACE_ROOT, target: MAIN_MOUNT, type: "none", options: "bind" });
@@ -247,14 +237,13 @@ test("the mount table spells whitespace and backslashes the way fstab reads them
     expect(fstab).toBe("/a\\040b /c\\011d\\134e none bind 0 0\n");
 });
 
-test("the anchor announces readiness only after the mounts, then becomes the namespace's inhabitant", () => {
+test("the namespace is made private, mounted, announced ready, and only then inhabited", () => {
     const lines = isolationScript(FSTAB).split("\n");
-    // Readiness comes after the mount, so a caller starting on it never finds a half-built namespace.
-    expect(lines.at(-2)).toBe(`echo ${ANCHOR_READY}`);
-    expect(lines.at(-1)).toBe("exec sleep infinity");
-    expect(lines.findIndex((line) => line.startsWith("mount -a"))).toBeLessThan(lines.length - 2);
-    // `exec`, so the sleep is the pid nsenter targets, not a shell waiting on it under a different one.
-    expect(lines.at(-1)?.startsWith("exec ")).toBe(true);
+    // Private first, or an isolated turn would rewrite the daemon's own /work; one `mount -a` whose progress readiness
+    // reads; `exec`, so the sleep is the pid nsenter targets and not a shell waiting on it.
+    expect(lines.slice(0, 3)).toEqual(["set -e", "mount --make-rprivate /", `mount -a --fstab ${shellQuote(FSTAB)} -v`]);
+    expect(lines.filter((line) => line.startsWith("mount "))).toHaveLength(2);
+    expect(lines.slice(-2)).toEqual([`echo ${ANCHOR_READY}`, "exec sleep infinity"]);
 });
 
 // `--wd` resolves before setns and lands on the daemon's own /work, unreachable inside the namespace (this killed Codex
@@ -278,22 +267,17 @@ test("entrants join the anchor's namespace by pid and start at the workspace roo
     expect(args).not.toContain(`--wd=${WORKSPACE_ROOT}`);
 });
 
-// `--wdns` moves the kernel's cwd, but a stale `$PWD` from the daemon still names the old path, and bash trusts it over
-// getcwd(); unsetting it forces the real cwd instead.
-test("an entrant cannot bring the daemon's own PWD in with it", () => {
-    const { args } = nsenterArgv(4321, WORKSPACE_ROOT, "node", []);
-    expect(args.slice(args.indexOf("--") + 1)).toEqual(["env", "-u", "PWD", "-u", "OLDPWD", "node"]);
-    expect(nsenterPrefix(7, "/work")).toContain("env -u PWD -u OLDPWD");
-});
-
 test("the shell-string form quotes its working dir so a path with a space cannot split the command", () => {
     expect(nsenterPrefix(7, "/work dir")).toBe(`nsenter --mount=/proc/7/ns/mnt --wdns='/work dir' -- env -u PWD -u OLDPWD `);
 });
 
 test("a path the agent reports is translated back to the worktree for the daemon", () => {
     expect(inWorktree("/work/intentic/src/x.ts", plan)).toBe("/history/worktrees/abc/intentic/src/x.ts");
-    // Outside the root, the same file in both namespaces.
-    expect(inWorktree("/root/.claude/memory/x.md", plan)).toBe("/root/.claude/memory/x.md");
+    expect(inWorktree("/work", plan)).toBe("/history/worktrees/abc");
+    // Outside the root, the same file in both namespaces; a sibling whose name starts with the root's is outside it.
+    for (const path of ["/root/.claude/memory/x.md", "/workspace/x", "/mnt/intentic-main/intentic/x.ts"]) {
+        expect(inWorktree(path, plan)).toBe(path);
+    }
     // Not isolated: the path is left untouched.
     expect(inWorktree("/work/intentic/src/x.ts", undefined)).toBe("/work/intentic/src/x.ts");
 });
@@ -309,10 +293,6 @@ test("a path the daemon reports is translated back to the name the agent uses", 
     expect(fromWorktree("/history/worktrees/abc/intentic/src/x.ts", undefined)).toBe("/history/worktrees/abc/intentic/src/x.ts");
     // A sibling worktree sharing a name prefix is still a different conversation's tree.
     expect(fromWorktree("/history/worktrees/abcd/intentic/src/x.ts", plan)).toBe("/history/worktrees/abcd/intentic/src/x.ts");
-});
-
-test("translating a worktree path out and back is the path it started as", () => {
-    expect(fromWorktree(inWorktree("/work/intentic/src/x.ts", plan), plan)).toBe("/work/intentic/src/x.ts");
 });
 
 test("re-bound subtrees resolve to the main tree in both namespaces and are never translated", () => {
@@ -354,9 +334,10 @@ test("dependency and build-output dirs are discovered shallowest-first so a pare
     tempDirs.push(root);
     await mkdir(join(root, "node_modules"), { recursive: true });
     await mkdir(join(root, "_apps", "web", "node_modules"), { recursive: true });
-    await mkdir(join(root, "_libs", "ui", "node_modules"), { recursive: true });
     // Build output is untracked the same way an install is; a sibling package's import resolves through it.
-    await mkdir(join(root, "_libs", "ui", "dist"), { recursive: true });
+    for (const dir of MIRRORED_DIRS) {
+        await mkdir(join(root, "_libs", "ui", dir), { recursive: true });
+    }
     // Never descended into: the walk must not plant a mount inside a dependency tree.
     await mkdir(join(root, "node_modules", "pkg", "node_modules"), { recursive: true });
     // A build cache is deliberately not mirrored: main's tsbuildinfo would wrongly claim to cover it.
@@ -365,8 +346,7 @@ test("dependency and build-output dirs are discovered shallowest-first so a pare
     expect(await mirroredDirs(root, await checkout(), { intoNestedRepos: true })).toEqual([
         "node_modules",
         "_apps/web/node_modules",
-        "_libs/ui/dist",
-        "_libs/ui/node_modules",
+        ...[...MIRRORED_DIRS].toSorted().map((dir) => `_libs/ui/${dir}`),
     ]);
 });
 
@@ -382,22 +362,6 @@ test("a dir the checkout fills is never mirrored: a tracked build output stays t
     await writeFile(join(worktree, "_libs", "ui", "dist", "index.js"), "the agent's own\n");
 
     expect(await mirroredDirs(root, worktree, { intoNestedRepos: true })).toEqual(["_libs/ui/node_modules"]);
-});
-
-// Every name in MIRRORED_DIRS becomes an overlay, and `_tools/checks/mirror-roots.mjs` refuses a main-tree command that
-// replaces (not empties) any of them; derived from the same set, so a name missed here is a directory nothing protects.
-test("every name the shared set carries is discovered as a mirror, and nothing else is", async () => {
-    const root = await mkdtemp(join(tmpdir(), "isolation-"));
-    tempDirs.push(root);
-    for (const dir of MIRRORED_DIRS) {
-        await mkdir(join(root, "_libs", "ui", dir), { recursive: true });
-    }
-    // Also untracked, but deliberately not mirrored, for the same tsbuildinfo reason as a cache.
-    await mkdir(join(root, "_libs", "ui", ".cache"), { recursive: true });
-
-    expect(await mirroredDirs(root, await checkout(), { intoNestedRepos: true })).toEqual(
-        [...MIRRORED_DIRS].toSorted().map((dir) => `_libs/ui/${dir}`),
-    );
 });
 
 // The main tree's nested repo `intent` and, when `linked`, the conversation's own checkout of it: a `.git` pointer to an

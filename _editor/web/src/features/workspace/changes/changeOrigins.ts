@@ -15,10 +15,8 @@ import { askingModel, draftRunning } from "../../../models/changes/landedDraft";
 export const YOURS = UNATTRIBUTED_ORIGIN;
 
 // Who landed a row, newest first: either leg of a rename counts, so a file renamed out of an agent's landing still
-// reads as that agent's (the contract's `originsOfChange`, the same reading the daemon's scopes use). A bare path is
-// a row that never moved.
-export const originsOf = (repo: RepoChanges, row: string | Pick<GitChange, "path" | "from">): readonly string[] =>
-    originsOfChange(typeof row === `string` ? { path: row } : row, repo.origins ?? {});
+// reads as that agent's (the contract's `originsOfChange`, the same reading the daemon's scopes use).
+export const originsOf = (repo: RepoChanges, row: Pick<GitChange, "path" | "from">): readonly string[] => originsOfChange(row, repo.origins ?? {});
 
 // Whether a row is that origin's work: the one predicate the daemon resolves a scope with (`changeIsFrom`), so a count,
 // a discard question and the action they describe can never disagree about a file.
@@ -34,18 +32,14 @@ export interface OriginSummary {
 export const ALL_SIDES: readonly GitDiffSide[] = [`conflicted`, `staged`, `unstaged`];
 
 // Counts distinct files (not rows) per agent, across every listed side; a file two agents landed counts for both.
-// `sides` narrows what counts — the commit box passes the index alone, since only that will be recorded.
-export const summarizeOrigins = (
-    repos: readonly RepoChanges[],
-    sides: readonly GitDiffSide[] = ALL_SIDES,
-): { agents: readonly OriginSummary[]; yours: number } => {
+export const summarizeOrigins = (repos: readonly RepoChanges[]): { agents: readonly OriginSummary[]; yours: number } => {
     const files = new Map<string, number>();
     let yours = 0;
     for (const repo of repos) {
         // A path counts for every origin one of its rows is from (a path staged and edited again is two rows), read
         // row by row as the chip's own filter and scope read them, YOURS being the rows no conversation landed.
         const byPath = new Map<string, Set<string>>();
-        for (const change of sides.flatMap((side) => repo[side])) {
+        for (const change of ALL_SIDES.flatMap((side) => repo[side])) {
             const ids = originsOf(repo, change);
             byPath.set(change.path, new Set([...(byPath.get(change.path) ?? []), ...(ids.length === 0 ? [YOURS] : ids)]));
         }
@@ -72,7 +66,7 @@ export interface OriginHue {
 }
 
 // Full class strings, never interpolated: Tailwind's scanner only sees literals.
-export const ORIGIN_HUES: readonly OriginHue[] = [
+const ORIGIN_HUES: readonly OriginHue[] = [
     { text: `text-file-code`, chip: `bg-file-code/15 text-file-code` },
     { text: `text-file-style`, chip: `bg-file-style/15 text-file-style` },
     { text: `text-file-config`, chip: `bg-file-config/15 text-file-config` },

@@ -15,13 +15,13 @@ import { refusalSummary } from "../workspace/push/refusalSummary";
 /* The watcher's count of change batches, which decides whether a verdict is still about the tree in front of the user.
    A count, not a clock: a write in the same millisecond as the verdict is still a write since it. */
 jest.doMock(`../workspace/changes/useWorkspaceLive`, () => {
-    let changes = 1;
+    const changes = ref(1);
     return {
-        workspaceChangeMark: () => changes,
-        workspaceChangedSince: (mark: number) => changes === 0 || changes > mark,
+        workspaceChangeMark: () => changes.value,
+        workspaceChangedSince: (mark: number) => changes.value > mark,
         // A file landing in the tree, as the daemon's watcher would report it.
-        writeToTree: (): void => void (changes += 1),
-        quietTree: (): void => void (changes = 1),
+        writeToTree: (): void => void (changes.value += 1),
+        quietTree: (): void => void (changes.value = 1),
     };
 });
 
@@ -88,7 +88,6 @@ const load = async () => {
     // As with the seams above: the stamp is the mock's own, so each case opens on a tree nobody has written to.
     live.quietTree();
     const module = await freshImport<typeof import("./usePushFlow")>("./usePushFlow", import.meta.url);
-    // Singletons carry over from the last case.
     // SAFETY: the mock above exports these recordings and writable refs beside the real module's names.
     const { sentViews, git } = changes as typeof changes & {
         sentViews: ViewScope[];
@@ -134,14 +133,17 @@ const refusedBy = (by: PushRun["refusedBy"], over: Partial<PushRun> = {}): PushR
 
 type Loaded = Awaited<ReturnType<typeof load>>;
 
-// Files the run against its repo the way useChanges does after a refused push, then presses Push and lets it settle.
-const pushRefused = async ({ flow, git }: Loaded, run: PushRun = refusedBy(`hook`), action = `Push failed`): Promise<void> => {
-    git.failures.value = new Map([[run.repo, { action, detail: refusalSummary(run), run }]]);
-    flow.askSync(action.split(` `)[0]!, `3 commits`, PUSH);
+// Files the run against its repo the way useChanges does after a refused push.
+const fail = ({ git }: Loaded, run: PushRun): void => {
+    git.failures.value = new Map([[run.repo, { action: `Push failed`, detail: refusalSummary(run), run }]]);
+};
+const pushRefused = async (loaded: Loaded, run: PushRun = refusedBy(`hook`)): Promise<void> => {
+    fail(loaded, run);
+    loaded.flow.askSync(`Push`, `3 commits`, PUSH);
     await flush();
 };
 
-test(`a press sends the push at once, with nobody watching`, async () => {
+test(`a press sends the push at once and says it went`, async () => {
     const { flow, git } = await load();
     flow.askSync(`Push`, `3 commits`, PUSH);
     expect(flow.running.value).toBe(true);
@@ -150,8 +152,25 @@ test(`a press sends the push at once, with nobody watching`, async () => {
     expect(git.syncAll).toHaveBeenCalledWith(PUSH);
     expect(flow.question.value).toBeUndefined();
     expect(flow.running.value).toBe(false);
-    // The only thing a success says, and it says it where the click was.
     expect(flow.pushed.value?.what).toBe(`3 commits`);
+});
+
+// A remote that moved on is no question: the sandbox brings its commits in and the push goes again.
+test(`a push that brought the remote's commits in on the way says how many`, async () => {
+    const { flow, git } = await load();
+    git.syncAll.mockImplementationOnce(async () => {
+        const run: PushRun = { status: `passed`, repo: `intentic`, command: `git push origin main`, output: ``, exitCode: 0, broughtIn: 4 };
+        await runOperation(PUSH_RUN(`intentic`), {
+            what: `Pushing intentic`,
+            failed: () => ({ notice: { tone: `danger`, title: `` } }),
+            quiet: true,
+            task: async () => run,
+        });
+    });
+    flow.askSync(`Push`, `3 commits`, PUSH);
+    await flush();
+    expect(flow.question.value).toBeUndefined();
+    expect(flow.pushed.value).toMatchObject({ what: `3 commits`, pulledIn: 4 });
 });
 
 // A staged push names commits in one workspace, and offering to send them from another box is the most consequential
@@ -160,83 +179,44 @@ test(`a new sandbox scope leaves nothing of a refused push to send, reprint or a
     const loaded = await load();
     const { flow } = loaded;
     await pushRefused(loaded);
-    const staged = { pending: flow.pending.value?.what, asked: flow.question.value !== undefined };
+    const left = () => [flow.pending.value, flow.running.value, flow.question.value, flow.held.value];
+    expect(left()).toEqual([expect.objectContaining({ what: `3 commits` }), false, expect.anything(), undefined]);
 
     resetSandboxScope();
-
-    expect(staged).toEqual({ pending: `3 commits`, asked: true });
-    expect({
-        pending: flow.pending.value,
-        running: flow.running.value,
-        question: flow.question.value,
-        held: flow.held.value,
-    }).toEqual({
-        pending: undefined,
-        running: false,
-        question: undefined,
-        held: undefined,
-    });
+    expect(left()).toEqual([undefined, false, undefined, undefined]);
 });
 
-// The case the rewrite is for: a verdict lands on a flow whose panel is long gone, and a second caller
-// (notice, rail) sees the same question, not a fresh empty one.
-test(`a hook's refusal raises a question that outlives the surface that asked`, async () => {
+// "Did my push go" is the real question, and closing the card answers nothing.
+test(`a refused push asks, stands once its card is closed, comes back whole, and is pushed again by the next press`, async () => {
     const loaded = await load();
-    const { flow, usePushFlow } = loaded;
-    await pushRefused(loaded);
-
-    expect(flow.pushed.value).toBeUndefined();
-    expect(flow.question.value).toMatchObject({ title: expect.any(String), detail: expect.any(String) });
-
-    expect(usePushFlow().question.value).toEqual(flow.question.value);
-});
-
-/* CLOSING THE CARD ANSWERS NOTHING, which is what these are about. */
-
-test(`a closed card leaves the verdict standing, with everything the card had`, async () => {
-    const loaded = await load();
-    const { flow, pushTerminal } = loaded;
+    const { flow, git, pushTerminal, writeToTree, usePushFlow } = loaded;
     pushTerminal(`intentic`, `job-push`);
-    const run = refusedBy(`hook`);
+    const run = refusedBy(`hook`, { broughtIn: 2 });
     await pushRefused(loaded, run);
-    const asked = flow.question.value;
+    expect(flow.pushed.value).toBeUndefined();
+    expect(flow.question.value).toMatchObject({ command: `git push origin main` });
+    expect(flow.pulledIn.value).toBe(2);
+    // A second surface sees the same question, not a fresh empty flow.
+    const asked = flow.question.value!;
+    expect(usePushFlow().question.value).toEqual(asked);
 
     flow.dismiss();
     expect(flow.question.value).toBeUndefined();
-    expect(flow.held.value).toMatchObject({ question: asked!, runs: [run] });
-    // Still true of the tree in front of the user: nothing has been written since it settled.
+    expect(flow.held.value).toMatchObject({ question: asked, runs: [run] });
     expect(flow.heldStale.value).toBe(false);
-    // The window it ran in outlives the card too, and is the only place the whole output ever was.
     expect(flow.terminal.value).toBe(`job-push`);
-});
-
-test(`reopening puts the same card back, and says it is not news`, async () => {
-    const loaded = await load();
-    const { flow, git } = loaded;
-    await pushRefused(loaded);
-    const asked = flow.question.value;
-    flow.dismiss();
 
     flow.reopen();
     expect(flow.question.value).toEqual(asked);
-    // The verb the push was asked for is back too, or Try again would have nothing to push.
     expect(flow.pending.value?.verb).toBe(`Push`);
     expect(flow.fromMemory.value).toBe(true);
-    // Nothing was sent to get it back.
-    expect(flow.running.value).toBe(false);
     expect(git.syncAll).toHaveBeenCalledTimes(1);
-});
 
-test(`a file written since demotes the verdict, and the next press pushes again`, async () => {
-    const loaded = await load();
-    const { flow, git, writeToTree } = loaded;
-    await pushRefused(loaded);
+    // Written to since: still what last happened, no longer what the hook would say.
     flow.dismiss();
-
     writeToTree();
     expect(flow.heldStale.value).toBe(true);
-    // Still shown (it is what last happened), but no longer what the hook would say.
-    expect(flow.held.value).toMatchObject({ question: { title: expect.any(String), detail: expect.any(String) } });
+    expect(flow.held.value).toMatchObject({ question: asked });
 
     flow.askSync(`Push`, `3 commits`, PUSH);
     expect(flow.running.value).toBe(true);
@@ -245,39 +225,23 @@ test(`a file written since demotes the verdict, and the next press pushes again`
     expect(git.syncAll).toHaveBeenCalledTimes(2);
 });
 
-// A verdict about work that has left the machine would be a warning about a push that already went.
-test(`a retry that goes retires the standing verdict`, async () => {
-    const loaded = await load();
-    const { flow, git } = loaded;
-    await pushRefused(loaded);
-    flow.dismiss();
-    expect(flow.held.value).toMatchObject({ push: { verb: `Push`, what: `3 commits` } });
-
-    flow.reopen();
-    git.failures.value = new Map();
-    flow.retry();
-    await flush();
-    expect(flow.pushed.value?.what).toBe(`3 commits`);
-    expect(flow.held.value).toBeUndefined();
-});
-
-// "Did my push go" is the real question; a refused send must answer it loudly, or work on disk reads as sent.
-test(`a refused push asks again instead of reporting success`, async () => {
+test(`a pull that failed ahead of the push asks with the repo's own reason`, async () => {
     const { flow, git } = await load();
-    git.failures.value = new Map([[`intentic`, { action: `Push failed`, detail: `rejected: non-fast-forward` }]]);
-    flow.askSync(`Push`, `3 commits`, PUSH);
+    git.failures.value = new Map([[`intentic`, { action: `Sync failed`, detail: `CONFLICT in a.ts` }]]);
+    flow.askSync(`Sync`, `3 commits`, [{ repo: `intentic`, pull: true, push: true }]);
     await flush();
-
     expect(flow.pushed.value).toBeUndefined();
-    expect(flow.question.value?.detail).toContain(`intentic`);
-    expect(flow.question.value?.detail).toContain(`non-fast-forward`);
+    expect(flow.question.value?.detail).toBe(`intentic: CONFLICT in a.ts`);
 });
 
 // useChanges refuses a second batch while one's in flight, so a push pressed mid-commit must wait, not drop.
-test(`a push waits for a git action the user started`, async () => {
-    const { flow, git } = await load();
+test(`a push waits for a git action the user started, and keeps the checkout it was pressed in`, async () => {
+    const { flow, git, sentViews } = await load();
+    const view = { repo: `intentic`, branch: `feature` };
+    workspaceView.value = view;
     git.actionBusy.value = true;
     flow.askSync(`Push`, `3 commits`, PUSH);
+    workspaceView.value = {};
     await flush();
     expect(git.syncAll).not.toHaveBeenCalled();
     expect(flow.running.value).toBe(true);
@@ -285,252 +249,115 @@ test(`a push waits for a git action the user started`, async () => {
     git.actionBusy.value = false;
     await flush();
     expect(git.syncAll).toHaveBeenCalledWith(PUSH);
-    expect(flow.pushed.value).toEqual(expect.any(Object));
-});
-
-test(`a pull-only sync goes through the same door and reports its outcome`, async () => {
-    const { flow, git } = await load();
-    flow.askSync(`Sync`, `2 commits`, [{ repo: `intentic`, pull: true, push: false }]);
-    await flush();
-
-    expect(flow.running.value).toBe(false);
-    expect(git.syncAll).toHaveBeenCalledTimes(1);
-    expect(flow.pushed.value?.what).toBe(`2 commits`);
-});
-
-test(`a push the repository's own hook refused asks with the run, and keeps the terminal it ran in`, async () => {
-    const loaded = await load();
-    const { flow, pushTerminal } = loaded;
-    const run = refusedBy(`hook`);
-    pushTerminal(`intentic`, `job-push`);
-    await pushRefused(loaded, run);
-
-    expect(flow.pushed.value).toBeUndefined();
-    expect(flow.question.value).toEqual({
-        title: `Push failed`,
-        command: `git push origin main`,
-        detail: `was refused by this repository's pre-push hook.`,
-    });
-    expect(flow.terminal.value).toBe(`job-push`);
-});
-
-// A rejected ref or a dead host says nothing about the code; git's own reason is the advice, and the card carries it.
-test(`a push the remote rejected asks with git's reason`, async () => {
-    const loaded = await load();
-    const { flow } = loaded;
-    await pushRefused(loaded, refusedBy(`remote`, { reason: `! [rejected] main -> main (fetch first)` }));
-
-    expect(flow.question.value).toEqual({
-        title: `Push failed`,
-        command: `git push origin main`,
-        detail: `was rejected by the remote: ! [rejected] main -> main (fetch first).`,
-    });
-});
-
-test(`sync and retry pulls and pushes only the rejected repo, not what already went`, async () => {
-    const { flow, git } = await load();
-    const run = refusedBy(`remote`, { reason: `! [rejected] main -> main (fetch first)`, output: `remote has new commits` });
-    git.failures.value = new Map([[run.repo, { action: `Push failed`, detail: refusalSummary(run), run }]]);
-    const targets = [...PUSH, { repo: `other`, pull: false, push: true }];
-    flow.askSync(`Publish`, `2 branches`, targets);
-    await flush();
-
-    expect(flow.canSyncAndRetry.value).toBe(true);
-    expect(flow.failureDetails.value).toBe(`Publish failed\n\nwas rejected by the remote: ! [rejected] main -> main (fetch first).\n\nintentic\ngit push origin main\n! [rejected] main -> main (fetch first)\nremote has new commits`);
-    flow.syncAndRetry();
-    flow.syncAndRetry();
-    await flush();
-
-    expect(git.syncAll).toHaveBeenCalledTimes(2);
-    expect(git.syncAll).toHaveBeenLastCalledWith([{ repo: `intentic`, pull: true, push: true }]);
-    expect(targets).toEqual([...PUSH, { repo: `other`, pull: false, push: true }]);
+    expect(sentViews).toEqual([view]);
 });
 
 // 2026-12-24: eight repos pushed, one refused, and the retry pushed the seven that had gone again before it.
-test(`a push some repos refused is about those alone: its retry, its words and what retires it`, async () => {
-    const { flow, git } = await load();
-    const run = refusedBy(`hook`);
-    git.failures.value = new Map([[run.repo, { action: `Push failed`, detail: refusalSummary(run), run }]]);
+test(`a retry sends only what was refused, from its original checkout, and retires the verdict once it goes`, async () => {
+    const loaded = await load();
+    const { flow, git, sentViews } = loaded;
+    const view = { agent: `review-copy` };
+    workspaceView.value = view;
+    fail(loaded, refusedBy(`hook`));
     flow.askSync(`Push`, `30 commits across 2 repos`, [{ repo: `other`, pull: false, push: true }, ...PUSH]);
     await flush();
-
+    workspaceView.value = { repo: `intentic`, branch: `another` };
     expect(flow.pending.value).toMatchObject({ what: `intentic`, targets: PUSH });
-    flow.dismiss();
-    // Commits made in the repo that went are no part of the verdict.
-    flow.settle([listed({ ahead: 0 }), listed({ ahead: 2 }, { repo: `other` })], {});
-    expect(flow.held.value).toBeUndefined();
-});
 
-test(`a retry after a refusal sends only what was refused`, async () => {
-    const { flow, git } = await load();
-    const run = refusedBy(`hook`);
-    git.failures.value = new Map([[run.repo, { action: `Push failed`, detail: refusalSummary(run), run }]]);
-    flow.askSync(`Push`, `30 commits across 2 repos`, [{ repo: `other`, pull: false, push: true }, ...PUSH]);
-    await flush();
+    flow.dismiss();
+    flow.reopen();
     git.failures.value = new Map();
     flow.retry();
     await flush();
     expect(git.syncAll).toHaveBeenLastCalledWith(PUSH);
+    expect(sentViews).toEqual([view, view]);
     expect(flow.pushed.value?.what).toBe(`intentic`);
+    expect(flow.held.value).toBeUndefined();
 });
 
-/* A REMOTE THAT MOVED ON IS NO QUESTION: the sandbox brings its commits in and the push goes again. */
-
-test(`a push that brought the remote's commits in on the way says so where it says it went, and asks nothing`, async () => {
-    const { flow, git } = await load();
-    git.syncAll.mockImplementationOnce(async () => {
-        const run: PushRun = { status: `passed`, repo: `intentic`, command: `git push origin main`, output: ``, exitCode: 0, broughtIn: 4 };
-        await runOperation(PUSH_RUN(`intentic`), { what: `Pushing intentic`, failed: () => ({ notice: { tone: `danger`, title: `` } }), quiet: true, task: async () => run });
-    });
-    flow.askSync(`Push`, `3 commits`, PUSH);
-    await flush();
-    expect(flow.question.value).toBeUndefined();
-    expect(flow.pushed.value).toMatchObject({ what: `3 commits`, pulledIn: 4 });
-    expect(flow.pushedLine.value).toBe(`Pushed 3 commits · 4 pulled in`);
-});
-
-test(`a push that brought nothing in says only what went`, async () => {
-    const { flow } = await load();
-    flow.askSync(`Push`, `3 commits`, PUSH);
-    await flush();
-    expect(flow.pushedLine.value).toBe(`Pushed 3 commits`);
-});
-
-// Syncing again would meet the same clash, so the card leads with the agent that can settle it instead.
-test(`a push stopped at a clash names the files and offers no sync`, async () => {
-    const loaded = await load();
-    const { flow } = loaded;
-    const output = `! [rejected] main -> main (fetch first)`;
-    await pushRefused(loaded, refusedBy(`remote`, { output, reason: `the remote has changes that clash with yours in a.ts`, stoppedBy: { kind: `clash`, paths: [`a.ts`] } }));
-    expect(flow.question.value?.detail).toBe(`couldn't go: the remote's new commits change the same lines as yours in a.ts.`);
-    expect(flow.canSyncAndRetry.value).toBe(false);
-});
-
-test(`a hook that refuses what came in is asked about with how much came in`, async () => {
-    const loaded = await load();
-    await pushRefused(loaded, refusedBy(`hook`, { broughtIn: 2 }));
-    expect(loaded.flow.pulledIn.value).toBe(2);
-});
-
-test(`sync is not offered for hook refusals and becomes available again on reopening a remote refusal`, async () => {
+test(`sync and retry pulls and pushes only the rejected repo, once, and is offered again on reopening`, async () => {
     const loaded = await load();
     const { flow, git } = loaded;
-    await pushRefused(loaded);
-    expect(flow.canSyncAndRetry.value).toBe(false);
-    flow.syncAndRetry();
+    fail(loaded, refusedBy(`remote`, { reason: `! [rejected] main -> main (fetch first)` }));
+    flow.askSync(`Publish`, `2 branches`, [...PUSH, { repo: `other`, pull: false, push: true }]);
     await flush();
-    expect(git.syncAll).toHaveBeenCalledTimes(1);
-
-    await pushRefused(loaded, refusedBy(`remote`, { reason: `! [rejected] main -> main (non-fast-forward)` }));
     flow.dismiss();
     expect(flow.canSyncAndRetry.value).toBe(false);
     flow.reopen();
     expect(flow.canSyncAndRetry.value).toBe(true);
-});
 
-// A refused send is filed and stands, but never reprinted in place of a press: pressing again means ask the hook and
-// the remote again.
-test(`a refused push stands after the card is closed, and the next press retries rather than reprints`, async () => {
-    const loaded = await load();
-    const { flow, git } = loaded;
-    const run = refusedBy(`remote`, { reason: `! [rejected] main -> main (fetch first)` });
-    await pushRefused(loaded, run);
-    const asked = flow.question.value;
-
-    flow.dismiss();
-    expect(flow.held.value).toMatchObject({ question: asked!, runs: [run] });
-
-    flow.askSync(`Push`, `3 commits`, PUSH);
-    expect(flow.running.value).toBe(true);
+    flow.syncAndRetry();
+    flow.syncAndRetry();
     await flush();
     expect(git.syncAll).toHaveBeenCalledTimes(2);
+    expect(git.syncAll).toHaveBeenLastCalledWith([{ repo: `intentic`, pull: true, push: true }]);
 });
 
-test(`a push that hit its ceiling is named as timed out, in the verb the user clicked`, async () => {
+test(`sync is not offered for a hook's refusal`, async () => {
     const loaded = await load();
-    const { flow } = loaded;
-    await pushRefused(loaded, refusedBy(undefined, { timedOut: true, reason: undefined, output: `` }), `Publish failed`);
-
-    expect(flow.question.value).toEqual({
-        title: `Publish timed out`,
-        command: `git push origin main`,
-        detail: `never finished: it hit its time limit and was killed.`,
-    });
-});
-
-test(`a queued push retains its checkout when the Workspace changes`, async () => {
-    const { flow, git, sentViews } = await load();
-    const view = { repo: `intentic`, branch: `feature` };
-    workspaceView.value = view;
-    git.actionBusy.value = true;
-    flow.askSync(`Push`, `branch commits`, PUSH);
-    workspaceView.value = {};
-    git.actionBusy.value = false;
-    await flush();
-    expect(sentViews).toEqual([view]);
-});
-
-test(`a refused push retries in its original checkout`, async () => {
-    const loaded = await load();
-    const view = { agent: `review-copy` };
-    workspaceView.value = view;
     await pushRefused(loaded);
-    workspaceView.value = { repo: `intentic`, branch: `another` };
-    loaded.git.failures.value = new Map();
-    loaded.flow.retry();
+    expect(loaded.flow.canSyncAndRetry.value).toBe(false);
+    loaded.flow.syncAndRetry();
     await flush();
-    expect(loaded.sentViews).toEqual([view, view]);
+    expect(loaded.git.syncAll).toHaveBeenCalledTimes(1);
 });
 
 /* THE WORLD ANSWERING IT: a verdict about commits that have since left the machine some other way retires. */
 
 // A repo as the changes read lists it, with the remote state the verdict is judged against.
 // SAFETY: the flow reads only `repo`, `error` and `remote` off a listed repo; the file lists stay empty.
-const listed = (remote: { ahead?: number; behind?: number; upstream?: string }, over: Partial<RepoChanges> = {}): RepoChanges =>
-    ({ repo: `intentic`, staged: [], unstaged: [], conflicted: [], remote: { remote: `origin`, branch: `main`, upstream: `origin/main`, ...remote }, ...over }) as RepoChanges;
+const listed = (remote: { ahead?: number; behind?: number; upstream?: string | undefined }, over: Partial<RepoChanges> = {}): RepoChanges =>
+    ({
+        repo: `intentic`,
+        staged: [],
+        unstaged: [],
+        conflicted: [],
+        remote: { remote: `origin`, branch: `main`, upstream: `origin/main`, ...remote },
+        ...over,
+    }) as RepoChanges;
 
+// The session's runner over a review that lists `repos` in `copy` and nothing elsewhere; `read` moves what it lists.
+const settling = (loaded: Loaded, copy: ViewScope, repos: readonly RepoChanges[]) => {
+    const list = ref(repos);
+    const scope = effectScope();
+    scope.run(() => loaded.settleStandingVerdict((view) => ({ repos: computed(() => (scopeKey(view()) === scopeKey(copy) ? list.value : [])) })));
+    return { read: (now: readonly RepoChanges[]) => (list.value = now), stop: () => scope.stop() };
+};
+
+test.each<[why: string, repos: RepoChanges[], copy?: ViewScope]>([
+    [`its commits are still here to send`, [listed({ ahead: 3 })]],
+    // A branch never published owes its remote everything, whatever `ahead` says.
+    [`its branch was never published`, [listed({ ahead: 0, upstream: undefined })]],
+    // A repo the read could not scan, or did not list, says nothing either way.
+    [`the read could not scan its repo`, [listed({ ahead: 0 }, { error: `not a git repository` })]],
+    [`the read did not list its repo`, []],
+    [`the read is of another copy`, [listed({ ahead: 0 })], { agent: `wise-fern-usz1` }],
+])(`a verdict stands while %s`, async (_, repos, copy = {}) => {
+    const loaded = await load();
+    await pushRefused(loaded);
+    loaded.flow.dismiss();
+    settling(loaded, copy, repos).stop();
+    expect(loaded.flow.held.value).toMatchObject({ push: { targets: PUSH } });
+    expect(loaded.git.failures.value.has(`intentic`)).toBe(true);
+});
+
+// The Changes panel settled a verdict about a conversation's copy only while it showed that copy, and the rail only the
+// shared tree's: a refusal from an agent's copy kept its badge after the repo was pushed from a terminal.
 test(`a verdict whose commits were pushed some other way retires, card, badge and the repo's failure alike`, async () => {
     const loaded = await load();
     const { flow, git } = loaded;
+    const copy = { agent: `wise-fern-usz1` };
+    workspaceView.value = copy;
     await pushRefused(loaded);
-    flow.dismiss();
-    flow.reopen();
+    workspaceView.value = {};
+    const runner = settling(loaded, copy, [listed({ ahead: 2 })]);
+    expect(flow.question.value).not.toBeUndefined();
 
-    flow.settle([listed({ ahead: 0 })], {});
-
-    expect({ question: flow.question.value, held: flow.held.value, failure: git.failures.value.get(`intentic`) }).toEqual({
-        question: undefined,
-        held: undefined,
-        failure: undefined,
-    });
-});
-
-test(`a verdict stands while the commits it was about are still here to send`, async () => {
-    const loaded = await load();
-    const { flow, git } = loaded;
-    await pushRefused(loaded);
-    flow.dismiss();
-
-    flow.settle([listed({ ahead: 3 })], {});
-    // A branch never published owes its remote everything, whatever `ahead` says.
-    flow.settle([listed({ ahead: 0, upstream: undefined })], {});
-    // A repo the read could not scan, or did not list, says nothing either way.
-    flow.settle([listed({ ahead: 0 }, { error: `not a git repository` })], {});
-    flow.settle([], {});
-
-    expect(flow.held.value).toMatchObject({ push: { targets: PUSH } });
-    expect(git.failures.value.has(`intentic`)).toBe(true);
-});
-
-test(`a verdict is settled only by a read of the copy it was sent from`, async () => {
-    const loaded = await load();
-    const { flow } = loaded;
-    await pushRefused(loaded);
-    flow.dismiss();
-
-    flow.settle([listed({ ahead: 0 })], { agent: `wise-fern-usz1` });
-
-    expect(flow.held.value).toMatchObject({ push: { targets: PUSH } });
+    // Commits made in a repo that was no part of the push are no part of the verdict.
+    runner.read([listed({ ahead: 0 }), listed({ ahead: 2 }, { repo: `other` })]);
+    await flush();
+    expect([flow.question.value, flow.held.value, git.failures.value.get(`intentic`)]).toEqual([undefined, undefined, undefined]);
+    runner.stop();
 });
 
 test(`settling leaves a later failure in the same repo standing`, async () => {
@@ -540,47 +367,7 @@ test(`settling leaves a later failure in the same repo standing`, async () => {
     flow.dismiss();
     const later = { action: `Push failed`, detail: `rejected`, run: refusedBy(`remote`) };
     git.failures.value = new Map([[`intentic`, later]]);
-
-    flow.settle([listed({ ahead: 0 })], {});
-
+    settling(loaded, {}, [listed({ ahead: 0 })]).stop();
     expect(flow.held.value).toBeUndefined();
     expect(git.failures.value.get(`intentic`)).toEqual(later);
-});
-
-// The Changes panel settled a verdict about a conversation's copy only while it showed that copy, and the rail only the
-// shared tree's: a refusal from an agent's copy kept its badge and the chat strip's held verdict after the repo was pushed
-// from a terminal, once the reader had left the panel. The session's runner reads the copy the verdict is about.
-test(`a verdict about an agent's copy is settled by a read of that copy, with no panel on it`, async () => {
-    const loaded = await load();
-    const { flow } = loaded;
-    const copy = { agent: `wise-fern-usz1` };
-    workspaceView.value = copy;
-    await pushRefused(loaded);
-    flow.dismiss();
-    // The reader left for the shared tree.
-    workspaceView.value = {};
-
-    const reads = new Map<string, Ref<readonly RepoChanges[]>>([
-        [scopeKey({}), ref([listed({ ahead: 0 })])],
-        [scopeKey(copy), ref([listed({ ahead: 2 })])],
-    ]);
-    const asked: ViewScope[] = [];
-    const scope = effectScope();
-    scope.run(() =>
-        loaded.settleStandingVerdict((view) => ({
-            repos: computed(() => {
-                asked.push(view());
-                return reads.get(scopeKey(view()))?.value ?? [];
-            }),
-        })),
-    );
-    // The shared tree's repo has nothing to send; the verdict is not about it.
-    expect(flow.held.value).toMatchObject({ push: { view: copy } });
-    expect(asked.at(-1)).toEqual(copy);
-
-    // Pushed from a terminal in the agent's copy.
-    reads.get(scopeKey(copy))!.value = [listed({ ahead: 0 })];
-    await flush();
-    expect(flow.held.value).toBeUndefined();
-    scope.stop();
 });

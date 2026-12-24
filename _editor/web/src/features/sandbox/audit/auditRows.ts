@@ -332,19 +332,18 @@ export const byDay = (entries: readonly AuditEntry[], now: number = Date.now()):
 
 /* ---- A period to download ---- */
 
-const DAY_MS = 86_400_000;
-
-// A date field's value (`YYYY-MM-DD`, the reader's calendar day) as the first millisecond of that day, local time.
-export const dayStart = (day: string): number | undefined => {
+// A date field's value (`YYYY-MM-DD`, the reader's calendar day) as the first millisecond of that day, local time, or of
+// the day `after` it: found on the calendar, since a day the clocks change on is 23 or 25 hours long.
+const dayStart = (day: string, after = 0): number | undefined => {
     const [year, month, date] = day.split(`-`).map(Number);
     if (year === undefined || month === undefined || date === undefined || [year, month, date].some((part) => !Number.isFinite(part))) {
         return undefined;
     }
-    return new Date(year, month - 1, date).getTime();
+    return new Date(year, month - 1, date + after).getTime();
 };
 
 /** The reader's own calendar day, as a date field shows it and `exportSpan` reads it. */
-export const localDay = (date: Date): string =>
+const localDay = (date: Date): string =>
     `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, `0`)}-${String(date.getDate()).padStart(2, `0`)}`;
 
 // The periods offered with one press, each as the two days a person would otherwise pick.
@@ -372,6 +371,6 @@ export const presetDays = (preset: ExportPreset, today: Date): DayPeriod => {
 /** The period an export covers: from the start of its first day to the end of its last, both days included. */
 export const exportSpan = (from: string, to: string): { readonly from: number; readonly to: number } | undefined => {
     const start = dayStart(from);
-    const end = dayStart(to);
-    return start === undefined || end === undefined || end < start ? undefined : { from: start, to: end + DAY_MS };
+    const end = dayStart(to, 1);
+    return start === undefined || end === undefined || end <= start ? undefined : { from: start, to: end };
 };

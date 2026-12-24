@@ -4,7 +4,7 @@ import { execBounded } from "@intentic/base/process";
 import type { Log } from "@intentic/local-agent";
 import { icPowerArgs } from "@intentic/sandbox-contract/schemas/devices";
 import { RUNNER_LINK_PATH, type RunnerLinkReading, RunnerLinkReadingSchema } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
-import { type IcRun, lastLine } from "./ic-rounds.js";
+import { type IcRun, lastLine, sayOnce } from "./ic-rounds.js";
 
 /* THE RUNNERS' KEEPER (2026-11-09). A runner is a sandbox container this machine runs for a parent sandbox elsewhere: the
    parent dispatches turns to it over the one socket the runner dials out. The keeper left runners out of its care
@@ -156,13 +156,6 @@ export interface RunnerKeeperSeams {
     readonly now: () => number;
 }
 
-const sayOnce = (state: RunnerKeeperState, slug: string, line: string, log: Log): void => {
-    if (state.said.get(slug) !== line) {
-        state.said.set(slug, line);
-        log(line);
-    }
-};
-
 const act = async (
     state: RunnerKeeperState,
     seams: RunnerKeeperSeams,
@@ -215,7 +208,7 @@ const keepRunner = async (state: RunnerKeeperState, seams: RunnerKeeperSeams, ro
             return;
         case "wait":
             if (verdict.why !== undefined) {
-                sayOnce(state, row.slug, `keeper ${row.slug}: ${verdict.why}`, log);
+                sayOnce(state.said, row.slug, `keeper ${row.slug}: ${verdict.why}`, log);
             }
             return;
         case "start":
@@ -228,7 +221,7 @@ const keepRunner = async (state: RunnerKeeperState, seams: RunnerKeeperSeams, ro
             const answers = await seams.parentAnswers(verdict.parent);
             if (!answers) {
                 sayOnce(
-                    state,
+                    state.said,
                     row.slug,
                     `keeper ${row.slug}: its link to ${verdict.parent} is down, and that sandbox does not answer this machine either (asleep, restarting or gone); the runner keeps dialling it`,
                     log,

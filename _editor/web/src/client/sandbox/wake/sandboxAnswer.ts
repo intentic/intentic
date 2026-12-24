@@ -47,7 +47,5 @@ export const answerOf = (sandbox: SandboxSummary, answered: boolean | undefined)
     return sandbox.hosted?.state === `starting` ? `starting` : `not-answering`;
 };
 
-export const isAsleep = (answer: SandboxAnswer): boolean => answer === `asleep` || answer === `unwakeable`;
-
 // The computer it sleeps on, where this row may name it: the owner's newest host report.
 export const sleepingOn = (sandbox: SandboxSummary): string | undefined => sandbox.hostReport?.machine;

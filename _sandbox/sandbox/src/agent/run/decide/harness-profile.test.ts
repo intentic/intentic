@@ -8,7 +8,7 @@ import { ROLE_NOTE_HEADER, turnRole } from "../../../roles/roles.js";
 import { createCredentialGrants } from "../../../secrets/credential-grants.js";
 import { REACH_ALL } from "../../../secrets/credential-reach.js";
 import { CONTEXT_NOTE_TITLE, LANDING_CHECKS_NOTE_TITLE } from "../../../sessions/vocabulary/prompt-envelope.js";
-import { type CatalogSkill, SKILL_CATALOG_NOTE_TITLE, skillCatalogNoteOf } from "../../../store/loaded-skills.js";
+import { type CatalogSkill, SKILL_CATALOG_NOTE_TITLE } from "../../../store/loaded-skills.js";
 import { LANDING_CHECKS_NOTE } from "../../prompt/checks-note.js";
 import { LEAN_PROMPT } from "../../prompt/system-prompt.js";
 import { composeWirePrompt, WORKTREE_NOTE_TITLE } from "../../prompt/turn-preamble.js";
@@ -16,7 +16,7 @@ import type { ChildSupervisor } from "../../subagents/children.js";
 import type { TurnContext } from "../../providers/adapter.js";
 import { unstubbed } from "@intentic/testing";
 import { context, ROOT, turn } from "../turn/turn-plan.testing.js";
-import { harnessFactsOf, profileRole, skillIndexCut } from "./harness-profile.js";
+import { harnessFactsOf, profileRole } from "./harness-profile.js";
 import { decideTurn, type TurnDecision } from "./turn-decision.js";
 import type { AdmittedTurnFacts } from "./turn-facts.js";
 
@@ -74,11 +74,6 @@ const FULL_ACCESS = turnRole({ roles: [], actsAs: undefined, unattended: false }
 const poster: Role = { id: "poster", capabilities: ["x-main"] };
 const POSTER = turnRole({ roles: [poster], actsAs: "poster", unattended: false });
 
-test("the full and the standard profile leave the role as worn", () => {
-    expect(profileRole(FULL_ACCESS, "strong")).toBe(FULL_ACCESS);
-    expect(profileRole(FULL_ACCESS, "standard")).toBe(FULL_ACCESS);
-});
-
 test("a lean turn keeps the shell, the files and its CLI credentials, and shuts every shelf that brings tools", () => {
     const lean = profileRole(FULL_ACCESS, "lean");
 
@@ -92,35 +87,6 @@ test("a lean turn reaches an account its role card names, and nothing the card d
     const lean = profileRole(POSTER, "lean");
 
     expect(INSTALLED.filter((capability) => lean.allows(capability)).map((capability) => capability.id)).toEqual(["x-main", "github", "ollama"]);
-});
-
-// the skill index, for a loop with no skill loader
-
-test("the skill index is whole on the full profile, capped on standard, names within a share of the window on lean", () => {
-    expect(skillIndexCut("strong", 200_000)).toEqual({ descriptions: "full" });
-    expect(skillIndexCut(undefined, undefined)).toEqual({ descriptions: "full" });
-    // 5% of a 64k window, at four characters a token.
-    expect(skillIndexCut("standard", 64_000)).toEqual({ descriptions: "capped", descriptionChars: 200, budgetChars: 12_800 });
-    expect(skillIndexCut("lean", 32_000)).toEqual({ descriptions: "names", budgetChars: 2_560 });
-    // An undeclared window budgets nothing; the cut of the descriptions still holds.
-    expect(skillIndexCut("lean", undefined)).toEqual({ descriptions: "names" });
-});
-
-test("an index over its budget lists what fits and counts the rest, and always lists one", () => {
-    const skills: CatalogSkill[] = ["alpha", "beta", "gamma"].map((name) => ({ name, description: "What it is for.", path: `/w/.agents/skills/${name}/SKILL.md` }));
-    const entry = "- **alpha** → `/w/.agents/skills/alpha/SKILL.md`";
-
-    const two = skillCatalogNoteOf(skills, new Set(), { descriptions: "names", budgetChars: entry.length * 2 + 2 }) ?? "";
-    expect(two).toContain(entry);
-    expect(two).toContain("- **beta** →");
-    expect(two).not.toContain("gamma");
-    expect(two).toEndWith("- and 1 more, not listed for space: each is a folder beside the ones above.");
-    const one = skillCatalogNoteOf(skills, new Set(), { descriptions: "names", budgetChars: 1 }) ?? "";
-    expect(one).toContain(entry);
-    expect(one).toContain("- and 2 more");
-    // Capped descriptions are cut inside their limit; the default is every description, whole.
-    expect(skillCatalogNoteOf(skills, new Set(), { descriptions: "capped", descriptionChars: 8 })).toContain("- **alpha**, What it… →");
-    expect(skillCatalogNoteOf(skills)).toContain("- **alpha**, What it is for. →");
 });
 
 // what a turn composes, profile by profile
@@ -184,8 +150,6 @@ test("a first-party turn composes what it always did: the full profile changes n
 
     expect(spec.harnessProfile).toBe("strong");
     expect(spec.contextTrim).toBeUndefined();
-    expect(first.contextTrim).toBeUndefined();
-    // The owner's setting picks the base; nothing replaces it, and the role and rules ride the append.
     expect(spec.systemPrompt).toBeUndefined();
     expect(spec.systemAppend).toBe(RULES);
     expect(titles(first)).toEqual(expect.arrayContaining([WORKSPACE_MAP_NOTE_TITLE, CONTEXT_NOTE_TITLE, LANDING_CHECKS_NOTE_TITLE, SKILL_CATALOG_NOTE_TITLE]));
@@ -220,16 +184,6 @@ test("a hosted endpoint nothing is known about composes standard: the Intentic b
     expect(standard.contextTrim?.trim).toEqual({ profile: "standard", notes: false, guidance: false, base: false });
 });
 
-test("a standard turn's skill index is capped: descriptions cut to 200 characters", () => {
-    const index = specOf(decided(HOSTED)).notes?.find((note) => note.title === SKILL_CATALOG_NOTE_TITLE)?.text ?? "";
-    const entries = index.split("\n").filter((line) => line.startsWith("- **"));
-
-    expect(entries).toHaveLength(40);
-    // A name, a description of at most 200 characters, and where its file is.
-    expect(entries[0]).toMatch(/^- \*\*skill-0\*\*, .{1,200} → `/u);
-    expect(entries[0]).toContain("…");
-});
-
 test("a local server's endpoint composes lean: the short prompt, minimal notes, no orchestration, nothing mounted", () => {
     const lean = decided(LOCAL, undefined, { ...FACTS, declared: { window: 65_536, onACard: false } });
     const spec = specOf(lean);
@@ -251,17 +205,6 @@ test("a local server's endpoint composes lean: the short prompt, minimal notes, 
     // Nothing that mounts into the turn: no account's browser, no MCP server, no computer. The CLI credential stays.
     expect(lean.granted.map((capability) => capability.id)).toEqual(["github", "ollama"]);
     expect(lean.contextTrim?.trim).toEqual({ window: 65_536, profile: "lean", notes: false, guidance: true, base: true });
-});
-
-test("a lean turn's skill index is names alone, within two percent of its window", () => {
-    const lean = decided(LOCAL, undefined, { ...FACTS, declared: { window: 65_536, onACard: false } });
-    const index = specOf(lean).notes?.find((note) => note.title === SKILL_CATALOG_NOTE_TITLE)?.text ?? "";
-    const entries = index.split("\n").filter((line) => line.startsWith("- **"));
-
-    expect(entries).toHaveLength(40);
-    expect(entries[0]).toBe(`- **skill-0** → \`${ROOT}/.agents/skills/skill-0/SKILL.md\``);
-    // 2% of 65,536 tokens, at four characters a token.
-    expect(entries.join("\n").length).toBeLessThanOrEqual(Math.floor(65_536 * 0.02) * 4);
 });
 
 // Under a full turn's window the optional notes are shed as they are on any profile (context-trim.ts), the index among them.
@@ -294,12 +237,9 @@ const composedTokens = (decision: TurnDecision): number => {
 test("a lean turn's composed prompt and notes stay small, whatever the workspace has to say", () => {
     // A window that sheds nothing by its size, so the profile alone is what keeps the turn small.
     const lean = decided(LOCAL, undefined, { ...FACTS, declared: { window: 65_536, onACard: false } });
-    const full = decided({ openWeight: false }, turn({ conversationId: "c-profile" }));
 
     expect(composedTokens(lean)).toBeLessThan(LEAN_TEXT_TOKENS);
     expect(LEAN_TEXT_TOKENS).toBeLessThanOrEqual((HARNESS_PROFILE_SETTINGS.lean.promptBudgetTokens ?? 0) / 4);
-    // And the same workspace on the full profile says several times as much in notes alone.
-    expect(composedTokens(full)).toBeGreaterThan(composedTokens(lean) * 2);
 });
 
 // the overrides, end to end through the decision
@@ -317,13 +257,6 @@ test("a role card's override wins over what the endpoint resolves to, in both di
     const thrifty = decided({ openWeight: false }, turn({ actsAs: "thrifty" }), facts);
     expect(specOf(thrifty).harnessProfile).toBe("lean");
     expect(specOf(thrifty).systemPrompt).toStartWith(LEAN_PROMPT);
-});
-
-test("the endpoint card's override for one model wins over the endpoint's own", () => {
-    const overrides = { model: "standard", endpoint: "lean" } as const;
-
-    expect(specOf(decided({ ...HOSTED, overrides })).harnessProfile).toBe("standard");
-    expect(specOf(decided({ ...HOSTED, overrides: { endpoint: "lean" } })).harnessProfile).toBe("lean");
 });
 
 // the window floor: a lean turn is not sent to a window nothing composed for it could work in

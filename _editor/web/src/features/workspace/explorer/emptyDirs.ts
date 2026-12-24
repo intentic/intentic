@@ -35,8 +35,14 @@ export const barrenChildren = (barren: Iterable<string>): ReadonlyMap<string, re
     const children = new Map<string, string[]>();
     for (const path of barren) {
         const parent = parentOf(path);
-        if (parent !== undefined) {
-            children.set(parent, [...(children.get(parent) ?? []), path]);
+        if (parent === undefined) {
+            continue;
+        }
+        const siblings = children.get(parent);
+        if (siblings === undefined) {
+            children.set(parent, [path]);
+        } else {
+            siblings.push(path);
         }
     }
     return children;

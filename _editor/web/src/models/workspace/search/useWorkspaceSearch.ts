@@ -38,7 +38,7 @@ const dirOf = (key: readonly unknown[]): unknown => {
 
 const hitsOf = (groups: readonly WorkspaceSearchGroup[]): number => groups.reduce((sum, group) => sum + group.hits.length, 0);
 
-export function useWorkspaceSearch(filter: Ref<string>, scope: Ref<SearchScope>, active: Ref<boolean>, debounceMs = 150) {
+export function useWorkspaceSearch(filter: Ref<string>, scope: SearchScope, active: Ref<boolean>, debounceMs = 150) {
     const { reachable } = useSandbox();
     const { includeIgnored, useRegex, matchCase, wholeWord, include } = useSearchOptions();
     const { pageOf, foundFor } = streamingPages(firstTextPage, (search, signal) => sandboxRpc.workspace.search(search, { signal }));
@@ -51,7 +51,7 @@ export function useWorkspaceSearch(filter: Ref<string>, scope: Ref<SearchScope>,
     const enabled = computed(() => reachable.value && active.value && debounced.value.length >= 2);
     // Only `text` reads the match switches, `files` has no pattern to apply them to.
     const input = computed(() => {
-        const search: ProcedureInput<`workspace.search`> = { query: debounced.value, mode: VERB[scope.value] };
+        const search: ProcedureInput<`workspace.search`> = { query: debounced.value, mode: VERB[scope] };
         // The open project narrows this the way it narrows the tree beside it (app/projectScope.ts): a hit the reader
         // cannot reach from the tree they are looking at is not an answer. A prefix, not a glob, so a typed `include`
         // still applies on top of it.
@@ -65,7 +65,7 @@ export function useWorkspaceSearch(filter: Ref<string>, scope: Ref<SearchScope>,
         if (debouncedInclude.value !== ``) {
             search.include = debouncedInclude.value;
         }
-        if (scope.value === `text`) {
+        if (scope === `text`) {
             // `find` takes a rust regex; with `.*` off the query is literal text (rg -F), dots and parens included.
             if (!useRegex.value) {
                 search.literal = `true`;
@@ -104,7 +104,7 @@ export function useWorkspaceSearch(filter: Ref<string>, scope: Ref<SearchScope>,
         // equally and path order groups a directory's files like an editor's tree.
         groups: computed(() => {
             const groups = live.value ?? pages.value.flatMap((page) => page.groups);
-            return scope.value === `text` ? groups.toSorted((a, b) => (a.path < b.path ? -1 : 1)) : groups;
+            return scope === `text` ? groups.toSorted((a, b) => (a.path < b.path ? -1 : 1)) : groups;
         }),
         total: computed(() => (live.value === undefined ? (head.value?.total ?? 0) : hitsOf(live.value))),
         files: computed(() => (live.value === undefined ? (head.value?.files ?? 0) : live.value.length)),

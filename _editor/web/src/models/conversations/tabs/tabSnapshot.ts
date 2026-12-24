@@ -185,16 +185,12 @@ const StoredStripSchema = z.object({
     run: maybe(z.object({ runId: z.string(), mode: z.enum([`graph`, `live`, `pinned`]) })),
 });
 
-const readStrip = (raw: string): z.infer<typeof StoredStripSchema> | undefined => {
-    // An unparseable stored strip reads as none, and the window opens on a fresh tab.
-    return parseJsonWith(raw, StoredStripSchema);
-};
-
 // Readable tabs only, each conversation once: a duplicate id renders as two tabs sharing one key, mixing up
 // names and closes. Also how composerDrafts.ts reads, once, the set of closed chats drafts used to be kept in.
-export const readStoredTabs = (raw: string): StoredTab[] => {
+export const readStoredTabs = (raw: string): StoredTab[] => readableTabs(parseJsonWith(raw, StoredStripSchema)?.tabs ?? []);
+const readableTabs = (entries: readonly unknown[]): StoredTab[] => {
     const seen = new Set<string>();
-    return (readStrip(raw)?.tabs ?? []).flatMap((entry) => {
+    return entries.flatMap((entry) => {
         // An entry with no usable identity is skipped: one bad tab must not cost every other open chat.
         const tab = StoredTabSchema.safeParse(entry).data;
         if (tab === undefined || seen.has(tab.conversationId)) {
@@ -207,8 +203,9 @@ export const readStoredTabs = (raw: string): StoredTab[] => {
 
 // Parses a stored blob into a coherent snapshot: readable tabs, plus a focus and panes that name them.
 const parse = (raw: string): TabSnapshot | undefined => {
-    const stored = readStrip(raw);
-    const tabs = readStoredTabs(raw);
+    // An unparseable stored strip reads as none, and the window opens on a fresh tab.
+    const stored = parseJsonWith(raw, StoredStripSchema);
+    const tabs = readableTabs(stored?.tabs ?? []);
     const first = tabs[0];
     if (stored === undefined || first === undefined) {
         return undefined;

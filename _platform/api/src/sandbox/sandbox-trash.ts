@@ -172,13 +172,30 @@ export const restoreSandbox = async (prisma: PrismaClient, config: Config, owner
         await prisma.sandboxTrash.delete({ where: { id: trashId } });
         return { sandbox: { ...sandbox, image: row.image, color: row.color } };
     }
+    try {
+        const hosted = await reattachMachine(prisma, config, row, { sandboxId: sandbox.id, connectToken: token });
+        await prisma.sandboxTrash.delete({ where: { id: trashId } });
+        return { sandbox: { ...sandbox, hosted, image: row.image, color: row.color } };
+    } catch (error) {
+        // Refused by the owner's slots or by Fly: the row minted above has no machine, and a retry mints its own, so it
+        // goes rather than staying in the owner's list. The trash still holds the app and its disk.
+        await prisma.sandbox.deleteMany({ where: { id: sandbox.id } });
+        throw error;
+    }
+};
 
-    const owner = await prisma.user.findUniqueOrThrow({ where: { id: ownerId }, select: { email: true } });
+// Puts the trashed machine under the identity just minted for it, stopped as it was.
+const reattachMachine = async (
+    prisma: PrismaClient,
+    config: Config,
+    row: SandboxTrash,
+    identity: { readonly sandboxId: string; readonly connectToken: string },
+): Promise<HostedMachine> => {
+    const owner = await prisma.user.findUniqueOrThrow({ where: { id: row.ownerId }, select: { email: true } });
     // The machine as it was: the volume being reattached has a size of its own, and a new machine's shape would lie about it.
     const { shape, ...machine } = trashedMachine(row);
     const args: HostedProvisionArgs = {
-        sandboxId: sandbox.id,
-        connectToken: token,
+        ...identity,
         ownerEmail: owner.email,
         region: machine.region,
         tier: machine.tier,
@@ -187,13 +204,13 @@ export const restoreSandbox = async (prisma: PrismaClient, config: Config, owner
     };
     // A stock machine comes back on the version it ran, pinned: a restore is not an update, so it has no stored
     // state to convert (gate/state-gate.ts). The next restart or wake heal moves it, under the gate. Read before the
-    // row is written, so a machine Fly cannot describe fails the restore with nothing written.
+    // row is written, so a machine Fly cannot describe fails the restore with no machine recorded.
     const stockImage = row.flyImage === null ? await runningImageOf(config, machine) : undefined;
     // Under the owner's slot count like any other machine row: a week in the trash is not a way past the plan.
     const hosted = await withHostedSlot(prisma, config, args, machine.appName, (tx) =>
         tx.hostedMachine.create({
             data: {
-                sandboxId: sandbox.id,
+                sandboxId: identity.sandboxId,
                 ...machine,
                 image: row.flyImage,
                 baseImage: row.baseImage,
@@ -217,8 +234,7 @@ export const restoreSandbox = async (prisma: PrismaClient, config: Config, owner
             shape,
         ),
     );
-    await prisma.sandboxTrash.delete({ where: { id: trashId } });
-    return { sandbox: { ...sandbox, hosted, image: row.image, color: row.color } };
+    return hosted;
 };
 
 // Hands every expired row's app to the cleanup queue and drops the row. Kept separate from the queue itself so the

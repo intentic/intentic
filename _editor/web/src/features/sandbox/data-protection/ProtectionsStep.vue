@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { Measure, PresetItem } from "@intentic/sandbox-contract/schemas/compliance";
 import { Button, Row, RowGroup, StatusBadge } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -8,7 +7,7 @@ import HintedTitle from "./HintedTitle.vue";
 import MoreExplainer from "./MoreExplainer.vue";
 import PresetGroup from "./PresetGroup.vue";
 import ProtectionsOutline from "./ProtectionsOutline.vue";
-import { keyOf, measureHref, planProtections, statusTone } from "./dataProtection";
+import { measureHref, measureName, measureStatus, measureWhat, planProtections, statusTone, unavailableWhy } from "./dataProtection";
 import { useComplianceReport, usePreset } from "./useCompliance";
 import { useRecommends } from "./useRecommends";
 import { usePageAdvanced } from "../../../parts/sandbox/pageDetail";
@@ -31,10 +30,6 @@ const advanced = usePageAdvanced();
 
 const plan = computed(() => planProtections(report.value?.measures ?? [], items.value ?? [], recommends.value === true));
 
-const nameOf = (measure: Measure): string => t(`sandbox.dataProtection.measure.${keyOf(measure.id)}.name`);
-const whatOf = (measure: Measure): string => t(`sandbox.dataProtection.measure.${keyOf(measure.id)}.what`);
-const statusOf = (measure: Measure): string => t(`sandbox.dataProtection.status.${measure.status}`);
-const reasonOf = (item: PresetItem): string => t(`sandbox.dataProtection.unavailable.${keyOf(item.id)}`);
 </script>
 
 <template>
@@ -46,10 +41,10 @@ const reasonOf = (item: PresetItem): string => t(`sandbox.dataProtection.unavail
 
             <RowGroup v-if="(advanced || !recommends) && plan.inPlace.length > 0" :label="t(`sandbox.dataProtection.inPlace`)">
                 <Row v-for="measure in plan.inPlace" :key="measure.id">
-                    <template #title><HintedTitle :title="nameOf(measure)">{{ whatOf(measure) }}</HintedTitle></template>
+                    <template #title><HintedTitle :title="measureName(measure)">{{ measureWhat(measure) }}</HintedTitle></template>
                     <template #control>
                         <div class="flex items-center gap-2">
-                            <StatusBadge :variant="statusTone(measure.status, recommends)" :label="statusOf(measure)" size="xs" />
+                            <StatusBadge :variant="statusTone(measure.status, recommends)" :label="measureStatus(measure)" size="xs" />
                             <Button v-if="measureHref(measure.id) !== undefined" :as="RouterLink" :to="measureHref(measure.id)" size="small" tier="quiet">
                                 {{ t(`sandbox.dataProtection.change`) }}
                             </Button>
@@ -63,17 +58,17 @@ const reasonOf = (item: PresetItem): string => t(`sandbox.dataProtection.unavail
                     <MoreExplainer />
                 </template>
                 <Row v-for="entry in plan.more" :key="entry.measure.id" indent>
-                    <template #title><HintedTitle :title="nameOf(entry.measure)">{{ whatOf(entry.measure) }}</HintedTitle></template>
+                    <template #title><HintedTitle :title="measureName(entry.measure)">{{ measureWhat(entry.measure) }}</HintedTitle></template>
                     <template #control>
                         <div class="flex items-center gap-2">
-                            <StatusBadge :variant="statusTone(entry.measure.status, recommends)" :label="statusOf(entry.measure)" size="xs" />
+                            <StatusBadge :variant="statusTone(entry.measure.status, recommends)" :label="measureStatus(entry.measure)" size="xs" />
                             <Button v-if="measureHref(entry.measure.id) !== undefined" :as="RouterLink" :to="measureHref(entry.measure.id)" size="small" tier="quiet">
                                 {{ t(`sandbox.dataProtection.change`) }}
                             </Button>
                         </div>
                     </template>
                     <template v-if="entry.unavailable.length > 0" #below>
-                        <p v-for="item in entry.unavailable" :key="item.id" class="text-xs text-muted">{{ reasonOf(item) }}</p>
+                        <p v-for="item in entry.unavailable" :key="item.id" class="text-xs text-muted">{{ unavailableWhy(item) }}</p>
                     </template>
                 </Row>
             </RowGroup>

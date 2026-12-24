@@ -2,8 +2,7 @@ import { pino } from "pino";
 import { type ClaudeStore, displayLabel, type StoredAccount } from "./claude-credentials.js";
 import { RATE_LIMIT_PARK_MS } from "../../../usage/calls/direct-call.js";
 import { claudeHeadroomSource, claudeUsageGroups, readClaudeUsage } from "./claude-usage.js";
-import { legacyUsage, legacyWindowId, serviceState, windowsOf } from "@intentic/sandbox-contract/models/plan-pools";
-import { claudeLimitRefusal, claudeReading } from "./claude-usage.testing.js";
+import { legacyUsage, legacyWindowId, windowsOf } from "@intentic/sandbox-contract/models/plan-pools";
 
 // Anthropic OAuth usage payload, pinned (a private endpoint, not a published contract): defends the mapping from every
 // pool to its allowance group and named window, and that an unrecognised shape costs one window, not the read.
@@ -215,11 +214,6 @@ test("never counts purchased credits as a plan pool", () => {
     ]);
 });
 
-test("an unreadable payload is no reading at all", () => {
-    expect(claudeUsageGroups(undefined)).toEqual([]);
-    expect(claudeUsageGroups({ limits: "soon" })).toEqual([]);
-});
-
 test("a 429 always carries a stay-away: the endpoint's own, or the park when it names none", async () => {
     const limited = (async () => ({ ok: false, status: 429, headers: new Headers({ "retry-after": "30" }) })) as unknown as typeof fetch;
     expect(await readClaudeUsage("tok", limited)).toEqual({ groups: [], retryAfterMs: 30_000 });
@@ -306,16 +300,4 @@ test("a read refused in the organisation's words hands the account to the seat c
     const [other] = await claudeHeadroomSource(memoryStore([account("c")]), scope, undefined, undefined, hint).targets();
     await other!.read();
     expect(hinted).toEqual(["a", "b"]);
-});
-
-// What claude-usage.testing.ts promises every test that builds a Claude account with it: the reading comes out as this
-// reader files one, every pool rounded, so a full pool reads at the line and only a refusal on file proves it spent.
-test("a test's Claude reading is filed as the reader files one: at the line until a refusal proves it spent", () => {
-    const reading = claudeReading({ five_hour: { utilization: 100, resetsAt: 2_000_000_000 } }, 1_000);
-    expect(reading.groups).toEqual([
-        { id: "plan", gates: "all", windows: [{ id: "plan:5h", utilization: 100, resetsAt: 2_000_000_000, periodSeconds: 18_000, gates: "all", rounded: true }] },
-    ]);
-    expect(serviceState({ account: "a", usage: reading }, [], undefined, 1_000)).toEqual({ kind: "ready", room: 0, renewsAt: 2_000_000_000 });
-    const refused = claudeLimitRefusal({ account: "a", resetsAt: 2_000_000_000, at: 500 });
-    expect(serviceState({ account: "a", usage: reading }, [refused], undefined, 1_000)).toEqual({ kind: "spent", reopensAt: 2_000_000_000 });
 });

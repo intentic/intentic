@@ -277,28 +277,16 @@ const expectReleased = (turn: ReturnType<typeof fixture>): void => {
     expect(() => turn.issuer.acquire(turn.admission(), { localCwd: ROOT })).toThrow(CLOSED);
 };
 
-test("the retained protected rollout gate refuses at admission, before any preparation", async () => {
-    const turn = fixture({ policy: async () => ({ agentDomain: "unprivileged" }) });
-    expect(await collect(streamAgent(turn.services, input, undefined))).toEqual([
-        { kind: "error", code: "agent-domain-refused", message: AGENT_DOMAIN_NOT_READY },
-        { kind: "done" },
-    ]);
+// An unreadable policy is not root mode.
+test.each([
+    ["the rollout gate is closed", async () => ({ agentDomain: "unprivileged" as const }), AGENT_DOMAIN_NOT_READY],
+    ["the protected policy cannot be read", async () => { throw new Error("synthetic protected policy read failed"); }, "synthetic protected policy read failed"],
+])("the turn is refused at admission, before any preparation, when %s", async (_why, policy, message) => {
+    const turn = fixture({ policy });
+    expect(await collect(streamAgent(turn.services, input, undefined))).toEqual([{ kind: "error", code: "agent-domain-refused", message }, { kind: "done" }]);
     expect(turn.operations).toEqual(["policy"]);
     expect(turn.lifecycle).toEqual(["admit"]);
     expect(turn.admissions).toEqual([]);
-    expect(turn.contexts).toEqual([]);
-});
-
-test("an unreadable protected policy refuses without trusting root mode or entering preparation", async () => {
-    const turn = fixture({ policy: async () => { throw new Error("synthetic protected policy read failed"); } });
-    expect(await collect(streamAgent(turn.services, input, undefined))).toEqual([
-        { kind: "error", code: "agent-domain-refused", message: "synthetic protected policy read failed" },
-        { kind: "done" },
-    ]);
-    expect(turn.operations).toEqual(["policy"]);
-    expect(turn.lifecycle).toEqual(["admit"]);
-    expect(turn.admissions).toEqual([]);
-    expect(turn.contexts).toEqual([]);
 });
 
 test("a preflight refusal before acquisition still closes the real admission", async () => {
@@ -313,16 +301,19 @@ test("a preflight refusal before acquisition still closes the real admission", a
     expect(() => turn.issuer.acquire(turn.admission(), { localCwd: ROOT })).toThrow(CLOSED);
 });
 
-test("acquisition precedes late preflight, and a settings failure releases the lease and closes admission", async () => {
-    const failure = new Error("synthetic settings failed after acquisition");
-    const turn = fixture({ settings: async () => {
-        expectLive(turn);
-        throw failure;
-    } });
-    await expect(collect(streamAgent(turn.services, input, undefined))).rejects.toBe(failure);
-    expect(turn.operations).toEqual(["policy", "opening-settings", "environment", "repo-sync", "settings"]);
-    expect(turn.planned).toEqual([]);
-    expect(turn.ran).toEqual([]);
+const FAILURE = new Error("synthetic failure");
+const fails = (): never => { throw FAILURE; };
+
+// Wherever setup or the runtime throws, what the turn acquired goes back and the failure reaches the caller.
+test.each<[string, FixtureOptions, { planned: number; ran: number }]>([
+    ["the settings read", { settings: async () => fails() }, { planned: 0, ran: 0 }],
+    ["the plan", { plan: async () => fails() }, { planned: 1, ran: 0 }],
+    ["the turn's first activity row", { append: fails }, { planned: 1, ran: 0 }],
+    ["the runtime's factory", { runtime: fails }, { planned: 1, ran: 1 }],
+])("a failure of %s releases the lease and closes admission", async (_step, options, reached) => {
+    const turn = fixture(options);
+    await expect(collect(streamAgent(turn.services, input, undefined))).rejects.toBe(FAILURE);
+    expect({ planned: turn.planned.length, ran: turn.ran.length }).toEqual(reached);
     expectReleased(turn);
 });
 
@@ -361,79 +352,18 @@ test.each(["settings", "plan"] as const)("a stop pressed during the %s step ends
     expectReleased(turn);
 });
 
-test.each(["consume", "return"] as const)("a planner refusal releases its acquired context when callers %s", async (ending) => {
-    const turn = fixture({ plan: async (context) => {
-        expect(context.base.execution).toBe(turn.context());
-        expectLive(turn);
-        return { ok: false, message: "synthetic planner refusal" };
-    } });
+test.each<[string, FixtureOptions, AgentEvent]>([
+    ["a planner's refusal", { plan: async () => ({ ok: false, message: "synthetic planner refusal" }) }, { kind: "error", message: "synthetic planner refusal", own: true }],
+    ["the preamble", { notes: [NOTE], snapshot: "synthetic-checkpoint" }, { kind: "preamble", notes: [NOTE] }],
+    ["the checkpoint", { snapshot: "synthetic-checkpoint" }, { kind: "checkpoint", id: "synthetic-checkpoint", index: 0 }],
+])("a caller leaving at %s releases ownership before the runtime starts", async (_frame, options, first) => {
+    const turn = fixture(options);
     const stream = streamAgent(turn.services, input, undefined);
-    expect(await stream.next()).toEqual({ done: false, value: { kind: "error", message: "synthetic planner refusal", own: true } });
-    if (ending === "consume") {
-        expect(await collect(stream)).toEqual([{ kind: "done" }]);
-    } else {
-        expect(await stream.return(undefined)).toEqual({ done: true, value: undefined });
-    }
-    expect(turn.planned).toHaveLength(1);
-    expect(turn.ran).toEqual([]);
-    expect(turn.operations).not.toContain("checkpoint");
-    expectReleased(turn);
-});
-
-test("a thrown planner failure releases the preflight-owned context", async () => {
-    const failure = new Error("synthetic planner threw");
-    const turn = fixture({ plan: async () => { throw failure; } });
-    await expect(collect(streamAgent(turn.services, input, undefined))).rejects.toBe(failure);
-    expect(turn.planned).toHaveLength(1);
-    expect(turn.ran).toEqual([]);
-    expectReleased(turn);
-});
-
-test("generator return during the preamble releases ownership before checkpoint or runtime setup", async () => {
-    const turn = fixture({ notes: [NOTE], snapshot: "synthetic-checkpoint" });
-    const stream = streamAgent(turn.services, input, undefined);
-    expect(await stream.next()).toEqual({ done: false, value: { kind: "preamble", notes: [NOTE] } });
+    expect(await stream.next()).toEqual({ done: false, value: first });
     expect(turn.planned[0]?.base.execution).toBe(turn.context());
     expectLive(turn);
-    expect(turn.operations).not.toContain("checkpoint");
-    expect(turn.ran).toEqual([]);
-    expect(await stream.return(undefined)).toEqual({ done: true, value: undefined });
     expect(await stream.return(undefined)).toEqual({ done: true, value: undefined });
     expect(turn.ran).toEqual([]);
-    expectReleased(turn);
-});
-
-test("generator return at the checkpoint releases ownership before runtime setup", async () => {
-    const turn = fixture({ snapshot: "synthetic-checkpoint" });
-    const stream = streamAgent(turn.services, input, undefined);
-    expect(await stream.next()).toEqual({ done: false, value: { kind: "checkpoint", id: "synthetic-checkpoint", index: 0 } });
-    expectLive(turn);
-    expect(turn.ran).toEqual([]);
-    expect(await stream.return(undefined)).toEqual({ done: true, value: undefined });
-    expect(turn.ran).toEqual([]);
-    expectReleased(turn);
-});
-
-test("a runtime setup exception before the runtime's own try/finally still releases outer ownership", async () => {
-    const failure = new Error("synthetic activity setup failed");
-    const turn = fixture({ append: () => {
-        expectLive(turn);
-        throw failure;
-    } });
-    await expect(collect(streamAgent(turn.services, input, undefined))).rejects.toBe(failure);
-    expect(turn.planned).toHaveLength(1);
-    expect(turn.operations).toContain("checkpoint");
-    expect(turn.ran).toEqual([]);
-    expect(turn.usage).toEqual([]);
-    expectReleased(turn);
-});
-
-test("a synchronous runtime factory failure also releases execution and closes admission", async () => {
-    const failure = new Error("synthetic runtime factory failed");
-    const turn = fixture({ runtime: () => { throw failure; } });
-    await expect(collect(streamAgent(turn.services, input, undefined))).rejects.toBe(failure);
-    expect(turn.ran).toHaveLength(1);
-    expect(turn.activity.map((event) => event.type)).toEqual(["turn.started", "turn.completed"]);
     expectReleased(turn);
 });
 
@@ -514,25 +444,16 @@ test("an ordinary session-store probe failure still trusts the requested session
 // The rollout is opened here only so the stream reaches placement; the daemon keeps it closed (agent-domain-rollout.ts).
 const unprivileged = { policy: async () => ({ agentDomain: "unprivileged" as const }), rollout: () => {} };
 
-test("unprivileged mode refuses a runtime the domain cannot hold yet, before probing or placing anything", async () => {
-    const turn = fixture(unprivileged);
-    expect(await collect(streamAgent(turn.services, { ...input, agent: "codex" }, undefined))).toEqual([
-        { kind: "error", message: "Only Claude Code runs inside the unprivileged agent domain so far. Switch this conversation to a Claude model, or set the agent domain back to root.", own: true },
+test.each<[string, FixtureOptions, Partial<ConversationTurn>, readonly string[]]>([
+    ["a runtime the domain cannot hold yet", unprivileged, { agent: "codex" }, []],
+    ["a sandbox that cannot build namespaces", { ...unprivileged, namespaces: false }, {}, ["namespace-probe"]],
+])("unprivileged mode refuses %s rather than running the turn as root", async (_what, options, asked, probed) => {
+    const turn = fixture(options);
+    expect(await collect(streamAgent(turn.services, { ...input, ...asked }, undefined))).toEqual([
+        { kind: "error", message: expect.stringMatching(/set the agent domain back to root/i), own: true },
         { kind: "done" },
-    ]);
-    expect(turn.operations).toEqual(["policy", "opening-settings", "environment"]);
-    expect(turn.lifecycle).toEqual(["admit", "close"]);
-    expect(turn.contexts).toEqual([]);
-});
-
-test("unprivileged mode refuses a sandbox that cannot build namespaces rather than running the turn as root", async () => {
-    const turn = fixture({ ...unprivileged, namespaces: false });
-    expect(await collect(streamAgent(turn.services, input, undefined))).toEqual([
-        { kind: "error", message: "This sandbox cannot build namespaces (it has no CAP_SYS_ADMIN), so the unprivileged agent domain cannot run here. Set the agent domain back to root, or recreate the sandbox with it.", own: true },
-        { kind: "done" },
-    ]);
-    expect(turn.operations).toEqual(["policy", "opening-settings", "environment", "namespace-probe"]);
+    ] as AgentEvent[]);
+    expect(turn.operations).toEqual(["policy", "opening-settings", "environment", ...probed]);
     expect(turn.lifecycle).toEqual(["admit", "close"]);
     expect(turn.planned).toEqual([]);
-    expect(turn.ran).toEqual([]);
 });

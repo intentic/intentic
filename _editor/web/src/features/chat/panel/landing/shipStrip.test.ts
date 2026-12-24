@@ -1,203 +1,164 @@
 import type { GitChange, RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import type { LandedMessageDraft } from "@intentic/sandbox-contract/schemas/agents";
 import { NO_ATTENTION } from "@intentic/sandbox-contract/models/agent-lanes";
-import { commitDraftOf, type ShipAgent, type ShipFacts, shipsFrom, type ShipReader, shipStripOf, sessionCommitsSettled } from "./shipStrip";
+import {
+    type CommitBlock,
+    commitDraftOf,
+    type ShipAgent,
+    type ShipFacts,
+    shipsFrom,
+    type ShipReader,
+    shipStripOf,
+    sessionCommitsSettled,
+} from "./shipStrip";
 
 const ID = `brave-otter`;
-const OTHER = `quiet-heron`;
-
 const change = (path: string): GitChange => ({ path, status: `modified` });
-
+const remote = (ahead: number, behind = 0) => ({ remote: `origin`, upstream: `origin/main`, ahead, behind });
+// A repository holding two files this chat landed, level with its remote.
 const repo = (over: Partial<RepoChanges> = {}): RepoChanges => ({
     repo: `root`,
     conflicted: [],
     staged: [],
     unstaged: [change(`src/a.ts`), change(`src/b.ts`)],
-    origins: { "src/a.ts": [ID], "src/b.ts": [ID] },
-    remote: { remote: `origin`, upstream: `origin/main`, ahead: 0, behind: 0 },
+    origins: {
+        "src/a.ts": [ID],
+        "src/b.ts": [ID],
+    },
+    remote: remote(0),
     ...over,
 });
+const strip = (over: Partial<ShipFacts> = {}) =>
+    shipStripOf({
+        id: ID,
+        repos: [repo()],
+        committing: [],
+        message: `Add the strip\n\nIts body`,
+        draft: undefined,
+        commits: undefined,
+        push: { running: [], pushed: [], refused: [] },
+        ...over,
+    });
 
-const facts = (over: Partial<ShipFacts> = {}): ShipFacts => ({
-    id: ID,
-    repos: [repo()],
-    committing: [],
-    message: `Add the ship strip\n\nRelease-Note: chats commit and push`,
-    draft: undefined,
-    commits: undefined,
-    push: { running: [], pushed: [], refused: [] },
-    ...over,
-});
-
-describe(`shipStripOf, committing`, () => {
-    it(`offers the commit of the session's files under the drafted message`, () => {
-        expect(shipStripOf(facts())).toEqual({
+describe(`the commit of what the chat landed`, () => {
+    it(`is of its files in the repositories that hold them, each once, under the drafted message`, () => {
+        const both = repo({ staged: [change(`src/a.ts`)], unstaged: [change(`src/a.ts`), change(`notes.md`)], origins: { "src/a.ts": [ID] } });
+        const elsewhere = repo({ repo: `docs`, unstaged: [change(`README.md`)], origins: {} });
+        expect(strip({ repos: [both, elsewhere] })).toEqual({
             kind: `commit`,
             repos: [`root`],
-            files: 2,
-            draft: { state: `written`, text: `Add the ship strip\n\nRelease-Note: chats commit and push`, subject: `Add the ship strip` },
+            files: 1,
+            draft: {
+                state: `written`,
+                text: `Add the strip\n\nIts body`,
+                subject: `Add the strip`,
+            },
         });
     });
 
-    it(`counts a file staged and edited again once, and only the repositories holding the session's work`, () => {
-        const both = repo({ staged: [change(`src/a.ts`)], unstaged: [change(`src/a.ts`)], origins: { "src/a.ts": [ID] } });
-        const elsewhere = repo({ repo: `docs`, unstaged: [change(`README.md`)], origins: {} });
-        expect(shipStripOf(facts({ repos: [both, elsewhere] }))).toMatchObject({ kind: `commit`, repos: [`root`], files: 1 });
+    // What a commit from here would record beside the chat's own work, or could not make.
+    it.each<[string, Partial<RepoChanges>, CommitBlock]>([
+        [`another session's lines in the same files`, { origins: { "src/a.ts": [`quiet-heron`, ID], "src/b.ts": [ID] } }, `shared`],
+        [`other work already staged`, { staged: [change(`notes.md`)] }, `staged`],
+        [`staged work too long to list`, { truncated: { staged: 3, unstaged: 0 } }, `staged`],
+        [`a conflict`, { conflicted: [change(`src/c.ts`)] }, `conflicts`],
+    ])(`goes to the Changes panel over %s`, (_name, over, block) => {
+        expect(strip({ repos: [repo(over)] })).toEqual({ kind: `blocked`, files: 2, block });
     });
 
-    it(`leaves the owner's own edits beside it alone: they are not its files and nothing commits them`, () => {
-        const mixed = repo({ unstaged: [change(`src/a.ts`), change(`notes.md`)], origins: { "src/a.ts": [ID] } });
-        expect(shipStripOf(facts({ repos: [mixed] }))).toMatchObject({ kind: `commit`, files: 1 });
+    it(`is one at a time, and nothing from a repository git could not read`, () => {
+        expect(strip({ committing: [`root`] })).toEqual({ kind: `committing`, files: 2 });
+        expect(strip({ repos: [repo({ error: `not a git repository` })] })).toBeUndefined();
     });
 
-    it(`sends the commit to the Changes panel when another session landed one of the same files`, () => {
-        const shared = repo({ origins: { "src/a.ts": [OTHER, ID], "src/b.ts": [ID] } });
-        expect(shipStripOf(facts({ repos: [shared] }))).toEqual({ kind: `blocked`, files: 2, block: `shared` });
-    });
-
-    it(`sends it there when other work is already staged, which a commit would record with it`, () => {
-        const staged = repo({ staged: [change(`notes.md`)] });
-        expect(shipStripOf(facts({ repos: [staged] }))).toMatchObject({ kind: `blocked`, block: `staged` });
-        const unlisted = repo({ truncated: { staged: 3, unstaged: 0 } });
-        expect(shipStripOf(facts({ repos: [unlisted] }))).toMatchObject({ kind: `blocked`, block: `staged` });
-    });
-
-    it(`takes the session's own staged files as its own, as a lit chip leaves them`, () => {
-        const lit = repo({ staged: [change(`src/a.ts`)], unstaged: [change(`src/b.ts`)] });
-        expect(shipStripOf(facts({ repos: [lit] }))).toMatchObject({ kind: `commit`, files: 2 });
-    });
-
-    it(`sends it there over a conflict in a repository it would commit in`, () => {
-        const conflicted = repo({ conflicted: [change(`src/c.ts`)] });
-        expect(shipStripOf(facts({ repos: [conflicted] }))).toMatchObject({ kind: `blocked`, block: `conflicts` });
-    });
-
-    it(`says a commit is running in one of its repositories rather than offering a second`, () => {
-        expect(shipStripOf(facts({ committing: [`root`] }))).toEqual({ kind: `committing`, files: 2 });
-    });
-
-    it(`reads nothing from a repository git could not read`, () => {
-        expect(shipStripOf(facts({ repos: [repo({ error: `not a git repository` })] }))).toBeUndefined();
+    it.each<[string, string | undefined, Partial<LandedMessageDraft> | undefined, unknown]>([
+        [`being written`, undefined, {}, { state: `drafting`, model: undefined }],
+        [`written, but not on the card yet`, undefined, { outcome: `written` }, { state: `drafting`, model: undefined }],
+        [`refused`, undefined, { outcome: `failed`, reason: `every model refused` }, { state: `missing`, reason: `every model refused` }],
+        [`never asked for`, undefined, undefined, { state: `missing`, reason: undefined }],
+        [`blank`, `   `, undefined, { state: `missing`, reason: undefined }],
+    ])(`waits for its message or asks the reader: %s`, (_name, message, draft, expected) => {
+        expect(commitDraftOf(message, draft === undefined ? undefined : { startedAt: 0, steps: [], ...draft })).toEqual(
+            expected as ReturnType<typeof commitDraftOf>,
+        );
     });
 });
 
-describe(`commitDraftOf`, () => {
-    const draft = (over: Partial<LandedMessageDraft>): LandedMessageDraft => ({ startedAt: 0, steps: [], ...over });
+describe(`the push of what it committed`, () => {
+    const committed = (over: Partial<RepoChanges> = {}): RepoChanges => repo({ unstaged: [], origins: {}, remote: remote(1), ...over });
+    const push = (repos: RepoChanges[], over: Partial<ShipFacts> = {}) => strip({ repos, commits: { root: 1 }, ...over });
 
-    it(`waits while the message is being written, naming the model asked`, () => {
-        const asking = draft({ steps: [{ provider: `claude`, model: `claude-haiku-4-5`, status: `asking`, at: 1 }] });
-        expect(commitDraftOf(undefined, asking)).toMatchObject({ state: `drafting` });
-        expect(commitDraftOf(undefined, draft({}))).toEqual({ state: `drafting`, model: undefined });
-    });
-
-    it(`keeps waiting for a written message the card has not carried yet`, () => {
-        expect(commitDraftOf(undefined, draft({ outcome: `written` }))).toEqual({ state: `drafting`, model: undefined });
-    });
-
-    it(`hands the message to the reader when none was written, with the reason when there is one`, () => {
-        expect(commitDraftOf(undefined, draft({ outcome: `failed`, reason: `every model refused` }))).toEqual({ state: `missing`, reason: `every model refused` });
-        expect(commitDraftOf(undefined, undefined)).toEqual({ state: `missing`, reason: undefined });
-        expect(commitDraftOf(`   `, undefined)).toEqual({ state: `missing`, reason: undefined });
-    });
-});
-
-describe(`shipStripOf, pushing`, () => {
-    const committed = (over: Partial<RepoChanges> = {}): RepoChanges =>
-        repo({ unstaged: [], origins: {}, remote: { remote: `origin`, upstream: `origin/main`, ahead: 1, behind: 0 }, ...over });
-
-    it(`offers the push of what it committed`, () => {
-        expect(shipStripOf(facts({ repos: [committed()], commits: { root: 1 } }))).toEqual({
+    it(`sends only the repositories it committed in, and says whose commits go along`, () => {
+        expect(push([committed({ remote: remote(3) }), committed({ repo: `docs` })])).toEqual({
             kind: `push`,
             verb: `push`,
-            targets: [{ repo: `root`, pull: false, push: true }],
-            commits: 1,
-            others: 0,
+            targets: [
+                {
+                    repo: `root`,
+                    pull: false,
+                    push: true,
+                },
+            ],
+            commits: 3,
+            others: 2,
             refused: false,
         });
     });
 
-    it(`counts the commits the branch carries that this chat did not make`, () => {
-        const ahead = committed({ remote: { remote: `origin`, upstream: `origin/main`, ahead: 3, behind: 0 } });
-        expect(shipStripOf(facts({ repos: [ahead], commits: { root: 1 } }))).toMatchObject({ commits: 3, others: 2 });
-    });
-
-    it(`syncs a branch that is behind, and publishes one that was never pushed`, () => {
-        const behind = committed({ remote: { remote: `origin`, upstream: `origin/main`, ahead: 1, behind: 2 } });
-        expect(shipStripOf(facts({ repos: [behind], commits: { root: 1 } }))).toMatchObject({
-            verb: `sync`,
-            targets: [{ repo: `root`, pull: true, push: true }],
+    it(`pulls first where the branch is behind, and publishes one never pushed`, () => {
+        expect(push([committed({ remote: remote(1, 2) })])).toMatchObject({ verb: `sync`, targets: [{ repo: `root`, pull: true, push: true }] });
+        expect(push([committed({ remote: { remote: `origin`, branch: `main`, ahead: 0, behind: 0 } })])).toMatchObject({
+            verb: `publish`,
+            commits: 0,
         });
-        const fresh = committed({ remote: { remote: `origin`, branch: `main`, ahead: 0, behind: 0 } });
-        expect(shipStripOf(facts({ repos: [fresh], commits: { root: 1 } }))).toMatchObject({ verb: `publish`, commits: 0 });
     });
 
-    it(`pushes only the repositories it committed in`, () => {
-        const docs = committed({ repo: `docs` });
-        expect(shipStripOf(facts({ repos: [committed(), docs], commits: { root: 1 } }))).toMatchObject({ targets: [{ repo: `root` }] });
+    // Pushed stands ahead of the rescan, which still counts the commits.
+    it(`says a push under way, gone or refused`, () => {
+        const flow = (over: Partial<ShipFacts[`push`]>) => push([committed()], { push: { running: [], pushed: [], refused: [], ...over } });
+        expect([flow({ running: [`root`] }), flow({ pushed: [`root`] })]).toEqual([{ kind: `pushing` }, { kind: `pushed` }]);
+        expect(flow({ refused: [`root`] })).toMatchObject({ kind: `push`, refused: true });
     });
 
-    it(`says the push under way, then that it went, ahead of the rescan that still counts the commits`, () => {
-        const base = { repos: [committed()], commits: { root: 1 } };
-        expect(shipStripOf(facts({ ...base, push: { running: [`root`], pushed: [], refused: [] } }))).toEqual({ kind: `pushing` });
-        expect(shipStripOf(facts({ ...base, push: { running: [], pushed: [`root`], refused: [] } }))).toEqual({ kind: `pushed` });
-    });
-
-    it(`marks a push of its repositories that was refused`, () => {
-        const refused = { running: [], pushed: [], refused: [`root`] };
-        expect(shipStripOf(facts({ repos: [committed()], commits: { root: 1 }, push: refused }))).toMatchObject({ kind: `push`, refused: true });
-    });
-
-    it(`says nothing once there is nothing to send, or nowhere to send it`, () => {
-        const level = committed({ remote: { remote: `origin`, upstream: `origin/main`, ahead: 0, behind: 0 } });
-        expect(shipStripOf(facts({ repos: [level], commits: { root: 1 } }))).toBeUndefined();
-        expect(shipStripOf(facts({ repos: [committed({ remote: undefined })], commits: { root: 1 } }))).toBeUndefined();
-        expect(shipStripOf(facts({ repos: [committed()] }))).toBeUndefined();
-    });
-
-    it(`offers the commit first when more of its work landed since`, () => {
-        const again = committed({ unstaged: [change(`src/a.ts`)], origins: { "src/a.ts": [ID] } });
-        expect(shipStripOf(facts({ repos: [again], commits: { root: 1 } }))).toMatchObject({ kind: `commit` });
+    it(`is nothing with nothing to send or nowhere to send it, and stands behind a commit of newer work`, () => {
+        expect(push([committed({ remote: remote(0) })])).toBeUndefined();
+        expect(push([committed({ remote: undefined })])).toBeUndefined();
+        expect(strip({ repos: [committed()] })).toBeUndefined();
+        expect(push([repo({ remote: remote(1) })])).toMatchObject({ kind: `commit` });
     });
 });
 
-describe(`sessionCommitsSettled`, () => {
-    const level = repo({ unstaged: [], remote: { remote: `origin`, upstream: `origin/main`, ahead: 0, behind: 0 } });
-
-    it(`is settled once every repository it committed in owes its remote nothing, or has none`, () => {
-        expect(sessionCommitsSettled({ root: 1 }, [level])).toBe(true);
-        expect(sessionCommitsSettled({ root: 1 }, [repo({ remote: undefined })])).toBe(true);
-    });
-
-    it(`is not while a commit is still unpushed, or a repository it committed in is unread`, () => {
-        expect(sessionCommitsSettled({ root: 1 }, [repo({ remote: { remote: `origin`, upstream: `origin/main`, ahead: 1, behind: 0 } })])).toBe(false);
-        expect(sessionCommitsSettled({ root: 1, docs: 1 }, [level])).toBe(false);
-        expect(sessionCommitsSettled({ root: 1 }, [repo({ error: `locked` })])).toBe(false);
-    });
+// What the chat remembers of its commits is dropped once settled: dropped early, its push is never offered.
+it.each<[string, Record<string, number>, Partial<RepoChanges>, boolean]>([
+    [`everything pushed`, { root: 1 }, {}, true],
+    [`nowhere to push`, { root: 1 }, { remote: undefined }, true],
+    [`a commit unpushed`, { root: 1 }, { remote: remote(1) }, false],
+    [`one of its repositories not read`, { root: 1, docs: 1 }, {}, false],
+    [`its repository unreadable now`, { root: 1 }, { error: `locked` }, false],
+])(`knows whether its commits are settled: %s`, (_name, commits, over, settled) => {
+    expect(sessionCommitsSettled(commits, [repo(over)])).toBe(settled);
 });
 
-describe(`shipsFrom`, () => {
-    const reader = (over: Partial<ShipReader> = {}): ShipReader => ({ canShip: true, maker: false, streaming: false, elsewhere: false, ...over });
-    const agent = (over: Partial<ShipAgent> = {}): ShipAgent => ({ id: ID, status: `landed`, attention: NO_ATTENTION, ...over });
-
-    it(`speaks for a settled chat to a maintainer in a developer's words`, () => {
-        expect(shipsFrom(agent(), reader())).toBe(true);
-        expect(shipsFrom(agent({ status: `idle` }), reader())).toBe(true);
-    });
-
-    it.each([`running`, `starting`, `stopping`, `resuming`, `landing`, `draft`] as const)(`says nothing while the chat is %s`, (status) => {
-        expect(shipsFrom(agent({ status }), reader())).toBe(false);
-    });
-
-    it(`says nothing to a collaborator, in plain words, mid-stream, or for another box's chat`, () => {
-        expect(shipsFrom(agent(), reader({ canShip: false }))).toBe(false);
-        expect(shipsFrom(agent(), reader({ maker: true }))).toBe(false);
-        expect(shipsFrom(agent(), reader({ streaming: true }))).toBe(false);
-        expect(shipsFrom(agent(), reader({ elsewhere: true }))).toBe(false);
-    });
-
-    it(`says nothing for an archived chat, a home conversation, or a chat with no card`, () => {
-        expect(shipsFrom(agent({ archivedAt: 1 }), reader())).toBe(false);
-        expect(shipsFrom(agent({ id: `home-workspace` }), reader())).toBe(false);
-        expect(shipsFrom(undefined, reader())).toBe(false);
-    });
+it.each<[string, Partial<ShipAgent> | undefined, Partial<ShipReader>, boolean]>([
+    [`a landed chat`, {}, {}, true],
+    [`an idle one`, { status: `idle` }, {}, true],
+    [`a running one`, { status: `running` }, {}, false],
+    [`a draft`, { status: `draft` }, {}, false],
+    [`a collaborator`, {}, { canShip: false }, false],
+    [`a reader in plain words`, {}, { maker: true }, false],
+    [`a turn still streaming`, {}, { streaming: true }, false],
+    [`another box's chat`, {}, { elsewhere: true }, false],
+    [`an archived chat`, { archivedAt: 1 }, {}, false],
+    [`a home conversation`, { id: `home-workspace` }, {}, false],
+    [`no card`, undefined, {}, false],
+])(`ships from %s: %#`, (_name, agent, reader, ships) => {
+    expect(
+        shipsFrom(agent && { id: ID, status: `landed`, attention: NO_ATTENTION, ...agent }, {
+            canShip: true,
+            maker: false,
+            streaming: false,
+            elsewhere: false,
+            ...reader,
+        }),
+    ).toBe(ships);
 });

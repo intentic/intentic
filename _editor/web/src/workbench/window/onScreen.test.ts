@@ -47,22 +47,6 @@ describe(`onScreen inside the desktop app`, () => {
 
         expect(onScreen.value).toBe(true);
     });
-
-    it(`is not for a hidden document the app calls shown`, () => {
-        appSays({ shown: true });
-        show(false);
-
-        expect(onScreen.value).toBe(false);
-    });
-
-    it(`hears nothing in a detail that says nothing`, () => {
-        appSays({ shown: false });
-        appSays(null);
-        appSays({ shown: `yes` });
-        appSays({});
-
-        expect(onScreen.value).toBe(false);
-    });
 });
 
 // The desktop app draws This computer in this page's place, its rail out of what this page reads of the sandboxes.

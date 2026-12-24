@@ -27,14 +27,14 @@ export interface BarrenBranch {
     readonly label: string;
 }
 
-export const branchOf = (path: string, chainOf: (path: string) => BarrenChain): BarrenBranch => ({
+const branchOf = (path: string, chainOf: (path: string) => BarrenChain): BarrenBranch => ({
     path,
     where: path.split(`/`).slice(0, -1).join(` / `),
     label: chainOf(path).names.join(` / `),
 });
 
 // What sweeping these branches says. Named before the delete, since the tree won't know the chain after.
-export const sweepReceipt = (roots: readonly string[], chainOf: (path: string) => BarrenChain): string => {
+const sweepReceipt = (roots: readonly string[], chainOf: (path: string) => BarrenChain): string => {
     const [only] = roots;
     if (roots.length !== 1 || only === undefined) {
         return t(`workspace.fileVerbs.emptyFoldersRemoved`, { count: roots.length });
@@ -46,7 +46,7 @@ export const sweepReceipt = (roots: readonly string[], chainOf: (path: string) =
 
 // Sends `paths` to the daemon's trash and says so once it lands, the receipt's Undo taking back exactly that batch. The
 // receipt is named by the caller while it still knows what went; every surface that deletes goes through here.
-export const deleteEntries = (
+const deleteEntries = (
     seams: { readonly store: Pick<ReturnType<typeof useWorkspaceTree>, "run" | "removeEntries">; readonly sayDeleted: (receipt: string, batch: DeleteBatch) => void },
     paths: readonly string[],
     receipt = deletedReceipt(paths),

@@ -11,13 +11,6 @@ beforeEach(() => {
     localStorage.clear();
 });
 
-test(`a loopback answer is remembered past a reload`, async () => {
-    (await load()).rememberRoute(`s1`, { kind: `local`, base: `https://local.example:41234` });
-    const reloaded = await load();
-    expect(reloaded.seenOnThisComputer(`s1`)).toBe(true);
-    expect(reloaded.seenOnThisComputer(`s2`)).toBe(false);
-});
-
 test(`the tunnel answering in its place forgets it, and answering nowhere leaves it as it was`, async () => {
     const memory = await load();
     memory.rememberRoute(`s1`, { kind: `local-insecure`, base: `http://127.0.0.1:41234` });

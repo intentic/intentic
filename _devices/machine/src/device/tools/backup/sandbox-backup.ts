@@ -4,7 +4,6 @@ import {
     DriveBackupFoundSchema,
     DriveBackupResultSchema,
     lineOf,
-    linesOf,
     RecoveryKitOpenedSchema,
     RecoveryKitSchema,
     type DeviceSandboxBackup,
@@ -14,6 +13,7 @@ import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabiliti
 import { withSwitches } from "../../../environments/commands.js";
 import { updateMachineConfig } from "../../../environments/machine.js";
 import { assertScope } from "../../policy.js";
+import { jsonLines, lastJsonLine } from "../json-lines.js";
 import { runIc } from "../ic-run.js";
 import { fleet, findIn, icFlow } from "../sandboxes.js";
 
@@ -25,13 +25,13 @@ its stdin only, never its argv, which anyone on the machine can read, nor a line
 restore makes a sandbox. `set-daily-backups` writes the same machine.json switch `intentic-machine updates --backups`
 does, which the daily round (sandbox-rounds/auto-backup.ts) reads. */
 
-export type BackupOp = "backup-to" | "backups-in" | "backup-kit" | "backup-kit-open" | "set-daily-backups" | "restore-create" | "backup-delete";
+type BackupOp = "backup-to" | "backups-in" | "backup-kit" | "backup-kit-open" | "set-daily-backups" | "restore-create" | "backup-delete";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const MACHINE_SLUG = "*";
 
 // Where a drive backup of `slug` keeps its repository under `folder`, spelled as this machine spells paths. Pure.
-export const driveRepo = (folder: string, slug: string, platform: NodeJS.Platform = process.platform): string =>
+const driveRepo = (folder: string, slug: string, platform: NodeJS.Platform = process.platform): string =>
     (platform === "win32" ? win32 : posix).join(folder, "intentic-backups", slug, "repo");
 
 // The ic argv each op runs, the one place they are spelled. Pure, so the argv is asserted without an ic. Never a secret.
@@ -102,7 +102,7 @@ export const backupRefusal = (op: BackupOp, slug: string, backup: DeviceSandboxB
 };
 
 // How ic said a sandbox ended, if it said. Pure.
-const resultOf = (output: string) => linesOf(output, DriveBackupResultSchema).at(-1);
+const resultOf = (output: string) => lastJsonLine(output, DriveBackupResultSchema);
 
 // The reason ic gave, else its last words. Pure.
 const failureOf = (output: string): string => {
@@ -146,7 +146,7 @@ const RUNS: Readonly<Record<BackupOp, Run>> = {
         if (run.code !== 0) {
             throw new Error(`The backups in ${given.folder ?? "that folder"} could not be read: ${failureOf(run.output)}`);
         }
-        return JSON.stringify(linesOf(run.output, DriveBackupFoundSchema));
+        return JSON.stringify(jsonLines(run.output, DriveBackupFoundSchema));
     },
     "backup-kit": async (slug, given) => {
         // The passphrase on stdin; the kit comes back as the answer alone, never as a narrated line.
@@ -160,7 +160,7 @@ const RUNS: Readonly<Record<BackupOp, Run>> = {
     },
     "backup-kit-open": async (slug, given) => {
         const run = await runIc(icBackupArgs("backup-kit-open", slug, given), quiet, {}, { input: `${given.passphrase ?? ""}\n${given.kit ?? ""}` });
-        const answer = linesOf(run.output, RecoveryKitOpenedSchema).at(-1);
+        const answer = lastJsonLine(run.output, RecoveryKitOpenedSchema);
         if (run.code !== 0 || answer === undefined) {
             throw new Error(`The recovery kit was not opened: ${failureOf(run.output)}`);
         }
@@ -169,7 +169,7 @@ const RUNS: Readonly<Record<BackupOp, Run>> = {
     // The one backup this device keeps of a sandbox on its own disk; the slug may be of a sandbox gone from here.
     "backup-delete": async (slug, given) => {
         const run = await runIc(icBackupArgs("backup-delete", slug, given), quiet);
-        const answer = linesOf(run.output, BackupDeletedSchema).at(-1);
+        const answer = lastJsonLine(run.output, BackupDeletedSchema);
         if (run.code !== 0 || answer === undefined) {
             throw new Error(`${slug}'s backup was not deleted: ${failureOf(run.output)}`);
         }
@@ -204,11 +204,4 @@ export const backupFlow = async (
     return await RUNS[op](slug, backup ?? {}, onLine);
 };
 
-export const isBackupOp = (op: DeviceSandboxOp): op is BackupOp =>
-    op === "backup-to" ||
-    op === "backups-in" ||
-    op === "backup-kit" ||
-    op === "backup-kit-open" ||
-    op === "set-daily-backups" ||
-    op === "restore-create" ||
-    op === "backup-delete";
+export const isBackupOp = (op: DeviceSandboxOp): op is BackupOp => Object.hasOwn(FIELDS, op);

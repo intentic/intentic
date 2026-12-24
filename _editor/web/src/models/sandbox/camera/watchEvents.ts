@@ -2,8 +2,9 @@ import { sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { WatchEvent, WatchingSession } from "@intentic/sandbox-contract/schemas/camera";
 import { WATCH_EVENTS_MAX, type WatchEventsQuery, type WatchEventsRead } from "@intentic/sandbox-contract/schemas/camera-sessions";
-import { type MaybeRefOrGetter, onScopeDispose, shallowRef, type ShallowRef, toValue, watch } from "vue";
+import { effectScope, type MaybeRefOrGetter, type ShallowRef, watch } from "vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
+import { followViews } from "../live/followViews";
 import { cameraApi } from "./cameraApi";
 import { eventTime } from "./seeing";
 import { onScreen } from "../../../workbench/window/onScreen";
@@ -81,67 +82,39 @@ export async function* watchEventsViews(seams: WatchEventsSeams, id: string, sig
  * watch says of the session now, as a key (its frame count and state), whose change is the cue to read again.
  */
 export const useWatchEvents = (id: MaybeRefOrGetter<string | undefined>, moved: () => string): ShallowRef<WatchEventsView> => {
-    // The cue's waiters: a change of `moved` lets each go.
-    let cued: (() => void)[] = [];
-    watch(moved, () => {
-        const waiting = cued;
-        cued = [];
-        for (const go of waiting) {
-            go();
-        }
-    });
+    // What the watch said as the last read went out: a change since, even one that came while it was being answered, is
+    // the cue to read again.
+    let readAt = ``;
     const seams: WatchEventsSeams = {
-        read: (input, signal) => cameraApi.events(input, signal),
+        read: (input, signal) => {
+            readAt = moved();
+            return cameraApi.events(input, signal);
+        },
         next: (signal) =>
             new Promise<void>((resolve) => {
-                // The fallback runs only while the window is seen; the watch's cue lets it go whenever it comes.
+                // The fallback runs only while the window is seen; the watch's cue ends the wait whenever it comes.
                 let timer: ReturnType<typeof setTimeout> | undefined;
-                let stopFollowing = (): void => undefined;
+                const waiting = effectScope(true);
                 const go = (): void => {
                     clearTimeout(timer);
-                    stopFollowing();
+                    waiting.stop();
+                    signal.removeEventListener(`abort`, go);
                     resolve();
                 };
-                stopFollowing = watch(
-                    onScreen,
-                    (seen) => {
-                        clearTimeout(timer);
-                        timer = seen ? setTimeout(go, FALLBACK_MS) : undefined;
-                    },
-                    { immediate: true },
-                );
-                cued.push(go);
-                signal.addEventListener(`abort`, go, { once: true });
+                signal.addEventListener(`abort`, go);
+                waiting.run(() => {
+                    watch(
+                        onScreen,
+                        (seen) => {
+                            clearTimeout(timer);
+                            timer = seen ? setTimeout(go, FALLBACK_MS) : undefined;
+                        },
+                        { immediate: true },
+                    );
+                    watch(() => moved() !== readAt, (cued) => cued && go(), { immediate: true });
+                });
             }),
         wait: (ms, signal) => sleep(ms, { signal }),
     };
-    const view = shallowRef<WatchEventsView>(EMPTY);
-    let run: AbortController | undefined;
-    const stop = (): void => {
-        run?.abort();
-        run = undefined;
-    };
-    watch(
-        () => toValue(id),
-        (session) => {
-            stop();
-            view.value = EMPTY;
-            if (session === undefined) {
-                return;
-            }
-            const mine = new AbortController();
-            run = mine;
-            void (async () => {
-                for await (const next of watchEventsViews(seams, session, mine.signal)) {
-                    if (mine.signal.aborted) {
-                        return;
-                    }
-                    view.value = next;
-                }
-            })();
-        },
-        { immediate: true },
-    );
-    onScopeDispose(stop);
-    return view;
+    return followViews(id, EMPTY, (session, signal) => watchEventsViews(seams, session, signal));
 };

@@ -3,7 +3,6 @@ import {
     PRIVACY_DICTIONARY_SAMPLE_MAX,
     PRIVACY_OWN_LISTS_MAX,
     type PrivacyNameList,
-    type PrivacyNameListKind,
     type PrivacyOwnNameList,
     type PrivacyShieldPolicy,
 } from "@intentic/sandbox-contract/schemas/privacy";
@@ -11,7 +10,7 @@ import { Button, DisclosureRow, FilterBar, Icon, Notice, ToggleSwitch, ui } from
 import { formatFixed } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import { dictionaryOf, inflects, mintId, newOwnList, withListOn, withOwnList, withOwnListBack, withoutOwnList } from "./privacyOwn";
+import { dictionaryOf, inflects, listKindWords, mintId, newOwnList, withListOn, withOwnList, withOwnListBack, withoutOwnList } from "./privacyOwn";
 import { type NameTrait, nameVerdict, shownWord, sourceHost, traitsOf } from "./privacyShield";
 import PrivacyOwnListEditor from "./PrivacyOwnListEditor.vue";
 import { usePrivacyDictionary } from "../../../models/sandbox/usePrivacyShield";
@@ -134,16 +133,7 @@ const rows = computed(() =>
 );
 
 // What a list of the owner's holds, in the words the kind switch uses.
-const OWN_KINDS = computed(
-    () =>
-        ({
-            "first-name": t(`sandbox.agentPrivacyShield.ownList.kinds.firstName`),
-            surname: t(`sandbox.agentPrivacyShield.ownList.kinds.surname`),
-            ambiguous: t(`sandbox.agentPrivacyShield.ownList.kinds.ambiguous`),
-            title: t(`sandbox.agentPrivacyShield.ownList.kinds.title`),
-            never: t(`sandbox.agentPrivacyShield.ownList.kinds.never`),
-        }) satisfies Record<PrivacyNameListKind, string>,
-);
+const OWN_KINDS = computed(listKindWords);
 
 const ownRows = computed(() =>
     ownLists.value.map((list) => ({

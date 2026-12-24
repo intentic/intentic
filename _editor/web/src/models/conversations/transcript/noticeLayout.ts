@@ -204,15 +204,9 @@ const turnLayout = (turn: ChatTurn, context: NoticeLayoutContext, latest: boolea
 const sameRows = (left: readonly ChatMessage[], right: readonly ChatMessage[]): boolean =>
     left.length === right.length && left.every((row, index) => row === right[index]);
 
+// The rest of what a receipt says is read off its rows, so it is the same wherever they are.
 const sameReceipt = (left: TurnReceipt | undefined, right: TurnReceipt): left is TurnReceipt =>
-    left !== undefined &&
-    sameRows(left.rows, right.rows) &&
-    left.problems === right.problems &&
-    left.warnings === right.warnings &&
-    left.land === right.land &&
-    left.durationMs === right.durationMs &&
-    left.stopped === right.stopped &&
-    sameTimeSpent(left.time, right.time);
+    left !== undefined && sameRows(left.rows, right.rows) && left.durationMs === right.durationMs && sameTimeSpent(left.time, right.time);
 
 const EMPTY: NoticeLayout = { tiers: new Map(), folded: new Set(), receipts: new Map(), groups: new Map() };
 
@@ -245,7 +239,7 @@ export const noticeLayoutOf = (turns: readonly ChatTurn[], context: NoticeLayout
         }
     });
     if (tiers.size === 0 && folded.size === 0 && receipts.size === 0 && groups.size === 0) {
-        return previous.tiers.size === 0 && previous.receipts.size === 0 && previous.groups.size === 0 && previous.folded.size === 0 ? previous : EMPTY;
+        return EMPTY;
     }
     return { tiers, folded, receipts, groups };
 };

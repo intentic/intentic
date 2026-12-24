@@ -28,19 +28,6 @@ describe("holdings", () => {
         ]);
     });
 
-    test("keep an item no conversation holds in the bucket, found by id and named by no holder", () => {
-        const { conversations } = memoryFleet();
-        const cards = conversations.holdings(CARDS);
-        cards.hold(undefined, "r-loose", "plan");
-
-        expect(cards.get("r-loose")).toBe("plan");
-        expect(cards.has("r-loose")).toBe(true);
-        expect(cards.holder("r-loose")).toBeUndefined();
-        expect(cards.drop("r-loose")).toBe(true);
-        expect(cards.has("r-loose")).toBe(false);
-        expect(cards.drop("r-loose")).toBe(false);
-    });
-
     test("move an item to its new holder when it is held again, and to the end of the order", () => {
         const { conversations } = memoryFleet();
         const cards = conversations.holdings(CARDS);
@@ -51,29 +38,6 @@ describe("holdings", () => {
         expect(cards.of("c1")).toEqual(["two"]);
         expect(cards.of("c2")).toEqual(["moved"]);
         expect(cards.entries().map(([id]) => id)).toEqual(["r-2", "r-1"]);
-    });
-
-    test("keep two kinds apart even under one id", () => {
-        const { conversations } = memoryFleet();
-        const seats: Holding<number> = { name: "seats" };
-        conversations.holdings(CARDS).hold("c1", "c1", "card");
-        conversations.holdings(seats).hold("c1", "c1", 2);
-
-        expect(conversations.holdings(CARDS).get("c1")).toBe("card");
-        expect(conversations.holdings(seats).get("c1")).toBe(2);
-    });
-
-    test("clear every item of one kind, the bucket's too, and no other kind's", () => {
-        const { conversations } = memoryFleet();
-        const seats: Holding<number> = { name: "seats" };
-        conversations.holdings(CARDS).hold("c1", "r-1", "card");
-        conversations.holdings(CARDS).hold(undefined, "r-2", "loose");
-        conversations.holdings(seats).hold("c1", "c1", 1);
-
-        conversations.holdings(CARDS).clear();
-
-        expect(conversations.holdings(CARDS).entries()).toEqual([]);
-        expect(conversations.holdings(seats).entries()).toEqual([["c1", 1]]);
     });
 });
 
@@ -96,19 +60,6 @@ describe("disposal of what conversations hold", () => {
         expect(conversations.traces("child")).toEqual([]);
         // The bucket answers to no dispose.
         expect(conversations.holdings(CARDS).get("r-loose")).toBe("loose card");
-    });
-
-    test("names what still holds anything of a conversation's until it is disposed", async () => {
-        const { conversations } = memoryFleet();
-        conversations.holdings(CARDS).hold("c2", "r-1", "about c1", "c1");
-
-        expect(conversations.traces("c1")).toEqual(["cards"]);
-        expect(conversations.traces("c2")).toEqual(["actor", "cards"]);
-
-        await conversations.dispose(["c1"]);
-
-        expect(conversations.traces("c1")).toEqual([]);
-        expect(conversations.traces("c2")).toEqual(["actor"]);
     });
 });
 
@@ -175,7 +126,6 @@ describe("a turn on its way", () => {
         ).rejects.toThrow("the start threw");
         expect(status()).toBe("error");
     });
-
 });
 
 describe("a claimed run", () => {

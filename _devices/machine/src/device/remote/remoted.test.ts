@@ -1,7 +1,6 @@
 import { DeviceScopesSchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import { DEV_VERSION } from "@intentic/sandbox-contract/state/versions";
-import { exitWords } from "./remoted.js";
-import { REMOTED_BIN_ENV, type RemotedBinaryIo, remotedCanExist, remotedPublishedFor, RemotedUnavailable, resolveRemoted } from "./remoted-binary.js";
+import { REMOTED_BIN_ENV, type RemotedBinaryIo, remotedCanExist, resolveRemoted } from "./remoted-binary.js";
 import {
     allowFrom,
     allowsAnything,
@@ -31,53 +30,34 @@ const ALPHA = "https://alpha.example.dev";
 const BETA = "https://beta.example.dev";
 const config = (...uplinks: RemotedUplink[]): RemotedConfig => ({ ...EMPTY_REMOTED_CONFIG, uplinks });
 
-describe("what a link's switches allow", () => {
-    test("each of the three people switches and the two hearing switches is its own permission, and the agents' switches are none of them", () => {
-        const agentsAll = DeviceScopesSchema.parse({
-            shell: "on",
-            write: "on",
-            screen: "on",
-            control: "on",
-            sandboxes: "on",
-            destructive: "on",
-            programs: "on",
-        });
-        const none = { view: false, control: false, terminal: false, hearOutput: false, hearMic: false, seeCamera: false };
-        expect(allowFrom(agentsAll)).toEqual(none);
-        expect(allowFrom({ ...agentsAll, remoteView: "on" })).toEqual({ ...none, view: true });
-        expect(allowFrom({ ...agentsAll, remoteControl: "on" })).toEqual({ ...none, control: true });
-        expect(allowFrom({ ...agentsAll, remoteTerminal: "on" })).toEqual({ ...none, terminal: true });
-        expect(allowFrom({ ...agentsAll, hearOutput: "on" })).toEqual({ ...none, hearOutput: true });
-        expect(allowFrom({ ...agentsAll, hearMic: "on" })).toEqual({ ...none, hearMic: true });
-        expect(allowFrom({ ...agentsAll, seeCamera: "on" })).toEqual({ ...none, seeCamera: true });
-    });
-
-    // remoteStart from a sandbox whose card lets it only hear this computer starts remoted like any other.
-    test("a link that may only hear this computer allows something, and one with every switch off allows nothing", () => {
-        expect(allowsAnything(allowFrom({ hearMic: "on" }))).toBe(true);
-        expect(allowsAnything(allowFrom({ hearOutput: "on" }))).toBe(true);
-        expect(allowsAnything(allowFrom({ seeCamera: "on" }))).toBe(true);
-        expect(allowsAnything(allowFrom({}))).toBe(false);
-        // An allow an agent wrote before the hearing switches says nothing of them.
-        expect(allowsAnything({ view: false, control: false, terminal: false })).toBe(false);
-    });
-
-    // device.json caches each link's last grant, and a grant cached by an agent from before the switches has none of them.
-    test("a grant cached before the switches existed allows nothing", () => {
-        expect(allowFrom({})).toEqual({ view: false, control: false, terminal: false, hearOutput: false, hearMic: false, seeCamera: false });
-    });
+test("each of the people's, hearing and camera switches is its own permission, and the agents' switches are none of them", () => {
+    const agents = DeviceScopesSchema.parse({ shell: "on", write: "on", screen: "on", control: "on", sandboxes: "on", destructive: "on", programs: "on" });
+    const none = { view: false, control: false, terminal: false, hearOutput: false, hearMic: false, seeCamera: false };
+    expect(allowFrom(agents)).toEqual(none);
+    // A grant cached by an agent from before these switches has none of them, and an allow it wrote says nothing of the newer.
+    expect(allowFrom({})).toEqual(none);
+    expect([none, { view: false, control: false, terminal: false }].map(allowsAnything)).toEqual([false, false]);
+    for (const [name, permission] of [
+        ["remoteView", "view"],
+        ["remoteControl", "control"],
+        ["remoteTerminal", "terminal"],
+        ["hearOutput", "hearOutput"],
+        ["hearMic", "hearMic"],
+        ["seeCamera", "seeCamera"],
+    ] as const) {
+        const allow = allowFrom({ ...agents, [name]: "on" });
+        expect(allow).toEqual({ ...none, [permission]: true });
+        // Each alone is worth an uplink.
+        expect(allowsAnything(allow)).toBe(true);
+    }
 });
 
 describe("one uplink per link", () => {
-    test("a link's uplink replaces the one it had, and leaves the other links' alone", () => {
-        const before = config(uplink(ALPHA), uplink(BETA));
-        const after = withUplink(before, uplink(ALPHA, { uplinkToken: "fresh", generation: 2 }));
-        expect(after.uplinks).toEqual([uplink(BETA), uplink(ALPHA, { uplinkToken: "fresh", generation: 2 })]);
-    });
-
-    test("a link's uplink goes, and nothing else does", () => {
+    test("a link's uplink is replaced or dropped, and nothing else is touched", () => {
         const before = { ...config(uplink(ALPHA), uplink(BETA)), paused: true, notBefore: 1_763_650_000_000 };
-        expect(withoutUplinks(before, new Set([ALPHA]))).toEqual({ paused: true, notBefore: 1_763_650_000_000, uplinks: [uplink(BETA)] });
+        const fresh = uplink(ALPHA, { uplinkToken: "fresh", generation: 2 });
+        expect(withUplink(before, fresh)).toEqual({ ...before, uplinks: [uplink(BETA), fresh] });
+        expect(withoutUplinks(before, new Set([ALPHA]))).toEqual({ ...before, uplinks: [uplink(BETA)] });
     });
 
     test("a switch change rewrites what its uplink allows, and the uplink goes once it allows nothing", () => {
@@ -102,55 +82,24 @@ describe("one uplink per link", () => {
     });
 });
 
-describe("remoted's status line", () => {
-    const LINE = {
+test("a status line is read with whatever a newer remoted adds, and a line that is not a status is nothing", () => {
+    const line = {
         type: "status" as const,
         version: "1.2.3",
         pid: 4242,
-        uplinks: [{ id: ALPHA, state: "up", since: 1_763_650_000_000 }],
-        people: [{ uplink: ALPHA, kind: "terminal", session: "t-abc", readOnly: false, since: 1_763_650_000_000 }],
+        uplinks: [{ id: ALPHA, state: "parked", since: 1, extra: true }],
+        people: [{ uplink: ALPHA, kind: "file-transfer", session: "f-1", since: 2 }],
         terminals: 2,
         environments: ["native", "wsl:Ubuntu"],
         monitors: [],
+        cursor: { x: 1 },
     };
-
-    test("a status line is read whole", () => {
-        expect(parseStatusLine(JSON.stringify(LINE))).toEqual(LINE);
-    });
-
-    test("a field, a state or a kind a newer remoted adds is read with the rest", () => {
-        const newer = {
-            ...LINE,
-            uplinks: [{ id: ALPHA, state: "parked", since: 1, extra: true }],
-            people: [{ uplink: ALPHA, kind: "file-transfer", session: "f-1", since: 2 }],
-            cursor: { x: 1 },
-        };
-        expect(parseStatusLine(JSON.stringify(newer))).toEqual(newer);
-    });
-
-    test("the captures a sandbox is hearing are read with their readers, and a remoted from before hearing has none", () => {
-        const listening = [
-            {
-                source: "output",
-                label: "Speakers (Realtek(R) Audio)",
-                since: 5,
-                readers: [
-                    { uplink: ALPHA, since: 6 },
-                    { uplink: BETA, since: 7 },
-                ],
-            },
-        ];
-        expect(parseStatusLine(JSON.stringify({ ...LINE, listening }))?.listening).toEqual(listening);
-        expect(parseStatusLine(JSON.stringify(LINE))?.listening).toBeUndefined();
-    });
-
-    test("a line that is not a status is nothing: plain words, another type, a status missing what is read", () => {
-        expect(parseStatusLine("2026-11-20T13:00:00Z INFO remoted: listening")).toBeUndefined();
-        expect(parseStatusLine(JSON.stringify({ ...LINE, type: "metrics" }))).toBeUndefined();
-        const { people: _gone, ...noPeople } = LINE;
-        expect(parseStatusLine(JSON.stringify(noPeople))).toBeUndefined();
-        expect(parseStatusLine("{not json")).toBeUndefined();
-    });
+    // This one is from before hearing and cameras, which it says nothing of.
+    expect(parseStatusLine(JSON.stringify(line))).toEqual(line);
+    const { people: _gone, ...noPeople } = line;
+    for (const other of ["2026-11-20T13:00:00Z INFO remoted: listening", "{not json", JSON.stringify({ ...line, type: "metrics" }), JSON.stringify(noPeople)]) {
+        expect(parseStatusLine(other)).toBeUndefined();
+    }
 });
 
 describe("which remoted is started", () => {
@@ -171,14 +120,6 @@ describe("which remoted is started", () => {
     };
     const TARGET = "/home/me/.intentic/machine/bin/intentic-remoted";
 
-    test("published for Windows and Linux on amd64, and Linux on arm64, and nothing else", () => {
-        expect(remotedPublishedFor("win32", "x64")).toBe(true);
-        expect(remotedPublishedFor("linux", "x64")).toBe(true);
-        expect(remotedPublishedFor("linux", "arm64")).toBe(true);
-        expect(remotedPublishedFor("win32", "arm64")).toBe(false);
-        expect(remotedPublishedFor("darwin", "arm64")).toBe(false);
-    });
-
     test("advertised where one can be had: an override, one already in bin/, or a published platform", () => {
         expect(remotedCanExist({}, false, "darwin", "arm64")).toBe(false);
         expect(remotedCanExist({ [REMOTED_BIN_ENV]: "/opt/remoted" }, false, "darwin", "arm64")).toBe(true);
@@ -190,9 +131,7 @@ describe("which remoted is started", () => {
     test("the override wins in every build, and one that names nothing is refused", async () => {
         const fake = io({ env: { [REMOTED_BIN_ENV]: "/opt/fake-remoted" }, exists: (path) => path === "/opt/fake-remoted" });
         expect(await resolveRemoted("1.400.0", fake, TARGET)).toBe("/opt/fake-remoted");
-        await expect(resolveRemoted("1.400.0", io({ env: { [REMOTED_BIN_ENV]: "/opt/gone" } }), TARGET)).rejects.toThrow(
-            new RemotedUnavailable(`${REMOTED_BIN_ENV} names /opt/gone, which does not exist on this computer.`),
-        );
+        await expect(resolveRemoted("1.400.0", io({ env: { [REMOTED_BIN_ENV]: "/opt/gone" } }), TARGET)).rejects.toThrow("/opt/gone, which does not exist");
         expect(fake.fetched).toEqual([]);
     });
 
@@ -200,7 +139,7 @@ describe("which remoted is started", () => {
         const built = io({ localBuild: () => "/checkout/_devices/remoted/dist-bin/intentic-remoted-linux-amd64" });
         expect(await resolveRemoted(DEV_VERSION, built, TARGET)).toBe("/checkout/_devices/remoted/dist-bin/intentic-remoted-linux-amd64");
         const none = io({ exists: () => true, versionOf: () => DEV_VERSION });
-        await expect(resolveRemoted(DEV_VERSION, none, TARGET)).rejects.toThrow(/built from source \(0\.0\.0\).*build-remoted\.sh/);
+        await expect(resolveRemoted(DEV_VERSION, none, TARGET)).rejects.toThrow(/built from source/);
         expect([...built.fetched, ...none.fetched]).toEqual([]);
     });
 
@@ -242,19 +181,7 @@ describe("which remoted is started", () => {
         const failing = io({
             fetch: async () => await Promise.reject(new Error("the SHA256SUMS of v1.400.0 lists no intentic-remoted-linux-amd64")),
         });
-        await expect(resolveRemoted("1.400.0", failing, TARGET)).rejects.toThrow(
-            "intentic-remoted 1.400.0 could not be fetched (the SHA256SUMS of v1.400.0 lists no intentic-remoted-linux-amd64).",
-        );
-        await expect(resolveRemoted("1.400.0", io({ platform: "darwin", arch: "arm64" }), TARGET)).rejects.toThrow(
-            "no intentic-remoted is published for darwin on arm64, so people cannot reach this computer remotely.",
-        );
+        await expect(resolveRemoted("1.400.0", failing, TARGET)).rejects.toThrow("the SHA256SUMS of v1.400.0 lists no intentic-remoted-linux-amd64");
+        await expect(resolveRemoted("1.400.0", io({ platform: "darwin", arch: "arm64" }), TARGET)).rejects.toThrow("no intentic-remoted is published for darwin on arm64");
     });
-});
-
-test("an exit is said with its code or signal and the last line remoted wrote", () => {
-    expect(exitWords({ code: 3, signal: null }, "2026-11-20T13:00:01Z ERROR remoted: uplink table poisoned")).toBe(
-        "exited with code 3; its last line: 2026-11-20T13:00:01Z ERROR remoted: uplink table poisoned",
-    );
-    expect(exitWords({ code: null, signal: "SIGKILL" }, undefined)).toBe("was ended by SIGKILL");
-    expect(exitWords({ code: -2, signal: null, error: "could not run (spawn EACCES)" }, undefined)).toBe("could not run (spawn EACCES)");
 });

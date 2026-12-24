@@ -71,31 +71,6 @@ it(`asks the sandbox again after a clean turn on a provider with an account mark
     expect(refreshAccounts).toHaveBeenCalledTimes(1);
 });
 
-describe(`an ACP agent that wants signing in`, () => {
-    // Its session is kept (the daemon no longer files a sign-in refusal as a lost session), so the one thing to say is
-    // where the sign-in is, and the session must survive for the next send to resume it.
-    it(`is the error line naming where to sign in, keeping the session`, () => {
-        const host = hostOf();
-        const kept: SessionRef = { id: `s1`, provider: `claude`, account: undefined, harness: `native` };
-        host.session.value = kept;
-        new TurnFailures(host).apply({ kind: `error`, message: `Authentication required.`, code: `acp-auth-required` });
-        expect(host.error.value).toBe(`Sign this agent in from its row under Connections (Sign in).`);
-        expect(host.session.value).toEqual(kept);
-    });
-});
-
-// The error line is this window's own words. No failure, whatever its code or none, puts what was said on it: a failure
-// is drawn once, by the coded row the daemon writes for it (failure-rows.ts), never a second time raw above the composer
-// (21e4260d93; Google's "Verify your account to continue." printed twice, 2026-10).
-it(`never puts a failure's own words on the error line, whatever its code`, () => {
-    for (const code of [...AgentErrorCodeSchema.options, undefined]) {
-        const host = hostOf(onClaude());
-        const failures = new TurnFailures(host);
-        failures.apply({ kind: `error`, message: `The provider's own words.`, code });
-        expect([code, host.error.value?.includes(`own words`) === true, failures.failedTurn]).toEqual([code, false, true]);
-    }
-});
-
 /* EVERY FAILURE TAKES THE COURSE THE CONTRACT'S TABLE GIVES ITS CODE (failure-codes.ts), the one the daemon's hold reads:
    five places used to classify the codes by hand. A refusal the board called "Held" (a tool list the runtime cannot keep,
    a full disk) marked the tab as crashed here, and a turn that hit its own ceiling (turn-cap, harness-incomplete) was
@@ -137,6 +112,8 @@ describe(`a failure, by its code's course`, () => {
         failures.apply({ kind: `error`, message: `The provider's own words.`, code });
         const left: Left = { crashed: failures.crashed.value, errorLine: host.error.value !== null };
         expect(left).toEqual(LEFT[failureCourseOf(code)](code));
+        // Drawn once, by the coded row the daemon writes for it, never a second time above the composer (2026-10).
+        expect(host.error.value ?? ``).not.toContain(`own words`);
         // Only a vanished session is dropped, so the next send starts fresh; every other failure keeps the one it ran in.
         expect([code, host.session.value]).toEqual([code, code === `session-not-found` ? undefined : kept]);
     });

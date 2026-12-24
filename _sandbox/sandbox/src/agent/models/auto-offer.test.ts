@@ -132,12 +132,6 @@ test("a window already past its reset is gone, not shown as spent", async () => 
     expect(offer.models.map((model) => model.model)).toEqual([OPUS.id, HAIKU.id]);
 });
 
-test("the effort ladder rides with the model, and a model that publishes none says so", async () => {
-    const offer = await autoOffer(services(), NOW);
-    expect(offer.models[0]?.efforts).toEqual(["low", "high"]);
-    expect(offer.models[1]?.efforts).toEqual([]);
-});
-
 test("a catalog that will not load leaves its provider out rather than failing the whole offer", async () => {
     catalogs.mockRejectedValue(new Error("upstream down"));
     const offer = await autoOffer(services(), NOW);

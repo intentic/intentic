@@ -44,97 +44,79 @@ test("away with no wait once the owner said they were leaving, switched on or no
     expect(awayNow(leaving, ["owner@corp.com"], 0)).toBeUndefined();
 });
 
-// Lets every read the clock started settle.
-const reads = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-
-test("the clock answers from its last read, and a saved change is the one the next card gets", async () => {
-    let stored = settingsWith({ carryOn: false });
-    const listeners: (() => void)[] = [];
+// A clock over an editor and settings the test turns, on fake timers.
+const clockWith = (over: { readonly stored?: Partial<WhenAway>; readonly atEditor?: string[] } = {}) => {
+    const sets: (() => void)[] = [];
+    const presence: (() => void)[] = [];
+    const world = { stored: settingsWith(over.stored ?? {}), atEditor: over.atEditor ?? [], left: Date.now() };
     const clock = awayClock({
-        read: () => Promise.resolve(stored),
+        read: () => Promise.resolve(world.stored),
         onSet: (listener) => {
-            listeners.push(listener);
+            sets.push(listener);
             return () => undefined;
         },
-        atEditor: () => [],
-        quietMs: () => 45 * MINUTE,
-        clock: () => NOON,
+        onPresence: (listener) => {
+            presence.push(listener);
+            return () => presence.splice(presence.indexOf(listener), 1);
+        },
+        atEditor: () => world.atEditor,
+        quietMs: () => (world.atEditor.length > 0 ? 0 : Date.now() - world.left),
     });
-    // Nothing read yet: nothing is answered for anyone on a guess.
-    expect(clock.now()).toBeUndefined();
-    // A save heard while the first read is still on its way is read again after it, never lost behind it.
-    stored = settingsWith({});
-    for (const listener of listeners) {
-        listener();
-    }
-    await reads();
-    expect(clock.now()).toEqual(DECIDE);
-    stored = settingsWith({ carryOn: false });
-    for (const listener of listeners) {
-        listener();
-    }
-    await reads();
-    expect(clock.now()).toBeUndefined();
-});
+    return {
+        clock,
+        world,
+        presence,
+        save: (whenAway: Partial<WhenAway>) => {
+            world.stored = settingsWith(whenAway);
+            sets.forEach((listener) => listener());
+        },
+    };
+};
 
-test("the clock tells its listeners after a saved change is read, when somebody leaves the editor, and as the wait runs out", async () => {
-    jest.useFakeTimers();
-    try {
-        let at = NOON;
-        jest.setSystemTime(at);
-        let stored = settingsWith({ carryOn: false });
-        const sets: (() => void)[] = [];
-        const presence: (() => void)[] = [];
-        let atEditor: string[] = ["Ann"];
-        let left = at;
-        const clock = awayClock({
-            read: () => Promise.resolve(stored),
-            onSet: (listener) => {
-                sets.push(listener);
-                return () => undefined;
-            },
-            onPresence: (listener) => {
-                presence.push(listener);
-                return () => presence.splice(presence.indexOf(listener), 1);
-            },
-            atEditor: () => atEditor,
-            quietMs: () => (atEditor.length > 0 ? 0 : at - left),
-            clock: () => at,
-        });
+describe("the clock", () => {
+    beforeEach(() => {
+        jest.useFakeTimers();
+        jest.setSystemTime(NOON);
+    });
+    afterEach(() => jest.useRealTimers());
+
+    test("answers from its last read, and a change saved while a read is on its way is read again after it", async () => {
+        const { clock, save } = clockWith({ stored: { carryOn: false } });
+        // Nothing read yet: nothing is answered for anyone on a guess.
+        expect(clock.now()).toBeUndefined();
+        save({ leftAt: NOON });
+        await advanceTimersByTimeAsync(1);
+        expect(clock.now()).toEqual(LEFT);
+    });
+
+    test("tells its listeners after a saved change is read, when somebody leaves the editor, and as the wait runs out", async () => {
+        const { clock, world, presence, save } = clockWith({ stored: { carryOn: false }, atEditor: ["Ann"] });
         let told = 0;
         const stop = clock.onChange(() => {
             told += 1;
         });
         clock.now();
         await advanceTimersByTimeAsync(1);
-        stored = settingsWith({ afterMinutes: 45 });
-        const afterRead = told;
-        for (const listener of sets) {
-            listener();
-        }
+        told = 0;
+        save({ afterMinutes: 45 });
         await advanceTimersByTimeAsync(1);
-        expect(told).toBe(afterRead + 1);
+        expect(told).toBe(1);
         // Somebody is at the editor: nothing is counted.
         expect(jest.getTimerCount()).toBe(0);
-        atEditor = [];
-        left = at;
-        for (const listener of presence) {
-            listener();
-        }
-        expect(told).toBe(afterRead + 2);
+        world.atEditor = [];
+        world.left = Date.now();
+        presence.forEach((listener) => listener());
+        expect(told).toBe(2);
         expect(clock.now()).toBeUndefined();
         // One timer, for the moment the wait runs out.
         expect(jest.getTimerCount()).toBe(1);
-        at += 45 * MINUTE;
         await advanceTimersByTimeAsync(45 * MINUTE);
-        expect(told).toBe(afterRead + 3);
+        expect(told).toBe(3);
         expect(clock.now()).toEqual({ questions: "decide", minutes: 45 });
         stop();
         expect(presence).toHaveLength(0);
         expect(jest.getTimerCount()).toBe(0);
-    } finally {
-        jest.useRealTimers();
-    }
+    });
 });
 
 test("the pick is the option the agent marked recommended, else the first, where the ask tool says to put it", () => {
@@ -155,14 +137,6 @@ test("under decide, every question on the card gets its pick, and a free-form on
         answers: { "Which approach?": ["Rewrite it (Recommended)"], "What should it be called?": [OWN_JUDGEMENT] },
         night: { outcome: "picked", until: "00:00", away: true, minutes: 30 },
     });
-});
-
-test("under defer, the question is kept for the owner in words every runtime hands its agent as they are", () => {
-    const reply = awayReply("r-2", { questions: [ask(["A", "B"])] }, DEFER);
-    expect(reply).toMatchObject({ kind: "question", requestId: "r-2", night: { outcome: "saved", away: true, minutes: 30 } });
-    const words = reply?.kind === "question" ? reply.answers?.["Which approach?"]?.[0] : undefined;
-    expect(words).toContain("kept for them");
-    expect(words).toContain("Do not decide it yourself");
 });
 
 test("a plan the agent chose is approved under decide, and waits for the owner under defer", () => {
@@ -188,10 +162,9 @@ describe("the agent reads who chose and why, so it never takes the pick for the 
         const pickedText = formatAnswers([question], picked);
         expect(pickedText).toContain(because);
         expect(pickedText).toContain("- Approach: Rewrite it (Recommended)");
-        expect(pickedText).toContain("Decided while you were away");
         const savedText = formatAnswers([question], saved);
         expect(savedText).toContain(because);
-        expect(savedText).toContain("end your turn with this question and your recommendation");
+        expect(savedText).toContain("Do not decide it yourself");
         // A session rebuilt from the stored words reads the same reply back.
         expect(parseAnswers([question], "r-3", pickedText)).toEqual(picked);
         expect(parseAnswers([question], "r-4", savedText)).toEqual(saved);

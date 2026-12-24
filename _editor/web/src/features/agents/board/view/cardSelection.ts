@@ -30,23 +30,26 @@ import { here, page } from "../../../../lib/routes/links";
 // and otherwise goes into its chat for real (enterAgent): it never does nothing.
 
 // The keys that turn a click on a card into a pane gesture.
-export type PaneKeys = Pick<MouseEvent, `shiftKey` | `altKey` | `ctrlKey` | `metaKey`>;
+type PaneKeys = Pick<MouseEvent, `shiftKey` | `altKey` | `ctrlKey` | `metaKey`>;
 
 // The chat rail's gestures (ChatTabList.onRowClick): Shift a range, Alt a column beside (only ever adding), Ctrl/Cmd a
 // column toggled among several; Alt rather than bare Ctrl, which is macOS's secondary click on a card that also drags.
-export const paneAsk = (keys: PaneKeys, shown: boolean, several: boolean): `range` | `beside` | `unpane` | undefined => {
+const paneAsk = (keys: PaneKeys, shown: boolean, several: boolean): `range` | `beside` | `unpane` | undefined => {
     const intent = clickIntent(keys);
     if (intent === `range`) {
         return `range`;
     }
-    if (intent === `toggle` && !keys.altKey && shown && several) {
-        return `unpane`;
+    if (keys.altKey) {
+        return `beside`;
     }
-    return intent === `toggle` || keys.altKey ? `beside` : undefined;
+    if (intent !== `toggle`) {
+        return undefined;
+    }
+    return shown && several ? `unpane` : `beside`;
 };
 
 // The cards a Shift+click range covers in the order they are drawn (rangeSelect), matched by id.
-export const paneRange = (order: readonly FleetAgent[], anchor: string | undefined, agent: FleetAgent): FleetAgent[] => {
+const paneRange = (order: readonly FleetAgent[], anchor: string | undefined, agent: FleetAgent): FleetAgent[] => {
     const ids = rangeSelect(
         order.map((card) => card.id),
         anchor,

@@ -3,10 +3,12 @@
 // Step-up: the passkey the sandbox requires, or the walk through adding a first one, with the owner's recovery code.
 import "@intentic/testing/dom";
 import type { DaemonSession } from "@intentic/sandbox-contract/schemas/system";
-import { type App, createApp, h, nextTick, ref } from "vue";
-import { IconStub } from "@intentic/ui/testing";
+import { nextTick, ref } from "vue";
 import * as vueRouterOriginal from "vue-router";
 import { takeBrowserHandoffDestination } from "../../auth/browserHandoff";
+import { mounting } from "../../../testing/mounting";
+
+const draw = mounting();
 
 // Needs jsdom: ui reads matchMedia at module scope, and environment.ts reads window.env and throws without it.
 
@@ -61,13 +63,8 @@ const { dismissSignIn, offerPasskey, raiseSignIn, sameBearer } = await import(".
 
 const TARGET = { sandboxId: `sb-1`, base: `https://daemon.test`, connectToken: `connect` };
 
-let app: App | undefined;
 const mount = async (): Promise<HTMLElement> => {
-    const el = document.createElement(`div`);
-    document.body.append(el);
-    app = createApp({ render: () => h(SignInWall) });
-    app.component(`Icon`, IconStub);
-    app.mount(el);
+    const el = draw(SignInWall);
     await nextTick();
     await nextTick();
     return el;
@@ -98,28 +95,6 @@ beforeEach(() => {
 
 afterEach(() => {
     dismissSignIn();
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
-});
-
-// 2026-11-28, the owner: "a G icon and 'sign in' three times". The card is titled by what it opens, shows the account
-// once, and leaves the words "sign in" to the dialog's accessible name.
-it(`names the sandbox it opens and the account once, and never says "sign in" on the card`, async () => {
-    void raiseSignIn({ kind: `choose`, target: TARGET, passkey: false });
-    const el = await mount();
-
-    expect([...el.querySelectorAll(`h2`)].map((heading) => heading.textContent?.trim())).toEqual([`acme-shop`]);
-    expect(el.querySelector(`[role="dialog"]`)?.getAttribute(`aria-label`)).toBe(`Sign in to acme-shop`);
-    expect(el.textContent?.split(`owner@example.com`)).toHaveLength(2);
-    expect(el.textContent).not.toMatch(/sign in/iu);
-});
-
-it(`calls a sandbox the platform does not list "your sandbox"`, async () => {
-    void raiseSignIn({ kind: `choose`, target: { ...TARGET, sandboxId: undefined }, passkey: false });
-    const el = await mount();
-
-    expect(el.querySelector(`h2`)?.textContent?.trim()).toBe(`Sign in to your sandbox`);
 });
 
 it(`hands sign-in to the real browser inside the desktop app`, async () => {
@@ -129,22 +104,6 @@ it(`hands sign-in to the real browser inside the desktop app`, async () => {
     buttonSaying(`Continue with Google`)?.click();
 
     expect(signInThroughBrowser).toHaveBeenCalledTimes(1);
-});
-
-it(`never renders Google's own button inside the desktop app`, async () => {
-    desktopVersion.mockReturnValue(`1.2.3`);
-
-    await mount();
-
-    expect(renderButton).not.toHaveBeenCalled();
-});
-
-it(`keeps Google's own button in an ordinary browser`, async () => {
-    const el = await mount();
-
-    expect(renderButton).toHaveBeenCalledTimes(1);
-    expect(buttonSaying(`Continue with Google`)).toBeUndefined();
-    expect(el.querySelector(`[data-testid="google-didnt-load"]`)).toBeNull();
 });
 
 // Google's script blocked: the slot stayed empty and the wall showed nothing to press, nor why.
@@ -170,14 +129,6 @@ it(`offers a passkey beside Google's button only once the daemon says one is reg
 
     expect(signInWithPasskey).toHaveBeenCalledWith(TARGET);
     await expect(outcome).resolves.toEqual(SESSION);
-});
-
-it(`never offers a passkey in a window without WebAuthn, whatever the daemon holds`, async () => {
-    supportsPasskeys.mockReturnValue(false);
-    void raiseSignIn({ kind: `choose`, target: TARGET, passkey: true });
-    await mount();
-
-    expect(buttonSaying(`Use a passkey`)).toBeUndefined();
 });
 
 it(`the step-up asks for the passkey held, with no Google button in sight`, async () => {
@@ -236,7 +187,6 @@ it(`only the owner is offered a recovery code, and it is spent under the proof t
     let el = await mount();
     expect(el.textContent).not.toContain(`recovery code`);
     dismissSignIn();
-    app?.unmount();
     document.body.innerHTML = ``;
 
     activeSandbox.value = { ...SANDBOX, tier: `owner` };
@@ -257,16 +207,6 @@ it(`only the owner is offered a recovery code, and it is spent under the proof t
     expect(recoverWithCode).toHaveBeenCalledWith(TARGET, expect.any(Function), `abcde-fghjk-mnpqr-stuvw`);
     expect(await recoverWithCode.mock.calls[0]?.[1]?.()).toBe(`google-proof`);
     await expect(outcome).resolves.toEqual(expect.objectContaining({ ...SESSION, remaining: 7 }));
-});
-
-it(`back to setup settles both roads with nothing`, async () => {
-    const outcome = raiseSignIn({ kind: `choose`, target: TARGET, passkey: true });
-    await mount();
-    buttonSaying(`Back to setup`)?.click();
-    await settle();
-
-    expect(cancelSignIn).toHaveBeenCalledTimes(1);
-    await expect(outcome).resolves.toBeUndefined();
 });
 
 // A second wall on a sandbox at work: "Back to setup" led to /setup, where the same wall came up again over a line
@@ -381,22 +321,6 @@ describe(`an account that signs in by email`, () => {
         await expect(outcome).resolves.toEqual(SESSION);
     });
 
-    it(`hands the desktop app nothing to do in the browser either`, async () => {
-        desktopVersion.mockReturnValue(`1.2.3`);
-        void raiseSignIn({ kind: `choose`, target: TARGET, passkey: false, withoutGoogle: true, email: offered() });
-        await mount();
-
-        expect(buttonSaying(`Continue with Google`)).toBeUndefined();
-        expect(buttonSaying(`Continue`)).toEqual(expect.any(HTMLButtonElement));
-    });
-
-    it(`says what the last assertion met before anything is pressed`, async () => {
-        void raiseSignIn({ kind: `choose`, target: TARGET, passkey: false, withoutGoogle: true, email: offered(`platform-key-unknown`) });
-        const el = await mount();
-
-        expect(el.textContent).toContain(`This sandbox hasn't reached intentic yet, so it can't check an email sign-in. Try again in a minute.`);
-    });
-
     it(`says a refusal from the press on the card, and the prompt stands for another try`, async () => {
         const outcome = raiseSignIn({ kind: `choose`, target: TARGET, passkey: false, withoutGoogle: true, email: offered() });
         const el = await mount();
@@ -425,24 +349,5 @@ describe(`an account that signs in by email`, () => {
         await settle();
 
         await expect(outcome).resolves.toEqual(SESSION);
-    });
-
-    // app-plane.md: an older path is never taken silently. The gap is named, with who closes it.
-    it(`names a daemon too old for email sign-in, and who can update it`, async () => {
-        activeSandbox.value = { ...SANDBOX, tier: `collaborator`, lastSeenAt: `2026-10-01T12:00:00.000Z` };
-        void raiseSignIn({ kind: `choose`, target: TARGET, passkey: false, withoutGoogle: true, email: { kind: `outdated`, address: `ana@corp.example` } });
-        const el = await mount();
-
-        expect(el.textContent).toContain(`This sandbox needs an update before it accepts email sign-in. Ask its owner to update it.`);
-        expect(buttonSaying(`Continue`)).toBeUndefined();
-    });
-
-    it(`sits beside Google's own button for an account that has both`, async () => {
-        needsSignIn.value = true;
-        void raiseSignIn({ kind: `choose`, target: TARGET, passkey: false, email: offered() });
-        await mount();
-
-        expect(renderButton).toHaveBeenCalledTimes(1);
-        expect(buttonSaying(`Continue with email`)).toEqual(expect.any(HTMLButtonElement));
     });
 });

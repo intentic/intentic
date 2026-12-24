@@ -15,7 +15,7 @@ const PUBLIC_MAILBOXES = new Set([`gmail.com`, `googlemail.com`]);
 // How far back the counts look.
 const WINDOW_MS = DAY_MS;
 
-export const emailDomain = (email: string): string => email.toLowerCase().slice(email.lastIndexOf(`@`) + 1);
+const emailDomain = (email: string): string => email.toLowerCase().slice(email.lastIndexOf(`@`) + 1);
 
 // Thrown where a machine would have been built; the route answers TOO_MANY_REQUESTS in these words.
 export class HostedSourceCapped extends Error {}

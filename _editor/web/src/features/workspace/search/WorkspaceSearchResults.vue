@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { WorkspaceSearchGroup, WorkspaceSearchHit } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { formatCount, iconForEntry, Notice } from "@intentic/ui";
+import { computed, ref, watch } from "vue";
+import { formatCount, iconForEntry, Notice, uniformRows, useRowWindow } from "@intentic/ui";
 import { codeLangForPath } from "@intentic/code-read";
 import { type SnippetPiece, snippetPieces, snippetTokens, snippetWindow } from "./searchSnippet";
 import type { OpenMode } from "../../../models/workspace/tabs/workspaceTabs";
@@ -34,9 +34,7 @@ const { groups, total, files, partial, truncated, searching, pending, loadingMor
 // Mode follows the gesture: click previews, double-click keeps the tab.
 const emit = defineEmits<{ openMatch: [path: string, line: number, mode: OpenMode]; loadMore: [] }>();
 
-// Uniform row height enables index arithmetic; overscan covers rows revealed before the next paint.
 const ROW_H = 22;
-const OVERSCAN = 8;
 // How far the Load-more control extends the scroll surface past the last row.
 const FOOTER_H = 32;
 
@@ -67,10 +65,7 @@ const tabbableKey = computed<string | null>(() => (leadIndex.value !== -1 ? lead
 
 // ---- the window ----
 const scroller = ref<HTMLElement>();
-const scrollTop = ref(0);
-const viewport = ref(0);
-const firstIndex = computed(() => Math.max(0, Math.floor(scrollTop.value / ROW_H) - OVERSCAN));
-const lastIndex = computed(() => Math.min(rows.value.length, Math.ceil((scrollTop.value + viewport.value) / ROW_H) + OVERSCAN));
+const { first, last, total: rowsHeight, onScroll, show, toTop } = useRowWindow(scroller, () => uniformRows(rows.value.length, ROW_H));
 
 interface PaintedRow {
     readonly row: ResultRow;
@@ -88,39 +83,16 @@ const paint = (row: ResultRow): PaintedRow => {
 
 // Rows actually rendered, and the only ones ever coloured; the focused row stays in even when off-screen.
 const visible = computed<PaintedRow[]>(() => {
-    const painted = rows.value.slice(firstIndex.value, lastIndex.value).map(paint);
+    const painted = rows.value.slice(first.value, last.value).map(paint);
     const focused = leadIndex.value;
-    if (focused !== -1 && (focused < firstIndex.value || focused >= lastIndex.value)) {
+    if (focused !== -1 && (focused < first.value || focused >= last.value)) {
         painted.push(paint(rows.value[focused]!));
     }
     return painted;
 });
 
-const onScroll = (): void => {
-    scrollTop.value = scroller.value?.scrollTop ?? 0;
-};
-let observer: ResizeObserver | undefined;
-onMounted(() => {
-    observer = new ResizeObserver(() => {
-        viewport.value = scroller.value?.clientHeight ?? 0;
-    });
-    if (scroller.value !== undefined) {
-        observer.observe(scroller.value);
-        viewport.value = scroller.value.clientHeight;
-    }
-});
-onBeforeUnmount(() => observer?.disconnect());
-
 // A new query is a new list: keep the scroll position for an appended page, drop it for a different search.
-watch(
-    () => query,
-    () => {
-        if (scroller.value !== undefined) {
-            scroller.value.scrollTop = 0;
-        }
-        scrollTop.value = 0;
-    },
-);
+watch(() => query, toTop);
 
 // `total` and `files` count matching lines, not occurrences, the engine's own unit; the trailing `+` flags a floor,
 // either the per-file cap or the scan's row ceiling on broad queries.
@@ -136,9 +108,9 @@ const summary = computed(() => {
 
 const activate = (row: ResultRow, mode: OpenMode): void => {
     if (row.kind === `file`) {
-        const first = row.group.hits[0];
-        if (first !== undefined) {
-            emit(`openMatch`, row.group.path, first.line, mode);
+        const [hit] = row.group.hits;
+        if (hit !== undefined) {
+            emit(`openMatch`, row.group.path, hit.line, mode);
         }
         return;
     }
@@ -160,14 +132,7 @@ const focusIndex = async (index: number): Promise<void> => {
         return;
     }
     lead.value = row.key;
-    const top = index * ROW_H;
-    const el = scroller.value;
-    if (el !== undefined) {
-        const next = Math.min(top, Math.max(el.scrollTop, top - el.clientHeight + ROW_H));
-        el.scrollTop = next;
-        scrollTop.value = next;
-    }
-    await nextTick();
+    await show(index);
     rowEls.get(row.key)?.focus();
 };
 const onKeydown = (event: KeyboardEvent): void => {
@@ -200,7 +165,7 @@ const onKeydown = (event: KeyboardEvent): void => {
             @keydown="onKeydown"
         >
             <!-- Full-list height keeps the scrollbar honest; only on-screen rows render, each at its own index. -->
-            <div class="relative" :style="{ height: `${rows.length * ROW_H + (truncated ? FOOTER_H : 0)}px` }">
+            <div class="relative" :style="{ height: `${rowsHeight + (truncated ? FOOTER_H : 0)}px` }">
                 <template v-for="painted in visible" :key="painted.row.key">
                     <button
                         v-if="painted.row.kind === 'file'"
@@ -251,7 +216,7 @@ const onKeydown = (event: KeyboardEvent): void => {
                     v-if="truncated"
                     type="button"
                     class="ui-row-select absolute inset-x-0 flex items-center justify-center gap-1.5 text-2xs text-link"
-                    :style="{ top: `${rows.length * ROW_H}px`, height: `${FOOTER_H}px` }"
+                    :style="{ top: `${rowsHeight}px`, height: `${FOOTER_H}px` }"
                     :disabled="loadingMore"
                     @click="emit('loadMore')"
                 >

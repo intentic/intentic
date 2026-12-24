@@ -186,7 +186,8 @@ describe("a page's video and audio", () => {
             // Copied whole into another page of the same conversation: signed, but for the page it came from.
             const other = await stored("conv-1", [await infoOf(join(root, "shots", "take2.mp4"))]);
             const file = join(root, other.path);
-            writeFileSync(file, readFileSync(file, "utf8").replace(/<script type="application\/json" id="intentic-page-media">[\s\S]*?<\/script>/, readFileSync(join(root, page.path), "utf8").match(/<script type="application\/json" id="intentic-page-media">[\s\S]*?<\/script>/)?.[0] ?? ""));
+            const MANIFEST = /<script type="application\/json" id="intentic-page-media">[\s\S]*?<\/script>/;
+            writeFileSync(file, readFileSync(file, "utf8").replace(MANIFEST, MANIFEST.exec(readFileSync(join(root, page.path), "utf8"))?.[0] ?? ""));
             expect((await get(app, `/pages/media/${other.ticket}/0`, "bytes=0-9")).status).toBe(404);
             // Edited in place: the shown page's manifest pointed at another file.
             const shownFile = join(root, page.path);
@@ -217,20 +218,17 @@ describe("a page's video and audio", () => {
             expect(answers[0]?.status).toBe(404);
         });
 
-        it("refuses a non-media file a signed manifest names under a media name, and a link that leads elsewhere", async () => {
+        it("serves a file only as the media its own bytes are, whatever a signed manifest says of it, and never through a link", async () => {
             const { app, stored } = await shown();
-            const notes = await stored("conv-1", [await infoOf(join(root, "shots", "notes.mp4"))]);
-            expect((await get(app, `/pages/media/${notes.ticket}/0`)).status).toBe(415);
-            const linked = await stored("conv-1", [await infoOf(join(root, "shots", "linked.mp4"))]);
-            expect((await get(app, `/pages/media/${linked.ticket}/0`)).status).toBe(404);
-        });
-
-        it("serves a file as the type its name says, whatever type a signed manifest gives it", async () => {
-            const { app, stored } = await shown();
-            const take = await stored("conv-1", [{ ...(await infoOf(join(root, "shots", "take2.mp4"))), type: "text/html" }]);
-            const response = await get(app, `/pages/media/${take.ticket}/0`, "bytes=0-9");
-            expect(response.status).toBe(206);
-            expect(response.headers.get("content-type")).toBe("video/mp4");
+            const asked = async (name: string, type = "video/mp4") => {
+                const { ticket } = await stored("conv-1", [{ ...(await infoOf(join(root, "shots", name))), type }]);
+                return get(app, `/pages/media/${ticket}/0`, "bytes=0-9");
+            };
+            expect((await asked("notes.mp4")).status).toBe(415);
+            expect((await asked("linked.mp4")).status).toBe(404);
+            const take = await asked("take2.mp4", "text/html");
+            expect(take.status).toBe(206);
+            expect(take.headers.get("content-type")).toBe("video/mp4");
         });
     });
 });

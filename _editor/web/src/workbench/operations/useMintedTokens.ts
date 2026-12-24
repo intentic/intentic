@@ -35,21 +35,38 @@ export function useMintedTokens<Token, Request, Minted>(source: TokenSource<Toke
     const notice = computed(() => listNotice.value ?? minting.failure.value);
 
     // A list that didn't load is said, not shown as "no tokens": a live token nobody can see is one nobody revokes.
+    // Only the newest answer counts: a slow list for the owner before must not stand as this one's, nor one read before a
+    // revoke bring the revoked token back.
+    let round = 0;
     const refresh = async (): Promise<void> => {
+        round += 1;
+        const mine = round;
         reading.value = true;
         try {
-            listed.value = await source.list();
+            const tokens = await source.list();
+            if (mine !== round) {
+                return;
+            }
+            listed.value = tokens;
             readFailure.value = undefined;
         } catch (caught) {
+            if (mine !== round) {
+                return;
+            }
             listed.value = undefined;
             readFailure.value = messageOr(caught, t(`common.useMintedTokens.couldntLoad`));
             listNotice.value ??= noticeFrom(caught, t(`common.useMintedTokens.couldntLoad`));
-        } finally {
-            reading.value = false;
         }
+        reading.value = false;
     };
     // What a view draws the list from (<Await :of>): waiting until this owner's list is read, never another's.
-    const loaded = useLoaded(() => ({ data: listed.value, error: readFailure.value, fetching: reading.value, wanted: true, retry: () => void refresh() }));
+    const loaded = useLoaded(() => ({
+        data: listed.value,
+        error: readFailure.value,
+        fetching: reading.value,
+        wanted: true,
+        retry: () => void refresh(),
+    }));
 
     watch(
         source.owner ?? (() => undefined),
@@ -83,16 +100,22 @@ export function useMintedTokens<Token, Request, Minted>(source: TokenSource<Toke
 
     // Not a ledger run: revoking must not flash the mint button's busy state, and the list read after it is its answer.
     const revoke = async (id: string): Promise<void> => {
+        const owner = source.owner?.();
         let live: readonly Token[] | undefined;
         try {
             live = await source.revoke(id);
         } catch (caught) {
-            listNotice.value = noticeFrom(caught, t(`common.useMintedTokens.couldntRevoke`));
+            if (owner === source.owner?.()) {
+                listNotice.value = noticeFrom(caught, t(`common.useMintedTokens.couldntRevoke`));
+            }
         }
-        if (live === undefined) {
+        if (live === undefined || owner !== source.owner?.()) {
             await refresh();
             return;
         }
+        round += 1;
+        reading.value = false;
+        readFailure.value = undefined;
         listed.value = live;
     };
 

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { openDesktopLink } from "../../app/environments/desktop";
 import type { NotificationInput } from "../../workbench/notifications/notifications";
 import type { DockPlace, OsDock } from "./osDock";
-import { openThisComputerSpace, osShell } from "./osShell";
+import { detailOf, openThisComputerSpace, osShell } from "./osShell";
 
 /* A WEB LINK OPENED ANYWHERE ON INTENTIC OS (2026-12-08): a new tab in the docked sandbox's own browser, so the screen needs
    no browser app of its own. The app hands every web link out of it to this page (its shell/docked_browser.rs, the
@@ -32,16 +32,10 @@ export type OpenUrlAsked = z.infer<typeof OpenUrlAskedSchema>;
 
 /** A web page an `intentic-os-open-url` event asks for; nothing for any other event, or an address that is not a web
  *  page's. Pure. */
-export const openUrlOf = (event: Event): OpenUrlAsked | undefined => {
-    if (!(event instanceof CustomEvent)) {
-        return undefined;
-    }
-    const read = OpenUrlAskedSchema.safeParse(event.detail);
-    return read.success ? read.data : undefined;
-};
+export const openUrlOf = (event: Event): OpenUrlAsked | undefined => detailOf(OpenUrlAskedSchema, event);
 
 /** The link that has the app open `url` on its link card (its setup_link.rs `peek_of`): the address as one value. Pure. */
-export const peekLink = (url: string): string => `intentic://shell?${new URLSearchParams({ peek: url }).toString()}`;
+const peekLink = (url: string): string => `intentic://shell?${new URLSearchParams({ peek: url }).toString()}`;
 
 /** Why a link opened on the card rather than in the docked sandbox's browser. */
 export type PeekWhy =
@@ -126,7 +120,7 @@ export async function openInDockedBrowser(url: string, seams: LinkSeams): Promis
 /** Whether the reader hears why a link opened on the card: always for a failure; for a sandbox not let open windows here
  *  once per sandbox (`said`, which this adds to), since the card works and the setup is a press away; for the rest only
  *  when they pressed Open in browser on the card. */
-export const tellsWhy = (outcome: LinkOutcome, sandbox: string, fromCard: boolean, said: Set<string>): boolean => {
+const tellsWhy = (outcome: LinkOutcome, sandbox: string, fromCard: boolean, said: Set<string>): boolean => {
     if (outcome.to !== `card`) {
         return false;
     }
@@ -150,11 +144,7 @@ export const tellsWhy = (outcome: LinkOutcome, sandbox: string, fromCard: boolea
 
 /** The notice for a link that opened on the card, in the reader's words; with no browser, its press to add one
  *  (`addBrowser`, osDock.ts) where given. Pure but for the words. */
-export const linkNotice = (
-    outcome: LinkOutcome & { readonly to: `card` },
-    name: string,
-    addBrowser?: () => void,
-): Omit<NotificationInput, `kind`> => {
+const linkNotice = (outcome: LinkOutcome & { readonly to: `card` }, name: string, addBrowser?: () => void): Omit<NotificationInput, `kind`> => {
     switch (outcome.why) {
         case `cannotDraw`:
             return {

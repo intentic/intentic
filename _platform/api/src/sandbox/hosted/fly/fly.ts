@@ -126,10 +126,10 @@ export const flyTokenRejected = (status: number): FlyError | undefined =>
         ? new FlyError(`Fly rejected the platform's API token (HTTP ${status}): check HOSTED_FLY_API_TOKEN / HOSTED_FLY_ORG.`, status)
         : undefined;
 
-// A Machines API refusal: the token's fault on 401/403, else Fly's own `{ error }` sentence, else the bare status.
 // What Response.ok says, for an answer the shared transport already read.
 export const isFlyOk = (response: JsonResponse): boolean => response.status >= 200 && response.status < 300;
 
+// A Machines API refusal: the token's fault on 401/403, else Fly's own `{ error }` sentence, else the bare status.
 const machinesRefusal = (response: JsonResponse, refused: string, failed: string = refused): FlyError => {
     const rejected = flyTokenRejected(response.status);
     if (rejected !== undefined) {
@@ -204,14 +204,12 @@ export const listAppNames = async (token: string, org: string): Promise<string[]
 
 /* HOW A NEW VOLUME IS FILLED, and where its machine will have to fit.
  *
- * `sourceVolumeId` forks an existing volume block for block (same app, any region); `snapshotId` restores one from a
- * snapshot. Neither may be smaller than what it came from: Fly volumes grow and never shrink.
+ * `snapshotId` restores one from a snapshot, never into a smaller one: Fly volumes grow and never shrink.
  *
  * `compute` is a placement hint, and leaving it off is how a migration discovers too late that the host holding the
  * volume has no room for the guest that is supposed to mount it. Ask for the shape up front and Fly picks a host that
  * can take it. */
 export interface FlyVolumeOptions {
-    readonly sourceVolumeId?: string;
     readonly snapshotId?: string;
     readonly compute?: { readonly cpuKind: "shared" | "performance"; readonly cpus: number; readonly memoryMb: number };
     // Days Fly keeps this volume's daily snapshots, 1 to 60. Left off, Fly's own default (5) applies unstated.
@@ -230,7 +228,6 @@ export const createVolume = async (
             name: `data`,
             region,
             size_gb: sizeGb,
-            ...(options.sourceVolumeId === undefined ? {} : { source_volume_id: options.sourceVolumeId }),
             ...(options.snapshotId === undefined ? {} : { snapshot_id: options.snapshotId }),
             ...(options.snapshotRetention === undefined ? {} : { snapshot_retention: options.snapshotRetention }),
             ...(options.compute === undefined
@@ -280,17 +277,6 @@ export const extendVolume = async (token: string, app: string, volumeId: string,
         await call(token, `PUT`, `/apps/${encodeURIComponent(app)}/volumes/${encodeURIComponent(volumeId)}/extend`, { size_gb: sizeGb }),
     );
     return { needsRestart: parsed.needs_restart === true };
-};
-
-// Destroys one volume. Already-gone (404) counts as success, like every other delete here.
-export const destroyVolume = async (token: string, app: string, volumeId: string): Promise<void> => {
-    try {
-        await call(token, `DELETE`, `/apps/${encodeURIComponent(app)}/volumes/${encodeURIComponent(volumeId)}`);
-    } catch (error) {
-        if (!isFlyGone(error)) {
-            throw error;
-        }
-    }
 };
 
 // A snapshot as Fly reports it. `status` walks waiting → running → created; only `created` can be restored from.
@@ -419,9 +405,7 @@ export const getMachine = async (token: string, app: string, machineId: string, 
     const parsed = machineSchema.parse(
         await call(token, `GET`, `/apps/${encodeURIComponent(app)}/machines/${encodeURIComponent(machineId)}`, undefined, deadlineMs),
     );
-    const updatedAt = parsed.updated_at === undefined ? undefined : new Date(parsed.updated_at);
-    // An unparseable stamp drops rather than an Invalid Date; a NaN would silently poison every sum it reaches.
-    return { state: parsed.state, updatedAt: updatedAt !== undefined && !Number.isNaN(updatedAt.getTime()) ? updatedAt : undefined };
+    return { state: parsed.state, updatedAt: parsedDate(parsed.updated_at) };
 };
 
 // What a machine launches with: the image its config names and its environment, both absent when the answer carries no
@@ -507,6 +491,7 @@ export interface FlyMachineSummary {
     readonly metadata: Record<string, string>;
 }
 
+// An unparseable stamp drops rather than an Invalid Date; a NaN would silently poison every sum it reaches.
 const parsedDate = (value: string | undefined): Date | undefined => {
     if (value === undefined) {
         return undefined;

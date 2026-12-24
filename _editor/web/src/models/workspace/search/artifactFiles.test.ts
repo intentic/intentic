@@ -3,9 +3,15 @@ import type { WorkspaceSearchResult } from "@intentic/sandbox-contract/schemas/w
 import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { waitFor } from "@intentic/testing/bun";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
-import { ref } from "vue";
-import { inSetup, provided } from "../../../testing/inSetup";
-import { FILE_SEARCH_SOURCE, type FileSearchSource, openScore, useArtifactFiles, withArtifacts } from "./artifactFiles";
+import { nextTick, ref } from "vue";
+import { inSetup } from "../../../testing/inSetup";
+import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
+
+const search = jest.fn<(input: { query: string }) => Promise<WorkspaceSearchResult>>();
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ workspace: { search: (input) => search(input) } }) }));
+jest.doMock("../../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ reachable: ref(true) }) }));
+
+const { openScore, useArtifactFiles, withArtifacts } = await import("./artifactFiles");
 
 // Where the files agents left in the artifacts folder stand among the files of the code for one quick-open query, and
 // what the daemon is asked for them.
@@ -36,44 +42,40 @@ it(`a file both the tree's search and the artifacts' answered with is listed onc
     expect(withArtifacts(`report`, [left(`audit/report.md`), `src/reports.ts`], [left(`audit/report.md`)])).toEqual([`src/reports.ts`, left(`audit/report.md`)]);
 });
 
-describe(`asking the daemon`, () => {
-    const answerOf = (...paths: string[]): WorkspaceSearchResult => ({
+it(`asks the daemon for names in that folder alone, never for a single letter nor while the palette is shut`, async () => {
+    const answer: WorkspaceSearchResult = {
         mode: `files`,
-        total: paths.length,
-        files: paths.length,
-        shown: paths.length,
-        groups: paths.map((path) => ({ path, score: 1, hits: [] })),
+        total: 1,
+        files: 1,
+        shown: 1,
+        groups: [{ path: left(`audit/report.md`), score: 1, hits: [] }],
         freshness: { state: `fresh` },
         truncated: false,
-    });
-
-    const asking = (typed: string) => {
-        const query = ref(typed);
-        const active = ref(true);
-        const search = jest.fn<FileSearchSource["search"]>(async () => answerOf(left(`audit/report.md`)));
-        const { result, stop } = inSetup(() => useArtifactFiles(query, active), {
-            provides: [provided(FILE_SEARCH_SOURCE, { reachable: ref(true), search })],
-            plugins: [(app) => app.use(VueQueryPlugin, { queryClient: new QueryClient() })],
-        });
-        return { query, active, search, result, stop };
     };
-
-    it(`for names in that folder alone, by the path from it, saying so until the answer is here`, async () => {
-        const { result, search, stop } = asking(`/work/${left(`audit/rep`)}`);
-        expect([result.waiting.value, result.paths.value]).toEqual([true, []]);
-        await waitFor(() => expect(result.paths.value).toEqual([left(`audit/report.md`)]));
-        expect(search.mock.calls.map(([input]) => input)).toEqual([{ query: `audit/rep`, mode: `files`, dir: ARTIFACTS_DIR.slice(0, -1), limit: 100 }]);
-        expect(result.waiting.value).toBe(false);
-        stop();
+    search.mockResolvedValue(answer);
+    const query = ref(`/work/${left(`audit/rep`)}`);
+    const active = ref(true);
+    const { result, stop } = inSetup(() => useArtifactFiles(query, active), {
+        plugins: [(app) => app.use(VueQueryPlugin, { queryClient: new QueryClient() })],
     });
+    expect([result.waiting.value, result.paths.value]).toEqual([true, []]);
+    await waitFor(() => expect(result.paths.value).toEqual([left(`audit/report.md`)]));
+    expect(result.waiting.value).toBe(false);
 
-    it(`not for a letter, which the daemon takes no search for, nor while the palette is shut`, async () => {
-        const { query, active, result, search, stop } = asking(`r`);
-        expect(result.waiting.value).toBe(false);
-        active.value = false;
-        query.value = `report`;
-        await new Promise((resolve) => setTimeout(resolve, 80));
-        expect([search.mock.calls.length, result.waiting.value, result.paths.value]).toEqual([0, false, []]);
-        stop();
-    });
+    query.value = `r`;
+    await waitFor(() => expect(result.paths.value).toEqual([]));
+    expect(result.waiting.value).toBe(false);
+    active.value = false;
+    query.value = `shut`;
+    await nextTick();
+    expect(result.waiting.value).toBe(false);
+    query.value = `report`;
+    active.value = true;
+    await waitFor(() => expect(result.paths.value).toEqual([left(`audit/report.md`)]));
+    const dir = ARTIFACTS_DIR.slice(0, -1);
+    expect<unknown>(search.mock.calls.map(([input]) => input)).toEqual([
+        { query: `audit/rep`, mode: `files`, dir, limit: 100 },
+        { query: `report`, mode: `files`, dir, limit: 100 },
+    ]);
+    stop();
 });

@@ -36,47 +36,22 @@ const livePick = computed(() => (pending.value ? staged.value : undefined));
 // A child-agent ask is titled by the child's task, the line a reader tells one card from the next by, under its move in a
 // quiet line; one with no task says its move as the title. Not the provider, which the run's own logo and name say below,
 // and which the owner may still change there.
-const childKind = (move: ChildMove): string => {
-    switch (move) {
-        case `spawn`:
-            return t(`chat.chatChildAgentAsk.spawnKind`);
-        case `send`:
-            return t(`chat.chatChildAgentAsk.sendKind`);
-        case `answer`:
-            return t(`chat.chatChildAgentAsk.answerKind`);
-    }
-};
-const childTitle = (move: ChildMove): string => {
-    switch (move) {
-        case `spawn`:
-            return t(`chat.chatChildAgentAsk.spawnTitle`);
-        case `send`:
-            return t(`chat.chatChildAgentAsk.sendTitle`);
-        case `answer`:
-            return t(`chat.chatChildAgentAsk.answerTitle`);
-    }
-};
-const childVerb = (move: ChildMove): string => {
-    switch (move) {
-        case `spawn`:
-            return t(`chat.chatChildAgentAsk.spawn`);
-        case `send`:
-            return t(`chat.chatChildAgentAsk.send`);
-        case `answer`:
-            return t(`chat.chatChildAgentAsk.answer`);
-    }
-};
+const MOVES = {
+    spawn: { kind: () => t(`chat.chatChildAgentAsk.spawnKind`), title: () => t(`chat.chatChildAgentAsk.spawnTitle`), allow: () => t(`chat.chatChildAgentAsk.spawn`) },
+    send: { kind: () => t(`chat.chatChildAgentAsk.sendKind`), title: () => t(`chat.chatChildAgentAsk.sendTitle`), allow: () => t(`chat.chatChildAgentAsk.send`) },
+    answer: { kind: () => t(`chat.chatChildAgentAsk.answerKind`), title: () => t(`chat.chatChildAgentAsk.answerTitle`), allow: () => t(`chat.chatChildAgentAsk.answer`) },
+} as const satisfies Record<ChildMove, Record<`kind` | `title` | `allow`, () => string>>;
 
 // Header: the bridge's rendered prompt sentence, else a short noun phrase, else the bare tool name. A child-agent ask is
 // titled here instead, by its task under its move.
 const title = computed(() => {
     const about = child.value;
     if (about !== undefined) {
-        return about.task ?? childTitle(about.move);
+        return about.task ?? MOVES[about.move].title();
     }
     return card.value.title ?? card.value.displayName ?? card.value.toolName;
 });
-const kind = computed(() => (child.value?.task === undefined ? undefined : childKind(child.value.move)));
+const kind = computed(() => (child.value?.task === undefined ? undefined : MOVES[child.value.move].kind()));
 // WHY A CHILD-AGENT ASK WAS RAISED, said while it waits and dropped once answered. Only outside content in the turn is
 // worth the owner's eye here, so only that is said, in their words with the way to decide it for good; the gate's own
 // `reason` is worded for the agent, and a hold the owner's own rule makes needs no explaining to them.
@@ -86,7 +61,7 @@ const outside = computed(() =>
         ? undefined
         : card.value.outside.split(`\``).map((text, index) => ({ text, code: index % 2 === 1 })),
 );
-const allowLabel = computed(() => (child.value === undefined ? t(`chat.chatMessageView.allowOnce`) : childVerb(child.value.move)));
+const allowLabel = computed(() => (child.value === undefined ? t(`chat.chatMessageView.allowOnce`) : MOVES[child.value.move].allow()));
 
 // Command disclosure, closed by default, per-decision only: the card's title already states the safety judgment. Nobody
 // judged the command of an agent on this computer, and it is what the reader is asked about, so there it stands open while
@@ -118,11 +93,8 @@ type Allowing = Exclude<Extract<AgentReply, { kind: `permission` }>[`decision`],
 
 // Allowing a start carries the owner's pick with it, when there is one; the daemon starts the child on that instead.
 // `keep` answers the card's lasting yes (its keepLabel) rather than its always-label one.
-const allow = (decision: Allowing = `once`, keep?: true): Promise<void> => {
-    const pick = livePick.value;
-    const answer = keep === undefined ? { kind: `permission` as const, decision } : { kind: `permission` as const, decision, keep };
-    return props.reply(pick === undefined ? answer : { ...answer, child: pick });
-};
+const allow = (decision: Allowing = `once`, keep?: true): Promise<void> =>
+    props.reply({ kind: `permission`, decision, ...(keep && { keep }), ...(livePick.value && { child: livePick.value }) });
 
 // THE ALLOW MENU. Allow once stays the one-press default; the wider yeses fold behind its caret, narrowest first: what
 // this card's own gate can remember (a rule, a tool, a secret, installs), then what it keeps past this conversation (a

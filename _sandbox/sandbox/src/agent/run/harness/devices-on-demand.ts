@@ -41,7 +41,7 @@ export const REACH_SERVER = "reach";
 // (`contributes.tools.onDemand`, carried on its mount as AgentTool.onDemand). `devices` keeps its own loader and answer.
 
 /** A server a Claude turn starts without: `mcp__reach__<name>` adds it to the running session. */
-export interface HeldServer {
+interface HeldServer {
     readonly name: string;
     readonly config: McpServerConfig;
     // What its tools are for, the end of its loader's one-line description.
@@ -66,7 +66,7 @@ export const heldServerNames = (tools: Pick<TurnTools, "remote" | "sdkServers">)
 ];
 
 /** A turn's servers as its CLI starts: the remote and in-process ones it starts with, and the ones held for a loader. */
-export interface StartingServers {
+interface StartingServers {
     readonly remote: Record<string, McpServerConfig>;
     readonly sdk: Record<string, McpServerConfig>;
     readonly held: HeldServer[];
@@ -95,6 +95,13 @@ type Running = {
     readonly reconnectMcpServer?: Query["reconnectMcpServer"];
 };
 
+interface Session {
+    readonly running: Running;
+    readonly servers: Record<string, McpServerConfig>;
+    // The servers setMcpServers put in this CLI, which a later call must name again to keep.
+    readonly added: readonly string[];
+}
+
 // The running session and the servers it has, told once the SDK's query exists (claude-code-stream.ts streamSdk), again
 // for each CLI a context prune restarts the turn in (prune/context-prune.ts), and as the loader adds `devices`. Starting
 // is also when what each in-process server's tools cost is recorded (sdk-tool-listing.ts).
@@ -102,14 +109,11 @@ export interface SessionHandle {
     readonly started: (running: Running, servers: Record<string, McpServerConfig>) => void;
     // A server added to the running session, so the CLI a prune restarts starts with it rather than lose it mid-turn.
     readonly mounted: (name: string, config: McpServerConfig) => void;
-    // `added` names the servers setMcpServers put in this CLI, which a later call must name again to keep.
-    readonly current: () =>
-        | { readonly running: Running; readonly servers: Record<string, McpServerConfig>; readonly added: readonly string[] }
-        | undefined;
+    readonly current: () => Session | undefined;
 }
 
 export const sessionHandle = (logsDir: string | undefined, conversationId: string | undefined): SessionHandle => {
-    let held: { readonly running: Running; readonly servers: Record<string, McpServerConfig>; readonly added: readonly string[] } | undefined;
+    let held: Session | undefined;
     return {
         // A CLI a prune restarts is handed every server the one before had, added ones included, as its own.
         started: (running, servers) => {
@@ -148,11 +152,6 @@ const reachLines = (reach: HostDeviceReach | undefined, ids: readonly string[]):
         return `- ${id}${sides}${reach?.self === id ? ", the computer this sandbox runs on" : ""}`;
     });
 
-export interface DevicesOnDemand {
-    // What the session is started with: every server but the held ones (`devices` and the rest), and the loader in their place.
-    readonly servers: Record<string, McpServerConfig>;
-}
-
 // ONCE LOADED, KEPT FOR THE SESSION'S LATER TURNS (2026-12-08). A turn resumes the session the turn before ran in, and
 // that session still lists the `devices` tools its loader added. A later turn that started without them read to Claude
 // Code as the server going away: it told the agent "The following MCP servers have disconnected … do not call these
@@ -175,7 +174,7 @@ const loadedNoteOf = (devicesNote: string | undefined, server: string): string |
     devicesNote === undefined ? undefined : join(dirname(devicesNote), `${server}-loaded`);
 
 // The conversation's note, and whether this turn resumes the session it is about.
-export interface DevicesNote {
+interface DevicesNote {
     readonly path: string | undefined;
     readonly resumed: boolean;
 }
@@ -232,7 +231,7 @@ const heldLoadedText = (name: string, deferredTools: boolean): string =>
 /**
  * Holds the `devices` server and every other `held` server out of a Claude turn's starting servers and mounts one loader
  * for each on `reach` in their place; a turn with none of them is handed back as it was, and a turn resuming a session
- * whose loader added one starts with it.
+ * whose loader added one starts with it. Answers every server the session is started with.
  */
 export const devicesOnDemand = async (
     remote: Record<string, McpServerConfig>,
@@ -243,7 +242,7 @@ export const devicesOnDemand = async (
     note: DevicesNote = { path: undefined, resumed: false },
     // The other servers this turn starts without, already left out of `remote` and the in-process ones (claude-code-runner.ts).
     held: readonly HeldServer[] = [],
-): Promise<DevicesOnDemand> => {
+): Promise<Record<string, McpServerConfig>> => {
     const { [DEVICES_SERVER]: devices, ...rest } = remote;
     const ids = reach?.ids ?? [];
     const all: readonly HeldServer[] = [...(devices === undefined ? [] : [{ name: DEVICES_SERVER, config: devices, purpose: "" }]), ...held];
@@ -251,7 +250,7 @@ export const devicesOnDemand = async (
     const notes = new Map(all.map((server) => [server.name, server.name === DEVICES_SERVER ? note.path : loadedNoteOf(note.path, server.name)]));
     const keptDevices = await keptBy(note);
     if (all.length === 0) {
-        return { servers: remote };
+        return remote;
     }
     const kept = await Promise.all(
         all.map(async (server) =>
@@ -303,7 +302,7 @@ export const devicesOnDemand = async (
         );
     const loader = sdk().createSdkMcpServer({ name: REACH_SERVER, alwaysLoad: true, tools: all.map(loaderOf) });
     // The loader stays beside a kept server, so the turn's tool list matches the one before and its call still answers.
-    return { servers: { ...rest, ...Object.fromEntries(kept.flat().map((server) => [server.name, server.config])), [REACH_SERVER]: loader } };
+    return { ...rest, ...Object.fromEntries(kept.flat().map((server) => [server.name, server.config])), [REACH_SERVER]: loader };
 };
 
 /** A Claude turn's servers as its CLI starts them: the held ones behind their loaders on `reach` (`servers`, with the
@@ -314,6 +313,6 @@ export const startingServersOf = async (
 ): Promise<{ readonly servers: Record<string, McpServerConfig>; readonly sdk: Record<string, McpServerConfig> }> => {
     const starting = heldServersOf(request.tools);
     const note = { path: request.tools.devicesNote, resumed: request.spec.sessionId !== undefined };
-    const { servers } = await devicesOnDemand(starting.remote, session, request.tools.hostDevices, request.policy.toolSearch === true, note, starting.held);
+    const servers = await devicesOnDemand(starting.remote, session, request.tools.hostDevices, request.policy.toolSearch === true, note, starting.held);
     return { servers, sdk: starting.sdk };
 };

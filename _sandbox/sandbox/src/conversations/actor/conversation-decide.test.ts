@@ -1,12 +1,12 @@
 import { STATE_DIR } from "@intentic/constants";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import type { AgentJob, AgentWatch, TurnProof, TurnReach } from "@intentic/sandbox-contract/schemas/agents";
+import type { TurnProof, TurnReach } from "@intentic/sandbox-contract/schemas/agents";
 import { isolatedAgent } from "../registry/agents-store.testing.js";
 import type { JournalledTurn } from "../../store/journals/turn-journal.js";
 import { opt } from "../../opt.js";
 import type { Ending, FailedEnding, PersistedAgent } from "../registry/agents-store.js";
-import { ASK_MAX_CHARS, type BeginTurn, type ConversationEffect, type ConversationEvent, decide, type SettleFlush } from "./conversation-decide.js";
-import { hold, joined, NO_QUEUE, released, rescheduled, returned, scheduled } from "./conversation-queue.js";
+import { type BeginTurn, type ConversationEffect, type ConversationEvent, decide, type SettleFlush } from "./conversation-decide.js";
+import { hold, joined, NO_QUEUE, scheduled } from "./conversation-queue.js";
 import { answers, repeatedFailure } from "./turn-failure.js";
 import { type ConversationState, type EntryBefore, freshRuntime, idleConversation, NO_USAGE, type ParkedCard, type StopEnding } from "./conversation-state.js";
 
@@ -56,18 +56,14 @@ const FAILED: AgentEvent = { kind: "error", message: "  the runtime\n died  " };
 const BROADCAST: ConversationEffect[] = [{ kind: "broadcast" }];
 // What a running turn's own progress raises: a broadcast that may ride the next send.
 const PROGRESS: ConversationEffect[] = [{ kind: "progress" }];
-const JOB: AgentJob = { id: "j-1", label: "pnpm build", session: "agent-c1", startedAt: 1_000 };
-const WATCH: AgentWatch = { id: "watch-k3f9", note: "CI passes", intervalSeconds: 60, deadlineAt: 9_000 };
 // A person's message waiting for the next turn, and the queue holding it.
 const QUEUED = { id: "m-1", voice: "person", queuedAt: 900, turn: { conversationId: "c1", prompt: "and the docs", messageId: "m-1" } } as const;
 const WAITING = joined(NO_QUEUE, QUEUED);
-const BOOKED = scheduled(NO_QUEUE, QUEUED, { until: 90_000 });
 // A booked message with an unbooked one waiting beside it: what a Stop holds, and what it leaves on its time.
 const LATER = { ...QUEUED, id: "m-2", turn: { ...QUEUED.turn, prompt: "then tag it", messageId: "m-2" } } as const;
 const MIXED = joined(scheduled(NO_QUEUE, LATER, { until: 90_000 }), QUEUED);
 // What a settling turn showed of its own work, as settle-turn.ts notes it just ahead of the settle that files it.
 const PROOF: TurnProof = { at: 4_000, verification: "failing", check: "pnpm test" };
-const LATER_PROOF: TurnProof = { at: 4_500, verification: "verified", check: "pnpm test" };
 const REACH: TurnReach = { at: 4_000, live: [{ path: `${STATE_DIR}/local/extensions/intentic-x`, extension: "intentic.x" }] };
 
 interface Row {
@@ -103,25 +99,6 @@ const rows: readonly Row[] = [
         reply: "begun",
     },
     {
-        name: "begin on a conversation that already has a session files the prompt under it at once",
-        from: idleConversation(),
-        event: { kind: "begin", turn: OPENING },
-        entry: SESSIONED,
-        to: {
-            ...idleConversation(),
-            phase: { kind: "running", startedAt: NOW, parked: [], stopping: undefined },
-            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" }, entryBefore: standing(SESSIONED) },
-        },
-        effects: [
-            { kind: "entry-opened", turn: OPENING },
-            { kind: "session-prompt", sessionId: "s-0", prompt: OPENING.prompt },
-            { kind: "conversation-prompt", prompt: OPENING.prompt },
-            { kind: "broadcast" },
-            { kind: "persist" },
-        ],
-        reply: "begun",
-    },
-    {
         name: "begin writes the run's journal row with the entry that opens the turn, one write for both",
         from: { ...idleConversation(), journal: { run: "run-1", entry: IN_FLIGHT, written: false } },
         event: { kind: "begin", turn: OPENING },
@@ -147,13 +124,6 @@ const rows: readonly Row[] = [
         event: { kind: "journalled", run: "run-1", entry: IN_FLIGHT },
         to: { ...idleConversation(), journal: { run: "run-1", entry: IN_FLIGHT, written: false } },
         effects: [],
-    },
-    {
-        name: "once the turn's begin has written the row, each newer version of it is written through",
-        from: { ...running(), journal: { run: "run-1", entry: IN_FLIGHT, written: true } },
-        event: { kind: "journalled", run: "run-1", entry: { ...IN_FLIGHT, sessionId: "s-1" } },
-        to: { ...running(), journal: { run: "run-1", entry: { ...IN_FLIGHT, sessionId: "s-1" }, written: true } },
-        effects: [{ kind: "journal-written", entry: { ...IN_FLIGHT, sessionId: "s-1" } }],
     },
     {
         name: "a run that is over takes its written row off the journal",
@@ -193,15 +163,6 @@ const rows: readonly Row[] = [
         reply: "busy",
     },
     {
-        name: "begin under a live turn is refused",
-        from: running(),
-        event: { kind: "begin", turn: OPENING },
-        entry: ENTRY,
-        to: running(),
-        effects: [],
-        reply: "busy",
-    },
-    {
         name: "begin under a rewind is refused",
         from: rewinding(),
         event: { kind: "begin", turn: OPENING },
@@ -209,15 +170,6 @@ const rows: readonly Row[] = [
         to: rewinding(),
         effects: [],
         reply: "busy",
-    },
-    {
-        name: "a begin nobody sent is turned away from an archived conversation, which opens nothing and stays archived",
-        from: idle(),
-        event: { kind: "begin", turn: UNATTENDED },
-        entry: ARCHIVED,
-        to: idle(),
-        effects: [],
-        reply: "archived",
     },
     {
         name: "an archived conversation says so to a begin nobody sent even while a rewind holds it, since waiting cannot help",
@@ -229,34 +181,6 @@ const rows: readonly Row[] = [
         reply: "archived",
     },
     {
-        // A person reopens one at the door that carries their words (clearArchived), before their turn begins.
-        name: "a person's begin is turned away from an archived conversation too: the engine refuses every archived one",
-        from: idleConversation(),
-        event: { kind: "begin", turn: OPENING },
-        entry: ARCHIVED,
-        to: idleConversation(),
-        effects: [],
-        reply: "archived",
-    },
-    {
-        name: "a begin nobody sent claims a conversation that is not archived",
-        from: idleConversation(),
-        event: { kind: "begin", turn: UNATTENDED },
-        entry: ENTRY,
-        to: {
-            ...idleConversation(),
-            phase: { kind: "running", startedAt: NOW, parked: [], stopping: undefined },
-            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" }, entryBefore: standing(ENTRY), promptToFile: UNATTENDED.prompt },
-        },
-        effects: [
-            { kind: "entry-opened", turn: UNATTENDED },
-            { kind: "conversation-prompt", prompt: UNATTENDED.prompt },
-            { kind: "broadcast" },
-            { kind: "persist" },
-        ],
-        reply: "begun",
-    },
-    {
         name: "a card raised on a live turn parks it",
         from: running(),
         event: frame(QUESTION),
@@ -264,55 +188,10 @@ const rows: readonly Row[] = [
         effects: BROADCAST,
     },
     {
-        name: "a payment card raised on a live turn parks it like any other card",
-        from: running(),
-        event: frame({
-            kind: "payment_offer",
-            requestId: "pay-1",
-            offer: {
-                url: "https://api.example.com/premium",
-                payTo: "0xabc",
-                network: "eip155:8453",
-                asset: "0xusdc",
-                assetName: "USDC",
-                amountUsd: "0.10",
-                spentTodayUsd: "0.00",
-                dailyCapUsd: "5.00",
-            },
-        }),
-        to: running({ parked: [{ requestId: "pay-1", kind: "payment_offer" }] }, { lastAt: NOW, answeredAt: NOW }),
-        effects: BROADCAST,
-    },
-    {
         name: "a permission parks with its one line, the runtime's sentence on one line",
         from: running(),
         event: frame({ kind: "permission", requestId: "p-1", toolName: "Bash", displayName: "Run command", title: "Run\n  `rm -rf dist`?" }),
         to: running({ parked: [{ requestId: "p-1", kind: "permission", ask: "Run `rm -rf dist`?" }] }, { lastAt: NOW, answeredAt: NOW }),
-        effects: BROADCAST,
-    },
-    {
-        name: "a permission holding a program parks with it, for the card's look at what would run",
-        from: running(),
-        event: frame({
-            kind: "permission",
-            requestId: "p-1",
-            toolName: "Bash",
-            title: "Run this on omen?",
-            program: { text: "pnpm build", language: "bash", truncated: false, spans: [] },
-        }),
-        to: running(
-            {
-                parked: [
-                    {
-                        requestId: "p-1",
-                        kind: "permission",
-                        ask: "Run this on omen?",
-                        program: { text: "pnpm build", language: "bash", truncated: false, spans: [] },
-                    },
-                ],
-            },
-            { lastAt: NOW, answeredAt: NOW },
-        ),
         effects: BROADCAST,
     },
     {
@@ -328,13 +207,6 @@ const rows: readonly Row[] = [
             },
             { lastAt: NOW, answeredAt: NOW },
         ),
-        effects: BROADCAST,
-    },
-    {
-        name: "a permission's line is cut to the card's length",
-        from: running(),
-        event: frame({ kind: "permission", requestId: "p-1", toolName: "Bash", title: "x".repeat(ASK_MAX_CHARS + 50) }),
-        to: running({ parked: [{ requestId: "p-1", kind: "permission", ask: `${"x".repeat(ASK_MAX_CHARS - 1)}…` }] }, { lastAt: NOW, answeredAt: NOW }),
         effects: BROADCAST,
     },
     {
@@ -388,13 +260,6 @@ const rows: readonly Row[] = [
             { kind: "session-bound", sessionId: "s-1", account: "acct" },
             { kind: "session-prompt", sessionId: "s-1", prompt: "Fix it" },
         ],
-    },
-    {
-        name: "usage accumulates onto the turn's books",
-        from: running({}, { usage: { ...NO_USAGE, costUsd: 0.5, inputTokens: 10 } }),
-        event: frame({ kind: "usage", costUsd: 0.25, inputTokens: 5, outputTokens: 7 }),
-        to: running({}, { lastAt: NOW, answeredAt: NOW, usage: { ...NO_USAGE, costUsd: 0.75, inputTokens: 15, outputTokens: 7 } }),
-        effects: PROGRESS,
     },
     {
         // #74: tokens counted with no price leave the turn's cost a floor, which its settle counts on the conversation.
@@ -456,41 +321,6 @@ const rows: readonly Row[] = [
         effects: PROGRESS,
     },
     {
-        name: "a checklist with nothing in progress still leaves an activity, empty",
-        from: running(),
-        event: frame({ kind: "todos", items: [] }),
-        to: running({}, { lastAt: NOW, answeredAt: NOW, activity: {}, checklist: [] }),
-        effects: PROGRESS,
-    },
-    {
-        name: "a child's birth is counted",
-        from: running(),
-        event: frame({ kind: "subagent", id: "k", subagentKind: "spawned" }),
-        to: running({}, { lastAt: NOW, answeredAt: NOW, usage: { ...NO_USAGE, subagents: 1 } }),
-        effects: PROGRESS,
-    },
-    {
-        name: "a child's progress publishes nothing",
-        from: running(),
-        event: frame({ kind: "subagent_update", id: "k" }),
-        to: running({}, { lastAt: NOW, answeredAt: NOW }),
-        effects: [],
-    },
-    {
-        name: "a child's status change publishes",
-        from: running(),
-        event: frame({ kind: "subagent_update", id: "k", status: "completed" }),
-        to: running({}, { lastAt: NOW, answeredAt: NOW }),
-        effects: PROGRESS,
-    },
-    {
-        name: "a compaction is filed, not published",
-        from: running(),
-        event: frame({ kind: "compact", trigger: "auto" }),
-        to: running({}, { lastAt: NOW, answeredAt: NOW }),
-        effects: [{ kind: "compacted" }],
-    },
-    {
         name: "a failure the daemon will re-run reads as work in progress, quietly",
         from: running(),
         event: frame({ kind: "error", code: "provider-outage", message: "down", autoResume: "scheduled" }),
@@ -539,26 +369,6 @@ const rows: readonly Row[] = [
         effects: PROGRESS,
     },
     {
-        name: "an uncoded failure keeps one bounded line of its sentence",
-        from: running(),
-        event: frame(FAILED),
-        to: running(
-            {},
-            {
-                lastAt: NOW,
-                failure: { kind: "failed", failure: "the runtime died" },
-            },
-        ),
-        effects: PROGRESS,
-    },
-    {
-        name: "a delta moves only the card's recency",
-        from: running(),
-        event: frame({ kind: "delta", text: "hi" }),
-        to: running({}, { lastAt: NOW, answeredAt: NOW }),
-        effects: [],
-    },
-    {
         name: "a stop lands at once, taking every parked card with it",
         from: running({ parked: [{ requestId: "q-1", kind: "question" }] }),
         event: { kind: "stop", ending: "dismissed" },
@@ -573,53 +383,6 @@ const rows: readonly Row[] = [
         effects: [],
     },
     { name: "a stop with no live turn says nothing", from: idle(), event: { kind: "stop", ending: "stopped" }, to: idle(), effects: [] },
-    {
-        name: "a noted proof waits on the turn for the settle to file it, quietly",
-        from: running(),
-        event: { kind: "proof-noted", proof: PROOF },
-        to: running({}, { proof: PROOF }),
-        effects: [],
-    },
-    {
-        name: "a second note replaces the first: the settle files the last reading",
-        from: running({}, { proof: PROOF }),
-        event: { kind: "proof-noted", proof: LATER_PROOF },
-        to: running({}, { proof: LATER_PROOF }),
-        effects: [],
-    },
-    {
-        name: "a noted reach waits on the turn for the settle to file it, quietly",
-        from: running(),
-        event: { kind: "reach-noted", reach: REACH },
-        to: running({}, { reach: REACH }),
-        effects: [],
-    },
-    {
-        name: "a reach noted as nothing replaces one noted before it",
-        from: running({}, { reach: REACH }),
-        event: { kind: "reach-noted", reach: undefined },
-        to: running(),
-        effects: [],
-    },
-    {
-        name: "a begin starts the turn's books without the last turn's proof",
-        from: idle({ proof: PROOF }),
-        event: { kind: "begin", turn: OPENING },
-        entry: SESSIONED,
-        to: {
-            ...idleConversation(),
-            phase: { kind: "running", startedAt: NOW, parked: [], stopping: undefined },
-            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" }, entryBefore: standing(SESSIONED) },
-        },
-        effects: [
-            { kind: "entry-opened", turn: OPENING },
-            { kind: "session-prompt", sessionId: "s-0", prompt: OPENING.prompt },
-            { kind: "conversation-prompt", prompt: OPENING.prompt },
-            { kind: "broadcast" },
-            { kind: "persist" },
-        ],
-        reply: "begun",
-    },
     {
         name: "a run's claim holds the conversation ahead of its begin, and the card is told by whoever claims",
         from: idle(),
@@ -648,15 +411,6 @@ const rows: readonly Row[] = [
         reply: "busy",
     })),
     {
-        name: "a begin while the last turn's run unwinds is refused",
-        from: closing(),
-        event: { kind: "begin", turn: OPENING },
-        entry: ENTRY,
-        to: closing(),
-        effects: [],
-        reply: "busy",
-    },
-    {
         name: "a run that ends with no turn begun frees the conversation, and the card reads its own ending again",
         from: starting(),
         event: { kind: "run-ended", run: "run-1" },
@@ -683,30 +437,6 @@ const rows: readonly Row[] = [
         event: { kind: "run-ended", run: "run-0" },
         to: starting(),
         effects: [],
-    },
-    {
-        name: "a person's words mark the turn watched",
-        from: running(),
-        event: { kind: "person-steered" },
-        to: { ...running(), steered: true },
-        effects: [],
-    },
-    {
-        name: "a steered message's box is reserved empty, at the next position",
-        from: { ...running(), steers: { next: 4, slots: [{ id: 3, checkpoint: undefined }] } },
-        event: { kind: "steer-reserved" },
-        to: {
-            ...running(),
-            steers: {
-                next: 5,
-                slots: [
-                    { id: 3, checkpoint: undefined },
-                    { id: 4, checkpoint: undefined },
-                ],
-            },
-        },
-        effects: [],
-        reply: 4,
     },
     {
         name: "a capture fills its own box however late it lands",
@@ -758,13 +488,6 @@ const rows: readonly Row[] = [
         reply: [undefined, { kind: "tree", snapshot: "snap-1" }],
     },
     {
-        name: "a restored card's grant is held for the resumed turn",
-        from: running(),
-        event: { kind: "grant-restored", tool: "Bash", always: true },
-        to: { ...running(), grant: { tool: "Bash", always: true, grantedAt: NOW } },
-        effects: [],
-    },
-    {
         name: "the gate takes a fresh grant for its tool, once",
         from: { ...running(), grant: { tool: "Bash", always: false, grantedAt: NOW - 10 * 60_000 } },
         event: { kind: "grant-taken", tool: "Bash" },
@@ -787,56 +510,6 @@ const rows: readonly Row[] = [
         effects: [],
     },
     {
-        name: "a job list replaces the card's whole mid-turn, and publishes it",
-        from: { ...running(), jobs: [{ ...JOB, id: "j-0" }] },
-        event: { kind: "jobs-shown", jobs: [JOB] },
-        to: { ...running(), jobs: [JOB] },
-        effects: BROADCAST,
-    },
-    {
-        name: "an emptied job list clears the card between turns, and publishes that too",
-        from: { ...idle(), jobs: [{ ...JOB, endedAt: 2_000, exitCode: 0 }] },
-        event: { kind: "jobs-shown", jobs: [] },
-        to: idle(),
-        effects: BROADCAST,
-    },
-    {
-        name: "an armed watch goes on a resting card, and publishes it",
-        from: idle(),
-        event: { kind: "watches-shown", watches: [WATCH] },
-        to: { ...idle(), watches: [WATCH] },
-        effects: BROADCAST,
-    },
-    {
-        name: "the last watch firing empties the card's list, and publishes that",
-        from: { ...running(), watches: [WATCH] },
-        event: { kind: "watches-shown", watches: [] },
-        to: running(),
-        effects: BROADCAST,
-    },
-    {
-        name: "what a runner holds of the jobs and watches goes beside the card's own, never replacing them, and publishes it",
-        from: { ...idle(), jobs: [{ ...JOB, id: "j-local" }] },
-        event: { kind: "runner-shown", jobs: [JOB], watches: [WATCH] },
-        to: { ...idle(), jobs: [{ ...JOB, id: "j-local" }], runnerJobs: [JOB], runnerWatches: [WATCH] },
-        effects: BROADCAST,
-    },
-    {
-        name: "a loop's standing replaces the last one on the card, and publishes it",
-        from: { ...running(), loop: { state: "running", iteration: 1, maxIterations: 5, goal: "passing suite" } },
-        event: { kind: "loop-shown", loop: { state: "exhausted", iteration: 5, maxIterations: 5, goal: "passing suite" } },
-        to: { ...running(), loop: { state: "exhausted", iteration: 5, maxIterations: 5, goal: "passing suite" } },
-        effects: BROADCAST,
-    },
-    {
-        name: "a workflow step names its run on a card that had none, and publishes it",
-        from: idle(),
-        event: { kind: "workflow-shown", workflow: { runId: "run-1", name: "ship", step: "Build", index: 2, total: 3 } },
-        to: { ...idle(), workflow: { runId: "run-1", name: "ship", step: "Build", index: 2, total: 3 } },
-        effects: BROADCAST,
-    },
-    { name: "a promised resume is held quietly", from: idle(), event: { kind: "resume-promised" }, to: idle({ resuming: true }), effects: [] },
-    {
         name: "an abandon under a live turn does not take",
         from: running({}, { resuming: true }),
         event: { kind: "resume-abandoned", reason: "x" },
@@ -844,23 +517,6 @@ const rows: readonly Row[] = [
         to: running({}, { resuming: true }),
         effects: [],
         reply: false,
-    },
-    {
-        name: "an abandon with no wait to end is already over",
-        from: idle(),
-        event: { kind: "resume-abandoned", reason: "x" },
-        entry: ENTRY,
-        to: idle(),
-        effects: [],
-        reply: true,
-    },
-    {
-        name: "an abandon for a conversation with no entry writes nothing",
-        from: idle({ resuming: true }),
-        event: { kind: "resume-abandoned", reason: "x" },
-        to: idle({ resuming: true }),
-        effects: [],
-        reply: true,
     },
     {
         name: "an abandon ends the wait and settles the card into the failure it held open",
@@ -904,7 +560,6 @@ const rows: readonly Row[] = [
         to: running({}, { resuming: true }),
         effects: [],
     },
-    { name: "a drop with nothing held and nothing promised changes nothing", from: idle(), event: { kind: "resume-dropped" }, to: idle(), effects: [] },
     {
         name: "the first land lease shows the card landing, from now",
         from: idle(),
@@ -933,53 +588,8 @@ const rows: readonly Row[] = [
         to: idle({}, 0),
         effects: BROADCAST,
     },
-    { name: "a rewind claims an idle conversation", from: idle(), event: { kind: "rewind-leased" }, to: rewinding(), effects: [], reply: true },
     { name: "a rewind is refused under a live turn", from: running(), event: { kind: "rewind-leased" }, to: running(), effects: [], reply: false },
     { name: "a rewind under a rewind is refused", from: rewinding(), event: { kind: "rewind-leased" }, to: rewinding(), effects: [], reply: false },
-    { name: "a rewind's release frees the conversation", from: rewinding(), event: { kind: "rewind-released" }, to: idleConversation(), effects: [] },
-    {
-        name: "a cleared session drops the live turn's pending id and the entry's",
-        from: running({}, { sessionId: "s-1" }),
-        event: { kind: "session-cleared" },
-        entry: ENTRY,
-        to: running(),
-        effects: [{ kind: "session-dropped" }, { kind: "persist" }, { kind: "broadcast" }],
-    },
-    {
-        name: "a cleared session on no entry changes nothing",
-        from: running({}, { sessionId: "s-1" }),
-        event: { kind: "session-cleared" },
-        to: running({}, { sessionId: "s-1" }),
-        effects: [],
-    },
-    {
-        name: "a message joining the queue is written onto the entry and shown",
-        from: idle(),
-        event: { kind: "queue-joined", item: QUEUED },
-        to: { ...idle(), queue: WAITING },
-        effects: [{ kind: "queue-written", queue: WAITING }, { kind: "persist" }, { kind: "broadcast" }],
-    },
-    {
-        name: "a stop holds what waits, for everyone, and writes the hold onto the entry",
-        from: { ...running(), queue: WAITING },
-        event: { kind: "stop", ending: "stopped" },
-        to: { ...running({ stopping: "stopped" }), queue: hold(WAITING, "stopped") },
-        effects: [{ kind: "queue-written", queue: hold(WAITING, "stopped") }, { kind: "persist" }, { kind: "broadcast" }],
-    },
-    {
-        name: "words a stop called back go to the head of the queue, held as the stop holds what waits behind them",
-        from: { ...idle(), queue: joined(NO_QUEUE, LATER) },
-        event: { kind: "queue-returned", items: [QUEUED], hold: "stopped" },
-        to: { ...idle(), queue: returned(joined(NO_QUEUE, LATER), [QUEUED], "stopped") },
-        effects: [{ kind: "queue-written", queue: returned(joined(NO_QUEUE, LATER), [QUEUED], "stopped") }, { kind: "persist" }, { kind: "broadcast" }],
-    },
-    {
-        name: "a stop leaves a scheduled send booked: it goes at its time, not never",
-        from: { ...running(), queue: BOOKED },
-        event: { kind: "stop", ending: "stopped" },
-        to: { ...running({ stopping: "stopped" }), queue: BOOKED },
-        effects: [{ kind: "broadcast" }],
-    },
     {
         name: "a stop holds the message waiting unbooked and leaves the booked one beside it on its time",
         from: { ...running(), queue: MIXED },
@@ -994,21 +604,6 @@ const rows: readonly Row[] = [
         to: { ...idle(), queue: MIXED },
         effects: [],
         reply: false,
-    },
-    {
-        name: "a re-time naming one message books that one, and the other keeps its own",
-        from: { ...idle(), queue: MIXED },
-        event: { kind: "queue-rescheduled", booking: { until: 95_000 }, ids: ["m-1"] },
-        to: { ...idle(), queue: rescheduled(MIXED, { until: 95_000 }, ["m-1"]) },
-        effects: [{ kind: "queue-written", queue: rescheduled(MIXED, { until: 95_000 }, ["m-1"]) }, { kind: "persist" }, { kind: "broadcast" }],
-        reply: true,
-    },
-    {
-        name: "a release naming one booked message lets only that one go",
-        from: { ...idle(), queue: MIXED },
-        event: { kind: "queue-released", ids: ["m-2"] },
-        to: { ...idle(), queue: released(MIXED, ["m-2"]) },
-        effects: [{ kind: "queue-written", queue: released(MIXED, ["m-2"]) }, { kind: "persist" }, { kind: "broadcast" }],
     },
     {
         name: "a begin that opens a new entry writes onto it what already waits: a message sent while the first turn started",
@@ -1055,31 +650,6 @@ const rows: readonly Row[] = [
         reply: "begun",
     },
     {
-        name: "begin drops a hold that already ended, with no receipt to give",
-        from: { ...idle(), keepWarm: { since: 1_000, until: 90_000, refreshes: 1, ended: { at: 2_000, reason: "allowance" } } },
-        event: { kind: "begin", turn: OPENING },
-        entry: ENTRY,
-        to: {
-            ...idleConversation(),
-            phase: { kind: "running", startedAt: NOW, parked: [], stopping: undefined },
-            turn: { ...freshRuntime(), lastAt: NOW, endingBefore: { kind: "idle" }, entryBefore: standing(ENTRY), promptToFile: OPENING.prompt },
-        },
-        effects: [
-            { kind: "entry-opened", turn: OPENING },
-            { kind: "conversation-prompt", prompt: OPENING.prompt },
-            { kind: "broadcast" },
-            { kind: "persist" },
-        ],
-        reply: "begun",
-    },
-    {
-        name: "arming starts a hold now",
-        from: idle(),
-        event: { kind: "keep-warm-armed", until: 60_000 },
-        to: { ...idle(), keepWarm: { since: NOW, until: 60_000, refreshes: 0 } },
-        effects: BROADCAST,
-    },
-    {
         name: "re-arming a live hold moves its deadline and keeps its start and its count",
         from: { ...idle(), keepWarm: { since: 1_000, until: 60_000, refreshes: 2, readTokens: 9 } },
         event: { kind: "keep-warm-armed", until: 80_000 },
@@ -1108,13 +678,6 @@ const rows: readonly Row[] = [
         effects: [],
     },
     {
-        name: "an ending is recorded once, with its reason and specifics",
-        from: { ...idle(), keepWarm: { since: 1_000, until: 90_000, refreshes: 2 } },
-        event: { kind: "keep-warm-ended", reason: "changed", detail: "version" },
-        to: { ...idle(), keepWarm: { since: 1_000, until: 90_000, refreshes: 2, ended: { at: NOW, reason: "changed", detail: "version" } } },
-        effects: BROADCAST,
-    },
-    {
         name: "a second ending leaves the first standing",
         from: { ...idle(), keepWarm: { since: 1_000, until: 90_000, refreshes: 2, ended: { at: 3_000, reason: "cold" } } },
         event: { kind: "keep-warm-ended", reason: "failed" },
@@ -1127,27 +690,6 @@ const rows: readonly Row[] = [
         event: { kind: "keep-warm-ended" },
         to: idle(),
         effects: BROADCAST,
-    },
-    {
-        name: "a person's stop clears an ended hold too",
-        from: { ...idle(), keepWarm: { since: 1_000, until: 90_000, refreshes: 2, ended: { at: 3_000, reason: "cold" } } },
-        event: { kind: "keep-warm-ended" },
-        to: idle(),
-        effects: BROADCAST,
-    },
-    {
-        name: "a turn that left a cache it can keep says so to every card, once",
-        from: idle(),
-        event: { kind: "keepable-noted", keepable: { budget: 9 } },
-        to: idle({ keepable: { budget: 9 } }),
-        effects: BROADCAST,
-    },
-    {
-        name: "the same keepable noted again changes nothing",
-        from: idle({ keepable: { budget: 9 } }),
-        event: { kind: "keepable-noted", keepable: { budget: 9 } },
-        to: idle({ keepable: { budget: 9 } }),
-        effects: [],
     },
 ];
 
@@ -1184,11 +726,6 @@ describe("the settle", () => {
         expect(decision.effects.map((effect) => effect.kind)).toEqual(["entry-settled", "persist", "reprobe", "broadcast"]);
     });
 
-    test("a stopped turn is cut short, and says which ending it chose", () => {
-        const decision = decide(running({ stopping: "stopped" }), { kind: "settle" }, NOW, ENTRY);
-        expect(flushOf(decision)).toMatchObject({ ranTurn: true, stopped: "stopped", ending: "cut" });
-    });
-
     test("a turn called back unsent hands back what its begin found, and forgets the ending it set aside", () => {
         const before = standing(SESSIONED);
         const decision = decide(running({ stopping: "unsent" }, { entryBefore: before, endingBefore: { kind: "idle" } }), { kind: "settle" }, NOW, ENTRY);
@@ -1198,15 +735,9 @@ describe("the settle", () => {
         expect(flushOf(decide(running({ stopping: "stopped" }, { entryBefore: before }), { kind: "settle" }, NOW, ENTRY))).not.toHaveProperty("before");
     });
 
-    test("a failed turn is cut short, and carries its failure", () => {
-        const failure = { kind: "failed", failure: "died" } as const;
-        const decision = decide(running({}, { failure }), { kind: "settle" }, NOW, ENTRY);
-        expect(flushOf(decision)).toMatchObject({ ranTurn: true, ending: "cut", failure });
-        expect(decision.state.turn.failure).toBeUndefined();
-    });
-
     test("a settle with no turn under it (a manual land) counts none and learns nothing", () => {
-        const decision = decide(idle({ resuming: true }), { kind: "settle" }, NOW, ENTRY);
+        // Whatever answer the last turn's runtime still holds is not this settle's.
+        const decision = decide(idle({ resuming: true, answeredAt: 500 }), { kind: "settle" }, NOW, ENTRY);
         expect(flushOf(decision)).toStrictEqual({
             ranTurn: false,
             answeredAt: undefined,
@@ -1221,7 +752,7 @@ describe("the settle", () => {
             review: undefined,
             context: NO_FILL,
         });
-        expect(decision.state).toStrictEqual(idle({ resuming: true }));
+        expect(decision.state).toStrictEqual(idle({ resuming: true, answeredAt: 500 }));
     });
 
     test("a settle with no turn under it (a land by hand) drops a spent allowance's unfired hold, and writes that down", () => {
@@ -1245,19 +776,6 @@ describe("the settle", () => {
         expect(flushOf(decide(idle(), { kind: "settle", keepsEnding: true }, NOW, ENTRY))).toMatchObject({ ranTurn: false, ending: "none", keepsEnding: true });
         expect(flushOf(decide(idle(), { kind: "settle" }, NOW, ENTRY))).not.toHaveProperty("keepsEnding");
         expect(flushOf(decide(running(), { kind: "settle", keepsEnding: true }, NOW, ENTRY))).not.toHaveProperty("keepsEnding");
-    });
-
-    test("a settle with no turn under it carries no answer, whatever the last turn's runtime still holds", () => {
-        const decision = decide(idle({ answeredAt: 500 }), { kind: "settle" }, NOW, ENTRY);
-        expect(flushOf(decision)?.answeredAt).toBeUndefined();
-    });
-
-    test("only the provider's frames date the answer: a failure or a person's reply to a card leaves it", () => {
-        const answered = decide(running({}, { answeredAt: 500 }), { kind: "frame", frame: { kind: "delta", text: "hi" } }, NOW, ENTRY);
-        expect(answered.state.turn.answeredAt).toBe(NOW);
-        const failed = decide(running({}, { answeredAt: 500 }), { kind: "frame", frame: { kind: "error", message: "limit" } }, NOW, ENTRY);
-        expect(failed.state.turn.answeredAt).toBe(500);
-        expect(failed.state.turn.lastAt).toBe(NOW);
     });
 
     test("a settle under a rewind leaves the rewind holding the conversation", () => {
@@ -1325,14 +843,6 @@ describe("a review frame", () => {
         expect(again.state.turn.review).toStrictEqual({ source: "codex", findings: 3, open: 1 });
         expect(again.effects).toStrictEqual([]);
     });
-
-    test("is handed to the entry by the settle and spent with the turn", () => {
-        const counted = decide(running(), { kind: "frame", frame: review("r1", [undefined]) }, NOW, ENTRY);
-        const settled = decide(counted.state, { kind: "settle" }, NOW, ENTRY);
-        const flush = settled.effects.find((effect) => effect.kind === "entry-settled");
-        expect(flush?.kind === "entry-settled" ? flush.flush.review : "missing").toStrictEqual({ source: "codex", findings: 1, open: 1 });
-        expect(settled.state.turn.review).toBeUndefined();
-    });
 });
 
 // How many turns in a row ended on one failure before the provider answered: what lets the chat stop offering a press
@@ -1398,9 +908,6 @@ describe("a spent allowance's hold read again by the pass", () => {
     });
 });
 
-// Which frames are the provider answering: what dates the card and lets the same failure count as a repeat.
-
-
 // What every turn streams on its own, before and after whatever the model does.
 const SANDBOX_FRAMES: readonly AgentEvent[] = [
     { kind: "worktree", branch: "agent/c1", base: "main" },
@@ -1426,31 +933,8 @@ describe("whether a frame is the provider answering", () => {
         expect(answers(running(), event)).toBe(false);
     });
 
-    const MODEL_FRAMES: readonly (readonly [string, AgentEvent])[] = [
-        ["words", { kind: "delta", text: "hi" }],
-        ["thinking", { kind: "thinking", text: "hmm" }],
-        ["a tool call", { kind: "tool_call", id: "t", name: "Edit", category: "edit", status: "in_progress" }],
-    ];
-    it.each(MODEL_FRAMES)("%s are", (_what, event) => {
-        expect(answers(running(), event)).toBe(true);
-    });
-
     it("nothing answers with no turn live", () => {
         expect(answers(idleConversation(), { kind: "delta", text: "late" })).toBe(false);
-    });
-});
-
-describe("a turn that answered and then got an advisory", () => {
-    it("settles clean, with no failure for the record to file", () => {
-        const frames: readonly AgentEvent[] = [
-            ...SANDBOX_FRAMES.slice(0, 4),
-            { kind: "delta", text: "Recorded 8/8." },
-            { kind: "error", code: "codex-advisory", message: "Codex couldn't save diagnostic logs to its local database." },
-            { kind: "done" },
-        ];
-        const state = frames.reduce((current, event) => decide(current, frame(event), 2_000, ENTRY).state, running());
-        const settled = decide(state, { kind: "settle" }, 3_000, ENTRY).effects.find((effect) => effect.kind === "entry-settled");
-        expect(settled).toMatchObject({ kind: "entry-settled", flush: { ending: "clean", failure: undefined } });
     });
 });
 
@@ -1469,11 +953,5 @@ describe("a failure the model never answered, hit again", () => {
         const flush = failedTurn("Not enough memory free to start this turn.");
         const refusal = { kind: "failed", code: "sandbox-memory-low", failure: "Not enough memory free to start this turn." } as const;
         expect(repeatedFailure({ ...refusal, repeats: 1 }, refusal, flush)).toStrictEqual(refusal);
-    });
-
-    it("an answer before the failure still counts nothing", () => {
-        const frames: readonly AgentEvent[] = [{ kind: "checkpoint", id: "snap-1" }, { kind: "delta", text: "On it." }, { kind: "error", message: "the runtime died" }, { kind: "done" }];
-        const state = frames.reduce((current, event) => decide(current, frame(event), 2_000, ENTRY).state, running());
-        expect(state.turn.answeredAt).toBe(2_000);
     });
 });

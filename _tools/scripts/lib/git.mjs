@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 const MAX_BUFFER = 64 * 1024 * 1024;
 
 // Runs one git command: `{ stdout }`, or `{ error }` naming the command and what git said, for a caller that must say why.
-export const gitAnswer = (root, ...args) => {
+const gitAnswer = (root, ...args) => {
     const result = spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: MAX_BUFFER });
     if (result.status === 0) {
         return { stdout: result.stdout };

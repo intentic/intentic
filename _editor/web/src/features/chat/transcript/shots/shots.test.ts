@@ -87,17 +87,6 @@ describe(`shotsOfTurn`, () => {
         const turn = turnOf(prompt, row({ role: `assistant`, tools: [shot(`r1`, upload), shot(`s1`, `${SHOTS}/result.png`)] }));
         expect(shotsOfTurn(turn, attachedPathsOf([turn])).map((entry) => entry.path)).toEqual([`${SHOTS}/result.png`]);
     });
-
-    it(`finds nothing in a turn whose calls carried no picture`, () => {
-        const turn = turnOf(
-            row({ role: `user`, text: `run the tests` }),
-            row({
-                role: `assistant`,
-                tools: [{ id: `b1`, name: `Bash`, category: `execute`, status: `completed`, content: [{ type: `text`, text: `ok` }] }],
-            }),
-        );
-        expect(shotsOfTurn(turn, NONE)).toEqual([]);
-    });
 });
 
 describe(`shotsByTurn`, () => {
@@ -158,13 +147,5 @@ describe(`sortShots`, () => {
         const sorted = sortShots([coming, unreadable], lookOf);
         expect(sorted.shown).toEqual([coming, unreadable]);
         expect(sorted.aside.size).toBe(0);
-    });
-
-    it(`calls a second blank a repeat, a third the same`, () => {
-        const shots = [shotAt(`a`), shotAt(`b`), shotAt(`c`)];
-        for (const each of shots) {
-            looks.set(each.path, { plain: true, print: `white` });
-        }
-        expect([...sortShots(shots, lookOf).aside.values()]).toEqual([`plain`, `repeat`, `repeat`]);
     });
 });

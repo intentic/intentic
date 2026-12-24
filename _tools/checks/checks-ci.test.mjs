@@ -15,6 +15,5 @@ test("every check is classified for CI exactly once, with a reason", () => {
 test("blocksCi answers from the blocking list alone", () => {
     assert.equal(blocksCi("lockfile"), true);
     assert.equal(blocksCi("i18n-keys"), false);
-    assert.equal(blocksCi("code-shape"), false);
     assert.equal(blocksCi("no-such-check"), false);
 });

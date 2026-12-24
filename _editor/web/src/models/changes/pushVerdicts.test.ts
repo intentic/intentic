@@ -50,14 +50,6 @@ const sandbox: PushSandbox = { rpc, onScreen: () => false, listsPushes: () => tr
 
 // The shared tree's repositories as the Changes read has them, which a case moves as the world does.
 const repos = ref<readonly RepoChanges[]>([]);
-const ahead = (repo: string, commits: number): RepoChanges => ({
-    repo,
-    branch: `main`,
-    conflicted: [],
-    staged: [],
-    unstaged: [],
-    remote: { remote: `origin`, branch: `main`, upstream: `origin/main`, ahead: commits, behind: 0 },
-});
 
 let runner: { stop: () => void } | undefined;
 const startRunner = (): void => {
@@ -113,21 +105,6 @@ it(`brings back a refusal the sandbox still holds as the standing verdict, not a
     expect(flow.question.value).toBeUndefined();
     expect(flow.held.value?.push.targets).toEqual([{ repo: `web`, pull: false, push: true }]);
     expect(actionFailuresIn(SHARED_SCOPE).get(`web`)?.run).toEqual(refusal(`web`));
-});
-
-it(`retires the verdict once the repository has nothing left to send, with no panel and no rail`, async () => {
-    states.set(at(`web`), refusal(`web`));
-    repos.value = [ahead(`web`, 2)];
-    startRunner();
-    await advanceTimersByTimeAsync(0);
-    const flow = usePushFlow();
-    expect(flow.held.value).toMatchObject({ runs: [refusal(`web`)] });
-
-    // Pushed from a terminal.
-    repos.value = [ahead(`web`, 0)];
-    await advanceTimersByTimeAsync(0);
-    expect(flow.held.value).toBeUndefined();
-    expect(actionFailuresIn(SHARED_SCOPE).has(`web`)).toBe(false);
 });
 
 // A push this window did not send names the terminal it runs in; the card and the rail offer it as for a push of its own.

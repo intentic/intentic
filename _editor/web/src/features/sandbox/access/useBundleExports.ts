@@ -44,7 +44,7 @@ export function useBundleExports() {
         await invalidate();
     };
 
-    return { query, error, exports, packing, start, remove, invalidate };
+    return { error, exports, packing, start, remove };
 }
 
 // Download URL for a browser to navigate to directly, so bytes stream via its own download manager, not tab memory.

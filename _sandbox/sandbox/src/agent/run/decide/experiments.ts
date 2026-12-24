@@ -64,7 +64,7 @@ const ALWAYS = (): boolean => true;
 // The share of commands whose output is left untrimmed, so the output cleaners' saving is measured against a real
 // comparison rather than estimated (tools/tool-result-hooks.ts). Per command, not per conversation, so it is no entry of
 // the table below: 0 measures nothing, and a developer raises it with `output=<share>` in INTENTIC_EXPERIMENT_HOLDOUTS.
-export const OUTPUT_HOLDOUT = 0;
+const OUTPUT_HOLDOUT = 0;
 
 export const EXPERIMENTS: { readonly [K in keyof ExperimentReadings]: Experiment<ExperimentReadings[K]> } = {
     // The map (the arm) against none (the holdout). Its own salt and cohort, since both comparisons before it stamped
@@ -161,15 +161,14 @@ export const holdoutOf = (name: keyof ExperimentReadings, overrides: ReadonlyMap
 export const outputHoldout = (overrides: ReadonlyMap<string, number> = holdoutOverrides()): number => overrides.get("output") ?? OUTPUT_HOLDOUT;
 
 // Undefined means not measuring (no holdout), which readers treat as no experiment rather than as a control turn.
-export const armOf = <Reading>(
-    experiment: Experiment<Reading>,
+export const armOf = (
+    name: keyof ExperimentReadings,
     settings: SandboxSettings,
     conversationId: string,
     overrides: ReadonlyMap<string, number> = holdoutOverrides(),
 ): boolean | undefined => {
-    const name = (Object.keys(EXPERIMENTS) as (keyof ExperimentReadings)[]).find((key) => EXPERIMENTS[key] === experiment);
-    const holdout = name === undefined ? experiment.holdout : holdoutOf(name, overrides);
-    return experiment.on(settings) && holdout > 0 ? experimentArm(experiment.salt, conversationId, holdout) : undefined;
+    const holdout = holdoutOf(name, overrides);
+    return EXPERIMENTS[name].on(settings) && holdout > 0 ? experimentArm(EXPERIMENTS[name].salt, conversationId, holdout) : undefined;
 };
 
 const stampsOf = <K extends keyof ExperimentReadings>(key: K, readings: ExperimentReadings): TurnExperimentStamps =>

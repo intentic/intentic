@@ -11,7 +11,7 @@ import { sandboxBlob } from "../../../../client/sandbox/sandboxClient";
 import { explorerShows } from "../../explorer/explorerFilter";
 import { useWorkspaceTree } from "../../../../models/workspace/tree/useWorkspaceTree";
 import { readFileWindow } from "../../../../models/workspace/files/fileWindow";
-import { scopeQuery, workspaceView } from "../../../../app/workspaceScope";
+import { scopeKey, scopeQuery, workspaceView } from "../../../../app/workspaceScope";
 import { extensionOf } from "@intentic/ui/file-format";
 import { parentDir } from "@intentic/ui/path";
 import { fileLinkDecorator } from "../../../../lib/markdown/renderMarkdown";
@@ -88,7 +88,7 @@ const rememberText = (key: string, value: string): void => {
         }
     }
 };
-const cacheKey = (target: WorkspaceTreeEntry): string => `${target.path} ${target.size ?? 0}`;
+const cacheKey = (target: WorkspaceTreeEntry): string => JSON.stringify([scopeKey(workspaceView.value), target.path, target.size, target.mtime]);
 
 const fetchText = async (target: WorkspaceTreeEntry, signal: AbortSignal): Promise<string> => {
     const window = await readFileWindow(target.path, { limit: QUICK_LOOK_BYTES, signal });

@@ -54,8 +54,8 @@ export const standaloneWorkers = (freeBytes = availableMemory(), cores = availab
 // it may run with what it got. A worker per FILES_PER_WORKER files, since a worker's start (the preloads, a jsdom, the
 // module graph) is a second or two that a handful of files never pays back; never past the cores or TEST_WORKERS_MAX.
 // Measured on the web suite on omen (2026-10-07, 217 files): 142 s on one worker, 83 s on four, 58 s on eight.
-export const FILES_PER_WORKER = 20;
-export const DEFAULT_MAX_WORKERS = 6;
+const FILES_PER_WORKER = 20;
+const DEFAULT_MAX_WORKERS = 6;
 
 export const maxWorkers = (env = process.env, cores = availableParallelism()) => {
     const raw = Number(env.TEST_WORKERS_MAX);
@@ -77,7 +77,7 @@ export const workersForSlots = (slots, perWorker, wanted) => Math.max(1, Math.mi
 // little on one, and a small suite should never sit behind a big one. Its worker count is fixed when bun starts, so a
 // suite that starts short-handed stays that way: the web's 877 files took 14.6 minutes on the one worker a crowded pool
 // gave it and 4.3 on four (runs 37694899281 and 37694488316, 2026-10-07).
-export const WAIT_FROM_WORKERS = 3;
+const WAIT_FROM_WORKERS = 3;
 export const leastSlots = (wanted, perWorker) => (wanted < WAIT_FROM_WORKERS ? 0 : Math.ceil(wanted / 2) * perWorker);
 
 // The value to hand `suites`, as a string for an env block. An empty variable counts as unset, as `${VAR:-}` reads it.

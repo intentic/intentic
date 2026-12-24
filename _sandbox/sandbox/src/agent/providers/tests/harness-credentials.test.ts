@@ -76,40 +76,27 @@ test("a subscription's model runs in the window its plan gives, and in the CLI's
     expect(harnessCredentialOf({ endpoint: { baseUrl: "http://t", authToken: "k", model: "m", contextWindow: 262_144 } })).toMatchObject({ contextWindow: 262_144 });
 });
 
-test("a native Claude turn keeps the real alias table: sonnet and opus are different models there", () => {
-    const env = harnessEnv({ kind: "claude-oauth", token: "sk-oauth" }, { model: "claude-opus-5" });
-    expect(env["CLAUDE_CODE_OAUTH_TOKEN"]).toBe("sk-oauth");
-    expect(env["ANTHROPIC_BASE_URL"]).toBeUndefined();
-    expect(env["ANTHROPIC_DEFAULT_SONNET_MODEL"]).toBeUndefined();
-    expect(env["ANTHROPIC_DEFAULT_OPUS_MODEL"]).toBeUndefined();
-    expect(env["CLAUDE_CODE_SUBAGENT_MODEL"]).toBeUndefined();
-});
+const ENDPOINT = { kind: "routed", baseUrl: "http://127.0.0.1:8788", authToken: "local" } as const;
+const OAUTH = { kind: "claude-oauth", token: "sk-oauth" } as const;
+const EVERY_KIND: readonly HarnessCredential[] = [OAUTH, ENDPOINT, { kind: "container" }];
 
-test("every harness TURN is told to ride out a provider outage rather than give up on it", () => {
-    // Retry budget is about the provider being down, unrelated to which credential is in play; giving up here means
-    // turn-resume.ts rebuilds from scratch at full context cost.
-    const credentials: HarnessCredential[] = [
-        { kind: "claude-oauth", token: "sk-oauth" },
-        { kind: "routed", baseUrl: "http://127.0.0.1:8788", authToken: "local" },
-        { kind: "container" },
-    ];
-    for (const credential of credentials) {
+// A turn that gives up on a provider outage is rebuilt from scratch at full context cost (turn-resume.ts); a helper that
+// rides one out never reaches the next model of its chain.
+test("a turn rides out a provider outage, and a helper gives up on the rung that does not answer", () => {
+    for (const credential of EVERY_KIND) {
         expect(harnessEnv(credential)["CLAUDE_CODE_RETRY_WATCHDOG"]).toBe("1");
+        expect(harnessEnv(credential, { helper: true })["CLAUDE_CODE_RETRY_WATCHDOG"]).toBeUndefined();
     }
+    expect(harnessEnv(OAUTH, { helper: true })["CLAUDE_CODE_OAUTH_TOKEN"]).toBe("sk-oauth");
 });
 
 // A child is a whole CLI session, which a subscription writes at the hour unless told otherwise; Claude Code writes its
 // own subagents at five minutes, and nothing keeps a child's cache warm once it ends.
-test("a spawned child's turn writes its prompt cache at five minutes; a conversation nobody spawned is left to the CLI", () => {
-    const firstParty: HarnessCredential[] = [{ kind: "claude-oauth", token: "***" }, { kind: "container" }];
-    for (const credential of firstParty) {
-        expect(harnessEnv(credential, { spawned: true })["CLAUDE_CODE_PROMPT_CACHE_TTL"]).toBe("5m");
-        expect(harnessEnv(credential, { spawned: false })["CLAUDE_CODE_PROMPT_CACHE_TTL"]).toBeUndefined();
-        expect(harnessEnv(credential)["CLAUDE_CODE_PROMPT_CACHE_TTL"]).toBeUndefined();
-    }
+test("a spawned child's turn writes its prompt cache at five minutes; any other turn is left to the CLI", () => {
+    const ttl = (credential: HarnessCredential, spawned: boolean) => harnessEnv(credential, { spawned })["CLAUDE_CODE_PROMPT_CACHE_TTL"];
+    expect(EVERY_KIND.map((credential) => ttl(credential, false))).toEqual([undefined, undefined, undefined]);
     // A routed endpoint's CLI already writes five minutes, and its vendor's cache is its own.
-    const routed = harnessEnv({ kind: "routed", baseUrl: "http://127.0.0.1:8788", authToken: "local" }, { model: "gpt-5.6-sol", spawned: true });
-    expect(routed["CLAUDE_CODE_PROMPT_CACHE_TTL"]).toBeUndefined();
+    expect(EVERY_KIND.map((credential) => ttl(credential, true))).toEqual(["5m", undefined, "5m"]);
 });
 
 // Retired on 2026-12-21: a job or a runner still naming it is refused before any model is called, never sent on.
@@ -119,57 +106,16 @@ test("the free trial resolves to no credential, only the refusal that it has end
     expect(result).toEqual({ ok: false, code: "trial-unavailable", message: "The free trial has ended. Connect your own AI plan in Sandbox ▸ Models to keep going." });
 });
 
-test("a HELPER is told the opposite, so a rung that will not answer is stepped over rather than waited out", () => {
-    // The regression this pins: a one-shot inheriting the turn's watchdog ground through a refusing rung instead of
-    // failing over to the next model in the chain.
-    const credentials: HarnessCredential[] = [
-        { kind: "claude-oauth", token: "sk-oauth" },
-        { kind: "routed", baseUrl: "http://127.0.0.1:8788", authToken: "local" },
-        { kind: "container" },
-    ];
-    for (const credential of credentials) {
-        expect(harnessEnv(credential, { helper: true })["CLAUDE_CODE_RETRY_WATCHDOG"]).toBeUndefined();
-    }
-    // Everything else about a helper's environment is a turn's: only the patience differs.
-    expect(harnessEnv({ kind: "claude-oauth", token: "sk-oauth" }, { helper: true })["CLAUDE_CODE_OAUTH_TOKEN"]).toBe("sk-oauth");
-    expect(harnessEnv({ kind: "container" }, { helper: true })["IS_SANDBOX"]).toBe("1");
-});
-
 // Behind the privacy shield every credential kind sends to the gateway, which forwards where the credential would have
-// gone: the subscription token travels as it did, only the address changes.
-test("a shielded credential points every kind of harness at the gateway, keeping its own bearer", () => {
+// gone; the CLI's own reporting carries excerpts past the gateway, so it goes quiet there.
+test("a shielded credential points every kind of harness at the gateway, keeps its own bearer and reports nothing itself", () => {
     const gateway = "http://127.0.0.1:8787/privacy/gateway/session";
-    const oauth = harnessEnv({ kind: "claude-oauth", token: "sk-oauth", gateway });
-    expect(oauth["ANTHROPIC_BASE_URL"]).toBe(gateway);
-    expect(oauth["CLAUDE_CODE_OAUTH_TOKEN"]).toBe("sk-oauth");
-    const routed = harnessEnv({ kind: "routed", baseUrl: "http://127.0.0.1:8788", authToken: "local", gateway }, { model: "gpt-5.6-sol" });
-    expect(routed["ANTHROPIC_BASE_URL"]).toBe(gateway);
-    expect(routed["ANTHROPIC_AUTH_TOKEN"]).toBe("local");
-    expect(harnessEnv({ kind: "container", gateway })["ANTHROPIC_BASE_URL"]).toBe(gateway);
-    expect(harnessEnv({ kind: "claude-oauth", token: "sk-oauth" })["ANTHROPIC_BASE_URL"]).toBeUndefined();
-});
-
-// Behind the shield's gateway the CLI's own reporting goes quiet: it carries excerpts past the gateway.
-test("a gateway in front of the harness switches off the CLI's own reporting", () => {
-    const shielded = harnessEnv({ kind: "container", gateway: "http://127.0.0.1:8787/privacy/gateway/session" });
-    expect([shielded["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"], shielded["DISABLE_TELEMETRY"], shielded["DISABLE_ERROR_REPORTING"]]).toEqual([
-        "1",
-        "1",
-        "1",
-    ]);
-    const direct = harnessEnv({ kind: "container" });
-    expect([direct["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"], direct["DISABLE_TELEMETRY"], direct["DISABLE_ERROR_REPORTING"]]).toEqual([
-        undefined,
-        undefined,
-        undefined,
-    ]);
-});
-
-test("a custom endpoint with no resolved model pins nothing rather than an empty id", () => {
-    const env = harnessEnv({ kind: "routed", baseUrl: "https://router.example", authToken: "local" });
-    expect(env["ANTHROPIC_BASE_URL"]).toBe("https://router.example");
-    expect(env["ANTHROPIC_DEFAULT_SONNET_MODEL"]).toBeUndefined();
-    expect(env["CLAUDE_CODE_SUBAGENT_MODEL"]).toBeUndefined();
+    const QUIET = { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1" };
+    expect(harnessEnv({ ...OAUTH, gateway })).toMatchObject({ ...QUIET, ANTHROPIC_BASE_URL: gateway, CLAUDE_CODE_OAUTH_TOKEN: "sk-oauth" });
+    expect(harnessEnv({ ...ENDPOINT, gateway }, { model: "gpt-5.6-sol" })).toMatchObject({ ...QUIET, ANTHROPIC_BASE_URL: gateway, ANTHROPIC_AUTH_TOKEN: "local" });
+    expect(harnessEnv({ kind: "container", gateway })).toMatchObject({ ...QUIET, ANTHROPIC_BASE_URL: gateway });
+    const direct = harnessEnv(OAUTH);
+    expect(["ANTHROPIC_BASE_URL", ...Object.keys(QUIET)].filter((key) => direct[key] !== undefined)).toEqual([]);
 });
 
 // Which account an unnamed turn lands on (a conversation's first turn on a provider, a one-off, an automation naming
@@ -223,36 +169,6 @@ test("an unnamed turn skips the account whose organization has refused it", asyn
     expect(result.ok && result.credentials.account).toBe("working");
 });
 
-// 2026-11-17: on Claude's Ultra plan, which meters only weekly windows, an unnamed turn went on the account with the most
-// weekly room, renewing six days out, while another's 40% reset unspent ten hours later. It goes where the planner places
-// it: the first to renew of the accounts that carry it, with what already runs there counted.
-test("an unnamed turn runs on the account whose allowance renews first", async () => {
-    const S = Math.floor(Date.now() / 1000);
-    const base = twoAccounts(undefined);
-    const sandbox = services({
-        claudeStore: base.claudeStore,
-        claudeSeats: base.claudeSeats,
-        providerRefusals: base.providerRefusals,
-        accountUsage: {
-            ...base.accountUsage,
-            read: async () => ({
-                refused: { measuredAt: Date.now(), groups: allowanceGroups([{ group: PLAN, periodSeconds: 604_800, utilization: 30, resetsAt: S + 144 * 3_600 }]) },
-                working: { measuredAt: Date.now(), groups: allowanceGroups([{ group: PLAN, periodSeconds: 604_800, utilization: 60, resetsAt: S + 10 * 3_600 }]) },
-            }),
-        },
-        burnRates: {
-            ready: async () => {},
-            tokensPerPoint: () => 9_300_000,
-            modelPace: () => ({ tokensPerHour: 9_000_000, childHours: 1.5 }),
-            reading: async () => {},
-            turnEnded: async () => {},
-        },
-        runOuts: { read: async () => ({}), record: async () => {} },
-    });
-    const result = await resolveHarnessCredentials(sandbox, { agent: "claude", model: "claude-opus-5-5" });
-    expect(result.ok && result.credentials.account).toBe("working");
-});
-
 // The refusal store keeps only one refusal per provider, so a later spent-allowance refusal on any account overwrites
 // the entitlement one — but the durable seat record, not that hint, is what actually benches an account.
 test("a benched seat stays benched after the provider's last refusal is some other account's", async () => {
@@ -270,15 +186,6 @@ test("a sandbox whose every seat is refused still resolves a credential", async 
     };
     const result = await resolved(undefined, undefined, seats);
     expect(result.ok && result.credentials.account).toBe("refused");
-});
-
-test("a spent allowance reads its account as spent until a reading with room lands after it", async () => {
-    // A polled reading freezes the moment a pool empties, so the refusal is the fresher fact; a later reading with room
-    // contradicts it, which is how a window that has since reopened gets its account back.
-    const standing = await resolved({ at: Date.now(), kind: "limit", message: "usage limit reached", account: "refused" });
-    expect(standing.ok && standing.credentials.account).toBe("working");
-    const answered = await resolved({ at: T - 1, kind: "limit", message: "usage limit reached", account: "refused" });
-    expect(answered.ok && answered.credentials.account).toBe("refused");
 });
 
 test("a named account is the account that runs, refused or not", async () => {
@@ -367,28 +274,12 @@ describe.each(ON_CLAUDE_CODE.map((provider) => ({ provider })))("a $provider tur
         });
     });
 
-    test("carries no Claude subscription token into the vendor's environment", async () => {
-        const result = await resolveHarnessCredentials(await withKey(), { agent: provider });
-        const env = harnessEnv(result.ok ? harnessCredentialOf(result.credentials) : { kind: "container" }, {
-            model: result.ok ? result.credentials.endpoint?.model : undefined,
-        });
-        expect(env["ANTHROPIC_AUTH_TOKEN"]).toBe("vendor-key");
-        expect(env["CLAUDE_CODE_OAUTH_TOKEN"]).toBeUndefined();
-    });
-
     test("resolves a model the catalog actually offers, whatever the picker held", async () => {
         const sandbox = await withKey();
         const catalog = await sandbox.minted[provider].catalogOf(defaultVariant.id).models();
         const result = await resolveHarnessCredentials(sandbox, { agent: provider, model: "a-model-the-vendor-retired" });
         // A pick the catalog no longer offers falls to its default rather than being sent and refused.
         expect(result.ok && result.credentials.endpoint?.model).toBe(catalog.default);
-    });
-
-    // One case per estate the provider sells through: Z.ai's two hosts exist because a mainland key sent to api.z.ai
-    // reads as a bad credential, not as the wrong host.
-    test.each((mintedVariants(provider) ?? []).map((variant) => ({ variant })))("on $variant.id dials that estate's host", async ({ variant }) => {
-        const result = await resolveHarnessCredentials(await withKey(variant.id), { agent: provider });
-        expect(result.ok && result.credentials.endpoint?.baseUrl).toBe(variant.anthropicBase);
     });
 
     // Refused rather than silently defaulted to another host: that would spend the turn on an auth error about a

@@ -309,63 +309,34 @@ export const promptInputOf = ({ spec, policy, tools }: PromptRequest, terminal: 
     deferredTools: policy.toolSearch === true,
 });
 
-// What the Claude Code loop's guidance is composed from, read off the prompt input: one mapping, so a test reading the
-// paragraphs by id reads the ones the block is made of.
-export const harnessGuidanceFacts = ({
-    unattended,
-    spawned,
-    onDemand,
-    away,
-    proceed,
-    posture,
-    handsOff,
-    browserOutputDir,
+// What the Claude Code loop's guidance is composed from, read off the prompt input.
+const harnessGuidanceFacts = ({
+    deferredTools = true,
     browserAccounts,
-    anonymousBrowser,
-    reachLoaders,
     desktop,
     diagnostics,
-    audio,
-    camera,
     pages,
-    watch,
     terminal,
     hostDevices,
     ownBrowsers,
-    ownPhones,
-    fleetPressure,
-    deferredTools = true,
+    ...facts
 }: Omit<SdkSystemPromptInput, "mode" | "model" | "custom" | "append" | "trim" | "stable">): GuidanceFacts => ({
+    ...facts,
     runtime: claudeCodeRuntime(deferredTools),
-    unattended,
-    ...opt("spawned", spawned),
-    ...opt("onDemand", onDemand),
-    away,
-    ...opt("proceed", proceed),
-    ...opt("posture", posture),
-    ...opt("handsOff", handsOff),
-    browserOutputDir,
     browserAccounts: browserAccounts === true,
-    ...opt("anonymousBrowser", anonymousBrowser),
-    ...opt("reachLoaders", reachLoaders),
     desktop: desktop === true,
     diagnostics: diagnostics === true,
-    ...opt("audio", audio),
-    ...opt("camera", camera),
     pages: pages === true,
-    ...opt("watch", watch),
     terminal: terminal === true,
     hostDevices,
     ownBrowsers,
-    ownPhones,
-    ...opt("fleetPressure", fleetPressure),
 });
 
 // This product's guidance block, then whatever the turn composed, in two runs: what every conversation of the sandbox is
 // told alike (the block's shared paragraphs) and what can differ between two of them (its other paragraphs, then the
 // role note and the owner's rules the append carries). Shared by both built-in bases, so they differ only in the base
 // itself; a window with no room for the guidance drops the whole block, never a paragraph at a time.
-export const harnessGuidanceRuns = ({
+const harnessGuidanceRuns = ({
     append,
     trim,
     stable = false,

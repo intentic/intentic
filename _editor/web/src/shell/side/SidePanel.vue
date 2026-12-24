@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import type { Disposable } from "@intentic/extension-api";
 import { ContextMenu, FreshnessFrame, ResizeSeam } from "@intentic/ui";
 import { loadChunk } from "@intentic/ui/chunk";
 import { useT } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
-import { type Component, computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
+import { type Component, computed, defineAsyncComponent, nextTick, ref, useId, watch } from "vue";
 import { useSandboxLiveness } from "../../client/sandbox/freshness/queryFreshness";
 import {
     chatFills,
@@ -17,6 +16,7 @@ import {
 } from "../../models/conversations/panel/chatPanelLayout";
 import { composerFocus, focusComposer } from "../../models/conversations/tabs/useChat-tabs";
 import { registerBuiltin } from "../../workbench/commands/builtinCommands";
+import { commandsWhileMounted } from "../../workbench/commands/useCommands";
 import { fileTabMenu, type TabStripActions, tabStripMenu } from "../../workbench/commands/tabMenu";
 import { chatSlot } from "../../workbench/window/panelSlots";
 import { toAppPx, toScreenPx, uiLength } from "../../workbench/window/uiScale";
@@ -39,7 +39,15 @@ import {
     type SideTab,
     useSidePanel,
 } from "../../workbench/side/sideTabs";
-import { describeTab, homeOf, shownSideActive, shownSideTabs, type SideViewEntry, type SideViewLabel, sideViewOf } from "../../workbench/side/sideViews";
+import {
+    describeTab,
+    homeOf,
+    shownSideActive,
+    shownSideTabs,
+    type SideViewEntry,
+    type SideViewLabel,
+    sideViewOf,
+} from "../../workbench/side/sideViews";
 import { sideBarSeatId } from "../../workbench/side/sideBar";
 import SideBarActions from "./SideBarActions.vue";
 import SideBarSeat from "./SideBarSeat.vue";
@@ -322,45 +330,36 @@ const onTabMenu = (id: string | undefined, event: MouseEvent): void => {
     tabMenuRef.value?.show(event);
 };
 
-let commandDisposables: readonly Disposable[] = [];
-onMounted(() => {
-    const acting = (act: (tab: SideTab) => void) => (): void => {
-        if (activeTab.value !== undefined) {
-            act(activeTab.value);
-        }
-    };
-    commandDisposables = [
-        registerBuiltin(`side.nextTab`, () => cycleTab(1, shownSideTabs.value)),
-        registerBuiltin(`side.previousTab`, () => cycleTab(-1, shownSideTabs.value)),
-        registerBuiltin(
-            `side.closeTab`,
-            acting((tab) => closeTab(tab.id)),
-        ),
-        registerBuiltin(
-            `side.closeOtherTabs`,
-            acting((tab) => closeOtherTabs(tab.id)),
-        ),
-        registerBuiltin(
-            `side.closeTabsToRight`,
-            acting((tab) => closeTabsByReader(toRightOf(tab.id))),
-        ),
-        registerBuiltin(`side.closeAllTabs`, closeAllTabs),
-        registerBuiltin(`side.reopenClosedTab`, reopenClosedTab),
-        registerBuiltin(
-            `side.keepTab`,
-            acting((tab) => keepTab(tab.id)),
-        ),
-        registerBuiltin(`side.openInSection`, acting(openHome)),
-        registerBuiltin(`side.toggleSplit`, () => setSplit(fills.value)),
-        registerBuiltin(`side.toggleTucked`, toggleTucked),
-    ];
-});
-onBeforeUnmount(() => {
-    for (const disposable of commandDisposables) {
-        disposable.dispose();
+const acting = (act: (tab: SideTab) => void) => (): void => {
+    if (activeTab.value !== undefined) {
+        act(activeTab.value);
     }
-    commandDisposables = [];
-});
+};
+commandsWhileMounted(() => [
+    registerBuiltin(`side.nextTab`, () => cycleTab(1, shownSideTabs.value)),
+    registerBuiltin(`side.previousTab`, () => cycleTab(-1, shownSideTabs.value)),
+    registerBuiltin(
+        `side.closeTab`,
+        acting((tab) => closeTab(tab.id)),
+    ),
+    registerBuiltin(
+        `side.closeOtherTabs`,
+        acting((tab) => closeOtherTabs(tab.id)),
+    ),
+    registerBuiltin(
+        `side.closeTabsToRight`,
+        acting((tab) => closeTabsByReader(toRightOf(tab.id))),
+    ),
+    registerBuiltin(`side.closeAllTabs`, closeAllTabs),
+    registerBuiltin(`side.reopenClosedTab`, reopenClosedTab),
+    registerBuiltin(
+        `side.keepTab`,
+        acting((tab) => keepTab(tab.id)),
+    ),
+    registerBuiltin(`side.openInSection`, acting(openHome)),
+    registerBuiltin(`side.toggleSplit`, () => setSplit(fills.value)),
+    registerBuiltin(`side.toggleTucked`, toggleTucked),
+]);
 </script>
 
 <template>

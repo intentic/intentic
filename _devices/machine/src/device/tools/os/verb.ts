@@ -1,11 +1,56 @@
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
-import { IC_OS_NO_SCREEN_EXIT } from "@intentic/sandbox-contract/schemas/intentic-os";
-import type { z } from "zod";
-import type { IcRun } from "../ic-run.js";
-import { answerOf, assertSeeing, notIntenticOs, type OsDeps } from "./os.js";
+import { IC_OS_NO_SCREEN_EXIT, IC_OS_NOT_INTENTIC_OS_EXIT, INTENTIC_OS_RELEASE_PATH } from "@intentic/sandbox-contract/schemas/intentic-os";
+import { prettifyError, type z } from "zod";
+import { assertReadable } from "../../policy.js";
+import { type IcRun, runIc } from "../ic-run.js";
 
-// ONE `ic os` VERB, CALLED: what the settings tools (settings.ts, pointer.ts, clock.ts) and the drive tools (drives.ts) share. Its exit codes
+// ONE `ic os` VERB, CALLED: what the OS tools (os.ts), the settings tools (settings.ts, pointer.ts, clock.ts) and the drive tools (drives.ts) share. Its exit codes
 // said in words, what went to its stdin cut out of what comes back, and a read held to the contract's schema.
+
+/** One `ic os` run: a bounded read when `deadlineMs` is set, else a flow left to finish (a download, a reboot).
+ *  `input` goes to ic's stdin, for a secret that must not be in its argv (settings.ts, a Wi-Fi password). */
+type OsIc = (args: readonly string[], options: { readonly deadlineMs?: number | undefined; readonly input?: string | undefined }) => Promise<IcRun>;
+
+const runOsIc: OsIc = async (args, { deadlineMs, input }) => await runIc(args, () => {}, {}, { deadlineMs, input });
+
+// What `ic os` says on a machine that is not Intentic OS. The tools are not offered there, so this is a release.json
+// that went missing under a running agent.
+const notIntenticOs = (run: IcRun): void => {
+    if (run.code === IC_OS_NOT_INTENTIC_OS_EXIT) {
+        throw new Error(`This device is not running Intentic OS (it has no ${INTENTIC_OS_RELEASE_PATH}), so it has no OS for ic to manage.\n\n${run.output}`);
+    }
+};
+
+// ic prints its one line of JSON last (a note, if any, goes before it on stderr): read and checked, never trusted.
+export const answerOf = <T>(output: string, schema: z.ZodType<T>, verb: string): T => {
+    const line = output
+        .split(/\r?\n/)
+        .map((text) => text.trim())
+        .findLast((text) => text.startsWith("{"));
+    let json: unknown;
+    try {
+        json = line === undefined ? undefined : JSON.parse(line);
+    } catch {
+        // allow(silent-catch): a line that is not JSON is the same answer as none, said below with ic's own output
+        json = undefined;
+    }
+    const read = schema.safeParse(json);
+    if (!read.success) {
+        throw new Error(
+            `The ic on this device did not answer \`ic ${verb}\` in the shape this agent reads${json === undefined ? "" : ` (${prettifyError(read.error)})`}. Re-run the sandbox's install command on it to update ic.\n\n${output}`,
+        );
+    }
+    return read.data;
+};
+
+// The line ic ended on, which says what it did ("staged 2026.10.14.0", "already up to date").
+const lastLine = (output: string): string | undefined => output.split(/\r?\n/).findLast((line) => line.trim() !== "")?.trim();
+export const said = (run: IcRun, fallback: string): string => lastLine(run.output) ?? fallback;
+
+export interface OsDeps {
+    readonly ic: OsIc;
+}
+export const OS_DEPS: OsDeps = { ic: runOsIc };
 
 // A read of what the machine has now: seconds on a machine that is well.
 const READ_DEADLINE_MS = 30_000;
@@ -56,7 +101,7 @@ export const readOs = async <T>(
     ask: Omit<IcAsk, "deadlineMs"> & { readonly deadlineMs?: number },
     schema: z.ZodType<T>,
 ): Promise<T> => {
-    assertSeeing(scopes);
+    assertReadable(scopes, "sandboxes");
     const run = await icOs(deps, { deadlineMs: READ_DEADLINE_MS, ...ask });
     return answerOf(run.output, schema, ask.args.join(" "));
 };

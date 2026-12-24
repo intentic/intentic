@@ -4,15 +4,10 @@ import { beginPulse, endPulse, noteRetryCause, pulseFrame, turnPulseOf } from ".
 // A turn retrying a refused provider for hours once left nothing between its start and its refusal (2026-10-11): each
 // retry its loop reports is now on the turn's pulse, and on the log once per state, its repeats folded into a count.
 
-const lines = (): { said: { level: string; fields: Record<string, unknown>; message: string }[]; logger: Pick<Logger, "info" | "warn"> } => {
-    const said: { level: string; fields: Record<string, unknown>; message: string }[] = [];
-    return {
-        said,
-        logger: {
-            info: (fields: Record<string, unknown>, message: string) => void said.push({ level: "info", fields, message }),
-            warn: (fields: Record<string, unknown>, message: string) => void said.push({ level: "warn", fields, message }),
-        } as unknown as Pick<Logger, "info" | "warn">,
-    };
+const lines = () => {
+    const said: { level: string; fields: Record<string, unknown> }[] = [];
+    const at = (level: string) => (fields: Record<string, unknown>) => void said.push({ level, fields });
+    return { said, logger: { info: at("info"), warn: at("warn") } as unknown as Pick<Logger, "info" | "warn"> };
 };
 
 const begin = (conversationId: string, turnId: string): void =>
@@ -33,24 +28,12 @@ test("a retry is on the pulse and on the log once per state, its repeats folded 
     });
     expect(turnPulseOf("c-retry")).toMatchObject({ lastEventAt: 4_000, lastEvent: "provider_retry", retriesSinceAnswer: 3, upstream: { status: 429, attempt: 3 } });
 
-    // A different status is a new state: said at once.
+    // A different status is a new state: said at once. An answer ends the count, and says so.
     pulseFrame(logger, "c-retry", { kind: "provider_retry", attempt: 4, status: 503 }, 5_000);
-    expect(said.at(-1)?.fields).toMatchObject({ status: 503, attempt: 4 });
-});
-
-test("an answer after retries says so once, with how many it took", () => {
-    const { said, logger } = lines();
-    begin("c-back", "t-back");
-    pulseFrame(logger, "c-back", { kind: "provider_retry", attempt: 1, status: 529 }, 2_000);
-    pulseFrame(logger, "c-back", { kind: "delta", text: "here" }, 3_000);
-    pulseFrame(logger, "c-back", { kind: "delta", text: " again" }, 3_100);
-
-    expect(said.map((line) => line.message)).toEqual([
-        "turn: the provider refused or failed a request, the loop is retrying it",
-        "turn: the provider answered again after retries",
-    ]);
-    expect(said[1]?.fields).toMatchObject({ turnId: "t-back", retries: 1, lastStatus: 529 });
-    expect(turnPulseOf("c-back")).toMatchObject({ retriesSinceAnswer: 0, lastEventAt: 3_100 });
+    pulseFrame(logger, "c-retry", { kind: "delta", text: "here" }, 6_000);
+    pulseFrame(logger, "c-retry", { kind: "delta", text: " again" }, 6_100);
+    expect(said.slice(1).map((line) => line.fields)).toMatchObject([{ status: 503, attempt: 4 }, { retries: 4, lastStatus: 503 }]);
+    expect(turnPulseOf("c-retry")).toMatchObject({ retriesSinceAnswer: 0, lastEventAt: 6_100 });
 });
 
 test("an ended turn's pulse stays, marked ended, until the conversation's next turn replaces it", () => {

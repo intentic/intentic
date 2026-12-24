@@ -254,7 +254,7 @@ const logOf = (event: ErrorFrame, context: FailureContext): FailurePlan["log"] =
 };
 
 // The outage's own frame: when the breaker retries, which attempt this is, and whether a clock will re-run it unasked.
-export const outageFrame = (event: ErrorFrame, armed: boolean, outage: OutageState): ErrorFrame => {
+const outageFrame = (event: ErrorFrame, armed: boolean, outage: OutageState): ErrorFrame => {
     const retryAt = Math.round(outage.retryAt / 1000);
     return {
         ...event,

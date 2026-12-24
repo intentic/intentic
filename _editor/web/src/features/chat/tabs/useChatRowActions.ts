@@ -85,7 +85,7 @@ const rowSurface = (id: string, row: RowSurface, t: ReturnType<typeof useT>): Su
 export const createChatRowActions = (host: ChatRowHost) => {
     const t = useT();
     const { conversations, activeId, panes, openBeside, closePane, collapsePanes, setPanes, keepChat } = useChat();
-    const { rename, agentById } = useAgents();
+    const { rename: renameAgent, agentById } = useAgents();
     const { floats } = useChatFloating();
 
     // Broadcasts the same reveal to other windows (relaySummons) so their fleet boards ring the conversation this rail
@@ -156,7 +156,7 @@ export const createChatRowActions = (host: ChatRowHost) => {
     const renaming = computed(() => conversations.value.find((conversation) => conversation.conversationId === renamingId.value));
     const edit = createInlineRename(
         () => renaming.value?.title.value ?? undefined,
-        (name) => rename(renaming.value?.conversationId ?? ``, name),
+        (name) => renameAgent(renaming.value?.conversationId ?? ``, name),
         () => t(`chat.chatTabs.couldntRenameAgent`),
     );
     const beginRename = (id: string): void => {
@@ -277,7 +277,6 @@ export const createChatRowActions = (host: ChatRowHost) => {
         middleClose,
         closable,
         close: closeRow,
-        closeSet: (ids: ReadonlySet<string>): void => host.close(ids),
     };
 };
 

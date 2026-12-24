@@ -18,12 +18,17 @@ const isCallSite = (path) => /\.(?:ts|vue)$/.test(path) && !path.endsWith(".d.ts
 // spelled as markup. A key built from a variable cannot be resolved by anything static: the prefix before `${` is
 // kept instead, so the messages under it are not then reported as dead.
 const CALL = /(?<![.\w])t\(\s*(?:`([^`$]*)`|"([^"]*)"|'([^']*)')/g;
+// `t(one ? `a.b` : `c.d`)` asks for both.
+const EITHER = /(?<![.\w])t\([^(),]*?\?\s*([`"'])([\w.]+)\1\s*:\s*([`"'])([\w.]+)\3\s*[,)]/g;
 const KEYPATH = /keypath="([^"]*)"/g;
 const DYNAMIC = /(?<![.\w])t\(\s*`([^`]*?)\$\{/g;
 
 // The keys `code` asks for by name, each where it does.
-const asksIn = (code) =>
-    [...code.matchAll(CALL), ...code.matchAll(KEYPATH)].map((match) => ({ index: match.index, key: match[1] ?? match[2] ?? match[3] })).filter(({ key }) => key !== undefined && key !== "");
+export const asksIn = (code) =>
+    [
+        ...[...code.matchAll(CALL), ...code.matchAll(KEYPATH)].map((match) => ({ index: match.index, key: match[1] ?? match[2] ?? match[3] })),
+        ...[...code.matchAll(EITHER)].flatMap((match) => [match[2], match[4]].map((key) => ({ index: match.index, key }))),
+    ].filter(({ key }) => key !== undefined && key !== "");
 
 const missingIn = (path, code, tree) => {
     const reach = reachableFrom(tree, path);

@@ -47,7 +47,7 @@ export const keepsOfflineCopy = (place: WorkerPlace): boolean =>
  * Whether the signed-in shell should ask the service worker to warm this build's remaining view and hub section chunks
  * into CacheStorage at idle. Skipped when the browser explicitly asks to save data. Pure.
  */
-export const shouldWarmOfflineCopy = (place: WorkerPlace, saveData: boolean): boolean => keepsOfflineCopy(place) && !saveData;
+const shouldWarmOfflineCopy = (place: WorkerPlace, saveData: boolean): boolean => keepsOfflineCopy(place) && !saveData;
 
 /**
  * The registration, once its worker is active: what push subscribes through, and what the copy is kept by. Registered

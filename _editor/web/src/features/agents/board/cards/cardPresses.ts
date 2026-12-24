@@ -1,5 +1,5 @@
 import type { ActionItem, Tip, TooltipValue } from "@intentic/ui";
-import { formatCompact, formatCount } from "@intentic/ui/format";
+import { formatCount } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { changesToRead } from "../../../../models/agent-status/agentStatus-attention";
 import { bookedGroups } from "../../../../models/conversations/drafts/bookings";
@@ -34,11 +34,6 @@ export const closeTip = (agent: Pick<FleetAgent, "status" | "unsent">): Tip => (
 // Archive and restore say how many children ride along, when any do; archive also that nothing is lost by it.
 const familyRows = (family: number): Tip[`rows`] => (family > 0 ? [{ label: t(`agents.words.childAgents`), value: family }] : []);
 
-// Everything is kept, except what would go by itself: a message scheduled in it is cancelled (the sandbox's archive.ts),
-// since at its time it would only meet a conversation filed away. Said before the press, as the one thing it loses.
-// A diff count at card width: "16.6K", never "16569". The signs stay beside it, since a receipt card drops the colours.
-export const diffCount = formatCompact;
-
 // The diff count's hover: the card shows it compacted ("+16.6K −7.5K"), the tip names the exact lines.
 export const diffTip = (diff: { readonly insertions: number; readonly deletions: number }): Tip => ({
     title: t(`agents.agentStatus.viewChanges`),
@@ -48,6 +43,8 @@ export const diffTip = (diff: { readonly insertions: number; readonly deletions:
     ],
 });
 
+// Everything is kept, except what would go by itself: a message scheduled in it is cancelled (the sandbox's archive.ts),
+// since at its time it would only meet a conversation filed away. Said before the press, as the one thing it loses.
 export const archiveTip = (agent: Pick<FleetAgent, "queue">, family: number): Tip => {
     const cancels = bookedGroups(agent.queue).reduce((count, group) => count + group.messages.length, 0);
     return {

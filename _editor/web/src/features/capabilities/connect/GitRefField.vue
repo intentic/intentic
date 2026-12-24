@@ -67,17 +67,18 @@ const choose = (key: string | undefined): void => {
     }
 };
 
-// The answer to the question asked last wins: a slow read of an abandoned URL must not overwrite a fast one.
-let asked = ``;
+// An answer counts while the form still asks its question: a slow read of an abandoned URL must neither overwrite the next
+// one's nor pin its commit in the meantime, nor write into a form this field has left.
+let gone = false;
 
 const read = async (): Promise<void> => {
     const asking = question.value;
-    asked = asking;
+    const stale = (): boolean => gone || question.value !== asking;
     reading.value = true;
     failure.value = undefined;
     try {
         const answer = await readRemoteRefs(target.value, token.trim() === `` ? undefined : token.trim(), keeping, gitConnection.value);
-        if (asked !== asking) {
+        if (stale()) {
             return;
         }
         refs.value = answer;
@@ -85,7 +86,7 @@ const read = async (): Promise<void> => {
         manual.value = choice === undefined || choice.kind === `manual`;
         choose(choice?.kind === `ref` ? refKey(choice.ref) : undefined);
     } catch (error) {
-        if (asked !== asking) {
+        if (stale()) {
             return;
         }
         refs.value = undefined;
@@ -93,7 +94,7 @@ const read = async (): Promise<void> => {
         manual.value = true;
         failure.value = messageOr(error, t(`capabilities.gitRefField.couldNotRead`));
     } finally {
-        if (asked === asking) {
+        if (!stale()) {
             reading.value = false;
         }
     }
@@ -104,6 +105,7 @@ watch(
     question,
     () => {
         clearTimeout(settling);
+        reading.value = false;
         if (!readable.value) {
             refs.value = undefined;
             failure.value = undefined;
@@ -113,7 +115,10 @@ watch(
     },
     { immediate: true },
 );
-onBeforeUnmount(() => clearTimeout(settling));
+onBeforeUnmount(() => {
+    gone = true;
+    clearTimeout(settling);
+});
 
 // A commit is pinned but no row on the list names it: the picker has nothing selected, so this says what is actually
 // stored rather than leaving the reader to guess from an empty control. Only claims the repository names nothing for

@@ -37,37 +37,17 @@ describe(`markWorkspaceChanged`, () => {
         queryClient.clear();
     });
 
-    it(`invalidates the tree query without any mounted component`, () => {
-        markWorkspaceChanged([`a.txt`]);
+    // The empty batch is the daemon's own "too many to name, just refetch", which is how a big scaffold arrives. Every
+    // other save must not re-walk every repo for its packages; a file merely NAMED like a manifest is an ordinary write.
+    it.each([
+        [`an ordinary write`, [`src/index.ts`, `docs/my-package.json`], false],
+        [`a package's manifest`, [`_libs/new-pkg/package.json`], true],
+        [`a Rust crate's manifest`, [`crates/new-crate/Cargo.toml`], true],
+        [`the empty batch`, [], true],
+    ])(`re-reads the tree with nothing mounted, and the package layout only where it may have moved: %s`, (_, paths, modules) => {
+        markWorkspaceChanged(paths);
         expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
-    });
-
-    it(`invalidates on the daemon's empty "just refetch" batch too`, () => {
-        markWorkspaceChanged([]);
-        expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
-    });
-
-    /* The package layout the review lists group under. */
-    it(`re-reads the package layout when a manifest lands`, () => {
-        markWorkspaceChanged([`_libs/new-pkg/package.json`]);
-        expect(queryClient.getQueryState(modulesKey)?.isInvalidated).toBe(true);
-    });
-
-    it(`re-reads the package layout when a Rust crate's manifest lands`, () => {
-        markWorkspaceChanged([`crates/new-crate/Cargo.toml`]);
-        expect(queryClient.getQueryState(modulesKey)?.isInvalidated).toBe(true);
-    });
-
-    it(`re-reads the package layout on the empty "just refetch" batch, which is how a big scaffold arrives`, () => {
-        markWorkspaceChanged([]);
-        expect(queryClient.getQueryState(modulesKey)?.isInvalidated).toBe(true);
-    });
-
-    // The long hold is only affordable because ordinary writes cost nothing: every save must not re-walk every
-    // repo. A file merely NAMED like a manifest is an ordinary write.
-    it(`leaves the package layout alone for writes that cannot change which packages exist`, () => {
-        markWorkspaceChanged([`_libs/new-pkg/src/index.ts`, `docs/my-package.json`]);
-        expect(queryClient.getQueryState(modulesKey)?.isInvalidated).toBe(false);
+        expect(queryClient.getQueryState(modulesKey)?.isInvalidated).toBe(modules);
     });
 
     it(`tracks per-path epochs and the transient highlight window`, () => {

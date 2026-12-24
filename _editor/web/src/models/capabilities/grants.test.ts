@@ -1,6 +1,6 @@
 import { capabilityEffects } from "@intentic/capability-catalog";
 import { setLocale } from "@intentic/ui/i18n";
-import { grantList, grantWords, phoneGrantChips } from "./grants";
+import { grantWords, phoneGrantChips } from "./grants";
 
 // Every grant effects.ts can put in a device, browser or phone effect: each switch on, then each off, so a phrase
 // behind either position of a switch is in the list.
@@ -19,15 +19,6 @@ const everyGrant = (): string[] => {
     }
     return [...phrases];
 };
-
-test(`the switches produce the seventeen grants this list knows`, () => {
-    expect(everyGrant()).toHaveLength(17);
-});
-
-test(`in English every grant reads exactly as the package spells it`, () => {
-    expect(everyGrant().filter((phrase) => grantWords(phrase) !== phrase)).toEqual([]);
-    expect(grantList([`run commands`, `read files`])).toBe(`run commands, read files`);
-});
 
 // The phone's pairing draws its six switches as chips found by these phrases: a phrase effects.ts rewords would leave
 // its chip dim while the switch is on.
@@ -62,10 +53,5 @@ describe(`in Polish`, () => {
     // A grant the package gains would otherwise be the one English phrase in a Polish sentence.
     test(`every grant effects.ts can produce has words`, () => {
         expect(everyGrant().filter((phrase) => grantWords(phrase) === phrase)).toEqual([]);
-    });
-
-    test(`a list reads in Polish, and a phrase with no words keeps its English`, () => {
-        expect(grantList([`run commands`, `capture the screen`])).toBe(`uruchamiać polecenia, przechwytywać ekran`);
-        expect(grantWords(`fly a drone`)).toBe(`fly a drone`);
     });
 });

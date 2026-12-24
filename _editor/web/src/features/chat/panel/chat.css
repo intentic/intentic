@@ -513,9 +513,6 @@
     outline: 2px solid var(--color-link);
     outline-offset: 1px;
 }
-.chat-spine-wash-on {
-    --wash-ink: var(--color-link);
-}
 .chat-spine-wash-failed {
     --wash-ink: var(--color-danger);
 }
@@ -625,9 +622,8 @@
     --status-gutter: min(var(--chat-scrollbar, 0px), var(--capacity-rail, 0px));
     padding-inline: calc(var(--status-gutter) + var(--capacity-balance, 0px)) calc(var(--status-gutter) + var(--capacity-rail, 0px));
 }
-/* THE LANE PAST THE READING COLUMN, and every mark that stands in it (ChatAsideLane): the notes the sandbox prepended to
-   a message, an errand's own words — what went out on the reader's side. What the agent thought and ran stands on the
-   spine instead (above). One bar per row carrying all of that row's marks, so two can never stack on each other. */
+/* THE LANE PAST THE READING COLUMN, and the mark that stands in it (ChatAsideLane): an errand's own words, what went out
+   on the reader's side. What the agent thought and ran stands on the spine instead (above). */
 .chat-turns {
 /* The room the marks stand in, past the column's own gutter; a wider mark slides back toward the text rather than off
    the edge (see the lane rule below). */
@@ -687,14 +683,6 @@
         min-width: var(--chat-lane);
         translate: 0 -50%;
     }
-    .chat-pane .chat-mark-bar-open {
-        height: 0;
-        padding-block: 0;
-    }
-    /* The marks centre on the first row of what they opened. */
-    .chat-pane .chat-mark-bar-open .chat-mark-lane {
-        top: 0.55rem;
-    }
 /* THE PINNED PROMPT HAS TO REACH THE MARGIN TOO, or the marks do not pass under it. */
     .chat-pane .chat-prompt {
         margin-right: calc(-1 * var(--chat-lane-reserve));
@@ -712,8 +700,7 @@
 .chat-mark-open .chat-mark-bar {
     position: sticky;
 /* Parks under the prompt pinned above it (--chat-pin is that row's height, published by ChatMessageView). The step is
-   what clears the pinned band out in the lane, where the open bar is a zero-height box and its mark hangs half its own
-   height above it (.chat-mark-bar-open below). */
+   what clears the pinned band out in the lane. */
     top: calc(var(--chat-pin, 0px) + var(--chat-pin-reach) + 0.5rem);
 /* Under the pinned prompt (z-index 5), never over it: a stale height then clips the chip instead of covering the row. */
     z-index: 4;
@@ -726,7 +713,7 @@
 .chat-mark-open .chat-mark-lane {
     border-radius: 9999px;
 }
-/* HOW WHAT A MARK STANDS FOR ARRIVES (the Transition in ChatAsideLane): at its full height at once, its words fading in
+/* HOW WHAT A MARK STANDS FOR ARRIVES (the Transition in ChatTurnAsides): at its full height at once, its words fading in
    as they settle the last few pixels down, and gone at once when shut. Folding the height (grid rows 0fr to 1fr) laid
    the transcript out again every frame, on a thread a live turn keeps busy, and every frame of it moved the
    stick-to-bottom scroll and re-measured the pinned prompts; opacity and translate are drawn on the compositor. */

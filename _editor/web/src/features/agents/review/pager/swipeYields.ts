@@ -4,7 +4,7 @@
 // between where it started and the pager wants it. Asked once, when the touch has shown it is sideways, never per move.
 
 /** Marks a subtree whose horizontal touches are its own (an open diff, a carousel): the pager never pages from inside it. */
-export const OWN_SWIPE_ATTR = `data-own-swipe`;
+const OWN_SWIPE_ATTR = `data-own-swipe`;
 
 // Typing surfaces and range controls: a sideways drag in them moves a caret or a value.
 const TYPING = `input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="slider"], [${OWN_SWIPE_ATTR}]`;

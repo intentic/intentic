@@ -19,7 +19,7 @@ import { floorUnlessPushed } from "../../client/sandbox/daemon/runtimePushes";
 import { rereadCheckoutAsItsAgentWorks } from "./checkoutReread";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
-import { refusalSummary } from "../workspace/push/refusalSummary";
+import { PushRefused, refusalSummary } from "../workspace/push/refusalSummary";
 import { sendPush } from "../workspace/push/pushOperation";
 import { outgoingWork } from "../workspace/push/outgoingWork";
 import { landingAgents, landingLineOf, landingNow, type LandingAgent } from "./landing";
@@ -35,7 +35,7 @@ import { agentReviewPrefixes, GIT_LOG, rpcKey, rpcPrefix, workingReviewKeys } fr
 import { t } from "@intentic/ui/i18n";
 import { dismissOperation, operationAt, startOperation } from "../../workbench/operations/operations";
 import { rereadAsTurnsEnd } from "./turnEndRefresh";
-import { actionBusyIn, actionFailuresIn, COMMIT_SCOPE, dismissFailure, fileFailure, indexMoved, PushRefused, runBatch, runIndexMove } from "./actionRuns";
+import { actionBusyIn, actionFailuresIn, COMMIT_SCOPE, dismissFailure, fileFailure, indexMoved, runBatch, runIndexMove } from "./actionRuns";
 import { chipCleared, chipLit, commitEndedIn, commitsEndedIn, type IndexMove, movesIn, readingReview, settledBy, showMoves, withMoves } from "./indexMoves";
 import { noteCommitted } from "./justCommitted";
 
@@ -116,6 +116,13 @@ const invalidateChanges = (): Promise<void> =>
 // What an index move makes stale: the list and its file diffs. No agent's review, which reads the tree and the refs alone.
 const invalidateStaged = (): Promise<void> =>
     Promise.all(workingReviewKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey }))).then(() => undefined);
+
+// The files under `view` were rewritten here. Stale edit buffers would resurrect discarded ones on save; the tree's whole
+// prefix, since its scope is part of its key.
+const worktreeRewritten = (view: ViewScope): Promise<void> => {
+    dropEditBuffers(view);
+    return queryClient.invalidateQueries({ queryKey: rpcPrefix(`workspace.tree`) });
+};
 
 // Two target shapes: `paths` are rows the user picked (limited to what's rendered); `scope` is a description
 // the daemon resolves itself. Bulk verbs send a scope, so a truncated review can still act on all of it.
@@ -247,12 +254,7 @@ const discardGroups = (groups: readonly RepoTarget[], view: ViewScope = SHARED_S
                     }
                 },
             })),
-        () => {
-            // Stale edit buffers would resurrect discarded files on save; the tree's whole prefix, since its scope is
-            // part of its key.
-            dropEditBuffers(view);
-            return Promise.all([queryClient.invalidateQueries({ queryKey: rpcPrefix(`workspace.tree`) }), invalidateChanges()]);
-        },
+        () => Promise.all([worktreeRewritten(view), invalidateChanges()]),
         view,
     );
 };
@@ -270,10 +272,7 @@ const abortOperation = (repo: string, view: ViewScope = SHARED_SCOPE): Promise<v
                 },
             },
         ],
-        () => {
-            dropEditBuffers(view);
-            return Promise.all([queryClient.invalidateQueries({ queryKey: rpcPrefix(`workspace.tree`) }), invalidateChanges()]);
-        },
+        () => Promise.all([worktreeRewritten(view), invalidateChanges()]),
         view,
     );
 
@@ -388,13 +387,6 @@ const swapChip = (clear: ChipMove, light: ChipMove, view: ViewScope = SHARED_SCO
     );
 };
 
-// Pull is the only sync verb that touches the worktree, so only it resets buffers and refetches the tree.
-// Fetch and push move refs the worktree never sees, so they need neither.
-const afterPull = async (view: ViewScope): Promise<void> => {
-    dropEditBuffers(view);
-    await queryClient.invalidateQueries({ queryKey: rpcPrefix(`workspace.tree`) });
-};
-
 // Fetches every repo with a remote in one busy span, each failing on its own GitActionResult rather than a
 // generic error. Pull and push route through the panel's sync door instead, where a refusal becomes a question.
 const fetchRepos = (repos: readonly string[], view: ViewScope = SHARED_SCOPE): Promise<void> =>
@@ -454,7 +446,8 @@ export const syncAll = (targets: readonly SyncTarget[], view: ViewScope = SHARED
                     if (!pulled.ok) {
                         throw new Error(pulled.reason);
                     }
-                    await afterPull(view);
+                    // The only sync verb that touches the worktree: fetch and push move refs it never sees.
+                    await worktreeRewritten(view);
                 }
                 if (target.push) {
                     // Followed as a run (usePushRun), not one request, since the pre-push hook can take minutes;

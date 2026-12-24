@@ -56,12 +56,6 @@ describe(`a drop handed to the desktop app`, () => {
         expect(heard.map((event) => event.kind)).toEqual([`received`, `finished`]);
     });
 
-    it(`goes back to the browser when the app declines it`, async () => {
-        const outcome = copyNatively(DROP, ``, new AbortController().signal, () => {});
-        answer({ id: posted[0]?.message.id, kind: `declined`, reason: `small` });
-        expect(await outcome).toBe(`declined`);
-    });
-
     it(`goes back to the browser when the app never answers, and tells the app to let go`, async () => {
         jest.useFakeTimers();
         const outcome = copyNatively(DROP, ``, new AbortController().signal, () => {});

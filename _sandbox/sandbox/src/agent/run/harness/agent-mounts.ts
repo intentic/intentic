@@ -19,9 +19,9 @@ export interface AgentMount {
     readonly shipped: boolean;
 }
 
-export type MountHost = ExtensionHost & { readonly config: Pick<Services["config"], "webqPluginDir"> };
+type MountHost = ExtensionHost & { readonly config: Pick<Services["config"], "webqPluginDir"> };
 
-export interface MountChoice {
+interface MountChoice {
     // The plugin capabilities that mount: those granted to a turn, or every one the list may show.
     readonly capabilities: readonly Capability[];
     // Whose kit mounts, when its manifest exists: the role a turn wears, or every role for the list.

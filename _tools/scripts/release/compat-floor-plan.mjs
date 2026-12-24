@@ -25,7 +25,6 @@ const SOURCES = ["*.ts", "*.mts", "*.cts", "*.js", "*.mjs", "*.cjs", "*.vue", "*
 const OWN = new Set([
     "_tools/checks/compat-tags.mjs",
     "_tools/checks/compat-tags.test.mjs",
-    "_tools/checks/compat-untagged.mjs",
     "_tools/checks/lib/compat-tags.mjs",
     "_tools/scripts/release/compat-floor-plan.mjs",
 ]);

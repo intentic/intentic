@@ -12,6 +12,7 @@ import {
     roomBytesFor,
 } from "@intentic/sandbox-contract/schemas/host-reserve";
 import { z } from "zod";
+import { lastJsonLine } from "../../tools/json-lines.js";
 import type { MachineConfig } from "../../../environments/machine.js";
 
 /* THE HOST RESERVE'S DECISIONS (2026-12-08), pure over ic's reading, the owner's setting and the clock, so every rule
@@ -34,7 +35,7 @@ export const SETTLE_MS = 20 * 60_000;
 export const LIFT_AFTER_MS = 30 * 60_000;
 // The engine's virtual disk is asked to be compacted (wsl-maintenance.ps1's quiet-hours pass) only for this much it
 // holds on the drive and does not use, and only when it is not sparse: a sparse one gives it back on a trim.
-export const COMPACT_REQUEST_MIN_BYTES = 20 * GIB;
+const COMPACT_REQUEST_MIN_BYTES = 20 * GIB;
 
 /** The margin over the reserve the drive must keep before a rejection lifts: a quarter of the reserve, 10 GiB at least. Pure. */
 export const liftMarginBytes = (reserveBytes: number): number => Math.max(10 * GIB, reserveBytes / 4);
@@ -114,13 +115,7 @@ const DiskAnswerSchema = z.object({
 export type DiskAnswer = z.infer<typeof DiskAnswerSchema>;
 
 /** ic's answer: its last line that reads as one. Pure. */
-export const diskAnswer = (output: string): DiskAnswer | undefined =>
-    output
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.startsWith("{"))
-        .map((line) => parseJsonWith(line, DiskAnswerSchema))
-        .findLast((answer) => answer !== undefined);
+export const diskAnswer = (output: string): DiskAnswer | undefined => lastJsonLine(output, DiskAnswerSchema);
 
 /** The drive under the engine's disk against the reserve: what the file says, and what the keeper decides on. */
 export interface DriveReading {

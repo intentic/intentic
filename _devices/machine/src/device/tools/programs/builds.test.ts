@@ -11,12 +11,8 @@ const none = (): boolean => false;
 
 test("a name keeps its newest builds; older ones go once past the grace", () => {
     const builds = Array.from({ length: BUILDS_KEPT + 2 }, (_, index) => build("server", `v${index}`, (index + 2) * HOUR));
-    expect(expiredBuilds(builds, none, NOW).map((each) => each.dir)).toEqual(["/runs/sb/server/v3", "/runs/sb/server/v4"]);
-});
-
-test("each name is counted on its own", () => {
-    const builds = [build("server", "a", 2 * HOUR), build("server", "b", 3 * HOUR), build("assets", "c", 4 * HOUR), build("assets", "d", 5 * HOUR)];
-    expect(expiredBuilds(builds, none, NOW)).toEqual([]);
+    // Another name's builds are counted on their own.
+    expect(expiredBuilds([build("assets", "a", 9 * HOUR), ...builds], none, NOW).map((each) => each.dir)).toEqual(["/runs/sb/server/v3", "/runs/sb/server/v4"]);
 });
 
 test("a build past the month goes even among the newest, and one inside the grace stays even past the count", () => {

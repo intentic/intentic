@@ -51,7 +51,7 @@ const TOOLING_DIRS = new Set([`node_modules`, `dist`, `build`, `out`, `coverage`
 // `tsconfig.app.json`, `vite.config.ts`, `eslint.config.mjs`, `foo.d.ts`, `foo.js.map`, `foo.tsbuildinfo`.
 const TOOLING_FILE = /^tsconfig\..*\.json$|\.config\.(js|ts|mjs|cjs|mts|cts)$|\.d\.ts$|\.map$|\.tsbuildinfo$/;
 
-export const isTechnicalEntry = (name: string, type: WorkspaceTreeEntry["type"]): boolean => {
+const isTechnicalEntry = (name: string, type: WorkspaceTreeEntry["type"]): boolean => {
     if (name.startsWith(`.`)) {
         return true;
     }

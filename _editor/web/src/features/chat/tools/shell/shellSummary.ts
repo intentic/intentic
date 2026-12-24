@@ -4,9 +4,10 @@ import { type CommandSection, type ShellReading, lineCountOf } from "./shellOutp
 // A shell call's result in a few words for its row, from what its output turned out to be: "3 files · 170 lines",
 // "5 matches · 2 files", "2 changed", "6 commits". At most two phrases, in the order the pieces came.
 
-const lines = (count: number): string => t(`chat.toolPresentation.lines`, { count }, count);
-const files = (count: number): string => t(`chat.toolPresentation.files`, { count }, count);
-const matches = (count: number): string => t(`chat.toolPresentation.matches`, { count }, count);
+// One message per noun, since each language inflects its own.
+export const lines = (count: number): string => t(`chat.toolPresentation.lines`, { count }, count);
+export const files = (count: number): string => t(`chat.toolPresentation.files`, { count }, count);
+export const matches = (count: number): string => t(`chat.toolPresentation.matches`, { count }, count);
 
 // Every piece of one kind, worded together.
 type PhraseTable = { readonly [Kind in CommandSection[`kind`]]: (sections: readonly Extract<CommandSection, { kind: Kind }>[]) => string };

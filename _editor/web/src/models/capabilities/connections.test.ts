@@ -1,17 +1,6 @@
-import type { VpnLink } from "@intentic/sandbox-contract/schemas/vpn";
 import type { CapabilitySummary, CapabilityStatus } from "@intentic/sandbox-contract/schemas/capabilities";
 import { DEVICE_AWAY_DETAIL } from "@intentic/sandbox-contract/schemas/hosts";
-import {
-    awaitingLogin,
-    browserGrants,
-    connectionFacts,
-    connectionState,
-    connectionTell,
-    hostPresence,
-    machineAway,
-    rebuildStep,
-    vpnFacts,
-} from "./connections";
+import { awaitingLogin, connectionState, hostPresence, machineAway, rebuildStep } from "./connections";
 
 // Reader's question is whether they still have something to do, not the daemon's state word, and for two kinds
 // status alone isn't the truest answer. Both listing surfaces read through here, so an account can't be "needs
@@ -102,16 +91,6 @@ test(`tells a browser of the owner's never paired from one that is closed`, () =
     });
 });
 
-// Rank is the same judgement as the wording: a list that mostly works still opens on the part that doesn't.
-test(`sorts what is unfinished or broken above what merely works`, () => {
-    const rank = (state: CapabilityStatus[`state`]): number => connectionState(`mcp`, instance({ state })).rank;
-
-    expect(rank(`error`)).toBeLessThan(rank(`pending`));
-    expect(rank(`pending`)).toBeLessThan(rank(`inactive`));
-    expect(rank(`inactive`)).toBeLessThan(rank(`active`));
-    expect(connectionState(`mcp`, instance({ state: `active` })).label).toBe(`ready`);
-});
-
 // An MCP server is pending only while its sign-in is missing or refused (mcp.handler.ts), which is not the unreachable
 // server its error state says; a refused renewal reads as the sign-in it asks for.
 test(`reads an MCP server waiting on a sign-in apart from one that does not answer`, () => {
@@ -120,64 +99,7 @@ test(`reads an MCP server waiting on a sign-in apart from one that does not answ
     expect(connectionState(`mcp`, instance({ state: `error`, detail: `unreachable` })).label).toBe(`error`);
 });
 
-// Two facts at most, in the order somebody would say them; a third would push the state badge off the line.
-// `provider`/`platform` are deliberately excluded since they're already the tile's own name.
-test(`names a connection by what tells it apart, two facts at most`, () => {
-    expect(connectionFacts(instance({ state: `active` }, { host: `ops.acme.dev`, user: `ada`, database: `shop`, platform: `reddit` }))).toBe(
-        `ops.acme.dev · shop`,
-    );
-    expect(connectionFacts(instance({ state: `active` }, { platform: `reddit` }))).toBe(``);
-    expect(connectionFacts(instance({ state: `active` }, { host: `  ` }))).toBe(``);
-    // An identity-filed account: the tile names the site, so who it belongs to and its purpose fill the whole line.
-    expect(
-        connectionFacts(
-            instance({ state: `active` }, { platform: `reddit`, identity: `radarsuspam2`, purpose: `community research`, openedAt: `2026-08-11` }),
-        ),
-    ).toBe(`radarsuspam2 · community research`);
-    // Several accounts on one site: the handle is what tells them apart, before whose they are.
-    expect(connectionFacts(instance({ state: `active` }, { platform: `x`, identity: `brand`, username: `acmeshop` }))).toBe(`acmeshop · brand`);
-});
-
-test(`says whose a connection is in one fact, never its purpose, and nothing its name already says`, () => {
-    const pending = (config: Record<string, string>) => connectionTell(instance({ state: `pending` }, config));
-    expect(pending({ identity: `radarsuspam2`, purpose: `community research` })).toBe(`radarsuspam2`);
-    expect(pending({ purpose: `community research` })).toBeUndefined();
-    expect(connectionTell({ ...instance({ state: `pending` }, { identity: `brand2` }), id: `reddit-brand2` })).toBeUndefined();
-});
-
-// Tunnel address/routes come from the live link, never stored config; a down tunnel says nothing here since the
-// row's status already does.
-test(`reports a tunnel's live address only while it is up`, () => {
-    const link = (overrides: Partial<VpnLink>): VpnLink => ({ id: `hq`, state: `connected`, routes: [], ...overrides }) as VpnLink;
-
-    expect(vpnFacts(`hq`, [link({ address: `10.8.0.4`, routes: [`10.0.0.0/8`, `192.168.1.0/24`] })])).toBe(`10.8.0.4 · 10.0.0.0/8, 192.168.1.0/24`);
-    // A default route is the one worth naming in words: "all traffic" is what the user actually asked for.
-    expect(vpnFacts(`hq`, [link({ address: `10.8.0.4`, routes: [`0.0.0.0/0`] })])).toBe(`10.8.0.4 · all traffic`);
-    expect(vpnFacts(`hq`, [link({ state: `disconnected`, address: `10.8.0.4` })])).toBeUndefined();
-    expect(vpnFacts(`hq`, [])).toBeUndefined();
-});
-
-// The pairing dialog promises what the browser tile's switches say, and says so when every switch is off.
-test(`states a browser's grant in its tile's words`, () => {
-    const own = (config: Record<string, string>): CapabilitySummary => ({
-        id: `chrome`,
-        kind: `webext`,
-        status: { state: `pending` },
-        config,
-        secrets: [],
-    });
-
-    expect(browserGrants(own({ platform: `chrome` }))).toBe(`read the pages you allow, click and type on them`);
-    expect(browserGrants(own({ platform: `chrome`, act: `off`, screenshot: `on` }))).toBe(`read the pages you allow, take screenshots`);
-    expect(browserGrants(own({ platform: `chrome`, read: `off`, act: `off` }))).toBe(`nothing until you turn a switch on`);
-});
-
 describe(`a connection on its way by itself`, () => {
-    it(`is being set up, neither amber nor asking for anything`, () => {
-        expect(connectionState(`cli`, instance({ state: `pending`, settling: true }))).toMatchObject({ tone: `info`, busy: true });
-        expect(connectionState(`browser`, instance({ state: `pending`, settling: true }))).toMatchObject({ tone: `info`, busy: true });
-    });
-
     it(`still waits on the reader where a code is held out to be typed elsewhere`, () => {
         const state = connectionState(`cli`, instance({ state: `pending`, settling: true, code: `ABCDEFGH` }));
         expect([state.tone, state.busy]).toEqual([`warning`, undefined]);

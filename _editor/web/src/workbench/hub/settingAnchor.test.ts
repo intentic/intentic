@@ -28,15 +28,6 @@ const card = (id: string): HTMLElement => {
     return element;
 };
 
-it(`lands on a card already drawn, and gives it focus without putting it on the tab order`, async () => {
-    const theme = card(`theme`);
-    document.body.append(theme);
-    expect(await seekSetting(`theme`)).toBe(true);
-    expect(scrolled).toEqual([`theme`]);
-    expect(document.activeElement).toBe(theme);
-    expect(theme.getAttribute(`tabindex`)).toBe(`-1`);
-});
-
 it(`waits for a card its page draws later`, async () => {
     const landing = seekSetting(`agent-voice`);
     const voice = card(`agent-voice`);

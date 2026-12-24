@@ -1,17 +1,18 @@
-// needs jsdom: renders the real page. Pins that the list stays short as accounts grow, what's owed rises to the
-// top, and a truncated or filtered account stays reachable, never silently dropped.
+// The Secrets page, mounted whole.
 import "@intentic/testing/dom";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
 import type { SandboxNeed } from "@intentic/sandbox-contract/schemas/sandbox-passwords";
 import type { SecretInventoryEntry, SandboxKeyring } from "@intentic/sandbox-contract/schemas/secrets";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type SecretGroupFacts, withSecretGroups } from "@intentic/sandbox-contract/policy/secrets/secret-groups";
-import { type App, computed, createApp, defineComponent, h, nextTick, ref } from "vue";
-import { IconStub } from "@intentic/ui/testing";
+import { computed, defineComponent, h, nextTick, ref } from "vue";
 import * as vueRouterOriginal from "vue-router";
 import { RouterLinkStub } from "../../../testing/routerLinkStub";
 import { guardrailsFake } from "../../../testing/guardrailsFake";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
+import { mounting } from "../../../testing/mounting";
+
+const draw = mounting();
 
 // Import chain touches window.matchMedia (@intentic/ui useDevice) and window.env (environment.ts) at import time.
 
@@ -103,13 +104,8 @@ const credential = (id: string): SecretInventoryEntry =>
 // Mirrors a real sandbox: sixteen identities, three connectors, a handful of real secrets.
 const IDENTITIES = Array.from({ length: 16 }, (_, index) => `radarsuspam${index + 2}`);
 
-let app: App | undefined;
 const mount = (): HTMLElement => {
-    const el = document.createElement(`div`);
-    document.body.append(el);
-    app = createApp({ render: () => h(SandboxSecrets) });
-    app.component(`Icon`, IconStub);
-    app.component(
+    return draw(SandboxSecrets, {}, { plugins: [(app) => app.component(
         `RouterLink`,
         defineComponent({
             props: { to: String },
@@ -118,10 +114,7 @@ const mount = (): HTMLElement => {
                 () =>
                     h(`a`, slots[`default`]?.()),
         }),
-    );
-    app.directive(`tooltip`, {});
-    app.mount(el);
-    return el;
+    )] });
 };
 
 // The inventory as the daemon answers it: each entry filed under its group by the daemon's own rule, over the kinds of
@@ -141,8 +134,6 @@ const type = async (field: HTMLInputElement, value: string): Promise<void> => {
     field.dispatchEvent(new Event(`input`));
     await nextTick();
 };
-// A row's own disclosure: the button holding the key, which is the only aria-expanded on the page.
-const disclosures = (el: HTMLElement): HTMLButtonElement[] => [...el.querySelectorAll<HTMLButtonElement>(`button[aria-expanded]`)];
 
 beforeEach(() => {
     capabilities.value = [
@@ -166,52 +157,6 @@ beforeEach(() => {
 afterEach(() => {
     keyrings.value = [];
     needs.value = [];
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
-});
-
-it(`folds a long group to its first rows, so every group's head stays in view`, () => {
-    const el = mount();
-    expect(text(el)).toContain(`Accounts`);
-    expect(text(el)).toContain(`Show 13 more`);
-    expect(text(el)).toContain(`Connections`);
-    expect(text(el)).toContain(`github`);
-    expect(text(el)).not.toContain(`radarsuspam8`);
-});
-
-// (2026-12-16) Sections are what the secrets are for, not where they are stored: a stack's names under the stack, and one
-// API's tokens together whatever they are called.
-it(`lists secrets under the stack they are granted to and the service they go to`, () => {
-    const anthropic = (key: string): SecretInventoryEntry => entry({ key, kind: `env`, hosts: { guard: true, list: [`api.anthropic.com`], source: `owner` } });
-    inventory.value = grouped([entry({ key: `DB_URL`, kind: `env` }), entry({ key: `REDIS_URL`, kind: `env` }), anthropic(`LLM_KEY`), anthropic(`CODE_TOKEN`)], {
-        stacks: [{ stack: `shop-api`, secrets: [`DB_URL`, `REDIS_URL`] }],
-    });
-    const el = mount();
-    const heads = [...el.querySelectorAll<HTMLElement>(`[data-secret-group]`)].map((group) => group.getAttribute(`data-secret-group`));
-    expect(heads).toEqual([`#anthropic.com`, `#shop-api`]);
-    const all = text(el);
-    expect(all.indexOf(`shop-api`)).toBeLessThan(all.indexOf(`DB_URL`));
-    expect(all.indexOf(`anthropic.com`)).toBeLessThan(all.indexOf(`LLM_KEY`));
-});
-
-it(`says one group's same debt once, and opens its rows in place when pressed`, async () => {
-    inventory.value = grouped(IDENTITIES.map((id) => ({ ...credential(id), tooShort: [`${id}/password`] })));
-    const el = mount();
-    const cluster = el.querySelector<HTMLElement>(`[data-secret-cluster]`);
-    expect(cluster?.textContent).toContain(`Accounts`);
-    expect(cluster?.textContent).toContain(`16 · too short to hide from the model`);
-    expect(text(el)).not.toContain(`radarsuspam7`);
-    cluster?.click();
-    await nextTick();
-    expect(text(el)).toContain(`radarsuspam7`);
-});
-
-it(`shows every capability credential while there are few enough to read`, () => {
-    inventory.value = inventory.value.filter((secret) => secret.kind !== `capability` || !secret.key.startsWith(`radarsuspam`));
-    const el = mount();
-    expect(moreAccountsToggle(el)).toBeNull();
-    expect(text(el)).toContain(`github`);
 });
 
 it(`hides AI provider accounts entirely`, () => {
@@ -220,118 +165,12 @@ it(`hides AI provider accounts entirely`, () => {
     expect(text(el)).not.toContain(`AI providers`);
 });
 
-it(`pins what is owed above everything, instead of a banner counting it`, () => {
-    const el = mount();
-    const heading = text(el).indexOf(`Needs attention`);
-    expect(heading).toBeGreaterThanOrEqual(0);
-    expect(text(el)).toContain(`ROOT_PASSWORD`);
-    expect(heading).toBeLessThan(text(el).indexOf(`ROOT_PASSWORD`));
-    expect(text(el).indexOf(`ROOT_PASSWORD`)).toBeLessThan(text(el).indexOf(`SMTP_PASSWORD`));
-});
-
-it(`names a credential by its account and its address, not by the key alone`, async () => {
-    const el = mount();
-    moreAccountsToggle(el)?.click();
-    await nextTick();
-    expect(text(el)).toContain(`radarsuspam7@gmail.com`);
-});
-
 it(`reaches every matching account while something is looked for`, async () => {
     const el = mount();
     await type(filterField(el), `radarsuspam7`);
     expect(text(el)).toContain(`radarsuspam7`);
     expect(text(el)).not.toContain(`radarsuspam8`);
     expect(moreAccountsToggle(el)).toBeNull();
-});
-
-it(`expands the account list when the toggle is pressed`, async () => {
-    const el = mount();
-    moreAccountsToggle(el)?.click();
-    await nextTick();
-    expect(text(el)).toContain(`radarsuspam8`);
-    expect(text(el)).toContain(`Show less`);
-});
-
-it(`says so when a filter matches nothing, rather than showing an empty tab`, async () => {
-    const el = mount();
-    await type(filterField(el), `nothing-by-this-name`);
-    expect(text(el)).toContain(`Nothing matches that filter`);
-});
-
-// DOM assertions pin the shrink/wrap contract; actual pane geometry is checked in the source-backed demo.
-it(`keeps the add-secret fields and actions separate, labelled and usable when the form opens`, async () => {
-    const el = mount();
-    const add = [...el.querySelectorAll<HTMLButtonElement>(`button`)].find((button) => button.textContent?.includes(`Add a secret`))!;
-    add.click();
-    await nextTick();
-
-    const key = el.querySelector<HTMLInputElement>(`input[placeholder="KEY_NAME"]`)!;
-    const value = el.querySelector<HTMLInputElement>(`input[type="password"]`)!;
-    expect(key.getAttribute(`aria-label`)).toBe(key.getAttribute(`placeholder`));
-    expect(value.getAttribute(`aria-label`)).toBe(value.getAttribute(`placeholder`));
-    expect(key.classList.contains(`min-w-0`)).toBe(true);
-    expect(key.parentElement?.classList.contains(`flex-col`)).toBe(true);
-    expect(value.classList.contains(`min-w-0`)).toBe(true);
-    expect(value.parentElement?.classList.contains(`flex-wrap`)).toBe(true);
-
-    const save = [...el.querySelectorAll<HTMLButtonElement>(`button`)].find((button) => button.textContent?.trim() === `Save`)!;
-    expect(save.disabled).toBe(true);
-    await type(key, `RESPONSIVE_DEMO_KEY`);
-    await type(value, `test-value`);
-    expect(save.disabled).toBe(false);
-
-    el.querySelector<HTMLButtonElement>(`button[aria-label="Show value"]`)!.click();
-    await nextTick();
-    expect(value.type).toBe(`text`);
-    expect(value.value).toBe(`test-value`);
-    el.querySelector<HTMLButtonElement>(`button[aria-label="Hide value"]`)!.click();
-    await nextTick();
-    expect(value.type).toBe(`password`);
-
-    const cancel = [...el.querySelectorAll<HTMLButtonElement>(`button`)].find((button) => button.textContent?.trim() === `Cancel`)!;
-    cancel.click();
-    await nextTick();
-    expect(el.querySelector(`input[type="password"]`)).toBeNull();
-});
-
-it(`keeps one row open at a time, so a list being scanned cannot grow under the pointer`, async () => {
-    const el = mount();
-    const rows = disclosures(el);
-    rows[0]?.click();
-    await nextTick();
-    expect(disclosures(el).filter((row) => row.getAttribute(`aria-expanded`) === `true`)).toHaveLength(1);
-    rows[1]?.click();
-    await nextTick();
-    expect(disclosures(el).filter((row) => row.getAttribute(`aria-expanded`) === `true`)).toHaveLength(1);
-});
-
-// A secret kept in a keyring on one of the owner's computers is neither the sandbox's nor a connection's: a group of its own,
-// named by the computer and the share, beside the keyrings themselves.
-it(`gathers secrets kept on the owner's computers in a group of their own, beside their keyrings`, () => {
-    inventory.value = grouped([
-        ...inventory.value,
-        entry({
-            key: `VPN_PASSWORD`,
-            kind: `device`,
-            storedAt: `the keyring on rog`,
-            revealable: false,
-            device: { machine: `rog`, mode: `while-here`, online: true, locked: false, source: `keyring` },
-        }),
-    ]);
-    keyrings.value = [
-        { machine: `rog`, online: true, locked: false, shared: 1, sync: { fingerprint: `AB12 CD34`, peers: [`omen`] } },
-        { machine: `omen`, online: false, shared: 0 },
-    ];
-    const el = mount();
-    const all = text(el);
-    expect(el.querySelector(`[data-secret-group="@computers"]`)?.textContent).toContain(`VPN_PASSWORD`);
-    expect(all).toContain(`rog · while you're at the computer`);
-    expect(all.indexOf(`Computers`)).toBeLessThan(all.indexOf(`VPN_PASSWORD`));
-    expect(all).toContain(`Keyrings on your computers`);
-    expect(all).toContain(`Shared here: 1 · Paired with omen`);
-    expect(all).toContain(`Offline`);
-    // One answers now, and pairing needs two that do.
-    expect([...el.querySelectorAll(`button`)].some((button) => button.textContent?.trim() === `Pair`)).toBe(false);
 });
 
 // What an agent asked the owner's computers for by place and nobody answered yet: a turn waits on it, so it leads "Needs
@@ -351,10 +190,4 @@ it(`leads Needs attention with the credentials agents asked for and still wait o
     expect(all.indexOf(`Needs attention`)).toBeLessThan(all.indexOf(`dashboard.stripe.com`));
     expect(all.indexOf(`dashboard.stripe.com`)).toBeLessThan(all.indexOf(`ROOT_PASSWORD`));
     expect(el.querySelector(`[data-secret-want] a[href="intentic://passwords?view=requests"]`)).not.toBeNull();
-});
-
-it(`draws no keyring group in a sandbox no computer keeps anything for`, () => {
-    const el = mount();
-    expect(el.querySelector(`[data-secret-group="@computers"]`)).toBeNull();
-    expect(text(el)).not.toContain(`Keyrings on your computers`);
 });

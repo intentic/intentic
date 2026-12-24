@@ -519,10 +519,10 @@
                             {
                                 // A gitignore `*` stops at `/`, so each name is refused and allowed twice: bare, and
                                 // with a subpath (`@intentic/sandbox/src/x`). The test-file override below repeats
-                                // this group with @intentic/testing added, and _tools/checks/extension-deps.mjs holds
-                                // the manifests to the same list. @intentic/sandbox-contract is the exception: bare, and
+                                // this group with @intentic/testing added.
+                                // @intentic/sandbox-contract is the exception: bare, and
                                 // only the subpaths EXTENSION_WIRE lists (_shared/extension-api/src/wire.ts), the ones
-                                // kept for extensions; extension-deps.test.mjs holds this list to it. oxlint reads every
+                                // kept for extensions: a subpath joining that list joins this one. oxlint reads every
                                 // group of one rule as one list, so a second group for the contract alone would be undone
                                 // by this one's negations.
                                 "group": [

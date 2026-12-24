@@ -157,7 +157,7 @@ const INCREMENTAL = "incremental";
 
 // A Cargo target's incremental caches: `<target>/<profile>/incremental`, and `<target>/<triple>/<profile>/incremental`
 // for a cross build (the wasm32 one beside debug/).
-const incrementalDirs = async (target: string): Promise<string[]> => {
+export const incrementalDirs = async (target: string): Promise<string[]> => {
     const found: string[] = [];
     const walk = async (dir: string, depth: number): Promise<void> => {
         const entries = (await readdir(dir, { withFileTypes: true }).catch(undefinedIfMissing)) ?? [];

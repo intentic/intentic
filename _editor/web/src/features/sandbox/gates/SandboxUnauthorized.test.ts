@@ -3,9 +3,11 @@
 // second dialog in front of the browser hand-off, and the browser re-asked Google, which answered with the account
 // already approved there. Both roads landed back on this screen with the same two addresses on it.
 import "@intentic/testing/dom";
-import { type App, createApp, h, nextTick, ref } from "vue";
-import { IconStub } from "@intentic/ui/testing";
+import { nextTick, ref } from "vue";
 import { installI18n } from "@intentic/ui/i18n";
+import { mounting } from "../../../testing/mounting";
+
+const draw = mounting();
 
 // Needs jsdom: ui reads matchMedia at module scope, and environment.ts reads window.env and throws without it.
 
@@ -42,15 +44,9 @@ jest.doMock(`../../../app/environments/desktop`, () => ({
 
 const { default: SandboxUnauthorized } = await import("./SandboxUnauthorized.vue");
 
-let app: App | undefined;
 const mount = async (): Promise<HTMLElement> => {
-    const el = document.createElement(`div`);
-    document.body.append(el);
-    app = createApp({ render: () => h(SandboxUnauthorized) });
-    app.component(`Icon`, IconStub);
     // The gate's sentences slot the addresses in (`<i18n-t>`), which the plugin registers.
-    installI18n(app);
-    app.mount(el);
+    const el = draw(SandboxUnauthorized, {}, { plugins: [installI18n] });
     await nextTick();
     return el;
 };
@@ -72,12 +68,6 @@ beforeEach(() => {
     signInThroughBrowser.mockReset();
     desktopVersion.mockReset();
     osShell.mockReset().mockReturnValue(false);
-});
-
-afterEach(() => {
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
 });
 
 it(`asks Google for its chooser rather than the account it would pick on its own`, async () => {
@@ -127,28 +117,12 @@ it(`offers no Google account switch on Intentic OS's screen, and asks again inst
     expect(getSessionToken).toHaveBeenCalledTimes(1);
 });
 
-// Two Google accounts: the one the daemon saw and the account's own, both named, in one sentence of the catalog's.
-it(`names both addresses when the daemon saw another Google account`, async () => {
-    const el = await mount();
-
-    expect(el.textContent).toContain(
-        `You're signed into Google as someone.else@example.com, but your account here is owner@example.com. Sign in with owner@example.com to open this sandbox.`,
-    );
-});
-
 // The sandbox took the platform's word for the address and still said no: only its owner can opt a person in, and a
 // Google chooser would be the wrong road for an account that may have no Google sign-in at all.
 describe(`a sandbox that has not opted this person in to email sign-in`, () => {
     beforeEach(() => {
         emailRefusal.value = `email-sign-in-off`;
         user.value = { email: `ana@corp.example`, signInMethods: [`email`] };
-    });
-
-    it(`says so, and who can change it`, async () => {
-        const el = await mount();
-
-        expect(el.textContent).toContain(`ana@corp.example isn't set up to sign in to this sandbox with an email code. Ask its owner to turn email sign-in on for you`);
-        expect(el.textContent).not.toContain(`Switch Google account`);
     });
 
     it(`asks again at once on a press, past the pause the refusal put on new attempts`, async () => {

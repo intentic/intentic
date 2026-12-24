@@ -11,7 +11,7 @@ import { readMachineConfig } from "../../../environments/machine.js";
 import { windowsMemory } from "../../../environments/windows-memory.js";
 import { thisSide } from "../../../environments/wsl.js";
 import { parseMeminfoAvailableMb } from "../../../resident/pause-cause.js";
-import type { IcRun } from "../ic-rounds.js";
+import { type IcRun, lastLine, sayOnce } from "../ic-rounds.js";
 import type { ListedSandbox } from "../keeper-scope.js";
 import { isRunner } from "../runner-keeper.js";
 import { refusedFlag, SLEEP_DEADLINE_MS, sleepAnswers } from "../sleep.js";
@@ -125,7 +125,7 @@ const awakePeople = (listed: readonly ListedSandbox[]): ListedSandbox[] =>
 // Of those, the ones this side keeps: the only ones its ic may put to sleep, and whose signals are read. Pure.
 const ownAwake = (listed: readonly ListedSandbox[]): ListedSandbox[] => awakePeople(listed).filter((row) => row.keptElsewhere === undefined);
 
-export interface Candidate {
+interface Candidate {
     readonly slug: string;
     // Since when nobody has needed it, an editor left alone counting as nobody (quietOf).
     readonly quietSince: number;
@@ -135,7 +135,7 @@ export interface Candidate {
     readonly leftOpen: boolean;
 }
 
-export interface Choice {
+interface Choice {
     // Who may sleep, least recently used first.
     readonly order: readonly Candidate[];
     // Who stays up, and why.
@@ -196,7 +196,7 @@ export const noteReading = (state: MemorySleepState, memory: HostMemory | undefi
 };
 
 // Whether to look for a sandbox to put to sleep now: short for SHORT_FOR_MS, and the look's own pace allows it. Pure.
-export const lookDue = (state: Pick<MemorySleepState, "nextLookAt">, shortForMs: number | undefined, now: number): boolean =>
+const lookDue = (state: Pick<MemorySleepState, "nextLookAt">, shortForMs: number | undefined, now: number): boolean =>
     shortForMs !== undefined && shortForMs >= SHORT_FOR_MS && now >= state.nextLookAt;
 
 /* WHAT IS SAID. */
@@ -207,24 +207,24 @@ const shortText = (memory: HostMemory, shortForMs: number): string =>
 const leftOpenText = (candidate: Pick<Candidate, "leftOpen">): string => (candidate.leftOpen ? " (an editor is still open on it, untouched)" : "");
 
 // The keeper's line for a sandbox it put to sleep for memory: which, why, and that opening it wakes it. Pure.
-export const sleptLine = (candidate: Candidate, memory: HostMemory, shortForMs: number, now: number, alarmAt?: number): string =>
+const sleptLine = (candidate: Candidate, memory: HostMemory, shortForMs: number, now: number, alarmAt?: number): string =>
     `keeper ${candidate.slug}: put to sleep to give memory back: ${shortText(memory, shortForMs)}, and nobody had used ${candidate.slug} for ${minutes(now - candidate.quietSince)}${leftOpenText(candidate)}, longer than any other sandbox here. It starts again when somebody opens it${
         alarmAt === undefined ? "" : `, or ahead of what it has scheduled at ${new Date(alarmAt).toISOString()}`
     }.`;
 
 // Why, for the sandbox's own record of the stop (ic's `--reason`, which it says as "put to sleep because …"). Pure.
-export const sleepReason = (memory: HostMemory, shortForMs: number, candidate: Pick<Candidate, "leftOpen">): string =>
+const sleepReason = (memory: HostMemory, shortForMs: number, candidate: Pick<Candidate, "leftOpen">): string =>
     `this computer was short of memory (${sizeLabel(memory.availableBytes)} of ${sizeLabel(memory.totalBytes)} available, under its ${sizeLabel(hostMemoryLowBytes(memory.totalBytes))} low line, for ${minutes(shortForMs)}) and nobody had used this sandbox longer than any other there${leftOpenText(candidate)}; opening it wakes it`;
 
 // The line for a look that put nothing to sleep, and the key it is said once under: its reasons without the figures,
 // which move every look.
-export interface NothingSaid {
+interface NothingSaid {
     readonly key: string;
     readonly line: string;
 }
 
 // Pure.
-export const nothingSaid = (memory: HostMemory, shortForMs: number, choice: Pick<Choice, "kept" | "only">): NothingSaid => {
+const nothingSaid = (memory: HostMemory, shortForMs: number, choice: Pick<Choice, "kept" | "only">): NothingSaid => {
     const why = choice.only
         ? "only one sandbox runs on it, and that one is never put to sleep"
         : choice.kept.length === 0
@@ -237,7 +237,7 @@ export const nothingSaid = (memory: HostMemory, shortForMs: number, choice: Pick
 
 // With a reason, this release's two flags: an editor left alone counts as nobody, and why goes in the record. Without,
 // the line an ic from before them takes, which holds an open editor as somebody there.
-export const memorySleepArgs = (slug: string, reason: string | undefined): string[] => [
+const memorySleepArgs = (slug: string, reason: string | undefined): string[] => [
     "sandbox",
     "sleep",
     slug,
@@ -273,13 +273,6 @@ export interface MemorySlept {
     // When the alarm its sleep set is for, undefined when it set none.
     readonly alarmAt: number | undefined;
 }
-
-const sayOnce = (state: MemorySleepState, key: string, said: string, line: string, log: Log): void => {
-    if (state.said.get(key) !== said) {
-        state.said.set(key, said);
-        log(line);
-    }
-};
 
 // One ask of ic for one sandbox, held as the keeper holds its own; an ic that refuses the flags is asked again at once
 // without them, and plainly for FLAGS_REFUSED_MS.
@@ -344,8 +337,8 @@ export const runMemorySleep = async (state: MemorySleepState, seams: MemorySleep
         const answer = sleepAnswers(run.output).find((said) => said.slug === candidate.slug);
         if (answer === undefined) {
             // No answer about it: an ic without the verb, or one that failed before it got there. Said once, tried next look.
-            const why = run.output.split(/\r?\n/).findLast((line) => line.trim() !== "")?.trim() ?? `ic exited with ${run.code}`;
-            sayOnce(state, ":ic", why, `keeper: this machine's ic could not put ${candidate.slug} to sleep to give memory back (${why}).`, log);
+            const why = lastLine(run.output)?.trim() ?? `ic exited with ${run.code}`;
+            sayOnce(state.said, ":ic", `keeper: this machine's ic could not put ${candidate.slug} to sleep to give memory back (${why}).`, log, why);
             return undefined;
         }
         state.said.delete(":ic");
@@ -359,7 +352,7 @@ export const runMemorySleep = async (state: MemorySleepState, seams: MemorySleep
         kept.push({ slug: candidate.slug, why: `ic left it awake: ${answer.why ?? "no reason given"}` });
     }
     const said = nothingSaid(memory, shortFor, { kept, only: choice.only });
-    sayOnce(state, ":memory", said.key, said.line, log);
+    sayOnce(state.said, ":memory", said.line, log, said.key);
     return undefined;
 };
 

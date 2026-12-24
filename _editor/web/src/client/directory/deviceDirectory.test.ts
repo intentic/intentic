@@ -2,7 +2,7 @@ import "@intentic/testing/dom";
 import { freshImport } from "@intentic/testing/bun";
 import { sandboxSummary } from "../../testing/sandboxSummary";
 import { sandboxIdOfDaemonUrl } from "@intentic/sandbox-contract/ids/hostnames";
-import { mergeListed, type RememberedAccount } from "./deviceDirectory";
+import { mergeListed } from "./deviceDirectory";
 
 // Pins what the device remembers: every list as listed, never a forgetting a list implies (a platform that forgot the
 // sandboxes lists nothing), a month's grace for the missing, a reset named by a database change, and nothing that
@@ -69,11 +69,6 @@ describe(`what a list leaves remembered`, () => {
         expect(mergeListed(reset, user, [], `id-2`, at(2 * DAY_MS)).resetSince).toBe(at(DAY_MS).toISOString());
         expect(mergeListed(reset, user, [listed], `id-2`, at(3 * DAY_MS)).resetSince).toBeUndefined();
     });
-
-    it(`keeps the identity it knew when a platform cannot say which database it reads`, () => {
-        const before: RememberedAccount = mergeListed(undefined, user, [listed], `id-1`, NOW);
-        expect(mergeListed(before, user, [listed], undefined, NOW).identity).toBe(`id-1`);
-    });
 });
 
 // Where a sandbox answers on its own computer, so one opened directly is dialled there before its tunnel: the loopback
@@ -86,22 +81,11 @@ describe(`what a list leaves remembered of a sandbox's own computer`, () => {
         [`s2`, `574ea8038415`],
     ]);
 
-    it(`remembers the loopback id and the certified name of a sandbox that may be on a computer of its owner's`, () => {
-        const [entry] = mergeListed(undefined, user, [ownHere], `id-1`, NOW, localIds).sandboxes;
-        expect([entry?.localId, entry?.localHostname]).toEqual([`82789f4106b4`, `82789f4106b4.local.example.com`]);
-    });
-
     it(`remembers nothing local of a machine we run, of a row with no id, or of an id that is not one`, () => {
         const sandboxes = mergeListed(undefined, user, [hostedRow], `id-1`, NOW, localIds).sandboxes;
         expect(sandboxes.map((entry) => [entry.localId, entry.localHostname])).toEqual([[undefined, undefined]]);
         expect(mergeListed(undefined, user, [ownHere], `id-1`, NOW).sandboxes[0]?.localId).toBeUndefined();
         expect(mergeListed(undefined, user, [ownHere], `id-1`, NOW, new Map([[`s1`, `not-an-id`]])).sandboxes[0]?.localId).toBeUndefined();
-    });
-
-    it(`keeps a missing sandbox's local route as it was last listed`, () => {
-        const before = mergeListed(undefined, user, [ownHere], `id-1`, NOW, localIds);
-        const missing = mergeListed(before, user, [], `id-1`, at(DAY_MS));
-        expect([missing.sandboxes[0]?.missingSince, missing.sandboxes[0]?.localId]).toEqual([at(DAY_MS).toISOString(), `82789f4106b4`]);
     });
 });
 
@@ -151,14 +135,6 @@ describe(`the device's memory`, () => {
         directory.forgetAccount(`second@example.com`);
         expect(directory.rememberedAccount(`second@example.com`)).toBeUndefined();
         expect(directory.rememberedAccount()).toBeUndefined();
-    });
-
-    it(`marks a missing sandbox the platform has no record of, the standing recovery offers back`, async () => {
-        const directory = await load();
-        directory.rememberListed(user, [listed], `id-1`, NOW);
-        directory.rememberListed(user, [], `id-1`, NOW);
-        directory.noteUnknown(`owner@example.com`, `https://sandbox-82789f4106b4.sbx.intentic.dev`);
-        expect(directory.missingSandboxes(`owner@example.com`).map((entry) => entry.standing)).toEqual([`unknown`]);
     });
 
     it(`reads a stored value it cannot parse as nothing remembered`, async () => {

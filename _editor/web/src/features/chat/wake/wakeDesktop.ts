@@ -48,7 +48,7 @@ export const desktopWakeLink = (state: DesktopWakeState, word: string, until: nu
 };
 
 /** What the tray asks of the page: switch listening on or off, pause it for a while, or bring it back. */
-export const DesktopWakeAskSchema = z.object({
+const DesktopWakeAskSchema = z.object({
     do: z.enum([`on`, `off`, `pause`, `resume`]),
     minutes: z
         .number()
@@ -56,12 +56,11 @@ export const DesktopWakeAskSchema = z.object({
         .max(24 * 60)
         .optional(),
 });
-export type DesktopWakeAsk = z.infer<typeof DesktopWakeAskSchema>;
 
-/** Starts telling the app about listening and taking its tray's asks; nothing outside an app that listens. */
 /** The slice of the listener the bridge reads and drives. */
 export type DesktopWakeListener = Pick<WakeListener, `enabled` | `phase` | `pausedUntil` | `word` | `setEnabled` | `pause` | `resume`>;
 
+/** Starts telling the app about listening and taking its tray's asks; nothing outside an app that listens. */
 export const startWakeDesktop = (listener: DesktopWakeListener): (() => void) => {
     if (desktopApp()?.wake !== true) {
         return () => {};

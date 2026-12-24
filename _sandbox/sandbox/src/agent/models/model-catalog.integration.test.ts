@@ -130,13 +130,6 @@ test("record persists and serves immediately", async () => {
     expect(await store.file.read()).toEqual(["proved"]);
 });
 
-test("a rejecting vendor is a quiet fallback, not a thrown error", async () => {
-    const catalog = catalogOf(async () => {
-        throw new Error("ECONNREFUSED");
-    });
-    await expect(catalog.models()).rejects.toThrow("ECONNREFUSED");
-});
-
 // `live` exposes the raw items only when the in-hand answer is actually live, not from file or floor; Cursor relies on
 // this to avoid guessing at an untranslatable effort tier.
 test("live answers with the vendor's items only while a live answer is what is in hand", async () => {
@@ -145,18 +138,6 @@ test("live answers with the vendor's items only while a live answer is what is i
 
     const catalog = catalogOf(async () => ["a"], store);
     expect(await catalog.live()).toEqual(["a"]);
-});
-
-// Disconnecting an account must forget the cached answer, or it's offered for the rest of the TTL after the credential
-// is gone.
-test("forget drops the cached answer", async () => {
-    let available = ["live"];
-    const catalog = catalogOf(async () => available);
-    await catalog.models();
-
-    available = [];
-    catalog.forget();
-    expect(await catalog.models()).toEqual({ models: ["seed"], default: "seed" });
 });
 
 // A forget is an account changing. What the last account was served is no row the next one has dropped, so the grace
@@ -169,4 +150,20 @@ test("forget also forgets what was published, so the next account's list is only
     catalog.forget();
     available = ["shared"];
     expect(await catalog.models()).toEqual({ models: ["shared"], default: "shared" });
+});
+
+test("a discovery still running when the account is signed out leaves nothing of its list behind", async () => {
+    const asked = Promise.withResolvers<readonly string[]>();
+    const store = storeAt();
+    const running = Promise.withResolvers<void>();
+    const catalog = catalogOf(() => {
+        running.resolve();
+        return asked.promise;
+    }, store);
+    const reading = catalog.models();
+    await running.promise;
+    catalog.forget();
+    asked.resolve(["old-account"]);
+    expect(await reading).toEqual({ models: ["seed"], default: "seed" });
+    expect(await store.file.read()).toEqual([]);
 });

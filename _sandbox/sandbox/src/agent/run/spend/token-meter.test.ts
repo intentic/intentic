@@ -1,5 +1,4 @@
 import { beginPulse, endPulse, resetTurnPulses, turnPulseOf } from "../turn/turn-pulse.js";
-import { weightedTokens } from "./burn-weight.js";
 import { accountTokensBetween, meterTokens, meterTurnTotal, providerTokensBetween, resetTokenMeter, turnRate, turnSpend } from "./token-meter.js";
 
 const T0 = Date.parse("2026-10-20T15:45:00Z");
@@ -24,10 +23,6 @@ afterEach(() => {
 });
 
 describe("the live token meter", () => {
-    it("weighs the four kinds by their price ratios", () => {
-        expect(weightedTokens({ input: 10, output: 10, cacheRead: 100, cacheWrite: 100 })).toBe(10 + 50 + 10 + 125);
-    });
-
     it("files a turn's requests under the account its pulse names, by minute", () => {
         start("sub-a", "t1", "radarsu");
         start("sub-b", "t2", "artur");

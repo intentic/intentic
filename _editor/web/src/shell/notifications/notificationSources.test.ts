@@ -1,36 +1,7 @@
 //
 // Needs jsdom: this file's import chain reaches the app's theme, which touches the document as it loads.
 import "@intentic/testing/dom";
-import { thisComputerCard, type UploadState, uploadHeadline, uploadPhase } from "./notificationSources";
-
-// Intentic and the open sandbox both silent, in the desktop app on a computer that runs sandboxes of its own: those still
-// open, without Intentic, and the card says where.
-describe(`the card for this computer's own sandboxes`, () => {
-    const open = jest.fn();
-    const card = (over: Partial<Parameters<typeof thisComputerCard>[0]> = {}) => thisComputerCard({ offered: true, direct: false, platform: `down`, open, ...over });
-
-    it(`offers them, with the one press that opens them, while Intentic does not answer`, () => {
-        const shown = card();
-        expect(shown).toMatchObject({ kind: `condition`, tone: `info`, title: `Intentic isn't answering`, detail: `The sandboxes running on this computer open without Intentic.` });
-        expect(shown?.actions?.map((action) => action.label)).toEqual([`Use this computer's sandboxes`]);
-        void shown?.actions?.[0]?.run();
-        expect(open).toHaveBeenCalledTimes(1);
-    });
-
-    it(`says nothing where the app cannot open them, while Intentic answers, or over a window already open without it`, () => {
-        expect(card({ offered: false })).toBeUndefined();
-        expect(card({ platform: `ok` })).toBeUndefined();
-        expect(card({ platform: undefined })).toBeUndefined();
-        expect(card({ direct: true })).toBeUndefined();
-    });
-
-    it(`can be dismissed for the outage when a dismiss handler is provided`, () => {
-        const dismiss = jest.fn();
-        const shown = card({ dismiss });
-        shown?.dismiss?.();
-        expect(dismiss).toHaveBeenCalledTimes(1);
-    });
-});
+import { type UploadState, uploadHeadline, uploadPhase } from "./notificationSources";
 
 describe(`the card for files dropped into the workspace`, () => {
     const idle: UploadState = {

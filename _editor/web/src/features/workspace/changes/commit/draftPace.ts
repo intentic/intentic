@@ -25,7 +25,7 @@ const RECENT = 5;
 const modelKey = (step: { readonly provider: string; readonly model: string }): string => `${step.provider}/${step.model}`;
 
 /** A written draft's sample; undefined for one still running, one that failed, or one with no answering step. */
-export const paceSample = (draft: LandedMessageDraft | undefined): PaceSample | undefined => {
+const paceSample = (draft: LandedMessageDraft | undefined): PaceSample | undefined => {
     if (draft?.outcome !== `written` || draft.finishedAt === undefined) {
         return undefined;
     }
@@ -35,7 +35,7 @@ export const paceSample = (draft: LandedMessageDraft | undefined): PaceSample | 
 };
 
 /** `stored` with `fresh` folded in, one per draft, oldest first, the newest `KEPT`. */
-export const mergeSamples = (stored: readonly PaceSample[], fresh: readonly PaceSample[]): readonly PaceSample[] => {
+const mergeSamples = (stored: readonly PaceSample[], fresh: readonly PaceSample[]): readonly PaceSample[] => {
     const byDraft = new Map(stored.map((sample) => [`${sample.startedAt}:${sample.model}`, sample]));
     for (const sample of fresh) {
         // A draft already kept keeps its record, so a roster frame that taught nothing new changes nothing.

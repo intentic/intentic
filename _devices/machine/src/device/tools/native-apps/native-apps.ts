@@ -6,21 +6,22 @@ import type {
     InstallAppArgs,
 } from "@intentic/sandbox-contract/schemas/device-apps";
 import type { AppOs } from "@intentic/sandbox-contract/schemas/native-apps";
+import { cachedAsync } from "@intentic/base/held";
 import type { CancelAnswer } from "@intentic/base/job-queue";
 import { deviceAppOf, isRunning, NOTHING_RUNNING, onPath, type PlatformApp, type RunningPrograms } from "./app-reading.js";
-import { type AppJobs, createAppJobs, type StepRunner } from "./app-jobs.js";
+import { type AppJobs, createAppJobs } from "./app-jobs.js";
 import { type AppLedger, fileLedger, type Remembered } from "./app-ledger.js";
 import { launchLinuxApp, readLinuxApps, readLinuxRunning } from "./linux-apps.js";
 import { launchMacApp, macBrew, readMacApps, readMacRunning } from "./macos-apps.js";
 import {
     aptInstall,
     aptRemove,
-    availableManagers,
     brewInstall,
     brewRemove,
     flatpakInstall,
     flatpakRemove,
     type JobPlan,
+    linuxManagers,
     rootRoute,
     windowsUninstaller,
     wingetAnswers,
@@ -50,24 +51,12 @@ export interface AppsPlatform {
 // The managers held ten minutes: whether winget answers or sudo asks a password changes rarely, and each look runs one.
 const MANAGERS_MS = 10 * 60_000;
 const held = <T>(ms: number, read: () => Promise<T>): (() => Promise<T>) => {
-    let last: { at: number; value: Promise<T> } | undefined;
-    return async () => {
-        if (last === undefined || Date.now() - last.at > ms) {
-            const value = read();
-            last = { at: Date.now(), value };
-            // allow(silent-catch): a failed read is not held; the next call asks again
-            value.catch(() => {
-                last = undefined;
-            });
-        }
-        return await last.value;
-    };
+    const cache = cachedAsync<"", T>({ ttlMs: ms, maxEntries: 1 });
+    return async () => await cache.get("", read);
 };
 
 const linuxPlatform = (): AppsPlatform => {
-    const managers = held(MANAGERS_MS, async () =>
-        await availableManagers({ platform: "linux", has: async (program) => (await onPath(program)) !== undefined, wingetAnswers: async () => false, brew: async () => undefined, root: async () => await rootRoute() }),
-    );
+    const managers = held(MANAGERS_MS, async () => await linuxManagers(async (program) => (await onPath(program)) !== undefined, rootRoute));
     return {
         os: "linux",
         read: async () => await readLinuxApps(),
@@ -99,7 +88,7 @@ const windowsPlatform = (): AppsPlatform => ({
         }
         await launchWindowsApp(app.launch.path);
     },
-    managers: held(MANAGERS_MS, async () => await availableManagers({ platform: "win32", has: async () => false, wingetAnswers, brew: async () => undefined, root: async () => undefined })),
+    managers: held(MANAGERS_MS, async () => ((await wingetAnswers()) ? ["winget"] : [])),
     installPlan: async (_manager, pkg) => wingetInstall(pkg),
     removePlan: (app, here) => {
         if (app.package?.manager === "winget" && here.includes("winget")) {
@@ -132,7 +121,7 @@ const macPlatform = (): AppsPlatform => {
         },
         managers: async () => {
             brewPath = await brew();
-            return await availableManagers({ platform: "darwin", has: async () => false, wingetAnswers: async () => false, brew: async () => brewPath, root: async () => undefined });
+            return brewPath === undefined ? [] : ["brew"];
         },
         installPlan: async (_manager, pkg) => brewInstall(pkg, await brewOrRefuse()),
         removePlan: (app, here) => (app.package?.manager === "brew" && here.includes("brew") && brewPath !== undefined ? brewRemove(app.package.id, brewPath) : undefined),
@@ -156,30 +145,19 @@ export interface NativeApps {
     readonly idle: () => Promise<void>;
 }
 
-export interface NativeAppsDeps {
+interface NativeAppsDeps {
     readonly platform: AppsPlatform;
     readonly ledger?: AppLedger;
-    readonly runner?: StepRunner | undefined;
 }
 
 // The platform's reading, held READING_MS and dropped after a job; a failed one is not held.
 const heldReading = (platform: AppsPlatform) => {
-    let reading: { at: number; apps: Promise<PlatformApp[]> } | undefined;
+    const cache = cachedAsync<"", PlatformApp[]>({ ttlMs: READING_MS, maxEntries: 1 });
     return {
-        read: async (fresh = false): Promise<PlatformApp[]> => {
-            if (fresh || reading === undefined || Date.now() - reading.at > READING_MS) {
-                const apps = platform.read();
-                reading = { at: Date.now(), apps };
-                // allow(silent-catch): a failed reading is not held; the caller hears it and the next call reads again
-                apps.catch(() => {
-                    reading = undefined;
-                });
-            }
-            return await reading.apps;
-        },
+        read: async (fresh = false): Promise<PlatformApp[]> => await cache.get("", platform.read, { fresh }),
         forget: (): void => {
             platform.forget?.();
-            reading = undefined;
+            cache.clear();
         },
     };
 };
@@ -192,18 +170,6 @@ const madeBy = (job: DeviceAppJob, earlier: ReadonlySet<string> | undefined, aft
     const same = (app: PlatformApp): boolean => isOf(app, job);
     const made = after.filter((app) => earlier !== undefined && !earlier.has(app.id));
     return made.find(same) ?? made[0] ?? after.find(same);
-};
-
-// What the ledger keeps of an install: its package and the listing it came from.
-const rememberedOf = (job: DeviceAppJob): Remembered => {
-    const remembered: Remembered = {};
-    if (job.package !== undefined) {
-        remembered.package = job.package;
-    }
-    if (job.listing !== undefined) {
-        remembered.listing = job.listing;
-    }
-    return remembered;
 };
 
 // An app as the ledger knows it: the package this agent installed it from, where its own files do not say one.
@@ -257,15 +223,15 @@ export const createNativeApps = (deps: NativeAppsDeps): NativeApps => {
             }
             return undefined;
         }
-        const app = madeBy(job, earlier, await read(true));
+        const app = madeBy(job, earlier, await read());
         if (app === undefined) {
             return undefined;
         }
-        await ledger.remember(app.id, rememberedOf(job));
+        await ledger.remember(app.id, { package: job.package, listing: job.listing });
         return { app: app.id };
     };
 
-    const jobs: AppJobs = createAppJobs({ runner: deps.runner, ended });
+    const jobs: AppJobs = createAppJobs({ ended });
 
     const find = async (id: string): Promise<PlatformApp> => {
         const app = (await read()).find((entry) => entry.id === id) ?? (await read(true)).find((entry) => entry.id === id);

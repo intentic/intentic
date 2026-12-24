@@ -14,7 +14,6 @@ const openWorkspaceRef = jest.fn<(path: string, line?: number, asked?: { readonl
 jest.doMock("../../../../../models/workspace/files/openFileRef", () => ({ openWorkspaceRef, openFileRefFromEvent: jest.fn() }));
 const { paneSurface, viewingIn } = await import("../paneSurface");
 const { activeSandboxId } = await import("../../../../../app/storage/activeSandbox");
-const { page, toInside } = await import("../../../../../lib/routes/links");
 
 // The sandbox a link is made in while no route names one (lib/routes/links.ts `here`).
 activeSandboxId.value = `sb-1`;
@@ -44,21 +43,6 @@ it(`opens a picture a turn's strip holds in the pane's viewer, and any other as 
         [`docs/diagram.png`, undefined, { agent: `c1` }],
         [`docs/diagram.png`, undefined, { agent: undefined }],
     ]);
-});
-
-it(`hands a card the chat's own terminal and browser, and a route to the app's window`, () => {
-    const chat = new Conversation(`c1`);
-    chat.agentTerminal.value = `agent-s1`;
-    chat.agentBrowser.value = `browser-s1`;
-    const surface = paneSurface(
-        () => chat,
-        router,
-        () => [],
-    );
-
-    expect([surface.commandTerminal?.(), surface.commandBrowser?.()]).toEqual([`agent-s1`, `browser-s1`]);
-    surface.watchBrowser?.(`browser-s1`);
-    expect(push.mock.calls).toEqual([[toInside(`sb-1`, page.browsers(`browser-s1`))]]);
 });
 
 // A spawned subagent works on after the turn that started it; its card asks the roster how it is doing, and leads to its

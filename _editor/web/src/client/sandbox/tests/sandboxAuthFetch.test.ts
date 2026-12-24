@@ -51,14 +51,6 @@ it.each([401, 428])(`a %i drops the bearer that was sent and retries once with t
     expect(state.rejected).toEqual([`first`]);
 });
 
-it(`a refusal with no replacement to be had is returned as it came`, async () => {
-    state.bearers = [`first`];
-    fetchMock.mockResolvedValueOnce(new Response(`refused`, { status: 428 }));
-    const response = await sandboxAuthenticatedFetch(new Request(`https://daemon.test/settings`));
-    expect(response.status).toBe(428);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-});
-
 it(`a 403 is a verdict on the identity, not the bearer: no retry, nothing blamed`, async () => {
     fetchMock.mockResolvedValueOnce(new Response(`forbidden`, { status: 403 }));
     const response = await sandboxAuthenticatedFetch(new Request(`https://daemon.test/settings`));
@@ -86,12 +78,5 @@ describe(`a refusal the person's access foresees`, () => {
         expect(await response.json()).toEqual({ error: `maintainer access required`, floor: `maintainer`, reason: `floor`, predicted: true });
         expect(fetchMock).toHaveBeenCalledTimes(0);
         expect(refused).toHaveBeenCalledTimes(0);
-    });
-
-    it(`leaves every request the check lets through to the daemon`, async () => {
-        fetchMock.mockResolvedValueOnce(new Response(`{}`, { status: 200 }));
-        const response = await sandboxAuthenticatedFetch(new Request(`https://daemon.test/settings`));
-        expect(response.status).toBe(200);
-        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 });

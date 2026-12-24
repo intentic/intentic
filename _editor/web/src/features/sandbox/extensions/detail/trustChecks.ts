@@ -27,30 +27,13 @@ export interface TrustCheck {
 
 const auditChecks = (listing: DiscoverListing): TrustCheck[] => {
     const review = listing.entry.securityReview;
+    const failed = (title: string, detail: string): TrustCheck[] => [{ id: `audit`, passed: false, counted: true, icon: `shield`, title, detail }];
     if (review === undefined) {
-        return [
-            {
-                id: `audit`,
-                passed: false,
-                counted: true,
-                icon: `shield`,
-                title: t(`sandbox.discoverDetail.noSecurityAuditRecord`),
-                detail: t(`sandbox.discoverDetail.noAutomatedChecks`),
-            },
-        ];
+        return failed(t(`sandbox.discoverDetail.noSecurityAuditRecord`), t(`sandbox.discoverDetail.noAutomatedChecks`));
     }
     // An audit record for an older commit, or under an older policy, is no cover for this one.
     if (!isCurrentSecurityReview(review, listing.entry.install)) {
-        return [
-            {
-                id: `audit`,
-                passed: false,
-                counted: true,
-                icon: `shield`,
-                title: t(`sandbox.discoverDetail.securityAuditOutOfDate`),
-                detail: t(`sandbox.discoverDetail.auditNotThisCommit`),
-            },
-        ];
+        return failed(t(`sandbox.discoverDetail.securityAuditOutOfDate`), t(`sandbox.discoverDetail.auditNotThisCommit`));
     }
     return [
         {

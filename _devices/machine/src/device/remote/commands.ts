@@ -2,6 +2,7 @@ import { isProcessAlive, type Item, type Tone } from "@intentic/local-agent";
 import { buildRouteMap, type CommandContext } from "@stricli/core";
 import { buildCommand, machineUi } from "../../cli-ui.js";
 import { audit } from "../audit.js";
+import { hostOf } from "../indicator.js";
 import { readRemotedConfig, readRemotedStatus, type RemotedStatus, remotedConfigPath, updateRemotedConfig } from "./remoted-files.js";
 
 /* `intentic-machine remote end` and `remote status` (2026-11-20): the way the person at this computer ends people's
@@ -9,7 +10,6 @@ import { readRemotedConfig, readRemotedStatus, type RemotedStatus, remotedConfig
    rewrites its config (`notBefore`, which remoted re-reads the moment the file is replaced, dropping everyone connected and every
    way in handed out before it), and `status` reads the last status the agent kept beside that config. */
 
-const hostOf = (sandboxUrl: string): string => URL.parse(sandboxUrl)?.host ?? sandboxUrl;
 const when = (ms: number): string => new Date(ms).toISOString();
 
 // An uplink's state as a row's tone; a state a newer remoted adds reads as something to look at.
@@ -22,14 +22,14 @@ const UPLINK_TONES: ReadonlyMap<string, Tone> = new Map<string, Tone>([
 ]);
 
 // The status as rows: each uplink with its state, each person with what they do. Pure.
-export const uplinkItems = (status: RemotedStatus): Item[] =>
+const uplinkItems = (status: RemotedStatus): Item[] =>
     status.uplinks.map((uplink) => ({
         tone: UPLINK_TONES.get(uplink.state) ?? "warn",
         name: hostOf(uplink.id),
         meta: `${uplink.state} since ${when(uplink.since)}${uplink.error === undefined ? "" : `: ${uplink.error}`}`,
     }));
 
-export const peopleItems = (status: RemotedStatus): Item[] =>
+const peopleItems = (status: RemotedStatus): Item[] =>
     status.people.map((person) => ({
         tone: "ok",
         name: `${person.kind} ${person.session}`,

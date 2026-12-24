@@ -15,7 +15,6 @@ Ports, paths, addresses, limits and prices that several packages must agree on.
 - [src/index.ts](src/index.ts): ports, paths, origins and install scripts.
 - [src/hosted-tiers.ts](src/hosted-tiers.ts): hosted machine sizes and prices.
 - [src/profile.ts](src/profile.ts): arrival profiles shared by site, app and platform.
-- [src/vocabulary.mjs](src/vocabulary.mjs): retired words and their replacements.
 - [src/memory-room.mjs](src/memory-room.mjs): whether there is room to start a command.
 
 ## Commands

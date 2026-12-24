@@ -36,35 +36,23 @@ const item = (id: string, voice: QueuedItem["voice"], actor?: string): QueuedIte
     turn: { prompt: id, conversationId: "c1", messageId: id },
 });
 
-test("one person's messages in a row leave together, and a second person's wait for their own turn", () => {
-    const queue = [item("a1", "person", "alice"), item("a2", "person", "alice"), item("b1", "person", "bob"), item("a3", "person", "alice")];
-    expect(together(queue).map((waiting) => waiting.id)).toEqual(["a1", "a2"]);
-    expect(together(queue.slice(2)).map((waiting) => waiting.id)).toEqual(["b1"]);
-});
+const withFiles = (id: string, count: number): QueuedItem => {
+    const plain = item(id, "person", "alice");
+    return { ...plain, turn: { ...plain.turn, attachments: Array.from({ length: count }, (_, index) => `${id}/f${String(index)}.png`) } };
+};
 
-// A turn the admission builds is one the sandbox can keep: a spent allowance's hold is written under AgentTurnSchema
-// (limit-hold.ts), which caps the files a turn carries, so a batch never joins more than that. The message that would go
-// past it waits for the next turn, its files with it, rather than any file being dropped.
-test("a person's messages leave together only while their files fit one turn, and the rest go next with every file", () => {
-    const withFiles = (id: string, count: number): QueuedItem => {
-        const base = item(id, "person", "alice");
-        return { ...base, turn: { ...base.turn, attachments: Array.from({ length: count }, (_, index) => `${id}/f${String(index)}.png`) } };
-    };
-    const queue = [withFiles("a1", 11), withFiles("a2", 11), withFiles("a3", 9)];
-    expect(together(queue).map((waiting) => waiting.id)).toEqual(["a1"]);
-    expect(together(queue.slice(1)).map((waiting) => waiting.id)).toEqual(["a2", "a3"]);
-    expect(together([withFiles("a1", 10), withFiles("a2", 10)]).map((waiting) => waiting.id)).toEqual(["a1", "a2"]);
-    // Words with no files still join a full turn; one more file does not.
-    expect(together([withFiles("a1", ATTACHMENT_LIMIT), item("a2", "person", "alice"), withFiles("a3", 1)]).map((waiting) => waiting.id)).toEqual(["a1", "a2"]);
-    for (const batch of [queue.slice(0, 1), queue.slice(1)]) {
-        const files = batch.flatMap((waiting) => waiting.turn.attachments ?? []);
-        expect(AgentTurnSchema.safeParse({ prompt: "joined", attachments: files }).success).toBe(true);
-    }
-});
-
-test("the sandbox's own words leave alone, and a person's stop short of them", () => {
-    expect(together([item("w1", "sandbox"), item("a1", "person", "alice")]).map((waiting) => waiting.id)).toEqual(["w1"]);
-    expect(together([item("a1", "person", "alice"), item("w1", "sandbox")]).map((waiting) => waiting.id)).toEqual(["a1"]);
+test.each<[string, QueuedItem[], string[]]>([
+    ["one person's messages in a row leave together, short of the next person's", [item("a1", "person", "alice"), item("a2", "person", "alice"), item("b1", "person", "bob"), item("a3", "person", "alice")], ["a1", "a2"]],
+    ["the sandbox's own words leave alone", [item("w1", "sandbox"), item("a1", "person", "alice")], ["w1"]],
+    ["a person's words stop short of the sandbox's", [item("a1", "person", "alice"), item("w1", "sandbox")], ["a1"]],
+    // A spent allowance's hold is written under AgentTurnSchema (limit-hold.ts), which caps the files a turn carries: past
+    // that the message waits for the next turn, its files with it, rather than any file being dropped.
+    ["files past what one turn may carry wait with their message", [withFiles("a1", ATTACHMENT_LIMIT - 1), withFiles("a2", 2)], ["a1"]],
+    ["files that fill a turn exactly go with it", [withFiles("a1", ATTACHMENT_LIMIT - 1), withFiles("a2", 1), item("a3", "person", "alice"), withFiles("a4", 1)], ["a1", "a2", "a3"]],
+])("%s", (_, queue, leave) => {
+    const batch = together(queue);
+    expect(batch.map((waiting) => waiting.id)).toEqual(leave);
+    expect(AgentTurnSchema.safeParse({ prompt: "joined", attachments: batch.flatMap((waiting) => waiting.turn.attachments ?? []) }).success).toBe(true);
 });
 
 const domainRefusals = [
@@ -192,7 +180,8 @@ test.each(domainRefusals)("a queued person's batch and attachments return held a
     expect(policyRead).toHaveBeenCalledTimes(1);
 });
 
-test.each(domainRefusals)("a senderless sandbox message is kept with its attachments after the real %s policy refusal", async (_name, get, message) => {
+test("a senderless sandbox message is kept with its attachments after a real policy refusal", async () => {
+    const [, get, message] = domainRefusals[0];
     const { fleet, turns, currentRun, release, settled, policyRead, append, rows, sent } = await refusedAdmission(get);
     const turn = { prompt: "repair the queued work", conversationId: "c1", messageId: "repair", agent: "claude" as const, isolated: true, attachments: ["repair.txt"] };
     const receipt = await turns.say({ turn, voice: "sandbox" });
@@ -222,7 +211,6 @@ test.each(domainRefusals)("a senderless sandbox message is kept with its attachm
     ]);
     expect(append).toHaveBeenCalledTimes(1);
     expect(fleet.conversations.queued("c1")).toEqual({ items: [], revision: 0 });
-    expect(sent.filter((event) => event.kind === "turn-held").map((event) => event.held.ran)).toEqual([false]);
     expect(sent.filter((event) => event.kind === "begin" || event.kind === "frame" || event.kind === "settle")).toEqual([]);
     expect(fleet.agents.entry("c1")?.ending).toEqual({ kind: "idle" });
     expect(fleet.agents.entry("c1")?.totals).toEqual(UNCHANGED_TOTALS);

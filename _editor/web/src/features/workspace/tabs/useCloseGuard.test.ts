@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
-import { type App, createApp } from "vue";
+import { inSetup } from "../../../testing/inSetup";
 import { externalDirtyPaths, setExternalDirty } from "../files/externalDirty";
 import { useEditBuffers } from "../../../models/workspace/files/useEditBuffers";
 import { useCloseGuard } from "./useCloseGuard";
@@ -10,10 +10,7 @@ import { useWorkspaceTabs } from "../../../models/workspace/tabs/useWorkspaceTab
 // would discard unsaved work asks first, whichever editor holds that work, and a close the reader agrees to takes the
 // work and its dirty flag with the tabs.
 
-let app: App | undefined;
 afterEach(() => {
-    app?.unmount();
-    app = undefined;
     const { tabs, closeTabIds } = useWorkspaceTabs();
     closeTabIds(new Set(tabs.value.map((tab) => tab.id))).forEach((path) => useEditBuffers().forget(path));
     for (const path of externalDirtyPaths.value) {
@@ -22,20 +19,7 @@ afterEach(() => {
     resetSandboxScope();
 });
 
-const mountGuard = (): ReturnType<typeof useCloseGuard> => {
-    let guard: ReturnType<typeof useCloseGuard> | undefined;
-    app = createApp({
-        setup: () => {
-            guard = useCloseGuard();
-            return () => null;
-        },
-    });
-    app.mount(document.createElement(`div`));
-    if (guard === undefined) {
-        throw new Error(`the guard was not set up`);
-    }
-    return guard;
-};
+const mountGuard = (): ReturnType<typeof useCloseGuard> => inSetup(useCloseGuard).result;
 const open = (): readonly string[] => useWorkspaceTabs().tabs.value.map((tab) => tab.id);
 const openAll = (...paths: string[]): void => paths.forEach((path) => useWorkspaceTabs().openFile(path, `keep`));
 

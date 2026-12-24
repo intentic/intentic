@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { undefinedIfMissing } from "@intentic/base/errors";
 import { queueOnFile } from "@intentic/base/fs";
 import { parseJsonWith } from "@intentic/base/json";
 import { writeSecretFile } from "@intentic/local-agent";
@@ -67,12 +68,7 @@ export const narrowsOwnerKeys = (next: EgressOwnerKeys, pinned: EgressOwnerKeys)
 // A file that is there and does not read as pins throws: every caller acts on emptiness (a pin it would write over), so
 // an unreadable store is never read as "nothing pinned".
 const readFileOf = async (path: string): Promise<EgressPinsFile> => {
-    const raw = await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") {
-            return undefined;
-        }
-        throw error;
-    });
+    const raw = await readFile(path, "utf8").catch(undefinedIfMissing);
     if (raw === undefined) {
         return { v: 1, pins: [] };
     }

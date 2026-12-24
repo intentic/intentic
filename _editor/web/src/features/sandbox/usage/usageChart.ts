@@ -109,12 +109,10 @@ export interface SessionStats {
 // One session is one conversation, even across days, models, accounts and runtimes. Call with the filtered rows:
 // these are within the selected window, not lifetime totals. Main-tree rows cannot identify a session.
 export const sessionsOf = (rows: readonly UsageRollupRow[], measure: UsageMeasure = `cost`): SessionStats => {
-    const sessions = new Map<string, UsageRollupRow[]>();
-    for (const row of rows) {
-        if (row.conversationId !== undefined) {
-            sessions.set(row.conversationId, [...(sessions.get(row.conversationId) ?? []), row]);
-        }
-    }
+    const sessions = Map.groupBy(
+        rows.filter((row) => row.conversationId !== undefined),
+        (row) => row.conversationId,
+    );
     const totals = [...sessions.values()].map(totalsOf);
     const sorted = totals.map((total) => measureOf(total, measure)).toSorted((left, right) => left - right);
     const count = sorted.length;
@@ -156,7 +154,7 @@ export const deltaPercent = (current: number, previous: number | undefined): num
 
 // Slot order is the validated palette order (primitive-colors.css): colorblind checks measure adjacent pairs, so
 // reordering (e.g. swapping kimi/grok) fails them. An unlisted provider takes the achromatic tail slot, not a new hue.
-export const PROVIDER_SERIES = [`claude`, `codex`, `kimi`, `grok`, `gemini`] as const;
+const PROVIDER_SERIES = [`claude`, `codex`, `kimi`, `grok`, `gemini`] as const;
 
 // Colour follows the provider's identity, not its rank in the current filter, so hiding one can't repaint
 // survivors. Named apart from the design system's own `seriesColor` (which owns slot -> CSS var); this owns provider ->
@@ -185,7 +183,7 @@ export const providersIn = (rows: readonly UsageRollupRow[], groupOf: ProviderGr
 
 // Bucket widens past a quarter (365 daily columns would smear) so each column stays a readable mark.
 export type Bucket = "day" | "week" | "month";
-export const bucketFor = (days: number): Bucket => (days <= 92 ? `day` : days <= 730 ? `week` : `month`);
+const bucketFor = (days: number): Bucket => (days <= 92 ? `day` : days <= 730 ? `week` : `month`);
 
 export interface SpendBucket {
     // The bucket's first day (YYYY-MM-DD), its identity and sort key.

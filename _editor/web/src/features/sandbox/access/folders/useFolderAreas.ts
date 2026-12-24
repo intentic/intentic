@@ -1,4 +1,7 @@
 import type { Area } from "@intentic/sandbox-contract/schemas/areas";
+import { type NoticeModel, noticeFrom } from "@intentic/ui/async";
+import { t } from "@intentic/ui/i18n";
+import { ref } from "vue";
 import { idFromName } from "../../../../lib/idFromName";
 import { useAreas } from "../../../../models/sandbox/access/useAreas";
 
@@ -51,5 +54,22 @@ export function useFolderAreas() {
         return [...new Set(ids)];
     };
 
-    return { areas, foldersOf, areasFor, find, saving: save.isPending };
+    // A pick of folders turned into the areas admitting them, then handed to `change`: held while it runs, so a press
+    // cannot repeat it, and a refusal said under the picker. One lost to a closing panel leaves nothing half done: an
+    // area made here admits one folder, and the next pick of that folder reuses it.
+    const busy = ref(false);
+    const failure = ref<NoticeModel>();
+    const pick = async (folders: readonly string[], held: readonly string[] | undefined, change: (areas: string[]) => void): Promise<void> => {
+        failure.value = undefined;
+        busy.value = true;
+        try {
+            change(await areasFor(folders, held));
+        } catch (error) {
+            failure.value = noticeFrom(error, t(`sandbox.sandboxAccess.foldersFailed`));
+        } finally {
+            busy.value = false;
+        }
+    };
+
+    return { areas, foldersOf, pick, busy, failure };
 }

@@ -5,8 +5,8 @@ import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extens
 import { type EffectScope, effectScope } from "vue";
 import { forgetOperations, startOperation, useOperation, useOperations } from "../../../workbench/operations/operations";
 import { useNotifications } from "../../../workbench/notifications/notifications";
-import { drawerScope, endedNotice, extensionBusy, latestFailure, ROWS } from "./extensionWork";
-import { INSTALLS, installNotice, installsInFlight } from "./installsInFlight";
+import { drawerScope, extensionBusy, ROWS } from "./extensionWork";
+import { INSTALLS, installsInFlight } from "./installsInFlight";
 
 const deferred = <T>(): { promise: Promise<T>; resolve: (value: T) => void; reject: (error: Error) => void } => {
     let resolve!: (value: T) => void;
@@ -46,28 +46,6 @@ it(`keeps an install from Browse in flight after Browse is unmounted, and refuse
     again.scope.stop();
 });
 
-it(`says an ended install in the section, carrying its key so dismissing puts it away`, async () => {
-    const failed = await startOperation(`${INSTALLS}/acme.notes`, {
-        what: `Installing acme.notes`,
-        failed: `Could not install acme.notes.`,
-        task: async (): Promise<void> => {
-            throw new Error(`clone refused`);
-        },
-    });
-    const notice = installNotice(failed!, [], () => undefined);
-    expect(notice?.tone).toBe(`danger`);
-    expect(notice?.key).toBe(`${INSTALLS}/acme.notes`);
-
-    const done = await startOperation(`${INSTALLS}/acme.board`, { what: `Installing acme.board`, failed: `x`, task: async (): Promise<void> => undefined });
-    let revealed: string | undefined = `never`;
-    const said = installNotice(done!, [], (id) => {
-        revealed = id;
-    });
-    expect(said?.tone).toBe(`info`);
-    said?.action?.run();
-    expect(revealed).toBeUndefined();
-});
-
 it(`counts the row, its drawer and Browse's install of it as one extension busy`, async () => {
     const swap = deferred<void>();
     const summary = { id: `acme.notes` } as unknown as ExtensionSummary;
@@ -91,25 +69,4 @@ it(`counts the row, its drawer and Browse's install of it as one extension busy`
     const row = startOperation(`${ROWS}/${summary.id}`, { what: `Removing acme.notes`, failed: `x`, task: () => new Promise<void>(() => undefined) });
     expect(extensionBusy(summary.id)).toBe(true);
     void row;
-});
-
-it(`speaks for the newest press, and says a row verb's own sentence once it ends`, async () => {
-    const first = await startOperation(`${drawerScope(`acme.notes`)}/update/preview`, {
-        what: `Reading the update`,
-        failed: `That didn't work.`,
-        task: async () => {
-            throw new Error(`offline`);
-        },
-    });
-    const second = await startOperation(`${drawerScope(`acme.notes`)}/update/revert`, { what: `Reverting`, failed: `x`, task: async () => undefined });
-    expect(latestFailure([first, second])).toBeUndefined();
-    expect(latestFailure([second, first])).toBeUndefined();
-    expect(latestFailure([first])?.title).toBe(`That didn't work.`);
-
-    const removed = await startOperation(`${ROWS}/acme.notes`, {
-        what: `Removing acme.notes`,
-        failed: `x`,
-        task: async () => ({ tone: `info` as const, title: `Removed acme.notes.` }),
-    });
-    expect(endedNotice(removed!, removed!.value)).toEqual({ tone: `info`, title: `Removed acme.notes.`, key: `${ROWS}/acme.notes` });
 });

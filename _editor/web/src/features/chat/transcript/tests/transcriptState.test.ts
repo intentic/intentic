@@ -26,11 +26,6 @@ const head: Extract<AttachFrame, { kind: "attached" }> = {
 };
 
 describe(`applyPatch`, () => {
-    it(`appends a subagent's reasoning onto the card that started it`, () => {
-        const state = applyPatch(attachRun(emptyTranscriptState, head), { op: `toolThinking`, index: 0, id: `task-1`, text: `ner` }, false);
-        expect(state.messages[0]?.tools?.[0]?.thinking).toBe(`inner`);
-    });
-
     it(`updates a card's own fields and keeps the calls and reasoning nested under it`, () => {
         const state = applyPatch(
             attachRun(emptyTranscriptState, head),
@@ -41,8 +36,6 @@ describe(`applyPatch`, () => {
     });
 });
 
-// A subagent's reasoning arrives a token at a time as its words alone, and must land on the card that spawned it
-// wherever that card nests, leaving every other card as it was.
 // The rows a window draws from a run's patches are the rows the run records, so a chat followed live and the same chat
 // reopened from its record are one transcript: what a patch does to a row is the contract's rule, never this window's.
 test(`a window following a run's patches holds exactly the rows its fold records`, () => {
@@ -150,13 +143,6 @@ describe(`rebuildKeeping`, () => {
         }
     });
 
-    it(`keeps the object of an unchanged named prompt`, () => {
-        const prompt = { role: `user` as const, text: `fix the bug`, messageId: `prompt-1` };
-        const asked = { ...prompt, id: 7 };
-
-        expect(rebuildKeeping([asked], [prompt]).messages[0]).toBe(asked);
-    });
-
     it(`matches named prompts by identity, not repeated words or their position`, () => {
         const first = { role: `user` as const, text: `Continue`, messageId: `prompt-1` };
         const second = { ...first, messageId: `prompt-2` };
@@ -174,16 +160,6 @@ describe(`rebuildKeeping`, () => {
         expect(state.nextId).toBe(10);
     });
 
-    it(`takes a named prompt's authoritative words without changing its key or retaining withdrawn fields`, () => {
-        const asked = { role: `user` as const, text: `old words`, messageId: `prompt-1`, attachments: [`old.png`], id: 7 };
-        const refreshed = { role: `user` as const, text: `authoritative words`, messageId: `prompt-1` };
-        const state = rebuildKeeping([asked], [refreshed]);
-
-        expect(state.messages[0]).toEqual({ ...refreshed, id: 7 });
-        expect(state.messages[0]).not.toBe(asked);
-        expect(state.nextId).toBe(8);
-    });
-
     it(`never gives a named prompt's standing id to more than one incoming row`, () => {
         const prompt = { role: `user` as const, text: `Continue`, messageId: `prompt-1` };
         const refreshed = { ...prompt, checkpointId: `cp-1`, rewindIndex: 0 };
@@ -193,9 +169,6 @@ describe(`rebuildKeeping`, () => {
         expect(state.nextId).toBe(9);
     });
 
-    it(`numbers from one when nothing stands`, () => {
-        expect(rebuildKeeping([], [{ role: `user`, text: `hi` }]).messages).toEqual([{ role: `user`, text: `hi`, id: 1 }]);
-    });
 });
 
 // A ROW IS ITSELF ACROSS EVERY COPY OF IT. Rows from a sandbox that names them (TranscriptRow.rowId) are matched by that

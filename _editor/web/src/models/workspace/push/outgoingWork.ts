@@ -18,6 +18,16 @@ export const behind = (repo: RepoChanges): number => repo.remote?.behind ?? 0;
 export const unpublished = (repo: RepoChanges): boolean =>
     syncable(repo) && repo.remote?.branch !== undefined && repo.remote.upstream === undefined;
 
+// Whether a push or a pull has anything to do here.
+export const outOfStep = (repo: RepoChanges): boolean => syncable(repo) && (ahead(repo) > 0 || behind(repo) > 0 || unpublished(repo));
+
+// What one press on that repo sends and takes.
+export const syncTarget = (repo: RepoChanges): { repo: string; pull: boolean; push: boolean } => ({
+    repo: repo.repo,
+    pull: behind(repo) > 0,
+    push: ahead(repo) > 0 || unpublished(repo),
+});
+
 // Work that exists on this disk and nowhere else. Outgoing only: `behind` is only as fresh as the last fetch,
 // so acting on it would be wrong in both directions; `ahead` and an unpublished branch are risks the sandbox alone
 // carries.

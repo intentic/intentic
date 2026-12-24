@@ -164,21 +164,18 @@ export interface TurnMounts {
 }
 
 interface Lease {
-    readonly cleanOutput?: false;
-    readonly clientCeilingMs?: number;
-    readonly exchangeLimitMs?: number;
-    readonly resultChars?: number;
-    readonly schemaDialect?: ToolSchemaDialect;
+    readonly options: LeaseOptions;
+    readonly schemaDialect: ToolSchemaDialect | undefined;
     readonly targets: Map<string, MountTarget>;
     readonly openedAt: number;
-    readonly granted: readonly string[];
-    hold?: TurnHold;
+    hold: TurnHold | undefined;
 }
 
 interface Mount {
     readonly token: string;
     readonly conversationId: string | undefined;
-    readonly leases: Map<string, Lease>;
+    // The one live turn it serves (acquire); none between a warm session's turns.
+    lease: Lease | undefined;
     idleSince: number;
 }
 
@@ -186,6 +183,7 @@ interface Mount {
 interface HeldMount {
     readonly key: string;
     readonly mount: Mount;
+    readonly lease: Lease;
 }
 
 // A turn that was planned but never run leaves its lease behind with nothing to release it; a day bounds the map, and a
@@ -211,48 +209,29 @@ const closeLease = (lease: Lease): void => {
     lease.targets.clear();
 };
 
-const newLease = (openedAt: number, options: LeaseOptions, hold: TurnHold | undefined, schemaDialect: ToolSchemaDialect | undefined): Lease => ({
-    targets: new Map(),
-    openedAt,
-    granted: options.granted ?? [],
-    ...opt("cleanOutput", options.cleanOutput === false ? (false as const) : undefined),
-    ...opt("clientCeilingMs", options.clientCeilingMs),
-    ...opt("exchangeLimitMs", options.exchangeLimitMs),
-    ...opt("resultChars", options.resultChars),
-    ...opt("schemaDialect", schemaDialect),
-    ...opt("hold", hold),
+// What leases hold together, read live: a lease's targets map is emptied when it is released.
+const holdingOf = (leases: readonly Lease[]): TurnHolding => ({
+    granted: [...new Set(leases.flatMap((lease) => lease.options.granted ?? []))],
+    mounted: () => new Map(leases.flatMap((lease) => [...lease.targets])),
 });
 
-// What one lease holds, read live: its targets map is emptied when it is released.
-const holdingOf = (lease: Lease): TurnHolding => ({ granted: lease.granted, mounted: () => lease.targets });
-
-// Resolve the server and its cleaning policy from the same live lease.
-const reachOf = (mount: Mount, name: string): MountReach => {
-    // One live turn per bearer (acquire), so this is that turn's lease or none.
-    let target: MountTarget | undefined;
-    let cleanOutput: false | undefined;
-    let holder: Lease | undefined;
-    for (const lease of mount.leases.values()) {
-        const found = lease.targets.get(name);
-        if (found !== undefined) {
-            target = found;
-            holder = lease;
-        }
-        cleanOutput = lease.cleanOutput;
+const reachOf = ({ conversationId, lease }: Mount, name: string): MountReach => {
+    const target = lease?.targets.get(name);
+    if (lease === undefined || target === undefined) {
+        return { refused: "unleased" };
     }
-    return target === undefined
-        ? { refused: "unleased" }
-        : {
-              target,
-              conversationId: mount.conversationId,
-              ...opt("cleanOutput", cleanOutput),
-              ...opt("hold", holder?.hold),
-              ...opt("clientCeilingMs", holder?.clientCeilingMs),
-              ...opt("exchangeLimitMs", holder?.exchangeLimitMs),
-              ...opt("resultChars", holder?.resultChars),
-              ...opt("schemaDialect", holder?.schemaDialect),
-              ...opt("turn", holder === undefined ? undefined : holdingOf(holder)),
-          };
+    const { options, hold, schemaDialect } = lease;
+    return {
+        target,
+        conversationId,
+        ...opt("cleanOutput", options.cleanOutput === false ? (false as const) : undefined),
+        ...opt("hold", hold),
+        ...opt("clientCeilingMs", options.clientCeilingMs),
+        ...opt("exchangeLimitMs", options.exchangeLimitMs),
+        ...opt("resultChars", options.resultChars),
+        ...opt("schemaDialect", schemaDialect),
+        turn: holdingOf([lease]),
+    };
 };
 
 // Whether one mounted target reaches exactly this peer: itself, or a card of the devices server.
@@ -261,51 +240,6 @@ const targetReaches = (target: MountTarget, wanted: Parameters<TurnMounts["reach
         return wanted.kind === "device" && target.ids.includes(wanted.id);
     }
     return isPeerKind(target.kind) && "id" in target && target.kind === wanted.kind && target.id === wanted.id;
-};
-
-// Every target a live turn of the conversation holds, by its mounted name (TurnMounts.mountedIn).
-const conversationTargets = (mounts: Iterable<Mount>, conversationId: string): ReadonlyMap<string, MountTarget> => {
-    const found = new Map<string, MountTarget>();
-    for (const mount of mounts) {
-        if (mount.conversationId !== conversationId) {
-            continue;
-        }
-        for (const lease of mount.leases.values()) {
-            for (const [name, target] of lease.targets) {
-                found.set(name, target);
-            }
-        }
-    }
-    return found;
-};
-
-// What the conversation's live turns hold together (TurnMounts.holdingIn), read live like one lease's.
-const conversationHolding = (mounts: Iterable<Mount>, conversationId: string): TurnHolding | undefined => {
-    const leases = [...mounts].filter((mount) => mount.conversationId === conversationId).flatMap((mount) => [...mount.leases.values()]);
-    if (leases.length === 0) {
-        return undefined;
-    }
-    return {
-        granted: [...new Set(leases.flatMap((lease) => lease.granted))],
-        mounted: () => new Map(leases.flatMap((lease) => [...lease.targets])),
-    };
-};
-
-// Whether a live turn of the conversation holds a mount on exactly this peer (TurnMounts.reaches).
-const conversationReaches = (mounts: Iterable<Mount>, conversationId: string, wanted: Parameters<TurnMounts["reaches"]>[1]): boolean => {
-    for (const mount of mounts) {
-        if (mount.conversationId !== conversationId) {
-            continue;
-        }
-        for (const lease of mount.leases.values()) {
-            for (const target of lease.targets.values()) {
-                if (targetReaches(target, wanted)) {
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
 };
 
 // The dialect each conversation's turns list their tools in (TurnMounts.listIn), kept only where it is not as published:
@@ -335,13 +269,15 @@ export const createTurnMounts = (deps: {
     const mounts = new Map<string, Mount>();
     const keyOf = new Map<string, string>();
     const dialects = createDialects();
+    const leasesOf = (conversationId: string): Lease[] =>
+        [...mounts.values()].flatMap((mount) => (mount.conversationId === conversationId && mount.lease !== undefined ? [mount.lease] : []));
     const drop = (key: string): void => {
         const mount = mounts.get(key);
         if (mount === undefined) {
             return;
         }
-        for (const lease of mount.leases.values()) {
-            closeLease(lease);
+        if (mount.lease !== undefined) {
+            closeLease(mount.lease);
         }
         keyOf.delete(digestOf(mount.token));
         mounts.delete(key);
@@ -349,13 +285,11 @@ export const createTurnMounts = (deps: {
     const sweep = (): void => {
         const cutoff = now() - ABANDONED_MS;
         for (const [key, mount] of mounts) {
-            for (const [id, lease] of mount.leases) {
-                if (lease.openedAt <= cutoff) {
-                    closeLease(lease);
-                    mount.leases.delete(id);
-                }
+            if (mount.lease !== undefined && mount.lease.openedAt <= cutoff) {
+                closeLease(mount.lease);
+                mount.lease = undefined;
             }
-            if (mount.leases.size === 0 && mount.idleSince <= cutoff) {
+            if (mount.lease === undefined && mount.idleSince <= cutoff) {
                 drop(key);
             }
         }
@@ -365,16 +299,16 @@ export const createTurnMounts = (deps: {
         if (existing !== undefined) {
             return existing;
         }
-        const created: Mount = { token: randomBytes(32).toString("hex"), conversationId, leases: new Map(), idleSince: now() };
+        const created: Mount = { token: randomBytes(32).toString("hex"), conversationId, lease: undefined, idleSince: now() };
         mounts.set(key, created);
         keyOf.set(digestOf(created.token), key);
         return created;
     };
     // A warm session's turn takes the conversation's bearer while no other turn holds it; every other turn mints its own.
-    const acquire = (conversationId: string | undefined, options: LeaseOptions): HeldMount => {
+    const acquire = (conversationId: string | undefined, options: LeaseOptions): Omit<HeldMount, "lease"> => {
         if (options.warmSession === true && conversationId !== undefined) {
             const key = `conversation:${conversationId}`;
-            if ((mounts.get(key)?.leases.size ?? 0) === 0) {
+            if (mounts.get(key)?.lease === undefined) {
                 return { key, mount: mountFor(key, conversationId) };
             }
         }
@@ -384,7 +318,6 @@ export const createTurnMounts = (deps: {
     return {
         lease: (conversationId, options = {}) => {
             sweep();
-            const leaseId = randomBytes(8).toString("hex");
             // Read as the lease is taken, not when it first mounts: by then the conversation may have been planned again.
             const schemaDialect = dialects.of(conversationId);
             let held: HeldMount | undefined;
@@ -406,27 +339,27 @@ export const createTurnMounts = (deps: {
                     // Minted on the first mount, so a turn that mounts nothing leaves no bearer behind. The lease joins
                     // the mount in the same tick, so a second turn acquiring after this one sees the bearer held.
                     if (held === undefined) {
-                        held = acquire(conversationId, options);
-                        held.mount.leases.set(leaseId, newLease(now(), options, hold, schemaDialect));
+                        const lease: Lease = { options, schemaDialect, targets: new Map(), openedAt: now(), hold };
+                        held = { ...acquire(conversationId, options), lease };
+                        held.mount.lease = lease;
                     }
-                    const lease = held.mount.leases.get(leaseId);
-                    if (lease === undefined) {
+                    const { mount, lease } = held;
+                    if (mount.lease !== lease) {
                         // Swept as abandoned while the turn still ran: it reaches nothing more.
                         closeTarget(target);
-                        return tool(held.mount.token);
+                        return tool(mount.token);
                     }
                     const replaced = lease.targets.get(name);
                     if (replaced !== undefined && replaced !== target) {
                         closeTarget(replaced);
                     }
                     lease.targets.set(name, target);
-                    return tool(held.mount.token);
+                    return tool(mount.token);
                 },
                 holdWith: (taken) => {
                     hold = taken;
-                    const lease = held?.mount.leases.get(leaseId);
-                    if (lease !== undefined) {
-                        lease.hold = taken;
+                    if (held !== undefined) {
+                        held.lease.hold = taken;
                     }
                 },
                 release: () => {
@@ -434,18 +367,13 @@ export const createTurnMounts = (deps: {
                         return;
                     }
                     released = true;
-                    if (held === undefined) {
+                    // Swept as abandoned meanwhile, its bearer may be another turn's by now.
+                    if (held === undefined || held.mount.lease !== held.lease) {
                         return;
                     }
-                    const { key, mount } = held;
-                    const lease = mount.leases.get(leaseId);
-                    if (lease !== undefined) {
-                        closeLease(lease);
-                        mount.leases.delete(leaseId);
-                    }
-                    if (mount.leases.size > 0) {
-                        return;
-                    }
+                    const { key, mount, lease } = held;
+                    closeLease(lease);
+                    mount.lease = undefined;
                     mount.idleSince = now();
                     // A turn's own bearer goes with it; only a warm session's outlives the turn, reaching nothing.
                     if (key.startsWith("turn:")) {
@@ -463,9 +391,12 @@ export const createTurnMounts = (deps: {
             }
             return reachOf(mount, name);
         },
-        reaches: (conversationId, wanted) => conversationReaches(mounts.values(), conversationId, wanted),
-        mountedIn: (conversationId) => conversationTargets(mounts.values(), conversationId),
-        holdingIn: (conversationId) => conversationHolding(mounts.values(), conversationId),
+        reaches: (conversationId, wanted) => leasesOf(conversationId).some((lease) => [...lease.targets.values()].some((target) => targetReaches(target, wanted))),
+        mountedIn: (conversationId) => holdingOf(leasesOf(conversationId)).mounted(),
+        holdingIn: (conversationId) => {
+            const leases = leasesOf(conversationId);
+            return leases.length === 0 ? undefined : holdingOf(leases);
+        },
         closeAll: () => {
             // Deleting the entry being visited is safe for a Map iterator.
             for (const key of mounts.keys()) {

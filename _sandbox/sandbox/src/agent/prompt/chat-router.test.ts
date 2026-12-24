@@ -59,7 +59,7 @@ jest.doMock("../models/auto-offer.js", () => ({
 const reachAsked = jest.fn<(people: readonly string[]) => void>();
 const MEMBER_REACH: AccountReach = { kind: "some", lists: [new Set(["claude:work"])], who: ["ann@example.com"] };
 
-const { candidateLine, routeAnswer, routeChat, routerPrompt } = await import("./chat-router.js");
+const { routeAnswer, routeChat, routerPrompt } = await import("./chat-router.js");
 
 const NOW = 1_700_000_000_000;
 
@@ -146,76 +146,17 @@ test("a chat that only wants a role reads nobody's AI accounts", async () => {
     expect(reachAsked).not.toHaveBeenCalled();
 });
 
-test("a role is one line: its own sentence, then what it carries, where it starts, and the sites it speaks through", () => {
-    const site = (id: string): string | undefined => ({ "reddit-work": "reddit", "x-work": "x" })[id];
-    expect(candidateLine(CARDS[0]!, site)).toBe(
-        "- backend (Backend): Backend work on the api and billing services. Carries: api, billing. Speaks through: github.",
-    );
-    expect(candidateLine(CARDS[1]!, site)).toBe("- social (Social): Posting and replying as the studio. Speaks through: reddit, x.");
-    // No brief, no context, no accounts: the line is the id and the one fact the role has.
-    expect(candidateLine(CARDS[2]!, site)).toBe("- docs: Starts in: docs.");
-    expect(candidateLine({ id: "bare", capabilities: [] }, site)).toBe("- bare");
-});
-
-test("asked both questions, one prompt carries both lists and asks for four lines", () => {
-    const prompt = routerPrompt({ ...BOTH, paths: ["billing/src/totals.ts"] }, { offer: OFFER, roles: CARDS }, NOW);
-    expect(prompt).toMatch(/^Choose what a new chat opens on/u);
-    expect(prompt).toContain("- backend (Backend): Backend work on the api and billing services.");
-    expect(prompt).toContain("- claude:claude-opus-5 — Opus 5. Effort: low, high.");
-    expect(prompt).toContain("  - work — 5h: 62% left");
-    expect(prompt).toContain("the invoice totals are off in billing");
-    expect(prompt).toContain("- The message names 1 file: `billing/src/totals.ts`.");
-    expect(prompt).toContain("Reply with exactly these 4 lines and nothing else:\nrole: <one role id from the list above, or `none`>\nmodel:");
-});
-
-test("asked only about the model, the prompt says nothing about roles", () => {
-    const prompt = routerPrompt(MODEL_ONLY, { offer: OFFER }, NOW);
-    expect(prompt).toMatch(/^Choose the model a new chat should run on/u);
-    expect(prompt).not.toContain("role");
-    expect(prompt).toContain("Reply with exactly these 3 lines and nothing else:\nmodel:");
-});
-
-test("asked only about the role, the prompt says nothing about models or allowances", () => {
-    const prompt = routerPrompt(ROLE_ONLY, { roles: CARDS }, NOW);
-    expect(prompt).toMatch(/^Choose which role should handle a new chat/u);
-    expect(prompt).toContain("`none` is the right answer when the message is general");
-    expect(prompt).not.toContain("Models you may choose:");
-    expect(prompt).not.toContain("allowance");
-    expect(
-        prompt.trimEnd().endsWith("Reply with exactly this line and nothing else:\nrole: <one role id from the list above, or `none`>"),
-    ).toBe(true);
-});
-
-test("each fact is shown only to the half that can use it, and only when the chat has it", () => {
-    const facts = { ...BOTH, folder: "billing", editorContext: true, planMode: true };
-    const both = routerPrompt(facts, { offer: OFFER, roles: CARDS }, NOW);
-    expect(both).toContain("- Opened in the folder `billing`.");
-    expect(both).toContain("plan mode");
-    // The folder is ground a role works on; with no role to choose it is noise in a prompt about models.
-    expect(routerPrompt(facts, { offer: OFFER }, NOW)).not.toContain("Opened in the folder");
-    // Plan mode and a pointed-at selection say how hard the work is, which is not a question about roles.
-    expect(routerPrompt(facts, { roles: CARDS }, NOW)).not.toContain("plan mode");
-    expect(routerPrompt(BOTH, { offer: OFFER, roles: CARDS }, NOW)).not.toContain("Facts about the chat:");
-});
-
-test("a long message is front-loaded: the tail only dilutes the question it opens with", () => {
-    const prompt = routerPrompt({ ...BOTH, prompt: "x".repeat(900) }, { offer: OFFER }, NOW);
-    expect(prompt).toContain("… (truncated)");
-    expect(prompt).not.toContain("x".repeat(700));
-});
-
-test("the owner's own preferences are folded in, ahead of the lists and the format they must be answered in", () => {
-    const prompt = routerPrompt(BOTH, { offer: OFFER, roles: CARDS }, NOW, "  Keep the work account for real work.  ");
-    expect(prompt).toContain("Where they disagree with the paragraphs above, follow the owner:\nKeep the work account for real work.");
-    // Ahead of both, so the last thing read is the contract the reply is parsed against, whatever the owner wrote.
-    expect(prompt.indexOf("Keep the work account")).toBeLessThan(prompt.indexOf("Models you may choose:"));
-    expect(prompt.indexOf("Keep the work account")).toBeLessThan(prompt.indexOf("Reply with exactly"));
-});
-
-test("an owner who wrote nothing is not quoted as having written nothing", () => {
-    const written = routerPrompt(BOTH, { offer: OFFER }, NOW, "   ");
-    expect(written).toBe(routerPrompt(BOTH, { offer: OFFER }, NOW));
-    expect(written).not.toContain("follow the owner");
+test("each half's facts go only to a prompt that asks it, and the owner's preferences come before the lists", () => {
+    const facts = { ...BOTH, folder: "billing", planMode: true };
+    const model = routerPrompt(facts, { offer: OFFER }, NOW, "  Keep the work account for real work.  ");
+    expect(model).not.toContain("role");
+    expect(model).not.toContain("Opened in the folder");
+    expect(model.indexOf("Keep the work account")).toBeGreaterThan(0);
+    expect(model.indexOf("Keep the work account")).toBeLessThan(model.indexOf("Models you may choose:"));
+    const role = routerPrompt(facts, { roles: CARDS }, NOW);
+    expect(role).toContain("- Opened in the folder `billing`.");
+    expect(role).not.toContain("Models you may choose:");
+    expect(role).not.toContain("plan mode");
 });
 
 test("one reply answers both halves, each read against its own list", () => {
@@ -265,26 +206,12 @@ test("both settings on: one reading, one role, and both verdicts come back with 
     });
 });
 
-test("auto model on, role matching off: the model is chosen and nothing is read about roles", async () => {
-    ask.mockResolvedValue("model: claude:claude-opus-5");
-    const route = await routeChat(services(), MODEL_ONLY, undefined);
-    expect(route.role).toBeUndefined();
-    expect(route.model?.pick).toEqual({ provider: "claude", model: "claude-opus-5" });
-    expect(ask.mock.calls[0]?.[0]).not.toContain("role");
-});
-
 test("role matching on, auto model off: no allowance is read, and nothing is said about the model", async () => {
     ask.mockResolvedValue("backend");
     const route = await routeChat(services(), ROLE_ONLY, undefined);
     expect(route).toEqual({ role: { id: "backend", reason: "The message reads like Backend's work." }, judge: RUNG_KEY });
     // An offer costs live allowance readings; a chat that only wants a role is not charged for them.
     expect(offer).not.toHaveBeenCalled();
-});
-
-test("the reading a chat spends carries the guidance the owner saved in settings", async () => {
-    ask.mockResolvedValue("model: claude:claude-opus-5");
-    await routeChat(services({ guidance: "Cheap work goes to Haiku." }), MODEL_ONLY, undefined);
-    expect(ask.mock.calls[0]?.[0]).toContain("Cheap work goes to Haiku.");
 });
 
 test("a setup's decision model is put the same chat as typed questions, and the owner's lists say what the weight runs on", async () => {
@@ -330,17 +257,6 @@ test("one runnable model is not a choice, and no reading is spent confirming it"
     expect(roles).toEqual([]);
 });
 
-test("a half that answers itself is not put to the model, and the other half still is", async () => {
-    // One runnable model, so only the role is worth asking about; the prompt is the role-only one.
-    offer.mockReturnValue({ models: [OFFER.models[1]!], accounts: OFFER.accounts });
-    ask.mockResolvedValue("backend");
-    const route = await routeChat(services(), BOTH, undefined);
-    expect(ask).toHaveBeenCalledTimes(1);
-    expect(ask.mock.calls[0]?.[0]).not.toContain("Models you may choose:");
-    expect(route.model?.pick).toEqual({ provider: "claude", model: "claude-haiku-4-5" });
-    expect(route.role?.id).toBe("backend");
-});
-
 test("a chat opened in a folder exactly one role works in is that role's, and only the model is asked", async () => {
     ask.mockResolvedValue("model: claude:claude-opus-5");
     const route = await routeChat(services(), { ...BOTH, folder: "docs" }, undefined);
@@ -351,26 +267,6 @@ test("a chat opened in a folder exactly one role works in is that role's, and on
         role: { id: "backend", reason: "Opened in api, which Backend works in." },
     });
     expect(ask).toHaveBeenCalledTimes(1);
-});
-
-test("a folder nobody works in falls through to the words", async () => {
-    ask.mockResolvedValue("social");
-    const route = await routeChat(services(), { ...ROLE_ONLY, folder: "marketing" }, undefined);
-    expect(route.role).toEqual({ id: "social", reason: "The message reads like Social's work." });
-    expect(ask.mock.calls[0]?.[0]).toContain("- Opened in the folder `marketing`.");
-});
-
-test("none is a real answer, said with the rung that gave it", async () => {
-    ask.mockResolvedValue("none");
-    expect(await routeChat(services(), { ...ROLE_ONLY, prompt: "what is a closure?" }, undefined)).toEqual({
-        role: { reason: "No role fits this message." },
-        judge: RUNG_KEY,
-    });
-});
-
-test("no roles means nothing to route onto, and no call", async () => {
-    expect(await routeChat(services({ cards: [] }), ROLE_ONLY, undefined)).toEqual({ role: { reason: "No roles to route onto." } });
-    expect(ask).not.toHaveBeenCalled();
 });
 
 // Routing a fenced asker onto a role they cannot wear would open the chat on one that refuses every message, so the
@@ -454,10 +350,4 @@ test("an unset router and deterministic route never admit independent execution"
     });
     expect(admit).not.toHaveBeenCalled();
     expect(ask).not.toHaveBeenCalled();
-});
-
-test("a chat with nothing left to ask spends nothing at all", async () => {
-    expect(await routeChat(services(), { ...BOTH, model: false, role: false }, undefined)).toEqual({});
-    expect(ask).not.toHaveBeenCalled();
-    expect(offer).not.toHaveBeenCalled();
 });

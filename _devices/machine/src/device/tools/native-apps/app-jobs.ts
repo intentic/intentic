@@ -1,9 +1,11 @@
 import { randomBytes } from "node:crypto";
+import { StringDecoder } from "node:string_decoder";
 import { errorMessage } from "@intentic/base/errors";
 import { type CancelAnswer, createJobQueue, type JobSteps } from "@intentic/base/job-queue";
 import { runBounded } from "@intentic/base/process";
 import type { DeviceAppJob, DeviceAppJobRead } from "@intentic/sandbox-contract/schemas/device-apps";
 import { APP_JOB_LOG_LINES } from "@intentic/sandbox-contract/schemas/device-apps";
+import { lineSplitter } from "../ic-run.js";
 import { cleanLine, isProgressLine, type JobChange, JobFailure, type JobIo, type JobPlan, type StepOptions, type StepOutcome } from "./managers.js";
 
 /* THE INSTALLS AND REMOVALS UNDER WAY ON THIS COMPUTER (2026-12-21), one at a time and cancelled as the sandbox's own
@@ -19,27 +21,23 @@ export type StepRunner = (
     options: Pick<StepOptions, "env" | "stopsOnEof" | "timeoutMs"> & { readonly signal: AbortSignal; readonly onLine: (line: string) => void },
 ) => Promise<Omit<StepOutcome, "lines">>;
 
-// Lines are split on carriage returns too: a progress bar redraws itself with `\r`.
-const splitter = (onLine: (line: string) => void) => {
-    let rest = "";
+// Lines are split on carriage returns too: a progress bar redraws itself with `\r`. Each stream is decoded as one, so a
+// character split across two chunks (a bar is all such characters) arrives whole.
+const linesOf = (onLine: (line: string) => void) => {
+    const lines = lineSplitter(onLine, /\r\n|\r|\n/);
+    const decoder = new StringDecoder("utf8");
     return {
-        write: (chunk: Buffer): void => {
-            const parts = (rest + chunk.toString("utf8")).split(/\r\n|\r|\n/);
-            rest = parts.pop() ?? "";
-            parts.forEach(onLine);
-        },
+        write: (chunk: Buffer): void => lines.push(decoder.write(chunk)),
         end: (): void => {
-            if (rest !== "") {
-                onLine(rest);
-            }
-            rest = "";
+            lines.push(decoder.end());
+            lines.end();
         },
     };
 };
 
 const machineStepRunner: StepRunner = async (command, args, options) => {
-    const out = splitter(options.onLine);
-    const err = splitter(options.onLine);
+    const out = linesOf(options.onLine);
+    const err = linesOf(options.onLine);
     const result = await runBounded(command, args, {
         env: options.env,
         signal: options.signal,
@@ -63,7 +61,7 @@ const KEPT_MS = 60 * 60_000;
 // The most log lines kept per job; app_job answers the last APP_JOB_LOG_LINES.
 const LOG_KEPT = 1_000;
 
-export interface JobStart {
+interface JobStart {
     readonly op: DeviceAppJob["op"];
     readonly name: string;
     readonly listing?: string | undefined;
@@ -88,19 +86,20 @@ export interface AppJobs {
     readonly idle: () => Promise<void>;
 }
 
-export interface AppJobsDeps {
+interface AppJobsDeps {
     readonly runner?: StepRunner | undefined;
-    readonly now?: () => number;
     // Told of a job that ended, done or not, before the next one starts; what it answers is laid over the job (the app an
     // install made).
     readonly ended?: (job: DeviceAppJob) => Promise<Partial<Pick<DeviceAppJob, "app">> | undefined>;
 }
 
+const stamp = (): string => new Date().toISOString();
+
 const ENDED: ReadonlySet<DeviceAppJob["phase"]> = new Set(["done", "failed", "cancelled"]);
 
 // The job with a change laid over it; the same job, its time included, when the change changes nothing: the sandbox
 // reads a moved job as news.
-const changed = (before: DeviceAppJob, change: JobChange, stamp: () => string): DeviceAppJob => {
+const changed = (before: DeviceAppJob, change: JobChange): DeviceAppJob => {
     const job: DeviceAppJob = { ...before };
     if (change.phase !== undefined && !ENDED.has(job.phase)) {
         job.phase = change.phase;
@@ -200,28 +199,27 @@ const jobIo = (one: Held, runner: StepRunner, steps: JobSteps, set: (change: Job
     },
 });
 
-const queuedJob = (start: JobStart, at: string): DeviceAppJob => {
-    const job: DeviceAppJob = { id: `job-${randomBytes(5).toString("hex")}`, op: start.op, name: start.name, phase: "queued", startedAt: at, updatedAt: at };
-    if (start.listing !== undefined) {
-        job.listing = start.listing;
-    }
-    if (start.package !== undefined) {
-        job.package = start.package;
-    }
-    if (start.app !== undefined) {
-        job.app = start.app;
-    }
-    return job;
+const queuedJob = ({ op, name, listing, package: from, app }: JobStart): DeviceAppJob => {
+    const at = stamp();
+    return {
+        id: `job-${randomBytes(5).toString("hex")}`,
+        op,
+        name,
+        phase: "queued",
+        startedAt: at,
+        updatedAt: at,
+        ...(listing === undefined ? {} : { listing }),
+        ...(from === undefined ? {} : { package: from }),
+        ...(app === undefined ? {} : { app }),
+    };
 };
 
 export const createAppJobs = (deps: AppJobsDeps = {}): AppJobs => {
     const runner = deps.runner ?? machineStepRunner;
-    const now = deps.now ?? Date.now;
-    const queue = createJobQueue<Held>({ keepMs: () => KEPT_MS, now });
+    const queue = createJobQueue<Held>({ keepMs: () => KEPT_MS });
 
-    const stamp = (): string => new Date(now()).toISOString();
     const apply = (one: Held, change: JobChange): void => {
-        one.job = changed(one.job, change, stamp);
+        one.job = changed(one.job, change);
     };
 
     const finish = async (one: Held, phase: "done" | "failed" | "cancelled", error?: string): Promise<void> => {
@@ -242,7 +240,7 @@ export const createAppJobs = (deps: AppJobsDeps = {}): AppJobs => {
 
     return {
         start: (start) => {
-            const job = queuedJob(start, stamp());
+            const job = queuedJob(start);
             const one: Held = { job, log: [] };
             const io = (steps: JobSteps): JobIo => jobIo(one, runner, steps, (change) => apply(one, change));
             const { undo } = start;

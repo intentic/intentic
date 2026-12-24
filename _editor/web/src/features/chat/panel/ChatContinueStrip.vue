@@ -157,6 +157,7 @@ const pressWay = computed(() => {
 
 // A held turn resends unchanged: nothing is added to the conversation, so pressing it twice is free. The reset
 // shown is the provider's own guess and is routinely early; pressing before it costs one refused request.
+const continueKeys = computed(() => (!mobile.value && props.enterContinues === true ? keyCap(`enter`) : undefined));
 // Press cost, shown to un-hide it: a held turn that ran re-reads its whole context cold; one refused at the door
 // opens a fresh session with a short hand-off (both measured by the daemon at failure, PickUp.held).
 const continueHint = computed((): TooltipValue => {
@@ -169,7 +170,7 @@ const continueHint = computed((): TooltipValue => {
         const rows = [{ label: t(`chat.composerIntent.lastReading`), value: sendBlockTitle(press.reading) }];
         return { title: t(`chat.chatContinueStrip.tryNow`), rows, note: t(`chat.chatContinueStrip.tryReadingNote`) };
     }
-    const keys = !mobile.value && props.enterContinues === true ? keyCap(`enter`) : undefined;
+    const keys = continueKeys.value;
     // Before a reopen still ahead (the account's, or an unheld allowance's own) the press is a try: worth one, since the
     // reopen is an estimate, and said as such.
     const trying = press?.kind === `tryThenAt` || press?.kind === `try` ? t(`chat.chatContinueStrip.tryNowNote`) : undefined;
@@ -209,7 +210,6 @@ const otherModels = computed(() =>
         ? modelOptionsFor(provider.value).filter((option) => option.value !== model.value && option.helperOnly === undefined && option.foldedInto === undefined)
         : [],
 );
-const continueKeys = computed(() => (!mobile.value && props.enterContinues === true ? keyCap(`enter`) : undefined));
 const retryHint = computed((): Tip => ({
     title: t(`chat.chatContinueStrip.retryTitle`),
     keys: continueKeys.value,

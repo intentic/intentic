@@ -53,7 +53,7 @@ let suppressedAt: number | undefined;
 const CLICK_CLAIM_MS = 250;
 
 // The folder the element at a point offers a drop into: its own, or the nearest ancestor's. "" is the root.
-export const dropDirAt = (x: number, y: number): string | undefined => {
+const dropDirAt = (x: number, y: number): string | undefined => {
     const target = document.elementFromPoint(x, y)?.closest(`[${DROP_ATTR}]`);
     return target instanceof HTMLElement ? target.dataset[`dropDir`] : undefined;
 };

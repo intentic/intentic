@@ -15,13 +15,11 @@ const names = {
     "@scope/never-published": { abbreviated: 404, full: 404 },
     "@scope/registry-down": { abbreviated: 503, full: 503 },
 };
-const requests = [];
 const paths = [];
 
 const server = createServer((request, response) => {
     const name = decodeURIComponent(request.url.slice(1));
     const document = request.headers.accept === ABBREVIATED ? "abbreviated" : "full";
-    requests.push({ name, document });
     paths.push(request.url);
     response.writeHead(names[name]?.[document] ?? 404, { "content-type": "application/json" }).end("{}");
 });
@@ -33,33 +31,12 @@ before(async () => {
 });
 after(() => server.close());
 
-test("a name the abbreviated document knows is known without asking for the full one", async () => {
-    requests.length = 0;
-    assert.equal(await known({ name: "@scope/published", registry }), true);
-    assert.deepEqual(requests, [{ name: "@scope/published", document: "abbreviated" }]);
-});
-
-test("a 404 from the abbreviated document alone does not block: the full document is asked before the name is missing", async () => {
-    requests.length = 0;
-    assert.equal(await known({ name: "@scope/just-published", registry }), true);
-    assert.deepEqual(requests, [
-        { name: "@scope/just-published", document: "abbreviated" },
-        { name: "@scope/just-published", document: "full" },
-    ]);
-});
-
-test("a name both documents answer 404 for is missing", async () => {
-    assert.equal(await known({ name: "@scope/never-published", registry }), false);
-});
-
-test("a registry that does not answer is not a missing name", async () => {
-    assert.equal(await known({ name: "@scope/registry-down", registry }), true);
+test("only a name both documents answer 404 for is missing, and a registry that does not answer is no missing name", async () => {
+    for (const [name, isKnown] of [["published", true], ["just-published", true], ["never-published", false], ["registry-down", true]]) {
+        assert.equal(await known({ name: `@scope/${name}`, registry }), isKnown, name);
+    }
     // Nothing listening: a socket error, which the publish step reports in its own words.
     assert.equal(await known({ name: "@scope/published", registry: "http://127.0.0.1:9" }), true);
-});
-
-test("a scoped name's slash is escaped into one path segment, as the registry wants it", async () => {
-    paths.length = 0;
-    await known({ name: "@scope/published", registry: `${registry}/` });
-    assert.deepEqual(paths, ["/@scope%2fpublished"]);
+    // The slash is escaped into one path segment, as the registry wants it.
+    assert.equal(paths[0], "/@scope%2fpublished");
 });

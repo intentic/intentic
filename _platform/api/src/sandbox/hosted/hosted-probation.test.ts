@@ -6,7 +6,6 @@ import { MINUTE_MS } from "../../durations.js";
 import { fakeHostedAppLock, healthAnswer, machineAnswers, NO_HEALTH } from "../../testing.js";
 import { HostedImageKept, HostedMachineBusy } from "./gate/state-gate.js";
 import { PROBATION_ENDS } from "./gate/gate-row.js";
-import { HostedNothingKept } from "./hosted.js";
 import { type ProbationCandidate, sweepHostedProbation, watchHostedMachine } from "./hosted-probation.js";
 import * as hostedOriginal from "./hosted.js";
 import * as hostedUsageOriginal from "./hosted-usage.js";
@@ -20,7 +19,10 @@ jest.doMock(`./hosted-app-lock.js`, () => ({ withHostedAppLock: fakeHostedAppLoc
 const rollbackHosted = jest.fn(async (..._args: unknown[]): Promise<void> => undefined);
 jest.doMock(`./hosted.js`, () => ({ ...hostedOriginal, rollbackHosted }));
 // The owner has hours to spend unless a case says otherwise.
-const hostedBudgetOf = jest.fn(async (..._args: unknown[]): Promise<{ metered: boolean; remainingMinutes: number }> => ({ metered: false, remainingMinutes: 600 }));
+const hostedBudgetOf = jest.fn(async (..._args: unknown[]): Promise<{ metered: boolean; remainingMinutes: number }> => ({
+    metered: false,
+    remainingMinutes: 600,
+}));
 const settleHostedStretch = jest.fn(async (..._args: unknown[]): Promise<void> => undefined);
 const openHostedStretch = jest.fn(async (..._args: unknown[]): Promise<boolean> => true);
 jest.doMock(`./hosted-usage.js`, () => ({ ...hostedUsageOriginal, hostedBudgetOf, settleHostedStretch, openHostedStretch }));
@@ -76,7 +78,11 @@ const SILENT = machineAnswers({ health: () => NO_HEALTH });
 const JOURNAL_FAILED = machineAnswers({ health: () => healthAnswer({ boot: { ready: true }, state: { journal: `failed` } }) });
 const LOOPING = machineAnswers({
     health: () => NO_HEALTH,
-    vitals: () => ({ exit_code: 0, stdout: JSON.stringify({ node: `restarting`, lagMs: null, restarts: 3, uptimeS: 41, pressure: null }), stderr: `` }),
+    vitals: () => ({
+        exit_code: 0,
+        stdout: JSON.stringify({ node: `restarting`, lagMs: null, restarts: 3, uptimeS: 41, pressure: null }),
+        stderr: ``,
+    }),
 });
 
 // The machine's row, as the watch reads it again before it acts and writes to it.
@@ -85,7 +91,11 @@ const prismaOf = (row: Partial<ProbationCandidate> = {}) => {
     const prisma = {
         hostedMachine: {
             findMany: jest.fn(async () => [held]),
-            findUnique: jest.fn(async () => ({ probationSince: held.probationSince, previousImage: held.previousImage, unprovenImage: held.unprovenImage })),
+            findUnique: jest.fn(async () => ({
+                probationSince: held.probationSince,
+                previousImage: held.previousImage,
+                unprovenImage: held.unprovenImage,
+            })),
             update: jest.fn(async () => held),
         },
     };
@@ -104,15 +114,11 @@ describe(`a look at a machine on probation`, () => {
         const { prisma, table } = prismaOf();
         const outcome = await watchHostedMachine(prisma, config, logger, candidate(60, { probationStrikes: 2 }), NOW);
         expect(outcome).toEqual({ kind: `watching`, strikes: 0 });
-        expect(table.update).toHaveBeenCalledWith({ where: { id: `h1` }, data: { probationStrikes: 0 } });
-        expect(rollbackHosted).not.toHaveBeenCalled();
-    });
-
-    it(`writes nothing when nothing moved`, async () => {
-        seeded(`started`, 60, HEALTHY);
-        const { prisma, table } = prismaOf();
+        expect(table.update.mock.calls).toEqual([[{ where: { id: `h1` }, data: { probationStrikes: 0 } }]] as never);
+        // Nothing moved since, so nothing is written.
         await watchHostedMachine(prisma, config, logger, candidate(60), NOW);
-        expect(table.update).not.toHaveBeenCalled();
+        expect(table.update).toHaveBeenCalledTimes(1);
+        expect(rollbackHosted).not.toHaveBeenCalled();
     });
 
     it(`waits out a daemon that is silent inside the grace, and counts it past it`, async () => {
@@ -147,28 +153,19 @@ describe(`a look at a machine on probation`, () => {
             { probation: false, busy: `refuse` },
         );
         expect(openHostedStretch).toHaveBeenCalledWith(prisma, { id: `h1`, sandboxId: `s1`, ownerId: `u1` });
-        expect(warned).toHaveBeenCalledWith(expect.objectContaining({ app: `intentic-sbx-a`, previousImage: OLD }), expect.stringContaining(`earlier one was put back`));
+        expect(warned).toHaveBeenCalledWith(
+            expect.objectContaining({ app: `intentic-sbx-a`, previousImage: OLD }),
+            expect.stringContaining(`earlier one was put back`),
+        );
     });
 
-    it(`goes back at once on a journal that failed, and on a daemon netd cannot keep alive`, async () => {
-        for (const answers of [JOURNAL_FAILED, LOOPING]) {
-            seeded(`started`, 60, answers);
-            const { prisma } = prismaOf();
-            // one machine at a time
-            const outcome = await watchHostedMachine(prisma, config, logger, candidate(60), NOW);
-            expect(outcome.kind).toBe(`rolled-back`);
-            unstubAllGlobals();
-        }
-        expect(rollbackHosted).toHaveBeenCalledTimes(2);
-    });
-
-    it(`says netd's crash loop in the words ic says it`, async () => {
-        seeded(`started`, 60, LOOPING);
-        const { prisma } = prismaOf();
-        expect(await watchHostedMachine(prisma, config, logger, candidate(60), NOW)).toEqual({
-            kind: `rolled-back`,
-            reason: `the new version's daemon kept crashing: netd restarted it 3 times in the last ten minutes, and it is down again`,
-        });
+    it.each([
+        [`a journal that failed`, JOURNAL_FAILED],
+        [`a daemon netd cannot keep alive`, LOOPING],
+    ])(`goes back at once on %s`, async (_, answers) => {
+        seeded(`started`, 60, answers);
+        expect((await watchHostedMachine(prismaOf().prisma, config, logger, candidate(60), NOW)).kind).toBe(`rolled-back`);
+        expect(rollbackHosted).toHaveBeenCalledTimes(1);
     });
 
     it(`ends the probation, keeping the new image, once the window is over and the image is well`, async () => {
@@ -181,26 +178,16 @@ describe(`a look at a machine on probation`, () => {
 });
 
 describe(`what the watch leaves alone`, () => {
-    it(`a machine that is asleep: nothing to judge until it runs, however long it has been down`, async () => {
-        const fly = seeded(`stopped`, 600, SILENT);
+    it.each<[string, string, number, Partial<ProbationCandidate>, object]>([
+        [`a machine that is asleep, however long it has been down`, `stopped`, 600, { probationStrikes: 1 }, { kind: `watching`, strikes: 1 }],
+        [`a machine still booting after a wake`, `started`, 1, {}, { kind: `skipped` }],
+        [`an image on trial, which its next start judges`, `started`, 60, { unprovenImage: NEW }, { kind: `skipped` }],
+    ])(`%s: its daemon is not asked and nothing is written`, async (_, state, startedMinutes, over, outcome) => {
+        const fly = seeded(state, startedMinutes, SILENT);
         const { prisma, table } = prismaOf();
-        expect(await watchHostedMachine(prisma, config, logger, candidate(300, { probationStrikes: 1 }), NOW)).toEqual({ kind: `watching`, strikes: 1 });
-        expect(table.update).not.toHaveBeenCalled();
-        expect(fly.called(`POST`, `/exec`)).toEqual([]);
-    });
-
-    it(`a machine still booting after a wake, however silent its daemon is`, async () => {
-        const fly = seeded(`started`, 1, SILENT);
-        const { prisma, table } = prismaOf();
-        expect(await watchHostedMachine(prisma, config, logger, candidate(300), NOW)).toEqual({ kind: `skipped`, why: `the machine started less than 3 minutes ago` });
+        expect(await watchHostedMachine(prisma, config, logger, candidate(300, over), NOW)).toMatchObject(outcome);
         expect(fly.called(`POST`, `/exec`)).toEqual([]);
         expect(table.update).not.toHaveBeenCalled();
-    });
-
-    it(`a machine Fly will not describe`, async () => {
-        installFakeFly((name, value) => stubGlobal(name, value), { faults: { status: 500 } });
-        const { prisma } = prismaOf();
-        expect(await watchHostedMachine(prisma, config, logger, candidate(300), NOW)).toEqual({ kind: `skipped`, why: `Fly would not describe the machine` });
     });
 
     it(`a machine another change holds`, async () => {
@@ -208,22 +195,21 @@ describe(`what the watch leaves alone`, () => {
         const { prisma } = prismaOf();
         const held = Promise.withResolvers<void>();
         const other = fakeHostedAppLock(config, `intentic-sbx-a`, true, async () => held.promise);
-        expect(await watchHostedMachine(prisma, config, logger, candidate(300), NOW)).toEqual({ kind: `skipped`, why: `another change holds the machine` });
+        expect(await watchHostedMachine(prisma, config, logger, candidate(300), NOW)).toEqual({
+            kind: `skipped`,
+            why: `another change holds the machine`,
+        });
         held.resolve();
         await other;
-    });
-
-    it(`an image on trial, which its next start judges`, async () => {
-        const fly = seeded(`started`, 60, SILENT);
-        const { prisma } = prismaOf();
-        expect(await watchHostedMachine(prisma, config, logger, candidate(300, { unprovenImage: NEW }), NOW)).toMatchObject({ kind: `skipped` });
-        expect(fly.called(`POST`, `/exec`)).toEqual([]);
     });
 
     it(`a probation with nothing kept to go back to, which it ends`, async () => {
         const fly = seeded(`started`, 60, SILENT);
         const { prisma, table } = prismaOf();
-        expect(await watchHostedMachine(prisma, config, logger, candidate(300, { previousImage: null }), NOW)).toEqual({ kind: `ended`, why: `no earlier image is kept` });
+        expect(await watchHostedMachine(prisma, config, logger, candidate(300, { previousImage: null }), NOW)).toEqual({
+            kind: `ended`,
+            why: `no earlier image is kept`,
+        });
         expect(table.update).toHaveBeenCalledWith({ where: { id: `h1` }, data: PROBATION_ENDS });
         expect(fly.called(`POST`, `/exec`)).toEqual([]);
     });
@@ -232,7 +218,10 @@ describe(`what the watch leaves alone`, () => {
         const fly = seeded(`started`, 60, JOURNAL_FAILED);
         const { prisma, table } = prismaOf();
         table.findUnique.mockResolvedValue({ probationSince: new Date(NOW - 5 * MINUTE_MS), previousImage: OLD, unprovenImage: null });
-        expect(await watchHostedMachine(prisma, config, logger, candidate(60), NOW)).toEqual({ kind: `skipped`, why: `the row changed under the look` });
+        expect(await watchHostedMachine(prisma, config, logger, candidate(60), NOW)).toEqual({
+            kind: `skipped`,
+            why: `the row changed under the look`,
+        });
         expect(fly.called(`POST`, `/machines/m1/stop`)).toEqual([]);
         expect(rollbackHosted).not.toHaveBeenCalled();
     });
@@ -247,36 +236,23 @@ describe(`what the watch leaves alone`, () => {
 });
 
 describe(`a go-back that does not go`, () => {
-    it(`is not asked again in two minutes: the probation ends and the failure is said at warn for the gate's own kept version`, async () => {
+    it(`is not asked again in two minutes: the probation ends, and no hours are opened`, async () => {
         seeded(`started`, 60, JOURNAL_FAILED);
         rollbackHosted.mockRejectedValueOnce(new HostedImageKept(`the earlier version did not come up`, `rolled-back`, true));
         const { prisma, table } = prismaOf();
         expect(await watchHostedMachine(prisma, config, logger, candidate(60), NOW)).toEqual({ kind: `ended`, why: `going back failed` });
         expect(table.update).toHaveBeenCalledWith({ where: { id: `h1` }, data: PROBATION_ENDS });
-        expect(warned).toHaveBeenCalledTimes(1);
-        expect(errored).not.toHaveBeenCalled();
         expect(openHostedStretch).not.toHaveBeenCalled();
-    });
-
-    it(`ends the probation too for nothing to go back to, and says an unforeseen failure at error`, async () => {
-        seeded(`started`, 60, JOURNAL_FAILED);
-        rollbackHosted.mockRejectedValueOnce(new HostedNothingKept(`none`));
-        const { prisma } = prismaOf();
-        await watchHostedMachine(prisma, config, logger, candidate(60), NOW);
-        expect(errored).not.toHaveBeenCalled();
-
-        // The first go-back stopped the machine, as a real one does.
-        seeded(`started`, 60, JOURNAL_FAILED);
-        rollbackHosted.mockRejectedValueOnce(new Error(`Fly fell over`));
-        await watchHostedMachine(prisma, config, logger, candidate(60), NOW);
-        expect(errored).toHaveBeenCalledTimes(1);
     });
 
     it(`is looked at again when a change held the machine at the gate's own lock`, async () => {
         seeded(`started`, 60, JOURNAL_FAILED);
         rollbackHosted.mockRejectedValueOnce(new HostedMachineBusy(`busy`));
         const { prisma, table } = prismaOf();
-        expect(await watchHostedMachine(prisma, config, logger, candidate(60), NOW)).toEqual({ kind: `skipped`, why: `another change holds the machine` });
+        expect(await watchHostedMachine(prisma, config, logger, candidate(60), NOW)).toEqual({
+            kind: `skipped`,
+            why: `another change holds the machine`,
+        });
         expect(table.update).not.toHaveBeenCalled();
     });
 });

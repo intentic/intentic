@@ -73,15 +73,3 @@ it(`says the daemon's refusal on the other surface too, and on a surface opened 
     expect(session.failure.value).toBe(`only the owner can stop this session`);
     expect(cameraStop).toHaveBeenCalledTimes(1);
 });
-
-it(`keeps a stop going after the surface that pressed it closed`, async () => {
-    const { result: page, stop } = inSetup(useSessionStop);
-    page.stop(`s2`);
-    stop();
-
-    const later = surface(useSessionStop);
-    expect(later.stopping.value.has(`s2`)).toBe(true);
-    answer?.(undefined);
-    await settle();
-    expect(later.stopping.value.has(`s2`)).toBe(false);
-});

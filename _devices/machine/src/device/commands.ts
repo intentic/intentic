@@ -134,7 +134,7 @@ const LINK_OPEN_GLANCE_MS = 2_000;
 
 // How long setup waits to see the new link open: a moment where the agent that was already running, and holds other
 // links, goes on running; the whole wait where this setup started it, or it is this device's first link. Pure.
-export const linkWait = (others: number, residentBefore: number | undefined, residentAfter: number | undefined): number =>
+const linkWait = (others: number, residentBefore: number | undefined, residentAfter: number | undefined): number =>
     others > 0 && residentBefore !== undefined && residentBefore === residentAfter ? LINK_OPEN_GLANCE_MS : LINK_OPEN_TIMEOUT_MS;
 
 // Setup says "connected" only once the agent's own stamp shows this link's socket open.

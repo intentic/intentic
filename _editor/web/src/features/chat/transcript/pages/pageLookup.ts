@@ -20,7 +20,7 @@ export type PageFound = { readonly kind: `found`; readonly rows: readonly Transc
 
 // How many of the record's pages a search reads before it stops: the daemon's page is the last 20 turns, so this is a
 // conversation a few hundred turns long, past which a page is too old to be what anyone opened from a notification.
-export const PAGES_SEARCHED = 25;
+const PAGES_SEARCHED = 25;
 
 /**
  * Reads the record newest first, starting from `opening` (the page the chat already holds), and hands back the first

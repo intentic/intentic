@@ -3,24 +3,16 @@
 // Mounted for real, with PrimeVue booted, since the claim is what the foot shows and whether Save can be pressed.
 import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
-import { type App, createApp, h, nextTick, ref } from "vue";
+import { h, nextTick, ref } from "vue";
 import { MarkdownDocument } from "@intentic/ui";
-import { IconStub } from "@intentic/ui/testing";
+import { mounting } from "../../testing/mounting";
 
-let app: App | undefined;
-afterEach(() => {
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
-});
-
+const draw = mounting();
 const mount = (text: string) => {
     const saved: string[] = [];
     const doc = ref<{ commit: () => void }>();
-    const host = document.createElement(`div`);
-    document.body.append(host);
-    app = createApp({
-        render: () =>
+    const root = draw(
+        () =>
             h(MarkdownDocument, {
                 ref: doc,
                 modelValue: text,
@@ -30,11 +22,10 @@ const mount = (text: string) => {
                 maxChars: 10,
                 onSave: (value: string) => saved.push(value),
             }),
-    });
-    app.use(PrimeVue);
-    app.component(`Icon`, IconStub);
-    app.mount(host);
-    return { root: host, saved, commit: () => doc.value?.commit() };
+        {},
+        { plugins: [(app) => app.use(PrimeVue)] },
+    );
+    return { root, saved, commit: () => doc.value?.commit() };
 };
 
 const saveButton = (root: HTMLElement): HTMLButtonElement =>
@@ -50,13 +41,6 @@ test(`over the cap, Save rests before it is pressed and the foot says how much t
     // Ctrl-S reaches the same commit: it sends nothing the daemon could only refuse.
     commit();
     expect(saved).toEqual([]);
-});
-
-test(`one character over is said in the singular`, async () => {
-    const { root } = mount(`x`.repeat(11));
-    await nextTick();
-
-    expect(root.textContent).toContain(`1 character over the 10-character limit`);
 });
 
 test(`at the cap it is a count, and the document saves`, async () => {

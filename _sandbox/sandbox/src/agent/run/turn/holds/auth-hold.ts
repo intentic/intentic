@@ -39,8 +39,10 @@ export interface AuthHoldWays {
     readonly giveUp: (reason: string) => Promise<void>;
 }
 
-// Whether the conversation still holds the very record the pass read (turn-resume.ts stillHeld).
-const stillHeld = (services: Pick<Services, "conversations">, held: HeldRecord): boolean =>
+// Whether the conversation still holds the very record the pass read: every change to a hold makes a new record, so a
+// different one is a hold replaced, re-pointed or fired since, which the next pass judges as it stands. Asked right
+// before acting, with no await in between, where an act other than a fire (a drop, a give-up) would land on it.
+export const stillHeld = (services: Pick<Services, "conversations">, held: HeldRecord): boolean =>
     services.conversations.state(held.input.conversationId)?.resume.held === held;
 
 // `retry` keeps the hold: a throw never asked the question, and a turn still unwinding cannot yet be told the answer.

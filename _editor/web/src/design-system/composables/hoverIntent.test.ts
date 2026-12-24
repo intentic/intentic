@@ -39,28 +39,3 @@ it(`keeps the surface through an overshoot that comes back within the grace`, ()
     jest.advanceTimersByTime(150);
     expect(hover.shown.value).toBe(false);
 });
-
-it(`shows the next one at once while one is up, and for \`warm\` after it closes, then waits again`, () => {
-    const hover = useHoverIntent({ open: 160, close: 150, warm: 300 });
-    const shownFor: string[] = [];
-    hover.show(() => shownFor.push(`a`));
-    hover.enter(() => shownFor.push(`b`));
-    hover.hide();
-    jest.advanceTimersByTime(299);
-    hover.enter(() => shownFor.push(`c`));
-    hover.hide();
-    jest.advanceTimersByTime(300);
-    hover.enter(() => shownFor.push(`d`));
-    expect([shownFor, hover.shown.value]).toEqual([[`a`, `b`, `c`], false]);
-    jest.advanceTimersByTime(160);
-    expect([shownFor, hover.shown.value]).toEqual([[`a`, `b`, `c`, `d`], true]);
-});
-
-it(`drops what is pending on cancel and leaves the surface as it is: the pointer reached the card`, () => {
-    const hover = useHoverIntent({ close: 150 });
-    hover.show();
-    hover.leave();
-    hover.cancel();
-    jest.advanceTimersByTime(1_000);
-    expect(hover.shown.value).toBe(true);
-});

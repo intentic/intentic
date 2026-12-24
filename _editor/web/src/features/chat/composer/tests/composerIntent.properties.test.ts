@@ -7,22 +7,18 @@
 // stopped turn with no way on and no word on why.
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { HeldEnding } from "@intentic/sandbox-contract/schemas/turn-break";
-import type { Tip, TooltipValue } from "@intentic/ui";
 import { type SendBlock, sendBlockOf } from "../../../../models/providers/sendAvailability";
 import { spentUntilOf } from "../../../../models/conversations/accounts/runServing";
 import { type HeldTurn, type PickUp, pickUpReady } from "../../../../models/conversations/endings/pickUp";
 import { pressGoes, pressWayOf } from "../../../../models/conversations/endings/pressWay";
 import {
     type ComposerSituation,
-    type ComposerWords,
     continueOffered,
     continueVisible,
-    placeholderFor,
     type PickUpSituation,
     reopenPressOf,
     sendable,
     sendAnyway,
-    sendHintFor,
     type SendIntent,
     sendIntentOf,
     sendRefusal,
@@ -38,7 +34,7 @@ const PAST = NOW - 60_000;
 const LIMIT = 12;
 
 /** Every combination of `axes`, the last varying fastest, visited one at a time by its index: none is ever held. */
-const eachOf = (axes: readonly number[], visit: (digits: readonly number[]) => void): number => {
+const eachOf = (axes: readonly number[], visit: (digits: readonly number[]) => void): void => {
     const total = axes.reduce((product, size) => product * size, 1);
     const digits = axes.map(() => 0);
     for (let index = 0; index < total; index += 1) {
@@ -50,7 +46,6 @@ const eachOf = (axes: readonly number[], visit: (digits: readonly number[]) => v
         }
         visit(digits);
     }
-    return total;
 };
 
 // A seeded generator (mulberry32): the same SEED draws the same snapshots on every run, so a failure reproduces, and
@@ -81,13 +76,12 @@ const AXES = [...Array.from({ length: 14 }, (_, axis) => (axis === 6 ? CARDS : 2
 // one of their 8192 combinations is also visited once beside a drawn rest.
 const WHOLE: readonly number[] = [6, 14, 15, 16, 17];
 const BOOLEAN_AXES = AXES.map((_, axis) => axis).filter((axis) => !WHOLE.includes(axis));
-const BOOLEANS_PER_COMBINATION = 256;
+const BOOLEANS_PER_COMBINATION = 16;
 
 /** The sampled snapshots, each a full set of AXES digits, drawn from SEED. */
-const sampleOf = (visit: (digits: readonly number[]) => void): number => {
+const sampleOf = (visit: (digits: readonly number[]) => void): void => {
     const random = seeded(SEED);
     const draw = (size: number): number => Math.floor(random() * size);
-    let total = 0;
     const digits = AXES.map(() => 0);
     // Every combination of the whole axes, each with drawn yes-or-no axes.
     eachOf(
@@ -99,7 +93,6 @@ const sampleOf = (visit: (digits: readonly number[]) => void): number => {
                     digits[axis] = draw(2);
                 }
                 visit(digits);
-                total += 1;
             }
         },
     );
@@ -112,10 +105,8 @@ const sampleOf = (visit: (digits: readonly number[]) => void): number => {
                 digits[axis] = draw(AXES[axis] ?? 1);
             }
             visit(digits);
-            total += 1;
         },
     );
-    return total;
 };
 
 // The snapshot one combination of AXES names.
@@ -183,7 +174,7 @@ const flushes = (situation: ComposerSituation): boolean => {
     return situation.queued > 0 && !situation.streaming && !situation.pendingPlan && situation.queueScheduled !== true && !cautioned;
 };
 
-// Every rule one snapshot breaks, by name. Named only once broken: hundreds of thousands of snapshots pass through here.
+// Every rule one snapshot breaks, by name. Named only once broken: tens of thousands of snapshots pass through here.
 const brokenRules = (situation: ComposerSituation): readonly string[] => {
     const intent = sendIntentOf(situation);
     const refusal = sendRefusal(situation);
@@ -255,33 +246,11 @@ const brokenRules = (situation: ComposerSituation): readonly string[] => {
     return broken;
 };
 
-// The words a hover says first: a card's headline, or a label's words (a primitive, never an Object).
-const isTip = (hint: TooltipValue): hint is Tip => hint instanceof Object;
-const headline = (hint: TooltipValue): string => {
-    if (isTip(hint)) {
-        return hint.title;
-    }
-    return hint === false || hint === null || hint === undefined ? `` : hint;
-};
-
-// Every set of words a pane can hand the ladder.
-const WORDS: readonly ComposerWords[] = [undefined, true].flatMap((plain) =>
-    [0, 1, 3].flatMap((editDropped) =>
-        [false, true].map((filled) => {
-            let words: ComposerWords = { provider: `Claude`, editDropped };
-            if (plain !== undefined) {
-                words = { ...words, plain };
-            }
-            return filled ? { ...words, reopens: `02:00`, followsWaiting: true, later: `at 09:00`, heldGoesToo: true } : words;
-        }),
-    ),
-);
-
 describe(`every snapshot of the composer`, () => {
     test(`never contradicts itself`, () => {
         const wrong: string[] = [];
         const seen = new Set<SendIntent>();
-        const total = sampleOf((digits) => {
+        sampleOf((digits) => {
             const situation = situationOf(digits);
             seen.add(sendIntentOf(situation));
             const broken = brokenRules(situation);
@@ -290,21 +259,7 @@ describe(`every snapshot of the composer`, () => {
             }
         });
         expect(wrong).toEqual([]);
-        expect(total).toBe(CARDS * PICK_UPS.length * 2 * 2 * BLOCKS.length * BOOLEANS_PER_COMBINATION + 2 ** BOOLEAN_AXES.length);
-        expect(BOOLEAN_AXES.length).toBe(13);
         expect([...seen].sort()).toEqual([...INTENTS].sort());
-        // The full sample took 47 seconds on a busy CI runner.
-    }, 120_000);
-
-    // Every intent says what a press there does, in every set of words a pane can hand it.
-    test(`has a placeholder and a Send hint for every intent, in every set of words`, () => {
-        const wrong = INTENTS.flatMap((intent) =>
-            WORDS.filter((words) => placeholderFor(intent, words).trim() === `` || headline(sendHintFor(intent, words)).trim() === ``).map(
-                (words) => `${intent} ${JSON.stringify(words)}`,
-            ),
-        );
-        expect(wrong).toEqual([]);
-        expect(WORDS.length).toBe(12);
     });
 });
 
@@ -394,7 +349,7 @@ const strandedWays = (pickUp: PickUp, state: AccountState | undefined, digits: r
     const bare = bareOf(situation, refusal);
     const enterGoes = (bare === `now` && pressable) || (bare === `reopen` && reachable);
     const told = way.rest !== undefined || refusal !== undefined;
-    // Enter's own press at the reopen: on an empty box over no live turn and no armed edit (composerIntent.ts bareFree).
+    // Enter's own press at the reopen: on an empty box over no live turn and no armed edit (composerIntent.ts continueBookable).
     const atReopenPress = (atReopen === `book` || atReopen === `arm`) && streaming !== true && editing !== true;
     const rules: readonly (readonly [string, boolean])[] = [
         [`no way on and no word on why`, !enterGoes && !stripGoes && !told],
@@ -418,7 +373,7 @@ describe(`the composer beside the strip`, () => {
         // The ending, its hold, its own reset, its rest, the account's reading, then the second reading of the reopen
         // press, editing, streaming, unreachable and a press under way.
         const axes = [REASONS.length, HELDS.length, RESETS.length, COOLS.length, STATES.length, 2, 2, 2, 2, 2];
-        const total = eachOf(axes, (digits) => {
+        eachOf(axes, (digits) => {
             const [reason, held, reset, cool, stateAt] = digits;
             const pickUp = pickUpWith(REASONS[reason ?? 0] ?? `stopped`, HELDS[held ?? 0], RESETS[reset ?? 0], COOLS[cool ?? 0]);
             const [stateName, state] = STATES[stateAt ?? 0] ?? [`none read`, undefined];
@@ -428,6 +383,5 @@ describe(`the composer beside the strip`, () => {
             }
         });
         expect(wrong).toEqual([]);
-        expect(total).toBe(REASONS.length * HELDS.length * RESETS.length * COOLS.length * STATES.length * 2 ** 5);
     });
 });

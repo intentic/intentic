@@ -78,7 +78,7 @@ export interface HostedCapacity {
 
 // Room left under the platform's own ceiling, ignoring warm stock: the pool asks 'may I build one more', not 'can
 // somebody be served', and building is what stock is made of.
-export const hostedHeadroom = (config: Config, used: number): number =>
+const hostedHeadroom = (config: Config, used: number): number =>
     config.hosted.maxMachines > 0 ? Math.max(0, config.hosted.maxMachines - used) : Number.POSITIVE_INFINITY;
 
 // The lane's capacity right now. `region` narrows warm stock to what a caller could actually be served from

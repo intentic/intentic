@@ -11,7 +11,7 @@ import ExtensionPublishing from "./detail/ExtensionPublishing.vue";
 import ExtensionReach from "./detail/ExtensionReach.vue";
 import { routesOf } from "./detail/extensionRoutes";
 import ProfileLayout, { type ProfileStat } from "./detail/ProfileLayout.vue";
-import { devLineOf } from "./extensionDev";
+import { devLineOf, sourceWordsOf } from "./extensionDev";
 import ExtensionSettingsForm from "./ExtensionSettingsForm.vue";
 import ExtensionSwitch from "./ExtensionSwitch.vue";
 import ExtensionUpdatePolicy from "./ExtensionUpdatePolicy.vue";
@@ -79,16 +79,7 @@ const routes = computed(() => routesOf(entry.extension));
 const hasMain = computed(() => manage || routes.value.length > 0 || (workspace.value && advanced.value));
 
 // Where its code comes from, in words, beside its id.
-const sourceWords = computed(() => {
-    switch (entry.extension.source) {
-        case `builtin`:
-            return t(`sandbox.extensionRow.sourceBuiltin`);
-        case `workspace`:
-            return t(`sandbox.extensionRow.sourceWorkspace`);
-        default:
-            return t(`sandbox.extensionRow.sourceInstalled`);
-    }
-});
+const sourceWords = computed(() => sourceWordsOf(entry.extension.source));
 
 // A state's own colour, where it has one a figure can wear.
 const toneOf = (variant: StatusVariant): ProfileStat[`tone`] =>

@@ -37,8 +37,14 @@ const call = (id: string, command: string, context = 40_000): Record<string, unk
     type: "assistant",
     message: { id: `m-${id}`, role: "assistant", content: [{ type: "tool_use", id, name: "Bash", input: { command } }], usage: usage(context) },
 });
-const result = (id: string, text: string): Record<string, unknown> => ({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: text }] } });
-const thinking = (): Record<string, unknown> => ({ type: "assistant", message: { id: "m-think", role: "assistant", content: [{ type: "thinking", thinking: "", signature: "sig" }] } });
+const result = (id: string, text: string): Record<string, unknown> => ({
+    type: "user",
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: text }] },
+});
+const thinking = (): Record<string, unknown> => ({
+    type: "assistant",
+    message: { id: "m-think", role: "assistant", content: [{ type: "thinking", thinking: "", signature: "sig" }] },
+});
 const refused = (): Record<string, unknown> => ({
     type: "assistant",
     isApiErrorMessage: true,
@@ -54,16 +60,38 @@ const parse = (text: string): Record<string, unknown>[] =>
 const resultsOf = (entries: Record<string, unknown>[]): string[] =>
     entries.flatMap((entry) => {
         const content = (entry["message"] as { content: unknown }).content;
-        return Array.isArray(content) ? (content as { type: string; content: string }[]).filter((b) => b.type === "tool_result").map((b) => b.content) : [];
+        return Array.isArray(content)
+            ? (content as { type: string; content: string }[]).filter((b) => b.type === "tool_result").map((b) => b.content)
+            : [];
     });
 
 // Outputs long enough that a stub is shorter: one no longer than its stub is left as it was (claude-session-trim.ts).
-const output = (count: number, word: string): string => Array.from({ length: count }, (_, index) => `${word} ${index}: some output long enough to count`).join("\n");
+const output = (count: number, word: string): string =>
+    Array.from({ length: count }, (_, index) => `${word} ${index}: some output long enough to count`).join("\n");
 const TEST_OUT = output(3, "test");
 const CAT_OUT = output(1, "x.ts").repeat(4);
 
 const session = (): SessionLine[] =>
-    chain([user("fix the flaky test"), thinking(), call("t1", "pnpm test"), result("t1", TEST_OUT), call("t2", "cat x.ts"), result("t2", CAT_OUT), call("t3", "git diff", 90_000), result("t3", "diff")]);
+    chain([
+        user("fix the flaky test"),
+        thinking(),
+        call("t1", "pnpm test"),
+        result("t1", TEST_OUT),
+        call("t2", "cat x.ts"),
+        result("t2", CAT_OUT),
+        call("t3", "git diff", 90_000),
+        result("t3", "diff"),
+    ]);
+
+const folders: string[] = [];
+const folder = async (): Promise<string> => {
+    const made = await mkdtemp(join(tmpdir(), "session-copy-"));
+    folders.push(made);
+    return made;
+};
+afterEach(async () => {
+    await Promise.all(folders.splice(0).map((made) => rm(made, { recursive: true, force: true })));
+});
 
 describe("copySession", () => {
     it("keeps the newest results whole and stubs the rest with what they were", () => {
@@ -85,12 +113,6 @@ describe("copySession", () => {
             expect(entry["sessionId"]).toBe("new");
         }
         expect(entries[1]?.["parentUuid"]).toBe(entries[0]?.["uuid"]);
-    });
-
-    it("with no limit copies every result and only strips thinking", () => {
-        const { text, stats } = copySession(session(), Number.POSITIVE_INFINITY, "new");
-        expect(stats.cleared).toBe(0);
-        expect(resultsOf(parse(text))).toEqual([TEST_OUT, CAT_OUT, "diff"]);
     });
 });
 
@@ -123,7 +145,10 @@ describe("estimateCopy", () => {
         // Keep-10 clears nothing here; a session with more results than that is cut down to a fraction.
         const many = chain([
             user("go"),
-            ...Array.from({ length: 12 }, (_, index) => [call(`c${index}`, `cat ${index}.log`, 20_000 + index * 10_000), result(`c${index}`, big)]).flat(),
+            ...Array.from({ length: 12 }, (_, index) => [
+                call(`c${index}`, `cat ${index}.log`, 20_000 + index * 10_000),
+                result(`c${index}`, big),
+            ]).flat(),
         ]);
         const trimmed = estimateCopy(many, undefined);
         expect(trimmed?.cleared).toBe(2);
@@ -134,29 +159,25 @@ describe("estimateCopy", () => {
 
 describe("writeSessionCopy", () => {
     it("writes the trimmed copy beside the original under a new id and leaves the original alone", async () => {
-        const store = await mkdtemp(join(tmpdir(), "session-copy-"));
-        try {
-            const dir = join(store, "projects", "-work-repo");
-            await mkdir(dir, { recursive: true });
-            const lines = chain([
-                user("go"),
-                ...Array.from({ length: 12 }, (_, index) => [call(`c${index}`, `cat ${index}`), result(`c${index}`, output(4, `out ${index}`))]).flat(),
-                user("and the docs"),
-                refused(),
-            ]);
-            const original = `${lines.map((l) => l.raw).join("\n")}\n`;
-            await writeFile(join(dir, "s-1.jsonl"), original);
-            const copy = await writeSessionCopy(store, "s-1", { keep: 10, dropUnanswered: true });
-            expect(copy?.cleared).toBe(2);
-            const written = parseSession(await readFile(join(dir, `${copy?.sessionId}.jsonl`), "utf8"));
-            expect(written.every((l) => l.entry?.sessionId === copy?.sessionId)).toBe(true);
-            expect(written.some((l) => JSON.stringify(l.entry).includes("and the docs"))).toBe(false);
-            expect(await readFile(join(dir, "s-1.jsonl"), "utf8")).toBe(original);
-            expect(await writeSessionCopy(store, "../escape", { keep: 10, dropUnanswered: true })).toBeUndefined();
-            expect(await writeSessionCopy(store, "missing", { keep: 10, dropUnanswered: true })).toBeUndefined();
-        } finally {
-            await rm(store, { recursive: true, force: true });
-        }
+        const store = await folder();
+        const dir = join(store, "projects", "-work-repo");
+        await mkdir(dir, { recursive: true });
+        const lines = chain([
+            user("go"),
+            ...Array.from({ length: 12 }, (_, index) => [call(`c${index}`, `cat ${index}`), result(`c${index}`, output(4, `out ${index}`))]).flat(),
+            user("and the docs"),
+            refused(),
+        ]);
+        const original = `${lines.map((l) => l.raw).join("\n")}\n`;
+        await writeFile(join(dir, "s-1.jsonl"), original);
+        const copy = await writeSessionCopy(store, "s-1", { keep: 10, dropUnanswered: true });
+        expect(copy?.cleared).toBe(2);
+        const written = parseSession(await readFile(join(dir, `${copy?.sessionId}.jsonl`), "utf8"));
+        expect(written.every((l) => l.entry?.sessionId === copy?.sessionId)).toBe(true);
+        expect(written.some((l) => JSON.stringify(l.entry).includes("and the docs"))).toBe(false);
+        expect(await readFile(join(dir, "s-1.jsonl"), "utf8")).toBe(original);
+        expect(await writeSessionCopy(store, "../escape", { keep: 10, dropUnanswered: true })).toBeUndefined();
+        expect(await writeSessionCopy(store, "missing", { keep: 10, dropUnanswered: true })).toBeUndefined();
     });
 });
 
@@ -164,81 +185,67 @@ describe("writeSessionCopy", () => {
 // through it would copy another conversation's session into this one's store, for its next turn to resume.
 describe("a session reached through a link out of the store", () => {
     const ownSession = async (): Promise<{ readonly store: string; readonly elsewhere: string; readonly theirs: string }> => {
-        const store = await mkdtemp(join(tmpdir(), "session-copy-own-"));
-        const elsewhere = await mkdtemp(join(tmpdir(), "session-copy-other-"));
+        const store = await folder();
+        const elsewhere = await folder();
         const theirs = join(elsewhere, "projects", "-work");
         await mkdir(theirs, { recursive: true });
-        await writeFile(join(theirs, "s-1.jsonl"), `${session().map((l) => l.raw).join("\n")}\n`);
+        await writeFile(
+            join(theirs, "s-1.jsonl"),
+            `${session()
+                .map((l) => l.raw)
+                .join("\n")}\n`,
+        );
         await mkdir(join(store, "projects"), { recursive: true });
         return { store, elsewhere, theirs };
     };
 
     it("is not read when the session file is a link", async () => {
-        const { store, elsewhere, theirs } = await ownSession();
-        try {
-            await mkdir(join(store, "projects", "-work"));
-            await symlink(join(theirs, "s-1.jsonl"), join(store, "projects", "-work", "s-1.jsonl"));
-            expect(await readSessionChain(store, "s-1", false)).toBeUndefined();
-            expect(await writeSessionCopy(store, "s-1", { keep: 10, dropUnanswered: false })).toBeUndefined();
-        } finally {
-            await rm(store, { recursive: true, force: true });
-            await rm(elsewhere, { recursive: true, force: true });
-        }
+        const { store, theirs } = await ownSession();
+        await mkdir(join(store, "projects", "-work"));
+        await symlink(join(theirs, "s-1.jsonl"), join(store, "projects", "-work", "s-1.jsonl"));
+        expect(await readSessionChain(store, "s-1", false)).toBeUndefined();
+        expect(await writeSessionCopy(store, "s-1", { keep: 10, dropUnanswered: false })).toBeUndefined();
     });
 
     it("is not read, nor a copy written there, when the projects folder is a link", async () => {
         const { store, elsewhere } = await ownSession();
-        try {
-            await rm(join(store, "projects"), { recursive: true });
-            await symlink(join(elsewhere, "projects"), join(store, "projects"));
-            expect(await readSessionChain(store, "s-1", false)).toBeUndefined();
-            expect(await writeSessionCopy(store, "s-1", { keep: 10, dropUnanswered: false })).toBeUndefined();
-            expect(await readdir(join(elsewhere, "projects", "-work"))).toEqual(["s-1.jsonl"]);
-        } finally {
-            await rm(store, { recursive: true, force: true });
-            await rm(elsewhere, { recursive: true, force: true });
-        }
+        await rm(join(store, "projects"), { recursive: true });
+        await symlink(join(elsewhere, "projects"), join(store, "projects"));
+        expect(await readSessionChain(store, "s-1", false)).toBeUndefined();
+        expect(await writeSessionCopy(store, "s-1", { keep: 10, dropUnanswered: false })).toBeUndefined();
+        expect(await readdir(join(elsewhere, "projects", "-work"))).toEqual(["s-1.jsonl"]);
     });
 
     // The folder swapped for a link between the read and the write: the copy lands nowhere rather than outside.
     it("never has a copy written into a folder outside the store", async () => {
         const { store, elsewhere, theirs } = await ownSession();
-        try {
-            await symlink(theirs, join(store, "projects", "-work"));
-            const beside = join(store, "projects", "-work", "s-1.jsonl");
-            await expect(writeBesideSession(store, beside, "copy.jsonl", "{}\n")).rejects.toThrow();
-            await rm(join(store, "projects"), { recursive: true });
-            await symlink(join(elsewhere, "projects"), join(store, "projects"));
-            await expect(writeBesideSession(store, beside, "copy.jsonl", "{}\n")).rejects.toThrow("not inside its store");
-            expect(await readdir(theirs)).toEqual(["s-1.jsonl"]);
-        } finally {
-            await rm(store, { recursive: true, force: true });
-            await rm(elsewhere, { recursive: true, force: true });
-        }
+        await symlink(theirs, join(store, "projects", "-work"));
+        const beside = join(store, "projects", "-work", "s-1.jsonl");
+        await expect(writeBesideSession(store, beside, "copy.jsonl", "{}\n")).rejects.toThrow();
+        await rm(join(store, "projects"), { recursive: true });
+        await symlink(join(elsewhere, "projects"), join(store, "projects"));
+        await expect(writeBesideSession(store, beside, "copy.jsonl", "{}\n")).rejects.toThrow("not inside its store");
+        expect(await readdir(theirs)).toEqual(["s-1.jsonl"]);
     });
 });
 
 // What a cold trim and a hand-off read before a turn resumes the session: one the cold-session sweep compressed is
 // thawed first, whole, rather than read as a session the store does not hold.
 test("a session the cold-session sweep compressed is read whole, and thawed in place", async () => {
-    const store = await mkdtemp(join(tmpdir(), "session-copy-thaw-"));
-    try {
-        const dir = join(store, "projects", "-work");
-        await mkdir(dir, { recursive: true });
-        const lines = session();
-        const original = `${lines.map((l) => l.raw).join("\n")}\n`;
-        const path = join(dir, "s-cold.jsonl");
-        await writeFile(path, original);
-        expect((await freezeSession("s-cold", [{ path, seen: await lstat(path) }], Date.now() + 1)).files).toBe(1);
-        expect(await readdir(dir)).toEqual(["s-cold.jsonl.zst"]);
-        const read = await readSessionChain(store, "s-cold", false);
-        expect(read?.path).toBe(path);
-        expect(read?.chain.map((l) => l.raw)).toEqual(answeredChain(chainBefore(lines, lines.length), false).map((l) => l.raw));
-        expect(await readFile(path, "utf8")).toBe(original);
-        expect(await readdir(dir)).toEqual(["s-cold.jsonl"]);
-    } finally {
-        await rm(store, { recursive: true, force: true });
-    }
+    const store = await folder();
+    const dir = join(store, "projects", "-work");
+    await mkdir(dir, { recursive: true });
+    const lines = session();
+    const original = `${lines.map((l) => l.raw).join("\n")}\n`;
+    const path = join(dir, "s-cold.jsonl");
+    await writeFile(path, original);
+    expect((await freezeSession("s-cold", [{ path, seen: await lstat(path) }], Date.now() + 1)).files).toBe(1);
+    expect(await readdir(dir)).toEqual(["s-cold.jsonl.zst"]);
+    const read = await readSessionChain(store, "s-cold", false);
+    expect(read?.path).toBe(path);
+    expect(read?.chain.map((l) => l.raw)).toEqual(answeredChain(chainBefore(lines, lines.length), false).map((l) => l.raw));
+    expect(await readFile(path, "utf8")).toBe(original);
+    expect(await readdir(dir)).toEqual(["s-cold.jsonl"]);
 });
 
 const fileCall = (id: string, name: string, input: Record<string, string | number>) => ({
@@ -246,7 +253,8 @@ const fileCall = (id: string, name: string, input: Record<string, string | numbe
     message: { content: [{ type: "tool_use", id, name, input }] },
 });
 // The CLI's Read output for lines first..last: each numbered, then a tab.
-const numbered = (first: number, last: number): string => Array.from({ length: last - first + 1 }, (_, index) => `${first + index}\tconst row = ${first + index}; // a line of code`).join("\n");
+const numbered = (first: number, last: number): string =>
+    Array.from({ length: last - first + 1 }, (_, index) => `${first + index}\tconst row = ${first + index}; // a line of code`).join("\n");
 
 test("a read later reads show again clears even among the newest results, while an edit leaves its read current", () => {
     const entries = chain([
@@ -268,23 +276,4 @@ test("a read later reads show again clears even among the newest results, while 
         "The file /b.ts has been updated.",
     ]);
     expect(copySession(entries, Infinity, "whole").stats.cleared).toBe(0);
-});
-
-test("a later Write replaces what a Read showed; an Edit or MultiEdit does not", () => {
-    for (const [name, cleared] of [["Write", 1], ["Edit", 0], ["MultiEdit", 0]] as const) {
-        const entries = chain([fileCall("r", "Read", { file_path: "/a/./b" }), result("r", numbered(1, 12)), fileCall("w", name, { file_path: "/a/b" }), result("w", "written")]);
-        expect(copySession(entries, 10, "copy").stats).toEqual({ cleared, kept: 2 - cleared, droppedLines: 0 });
-    }
-});
-
-test("failed file edits and failed re-reads leave the earlier snapshot current", () => {
-    const entries = chain([
-        { type: "assistant", message: { content: [{ type: "tool_use", id: "r", name: "Read", input: { file_path: "/a" } }] } },
-        result("r", "current"),
-        ...["Edit", "Read"].flatMap((name) => [
-            { type: "assistant", message: { content: [{ type: "tool_use", id: name, name, input: { file_path: "/a" } }] } },
-            { type: "user", message: { content: [{ type: "tool_result", tool_use_id: name, is_error: true, content: "failed" }] } },
-        ]),
-    ]);
-    expect(copySession(entries, 10, "copy").stats).toEqual({ cleared: 0, kept: 3, droppedLines: 0 });
 });

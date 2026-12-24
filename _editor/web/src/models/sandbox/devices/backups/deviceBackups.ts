@@ -16,7 +16,7 @@ import { type MachineRow, managerOf } from "../deviceRows";
 // Pure (deviceBackups.test.ts); words built when read.
 
 /** A backup older than this, while the daily round is on, is worth a warning: the round missed it for days. */
-export const STALE_AFTER_MS = 3 * 24 * 60 * 60_000;
+const STALE_AFTER_MS = 3 * 24 * 60 * 60_000;
 
 /** The side of a computer its backup ops go through, and what its agent offers there. */
 export interface BackupDoor {
@@ -63,7 +63,7 @@ export type BackupStanding =
     /** The ic did not say (no `lastBackup` on its row). */
     | { readonly kind: `unknown` };
 
-export const standingOf = (sandbox: DeviceSandbox, now: number): BackupStanding => {
+const standingOf = (sandbox: DeviceSandbox, now: number): BackupStanding => {
     const last = sandbox.lastBackup;
     if (last === undefined) {
         return { kind: `unknown` };
@@ -336,10 +336,6 @@ export const runCounts = (run: BackupRun): RunCounts => {
     };
 };
 
-/** The sandbox working now: the first with a step and no end. */
-export const workingOn = (run: BackupRun): string | undefined =>
-    run.order.find((slug) => stateIn(run, slug).result === undefined && stateIn(run, slug).phase !== undefined);
-
 const PHASE_WORDS = {
     "backing-up": () => t(`sandbox.deviceBackups.phase.backingUp`),
     opening: () => t(`sandbox.deviceBackups.phase.opening`),
@@ -357,4 +353,4 @@ export const phaseWords = (phase: string): string => (knownPhase(phase) ? PHASE_
 
 /** The share done, 0 to 1, while restic says it. */
 export const runShare = (state: SandboxRunState): number | undefined =>
-    state.percent === undefined ? undefined : Math.min(1, Math.max(0, state.percent > 1 ? state.percent / 100 : state.percent));
+    state.percent === undefined ? undefined : Math.min(1, Math.max(0, state.percent));

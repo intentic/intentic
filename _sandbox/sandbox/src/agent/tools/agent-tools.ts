@@ -3,7 +3,7 @@ import { z } from "zod";
 
 // One agent tool: a remote MCP endpoint (URL, optional scoped bearer). Internal tools arrive base64-encoded via
 // INTENTIC_AGENT_TOOLS; external ones per turn in the agent request body; both become remote `http` MCP servers.
-export const agentToolSchema = z.object({
+const agentToolSchema = z.object({
     // MCP server name; surfaces to the model as `mcp__<name>__<tool>` (service id for internal tools).
     name: z.string().min(1),
     url: z.url(),

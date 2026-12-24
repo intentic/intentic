@@ -51,6 +51,8 @@ export const discoveredCatalog = <Item, Stored, Value, Args extends unknown[] = 
     const fresh = cachedAsync<undefined, Answer | undefined>({ ttlMs: options.ttlMs, keep: (answer) => answer !== undefined });
     // The last live answer, kept past its window for `live`, which serves it while a re-discovery comes back empty.
     let last: Answer | undefined;
+    // Raised by `forget`: a discovery that outlives it was asked for the account that has gone, so it leaves nothing behind.
+    let forgets = 0;
 
     // Every id this source has published, as it last published it; the grace window is measured off `at`.
     const published = new Map<string, { readonly item: Item; readonly at: number }>();
@@ -85,8 +87,9 @@ export const discoveredCatalog = <Item, Stored, Value, Args extends unknown[] = 
     // The cached answer while it is fresh, else a discovery, adopted and persisted when it says anything.
     const current = async (...args: Args): Promise<Answer | undefined> =>
         fresh.get(undefined, async () => {
+            const asked = forgets;
             const items = await options.discover(...args);
-            if (items.length === 0) {
+            if (items.length === 0 || asked !== forgets) {
                 return undefined;
             }
             // Persisted as served, graced rows included: the file is what a restart opens on, and dropping them there
@@ -117,6 +120,7 @@ export const discoveredCatalog = <Item, Stored, Value, Args extends unknown[] = 
             fresh.set(undefined, adopt(items));
         },
         forget: () => {
+            forgets += 1;
             fresh.clear();
             last = undefined;
             published.clear();

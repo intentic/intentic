@@ -39,34 +39,26 @@ describe("which written paths are live", () => {
 });
 
 describe("which commands push", () => {
-    test("a plain push, from the turn's own folder, to wherever its branch goes", () => {
-        expect(pushesIn("git push")).toStrictEqual([{ command: "git push" }]);
+    test.each([
+        ["git push", [{ command: "git push" }]],
+        ["git -C extensions/x push origin main", [{ dir: "extensions/x", remote: "origin", branch: "main", command: "git -C extensions/x push origin main" }]],
+        [
+            "cd /work/repo && pnpm test && git push -u origin HEAD:refs/heads/fix",
+            [{ dir: `${WORKSPACE_ROOT}/repo`, remote: "origin", branch: "fix", command: "git push -u origin HEAD:refs/heads/fix" }],
+        ],
+        ["git push --force-with-lease upstream +feature", [{ remote: "upstream", branch: "feature", command: "git push --force-with-lease upstream +feature" }]],
+        [
+            "git push origin a; git -C b push origin c",
+            [
+                { remote: "origin", branch: "a", command: "git push origin a" },
+                { dir: "b", remote: "origin", branch: "c", command: "git -C b push origin c" },
+            ],
+        ],
+    ])("%s, from where and to where", (command, pushes) => {
+        expect(pushesIn(command)).toStrictEqual(pushes);
     });
 
-    test("names the folder from -C, and the remote and branch from its arguments", () => {
-        expect(pushesIn("git -C extensions/x push origin main")).toStrictEqual([
-            { dir: "extensions/x", remote: "origin", branch: "main", command: "git -C extensions/x push origin main" },
-        ]);
-    });
-
-    test("names the folder from a cd that opens the line", () => {
-        expect(pushesIn("cd extensions/x && git push")).toStrictEqual([{ dir: "extensions/x", command: "git push" }]);
-        expect(pushesIn("cd /work/repo && pnpm test && git push -u origin HEAD:refs/heads/fix")).toStrictEqual([
-            { dir: `${WORKSPACE_ROOT}/repo`, remote: "origin", branch: "fix", command: "git push -u origin HEAD:refs/heads/fix" },
-        ]);
-    });
-
-    test("reads the branch a refspec writes, past a force mark", () => {
-        expect(pushesIn("git push --force-with-lease upstream +feature")).toStrictEqual([
-            { remote: "upstream", branch: "feature", command: "git push --force-with-lease upstream +feature" },
-        ]);
-    });
-
-    test("finds every push on the line, and a push run through a shell", () => {
-        expect(pushesIn("git push origin a; git -C b push origin c").map((push) => push.command)).toStrictEqual([
-            "git push origin a",
-            "git -C b push origin c",
-        ]);
+    test("a push run through a shell counts", () => {
         expect(pushesIn("bash -c 'git push origin main'")).toHaveLength(1);
     });
 
@@ -148,10 +140,6 @@ describe("the reach a card shows", () => {
         ...change,
     });
 
-    test("is nothing at all for a turn whose work stayed on its branch", () => {
-        expect(composeReach(parts({}), 1_000)).toBeUndefined();
-    });
-
     test("lets git speak for an install it read, and the frames for one it could not", () => {
         const reach = composeReach(
             parts({
@@ -178,7 +166,8 @@ describe("the reach a card shows", () => {
         });
     });
 
-    test("caps each list and counts what it left out", () => {
+    test("is nothing for a turn that stayed on its branch, and a capped list counts what it left out", () => {
+        expect(composeReach(parts({}), 1_000)).toBeUndefined();
         const live = Array.from({ length: 13 }, (_, index) => `${STATE_DIR}/local/f${index}.json`);
         const stranded = Array.from({ length: 11 }, (_, index) => ({ dir: `clone${index}`, uncommitted: 1, unpushed: 0 }));
         const reach = composeReach(parts({ framed: { live, published: [{ command: "git push" }] }, stranded }), 1_000);

@@ -19,29 +19,17 @@ export type WirePicks = {
 };
 
 export const wirePicks = (picks: SharedPicks): WirePicks => ({
-    provider: picks.provider,
-    harness: picks.harness,
+    ...picks,
     account: picks.account ?? null,
-    model: picks.model,
     movedFrom: picks.movedFrom ?? null,
     displacedModel: picks.displacedModel ?? null,
-    thinking: picks.thinking,
-    fast: picks.fast,
-    auto: picks.auto,
-    effortPick: picks.effortPick,
 });
 
 export const receivedPicks = (picks: WirePicks): SharedPicks => ({
-    provider: picks.provider,
-    harness: picks.harness,
+    ...picks,
     account: picks.account ?? undefined,
-    model: picks.model,
     movedFrom: picks.movedFrom ?? undefined,
     displacedModel: picks.displacedModel ?? undefined,
-    thinking: picks.thinking,
-    fast: picks.fast,
-    auto: picks.auto,
-    effortPick: picks.effortPick,
 });
 
 // The same chat is the same id in the same sandbox: an id repeats across boxes (a person's home is named alike in each).

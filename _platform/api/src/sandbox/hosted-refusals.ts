@@ -2,6 +2,9 @@ import type { HostedHours } from "@intentic/api-contract";
 import { hostedTier } from "@intentic/constants";
 import { ORPCError } from "@orpc/server";
 import type { HostedBuildRefusal } from "./hosted/build/hosted-build.js";
+import { HostedAppNotOurs, HostedNothingKept, HostedSlotsExhausted } from "./hosted/hosted.js";
+import { HostedAtCapacity } from "./hosted/hosted-capacity.js";
+import { HostedProvisionCancelled } from "./hosted/hosted-cleanup.js";
 import type { HostedBudget } from "./hosted/hosted-usage.js";
 
 // How the sandbox routes refuse a hosted machine on the wire: the status each build refusal maps to, and the sentences
@@ -47,6 +50,30 @@ export const hoursOf = (budget: { allowanceMinutes: number; remainingMinutes: nu
         hours.rampUntil = budget.rampUntil.toISOString();
     }
     return hours;
+};
+
+/* How a machine that could not be made or changed is refused on the wire, in the failure's own words; `fallback` for one
+ * that carries none.
+ *
+ * No machine to give (hosted-capacity.ts) is never this caller's fault: SERVICE_UNAVAILABLE, not BAD_GATEWAY, since only
+ * the first means come back or use another rung. Slots can be found taken only at the locked row write, by a concurrent
+ * allocation or a plan with fewer slots than machines. An app holding a machine this platform did not make (hosted.ts
+ * heldAppOf) is nobody's fault here, and nothing a retry changes until an operator says whose it is. */
+export const machineRefusal = (error: unknown, fallback: string): ORPCError<string, unknown> => {
+    if (error instanceof ORPCError) {
+        return error;
+    }
+    const message = error instanceof Error ? error.message : fallback;
+    if (error instanceof HostedAtCapacity) {
+        return new ORPCError(`SERVICE_UNAVAILABLE`, { message });
+    }
+    if (error instanceof HostedSlotsExhausted) {
+        return new ORPCError(`BAD_REQUEST`, { message });
+    }
+    if (error instanceof HostedProvisionCancelled || error instanceof HostedAppNotOurs || error instanceof HostedNothingKept) {
+        return new ORPCError(`CONFLICT`, { message });
+    }
+    return new ORPCError(`BAD_GATEWAY`, { message });
 };
 
 export const buildRefusal = (code: HostedBuildRefusal, message: string): ORPCError<string, undefined> =>

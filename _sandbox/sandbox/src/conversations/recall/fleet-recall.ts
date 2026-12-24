@@ -110,6 +110,36 @@ export const resolveHandle = (deps: FleetRecallDeps, handle: string): HandleReso
     );
 };
 
+// Why a handle is not a conversation the caller may start a turn on: no such one, several, the caller's own, or an archived one.
+export interface TargetRefusal {
+    readonly ok: false;
+    readonly status: 400 | 404 | 409;
+    readonly message: string;
+    readonly candidates?: readonly PersistedAgent[];
+}
+
+/** The conversation a handle names, or why the caller (`from`) cannot act on it; `words` says the two refusals that depend on the act. */
+export const targetOf = (
+    deps: FleetRecallDeps,
+    from: string | undefined,
+    handle: string,
+    words: { readonly self: string; readonly archived: (id: string) => string },
+): PersistedAgent | TargetRefusal => {
+    const resolved = resolveHandle(deps, handle);
+    if (resolved.kind === "ambiguous") {
+        const { candidates } = resolved;
+        return { ok: false, status: 409, message: `\`${handle}\` matches ${candidates.length} conversations; name one of them.`, candidates };
+    }
+    if (resolved.kind === "unknown") {
+        return { ok: false, status: 404, message: `No conversation answers to \`${handle}\`. Search for one with \`agents find "<text>"\`.` };
+    }
+    const { entry } = resolved;
+    if (entry.id === from) {
+        return { ok: false, status: 400, message: words.self };
+    }
+    return entry.archivedAt === undefined ? entry : { ok: false, status: 409, message: words.archived(entry.id) };
+};
+
 // One roster row: enough to pick the right conversation without scrolling. Everything heavier (diff, record, failure
 // detail) is `agents show`.
 export interface FleetRow {
@@ -274,9 +304,6 @@ const repoStates = async (deps: FleetRecallDeps, entry: PersistedAgent, diff: bo
 const DIGEST_CHARS = 240;
 const DIGEST_PROMPTS = 3;
 
-const collapse = (text: string): string => text.replaceAll(/\s+/gu, " ").trim();
-
-
 export interface FleetDigest {
     readonly messages: number;
     readonly asked: readonly string[];
@@ -298,7 +325,7 @@ export interface FleetDigest {
 const timeRow = (row: TranscriptRow): boolean => row.noticeCode?.code === "timeSpent";
 
 const noticeAge = (messages: readonly TranscriptRow[]): Pick<FleetDigest, "lastNoticeAt" | "lastNoticeSentAt" | "sinceLastNotice"> => {
-    const at = messages.findLastIndex((row) => row.role === "notice" && !timeRow(row) && collapse(row.text) !== "");
+    const at = messages.findLastIndex((row) => row.role === "notice" && !timeRow(row) && row.text.trim() !== "");
     if (at === -1) {
         return {};
     }

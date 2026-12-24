@@ -1,3 +1,4 @@
+import { sleep } from "@intentic/base/async";
 import type { PrismaClient } from "@intentic/prisma";
 import { ORPCError } from "@orpc/server";
 import type { Logger } from "pino";
@@ -226,23 +227,6 @@ export const createSleepWatcher = (deps: SleepWatcherDeps): SleepWatcher => {
     };
 };
 
-// Waits `ms`, or until `signal` aborts. Its listener goes with the wait: the signal lives as long as the replica holds
-// the lock, and a listener left by each pass would be another seventeen thousand on it a day.
-export const pause = (ms: number, signal: AbortSignal): Promise<void> =>
-    new Promise((resolve) => {
-        const done = (): void => {
-            clearTimeout(timer);
-            signal.removeEventListener("abort", done);
-            resolve();
-        };
-        const timer = setTimeout(done, ms);
-        timer.unref();
-        signal.addEventListener("abort", done, { once: true });
-        if (signal.aborted) {
-            done();
-        }
-    });
-
 // The watcher, run for as long as this replica holds the lock and is not stopping.
 const runWatcher = async (deps: SleepWatcherDeps, signal: AbortSignal): Promise<void> => {
     const watcher = createSleepWatcher(deps);
@@ -250,7 +234,7 @@ const runWatcher = async (deps: SleepWatcherDeps, signal: AbortSignal): Promise<
     try {
         while (!signal.aborted) {
             await watcher.sync().catch((error: Error) => deps.logger.warn({ err: error }, "sleep watch: a pass failed"));
-            await pause(SLEEP_WATCH_SYNC_MS, signal);
+            await sleep(SLEEP_WATCH_SYNC_MS, { signal, unref: true });
         }
     } finally {
         watcher.closeAll();

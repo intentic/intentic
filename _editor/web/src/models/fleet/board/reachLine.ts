@@ -3,7 +3,7 @@ import { t } from "@intentic/ui/i18n";
 
 // WHERE A CARD'S LAST TURN PUT ITS WORK WHEN IT WASN'T ITS BRANCH (AgentSummary.reach): files it changed live outside
 // it, clones of its own holding work a land never carries, pushes it made itself. Read off what the turn touched, never
-// asked of it. Pure like proofSeal.ts beside it, so a board card and a rail row say it the same way.
+// asked of it. Pure, so a board card and a rail row say it the same way.
 
 // Warning when the work is somewhere nobody will review or land it; neutral for a push, which put it somewhere on purpose.
 export type ReachTone = `warning` | `neutral`;

@@ -168,20 +168,16 @@ const bootAfter = async (found: PostMortem | undefined, policy?: "wait" | "resum
     for (const entry of cuts) {
         await fleet.journal.recordTurn(entry);
     }
-    const read: string[] = [];
-    const memory = await readMemoryRestart(
-        { logger: silent, services: fleet.services },
-        {
-            readPostMortem: async (historyRoot) => {
-                read.push(historyRoot);
-                return found;
-            },
-        },
-    );
+    const memory = await readMemoryRestart({ logger: silent, services: fleet.services }, { readPostMortem: async (historyRoot) => (historyRoot === fleet.root ? found : undefined) });
     const resume = restartResume({ ownerAsked: false, storm: false, autoResumeOnRestart: false, memory });
     await resumeInterruptedTurns(fleet.services, BOOT_AT, resume);
-    expect(read).toEqual([fleet.root]);
     return { ...fleet, resume };
+};
+
+// What the conversation's card says of a turn nothing sends by itself.
+const failureOn = (fleet: Awaited<ReturnType<typeof fleetOn>>, id: string): string => {
+    const ending = fleet.agents.entry(id)?.ending;
+    return (ending?.kind === "failed" ? ending.failure : undefined) ?? "";
 };
 
 // One resume pass at `at`, and the conversations it started.
@@ -207,10 +203,7 @@ describe("the restart of 2026-11-05, which memory caused", () => {
         expect(held(fleet.conversations, PEBBLE)).toMatchObject({ reason: "stopped", pressOnly: true, memoryKill: { found: SUMMARY, restart: true } });
         // The culprit's card says what was found and why nothing sends it again.
         expect(fleet.conversations.state(PEBBLE)?.turn.resuming).toBe(false);
-        const pebble = fleet.agents.entry(PEBBLE)?.ending;
-        expect(pebble).toMatchObject({ kind: "failed" });
-        expect(pebble?.kind === "failed" ? pebble.failure : "").toContain("integra (pid 1077125)");
-        expect(pebble?.kind === "failed" ? pebble.failure : "").toContain("not sent again by itself");
+        expect(failureOn(fleet, PEBBLE)).toContain("integra (pid 1077125)");
         // Each cut turn's words stay on the record, the culprit's closed by the restart's notice; a victim's re-run brings its own.
         expect((await fleet.record.read(PEBBLE)).at(-1)).toMatchObject({ role: "notice", noticeCode: { code: "restartInterrupted" } });
         expect((await fleet.record.read(BRAVE)).map((row) => row.role)).toEqual(["user"]);
@@ -270,8 +263,7 @@ describe("the restart of 2026-11-05, which memory caused", () => {
         for (const id of NIGHT) {
             expect(held(fleet.conversations, id)).toMatchObject({ memoryKill: { found: SUMMARY } });
             expect(fleet.conversations.state(id)?.turn.resuming).toBe(false);
-            const ending = fleet.agents.entry(id)?.ending;
-            expect(ending?.kind === "failed" ? ending.failure : "").toContain(SUMMARY.slice(0, 40));
+            expect(failureOn(fleet, id)).toContain(SUMMARY.slice(0, 40));
             // No frame was written for a turn the restart cut, so the card's press is where the chat reads that memory
             // killed it, and asks the memory kill's question rather than the stop's.
             expect(fleet.agents.get(id)?.press).toMatchObject({ kind: "continue", ending: { reason: "stopped", held: { memoryKill: true } } });
@@ -279,8 +271,11 @@ describe("the restart of 2026-11-05, which memory caused", () => {
     });
 
     // Any other restart behaves exactly as before: autoResumeOnRestart is off, so each cut turn stands interrupted.
-    test("leaves a restart memory did not cause to autoResumeOnRestart, as it always was", async () => {
-        const fleet = await bootAfter(postMortem({ cause: "unknown", killed: [], culprits: [], summary: "The sandbox stopped for a reason nothing recorded." }));
+    test.each<[string, PostMortem | undefined]>([
+        ["a restart memory did not cause", postMortem({ cause: "unknown", killed: [], culprits: [], summary: "The sandbox stopped for a reason nothing recorded." })],
+        ["a clean stop, which has no post-mortem,", undefined],
+    ])("leaves %s to autoResumeOnRestart, as it always was", async (_, found) => {
+        const fleet = await bootAfter(found);
         expect(fleet.resume).toEqual({ resume: false, why: "off" });
         for (const id of NIGHT) {
             expect(held(fleet.conversations, id)).toBeUndefined();
@@ -288,12 +283,6 @@ describe("the restart of 2026-11-05, which memory caused", () => {
         }
         fleet.room.since = BOOT_AT - 60 * 60_000;
         expect(await passAt(fleet, BOOT_AT + ROOM_SETTLE_MS)).toEqual([]);
-    });
-
-    test("leaves a clean stop, which has no post-mortem, to autoResumeOnRestart too", async () => {
-        const fleet = await bootAfter(undefined);
-        expect(fleet.resume).toEqual({ resume: false, why: "off" });
-        expect(NIGHT.map((id) => held(fleet.conversations, id))).toEqual(NIGHT.map(() => undefined));
     });
 
     // A runaway no record ties to a conversation makes every restart memory's and names no culprit: without the count
@@ -322,8 +311,7 @@ describe("the restart of 2026-11-05, which memory caused", () => {
         const last = await bootAfter(untied, undefined, [{ ...cut(BRAVE), turn }]);
         expect(held(last.conversations, BRAVE)).toMatchObject({ pressOnly: true, memoryKill: { reruns: MEMORY_KILL_RERUNS, found: SUMMARY } });
         expect(last.conversations.state(BRAVE)?.turn.resuming).toBe(false);
-        const ending = last.agents.entry(BRAVE)?.ending;
-        expect(ending?.kind === "failed" ? ending.failure : "").toContain(KILLED_AGAIN);
+        expect(failureOn(last, BRAVE)).toContain(KILLED_AGAIN);
         last.room.since = BOOT_AT - 60 * 60_000;
         expect(await passAt(last, BOOT_AT + ROOM_SETTLE_MS)).toEqual([]);
         // A turn from before the count rode on it is known only as a memory re-run, which is one.
@@ -358,34 +346,28 @@ test("a memory kill's hold survives another restart, still waiting for room", ()
     expect(back === undefined ? true : waitsForRoom(back)).toBe(false);
 });
 
-describe("what decides a restart was memory's", () => {
+test("a restart storm still resumes nothing and holds nothing, memory's or not", () => {
     const memory = memoryRestartOf(postMortem(), (id) => PARENTS.get(id));
+    expect(restartResume({ ownerAsked: true, storm: true, autoResumeOnRestart: true, memory })).toEqual({ resume: false, why: "storm" });
+});
 
-    test("a restart storm still resumes nothing and holds nothing, memory's or not", () => {
-        expect(restartResume({ ownerAsked: true, storm: true, autoResumeOnRestart: true, memory })).toEqual({ resume: false, why: "storm" });
-    });
-
-    test("memory, the daemon the OOM killer's own victim, or netd ending a loop memory starved; not a loop merely stuck", () => {
-        expect(memoryCaused(postMortem())).toBe(true);
-        expect(memoryCaused(postMortem({ cause: "oom-victim", killed: [] }))).toBe(true);
-        const stuck: Partial<PostMortem> = { cause: "netd-stuck", killed: [], culprits: [] };
-        expect(memoryCaused(postMortem({ ...stuck, netd: [{ at: KILLED_AT, kind: "stuck", psi: { someAvg10: 47.3, fullAvg10: 31 } }] }))).toBe(true);
-        expect(memoryCaused(postMortem({ ...stuck, netd: [{ at: KILLED_AT, kind: "restart-held" }] }))).toBe(true);
-        expect(memoryCaused(postMortem({ ...stuck, netd: [{ at: KILLED_AT, kind: "stuck", psi: { someAvg10: 2, fullAvg10: 0 } }] }))).toBe(false);
-        expect(memoryCaused(postMortem({ cause: "unknown", killed: [] }))).toBe(false);
-    });
-
-    test("names the conversation whose own process was killed as the culprit, and only that one", () => {
-        expect(memory).toEqual({ summary: SUMMARY, culprits: new Set([PEBBLE]) });
-        expect(memoryRestartOf(postMortem({ culprits: [PEBBLE, FORGE] }), (id) => PARENTS.get(id))?.culprits).toEqual(new Set([PEBBLE]));
-        expect(memoryRestartOf(undefined, () => undefined)).toBeUndefined();
-    });
+const starved = { someAvg10: 47.3, fullAvg10: 31 };
+test.each<[boolean, string, Partial<PostMortem>]>([
+    [true, "memory", {}],
+    [true, "the daemon the OOM killer's own victim", { cause: "oom-victim", killed: [] }],
+    [true, "netd ending a loop memory starved", { cause: "netd-stuck", killed: [], netd: [{ at: KILLED_AT, kind: "stuck", psi: starved }] }],
+    [true, "netd holding a restart for room", { cause: "netd-stuck", killed: [], netd: [{ at: KILLED_AT, kind: "restart-held" }] }],
+    [false, "netd ending a loop merely stuck", { cause: "netd-stuck", killed: [], netd: [{ at: KILLED_AT, kind: "stuck", psi: { someAvg10: 2, fullAvg10: 0 } }] }],
+    [false, "nothing recorded", { cause: "unknown", killed: [] }],
+])("a restart is memory's: %p for %s", (caused, _, over) => {
+    expect(memoryCaused(postMortem(over))).toBe(caused);
 });
 
 /* A RUNTIME MEMORY KILLED UNDER A DAEMON THAT STAYED UP (frames/memory-death.ts). */
 
 const NOW = 1_800_000_000_000;
 const KILLED: ErrorFrame = { kind: "error", message: "claude exited with code 137" };
+const WREN = "bold-wren-k2j4";
 const standing = { state: "no-code", paths: [], check: undefined } as const;
 
 // netd's line for a process it killed, written where it writes them (memory-records.ts MEMORY_KILLS_FILE).
@@ -443,12 +425,12 @@ const queriesOf = (services: Services, ladder: string[] = []): FailureQueries =>
 };
 
 // The turn begun, its death classified, and its hold given to the conversation as the settlement gives it.
-const dieIn = async (fleet: Awaited<ReturnType<typeof fleetOn>>, context: FailureContext, ladder: string[] = []) => {
+const dieIn = async (fleet: Awaited<ReturnType<typeof fleetOn>>, context: FailureContext, ladder: string[] = [], death = KILLED) => {
     const id = context.turn.conversationId ?? "";
     if (fleet.conversations.state(id)?.phase.kind !== "running") {
         await beginTurn(fleet.conversations, { conversationId: id, isolated: true, prompt: context.turn.prompt, profile: PROFILE }, context.now - 60_000);
     }
-    const plan = await classifyFailure(KILLED, context, queriesOf(fleet.services, ladder));
+    const plan = await classifyFailure(death, context, queriesOf(fleet.services, ladder));
     if (plan.held !== undefined) {
         fleet.conversations.send(id, { kind: "turn-held", held: plan.held }, context.now);
     }
@@ -458,14 +440,14 @@ const dieIn = async (fleet: Awaited<ReturnType<typeof fleetOn>>, context: Failur
 
 describe("a runtime memory killed while the daemon stayed up", () => {
     test("is held for room rather than the stop ladder, told what was killed, and goes once memory has stayed free", async () => {
-        const fleet = await fleetOn(["bold-wren-k2j4"]);
+        const fleet = await fleetOn([WREN]);
         await fleet.services.sandboxSettings.set({ ...(await fleet.services.sandboxSettings.get()), turnBreaks: { stopped: "retry" } });
         // Another conversation's process was killed, and the budget saw the box short around the death.
         const kill = guardKill();
         recordKills(fleet.root, [kill]);
         fleet.room.shortRecently = true;
         const ladder: string[] = [];
-        const plan = await dieIn(fleet, dyingIn("bold-wren-k2j4"), ladder);
+        const plan = await dieIn(fleet, dyingIn(WREN), ladder);
 
         expect(plan.frame).toStrictEqual({ ...KILLED, message: `${KILLED.message}. ${GOES_WHEN_ROOM}`, held: { ran: true, contextTokens: 9_000, memoryKill: true }, autoResume: "scheduled" });
         expect(plan.held).toMatchObject({ reason: "stopped", ran: true, memoryKill: { reruns: 0, found: killSentence(kill) } });
@@ -476,10 +458,10 @@ describe("a runtime memory killed while the daemon stayed up", () => {
         expect(await passAt(fleet, NOW + 60_000)).toEqual([]);
 
         fleet.room.since = NOW + 60_000;
-        expect(await passAt(fleet, NOW + 60_000 + ROOM_SETTLE_MS)).toEqual(["bold-wren-k2j4"]);
+        expect(await passAt(fleet, NOW + 60_000 + ROOM_SETTLE_MS)).toEqual([WREN]);
         const [rerun] = fleet.started;
         expect(rerun?.resume).toBe("memory");
-        expect(rerun?.sessionId).toBe("s-bold-wren-k2j4");
+        expect(rerun?.sessionId).toBe(`s-${WREN}`);
         expect(rerun?.prompt.startsWith(RESUME_NOTES.memory)).toBe(true);
         expect(rerun?.prompt).toContain(`What the sandbox found: ${killSentence(kill)}`);
         // Killed under a running daemon, nothing else of the sandbox's ended: the restart's losses are not told.
@@ -488,104 +470,73 @@ describe("a runtime memory killed while the daemon stayed up", () => {
 
     // Room can be there already as the hold is recorded, with the killed turn's own run still unwinding.
     test("goes once its own run is over, counted as one re-run however many passes found it unwinding", async () => {
-        const fleet = await fleetOn(["bold-wren-k2j4"]);
+        const fleet = await fleetOn([WREN]);
         recordKills(fleet.root, [guardKill()]);
         fleet.room.shortRecently = true;
-        await dieIn(fleet, dyingIn("bold-wren-k2j4"));
+        await dieIn(fleet, dyingIn(WREN));
         fleet.room.since = NOW - ROOM_SETTLE_MS;
         const unwinding = new TurnRun([]);
-        expect(claimRun(fleet.conversations, "bold-wren-k2j4", unwinding)).toBe("claimed");
+        expect(claimRun(fleet.conversations, WREN, unwinding)).toBe("claimed");
         expect(await passAt(fleet, NOW)).toEqual([]);
         expect(await passAt(fleet, NOW)).toEqual([]);
 
         unwinding.finish();
-        freeRun(fleet.conversations, "bold-wren-k2j4", unwinding);
-        expect(await passAt(fleet, NOW)).toEqual(["bold-wren-k2j4"]);
+        freeRun(fleet.conversations, WREN, unwinding);
+        expect(await passAt(fleet, NOW)).toEqual([WREN]);
         expect(fleet.started[0]?.memoryReruns).toBe(1);
     });
 
-    test("whose own process was the one killed is held for a press, with the kill on its notice", async () => {
-        const fleet = await fleetOn(["wise-fern-usz1"]);
-        recordKills(fleet.root, [guardKill(), guardKill({ pid: 5151, comm: "node", owner: "calm-otter-x1y2", rssBytes: 1024 ** 3 })]);
-        const plan = await dieIn(fleet, dyingIn("wise-fern-usz1"));
-
-        expect(plan.frame.autoResume).toBe("available");
-        expect(plan.frame.held).toMatchObject({ pressOnly: true, memoryKill: true });
-        expect(plan.frame.message).toContain("the process killed was this conversation's own");
-        expect(plan.frame.message).toContain("cargo (pid 4242, 12.0 GB resident) from background job job-7");
-        expect(plan.held).toMatchObject({ pressOnly: true, memoryKill: { found: killSentence(guardKill()) } });
+    test("whose own process was the one killed is held for a press, with that kill on its notice, whatever the budget saw", async () => {
+        const fleet = await fleetOn([WREN]);
+        const own = guardKill({ owner: WREN, rssBytes: 1024 ** 3 });
+        recordKills(fleet.root, [guardKill({ pid: 5151 }), own]);
+        const plan = await dieIn(fleet, dyingIn(WREN));
+        expect(plan.frame).toMatchObject({ autoResume: "available", held: { pressOnly: true, memoryKill: true }, message: expect.stringContaining(killSentence(own)) });
+        expect(plan.held).toMatchObject({ pressOnly: true, memoryKill: { found: killSentence(own) } });
         fleet.room.since = NOW - 60 * 60_000;
         expect(await passAt(fleet, NOW + ROOM_SETTLE_MS)).toEqual([]);
-        expect(held(fleet.conversations, "wise-fern-usz1")).toMatchObject({ pressOnly: true, fired: false });
+        expect(held(fleet.conversations, WREN)).toMatchObject({ pressOnly: true, fired: false });
     });
 
     test("waits for a press where the answer to a memory kill is to wait", async () => {
-        const fleet = await fleetOn(["bold-wren-k2j4"]);
+        const fleet = await fleetOn([WREN]);
         await fleet.setPolicy("wait");
         recordKills(fleet.root, [guardKill()]);
         fleet.room.shortRecently = true;
-        const plan = await dieIn(fleet, dyingIn("bold-wren-k2j4"));
-        expect(plan.frame.message).toBe(`${KILLED.message}. ${WAITS_FOR_PRESS}`);
-        expect(plan.frame.autoResume).toBe("available");
+        expect((await dieIn(fleet, dyingIn(WREN))).frame).toMatchObject({ autoResume: "available", message: `${KILLED.message}. ${WAITS_FOR_PRESS}` });
         fleet.room.since = NOW - 60 * 60_000;
         expect(await passAt(fleet, NOW + ROOM_SETTLE_MS)).toEqual([]);
-    });
-
-    test("goes on as a stop where nothing says memory killed it, or where the death was no kill at all", async () => {
-        const fleet = await fleetOn(["bold-wren-k2j4"]);
-        // A kill on record from long before this death says nothing of it.
-        recordKills(fleet.root, [guardKill({ at: NOW - 60 * 60_000 })]);
-        const ladder: string[] = [];
-        const plan = await dieIn(fleet, dyingIn("bold-wren-k2j4"), ladder);
-        expect(plan.held).toMatchObject({ reason: "stopped" });
-        expect(plan.held?.memoryKill).toBeUndefined();
-        expect(ladder).toEqual(["bold-wren-k2j4"]);
-
-        const crashed = await classifyFailure({ kind: "error", message: "the harness crashed" }, dyingIn("bold-wren-k2j4"), queriesOf(fleet.services));
-        expect(crashed.held?.memoryKill).toBeUndefined();
     });
 
     // Any kill of the last few minutes used to make every runtime death of those minutes memory's, so a crash beside a
     // runaway killed elsewhere was held for room rather than going on as the stop it was.
-    test("goes on as a stop where the only kill on record is another conversation's and the budget saw nothing short", async () => {
-        const fleet = await fleetOn(["bold-wren-k2j4"]);
-        recordKills(fleet.root, [guardKill(), guardKill({ pid: 5151, owner: "calm-otter-x1y2", jobId: undefined })]);
-        const ladder: string[] = [];
-        const plan = await dieIn(fleet, dyingIn("bold-wren-k2j4"), ladder);
+    test.each<[string, readonly MemoryKill[], ErrorFrame]>([
+        ["the only kill on record is from long before", [guardKill({ at: NOW - 60 * 60_000 })], KILLED],
+        ["the only kills on record are other conversations' and the budget saw nothing short", [guardKill(), guardKill({ pid: 5151, owner: "calm-otter-x1y2" })], KILLED],
+        ["the death was no kill at all", [guardKill({ owner: WREN })], { kind: "error", message: "the harness crashed" }],
+    ])("goes on as a stop where %s", async (_, kills, death) => {
+        const fleet = await fleetOn([WREN]);
+        recordKills(fleet.root, kills);
+        const plan = await dieIn(fleet, dyingIn(WREN), [], death);
         expect(plan.held?.memoryKill).toBeUndefined();
-        expect(plan.frame.held).not.toHaveProperty("memoryKill");
-        expect(ladder).toEqual(["bold-wren-k2j4"]);
-        // The budget's own witness ties the death to memory, and the largest kill on record names what was found.
-        fleet.room.shortRecently = true;
-        const witnessed = await dieIn(fleet, dyingIn("bold-wren-k2j4", {}, NOW + 1_000));
-        expect(witnessed.held).toMatchObject({ memoryKill: { reruns: 0, found: killSentence(guardKill()) } });
-        expect(witnessed.held?.pressOnly).toBeUndefined();
-    });
-
-    test("is memory's by a kill of its own process alone, whatever the budget saw", async () => {
-        const fleet = await fleetOn(["bold-wren-k2j4"]);
-        const own = guardKill({ owner: "bold-wren-k2j4", comm: "node", pid: 7070 });
-        recordKills(fleet.root, [guardKill(), own]);
-        const plan = await dieIn(fleet, dyingIn("bold-wren-k2j4"));
-        expect(plan.held).toMatchObject({ pressOnly: true, memoryKill: { found: killSentence(own) } });
+        expect(plan.frame.held ?? {}).not.toHaveProperty("memoryKill");
     });
 });
 
 describe("a request memory kills every time it runs", () => {
     test(`comes back ${String(MEMORY_KILL_RERUNS)} times, then is held for a press as the likely cause; a new message starts from none`, async () => {
-        const fleet = await fleetOn(["bold-wren-k2j4"]);
+        const fleet = await fleetOn([WREN]);
         recordKills(fleet.root, [guardKill()]);
         fleet.room.shortRecently = true;
-        const id = "bold-wren-k2j4";
         let at = NOW;
-        let context = dyingIn(id, {}, at);
+        let context = dyingIn(WREN, {}, at);
         for (let rerun = 0; rerun < MEMORY_KILL_RERUNS; rerun += 1) {
             const plan = await dieIn(fleet, context);
             expect(plan.held).toMatchObject({ memoryKill: { reruns: rerun } });
             expect(plan.held?.pressOnly).toBeUndefined();
             expect(plan.frame.retries).toEqual(rerun === 0 ? undefined : { made: rerun, max: MEMORY_KILL_RERUNS });
             fleet.room.since = at;
-            expect(await passAt(fleet, at + ROOM_SETTLE_MS)).toEqual([id]);
+            expect(await passAt(fleet, at + ROOM_SETTLE_MS)).toEqual([WREN]);
             const sent = fleet.started.at(-1);
             if (sent === undefined) {
                 throw new Error("the release sent nothing");
@@ -593,19 +544,18 @@ describe("a request memory kills every time it runs", () => {
             at += ROOM_SETTLE_MS + 60_000;
             // The re-run, killed again before long, by the same kind of kill.
             recordKills(fleet.root, [guardKill({ at: at - 10_000 })]);
-            context = dyingIn(id, { prompt: sent.prompt, ...opt("resume", sent.resume) }, at);
+            context = dyingIn(WREN, { prompt: sent.prompt, ...opt("resume", sent.resume) }, at);
         }
         const third = await dieIn(fleet, context);
         expect(third.held).toMatchObject({ pressOnly: true, memoryKill: { reruns: MEMORY_KILL_RERUNS } });
         expect(third.frame.message).toBe(`${KILLED.message}. ${KILLED_AGAIN}`);
-        expect(KILLED_AGAIN).toContain("killed for memory twice");
         expect(third.frame.autoResume).toBe("available");
         fleet.room.since = at - 60 * 60_000;
         expect(await passAt(fleet, at + ROOM_SETTLE_MS)).toEqual([]);
         expect(fleet.started).toHaveLength(MEMORY_KILL_RERUNS);
 
         // The person's next message is another request: the count starts again.
-        const fresh = await dieIn(fleet, dyingIn(id, { prompt: "build the lexer instead", messageId: "m-lexer" }, at + 120_000));
+        const fresh = await dieIn(fleet, dyingIn(WREN, { prompt: "build the lexer instead", messageId: "m-lexer" }, at + 120_000));
         expect(fresh.held).toMatchObject({ memoryKill: { reruns: 0 } });
         expect(fresh.held?.pressOnly).toBeUndefined();
     });

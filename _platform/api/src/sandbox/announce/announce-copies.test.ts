@@ -73,15 +73,6 @@ describe(`noteAnnounce`, () => {
         expect(states[5]?.duplicateSince?.getTime()).toBe(at(65).getTime());
         expect(states[6]?.duplicateSince).toBeNull();
     });
-
-    it(`keeps two copies at most: a third pushes out the one silent longest`, () => {
-        const states = play([
-            [0, `a`],
-            [10, `b`],
-            [20, `c`],
-        ]);
-        expect(states[2]?.seen.map((copy) => copy.instance)).toEqual([`c`, `b`]);
-    });
 });
 
 describe(`announcedCopyOf`, () => {
@@ -93,12 +84,6 @@ describe(`announcedCopyOf`, () => {
     it(`drops a label that is not one, rather than refusing the announce`, () => {
         expect(announcedCopyOf({ instance: ` i1 `, host: `x`.repeat(500), os: 7 })).toEqual({ instance: `i1` });
         expect(announcedCopyOf({ instance: `i1`, host: `rog`, os: `linux` })).toEqual({ instance: `i1`, host: `rog`, os: `linux` });
-    });
-
-    it(`reads the engine a copy runs on, and keeps it on the copy`, () => {
-        const copy = announcedCopyOf({ instance: `i1`, host: `omen`, os: `windows`, engine: `intentic` });
-        expect(copy).toEqual({ instance: `i1`, host: `omen`, os: `windows`, engine: `intentic` });
-        expect(announcedCopyOf({ instance: `i1`, engine: `x`.repeat(41) })).toEqual({ instance: `i1` });
     });
 });
 

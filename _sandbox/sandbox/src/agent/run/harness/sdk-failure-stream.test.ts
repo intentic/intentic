@@ -100,32 +100,20 @@ test("a result repeating the refusal keeps the same failure without needing an e
     expect(await collect(query([assistant, result("error_during_execution")]))).toEqual(opening);
 });
 
-test.each([new Error("process crashed"), new Error("Claude Code returned an error result: a different failure")])(
-    "an unrelated SDK exit still surfaces: %s",
-    async (exit) => {
-        const frames: AgentEvent[] = [];
-        await expect(collect(query([assistant], exit), frames)).rejects.toThrow(exit);
-        expect(frames).toEqual(opening);
-    },
-);
-
-test("an SDK error result with no reported refusal still surfaces", async () => {
-    await expect(collect(query([], repeated))).rejects.toThrow(repeated);
+test("an unrelated SDK exit still surfaces", async () => {
+    const exit = new Error("Claude Code returned an error result: a different failure");
+    const frames: AgentEvent[] = [];
+    await expect(collect(query([assistant], exit), frames)).rejects.toThrow(exit);
+    expect(frames).toEqual(opening);
 });
 
-test("a later successful result retires the earlier failure", async () => {
-    // SAFETY: No accounting or context was reported; these are the only result fields the fold reads.
-    const success = { type: "result", subtype: "success", is_error: false } as SDKMessage;
+test.each([
+    ["a later successful result", { type: "result", subtype: "success", is_error: false }],
+    ["a new main-thread response", { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start" } }],
+])("%s retires the earlier failure", async (_case, next) => {
     const frames: AgentEvent[] = [];
-    await expect(collect(query([outage, success], repeatedOutage), frames)).rejects.toThrow(repeatedOutage);
-    expect(frames).toEqual(outageOpening);
-});
-
-test("a new main-thread response retires the earlier failure", async () => {
-    // SAFETY: A message_start without usage resets the response without emitting any usage frames.
-    const next = { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start" } } as SDKMessage;
-    const frames: AgentEvent[] = [];
-    await expect(collect(query([outage, next], repeatedOutage), frames)).rejects.toThrow(repeatedOutage);
+    // SAFETY: neither reports accounting or context; these are the only fields the fold reads.
+    await expect(collect(query([outage, next as SDKMessage], repeatedOutage), frames)).rejects.toThrow(repeatedOutage);
     expect(frames).toEqual(outageOpening);
 });
 

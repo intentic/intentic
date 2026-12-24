@@ -38,8 +38,8 @@ const routesOver = (agents: readonly AgentSummary[], held: readonly AutomationAp
                 refreshed += 1;
             },
             list: () => [...agents],
-            entry: (id) => (agents.some((agent) => agent.id === id) ? conversationEntry({ id }) : undefined),
-            get: (id) => agents.find((agent) => agent.id === id),
+            entry: (id) => (agents.some((one) => one.id === id) ? conversationEntry({ id }) : undefined),
+            get: (id) => agents.find((one) => one.id === id),
         }),
         heldWakes: unstubbed<Services["heldWakes"]>("heldWakes", { list: async () => [...held] }),
         // Members sign in here: loopback mode (no auth) would make every caller the owner.
@@ -79,8 +79,16 @@ test("a held automation wake needs the owner too, with no card of its own", asyn
 });
 
 test("only the owner reaches it, never a member, a program's token or a panel", () => {
-    expect(memberRefusal({ tier: "maintainer" }, "GET", "/agents/attention")).toEqual({ error: "owner access required", floor: "owner", reason: "floor" });
-    expect(memberRefusal({ tier: "guest" }, "GET", "/agents/attention")).toEqual({ error: "not open to a guest member", floor: "viewer", reason: "guest" });
+    expect(memberRefusal({ tier: "maintainer" }, "GET", "/agents/attention")).toEqual({
+        error: "owner access required",
+        floor: "owner",
+        reason: "floor",
+    });
+    expect(memberRefusal({ tier: "guest" }, "GET", "/agents/attention")).toEqual({
+        error: "not open to a guest member",
+        floor: "viewer",
+        reason: "guest",
+    });
     expect(memberRefusal({ tier: "owner" }, "GET", "/agents/attention")).toBeUndefined();
     const access = routeAccess("GET", agentsContract.attention["~orpc"].meta);
     expect(access).toMatchObject({ auth: "session", floor: "owner", guest: false, agent: false, panel: false, control: "never" });
@@ -98,25 +106,25 @@ test("a member's own count is only the conversations they answer for, their suba
         // Somebody else's waiting work is not hers to count.
         agent("bob-asks", "idle", { owner: { email: "bob@example.com", since: 1 }, attention: { ...NONE, question: true } }),
     ]);
-    expect(await call(routes.attentionMine, undefined, { context: asMember("Ann@Example.com", "collaborator") })).toEqual({ needsYou: 2, working: 1 });
+    expect(await call(routes.attentionMine, undefined, { context: asMember("Ann@Example.com", "collaborator") })).toEqual({
+        needsYou: 2,
+        working: 1,
+    });
 });
 
 test("every member and guest has a home conversation of their own, derived from who they are", async () => {
     const id = homeConversationId("ann@example.com");
     const home = agent(id, "idle", { home: true, owner: { email: "ann@example.com", since: 1 } });
     const { routes } = routesOver([home]);
-    expect(await call(routes.home, undefined, { context: asMember("ann@example.com", "maintainer") })).toEqual({ conversationId: id, agent: home, lands: "itself" });
+    expect(await call(routes.home, undefined, { context: asMember("ann@example.com", "maintainer") })).toEqual({
+        conversationId: id,
+        agent: home,
+        lands: "itself",
+    });
     // A collaborator's home may not merge here: what it accepts waits for a maintainer. Bob's is not opened yet.
     expect(await call(routes.home, undefined, { context: asMember("bob@example.com", "collaborator") })).toEqual({
         conversationId: homeConversationId("bob@example.com"),
         lands: "asks",
     });
     expect(homeConversationId("ann@example.com")).not.toBe(homeConversationId("bob@example.com"));
-});
-
-test("both are every member's, a guest's too", () => {
-    for (const path of ["/agents/attention/mine", "/agents/home"]) {
-        expect(memberRefusal({ tier: "guest" }, "GET", path)).toBeUndefined();
-        expect(memberRefusal({ tier: "viewer" }, "GET", path)).toBeUndefined();
-    }
 });

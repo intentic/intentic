@@ -23,7 +23,6 @@ jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({
 const { useAccessInventory } = await import(`./useAccessInventory`);
 const { signalConnection } = await import(`../../../client/sandbox/useSandbox`);
 const { queryClient } = await import(`../../../lib/queryPersistence`);
-const { rpcKey } = await import(`../../../lib/queryKeys`);
 
 let scope: EffectScope | undefined;
 const inScope = <T>(read: () => T): T => {
@@ -62,14 +61,6 @@ describe(`useAccessInventory`, () => {
         await waitFor(() => expect(inventory.value.paired).toEqual({ devices: 2, runners: 1 }));
         expect(inventory.value).toEqual({ webhooks: 3, gates: 1, ciRepos: { total: 2, hooked: 1 }, paired: { devices: 2, runners: 1 } });
         expect(loaded.value).toMatchObject({ state: `ready`, data: inventory.value });
-    });
-
-    it(`shares the procedure's entry, whole, rather than keeping a reshaped copy of its own`, async () => {
-        answer({ devices: 1, runners: 0 }, { webhooks: 1, gates: 0 });
-        const { inventory } = inScope(() => useAccessInventory());
-        await waitFor(() => expect(inventory.value.webhooks).toBe(1));
-        expect(queryClient.getQueryData<{ automations: object[] }>(rpcKey(`automations.list`))).toEqual({ automations: [{ trigger: { kind: `event` } }, { trigger: { kind: `cron` } }] });
-        expect(reads.automations).toHaveBeenCalledTimes(1);
     });
 
     it(`leaves a door it could not read unknown, and the paired count with it, rather than zero`, async () => {

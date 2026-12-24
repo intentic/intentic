@@ -195,33 +195,38 @@ const profileLoading = (profile: HarnessProfile, runtime: TurnRuntime): Loading 
 // they are drawn for (armKeyOf), a spawned child's root rather than its own. A turn on the full harness only: any other
 // profile sets the switches by its row (profileLoading).
 const loadingOf = (settings: SandboxSettings, conversationId: string, runtime: TurnRuntime): Loading => {
-    const reaches = toolSearchReaches(runtime);
-    const toolSearchArm = reaches ? armOf(EXPERIMENTS.toolSearch, settings, conversationId) : undefined;
+    const draw = (name: keyof typeof EXPERIMENTS, reached: boolean): { readonly arm?: boolean | undefined; readonly on?: boolean } => {
+        if (!reached) {
+            return {};
+        }
+        const arm = armOf(name, settings, conversationId);
+        return { arm, on: arm ?? EXPERIMENTS[name].on(settings) };
+    };
     const loop = runtime.capabilities.runtime === "claude-code";
-    const stableArm = loop ? armOf(EXPERIMENTS.stablePrompt, settings, conversationId) : undefined;
-    // The Claude Code loop's guidance alone: the references the arm points at spell its tools.
-    const onDemandArm = loop ? armOf(EXPERIMENTS.guidanceOnDemand, settings, conversationId) : undefined;
-    // The Claude Code loop's hooks alone say it (run/spend/meter-line.ts).
-    const meterArm = loop ? armOf(EXPERIMENTS.meterLine, settings, conversationId) : undefined;
-    const toolSearch = reaches ? (toolSearchArm ?? EXPERIMENTS.toolSearch.on(settings)) : undefined;
+    const toolSearch = draw("toolSearch", toolSearchReaches(runtime));
     // Out of the experiment, not in its control group, where nothing is deferred anyway: no tool search, every tool loads.
-    const hotSetArm = toolSearch === true ? armOf(EXPERIMENTS.toolHotSet, settings, conversationId) : undefined;
+    const toolHotSet = draw("toolHotSet", toolSearch.on === true);
+    const stablePrompt = draw("stablePrompt", loop);
+    // The Claude Code loop's guidance alone: the references the arm points at spell its tools.
+    const guidanceOnDemand = draw("guidanceOnDemand", loop);
     // The loop whose sessions a trimmed copy can be written of and resumed mid-turn (harness/prune/context-prune.ts).
-    const pruneArm = loop ? armOf(EXPERIMENTS.contextPrune, settings, conversationId) : undefined;
+    const contextPrune = draw("contextPrune", loop);
+    // The Claude Code loop's hooks alone say it (run/spend/meter-line.ts).
+    const meterLine = draw("meterLine", loop);
     return {
-        toolSearch: toolSearchArm,
-        stablePrompt: stableArm,
-        toolHotSet: hotSetArm,
-        guidanceOnDemand: onDemandArm,
-        contextPrune: pruneArm,
-        meterLine: meterArm,
+        toolSearch: toolSearch.arm,
+        stablePrompt: stablePrompt.arm,
+        toolHotSet: toolHotSet.arm,
+        guidanceOnDemand: guidanceOnDemand.arm,
+        contextPrune: contextPrune.arm,
+        meterLine: meterLine.arm,
         switches: {
-            contextPrune: loop ? (pruneArm ?? EXPERIMENTS.contextPrune.on(settings)) : undefined,
-            toolSearch,
-            stablePrompt: loop ? (stableArm ?? EXPERIMENTS.stablePrompt.on(settings)) : undefined,
-            toolHotSet: toolSearch === true ? (hotSetArm ?? EXPERIMENTS.toolHotSet.on(settings)) : undefined,
-            guidanceOnDemand: loop ? (onDemandArm ?? EXPERIMENTS.guidanceOnDemand.on(settings)) : undefined,
-            meterLine: loop ? (meterArm ?? EXPERIMENTS.meterLine.on(settings)) : undefined,
+            toolSearch: toolSearch.on,
+            stablePrompt: stablePrompt.on,
+            toolHotSet: toolHotSet.on,
+            guidanceOnDemand: guidanceOnDemand.on,
+            contextPrune: contextPrune.on,
+            meterLine: meterLine.on,
         },
     };
 };
@@ -250,7 +255,7 @@ export const premiseOf = (facts: PremiseFacts, input: ConversationTurn, runtime:
     const briefing = briefingOf(role.role, profileSettings(harnessProfile).briefingOmit);
     // A conversation the map never reaches is out of the experiment, not in its control group.
     const sendsMap = mapped(briefing, entry);
-    const map = sendsMap ? armOf(EXPERIMENTS.workspaceMap, settings, input.conversationId) : undefined;
+    const map = sendsMap ? armOf("workspaceMap", settings, input.conversationId) : undefined;
     const { switches, ...arms } =
         harnessProfile === "strong" ? loadingOf(settings, facts.armKey ?? input.conversationId, runtime) : profileLoading(harnessProfile, runtime);
 

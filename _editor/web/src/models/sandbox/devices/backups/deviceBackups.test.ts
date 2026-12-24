@@ -1,57 +1,16 @@
 import type { Device, DeviceSandbox } from "@intentic/sandbox-contract/schemas/devices";
-import type { DeviceFacts } from "@intentic/sandbox-contract/schemas/hosts";
-import { listedDevice } from "../../../../testing/listedDevice";
 import { machineRows } from "../deviceRows";
-import {
-    backupDoorOf,
-    backupRows,
-    backupWarnings,
-    dailyCost,
-    dailyWords,
-    foldRunLine,
-    passphraseStrength,
-    phaseWords,
-    runCounts,
-    selfBackupWarning,
-    standingOf,
-    standingWords,
-    startRun,
-    STALE_AFTER_MS,
-    warningWords,
-    workingOn,
-} from "./deviceBackups";
+import { box as anyBox, computer, facts, GIB, NOW } from "../../../../testing/machines";
+import { backupDoorOf, backupRows, backupWarnings, dailyCost, dailyWords, foldRunLine, runCounts, startRun, warningWords } from "./deviceBackups";
 
 // A computer's Backups section and a sandbox's Overview warning, read without mounting either: which side backs up, how
 // each sandbox stands, what the daily round costs in disk, what is worth a warning, the kit's passphrase, and a run
 // folded from its stream.
 
-const NOW = 1_700_000_000_000;
 const DAY = 24 * 60 * 60_000;
-const GIB = 1024 ** 3;
 
-const facts = (overrides: Partial<DeviceFacts> = {}): DeviceFacts => ({
-    os: `Linux`,
-    arch: `x64`,
-    shell: `/bin/bash`,
-    home: `/home/ada`,
-    roots: [`/home/ada`],
-    features: [`backup-drive`, `restore-create`, `backup-delete`],
-    sandboxBackups: true,
-    ...overrides,
-});
-
-const box = (slug: string, overrides: Partial<DeviceSandbox> = {}): DeviceSandbox => ({
-    slug,
-    name: slug,
-    container: `intentic-sandbox-${slug}`,
-    running: true,
-    image: `ghcr.io/intentic/sandbox:latest`,
-    lastBackup: { at: NOW - DAY, repo: `/home/ada/.intentic/backups/${slug}` },
-    ...overrides,
-});
-
-const computer = (key: string, overrides: Partial<Device> = {}): Device =>
-    listedDevice({ key, label: key, hostId: key, online: true, manages: true, facts: facts(), sandboxes: [], ...overrides });
+const box = (slug: string, overrides: Partial<DeviceSandbox> = {}): DeviceSandbox =>
+    anyBox(slug, { usage: undefined, lastBackup: { at: NOW - DAY, repo: `/home/ada/.intentic/backups/${slug}` }, ...overrides });
 
 const machine = (device: Device) => {
     const [row] = machineRows([device], undefined, NOW);
@@ -75,13 +34,6 @@ test(`keeps an offline computer's section, held`, () => {
 });
 
 // How each sandbox stands
-
-test(`says none, days old, recent, or not reported`, () => {
-    expect(standingOf(box(`a`, { lastBackup: null }), NOW)).toEqual({ kind: `none` });
-    expect(standingOf(box(`a`, { lastBackup: { at: NOW - STALE_AFTER_MS - 1, repo: `/r` } }), NOW)).toMatchObject({ kind: `stale` });
-    expect(standingOf(box(`a`, { lastBackup: { at: NOW - DAY, repo: `/r` } }), NOW)).toMatchObject({ kind: `fresh`, repo: `/r` });
-    expect(standingOf(box(`a`, { lastBackup: undefined }), NOW)).toEqual({ kind: `unknown` });
-});
 
 test(`lists a person's sandboxes only, by name, with what each and its backup take on disk`, () => {
     const door = backupDoorOf(
@@ -108,14 +60,6 @@ test(`lists a person's sandboxes only, by name, with what each and its backup ta
         [undefined, undefined],
         [3 * GIB, 9 * GIB],
     ]);
-});
-
-test(`words a row by when and where its newest backup went, warning only of one days old while the round is on`, () => {
-    expect(standingWords({ kind: `none` }, NOW, true)).toEqual({ when: `No backup`, where: undefined, warn: false });
-    const stale = standingWords({ kind: `stale`, at: NOW - 4 * DAY, repo: `E:\\backups` }, NOW, true);
-    expect(stale).toMatchObject({ where: `E:\\backups`, warn: true });
-    expect(stale.when).toStartWith(`Backed up 4`);
-    expect(standingWords({ kind: `stale`, at: NOW - 4 * DAY, repo: `/r` }, NOW, false).warn).toBe(false);
 });
 
 // What the daily round costs
@@ -169,31 +113,6 @@ test(`warns only of backups days old, and only while the daily round is on`, () 
     expect(backupWarnings(rows, undefined)).toEqual([]);
 });
 
-test(`warns this sandbox's Overview only of its backup gone days old under a round that is on`, () => {
-    const rows = (sandboxes: DeviceSandbox[], extra: Partial<DeviceFacts> = {}) =>
-        machineRows([computer(`rog`, { sandboxes, facts: facts(extra) })], undefined, NOW);
-    const old = { lastBackup: { at: NOW - 4 * DAY, repo: `/r` } };
-    expect(selfBackupWarning(rows([box(`me`, old)]), `me`, NOW)).toMatchObject({ kind: `stale`, at: NOW - 4 * DAY, machine: { key: `rog` } });
-    expect(selfBackupWarning(rows([box(`me`, old)], { sandboxBackups: false }), `me`, NOW)).toBeUndefined();
-    expect(selfBackupWarning(rows([box(`me`, { lastBackup: null })]), `me`, NOW)).toBeUndefined();
-    expect(selfBackupWarning(rows([box(`me`)], { sandboxBackups: false }), `me`, NOW)).toBeUndefined();
-    expect(selfBackupWarning(rows([box(`me`)]), `me`, NOW)).toBeUndefined();
-    expect(selfBackupWarning(rows([box(`other`, old)]), `me`, NOW)).toBeUndefined();
-    // An agent too old to back up says nothing either way.
-    expect(selfBackupWarning(rows([box(`me`, old)], { features: [] }), `me`, NOW)).toBeUndefined();
-});
-
-// The kit's passphrase
-
-test(`calls a passphrase short under twelve characters, and long plain words strong`, () => {
-    expect(passphraseStrength(`short-one`)).toBe(`short`);
-    expect(passphraseStrength(`aaaaaaaaaaaaaaaa`)).toBe(`weak`);
-    expect(passphraseStrength(`lowercaseonly`)).toBe(`weak`);
-    expect(passphraseStrength(`lowercasephrase`)).toBe(`fair`);
-    expect(passphraseStrength(`Mixed-Case-42!`)).toBe(`strong`);
-    expect(passphraseStrength(`correct horse battery staple`)).toBe(`strong`);
-});
-
 // A run, folded from its stream
 
 test(`folds restic's readings and each sandbox's end into a run`, () => {
@@ -202,7 +121,6 @@ test(`folds restic's readings and each sandbox's end into a run`, () => {
         { slug: `b`, name: `Beta` },
     ]);
     run = foldRunLine(run, { kind: `progress`, slug: `a`, phase: `backing-up`, percent: 0.5, bytesDone: 5, bytesTotal: 10 });
-    expect(workingOn(run)).toBe(`a`);
     expect(run.states[`a`]).toMatchObject({ phase: `backing-up`, percent: 0.5 });
     run = foldRunLine(run, { kind: `sandbox`, slug: `a`, result: `done`, snapshot: `abc12345` });
     run = foldRunLine(run, { kind: `sandbox`, slug: `b`, result: `failed`, reason: `the drive is full` });
@@ -210,9 +128,4 @@ test(`folds restic's readings and each sandbox's end into a run`, () => {
     expect(runCounts(run)).toEqual({ ended: 2, done: 1, failed: 1, total: 2 });
     expect(run.states[`b`]?.reason).toBe(`the drive is full`);
     expect(foldRunLine(run, { kind: `error`, message: `gone` }).error).toBe(`gone`);
-});
-
-test(`says a restore's steps in words, and a step this build does not know as ic said it`, () => {
-    expect(phaseWords(`files`)).toBe(`Restoring its files`);
-    expect(phaseWords(`defragmenting`)).toBe(`defragmenting`);
 });

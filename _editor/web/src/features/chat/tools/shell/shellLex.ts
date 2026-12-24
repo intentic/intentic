@@ -238,6 +238,18 @@ const lexRaw = (line: string): Raw[] => {
 
 // Colours the plain runs by where they stand: the first word of each command is its program, a word that starts with
 // `-` is a flag, a leading `NAME=value` is an assignment.
+const isRedirect = (token: ShellToken): boolean => token.kind === `operator` && /[<>]/.test(token.text);
+// A redirect that names its own target (`2>&1`, `>&2`) takes no word after it.
+const redirectTakesWord = (text: string): boolean => !/&\d*$/.test(text) && !/^\d*[<>]&?\d+$/.test(text) && !text.endsWith("-");
+
+// The word's plain runs, in one colour.
+const colourPlain = (word: RawWord, kind: ShellTokenKind): void =>
+    word.tokens.forEach((token, index) => {
+        if (token.kind === `word`) {
+            word.tokens[index] = { kind, text: token.text };
+        }
+    });
+
 const classify = (raws: readonly Raw[]): void => {
     let commandStart = true;
     let afterRedirect = false;
@@ -248,7 +260,7 @@ const classify = (raws: readonly Raw[]): void => {
         if (raw.kind === `op`) {
             const text = raw.token.text;
             commandStart = raw.token.kind === `separator` || text === `|` || text === `|&` || text === `(`;
-            afterRedirect = raw.token.kind === `operator` && /[<>]/.test(text) && !/&\d*$/.test(text) && !/^\d*[<>]&?\d+$/.test(text);
+            afterRedirect = isRedirect(raw.token) && redirectTakesWord(text);
             continue;
         }
         const first = raw.tokens[0];
@@ -257,19 +269,11 @@ const classify = (raws: readonly Raw[]): void => {
             continue;
         }
         if (commandStart && ASSIGNMENT.test(raw.value)) {
-            raw.tokens.forEach((token, index) => {
-                if (token.kind === `word`) {
-                    raw.tokens[index] = { kind: `variable`, text: token.text };
-                }
-            });
+            colourPlain(raw, `variable`);
             continue;
         }
         if (commandStart) {
-            raw.tokens.forEach((token, index) => {
-                if (token.kind === `word`) {
-                    raw.tokens[index] = { kind: `program`, text: token.text };
-                }
-            });
+            colourPlain(raw, `program`);
             commandStart = LEADING_KEYWORDS.has(raw.value);
             continue;
         }
@@ -278,10 +282,6 @@ const classify = (raws: readonly Raw[]): void => {
         }
     }
 };
-
-const isRedirect = (token: ShellToken): boolean => token.kind === `operator` && /[<>]/.test(token.text);
-// A redirect that names its own target (`2>&1`, `>&2`) takes no word after it.
-const redirectTakesWord = (text: string): boolean => !/&\d*$/.test(text) && !/^\d*[<>]&?\d+$/.test(text) && !text.endsWith("-");
 
 export const lexShell = (line: string): ShellLine => {
     const raws = lexRaw(line);

@@ -41,11 +41,11 @@ const changedSince = async (dirty: DirtyFiles, since: number): Promise<readonly 
     return touched.filter((edit) => edit !== undefined);
 };
 
-export const createShellEditTracker = (dirty: DirtyFiles, now: () => number = Date.now): ShellEditTracker => {
+export const createShellEditTracker = (dirty: DirtyFiles): ShellEditTracker => {
     let startedAt: number | undefined;
     return {
         before: () => {
-            startedAt = now();
+            startedAt = Date.now();
         },
         changed: async () => {
             const since = startedAt;
@@ -61,10 +61,10 @@ const REPOS_REUSED_MS = 60_000;
 // The paths a turn's checkout has dirty, root-relative across its root repo and every nested one, with the repo list
 // walked at most once per REPOS_REUSED_MS. What both readers around a command ask of the tree: the edit diagnostics
 // above and the documents a command wrote (produced-documents.ts).
-export const checkoutDirtyPaths = (root: string, now: () => number = Date.now): (() => Promise<string[]>) => {
+export const checkoutDirtyPaths = (root: string): (() => Promise<string[]>) => {
     let repos: { readonly at: number; readonly list: Promise<string[]> } | undefined;
     return async () => {
-        const at = now();
+        const at = Date.now();
         if (repos === undefined || at - repos.at > REPOS_REUSED_MS) {
             repos = { at, list: discoverRepos(root) };
         }

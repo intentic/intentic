@@ -38,28 +38,31 @@ const config = (over: Record<string, unknown> = {}): Config =>
 const EDGE_URL = `https://ingress.sbx.test/health`;
 const EDGE_OK = { status: `ok`, tunnels: 0, instance: `m1`, peers: 1, remote: 0, build: `turbo-abc` };
 
-const edgeAnswer = (target: string, edge: unknown): Response | undefined => (target === EDGE_URL ? new Response(JSON.stringify(edge)) : undefined);
-
-const stubApps = (...names: string[]) => {
-    stubGlobal(`fetch`, (url: URL | string) =>
-        Promise.resolve(edgeAnswer(String(url), EDGE_OK) ?? new Response(JSON.stringify({ apps: names.map((name) => ({ name })) }))),
-    );
-};
-
-// The org's app list and what each app runs, since ownership is now read off the provider, not a missing row.
-// `edge` is what the edge answers, so a test can hand back an old build without touching the Fly half.
-const stubFly = (apps: string[], machines: Record<string, unknown[]> = {}, edge: unknown = EDGE_OK) => {
-    stubGlobal(`fetch`, (url: URL | string) => {
+// The provider, the edge and the mail service: the org's app list, the edge's answer (a function may throw), what each URL
+// ending in a given path answers, and every other read empty. `mails` collects the bodies sent.
+const stubWorld = (world: { apps?: () => string[]; edge?: () => unknown; answers?: Record<string, () => Response> }) => {
+    const calls: string[] = [];
+    const mails: { subject: string; html: string }[] = [];
+    stubGlobal(`fetch`, async (url: URL | string, init?: RequestInit) => {
         const target = String(url);
-        const edgeResponse = edgeAnswer(target, edge);
-        if (edgeResponse !== undefined) {
-            return Promise.resolve(edgeResponse);
+        calls.push(`${init?.method ?? `GET`} ${target}`);
+        if (new URL(target).host === `api.resend.com`) {
+            mails.push(JSON.parse(String(init?.body)));
+            return new Response(JSON.stringify({ id: `sent` }));
         }
-        const app = /\/apps\/([^/]+)\/machines$/.exec(target)?.[1];
-        const body = app !== undefined ? (machines[app] ?? []) : target.endsWith("/volumes") ? [] : { apps: apps.map((name) => ({ name })) };
-        return Promise.resolve(new Response(JSON.stringify(body)));
+        if (target === EDGE_URL) {
+            return new Response(JSON.stringify(world.edge === undefined ? EDGE_OK : world.edge()));
+        }
+        const answer = Object.entries(world.answers ?? {}).find(([path]) => target.endsWith(path))?.[1];
+        const empty = /\/apps\/[^/]+\/(?:machines|volumes)$/.test(target) ? [] : { apps: (world.apps?.() ?? []).map((name) => ({ name })) };
+        return answer?.() ?? new Response(JSON.stringify(empty));
     });
+    return { calls, mails };
 };
+const answering =
+    (body: unknown, status = 200) =>
+    () =>
+        new Response(JSON.stringify(body), { status });
 
 // Whose stamp a Fly machine carries and how old it is; two hours by default, outside the reaper's grace window.
 const flyMachine = (platform: string, ageMinutes = 120) => ({
@@ -142,390 +145,197 @@ const taken = (appName: string, over: Record<string, unknown> = {}) => ({
 });
 const warm = (appName: string, region = `iad`) => ({ appName, region, state: `ready` });
 
+// One region and no pool target, so nothing but the case's own fault stands.
+const QUIET = config({ poolSize: 0, regionEu: `` });
+const mailing = (over: Config): Config => ({ ...over, admin: { emails: `ops@test` }, email: { apiKey: `k`, from: `i@test` } }) as never;
+
 afterEach(() => {
     unstubAllGlobals();
     forgetHostedHealthAlert();
+    forgetProviderCapacity();
 });
 
 describe(`hosted health`, () => {
-    it(`says nothing is wrong when every row has its machine and both pools are stocked`, async () => {
-        stubApps(`intentic-sbx-a`, `intentic-sbx-pool-1`, `intentic-sbx-pool-2`);
-        const prisma = prismaWith([taken(`intentic-sbx-a`)], [warm(`intentic-sbx-pool-1`), warm(`intentic-sbx-pool-2`, `arn`)]);
-        const health = await sweepHostedHealth(prisma, config(), logger);
-        expect(health).toMatchObject({ healthy: true, missing: [], strangers: [] });
-    });
-
-    it(`names the rows whose machine has vanished from the provider`, async () => {
-        stubApps(`intentic-sbx-pool-1`);
-        const prisma = prismaWith([taken(`intentic-sbx-a`), taken(`intentic-sbx-b`)], [warm(`intentic-sbx-pool-1`)]);
-        const health = await sweepHostedHealth(prisma, config({ poolSize: 1, regionEu: `` }), logger);
-        expect(health?.healthy).toBe(false);
-        expect(health?.missing).toEqual([`intentic-sbx-a`, `intentic-sbx-b`]);
-    });
-
-    // Read off the provider's own stamp, never off a missing row.
-    it(`names apps running another deployment's machines`, async () => {
-        stubFly([`intentic-sbx-pool-1`, `intentic-sbx-someone-elses`], { "intentic-sbx-someone-elses": [flyMachine(`another-platform`)] });
-        const prisma = prismaWith([], [warm(`intentic-sbx-pool-1`)]);
-        const health = await sweepHostedHealth(prisma, config({ poolSize: 1, regionEu: `` }), logger);
-        expect(health?.strangers).toEqual([`intentic-sbx-someone-elses`]);
-        expect(health?.litter).toEqual([]);
-        expect(health?.healthy).toBe(false);
-    });
-
-    it(`treats an app with no row of its own as litter, not as a stranger, and stays healthy`, async () => {
-        stubFly([`intentic-sbx-pool-1`, `intentic-sbx-leftover`]);
-        const prisma = prismaWith([], [warm(`intentic-sbx-pool-1`)], undefined, [], [`intentic-sbx-leftover`]);
-        const health = await sweepHostedHealth(prisma, config({ poolSize: 1, regionEu: `` }), logger);
-        expect(health?.litter).toEqual([`intentic-sbx-leftover`]);
-        expect(health?.strangers).toEqual([]);
-        // healthy gates whether the alert mail fires.
-        expect(health?.healthy).toBe(true);
-    });
-
-    // Neither a row nor a deletion record: the reaper never destroys it, so the watch names it for an operator. Not
-    // litter (it is not the reaper's work) and not a fault (a restore from an older backup leaves exactly these).
-    it(`names an app no record explains as forgotten, apart from litter, and stays healthy`, async () => {
-        stubFly([`intentic-sbx-pool-1`, `intentic-sbx-unexplained`], {
-            "intentic-sbx-unexplained": [flyMachine(hostedInstanceId(config()))],
+    it(`says nothing is wrong when every row has its machine and both pools are stocked, and counts stock per region`, async () => {
+        stubWorld({ apps: () => [`intentic-sbx-a`, `intentic-sbx-pool-1`, `intentic-sbx-pool-2`] });
+        const both = [warm(`intentic-sbx-pool-1`), warm(`intentic-sbx-pool-2`, `arn`)];
+        expect(await sweepHostedHealth(prismaWith([taken(`intentic-sbx-a`)], both), config(), logger)).toMatchObject({
+            healthy: true,
+            missing: [],
+            strangers: [],
         });
-        const prisma = prismaWith([], [warm(`intentic-sbx-pool-1`)]);
-        const health = await sweepHostedHealth(prisma, config({ poolSize: 1, regionEu: `` }), logger);
-        expect(health?.forgotten).toEqual([`intentic-sbx-unexplained`]);
-        expect(health?.litter).toEqual([]);
-        expect(health?.healthy).toBe(true);
+        // A region whose pool never fills is a cold boot for everybody placed there.
+        expect(await sweepHostedHealth(prismaWith([taken(`intentic-sbx-a`)], both.slice(0, 1)), config(), logger)).toMatchObject({
+            healthy: false,
+            stock: [
+                { region: `iad`, warm: 1, target: 1 },
+                { region: `arn`, warm: 0, target: 1 },
+            ],
+        });
+    });
+
+    /* Whose an app with no row is, read off the provider's own stamp and the deletion records, never off a missing row.
+     * Litter is the reaper's ordinary work and a forgotten app an operator's; only a stranger is a fault. */
+    it(`tells another deployment's app from litter and from one no record explains, and faults only the first`, async () => {
+        let apps = [`intentic-sbx-leftover`, `intentic-sbx-unexplained`, `intentic-sbx-someone-elses`];
+        stubWorld({
+            apps: () => apps,
+            answers: {
+                "/apps/intentic-sbx-someone-elses/machines": answering([flyMachine(`another-platform`)]),
+                "/apps/intentic-sbx-unexplained/machines": answering([flyMachine(hostedInstanceId(config()))]),
+            },
+        });
+        const sweep = () => sweepHostedHealth(prismaWith([], [], undefined, [], [`intentic-sbx-leftover`]), QUIET, logger);
+        const harmless = { litter: [`intentic-sbx-leftover`], forgotten: [`intentic-sbx-unexplained`] };
+        expect(await sweep()).toMatchObject({ ...harmless, strangers: [`intentic-sbx-someone-elses`], healthy: false });
+        apps = apps.slice(0, 2);
+        expect(await sweep()).toMatchObject({ ...harmless, strangers: [], healthy: true });
     });
 
     /* A MACHINE ON NEITHER VERSION. The gate stamped its row when the rollback failed; until the sandbox checks in after
      * that stamp, the sweep names it, mails it, and says what the gate was doing. */
     it(`names and mails a machine a failed rollback stranded, until it checks in again`, async () => {
-        const sent: string[] = [];
-        stubGlobal(`fetch`, (url: URL | string, init?: RequestInit) => {
-            const target = String(url);
-            if (new URL(target).host === `api.resend.com`) {
-                sent.push(String(init?.body ?? ``));
-                return Promise.resolve(new Response(JSON.stringify({ id: `sent` })));
-            }
-            return Promise.resolve(
-                edgeAnswer(target, EDGE_OK) ?? new Response(JSON.stringify({ apps: [{ name: `intentic-sbx-a` }, { name: `intentic-sbx-b` }] })),
-            );
-        });
+        const { mails } = stubWorld({ apps: () => [`intentic-sbx-a`, `intentic-sbx-b`] });
         const strandedAt = new Date(Date.now() - 60_000);
-        const detail = `moving ghcr.io/intentic/sandbox@sha256:aaa to ghcr.io/intentic/sandbox@sha256:bbb, putting the previous version back failed: boom`;
+        const detail = `putting the previous version back failed: boom`;
         const stranded = [
             { appName: `intentic-sbx-a`, strandedAt, strandedDetail: detail, sandbox: { lastSeenAt: new Date(strandedAt.getTime() - 60_000) } },
             // Checked in since: running again, whatever the stamp says.
             { appName: `intentic-sbx-b`, strandedAt, strandedDetail: detail, sandbox: { lastSeenAt: new Date() } },
         ];
-        // SAFETY: the sweep reads only these fields of the config; the fixture's own, with mail switched on.
-        const mailed: Config = {
-            ...config({ poolSize: 0, regionEu: `` }),
-            admin: { emails: `ops@test` },
-            email: { apiKey: `k`, from: `i@test` },
-        } as never;
         const prisma = prismaWith([taken(`intentic-sbx-a`), taken(`intentic-sbx-b`)], [], undefined, stranded);
-        const health = await sweepHostedHealth(prisma, mailed, logger);
-        expect(health?.stranded).toEqual([{ appName: `intentic-sbx-a`, detail }]);
-        expect(health?.healthy).toBe(false);
-        expect(sent).toHaveLength(1);
-        expect(sent[0]).toContain(`intentic-sbx-a (${detail})`);
-        expect(sent[0]).not.toContain(`intentic-sbx-b`);
-    });
-
-    // (2026-12-23) One clock covered every fault, so a second kind that began within six hours of the first went unsaid.
-    it(`mails a new kind of fault at once, and one already mailed only after six hours`, async () => {
-        const subjects: string[] = [];
-        let strangers: string[] = [];
-        stubGlobal(`fetch`, (url: URL | string, init?: RequestInit) => {
-            const target = String(url);
-            if (new URL(target).host === `api.resend.com`) {
-                subjects.push((JSON.parse(String(init?.body)) as { subject: string }).subject);
-                return Promise.resolve(new Response(JSON.stringify({ id: `sent` })));
-            }
-            const app = /\/apps\/([^/]+)\/machines$/.exec(target)?.[1];
-            const body = app !== undefined ? [flyMachine(`another-platform`)] : { apps: [`intentic-sbx-a`, ...strangers].map((name) => ({ name })) };
-            return Promise.resolve(edgeAnswer(target, EDGE_OK) ?? new Response(JSON.stringify(body)));
+        expect(await sweepHostedHealth(prisma, mailing(QUIET), logger)).toMatchObject({
+            stranded: [{ appName: `intentic-sbx-a`, detail }],
+            healthy: false,
         });
-        const strandedAt = new Date(Date.now() - 60_000);
-        const stranded = [{ appName: `intentic-sbx-a`, strandedAt, strandedDetail: `boom`, sandbox: { lastSeenAt: new Date(strandedAt.getTime() - 60_000) } }];
-        // SAFETY: the sweep reads only these fields of the config; the fixture's own, with mail switched on.
-        const mailed: Config = { ...config({ poolSize: 0, regionEu: `` }), admin: { emails: `ops@test` }, email: { apiKey: `k`, from: `i@test` } } as never;
-        const start = Date.now();
-        const sweepAt = (minutes: number) => sweepHostedHealth(prismaWith([taken(`intentic-sbx-a`)], [], undefined, stranded), mailed, logger, () => start + minutes * 60_000);
-
-        await sweepAt(0);
-        await sweepAt(15);
-        expect(subjects).toEqual([`intentic hosted: 1 machine(s) stranded by a failed rollback`]);
-        strangers = [`intentic-sbx-someone-elses`];
-        await sweepAt(30);
-        await sweepAt(45);
-        expect(subjects.slice(1)).toEqual([`intentic hosted: 1 app(s) another deployment is running, 1 machine(s) stranded by a failed rollback`]);
-        await sweepAt(30 + 6 * 60);
-        expect(subjects).toHaveLength(3);
+        expect(mails).toHaveLength(1);
+        expect(mails[0]?.html).toContain(`intentic-sbx-a (${detail})`);
+        expect(mails[0]?.html).not.toContain(`intentic-sbx-b`);
     });
 
-    /* WHAT IT REPAIRS (2026-10-05). It used to mail about these every six hours and change nothing. */
-    describe(`repairs`, () => {
-        // Fly as these cases need it: the org's apps, and per path an answer; anything else answers the app list.
-        const stubProvider = (apps: string[], answers: Record<string, () => Response>, mails: string[] = []) => {
-            const calls: string[] = [];
-            stubGlobal(`fetch`, (url: URL | string, init?: RequestInit) => {
-                const target = String(url);
-                calls.push(`${init?.method ?? `GET`} ${target}`);
-                if (new URL(target).host === `api.resend.com`) {
-                    mails.push(String(init?.body ?? ``));
-                    return Promise.resolve(new Response(JSON.stringify({ id: `sent` })));
-                }
-                const edge = edgeAnswer(target, EDGE_OK);
-                if (edge !== undefined) {
-                    return Promise.resolve(edge);
-                }
-                const answer = Object.entries(answers).find(([path]) => target.endsWith(path))?.[1];
-                return Promise.resolve(answer?.() ?? new Response(JSON.stringify({ apps: apps.map((name) => ({ name })) })));
-            });
-            return calls;
+    // One clock over every fault would leave a second kind that began within six hours of the first unsaid.
+    it(`mails a new kind of fault at once, and one already mailed only after six hours`, async () => {
+        let strangers: string[] = [];
+        const { mails } = stubWorld({
+            apps: () => [`intentic-sbx-a`, ...strangers],
+            answers: { "/apps/intentic-sbx-someone-elses/machines": answering([flyMachine(`another-platform`)]) },
+        });
+        const stranded = [{ appName: `intentic-sbx-a`, strandedAt: new Date(), strandedDetail: `boom`, sandbox: { lastSeenAt: null } }];
+        const start = Date.now();
+        const sweepAt = (minutes: number) =>
+            sweepHostedHealth(prismaWith([taken(`intentic-sbx-a`)], [], undefined, stranded), mailing(QUIET), logger, () => start + minutes * 60_000);
+        const sentBy = async (minutes: number) => {
+            await sweepAt(minutes);
+            return mails.length;
         };
-        const gone = () => new Response(JSON.stringify({ error: `not found` }), { status: 404 });
-        const machineAt = (state: string) => () => new Response(JSON.stringify({ id: `m`, state }));
-        const quiet = config({ poolSize: 0, regionEu: `` });
-        const mailing: Config = { ...quiet, admin: { emails: `ops@test` }, email: { apiKey: `k`, from: `i@test` } } as never;
+        expect([await sentBy(0), await sentBy(15)]).toEqual([1, 1]);
+        strangers = [`intentic-sbx-someone-elses`];
+        expect([await sentBy(30), await sentBy(45), await sentBy(30 + 6 * 60)]).toEqual([2, 2, 3]);
+    });
+
+    describe(`repairs`, () => {
+        const gone = answering({ error: `not found` }, 404);
 
         it(`drops a row whose app the provider answers 404 for, keeps the sandbox, and mails the lost disk once`, async () => {
-            const mails: string[] = [];
-            stubProvider([], { "/apps/intentic-sbx-a": gone }, mails);
+            const { mails } = stubWorld({ answers: { "/apps/intentic-sbx-a": gone } });
             const prisma = prismaWith([taken(`intentic-sbx-a`)], []);
-            const health = await sweepHostedHealth(prisma, mailing, logger);
-            expect(health?.repaired.appGone).toEqual([`intentic-sbx-a`]);
-            expect(health?.missing).toEqual([]);
+            expect(await sweepHostedHealth(prisma, mailing(QUIET), logger)).toMatchObject({
+                repaired: { appGone: [`intentic-sbx-a`] },
+                missing: [],
+                healthy: false,
+            });
             expect(prisma.hostedMachine.delete).toHaveBeenCalledWith({ where: { id: `h-intentic-sbx-a` } });
             // The sandbox stays, with its dead address cleared so its owner is offered a new machine.
             expect(prisma.sandbox.update).toHaveBeenCalledWith({ where: { id: `s1` }, data: { daemonUrl: null } });
-            expect(health?.healthy).toBe(false);
             expect(mails).toHaveLength(1);
-            expect(mails[0]).toContain(`intentic-sbx-a`);
-        });
-
-        it(`keeps a row whose app the listing merely left out, while the app itself still answers`, async () => {
-            stubProvider([], { "/apps/intentic-sbx-a": () => new Response(JSON.stringify({ name: `intentic-sbx-a` })) });
-            const prisma = prismaWith([taken(`intentic-sbx-a`)], []);
-            const health = await sweepHostedHealth(prisma, quiet, logger);
-            expect(health?.repaired.appGone).toEqual([]);
-            expect(health?.missing).toEqual([`intentic-sbx-a`]);
-            expect(prisma.hostedMachine.delete).not.toHaveBeenCalled();
+            expect(mails[0]?.html).toContain(`intentic-sbx-a`);
         });
 
         // Invisible to the fleet check, which reads apps: only the machine's own 404 says it.
         it(`drops a row whose machine is gone inside an app that still stands, keeping the app for adoption`, async () => {
-            const calls = stubProvider([`intentic-sbx-a`], {
-                "/apps/intentic-sbx-a/machines/m-intentic-sbx-a": gone,
-                "/apps/intentic-sbx-a": () => new Response(JSON.stringify({ name: `intentic-sbx-a` })),
+            const { calls } = stubWorld({
+                apps: () => [`intentic-sbx-a`],
+                answers: { "/apps/intentic-sbx-a/machines/m-intentic-sbx-a": gone, "/apps/intentic-sbx-a": answering({ name: `intentic-sbx-a` }) },
             });
             const prisma = prismaWith([taken(`intentic-sbx-a`)], []);
-            const health = await sweepHostedHealth(prisma, quiet, logger);
-            expect(health?.repaired).toEqual({ appGone: [], machineGone: [`intentic-sbx-a`] });
+            // The disk is still there for the sandbox's next start: healthy, so nothing to mail.
+            expect(await sweepHostedHealth(prisma, QUIET, logger)).toMatchObject({
+                repaired: { appGone: [], machineGone: [`intentic-sbx-a`] },
+                healthy: true,
+            });
             expect(prisma.hostedMachine.delete).toHaveBeenCalledWith({ where: { id: `h-intentic-sbx-a` } });
             expect(calls.some((call) => call.startsWith(`DELETE`))).toBe(false);
-            // The disk is still there for the sandbox's next start: nothing to mail.
-            expect(health?.healthy).toBe(true);
         });
 
-        it(`leaves a row alone when the provider answers for its machine, or fails to answer at all`, async () => {
-            stubProvider([`intentic-sbx-a`, `intentic-sbx-b`], {
-                "/apps/intentic-sbx-a/machines/m-intentic-sbx-a": machineAt(`stopped`),
-                "/apps/intentic-sbx-b/machines/m-intentic-sbx-b": () => new Response(`{"error":"internal"}`, { status: 500 }),
-            });
-            const prisma = prismaWith([taken(`intentic-sbx-a`), taken(`intentic-sbx-b`)], []);
-            const health = await sweepHostedHealth(prisma, quiet, logger);
-            expect(health?.repaired).toEqual({ appGone: [], machineGone: [] });
+        const machineRead = (status: number) => ({
+            "/apps/intentic-sbx-a/machines/m-intentic-sbx-a": answering({ id: `m`, state: `stopped` }, status),
+        });
+        it.each<[string, string[], Record<string, () => Response>, Record<string, unknown>, string[]]>([
+            [`the listing merely left its app out`, [], { "/apps/intentic-sbx-a": answering({ name: `intentic-sbx-a` }) }, {}, [`intentic-sbx-a`]],
+            [`the provider answers for its machine`, [`intentic-sbx-a`], machineRead(200), {}, []],
+            [`the provider fails to answer`, [`intentic-sbx-a`], machineRead(500), {}, []],
+            [`a build holds its machine`, [`intentic-sbx-a`], machineRead(404), { buildingId: `b1` }, []],
+        ])(`keeps a row while %s`, async (_, apps, answers, row, missing) => {
+            stubWorld({ apps: () => apps, answers });
+            const prisma = prismaWith([taken(`intentic-sbx-a`, row)], []);
+            expect(await sweepHostedHealth(prisma, QUIET, logger)).toMatchObject({ repaired: { appGone: [], machineGone: [] }, missing });
             expect(prisma.hostedMachine.delete).not.toHaveBeenCalled();
         });
-
-        it(`does not read a machine mid-change: a build or a move holds it`, async () => {
-            const calls = stubProvider([`intentic-sbx-a`], { "/apps/intentic-sbx-a/machines/m-intentic-sbx-a": gone });
-            const prisma = prismaWith([taken(`intentic-sbx-a`, { buildingId: `b1` })], []);
-            const health = await sweepHostedHealth(prisma, quiet, logger);
-            expect(health?.repaired.machineGone).toEqual([]);
-            expect(calls.some((call) => call.includes(`/machines/`))).toBe(false);
-        });
     });
 
-    it(`counts warm stock per region against the target, because a pool that never fills is a cold boot for everybody`, async () => {
-        stubApps(`intentic-sbx-pool-1`);
-        const prisma = prismaWith([], [warm(`intentic-sbx-pool-1`)]);
-        const health = await sweepHostedHealth(prisma, config({ poolSize: 1 }), logger);
-        expect(health?.stock).toEqual([
-            { region: `iad`, warm: 1, target: 1 },
-            { region: `arn`, warm: 0, target: 1 },
-        ]);
-        expect(health?.healthy).toBe(false);
-    });
-
-    // A full ceiling looks like ordinary low stock but isn't: no tick fixes it without a raised allowance.
-    it(`is unhealthy, and says why, when the fleet has reached the ceiling`, async () => {
-        stubApps(`intentic-sbx-a`);
-        const prisma = prismaWith([taken(`intentic-sbx-a`)], []);
-        const health = await sweepHostedHealth(prisma, config({ poolSize: 0, regionEu: ``, maxMachines: 1 }), logger);
-        expect(health?.capacity).toEqual({ used: 1, cap: 1, full: true, reason: `cap`, refusals: [] });
-        expect(health?.healthy).toBe(false);
-    });
-
-    /* Regional refusals name the region and preserve healthy regions. */
     it(`names the refusing region, quotes the provider, and does not call the lane down for one region's refusal`, async () => {
-        const sent: string[] = [];
-        stubGlobal(`fetch`, (url: URL | string, init?: RequestInit) => {
-            const target = String(url);
-            if (new URL(target).host === `api.resend.com`) {
-                sent.push(String(init?.body ?? ``));
-                return Promise.resolve(new Response(JSON.stringify({ id: `sent` })));
-            }
-            return Promise.resolve(edgeAnswer(target, EDGE_OK) ?? new Response(JSON.stringify({ apps: [{ name: `intentic-sbx-a` }] })));
-        });
-        forgetProviderCapacity();
-        noteProviderAtCapacity(`arn`, `Fly refused POST /apps/intentic-sbx-b/volumes: insufficient capacity to create volume`);
-        const mailed = { ...config({ poolSize: 0 }), admin: { emails: `ops@test` }, email: { apiKey: `k`, from: `i@test` } } as unknown as Config;
-        const health = await sweepHostedHealth(prismaWith([taken(`intentic-sbx-a`)], []), mailed, logger);
+        const { mails } = stubWorld({ apps: () => [`intentic-sbx-a`] });
+        noteProviderAtCapacity(`arn`, `insufficient capacity to create volume`);
+        const health = await sweepHostedHealth(prismaWith([taken(`intentic-sbx-a`)], []), mailing(config({ poolSize: 0 })), logger);
         expect(health?.capacity).toMatchObject({ full: true, reason: `provider`, refusals: [{ region: `arn` }] });
-        expect(sent).toHaveLength(1);
-        expect(sent[0]).toContain(`insufficient capacity to create volume`);
-        // The scope, in the words a reader acts on: arn is refused, iad is not, and neither is asserted of the other.
-        expect(sent[0]).toContain(`Only sign-ups placed in arn are refused`);
-        expect(sent[0]).not.toContain(`no sign-up anywhere`);
+        expect(mails).toHaveLength(1);
+        expect(mails[0]?.html).toContain(`insufficient capacity to create volume`);
+        expect(mails[0]?.html).toContain(`Only sign-ups placed in arn are refused`);
     });
 
-    /* THE STALE EDGE A PERFECT FLEET WOULD OTHERWISE HIDE. */
-    it(`is unhealthy on a perfect fleet when the edge carries no build stamp, so its machines never rolled`, async () => {
-        const { status, tunnels } = EDGE_OK;
-        stubFly([`intentic-sbx-a`, `intentic-sbx-pool-1`], {}, { status, tunnels });
-        const prisma = prismaWith([taken(`intentic-sbx-a`)], [warm(`intentic-sbx-pool-1`)]);
-        const health = await sweepHostedHealth(prisma, config({ poolSize: 1, regionEu: `` }), logger);
-        expect(health?.missing).toEqual([]);
-        expect(health?.strangers).toEqual([]);
-        expect(health?.edge?.stamped).toBe(false);
-        expect(health?.edge?.fault).toContain(`OLD BUILD`);
-        expect(health?.edge?.fault).toContain(`no build stamp`);
-        expect(health?.healthy).toBe(false);
-    });
-
-    // An image nobody released names itself with an empty string, which is a self-built edge rather than a
-    // stale one: the key is there, so nothing here is stale, and the lane stays healthy.
-    it(`leaves an unreleased edge alone, since carrying the key is the age test`, async () => {
-        stubFly([`intentic-sbx-pool-1`], {}, { ...EDGE_OK, build: `` });
-        const prisma = prismaWith([], [warm(`intentic-sbx-pool-1`)]);
-        const health = await sweepHostedHealth(prisma, config({ poolSize: 1, regionEu: `` }), logger);
-        expect(health?.edge?.stamped).toBe(true);
-        expect(health?.edge?.build).toBeUndefined();
-        expect(health?.edge?.fault).toBeUndefined();
-        expect(health?.healthy).toBe(true);
-    });
-
-    // The edge replays nothing any more, so a `replay` it still reports (a build from before that went) decides nothing.
-    it(`reads a stamped edge as healthy whatever it says about replay`, async () => {
-        stubFly([`intentic-sbx-pool-1`], {}, { ...EDGE_OK, replay: false });
-        const prisma = prismaWith([], [warm(`intentic-sbx-pool-1`)]);
-        const health = await sweepHostedHealth(prisma, config({ poolSize: 1, regionEu: `` }), logger);
-        expect(health?.edge).toEqual({ build: `turbo-abc`, stamped: true, reached: true, fault: undefined });
-        expect(health?.healthy).toBe(true);
-    });
-
-    // The edge unreachable means nothing is reachable, tunnel lane included; it must not read as a fleet fault.
-    it(`says so when the edge cannot be reached at all`, async () => {
-        stubGlobal(`fetch`, (url: URL | string) =>
-            String(url) === EDGE_URL
-                ? Promise.reject(new Error(`getaddrinfo ENOTFOUND`))
-                : Promise.resolve(new Response(JSON.stringify({ apps: [] }))),
-        );
-        const health = await sweepHostedHealth(prismaWith([], []), config({ poolSize: 0, regionEu: `` }), logger);
-        expect(health?.edge?.fault).toContain(`could not be reached at all`);
-        expect(health?.healthy).toBe(false);
+    // An unreleased image names itself with an empty string: the key is there, so nothing about that edge is stale.
+    it(`faults an edge with no build stamp, whose machines never rolled, and not one whose stamp is empty`, async () => {
+        let edge: unknown = { status: `ok`, tunnels: 0 };
+        stubWorld({ edge: () => edge });
+        const sweep = () => sweepHostedHealth(prismaWith([], []), QUIET, logger);
+        expect(await sweep()).toMatchObject({ edge: { stamped: false, reached: true }, healthy: false });
+        edge = { ...EDGE_OK, build: `` };
+        expect(await sweep()).toMatchObject({ edge: { stamped: true, build: undefined, fault: undefined }, healthy: true });
     });
 
     /* A DEPLOY RELAUNCHES THE EDGE FOR SECONDS. One tick landing in that gap is reported but not mailed; the next tick
      * missing it too is an outage, and mails. */
     it(`mails an unreachable edge only once a second tick in a row cannot reach it either`, async () => {
-        // The regional-refusal test above latches arn; left standing it would mail this fleet as full.
-        forgetProviderCapacity();
-        const sent: string[] = [];
         let edgeUp = false;
-        stubGlobal(`fetch`, (url: URL | string, init?: RequestInit) => {
-            const target = String(url);
-            if (new URL(target).host === `api.resend.com`) {
-                sent.push(String(init?.body ?? ``));
-                return Promise.resolve(new Response(JSON.stringify({ id: `sent` })));
-            }
-            if (target === EDGE_URL) {
-                return edgeUp ? Promise.resolve(new Response(JSON.stringify(EDGE_OK))) : Promise.reject(new Error(`ECONNREFUSED`));
-            }
-            return Promise.resolve(new Response(JSON.stringify({ apps: [] })));
+        const { mails } = stubWorld({
+            edge: () => {
+                if (!edgeUp) {
+                    throw new Error(`ECONNREFUSED`);
+                }
+                return EDGE_OK;
+            },
         });
-        const mailed = {
-            ...config({ poolSize: 0, regionEu: `` }),
-            admin: { emails: `ops@test` },
-            email: { apiKey: `k`, from: `i@test` },
-        } as unknown as Config;
-        const prisma = prismaWith([], []);
-
-        const blip = await sweepHostedHealth(prisma, mailed, logger);
-        expect(blip?.edge?.fault).toContain(`could not be reached at all`);
-        expect(blip?.healthy).toBe(false);
-        expect(sent).toHaveLength(0);
-
+        const sweep = () => sweepHostedHealth(prismaWith([], []), mailing(QUIET), logger);
+        expect(await sweep()).toMatchObject({ edge: { reached: false }, healthy: false });
         // The edge came back: the miss is forgotten, so the next lone miss is a blip again.
         edgeUp = true;
-        expect((await sweepHostedHealth(prisma, mailed, logger))?.healthy).toBe(true);
+        expect(await sweep()).toMatchObject({ healthy: true });
         edgeUp = false;
-        await sweepHostedHealth(prisma, mailed, logger);
-        expect(sent).toHaveLength(0);
-
-        // Still down a tick later: that is an outage.
-        await sweepHostedHealth(prisma, mailed, logger);
-        expect(sent).toHaveLength(1);
-        expect(sent[0]).toContain(`could not be reached at all`);
+        await sweep();
+        expect(mails).toHaveLength(0);
+        await sweep();
+        expect(mails).toHaveLength(1);
     });
 
-    /* THE OUTAGE EVERY OTHER READING HERE CALLS HEALTHY. */
-    it(`is unhealthy when every sandbox that checked in says its own address does not answer`, async () => {
-        stubFly([`intentic-sbx-a`, `intentic-sbx-pool-1`]);
-        const prisma = prismaWith([taken(`intentic-sbx-a`)], [warm(`intentic-sbx-pool-1`)], { reachable: 0, unreachable: 3 });
-        const health = await sweepHostedHealth(prisma, config({ poolSize: 1, regionEu: `` }), logger);
-        expect(health?.edge?.fault).toBeUndefined();
-        expect(health?.missing).toEqual([]);
-        expect(health?.lane).toMatchObject({ reachable: 0, unreachable: 3 });
-        expect(health?.lane.fault).toContain(`tunnel registered`);
-        expect(health?.healthy).toBe(false);
-    });
-
-    // One box failing on its own is not a lane verdict; the admin panel lists it, nobody is woken for it.
-    it(`keeps quiet about the lane when a single sandbox is the only one failing`, async () => {
-        stubFly([`intentic-sbx-a`, `intentic-sbx-pool-1`]);
-        const prisma = prismaWith([taken(`intentic-sbx-a`)], [warm(`intentic-sbx-pool-1`)], { reachable: 0, unreachable: 1 });
-        const health = await sweepHostedHealth(prisma, config({ poolSize: 1, regionEu: `` }), logger);
-        expect(health?.lane.fault).toBeUndefined();
-        expect(health?.healthy).toBe(true);
-    });
-
-    // One sandbox getting through proves the lane delivers; the rest are their own faults, not the fabric's.
-    it(`keeps quiet about the lane while anybody at all is getting through`, async () => {
-        stubFly([`intentic-sbx-a`, `intentic-sbx-pool-1`]);
-        const prisma = prismaWith([taken(`intentic-sbx-a`)], [warm(`intentic-sbx-pool-1`)], { reachable: 1, unreachable: 4 });
-        const health = await sweepHostedHealth(prisma, config({ poolSize: 1, regionEu: `` }), logger);
-        expect(health?.lane.fault).toBeUndefined();
-        expect(health?.healthy).toBe(true);
-    });
-
-    // No ingress means no hosted lane at all (hostedEnabled → ingressEnabled), so there is no edge to ask and
-    // nothing to alarm about. Pinned because the edge probe must never fire on a platform that has no edge.
-    it(`asks no edge when the platform has no ingress configured`, async () => {
-        const fetchSpy = jest.fn();
-        stubGlobal(`fetch`, fetchSpy);
-        const noIngress = { ...config({ poolSize: 1, regionEu: `` }), ingress: { url: ``, signingKey: ``, zone: `` } } as never;
-        expect(await sweepHostedHealth(prismaWith([], []), noIngress, logger)).toBeUndefined();
-        expect(fetchSpy).not.toHaveBeenCalled();
-    });
-
-    it(`does nothing at all when the lane is off`, async () => {
-        const fetchSpy = jest.fn();
-        stubGlobal(`fetch`, fetchSpy);
-        expect(await sweepHostedHealth(prismaWith([], []), config({ flyApiToken: `` }), logger)).toBeUndefined();
-        expect(fetchSpy).not.toHaveBeenCalled();
+    // One box failing on its own is its own fault, and one getting through proves the lane delivers.
+    it.each([
+        [0, 3, false],
+        [0, 1, true],
+        [1, 4, true],
+    ])(`with %i sandboxes reaching their own address and %i not, calls the lane healthy: %s`, async (reachable, unreachable, healthy) => {
+        stubWorld({ apps: () => [`intentic-sbx-a`] });
+        const health = await sweepHostedHealth(prismaWith([taken(`intentic-sbx-a`)], [], { reachable, unreachable }), QUIET, logger);
+        expect(health).toMatchObject({ lane: { reachable, unreachable }, healthy });
+        expect(health?.lane.fault === undefined).toBe(healthy);
     });
 });

@@ -1,11 +1,9 @@
 <!-- Shared session-card shell for every rail. -->
 <script setup lang="ts">
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
 import { formatElapsed, type IconName, SegmentRing, StatusBadge, timeAgo, type Tip } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { computed } from "vue";
-import { type RouteLocationRaw, RouterLink } from "vue-router";
 import type { StandingChip } from "../../../models/agent-status/agentStatus-chips";
 import type { TileRim } from "../../../models/agent-status/agentStatus-lanes";
 import { sandboxNow } from "../../../models/agent-status/sandboxClock";
@@ -14,16 +12,14 @@ import { vSelectionBlade } from "../../../models/fleet/board/selectionBlade";
 import IdentityTile from "../../../parts/capabilities/IdentityTile.vue";
 import AgentCardDate from "../../../parts/fleet/AgentCardDate.vue";
 import type { SessionFacts } from "../../../models/agent-status/sessionKind";
-import MatchLine from "../../../components/match/MatchLine.vue";
 import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
 const props = defineProps<{
     title: string;
-    // Filter term (case-folded to match); title and snippet are marked using the same case rule as the search.
+    // Filter term, already in lower case: where the title holds it, case aside, is marked.
     needle?: string;
-    matchCase?: boolean;
     provider?: AgentProvider;
     // The agent behind a session row, what its identity tile is read from (sessionKind.ts); absent for a chat no agent
     // stands behind yet, which draws the plain everyday tile.
@@ -38,10 +34,10 @@ const props = defineProps<{
     // What the identity mark's rim draws: how far the session got, decided once by agentStatus.tileRim so this card and
     // the board's cannot disagree. Undefined for every row that isn't a session, which wears the empty rim instead.
     rim?: TileRim;
-    // A turn in flight: `since` is when it started, drawn as its running time where a settled row draws its age. What the
-    // turn is doing (`text`) is not drawn: it is a sentence that changes every few seconds, and down a list of chats it
+    // When the turn in flight started, drawn as its running time where a settled row draws its age. What the turn is doing
+    // is not drawn: it is a sentence that changes every few seconds, and down a list of chats it
     // doubled every working row's height to say what the chat itself says once opened.
-    live?: { icon: IconName; text: string; since?: number };
+    since?: number;
     // When the row's chat last settled, drawn as its age at the row's end while no turn runs.
     at?: number;
     // True when this card's chat is open in a column: ring and lifted surface, same weight for every open column.
@@ -53,25 +49,19 @@ const props = defineProps<{
     attention?: boolean;
     // True for a container of rows (a workflow run) rather than a row itself; matches its board card's dashed border.
     dashed?: boolean;
-    // For a destination rather than an open session (e.g. off-list search hits): drops the ink a step.
-    quiet?: boolean;
     // True while a card is only being previewed (Conversation.peek), swept once focus leaves it: a dashed edge on screen, words
     // for a screen reader. The dashes are the 1px border every card already has, so the look grows nothing; they take their
     // ink from --card-border, since .session-card rests every border at transparent (as WorkflowRunCard's do).
     peek?: boolean;
-    // Why this row matched the filter: the hit line and its speaker (rendered by MatchLine).
-    snippet?: MatchSnippet;
-    // When set, renders as a RouterLink instead of a button, for rows that are addresses, not selections.
-    to?: RouteLocationRaw;
 }>();
 
 // The card reads the shared clock itself, armed only while it draws an elapsed readout, so a settled rail ticks
 // nothing and a running one redraws one card rather than the list around it.
 // On the sandbox's clock, which stamped `since` (sandboxClock.ts): a browser clock running fast drew a fresh turn as minutes old.
-const tick = useNow(() => props.live?.since !== undefined);
+const tick = useNow(() => props.since !== undefined);
 const now = computed(() => sandboxNow(tick.value));
 
-const titleRuns = computed(() => markSegments(props.title, props.needle ?? ``, props.matchCase === true));
+const titleRuns = computed(() => markSegments(props.title, props.needle ?? ``));
 // A chip standing for more than its word carries its own hover (a failure's words, when a scheduled card's messages
 // go), as on the board's card. Of the rest only "Updated" earns one: "New" already says unopened, while this hides when
 // you last looked.
@@ -84,10 +74,8 @@ const chipHint = computed((): Tip | undefined =>
 </script>
 
 <template>
-    <component
-        :is="to === undefined ? `button` : RouterLink"
-        :type="to === undefined ? `button` : undefined"
-        :to="to"
+    <button
+        type="button"
         class="session-card group flex w-full min-w-0 shrink-0 scroll-mt-8 flex-col gap-1.5 rounded-2xl border p-3 text-left text-2xs"
         :class="[
             { 'session-card-on': selected, 'session-card-attention': attention, 'border-dashed': dashed || peek },
@@ -114,13 +102,13 @@ const chipHint = computed((): Tip | undefined =>
                     :class="rim.tone"
                 />
                 <IdentityTile v-if="provider !== undefined" :session="session" class="h-4.5 w-4.5 text-2xs" />
-                <!-- A row that is not a session (a workflow run, a search hit) wears its glyph on the same disc. -->
+                <!-- A row that is not a session (a workflow run) wears its glyph on the same disc. -->
                 <span v-else class="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-primary-600/15">
-                    <Icon :name="icon!" class="text-2xs" :class="quiet ? 'text-subtle' : 'text-link'" />
+                    <Icon :name="icon!" class="text-2xs text-link" />
                 </span>
             </span>
             <!-- One line; the whole title is in the row's hover card. -->
-            <span class="min-w-0 flex-1 truncate text-xs font-semibold leading-4" :class="quiet ? 'text-muted' : 'text-content'">
+            <span class="min-w-0 flex-1 truncate text-xs font-semibold leading-4 text-content">
                 <span v-for="(run, index) in titleRuns" :key="index" :class="run.hit ? 'rounded-sm bg-primary-600/30 text-content' : ''">{{
                     run.text
                 }}</span>
@@ -149,8 +137,8 @@ const chipHint = computed((): Tip | undefined =>
             <!-- THE ROW ENDS ON ITS TIME, as a child's row under it does (ChildRow): while it works, its turn's clock in the
                  working ink and nothing else, since a spinner beside a running clock says the same thing twice; settled, its
                  glyph beside its age. Both hold one width, so the times of a lane end on one edge. -->
-            <span v-if="live?.since !== undefined" class="min-w-12 shrink-0 text-right text-2xs font-medium tabular-nums text-link" data-row-time>{{
-                formatElapsed((now - live.since) / 1000)
+            <span v-if="since !== undefined" class="min-w-12 shrink-0 text-right text-2xs font-medium tabular-nums text-link" data-row-time>{{
+                formatElapsed((now - since) / 1000)
             }}</span>
             <span
                 v-else-if="(chip === undefined && status !== undefined) || at !== undefined"
@@ -161,10 +149,5 @@ const chipHint = computed((): Tip | undefined =>
                 <AgentCardDate v-if="at !== undefined" :at="at" />
             </span>
         </span>
-
-        <span v-if="snippet !== undefined" class="flex w-full min-w-0 items-start gap-1 text-2xs text-muted">
-            <Icon name="search" class="shrink-0 text-2xs text-subtle" />
-            <MatchLine :snippet="snippet" :needle="needle" :match-case="matchCase" class="line-clamp-2 min-w-0 flex-1 leading-4" />
-        </span>
-    </component>
+    </button>
 </template>

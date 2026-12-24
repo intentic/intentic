@@ -12,7 +12,7 @@ const TIMEOUT_MS = 20_000;
 // What answering a tool list, a resource or a call may weigh; an app's HTML is the biggest of them by far.
 const MAX_ANSWER_BYTES = 8 * 1024 * 1024;
 
-export class McpCallError extends Error {}
+class McpCallError extends Error {}
 
 interface Rpc {
     readonly jsonrpc: "2.0";

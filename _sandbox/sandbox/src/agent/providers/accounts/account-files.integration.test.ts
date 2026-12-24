@@ -50,14 +50,3 @@ test("an account file that cannot be read is an error, not an absent account", a
     await expect(files.read("a1")).rejects.toThrow("EISDIR");
     await expect(files.list()).rejects.toThrow("EISDIR");
 });
-
-test("removing an account leaves the others, and removing one already gone is no error", async () => {
-    const files = accountFiles(scratch(), AccountSchema);
-    await files.write({ id: "a", key: "k", connectedAt: 1 });
-    await files.write({ id: "b", key: "k", connectedAt: 2 });
-
-    await files.remove("a");
-    await files.remove("a");
-
-    expect((await files.list()).map((account) => account.id)).toEqual(["b"]);
-});

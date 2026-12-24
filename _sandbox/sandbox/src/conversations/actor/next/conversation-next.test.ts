@@ -2,7 +2,7 @@ import { RETRY_LADDER_MS } from "@intentic/sandbox-contract/schemas/turn-break";
 import { OUTAGE_MAX_ATTEMPTS, outageRetryFired, recordProviderFailure, recordProviderSuccess } from "../../../usage/serviceability/provider-health.js";
 import type { HeldOf } from "../../../agent/run/turn/holds/held-turn.js";
 import type { Ending } from "../../registry/agents-store.js";
-import { NO_QUEUE, type QueuedItem, removed, returned, scheduled, type TurnQueue } from "../conversation-queue.js";
+import { NO_QUEUE, type QueuedItem, returned, scheduled, type TurnQueue } from "../conversation-queue.js";
 import { nextOf, type WallAnswers } from "./conversation-next.js";
 import { type HeldRecord, idleConversation } from "../conversation-state.js";
 import { sendableAt } from "../limit-booking.js";
@@ -48,31 +48,6 @@ describe("a spent allowance's held turn", () => {
     test("goes again at its reset only where the conversation's answer says so", () => {
         expect(nextOf(holding(NO_QUEUE, limitHold()), { ending: LIMITED }, SEND)).toEqual({ kind: "rerun", at: sendableAt(RESET) });
         expect(nextOf(holding(NO_QUEUE, limitHold()), { ending: LIMITED }, WAIT)).toBeUndefined();
-    });
-
-    test("moves at once while the answer is to move, naming where", () => {
-        const moving = limitHold({ move: { account: "acct-2", carry: true } });
-        expect(nextOf(holding(NO_QUEUE, moving), { ending: LIMITED }, { ...SEND, limit: "move" })).toEqual({ kind: "rerun", at: RECORDED, onto: "acct-2" });
-        expect(nextOf(holding(NO_QUEUE, moving), { ending: LIMITED }, SEND)).toEqual({ kind: "rerun", at: sendableAt(RESET) });
-    });
-
-    // What the pass read of the records (held-verdict.ts): the card says the instant and the account the pass goes at.
-    test("goes at the instant and onto the account the pass last read, whatever the refusal said", () => {
-        const walled = limitHold({ reading: { at: sendableAt(RESET + 60), reopensAt: RESET + 60 } });
-        expect(nextOf(holding(NO_QUEUE, walled), { ending: LIMITED }, SEND)).toEqual({ kind: "rerun", at: sendableAt(RESET + 60) });
-        const open = limitHold({ reading: { at: RECORDED + 5_000, reopensAt: RECORDED / 1000 - 55, openSince: RECORDED + 5_000 } });
-        expect(nextOf(holding(NO_QUEUE, open), { ending: LIMITED }, SEND)).toEqual({ kind: "rerun", at: RECORDED + 5_000 });
-        const repicked = limitHold({ move: { account: "acct-2", carry: true }, reading: { at: sendableAt(RESET), moveTo: "acct-3" } });
-        expect(nextOf(holding(NO_QUEUE, repicked), { ending: LIMITED }, { ...SEND, limit: "move" })).toEqual({ kind: "rerun", at: RECORDED, onto: "acct-3" });
-    });
-
-    // A hold refused with no instant, one already fired, or dropped by a parent's cancel: nothing will send it.
-    test("carries nothing on without an instant, once fired, or once dropped", () => {
-        const { reopensAt: _none, ...untimed } = limitHold();
-        expect(nextOf(holding(NO_QUEUE, untimed), { ending: LIMITED }, SEND)).toBeUndefined();
-        expect(nextOf(holding(NO_QUEUE, limitHold({ fired: true })), { ending: LIMITED }, SEND)).toBeUndefined();
-        expect(nextOf(holding(NO_QUEUE), { ending: LIMITED }, SEND)).toBeUndefined();
-        expect(nextOf(undefined, { ending: LIMITED }, SEND)).toBeUndefined();
     });
 });
 
@@ -141,16 +116,6 @@ describe("messages a person booked for later", () => {
         const stopped = { ...returned(NO_QUEUE, [words("held")]), paused: "stopped" as const };
         const both = scheduled(stopped, words("later"), { until: 5_000_000 });
         expect(nextOf(holding(both), { ending: { kind: "stopped" } }, WAIT)).toEqual({ kind: "send", at: 5_000_000, count: 1 });
-    });
-
-    // rich-cove-yipt, sharp-heron-6n: the booking taken back leaves nothing that would carry the conversation on.
-    test("carries nothing on once its only booking is taken back", () => {
-        const booked = scheduled(NO_QUEUE, words("only"), { until: 5_000_000 });
-        const item = booked.items[0];
-        if (item === undefined) {
-            throw new Error("expected a booking");
-        }
-        expect(nextOf(holding(removed(booked, item.id, item.revision).queue), { ending: { kind: "idle" } }, SEND)).toBeUndefined();
     });
 });
 

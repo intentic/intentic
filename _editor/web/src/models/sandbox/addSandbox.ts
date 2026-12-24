@@ -153,7 +153,7 @@ export const warmAddSandbox = (): void => {
 };
 
 /** Whether a window adds Home's way (its dialog, then a tile on the rail) rather than through the shell's dialog: a desktop shell, for anyone who has a Home. */
-export const addsOnHome = (input: { readonly mobile: boolean; readonly isGuest: boolean; readonly homeOnly: boolean }): boolean =>
+const addsOnHome = (input: { readonly mobile: boolean; readonly isGuest: boolean; readonly homeOnly: boolean }): boolean =>
     !input.mobile && (!input.isGuest || input.homeOnly);
 
 /**

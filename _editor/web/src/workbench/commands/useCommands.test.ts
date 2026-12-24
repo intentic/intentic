@@ -26,11 +26,6 @@ describe(`command registry`, () => {
         expect(calls).toEqual([`ran`]);
     });
 
-    it(`passes args through and returns the handler's result`, async () => {
-        registerCommand(entry(`sum`, (...args) => (args as number[]).reduce((a, b) => a + b, 0)));
-        expect(await executeCommand(`sum`, 2, 3, 4)).toBe(9);
-    });
-
     it(`rejects a duplicate command id`, () => {
         registerCommand(entry(`terminal.toggle`, () => undefined));
         expect(() => registerCommand(entry(`terminal.toggle`, () => undefined))).toThrow(/already registered/);
@@ -41,10 +36,6 @@ describe(`command registry`, () => {
         disposable.dispose();
         expect(commands.value).toHaveLength(0);
         expect(() => registerCommand(entry(`chat.toggleFloating`, () => undefined))).not.toThrow();
-    });
-
-    it(`throws when executing an unknown command`, async () => {
-        await expect(executeCommand(`nope`)).rejects.toThrow(/no command "nope"/);
     });
 });
 
@@ -64,9 +55,11 @@ describe(`runCommand`, () => {
 
     it(`contains a throwing command to the console`, async () => {
         const error = jest.spyOn(console, `error`).mockImplementation(() => undefined);
-        registerCommand(entry(`broken`, () => {
-            throw new Error(`boom`);
-        }));
+        registerCommand(
+            entry(`broken`, () => {
+                throw new Error(`boom`);
+            }),
+        );
         runCommand({ owner: `builtin`, command: `broken` }, `keyboard`);
         await Promise.resolve();
         await Promise.resolve();

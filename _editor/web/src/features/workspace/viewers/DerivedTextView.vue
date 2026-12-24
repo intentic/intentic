@@ -125,6 +125,10 @@ const load = (target: string): void => {
     startClock();
     readDerivedText(target).then(
         (result) => {
+            // The pane is on another file by now: rendering this one would be filed under that one, and drop its own read.
+            if (target !== path) {
+                return;
+            }
             settle(isLatest, result);
             loading.value = false;
             stopClock();

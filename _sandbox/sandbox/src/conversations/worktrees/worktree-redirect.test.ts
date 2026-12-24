@@ -1,6 +1,6 @@
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import type { HookCallbackMatcher, HookEvent, HookInput } from "@anthropic-ai/claude-agent-sdk";
-import { inWorktree, type IsolationPlan } from "./isolation.js";
+import type { IsolationPlan } from "./isolation.js";
 import { redirectCommand, worktreeRedirectHooks } from "./worktree-redirect.js";
 
 const plan: IsolationPlan = {
@@ -25,35 +25,6 @@ const rewritten = async (
     );
     return (result as { hookSpecificOutput?: { updatedInput?: Record<string, unknown> } } | undefined)?.hookSpecificOutput?.updatedInput;
 };
-
-test("a main-root path becomes the same path inside the conversation's worktree", () => {
-    expect(inWorktree("/work/intentic/_editor/web/src/main.ts", plan)).toBe("/history/worktrees/abc/intentic/_editor/web/src/main.ts");
-    // The root itself maps to the worktree root: `ls /work` must list the agent's own tree.
-    expect(inWorktree("/work", plan)).toBe("/history/worktrees/abc");
-});
-
-test("the subtrees that mean the main checkout on both sides survive the redirect", () => {
-    // Chat transcripts live here and ~/.claude/projects symlinks into it: a per-worktree copy loses the transcript.
-    expect(inWorktree("/work/.intentic/records/sessions/claude/projects/x.jsonl", plan)).toBe(
-        "/work/.intentic/records/sessions/claude/projects/x.jsonl",
-    );
-    // The tracked slice of the state dir is checked out on the agent's branch: edits go through the worktree.
-    expect(inWorktree("/work/.intentic/config/settings.json", plan)).toBe("/history/worktrees/abc/.intentic/config/settings.json");
-    expect(inWorktree("/work/node_modules/.bin/tsgo", plan)).toBe("/work/node_modules/.bin/tsgo");
-    expect(inWorktree("/work/intentic/node_modules/vue/index.js", plan)).toBe("/work/intentic/node_modules/vue/index.js");
-    expect(inWorktree("/work/intentic/_editor/web/node_modules/x", plan)).toBe("/work/intentic/_editor/web/node_modules/x");
-    // Mirrored build output carves out the same way: a worktree-only `dist` entry must not resolve inside it.
-    expect(inWorktree("/work/intentic/_editor/web/dist/index.js", plan)).toBe("/work/intentic/_editor/web/dist/index.js");
-});
-
-test("paths outside the workspace root are the same file in both trees and are left alone", () => {
-    expect(inWorktree("/tmp/scratch.txt", plan)).toBe("/tmp/scratch.txt");
-    expect(inWorktree("/root/.claude/memory/MEMORY.md", plan)).toBe("/root/.claude/memory/MEMORY.md");
-    // The main-tree door an isolated turn uses when it means the shared checkout, not the worktree.
-    expect(inWorktree("/mnt/intentic-main/intentic/x.ts", plan)).toBe("/mnt/intentic-main/intentic/x.ts");
-    // A sibling whose name merely starts with the root's.
-    expect(inWorktree("/workspace/x", plan)).toBe("/workspace/x");
-});
 
 test("every built-in that takes a path as structured input is redirected, under its own field name", async () => {
     expect(await rewritten("Edit", { file_path: "/work/intentic/x.ts", old_string: "a", new_string: "b" })).toEqual({

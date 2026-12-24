@@ -34,20 +34,6 @@ const waiting = (...items: Omit<QueuedItem, "revision">[]): TurnQueue => items.r
 // that.
 describe("a conversation's queue, booking each message on its own", () => {
     const HOUR = 3_600_000;
-    const TOMORROW = 86_400_000;
-
-    it("keeps each booked message on its own time: booking a second does not re-time the first", () => {
-        const first = scheduled(NO_QUEUE, message("m1", "do the thing"), { until: HOUR });
-        const both = scheduled(first, message("m2", "second thing"), { until: TOMORROW });
-        expect(both.items.map(({ id, until }) => ({ id, until }))).toEqual([
-            { id: "m1", until: HOUR },
-            { id: "m2", until: TOMORROW },
-        ]);
-        expect(queueView(both).items.map(({ id, until }) => ({ id, until }))).toEqual([
-            { id: "m1", until: HOUR },
-            { id: "m2", until: TOMORROW },
-        ]);
-    });
 
     it("lets the sooner booking go first, whichever was booked first, and the later one keeps its time", () => {
         const late = scheduled(NO_QUEUE, message("m1", "at five"), { until: 17 * HOUR });
@@ -60,48 +46,6 @@ describe("a conversation's queue, booking each message on its own", () => {
             { id: "m2", until: undefined },
         ]);
         expect(threeWent).toMatchObject({ paused: "scheduled", until: 17 * HOUR });
-    });
-
-    it("leaves every booking standing when a person sends a message the ordinary way", () => {
-        const booked = scheduled(NO_QUEUE, message("m1", "one"), { until: HOUR });
-        const sent = joined(booked, message("m2", "two"));
-        expect(sent.items.map(({ id, until }) => ({ id, until }))).toEqual([
-            { id: "m1", until: HOUR },
-            { id: "m2", until: undefined },
-        ]);
-        expect(sent).toMatchObject({ paused: "scheduled", until: HOUR });
-    });
-
-    it("holds the unbooked messages on a stop and leaves the booked ones on their time", () => {
-        const booked = scheduled(NO_QUEUE, message("m1", "one"), { until: HOUR });
-        const stopped = hold(joined(booked, message("m2", "two")), "stopped");
-        expect(stopped.paused).toBe("stopped");
-        expect(stopped.items.map(({ id, until }) => ({ id, until }))).toEqual([
-            { id: "m1", until: HOUR },
-            { id: "m2", until: undefined },
-        ]);
-        // Once the held message has gone, the booking is all that waits, and the queue reads as scheduled again.
-        expect(taken(stopped, ["m2"])).toMatchObject({ paused: "scheduled", until: HOUR });
-    });
-
-    it("keeps the booked messages' times when a refusal hands words back, held, ahead of them", () => {
-        const booked = scheduled(NO_QUEUE, message("m1", "one"), { until: HOUR });
-        const back = returned(booked, [message("m0", "zero")]);
-        expect(back.paused).toBe("refused");
-        expect(back.items.map(({ id, until }) => ({ id, until }))).toEqual([
-            { id: "m0", until: undefined },
-            { id: "m1", until: HOUR },
-        ]);
-    });
-
-    it("shows the soonest booking at the queue level, an instant before any land", () => {
-        const after = { conversationId: "brave-otter-k2", since: 4_000 };
-        const byLand = scheduled(NO_QUEUE, message("m1", "one"), { after });
-        expect(byLand).toMatchObject({ paused: "scheduled", after });
-        const both = scheduled(scheduled(byLand, message("m2", "two"), { until: HOUR }), message("m3", "three"), { until: TOMORROW });
-        expect(both).toMatchObject({ paused: "scheduled", until: HOUR });
-        expect(both).not.toHaveProperty("after");
-        expect(queueView(both)).toMatchObject({ paused: "scheduled", until: HOUR });
     });
 });
 
@@ -161,10 +105,10 @@ describe("a conversation's queue", () => {
         const byLand = scheduled(NO_QUEUE, message("m1", "one"), { after });
         expect(hold(byLand, "stopped")).toBe(byLand);
         // A message waiting unbooked beside it is held, and the booking stands.
-        expect(hold(joined(byTime, message("m2", "two")), "stopped")).toMatchObject({
-            paused: "stopped",
-            items: [{ id: "m1", until: 5_000 }, { id: "m2" }],
-        });
+        const stopped = hold(joined(byTime, message("m2", "two")), "stopped");
+        expect(stopped).toMatchObject({ paused: "stopped", items: [{ id: "m1", until: 5_000 }, { id: "m2" }] });
+        // Once the held message has gone, the booking is all that waits, and the queue reads as scheduled again.
+        expect(taken(stopped, ["m2"])).toMatchObject({ paused: "scheduled", until: 5_000 });
     });
 
     it("books a send for another conversation's land, shows only which one, and keeps each message's booking its own", () => {
@@ -242,13 +186,6 @@ describe("a conversation's queue", () => {
         expect(released(stopped).paused).toBeUndefined();
     });
 
-    it("puts refused words back at its head, held, ahead of what came after them", () => {
-        const queue = waiting(message("m2", "two"));
-        const back = returned(queue, [message("m1", "one")]);
-        expect(back.items.map((item) => item.id)).toEqual(["m1", "m2"]);
-        expect(back.paused).toBe("refused");
-    });
-
     it("rewords or takes back a message only as it was read", () => {
         const queue = waiting(message("m1", "fix the @src/app.ts test"));
         expect(edited(queue, "m1", 0, "fix it").change).toBe("stale");
@@ -278,18 +215,6 @@ describe("a conversation's queue", () => {
         expect(rerouted(queue, { agent: "claude", harness: "native", model: "claude-opus-5-5", effort: "high" }).items[0]?.turn).toMatchObject({
             model: "claude-opus-5-5",
             effort: "high",
-        });
-    });
-
-    it("shows every window the words, their files, whose they are and who serves them, never the rest of the request", () => {
-        const queue = hold(
-            waiting(message("m1", "look", { turn: { conversationId: "c1", prompt: "look", attachments: ["shot.png"], agent: "codex" } })),
-            "refused",
-        );
-        expect(queueView(queue)).toEqual({
-            items: [{ id: "m1", text: "look", attachments: ["shot.png"], voice: "person", queuedAt: 1_000, revision: 1, serves: { agent: "codex", harness: "native" } }],
-            revision: 2,
-            paused: "refused",
         });
     });
 

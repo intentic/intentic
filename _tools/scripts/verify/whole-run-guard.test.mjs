@@ -3,9 +3,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { join, relative, sep } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { packages } from "../../checks/lib/repo.mjs";
 import { KINDS, OVERRIDE, refusal } from "./whole-run-guard.mjs";
 

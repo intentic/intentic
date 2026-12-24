@@ -23,7 +23,7 @@ import { hostedShapeFor, volumeOptions } from "./hosted-shape.js";
 // claims, drains everything when off.
 
 // The one env var beyond the run contract's own: the daemon's prewarm switch; a clean exit stops the machine.
-export const PREWARM_ENV: readonly (readonly [string, string])[] = [[`SANDBOX_PREWARM`, `1`]];
+const PREWARM_ENV: readonly (readonly [string, string])[] = [[`SANDBOX_PREWARM`, `1`]];
 
 // A build stuck `building` this long (pull + prewarm boot normally take minutes) is torn down and rebuilt.
 const BUILD_TIMEOUT_MS = 30 * 60 * 1000;

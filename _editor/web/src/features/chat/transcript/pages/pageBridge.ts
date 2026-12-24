@@ -170,7 +170,7 @@ export const pageResult = (id: RequestId, result: Record<string, unknown> = {}) 
 export const pageRefusal = (id: RequestId, message: string) => ({ jsonrpc: `2.0`, id, error: { code: -32000, message } }) as const;
 
 // The theme as the bridge says it, in the MCP Apps extension's own words.
-export const hostContextOf = (theme: PageTheme) => ({ theme: theme.appearance, styles: { variables: { ...theme.variables } }, displayMode: `inline` });
+const hostContextOf = (theme: PageTheme) => ({ theme: theme.appearance, styles: { variables: { ...theme.variables } }, displayMode: `inline` });
 
 export const themeMessage = (theme: PageTheme) => ({ jsonrpc: `2.0`, method: PAGE_BRIDGE.hostContextChanged, params: hostContextOf(theme) }) as const;
 

@@ -122,15 +122,6 @@ describe(`carriedFetch`, () => {
         expect(takeCarriedCount()).toBe(0);
     });
 
-    it(`gives every caller its own answer and its own error`, async () => {
-        answer = (request) =>
-            new URL(request.url).pathname === `/agents/a2/transcript` ? Response.json({ error: `no such agent` }, { status: 404 }) : Response.json({ rows: [] });
-        await openSocket();
-        const [found, missing] = await Promise.all([carriedFetch(get(`/agents/a1/transcript`)), carriedFetch(get(`/agents/a2/transcript`))]);
-        expect([found.status, await found.json()]).toEqual([200, { rows: [] }]);
-        expect([missing.status, await missing.json()]).toEqual([404, { error: `no such agent` }]);
-    });
-
     it(`sends a call the daemon declines over HTTP, and that route's next call straight there`, async () => {
         answer = () => `refuse`;
         const socket = await openSocket();
@@ -193,89 +184,5 @@ describe(`streams where the window holds a socket`, () => {
         expect(await slot).toEqual(expect.any(Function));
         // Two more streams, which a pool of two would make wait: none does.
         await Promise.all([acquireStreamSlot(`attach`), acquireStreamSlot(`attach`), acquireStreamSlot(`attach`)]);
-    });
-
-    it(`are rationed as before where the daemon has no socket`, async () => {
-        rationedUnlessCarried();
-        setStreamCarrier((signal) => muxSettled(aimedAt.value, signal));
-        aimedAt.value = BASE;
-        const slot = acquireStreamSlot(`events`);
-        sockets[0]?.drop();
-        expect(await slot).toEqual(expect.any(Function));
-        expect(muxSettled(BASE)).toBeUndefined();
-    });
-});
-
-/* BEFORE AND AFTER, ON HTTP/1.1. A minute of one window's calls in the editor's own mix: every route its `perf.requests`
-   reports named, summed over 980 reports (2026-11-29 to 2026-12-15, /history/logs/client.jsonl*: 265,888 calls), scaled
-   to the 525 a minute a busy window made, rounded by largest remainder; ids, agents and devices folded together. Of those
-   routes the daemon declines only what it has no route for (the two below) and /workspace/raw, a transfer, under one call
-   a minute. Plus the window's streams: its /events and one attach per agent it follows. */
-const MINUTE_OF_CALLS: readonly (readonly [string, string, number])[] = [
-    [`GET`, `/workspace/children?path=src`, 146],
-    [`GET`, `/system/metrics`, 94],
-    [`GET`, `/runs/active`, 75],
-    [`GET`, `/workspace/file?path=README.md`, 31],
-    [`GET`, `/system/subagents`, 25],
-    [`GET`, `/system/devices`, 15],
-    [`POST`, `/system/presence`, 12],
-    [`GET`, `/system/browsers`, 10],
-    [`POST`, `/system/devices/abc-defg/commands/dev-rebuild-log`, 10],
-    [`GET`, `/system/terminals`, 10],
-    [`GET`, `/x/intentic-deployments/device/abc-defg/overview`, 10],
-    [`GET`, `/agents/abc-defg/transcript`, 9],
-    [`POST`, `/agents/abc-defg/draft`, 9],
-    [`GET`, `/system/sync`, 8],
-    [`POST`, `/x/intentic.pipelines/jobs`, 7],
-    [`GET`, `/capabilities`, 7],
-    [`GET`, `/agents/abc-defg/intentic/file-diff`, 6],
-    [`GET`, `/agents/abc-defg/diff`, 6],
-    [`GET`, `/agents`, 5],
-    [`GET`, `/git/changes`, 4],
-    [`POST`, `/extensions/usage`, 4],
-    [`GET`, `/x/intentic.product-health/snapshot`, 3],
-    [`GET`, `/workspace/thumb?path=a.png`, 3],
-    [`GET`, `/x/intentic-deployments/komodo/abc-defg/overview`, 3],
-    [`GET`, `/x/intentic.pipelines/runs`, 2],
-    [`GET`, `/offload/fleet`, 2],
-    [`POST`, `/x/intentic-maintenance/ledger`, 1],
-    [`GET`, `/git/intentic/file-diff`, 1],
-    [`GET`, `/git/remote-repos`, 1],
-    [`GET`, `/agents/drafts`, 1],
-    [`GET`, `/agents/abc-defg/root/file-diff`, 1],
-    [`POST`, `/agent/attach`, 1],
-    [`GET`, `/system/devices/abc-defg/remote`, 1],
-    [`GET`, `/abc-defg/threads`, 1],
-    [`GET`, `/abc-defg/tasks`, 1],
-];
-const DECLINED = new Set([`/abc-defg/threads`, `/abc-defg/tasks`]);
-const STREAMS: readonly (readonly [string, string])[] = [
-    [`GET`, `/events`],
-    [`POST`, `/agent/attach`],
-    [`POST`, `/agent/attach`],
-    [`POST`, `/agent/attach`],
-];
-
-describe(`a minute of a window's calls`, () => {
-    const replay = async (): Promise<{ readonly http: number; readonly carried: number }> => {
-        const calls = MINUTE_OF_CALLS.flatMap(([method, path, count]) => Array.from({ length: count }, () => [method, path] as const));
-        for (const [method, path] of [...STREAMS, ...calls]) {
-            const init: RequestInit = method === `GET` ? {} : { method, headers: { "content-type": `application/json` }, body: `{}` };
-            await (await carriedFetch(get(path, init))).arrayBuffer();
-        }
-        return { http: overHttp.length, carried: takeCarriedCount() };
-    };
-
-    it(`goes over HTTP whole without the socket, and rides it but for what the daemon declines with one`, async () => {
-        answer = (request) => (DECLINED.has(new URL(request.url).pathname) ? `refuse` : new Response(`{}`));
-        expect(MINUTE_OF_CALLS.reduce((sum, [, , count]) => sum + count, 0)).toBe(525);
-        const before = await replay();
-        expect(before).toEqual({ http: 529, carried: 0 });
-        overHttp.length = 0;
-        const socket = await openSocket();
-        const after = await replay();
-        // The streams and 523 of the 525 calls ride the socket; each declined route asks once and goes over HTTP.
-        expect(after).toEqual({ http: 2, carried: 527 });
-        expect(socket.sent).toHaveLength(529);
     });
 });

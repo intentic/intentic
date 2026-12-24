@@ -126,27 +126,12 @@ export const engineFacts = async (): Promise<DeviceFacts["engine"]> => {
     return info === undefined ? undefined : { memoryBytes: info.memoryBytes, cpus: info.cpus };
 };
 
-// The pidfiles a system dockerd and a rootless one write.
-const pidfiles = (): string[] => [
-    "/var/run/docker.pid",
-    "/run/docker.pid",
-    ...(process.env["XDG_RUNTIME_DIR"] === undefined ? [] : [`${process.env["XDG_RUNTIME_DIR"]}/docker.pid`]),
-];
-
 // allow(silent-catch): a process gone between the listing and this read, or one not ours to read, is not a dockerd.
 const isDockerd = async (pid: string): Promise<boolean> => (await readFile(`/proc/${pid}/comm`, "utf8").catch(() => "")).trim() === "dockerd";
 
 // Whether the engine runs in this environment's own process table, so its data root is a folder here: a Linux host, or
 // a WSL distro with its own dockerd. A distro whose docker reaches Docker Desktop's or the intentic engine's sees none.
 const dockerdHere = async (): Promise<boolean> => {
-    for (const file of pidfiles()) {
-        // allow(silent-catch): a pidfile that is not there is a dockerd that did not write one; the /proc walk below looks.
-        const pid = (await readFile(file, "utf8").catch(() => "")).trim();
-        // in order: the first pidfile naming a live dockerd answers
-        if (/^\d+$/.test(pid) && (await isDockerd(pid))) {
-            return true;
-        }
-    }
     // allow(silent-catch): no /proc to read (not Linux) is no dockerd here, so no disk is said, never a wrong one.
     const pids = (await readdir("/proc").catch((): string[] => [])).filter((entry) => /^\d+$/.test(entry));
     for (let at = 0; at < pids.length; at += 64) {

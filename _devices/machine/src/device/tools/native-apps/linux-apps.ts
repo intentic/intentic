@@ -16,7 +16,7 @@ import { appIdFrom, type AppLaunch, iconUrl, onPath, type PlatformApp, type Runn
    file in /usr/share. Its icon is the theme's PNG or SVG of a size a dock draws, or the file Icon names. */
 
 // Where desktop entries are, first wins, under a home and data dirs the caller can name (tests use a folder of their own).
-export interface LinuxPlaces {
+interface LinuxPlaces {
     readonly home: string;
     readonly env: NodeJS.ProcessEnv;
     // The system-wide Flatpak and Snap folders; absent in a test.
@@ -60,7 +60,7 @@ export const flatpakRunOf = (argv: readonly string[]): string | undefined => {
     return argv.slice(at + 2).find((arg) => !arg.startsWith("-") && arg.includes("."));
 };
 
-export interface DesktopEntryRead extends DesktopEntry {
+interface DesktopEntryRead extends DesktopEntry {
     readonly file: string;
     // The data folder it was found under.
     readonly dir: string;
@@ -148,7 +148,7 @@ const output = async (command: string, args: readonly string[]): Promise<string>
     return result.spawnError === undefined ? result.stdout.text : "";
 };
 
-export interface FlatpakApp {
+interface FlatpakApp {
     readonly id: string;
     readonly version: string;
     readonly installation: string;
@@ -188,7 +188,6 @@ export const parseDpkgVersions = (text: string): Map<string, string> =>
 // several), or the entry's own id.
 const flatpakOf = (entryId: string, apps: readonly FlatpakApp[]): FlatpakApp | undefined =>
     apps.filter((app) => entryId === app.id || entryId.startsWith(`${app.id}.`)).toSorted((one, other) => other.id.length - one.id.length)[0];
-
 
 // Every shown entry as an installed app: its package and version where Flatpak or dpkg says, and its icon.
 export const readLinuxApps = async (places: LinuxPlaces = machinePlaces()): Promise<PlatformApp[]> => {

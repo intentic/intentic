@@ -76,10 +76,6 @@ test("a Grep that found something, ran out of time, or paged past its end is not
     expect(await grep(hooks, { pattern: "x" }, "No files found")).toContain("case-insensitive");
 });
 
-test("nothing any probe finds is nothing said", async () => {
-    expect(await grep(searchProbeHooks(undefined, recording([]).probe), { pattern: "absent" }, EMPTY)).toBeUndefined();
-});
-
 test("an isolated turn without a namespace is probed in its worktree and told in its own names", async () => {
     const { asked, probe } = recording([{ kind: "ignored", files: 1, more: false, examples: [`${PLAN.worktree}/intentic/dist/x.js`] }]);
     const said = await grep(searchProbeHooks(NO_NAMESPACE, probe), { pattern: "x", path: `${WORKSPACE_ROOT}/intentic/dist` }, EMPTY);

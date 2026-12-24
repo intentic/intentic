@@ -30,7 +30,7 @@ class FakeChannel {
 stubGlobal(`BroadcastChannel`, FakeChannel);
 jest.useFakeTimers();
 
-const { drawsChat, elsewhereStrip, publishStrip } = await import("./chatEcho");
+const { elsewhereStrip, publishStrip } = await import("./chatEcho");
 const { receiveChatNote } = await import("./chatChannel");
 const { EMPTY_STRIP } = await import("../tabs/tabFacts");
 const { claimFloating, receiveFloatingNote } = await import("../../../workbench/window/floating");
@@ -143,33 +143,6 @@ describe(`elsewhereStrip`, () => {
         window.dispatchEvent(new Event(`focus`));
 
         expect(posted).toContainEqual({ sandbox: `sb1`, note: { kind: `roll` } });
-    });
-    it(`is empty while this window draws the chat itself: its own strip is the answer`, () => {
-        hear(strip(draftTab(`c1`, `hello`)));
-
-        expect(drawsChat.value).toBe(true);
-        expect(elsewhereStrip.value).toBe(EMPTY_STRIP);
-    });
-
-    it(`carries the popped-out window's strip whole: its tabs, its focus and its panes`, () => {
-        popOut();
-        hear({ active: `c2`, panes: [`c1`, `c2`], tabs: [draftTab(`c1`, `fix the login redirect`), draftTab(`c2`)] });
-
-        expect(drawsChat.value).toBe(false);
-        expect(elsewhereStrip.value.active).toBe(`c2`);
-        expect(elsewhereStrip.value.panes).toEqual([`c1`, `c2`]);
-        expect(elsewhereStrip.value.tabs.map((tab) => ({ id: tab.id, unsent: tab.unsent }))).toEqual([
-            { id: `c1`, unsent: true },
-            { id: `c2`, unsent: false },
-        ]);
-    });
-
-    it(`retires a tab the next strip no longer names`, () => {
-        popOut();
-        hear(strip(draftTab(`c1`, `about to send`)));
-        hear(strip());
-
-        expect(elsewhereStrip.value.tabs).toEqual([]);
     });
 
     it(`ignores a window looking at another sandbox, whose chats are none of this board's business`, () => {

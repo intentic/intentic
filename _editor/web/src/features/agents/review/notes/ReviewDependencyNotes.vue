@@ -2,6 +2,7 @@
 import type { AgentRepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, useId } from "vue";
+import { NOTE_LINE } from "./noteLine";
 
 // What landing the work takes on, drawn under the review's bar (AgentReviewPanel): per manifest that gained any, the
 // dependency names it declares now and did not before, labelled the way the rows are. This is where a new dependency
@@ -18,9 +19,6 @@ const { repos } = defineProps<{ repos: readonly AgentRepoChanges[] }>();
 // Up to this many manifests are a line each.
 const LINES = 3;
 
-// A notice that needs no decision: one line under the bar, no box, so only the bar reads as something to act on.
-const NOTE_LINE = `mx-2 mt-1.5 flex shrink-0 items-center gap-1.5 px-2 text-2xs text-muted`;
-
 const manifests = computed(() =>
     repos.flatMap((group) =>
         (group.addedDependencies ?? []).map((manifest) => ({
@@ -35,13 +33,8 @@ const folded = computed(() => manifests.value.length > LINES);
 // The folded view turned inside out: each name once, with the manifests it goes into, most widespread first, since
 // what the reader approves is a dependency, not a file.
 const names = computed(() => {
-    const where = new Map<string, string[]>();
-    for (const manifest of manifests.value) {
-        for (const name of manifest.added) {
-            where.set(name, [...(where.get(name) ?? []), manifest.label]);
-        }
-    }
-    return [...where].map(([name, into]) => ({ name, into })).sort((a, b) => b.into.length - a.into.length || a.name.localeCompare(b.name));
+    const added = manifests.value.flatMap((manifest) => manifest.added.map((name) => ({ name, label: manifest.label })));
+    return [...Map.groupBy(added, (entry) => entry.name)].map(([name, into]) => ({ name, into: into.map((entry) => entry.label) })).sort((a, b) => b.into.length - a.into.length || a.name.localeCompare(b.name));
 });
 const namesLine = computed(() => names.value.map((entry) => entry.name).join(`, `));
 

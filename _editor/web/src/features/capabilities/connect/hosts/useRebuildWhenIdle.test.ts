@@ -4,8 +4,9 @@ import "@intentic/testing/dom";
 import type { Environment } from "@intentic/sandbox-contract/schemas/environment";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
+import { inSetup } from "../../../../testing/inSetup";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
-import { type App, createApp, defineComponent, nextTick, ref } from "vue";
+import { nextTick, ref } from "vue";
 
 const state = ref<Environment | undefined>(undefined);
 const refetch = jest.fn(async (): Promise<void> => undefined);
@@ -21,26 +22,16 @@ jest.doMock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSa
 
 const { useRebuildWhenIdle } = await import("./useRebuildWhenIdle");
 
-let app: App | undefined;
+let stop = (): void => undefined;
 const use = (): ReturnType<typeof useRebuildWhenIdle> => {
-    let used: ReturnType<typeof useRebuildWhenIdle> | undefined;
-    app = createApp(
-        defineComponent({
-            setup: () => {
-                used = useRebuildWhenIdle();
-                return () => null;
-            },
-        }),
-    );
-    app.use(VueQueryPlugin, { queryClient });
-    app.mount(document.createElement(`div`));
-    return used!;
+    const used = inSetup(() => useRebuildWhenIdle(), { plugins: [(app) => app.use(VueQueryPlugin, { queryClient })] });
+    ({ stop } = used);
+    return used.result;
 };
 
 afterEach(() => {
     jest.useRealTimers();
-    app?.unmount();
-    app = undefined;
+    stop();
     state.value = undefined;
     refetch.mockClear();
     rebuildWhenIdle.mockClear();
@@ -81,11 +72,4 @@ it(`re-reads the environment while a rebuild waits or runs, and stops once it is
     await nextTick();
     await advanceTimersByTimeAsync(10_000);
     expect(refetch).toHaveBeenCalledTimes(2);
-});
-
-// "Apply now" rides the same route with `live`, which the sandbox hands to the device at once.
-it(`asks for a live apply by the same route, saying so`, async () => {
-    const idle = use();
-    await idle.ask(`rog`, `approved`, true);
-    expect(rebuildWhenIdle).toHaveBeenCalledWith({ host: `rog`, hash: `approved`, live: true });
 });

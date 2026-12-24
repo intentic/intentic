@@ -1,7 +1,6 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { HookInput } from "@anthropic-ai/claude-agent-sdk";
 import { syncHookOutput } from "../../run/harness/harness-hooks.testing.js";
-import { depsNoticeHooks } from "./agent-deps.js";
 import { outputNoticeMatcher, placeholderConnection, staleDistSymptom } from "./agent-output-notices.js";
 
 let sessions = 0;
@@ -9,6 +8,7 @@ let sessions = 0;
 const freshSession = (): string => `session-${(sessions += 1)}`;
 
 const fire = async (output: string, command: string, session: string) => {
+    // SAFETY: the fields of the SDK's hook input this hook reads.
     const input = {
         hook_event_name: "PostToolUse",
         session_id: session,
@@ -16,8 +16,9 @@ const fire = async (output: string, command: string, session: string) => {
         tool_input: { command },
         tool_response: { stdout: "", stderr: output },
         tool_use_id: "t1",
-    } as unknown as HookInput;
+    } as HookInput;
     const result = await outputNoticeMatcher().hooks[0]!(input, "t1", { signal: new AbortController().signal });
+    // SAFETY: a PostToolUse hook's own output shape.
     return (syncHookOutput(result).hookSpecificOutput as { additionalContext?: string } | undefined)?.additionalContext;
 };
 
@@ -42,12 +43,9 @@ test.each([
         `SyntaxError: Export named 'queueRoot' not found in module '${WORKSPACE_ROOT}/intentic/_shared/constants/dist/index.js'.`,
         `${WORKSPACE_ROOT}/intentic/_shared/constants`,
     ],
+    ["TS6305 without a path, the package left for the reader", "error TS6305: something about project references", undefined],
 ])("%s is read as a stale dist, naming the package", (_name, output, target) => {
     expect(staleDistSymptom(output)).toEqual({ target });
-});
-
-test("TS6305 without a path still counts, with the package left for the reader", () => {
-    expect(staleDistSymptom("error TS6305: something about project references")).toEqual({ target: undefined });
 });
 
 test.each([
@@ -110,9 +108,4 @@ test("a 401 on the placeholder names the gateway variable with an example, once 
     expect(told).toContain("$GITHUB_API_URL_GITHUB");
     expect(told).toContain(`curl -s -H "Authorization: Bearer $GITHUB_TOKEN_GITHUB" "$GITHUB_API_URL_GITHUB/repos/<owner>/<repo>"`);
     expect(await fire(BAD_CREDENTIALS, command, session)).toBeUndefined();
-});
-
-test("the notices ride on the dependency hooks, so a turn that has those has these", () => {
-    const hooks = depsNoticeHooks(async () => undefined, true);
-    expect(hooks.PostToolUse?.map((matcher) => matcher.matcher)).toEqual(["Bash", "Bash"]);
 });

@@ -4,12 +4,11 @@ import { isLinkedWorktree, root } from "./repo.mjs";
 
 /* THE STANDING FINDINGS OF A CHECK THAT JUDGES THE WHOLE TREE (a cycle, a layer, dead code), which no single file answers
    for; a rule over one file keeps none, since the base commit holds them (file-rules.mjs). A check run reads its baseline
-   and never writes it. Three explicit commands write one:
+   and never writes it. Two explicit commands write one:
    - `--tighten` lowers every entry the tree has beaten to what the tree holds. CI runs it on main after each push
      (fixers.mjs `--only format`, ci.yml's autofix), so what a land shrank cannot grow back.
    - `--write-baseline --reason "<why>"` adopts the whole tree's findings, in the primary checkout only.
-   - `layout.mjs --allow <dir> --reason "<why>"` records one key (`allowOne`).
-   Growth is always declared: an entry raised by adoption or `--allow` carries its reason in the baseline. */
+   Growth is always declared: an entry raised by adoption carries its reason in the baseline. */
 
 const argAfter = (flag) => {
     const at = process.argv.indexOf(flag);
@@ -19,7 +18,7 @@ const argAfter = (flag) => {
 // `--write-baseline` adopts the whole tree's findings; a caller exits 0 once every ratchet it runs has written.
 export const ADOPTING = process.argv.includes("--write-baseline");
 
-// The reason a deliberate growth is recorded with; required by every command that raises an entry.
+// The reason a deliberate growth is recorded with.
 const reasonGiven = () => {
     const reason = argAfter("--reason")?.trim();
     return reason === undefined || reason === "" || reason.startsWith("--") ? undefined : reason;
@@ -93,7 +92,7 @@ const refuse = (message) => {
 
 const adopt = (check, name, found) => {
     // A worktree or CI runner holds somebody's unlanded work, and adopting it would pass that work off as the standing
-    // backlog. Growth from a worktree is declared one key at a time, and rides the land that needs it.
+    // backlog. Growth from a worktree is an entry written by hand, and rides the land that needs it.
     if (isLinkedWorktree() || process.env.CI !== undefined) {
         refuse(`${check}: --write-baseline adopts every finding in the tree, so it runs only in the primary checkout, not in a worktree or on CI`);
     }
@@ -129,15 +128,4 @@ export const ratchet = (check, name, found) => {
         .map(([key, count]) => ({ key, count, allowed: allowanceOf(baseline[key]) }))
         .filter(({ count, allowed }) => count > allowed);
     return { grown };
-};
-
-// Records one key at its current count, with the reason it may grow: the one deliberate growth, in a line a reviewer can
-// see. Callable from a worktree, so the entry rides the land whose change needs it.
-export const allowOne = (check, name, key, count) => {
-    const reason = reasonGiven();
-    if (reason === undefined) {
-        refuse(`${check}: recording ${key} raises baselines/${name}.json, so it needs --reason "<why this growth is right>"`);
-    }
-    const baseline = readBaseline(name);
-    writeBaseline(name, Object.entries({ ...baseline, [key]: entryOf(baseline[key], count, reason) }));
 };

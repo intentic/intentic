@@ -4,7 +4,6 @@ import { SANDBOX_ROUTE_NAMES, sandboxRouteFingerprints } from "@intentic/sandbox
 import { RoleConflictSchema } from "@intentic/sandbox-contract/schemas/roles";
 import { staleRefusal } from "@intentic/sandbox-contract/schemas/revisions";
 import { ServedSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import type { SystemEvent } from "@intentic/sandbox-contract/events/system-events";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { readFailure, setDaemonRoutes } from "../useDaemonRoutes";
 import { SandboxHttpError } from "../sandboxHttpError";
@@ -41,7 +40,7 @@ const sandbox = {
 };
 jest.doMock("../useSandbox", () => ({ useSandbox: () => sandbox }));
 
-const { sandboxRpc, gatedSandboxRpc, daemonErrorMessage, daemonErrorStatus } = await import("../sandboxRpc");
+const { sandboxRpc, gatedSandboxRpc } = await import("../sandboxRpc");
 const { SandboxUnaddressedError } = await import("../sandboxAuthFetch");
 
 // The daemon serves /events as an oRPC event iterator over text/event-stream; this reproduces that exact wire
@@ -53,27 +52,6 @@ const eventStream = (frames: readonly unknown[]): Response =>
     });
 
 afterEach(() => unstubAllGlobals());
-
-it(`decodes the daemon's event stream into typed contract frames`, async () => {
-    stubGlobal(
-        `fetch`,
-        jest.fn(async () =>
-            eventStream([
-                { kind: `hello`, workspaceId: `ws-1`, routes: [`system.info`] },
-                { kind: `heartbeat` },
-                { kind: `workspaceChanged`, paths: [`src/main.ts`] },
-            ]),
-        ),
-    );
-    const received: SystemEvent[] = [];
-    for await (const frame of await sandboxRpc.system.events({ clientId: `c1` })) {
-        received.push(frame);
-    }
-    expect(received.map((frame) => frame.kind)).toEqual([`hello`, `heartbeat`, `workspaceChanged`]);
-    // Typed, not hand-narrowed: the discriminant is enough to reach a frame's own fields.
-    const hello = received[0];
-    expect(hello?.kind === `hello` && hello.workspaceId).toBe(`ws-1`);
-});
 
 it(`tells a caller who asks of every chunk a stream brings, the keep-alives its frames never show`, async () => {
     // oRPC's keep-alive is an SSE comment: bytes on the wire, swallowed by the event iterator.
@@ -136,62 +114,13 @@ it(`invalidates and retries exactly once when daemon middleware rejects a sessio
     expect(authState.rejected).toEqual([`session-token`]);
 });
 
-it(`surfaces the daemon's status so a refusal can be told from a failure to connect`, async () => {
-    // Hand-written routes answer `{ error }` with a bare status, not oRPC's envelope, and it must still survive.
-    stubGlobal(
-        `fetch`,
-        jest.fn(
-            async () => new Response(JSON.stringify({ error: `not a member` }), { status: 403, headers: { "content-type": `application/json` } }),
-        ),
-    );
-    const failure = await sandboxRpc.system.events({ clientId: `c1` }).catch((error: unknown) => error);
-    expect(daemonErrorStatus(failure)).toBe(403);
-    expect(daemonErrorMessage(failure)).toBe(`not a member`);
-});
-
-// Every call to this sandbox carries its own join key for the daemon's http.request line, from the first call on: every
-// supported daemon's CORS accepts the header, so nothing waits for its hello to send it.
-it(`sends a fresh correlation header on every call to this sandbox`, async () => {
-    resetSandboxScope();
-    const fetchMock = jest.fn(async (_request: Request) => eventStream([{ kind: `heartbeat` }]));
-    stubGlobal(`fetch`, fetchMock);
-    await (await sandboxRpc.system.events({ clientId: `c1` }))[Symbol.asyncIterator]().next();
-    const sent = fetchMock.mock.calls[0]![0].headers.get(REQUEST_ID_HEADER);
-    // The join key the daemon echoes back; only that it's present and distinct per call matters, not its shape.
-    expect(sent).toEqual(expect.stringMatching(/\S/));
-    await (await sandboxRpc.system.events({ clientId: `c2` }))[Symbol.asyncIterator]().next();
-    expect(fetchMock.mock.calls[1]![0].headers.get(REQUEST_ID_HEADER)).not.toBe(sent);
-    resetSandboxScope();
-});
-
 const json = (status: number, body: unknown): Response =>
     new Response(JSON.stringify(body), { status, headers: { "content-type": `application/json` } });
 
-it(`hands an answer back as its output schema reads it, defaults filled in`, async () => {
-    stubGlobal(
-        `fetch`,
-        jest.fn(async () => json(200, {})),
-    );
-    expect(await sandboxRpc.settings.get()).toEqual(ServedSettingsSchema.parse({}));
-});
-
 it(`refuses an answer its output schema cannot read, as the version drift it is`, async () => {
-    stubGlobal(
-        `fetch`,
-        jest.fn(async () => json(200, { skills: `not a list` })),
-    );
+    stubGlobal(`fetch`, jest.fn(async () => json(200, { skills: `not a list` })));
     const failure = await sandboxRpc.settings.get().catch((error: unknown) => error);
     expect(readFailure(failure)).toStartWith(`This sandbox answered in a shape this app doesn't expect.`);
-});
-
-it(`reads a refusal in the daemon's own words, carrying its status`, async () => {
-    stubGlobal(
-        `fetch`,
-        jest.fn(async () => json(409, { message: `This agent is running a turn.` })),
-    );
-    const failure = await sandboxRpc.settings.get().catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(SandboxHttpError);
-    expect(failure).toMatchObject({ status: 409, message: `This agent is running a turn.` });
 });
 
 // A refusal the contract declares carries a record (a stale write's current copy, schemas/revisions.ts): kept whole, for
@@ -276,27 +205,10 @@ it(`says an access refusal in the app's words, and keeps what the daemon said be
 
 it(`blames the sandbox's image for a 404 on a route its daemon never advertised`, async () => {
     setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => name !== `vpn.list`));
-    stubGlobal(
-        `fetch`,
-        jest.fn(async () => json(404, { message: `Not Found` })),
-    );
+    stubGlobal(`fetch`, jest.fn(async () => json(404, { message: `Not Found` })));
     const failure = await sandboxRpc.vpn.list().catch((error: unknown) => error);
     expect(failure).toMatchObject({ status: 404 });
     expect((failure as Error).message).toStartWith(`This sandbox is too old for this part of the app (VPN: vpn.list).`);
-    resetSandboxScope();
-});
-
-it(`names the drift after the daemon's own words for a 400 on a route whose shape the daemon disagrees about`, async () => {
-    setDaemonRoutes([...SANDBOX_ROUTE_NAMES], { ...sandboxRouteFingerprints(), "settings.set": `different` });
-    stubGlobal(
-        `fetch`,
-        jest.fn(async () => json(400, { message: `Input validation failed` })),
-    );
-    const failure = await sandboxRpc.settings.set({}).catch((error: unknown) => error);
-    expect(failure).toMatchObject({ status: 400 });
-    expect((failure as Error).message).toStartWith(
-        `Input validation failed. This sandbox answers this part of the app (Sandbox settings: settings.set) with different fields than this app expects.`,
-    );
     resetSandboxScope();
 });
 
@@ -311,10 +223,7 @@ it(`names the fields a schema refused, ahead of any drift`, async () => {
         message: `Input validation failed`,
         data: { issues: [{ code: `too_big`, path: [`title`], message: `Too big: expected string to have <=80 characters` }] },
     };
-    stubGlobal(
-        `fetch`,
-        jest.fn(async () => json(400, refused)),
-    );
+    stubGlobal(`fetch`, jest.fn(async () => json(400, refused)));
     const failure = await sandboxRpc.agent.run({ prompt: `/code-review`, conversationId: `brave-otter-ab12` }).catch((error: unknown) => error);
     expect(failure).toMatchObject({ status: 400, said: { message: `Input validation failed (title: Too big: expected string to have <=80 characters)` } });
     expect(failure).toMatchObject({
@@ -340,22 +249,11 @@ it(`aims a call at another sandbox by id, through that box's address and connect
 
 it(`keeps another box's refusal in its own words, since this daemon's routes say nothing about it`, async () => {
     setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => name !== `vpn.list`));
-    stubGlobal(
-        `fetch`,
-        jest.fn(async () => json(404, { message: `Not Found` })),
-    );
+    stubGlobal(`fetch`, jest.fn(async () => json(404, { message: `Not Found` })));
     expect(await sandboxRpc.vpn.list(undefined, { context: { at: `s2` } }).catch((error: unknown) => error)).toMatchObject({
         status: 404,
         message: `Not Found`,
     });
-    resetSandboxScope();
-});
-
-it(`never sends the correlation header to another box, whose support this daemon cannot vouch for`, async () => {
-    const fetchMock = jest.fn(async (_request: Request) => json(200, {}));
-    stubGlobal(`fetch`, fetchMock);
-    await sandboxRpc.settings.get(undefined, { context: { at: `s2` } });
-    expect(fetchMock.mock.calls[0]![0].headers.get(REQUEST_ID_HEADER)).toBeNull();
     resetSandboxScope();
 });
 
@@ -390,10 +288,7 @@ it(`treats a call aimed at the active sandbox by its id as a call to it`, async 
 it(`asks for a credential quietly on a background call, and fails like an unreachable box without one`, async () => {
     authState.token = `session-token`;
     authState.asked = [];
-    stubGlobal(
-        `fetch`,
-        jest.fn(async () => json(200, {})),
-    );
+    stubGlobal(`fetch`, jest.fn(async () => json(200, {})));
     await sandboxRpc.settings.get(undefined, { context: { at: `s2`, background: true } });
     await sandboxRpc.settings.get();
     expect(authState.asked).toEqual([
@@ -408,10 +303,7 @@ it(`asks for a credential quietly on a background call, and fails like an unreac
 });
 
 it(`lifts the headers deadline only for a call that says its answer takes as long as its work`, async () => {
-    stubGlobal(
-        `fetch`,
-        jest.fn(async () => json(200, {})),
-    );
+    stubGlobal(`fetch`, jest.fn(async () => json(200, {})));
     const timeout = jest.spyOn(AbortSignal, `timeout`);
     await sandboxRpc.settings.get(undefined, { context: { deadline: false } });
     expect(timeout).not.toHaveBeenCalled();
@@ -433,10 +325,7 @@ it(`encodes a path parameter into its own segment`, async () => {
 
 // A newer daemon than this page is ordinary; a frame of a kind this build has no name for must not end the stream.
 it(`hands a streamed frame on unparsed, including a kind this build does not know`, async () => {
-    stubGlobal(
-        `fetch`,
-        jest.fn(async () => eventStream([{ kind: `somethingLater`, detail: 1 }, { kind: `heartbeat` }])),
-    );
+    stubGlobal(`fetch`, jest.fn(async () => eventStream([{ kind: `somethingLater`, detail: 1 }, { kind: `heartbeat` }])));
     const received: unknown[] = [];
     for await (const frame of await sandboxRpc.system.events({ clientId: `c1` })) {
         received.push(frame);

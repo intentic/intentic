@@ -36,9 +36,10 @@ describe(`lexShell`, () => {
         ]);
     });
 
-    it(`leaves a redirect's target out of the arguments`, () => {
-        const { statements } = lexShell(`pnpm test 2>&1 > out.log`);
-        expect(statements[0]?.pipeline[0]?.argv).toEqual([`pnpm`, `test`]);
+    it(`leaves a redirect's target out of the arguments, and only its target`, () => {
+        const { statements, tokens } = lexShell(`pnpm test 2>&- --watch 2>&1 > out.log`);
+        expect(statements[0]?.pipeline[0]?.argv).toEqual([`pnpm`, `test`, `--watch`]);
+        expect(tokens.find((token) => token.text === `--watch`)?.kind).toBe(`flag`);
     });
 
     it(`marks a flag glued to a quoted value as a flag followed by a string`, () => {
@@ -99,6 +100,17 @@ describe(`readShell`, () => {
     it(`reads a single-file grep's lines, which carry no file name`, () => {
         const { sections } = readShell(`grep -n "foo" src/a.ts`, `4:foo()\n10:  foo(1)`, settled);
         expect(sections[0]).toMatchObject({ kind: `matches`, files: [{ path: `src/a.ts`, hits: [{ line: 4 }, { line: 10 }] }] });
+    });
+
+    it(`tells the lines around a hit from the hits themselves`, () => {
+        const [section] = readShell(`rg -n -C1 "foo" src`, `src/a.ts-3-before\nsrc/a.ts:4:foo()\nsrc/a.ts-5-after\n--\nsrc/b.ts:9:foo`, settled).sections;
+        expect(section).toMatchObject({
+            hits: 2,
+            files: [
+                { path: `src/a.ts`, hits: [{ line: 3, text: `before`, context: true }, { line: 4, text: `foo()`, context: false }, { line: 5, context: true }] },
+                { path: `src/b.ts`, hits: [{ line: 9, context: false }] },
+            ],
+        });
     });
 
     it(`translates grep's basic regex, where a bare pipe is literal`, () => {

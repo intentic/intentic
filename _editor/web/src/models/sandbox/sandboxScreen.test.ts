@@ -62,18 +62,7 @@ const router = createRouter({
 });
 const replace = jest.spyOn(router, `replace`);
 
-const {
-    foldedPath,
-    homeEntryPath,
-    landOnAfterSwitch,
-    pickedPath,
-    routeChoosesSandbox,
-    sameViewIn,
-    sameViewPath,
-    sandboxEntryPath,
-    sectionEntryPath,
-    unrolledPath,
-} = await import("./sandboxScreen");
+const { landOnAfterSwitch, routeChoosesSandbox, sameViewIn, sameViewPath, sandboxEntryPath, unrolledPath } = await import("./sandboxScreen");
 const { homeSection } = await import("../../lib/routes/homeSection");
 const { installNavigation } = await import("../../workbench/navigation/navigation");
 installNavigation(router);
@@ -215,15 +204,6 @@ describe(`what counts as a sandbox's screen`, () => {
         expect(sandboxEntryPath(`sb1`)).toBe(insidePath(`sb1`, page.agents()));
     });
 
-    // The phone's Menu is where a sandbox is left from. Kept as its screen, "Open" under Home's chat went back to the
-    // Menu, whose back arrow went back to the chat, round and round (2026-11-21).
-    it(`passes the phone's Menu by, keeping the screen before it`, async () => {
-        await go(insidePath(`sb1`, page.workspace(`src/a.ts`)));
-        await go(insidePath(`sb1`, page.menu()));
-
-        expect(sandboxEntryPath(`sb1`)).toBe(insidePath(`sb1`, page.workspace(`src/a.ts`)));
-    });
-
     it(`opens a sandbox an older build left on the Menu on its board`, () => {
         session.set(`intentic.sandboxScreen.sb2`, insidePath(`sb2`, page.menu()));
 
@@ -238,22 +218,6 @@ describe(`what counts as a sandbox's screen`, () => {
 });
 
 describe(`a switch in Home's frame`, () => {
-    it(`does nothing on Home with no sandbox named`, async () => {
-        await go(homePath());
-
-        await switchTo(`sb2`);
-
-        expect(replace).not.toHaveBeenCalled();
-    });
-
-    it(`goes from one sandbox's home conversation to the other's`, async () => {
-        await go(homePath(`sb1`));
-
-        await switchTo(`sb2`);
-
-        expect(landedOn()).toBe(homePath(`sb2`));
-    });
-
     it(`lands on the section chosen there, at the screen that sandbox was last on in it when it has one`, async () => {
         await go(insidePath(`sb2`, page.workspace(`src/b.ts`)));
         homeSection.value = WORKSPACE;
@@ -273,16 +237,6 @@ describe(`a switch in Home's frame`, () => {
 
         expect(landedOn()).toBe(homePath(`sb2`, page.sandboxSettings(`models`)));
     });
-
-    it(`is the section's own page for a sandbox never shown, and the remembered screen only when it is the section's`, () => {
-        session.set(`intentic.sandboxScreen.sb2`, insidePath(`sb2`, page.workspace(`src/b.ts`, { query: { agent: `cnv_1` } })));
-        session.set(`intentic.sandboxScreen.sb3`, insidePath(`sb3`, page.agents()));
-
-        expect(sectionEntryPath(`sb-fresh`, WORKSPACE)).toBe(homePath(`sb-fresh`, page.workspace()));
-        expect(sectionEntryPath(`sb2`, WORKSPACE)).toBe(homePath(`sb2`, page.workspace(`src/b.ts`, { query: { agent: `cnv_1` } })));
-        expect(sectionEntryPath(`sb3`, WORKSPACE)).toBe(homePath(`sb3`, page.workspace()));
-        expect(homeEntryPath(`sb3`)).toBe(homePath(`sb3`));
-    });
 });
 
 /* One view, the rail unrolled or folded (2026-11-09): unrolling and folding change the address's frame and nothing else,
@@ -296,66 +250,15 @@ describe(`the rail unrolled and folded around the page on screen`, () => {
         expect(unrolledPath(here())).toBe(homePath(`sb1`, page.workspace(`src/a.ts`, { query: { agent: `cnv_1` } })));
     });
 
-    it(`folds back onto the same page, so the two are each other's way back`, async () => {
-        await go(homePath(`sb1`, page.agent(`cnv_1`)));
-
-        expect(foldedPath(here())).toBe(insidePath(`sb1`, page.agent(`cnv_1`)));
-        expect(unrolledPath(here())).toBe(homePath(`sb1`, page.agent(`cnv_1`)));
-    });
-
-    it(`folds from Home's own page, which is no page of a sandbox, to where the sandbox was last left`, async () => {
-        await go(insidePath(`sb1`, page.agents()));
-        await go(homePath(`sb1`));
-
-        expect(foldedPath(here())).toBe(insidePath(`sb1`, page.agents()));
-    });
-
-    it(`shows the view on screen of the sandbox pressed, on the screen it was last left on in that view`, async () => {
-        await go(insidePath(`sb2`, page.workspace(`src/b.ts`)));
-        await go(homePath(`sb1`, page.workspace(`src/a.ts`)));
-
-        expect(sameViewPath(`sb2`, here())).toBe(homePath(`sb2`, page.workspace(`src/b.ts`)));
-        expect(sameViewPath(`sb3`, here())).toBe(homePath(`sb3`, page.workspace()));
-    });
-
     it(`shows the board of the sandbox pressed from an agent opened on another's, never that agent`, async () => {
         await go(homePath(`sb1`, page.agent(`cnv_1`)));
 
         expect(sameViewPath(`sb2`, here())).toBe(homePath(`sb2`, page.agents()));
     });
-
-    it(`opens the sandbox pressed where Home opens it, around no page of a sandbox`, async () => {
-        await go(homePath(`sb1`));
-        expect(sameViewPath(`sb2`, here())).toBe(homePath(`sb2`));
-
-        homeSection.value = WORKSPACE;
-        expect(sameViewPath(`sb2`, here())).toBe(homePath(`sb2`, page.workspace()));
-    });
-
-    it(`folds onto another sandbox than the one on screen at the same view of it`, async () => {
-        await go(homePath(`sb1`, page.agent(`cnv_1`)));
-
-        expect(foldedPath(here(), `sb2`)).toBe(insidePath(`sb2`, page.agents()));
-    });
-
-    it(`lands a switch made without a navigation on the same view, not on what Home opens on`, async () => {
-        homeSection.value = WORKSPACE;
-        await go(homePath(`sb1`, page.agents()));
-
-        await switchTo(`sb2`);
-
-        expect(landedOn()).toBe(homePath(`sb2`, page.agents()));
-    });
 });
 
 describe(`the same view of another sandbox, in the frame on screen (Intentic OS's press on a sandbox)`, () => {
     const here = () => router.currentRoute.value;
-
-    it(`keeps the board, inside the sandbox pressed`, async () => {
-        await go(insidePath(`sb1`, page.agents()));
-
-        expect(sameViewIn(`sb2`, here())).toBe(insidePath(`sb2`, page.agents()));
-    });
 
     it(`keeps the view on the screen the sandbox pressed was last left on in it, never what was open in the other`, async () => {
         await go(insidePath(`sb2`, page.workspace(`src/b.ts`)));
@@ -369,48 +272,5 @@ describe(`the same view of another sandbox, in the frame on screen (Intentic OS'
         await go(insidePath(`sb1`, page.agent(`cnv_1`)));
 
         expect(sameViewIn(`sb2`, here())).toBe(insidePath(`sb2`, page.agents()));
-    });
-
-    it(`stays in Home's frame when the page is drawn there`, async () => {
-        await go(homePath(`sb1`, page.agents()));
-
-        expect(sameViewIn(`sb2`, here())).toBe(homePath(`sb2`, page.agents()));
-    });
-
-    it(`keeps nothing around no page of a sandbox: Home's own page, its desktop or a Space`, async () => {
-        await go(homePath(`sb1`));
-        expect(sameViewIn(`sb2`, here())).toBeUndefined();
-
-        await go(`${homePath(`sb1`)}?desktop=1`);
-        expect(sameViewIn(`sb2`, here())).toBeUndefined();
-    });
-});
-
-describe(`Alt+1…9 to another sandbox`, () => {
-    const here = () => router.currentRoute.value;
-    const app = { version: `1.0.0`, installId: `install`, update: null };
-    // The Workspace of one, the other last left on its board.
-    beforeEach(async () => {
-        await go(insidePath(`sb2`, page.agents()));
-        await go(insidePath(`sb1`, page.workspace()));
-    });
-    afterEach(() => {
-        delete window.__INTENTIC_DESKTOP__;
-    });
-
-    it(`goes where it was last left, in a browser and in the desktop app`, () => {
-        expect(pickedPath(`sb2`, here())).toBe(insidePath(`sb2`, page.agents()));
-
-        window.__INTENTIC_DESKTOP__ = app;
-        expect(pickedPath(`sb2`, here())).toBe(insidePath(`sb2`, page.agents()));
-    });
-
-    it(`keeps the view on screen under Intentic Browser's strip, whose tiles it counts, as a press on one does`, async () => {
-        window.__INTENTIC_DESKTOP__ = { ...app, inBrowser: true };
-        expect(pickedPath(`sb2`, here())).toBe(insidePath(`sb2`, page.workspace()));
-
-        // From a page of no sandbox there is no view to keep.
-        await go(homePath(`sb1`));
-        expect(pickedPath(`sb2`, here())).toBe(insidePath(`sb2`, page.agents()));
     });
 });

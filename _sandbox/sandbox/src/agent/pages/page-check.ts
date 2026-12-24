@@ -206,9 +206,10 @@ const measuredInFrame = async (page: Page): Promise<number> => {
         .catch(() => 0);
 };
 
-// The browser reports this deferred resize delivery as an error although the next frame delivers it.
-export const harmlessPageError = (message: string): boolean =>
-    /^(?:Error: )?ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)\.?$/.test(message.trim());
+// The browser reports this deferred resize delivery as an error although the next frame delivers it. The page's bridge may
+// add where it was, or which addresses the policy refused around then, in brackets after it.
+const harmlessPageError = (message: string): boolean =>
+    /^(?:Error: )?ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)\.?(?: \(.*\))*$/.test(message.trim());
 
 // The page laid out and pictured, or why it could not be. `cap` is the tallest the agent let the frame grow.
 export const checkPage = async (

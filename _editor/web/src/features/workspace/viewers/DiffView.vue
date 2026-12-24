@@ -129,10 +129,12 @@ const side = async (text: string, source: readonly number[] | undefined): Promis
 };
 
 // Load both sides into the panes. Also the toggle's whole effect: same editor, same file, comments in or out.
+let rendered = 0;
 const render = async (editor: Monaco.editor.IStandaloneDiffEditor): Promise<void> => {
+    const id = ++rendered;
     const [left, right] = await Promise.all([side(before ?? ``, lines?.before), side(after ?? ``, lines?.after)]);
-    if (disposed) {
-        return; // unmounted (fast file-switch) while the grammar tokenized
+    if (disposed || id !== rendered) {
+        return; // unmounted (fast file-switch), or toggled again, while the grammar tokenized
     }
     original?.setValue(left.text);
     modified?.setValue(right.text);

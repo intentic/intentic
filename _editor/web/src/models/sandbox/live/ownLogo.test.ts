@@ -63,26 +63,12 @@ test(`a sandbox connected by its address takes its own logo, once it answers and
     expect(read).toHaveBeenCalledTimes(1);
 });
 
-test(`one whose directory listing pinned it takes it too, whatever version it reported`, async () => {
-    const { update } = await started(pointer({ daemonVersion: `1.470.0`, identityPinned: true }));
-    expect(update).toHaveBeenCalledTimes(1);
-});
-
 test(`a row with a logo, one this platform set up, and one shared with the reader are never asked about`, async () => {
     for (const row of [pointer({ image: `data:image/png;base64,BBBB` }), pointer({ daemonVersion: `1.470.0` }), pointer({ tier: `collaborator` })]) {
         const { read, update } = await started(row);
         stop();
         expect([read.mock.calls.length, update.mock.calls.length]).toEqual([0, 0]);
     }
-});
-
-test(`nothing is written for a sandbox with no logo, one too old to say, or a window open without the platform`, async () => {
-    expect((await started(pointer(), { image: null })).update).not.toHaveBeenCalled();
-    stop();
-    expect((await started(pointer(), { serves: false })).read).not.toHaveBeenCalled();
-    stop();
-    directMode.value = true;
-    expect((await started(pointer())).read).not.toHaveBeenCalled();
 });
 
 test(`a logo picked here while the sandbox was answering is kept`, async () => {

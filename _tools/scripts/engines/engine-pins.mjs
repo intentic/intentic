@@ -21,7 +21,7 @@ const pack = (name) => join("_sandbox", "sandbox", "image-packs", `${name}.Docke
 const site = (file, pattern, count, carries = "blessed") => ({ file, pattern, count, carries });
 
 // What a site carrying one architecture's recorded sha256 is keyed by, in the vocabulary the release files it under.
-export const checksumKey = (arch) => `sha256:${arch}`;
+const checksumKey = (arch) => `sha256:${arch}`;
 
 // A pack's per-architecture hashes, one `arch=<word>; sha=<hex>` arm of its `case` each: keyed on the release's own word
 // for the build, so an arm that names one architecture to dpkg and another to the release is still found by the latter.

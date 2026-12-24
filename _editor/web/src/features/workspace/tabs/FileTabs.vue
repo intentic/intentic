@@ -38,16 +38,8 @@ const { isDirty } = useEditBuffers(workspaceView);
 // Locked files show a padlock in the tab too, matching the row that opened them (isLockedWorkspacePath).
 const fileIcon = (path: string): IconName => (isLockedWorkspacePath(path) ? `lock` : iconForEntry(basename(path), `file`));
 
-const tabLabel = (tab: WorkspaceTab): string => {
-    if (tab.kind === `directory`) {
-        return basename(tab.dir);
-    }
-    // Named for the directory it explains, not the family, or every 'Architecture' tab looks the same.
-    if (tab.kind === `document`) {
-        return basename(tab.path);
-    }
-    return basename(tab.path);
-};
+// A document tab is named for the directory it explains, not the family, or every 'Architecture' tab looks the same.
+const tabLabel = (tab: WorkspaceTab): string => basename(tab.kind === `directory` ? tab.dir : tab.path);
 // A card naming what kind of surface a tab is and what it is of. A file reaches it only as the preview tab: a kept one
 // hovers with its bare path.
 const tabSubject = (tab: WorkspaceTab): Tip => {

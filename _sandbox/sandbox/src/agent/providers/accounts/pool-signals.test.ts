@@ -56,6 +56,9 @@ const depsWith = (signals: readonly PoolSignal[] = [], key: string | null = ADA_
     return { deps, told, asked, tellings };
 };
 
+// The lookup that drops a report nobody is told of runs after `record` answers, over promises alone.
+const lookedUp = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
 const limit = (fields: Partial<AccountRefusalReport> = {}): AccountRefusalReport => ({
     at: NOW - 1000,
     kind: "limit",
@@ -83,8 +86,7 @@ describe("telling the owner's other sandboxes", () => {
         await store.record("claude", limit({ account: "unfingerprinted", at: NOW - 400 }));
         // One model its plan lacks: the account has all its room, for every sandbox that holds it.
         await store.record("claude", { at: NOW - 300, kind: "plan", message: "not on your plan", account: "local-1", model: "opus" });
-        // The last one is looked up and dropped asynchronously; give it the turn it needs.
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        await lookedUp();
         expect(told).toEqual([]);
     });
 
@@ -93,8 +95,7 @@ describe("telling the owner's other sandboxes", () => {
         const { deps, told, asked } = depsWith([signal], null);
         const store = sharingRunOuts(memoryProviderRefusalStore(), () => deps);
         await store.record("claude", limit());
-        // The lookup that drops it runs asynchronously; give it the turn it needs.
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        await lookedUp();
         expect(told).toEqual([]);
         expect(await hearPoolSignals(store, deps, new Set(), NOW)).toBe(0);
         expect(asked).toEqual([]);

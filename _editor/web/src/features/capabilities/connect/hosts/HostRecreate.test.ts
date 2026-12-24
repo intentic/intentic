@@ -7,11 +7,9 @@ import "@intentic/testing/dom";
 import type { EnvironmentRebuildWait } from "@intentic/sandbox-contract/schemas/environment";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import PrimeVue from "primevue/config";
-import { type App, computed, createApp, defineComponent, effectScope, h, nextTick, ref } from "vue";
-import { useOsPreference } from "@intentic/ui";
-import { IconStub } from "@intentic/ui/testing";
+import { type App, computed, defineComponent, effectScope, nextTick, ref } from "vue";
+import { mounting } from "../../../../testing/mounting";
 import * as useDevicesOriginal from "../../../../models/sandbox/devices/useDevices";
-import { oneLiner } from "../../../../app/environments/scriptCommand";
 import { DEV_SANDBOX_IMAGE } from "@intentic/sandbox-contract/policy/overlay-lint";
 import type { RunningSandbox } from "@intentic/sandbox-contract/state/sandbox-build";
 import * as swapLandingOriginal from "./swapLanding";
@@ -58,7 +56,8 @@ const { hostedBuildKey } = await import("../../../../models/sandbox/environment/
 const { useNotifications } = await import("../../../../workbench/notifications/notifications");
 const { default: HostRecreate } = await import("./HostRecreate.vue");
 
-let app: App | undefined;
+const mountHere = mounting();
+let card: App | undefined;
 let backs = 0;
 
 const settle = async (): Promise<void> => {
@@ -73,17 +72,17 @@ const settleFaked = async (): Promise<void> => {
     await nextTick();
 };
 
-// The button, mounted and not yet pressed. A hash makes it a rebuild of that overlay; `gilded` is the update card's.
-const mount = (hash?: string, gilded = false): HTMLElement => {
-    const el = document.createElement(`div`);
-    document.body.append(el);
-    const action = hash === undefined ? `Update` : `Rebuild`;
-    app = createApp({ render: () => h(HostRecreate, { slug: `work`, action, hash, gilded, onBack: () => (backs += 1) }) });
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.use(PrimeVue);
-    app.mount(el);
-    return el;
+// The button, mounted and not yet pressed. A hash makes it a rebuild of that overlay.
+const mount = (hash?: string): HTMLElement =>
+    mountHere(
+        HostRecreate,
+        { slug: `work`, action: hash === undefined ? `Update` : `Rebuild`, hash, onBack: () => (backs += 1) },
+        { plugins: [(app) => (card = app.use(PrimeVue))] },
+    );
+// The page left with its card: the swap runs on without it.
+const leave = (): void => {
+    card?.unmount();
+    document.body.replaceChildren();
 };
 
 // A button by its words, the dialog's included: it teleports past the mount, so the last one of that name.
@@ -100,7 +99,7 @@ const press = async (
     el.querySelector(`button`)?.click();
     await nextTick();
     await beforeConfirm?.();
-    [...document.body.querySelectorAll(`button`)].findLast((button) => button.textContent?.trim() === `${action} now`)?.click();
+    buttonNamed(`${action} now`)?.click();
     await flush();
 };
 
@@ -132,8 +131,6 @@ afterEach(() => {
     session.stop();
     activeSandboxId.value = undefined;
     jest.useRealTimers();
-    app?.unmount();
-    app = undefined;
     backs = 0;
     hostRunning.value = `host-1`;
     reach(true);
@@ -147,7 +144,6 @@ afterEach(() => {
     cancelIdle.mockClear();
     forgetReturns();
     forgetOperations();
-    document.body.innerHTML = ``;
 });
 
 it(`waits out the cutover as the restart it is, and steps aside once the sandbox is back`, async () => {
@@ -244,71 +240,12 @@ it(`names the agents a restart stops, and says they wait to be continued`, async
         { id: `three`, title: `Done already`, status: `idle` },
     ];
     let dialog = ``;
-    await press({
-        beforeConfirm: () => {
-            dialog = shown();
-        },
-    });
+    await press({ beforeConfirm: () => void (dialog = shown()) });
     expect(dialog).toContain(`Stops 2 agents`);
     expect(dialog).toContain(`Build the API`);
     expect(dialog).toContain(`Fix the tests`);
     expect(dialog).not.toContain(`Done already`);
     expect(dialog).toContain(`Work kept · you continue them later`);
-});
-
-it(`draws the update as its steps, each with how long it takes, instead of telling it`, async () => {
-    let dialog = ``;
-    await press({
-        beforeConfirm: () => {
-            dialog = shown();
-        },
-    });
-    expect(dialog).toContain(`Downloads and builds`);
-    expect(dialog).toContain(`You keep working`);
-    expect(dialog).toContain(`Only the sandbox restarts`);
-    expect(dialog).toContain(`~30s`);
-    expect(dialog).toContain(`Your files in /work are kept`);
-    expect(dialog).not.toContain(`agents`);
-});
-
-it(`folds a long list of stopped agents behind a count, one press from the whole list`, async () => {
-    fleet.value = Array.from({ length: 8 }, (_, index) => ({ id: `a${index}`, title: `Slice ${index}`, status: `running` }));
-    let folded = ``;
-    let whole = ``;
-    await press({
-        beforeConfirm: async () => {
-            folded = shown();
-            buttonNamed(`+5 more`)?.click();
-            await nextTick();
-            whole = shown();
-        },
-    });
-    expect(folded).toContain(`Stops 8 agents`);
-    expect(folded).toContain(`Slice 2`);
-    expect(folded).not.toContain(`Slice 3`);
-    expect(whole).toContain(`Slice 7`);
-    expect(whole).not.toContain(`+5 more`);
-});
-
-it(`says the stopped agents pick up by themselves where the owner turned that on`, async () => {
-    autoResume.value = true;
-    fleet.value = [{ id: `one`, title: `Build the API`, status: `running` }];
-    let dialog = ``;
-    await press({
-        beforeConfirm: () => {
-            dialog = shown();
-        },
-    });
-    expect(dialog).toContain(`Pauses 1 agent`);
-    expect(dialog).toContain(`It resumes after the restart`);
-});
-
-it(`quotes the device when it answered, since then nothing was swapped out from under the page`, async () => {
-    swapServingSandbox.mockResolvedValueOnce(`"work" already runs 1.316.0.`);
-    await press();
-    expect(shown()).toContain(`"work" already runs 1.316.0.`);
-    expect(shown()).not.toContain(`Restarting onto the update.`);
-    expect(restartExpected(`sb1`)).toBeUndefined();
 });
 
 // E2: a turn a restart killed is recorded, not held, so nothing afterwards can run it again with one press. The owner
@@ -317,16 +254,11 @@ it(`asks the sandbox to pick the stopped agents up again once it is back, unless
     waitsForAgents.value = true;
     fleet.value = [{ id: `one`, title: `Build the API`, status: `running` }];
     let dialog = ``;
-    await press({
-        beforeConfirm: () => {
-            dialog = shown();
-        },
-    });
+    await press({ beforeConfirm: () => void (dialog = shown()) });
     expect(dialog).toContain(`Pauses 1 agent`);
     expect(dialog).toContain(`Resume it after the restart`);
     expect(swapServingSandbox).toHaveBeenCalledWith(`host-1`, `work`, `update`, { resumeTurns: true, onLine: expect.any(Function) });
-    app?.unmount();
-    document.body.innerHTML = ``;
+    leave();
     swapServingSandbox.mockClear();
     // The first swap is still waiting for the sandbox to come back, and holds every button on it until it does.
     forgetReturns();
@@ -341,21 +273,6 @@ it(`asks the sandbox to pick the stopped agents up again once it is back, unless
     });
     expect(dialog).toContain(`Stops 1 agent`);
     expect(swapServingSandbox).toHaveBeenCalledWith(`host-1`, `work`, `update`, { onLine: expect.any(Function) });
-});
-
-it(`offers a sandbox too old to wait or resume neither, and says the stopped agents wait`, async () => {
-    fleet.value = [{ id: `one`, title: `Build the API`, status: `running` }];
-    let dialog = ``;
-    await press({
-        hash: `approved`,
-        beforeConfirm: () => {
-            dialog = shown();
-        },
-    });
-    expect(dialog).not.toContain(`Resume it after`);
-    expect(dialog).toContain(`Work kept · you continue it later`);
-    expect(dialog).not.toContain(`Rebuild when`);
-    expect(swapServingSandbox).toHaveBeenCalledWith(`host-1`, `work`, `rebuild`, { hash: `approved`, onLine: expect.any(Function) });
 });
 
 it(`hands a rebuild to the sandbox to start once its agents are idle, instead of now`, async () => {
@@ -412,8 +329,7 @@ it(`follows an idle rebuild without a card and reports the landing after the car
     await settle();
     expect(operationAt(`sandbox/work/swap`)?.state).toBe(`running`);
     mount(`approved`);
-    app?.unmount();
-    app = undefined;
+    leave();
     swappedOnto(`approved`);
     await cutover();
     expect(operationAt(`sandbox/work/swap`)?.value).toEqual({ landed: true });
@@ -453,8 +369,7 @@ it(`stops watching a rebuild the sandbox started once it fails without the sandb
 it(`keeps the restart named when the page is left mid-swap, and ends it once the swap lands`, async () => {
     neverEnds();
     await press();
-    app?.unmount();
-    app = undefined;
+    leave();
     await settle();
     expect(restartExpected(`sb1`)?.id).toBe(`sandbox/work/swap`);
 
@@ -470,8 +385,7 @@ it(`shows a swap still running to a card opened after it was pressed, and refuse
     await press({ hash: `approved` });
     const heard = swapServingSandbox.mock.calls[0]?.[3] as { onLine: (line: string) => void } | undefined;
     heard?.onLine(`building layer 3/7`);
-    app?.unmount();
-    document.body.innerHTML = ``;
+    leave();
 
     mount();
     await nextTick();
@@ -487,8 +401,7 @@ it(`shows a swap still running to a card opened after it was pressed, and refuse
 it(`keeps how a swap ended for the card that comes back to it`, async () => {
     jest.useFakeTimers();
     await press({ flush: settleFaked });
-    app?.unmount();
-    document.body.innerHTML = ``;
+    leave();
     await advanceTimersByTimeAsync(60_000);
 
     mount();
@@ -506,43 +419,4 @@ it(`says a rebuild that waited did not go through, until dismissed`, async () =>
     buttonNamed(`Dismiss`)?.click();
     await settle();
     expect(cancelIdle).toHaveBeenCalledTimes(1);
-});
-
-it(`folds a gilded update's command behind its gold button on a machine this page cannot reach`, async () => {
-    hostRunning.value = undefined;
-    useOsPreference().cmdOs.value = `unix`;
-    const el = mount(undefined, true);
-    const button = buttonNamed(`Update now`);
-    expect(button?.classList.contains(`ui-button-gilded`)).toBe(true);
-    // Nothing to run is printed at whoever opens the page; the press is what asks for it.
-    expect(el.querySelector(`pre`)).toBeNull();
-    expect(button?.getAttribute(`aria-expanded`)).toBe(`false`);
-    button?.click();
-    await nextTick();
-    expect(shown()).toContain(`Run this in a terminal on the computer that runs your sandbox:`);
-    expect(el.querySelector(`pre`)?.textContent).toBe(oneLiner(`update`, [`work`], `unix`));
-    // A sandbox Compose runs without saying so is told the update that leaves Compose its container.
-    expect(shown()).toContain(`Started this sandbox with Docker Compose?`);
-    expect(el.textContent).toContain(`docker compose pull && docker compose up -d`);
-    expect(buttonNamed(`Update now`)?.getAttribute(`aria-expanded`)).toBe(`true`);
-    buttonNamed(`Update now`)?.click();
-    await nextTick();
-    expect(el.querySelector(`pre`)).toBeNull();
-});
-
-it(`prints the command at once where the button is not the update card's, with what it costs under it`, () => {
-    hostRunning.value = undefined;
-    useOsPreference().cmdOs.value = `unix`;
-    const el = mount();
-    expect(el.querySelector(`pre`)?.textContent).toBe(oneLiner(`update`, [`work`], `unix`));
-    expect(shown()).toContain(`It downloads and builds first, which interrupts nothing, then restarts your sandbox for about half a minute.`);
-});
-
-it(`carries the gold from the update card's button into the confirmation that takes it`, async () => {
-    mount(undefined, true);
-    buttonNamed(`Update now`)?.click();
-    await nextTick();
-    const buttons = [...document.body.querySelectorAll(`button`)].filter((button) => button.textContent?.trim() === `Update now`);
-    // The card's own and the dialog's, both gold.
-    expect(buttons.map((button) => button.classList.contains(`ui-button-gilded`))).toEqual([true, true]);
 });

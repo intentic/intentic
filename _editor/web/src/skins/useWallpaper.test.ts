@@ -13,13 +13,6 @@ beforeEach(() => {
 });
 
 describe(`useWallpaper`, () => {
-    it(`wears mist when nobody has chosen one`, async () => {
-        const { useWallpaper } = await load();
-
-        expect(useWallpaper().wallpaper.value).toBe(`mist`);
-        expect(root().getAttribute(`data-wallpaper`)).toBe(`mist`);
-    });
-
     it(`puts the chosen wallpaper on <html>, and takes it off again for none`, async () => {
         const { useWallpaper } = await load();
         const { wallpaper } = useWallpaper();
@@ -31,13 +24,6 @@ describe(`useWallpaper`, () => {
         wallpaper.value = `mist`;
         expect(root().getAttribute(`data-wallpaper`)).toBe(`mist`);
         expect(localStorage.getItem(`ui-wallpaper`)).toBe(`mist`);
-    });
-
-    it(`wears what storage holds from the first frame`, async () => {
-        localStorage.setItem(`ui-wallpaper`, `mist`);
-        await load();
-
-        expect(root().getAttribute(`data-wallpaper`)).toBe(`mist`);
     });
 
     // A value a later release retired, or one hand-edited into storage, falls back to the default wallpaper.

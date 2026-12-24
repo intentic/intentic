@@ -33,7 +33,7 @@ export interface DeviceConnection {
 
 const DEVICE_PREFIX = `device:`;
 
-export const deviceConnectionId = (machine: string): string => `${DEVICE_PREFIX}${machine}`;
+const deviceConnectionId = (machine: string): string => `${DEVICE_PREFIX}${machine}`;
 
 // Asked before anything treats a connection id as a capability's: these rows have no instance to open, so they land
 // on the tile itself rather than on a settings form for something that does not exist.

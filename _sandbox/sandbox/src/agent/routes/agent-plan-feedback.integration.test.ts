@@ -9,8 +9,8 @@ import { createTurnResumeScheduler } from "../run/turn/turn-resume.js";
 
 // Claude's own plan gate raises its card without a conversation id. Its reply used to reach the runtime while the
 // route's conversation lookup found no run to record the feedback on, leaving the words only in input recall.
-test.each([false, true])("keeps plan feedback through auth recovery and a usage limit (card bound: %p)", async (bound) => {
-    const conversationId = `plan-feedback-${bound}`;
+test("keeps plan feedback given on a card naming no conversation through auth recovery and a usage limit", async () => {
+    const conversationId = "plan-feedback";
     const attachment = `${STATE_DIR}/records/artifacts/attachments/a1/shot.png`;
     const feedback = `Plan is decent, but evaluate the approach yourself.\n@${attachment}`;
     let raised!: (id: string) => void;
@@ -29,11 +29,7 @@ test.each([false, true])("keeps plan feedback through auth recovery and a usage 
             if (attempt === 1) {
                 yield { kind: "session", sessionId: "plan-session" };
                 yield { kind: "delta", text: "Here is the plan." };
-                const { id, wait } = request.hooks.cards.create(
-                    "plan",
-                    { kind: "plan", requestId: "", approve: false },
-                    bound ? request.spec.conversationId : undefined,
-                );
+                const { id, wait } = request.hooks.cards.create("plan", { kind: "plan", requestId: "", approve: false }, undefined);
                 yield { kind: "plan", requestId: id, text: "1. Ship the fix" };
                 raised(id);
                 const { reply, resolved } = await wait(request.signal);

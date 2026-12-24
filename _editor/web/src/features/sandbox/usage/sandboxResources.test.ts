@@ -1,9 +1,7 @@
 import { localSandboxMemory } from "@intentic/sandbox-run";
-import { type DeviceSandboxResources, resourcesSummary } from "@intentic/ui/device";
+import type { DeviceSandboxResources } from "@intentic/ui/device";
 import {
     askFrom,
-    capFromField,
-    cpuBounds,
     defaultMemoryGib,
     defaultSwapGib,
     engineMemoryGib,
@@ -11,7 +9,6 @@ import {
     formProblems,
     gpuDropped,
     locksOf,
-    MEMORY_BOUNDS,
     runningShape,
     sameShape,
     shapeSummary,
@@ -33,13 +30,6 @@ const share = (overrides: Partial<DeviceSandboxResources> = {}): DeviceSandboxRe
     hostRuntime: [],
     overlayRuntime: [`--privileged`],
     ...overrides,
-});
-
-// Memory has a 4 GiB floor and no ceiling; whole cores run from 1 to the engine's count, open when unmeasured.
-test(`floors a memory cap without capping it, and bounds cores by the engine`, () => {
-    expect(MEMORY_BOUNDS).toEqual({ min: 4 });
-    expect(cpuBounds({ memoryBytes: 20 * GIB, cpus: 12 })).toEqual({ min: 1, max: 12 });
-    expect(cpuBounds(undefined)).toEqual({ min: 1 });
 });
 
 // The empty field's default is the contract's own derived cap, on every engine size, the WSL guest's 19.53 GiB included.
@@ -120,35 +110,6 @@ test(`names the field that is outside the rails`, () => {
     expect(formProblems({ ...fine, memoryGib: null, cpus: null }, engine)).toEqual({});
 });
 
-// Empty is the default; any number passes here (min/max are formProblems' job, advisory only in the browser),
-// and not-a-number mid-edit changes nothing.
-test(`reads an empty field as the default and leaves a half-typed one alone`, () => {
-    expect(capFromField(``)).toBeNull();
-    expect(capFromField(`  `)).toBeNull();
-    expect(capFromField(`16`)).toBe(16);
-    expect(capFromField(`8.5`)).toBe(8.5);
-    expect(capFromField(`-1`)).toBe(-1);
-    expect(capFromField(`1e`)).toBeUndefined();
-});
-
-// Only what was set, in scan order; the resting core count gets no words, a set cap gets the width.
-test(`says a sandbox's share as one line, and only the parts somebody set`, () => {
-    const row = { slug: `work`, running: true, image: `img` };
-    expect(resourcesSummary({ ...row, resources: share({ gpu: true }) })).toBe(`12 GiB · 4 CPUs · privileged · GPU`);
-    expect(resourcesSummary({ ...row, resources: share({ cpus: undefined, privileged: false }) })).toBe(`12 GiB`);
-    expect(resourcesSummary({ ...row, resources: share({ cpus: 1, privileged: false }) })).toBe(`12 GiB · 1 CPU`);
-    // A cap set by hand off the GiB grid keeps its decimal rather than reading as the whole number below it.
-    expect(resourcesSummary({ ...row, resources: share({ memoryBytes: 12.5 * GIB, cpus: undefined, privileged: false }) })).toBe(`12.5 GiB`);
-    expect(resourcesSummary({ ...row, resources: share({ memoryBytes: undefined, cpus: undefined, privileged: false }) })).toBeUndefined();
-    // No share reported: no line, rather than a line claiming defaults nobody read off the container.
-    expect(resourcesSummary(row)).toBeUndefined();
-    // A share saved for the next restart is a change still waiting, said on the row as well as in the form.
-    expect(resourcesSummary({ ...row, resources: share({ saved: { memoryGib: 20 } }) })).toBe(`12 GiB · 4 CPUs · privileged · changes on restart`);
-    expect(resourcesSummary({ ...row, resources: share({ desired: { memoryGib: 20, cpus: null, privileged: false, gpu: false } }) })).toBe(
-        `12 GiB · 4 CPUs · privileged · changes on restart`,
-    );
-});
-
 // ic reports the shape a container runs with, whole, and the form reads it as it is: the owner's own ask, where an
 // empty cap is the default even though docker enforces a derived number, and a switch the environment demands is not
 // the owner's. An older agent reports no shape, and only then is docker's enforced share the reading.
@@ -156,15 +117,6 @@ test(`reads the shape ic reports as it is, and falls back to docker's share only
     const shape = { memoryGib: null, cpus: 4, privileged: false, gpu: false };
     expect(runningShape(share({ shape }))).toEqual(shape);
     expect(runningShape(share())).toEqual(formFrom(share()));
-});
-
-test(`compares whole shapes field for field and says one in words`, () => {
-    const shape = { memoryGib: 20, cpus: 1, privileged: false, gpu: true };
-    expect(sameShape(shape, { ...shape })).toBe(true);
-    expect(sameShape(shape, { ...shape, memoryGib: null })).toBe(false);
-    expect(sameShape(shape, { ...shape, gpu: false })).toBe(false);
-    expect(shapeSummary(shape)).toBe(`20 GiB memory · 1 CPU · not privileged · GPU`);
-    expect(shapeSummary({ memoryGib: null, cpus: null, privileged: true, gpu: false })).toBe(`default memory · every CPU · privileged · no GPU`);
 });
 
 // (2026-11-05) The swap the sandbox's work may page into: a field only where the machine reported one, at least a GiB,

@@ -14,9 +14,6 @@ const PROSE_EXTENSIONS = new Set([".md", ".markdown", ".mdx", ".rst", ".txt", ".
 // Prose even without a prose extension.
 const PROSE_FILENAMES = new Set(["license", "licence", "notice", "authors", "contributors", "changelog", "codeowners"]);
 
-// How much of a failing check's own output a verdict keeps; enough to act on, not a full re-paste.
-const EVIDENCE_DETAIL_MAX = 800;
-
 export type VerificationKind = "test" | "typecheck" | "lint" | "build";
 
 // Reads how a command exited from what its result says, for runtimes that report no number of their own. The tmux
@@ -79,19 +76,10 @@ interface Evidence {
     readonly command: string;
     readonly kind: VerificationKind;
     readonly outcome: CheckOutcome;
-    readonly detail: string;
     readonly at: number;
 }
 
-export interface VerificationVerdict {
-    // Code paths edited with no passing check after them, newest last.
-    readonly paths: readonly string[];
-    // Last failing check after the final edit, if any; distinct from never having checked.
-    readonly failed: Evidence | undefined;
-}
-
-// Reports where the turn stands (child-verification.ts), distinct from `verdict`: that goes quiet both when nothing was
-// edited and when edits are proven, and a reader needs those told apart.
+// Where the turn stands: `no-code` when nothing a check could speak to was edited, told apart from proven edits.
 export type VerificationState = "verified" | "unproven" | "failing" | "no-code";
 
 export interface VerificationStanding {
@@ -105,9 +93,7 @@ export interface VerificationStanding {
 
 export interface VerificationLedger {
     readonly noteEdit: (path: string) => void;
-    readonly noteCommand: (command: string, outcome: CheckOutcome, detail: string) => void;
-    // Undefined ⇒ nothing to ask for: no code was edited, or the checks after the last edit stand `verified`.
-    readonly verdict: () => VerificationVerdict | undefined;
+    readonly noteCommand: (command: string, outcome: CheckOutcome) => void;
     // Every code path edited, deduped, newest last, whether or not it has since been proven.
     readonly edited: () => readonly string[];
     // Where the work stands, for the card's proof record and the reports that read it; see VerificationStanding.
@@ -276,14 +262,10 @@ interface Judgement {
 }
 
 export const createVerificationLedger = (): VerificationLedger => {
-    // Every edit is recorded, prose included; the prose filter is applied where it's read (`verdict`), not here.
+    // Every edit is recorded, prose included; the prose filter is applied where it's read (`standing`), not here.
     const edits: { path: string; at: number; prose: boolean }[] = [];
     const evidence: Evidence[] = [];
     let counter = 0;
-    const note = (command: string, kind: VerificationKind, outcome: CheckOutcome, detail: string): void => {
-        counter += 1;
-        evidence.push({ command: command.trim(), kind, outcome, detail: detail.slice(0, EVIDENCE_DETAIL_MAX), at: counter });
-    };
     // Only code counts, so a turn that touched nothing else is done already; order means after the last edit a check
     // could speak to. `paths` is deduped, newest last.
     const read = (): { readonly paths: readonly string[]; readonly after: readonly Evidence[] } => {
@@ -318,24 +300,14 @@ export const createVerificationLedger = (): VerificationLedger => {
             counter += 1;
             edits.push({ path, at: counter, prose: isProsePath(path) });
         },
-        noteCommand: (command, outcome, detail) => {
+        noteCommand: (command, outcome) => {
             const { kind, name } = readCheck(command);
             if (kind !== undefined) {
-                note(name, kind, outcome, detail);
+                counter += 1;
+                evidence.push({ command: name.trim(), kind, outcome, at: counter });
             }
         },
         edited: () => [...new Set(edits.map((edit) => edit.path))],
-        verdict: () => {
-            const { paths, after } = read();
-            if (paths.length === 0) {
-                return undefined;
-            }
-            const judged = judge(after);
-            if (judged.state === "verified") {
-                return undefined;
-            }
-            return { paths, failed: judged.state === "failing" ? judged.evidence : undefined };
-        },
         standing: () => {
             const { paths, after } = read();
             if (paths.length === 0) {
@@ -347,8 +319,8 @@ export const createVerificationLedger = (): VerificationLedger => {
     };
 };
 
-// Same ledger fed normalized frames (`tool_call`/`tool_call_update`, agent/tool-calls.ts) instead of hooks, so the
-// verdict works on any runtime. Remembered when a call opens, noted when it settles; a failed edit is not recorded.
+// Same ledger fed normalized frames (`tool_call`/`tool_call_update`, agent/tool-calls.ts) instead of hooks, so it
+// works on any runtime. Remembered when a call opens, noted when it settles; a failed edit is not recorded.
 export interface FrameLedger extends VerificationLedger {
     // Feed one frame; frames this ledger has no use for cost only a comparison.
     readonly note: (event: AgentEvent) => void;
@@ -413,13 +385,13 @@ export const createFrameLedger = (shellEdits?: ShellEdits, now: () => number = D
             return [];
         }
     };
-    const foldCommand = async (command: string, startedAt: number, read: CheckOutcome, text: string): Promise<void> => {
+    const foldCommand = async (command: string, startedAt: number, read: CheckOutcome): Promise<void> => {
         for (const path of await written(startedAt)) {
             ledger.noteEdit(path);
         }
-        ledger.noteCommand(command, read, text);
+        ledger.noteCommand(command, read);
     };
-    const fold = (entry: { readonly call: TrackedCall; readonly startedAt: number }, ok: boolean, outcome: () => CheckOutcome, text: string): void => {
+    const fold = (entry: { readonly call: TrackedCall; readonly startedAt: number }, ok: boolean, outcome: () => CheckOutcome): void => {
         const { call, startedAt } = entry;
         if (call.kind === "edit") {
             if (ok) {
@@ -433,9 +405,9 @@ export const createFrameLedger = (shellEdits?: ShellEdits, now: () => number = D
         }
         const read = outcome();
         if (shellEdits === undefined) {
-            inOrder(() => ledger.noteCommand(call.command, read, text));
+            inOrder(() => ledger.noteCommand(call.command, read));
         } else {
-            later(() => foldCommand(call.command, startedAt, read, text));
+            later(() => foldCommand(call.command, startedAt, read));
         }
     };
     // A call's result, once it has one; interim updates leave it pending, only a terminal status is an answer
@@ -451,7 +423,7 @@ export const createFrameLedger = (shellEdits?: ShellEdits, now: () => number = D
         pending.delete(id);
         const text = (content ?? []).flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n");
         const command = entry.call.kind === "check" ? entry.call.command : undefined;
-        fold(entry, status === "completed", () => checkOutcome({ status, text, exitCode, command }), text);
+        fold(entry, status === "completed", () => checkOutcome({ status, text, exitCode, command }));
     };
     return {
         ...ledger,

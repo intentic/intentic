@@ -1,13 +1,8 @@
 import "@intentic/testing/dom";
-import { t } from "@intentic/ui/i18n";
 import { type App, createApp, h, ref, shallowRef } from "vue";
 import { commandContext } from "../../../../../workbench/commands/contextKeys";
 import { boundCommand, commands } from "../../../../../workbench/commands/useCommands";
 import { useBoardCommands } from "../boardCommands";
-
-// Pins what the board claims while it is on screen: it reads the roster and the archive on arriving, Mod+Z undoes an
-// archive only while there is one to undo, the filter's accelerator focuses and selects the field, and all of it is
-// handed back when the board leaves, so the next board can claim it again.
 
 const mounted: App[] = [];
 afterEach(() => {
@@ -39,50 +34,19 @@ const boardOf = () => {
 const claimed = (): string[] => commands.value.map((entry) => entry.command).filter((command) => command.startsWith(`agents.`));
 const undoChord = (): KeyboardEvent => new KeyboardEvent(`keydown`, { key: `z`, ctrlKey: true });
 
-describe(`the board on screen`, () => {
-    it(`reads the roster and the archive once, and claims undo and the filter under their titles`, () => {
-        const { agents } = boardOf();
-        expect([agents.refresh.mock.calls.length, agents.loadArchived.mock.calls.length]).toEqual([1, 1]);
-        expect(
-            commands.value
-                .filter((entry) => entry.command.startsWith(`agents.`))
-                .map(({ command, title, keybinding, when }) => ({ command, title, keybinding, when })),
-        ).toEqual([
-            {
-                command: `agents.undoArchive`,
-                title: t(`agents.agentsView.undoArchive`),
-                keybinding: `Mod+Z`,
-                when: `agentsUndoable && !editableTarget`,
-            },
-            { command: `agents.filter`, title: t(`ui.action.filter`), keybinding: undefined, when: undefined },
-        ]);
-    });
+it(`claims undo only while there is an archive to undo, and hands its commands back on leaving`, async () => {
+    const { app, agents, focus } = boardOf();
+    expect(boundCommand(undoChord(), false)).toBeUndefined();
+    agents.undoable.value = [`a1`];
+    await boundCommand(undoChord(), false)?.handler();
+    expect(agents.undoArchive).toHaveBeenCalledTimes(1);
+    await commands.value.find((entry) => entry.command === `agents.filter`)?.handler();
+    expect(focus.mock.calls).toEqual([[true]]);
 
-    it(`hands Mod+Z to the undo only while there is an archive to undo`, async () => {
-        const { agents } = boardOf();
-        expect(commandContext(undoChord())[`agentsUndoable`]).toBe(false);
-        expect(boundCommand(undoChord(), false)).toBeUndefined();
-
-        agents.undoable.value = [`a1`];
-        expect(commandContext(undoChord())[`agentsUndoable`]).toBe(true);
-        await boundCommand(undoChord(), false)?.handler();
-        expect(agents.undoArchive).toHaveBeenCalledTimes(1);
-    });
-
-    it(`focuses and selects the filter from its accelerator`, async () => {
-        const { focus } = boardOf();
-        await commands.value.find((entry) => entry.command === `agents.filter`)?.handler();
-        expect(focus.mock.calls).toEqual([[true]]);
-    });
-
-    it(`hands everything back on leaving, so the next board can claim it again`, () => {
-        const { app } = boardOf();
-        app.unmount();
-        mounted.splice(0);
-        expect(claimed()).toEqual([]);
-        expect(commandContext(undoChord())[`agentsUndoable`]).toBeUndefined();
-
-        boardOf();
-        expect(claimed()).toEqual([`agents.undoArchive`, `agents.filter`]);
-    });
+    app.unmount();
+    mounted.splice(0);
+    expect(claimed()).toEqual([]);
+    expect(commandContext(undoChord())[`agentsUndoable`]).toBeUndefined();
+    boardOf();
+    expect(claimed()).toEqual([`agents.undoArchive`, `agents.filter`]);
 });

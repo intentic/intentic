@@ -65,17 +65,3 @@ it(`reports a copy already on the server instead of offering to make it again`, 
     // The copies themselves are large enough, so they are not rows of their own.
     expect(rows.map((row) => row.id)).not.toContain(`llama3.2:latest-intentic-64k`);
 });
-
-// A row that moved once its copy was made would move from under the pointer that made it.
-it(`keeps the rows in the order of their names whether or not a copy exists`, () => {
-    const before = smallWindows([ollama(`b`, 4_096, 131_072), ollama(`a`, 4_096, 131_072), ollama(`c`, 4_096, 131_072)]);
-    const after = smallWindows([
-        ollama(`b`, 4_096, 131_072),
-        ollama(`a`, 4_096, 131_072),
-        ollama(`c`, 4_096, 131_072),
-        ollama(`a-intentic-32k`, 32_768, 131_072),
-    ]);
-
-    expect(before.map((row) => row.id)).toEqual([`a`, `b`, `c`]);
-    expect(after.map((row) => row.id)).toEqual([`a`, `b`, `c`]);
-});

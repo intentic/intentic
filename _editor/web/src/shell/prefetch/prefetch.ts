@@ -11,10 +11,8 @@ let started = false;
 // menu) and never the ones it cannot draw (asyncView's `mobile`): each is a chunk fetched over a phone's connection and
 // then evaluated on its CPU, and the walk ran the whole table, preview and full-screen chat included, before the page
 // a card opens.
-export const prefetchOrder = (loaders: readonly ViewLoader[], mobile: boolean): readonly ViewLoader[] =>
-    mobile
-        ? [...loaders.filter((loader) => loader.mobile === `first`), ...loaders.filter((loader) => loader.mobile === undefined)]
-        : loaders;
+const prefetchOrder = (loaders: readonly ViewLoader[], mobile: boolean): readonly ViewLoader[] =>
+    mobile ? [...loaders.filter((loader) => loader.mobile === `first`), ...loaders.filter((loader) => loader.mobile === undefined)] : loaders;
 
 // Safari lacks requestIdleCallback; a timeout keeps the fallback off the critical path: the first one long enough for the
 // mounting view's own requests, the ones between views a yield.

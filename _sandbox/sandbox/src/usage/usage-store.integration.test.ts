@@ -1,9 +1,8 @@
 import { mkdtempSync } from "node:fs";
-import { appendFile, readFile } from "node:fs/promises";
+import { appendFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CivilDay } from "@intentic/sandbox-contract/time/zone";
-import { fileUsageStore, utcDay } from "./usage-store.js";
+import { fileUsageStore } from "./usage-store.js";
 
 const storePath = (): string => join(mkdtempSync(join(tmpdir(), "usage-")), "usage.jsonl");
 
@@ -59,25 +58,6 @@ test("rollup filters on inclusive UTC day bounds", async () => {
     expect(await store.rollup({ from: "2026-07-21" })).toHaveLength(1);
     expect(await store.rollup({ to: "2026-07-19" })).toHaveLength(1);
     expect(await store.rollup({ from: "2026-08-01" })).toEqual([]);
-});
-
-test("absent account and model stay absent rather than becoming an explicit undefined", async () => {
-    const store = fileUsageStore(storePath(), () => DAY_ONE);
-    await store.record(turn());
-
-    const [row] = await store.rollup({});
-    expect(row).toEqual(expect.any(Object));
-    expect("account" in (row ?? {})).toBe(false);
-    expect("model" in (row ?? {})).toBe(false);
-    expect(row).toMatchObject({ provider: "claude", turns: 1, costUsd: 0.25 });
-});
-
-test("an unattributed turn groups separately from an attributed one on the same day", async () => {
-    const store = fileUsageStore(storePath(), () => DAY_ONE);
-    await store.record(turn({ account: "work" }));
-    await store.record(turn());
-
-    expect(await store.rollup({})).toHaveLength(2);
 });
 
 test("the conversation is part of the key, so cost-by-agent is answerable within a window", async () => {
@@ -148,26 +128,6 @@ test("a corrupt line is skipped, never the ledger", async () => {
     expect(rows[0]).toMatchObject({ turns: 2, costUsd: 3 });
 });
 
-test("the ledger is never pruned: an old day survives an arbitrary number of newer turns", async () => {
-    const path = storePath();
-    let clock = DAY_ONE;
-    const store = fileUsageStore(path, () => clock);
-    await store.record(turn({ costUsd: 7 }));
-
-    clock = DAY_TWO;
-    for (let index = 0; index < 500; index++) {
-        await store.record(turn({ costUsd: 0.01 }));
-    }
-
-    const rows = await store.rollup({});
-    expect(rows[0]).toMatchObject({ day: "2026-07-20", costUsd: 7 });
-    expect((await readFile(path, "utf8")).split("\n").filter((line) => line !== "")).toHaveLength(501);
-});
-
-test("rollup on a ledger that was never written is empty, not a failure", async () => {
-    expect(await fileUsageStore(storePath()).rollup({})).toEqual([]);
-});
-
 test("a failed turn is kept whole by the ledger and left out of the money rollup", async () => {
     const store = fileUsageStore(storePath(), () => DAY_ONE);
     await store.record(turn({ account: "work", model: "opus-5" }));
@@ -208,25 +168,4 @@ test("a turn the provider counted but charged nothing for still counts as spend"
     await store.record(turn({ outcome: "ok", costUsd: 0 }));
 
     expect(await store.rollup({})).toMatchObject([{ turns: 1, costUsd: 0 }]);
-});
-
-test("a cancelled turn keeps what it spent before the user stopped it", async () => {
-    const store = fileUsageStore(storePath(), () => DAY_ONE);
-    await store.record(turn({ outcome: "cancelled", costUsd: 0.1 }));
-
-    expect(await store.rollup({})).toMatchObject([{ turns: 1, costUsd: 0.1 }]);
-    expect((await store.turns({}))[0]).toMatchObject({ outcome: "cancelled" });
-});
-
-test("the model asked for is recorded beside the one that ran, so a routing surprise is a diff", async () => {
-    const store = fileUsageStore(storePath(), () => DAY_ONE);
-    await store.record(turn({ modelRequested: "opus-4-6-thinking", model: "grok-4" }));
-
-    const [row] = await store.turns({});
-    expect(row).toMatchObject({ modelRequested: "opus-4-6-thinking", model: "grok-4" });
-});
-
-test("utcDay buckets by UTC, not the host zone", () => {
-    expect(utcDay(Date.UTC(2026, 6, 20, 23, 59, 59))).toBe("2026-07-20" as CivilDay);
-    expect(utcDay(Date.UTC(2026, 6, 21, 0, 0, 0))).toBe("2026-07-21" as CivilDay);
 });

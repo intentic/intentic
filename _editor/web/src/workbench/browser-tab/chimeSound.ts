@@ -20,7 +20,7 @@ const khmer = (step: number): number => KHMER_BASE * 2 ** (step / 7);
 
 // Two bars, the last one rolled the way the roneat thung sustains a note: down for a call, up for done. The alert is the
 // call knocked twice, a step higher the second time: the one figure that repeats, so it is told apart without looking.
-export const PHRASES: Record<Phrase, readonly Note[]> = {
+const PHRASES: Record<Phrase, readonly Note[]> = {
     asks: [
         { at: 0, hz: khmer(2), gain: 1 },
         { at: 0.17, hz: khmer(0), gain: 0.95 },

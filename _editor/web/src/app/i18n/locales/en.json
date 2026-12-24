@@ -690,7 +690,6 @@
             },
             "processesLabel": "Processes",
             "pressureLabel": "Pressure",
-            "ioLabel": "I/O",
             "pressureValue": "CPU {cpu} · memory {memory} · I/O {io}",
             "daemonLabel": "Daemon",
             "loop": "loop {percent}",
@@ -1071,7 +1070,6 @@
         },
         "useAgentChanges": {
             "landFailed": "Land failed.",
-            "autoLandFailed": "Couldn't change when this agent lands.",
             "askResolveFailed": "Couldn't ask the agent to resolve it.",
             "discardFailed": "Discard failed.",
             "settleFailed": "Couldn't mark it merged.",
@@ -1082,7 +1080,6 @@
             "landing": "Landing {name}",
             "landed": "Landed {name} in your workspace",
             "landBlocked": "{name} couldn't land: open its review to see what blocked it",
-            "changingAutoLand": "Changing when {name} lands",
             "askingResolve": "Asking {name} to resolve its conflict",
             "discarding": "Discarding {name}'s work",
             "discarded": "Discarded {name}'s work",
@@ -3797,7 +3794,6 @@
             "lineCount": "{count} line | {count} lines",
             "notShown": "not shown",
             "openFile": "Open the file",
-            "reading": "Reading the file…",
             "removeAttachment": "Remove attachment"
         },
         "chatForkCut": {
@@ -8812,7 +8808,6 @@
             "whatStaysOnDevice": "What stays on your device?"
         },
         "devRebuild": {
-            "approvedRecipeAppliedPart": "Your approved recipe is applied as part of this, so the pending rebuild clears once the sandbox is back.",
             "becomesButton": "rebuilding from your checkout becomes a button here.",
             "buildsImage": "Builds the image",
             "checkoutNotPublishedRelease": "from your checkout, not a published release. Rebuild to pick up code you've written since.",
@@ -8942,7 +8937,6 @@
             "byState": "Show devices by state",
             "all": "All",
             "live": "Live",
-            "liveCount": "{count} live | {count} live",
             "attention": "Needs attention",
             "offline": "Offline",
             "noneAtState": "No device is {state} right now.",
@@ -9144,14 +9138,12 @@
             "remote": "Remote"
         },
         "deviceRows": {
-            "fileSyncing": "File syncing",
             "offForAll": "Off for all {total} sandboxes",
             "offForSome": "Off for {off} of {total} sandboxes",
             "onForAll": "On for all {total} sandboxes",
             "pauseAll": "Pause all",
             "pausedForAll": "Paused for all {total} sandboxes",
             "pausedForSome": "Paused for {off} of {total} sandboxes",
-            "portMirroring": "Port mirroring",
             "resumeAll": "Resume all",
             "turnAllOff": "Turn all off",
             "turnAllOn": "Turn all on",
@@ -9229,7 +9221,6 @@
             "noSecurityAuditRecord": "No security audit record",
             "notBrowserIsolated": "Not browser-isolated",
             "notSecurityAudited": "Not security-audited.",
-            "pinned": "Pinned",
             "securityAuditOutOfDate": "Security audit out of date",
             "showInInstalled": "Show in Installed",
             "staysListedRatherThan": "It stays listed rather than disappearing, because anyone who already installed it is the person this most concerns.",
@@ -9288,9 +9279,7 @@
             "backTo": "Back to {previous}",
             "backToImagesCopy": "Back to the image's copy",
             "freezeRunningVersion": "Freeze the running version.",
-            "image": "from image",
             "imageCopyOnly": "Image copy only.",
-            "installed": "installed",
             "intenticTestedUpdatesIn": "Intentic-tested. Updates in place.",
             "notInstalledHere": "not installed here",
             "pinned": "Pinned",
@@ -9505,7 +9494,6 @@
             "stillRunningBecauseAdvisory": "It is still running because its advisory policy is set to notify: the switch above is the way out.",
             "switchedOff": "It is switched off.",
             "switchedOffAutomaticallySwitch": "It was switched off automatically: the switch above turns it back on if you disagree.",
-            "updateAvailable": "Update available",
             "updateCameUpWrong": "An update came up wrong and was rolled back",
             "updateExtendsSandboxImage": "This update extends the sandbox image: a one-time rebuild is needed. Open Environment on the Sandbox page for the command.",
             "updateIsntHealthy": "This update isn't healthy",
@@ -10359,7 +10347,6 @@
             "agentProposedChangeTo": "The agent proposed a change to your environment",
             "desktopSyncStopped": "Desktop sync stopped on {devices}, its folder isn't syncing",
             "environmentBuilding": "Your sandbox's new environment is building",
-            "extensionsWaiting": "{count} extension waiting for your approval | {count} extensions waiting for your approval",
             "extensionMoved": "{reason}: install it from there to keep using it",
             "filesOnlyOnCloudMachine": "Its files are only on the cloud machine, no copy on this computer",
             "newSandboxVersionAvailable": "A new sandbox version is available",
@@ -10369,7 +10356,6 @@
             "rebuildNeededToFinish": "Rebuild needed to finish setting up your new connections",
             "applyToFinish": "Approved environment changes are ready to apply",
             "sandboxUpdateReadyTo": "A sandbox update is ready to apply — a restart of about half a minute",
-            "peopleAskForAccess": "{count} person asks for access | {count} people ask for access",
             "cleanBuildOutput": "Clean build output",
             "cleanBuildOutputDetail": "Removes what builds left in checkouts whose conversation has nothing running; the next build makes it again.",
             "diskLow": "The disk is nearly full: {free} free ({percent}%)",
@@ -11016,7 +11002,6 @@
             "rowsTurns": "{count} rows · {turns} turns",
             "showTable": "Show table",
             "showingMostRecentRows": "Showing the {table_limit} most recent of {count} rows: export the CSV for all of them.",
-            "spend": "API-equivalent cost",
             "tokenSavings": "Token savings",
             "tokens": "Tokens",
             "toolOutputAssistant": "Tool output → assistant",
@@ -11063,9 +11048,7 @@
             "segmentTooltip": "{label} · ~{tokens} tokens · {pct}% of raw"
         },
         "signInWall": {
-            "addPasskeyToContinue": "Add a passkey to continue",
             "backToSetup": "Back to setup",
-            "continueInBrowser": "Continue in your browser",
             "notNow": "Not now",
             "openBrowser": "Open browser",
             "or": "or",
@@ -11117,9 +11100,7 @@
             "instructions": "{name} instructions",
             "keep": "Keep it",
             "noDescriptionAgentRarely": "No description, the agent rarely picks a skill without one.",
-            "rawFile": "Raw file",
-            "showAll": "Show all",
-            "showLess": "Show less"
+            "rawFile": "Raw file"
         },
         "usageChart": {
             "n7Days": "7 days"
@@ -11434,7 +11415,6 @@
             "commit": "Commit",
             "filesKeepSyncing": "Files keep syncing",
             "fileSyncUnchanged": "File sync stays as it is",
-            "filesOnly": "Files only",
             "finishSettingUp": "Finish setting up {name}",
             "access": "Access",
             "home": "Home",
@@ -11471,7 +11451,6 @@
             "addDevice": "Add a device",
             "runOnMyComputer": "Run it on my computer",
             "exports": "Exports",
-            "devices": "Your devices",
             "nameEGWork": "Name it, e.g. work laptop",
             "addPasskey": "Add a passkey",
             "export": "Export",
@@ -13396,21 +13375,6 @@
                 "failure": "Failure",
                 "summary": "Summary"
             },
-            "tokenSavings": {
-                "label": "How the token savings work",
-                "title": "What every request carries, and what each switch takes off",
-                "experience": "Nothing to notice: the agent looks up a tool, or reads cleared output again, the moment it needs it.",
-                "tokens": "Each request is smaller, or more of it is read from the provider's cache, which costs a fraction of sending it fresh.",
-                "everyRequest": "Every request, by default",
-                "cached": "cached",
-                "cleared": "cleared",
-                "part": {
-                    "instructions": "Instructions",
-                    "tools": "Tool descriptions",
-                    "history": "Conversation",
-                    "message": "New message"
-                }
-            },
             "repoChecks": {
                 "label": "How checks after edits work",
                 "title": "Each repository checks the agent's edits its own way",
@@ -13424,15 +13388,6 @@
                 "endChecks": "Turn-end checks",
                 "saidBack": "Said back to the agent",
                 "neverBlocks": "Nothing here ever blocks a land, a commit or a push."
-            },
-            "subagents": {
-                "label": "How subagent limits work",
-                "title": "How wide and how deep the agent may delegate",
-                "experience": "Big jobs finish sooner because parts run side by side; the limits stop a runaway fan-out.",
-                "tokens": "Every subagent spends from the same accounts you do. The room kept for you is a share of each allowance window they leave alone.",
-                "thisChat": "This chat",
-                "window": "One allowance window",
-                "roomKept": "The green share is kept for your own chats."
             },
             "offload": {
                 "label": "How heavy work moves to your machine",
@@ -13891,7 +13846,6 @@
             "output": "Sound it plays",
             "mic": "Microphone",
             "program": "Program {pid}",
-            "count": "{count} source | {count} sources",
             "starting": "Starting…",
             "reconnecting": "Reconnecting…",
             "stopsAt": "stops at {time}",
@@ -16475,11 +16429,9 @@
             "noHistoryYet": "Nothing in History yet: every change you or your assistant make is kept here by itself."
         },
         "words": {
-            "noOpenPorts": "No open inbound ports",
             "workspaceRoot": "the workspace root",
             "setUp": "Set up",
-            "neverOnPlatform": ": never on the platform.",
-            "whyCloudflareApiToken": "Why the Cloudflare API token is required"
+            "neverOnPlatform": ": never on the platform."
         },
         "plain": {
             "assistants": "Assistants",

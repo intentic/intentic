@@ -177,7 +177,7 @@ const tileFacts = computed(() =>
             return [
                 tile,
                 {
-                    line: accessKnown.value ? tileLine(tile, facts) : undefined,
+                    line: accessKnown.value ? tileLine(facts) : undefined,
                     count: accessKnown.value ? tileCount(facts) : undefined,
                     standing: accessKnown.value ? standing : undefined,
                     found: accessKnown.value && facts.found && facts.count === 0,

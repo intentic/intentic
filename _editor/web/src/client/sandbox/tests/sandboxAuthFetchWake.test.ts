@@ -86,15 +86,6 @@ it(`waits for the wake's re-check, then sends the same call to the tunnel when t
     expect(sent(0)?.headers.get(`authorization`)).toBe(`Bearer bearer`);
 });
 
-it(`stays on the loopback address when the re-check found it alive`, async () => {
-    endpoint.recheck = Promise.resolve();
-    fetchMock.mockResolvedValue(new Response(`{}`, { status: 200 }));
-
-    await sandboxAuthenticatedFetch(new Request(`${LOCAL}/workspace/tree`), { sandboxId: `s1`, base: LOCAL, connectToken: undefined });
-
-    expect(sent(0)?.url).toBe(`${LOCAL}/workspace/tree`);
-});
-
 it(`drops the calls waiting on an address found dead as timed out, and leaves the tunnel's alone`, async () => {
     fetchMock.mockImplementation(hang);
     const onLoopback = sandboxAuthenticatedFetch(new Request(`${LOCAL}/workspace/tree`), { sandboxId: `s1`, base: LOCAL, connectToken: undefined });

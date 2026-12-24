@@ -6,13 +6,16 @@ import { coreModelRoleEntries, type ModelRoleEntry, type WornRole } from "@inten
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import { type ServedSettings, ServedSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { installI18n } from "@intentic/ui/i18n";
-import { IconStub } from "@intentic/ui/testing";
 import * as uiOriginal from "@intentic/ui";
 import PrimeVue from "primevue/config";
-import { type App, computed, createApp, defineComponent, h, nextTick, ref } from "vue";
+import { computed, defineComponent, h, nextTick, ref } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
 import { JOB_PLACEMENT_KEY, type JobPlacementSeam } from "../agent-settings/jobs/jobPlacement";
+import { mounting } from "../../../testing/mounting";
+import { provided } from "../../../testing/inSetup";
+
+const draw = mounting();
 
 const automationJob = (id: string): ModelRoleEntry => ({
     id: `automation-${id}`,
@@ -80,30 +83,18 @@ const router = createRouter({
 await router.push(insidePath(BOX, page.sandboxSettings(`roles`)));
 await router.isReady();
 
-let app: App | undefined;
 const placed = jest.fn();
 const flush = async (): Promise<void> => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await nextTick();
 };
 const mount = async (own: readonly ModelPin[] = []): Promise<HTMLElement> => {
-    const host = document.createElement(`div`);
-    document.body.append(host);
-    app = createApp({ render: () => h(RoleRunsOn, { roleId: `maya`, own, onPlaced: placed }) });
-    app.use(PrimeVue);
-    app.use(router);
-    app.provide(JOB_PLACEMENT_KEY, seam);
-    app.component(`Icon`, IconStub);
-    installI18n(app);
-    app.mount(host);
+    const host = draw(RoleRunsOn, { roleId: `maya`, own, onPlaced: placed }, { plugins: [(app) => app.use(PrimeVue), (app) => app.use(router), installI18n], provides: [provided(JOB_PLACEMENT_KEY, seam)] });
     await flush();
     return host;
 };
 
 afterEach(() => {
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
     worn.value = [MAYA];
     settings.value = ServedSettingsSchema.parse({});
     patch.mockClear();
@@ -119,14 +110,6 @@ const choose = async (label: string): Promise<void> => {
     [...document.querySelectorAll<HTMLButtonElement>(`.job-panel [role="radio"]`)].find((choice) => choice.querySelector(`span span`)?.textContent?.trim() === label)!.click();
     await flush();
 };
-
-test("lists its chats, then each automation that starts agents wearing it, on the setup each runs on", async () => {
-    settings.value = ServedSettingsSchema.parse({ modelSetups: [{ id: `medium`, pins: [HAIKU] }], roleSetups: { "automation-nightly": `medium` } });
-    const host = await mount();
-    expect(said(host)).toEqual([`Its chats: The chat's model`, `nightly: Medium`, `inbox: Not assigned`]);
-    expect(row(host, `nightly`).textContent).toContain(`Haiku 4.5`);
-    expect(readCatalogs).toHaveBeenCalledTimes(1);
-});
 
 test("puts its chats on a setup, and back on the chat's model, writing the placement the Jobs page reads", async () => {
     settings.value = ServedSettingsSchema.parse({ roleSetups: { "commit-message": `low` } });

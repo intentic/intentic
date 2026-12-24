@@ -4,76 +4,56 @@ import { join } from "node:path";
 import { advanceTimersByTimeAsync, SETTLES, waitFor } from "@intentic/testing/bun";
 import { untilFileAppears, whenFileAppears } from "./file-appears.js";
 
-const dirs: string[] = [];
-const scratch = (): string => {
-    const dir = mkdtempSync(join(tmpdir(), "file-appears-"));
-    dirs.push(dir);
-    return dir;
+let dir = "";
+beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "file-appears-"));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+// The way tmux-run publishes a status.
+const publish = (name: string, text = "0\n"): void => {
+    writeFileSync(join(dir, `${name}.part`), text);
+    renameSync(join(dir, `${name}.part`), join(dir, name));
 };
-afterEach(() => {
-    for (const dir of dirs.splice(0)) {
-        rmSync(dir, { recursive: true, force: true });
-    }
-});
 
-test("fires once when the file is renamed into place, the way tmux-run publishes a status", async () => {
-    const dir = scratch();
-    let seen = 0;
-    const stop = whenFileAppears(join(dir, "status"), () => (seen += 1));
-    expect(stop).toEqual(expect.any(Function));
+test("fires once for its own file, whether it is there already or renamed into place, and never once stopped", async () => {
+    const seen: string[] = [];
+    const watch = (name: string, as = name) => whenFileAppears(join(dir, name), () => seen.push(as));
+    publish("there");
+    watch("there");
+    expect(seen).toEqual(["there"]);
+    watch("status");
+    watch("status", "stopped")?.();
+    watch("last");
     writeFileSync(join(dir, "other"), "x");
-    writeFileSync(join(dir, "status.part"), "0\n");
-    renameSync(join(dir, "status.part"), join(dir, "status"));
-    await waitFor(() => expect(seen).toBe(1));
-    writeFileSync(join(dir, "status"), "1\n");
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(seen).toBe(1);
-});
-
-test("fires at once for a file that is already there", () => {
-    const dir = scratch();
-    writeFileSync(join(dir, "status"), "0\n");
-    let seen = 0;
-    whenFileAppears(join(dir, "status"), () => (seen += 1));
-    expect(seen).toBe(1);
-});
-
-test("a stopped watch never fires", async () => {
-    const dir = scratch();
-    let seen = 0;
-    whenFileAppears(join(dir, "status"), () => (seen += 1))?.();
-    writeFileSync(join(dir, "status"), "0\n");
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(seen).toBe(0);
+    publish("status");
+    publish("status", "1\n");
+    // Heard after everything written before it, so what has not fired by now never will.
+    publish("last");
+    await waitFor(() => expect(seen).toContain("last"));
+    expect(seen).toEqual(["there", "status", "last"]);
 });
 
 test("answers undefined for a directory it cannot watch, leaving the caller's clock to notice", () => {
-    expect(whenFileAppears(join(tmpdir(), "file-appears-missing-dir", "status"), () => undefined)).toBeUndefined();
+    expect(whenFileAppears(join(dir, "missing", "status"), () => undefined)).toBeUndefined();
 });
 
-
-describe("waiting for a published status", () => {
-    beforeEach(() => jest.useFakeTimers());
-    afterEach(() => jest.useRealTimers());
-
-    test("an atomic publish ends the wait while its timeout is frozen", async () => {
-        const dir = scratch();
-        let finished = false;
-        const waiting = untilFileAppears(join(dir, "status"), 2_000).then(() => { finished = true; });
-        writeFileSync(join(dir, "status.part"), "7\n");
-        renameSync(join(dir, "status.part"), join(dir, "status"));
-        await waitFor(() => expect(finished).toBe(true), SETTLES);
-        await waiting;
-    });
-
-    test("an absent status waits until the exact timeout boundary", async () => {
-        const dir = scratch();
-        let finished = false;
-        const waiting = untilFileAppears(join(dir, "status"), 2_000).then(() => { finished = true; });
+test("a wait ends as the file is published, with its timeout frozen, or at the timeout exactly", async () => {
+    jest.useFakeTimers();
+    try {
+        const finished: string[] = [];
+        const until = (name: string) => untilFileAppears(join(dir, name), 2_000).then(() => finished.push(name));
+        const published = until("status");
+        const absent = until("absent");
+        publish("status");
+        await waitFor(() => expect(finished).toEqual(["status"]), SETTLES);
+        await published;
         await advanceTimersByTimeAsync(1_999);
-        expect(finished).toBe(false);
+        expect(finished).toEqual(["status"]);
         await advanceTimersByTimeAsync(1);
-        await waiting;
-        expect(finished).toBe(true);
-    });
+        await absent;
+        expect(finished).toEqual(["status", "absent"]);
+    } finally {
+        jest.useRealTimers();
+    }
 });

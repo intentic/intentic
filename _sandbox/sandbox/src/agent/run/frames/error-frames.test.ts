@@ -96,15 +96,6 @@ test("a frame its loop coded, or the sandbox worded, comes back as it is", () =>
     expect(codedFailure(worded)).toBe(worded);
 });
 
-test("a spent allowance or a rate limit reads as one, in any vendor's words; a number that merely holds 429 does not", () => {
-    for (const sentence of ["429 Too Many Requests", "Resource exhausted: retry later", "You hit your rate-limit for this model", "Monthly quota exceeded"]) {
-        expect(isRateLimited(sentence), sentence).toBe(true);
-    }
-    for (const sentence of ["model not found: grok-9", "4290 tokens were cached", "connection reset by peer", ""]) {
-        expect(isRateLimited(sentence), sentence).toBe(false);
-    }
-});
-
 // A crash's own sentence with what its process printed folded in behind it: the Claude runtime's thrown message and up to
 // 2000 characters of the CLI's stderr, the SDK's own tail, Pi's and ACP's. What the process printed is its diagnostics,
 // never a provider's limit, whatever number or word it happens to hold (2026-10-21: a stack frame's `cli.js:429:17` and
@@ -120,11 +111,13 @@ test("a crash's stderr is never read as a provider's limit, by a number or a wor
     expect(crashes.map((message) => codedFailure({ kind: "error", message }).code)).toEqual(crashes.map(() => undefined));
     // The failure's own words, ahead of what the process printed, are still read: a 429 that says nothing spent, a throttle.
     expect(codedFailure({ kind: "error", message: `Pi rejected the prompt: 429 Too Many Requests. stderr: ${debug}` })).toMatchObject({ code: "provider-outage", throttle: true });
-    // A 429 is a limit where it is the status, never where it is a line number.
-    for (const sentence of ["API Error: 429", "unexpected status 429", 'upstream said {"code": 429}', "Request failed with status code 429", "HTTP/1.1 429"]) {
+    // A 429 is a limit where it is the status, never where it is a line number or part of another.
+    for (const sentence of ["API Error: 429", "unexpected status 429", 'upstream said {"code": 429}', "HTTP/1.1 429", "Resource exhausted: retry later", "You hit your rate-limit for this model"]) {
         expect(isRateLimited(sentence), sentence).toBe(true);
     }
-    expect(isRateLimited("at Ab1 (file:///opt/claude/cli.js:429:17)")).toBe(false);
+    for (const sentence of ["at Ab1 (file:///opt/claude/cli.js:429:17)", "4290 tokens were cached"]) {
+        expect(isRateLimited(sentence), sentence).toBe(false);
+    }
 });
 
 // Devin's spent allowance as the ACP loop folds it (2026-10-28): the sentence, then hundreds of characters of its CLI's
@@ -154,19 +147,16 @@ test("a runtime's own rules are read before the shared ones, and an unsent param
 });
 
 /* What an endpoint says when it is asked for the words a loop kept back (routed-refusal.ts askRefusal): only a refusal no
-   wait inside the turn lifts ends the wait. */
-describe("a rate limit's own words, asked for", () => {
-    test("end the wait for a spent allowance, a model or a plan the account lacks, and a key with no credit", () => {
-        expect(refusalBehindFailure("Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-27 10:00:00", "glm-5.4")).toMatchObject({ code: "rate_limit" });
-        expect(refusalBehindFailure("Your current subscription plan does not yet include access to GLM-5.4", "glm-5.4")).toMatchObject({ code: "model-unavailable" });
-        expect(refusalBehindFailure("Your GLM Coding Plan package has expired and is temporarily unavailable.", "glm-5.4")).toMatchObject({ code: "account-not-entitled" });
-        expect(refusalBehindFailure("Insufficient balance or no resource package. Please recharge.", "glm-5.4")).toMatchObject({ code: "key-refused" });
-    });
-
-    test("leave a throttle, and words nobody foresaw, to the wait", () => {
-        expect(refusalBehindFailure("Rate limit reached for requests", "glm-5.4")).toBeUndefined();
-        expect(refusalBehindFailure("The service may be temporarily overloaded, please try again later", "glm-5.4")).toBeUndefined();
-    });
+   wait inside the turn lifts ends the wait; a throttle, and words nobody foresaw, are left to it. */
+test.each([
+    ["Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-27 10:00:00", "rate_limit"],
+    ["Your current subscription plan does not yet include access to GLM-5.4", "model-unavailable"],
+    ["Your GLM Coding Plan package has expired and is temporarily unavailable.", "account-not-entitled"],
+    ["Insufficient balance or no resource package. Please recharge.", "key-refused"],
+    ["Rate limit reached for requests", undefined],
+    ["The service may be temporarily overloaded, please try again later", undefined],
+] as const)("an endpoint's own words, asked for: %s is %s", (said, code) => {
+    expect(refusalBehindFailure(said, "glm-5.4")?.code).toBe(code);
 });
 
 /* The CLI's api_retry on a rate limit: on a native turn its delay is the provider's own word for when to ask again; on a

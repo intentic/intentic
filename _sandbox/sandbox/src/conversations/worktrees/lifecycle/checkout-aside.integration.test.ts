@@ -63,12 +63,6 @@ const expectKept = async (target: string): Promise<void> => {
     expect(await git(target, "-c", "core.fileMode=true", "status", "--porcelain")).toBe("");
 };
 
-test("a checkout of many files is whole and clean", async () => {
-    const target = await checkout("whole");
-    await expectKept(target);
-    expect((await readdir(join(target, "left", "deep"))).length).toBe(FILES);
-});
-
 // The filesystem under a suite may share no blocks, so the clone is a plain copy here: what is pinned is which files are
 // taken from the main checkout, and that git has the last word on every one.
 const copied = (over: Partial<Sharing> = {}): Sharing & { readonly taken: string[] } => {

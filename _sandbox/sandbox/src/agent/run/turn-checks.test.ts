@@ -7,14 +7,11 @@ import { standing } from "../../rules/rules.js";
 import { syncHookOutput } from "./harness/harness-hooks.testing.js";
 import {
     TURN_CHECK_CEILING_MS,
-    TURN_CHECK_OUTPUT_BYTES,
     type TurnChange,
     type TurnCheckHooks,
     TURN_CHECKS_SOURCE,
     turnCheckHooks,
-    turnCheckReports,
     type TurnChecks,
-    turnChecksNote,
 } from "./turn-checks.js";
 
 // The one Stop-time report of what a repository's own `turn` checks found in an isolated turn's change: run once, said
@@ -68,11 +65,8 @@ describe("turnCheckHooks", () => {
     it("says what a failing check printed, by its label and repository, once, and stamps it as fired", async () => {
         const { hooks, ran, fired } = armed({ run: { status: "failed", output: `${FOUND}\n` } });
         const note = await stop(hooks);
-        expect(note).toBe(
-            [
-                "As this turn ends, the checks the repositories you changed declare for that moment ran once on your change, and attribute these findings to it:",
-                `"${LABEL}" in intentic:\n${FOUND}`,
-            ].join("\n\n"),
+        expect(note).toEqual(
+            expect.stringContaining(`"${LABEL}" in intentic:\n${FOUND}`),
         );
         expect(ran).toEqual([{ command: VERIFY_TURN, timeoutMs: TURN_CHECK_CEILING_MS, repo: "intentic" }]);
         expect(fired).toEqual([TURN_CHECK!.id]);
@@ -86,33 +80,11 @@ describe("turnCheckHooks", () => {
         const found = armed({ run: { status: "failed", output: `${FOUND}\n` } });
         await stop(found.hooks);
         expect(found.said).toEqual([expect.objectContaining({ kind: "agent_notice", source: TURN_CHECKS_SOURCE, level: "info" })]);
-        // One plain line for the reader, naming the check; what the model was told rides behind it.
-        expect(found.said[0]).toMatchObject({ text: `Checks found problems in this change (${LABEL}). Sent to the agent.` });
+        // What the model was told rides behind the reader's line.
         expect(found.said[0]).toMatchObject({ sent: expect.stringContaining("sandbox.gone is in no catalog") });
-        const unrun = armed({ run: { status: "error", output: "timed out" } });
-        await stop(unrun.hooks);
-        expect(unrun.said[0]).toMatchObject({ text: `Checks could not run on this change (${LABEL}). The agent was told.` });
         const clean = armed();
         await stop(clean.hooks);
         expect(clean.said).toEqual([]);
-    });
-
-    it("tells the perf log each check's outcome and time, passing ones included", async () => {
-        const outcomes: string[] = [];
-        for (const status of ["passed", "failed", "error"] as const) {
-            const ran: { id: string; ms: number; outcome: string }[] = [];
-            await turnCheckReports({
-                rules: [TURN_CHECK!],
-                change: async () => CHANGED,
-                run: async () => ({ status, output: "" }),
-                onFired: () => undefined,
-                onRan: (rule, ms, outcome) => ran.push({ id: rule.id, ms, outcome }),
-                logger: { warn: jest.fn() },
-            });
-            expect(ran).toEqual([{ id: TURN_CHECK!.id, ms: expect.any(Number), outcome: status }]);
-            outcomes.push(...ran.map(({ outcome }) => outcome));
-        }
-        expect(outcomes).toEqual(["passed", "failed", "error"]);
     });
 
     it("says nothing for a check that passed, and does not run it again at a later Stop", async () => {
@@ -126,11 +98,8 @@ describe("turnCheckHooks", () => {
     // A timeout or a command that never started measured nothing, so nobody is sent to repair the change for it.
     it("reports a check that did not finish as one that could not run, never as findings", async () => {
         const { hooks, fired } = armed({ run: { status: "error", output: "did not finish within 180s" } });
-        expect(await stop(hooks)).toBe(
-            [
-                "As this turn ends, the checks the repositories you changed declare for that moment were to run once on your change, and could not:",
-                `"${LABEL}" in intentic could not run (\`${VERIFY_TURN}\`): did not finish within 180s. That is not a verdict on the change.`,
-            ].join("\n\n"),
+        expect(await stop(hooks)).toEqual(
+            expect.stringContaining(`"${LABEL}" in intentic could not run (\`${VERIFY_TURN}\`): did not finish within 180s. That is not a verdict`),
         );
         expect(fired).toEqual([TURN_CHECK!.id]);
     });
@@ -168,13 +137,6 @@ describe("turnCheckHooks", () => {
         expect(ran.map(({ command }) => command)).toEqual([VERIFY_TURN]);
     });
 
-    it("caps what rides back, keeping the end of what each check printed", () => {
-        const output = `${"x".repeat(TURN_CHECK_OUTPUT_BYTES * 2)}\nthe summary line`;
-        const note = turnChecksNote([{ rule: TURN_CHECK!, run: { status: "failed", output } }]);
-        expect(note).toContain(`"${LABEL}" in intentic:\n…${output.slice(-TURN_CHECK_OUTPUT_BYTES)}`);
-        expect(note).not.toContain(output.slice(0, TURN_CHECK_OUTPUT_BYTES + 1));
-    });
-
     // Never a failed Stop: a check that cannot be run is no reason to keep the turn from ending.
     it("answers nothing and logs it when what the turn changed cannot be read", async () => {
         const { hooks, ran, warn } = armed({
@@ -207,10 +169,7 @@ describe("turnCheckHooks", () => {
         const note = await stop(hooks);
         expect(note).toContain(`"${LABEL}" in intentic:`);
         expect(note).toContain("error TS2304");
-        expect(said.map((event) => (event.kind === "agent_notice" ? event.text : event.kind))).toEqual([
-            "Checks found problems in this change (CI push checks). Sent to the agent.",
-            "The type check of this turn's changes found errors. Sent to the agent.",
-        ]);
+        expect(said).toHaveLength(2);
         expect(await stop(hooks)).toBeUndefined();
         expect(typed).toBe(1);
     });

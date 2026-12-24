@@ -13,6 +13,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/members";
 import type { GrantedTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { ToolCeiling } from "@intentic/sandbox-contract/schemas/tool-ceiling";
+import { t } from "@intentic/ui/i18n";
 import { googleMailbox } from "../../../client/auth/signInMethods";
 
 // One person's access as the People panel edits it, and the grant that writes it. Pure, since the panel, the roster's
@@ -38,7 +39,7 @@ export interface AccessDraft extends MemberAccess {
 }
 
 /** Nothing to spend: what a new person starts with, so turning agents on later never hands over everything unasked. */
-export const NO_REACH: CredentialReach = { capabilities: [], secrets: [] };
+const NO_REACH: CredentialReach = { capabilities: [], secrets: [] };
 
 /**
  * A new person: sees the workspace, starts nothing, spends no connection or secret, signs in as an address of theirs
@@ -155,10 +156,17 @@ export const draftProblem = (draft: AccessDraft, reaches: number): DraftProblem 
     return accessRefusal(draft) === undefined ? undefined : `editOutsideSee`;
 };
 
-/** The one word a person's tile says of them. */
-export type AccessWord = `manages` | `chats` | `homeOnly` | `edits` | `runsAgents` | `sees`;
+/** The one word a person's tile, or a shared access's row, says of what an access does. */
+export const ACCESS_WORDS = {
+    manages: () => t(`sandbox.sandboxAccess.wordManages`),
+    chats: () => t(`sandbox.sandboxAccess.wordChats`),
+    homeOnly: () => t(`sandbox.sandboxAccess.wordHomeOnly`),
+    edits: () => t(`sandbox.sandboxAccess.wordEdits`),
+    runsAgents: () => t(`sandbox.sandboxAccess.wordRunsAgents`),
+    sees: () => t(`sandbox.sandboxAccess.wordSees`),
+} as const;
 
-export const accessWord = (access: MemberAccess): AccessWord => {
+export const accessWord = (access: MemberAccess): keyof typeof ACCESS_WORDS => {
     if (!access.manage && access.agents === `home`) {
         return `homeOnly`;
     }

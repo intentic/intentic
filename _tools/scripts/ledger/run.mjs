@@ -20,7 +20,7 @@ const CHECKS_SOURCE_FILE = "_shared/sandbox-contract/src/events/agent-ui.ts";
 const GIT_FATAL = 128;
 
 /** A file of the repository at `root`, at `rev` when given; undefined when it cannot be read. */
-export const sourceReader = (root) => (path, rev) => {
+const sourceReader = (root) => (path, rev) => {
     try {
         return rev === undefined ? readFileSync(join(root, path), "utf8") : execFileSync("git", ["-C", root, "show", `${rev}:${path}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     } catch (error) {

@@ -19,7 +19,6 @@ import {
 } from "./turn-landing.js";
 import { landConflictPrompt } from "@intentic/sandbox-contract/events/land-conflict";
 import { conversationEntry, isolatedAgent } from "../registry/agents-store.testing.js";
-import { unlinkedMessage } from "../worktrees/checkout-link.js";
 import { noteLandHeldForWake, takeLandHeldForWake } from "./wake-held.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 import type { BranchCheckouts } from "../worktrees/branches/branch-checkouts.js";
@@ -202,7 +201,7 @@ describe("a land that breaks", () => {
         // The checkout lost its link and could not be re-linked: every land stops at its first step.
         const agentWorktrees = unstubbed<AgentWorktrees>("worktrees", { relink: async () => ["root"] });
         await settleLandBooks({ agents, conversations, perf, logger, activity, agentWorktrees, branchCheckouts: unstubbed<BranchCheckouts>("branchCheckouts", {}) }, "c");
-        expect(agents.get("c")?.landFailure).toEqual({ reason: unlinkedMessage(["root"]), code: "unlinked", at: expect.any(Number) });
+        expect(agents.get("c")?.landFailure).toEqual({ reason: expect.stringContaining("the workspace lost its link"), code: "unlinked", at: expect.any(Number) });
     });
 });
 

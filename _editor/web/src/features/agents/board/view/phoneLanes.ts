@@ -4,7 +4,7 @@ import type { LaneHead } from "./boardLanes";
 
 // WHICH LANES A PHONE'S BOARD DRAWS. Stacked in a column beside the rail, an empty lane is a header and a sentence the
 // thumb scrolls past on every visit to reach the one card it came for, so a phone draws only the lanes with something
-// in them. The desktop keeps every lane (firstScreen.ts): three columns that shrink to one mid-keystroke would jump the
+// in them. The desktop keeps every lane (boardLanes.ts, `first`): three columns that shrink to one mid-keystroke would jump the
 // board under the pointer, and a column is where a drag lands.
 
 // What one lane has to draw: its rows; only its header (Finished with nothing in it but the archive's door); nothing.

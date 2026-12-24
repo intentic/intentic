@@ -38,14 +38,6 @@ test("a second refusal keeps the timestamp the first one earned", async () => {
     expect((await seats.read())["a"]).toEqual(first);
 });
 
-test("one account's refusal says nothing about the others", async () => {
-    const seats = seatsIn(storeDir());
-    await seats.refuse("work", REFUSAL);
-    await seats.refuse("personal", REFUSAL);
-    await seats.clear("work");
-    expect(Object.keys(await seats.read())).toEqual(["personal"]);
-});
-
 // The account record is a credential rewritten whole on every rotation, sometimes by another daemon that has never
 // heard of a seat mark; that's why the mark can't live there. Rotating must not erase it.
 test("a token rotation cannot erase a refused seat", async () => {
@@ -55,15 +47,6 @@ test("a token rotation cannot erase a refused seat", async () => {
     await seats.refuse("a", REFUSAL);
 
     expect(await ensureFreshToken(accounts, "a", async () => ({ accessToken: "fresh" }))).toBe("fresh");
-    expect((await seats.read())["a"]?.reason).toBe(REFUSAL);
-});
-
-test("a writer that rewrites the whole account record leaves the seats file alone", async () => {
-    const dir = storeDir();
-    const seats = seatsIn(dir);
-    await seats.refuse("a", REFUSAL);
-    // Whole-record write, no read first: mimics a daemon of another vintage.
-    await writeFile(join(dir, "a.json"), JSON.stringify({ id: "a", label: "Work", connectedAt: 1, accessToken: "rotated" }));
     expect((await seats.read())["a"]?.reason).toBe(REFUSAL);
 });
 

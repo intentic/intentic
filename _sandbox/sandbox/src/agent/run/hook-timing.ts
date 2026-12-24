@@ -7,7 +7,7 @@ import { withGitCallerPart } from "@intentic/base/git";
 // week, and neither showed in any log the daemon kept.
 
 // Which hook it was: the event's matcher, its place in the turn's merged list, and the tool it ran for.
-export interface HookTiming {
+interface HookTiming {
     readonly matcher: string;
     readonly at: number;
     readonly tool: string | undefined;
@@ -79,15 +79,12 @@ const timed = (event: HookEvent, matcher: string, at: number, hook: HookCallback
 
 /** The same hooks, each reporting how long it took to `record` and filing its git under its name; the hooks themselves
  *  when nothing records. */
-export const timedHooks = (
-    hooks: Partial<Record<HookEvent, HookCallbackMatcher[]>>,
-    record: HookTimer | undefined,
-): Partial<Record<HookEvent, HookCallbackMatcher[]>> => {
+export const timedHooks = (hooks: TurnHookList, record: HookTimer | undefined): TurnHookList => {
     if (record === undefined) {
         return hooks;
     }
-    const wrapped: Partial<Record<HookEvent, HookCallbackMatcher[]>> = {};
-    // SAFETY: Object.entries widens keys to string; every key of the hooks record is a HookEvent.
+    const wrapped: TurnHookList = {};
+    // SAFETY: Object.entries widens keys to string; every key of a TurnHookList is a HookEvent.
     for (const [event, matchers] of Object.entries(hooks) as [HookEvent, HookCallbackMatcher[]][]) {
         wrapped[event] = matchers.map((matcher, at) => ({
             ...matcher,

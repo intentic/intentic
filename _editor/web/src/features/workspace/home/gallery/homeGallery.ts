@@ -27,8 +27,8 @@ export interface GalleryMetrics {
 // The shapes a picture may claim. Past these a full-page screenshot is a sliver and a panorama a ribbon taking a row
 // alone, so either is drawn in a box at the bound and cropped (the tile keeps the top of a tall one, which is where a
 // page starts). The quick look and the viewer show it whole.
-export const MIN_ASPECT = 0.5;
-export const MAX_ASPECT = 2.5;
+const MIN_ASPECT = 0.5;
+const MAX_ASPECT = 2.5;
 
 export const clampAspect = (aspect: number): number =>
     Number.isFinite(aspect) && aspect > 0 ? Math.min(MAX_ASPECT, Math.max(MIN_ASPECT, aspect)) : 1;

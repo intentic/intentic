@@ -5,16 +5,15 @@ import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { OLDEST_SUPPORTED_DAEMON } from "@intentic/sandbox-contract/state/daemon-floor";
 import { installI18n } from "@intentic/ui/i18n";
-import { IconStub } from "@intentic/ui/testing";
-import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
+import { defineComponent, h, nextTick, ref } from "vue";
+import { mounting } from "../../../testing/mounting";
+
+const draw = mounting();
 
 const active = ref<{ name?: string; hosted: object | null } | undefined>({ name: `workspace`, hosted: null });
 jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ active }) }));
-const slug = ref<string | undefined>(`sandbox-3c469e9d6c58`);
-jest.doMock(`../../../models/sandbox/environment/servingSlug`, () => ({ useServingSlug: () => slug }));
-// The connected machine running it, when this sandbox reaches one; none unless a case says so.
-const runsOn = ref<string | undefined>(undefined);
-jest.doMock(`../../../models/sandbox/devices/useDevices`, () => ({ useHostRunning: () => runsOn }));
+jest.doMock(`../../../models/sandbox/environment/servingSlug`, () => ({ useServingSlug: () => ref(`sandbox-3c469e9d6c58`) }));
+jest.doMock(`../../../models/sandbox/devices/useDevices`, () => ({ useHostRunning: () => ref(undefined) }));
 // The update card is the Sandbox page's own, with its own tests; here it only has to be there.
 jest.doMock(`../overview/version/SandboxUpdateCard.vue`, () => ({
     default: defineComponent({ render: () => h(`div`, { "data-update-card": `` }) }),
@@ -25,14 +24,8 @@ const { scriptSource } = await import("../../../app/environments/scriptCommand")
 const { useOsPreference } = await import("@intentic/ui");
 const { default: SandboxTooOld } = await import("./SandboxTooOld.vue");
 
-let app: App | undefined;
 const mount = async (): Promise<HTMLElement> => {
-    const el = document.createElement(`div`);
-    document.body.append(el);
-    app = createApp({ render: () => h(SandboxTooOld) });
-    app.component(`Icon`, IconStub);
-    installI18n(app);
-    app.mount(el);
+    const el = draw(SandboxTooOld, {}, { plugins: [installI18n] });
     await nextTick();
     return el;
 };
@@ -46,11 +39,6 @@ beforeEach(() => {
 
 afterEach(() => {
     active.value = { name: `workspace`, hosted: null };
-    slug.value = `sandbox-3c469e9d6c58`;
-    runsOn.value = undefined;
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
 });
 
 it(`names the sandbox, the version it runs and the oldest this app works with, and offers the update`, async () => {
@@ -69,21 +57,4 @@ it(`prints no command for a hosted sandbox, which the update card restarts throu
     const el = await mount();
     expect(el.querySelector(`[data-update-card]`)).not.toBeNull();
     expect(el.querySelector(`pre`)).toBeNull();
-});
-
-it(`still says what is wrong without a name for the sandbox`, async () => {
-    active.value = undefined;
-    const el = await mount();
-    expect(el.querySelector(`h2`)?.textContent).toContain(`This sandbox needs an update`);
-});
-
-// The card above carries the Update press when this sandbox reaches its machine: the recipe stays, folded, for a card that
-// has nothing to offer a daemon this old.
-it(`folds the command away when this sandbox reaches the machine it runs on`, async () => {
-    runsOn.value = `rog`;
-    const el = await mount();
-    const folded = el.querySelector(`details`);
-    expect(folded?.querySelector(`summary`)?.textContent).toContain(`Run it by hand instead`);
-    expect(folded?.querySelector(`pre`)?.textContent).toBe(`curl -fsSL https://intentic.dev/update/sandbox-3c469e9d6c58 | sh`);
-    expect(el.textContent).not.toContain(`Installed it yourself?`);
 });

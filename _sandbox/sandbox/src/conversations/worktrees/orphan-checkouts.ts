@@ -18,47 +18,11 @@ import { overlaysDir, overlaysRoot } from "./isolation.js";
 // cannot be trusted to name every conversation: a database made again this boot, one that names none, or a registry
 // that loaded none.
 
-export const ORPHAN_MIN_AGE_MS = DAY_MS;
-
 // How deep below a directory its last change is looked for: a checkout's top two levels, an overlay's layers.
 const CHANGE_DEPTH = 2;
 
 // What the registry says of a directory's conversation. `unknown` when asking it failed.
-export type Ownership = "owned" | "unowned" | "unknown";
-
-// `young`: no conversation owns it, but something changed in it within the day, which is what a conversation being
-// opened looks like.
-export type OrphanVerdict = "keep" | "unknown" | "young" | "reclaim";
-
-export const orphanVerdict = (ownership: Ownership, ageMs: number, minAgeMs: number = ORPHAN_MIN_AGE_MS): OrphanVerdict => {
-    if (ownership !== "unowned") {
-        return ownership === "owned" ? "keep" : "unknown";
-    }
-    return ageMs < minAgeMs ? "young" : "reclaim";
-};
-
-// Why the registry cannot answer for the directories standing; undefined when it can.
-export type RegistryHold = "database-recreated" | "database-empty" | "registry-empty";
-
-export interface RegistryState {
-    // The database was found missing or damaged and made again this boot: its rows are not the ones these directories
-    // were written beside.
-    readonly recreated: boolean;
-    // Whether the database holds any conversation.
-    readonly databaseAny: boolean;
-    // How many conversations the registry loaded; none while the database holds some is a load that failed.
-    readonly loaded: number;
-}
-
-export const registryHold = (state: RegistryState): RegistryHold | undefined => {
-    if (state.recreated) {
-        return "database-recreated";
-    }
-    if (!state.databaseAny) {
-        return "database-empty";
-    }
-    return state.loaded === 0 ? "registry-empty" : undefined;
-};
+type Ownership = "owned" | "unowned" | "unknown";
 
 export interface OrphanCheckoutsDeps {
     readonly historyRoot: string;
@@ -71,6 +35,21 @@ export interface OrphanCheckoutsDeps {
     readonly logger: Pick<Logger, "info" | "warn">;
     readonly now?: () => number;
 }
+
+// Why the registry cannot answer for the directories standing; undefined when it can.
+type RegistryHold = "database-recreated" | "database-empty" | "registry-empty";
+
+const registryHold = ({ owners, registry }: Pick<OrphanCheckoutsDeps, "registry" | "owners">): RegistryHold | undefined => {
+    // Made again this boot: its rows are not the ones these directories were written beside.
+    if (owners.recreated) {
+        return "database-recreated";
+    }
+    if (!owners.any()) {
+        return "database-empty";
+    }
+    // None loaded while the database holds some is a load that failed.
+    return registry.ids().length === 0 ? "registry-empty" : undefined;
+};
 
 export interface OrphanPass {
     // Set when nothing was judged, and why.
@@ -145,14 +124,13 @@ const judgeOne = async (
     now: number,
 ): Promise<void> => {
     const ownership = ownershipOf(deps, target.id);
-    // The walk only for a directory nobody owns: an owned or unanswered one stays whatever its age.
-    const ageMs = ownership === "unowned" ? now - (await lastChange(target.dir, CHANGE_DEPTH, now)) : 0;
-    const verdict = orphanVerdict(ownership, ageMs);
-    if (verdict === "young" || verdict === "unknown") {
-        tally[verdict] += 1;
+    if (ownership !== "unowned") {
+        tally.unknown += ownership === "unknown" ? 1 : 0;
         return;
     }
-    if (verdict === "keep") {
+    // Changed within the day is what a conversation being opened looks like.
+    if (now - (await lastChange(target.dir, CHANGE_DEPTH, now)) < DAY_MS) {
+        tally.young += 1;
         return;
     }
     try {
@@ -172,7 +150,7 @@ export const sweepOrphanCheckouts = async (deps: OrphanCheckoutsDeps, now: numbe
     if (targets.length === 0) {
         return tally;
     }
-    const held = registryHold({ recreated: deps.owners.recreated, databaseAny: deps.owners.any(), loaded: deps.registry.ids().length });
+    const held = registryHold(deps);
     if (held !== undefined) {
         return { ...tally, held };
     }
@@ -192,12 +170,10 @@ export const leftoverRefusal = (deps: Pick<OrphanCheckoutsDeps, "registry" | "ow
     if (!isConversationId(id)) {
         return "not a conversation's directory";
     }
-    const held = registryHold({ recreated: deps.owners.recreated, databaseAny: deps.owners.any(), loaded: deps.registry.ids().length });
-    if (held !== undefined) {
+    if (registryHold(deps) !== undefined) {
         return "the sandbox cannot say for certain which conversations exist right now";
     }
-    const ownership = ownershipOf(deps, id);
-    return ownership === "unowned" ? undefined : "a conversation owns it";
+    return ownershipOf(deps, id) === "unowned" ? undefined : "a conversation owns it";
 };
 
 export class LeftoverRefused extends Error {}

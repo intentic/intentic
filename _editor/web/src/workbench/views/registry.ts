@@ -104,9 +104,6 @@ export const INBOX_VIEW_ID = `inbox`;
 // (2026-12-19) Everything waiting on a person's answer, from every conversation and every place that asks, in one list
 // (features/asks/). A built-in view; the Approvals view it replaced on the rail is a source's board now, opened from it.
 export const ASKS_VIEW_ID = `asks`;
-// The sandbox's own desktop, watched and taken over by the owner. Not a band's tile: a live surface, drawn by the shell
-// behind the Browsers tool at the rail's foot (shell/rail/tools/), counted on it while there is a window to watch.
-export const DESKTOP_VIEW_ID = `desktop`;
 
 // Every tile here badges when it needs the owner, and lights while a run of its own is in flight; being
 // on the rail by lighting up costs them nothing. acceptance, deployments, maintenance and documentation (below) are LISTED
@@ -160,7 +157,7 @@ export const railGroups = (): readonly RailGroup[] => [work(), judge(), setup(),
 // A guest's rail: the chat it drives and the board of its own conversations, in whichever words its sandbox speaks. Every
 // other tile opens on a read the daemon refuses a guest, and a tile that only ever shows a refusal is not a tile.
 // A home-only guest's rail holds nothing: its one conversation is the master view's, which draws its own rail.
-export const guestRailGroups = (homeOnly = false): readonly RailGroup[] =>
+const guestRailGroups = (homeOnly = false): readonly RailGroup[] =>
     homeOnly ? [] : [{ id: `work`, label: t(`views.registry.work`), items: [always(`chat`), always(`agents`)] }];
 
 // Whether this reader can open a tile at all, asked of every list of sections the shell draws: the rail's tiles, its
@@ -253,7 +250,11 @@ export const viewDetects = (owner: string, id: string, repos: readonly RepoFacts
 // Runs every detect() and composes the sidebar; fallback activations drop for repos a claiming view already
 // serves. Neither `fallback` nor `auxiliary` claims; repo-less activations sit outside the rule.
 export const detectActivations = (repos: readonly RepoFacts[], capabilities: readonly CapabilityFacts[]): ActiveExtension[] => {
-    const detected = views.value.map((entry) => ({ owner: entry.owner, extension: entry.registration, activations: safeDetect(entry, repos, capabilities) }));
+    const detected = views.value.map((entry) => ({
+        owner: entry.owner,
+        extension: entry.registration,
+        activations: safeDetect(entry, repos, capabilities),
+    }));
     const claimed = new Set(
         detected
             .filter(({ extension }) => extension.fallback !== true && extension.auxiliary !== true)

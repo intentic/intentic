@@ -60,7 +60,7 @@ globalThis.window?.addEventListener(`storage`, (event) => {
 
 // Takes several files, not one: a per-file setter would copy the marks and write N times for one heading toggle.
 // Marking records the version each file shows now, so marking a file changed since its last mark moves it to this one.
-export const setAgentViewed = (agentId: string, files: readonly MarkedFile[], on: boolean, at?: string): void => {
+const setAgentViewed = (agentId: string, files: readonly MarkedFile[], on: boolean, at?: string): void => {
     const key = address(agentId, at);
     const next = new Map(read(key) ?? viewedByAgent.value.get(key));
     for (const file of files) {
@@ -97,20 +97,12 @@ export const viewedAmong = (marks: ReviewMarks, files: readonly MarkedFile[]): R
 export const changedAmong = (marks: ReviewMarks, files: readonly MarkedFile[]): ReadonlySet<string> =>
     new Set(files.filter((file) => changedSince(marks, file)).map((file) => file.key));
 
-// One review's pass over its rows (useAgentChanges): the agent's marks, and over the current rows what is reviewed as it
-// reads now and what was changed after it was reviewed. A reverted file is in neither, so it doesn't inflate progress.
-export const reviewPassOf = (agentId: Ref<string>, files: Ref<readonly MarkedFile[]>, at?: Ref<string | undefined>) => {
-    const marks = computed(() => {
+// One review's marks as the reader gives them (useAgentChanges); which rows they still cover is viewedAmong's to say.
+export const reviewPassOf = (agentId: Ref<string>, at?: Ref<string | undefined>) => ({
+    marks: computed(() => {
         const key = address(agentId.value, at?.value);
         return viewedByAgent.value.get(key) ?? read(key) ?? NO_REVIEW_MARKS;
-    });
-    const viewed = computed(() => viewedAmong(marks.value, files.value));
-    return {
-        marks,
-        viewed,
-        changed: computed(() => changedAmong(marks.value, files.value)),
-        viewedCount: computed(() => viewed.value.size),
-        // Rows rather than keys: a mark records the version each row shows as it is given.
-        setViewed: (rows: readonly MarkedFile[], on: boolean): void => setAgentViewed(agentId.value, rows, on, at?.value),
-    };
-};
+    }),
+    // Rows rather than keys: a mark records the version each row shows as it is given.
+    setViewed: (rows: readonly MarkedFile[], on: boolean): void => setAgentViewed(agentId.value, rows, on, at?.value),
+});

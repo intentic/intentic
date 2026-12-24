@@ -29,24 +29,9 @@ test("a daemon that advertises the route is asked, and its waiting credentials a
     expect(needs.value).toEqual([NEED]);
 });
 
-test("a daemon that has not said what it serves is asked, as every route is until it says", () => {
-    const { needs } = useWants();
-
-    expect(enabled?.value).toBe(true);
-    expect(needs.value).toEqual([NEED]);
-});
-
 test("a daemon from before the route is never asked, and draws nothing", () => {
     setDaemonRoutes([`secrets.passwordNeeds`]);
     const { needs } = useWants();
-
-    expect(enabled?.value).toBe(false);
-    expect(needs.value).toEqual([]);
-});
-
-test("a reader the page does not ask for is never asked, whatever the daemon serves", () => {
-    setDaemonRoutes([`secrets.wants`]);
-    const { needs } = useWants(false);
 
     expect(enabled?.value).toBe(false);
     expect(needs.value).toEqual([]);

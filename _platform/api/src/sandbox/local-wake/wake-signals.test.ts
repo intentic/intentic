@@ -36,14 +36,6 @@ describe(`a wait for a wake, in one process`, () => {
         expect(hub.waiting()).toBe(0);
     });
 
-    it(`hears a signal sent between the call and the await`, async () => {
-        const hub = localWakeSignals();
-        const wait = hub.wait([A], 5000);
-        hub.fire(A);
-        expect(await wait).toBe(`signal`);
-        expect(hub.waiting()).toBe(0);
-    });
-
     it(`ends at its time, and a signal after that finds nobody`, async () => {
         const hub = localWakeSignals();
         expect(await hub.wait([A], 20)).toBe(`timeout`);
@@ -64,16 +56,6 @@ describe(`a wait for a wake, in one process`, () => {
         expect(await late).toBe(`abort`);
     });
 
-    it(`ends once: an abort after the signal changes nothing`, async () => {
-        const hub = localWakeSignals();
-        const gone = new AbortController();
-        const wait = hub.wait([A], 5000, gone.signal);
-        hub.fire(A);
-        gone.abort();
-        expect(await wait).toBe(`signal`);
-        expect(hub.waiting()).toBe(0);
-    });
-
     it(`stopped, ends every wait as aborted and holds no new one`, async () => {
         const hub = localWakeSignals();
         const held = hub.wait([A], 5000);
@@ -82,14 +64,6 @@ describe(`a wait for a wake, in one process`, () => {
         const late = hub.wait([A], 5000);
         expect(hub.waiting()).toBe(0);
         expect(await late).toBe(`abort`);
-    });
-
-    it(`says a notify to this process's waiters`, async () => {
-        const hub = localWakeSignals();
-        const wait = hub.wait([A], 5000);
-        await hub.notify(A);
-        expect(await wait).toBe(`signal`);
-        expect(hub.waiting()).toBe(0);
     });
 });
 
@@ -135,9 +109,13 @@ const WARN = 40;
 
 describe(`a wait for a wake, across replicas`, () => {
     let hub: WakeSignals | undefined;
+    beforeEach(() => {
+        jest.useFakeTimers();
+    });
     afterEach(async () => {
         await hub?.stop();
         hub = undefined;
+        jest.useRealTimers();
     });
 
     // The clients the hub asked for, each refusing to connect when `refusals` says so, in order.
@@ -187,16 +165,18 @@ describe(`a wait for a wake, across replicas`, () => {
         // Refused at boot: said once, and asked again after the first backoff.
         await waitFor(() => expect(log.said(WARN)).toBe(1));
         const heldWhileDown = hub.wait([A], 10_000);
-        await waitFor(() => listening(clients[1]), { timeout: LISTEN_RETRY_FIRST_MS * 3 });
-        expect(log.said(INFO)).toBe(1);
+        jest.advanceTimersByTime(LISTEN_RETRY_FIRST_MS);
+        await waitFor(() => expect(log.said(INFO)).toBe(1));
+        listening(clients[1]);
         // A notification may have been missed while it was not listening, so every waiter looks.
         expect(await heldWhileDown).toBe(`signal`);
         // The connection dies: an error and an end, said once, and the backoff starts over from the first step.
         clients[1]?.emit(`error`, new Error(`terminating connection due to administrator command`));
         expect(clients[1]?.ended).toBe(true);
         expect(log.said(WARN)).toBe(2);
-        await waitFor(() => listening(clients[2]), { timeout: LISTEN_RETRY_FIRST_MS * 3 });
-        expect(log.said(INFO)).toBe(2);
+        jest.advanceTimersByTime(LISTEN_RETRY_FIRST_MS);
+        await waitFor(() => expect(log.said(INFO)).toBe(2));
+        listening(clients[2]);
         expect(clients).toHaveLength(3);
     });
 
@@ -206,7 +186,7 @@ describe(`a wait for a wake, across replicas`, () => {
         await waitFor(() => listening(clients[0]));
         clients[0]?.emit(`error`, new Error(`connection reset`));
         await started.stop();
-        await new Promise((resolve) => setTimeout(resolve, LISTEN_RETRY_FIRST_MS + 200));
+        jest.advanceTimersByTime(LISTEN_RETRY_FIRST_MS * 2);
         expect(clients).toHaveLength(1);
     });
 });

@@ -60,7 +60,7 @@ test("a spawned child waits in the disk line, updates its row, and retries when 
             }
             return "composed";
         },
-        { retryMs: 20, now: () => 1_000 },
+        { retryMs: 1 },
     );
 
     // The first refusal is visible before the timed retry begins.

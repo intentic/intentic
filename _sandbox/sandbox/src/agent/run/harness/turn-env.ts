@@ -21,26 +21,20 @@ const sshAgentEnv = async (services: Services, conversationId: string | undefine
     return socket === undefined ? {} : { SSH_AUTH_SOCK: socket };
 };
 
-// LEAN RUST BUILDS (2026-11-03): one shinobi checkout's dependency artifacts were 15 GB of a 32 GB target, most of it
-// debug info. Line tables keep a backtrace's file and line; Cargo reads a profile from the environment over Cargo.toml's.
-// Switched on by the sandbox itself while the disk is short (system/resources/storage/disk-pressure.ts underDiskPressure), once
-// an owner's switch (`leanRustBuilds`, until 2026-12-19). A debugger sees no local variables in a debug build made this way.
-export const leanRustEnv = (on: boolean): Record<string, string> =>
-    on ? { CARGO_PROFILE_DEV_DEBUG: "line-tables-only", CARGO_PROFILE_TEST_DEBUG: "line-tables-only" } : {};
-
-// RUST INCREMENTAL OFF (2026-11-24, disk I/O audit on rog): shinobi-society's Rust builds wrote 173 GB of the engine's
-// 197 GB in 4.3 h; each checkout's `target/debug/incremental/` held 0.15-12 GB, rewritten on every compile, and sccache
-// cannot cache a crate compiled incrementally. Cargo reads CARGO_INCREMENTAL over a profile's `incremental`.
-// Likewise on under disk pressure, once `rustIncrementalOff`: one big crate edited and rebuilt in the same checkout then
-// recompiles whole.
-export const rustIncrementalEnv = (off: boolean): Record<string, string> => (off ? { CARGO_INCREMENTAL: "0" } : {});
+// RUST BUILDS WHILE THE DISK IS SHORT (system/resources/storage/disk-pressure.ts underDiskPressure). Cargo reads both over
+// Cargo.toml's profiles.
+//   Lean (2026-11-03): one shinobi checkout's dependency artifacts were 15 GB of a 32 GB target, most of it debug info.
+//   Line tables keep a backtrace's file and line; a debugger sees no local variables in a debug build made this way.
+//   No incremental compilation (2026-11-24, disk I/O audit on rog): shinobi-society's Rust builds wrote 173 GB of the
+//   engine's 197 GB in 4.3 h, each checkout's `target/debug/incremental/` rewritten on every compile, and sccache cannot
+//   cache a crate compiled incrementally. One big crate edited and rebuilt in the same checkout then recompiles whole.
+const SHORT_OF_DISK_ENV = { CARGO_PROFILE_DEV_DEBUG: "line-tables-only", CARGO_PROFILE_TEST_DEBUG: "line-tables-only", CARGO_INCREMENTAL: "0" };
 
 // HOW THE SANDBOX RUNS, for what a turn's shell runs rather than what its model reads (that is TurnPolicy.handsOff). Set
 // only while it runs hands-off, so a hands-on turn's environment is what it always was. The git shim (bin/guard-shims/git)
 // reads it to refuse a `git push` from a conversation's own checkout, which would put work on the remote before it is
 // accepted; a person's terminal is not a turn and never carries it.
-export const SANDBOX_MODE_ENV = "INTENTIC_SANDBOX_MODE";
-export const sandboxModeEnv = (mode: SandboxMode): Record<string, string> => (mode === "hands-off" ? { [SANDBOX_MODE_ENV]: mode } : {});
+export const sandboxModeEnv = (mode: SandboxMode): Record<string, string> => (mode === "hands-off" ? { INTENTIC_SANDBOX_MODE: mode } : {});
 
 // The environment a turn's shell runs with: connected cli capabilities' variables (credential-gateway addresses for every
 // brokered card, the credential itself only for one delivered raw), extension settings env, extension bin dirs on PATH,
@@ -54,8 +48,7 @@ export const turnCliEnv = async (services: Services, conversationId: string | un
     const delivery = async (capability: string) => (await services.credentialPolicy.of(capability)).delivery ?? "gateway";
     // cli capabilities contribute their variables; `contributes.settings.env` extensions add theirs too.
     const settings = await services.sandboxSettings.get();
-    const shortOfDisk = underDiskPressure(activeDiskPressure());
-    const env = {
+    const env: Record<string, string> = {
         // What the Nix profile's packages ask for (ANDROID_HOME, …), first so everything below wins, and only where the
         // daemon's own environment sets nothing (environment/nix/nix-profile-env.ts).
         ...(await nixProfileEnv(process.env)),
@@ -64,8 +57,7 @@ export const turnCliEnv = async (services: Services, conversationId: string | un
         ...(await sshAgentEnv(services, conversationId)),
         // `rg` reading documents through fileq, while the keeper keeps their shadows (derived/search-env.ts).
         ...(await documentSearchEnv(settings.documentSearch)),
-        ...leanRustEnv(shortOfDisk),
-        ...rustIncrementalEnv(shortOfDisk),
+        ...(underDiskPressure(activeDiskPressure()) ? SHORT_OF_DISK_ENV : {}),
         ...sandboxModeEnv(settings.mode),
         // Who its own `git commit` signs as: the person it works for, when the owner's policy names people, else the agent.
         ...(await agentCommitEnv(services, settings.commitAttribution, conversationId)),

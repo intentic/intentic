@@ -48,34 +48,21 @@ export function sumUsage(a: UsageFrame | undefined, b: UsageFrame | undefined): 
     if (b === undefined) {
         return a;
     }
-    const account = a.account ?? b.account;
-    const costUsd = add(a.costUsd, b.costUsd);
-    const inputTokens = add(a.inputTokens, b.inputTokens);
-    const outputTokens = add(a.outputTokens, b.outputTokens);
-    const cacheReadTokens = add(a.cacheReadTokens, b.cacheReadTokens);
-    const cacheCreationTokens = add(a.cacheCreationTokens, b.cacheCreationTokens);
-    const durationMs = add(a.durationMs, b.durationMs);
-    const numTurns = add(a.numTurns, b.numTurns);
-    // The stream's first request, whichever frame reported it: first wins, never summed.
-    const openingCacheReadTokens = a.openingCacheReadTokens ?? b.openingCacheReadTokens;
-    const openingCacheCreationTokens = a.openingCacheCreationTokens ?? b.openingCacheCreationTokens;
-    const promptFingerprint = a.promptFingerprint ?? b.promptFingerprint;
-    const outputRepairs = addRepairs(a.outputRepairs, b.outputRepairs);
-    const contextPrune = addPrunes(a.contextPrune, b.contextPrune);
     return {
         kind: "usage",
-        ...(account !== undefined ? { account } : {}),
-        ...(costUsd !== undefined ? { costUsd } : {}),
-        ...(inputTokens !== undefined ? { inputTokens } : {}),
-        ...(outputTokens !== undefined ? { outputTokens } : {}),
-        ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
-        ...(cacheCreationTokens !== undefined ? { cacheCreationTokens } : {}),
-        ...(durationMs !== undefined ? { durationMs } : {}),
-        ...(numTurns !== undefined ? { numTurns } : {}),
-        ...(openingCacheReadTokens !== undefined ? { openingCacheReadTokens } : {}),
-        ...(openingCacheCreationTokens !== undefined ? { openingCacheCreationTokens } : {}),
-        ...(promptFingerprint !== undefined ? { promptFingerprint } : {}),
-        ...opt("outputRepairs", outputRepairs),
-        ...opt("contextPrune", contextPrune),
+        ...opt("account", a.account ?? b.account),
+        ...opt("costUsd", add(a.costUsd, b.costUsd)),
+        ...opt("inputTokens", add(a.inputTokens, b.inputTokens)),
+        ...opt("outputTokens", add(a.outputTokens, b.outputTokens)),
+        ...opt("cacheReadTokens", add(a.cacheReadTokens, b.cacheReadTokens)),
+        ...opt("cacheCreationTokens", add(a.cacheCreationTokens, b.cacheCreationTokens)),
+        ...opt("durationMs", add(a.durationMs, b.durationMs)),
+        ...opt("numTurns", add(a.numTurns, b.numTurns)),
+        // The stream's first request, whichever frame reported it: first wins, never summed.
+        ...opt("openingCacheReadTokens", a.openingCacheReadTokens ?? b.openingCacheReadTokens),
+        ...opt("openingCacheCreationTokens", a.openingCacheCreationTokens ?? b.openingCacheCreationTokens),
+        ...opt("promptFingerprint", a.promptFingerprint ?? b.promptFingerprint),
+        ...opt("outputRepairs", addRepairs(a.outputRepairs, b.outputRepairs)),
+        ...opt("contextPrune", addPrunes(a.contextPrune, b.contextPrune)),
     };
 }

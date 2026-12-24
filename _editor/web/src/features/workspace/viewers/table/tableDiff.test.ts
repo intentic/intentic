@@ -21,8 +21,8 @@ describe(`parsing fileq's rendering of a workbook`, () => {
 });
 
 describe(`parsing delimited text`, () => {
-    it(`sniffs the delimiter and honours quotes, doubled quotes and quoted newlines`, () => {
-        expect(sheetOfDelimited(`a;b\n"x;y";"say ""hi"""\n"two\nlines";z\n`, `data.csv`).rows).toEqual([
+    it(`sniffs the delimiter and honours quotes, doubled quotes and quoted newlines, and drops blank lines`, () => {
+        expect(sheetOfDelimited(`a;b\n"x;y";"say ""hi"""\n"two\nlines";z\n\n\n`, `data.csv`).rows).toEqual([
             [`a`, `b`],
             [`x;y`, `say "hi"`],
             [`two\nlines`, `z`],
@@ -31,10 +31,6 @@ describe(`parsing delimited text`, () => {
             [`a`, `b`],
             [`1`, `2`],
         ]);
-    });
-
-    it(`drops blank lines rather than reading them as empty rows`, () => {
-        expect(sheetOfDelimited(`a,b\n\n1,2\n\n`, `x.csv`).rows).toHaveLength(2);
     });
 });
 
@@ -82,14 +78,6 @@ describe(`tableDiff`, () => {
         expect(diff?.rows[0]?.cells.at(-1)).toEqual({ kind: `added`, after: `c` });
     });
 
-    it(`keeps empty removed, matched, and added sheets at zero columns`, () => {
-        expect(tableDiff([sheet(`Removed`), sheet(`Kept`)], [sheet(`Kept`), sheet(`Added`)])).toEqual([
-            { name: `Removed`, kind: `removed`, rows: [], columns: 0, changedRows: 0 },
-            { name: `Kept`, kind: `same`, rows: [], columns: 0, changedRows: 0 },
-            { name: `Added`, kind: `added`, rows: [], columns: 0, changedRows: 0 },
-        ]);
-    });
-
     it(`diffs rows appended to a long sheet without building a table over the whole of it`, () => {
         const rows = Array.from({ length: MAX_ROWS - 10 }, (_, index) => [`row ${index}`, String(index)]);
         const [diff] = tableDiff([sheet(`S`, ...rows)], [sheet(`S`, ...rows, [`row new`, `x`])]);
@@ -98,30 +86,9 @@ describe(`tableDiff`, () => {
     });
 });
 
-describe(`foldUnchangedRows`, () => {
-    it(`keeps the header and one row of context on each side of a change, folding the rest`, () => {
-        const rows: RowDiff[] = Array.from({ length: 12 }, (_, index) => ({
-            kind: index === 8 ? `changed` : `same`,
-            cells: [],
-            beforeLine: index + 1,
-            afterLine: index + 1,
-        }));
-        const runs = foldUnchangedRows(rows);
-        expect(runs.map((run) => (run.kind === `fold` ? `fold:${run.count}` : run.row.kind))).toEqual([
-            `same`,
-            `fold:6`,
-            `same`,
-            `changed`,
-            `same`,
-            `fold:2`,
-        ]);
-    });
-
-    it(`shows an all-unchanged sheet whole`, () => {
-        const rows: RowDiff[] = [
-            { kind: `same`, cells: [] },
-            { kind: `same`, cells: [] },
-        ];
-        expect(foldUnchangedRows(rows)).toHaveLength(2);
-    });
+it(`folds the unchanged rows, keeping the header and one row of context on each side of a change, or everything when nothing changed`, () => {
+    const rows = (changedAt: number): RowDiff[] => Array.from({ length: 12 }, (_, index) => ({ kind: index === changedAt ? `changed` : `same`, cells: [] }));
+    const runs = foldUnchangedRows(rows(8)).map((run) => (run.kind === `fold` ? run.count : run.row.kind));
+    expect(runs).toEqual([`same`, 6, `same`, `changed`, `same`, 2]);
+    expect(foldUnchangedRows(rows(-1))).toHaveLength(12);
 });

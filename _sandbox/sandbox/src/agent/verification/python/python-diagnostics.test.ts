@@ -93,58 +93,16 @@ test("with an environment, every error is reported, warnings are not, and positi
     ]);
 });
 
-test("without an environment the unresolved-import errors are dropped and the rest still stands", () => {
-    // Dropped rather than reported: with no `.venv` they only confirm what is already known, not real errors.
-    expect(pyrightErrors(PYRIGHT_JSON, asIs, droppedRules({ environment: false, gated: false }))).toEqual([
-        '/work/app/main.py:12:5: error reportAttributeAccessIssue: Cannot access attribute "titel" for class "str"',
-    ]);
-});
-
-// The one finding both tools produce: ruff's F821 and pyright's reportUndefinedVariable, the same missing name.
-const UNDEFINED_NAME_JSON = JSON.stringify({
-    generalDiagnostics: [
-        {
-            file: `${WORKSPACE_ROOT}/app/main.py`,
-            severity: "error",
-            message: '"missing_helper" is not defined',
-            range: { start: { line: 1, character: 11 }, end: { line: 1, character: 25 } },
-            rule: "reportUndefinedVariable",
-        },
-    ],
-});
-
-test("what the ruff gate already said, pyright does not say again — and says when the gate did not run", () => {
-    // With ruff's answer in hand the model sees one line, not two; with no ruff, pyright reports it instead.
-    expect(pyrightErrors(UNDEFINED_NAME_JSON, asIs, droppedRules({ environment: true, gated: true }))).toEqual([]);
-    expect(pyrightErrors(UNDEFINED_NAME_JSON, asIs, droppedRules({ environment: true, gated: false }))).toEqual([
-        '/work/app/main.py:2:12: error reportUndefinedVariable: "missing_helper" is not defined',
-    ]);
-});
-
-// The gate drops its own rule and nothing else: a `dropped` set that grew to swallow the type half's findings too would
-// read exactly like a clean file.
-test("dropping the gate's rule takes nothing else with it", () => {
-    const both = JSON.stringify({
-        generalDiagnostics: [
-            {
-                file: `${WORKSPACE_ROOT}/app/main.py`,
-                severity: "error",
-                message: '"missing_helper" is not defined',
-                range: { start: { line: 1, character: 11 }, end: { line: 1, character: 25 } },
-                rule: "reportUndefinedVariable",
-            },
-            {
-                file: `${WORKSPACE_ROOT}/app/main.py`,
-                severity: "error",
-                message: 'Cannot access attribute "titel" for class "str"',
-                range: { start: { line: 4, character: 4 }, end: { line: 4, character: 9 } },
-                rule: "reportAttributeAccessIssue",
-            },
-        ],
-    });
-    expect(pyrightErrors(both, asIs, droppedRules({ environment: true, gated: true }))).toEqual([
-        '/work/app/main.py:5:5: error reportAttributeAccessIssue: Cannot access attribute "titel" for class "str"',
-    ]);
+// With no `.venv` an unresolved import only confirms what is known, and a name ruff already reported is not said twice; a
+// `dropped` set that swallowed anything else would read exactly like a clean file.
+test.each([
+    [{ environment: false, gated: false }, ["reportAttributeAccessIssue", "reportUndefinedVariable"]],
+    [{ environment: true, gated: true }, ["reportAttributeAccessIssue", "reportMissingImports"]],
+    [{ environment: false, gated: true }, ["reportAttributeAccessIssue"]],
+])("with %j only the rules someone else answers are dropped", (run, kept) => {
+    const reported = ["reportAttributeAccessIssue", "reportMissingImports", "reportUndefinedVariable"].map((rule) => ({ file: "/work/a.py", severity: "error", message: "m", rule }));
+    const lines = pyrightErrors(JSON.stringify({ generalDiagnostics: reported }), asIs, droppedRules(run));
+    expect(lines).toEqual(kept.map((rule) => `/work/a.py:1:1: error ${rule}: m`));
 });
 
 test("a payload this cannot read is not a clean file", () => {

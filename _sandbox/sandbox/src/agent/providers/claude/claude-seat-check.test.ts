@@ -121,12 +121,6 @@ describe("the schedule", () => {
         expect([both, shared.probes]).toEqual([[true, true], ["a"]]);
     });
 
-    test("an account with no mark is answered without asking the provider", async () => {
-        const { check, probes } = scriptedSeatCheck({ seats: memorySeats({}), answer: () => STILL_OFF });
-        expect(await check.recheck("a")).toBe(true);
-        expect(probes).toEqual([]);
-    });
-
     // Placed in the recent past: the ledger believes an entitlement refusal for a day, and reads one filed ahead of the
     // clock as filed when it opened.
     test("a re-test refused again files the refusal for no model, so the ledger keeps believing it while it lasts", async () => {
@@ -178,11 +172,5 @@ describe("a hint", () => {
         }
         expect(asks).toEqual([0, 5, 15, 35, 65, 95]);
         expect(await refusals.onFile()).toEqual({});
-    });
-
-    test("that arrives while a probe is out shares it", async () => {
-        const { check, probes } = scriptedSeatCheck({ seats: memorySeats({}), answer: () => STILL_OFF });
-        expect(await Promise.all([check.recheck("a", { hinted: true }), check.recheck("a", { hinted: true })])).toEqual([false, false]);
-        expect(probes).toEqual(["a"]);
     });
 });

@@ -22,7 +22,7 @@ export interface LiveTiming {
 }
 
 // The same for every live socket in the editor: no caller has had a reason to differ.
-export const LIVE_TIMING: LiveTiming = { pingMs: 30_000, retryMs: 1000, maxRetryMs: 30_000, stableMs: 5000, staleMs: 90_000 };
+const LIVE_TIMING: LiveTiming = { pingMs: 30_000, retryMs: 1000, maxRetryMs: 30_000, stableMs: 5000, staleMs: 90_000 };
 
 const PING = { type: `ping` } as const;
 

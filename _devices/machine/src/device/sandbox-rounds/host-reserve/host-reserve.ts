@@ -102,12 +102,12 @@ const NAMED = 3;
 // What clap exits with when it refuses the command line, before ic has run anything.
 const CLAP_USAGE_EXIT = 2;
 
-export const diskReadArgs = (): string[] => ["engine", "disk", "--json"];
+const diskReadArgs = (): string[] => ["engine", "disk", "--json"];
 
 // The reading with ic's kept measurement, which costs no Docker call: the first round's, so the file names the runners.
-export const diskKeptArgs = (): string[] => [...diskReadArgs(), "--consumers", "--kept"];
+const diskKeptArgs = (): string[] => [...diskReadArgs(), "--consumers", "--kept"];
 
-export interface ActAsk {
+interface ActAsk {
     readonly relieve: boolean;
     // Clear as at least this level, whatever ic's own lines call the drive: the reserve's, which may sit above them.
     readonly relieveLevel: DiskLevel | undefined;
@@ -115,7 +115,7 @@ export interface ActAsk {
 }
 
 // One act in one ic run: clear, trim, answer with the kept measurement. An old ic is asked without the flags it refuses.
-export const diskActArgs = (ask: ActAsk, oldIc = false): string[] => [
+const diskActArgs = (ask: ActAsk, oldIc = false): string[] => [
     ...diskReadArgs(),
     ...(ask.relieve ? ["--relieve", ...(ask.relieveLevel === undefined || oldIc ? [] : ["--relieve-level", ask.relieveLevel])] : []),
     ...(ask.trim && !oldIc ? ["--trim"] : []),
@@ -123,7 +123,7 @@ export const diskActArgs = (ask: ActAsk, oldIc = false): string[] => [
     "--kept",
 ];
 
-export const diskMeasureArgs = (): string[] => [...diskReadArgs(), "--consumers", "--max-age", String(CONSUMERS_STALE_MS / 60_000)];
+const diskMeasureArgs = (): string[] => [...diskReadArgs(), "--consumers", "--max-age", String(CONSUMERS_STALE_MS / 60_000)];
 
 // A measured answer's space, or undefined for one that says nothing measurable.
 interface Space {

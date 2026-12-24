@@ -12,7 +12,12 @@ const forgetHostedMachine = jest.fn(async (..._args: Parameters<typeof hostedOri
 jest.doMock("../hosted.js", () => ({ ...hostedOriginal, wakeHosted, forgetHostedMachine }));
 const settleHostedStretch = jest.fn(async (..._args: Parameters<typeof usageOriginal.settleHostedStretch>) => {});
 const hostedBudgetOf = jest.fn(async (..._args: Parameters<typeof usageOriginal.hostedBudgetOf>): Promise<usageOriginal.HostedBudget> => ({
-    kind: "free", tier: "free", metered: true, allowanceMinutes: 600, remainingMinutes: 600, usedMinutes: 0,
+    kind: "free",
+    tier: "free",
+    metered: true,
+    allowanceMinutes: 600,
+    remainingMinutes: 600,
+    usedMinutes: 0,
 }));
 const openHostedStretch = jest.fn(async (..._args: Parameters<typeof usageOriginal.openHostedStretch>) => true);
 jest.doMock("../hosted-usage.js", () => ({ ...usageOriginal, settleHostedStretch, hostedBudgetOf, openHostedStretch }));
@@ -21,8 +26,10 @@ const { wakeHostedSandbox } = await import("./hosted-wake.js");
 const logger = pino({ level: "silent" });
 const context = (suspended = false) => {
     const owner = jest.fn(async () => ({
-        hostedSuspendedAt: suspended ? new Date(0) : null, hostedSuspendedReason: suspended ? "acceptable use" : null,
-        email: "owner@example.com", accounts: [],
+        hostedSuspendedAt: suspended ? new Date(0) : null,
+        hostedSuspendedReason: suspended ? "acceptable use" : null,
+        email: "owner@example.com",
+        accounts: [],
     }));
     const stamp = jest.fn(async () => ({}));
     // SAFETY: standing reads only this user projection and the carried-standing lookup, and a person's wake writes only
@@ -35,27 +42,18 @@ const context = (suspended = false) => {
     return { prisma, config: hostedWakeConfig(), logger, owner, stamp };
 };
 
-afterEach(() => { jest.clearAllMocks(); });
+afterEach(() => {
+    jest.clearAllMocks();
+});
 
-test("an alarm wake uses the owner's standing, settles the old stretch, checks hours and opens the new one", async () => {
+test("a wake settles the old stretch, checks hours, starts the machine and only then opens the new stretch", async () => {
     const ctx = context();
     const sandbox = hostedWakeSandbox();
     await wakeHostedSandbox(ctx, sandbox);
-    expect(ctx.owner).toHaveBeenCalledWith({ where: { id: "u1" }, select: {
-        hostedSuspendedAt: true, hostedSuspendedReason: true, email: true,
-        accounts: { where: { providerId: "google" }, select: { accountId: true } },
-    } });
-    expect(settleHostedStretch).toHaveBeenCalledWith(ctx.prisma, ctx.config, logger, { ...sandbox.hosted, ownerId: "u1" });
-    expect(hostedBudgetOf).toHaveBeenCalledWith(ctx.prisma, ctx.config, { sandboxId: "s1", ownerId: "u1" });
-    expect(wakeHosted).toHaveBeenCalledTimes(1);
-    const [, machine, heal, , record] = wakeHosted.mock.calls[0]!;
-    expect(machine).toEqual(sandbox.hosted);
+    const [, , heal] = wakeHosted.mock.calls[0]!;
     expect(heal?.()).toEqual({ sandboxId: "s1", connectToken: "connect-s1", ownerEmail: "owner@example.com", region: "iad", tier: "free" });
-    expect(record).toEqual({ prisma: ctx.prisma, hostedMachineId: "h-s1", sandboxId: "s1" });
-    expect(openHostedStretch).toHaveBeenCalledWith(ctx.prisma, { ...sandbox.hosted, ownerId: "u1" }, { keepIdleWarning: false });
-    expect(settleHostedStretch.mock.invocationCallOrder[0]).toBeLessThan(hostedBudgetOf.mock.invocationCallOrder[0]!);
-    expect(hostedBudgetOf.mock.invocationCallOrder[0]).toBeLessThan(wakeHosted.mock.invocationCallOrder[0]!);
-    expect(wakeHosted.mock.invocationCallOrder[0]).toBeLessThan(openHostedStretch.mock.invocationCallOrder[0]!);
+    const order = [settleHostedStretch, hostedBudgetOf, wakeHosted, openHostedStretch].map((step) => step.mock.invocationCallOrder[0] ?? 0);
+    expect(order.every((at, index) => at > (order[index - 1] ?? 0))).toBe(true);
 });
 
 // Only a person withdraws an idle notice: an alarm starting the machine for its schedules is nobody opening it.

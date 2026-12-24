@@ -130,6 +130,15 @@ const parseSshTarget = (pasted: string): PasteExpansion | undefined => {
     return { values, summary: t(`capabilities.normalize.readFromPaste`, { parts: parts.join(` · `) }) };
 };
 
+// A percent sign nobody encoded ("100%sure") is part of the text, not a broken escape.
+const decoded = (text: string): string => {
+    try {
+        return decodeURIComponent(text);
+    } catch {
+        return text;
+    }
+};
+
 // Parses a database connection string, filling all five boxes; the summary names what landed where,
 // password included but not echoed.
 const parseConnectionString = (entry: CapabilityCatalogEntry, pasted: string): PasteExpansion | undefined => {
@@ -145,7 +154,7 @@ const parseConnectionString = (entry: CapabilityCatalogEntry, pasted: string): P
     if (url.hostname.length === 0) {
         return undefined;
     }
-    const database = decodeURIComponent(url.pathname.replace(/^\//u, ``));
+    const database = decoded(url.pathname.replace(/^\//u, ``));
     const values: Record<string, string> = { host: url.hostname };
     const parts = [t(`capabilities.normalize.host`, { value: url.hostname })];
     if (url.port.length > 0) {
@@ -157,11 +166,11 @@ const parseConnectionString = (entry: CapabilityCatalogEntry, pasted: string): P
         parts.push(t(`capabilities.normalize.database`, { value: database }));
     }
     if (url.username.length > 0) {
-        values[`user`] = decodeURIComponent(url.username);
-        parts.push(t(`capabilities.normalize.user`, { value: decodeURIComponent(url.username) }));
+        values[`user`] = decoded(url.username);
+        parts.push(t(`capabilities.normalize.user`, { value: values[`user`] }));
     }
     if (url.password.length > 0) {
-        values[`password`] = decodeURIComponent(url.password);
+        values[`password`] = decoded(url.password);
         parts.push(t(`capabilities.normalize.passwordSet`));
     }
     return { values, summary: t(`capabilities.normalize.readFromConnectionString`, { parts: parts.join(` · `) }) };

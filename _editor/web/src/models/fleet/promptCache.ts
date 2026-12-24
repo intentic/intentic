@@ -12,7 +12,7 @@ import { t } from "@intentic/ui/i18n";
 
 // How much of a cache's life is left when it becomes worth mentioning. A fraction rather than a fixed lead: a minute is
 // the whole of a five-minute entry and nothing of an hour's.
-export const COOLING_FRACTION = 0.2;
+const COOLING_FRACTION = 0.2;
 
 // Everything the reading takes: a standing to place the card by, plus the two facts the daemon measured.
 export interface CacheStanding extends AgentStanding {

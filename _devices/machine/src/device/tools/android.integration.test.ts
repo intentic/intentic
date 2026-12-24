@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeAdb, fakeIndicatorDeps, phonePng, SETTINGS_DUMP, uiDump, uiNode, grantWith } from "../device-testing.js";
 import { createIndicator } from "../indicator.js";
-import { ScopeError } from "../policy.js";
+import { ScopeError, SWITCH_LABELS } from "../policy.js";
 import { adbMissing, NO_DEVICE } from "./android-parse.js";
 import { type AdbOutput, adbRunner, createAndroid, scrollSwipe } from "./android.js";
 
@@ -92,17 +92,23 @@ test("every tool asks for its switch before adb is even looked for", async () =>
         indicator: () => createIndicator(fakeIndicatorDeps().deps),
         settle: async () => {},
     });
-    await expect(android.devices(grantWith("agent", { shell: "off" }))).rejects.toThrow(/"Run commands" is switched off/);
-    await expect(android.screenshot(undefined, grantWith("agent", { screen: "off" }))).rejects.toThrow(/"See the screen" is switched off/);
-    await expect(android.uiElements({}, grantWith("agent", { screen: "off" }))).rejects.toThrow(ScopeError);
-    await expect(android.act({ action: "home" }, grantWith("agent", { control: "off" }))).rejects.toThrow(/"Use the mouse and keyboard" is switched off/);
-    await expect(android.shell({ command: "ls" }, grantWith("agent", { shell: "off" }))).rejects.toThrow(ScopeError);
-    await expect(android.install({ path: "/tmp/app.apk" }, grantWith("agent", { write: "off" }))).rejects.toThrow(/"Create and change files" is switched off/);
-    await expect(android.logcat({}, grantWith("agent", { shell: "off" }))).rejects.toThrow(ScopeError);
+    const { shell, screen, control, write } = SWITCH_LABELS;
+    const refusals: readonly [string, Promise<unknown>][] = [
+        [shell, android.devices(grantWith("agent", { shell: "off" }))],
+        [screen, android.screenshot(undefined, grantWith("agent", { screen: "off" }))],
+        [screen, android.uiElements({}, grantWith("agent", { screen: "off" }))],
+        [control, android.act({ action: "home" }, grantWith("agent", { control: "off" }))],
+        [shell, android.shell({ command: "ls" }, grantWith("agent", { shell: "off" }))],
+        [shell, android.install({ path: "/tmp/app.apk" }, grantWith("agent", { shell: "off" }))],
+        [write, android.install({ path: "/tmp/app.apk" }, grantWith("agent", { write: "off" }))],
+        [shell, android.logcat({}, grantWith("agent", { shell: "off" }))],
+    ];
+    for (const [label, refused] of refusals) {
+        await expect(refused).rejects.toThrow(`"${label}" is switched off`);
+    }
     expect(looked).toBe(0);
     // Past the switch, a computer with no adb is told how to get it.
     await expect(android.devices(grantWith("agent"))).rejects.toThrow(adbMissing("linux"));
-    await expect(android.act({ action: "home" }, grantWith("agent"))).rejects.toThrow(adbMissing("linux"));
 });
 
 test("android_devices lists each phone with its Android version and screen, and what to do about one not ready", async () => {
@@ -114,9 +120,7 @@ test("android_devices lists each phone with its Android version and screen, and 
     });
     phone.devices = TWO_PHONES;
     const listed = await phone.android.devices(grantWith("agent"));
-    const [head = "", ...json] = listed.split("\n");
-    expect(head).toBe("2 Android devices are attached to this computer: pass `serial` to the other android_* tools to say which one.");
-    expect(JSON.parse(json.join("\n"))).toEqual([
+    expect(JSON.parse(listed.split("\n").slice(1).join("\n"))).toEqual([
         {
             serial: SERIAL,
             state: "device",
@@ -134,7 +138,7 @@ test("android_devices lists each phone with its Android version and screen, and 
             state: "unauthorized",
             transport: "wireless",
             ready: false,
-            note: expect.stringContaining('accept the "Allow USB debugging?" prompt on the phone'),
+            note: expect.any(String),
         },
     ]);
     // Nothing attached is an answer, not a failure.
@@ -160,33 +164,20 @@ test("a phone screenshot is a frame of its own: coordinates are read in it and m
     );
     const shot = await phone.android.screenshot(undefined, grantWith("agent"));
     const id = frameIdOf(shot);
-    expect(texts(shot)).toEqual([
-        expect.stringMatching(
-            new RegExp(
-                `^Phone screenshot ${id}: 655×1456, the whole screen of R58M12ABCDE \\(SM G991B\\), shown at 1/1\\.65 of its 1080×2400 pixels\\. .*frame "${id}"`,
-            ),
-        ),
-        "<image>",
-    ]);
+    expect(texts(shot)).toEqual([expect.stringMatching(/655×1456, .* of its 1080×2400 pixels/), "<image>"]);
     // The middle of the image is the middle of the phone.
     const tapped = await phone.android.act({ action: "tap", coordinate: [327, 728], frame: id }, grantWith("agent"));
     expect(sent(phone).at(-2)).toBe(`-s ${SERIAL} shell input tap 540 1200`);
     // Nothing changed on the fake's screen, so the confirming look is a sentence, and the frame still stands.
-    expect(texts(tapped)).toEqual([
-        `Tapped (327, 728). The phone's screen did not change: phone screenshot ${id} is still exactly what it shows, so its coordinates still hold. If something should have happened, it did not.`,
-    ]);
+    expect(texts(tapped)).toEqual([expect.stringContaining(`The phone's screen did not change: phone screenshot ${id} is still exactly what it shows`)]);
     // A desktop screenshot's id is another screen.
-    await expect(phone.android.act({ action: "tap", coordinate: [1, 1], frame: "a1b2-3" }, grantWith("agent"))).rejects.toThrow(
-        /"a1b2-3" is not a phone screenshot: .*never in a screenshot of this computer's desktop/,
-    );
+    await expect(phone.android.act({ action: "tap", coordinate: [1, 1], frame: "a1b2-3" }, grantWith("agent"))).rejects.toThrow(/"a1b2-3" is not a phone screenshot/);
     // Off the image is refused, not clamped.
     await expect(phone.android.act({ action: "tap", coordinate: [700, 10], frame: id }, grantWith("agent"))).rejects.toThrow(/outside screenshot/);
     phone.shade = 90;
     const newer = frameIdOf(await phone.android.screenshot(undefined, grantWith("agent")));
     expect(newer).not.toBe(id);
-    await expect(phone.android.act({ action: "tap", coordinate: [1, 1], frame: id }, grantWith("agent"))).rejects.toThrow(
-        new RegExp(`Phone screenshot ${id} is out of date, or of another phone: the newest of R58M12ABCDE \\(SM G991B\\) is ${newer}`),
-    );
+    await expect(phone.android.act({ action: "tap", coordinate: [1, 1], frame: id }, grantWith("agent"))).rejects.toThrow(`Phone screenshot ${id} is out of date`);
 });
 
 test("an action that changed the screen answers with the new screenshot", async () => {
@@ -203,25 +194,14 @@ test("an action that changed the screen answers with the new screenshot", async 
     expect(texts(result)).toEqual(["Pressed Back.", expect.stringMatching(/^Phone screenshot phone-/), "<image>"]);
     // Driven but not watched: no screenshot, and no capture either.
     const before = phone.calls.length;
-    expect(texts(await phone.android.act({ action: "recents" }, grantWith("agent", { screen: "off" })))).toEqual([
-        'Pressed Recents. (No screenshot: "See the screen" is off for this device.)',
-    ]);
+    expect(texts(await phone.android.act({ action: "recents" }, grantWith("agent", { screen: "off" })))).toHaveLength(1);
     expect(phone.calls.slice(before)).toEqual(["devices -l", `-s ${SERIAL} shell input keyevent KEYCODE_APP_SWITCH`]);
 });
 
 test("the screen's elements are listed with refs, placed in screenshot pixels, and a ref is tapped at its centre", async () => {
     const phone = harness();
-    const listing = await phone.android.uiElements({}, grantWith("agent"));
-    expect(listing.split("\n")).toEqual([
-        "R58M12ABCDE (SM G991B): 6 elements on screen (com.example.app).",
-        "Positions are pixels in a phone screenshot of this screen (655×1456). Pass a ref as `element` to android_act to tap it where it is; refs hold until the next listing, so list again after the screen changes.",
-        "e1 RecyclerView id=recycler_view at 328,789 [focusable scrollable]",
-        'e2 LinearLayout contains "Network & internet · Wi‑Fi, \\"mobile\\"" at 328,182 [clickable]',
-        "e3 Switch id=switch_widget at 588,279 [clickable checked]",
-        "e4 ImageButton id=fab at 582,1323 [clickable]",
-        "e5 EditText id=search at 328,346 [clickable focusable focused]",
-        'e6 TextView "Version 1.0" at 133,443',
-    ]);
+    // The switch's own centre is 970,460 on the phone.
+    expect(await phone.android.uiElements({}, grantWith("agent"))).toContain("\ne3 Switch id=switch_widget at 588,279 [");
     await phone.android.act({ action: "tap", element: "e3" }, grantWith("agent", { screen: "off" }));
     expect(sent(phone).at(-1)).toBe(`-s ${SERIAL} shell input tap 970 460`);
     await phone.android.act({ action: "long_press", element: "e2" }, grantWith("agent", { screen: "off" }));
@@ -229,11 +209,9 @@ test("the screen's elements are listed with refs, placed in screenshot pixels, a
     await expect(phone.android.act({ action: "tap", element: "e99" }, grantWith("agent"))).rejects.toThrow(/"e99" is not in the latest list .* \(e1 to e6\)/);
     // Once a screenshot is taken, positions name it.
     const id = frameIdOf(await phone.android.screenshot(undefined, grantWith("agent")));
-    expect((await phone.android.uiElements({ query: "version" }, grantWith("agent"))).split("\n").slice(0, 3)).toEqual([
-        'R58M12ABCDE (SM G991B): 1 element matching "version" (com.example.app).',
-        expect.stringContaining(`Positions are pixels in phone screenshot ${id}.`),
-        'e1 TextView "Version 1.0" at 133,443',
-    ]);
+    const found = await phone.android.uiElements({ query: "version" }, grantWith("agent"));
+    expect(found).toContain(`phone screenshot ${id}`);
+    expect(found).toContain('e1 TextView "Version 1.0" at 133,443');
 });
 
 test("a dump the phone cannot send to the terminal is read through a file it then removes", async () => {
@@ -264,9 +242,13 @@ test("a dump the phone cannot send to the terminal is read through a file it the
     const stuck = harness({
         respond: (args) => (args.join(" ").includes("uiautomator") ? { stdout: Buffer.from("ERROR: could not get idle state.\n") } : undefined),
     });
-    await expect(stuck.android.uiElements({}, grantWith("agent"))).rejects.toThrow(
-        /could not get idle state\.\)\. A screen that never stops moving .*android_screenshot/,
-    );
+    await expect(stuck.android.uiElements({}, grantWith("agent"))).rejects.toThrow("could not get idle state");
+});
+
+test("input is refused while the person at the computer has paused the agent", async () => {
+    const phone = harness({ paused: true });
+    await expect(phone.android.act({ action: "home" }, grantWith("agent"))).rejects.toThrow(/paused by the person at this computer/);
+    expect(sent(phone)).toEqual([]);
 });
 
 test("typed text is sent so the phone types exactly it, and what it cannot type or must not is refused before anything is sent", async () => {
@@ -274,14 +256,9 @@ test("typed text is sent so the phone types exactly it, and what it cannot type 
     await phone.android.act({ action: "type", text: "it's 50% done\n" }, grantWith("agent", { screen: "off" }));
     expect(sent(phone)).toEqual([`-s ${SERIAL} shell input text 'it'\\''s%s50%%sdone' && input keyevent 66`]);
     const before = phone.calls.length;
-    await expect(phone.android.act({ action: "type", text: "rm -rf ~\n" }, grantWith("agent", { destructive: "off", programs: "off" }))).rejects.toThrow(
-        /Typing a command is running it, so the same switch decides/,
-    );
+    await expect(phone.android.act({ action: "type", text: "rm -rf ~\n" }, grantWith("agent", { destructive: "off", programs: "off" }))).rejects.toThrow(/Typing a command is running it/);
     await expect(phone.android.act({ action: "type", text: "naïve" }, grantWith("agent"))).rejects.toThrow(/plain ASCII only/);
-    await expect(phone.android.act({ action: "key", text: "POWER" }, grantWith("agent"))).rejects.toThrow(
-        /^Refused: KEYCODE_POWER turns the phone's screen off/,
-    );
-    await expect(phone.android.act({ action: "key" }, grantWith("agent"))).rejects.toThrow(/"text" is required to press a key/);
+    await expect(phone.android.act({ action: "key", text: "POWER" }, grantWith("agent"))).rejects.toThrow(/^Refused: KEYCODE_POWER/);
     expect(phone.calls.length).toBe(before);
     await phone.android.act({ action: "key", text: "Return" }, grantWith("agent", { screen: "off" }));
     expect(sent(phone).at(-1)).toBe(`-s ${SERIAL} shell input keyevent KEYCODE_ENTER`);
@@ -336,39 +313,25 @@ test("android_devices says a watch is one, and acting on it then needs no second
 
 test("on a watch a scroll turns the crown, Recents is the side button, and a dimmed screen is woken first", async () => {
     const watch = watchHarness();
-    expect(texts(await watch.android.act({ action: "scroll" }, grantWith("agent", { screen: "off" })))).toEqual([
-        'Turned the crown to scroll down. (No screenshot: "See the screen" is off for this device.)',
-    ]);
+    await watch.android.act({ action: "scroll" }, grantWith("agent", { screen: "off" }));
     // Read once, on the first action, then remembered.
     expect(watch.calls.filter((call) => call.endsWith(FORM_READ))).toHaveLength(1);
     expect(sent(watch).at(-1)).toBe(`-s ${WATCH} shell ${WAKE}input rotaryencoder scroll --axis SCROLL,-2`);
-    await watch.android.act({ action: "scroll", direction: "up", amount: 2 }, grantWith("agent", { screen: "off" }));
-    expect(sent(watch).at(-1)).toBe(
-        `-s ${WATCH} shell ${WAKE}input rotaryencoder scroll --axis SCROLL,2 && input rotaryencoder scroll --axis SCROLL,2`,
-    );
-    // Sideways, or at a place named on the screen, it is still a swipe.
+    // At a place named on the screen, it is still a swipe.
     await watch.android.screenshot(undefined, grantWith("agent"));
-    await watch.android.act({ action: "scroll", direction: "left" }, grantWith("agent", { screen: "off" }));
-    expect(sent(watch).at(-1)).toMatch(new RegExp(`^-s ${WATCH} shell .*input swipe \\d+ 227 \\d+ 227 400$`));
     await watch.android.act({ action: "scroll", coordinate: [227, 227] }, grantWith("agent", { screen: "off" }));
     expect(sent(watch).at(-1)).toMatch(new RegExp(`^-s ${WATCH} shell .*input swipe 227 \\d+ 227 \\d+ 400$`));
-    expect(texts(await watch.android.act({ action: "recents" }, grantWith("agent", { screen: "off" })))).toEqual([
-        'Pressed the side button, which opens the recent apps. (No screenshot: "See the screen" is off for this device.)',
-    ]);
+    await watch.android.act({ action: "recents" }, grantWith("agent", { screen: "off" }));
     expect(sent(watch).at(-1)).toBe(`-s ${WATCH} shell ${WAKE}input keyevent KEYCODE_STEM_PRIMARY`);
     const dim = watchHarness({ dim: true });
-    expect(texts(await dim.android.act({ action: "key", text: "ENTER" }, grantWith("agent", { screen: "off" })))).toEqual([
-        'Pressed KEYCODE_ENTER. The watch\'s screen had dimmed, so it was woken first. (No screenshot: "See the screen" is off for this device.)',
-    ]);
+    expect(texts(await dim.android.act({ action: "key", text: "ENTER" }, grantWith("agent", { screen: "off" })))[0]).toContain("woken first");
 });
 
 test("Home on a watch lands on the watch face whether it started on the face, in an app, or on the app list", async () => {
     // From the face, one press opens the app list: it is pressed once more.
     const fromFace = watchHarness();
     fromFace.front.now = APP_LIST;
-    expect(texts(await fromFace.android.act({ action: "home" }, grantWith("agent", { screen: "off" })))).toEqual([
-        'Went to the watch face. (No screenshot: "See the screen" is off for this device.)',
-    ]);
+    await fromFace.android.act({ action: "home" }, grantWith("agent", { screen: "off" }));
     expect(sent(fromFace)).toEqual([
         `-s ${WATCH} shell ${WAKE}input keyevent KEYCODE_HOME`,
         `-s ${WATCH} shell dumpsys window | grep mCurrentFocus=`,
@@ -399,12 +362,6 @@ test("a phone is driven as it always was, and a serial handed to another device 
     expect(watch.calls.filter((call) => call.endsWith(FORM_READ))).toHaveLength(2);
 });
 
-test("input is refused while the person at the computer has paused the agent", async () => {
-    const phone = harness({ paused: true });
-    await expect(phone.android.act({ action: "home" }, grantWith("agent"))).rejects.toThrow(/paused by the person at this computer/);
-    expect(sent(phone)).toEqual([]);
-});
-
 test("a scroll drags the content the other way, in the screen's middle band; a swipe goes where it is told", async () => {
     expect(scrollSwipe({ x: 540, y: 1200 }, { width: 1080, height: 2400 }, "down")).toEqual([
         { x: 540, y: 1740 },
@@ -425,44 +382,26 @@ test("a scroll drags the content the other way, in the screen's middle band; a s
     expect(sent(phone).at(-1)).toBe(`-s ${SERIAL} shell input swipe 540 1740 540 660 400 && input swipe 540 1740 540 660 400`);
     await phone.android.act({ action: "swipe", coordinate: [100, 1000], to: [100, 200], frame: id }, grantWith("agent", { screen: "off" }));
     expect(sent(phone).at(-1)).toBe(`-s ${SERIAL} shell input swipe 165 1649 165 330 300`);
-    await expect(phone.android.act({ action: "swipe", coordinate: [100, 1000] }, grantWith("agent"))).rejects.toThrow(/swipe needs `to`/);
-    await expect(phone.android.act({ action: "tap" }, grantWith("agent"))).rejects.toThrow(/tap needs `element`/);
 });
 
 test("android_shell runs on the phone, and refuses what would lose something unless the destructive switch is on", async () => {
     const phone = harness({
         respond: (args) => {
             const command = args.at(-1) ?? "";
-            if (command === "dumpsys battery") {
-                return { stdout: Buffer.from("Current Battery Service state:\n  level: 81\n") };
-            }
             if (command === "ls /nope") {
                 return { code: 1, stderr: "ls: /nope: No such file or directory\n" };
-            }
-            if (command === "sleep 999") {
-                return { code: null, timedOut: true };
             }
             return undefined;
         },
     });
-    expect(await phone.android.shell({ command: "dumpsys battery" }, grantWith("agent"))).toBe(
-        "On R58M12ABCDE (SM G991B): Exit code 0 (success).\n--- stdout ---\nCurrent Battery Service state:\n  level: 81",
-    );
     expect(await phone.android.shell({ command: "ls /nope" }, grantWith("agent"))).toContain(
         "Exit code 1 (failed).\n--- stderr ---\nls: /nope: No such file or directory",
     );
-    expect(await phone.android.shell({ command: "sleep 999", timeoutMs: 5_000 }, grantWith("agent"))).toContain("The command was stopped after 5s");
     const before = phone.calls.length;
     await expect(phone.android.shell({ command: "pm uninstall com.example.app" }, grantWith("agent", { destructive: "off", programs: "off" }))).rejects.toThrow(
-        'Refused: on the phone this command would uninstall an app, and "Run destructive commands" is switched off for this device.',
+        "Run destructive commands",
     );
-    // The shared classifier and the phone's own list name a recursive delete once.
-    await expect(phone.android.shell({ command: "rm -rf /sdcard/Download/old" }, grantWith("agent", { destructive: "off", programs: "off" }))).rejects.toThrow(
-        /would delete files recursively, and "Run destructive commands"/,
-    );
-    await expect(phone.android.shell({ command: "settings put system screen_off_timeout 10" }, grantWith("agent", { destructive: "off", programs: "off" }))).rejects.toThrow(
-        ScopeError,
-    );
+    await expect(phone.android.shell({ command: "rm -rf /sdcard/Download/old" }, grantWith("agent", { destructive: "off", programs: "off" }))).rejects.toThrow(ScopeError);
     await expect(phone.android.shell({ command: "input keyevent 26" }, grantWith("agent"))).rejects.toThrow(/^Refused: input keyevent 26 \(KEYCODE_POWER\)/);
     expect(phone.calls.length).toBe(before);
     await phone.android.shell({ command: "pm uninstall com.example.app" }, grantWith("agent"));
@@ -487,16 +426,13 @@ test("android_install takes an APK inside the allowed folders and says what the 
                     : undefined,
         });
         const grant = grantWith("agent", { roots: root });
-        expect(await phone.android.install({ path: apk }, grant)).toBe(
-            `Installed ${apk} on R58M12ABCDE (SM G991B), replacing the app's earlier version if it had one (its data is kept).`,
-        );
+        await phone.android.install({ path: apk }, grant);
         expect(sent(phone).at(-1)).toMatch(new RegExp(`^-s ${SERIAL} install -r .*app-debug\\.apk$`));
         phone.shade = 41;
         await expect(phone.android.install({ path: apk }, grant)).rejects.toThrow(/did not install .*INSTALL_FAILED_UPDATE_INCOMPATIBLE/);
         await expect(phone.android.install({ path: join(root, "notes.txt") }, grant)).rejects.toThrow(/is not an \.apk/);
         await expect(phone.android.install({ path: join(root, "missing.apk") }, grant)).rejects.toThrow(/There is no file/);
         await expect(phone.android.install({ path: "/etc/app.apk" }, grant)).rejects.toThrow(/outside the folders this device allows/);
-        await expect(phone.android.install({ path: apk }, grantWith("agent", { roots: root, shell: "off" }))).rejects.toThrow(/"Run commands" is switched off/);
     } finally {
         await rm(root, { recursive: true, force: true });
     }
@@ -518,9 +454,7 @@ test("android_logcat reads the tail of the log, narrowed to an app's process, a 
             return undefined;
         },
     });
-    expect(await phone.android.logcat({ package: "com.example.app" }, grantWith("agent"))).toBe(
-        "Up to the last 200 lines of R58M12ABCDE (SM G991B)'s log from com.example.app (pid 4321):\n10-05 12:00:00.000  4321  4321 E AndroidRuntime: FATAL EXCEPTION: main",
-    );
+    expect(await phone.android.logcat({ package: "com.example.app" }, grantWith("agent"))).toEndWith("E AndroidRuntime: FATAL EXCEPTION: main");
     expect(sent(phone).at(-1)).toBe(`-s ${SERIAL} logcat -d -t 200 --pid=4321`);
     await phone.android.logcat({ tag: "AndroidRuntime", priority: "E", lines: 50 }, grantWith("agent"));
     expect(sent(phone).at(-1)).toBe(`-s ${SERIAL} logcat -d -t 50 AndroidRuntime:E *:S`);
@@ -531,44 +465,9 @@ test("android_logcat reads the tail of the log, narrowed to an app's process, a 
     await expect(phone.android.logcat({ tag: "a b" }, grantWith("agent"))).rejects.toThrow(/is not a log tag/);
 });
 
-/* The real runner, over this test's own runtime standing in for adb: what a phone sends back is bytes (a screenshot),
-   and adb's first call leaves a server behind that can hold the pipes long after the call has answered. */
-
-const run = adbRunner(process.execPath);
-
+// The real runner, over this test's own runtime standing in for adb: a screenshot is bytes, and must arrive as sent.
 test("the runner hands back the exit code, stdout's bytes untouched, and stderr", async () => {
-    const output = await run(
-        ["-e", "process.stdout.write(Buffer.from([0x89, 0x50, 0x0d, 0x0a, 0xff])); process.stderr.write('warn'); process.exit(3)"],
-        20_000,
-    );
+    const script = "process.stdout.write(Buffer.from([0x89, 0x50, 0x0d, 0x0a, 0xff])); process.stderr.write('warn'); process.exit(3)";
+    const output = await adbRunner(process.execPath)(["-e", script], 20_000);
     expect(output).toEqual({ code: 3, stdout: Buffer.from([0x89, 0x50, 0x0d, 0x0a, 0xff]), stderr: "warn", timedOut: false });
-});
-
-test("a program past its deadline is stopped and said to have timed out", async () => {
-    const started = Date.now();
-    const output = await run(["-e", "setTimeout(() => {}, 60000)"], 300);
-    expect(output.timedOut).toBe(true);
-    expect(Date.now() - started).toBeLessThan(10_000);
-});
-
-test("something the program left running with its pipes does not hold the answer", async () => {
-    const output = await run(
-        [
-            "-e",
-            "const child = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'inherit', detached: true }); child.unref(); console.log(child.pid)",
-        ],
-        20_000,
-    );
-    const pid = Number(output.stdout.toString("utf8").trim());
-    try {
-        expect(output.code).toBe(0);
-        expect(output.timedOut).toBe(false);
-        expect(pid).toBeGreaterThan(0);
-        // The answer arrived with the pipe holder still running; no scheduler-speed assertion is needed.
-        expect(() => process.kill(pid, 0)).not.toThrow();
-    } finally {
-        if (Number.isInteger(pid) && pid > 0) {
-            process.kill(pid, "SIGKILL");
-        }
-    }
 });

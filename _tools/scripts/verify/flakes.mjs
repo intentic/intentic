@@ -1,16 +1,11 @@
-// A failing test is re-run once, alone, before anyone is charged with it; one that passes then is a flake, logged here.
+// A failing test is re-run once, alone, before anyone is charged with it; one that passes then is a flake.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { availableParallelism, loadavg, tmpdir } from "node:os";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { repoRoot } from "../../constants/src/node.mjs";
-import { git } from "../lib/git.mjs";
+import { fileURLToPath } from "node:url";
 import { SUITE_TIMEOUTS, suiteKindOf } from "../../constants/src/test-suites.mjs";
 import { junitCases, logTail, SOURCE_CONDITION, taskOf, unhandledErrors } from "./failure-units.mjs";
-
-// Entries the ledger keeps, newest first.
-export const FLAKES_KEPT = 300;
 
 const UNHANDLED = "unhandled ";
 // What bun names a failure in a before/after hook: no test owns it, so a clean re-run never lists it.
@@ -137,53 +132,3 @@ export const rerunFailures = (root, tasks, units) => {
         gone: units.filter((unit) => gone.has(unit)),
     };
 };
-
-const ledgerPath = (root) => {
-    const dir = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")?.trim();
-    return dir === undefined ? undefined : join(dir, "intentic-flakes.json");
-};
-
-// Every logged flake `{ unit, at, load, cores }`, newest first; `load` is the one-minute load average when it failed.
-export const readFlakes = (root) => {
-    const path = ledgerPath(root);
-    try {
-        const parsed = path === undefined ? [] : JSON.parse(readFileSync(path, "utf8"));
-        return Array.isArray(parsed) ? parsed.filter((entry) => typeof entry?.unit === "string") : [];
-    } catch {
-        return [];
-    }
-};
-
-// Logs `units` as flakes that happened now, shared by every worktree of the repository.
-export const recordFlakes = (root, units) => {
-    const path = ledgerPath(root);
-    if (path === undefined || units.length === 0) {
-        return;
-    }
-    const at = Date.now();
-    const entries = units.map((unit) => ({ unit, at, load: Math.round(loadavg()[0] * 10) / 10, cores: availableParallelism() }));
-    try {
-        writeFileSync(path, `${JSON.stringify([...entries, ...readFlakes(root)].slice(0, FLAKES_KEPT))}\n`);
-    } catch {
-        // A ledger that cannot be written loses a count, never a verdict.
-    }
-};
-
-// Units ranked by how often they flaked, most first: what a repair should look at before anything else.
-export const flakeCounts = (entries) =>
-    [...entries.reduce((counts, { unit }) => counts.set(unit, (counts.get(unit) ?? 0) + 1), new Map())].sort((left, right) => right[1] - left[1]);
-
-// `--worst [--min N] [--days D]`: exits 0 printing the flake that recurred at least N times in D days, else exits 1 (a guard).
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href && process.argv.includes("--worst")) {
-    const number = (flag, fallback) => (process.argv.includes(flag) ? Number(process.argv[process.argv.indexOf(flag) + 1]) : fallback);
-    const min = number("--min", 3);
-    const since = Date.now() - number("--days", 7) * 86_400_000;
-    const recent = readFlakes(repoRoot(import.meta.url)).filter(({ at }) => at >= since);
-    const [worst] = flakeCounts(recent);
-    if (worst === undefined || worst[1] < min) {
-        console.error(`no test flaked ${min} times in the window (${recent.length} flake(s) logged in it)`);
-        process.exit(1);
-    }
-    const loads = recent.filter(({ unit }) => unit === worst[0]).map(({ load, cores }) => `${load}/${cores}`);
-    console.log(`${worst[0]}\n  flaked ${worst[1]} times; one-minute load / cores each time: ${loads.join(", ")}`);
-}

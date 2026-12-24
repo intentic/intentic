@@ -74,8 +74,8 @@ import { planTurn, type TurnPlan, type TurnExperimentStamps } from "./turn/turn-
 import { classifyFailure, type ErrorFrame, type FailureContext, type FailureQueries, remintFor } from "./frames/classify-failure.js";
 import { codedFailure, refusalFrame } from "./frames/error-frames.js";
 import { privacyTurnRefusal } from "../providers/adapter.js";
-import { abortSuppresses, type Attribution, decorateFrame, silenceOf, silentEnding, withSilentEnding } from "./frames/frame-decorators.js";
-import { performFailureWrites, recordFrame, settleAnswered, turnActivity } from "./frames/frame-effects.js";
+import { type Attribution, decorateFrame, silentEnding, withSilentEnding } from "./frames/frame-decorators.js";
+import { fileFailureWrites, recordFrame, settleAnswered, turnActivity } from "./frames/frame-effects.js";
 import { recordQueries } from "./frames/failure-queries.js";
 import { throttleAsOutage } from "./frames/limits/limit-cause.js";
 import { createTurnFrames, type TurnFrames } from "./frames/frame-reducers.js";
@@ -124,6 +124,12 @@ const recordSystemPrompt = (services: Services, input: RoutedTurn, request: Agen
         .catch((error: unknown) => services.logger.warn({ err: error }, "prompt: recording what this turn was told failed"));
 };
 
+// A turn turned away before its runtime ran: why, then its end.
+function* endedOn(why: AgentEvent): Generator<AgentEvent> {
+    yield why;
+    yield { kind: "done" };
+}
+
 // One agent turn as AgentEvents (`input.agent` picks the adapter); owns the turn's /agent/stop abort and /agent/steer queue.
 export async function* streamAgent(services: Services, sent: ConversationTurn, signal: AbortSignal | undefined): AsyncGenerator<AgentEvent> {
     // Read before routing, title helpers, placement, or a remote dispatch. An unreadable policy is not root mode.
@@ -131,8 +137,7 @@ export async function* streamAgent(services: Services, sent: ConversationTurn, s
     try {
         admission = await admitUnlessStandby(services.agentExecution);
     } catch (error) {
-        yield { kind: "error", code: refusalCodeOf(errorMessage(error)), message: errorMessage(error) };
-        yield { kind: "done" };
+        yield* endedOn({ kind: "error", code: refusalCodeOf(errorMessage(error)), message: errorMessage(error) });
         return;
     }
     let steering: SteeringQueue | undefined;
@@ -243,28 +248,25 @@ async function* runConversationTurn(
     const existing = services.agents.entry(conversationId);
     const runner = runnerOf(existing, input);
     if (existing === undefined && runner !== undefined && !(await services.runners.enrolled(runner))) {
-        yield { kind: "error", message: unpairedRunner(runner), own: true };
-        yield { kind: "done" };
+        yield* endedOn({ kind: "error", message: unpairedRunner(runner), own: true });
         return;
     }
     // A runner calls its provider from its own machine, past this sandbox's privacy shield: while the shield masks, only
     // a trusted provider may run there.
     const unshieldedRunner =
-        runner === undefined ? undefined : await services.privacyShield.refusal({ provider: input.agent ?? "claude", conversationId, route: "runner" });
+        runner === undefined ? undefined : await services.privacyShield.refusal({ provider: input.agent, conversationId, route: "runner" });
     if (unshieldedRunner !== undefined) {
-        yield refusalFrame(privacyTurnRefusal(unshieldedRunner), false);
-        yield { kind: "done" };
+        yield* endedOn(refusalFrame(privacyTurnRefusal(unshieldedRunner), false));
         return;
     }
     // A fenced conversation runs only inside the sandbox its fence builds here (isolationOf); a runner is told nothing
     // of the fence and would run the turn over its whole copy of the workspace. Refused, either half of the latch.
     if (runner !== undefined && (existing?.identity.areas ?? input.areas) !== undefined) {
-        yield {
+        yield* endedOn({
             kind: "error",
             message: "This conversation is limited to some areas of the workspace, and a runner cannot keep it to them yet. Run it here instead.",
             own: true,
-        };
-        yield { kind: "done" };
+        });
         return;
     }
     const isolated = isolatedOf(existing, input, runner);
@@ -696,8 +698,7 @@ async function* prepareTurn(
         yield { kind: "agent_status", key: HANDOFF_STATUS, text: null };
     }
     if ("refused" in ready) {
-        yield refusalFrame("code" in ready ? { code: ready.code, message: ready.refused } : { message: ready.refused }, input.unattended === true);
-        yield { kind: "done" };
+        yield* endedOn(refusalFrame("code" in ready ? { code: ready.code, message: ready.refused } : { message: ready.refused }, input.unattended === true));
         return undefined;
     }
     if (ready.handedOff !== undefined) {
@@ -714,8 +715,7 @@ async function* prepareTurn(
     const plan = planned.ok ? { ...planned, experiments: { ...planned.experiments, ...ready.coldTrimStamps } } : planned;
     if (!plan.ok) {
         // The outer preparation scope owns release, including a generator return while disclosing this refusal.
-        yield refusalFrame(plan, input.unattended === true);
-        yield { kind: "done" };
+        yield* endedOn(refusalFrame(plan, input.unattended === true));
         return undefined;
     }
     clock.mark("plan");
@@ -805,7 +805,7 @@ const classified = async (services: Services, raw: ErrorFrame, turn: TurnState):
         failureQueries(services, readings.openedAt),
     );
     services.logger[failure.log.level](failure.log.fields, failure.log.message);
-    performFailureWrites(services, failure.writes);
+    void fileFailureWrites(services, failure.writes);
     // A runner's mirror holds and carries on nothing: its parent does, and dispatches it (runners/held-turns/remote-failure.ts).
     const mirror = services.runnerParent.current !== undefined;
     frames.hold(mirror ? undefined : failure.held);
@@ -850,8 +850,7 @@ async function* runTurn(
         if (!(error instanceof AgentDomainRefusedError)) { throw error; }
         // Log once per refusal with the structured check that failed, so a repeating role/startIn mismatch is diagnosable.
         services.logger.warn({ err: error, conversationId: input.conversationId, check: error.check, startIn: input.startIn }, "agent-domain-refused: turn refused before it ran");
-        yield refusalFrame({ code: error.code, message: error.message }, input.unattended === true);
-        yield { kind: "done" };
+        yield* endedOn(refusalFrame({ code: error.code, message: error.message }, input.unattended === true));
     } finally {
         executionScope.dispose();
     }
@@ -891,7 +890,7 @@ async function* runPreparedTurn(
         door: plan.door === true,
     };
     const aborted = (): boolean => signal?.aborted === true;
-    const silent = (): string | undefined => silentEnding(silenceOf(frames, aborted()));
+    const silent = (): string | undefined => silentEnding(frames, aborted());
     await setOut(run, request, () => frames.readings().sessionId);
     dropIfStopped(plan, signal);
     record({ type: "turn.started", content: input.prompt.slice(0, 2_000) });
@@ -910,7 +909,8 @@ async function* runPreparedTurn(
         );
         for await (const raw of withSilentEnding(withDocuments(services, { worktree, effectiveCwd }, runtime), silent)) {
             pulseFrame(services.logger, input.conversationId, raw);
-            if (abortSuppresses(raw, aborted())) {
+            // An abort is not a failure, said once here: every adapter reports it like a real death.
+            if (raw.kind === "error" && aborted()) {
                 continue;
             }
             // Every runtime's failure is read for its words at this one door (codedFailure), whichever loop said it.

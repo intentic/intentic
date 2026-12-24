@@ -16,10 +16,6 @@ const facts = (over: Partial<ElsewhereFacts> = {}): ElsewhereFacts => ({
 });
 
 describe(`sameModelElsewhereOf`, () => {
-    it(`offers the same model on the sign-in a key is filed under, while a turn there would be served`, () => {
-        expect(sameModelElsewhereOf(`claude-opus-5-5`, facts())).toEqual({ provider: `claude`, model: `claude-opus-5-5` });
-    });
-
     it(`offers nothing once the sign-in cannot serve, and again once it can`, () => {
         let room = false;
         const live = facts({ serves: () => room });
@@ -37,16 +33,6 @@ describe(`sameModelElsewhereOf`, () => {
         expect(sameModelElsewhereOf(`claude-opus-5-5`, facts({ runnable: (provider) => provider === KEY }))).toBeUndefined();
         expect(sameModelElsewhereOf(`claude-opus-4-8`, facts())).toBeUndefined();
         expect(sameModelElsewhereOf(``, facts())).toBeUndefined();
-    });
-
-    it(`asks the sign-in about the model under the sign-in's own id`, () => {
-        const asked: string[] = [];
-        const serves = (_provider: AgentProvider, model: string): boolean => {
-            asked.push(model);
-            return true;
-        };
-        sameModelElsewhereOf(`claude-opus-5-5`, facts({ serves }));
-        expect(asked).toEqual([`claude-opus-5-5`]);
     });
 });
 

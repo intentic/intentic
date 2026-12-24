@@ -62,7 +62,7 @@ _site/site/public/demo
 # before every build; the pins (vendor/extensions.json) and the knowledge engine copy beside them are tracked.
 _site/demo/vendor/extensions
 
-# Per-run navigation snapshots; the tracked baseline/head pair remains available for comparison.
+# Navigation snapshots of a run (_tools/nav).
 _tools/nav/baselines/
 # Generated verbatim by scripts/preview-setup.mjs before starting the desktop preview.
 _editor/desktop-app/.preview-setup/

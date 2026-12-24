@@ -36,10 +36,8 @@ export const useShotViewer = (
         turnShots,
         (byTurn) => {
             const now = new Map<string, string>();
-            for (const shots of byTurn.values()) {
-                for (const shot of shots) {
-                    now.set(shot.path, shot.key);
-                }
+            for (const shot of [...byTurn.values()].flat()) {
+                now.set(shot.path, shot.key);
             }
             for (const [path, key] of now) {
                 const before = lastShown?.get(path);
@@ -91,8 +89,7 @@ export const useShotViewer = (
         if (!displayed(shot.turnId, turnShots.value.get(shot.turnId) ?? []).some((each) => each.key === key)) {
             reveal(shot.turnId, true);
         }
-        start.value = key;
-        open.value = true;
+        view(shot);
         return true;
     };
 

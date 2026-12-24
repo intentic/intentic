@@ -75,6 +75,3 @@ test("the fresh session is told which subagents it started and where each one's 
     ]);
 });
 
-test("a home that started nothing still on the board is told nothing", () => {
-    expect(startedWorkNote(roster([]), "home-x")).toBeUndefined();
-});

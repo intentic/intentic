@@ -23,7 +23,7 @@ import type { ContributionOf } from "./model/effects";
 // The step a pending add still waits on, opened at once rather than left for its row to name.
 export type HandOff = `pair` | `sign-in`;
 
-export const handOffOf = (kind: CapabilityKind, added: CapabilitySummary, peer: { readonly lastSeen?: number } | undefined): HandOff | undefined => {
+const handOffOf = (kind: CapabilityKind, added: CapabilitySummary, peer: { readonly lastSeen?: number } | undefined): HandOff | undefined => {
     // A peer that's never checked in is waiting on its pairing (the one-liner, the code); one that has is merely asleep.
     if (slotsOf(kind).pairing !== undefined && peer?.lastSeen === undefined) {
         return `pair`;

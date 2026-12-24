@@ -63,7 +63,7 @@ export const fillCommitMessage = (message: string): void => {
 
 // Withdraws a fill's line when the box still holds exactly it (or only whitespace); a message the user has since
 // edited stays untouched.
-export const clearFilledMessage = (): void => {
+const clearFilledMessage = (): void => {
     if (isBlank(draft.value) || (filled.value !== undefined && draft.value === filled.value)) {
         draft.value = ``;
     }

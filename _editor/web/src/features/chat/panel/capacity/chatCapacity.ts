@@ -8,6 +8,7 @@ import { providerAccounts, translatorAccounts } from "../../../../models/provide
 import { providerDisplayLabel } from "../../../../models/providers/providerCatalog";
 import { verdictNow } from "../../../../models/providers/capacity/verdictClock";
 import type { SignIn } from "../../../../models/conversations/accounts/signInPick";
+import { sharedLabels } from "../../accounts/pickerAccounts";
 import { planRows } from "../../../../models/providers/usage/planRows";
 import {
     accountFixLabel,
@@ -191,14 +192,6 @@ const byRoom = (left: PlanLimitRow, right: PlanLimitRow): number => {
 const displayName = (row: PlanLimitRow, ambiguous: ReadonlySet<string>): string =>
     ambiguous.has(row.label) ? (row.identity ?? row.label) : row.label;
 
-const ambiguousLabels = (rows: readonly PlanLimitRow[]): ReadonlySet<string> => {
-    const seen = new Map<string, number>();
-    for (const row of rows) {
-        seen.set(row.label, (seen.get(row.label) ?? 0) + 1);
-    }
-    return new Set([...seen].filter(([, count]) => count > 1).map(([label]) => label));
-};
-
 // One lane per pool that gates something and can be spent, group by group (byGroup), longest window first, tightest first
 // within a window, each nested under the allowance it spends into. No cap: plans publish few enough pools that summarizing
 // one would hide the one about to gate a turn. The week leads because the top lane is read as the account's room.
@@ -327,7 +320,7 @@ const capacityProvider = (group: PlanLimitGroup, ready: readonly PlanLimitRow[],
     const pool = pooled ? pooledRow(group, ready) : undefined;
     const shown = pool !== undefined ? [pool] : drawnRows(ready, own);
     const named = !pooled && group.rows.length > 1;
-    const ambiguous = ambiguousLabels(group.rows);
+    const ambiguous = sharedLabels(group.rows);
     const blocked = attentionGroups(group.rows).reduce((count, entry) => count + entry.rows.length, 0);
     return {
         provider: group.provider,

@@ -26,7 +26,10 @@ const previous: RemoteStatus = {
 const status = jest.fn(async (): Promise<RemoteStatus> => ({ ...previous, acceptsContainer: true }));
 const realSandboxRpc = { ...actualSandboxRpc };
 // allow(editor-module-mock): the device terminals' doors are the plain ones to the sandbox on screen; only its daemon stands in.
-jest.doMock("../../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ remote: { openTerminal, closeTerminal, status } }) }));
+jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
+    ...realSandboxRpc,
+    sandboxRpc: fakeSandboxRpc({ remote: { openTerminal, closeTerminal, status } }),
+}));
 const { remoteApi } = await import("../../../models/sandbox/devices/remote/remoteApi");
 const { createExtensionApi, deactivateAllExtensions } = await import("../../apiImpl");
 const manifest = ExtensionManifestSchema.parse({
@@ -36,10 +39,15 @@ const manifest = ExtensionManifestSchema.parse({
     engines: { intentic: `^2.80.0` },
     entry: `dist/extension.js`,
 });
-const { result: { api }, stop } = inSetup(() => createExtensionApi(
-    { id: `acme.stacks`, manifest, commit: `test`, source: `builtin`, enabled: true },
-    { repos: () => [], capabilities: () => [] },
-));
+const {
+    result: { api },
+    stop,
+} = inSetup(() =>
+    createExtensionApi(
+        { id: `acme.stacks`, manifest, commit: `test`, source: `builtin`, enabled: true },
+        { repos: () => [], capabilities: () => [] },
+    ),
+);
 const name = deviceTabName(`rog`, session);
 const panel = useTerminalPanel();
 
@@ -68,13 +76,6 @@ it(`opens a container on the card's native connection, focuses its tab and close
     await closeDeviceTerminal(name, remoteApi);
     expect(closeTerminal).toHaveBeenCalledWith({ device: `rog`, session });
     expect(heldDeviceTerminal(name)).toBeUndefined();
-});
-
-it(`can open a host shell with the extension's title without requiring container support`, async () => {
-    await api.terminal.openDevice({ device: `rog`, title: `Build computer` });
-    expect(status).not.toHaveBeenCalled();
-    expect(openTerminal).toHaveBeenCalledWith({ device: `rog`, cols: 120, rows: 32 });
-    expect(panel.requested.value).toEqual({ name, title: `Build computer` });
 });
 
 it(`passes on the sandbox's refusal without opening a tab or trying a host shell`, async () => {

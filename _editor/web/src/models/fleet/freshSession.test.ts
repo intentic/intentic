@@ -1,107 +1,55 @@
 import "@intentic/testing/dom";
 import type { AgentCommand } from "@intentic/sandbox-contract/events/requests";
 import { t } from "@intentic/ui/i18n";
-import { NO_ATTENTION } from "../agent-status/agentStatus-lanes";
-import { canScheduleFresh, canStartFresh, checksOf, freshAfterTurn, freshDraft, freshKindLabel, freshKindsOf } from "./freshSession";
+import { fleetAgent as card } from "../../testing/fleetAgent";
+import { canScheduleFresh, canStartFresh, checksOf, freshDraft, freshKindLabel, freshKindsOf } from "./freshSession";
 import type { FleetAgent } from "./useAgents-fleet";
 
 // Pins what a fresh session opens with for each kind and harness, which cards may start one, and what the origin's card
 // says of its latest code review: a fresh session's outranks the agent's own, a running one says so, and either goes
 // stale once the work changed after it.
 
-const card = (id: string, over: Partial<FleetAgent> = {}): FleetAgent => ({
-    id,
-    title: `agent ${id}`,
-    status: `landed`,
-    provider: `claude`,
-    harness: `native`,
-    updatedAt: 1_000,
-    attention: NO_ATTENTION,
-    open: false,
-    unread: false,
-    unsent: false,
-    ...over,
-});
 const command = (name: string): AgentCommand => ({ name, description: name });
 
 const WORK = { branch: `agent/sleek-arrow-uzgj`, diff: { files: 3, insertions: 10, deletions: 2 } } as const;
 
-describe(`what a fresh session opens with`, () => {
-    it(`asks each harness's own reviewer by its published name, and in words where there is none`, () => {
-        expect(freshDraft(`review`, [command(`code-review`), command(`init`)])).toBe(`/code-review `);
-        expect(freshDraft(`review`, [command(`review`)])).toBe(`/review `);
-        expect(freshDraft(`review`, [])).toBe(t(`agents.freshSession.reviewInWords`));
-    });
-
-    it(`asks for a test pass in words, and leaves the reader's own ask empty`, () => {
-        expect(freshDraft(`test`, [command(`code-review`)])).toBe(t(`agents.freshSession.testInWords`));
-        expect(freshDraft(`ask`, [command(`code-review`)])).toBe(``);
-    });
+it(`opens on each harness's own reviewer by its published name, and in words where there is none`, () => {
+    expect(freshDraft(`review`, [command(`code-review`), command(`init`)])).toBe(`/code-review `);
+    expect(freshDraft(`review`, [command(`review`)])).toBe(`/review `);
+    expect(freshDraft(`review`, [])).toBe(t(`agents.freshSession.reviewInWords`));
+    expect(freshDraft(`ask`, [command(`code-review`)])).toBe(``);
 });
 
-describe(`which cards a fresh session can start on`, () => {
-    it(`takes work on a private copy here that has something in it`, () => {
-        expect(canStartFresh(card(`a`, WORK))).toBe(true);
-    });
-
-    it(`refuses the main tree, a runner's copy, an empty branch, an archived card, another box's, and a fresh session itself`, () => {
-        expect(canStartFresh(card(`a`, { diff: WORK.diff }))).toBe(false);
-        expect(canStartFresh(card(`a`, { ...WORK, runner: `laptop` }))).toBe(false);
-        expect(canStartFresh(card(`a`, { ...WORK, diff: { files: 0, insertions: 0, deletions: 0 } }))).toBe(false);
-        expect(canStartFresh(card(`a`, { ...WORK, archivedAt: 5 }))).toBe(false);
-        expect(canStartFresh(card(`a`, { ...WORK, sandboxId: `other` }))).toBe(false);
-        expect(canStartFresh(card(`a`, { ...WORK, fresh: { of: `o`, kind: `review`, at: 1 } }))).toBe(false);
-    });
-
-    it(`holds a check back while a turn is still writing the work, and lets the reader's own ask start from it`, () => {
-        for (const status of [`running`, `stopping`, `resuming`, `landing`] as const) {
-            expect(canStartFresh(card(`a`, { ...WORK, status }))).toBe(false);
-            expect(canStartFresh(card(`a`, { ...WORK, status }), `test`)).toBe(false);
-            expect(canStartFresh(card(`a`, { ...WORK, status }), `ask`)).toBe(true);
-        }
-        expect(canStartFresh(card(`a`, { ...WORK, status: `ready` }))).toBe(true);
-    });
-
-    it(`lets the reader's own ask start from any private copy here, with or without changes, a fresh session's own included`, () => {
-        expect(canStartFresh(card(`a`, { ...WORK, diff: { files: 0, insertions: 0, deletions: 0 } }), `ask`)).toBe(true);
-        expect(canStartFresh(card(`a`, { ...WORK, fresh: { of: `o`, kind: `review`, at: 1 } }), `ask`)).toBe(true);
-        expect(freshKindsOf(card(`a`, { ...WORK, diff: undefined }))).toEqual([`ask`]);
-        expect(canStartFresh(card(`a`, { diff: WORK.diff }), `ask`)).toBe(false);
-        expect(canStartFresh(card(`a`, { ...WORK, runner: `laptop` }), `ask`)).toBe(false);
-        expect(canStartFresh(card(`a`, { ...WORK, archivedAt: 5 }), `ask`)).toBe(false);
-        expect(canStartFresh(card(`a`, { ...WORK, sandboxId: `other` }), `ask`)).toBe(false);
-    });
+// A check judges work at rest, so on a live turn it is booked for that turn's end; the reader's own ask takes any private
+// copy here. `[starts now, booked]` for a review, then whether the reader's own ask starts.
+const EMPTY = { files: 0, insertions: 0, deletions: 0 };
+it.each([
+    [`work at rest`, {}, [true, false], true],
+    [`work ready to land`, { status: `ready` }, [true, false], true],
+    [`a branch with nothing in it`, { diff: EMPTY }, [false, false], true],
+    [`a fresh session itself, so checks never stack`, { fresh: { of: `o`, kind: `review`, at: 1 } }, [false, false], true],
+    [`a running turn`, { status: `running` }, [false, true], true],
+    [`a running turn with nothing written yet`, { status: `running`, diff: undefined }, [false, true], true],
+    [`a turn parked on a question`, { status: `awaiting` }, [false, true], true],
+    [`a land`, { status: `landing` }, [false, false], true],
+    [`a fresh session still running`, { status: `running`, fresh: { of: `o`, kind: `review`, at: 1 } }, [false, false], true],
+    [`the main tree`, { branch: undefined }, [false, false], false],
+    [`a running turn on the main tree`, { status: `running`, branch: undefined }, [false, false], false],
+    [`a runner's copy`, { runner: `laptop` }, [false, false], false],
+    [`a running turn on a runner`, { status: `running`, runner: `laptop` }, [false, false], false],
+    [`an archived card`, { archivedAt: 5 }, [false, false], false],
+    [`another box's card`, { sandboxId: `other` }, [false, false], false],
+] as const)(`offers a check and the reader's own ask on %s as the work allows`, (_case, over, review, ask) => {
+    const agent = card(`a`, { ...WORK, ...over });
+    expect([canStartFresh(agent), canScheduleFresh(agent)]).toEqual([...review]);
+    expect(canStartFresh(agent, `ask`)).toBe(ask);
+    expect(freshKindsOf(agent)).toEqual([...(review.includes(true as never) ? [`review`, `test`] as const : []), ...(ask ? [`ask`] as const : [])]);
 });
 
-// A check asked for while the turn is still live is booked for that turn's end (AgentTurn.sendAfterTurn): offered on a
-// private copy here with nothing yet required of its diff, since the turn may be the one making it.
-describe(`a check booked for the end of a turn still at work`, () => {
-    it(`is offered while the turn works, a card parked on a question included, and never for the reader's own ask`, () => {
-        for (const status of [`running`, `starting`, `awaiting`, `resuming`] as const) {
-            expect(canScheduleFresh(card(`a`, { ...WORK, status }))).toBe(true);
-            expect(canScheduleFresh(card(`a`, { ...WORK, status, diff: undefined }), `test`)).toBe(true);
-            expect(canScheduleFresh(card(`a`, { ...WORK, status }), `ask`)).toBe(false);
-        }
-    });
-
-    it(`is not offered on work at rest, mid-land, or without a private copy here, nor on a fresh session itself`, () => {
-        expect(canScheduleFresh(card(`a`, { ...WORK, status: `ready` }))).toBe(false);
-        expect(canScheduleFresh(card(`a`, { ...WORK, status: `landing` }))).toBe(false);
-        expect(canScheduleFresh(card(`a`, { diff: WORK.diff, status: `running` }))).toBe(false);
-        expect(canScheduleFresh(card(`a`, { ...WORK, status: `running`, runner: `laptop` }))).toBe(false);
-        expect(canScheduleFresh(card(`a`, { ...WORK, status: `running`, archivedAt: 5 }))).toBe(false);
-        expect(canScheduleFresh(card(`a`, { ...WORK, status: `running`, fresh: { of: `o`, kind: `review`, at: 1 } }))).toBe(false);
-    });
-
-    it(`offers every kind on a working card, the checks booked and the reader's own ask now, and says which is which`, () => {
-        const working = card(`a`, { ...WORK, status: `running` });
-        expect(freshKindsOf(working)).toEqual([`review`, `test`, `ask`]);
-        expect(freshAfterTurn(working, `review`)).toBe(true);
-        expect(freshAfterTurn(working, `ask`)).toBe(false);
-        expect(freshKindLabel(working, `review`)).toBe(t(`agents.freshSession.kindAfterTurn.review`));
-        expect(freshKindLabel(working, `ask`)).toBe(t(`agents.freshSession.kind.ask`));
-        expect(freshKindLabel(card(`a`, { ...WORK, status: `ready` }), `review`)).toBe(t(`agents.freshSession.kind.review`));
-    });
+it(`says a check on a live turn starts after it, and the reader's own ask now`, () => {
+    const working = card(`a`, { ...WORK, status: `running` });
+    expect(freshKindLabel(working, `review`)).toBe(t(`agents.freshSession.kindAfterTurn.review`));
+    expect(freshKindLabel(working, `ask`)).toBe(t(`agents.freshSession.kind.ask`));
 });
 
 describe(`the markers on the origin's card`, () => {
@@ -125,14 +73,12 @@ describe(`the markers on the origin's card`, () => {
         ]);
     });
 
-    it(`says a check is running while its turn works, came back clean, or did not finish`, () => {
-        expect(checksOf(origin, [origin, check(`r`, `review`, 3_000, { status: `running`, turns: undefined })])).toMatchObject([
-            { state: `running`, stale: false },
-        ]);
-        expect(checksOf(origin, [origin, check(`r`, `review`, 3_000, { review: { at: 3_500, source: `codex`, findings: 0, open: 0 } })])).toMatchObject([
-            { state: `clean` },
-        ]);
-        expect(checksOf(origin, [origin, check(`t`, `test`, 3_000, { status: `error`, failure: `boom` })])).toMatchObject([{ kind: `test`, state: `failed` }]);
+    it.each([
+        [`running`, { status: `running`, turns: undefined }],
+        [`clean`, { review: { at: 3_500, source: `codex`, findings: 0, open: 0 } }],
+        [`failed`, { status: `error`, failure: `boom` }],
+    ] as const)(`says a check is %s`, (state, over) => {
+        expect(checksOf(origin, [origin, check(`r`, `review`, 3_000, over)])).toMatchObject([{ state }]);
     });
 
     it(`calls a check stale once the origin's work changed after it began`, () => {

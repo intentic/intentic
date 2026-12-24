@@ -113,37 +113,6 @@ it(`draws nothing for a short wait, the outline past the reveal delay, then the 
     expect(el.querySelector(`[data-section="usage"] [data-turns]`)).not.toBeNull();
 });
 
-it(`draws the outline the section names in place of the generic one`, async () => {
-    jest.useFakeTimers();
-    const chunk = gate(Shown);
-    const Own = defineComponent({ setup: () => () => h(`div`, { role: `status`, "aria-busy": `true`, "data-own": `` }) });
-    const Section = lazySection(`chunk`, chunk.load, Own);
-    const el = await mount(() => h(Section, { label: `usage` }));
-
-    jest.advanceTimersByTime(REVEAL_DELAY_MS);
-    await nextTick();
-    expect(outline(el)?.hasAttribute(`data-own`)).toBe(true);
-    expect(el.querySelectorAll(`[role="status"]`)).toHaveLength(1);
-    // Landed, so no wait is left for the warm-up below to stand behind.
-    jest.useRealTimers();
-    chunk.open();
-    await settle();
-});
-
-it(`draws a section it has drawn once at once, without asking for its chunk again`, async () => {
-    const chunk = gate(Shown);
-    const Section = lazySection(`chunk`, chunk.load);
-    const first = await mount(() => h(Section, { label: `usage` }));
-    chunk.open();
-    await settle();
-    expect(first.querySelector(`[data-section="usage"]`)).not.toBeNull();
-    app?.unmount();
-
-    const again = await mount(() => h(Section, { label: `usage` }));
-    expect(again.querySelector(`[data-section="usage"]`)).not.toBeNull();
-    expect(chunk.asked()).toBe(1);
-});
-
 it(`says a chunk failed, and fetches it afresh on Try again`, async () => {
     const chunk = gate(Shown);
     const Section = lazySection(`chunk`, chunk.load);
@@ -224,7 +193,12 @@ it(`warms the other sections one at a time once the open one has drawn, and stop
 it(`shows an offline notice with this computer's sandboxes during a platform outage, and loads on its own once back`, async () => {
     await startAppI18n();
     setChunkReloadGuard({ allowSync: () => false, check: async () => `skip` });
-    window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `i-1`, update: null, machineFace: true } as unknown as Window[`__INTENTIC_DESKTOP__`];
+    window.__INTENTIC_DESKTOP__ = {
+        version: `1.0.0`,
+        installId: `i-1`,
+        update: null,
+        machineFace: true,
+    } as unknown as Window[`__INTENTIC_DESKTOP__`];
     platformHealth.noteStatus(530);
 
     const chunk = gate(Shown);

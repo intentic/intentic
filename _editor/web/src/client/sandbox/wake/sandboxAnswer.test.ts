@@ -1,6 +1,6 @@
 import type { HostReport } from "@intentic/api-contract";
 import { sandboxSummary } from "../../../testing/sandboxSummary";
-import { answerOf, isAsleep, sleepingOn, sleepOfSandbox } from "./sandboxAnswer";
+import { answerOf, sleepingOn, sleepOfSandbox } from "./sandboxAnswer";
 
 // A sandbox its own computer had put to sleep was said to be "not answering" in warning ink in the Changes panel and
 // the switcher, since both read only a hosted machine's state, which a sandbox on the owner's computer does not have.
@@ -31,7 +31,6 @@ describe(`answerOf`, () => {
     it(`tells a sleeper whose computer is off from one that opening starts`, () => {
         expect(answerOf(offline, false)).toBe(`unwakeable`);
         expect(answerOf(offline, undefined)).toBe(`unwakeable`);
-        expect([isAsleep(`asleep`), isAsleep(`unwakeable`), isAsleep(`not-answering`)]).toEqual([true, true, false]);
     });
 
     it(`takes an answer over anything the list says, since only the daemon proves it is up`, () => {

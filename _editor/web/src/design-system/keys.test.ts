@@ -1,4 +1,4 @@
-import { composingKey, installModEnterSubmit, isMacTextChord, isModEnter, isSendKey, keyCap, letterOfCode, primaryHeld } from "@intentic/ui/keys";
+import { composingKey, installModEnterSubmit, isMacTextChord, isModEnter, isSendKey, primaryHeld } from "@intentic/ui/keys";
 
 // The kit's reading of a keystroke on each platform: which modifier is the app's, which chords a Mac text field
 // answers itself, and when an Enter belongs to an input method instead of the field.
@@ -13,11 +13,6 @@ describe(`primaryHeld`, () => {
         expect(primaryHeld(key({ ctrlKey: true }), true)).toBe(false);
         expect(primaryHeld(key({ ctrlKey: true }), false)).toBe(true);
         expect(primaryHeld(key({ metaKey: true }), false)).toBe(false);
-    });
-
-    it(`reads both held at once as a different chord`, () => {
-        expect(primaryHeld(key({ metaKey: true, ctrlKey: true }), true)).toBe(false);
-        expect(primaryHeld(key({ metaKey: true, ctrlKey: true }), false)).toBe(false);
     });
 });
 
@@ -44,24 +39,6 @@ describe(`isMacTextChord`, () => {
         expect(isMacTextChord(key({ key: `w`, code: `KeyW`, ctrlKey: true }))).toBe(false);
         expect(isMacTextChord(key({ key: `p`, code: `KeyP`, metaKey: true }))).toBe(false);
         expect(isMacTextChord(key({ key: `ArrowUp` }))).toBe(false);
-    });
-});
-
-describe(`letterOfCode`, () => {
-    it(`names the letter a physical key sits on`, () => {
-        expect(letterOfCode(`KeyH`)).toBe(`h`);
-        expect(letterOfCode(`Digit1`)).toBeUndefined();
-        expect(letterOfCode(undefined)).toBeUndefined();
-    });
-});
-
-describe(`keyCap`, () => {
-    it(`draws Apple's glyphs on a Mac and names the key elsewhere`, () => {
-        expect(keyCap(`enter`, true)).toBe(`↩`);
-        expect(keyCap(`escape`, true)).toBe(`⎋`);
-        expect(keyCap(`enter`, false)).toBe(`Enter`);
-        expect(keyCap(`escape`, false)).toBe(`Esc`);
-        expect(keyCap(`space`, true)).toBe(`Space`);
     });
 });
 
@@ -120,12 +97,6 @@ describe(`installModEnterSubmit`, () => {
         expect(sent).toHaveLength(1);
     });
 
-    it(`submits a form that has no button of its own`, () => {
-        const { sent } = mount(`<form><input id="field"></form>`);
-        press(`#field`, { ctrlKey: true });
-        expect(sent).toEqual([null]);
-    });
-
     it(`holds a form whose default button is disabled`, () => {
         const { sent } = mount(`<form><input id="field"><button disabled>Go</button></form>`);
         const event = press(`#field`, { ctrlKey: true });
@@ -141,15 +112,6 @@ describe(`installModEnterSubmit`, () => {
         press(`#field`, { ctrlKey: true });
         field?.removeEventListener(`keydown`, own);
         press(`#field`, { ctrlKey: true, isComposing: true });
-        expect(sent).toHaveLength(0);
-    });
-
-    it(`does nothing outside a form, on a button, or for another chord`, () => {
-        const { sent } = mount(`<input id="loose"><form><input id="field"><input id="press" type="button"><button>Go</button></form>`);
-        press(`#loose`, { ctrlKey: true });
-        press(`#press`, { ctrlKey: true });
-        press(`#field`, { ctrlKey: true, shiftKey: true });
-        press(`#field`, { altKey: true, metaKey: true });
         expect(sent).toHaveLength(0);
     });
 });

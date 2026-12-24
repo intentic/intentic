@@ -5,8 +5,6 @@ import { inputHistoryKey, storedJson, storeJson } from "../../../app/storage/bro
 // workspace-wide, reaching prompts from chats no longer open. Scoped per sandbox in localStorage, since it must
 // work before the sandbox is reachable; the account's, so sign-out takes it (lib/browserStorage.ts).
 
-const historyKey = inputHistoryKey;
-
 // A list of prompts; an entry that is not text is skipped rather than costing the rest.
 const StoredHistorySchema = z.array(z.unknown()).transform((entries) => entries.filter((entry): entry is string => typeof entry === `string`));
 
@@ -22,8 +20,8 @@ const write = (key: string, entries: readonly string[]): void => {
 
 // Whether the caret sits on the first/last line of the draft, the only lines where the arrows reach recall.
 // Elsewhere the key belongs to the browser, so a multi-line recall stays editable.
-export const onFirstLine = (text: string, caret: number): boolean => !text.slice(0, caret).includes(`\n`);
-export const onLastLine = (text: string, caret: number): boolean => !text.slice(caret).includes(`\n`);
+const onFirstLine = (text: string, caret: number): boolean => !text.slice(0, caret).includes(`\n`);
+const onLastLine = (text: string, caret: number): boolean => !text.slice(caret).includes(`\n`);
 
 export class InputHistory {
     // Sent messages, oldest first, capped at LIMIT.
@@ -146,7 +144,7 @@ export const inputHistoryFor = (sandboxId: string): InputHistory => {
     if (existing !== undefined) {
         return existing;
     }
-    const history = new InputHistory(historyKey(sandboxId));
+    const history = new InputHistory(inputHistoryKey(sandboxId));
     histories.set(sandboxId, history);
     return history;
 };

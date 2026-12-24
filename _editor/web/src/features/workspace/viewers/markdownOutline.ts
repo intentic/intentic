@@ -22,7 +22,7 @@ const JUMP_INSET = 16;
 const END_SLACK = 2;
 
 /** Heading index the reader is inside, given each heading's scroll-box offset; -1 if none. */
-export const activeAt = (tops: readonly number[], scrollTop: number, atEnd: boolean): number => {
+const activeAt = (tops: readonly number[], scrollTop: number, atEnd: boolean): number => {
     if (tops.length === 0) {
         return -1;
     }
@@ -41,7 +41,7 @@ export const activeAt = (tops: readonly number[], scrollTop: number, atEnd: bool
 };
 
 /** A clicked outline row and the scrollTop its jump landed on. */
-export interface Pin {
+interface Pin {
     readonly index: number;
     readonly scrollTop: number;
 }
@@ -51,11 +51,11 @@ export interface Pin {
  * would mark a later one (the last, at the bottom) and the click would light a row nobody asked for. The click holds
  * until the reader scrolls away from where it put them, or the heading is gone.
  */
-export const pinHolds = (pin: Pin | undefined, count: number, scrollTop: number): pin is Pin =>
+const pinHolds = (pin: Pin | undefined, count: number, scrollTop: number): pin is Pin =>
     pin !== undefined && pin.index < count && Math.abs(scrollTop - pin.scrollTop) <= END_SLACK;
 
 /** How far through the document the reader is, 0-1; a document that fits its pane is fully read. */
-export const progressAt = (scrollTop: number, scrollHeight: number, clientHeight: number): number => {
+const progressAt = (scrollTop: number, scrollHeight: number, clientHeight: number): number => {
     const travel = scrollHeight - clientHeight;
     return travel <= 0 ? 1 : Math.min(1, Math.max(0, scrollTop / travel));
 };
@@ -90,9 +90,6 @@ const headingNodes = (view: ParentNode): HTMLElement[] =>
     [...view.querySelectorAll<HTMLElement>(HEADINGS)].filter((node) => headingText(node) !== ``);
 
 const toHeading = (node: Element): OutlineHeading => ({ level: Number(node.tagName.slice(1)), text: headingText(node) });
-
-/** Every heading the prose is showing, in document order. */
-export const readHeadings = (view: ParentNode): OutlineHeading[] => headingNodes(view).map(toHeading);
 
 // Whether a re-measure found the same headings, so the rail isn't rebuilt and doesn't lose hover, focus or filter
 // state.

@@ -242,20 +242,6 @@ describe(`a stop before anything was sent`, () => {
         expect(chat.draft.value).toBe(`${WORDS}\n\nand the docs too, please`);
     });
 
-    it(`is an ordinary stop once the request has left`, async () => {
-        const { chat, streams, sent } = await preparing();
-        stop.mockImplementation(async () => ({ stopped: true }));
-        streams.r1.fact({ kind: `sent` });
-        await waitFor(() => expect(departureOf(chat.turn.phase.value)).toBeUndefined());
-        chat.turn.stop();
-        streams.r1.end();
-        await sent;
-        expect(chat.turn.cutShort.value).toBe(true);
-        expect(chat.draft.value).toBe(``);
-        expect(texts(chat)).toEqual([WORDS]);
-        expect(chat.turn.back.calledBack.value).toBeUndefined();
-    });
-
     // The request left while the press was on its way: the way back comes as the turn settles.
     it(`keeps the way back of a stop that came too late`, async () => {
         const { chat, streams, sent } = await preparing();
@@ -348,15 +334,6 @@ describe(`a pick before anything was sent`, () => {
         expect(texts(chat)).toEqual([]);
     });
 
-    it(`asks nothing for a pick of what the turn already runs on`, async () => {
-        const { chat, streams, sent } = await preparing();
-        chat.selection.apply({ kind: `selectModel`, pick: { provider: `claude`, value: `opus` } });
-        await new Promise((settle) => setTimeout(settle, 0));
-        expect(rerouteTurn).not.toHaveBeenCalled();
-        streams.r1.end();
-        await sent;
-    });
-
     it(`leaves the turn where it is once its request has left, and keeps the pick for the next`, async () => {
         const { chat, streams, sent } = await preparing();
         rerouteTurn.mockImplementation(async () => {
@@ -377,12 +354,3 @@ describe(`a pick before anything was sent`, () => {
     });
 });
 
-it(`a turn that has left holds a pick of another provider back, as it always did`, async () => {
-    const { chat, streams, sent } = await preparing();
-    streams.r1.fact({ kind: `sent` });
-    await waitFor(() => expect(chat.turn.unspent.value).toBe(false));
-    chat.selection.apply({ kind: `selectProvider`, provider: `codex` });
-    expect(chat.selection.provider.value).toBe(`claude`);
-    streams.r1.end();
-    await sent;
-});

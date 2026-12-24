@@ -69,7 +69,7 @@ const overlay = computed(() => overlayable.value && compareMode.value !== `sides
 // One fetch per present side, each revoking its own object URL on prop change or unmount.
 const latestSides = useLatest();
 watch(
-    () => [before, after] as const,
+    () => [before, after, at] as const,
     ([beforeUrl, afterUrl], _previous, onCleanup) => {
         const isLatest = latestSides();
         const created: string[] = [];

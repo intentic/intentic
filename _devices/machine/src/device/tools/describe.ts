@@ -323,7 +323,7 @@ export const wslMemoryLines = (facts: Pick<DeviceFacts, "wslMemory" | "engine">)
 // The line describe adds where the power settings were read: what would stop work left running, in the agent's own
 // sentences, and that they are the owner's to change (2026-11-22: the owner's decision; the sandbox asks on a card
 // when booked work would be slept through), so a model that reads them does not reach for powercfg. Pure.
-export const powerLines = (facts: Pick<DeviceFacts, "power">): string[] => {
+const powerLines = (facts: Pick<DeviceFacts, "power">): string[] => {
     if (facts.power === undefined) {
         return [];
     }
@@ -336,7 +336,7 @@ export const powerLines = (facts: Pick<DeviceFacts, "power">): string[] => {
 };
 
 // The line describe adds on Intentic OS, so the os_* tools are found before a model reaches for bootc. Pure.
-export const intenticOsLine = (facts: Pick<DeviceFacts, "intenticOs">): string[] =>
+const intenticOsLine = (facts: Pick<DeviceFacts, "intenticOs">): string[] =>
     facts.intenticOs === undefined
         ? []
         : [
@@ -361,7 +361,7 @@ const environmentLines = (facts: DeviceFacts): string[] => {
 
 // Which ic answers here and what steers it, and this agent's own run: the lines an agent otherwise hunts for with
 // run_command (where is ic.exe, which version, is an IC_URL left over, why did the agent restart). Pure.
-export const agentLines = (
+const agentLines = (
     ic: InstalledIc | undefined,
     overrides: readonly string[],
     run: { readonly version: string; readonly startedAt?: string | undefined; readonly previous?: string | undefined },

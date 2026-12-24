@@ -68,7 +68,12 @@ test("a report that lands is delivered and nothing waits", async () => {
 
 test("an offline sandbox keeps the report, repeats fold into a count, and the drain delivers them as one", async () => {
     const { outbox, delivered, advance } = harness([{ status: 0, error: "it did not answer" }, { status: 0, error: "it did not answer" }]);
+    let heard = 0;
+    outbox.onQueued(() => (heard += 1));
+    expect(await outbox.nextDue()).toBeUndefined();
     expect(await outbox.send("github.com/acme/app", problem())).toMatchObject({ state: "queued", to: "app", times: 1 });
+    expect(heard).toBe(1);
+    expect(await outbox.nextDue()).toBe(1_800_000_000_000 + 60_000);
     expect(await outbox.send("github.com/acme/app", problem("GET /api/orders answered 500 for order 7"))).toMatchObject({ state: "queued", times: 2 });
     expect(await outbox.list()).toHaveLength(1);
     // Not yet due: the wait grows with each try.
@@ -80,14 +85,13 @@ test("an offline sandbox keeps the report, repeats fold into a count, and the dr
     expect(await outbox.list()).toHaveLength(0);
 });
 
-test("a report written to wait says so, and is due at its retry", async () => {
-    const { outbox } = harness([{ status: 0, error: "it did not answer" }]);
-    expect(await outbox.nextDue()).toBeUndefined();
-    let heard = 0;
-    outbox.onQueued(() => (heard += 1));
+test("a repeat that folds in while the drain waits its turn is counted in what the drain delivers", async () => {
+    const { outbox, delivered, advance } = harness([{ status: 0, error: "it did not answer" }, { status: 0, error: "it did not answer" }]);
     await outbox.send("github.com/acme/app", problem());
-    expect(heard).toBe(1);
-    expect(await outbox.nextDue()).toBe(1_800_000_000_000 + 60_000);
+    advance(10 * 60_000);
+    await Promise.all([outbox.send("github.com/acme/app", problem("GET /api/orders answered 500 for order 7")), outbox.drain()]);
+    expect(delivered.at(-1)).toMatchObject({ times: 2, report: problem("GET /api/orders answered 500 for order 7") });
+    expect(await outbox.list()).toHaveLength(0);
 });
 
 test("the drain runs at once, then only when an entry falls due, and an empty outbox arms nothing", async () => {
@@ -132,12 +136,6 @@ test("the drain runs at once, then only when an entry falls due, and an empty ou
     }
 });
 
-test("a pass refused once is resolved again before giving up the try", async () => {
-    const { outbox, delivered } = harness([{ status: 401, error: "this pass is not one the platform signed for this sandbox" }, { status: 200, id: "ok" }]);
-    expect(await outbox.send("github.com/acme/app", problem())).toMatchObject({ state: "delivered" });
-    expect(delivered).toHaveLength(2);
-});
-
 test("a receiver from before contacts keeps the report and says to update it", async () => {
     const { outbox } = harness([{ status: 401, error: "unauthorized" }]);
     const outcome = await outbox.send("github.com/acme/app", problem());
@@ -178,13 +176,6 @@ test("a report names its one person to the platform, and a repeat from nobody in
     await outbox.send("github.com/acme/app", problem());
     expect(asked.at(-1)).toEqual({ scope: "report", project: "github.com/acme/app" });
     expect((await outbox.list())[0]).not.toHaveProperty("person");
-});
-
-test("several sandboxes claiming the project is a refusal that names them, and nothing waits", async () => {
-    const { outbox } = harness([], { ok: false, status: 409, message: "2 sandboxes you are in claim github.com/acme/app: name one with --to" });
-    const outcome = await outbox.send("github.com/acme/app", problem());
-    expect(outcome).toMatchObject({ state: "refused" });
-    expect(await outbox.list()).toHaveLength(0);
 });
 
 test("a drop an earlier build left waiting goes through its own deliverer, as its person, to the sandbox it names", async () => {

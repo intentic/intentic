@@ -13,7 +13,6 @@ const STANDING = {
     busy: () => t(`chat.fleetAdvice.standingBusy`),
     full: () => t(`chat.fleetAdvice.standingFull`),
 } as const satisfies Readonly<Record<MachineStanding, () => string>>;
-export const standingWord = (standing: MachineStanding): string => STANDING[standing]();
 
 const MB = 1_048_576;
 const mb = (value: number): string => formatBytes(value * MB);
@@ -82,13 +81,13 @@ const strainPhrase = (strain: MachineStrain, load: MachineLoad): string => {
             }
             return load.diskFreeMb === undefined
                 ? t(`chat.fleetAdvice.strainDiskShort`)
-                : t(`chat.fleetAdvice.strainDisk`, { free: formatBytes(load.diskFreeMb * 1_048_576) });
+                : t(`chat.fleetAdvice.strainDisk`, { free: mb(load.diskFreeMb) });
     }
 };
 
 // Why a machine is not calm: its strongest strain, and the second when there is one, since "memory and CPU" says more
 // than either alone. Undefined for a calm machine, which has nothing to explain.
-export const strainWords = (load: MachineLoad): string | undefined => {
+const strainWords = (load: MachineLoad): string | undefined => {
     const [first, second] = load.strain;
     if (first === undefined) {
         return undefined;
@@ -102,7 +101,7 @@ export const strainWords = (load: MachineLoad): string | undefined => {
 export const loadLine = (load: MachineLoad): string => {
     const free = memoryFree(load);
     return [
-        standingWord(load.standing),
+        STANDING[load.standing](),
         t(`chat.fleetAdvice.agentsOfSlots`, { agents: load.agents, slots: load.slots }, load.slots),
         ...(free === undefined ? [] : [t(`chat.fleetAdvice.memoryFree`, { free })]),
         ...(load.diskRefusal === undefined ? [] : [refusalWords(load.diskRefusal)]),

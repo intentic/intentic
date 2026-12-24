@@ -6,7 +6,7 @@ import ChatToolRows from "../../tools/ChatToolRows.vue";
 import ChatSpineNode from "./ChatSpineNode.vue";
 import { TRANSCRIPT_HOLD } from "../useStickToBottom";
 import { useToolCalls } from "../../../../models/conversations/tools/useToolCalls";
-import { summarizeRun, type RunKind } from "../../tools/toolRun";
+import { kindRows, summarizeRun, WASH_CAP } from "../../tools/toolRun";
 import { useT } from "@intentic/ui/i18n";
 import { useAudience } from "../../../../app/useAudience";
 import type { MergedSteps } from "../steps/stepGroups";
@@ -67,19 +67,8 @@ const onFound = (): void => {
     shown.value = true;
 };
 
-const KIND_LABELS = {
-    subagents: () => (maker.value ? t(`chat.chatTurnAsides.kindSubagentsMaker`) : t(`chat.chatTurnAsides.kindSubagents`)),
-    edits: () => t(`chat.chatTurnAsides.kindEdits`),
-    commands: () => t(`chat.chatTurnAsides.kindCommands`),
-    web: () => t(`chat.chatTurnAsides.kindWeb`),
-    searches: () => t(`chat.chatTurnAsides.kindSearches`),
-    reads: () => t(`chat.chatTurnAsides.kindReads`),
-    other: () => t(`chat.chatTurnAsides.kindOther`),
-} satisfies Record<RunKind, () => string>;
-
 // How hard the run worked, felt rather than counted: the seam above the words grows a step taller and a step deeper
-// per call (`.chat-spine-wash` in chat.css), capped so a long run is a band, not a wall. The figure is on hover.
-const WASH_CAP = 16;
+// per call (`.chat-spine-wash` in chat.css), up to WASH_CAP. The figure is on hover.
 // The thought counts as one step of the band, so a row that only thought still has one to press.
 const steps = computed(() => (run.value?.count ?? 0) + (thought.value === undefined ? 0 : 1));
 const calls = computed(() => (steps.value === 0 || props.merged !== undefined ? undefined : Math.min(steps.value, WASH_CAP)));
@@ -101,7 +90,7 @@ const tip = computed((): TooltipValue => {
     if (summary === undefined) {
         return t(`chat.chatTurnAsides.thinking`);
     }
-    const rows: TipRow[] = summary.kinds.map(({ kind, count }) => ({ label: KIND_LABELS[kind](), value: count }));
+    const rows: TipRow[] = kindRows(summary, maker.value);
     if (summary.failed > 0) {
         rows.push({ label: t(`chat.chatTurnAsides.failed`), value: summary.failed, tone: `danger` });
     }

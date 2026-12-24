@@ -1,3 +1,4 @@
+import { BoundedMap } from "@intentic/base/held";
 import { type McpAppData, pageHead, type PageTheme, placePageMedia, readMcpAppData, readPageMedia, sealedPagePolicy } from "@intentic/sandbox-contract/text/pages";
 import type { Page } from "@intentic/sandbox-contract/events/requests";
 import { watch } from "vue";
@@ -15,15 +16,13 @@ import { buildPreviewDocument } from "../../../../models/workspace/viewers/htmlD
 // Pages live in the workspace's shared records, never in a conversation's own checkout: read with no scope.
 const readShared = (path: string): Promise<Blob> => sandboxBlob(`/workspace/raw?${new URLSearchParams({ path }).toString()}`);
 
-// A stored page never changes, so its text is kept for the window's life; a few dozen at most, oldest let go first.
-const KEPT = 48;
-const sources = new Map<string, Promise<string>>();
+// A stored page never changes, so its text is kept for the window's life; a few dozen at most.
+const sources = new BoundedMap<string, Promise<string>>(48);
 
-export const pageSource = (path: string): Promise<string> => {
+const pageSource = (path: string): Promise<string> => {
     const held = sources.get(path);
     if (held !== undefined) {
-        // Moved to the back, so the pages still being read are the last to go.
-        sources.delete(path);
+        // Written again, so the pages still being read are the last to go.
         sources.set(path, held);
         return held;
     }
@@ -31,12 +30,6 @@ export const pageSource = (path: string): Promise<string> => {
     // A failed read is not kept: the next mount asks again.
     reading.catch(() => sources.delete(path));
     sources.set(path, reading);
-    for (const stale of sources.keys()) {
-        if (sources.size <= KEPT) {
-            break;
-        }
-        sources.delete(stale);
-    }
     return reading;
 };
 

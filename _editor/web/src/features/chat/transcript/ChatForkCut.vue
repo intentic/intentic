@@ -5,7 +5,6 @@ import { computed, nextTick, ref } from "vue";
 import { useQueryClient } from "@tanstack/vue-query";
 import { invalidateWorkspace } from "../../../models/changes/useHistory";
 import { computerAgents } from "../../../client/sandbox/useDaemonRoutes";
-import { useChat } from "../../../models/conversations/run/useChat";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
 import { openAgentConversation } from "../../../models/conversations/panel/useChat-reveal";
 import { useAgents } from "../../../models/fleet/useAgents";
@@ -32,24 +31,12 @@ const props = defineProps<{
 const { conversation, messages, forkAt, editing, streaming: conversationStreaming } = usePaneView();
 const { mobile } = useDevice();
 const queryClient = useQueryClient();
-const { fleet, agentById } = useAgents();
-const { conversations, setActive } = useChat();
+const { fleet } = useAgents();
 
 // Forks already taken from this point, read off the fleet so closed or another window's tabs still count. Looked up in
 // one index per roster (forksIndex) rather than by filtering the whole fleet per turn: every roster frame re-ran that
 // filter for every turn of an open chat, and a fresh empty array re-rendered each of their buttons.
 const forks = computed(() => forksAt(fleet.value, conversation.value.conversationId, props.cut));
-
-const openFork = (id: string): void => {
-    if (conversations.value.some((open) => open.conversationId === id)) {
-        setActive(id);
-        return;
-    }
-    const agent = agentById(id);
-    if (agent !== undefined) {
-        openAgentConversation(agent);
-    }
-};
 
 const menu = ref<{ show: (event: Event) => void; hide: () => void } | undefined>();
 // The menu exists from its first opening on: one per turn, each a PrimeVue ContextMenu teleported to the body and its
@@ -81,7 +68,9 @@ const ownFiles = computed(() => conversation.value.isolated.value);
 
 // Forking the chat is allowed mid-run; moving files is not, and an in-flight rewind blocks everything.
 const filesBusy = computed(() => conversationStreaming.value || rewinding.value);
-const chatBusy = computed(() => rewinding.value);
+const filesOff = computed(() => !anchored.value || filesBusy.value);
+const filesHint = (ready: string): string =>
+    !anchored.value ? t(`chat.chatForkCut.noSavedState`) : filesBusy.value ? t(`chat.chatForkCut.oldFilesWait`) : ready;
 
 const disarm = (): void => {
     clearTimeout(armedTimer);
@@ -123,54 +112,35 @@ const rewind = async (): Promise<void> => {
 
 const dropped = computed(() => Math.max(0, messages.value.length - props.cut));
 
-// A fork keeping no turns and no old files is just New Chat, so this row stands down at the first message.
-const head = computed(() => props.cut === 0);
+// A fork of the turns above `cut` that opens on the files as they are now.
+const chatFork = (label: string, hint: string, cut: number, icon = `fork`): MenuItem => ({
+    label,
+    icon,
+    hint,
+    disabled: rewinding.value,
+    command: () => forkAt(cut, `now`),
+});
 
-// Every row states what happens to the files; a row disabled by a running turn says why.
-const forkRows = computed<MenuItem[]>(() =>
-    ownFiles.value
-        ? [
-              {
-                  label: t(`chat.chatForkCut.fork`),
-                  icon: `fork`,
-                  // Named by outcome: which files the new chat opens on, since they have to live in a copy of their
-                  // own.
-                  hint: !anchored.value
-                      ? t(`chat.chatForkCut.noSavedState`)
-                      : filesBusy.value
-                        ? t(`chat.chatForkCut.oldFilesWait`)
-                        : t(`chat.chatForkCut.newChatOwnCopy`),
-                  disabled: !anchored.value || filesBusy.value,
-                  command: () => forkAt(props.cut, `then`),
-              },
-              // At the head this option keeps no turns and no old files either, which is just New Chat, so it's
-              // omitted.
-              ...(head.value
-                  ? []
-                  : [
-                        {
-                            label: t(`chat.chatForkCut.forkChatOnly`),
-                            icon: `comment`,
-                            hint: t(`chat.chatForkCut.newChatFilesThey`),
-                            disabled: chatBusy.value,
-                            command: () => forkAt(props.cut, `now`),
-                        },
-                    ]),
-          ]
-        : // Shared workspace has just one fork to give, so it uses the plain name.
-          // Still names which files it opens on, and stays empty at the head where there's nothing to offer.
-          head.value
-          ? []
-          : [
-                {
-                    label: t(`chat.chatForkCut.fork`),
-                    icon: `fork`,
-                    hint: t(`chat.chatForkCut.newChatFilesThey`),
-                    disabled: chatBusy.value,
-                    command: () => forkAt(props.cut, `now`),
-                },
-            ],
-);
+// Every row states what happens to the files; a row disabled by a running turn says why. A shared workspace has just one
+// fork to give, so it takes the plain name.
+const forkRows = computed<MenuItem[]>(() => {
+    // At the head a fork keeps no turns, and with no old files either it is just New Chat, so it stands down there.
+    const files = t(`chat.chatForkCut.newChatFilesThey`);
+    if (!ownFiles.value) {
+        return props.cut === 0 ? [] : [chatFork(t(`chat.chatForkCut.fork`), files, props.cut)];
+    }
+    return [
+        {
+            label: t(`chat.chatForkCut.fork`),
+            icon: `fork`,
+            // Named by outcome: which files the new chat opens on, since they have to live in a copy of their own.
+            hint: filesHint(t(`chat.chatForkCut.newChatOwnCopy`)),
+            disabled: filesOff.value,
+            command: () => forkAt(props.cut, `then`),
+        },
+        ...(props.cut === 0 ? [] : [chatFork(t(`chat.chatForkCut.forkChatOnly`), files, props.cut, `comment`)]),
+    ];
+});
 
 // Offered only above a user message, not an assistant turn or an errand; same refusals as the file rows.
 const editRow = computed<MenuItem[]>(() => {
@@ -182,15 +152,9 @@ const editRow = computed<MenuItem[]>(() => {
         {
             label: t(`chat.words.editMessage`),
             icon: `pencil`,
-            hint: !anchored.value
-                ? t(`chat.chatForkCut.noSavedState`)
-                : filesBusy.value
-                  ? t(`chat.chatForkCut.oldFilesWait`)
-                  : t(`chat.chatForkCut.askDifferently`),
-            disabled: !anchored.value || filesBusy.value,
-            command: () => {
-                conversation.value.transcript.beginEdit(target);
-            },
+            hint: filesHint(t(`chat.chatForkCut.askDifferently`)),
+            disabled: filesOff.value,
+            command: () => conversation.value.transcript.beginEdit(target),
         },
     ];
 });
@@ -200,7 +164,7 @@ const rewindRow = computed<MenuItem[]>(() => [
         label: armed.value ? t(`chat.chatForkCut.clickAgainDrops`, { count: dropped.value }, dropped.value) : t(`chat.chatForkCut.rewindChat`),
         icon: `history`,
         hint: armed.value ? undefined : filesBusy.value ? t(`chat.chatForkCut.waitForTurn`) : t(`chat.chatForkCut.goBackHere`),
-        disabled: !anchored.value || filesBusy.value,
+        disabled: filesOff.value,
         danger: armed.value,
         // Kept open on the arming press so the second click has something to land on.
         command: () => void rewind(),
@@ -209,13 +173,7 @@ const rewindRow = computed<MenuItem[]>(() => [
 
 // The only row offered on the last answer's mark; see `whole`.
 const wholeRow = computed<MenuItem[]>(() => [
-    {
-        label: t(`chat.chatForkCut.forkWholeConversation`),
-        icon: `fork`,
-        hint: t(`chat.chatForkCut.newChatEverythingFar`),
-        disabled: chatBusy.value,
-        command: () => forkAt(messages.value.length, `now`),
-    },
+    chatFork(t(`chat.chatForkCut.forkWholeConversation`), t(`chat.chatForkCut.newChatEverythingFar`), messages.value.length),
 ]);
 
 // Branches already taken from this point, named individually rather than left as a count to go find.
@@ -224,7 +182,7 @@ const openRows = computed<MenuItem[]>(() =>
         label: fork.title ?? t(`chat.chatForkCut.untitledFork`),
         icon: `arrow-up-right`,
         hint: t(`chat.chatForkCut.openFork`),
-        command: () => openFork(fork.id),
+        command: () => void openAgentConversation(fork),
     })),
 );
 

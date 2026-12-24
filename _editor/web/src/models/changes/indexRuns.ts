@@ -20,7 +20,7 @@ const POLL_MS = 500;
 const followPush = (): ((signal: AbortSignal) => Promise<void>) | undefined =>
     pushesDomain(`git-runs`) ? (signal) => nextRuntimeChange(`git-runs`, signal) : undefined;
 // A run slower than this is reported (`git_op_slow`): what the 53k-file report looked like before anyone wrote in.
-export const SLOW_GIT_OP_MS = 30_000;
+const SLOW_GIT_OP_MS = 30_000;
 
 // What the panel draws under the commit box while a run goes (IndexRunPrompt.vue): the run as last read, and whether
 // the last read failed, so "still trying" is said rather than a frozen phase.

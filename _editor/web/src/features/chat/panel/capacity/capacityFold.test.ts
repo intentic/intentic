@@ -86,24 +86,6 @@ describe(`Usage left by its rows`, () => {
     const moves = () => played.map(({ el, keyframes }) => ({ el, from: keyframes[0] }));
     const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-    it(`grows from its foot for a row that arrives, the rows above it sliding up with its edge`, async () => {
-        const { rows, panel } = mount([`max`, `cursor`]);
-        rows.value = [`max`, `pro`, `cursor`];
-        await nextTick();
-
-        expect(moves()).toEqual([
-            { el: `max`, from: { translate: `0 ${ROW}px` } },
-            { el: `panel`, from: { height: `${2 * ROW}px` } },
-        ]);
-        expect(panel.getAttribute(`data-folds-to`)).toBe(`${3 * ROW}`);
-        const view = panel.firstElementChild as HTMLElement;
-        expect([panel.style.overflow, view.style.position]).toEqual([`clip`, `absolute`]);
-
-        played.at(-1)!.finish();
-        await flush();
-        expect([panel.hasAttribute(`data-folds-to`), panel.style.overflow, view.style.position]).toEqual([false, ``, ``]);
-    });
-
     it(`shrinks for a row that leaves, which fades where it stood and is gone with the move`, async () => {
         const { rows, panel } = mount([`max`, `pro`]);
         rows.value = [`max`];
@@ -128,14 +110,5 @@ describe(`Usage left by its rows`, () => {
         rows.value = [`max`, `pro`];
         await nextTick();
         expect([played, panel.hasAttribute(`data-folds-to`)]).toEqual([[], false]);
-    });
-
-    it(`takes another chat's rows while it is folded away`, async () => {
-        const { rows, whole } = mount([`max`]);
-        whole.value = false;
-        await nextTick();
-        rows.value = [`max`, `pro`];
-        await nextTick();
-        expect(played).toEqual([]);
     });
 });

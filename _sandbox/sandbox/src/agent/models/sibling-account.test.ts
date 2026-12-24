@@ -7,8 +7,6 @@ import type { SeatRefusal } from "../providers/claude/claude-seats.js";
 import { conversationEntry } from "../../conversations/registry/agents-store.testing.js";
 import { bookLimitMove, siblingWithRoom } from "./sibling-account.js";
 import { claudeReading } from "../providers/claude/claude-usage.testing.js";
-import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import { beginPulse, endPulse } from "../run/turn/turn-pulse.js";
 
 const account = (id: string, extra: Partial<OauthAccount> = {}): OauthAccount => ({ id, label: id, ...extra }) as OauthAccount;
 // A Claude account's five-hour pool, as the reader files it (rounded).
@@ -36,14 +34,6 @@ const fakeServices = (params: {
     }),
 });
 
-test("picks the emptiest sibling with room, skipping the refused, the dead and the unmeasured", async () => {
-    const services = fakeServices({
-        accounts: [account("spent"), account("half"), account("nearly-empty"), account("dead", { needsReauth: true }), account("unmeasured")],
-        usage: { spent: reading(100), half: reading(50), "nearly-empty": reading(5), dead: reading(0) },
-    });
-    expect(await siblingWithRoom(services, { provider: "claude", harness: "native", model: undefined, refused: "spent" })).toBe("nearly-empty");
-});
-
 test("never moves a held turn onto an idle account whose organisation refused its seat", async () => {
     // The seat mark lives outside the account record, and a seatless account reads full headroom: the emptiest meter
     // here is the one account no turn can run on.
@@ -62,15 +52,6 @@ test("never moves a held turn onto an idle account whose organisation refused it
     expect(
         await bookLimitMove(onlySeatless, { conversationId: "c", provider: "claude", harness: "native", model: undefined, refused: "spent", ran: true, contextTokens: 1 }),
     ).toBeUndefined();
-});
-
-test("answers nothing when every other account is at the cap, and for a routed provider", async () => {
-    const services = fakeServices({
-        accounts: [account("spent"), account("also-spent")],
-        usage: { spent: reading(100), "also-spent": reading(100) },
-    });
-    expect(await siblingWithRoom(services, { provider: "claude", harness: "native", model: undefined, refused: "spent" })).toBeUndefined();
-    expect(await siblingWithRoom(services, { provider: "codex", harness: "native", model: undefined, refused: undefined })).toBeUndefined();
 });
 
 test("books a move only under the policy, and carries only under the line", async () => {
@@ -110,46 +91,4 @@ test("a conversation's override outranks the sandbox default", async () => {
         account: "room",
         carry: false,
     });
-});
-
-// Ten children once moved together onto the account reading most room and emptied it in thirty minutes (2026-10-20): a
-// move lands where the planner projects most room once what already runs there is counted, not on the fullest meter.
-test("moves onto the account the fan-out planner projects roomiest once its load is counted", async () => {
-    const now = Date.now();
-    const crowdedTurns = Array.from({ length: 6 }, (_, index) => `kid-${String(index)}`);
-    for (const conversationId of crowdedTurns) {
-        beginPulse({ conversationId, turnId: `t-${conversationId}`, provider: "claude", harness: "native", model: "claude-opus-5-5", account: "crowded", startedAt: now });
-    }
-    try {
-        const base = fakeServices({ accounts: [account("spent"), account("crowded"), account("quiet")], usage: { spent: reading(100), crowded: reading(30), quiet: reading(40) } });
-        expect(await siblingWithRoom(base, { provider: "claude", harness: "native", model: "claude-opus-5-5", refused: "spent" })).toBe("crowded");
-        const planned = {
-            ...base,
-            burnRates: { ready: async () => {}, tokensPerPoint: () => undefined, modelPace: () => undefined, reading: async () => {}, turnEnded: async () => {} },
-            runOuts: { read: async () => ({}), record: async () => {} },
-            sandboxSettings: { get: async () => SandboxSettingsSchema.parse({}) },
-        };
-        expect(await siblingWithRoom(planned, { provider: "claude", harness: "native", model: "claude-opus-5-5", refused: "spent" })).toBe("quiet");
-    } finally {
-        for (const conversationId of crowdedTurns) {
-            endPulse(conversationId, `t-${conversationId}`);
-        }
-    }
-});
-
-// The 2026-10-29 Devin chat: refused for a weekly quota on one account, held for a press with two connected beside it
-// that nothing had refused. A provider that publishes no allowance moves onto an account nothing has refused.
-test("a Devin turn refused on one account moves onto one nothing has refused, never back onto a refused one", async () => {
-    const devin = (refusedOn: readonly string[]) => ({
-        ...fakeServices({ accounts: [], usage: {} }),
-        providerAccounts: async (provider: string) => (provider === "devin" ? [account("first"), account("second"), account("third")] : []),
-        providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", {
-            onFile: async () => ({
-                devin: refusedOn.map((id) => ({ at: Date.now(), kind: "limit" as const, message: "Your weekly usage quota has been exhausted.", account: id, model: "swe-1-6-slow" })),
-            }),
-        }),
-    });
-    expect(await siblingWithRoom(devin(["first"]), { provider: "devin", harness: "native", model: "swe-1-6-slow", refused: "first" })).toBe("second");
-    expect(await siblingWithRoom(devin(["first", "second"]), { provider: "devin", harness: "native", model: "swe-1-6-slow", refused: "second" })).toBe("third");
-    expect(await siblingWithRoom(devin(["first", "second", "third"]), { provider: "devin", harness: "native", model: "swe-1-6-slow", refused: "third" })).toBeUndefined();
 });

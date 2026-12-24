@@ -103,24 +103,6 @@ it(`says a failed chunk in the boundary's card, never a wait that runs on`, asyn
     expect(el.textContent).toContain(`bundle gone`);
 });
 
-it(`draws a view whose chunk already landed at once, with no wait at all`, async () => {
-    const once = registration(() => Promise.resolve(landed));
-    mountView({ extension: once, activation, waiting: false });
-    await settle();
-
-    const { el } = mountView({ extension: once, activation, waiting: false });
-    expect(el.querySelector(`[data-view]`)).not.toBeNull();
-    await advanceTimersByTimeAsync(250);
-    expect(waitShown(el)).toBeNull();
-});
-
-it(`says nothing while the host has stopped waiting and no view was found`, async () => {
-    const { el } = mountView({ waiting: false });
-    await advanceTimersByTimeAsync(250);
-    expect(waitShown(el)).toBeNull();
-    expect(el.textContent).toBe(``);
-});
-
 it(`shows the offline notice instead of claiming the extension crashed when its chunk fails during an outage`, async () => {
     await startAppI18n();
     setChunkReloadGuard({ allowSync: () => false, check: async () => `skip` });

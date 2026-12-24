@@ -59,14 +59,12 @@ export const shellFor = (
     return { command: shell, args: (script) => ["-lc", script], label: shell };
 };
 
-export type { CollectedOutput };
-
 // Every process the agent starts here (run_command's command, app_start's program) carries INTENTIC_AGENT_COMMAND=1, so
 // the keyring can write in its record that an agent's command was the one asking (askpass, its pipe), and say so in the
 // prompt; on Intentic OS, `ic os screen allow --trusted` refuses a marked command too. A hint and nothing more, never a
 // boundary: the command can unset it, and a program the person started can set it. What keeps the agent from a value is
 // the keyring's own rules (a grant, a person's yes).
-export const AGENT_COMMAND_ENV = "INTENTIC_AGENT_COMMAND";
+const AGENT_COMMAND_ENV = "INTENTIC_AGENT_COMMAND";
 
 export const markedAsAgentCommand = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({ ...env, [AGENT_COMMAND_ENV]: "1" });
 
@@ -138,7 +136,7 @@ const execute = async (interpreter: Interpreter, timeout: number): Promise<Comma
 const GATED_CLASSES: ReadonlySet<CommandClass> = hardRuleClasses("device");
 
 // The refusal a destructive command earns, naming what the classifier saw so the user can judge the ask.
-export const destructiveRefusal = (classes: readonly CommandClass[]): string =>
+const destructiveRefusal = (classes: readonly CommandClass[]): string =>
     `Refused: this command would ${classes.map((commandClass) => COMMAND_CLASS_LABELS[commandClass]).join(" and ")} on this device, ` +
     `and "Run destructive commands" is switched off for it. Turn it on in its capability card to allow this, ` +
     `or run a command that does not delete.`;
@@ -159,7 +157,7 @@ export const destructiveClasses = (command: string): CommandClass[] =>
 // shell would run it, so a sentence that quotes the command is not refused.
 
 /** The commands in `commandLine` that manage a sandbox, whichever sandbox, that a shell would run. */
-export const sandboxPowerIn = (commandLine: string): SandboxPowerCommand[] =>
+const sandboxPowerIn = (commandLine: string): SandboxPowerCommand[] =>
     sandboxPowerCommands(commandLine).filter((hit) => hit.live && managesSandbox(hit, SANDBOX_CONTAINER_PREFIX));
 
 // What the refusal says the command asks for, in `ic sandbox`'s own verbs.
@@ -226,6 +224,21 @@ export const assertNoDeviceGrant = (commandLine: string, how: "command" | "typed
     );
 };
 
+/**
+ * Throws the refusal for a command line these switches do not allow, for every door that runs one (run_command, app_start,
+ * open), before anything is started.
+ */
+export const assertCommandAllowed = (commandLine: string, scopes: DeviceScopes): void => {
+    const destructive = destructiveClasses(commandLine);
+    if (destructive.length > 0 && scopes.destructive !== "on") {
+        throw new ScopeError(destructiveRefusal(destructive));
+    }
+    // `ic sandbox restart …` and `docker stop <a sandbox>` are the sandbox tools by another door, and answer to their switch.
+    assertNoSandboxPower(commandLine, scopes);
+    assertNoScreenTrust(commandLine);
+    assertNoDeviceGrant(commandLine);
+};
+
 // This environment's own interpreter. The working directory is inside the roots like any other path: a command is a
 // file operation with extra steps.
 const nativeInterpreter = async (script: string, cwd: string | undefined, scopes: DeviceScopes): Promise<Interpreter> => {
@@ -278,14 +291,7 @@ export const runCommand = async (
     assertScope(scopes, "shell");
     // Read before the cwd is resolved, so a destructive command aimed outside the roots is refused for what it does
     // rather than for where it would have started.
-    const destructive = destructiveClasses(input.command);
-    if (destructive.length > 0 && scopes.destructive !== "on") {
-        throw new ScopeError(destructiveRefusal(destructive));
-    }
-    // `ic sandbox restart …` and `docker stop <a sandbox>` are the sandbox tools by another door, and answer to their switch.
-    assertNoSandboxPower(input.command, scopes);
-    assertNoScreenTrust(input.command);
-    assertNoDeviceGrant(input.command);
+    assertCommandAllowed(input.command, scopes);
     const target = targetOf(input.in);
     if (input.admin === true) {
         if (admin.platform !== "win32") {

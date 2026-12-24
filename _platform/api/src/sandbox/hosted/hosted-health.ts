@@ -175,7 +175,7 @@ const configuredRegions = (config: Config): string[] => [
     ...new Set([config.hosted.region, config.hosted.regionEu].filter((region) => region !== ``)),
 ];
 
-export const hostedHealth = async (prisma: PrismaClient, config: Config, now: () => number = Date.now): Promise<HostedHealth> => {
+const hostedHealth = async (prisma: PrismaClient, config: Config, now: () => number = Date.now): Promise<HostedHealth> => {
     const [fleet, capacity, edge, lane, stranded] = await Promise.all([
         hostedFleet(prisma, config),
         hostedCapacity(prisma, config),
@@ -273,7 +273,7 @@ const goneVerdict = async (config: Config, row: RepairRow, appListed: boolean): 
  * is kept, volume included, for the sandbox's next provision to adopt (hosted.ts `adoptHostedApp`). A row mid-change (a
  * build or a migration on it) is not read, and each drop re-reads the row and the provider under the app's lock, taken
  * only if free, so a restart or a rebuild holding the machine is never read as its loss. Capped per pass. */
-export const repairHostedRows = async (prisma: PrismaClient, config: Config, logger: Logger, missing: readonly string[]): Promise<HostedRepairs> => {
+const repairHostedRows = async (prisma: PrismaClient, config: Config, logger: Logger, missing: readonly string[]): Promise<HostedRepairs> => {
     const rows: RepairRow[] = await prisma.hostedMachine.findMany({
         select: {
             id: true,

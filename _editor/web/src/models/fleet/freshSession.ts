@@ -5,12 +5,11 @@ import { agentDisplayTitle } from "../agent-status/agentStatus-meta";
 import { turnWorking } from "../agent-status/agentStatus-standing";
 import { ensureProviderCommands } from "../conversations/accounts/useChat-catalog";
 import { draftConversation, openAgentConversation } from "../conversations/panel/useChat-reveal";
-import { summonChat } from "../conversations/run/summon";
 import type { Conversation } from "../conversations/session/conversation";
 import type { SendLater } from "../conversations/drafts/sendLater";
 import { providerCommands } from "../providers/providerCatalog";
 import { reviewCommandOf } from "../providers/reviewCommands";
-import { revealConversation } from "./agentActions";
+import { showComposer } from "./agentActions";
 import type { FleetAgent } from "./useAgents-fleet";
 import { CHECK_KINDS, type CheckKind } from "./freshKinds";
 
@@ -47,22 +46,21 @@ const commandsOf = async (conversation: Conversation): Promise<readonly AgentCom
     return providerCommands.value[provider] ?? [];
 };
 
-// Whether a fresh session of `kind` can be started on this card's work: its own private copy here (the daemon cuts the new
-// one from it and lands back into it; a runner's copy is on another machine) and not filed away. A check (a review, a test
+// Its own private copy here (the daemon cuts the new one from it and lands back into it; a runner's copy is on another
+// machine), not filed away.
+type CopyHolder = Pick<FleetAgent, "archivedAt" | "branch" | "runner" | "sandboxId">;
+const copyHere = (agent: CopyHolder): boolean =>
+    agent.sandboxId === undefined && agent.archivedAt === undefined && agent.branch !== undefined && agent.runner === undefined;
+
+// Whether a fresh session of `kind` can be started on this card's work, which has a copy here (copyHere). A check (a review, a test
 // pass) also needs something in it to look at, and never runs on a fresh session itself, so a review of a review never
 // stacks a second level under one card; the reader's own ask is a new agent starting from that copy, which takes any.
 // A check also waits for the work to hold still: started while a turn is still writing, it would judge a half-made copy,
 // and so would one started while the turn is parked on a question, a permission or a plan, which is the same turn not
 // yet finished. A check asked for then is booked for that turn's end instead (canScheduleFresh).
 const MOVING: ReadonlySet<FleetAgent["status"]> = new Set([`running`, `stopping`, `resuming`, `landing`, `awaiting`]);
-export const canStartFresh = (
-    agent: Pick<FleetAgent, "archivedAt" | "fresh" | "branch" | "runner" | "diff" | "sandboxId" | "status">,
-    kind: FreshKind = `review`,
-): boolean =>
-    agent.sandboxId === undefined &&
-    agent.archivedAt === undefined &&
-    agent.branch !== undefined &&
-    agent.runner === undefined &&
+export const canStartFresh = (agent: CopyHolder & Pick<FleetAgent, "fresh" | "diff" | "status">, kind: FreshKind = `review`): boolean =>
+    copyHere(agent) &&
     (kind === `ask` || (agent.fresh === undefined && !MOVING.has(agent.status) && (agent.diff?.files ?? 0) > 0));
 
 // A check BOOKED ON WORK STILL BEING MADE: a code review or a test pass asked for while the card's turn is still live (a
@@ -72,19 +70,16 @@ export const canStartFresh = (
 // or not anybody is watching, and the review's report reaches the work's own conversation as any review's does. Not
 // before the card has a copy of its own to cut from, and never for the reader's own ask, which takes any copy now.
 export const canScheduleFresh = (
-    agent: Pick<FleetAgent, "archivedAt" | "fresh" | "branch" | "runner" | "sandboxId"> & Parameters<typeof turnWorking>[0],
+    agent: CopyHolder & Pick<FleetAgent, "fresh"> & Parameters<typeof turnWorking>[0],
     kind: FreshKind = `review`,
 ): boolean =>
     kind !== `ask` &&
-    agent.sandboxId === undefined &&
-    agent.archivedAt === undefined &&
-    agent.branch !== undefined &&
-    agent.runner === undefined &&
+    copyHere(agent) &&
     agent.fresh === undefined &&
     (turnWorking(agent) || agent.status === `awaiting`);
 
 /** Whether a fresh session of `kind` on this card's work is booked for its turn's end rather than started now. */
-export const freshAfterTurn = (agent: Parameters<typeof canScheduleFresh>[0] & Parameters<typeof canStartFresh>[0], kind: FreshKind): boolean =>
+const freshAfterTurn = (agent: Parameters<typeof canScheduleFresh>[0] & Parameters<typeof canStartFresh>[0], kind: FreshKind): boolean =>
     !canStartFresh(agent, kind) && canScheduleFresh(agent, kind);
 
 /** Every kind a fresh session on this card's work could be, now or after its turn, in the strip's own order. */
@@ -134,8 +129,7 @@ export const draftFreshSession = async (origin: FleetAgent, kind: FreshKind): Pr
     conversation.title.value = freshTitle(kind, origin);
     bookFreshSend(conversation, origin, kind);
     conversation.draft.value = freshDraft(kind, await commandsOf(conversation));
-    summonChat({ kind: `reveal`, verb: `show`, entries: [conversation], focus: conversation.conversationId, caret: true });
-    revealConversation(conversation);
+    showComposer(conversation);
 };
 
 // A fresh session's findings, put in its origin's composer after whatever the reader already wrote there: the agent that
@@ -144,13 +138,12 @@ export const draftInOrigin = (origin: FleetAgent, text: string): void => {
     const conversation = openAgentConversation(origin);
     const draft = conversation.draft.value.trim();
     conversation.draft.value = draft === `` ? text : `${draft}\n\n${text}`;
-    summonChat({ kind: `reveal`, verb: `show`, entries: [conversation], focus: conversation.conversationId, caret: true });
-    revealConversation(conversation);
+    showComposer(conversation);
 };
 
 // Whether the composer still holds only what the strip put there: a draft the reader wrote over is theirs, and switching
 // the kind or the provider never replaces it.
-const untouched = (draft: string, templates: readonly string[]): boolean => draft.trim() === `` || templates.some((template) => template.trim() === draft.trim());
+const untouched = (draft: string, template: string): boolean => draft.trim() === `` || template.trim() === draft.trim();
 
 // Another kind for the session not yet sent: its ask replaces the draft only while the draft is still the strip's.
 export const switchFreshKind = async (conversation: Conversation, origin: FleetAgent | undefined, kind: FreshKind): Promise<void> => {
@@ -162,7 +155,7 @@ export const switchFreshKind = async (conversation: Conversation, origin: FleetA
     const before = conversation.draft.value;
     bookFreshSend(conversation, origin, kind);
     conversation.pendingFreshOf.value = { ...pending, kind };
-    if (untouched(before, [freshDraft(pending.kind, commands)])) {
+    if (untouched(before, freshDraft(pending.kind, commands))) {
         conversation.draft.value = freshDraft(kind, commands);
     }
     if (origin !== undefined && (conversation.title.value === null || conversation.title.value === freshTitle(pending.kind, origin))) {
@@ -177,7 +170,7 @@ export const refreshFreshDraft = async (conversation: Conversation, previous: re
         return;
     }
     const commands = await commandsOf(conversation);
-    if (untouched(conversation.draft.value, [freshDraft(pending.kind, previous)])) {
+    if (untouched(conversation.draft.value, freshDraft(pending.kind, previous))) {
         conversation.draft.value = freshDraft(pending.kind, commands);
     }
 };
@@ -194,7 +187,7 @@ export const unlinkFresh = async (conversation: Conversation): Promise<void> => 
         conversation.sendLater.value = undefined;
     }
     conversation.pendingFreshOf.value = undefined;
-    if (untouched(conversation.draft.value, [freshDraft(pending.kind, commands)])) {
+    if (untouched(conversation.draft.value, freshDraft(pending.kind, commands))) {
         conversation.draft.value = ``;
     }
     conversation.title.value = null;

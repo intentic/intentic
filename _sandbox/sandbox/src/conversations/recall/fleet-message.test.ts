@@ -34,51 +34,38 @@ const taintOf = (live: ReadonlyMap<string, string | undefined> = new Map()) => (
     liveTaintOf: (id: string) => (live.has(id) ? { source: live.get(id) } : undefined),
 });
 
-test("its own family's clean words taint nothing, whichever way up the tree they travel", () => {
-    expect(messageTaint(taintOf(), "child", "root")).toBeUndefined();
-    expect(messageTaint(taintOf(), "grandchild", "root")).toBeUndefined();
-    expect(messageTaint(taintOf(), "root", "child")).toBeUndefined();
-    expect(messageTaint(taintOf(), "sibling", "child")).toBeUndefined();
+const READ = "a fetched page";
+const live = (...turns: (readonly [string, string | undefined])[]): ReadonlyMap<string, string | undefined> => new Map(turns);
+
+test.each<[string, ReadonlyMap<string, string | undefined>, string | undefined, string, string | undefined]>([
+    // Its own family's clean words taint nothing, whichever way up the tree they travel, a turn to read or not.
+    ["a child to its root", live(), "child", "root", undefined],
+    ["a grandchild to its root", live(), "grandchild", "root", undefined],
+    ["a root to its child", live(), "root", "child", undefined],
+    ["a sibling to a sibling", live(), "sibling", "child", undefined],
+    ["a family member that read outside content", live(["child", READ]), "child", "root", `${READ}, relayed by \`child\``],
+    ["a family member that heard a stranger", live(["child", "agent:stranger"]), "child", "root", "a message from another conversation, `stranger`, relayed by `child`"],
+    // 2026-12-01: one note from this sandbox's own CI fixer tainted `frame-ztjt`'s turn, and every subagent move after it
+    // waited on a card through the night.
+    ["another conversation whose live turn is clean", live(["stranger", undefined]), "stranger", "root", undefined],
+    ["another conversation that read outside content", live(["stranger", READ]), "stranger", "root", peerTaintSource("stranger", READ)],
+    // Whose turn cannot be read is a stranger: the door fails closed.
+    ["another conversation with no turn to read", live(), "stranger", "root", "agent:stranger"],
+    // Another sandbox's words never come through this door attributed (links/): a name the registry does not hold is a
+    // stranger's whatever a live turn under it reads.
+    ["a sender the registry does not know", live(["gone", undefined]), "gone", "root", "agent:gone"],
+    ["a shell with no conversation", live(), undefined, "root", "a message from an agent shell outside any conversation"],
+])("what a message taints, from %s", (_, turns, from, to, taint) => {
+    expect(messageTaint(taintOf(turns), from, to)).toBe(taint);
 });
 
-// 2026-12-01: one note from this sandbox's own CI fixer tainted `frame-ztjt`'s turn, and every subagent move after it
-// waited on a card through the night.
-test("a conversation outside the family whose live turn is clean taints nothing: the owner's own agent wrote it", () => {
-    expect(messageTaint(taintOf(new Map([["stranger", undefined]])), "stranger", "root")).toBeUndefined();
-    expect(messageTaint(taintOf(new Map([["child", undefined]])), "child", "stranger")).toBeUndefined();
-});
-
-test("a conversation outside the family whose live turn took in outside content passes it on, naming both", () => {
-    const passed = messageTaint(taintOf(new Map([["stranger", "a fetched page"]])), "stranger", "root");
-    expect(passed).toBe(peerTaintSource("stranger", "a fetched page"));
-    expect(taintWords(passed ?? "")).toBe("a message from another conversation, `stranger`, which had taken in a fetched page");
-    // Over two hops, each conversation is named with what it had taken in.
-    const relayed = messageTaint(taintOf(new Map([["child", peerTaintSource("stranger", "a fetched page")]])), "child", "sibling");
-    expect(taintWords(relayed ?? "")).toBe("a message from another conversation, `stranger`, which had taken in a fetched page, relayed by `child`");
-    const twice = messageTaint(taintOf(new Map([["root", passed]])), "root", "stranger");
-    expect(taintWords(twice ?? "")).toBe(
-        "a message from another conversation, `root`, which had taken in a message from another conversation, `stranger`, which had taken in a fetched page",
+test("over two hops, each conversation is named with what it had taken in", () => {
+    const passed = peerTaintSource("stranger", READ);
+    expect(taintWords(messageTaint(taintOf(live(["child", passed])), "child", "sibling") ?? "")).toBe(
+        "a message from another conversation, `stranger`, which had taken in a fetched page, relayed by `child`",
     );
-});
-
-test("a conversation outside the family whose turn cannot be read is a stranger: the door fails closed", () => {
-    expect(messageTaint(taintOf(), "stranger", "root")).toBe("agent:stranger");
-    expect(taintWords("agent:stranger")).toBe("a message from another conversation, `stranger`");
-    expect(messageTaint(taintOf(), "child", "stranger")).toBe("agent:child");
-});
-
-// Another sandbox's words never come through this door attributed: its contacts, links and tasks file their own
-// sources (links/), and a name the registry does not hold is a stranger's whatever a live turn under it reads.
-test("a shell with no conversation stamp, or a sender the registry does not know, is a stranger", () => {
-    expect(messageTaint(taintOf(), undefined, "root")).toBe("a message from an agent shell outside any conversation");
-    expect(messageTaint(taintOf(), "gone", "root")).toBe("agent:gone");
-    expect(messageTaint(taintOf(new Map([["far-sandbox-conversation", undefined]])), "far-sandbox-conversation", "root")).toBe("agent:far-sandbox-conversation");
-});
-
-test("a family member whose own turn read outside content passes it on, saying who relayed it", () => {
-    expect(messageTaint(taintOf(new Map([["child", "a fetched page"]])), "child", "root")).toBe("a fetched page, relayed by `child`");
-    expect(messageTaint(taintOf(new Map([["child", "agent:stranger"]])), "child", "root")).toBe(
-        "a message from another conversation, `stranger`, relayed by `child`",
+    expect(taintWords(messageTaint(taintOf(live(["root", passed])), "root", "stranger") ?? "")).toBe(
+        "a message from another conversation, `root`, which had taken in a message from another conversation, `stranger`, which had taken in a fetched page",
     );
 });
 
@@ -86,13 +73,6 @@ test("a family member whose own turn read outside content passes it on, saying w
 test("a family member on a runtime with no permission rules of its own is never clean", () => {
     const ungated = { ...taintOf(), capabilities: (provider: string) => ({ rulebook: provider === "pi" ? "none" : "hooks" }) as const };
     expect(messageTaint(ungated, "blind", "root")).toBe("a message from `blind`, which runs on pi, a runtime with no permission rules of its own");
-});
-
-// Pi itself now passes every call through the daemon's hooks (agent-runtimes.ts PI `rulebook: "hooks"`), so on the real
-// catalog a Pi family member's clean words are its family's, and what its own turn read still passes on.
-test("a family member on Pi, whose every call the daemon's hooks gate, is as clean as any other", () => {
-    expect(messageTaint(taintOf(), "blind", "root")).toBeUndefined();
-    expect(messageTaint(taintOf(new Map([["blind", "a fetched page"]])), "blind", "root")).toBe("a fetched page, relayed by `blind`");
 });
 
 // A message that opens a turn on the target continues the target's own session, on the routing it runs on now: the

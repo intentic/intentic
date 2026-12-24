@@ -33,8 +33,11 @@ export const sandboxPageTerms = () =>
         audit: t(`sandbox.search.pages.audit`),
     }) satisfies Readonly<Record<string, string>>;
 
-// The Agent page's Finishing part, which a dozen cards below share.
+// The page parts several cards below share: the Agent page's, then the Access page's sign-in.
+const INSTRUCTIONS = { slug: `agent`, part: `instructions`, partLabel: () => t(`sandbox.words.instructions`) } as const;
+const TOOLS = { slug: `agent`, part: `tools`, partLabel: () => t(`sandbox.sandboxAgent.tools`) } as const;
 const FINISHING = { slug: `agent`, part: `finishing`, partLabel: () => t(`sandbox.sandboxAgent.finishing`) } as const;
+const SIGN_IN = { slug: `access`, part: `sign-in`, partLabel: () => t(`sandbox.sandboxAccess.partSignIn`) } as const;
 
 // The words are read by the entries' own functions, when a search asks, since at import time no catalog is registered
 // to read them from. In the index's own order: the box, its configuration, who it reaches, then how it handles what
@@ -131,25 +134,19 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
     // called Instructions like its category, so the result is named for the one setting it holds.
     {
         id: `agent-system-prompt`,
-        slug: `agent`,
-        part: `instructions`,
-        partLabel: () => t(`sandbox.words.instructions`),
+        ...INSTRUCTIONS,
         title: () => t(`sandbox.words.systemPrompt`),
         terms: () => [t(`sandbox.words.instructions`), t(`sandbox.search.agentSystemPrompt`)],
     },
     {
         id: `agent-skills`,
-        slug: `agent`,
-        part: `instructions`,
-        partLabel: () => t(`sandbox.words.instructions`),
+        ...INSTRUCTIONS,
         title: () => t(`sandbox.agentSkills.skills`),
         terms: () => [t(`sandbox.words.writeSkill`), t(`sandbox.search.agentSkills`)],
     },
     {
         id: `agent-memory`,
-        slug: `agent`,
-        part: `instructions`,
-        partLabel: () => t(`sandbox.words.instructions`),
+        ...INSTRUCTIONS,
         title: () => t(`sandbox.agentMemory.memory`),
         // Bringing memory over is this group's own dialog, so a search for it lands here.
         terms: () => [t(`sandbox.search.agentMemory`), t(`sandbox.agentMemory.bringMemoryOver`), t(`sandbox.search.agentMemoryImport`)],
@@ -159,18 +156,14 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
     // the heaviest of it runs.
     {
         id: `agent-chat-pages`,
-        slug: `agent`,
-        part: `tools`,
-        partLabel: () => t(`sandbox.sandboxAgent.tools`),
+        ...TOOLS,
         title: () => t(`sandbox.agentChatPages.group`),
         terms: () => [t(`sandbox.agentChatPages.title`), t(`sandbox.search.agentChatPages`)],
     },
     // The spoken half of hands-free; the listening half, this device's own wake word, is Settings ▸ Voice.
     {
         id: `agent-voice`,
-        slug: `agent`,
-        part: `tools`,
-        partLabel: () => t(`sandbox.sandboxAgent.tools`),
+        ...TOOLS,
         title: () => t(`sandbox.agentVoice.group`),
         terms: () => [
             t(`sandbox.agentVoice.replies`),
@@ -183,9 +176,7 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
     },
     {
         id: `agent-speech-provider`,
-        slug: `agent`,
-        part: `tools`,
-        partLabel: () => t(`sandbox.sandboxAgent.tools`),
+        ...TOOLS,
         title: () => t(`sandbox.agentVoice.providerGroup`),
         terms: () => [
             t(`sandbox.agentVoice.secret`),
@@ -196,41 +187,31 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
     },
     {
         id: `agent-document-search`,
-        slug: `agent`,
-        part: `tools`,
-        partLabel: () => t(`sandbox.sandboxAgent.tools`),
+        ...TOOLS,
         title: () => t(`sandbox.agentDocumentSearch.group`),
         terms: () => [t(`sandbox.agentDocumentSearch.title`), t(`sandbox.search.agentDocumentSearch`)],
     },
     {
         id: `agent-code-search`,
-        slug: `agent`,
-        part: `tools`,
-        partLabel: () => t(`sandbox.sandboxAgent.tools`),
+        ...TOOLS,
         title: () => t(`sandbox.agentCodeSearch.codeSearch`),
         terms: () => [t(`sandbox.agentCodeSearch.projectMap`), t(`sandbox.search.agentCodeSearch`)],
     },
     {
         id: `agent-command-output`,
-        slug: `agent`,
-        part: `tools`,
-        partLabel: () => t(`sandbox.sandboxAgent.tools`),
+        ...TOOLS,
         title: () => t(`sandbox.agentCommandOutput.commandOutput`),
         terms: () => [t(`sandbox.agentCommandOutput.cleanCommandOutput`), t(`sandbox.search.agentCommandOutput`)],
     },
     {
         id: `agent-repo-checks`,
-        slug: `agent`,
-        part: `tools`,
-        partLabel: () => t(`sandbox.sandboxAgent.tools`),
+        ...TOOLS,
         title: () => t(`sandbox.agentRepoChecks.checksAfterEdits`),
         terms: () => [t(`sandbox.search.agentRepoChecks`)],
     },
     {
         id: `agent-offload`,
-        slug: `agent`,
-        part: `tools`,
-        partLabel: () => t(`sandbox.sandboxAgent.tools`),
+        ...TOOLS,
         title: () => t(`sandbox.agentOffload.title`),
         terms: () => [t(`sandbox.agentOffload.sessionsTitle`), t(`sandbox.search.agentOffload`)],
     },
@@ -381,18 +362,14 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
     },
     {
         id: `access-passkeys`,
-        slug: `access`,
-        part: `sign-in`,
-        partLabel: () => t(`sandbox.sandboxAccess.partSignIn`),
+        ...SIGN_IN,
         title: () => t(`sandbox.passkeysSection.passkeys`),
         terms: () => [t(`sandbox.words.addPasskey`), t(`sandbox.passkeysSection.requirePasskeyToOpen`), t(`sandbox.search.accessPasskeys`)],
     },
     // Every member reads who may open the previews; the owner alone changes it.
     {
         id: `access-previews`,
-        slug: `access`,
-        part: `sign-in`,
-        partLabel: () => t(`sandbox.sandboxAccess.partSignIn`),
+        ...SIGN_IN,
         title: () => t(`sandbox.previewGuardSection.title`),
         terms: () => [
             t(`sandbox.previewGuardSection.whoCanOpen`),
@@ -403,9 +380,7 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
     },
     {
         id: `access-signed-in-browsers`,
-        slug: `access`,
-        part: `sign-in`,
-        partLabel: () => t(`sandbox.sandboxAccess.partSignIn`),
+        ...SIGN_IN,
         title: () => t(`sandbox.sandboxAccess.signedInBrowsers`),
         terms: () => [t(`sandbox.sandboxAccess.signOutEverywhere`), t(`sandbox.search.accessSignedInBrowsers`)],
         shown: (reader) => reader.canShip,

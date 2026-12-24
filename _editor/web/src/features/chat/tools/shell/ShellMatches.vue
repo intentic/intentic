@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { codeLangForPath } from "@intentic/code-read";
 import { type CodeToken, useHighlighter } from "@intentic/ui";
-import { computed, ref, watch } from "vue";
+import { computed, shallowReactive, watch } from "vue";
 import { useT } from "@intentic/ui/i18n";
 import ChatFoldClamp from "../../transcript/ChatFoldClamp.vue";
 import ShellPathRow from "./ShellPathRow.vue";
@@ -67,11 +67,11 @@ const piecesOf = (text: string, spans: readonly Span[], tokens: readonly CodeTok
 };
 
 // Colour lands after the first draw, one hit at a time: `path:index` → that hit's tokens.
-const colours = ref(new Map<string, readonly CodeToken[]>());
+const colours = shallowReactive(new Map<string, readonly CodeToken[]>());
 watch(
     () => props.section,
     (section) => {
-        colours.value = new Map();
+        colours.clear();
         for (const file of section.files) {
             const lang = codeLangForPath(file.path);
             if (lang === undefined) {
@@ -80,7 +80,7 @@ watch(
             file.hits.forEach((hit, index) => {
                 void tokenizeLine(shown(hit), lang).then((tokens) => {
                     if (tokens !== undefined && props.section === section) {
-                        colours.value = new Map(colours.value).set(`${file.path}:${index}`, tokens);
+                        colours.set(`${file.path}:${index}`, tokens);
                     }
                 });
             });
@@ -93,7 +93,7 @@ const files = computed(() =>
     props.section.files.map((file) => {
         const hits = file.hits.map((hit, index) => {
             const text = shown(hit);
-            return { hit, pieces: piecesOf(text, spansOf(text, props.section.mark), colours.value.get(`${file.path}:${index}`)) };
+            return { hit, pieces: piecesOf(text, spansOf(text, props.section.mark), colours.get(`${file.path}:${index}`)) };
         });
         const count = file.hits.filter((hit) => !hit.context).length;
         return { file, hits, meta: t(`chat.toolPresentation.matches`, { count }, count) };

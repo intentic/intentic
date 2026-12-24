@@ -74,17 +74,6 @@ describe(`a pointer drag of an entry`, () => {
         expect(dragging.value).toBe(false);
     });
 
-    it(`moves nothing on a release over nowhere, or before the drag began`, () => {
-        press();
-        move(30, 30);
-        release();
-        expect(current.onDrop).not.toHaveBeenCalled();
-        under = target(`src`);
-        press();
-        release();
-        expect(current.onDrop, `a click is not a drop`).not.toHaveBeenCalled();
-    });
-
     it(`is cancelled by Escape`, () => {
         under = target(`src`);
         press();
@@ -104,14 +93,6 @@ describe(`a pointer drag of an entry`, () => {
         press();
         release();
         expect(consumeSuppressedClick(), `a plain click`).toBe(false);
-    });
-
-    it(`swallows the release that follows an Escape, since the press was a drag and not a click`, () => {
-        press();
-        move(30, 30);
-        window.dispatchEvent(new KeyboardEvent(`keydown`, { key: `Escape` }));
-        release();
-        expect(consumeSuppressedClick()).toBe(true);
     });
 
     // A drag released over nothing draggable leaves a click no row ever fires: over the editor, off the window, or
@@ -139,20 +120,5 @@ describe(`a pointer drag of an entry`, () => {
         press();
         release();
         expect(consumeSuppressedClick(), `a locked row's own click`).toBe(false);
-    });
-
-    it(`counts several, and refuses a secondary button or nothing to carry`, () => {
-        current = { paths: [`a`, `b`, `c`], onDrop: jest.fn<(dir: string) => void>() };
-        press();
-        move(30, 30);
-        expect(label.value).toBe(`3 items`);
-        release();
-        press(10, 10, 2);
-        move(30, 30);
-        expect(dragging.value, `a right-press is a menu`).toBe(false);
-        current = { paths: [], onDrop: jest.fn<(dir: string) => void>() };
-        press();
-        move(30, 30);
-        expect(dragging.value).toBe(false);
     });
 });

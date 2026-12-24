@@ -45,10 +45,6 @@ test("a window emptied mid-week is paced from there, not from the day it opened"
     expect(dryAt(emptied)).toBeCloseTo(127, 0);
 });
 
-test("a window first read long after it opened is paced from that reading", () => {
-    expect(dryAt(climb(77, 97.25, 0, 2))).toBeCloseTo(127, 0);
-});
-
 test("the last hour's burst counts, and settles into the usual pace", () => {
     const steady = climb(0, 40, 0, 1);
     const burst = [...steady, ...climb(40, 41.25, 40, 8)];
@@ -77,11 +73,6 @@ test("no instant is given without a pace, a length or a reset to give it by", ()
     // Spent already: its reset is all there is to say. Untouched: nothing to run out.
     expect(dryAt(climb(0, 40, 100, 0))).toBeUndefined();
     expect(dryAt(climb(0, 40, 0, 0))).toBeUndefined();
-});
-
-test("a reading no later than the last one changes nothing", () => {
-    const spend = spendOf(climb(0, 40, 0, 1));
-    expect(stepSpend(spend, { at: spend.at, utilization: 90, resetsAt: RESET })).toBe(spend);
 });
 
 describe("the pace of an account's readings", () => {

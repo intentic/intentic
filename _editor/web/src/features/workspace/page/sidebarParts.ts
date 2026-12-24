@@ -15,6 +15,17 @@ export interface HistoryRefresh {
     readonly loading: boolean;
 }
 
+/**
+ * The Changes part's chip: the count while there is work to review, then the outgoing mark, so a clean tree with commits
+ * to push doesn't read as empty.
+ */
+export const useChangesChip = ({ count, outgoing }: Pick<ReturnType<typeof useChanges>, `count` | `outgoing`>) =>
+    computed(() => {
+        const work = outgoing.value;
+        const mark = count.value > 0 || work === undefined ? {} : { mark: outgoingMark(work), markTitle: outgoingSummary(work) };
+        return { badge: count.value, ...mark };
+    });
+
 export const useSidebarParts = (options: {
     readonly changes: ReturnType<typeof useChanges>;
     readonly refetchTree: () => Promise<object>;
@@ -27,12 +38,7 @@ export const useSidebarParts = (options: {
     const { maker } = useAudience();
     const { changes } = options;
 
-    // Chip for committed work still on disk with nothing to count; gated on zero for the more urgent of the two.
-    const changesMark = computed(() => {
-        const work = changes.outgoing.value;
-        return changes.count.value > 0 || work === undefined ? {} : { mark: outgoingMark(work), markTitle: outgoingSummary(work) };
-    });
-
+    const changesChip = useChangesChip(changes);
     const sidebarMode = computed<SidebarPanel>({ get: () => layout.sidebarPanel.value, set: (value) => layout.setSidebarPanel(value) });
     // Changes shows its count, then the outgoing mark once zero, never empty.
     const sidebarModeOptions = computed(() => [
@@ -41,7 +47,7 @@ export const useSidebarParts = (options: {
         { label: maker.value ? t(`workspace.homeCover.allFiles`) : t(`shared.files`), value: `files` as const },
         // Both audiences get the panel, since the rail badges this count at both and a badge with nowhere to press is
         // only a nag; what differs is the panel behind it (SavePanel has no index and writes its own message).
-        { label: words.value.changes, value: `changes` as const, badge: changes.count.value, ...changesMark.value },
+        { label: words.value.changes, value: `changes` as const, ...changesChip.value },
         // Last and unbadged, so it stays the quiet one; its hint says what a restore point is, which its name does not.
         { label: words.value.restorePoints, value: `history` as const, title: words.value.restorePointsHint },
     ]);

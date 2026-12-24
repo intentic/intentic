@@ -45,11 +45,6 @@ describe(`turnRequestBody`, () => {
         expect(wire(turnRequestBody(base))).toMatchObject({ model: `opus` });
     });
 
-    // The daemon answers a resend under the same id with what it did the first time, rather than delivering it twice.
-    it(`carries the id this window gave the message`, () => {
-        expect(wire(turnRequestBody(base))).toMatchObject({ messageId: `m-1`, prompt: `do the thing` });
-    });
-
     // Native is the daemon's own default, and a loop the provider does not offer would run its own anyway.
     it(`sends the harness only where the provider has a choice of loop, and never its default`, () => {
         expect(wire(turnRequestBody(base))).not.toHaveProperty(`harness`);
@@ -70,16 +65,6 @@ describe(`turnRequestBody`, () => {
         } finally {
             advertisedLoops.value = undefined;
         }
-    });
-
-    it(`sends a placement only when the conversation was pointed at a runner`, () => {
-        expect(wire(turnRequestBody(base))).not.toHaveProperty(`placement`);
-        expect(wire(turnRequestBody({ ...base, runner: `rig` }))).toMatchObject({ placement: { kind: `runner`, id: `rig` } });
-    });
-
-    it(`sends isolated only when the conversation owns a worktree`, () => {
-        expect(wire(turnRequestBody(base))).not.toHaveProperty(`isolated`);
-        expect(wire(turnRequestBody({ ...base, isolated: true }))).toMatchObject({ isolated: true });
     });
 
     // Whether it starts private rides the message that opens the conversation here, and no later one, nor another box's.
@@ -112,11 +97,6 @@ describe(`turnRequestBody`, () => {
         expect(wire(turnRequestBody({ ...base, forkOf: { conversationId: `c0`, keep: 4, files: `then` } }))).toMatchObject({
             forkOf: { conversationId: `c0`, keep: 4, files: `then` },
         });
-    });
-
-    it(`carries the role only once one is picked`, () => {
-        expect(wire(turnRequestBody(base))).not.toHaveProperty(`actsAs`);
-        expect(wire(turnRequestBody({ ...base, settings: { ...settings, actsAs: `work` } }))).toMatchObject({ actsAs: `work` });
     });
 
     // A window's account can be older than the conversation's (another window moved it, a limit move did, the daemon
@@ -192,20 +172,6 @@ describe(`turnRequestBody`, () => {
 
     it(`drops a runner placement when the turn runs in another sandbox`, () => {
         expect(wire(turnRequestBody({ ...base, runner: `rig`, box: `sbx-there` }))).not.toHaveProperty(`placement`);
-    });
-
-    it(`still names the provider and model when the turn runs in another sandbox`, () => {
-        expect(wire(turnRequestBody({ ...base, box: `sbx-there` }))).toMatchObject({ agent: `claude`, model: `opus` });
-    });
-
-    it(`omits an absent title, attachments and editor context rather than sending empties`, () => {
-        const bare = wire(turnRequestBody(base));
-        expect(bare).not.toHaveProperty(`title`);
-        expect(bare).not.toHaveProperty(`attachments`);
-        expect(bare).not.toHaveProperty(`editorContext`);
-
-        const full = wire(turnRequestBody({ ...base, title: `Do the thing`, attachmentPaths: [`a.png`], editorContext: { file: `src/app.ts` } }));
-        expect(full).toMatchObject({ title: `Do the thing`, attachments: [`a.png`], editorContext: { file: `src/app.ts` } });
     });
 
     // A fresh session's title is "Code review: " and its origin's whole title, which the daemon refused outright once

@@ -18,8 +18,7 @@ import { modelLabelFor, providerDisplayLabel } from "../../providers/providerCat
  * (`noticeCode`, sandbox-notice.ts); this says the same thing through the catalog. A row with no code, or a code this
  * build does not know (a sandbox older or newer than the app), is drawn from its text as before. The rows another
  * agent's words, a watch or an answered need open carry their facts as fields of their own, and are worded from those.
- * In English, for a developer, every line here is the sandbox's sentence word for word; sandboxNotice.test.ts holds
- * that against the fold itself. The one exception is a failure in the provider's or the harness's words: its line is
+ * In English, for a developer, every line here is the sandbox's sentence word for word. The one exception is a failure in the provider's or the harness's words: its line is
  * this build's own for the failure's kind (failureView.ts), and the row opens those words as details (noticeFailure).
  */
 

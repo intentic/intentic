@@ -3,9 +3,7 @@ import "@intentic/testing/dom";
 import type { PlanLimitsHeld, PlanLimitsRefreshed } from "@intentic/sandbox-contract/contracts/usage.contract";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
-// What a connection read learns about accounts the provider is holding reads off. A press was the only thing that ever
-// asked, so a frozen number explained itself only to whoever pressed the control it had already stopped answering —
-// and on arrival, the surface most likely to be read, the one line that says why said nothing at all.
+// What a connection read learns about accounts the provider is holding reads off, on arrival as on a press.
 
 // Every connection read answers empty; the plan-limits re-measure is the one a test holds.
 const refreshPlanLimits = jest.fn<(input: { force?: boolean }) => Promise<PlanLimitsRefreshed>>();
@@ -20,89 +18,47 @@ jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     }),
 }));
 
-interface Posted {
-    readonly procedure: string;
-    readonly force: unknown;
-}
-
-// Records what the plan-limits re-measure was asked for; `held` is what it answers with, undefined for a daemon that is
-// gone.
-const daemon = (held: PlanLimitsHeld[] | undefined, posted: Posted[] = []): Posted[] => {
-    refreshPlanLimits.mockReset();
-    refreshPlanLimits.mockImplementation(async ({ force }) => {
-        posted.push({ procedure: `usage.refreshPlanLimits`, force });
-        if (held === undefined) {
-            throw new Error(`daemon is unreachable`);
-        }
-        return { ok: true, held };
-    });
-    return posted;
-};
-
 const { heldAccounts, refreshConnections } = await import("../../../models/conversations/accounts/useChat-accounts");
 const { accountsLoaded } = await import("../../../models/providers/providerAccounts");
 
-const HELD = [{ provider: `claude`, account: `a`, resumesAt: 1_800_000_000 }];
+const HELD: PlanLimitsHeld[] = [{ provider: `claude`, account: `a`, resumesAt: 1_800_000_000 }];
 
-// The arrival read holds for the daemon's sweep by design, and is no account list, so the capacity rail's skeleton and every "checking" chip must not wait on it.
+// The arrival read holds for the daemon's sweep by design, and is no account list, so the capacity rail's skeleton and
+// every "checking" chip must not wait on it.
 it(`opens the account gate on the lists while the plan-limits hold is still out`, async () => {
     const measured = Promise.withResolvers<PlanLimitsRefreshed>();
     refreshPlanLimits.mockReturnValue(measured.promise);
     accountsLoaded.value = false;
-    let settled = false;
-    const connections = refreshConnections().then(() => {
-        settled = true;
-    });
+    const connections = refreshConnections();
 
-    try {
-        // One macrotask: every read that answered has had its microtasks run, and the held one has not answered.
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        expect(accountsLoaded.value).toBe(true);
-        expect(settled).toBe(false);
-    } finally {
-        // Released either way: a read left in flight would be joined by the next test's refreshConnections.
-        measured.resolve({ ok: true, held: [] });
-        await connections;
-    }
-    expect(settled).toBe(true);
+    // One macrotask: every read that answered has had its microtasks run, and the held one has not answered.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const opened = accountsLoaded.value;
+    // Released either way: a read left in flight would be joined by the next test's refreshConnections.
+    measured.resolve({ ok: true, held: [] });
+    await connections;
+    expect(opened).toBe(true);
 });
 
-// 2026-12-17: a model a refusal had taken off a plan the person had since upgraded stayed out of the open picker after a
-// press let the refusal go (usage.routes.ts), until something else read the catalog again.
-it(`reads the open chat's model list again on a press, and only on a press`, async () => {
-    daemon([]);
+// Unforced on arrival: arriving at a screen must not spend the endpoint budget the number depends on. A press also reads
+// the open chat's model list again (2026-12-17: a model a refusal had taken off a plan since upgraded stayed out of the
+// open picker). A daemon that does not answer withdraws nothing.
+it(`learns what is held on arrival and again on a press, and keeps it through a daemon that is gone`, async () => {
     models.mockClear();
+    refreshPlanLimits.mockResolvedValue({ ok: true, held: HELD });
     await refreshConnections();
+    expect(refreshPlanLimits).toHaveBeenLastCalledWith(expect.objectContaining({ force: false }));
+    expect(heldAccounts.value).toEqual(HELD);
     expect(models).not.toHaveBeenCalled();
+
+    refreshPlanLimits.mockRejectedValue(new Error(`daemon is unreachable`));
     await refreshConnections(true);
-    expect(models).toHaveBeenCalledTimes(1);
-});
-
-it(`learns what is held on arrival, not only from a press`, async () => {
-    const posted = daemon(HELD);
-    heldAccounts.value = [];
-
-    await refreshConnections();
-    // Unforced: the sweep it triggers is held to every target's own read budget, so arriving at a screen cannot
-    // itself spend the endpoint budget the number depends on.
-    expect(posted).toEqual([{ procedure: `usage.refreshPlanLimits`, force: false }]);
+    expect(refreshPlanLimits).toHaveBeenLastCalledWith(expect.objectContaining({ force: true }));
     expect(heldAccounts.value).toEqual(HELD);
-});
 
-it(`asks to measure again when a press says so, and takes the answer over the one it had`, async () => {
-    const posted = daemon([]);
-    heldAccounts.value = HELD;
-
+    refreshPlanLimits.mockResolvedValue({ ok: true, held: [] });
+    models.mockClear();
     await refreshConnections(true);
-    expect(posted).toEqual([{ procedure: `usage.refreshPlanLimits`, force: true }]);
-    // A press that read everything says so by answering with nothing held; the note has to come down.
     expect(heldAccounts.value).toEqual([]);
-});
-
-it(`keeps what it last knew when the daemon does not answer, since silence withdraws nothing`, async () => {
-    daemon(undefined);
-    heldAccounts.value = HELD;
-
-    await refreshConnections(true);
-    expect(heldAccounts.value).toEqual(HELD);
+    expect(models).toHaveBeenCalledTimes(1);
 });

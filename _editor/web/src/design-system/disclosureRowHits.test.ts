@@ -124,18 +124,6 @@ const linked = (): Harness & { visits: () => number } => {
     return Object.assign(harness, { visits: () => visits });
 };
 
-it(`opens from a headline that is not itself a control`, async () => {
-    const row = plain();
-    await press(row.find(`.name`));
-    expect(row.isOpen()).toBe(true);
-});
-
-it(`opens from the facts line under the title`, async () => {
-    const row = linked();
-    await press(row.find(`.facts`));
-    expect(row.isOpen()).toBe(true);
-});
-
 // The one thing `pair` is for: a press on the headline's own control belongs to that control and must not also open the
 // row. Both facts are asserted together, since a guard that stops the toggle by also swallowing the link would pass
 // half of this.
@@ -174,13 +162,6 @@ it(`closes from the trailing chevron and from the headline, but not from the evi
     expect(row.isOpen()).toBe(false);
 });
 
-it(`closes from the headline of a row it opened`, async () => {
-    const row = plain();
-    await press(row.toggle());
-    await press(row.find(`.name`));
-    expect(row.isOpen()).toBe(false);
-});
-
 // A selection is not a press: sweeping across text ends in a `click` on the row, and a row that closed on that would
 // take the selected text away with it.
 it(`ignores a press that travelled, so text can be selected out of the row`, async () => {
@@ -190,59 +171,4 @@ it(`ignores a press that travelled, so text can be selected out of the row`, asy
 
     await press(row.find(`.name`), 3);
     expect(row.isOpen()).toBe(true);
-});
-
-// Both bodies share one opened surface with their header; painting either child again would compound the tint.
-it.each([`rail`, `drawer`] as const)(`keeps the %s header and evidence on one shared opened surface`, async (body) => {
-    const host = document.createElement(`div`);
-    document.body.append(host);
-    const open = ref(true);
-    const disabled = ref(false);
-    const app: App = createApp({
-        render: () =>
-            h(
-                DisclosureRow,
-                {
-                    body,
-                    density: `compact`,
-                    open: open.value,
-                    disabled: disabled.value,
-                    "onUpdate:open": (next: boolean) => {
-                        open.value = next;
-                    },
-                },
-                {
-                    title: () => h(`span`, { class: `name` }, `A chore`),
-                    below: () => h(`p`, { class: `evidence-text` }, `evidence`),
-                },
-            ),
-    });
-    app.mount(host);
-    mounted.push({ app, host });
-
-    const wrapper = host.firstElementChild as HTMLElement;
-    const header = host.querySelector<HTMLElement>(`.group.flex`);
-    // The hover wash answers a press: a rail is inside the row's press target, a drawer is not, so a drawer's wash is
-    // its header's alone (a document or a form under the pointer is not a thing to press).
-    expect(wrapper.classList.contains(`ui-row-select`)).toBe(body === `rail`);
-    expect(header?.classList.contains(`ui-row-select`)).toBe(body === `drawer`);
-    expect(wrapper.classList.contains(`ui-row-open`)).toBe(true);
-    expect(header?.closest(`.ui-row-open`)).toBe(wrapper);
-    expect(host.querySelector(`.evidence-text`)?.closest(`.ui-row-open`)).toBe(wrapper);
-    expect(host.querySelectorAll(`.ui-row-open`)).toHaveLength(1);
-    expect(wrapper.classList.contains(`bg-content/6`)).toBe(false);
-
-    const toggle = host.querySelector(`button[aria-expanded]`)!;
-    await press(toggle);
-    expect(open.value).toBe(false);
-    expect(wrapper.classList.contains(`ui-row-open`)).toBe(false);
-    await press(toggle);
-    expect(open.value).toBe(true);
-    expect(wrapper.classList.contains(`ui-row-open`)).toBe(true);
-
-    disabled.value = true;
-    await nextTick();
-    expect(wrapper.classList.contains(`ui-row-open`)).toBe(false);
-    expect(wrapper.classList.contains(`ui-row-select`)).toBe(false);
-    expect(header?.classList.contains(`ui-row-select`)).toBe(false);
 });

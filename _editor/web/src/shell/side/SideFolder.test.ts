@@ -4,13 +4,14 @@ import "@intentic/testing/dom";
 import type { Loaded } from "@intentic/extension-api";
 import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
-import { installUi } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
-import { type App, computed, createApp, h, nextTick } from "vue";
+import { computed, nextTick } from "vue";
 import { folderSideInput } from "../../workbench/side/sideFileInput";
 import { closeAllTabs, openBeside, useSidePanel } from "../../workbench/side/sideTabs";
 import { FOLDER_LISTING, type FolderListing, readFolder } from "./folderListing";
 import SideFolder from "./SideFolder.vue";
+import { provided } from "../../testing/inSetup";
+import { mounting } from "../../testing/mounting";
 
 const FOLDER = `${ARTIFACTS_DIR}blood-port`;
 const entry = (name: string, type: "file" | "dir" = `file`): WorkspaceTreeEntry => ({ name, path: `${FOLDER}/${name}`, type });
@@ -18,14 +19,12 @@ const entry = (name: string, type: "file" | "dir" = `file`): WorkspaceTreeEntry 
 const panel = useSidePanel();
 const gone = jest.fn();
 
-let app: App | undefined;
+const draw = mounting();
 const mount = async (listing: FolderListing): Promise<HTMLElement> => {
-    const host = document.createElement(`div`);
-    document.body.append(host);
-    app = createApp({ render: () => h(SideFolder, { path: FOLDER, onGone: gone }) });
-    installUi(app);
-    app.provide(FOLDER_LISTING, () => computed((): Loaded<FolderListing> => ({ state: `ready`, data: listing, refreshing: false, refreshError: undefined })));
-    app.mount(host);
+    const listed = provided(FOLDER_LISTING, () =>
+        computed((): Loaded<FolderListing> => ({ state: `ready`, data: listing, refreshing: false, refreshError: undefined })),
+    );
+    const host = draw(SideFolder, { path: FOLDER, onGone: gone }, { provides: [listed] });
     await nextTick();
     return host;
 };
@@ -35,12 +34,6 @@ beforeEach(() => {
     closeAllTabs();
     gone.mockClear();
 });
-afterEach(() => {
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
-});
-
 it(`lists folders before files and opens a pick beside, the folder kept to pick the next from`, async () => {
     openBeside(`file`, folderSideInput(FOLDER, undefined));
     const host = await mount({ entries: [entry(`cut-over.md`), entry(`shots`, `dir`)], hidden: 0, there: true });
@@ -58,7 +51,6 @@ it(`lists folders before files and opens a pick beside, the folder kept to pick 
 it(`says an empty folder is empty, and a deleted one is gone`, async () => {
     expect((await mount({ entries: [], hidden: 0, there: true })).textContent).toContain(t(`workspace.homeView.nothingHere`));
     expect(gone).not.toHaveBeenCalled();
-    app?.unmount();
     await mount({ entries: [], hidden: 0, there: false });
     expect(gone).toHaveBeenCalledTimes(1);
 });

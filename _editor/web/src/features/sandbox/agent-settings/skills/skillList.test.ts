@@ -5,7 +5,7 @@
 // filter reads more than the name, and when a trigger line earns a doubt.
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { SkillSummary } from "@intentic/sandbox-contract/schemas/settings";
-import { bySection, isWorkspaceSkill, matchesSkill, shelvesOf, triggerDoubt } from "./skillList";
+import { matchesSkill, shelvesOf, triggerDoubt } from "./skillList";
 
 const skill = (over: Partial<SkillSummary> & Pick<SkillSummary, `name`>): SkillSummary => ({
     id: over.name,
@@ -24,30 +24,6 @@ const connection = (id: string, kind: CapabilitySummary[`kind`]): CapabilitySumm
     status: { state: `active` },
     config: {},
     secrets: [],
-});
-
-it(`counts as the reader's own whatever they wrote, wherever it was written, and nothing that came with something else`, () => {
-    const own = skill({ name: `notes` });
-    // A role card's kit is also the reader's own writing, scoped to that role's turns.
-    const role = skill({ name: `triage`, origin: `role`, owner: `Support` });
-    // A file dropped into the workspace by hand or by an agent: nobody else claims it.
-    const loose = skill({ name: `scratch`, origin: `dropped`, removable: true });
-    const builtin = skill({ name: `lsp`, origin: `builtin`, switchable: true });
-    const fromConnection = skill({ name: `github`, origin: `capability`, owner: `github` });
-    const fromExtension = skill({ name: `documenting`, origin: `extension`, owner: `documentation` });
-    expect([own, role, loose, builtin, fromConnection, fromExtension].map(isWorkspaceSkill)).toEqual([true, true, true, false, false, false]);
-});
-
-it(`opens on what the reader wrote and ends on what their connections brought`, () => {
-    const list = [
-        skill({ name: `github`, origin: `capability`, owner: `github` }),
-        skill({ name: `documenting`, origin: `extension`, owner: `documentation` }),
-        skill({ name: `lsp`, origin: `builtin`, switchable: true }),
-        skill({ name: `scratch`, origin: `dropped`, removable: true }),
-        skill({ name: `notes`, switchable: true }),
-        skill({ name: `review`, origin: `plugin`, owner: `pack` }),
-    ].toSorted(bySection);
-    expect(list.map((entry) => entry.name)).toEqual([`notes`, `scratch`, `lsp`, `documenting`, `review`, `github`]);
 });
 
 it(`shelves the reader's own first, then role kits, then each connection's tile section, extensions together, built-ins last`, () => {
@@ -72,14 +48,6 @@ it(`shelves the reader's own first, then role kits, then each connection's tile 
         [`extensions`, [`documenting`, `review`]],
         [`builtin`, [`lsp`]],
     ]);
-});
-
-it(`sorts by name inside one shelf, so four logins of one site read in order`, () => {
-    const list = [`producthunt-radarsuspam2`, `producthunt-radarsuspam`, `producthunt-radarsuspam4`].map((name) =>
-        skill({ name, origin: `capability`, owner: name }),
-    );
-    const [shelf] = shelvesOf(list, { capabilities: [], extensions: [] });
-    expect(shelf?.skills.map((entry) => entry.name)).toEqual([`producthunt-radarsuspam`, `producthunt-radarsuspam2`, `producthunt-radarsuspam4`]);
 });
 
 it(`finds a shelved skill by where it came from, not only by its name`, () => {

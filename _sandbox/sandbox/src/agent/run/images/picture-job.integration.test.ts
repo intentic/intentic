@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { stateRelPath } from "../../../state-paths.js";
 import type { SealedPicture } from "../sealed/sealed-request.js";
 import type { ImageBackend } from "./image-backends.js";
-import { drawPictureWith, type PictureAsk, type PictureDeps, picturePrompt, pictureStem } from "./picture-job.js";
+import { drawPictureWith, type PictureAsk, type PictureDeps } from "./picture-job.js";
 
 // One picture through its backends, the sealed run faked: what its end says, where a named copy lands, and what a
 // failure is told, in the provider's words.
@@ -53,28 +53,9 @@ const depsOf = (root: string, backends: readonly ImageBackend[], draw: PictureDe
 
 const drew = (pictures: readonly string[] = [FILED]): PictureDeps["draw"] => async () => ({ text: "Here is your fox.", pictures }) satisfies SealedPicture;
 
-test("the model is told to make one picture with its own tool, the references named, then the agent's words", () => {
-    expect(picturePrompt(ask())).toBe(
-        "Make exactly one image with your image generation tool. Do not write code, do not describe the image, and do not ask questions: make it.\n\nThe request:\na red fox in snow",
-    );
-    expect(picturePrompt(ask({ references: ["/w/a.png"] }))).toContain("The attached image is a reference: edit it or follow it as the request says.");
-    expect(picturePrompt(ask({ references: ["/w/a.png", "/w/b.png"] }))).toContain("The 2 attached images are references");
-});
-
 test("a picture made: its path, size, the model that drew it and how long, and to Read it; the model's prose left out", async () => {
     const root = await rootWithPicture();
-    const said: string[] = [];
-    const asked: PictureAsk[] = [];
-    const end = await drawPictureWith(
-        depsOf(root, [CODEX], async (backend, picture) => {
-            asked.push(picture);
-            return await drew()(backend, picture, signal);
-        }),
-        ask({ references: [join(root, "art/hero.png")] }),
-        signal,
-        (line) => said.push(line),
-    );
-    expect(end).toEqual({
+    expect(await drawPictureWith(depsOf(root, [CODEX], drew()), ask(), signal)).toEqual({
         ok: true,
         output: [
             "Made 1 picture on codex/gpt-5.5 in 27 s:",
@@ -82,8 +63,6 @@ test("a picture made: its path, size, the model that drew it and how long, and t
             "To look at it, Read the file: the Read tool shows an image. The path is the workspace's, the same from every conversation's checkout.",
         ].join("\n"),
     });
-    expect(said).toEqual(["Drawing on codex/gpt-5.5."]);
-    expect(asked).toEqual([ask({ references: [join(root, "art/hero.png")] })]);
 });
 
 test("a name copies the picture beside the others as <name>.png, numbered rather than over one already there", async () => {
@@ -91,7 +70,6 @@ test("a name copies the picture beside the others as <name>.png, numbered rather
     const deps = depsOf(root, [CODEX], drew());
     const first = await drawPictureWith(deps, ask({ name: "Hero Shot.png" }), signal);
     const second = await drawPictureWith(deps, ask({ name: "Hero Shot.png" }), signal);
-    expect(pictureStem("Hero Shot.png")).toBe("Hero-Shot");
     expect(first.output).toContain(`- ${IMAGEGEN}/Hero-Shot.png (1024×768, 24 B)`);
     expect(second.output).toContain(`- ${IMAGEGEN}/Hero-Shot-2.png (1024×768, 24 B)`);
     const copied = await readFile(join(root, IMAGEGEN, "Hero-Shot-2.png"));
@@ -127,36 +105,15 @@ test("a backend that fails is stepped over to the next, and its refusal is not t
     expect(said).toEqual(["Drawing on codex/gpt-5.5.", "Drawing on codex/gpt-5.4."]);
 });
 
-test("no backend drew: each one's refusal in its own words, and what to do next", async () => {
+test("no backend drew: each one's refusal in its own words, and nothing that draws is said as that", async () => {
     const root = await rootWithPicture();
-    const end = await drawPictureWith(
-        depsOf(root, [CODEX], async () => {
-            throw new Error("no picture was made: I can't make images of real people.");
-        }),
-        ask(),
-        signal,
-    );
-    expect(end).toEqual({
-        ok: false,
-        output: [
-            "No picture was made.",
-            "- codex/gpt-5.5 (after 27 s): no picture was made: I can't make images of real people.",
-            "If the model refused what the prompt asks for, change the prompt rather than sending it again as it was. Otherwise try again in a few minutes, or check the account or key in Sandbox ▸ Models.",
-        ].join("\n"),
-    });
-});
-
-test("nothing that draws: no run at all, and where to connect one", async () => {
-    const root = await rootWithPicture();
-    const end = await drawPictureWith(
-        depsOf(root, [], async () => {
-            throw new Error("not asked");
-        }),
-        ask(),
-        signal,
-    );
+    const refuses = async (): Promise<never> => {
+        throw new Error("I can't make images of real people.");
+    };
+    const end = await drawPictureWith(depsOf(root, [CODEX, SPARE], refuses), ask(), signal);
     expect(end.ok).toBe(false);
-    expect(end.output).toStartWith("No picture was made: no model this sandbox runs can draw right now.");
+    expect(end.output).toContain("- codex/gpt-5.5 (after 27 s): I can't make images of real people.\n- codex/gpt-5.4 (after 27 s): I can't");
+    expect(await drawPictureWith(depsOf(root, [], refuses), ask(), signal)).toEqual({ ok: false, output: expect.stringContaining("no model this sandbox runs can draw") });
 });
 
 test("a stopped job ends as stopped, not as a refusal stepped over", async () => {

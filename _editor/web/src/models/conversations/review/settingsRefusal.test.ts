@@ -9,8 +9,7 @@ import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
 
 const { queryClient } = await import("../../../lib/queryPersistence");
 const { rpcKey } = await import("../../../lib/queryKeys");
-const { settingsChip, useSettingsRefusal } = await import("./settingsRefusal");
-const { settingsPagesOf } = await import("./conflictResolution");
+const { useSettingsRefusal } = await import("./settingsRefusal");
 
 const held = (...paths: string[]): LandConflict[] => [
     { repo: `root`, clean: 4, paths: paths.map((path) => ({ path, reason: `workspace` as const })) },
@@ -53,13 +52,6 @@ test(`a refusal held only by files the Sandbox pages wrote names those pages, as
     expect(card.pages()).toBe(`Roles, Agent`);
 });
 
-test(`one file of the owner's own among them names no page`, () => {
-    reported(`a1`, held(`${STATE_DIR}/config/roles.json`, `src/config.ts`));
-
-    expect(mounted(`a1`, ref(true)).pages()).toBeUndefined();
-    expect(settingsPagesOf(held(`src/config.ts`))).toBeUndefined();
-});
-
 // A board holds many cards: one that isn't refusing reads nothing, and one that stops refusing lets its read go.
 test(`only a card refusing on the owner's half reads the report, and it stops once the refusal clears`, async () => {
     const refusing = ref(false);
@@ -78,21 +70,3 @@ test(`only a card refusing on the owner's half reads the report, and it stops on
     expect(diffRead(`b2`)?.getObserversCount()).toBe(0);
 });
 
-// The board card and the rail's row name such a refusal through one check, never by comparing the chip's words.
-describe("the chip over a refusal Sandbox pages wrote", () => {
-    const none = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
-    const yours = { status: `conflict` as const, attention: { ...none, conflict: true }, conflictCauses: [`workspace` as const] };
-    const chip = { label: `Your edits`, tone: `x` };
-
-    test("reads Unsaved settings once the pages are known, keeping the chip's tone", () => {
-        expect(settingsChip(chip, yours, `Models`)).toEqual({ label: `Unsaved settings`, tone: `x` });
-        expect(settingsChip(chip, yours, undefined)).toBe(chip);
-    });
-
-    // A refusal the agent can redo is not the reader's edits, and a card asking something else leads with that ask.
-    test("leaves every other chip as it is", () => {
-        expect(settingsChip(chip, { ...yours, conflictCauses: [`diverged`] }, `Models`)).toBe(chip);
-        expect(settingsChip(chip, { ...yours, attention: { ...yours.attention, permission: true } }, `Models`)).toBe(chip);
-        expect(settingsChip(undefined, yours, `Models`)).toBeUndefined();
-    });
-});

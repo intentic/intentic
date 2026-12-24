@@ -13,46 +13,31 @@ import { MEMORY_NOTE_TITLE } from "../../../sessions/vocabulary/prompt-envelope.
 
 const note = (title: string): TurnNote => ({ title, text: `## ${title}\n\nbody` });
 
-// For a turn whose loop nothing measured, the tier boundaries are the local-model card's own rungs, read from the
-// contract rather than transcribed, so the cases move when the card's decision moves.
+// For a turn whose loop nothing measured, the card's own rungs, read from the contract so the cases move when it does.
 const FULL = Number(LOCAL_MODEL_WINDOW_DEFAULT);
+const LEAN: TurnTrim = { profile: "lean", notes: false, guidance: true, base: true };
 
-test("a window that holds a full turn trims nothing", () => {
-    expect(turnTrim(FULL, "replace")).toBeUndefined();
-    expect(turnTrim(200_000, "replace")).toBeUndefined();
-});
-
-// Unknown is not small. Every native subscription and every server that publishes no window lands here, which is most
-// of the product, so a wrong answer would be a wrong answer everywhere.
-test("an unknown window trims nothing", () => {
-    expect(turnTrim(undefined, "replace")).toBeUndefined();
-});
-
-test("one rung under a full turn sheds what is optional and keeps the base", () => {
-    expect(turnTrim(FULL - 1, "replace")).toEqual({ window: FULL - 1, notes: true, guidance: true, base: false });
-});
-
-test("two rungs under, the base goes too", () => {
-    expect(turnTrim(16_384, "replace")).toEqual({ window: 16_384, notes: true, guidance: true, base: true });
-});
-
-// A runtime that can only add to its own instructions has no base to swap, and the notice must not claim one was.
-test("a runtime that cannot replace its base keeps it whatever the window says", () => {
-    expect(turnTrim(16_384, "append")).toEqual({ window: 16_384, notes: true, guidance: true, base: false });
-    expect(turnTrim(16_384, "none")).toEqual({ window: 16_384, notes: true, guidance: true, base: false });
-});
-
-// A loop measured on the wire (harness-floors.ts) sheds by its own fixed cost: under its floor on the turn's profile, a
-// reply and room to work, rather than under a rung every loop shares.
-test("a measured loop sheds what is optional by its own floor on the turn's profile", () => {
-    expect(turnTrim(47_000, "replace", "strong", "claude-code")).toEqual({ window: 47_000, notes: true, guidance: true, base: false });
-    expect(turnTrim(48_000, "replace", "strong", "claude-code")).toBeUndefined();
-    // Its standard turn loads every tool up front, which the card's default rung no longer holds whole.
-    expect(turnTrim(FULL, "replace", "standard", "claude-code")).toEqual({ window: FULL, profile: "standard", notes: true, guidance: true, base: false });
-    // A lean Pi turn carries 2k of its own, so 40k sheds nothing past what the profile does.
-    expect(turnTrim(40_000, "append", "lean", "pi")).toEqual({ window: 40_000, profile: "lean", notes: false, guidance: true, base: true });
-    // Muse has no driver to measure it on: the card's rungs stand.
-    expect(turnTrim(FULL - 1, "replace", "strong", "muse")).toEqual({ window: FULL - 1, notes: true, guidance: true, base: false });
+test.each<[string, Parameters<typeof turnTrim>, TurnTrim | undefined]>([
+    ["a window that holds a full turn", [FULL, "replace"], undefined],
+    ["an unknown window, as every native subscription's is", [undefined, "replace"], undefined],
+    ["one rung under sheds what is optional", [FULL - 1, "replace"], { window: FULL - 1, notes: true, guidance: true, base: false }],
+    ["two rungs under, the base goes too", [16_384, "replace"], { window: 16_384, notes: true, guidance: true, base: true }],
+    ["a base that cannot be replaced is kept", [16_384, "append"], { window: 16_384, notes: true, guidance: true, base: false }],
+    // A loop measured on the wire sheds by its own fixed cost on the turn's profile (harness-floors.ts).
+    ["a measured loop under its own floor", [47_000, "replace", "strong", "claude-code"], { window: 47_000, notes: true, guidance: true, base: false }],
+    ["a measured loop over it", [48_000, "replace", "strong", "claude-code"], undefined],
+    ["a lean turn on a loop that carries little", [40_000, "append", "lean", "pi"], { ...LEAN, window: 40_000 }],
+    ["a loop with no measurement falls back to the rungs", [FULL - 1, "replace", "strong", "muse"], { window: FULL - 1, notes: true, guidance: true, base: false }],
+    // The profile takes what its row says whatever the window.
+    ["a lean turn drops the guidance and swaps the base, whatever its window", [131_072, "replace", "lean"], { ...LEAN, window: 131_072 }],
+    ["a lean turn with no window known", [undefined, "append", "lean"], LEAN],
+    ["a lean turn with no system seam has no base to swap", [undefined, "none", "lean"], { ...LEAN, base: false }],
+    ["a standard turn only names its profile", [undefined, "replace", "standard"], { profile: "standard", notes: false, guidance: false, base: false }],
+    ["a small window still sheds under a profile", [40_000, "replace", "standard"], { window: 40_000, profile: "standard", notes: true, guidance: true, base: false }],
+])("%s", (_what, turn, trim) => {
+    expect(turnTrim(...turn)).toEqual(trim);
+    // A profile that only says its name leaves the prompt whole.
+    expect(promptTrim(turnTrim(...turn))).toEqual(trim?.guidance === true ? { guidance: true, base: trim.base } : undefined);
 });
 
 // The state a turn starts from, with nothing taken from the system prompt unless a case says so.
@@ -76,11 +61,12 @@ test("the notes no card may drop are the notes a window may not drop either", ()
     expect(state?.omitted).toEqual([WORKSPACE_MAP_NOTE_TITLE, SKILL_CATALOG_NOTE_TITLE]);
 });
 
-test("no trim leaves the composed list exactly as it was", () => {
+test("a turn with nothing to shed sends the composed list as it was", () => {
     const composed = [note(WORKSPACE_MAP_NOTE_TITLE), note(ROLE_NOTE_TITLE)];
 
     expect(applyTrim(undefined, composed).notes).toEqual(composed);
-    expect(trimFrame(applyTrim(undefined, composed).state)).toBeUndefined();
+    // A profile's own notes are its briefing's, never composed; only a small window sheds what was.
+    expect(applyTrim(started(LEAN), composed).notes).toEqual(composed);
 });
 
 // The route assembles two notes AFTER planning (the repo-sync advisory, the hand-off state). They reach the window
@@ -94,79 +80,15 @@ test("notes added after planning face the same window, and land in the same list
     expect(trimFrame(late.state)?.omitted).toEqual([WORKSPACE_MAP_NOTE_TITLE, HANDOFF_STATE_NOTE_TITLE]);
 });
 
-// THE PROPERTY THE NOTICE LIVES OR DIES ON: it may only name what the turn was actually going to send. A note the card
-// had already dropped, or this turn was never owed, was not left out by the window.
-test("the notice names only what was actually removed", () => {
-    const trim = turnTrim(16_384, "replace")!;
-
-    const { state } = applyTrim(trimState(trim, { guidance: true, base: true }), [note(WORKSPACE_MAP_NOTE_TITLE)]);
-    const frame = trimFrame(state);
-
-    expect(frame?.omitted).toEqual([WORKSPACE_MAP_NOTE_TITLE, GUIDANCE_TITLE]);
-    expect(frame?.window).toBe(16_384);
-    expect(frame?.base).toBe(true);
-});
-
-// A lean turn that was composing nothing optional anyway has nothing to disclose, and saying so would be noise on
-// every message.
-test("a lean turn that lost nothing says nothing", () => {
-    expect(trimFrame(started(turnTrim(FULL - 1, "replace")))).toBeUndefined();
-});
-
-// A swapped base is itself the disclosure, even when the turn was carrying no optional notes at all.
-test("a swapped base always speaks", () => {
-    expect(trimFrame(started(turnTrim(16_384, "replace")))).toMatchObject({ base: true, omitted: [] });
-});
-
-// the harness profile: what a turn runs without whatever its window is (contract models/harness/harness-profile.ts)
-
-test("the full profile trims nothing by itself", () => {
-    expect(turnTrim(undefined, "replace", "strong")).toBeUndefined();
-    expect(turnTrim(200_000, "replace", "strong")).toBeUndefined();
-});
-
-// A standard turn keeps its base and its guidance (on demand, which is the premise's switch, not a trim), so the
-// prompt is composed whole; the trim exists to say which profile ran.
-test("a standard turn composes its whole prompt and names its profile", () => {
-    const trim = turnTrim(undefined, "replace", "standard");
-
-    expect(trim).toEqual({ profile: "standard", notes: false, guidance: false, base: false });
-    expect(promptTrim(trim)).toBeUndefined();
-    expect(trimFrame(started(trim, { guidance: true, base: true }))).toEqual({ omitted: [], base: false, profile: "standard" });
-});
-
-test("a lean turn drops the guidance and swaps the base, whatever its window", () => {
-    const lean: TurnTrim = { profile: "lean", notes: false, guidance: true, base: true };
-
-    expect(turnTrim(undefined, "replace", "lean")).toEqual(lean);
-    expect(turnTrim(131_072, "replace", "lean")).toEqual({ ...lean, window: 131_072 });
-    expect(promptTrim(turnTrim(131_072, "replace", "lean"))).toEqual({ guidance: true, base: true });
-    // Appended where the runtime cannot replace, in place of the guidance; a runtime with no system seam has neither.
-    expect(turnTrim(undefined, "append", "lean")?.base).toBe(true);
-    expect(turnTrim(undefined, "none", "lean")?.base).toBe(false);
-});
-
-// The profile's own notes are its briefing's, never composed (turn-briefing.ts); only a small window sheds what was.
-test("a profile sheds no composed note by itself, and a small window still does under any profile", () => {
-    const composed = [note(ROLE_NOTE_TITLE), note(WORKSPACE_MAP_NOTE_TITLE)];
-
-    expect(applyTrim(started(turnTrim(131_072, "replace", "lean")), composed).notes).toEqual(composed);
-    const small = applyTrim(started(turnTrim(40_000, "replace", "lean")), composed);
-    expect(small.notes.map((kept) => kept.title)).toEqual([ROLE_NOTE_TITLE]);
-    expect(turnTrim(40_000, "replace", "standard")).toEqual({ window: 40_000, profile: "standard", notes: true, guidance: true, base: false });
-});
-
-test("the frame says which profile ran, on every turn it did", () => {
-    const frame = trimFrame(started(turnTrim(40_000, "replace", "lean"), { guidance: true, base: true }));
-
-    expect(frame).toEqual({ window: 40_000, omitted: [GUIDANCE_TITLE], base: true, profile: "lean" });
-    // A lean turn with nothing optional to lose still says it ran lean.
-    expect(trimFrame(started(turnTrim(undefined, "none", "lean")))).toEqual({ omitted: [], base: false, profile: "lean" });
-});
-
-// The owner's own prompt is never swapped, so the line must not say a base was shortened.
-test("a custom prompt keeps its base under a lean profile, and the frame says so", () => {
-    const frame = trimFrame(started(turnTrim(undefined, "replace", "lean"), { guidance: false, base: false }));
-
-    expect(frame).toEqual({ omitted: [], base: false, profile: "lean" });
+// The notice may only name what the turn was actually going to send: a note the card had dropped was not left out by the
+// window, and the owner's own prompt is never shortened.
+test.each<[string, TurnTrim | undefined, { guidance: boolean; base: boolean }, ReturnType<typeof trimFrame>]>([
+    ["no trim", undefined, { guidance: true, base: true }, undefined],
+    ["a lean turn that lost nothing says nothing", turnTrim(FULL - 1, "replace"), { guidance: false, base: true }, undefined],
+    ["a swapped base always speaks", turnTrim(16_384, "replace"), { guidance: false, base: true }, { window: 16_384, omitted: [], base: true }],
+    ["guidance that rode is named", turnTrim(16_384, "replace"), { guidance: true, base: true }, { window: 16_384, omitted: [GUIDANCE_TITLE], base: true }],
+    ["a profile is said on every turn it ran", turnTrim(undefined, "replace", "standard"), { guidance: true, base: true }, { omitted: [], base: false, profile: "standard" }],
+    ["a custom prompt keeps its base under a profile", LEAN, { guidance: false, base: false }, { omitted: [], base: false, profile: "lean" }],
+])("the notice: %s", (_what, trim, system, frame) => {
+    expect(trimFrame(started(trim, system))).toEqual(frame);
 });

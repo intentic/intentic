@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // `node _tools/oxlint/lint-edit.mjs <file>`: autofixes the file silently, then reports only the diagnostics its HEAD
-// version did not have, under the root rules and the plugin tier (.oxlintrc.plugins.json, added.mjs), less complexity,
-// which the code-shape check reports. Exit 2 with the report, else 0, including whenever it cannot measure (no binary, no git).
+// version did not have, under the root rules and the plugin tier (.oxlintrc.plugins.json, added.mjs).
+// Exit 2 with the report, else 0, including whenever it cannot measure (no binary, no git).
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, extname, join, relative } from "node:path";
@@ -12,9 +12,6 @@ import { diagnosticsOf, introduced, LINTABLE, oxlintIn, oxlintOut, PLUGINS_CONFI
 
 // Rules a half-written file trips honestly, which `pnpm lint` still reads in CI's push check.
 const DEFERRED = new Set([`eslint(no-unused-vars)`]);
-
-// The complexity rule's findings, which the code-shape check (_tools/checks/code-shape.mjs) reports for the same edit.
-const heldElsewhere = (d) => d.code?.startsWith(`complexity(`) === true;
 
 // One fix can create what another rule repairs, so fixing repeats until a pass changes nothing, at most this often.
 const FIX_PASSES = 4;
@@ -111,8 +108,8 @@ const renamedFrom = (checkout, rel) => {
 };
 
 // What the HEAD version's diagnostics depend on, besides its bytes: the basename it is linted under (filename-shaped
-// overrides), both configs, the anti-slop plugin's source and the installed oxlint, @oxlint/plugins and complexity
-// plugin. Every edit of a file until the next commit is measured against the same HEAD blob, and linting it is a whole
+// overrides), both configs, the anti-slop plugin's source and the installed oxlint and @oxlint/plugins.
+// Every edit of a file until the next commit is measured against the same HEAD blob, and linting it is a whole
 // plugin-tier oxlint run, so the answer is kept (../checks/lib/kept.mjs) rather than measured again each edit.
 const filesUnder = (dir) =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesUnder(join(dir, entry.name)) : [join(dir, entry.name)]));
@@ -125,7 +122,7 @@ const baselineInputs = (checkout, config, rel, head) => {
         head,
         ...[ROOT_CONFIG, PLUGINS_CONFIG].flatMap((name) => [name, existsSync(join(checkout, name)) ? readFileSync(join(checkout, name)) : ``]),
         ...(existsSync(plugin) ? filesUnder(plugin).toSorted() : []).flatMap((path) => [relative(plugin, path), readFileSync(path)]),
-        ...[`oxlint`, `@oxlint/plugins`, `oxlint-plugin-complexity`].map((name) => {
+        ...[`oxlint`, `@oxlint/plugins`].map((name) => {
             const path = join(checkout, `node_modules`, name);
             return existsSync(path) ? realpathSync(path) : `absent ${name}`;
         }),
@@ -186,11 +183,11 @@ const main = () => {
     }
 
     const settled = fixed(oxlint, checkout, file);
-    const current = (settled.diagnostics ?? lint(oxlint, checkout, file, settled.judged) ?? []).filter((d) => !DEFERRED.has(d.code) && !heldElsewhere(d));
+    const current = (settled.diagnostics ?? lint(oxlint, checkout, file, settled.judged) ?? []).filter((d) => !DEFERRED.has(d.code));
     if (current.length === 0) {
         return 0;
     }
-    const baseline = baselineOf(oxlint, checkout, rel)?.filter((d) => !heldElsewhere(d));
+    const baseline = baselineOf(oxlint, checkout, rel);
     if (baseline === undefined) {
         return 0;
     }

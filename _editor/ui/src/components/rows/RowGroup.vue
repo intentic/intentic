@@ -12,7 +12,7 @@ import SectionHeader from "./SectionHeader.vue";
 // rather than one continuous list.
 // A group is a list, and a list is `compact`; that is the default and the whole standard. `comfortable`
 // remains <Row>'s own fallback outside a group (a card masthead outranking the rows under it). Override
-// only as an argued exception; `_tools/checks/row-tiers.mjs` refuses a group that merely restates the default.
+// only as an argued exception, never to restate the default.
 // The header scrolls with its rows: a group header cannot pin, because this band carries no fill (bg-canvas
 // here reads as a dark box against the card below on the sanctum skin) and a transparent pinned band lets
 // the rows sliding under it show through its own text.
@@ -25,7 +25,7 @@ const { density = `compact` } = defineProps<{
     undivided?: boolean;
     // Retired 2026-10-26 and ignored: every group's rows now share one height by themselves, the described one once any of
     // them is described (row.ts `useRowLines`), so there is nothing left to ask for. Still declared so an installed
-    // extension passing it is not handed a stray attribute; nothing in this repository passes it (`_tools/checks/row-tiers.mjs`).
+    // extension passing it is not handed a stray attribute; nothing in this repository passes it.
     equalRows?: boolean;
     /** Leave alone: a group is a list and a list is `compact`. See the note above before overriding. */
     density?: RowDensity;

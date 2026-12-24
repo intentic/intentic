@@ -2,9 +2,8 @@ import { parseJsonOr } from "@intentic/base/json";
 import { RAW_JSON_ROUTES, type RawBytesRouteKey, type RawJsonOutput, type RawJsonRouteKey } from "@intentic/sandbox-contract/protocol/raw/raw-json-routes";
 import { rawRoutePath } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import { answerParseOptions } from "./daemon/answerParse";
-import { folderRefusal } from "./daemon/folderRefusal";
+import { assertServed } from "./daemon/folderRefusal";
 import { sandboxUpload } from "./sandboxClient";
-import { staleDaemonReason } from "./useDaemonRoutes";
 
 interface UploadOptions {
     readonly query?: Readonly<Record<string, string>>;
@@ -36,14 +35,7 @@ export async function sandboxRawUploadAnswer<Key extends RawBytesRouteKey>(
     body: Blob,
     opts: Omit<UploadOptions, `whole` | `encoding`> = {},
 ): Promise<RawJsonOutput<Key>> {
-    const lacking = folderRefusal(key);
-    if (lacking !== undefined) {
-        throw lacking;
-    }
-    const stale = staleDaemonReason(key);
-    if (stale !== undefined) {
-        throw new Error(stale);
-    }
+    assertServed(key);
     const route: { readonly output: (typeof RAW_JSON_ROUTES)[RawJsonRouteKey][`output`] } = RAW_JSON_ROUTES[key];
     const answer = parseJsonOr(await upload(key, body, { ...opts, whole: true }), undefined);
     // SAFETY: the route's own output schema parsed the answer, and RawJsonOutput is that schema's output for this key.

@@ -21,50 +21,39 @@ export const isObservingCall = (name: string): boolean => {
         return false;
     }
     const tail = name.slice(name.search(BROWSER_TOOL)).replace(/^__/, "");
-    return OBSERVING.some((verb) => tail.endsWith(`_${verb}`) || tail.endsWith(verb));
+    return OBSERVING.some((verb) => tail.endsWith(verb));
 };
 
 export const isSurfacePath = (path: string): boolean => SURFACE_EXTENSIONS.has(extname(path.split("/").pop() ?? "").toLowerCase());
 
 export interface ViewVerdict {
-    // Rendered surfaces edited with nothing observed after them, newest last.
+    // Rendered surfaces edited with nothing observed after them, in the order first edited.
     readonly paths: readonly string[];
 }
 
 export interface ViewLedger {
     readonly noteEdit: (path: string) => void;
-    // One browser observation; the tool name is kept so the message names something the agent can check.
-    readonly noteLook: (tool: string) => void;
-    // undefined means nothing to ask for: no surface edited, or something observed after the last edit.
+    // One browser observation: every surface edited so far has been looked at since.
+    readonly noteLook: () => void;
+    // undefined means nothing to ask for: no surface edited, or each one observed after its last edit.
     readonly verdict: () => ViewVerdict | undefined;
     // Every surface edited, whether looked at or not; reader rules like `when: paths` need this regardless.
     readonly edited: () => readonly string[];
 }
 
 export const createViewLedger = (): ViewLedger => {
-    const edits: { path: string; at: number }[] = [];
-    const looks: number[] = [];
-    let counter = 0;
+    const edited = new Set<string>();
+    const unviewed = new Set<string>();
     return {
         noteEdit: (path) => {
-            if (!isSurfacePath(path)) {
-                return;
+            if (isSurfacePath(path)) {
+                edited.add(path);
+                unviewed.add(path);
             }
-            counter += 1;
-            edits.push({ path, at: counter });
         },
-        noteLook: () => {
-            counter += 1;
-            looks.push(counter);
-        },
-        edited: () => [...new Set(edits.map((edit) => edit.path))],
-        verdict: () => {
-            const last = edits.at(-1);
-            if (last === undefined || looks.some((at) => at > last.at)) {
-                return undefined;
-            }
-            return { paths: [...new Set(edits.map((edit) => edit.path))] };
-        },
+        noteLook: () => unviewed.clear(),
+        edited: () => [...edited],
+        verdict: () => (unviewed.size === 0 ? undefined : { paths: [...unviewed] }),
     };
 };
 
@@ -74,11 +63,11 @@ export interface ViewFrameLedger extends ViewLedger {
     readonly note: (event: AgentEvent) => void;
 }
 
-type TrackedView = { readonly kind: "edit"; readonly paths: readonly string[] } | { readonly kind: "look"; readonly tool: string };
+type TrackedView = { readonly kind: "edit"; readonly paths: readonly string[] } | { readonly kind: "look" };
 
 const trackedView = (event: Extract<AgentEvent, { kind: "tool_call" }>): TrackedView | undefined => {
     if (isObservingCall(event.name)) {
-        return { kind: "look", tool: event.name };
+        return { kind: "look" };
     }
     if (event.category !== "edit") {
         return undefined;
@@ -106,7 +95,7 @@ export const createViewFrameLedger = (): ViewFrameLedger => {
             return;
         }
         if (call.kind === "look") {
-            ledger.noteLook(call.tool);
+            ledger.noteLook();
             return;
         }
         for (const path of call.paths) {

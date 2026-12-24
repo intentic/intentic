@@ -8,9 +8,9 @@ import { spawn } from "node:child_process";
 
 export const SLOT_BYTES = 1024 ** 3;
 // The most of what is free one run may take, in percent.
-export const SHARE_PERCENT = 75;
+const SHARE_PERCENT = 75;
 // How often a waiting run asks the pool again.
-export const POLL_MS = 5_000;
+const POLL_MS = 5_000;
 
 const wholeNumber = (raw) => {
     const value = Number(raw);
@@ -40,7 +40,7 @@ export const poolOf = (env = process.env) => {
 
 // The slot numbers a run of `pool` may try, first to last: a gate run every slot, the reserved band first; any other
 // run only the slots above it.
-export const slotRange = (pool) => ({ first: pool.gate ? 1 : (pool.reserved ?? 0) + 1, last: pool.total });
+const slotRange = (pool) => ({ first: pool.gate ? 1 : (pool.reserved ?? 0) + 1, last: pool.total });
 
 // What one run may hold of `want`: no more than the job's cap.
 const capped = (pool, want) => Math.min(want, pool?.cap ?? want);

@@ -137,7 +137,7 @@ const scan = (lx, inExpression) => {
 };
 
 /** Every string literal in `source`: `{ start, end, parts }`, each part `{ text }` or `{ expr }` (a template's `${…}`). */
-export const literalsOf = (source) => {
+const literalsOf = (source) => {
     const lx = lexerOf(source);
     scan(lx, false);
     return lx.literals;

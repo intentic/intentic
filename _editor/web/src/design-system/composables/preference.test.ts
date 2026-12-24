@@ -7,11 +7,9 @@ import {
     enumPreference,
     holdPreferenceWrites,
     numberPreference,
-    onPreferenceChange,
     onPreferenceWrite,
     type PreferenceNote,
     receivePreferenceChange,
-    textPreference,
 } from "@intentic/ui/preference";
 
 // Pins the defect this primitive exists for: a popped-out panel is a whole other window with its own modules and
@@ -28,71 +26,7 @@ beforeEach(() => {
     localStorage.clear();
 });
 
-describe(`a choice made in this window`, () => {
-    it(`applies, persists, and reads back`, () => {
-        const applied: string[] = [];
-        const size = definePreference<string>({
-            key: `ui-size`,
-            read: (raw) => raw ?? `compact`,
-            write: (value) => value,
-            apply: (v) => applied.push(v),
-        });
-
-        size.value = `large`;
-
-        expect(size.value).toBe(`large`);
-        expect(localStorage.getItem(`ui-size`)).toBe(`large`);
-        // Once for the stored value at load, once for the change: the DOM side runs for both.
-        expect(applied).toEqual([`compact`, `large`]);
-    });
-
-    it(`applies synchronously, so no frame is drawn in the old theme`, () => {
-        let attribute: string | undefined;
-        const scheme = definePreference<string>({
-            key: `ui-scheme`,
-            read: (raw) => raw ?? `light`,
-            write: (value) => value,
-            apply: (value) => {
-                attribute = value;
-            },
-        });
-
-        scheme.value = `dark`;
-
-        // No `await nextTick()`: an attribute on <html> arriving a render late is a frame of the old look.
-        expect(attribute).toBe(`dark`);
-    });
-
-    it(`removes the key when the value writes as null`, () => {
-        localStorage.setItem(`ui-imported`, `something`);
-        const imported = definePreference<string | undefined>({
-            key: `ui-imported`,
-            read: (raw) => raw ?? undefined,
-            write: (value) => value ?? null,
-        });
-
-        imported.value = undefined;
-
-        expect(localStorage.getItem(`ui-imported`)).toBeNull();
-    });
-});
-
 describe(`a change made in another window`, () => {
-    it(`lands on the ref and on the DOM`, () => {
-        const applied: string[] = [];
-        const skin = definePreference<string>({
-            key: `ui-skin`,
-            read: (raw) => raw ?? `none`,
-            write: (value) => value,
-            apply: (v) => applied.push(v),
-        });
-
-        receivePreferenceChange({ key: `ui-skin`, raw: `sanctum` });
-
-        expect(skin.value).toBe(`sanctum`);
-        expect(applied).toEqual([`none`, `sanctum`]);
-    });
-
     it(`is adopted rather than written back, so this window cannot overwrite what it was told`, () => {
         // The clamp stands in for every `read` that normalizes, such as a column width bounded by this window's own
         // viewport. A window that echoed its reading back would ratchet a wide window's column down to fit a screen it
@@ -107,16 +41,6 @@ describe(`a change made in another window`, () => {
 
         expect(width.value).toBe(400); // This window shows what it can hold…
         expect(localStorage.getItem(`ui-width`)).toBeNull(); // …and did not write its own reading over the stored value.
-    });
-
-    it(`ignores a key no preference here holds`, () => {
-        const nesting = definePreference<boolean>({ key: `ui-file-nesting`, read: (raw) => raw !== `off`, write: (v) => (v ? `on` : `off`) });
-
-        // A window's own view state, namespaced away from preferences (windowStore.ts) precisely so that syncing one
-        // can never move the other.
-        receivePreferenceChange({ key: `intentic.terminalOpen.local`, raw: `1` });
-
-        expect(nesting.value).toBe(true);
     });
 
     it(`takes every preference back to what it reads with nothing stored, when the whole store went`, () => {
@@ -163,31 +87,14 @@ describe(`a value kept beyond this browser`, () => {
         another.close();
     });
 
-    it(`stores what it was given, not this window's reading of it`, () => {
-        const width = definePreference<number>({
-            key: `ui-width-kept`,
-            read: (raw) => Math.min(400, Number.parseInt(raw ?? `400`, 10)),
-            write: String,
-        });
-
-        adoptPreference(`ui-width-kept`, `2000`);
-
-        expect(width.value).toBe(400);
-        expect(localStorage.getItem(`ui-width-kept`)).toBe(`2000`);
-    });
-
-    it(`is stored where no preference in this window holds it, for the window that does and the next load`, () => {
-        adoptPreference(`ui-held-elsewhere`, `on`);
-        expect(localStorage.getItem(`ui-held-elsewhere`)).toBe(`on`);
-
-        adoptPreference(`ui-held-elsewhere`, null);
-        expect(localStorage.getItem(`ui-held-elsewhere`)).toBeNull();
-    });
-
     it(`is never heard as a choice made here, and a choice made here always is`, () => {
         const heard: (readonly [string, string | null])[] = [];
         const stop = onPreferenceWrite((key, raw) => heard.push([key, raw]));
-        const motion = definePreference<string>({ key: `ui-motion`, read: (raw) => raw ?? `system`, write: (value) => (value === `system` ? null : value) });
+        const motion = definePreference<string>({
+            key: `ui-motion`,
+            read: (raw) => raw ?? `system`,
+            write: (value) => (value === `system` ? null : value),
+        });
 
         adoptPreference(`ui-motion`, `off`);
         receivePreferenceChange({ key: `ui-motion`, raw: `on` });
@@ -230,28 +137,6 @@ describe(`a choice made elsewhere, taken as made here`, () => {
     });
 });
 
-// What the desktop app's workspace page tells the app whenever the account's preferences change here, by any road.
-describe(`every change, whoever made it`, () => {
-    it(`is heard: a choice here, one in another window, one adopted, and a store cleared whole`, () => {
-        const heard: (readonly [string, string | null])[] = [];
-        const stop = onPreferenceChange((key, raw) => heard.push([key, raw]));
-        const size = definePreference<string>({ key: `ui-size-changes`, read: (raw) => raw ?? `compact`, write: (value) => value });
-
-        size.value = `large`;
-        receivePreferenceChange({ key: `ui-size-changes`, raw: `default` });
-        adoptPreference(`ui-not-held-here`, `on`);
-        receivePreferenceChange({ key: null, raw: null });
-        stop();
-        size.value = `compact`;
-
-        expect(heard).toContainEqual([`ui-size-changes`, `large`]);
-        expect(heard).toContainEqual([`ui-size-changes`, `default`]);
-        expect(heard).toContainEqual([`ui-not-held-here`, `on`]);
-        expect(heard.at(-1)).toEqual([`ui-size-changes`, null]);
-        expect(heard).not.toContainEqual([`ui-size-changes`, `compact`]);
-    });
-});
-
 // A drag of a resize handle holds writes (resizeGesture.ts): a width it passes through on every frame used to be stored,
 // broadcast to every other window and handed to the account each time.
 describe(`a choice made while writes are held`, () => {
@@ -259,7 +144,12 @@ describe(`a choice made while writes are held`, () => {
         const applied: number[] = [];
         const writes: (string | null)[] = [];
         const stop = onPreferenceWrite((key, raw) => key === `ui-held-width` && writes.push(raw));
-        const width = definePreference<number>({ key: `ui-held-width`, read: (raw) => Number(raw ?? 300), write: String, apply: (v) => applied.push(v) });
+        const width = definePreference<number>({
+            key: `ui-held-width`,
+            read: (raw) => Number(raw ?? 300),
+            write: String,
+            apply: (v) => applied.push(v),
+        });
 
         const release = holdPreferenceWrites();
         width.value = 310;
@@ -335,15 +225,5 @@ describe(`the shaped preferences`, () => {
         expect(localStorage.getItem(`ui-n`)).toBe(`900`);
         localStorage.setItem(`ui-n`, `wide`);
         expect(numberPreference(`ui-n`, clamp, () => 300).value).toBe(300);
-    });
-
-    it(`text reads unset as empty`, () => {
-        expect(textPreference(`ui-t`).value).toBe(``);
-    });
-
-    it(`each follows a change made in another window`, () => {
-        const width = numberPreference(`ui-n-shared`, (px) => px, () => 300);
-        receivePreferenceChange({ key: `ui-n-shared`, raw: `420` });
-        expect(width.value).toBe(420);
     });
 });

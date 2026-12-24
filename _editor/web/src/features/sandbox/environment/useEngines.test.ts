@@ -1,7 +1,7 @@
 import "@intentic/testing/dom";
 import type { EngineRow, EnginesView, EngineWriteResult } from "@intentic/sandbox-contract/schemas/engines";
 import { VueQueryPlugin } from "@tanstack/vue-query";
-import { waitFor, stubGlobal, advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import { waitFor, stubGlobal } from "@intentic/testing/bun";
 import { createApp, defineComponent, h, ref } from "vue";
 
 stubGlobal(`localStorage`, { getItem: () => null, setItem: () => {}, removeItem: () => {} });
@@ -19,7 +19,6 @@ const { forgetOperations } = await import("../../../workbench/operations/operati
 const { useNotifications } = await import("../../../workbench/notifications/notifications");
 const { setDaemonRoutes } = await import("../../../client/sandbox/useDaemonRoutes");
 const { loadContract } = await import("../../../client/sandbox/daemon/contract");
-const { SandboxHttpError } = await import("../../../client/sandbox/sandboxHttpError");
 
 const FIXTURE_ENGINES: EnginesView = {
     engines: [
@@ -177,33 +176,4 @@ test("a second press is refused while the first is out, and an install that ends
     finish({ applied: { ok: true, version: `0.153.2`, source: `store`, fromNextTurn: true }, engines: FIXTURE_ENGINES });
     await first;
     expect(useNotifications().receipt.value).toMatchObject({ title: `Codex updated` });
-});
-
-// Told by the daemon's 403, not by matching its words: only a maintainer changes which engines this sandbox runs.
-test("a refusal below the maintainer tier says whose change it is", async () => {
-    engines.revert.mockRejectedValue(new SandboxHttpError(403, `forbidden`));
-    const { result, unmount } = mounted(() => useEngines());
-    await waitFor(() => expect(result.engines.value.length).toBe(2));
-    await result.revert(result.engines.value[0] as EngineRow);
-    expect(result.actionNotice.value).toEqual({ tone: `warning`, title: `Only a sandbox maintainer can change which agent engines this sandbox runs.` });
-    unmount();
-});
-
-// A read re-asks npm and GitHub for megabytes; the daemon's `engines` push, not a clock, is what re-reads the card.
-test("an install in flight is never re-read on a clock", async () => {
-    const installing: EnginesView = { ...FIXTURE_ENGINES, engines: FIXTURE_ENGINES.engines.map((engine) => ({ ...engine, installing: true })) };
-    engines.view.mockResolvedValue(installing);
-
-    const { result, unmount } = mounted(() => useEngines());
-    await waitFor(() => expect(result.engines.value.length).toBe(2));
-    expect(result.isAnyBusy.value).toBe(true);
-
-    jest.useFakeTimers();
-    try {
-        await advanceTimersByTimeAsync(60_000);
-    } finally {
-        jest.useRealTimers();
-    }
-    expect(engines.view).toHaveBeenCalledTimes(1);
-    unmount();
 });

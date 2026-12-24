@@ -16,8 +16,6 @@ import { type ChildFold, foldChildren, steadyFold } from "./childFold";
 // Which of this sandbox's fleet the board covers: the open project, and whose work it is. Lanes group by one rule
 // (laneGroups) either way, so no scope orders a column differently. Other sandboxes' fleets are Home's to show.
 
-export { scopeFleet } from "./scopeFleet";
-
 // A run's steps live inside its row, never as cards of their own. Gated on the ledger, not on the row being drawn:
 // every reason a row is off screen (filter, window, archive) must take its conversations off the board too.
 export const withoutSteps = (lanes: Record<FleetLane, FleetAgent[]>, ledger: ReadonlySet<string>): Record<FleetLane, FleetAgent[]> => {
@@ -31,7 +29,7 @@ export const withoutSteps = (lanes: Record<FleetLane, FleetAgent[]>, ledger: Rea
 // What the project put out of sight, said on its chip so a quiet board is never mistaken for an empty fleet. Rows, not
 // conversations: a hidden run's steps hide with it and count once, as the run does on the board, and a hidden
 // parent's children count with it, riding under its card as they would (childFold).
-export const hiddenByProject = (board: {
+const hiddenByProject = (board: {
     readonly project: string | undefined;
     // Every card the board could show, and the ones the scope kept.
     readonly fleet: readonly FleetAgent[];

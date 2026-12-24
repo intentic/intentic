@@ -72,7 +72,7 @@ export const connectionRow = (tile: CatalogTile, instance: CapabilitySummary, so
 
 // A machine reached by desktop sync alone, stated on the tile it would be connected on. Its word and colour come from
 // the Devices board's own rules; the note is what this tile can't do with it yet.
-export const deviceConnectionRow = (tile: CatalogTile, device: DeviceConnection): ConnectionRow => ({
+const deviceConnectionRow = (tile: CatalogTile, device: DeviceConnection): ConnectionRow => ({
     title: device.title,
     tile: entryName(tile.entry),
     about: entryDescription(tile.entry),

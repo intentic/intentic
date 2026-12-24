@@ -17,6 +17,7 @@ import { MACHINE_VERSION } from "../../version.js";
 import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import { execBounded } from "@intentic/base/process";
 import { sharedReading } from "./listing/ic-readings.js";
+import { lastJsonLine } from "./json-lines.js";
 
 // WHICH `ic` THIS AGENT RUNS, and keeping it at least as new as the agent. Every sandbox verb here is an `ic` verb, so an
 // agent that learned `ic sandbox list --json` or `ic sandbox shape` in the same release as ic did must not be left
@@ -39,7 +40,7 @@ const userIcPath = (): string | undefined => icCandidates(process.platform, home
 
 // The release asset, named the way the shims fetch it (`ic-<os>-<arch>[.exe]`), from the agent's own release.
 export const icAssetName = (): string => `ic-${osToken()}-${archToken()}${exe}`;
-export const icAssetUrl = (version: string): string => releaseAssetUrl(version, icAssetName());
+const icAssetUrl = (version: string): string => releaseAssetUrl(version, icAssetName());
 
 // What `ic --version` prints (`ic 1.4.2`), read back; undefined for anything else.
 export const icVersionFrom = (stdout: string): string | undefined => /^ic (\d+\.\d+\.\d+)\s*$/.exec(stdout.trim())?.[1];
@@ -61,11 +62,9 @@ export interface InstalledIc {
 const readInstalledIc = async (): Promise<InstalledIc | undefined> => {
     for (const candidate of icCandidates(process.platform, homeDir())) {
         // allow(silent-catch): a candidate that is missing or will not say its version is not the installed ic, and the next is tried
-        // candidates are tried in order; the first that answers wins
         const answer = await execBounded(candidate, ["--version"], { timeoutMs: 30_000 }).catch(() => undefined);
         if (answer !== undefined) {
             // A bare name found on PATH is not a file this agent can stat; its time is simply not said.
-            // the one candidate that answered
             const info = await stat(candidate).catch(undefinedIfMissing);
             const found: { path: string; version: string; modified?: string } = { path: candidate, version: icVersionFrom(answer.stdout) ?? DEV_VERSION };
             if (info !== undefined) {
@@ -96,10 +95,10 @@ export const icOverrides = (env: NodeJS.ProcessEnv): string[] =>
 // What a failed fetch leaves behind: one sentence naming the ic that stays, the one wanted and why it did not arrive.
 // The newer verbs (logs, the contract's shape) are missing from the ic that stays, so the features this device reports
 // shrink with no other explanation; this is that explanation, logged and reported beside them (hostFacts).
-export const icStaleNote = (installed: string | undefined, agent: string, reason: string): string =>
+const icStaleNote = (installed: string | undefined, agent: string, reason: string): string =>
     `ic is out of date: ${installed === undefined ? "none is installed" : `the installed ic is ${installed}`}, this agent is ${agent}, and fetching ic ${agent} failed (${reason}). Sandbox logs and saving a shape for the next restart need the newer ic; it is fetched again on the next sandbox action.`;
 
-export interface IcFetchIo {
+interface IcFetchIo {
     readonly download: (url: string, to: string) => Promise<void>;
     // Throws, saying why, unless the file at `path` is the asset `name` of release `version` (release-verify.ts).
     readonly verify: (version: string, name: string, path: string) => Promise<void>;
@@ -135,7 +134,6 @@ export const fetchIc = async (target: string, installed: string | undefined, age
 export const icFile = async (): Promise<{ path: string; signature: string } | undefined> => {
     for (const candidate of icCandidates(process.platform, homeDir())) {
         // A candidate that is not there is the next one's turn.
-        // candidates are tried in order; the first that exists wins
         const info = await stat(candidate).catch(undefinedIfMissing);
         if (info !== undefined) {
             return { path: candidate, signature: `${candidate}:${info.size}:${info.mtimeMs}` };
@@ -209,17 +207,16 @@ export const ensureCurrentIc = (): Promise<void> => ensureForFile();
    op runs through ic, so an agent is only as capable as the ic under it. A current ic says it (`ic features --json`);
    an older one's help is read for the flags its features ride. */
 
-// A verb's help, from the first `ic` that answers; undefined when none does or this one does not know the verb (clap
-// refuses an unknown subcommand with a usage error).
-const helpOf = async (verb: readonly string[]): Promise<string | undefined> => {
+// What the first installed `ic` prints for `args`; undefined when there is none, or when this one refuses them (clap
+// answers a verb it does not know with a usage error).
+export const icSays = async (args: readonly string[]): Promise<string | undefined> => {
     for (const candidate of icCandidates(process.platform, homeDir())) {
-        // candidates are tried in order; the first that answers wins
-        const answer = await execBounded(candidate, [...verb, "--help"], { timeoutMs: 30_000 }).then(
-            ({ stdout }) => stdout,
-            (error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? undefined : ""),
+        const answer = await execBounded(candidate, args, { timeoutMs: 30_000 }).then(
+            ({ stdout }) => ({ stdout }),
+            (error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? undefined : { stdout: undefined }),
         );
         if (answer !== undefined) {
-            return answer === "" ? undefined : answer;
+            return answer.stdout;
         }
     }
     return undefined;
@@ -248,36 +245,8 @@ export const featuresFrom = (shapeHelp: string | undefined, rollbackHelp?: strin
 // (2026-10-20) What `ic features --json` says this ic implements, the contract's words it knows; undefined for an ic from
 // before the verb (clap refuses it), or an answer that is not the list. ic says it itself, so a feature no flag shows (a
 // listing whose meaning changed, `reachable-ways-back`) is advertised too; help is read only for an older ic. Pure.
-export const icFeaturesFrom = (answer: string | undefined): DeviceFeature[] | undefined => {
-    const line = answer
-        ?.split(/\r?\n/)
-        .map((text) => text.trim())
-        .findLast((text) => text.startsWith("{"));
-    let json: unknown;
-    try {
-        json = line === undefined ? undefined : JSON.parse(line);
-    } catch {
-        // allow(silent-catch): a line that is not JSON is no list, the same answer as an ic from before the verb
-        json = undefined;
-    }
-    const read = IcFeaturesAnswerSchema.safeParse(json);
-    return read.success ? read.data.features.flatMap((feature) => DeviceFeatureSchema.safeParse(feature).data ?? []) : undefined;
-};
-
-// ic's own answer, from the first `ic` that answers; undefined when none does or it predates the verb.
-const icFeatures = async (): Promise<DeviceFeature[] | undefined> => {
-    for (const candidate of icCandidates(process.platform, homeDir())) {
-        // candidates are tried in order; the first that answers wins
-        const answer = await execBounded(candidate, ["features", "--json"], { timeoutMs: 30_000 }).then(
-            ({ stdout }) => stdout,
-            (error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? undefined : ""),
-        );
-        if (answer !== undefined) {
-            return icFeaturesFrom(answer);
-        }
-    }
-    return undefined;
-};
+export const icFeaturesFrom = (answer: string): DeviceFeature[] | undefined =>
+    lastJsonLine(answer, IcFeaturesAnswerSchema)?.features.flatMap((feature) => DeviceFeatureSchema.safeParse(feature).data ?? []);
 
 // Asked once per process when it answers: the agent keeps its ic current before asking (ensureCurrentIc), so the answer
 // holds until the agent itself is replaced.
@@ -285,15 +254,15 @@ let features: Promise<DeviceFeature[]> | undefined;
 export const deviceFeatures = async (): Promise<DeviceFeature[]> => {
     features ??= (async () => {
         await ensureCurrentIc();
-        const said = await icFeatures();
+        const said = icFeaturesFrom((await icSays(["features", "--json"])) ?? "");
         if (said !== undefined) {
             return said;
         }
         const [shapeHelp, rollbackHelp, prepareHelp, sleepHelp] = await Promise.all([
-            helpOf(["sandbox", "shape"]),
-            helpOf(["sandbox", "rollback"]),
-            helpOf(["sandbox", "prepare"]),
-            helpOf(["sandbox", "sleep"]),
+            icSays(["sandbox", "shape", "--help"]),
+            icSays(["sandbox", "rollback", "--help"]),
+            icSays(["sandbox", "prepare", "--help"]),
+            icSays(["sandbox", "sleep", "--help"]),
         ]);
         return featuresFrom(shapeHelp, rollbackHelp, prepareHelp, sleepHelp);
     })();

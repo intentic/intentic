@@ -7,7 +7,7 @@ import { computed, inject, ref, useTemplateRef } from "vue";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { usePaneView } from "../../../models/conversations/panel/useChat-view";
 import { useChatSurface } from "../../../models/conversations/tools/chatToolSurface";
-import { jobPhase, type JobStopper, portsLine } from "./jobPhase";
+import { jobPhase, portsLine } from "./jobPhase";
 import { useT } from "@intentic/ui/i18n";
 import { formatElapsed } from "@intentic/ui";
 import { useAudience } from "../../../app/useAudience";
@@ -63,44 +63,35 @@ const glyph = computed<{ readonly name: IconName; readonly spin: boolean; readon
     }
 });
 
-// Who ended it, said as the reader would: the turn's own ending is the sandbox's doing, not a failure.
-const stoppedLine = (by: JobStopper, elapsed: string): string => {
-    switch (by) {
-        case `turn`:
-            return t(`chat.chatJobRow.stoppedByTurn`, { elapsed });
-        case `person`:
-            return t(`chat.chatJobRow.stoppedByYou`, { elapsed });
-        default:
-            return t(`chat.chatJobRow.stoppedByAgent`, { elapsed });
-    }
-};
-
 const status = computed(() => {
     const current = phase.value;
+    if (current.kind === `untracked`) {
+        return t(`chat.chatJobRow.untracked`, { clock: formatClock(props.job.startedAt) });
+    }
+    const [from, to] = current.kind === `running` ? [current.startedAt, now.value] : current.took;
+    const elapsed = formatElapsed((to - from) / 1000);
     switch (current.kind) {
         case `running`:
             if (current.stopping !== undefined) {
                 return t(`chat.chatJobRow.stopping`);
             }
             return current.handed === true
-                ? t(`chat.chatJobRow.leftForYou`, {
-                      ports: portsLine(current.ports ?? []),
-                      elapsed: formatElapsed((now.value - current.startedAt) / 1000),
-                  })
-                : t(`chat.chatJobRow.running`, { elapsed: formatElapsed((now.value - current.startedAt) / 1000) });
+                ? t(`chat.chatJobRow.leftForYou`, { ports: portsLine(current.ports ?? []), elapsed })
+                : t(`chat.chatJobRow.running`, { elapsed });
         case `stopped`:
-            return stoppedLine(current.by, formatElapsed((current.took[1] - current.took[0]) / 1000));
+            // Who ended it, said as the reader would: the turn's own ending is the sandbox's doing, not a failure.
+            return current.by === `turn`
+                ? t(`chat.chatJobRow.stoppedByTurn`, { elapsed })
+                : current.by === `person`
+                  ? t(`chat.chatJobRow.stoppedByYou`, { elapsed })
+                  : t(`chat.chatJobRow.stoppedByAgent`, { elapsed });
         case `finished`:
-            return t(`chat.chatJobRow.finished`, { elapsed: formatElapsed((current.took[1] - current.took[0]) / 1000) });
+            return t(`chat.chatJobRow.finished`, { elapsed });
         case `failed`:
             // An exit code is a developer's reading; a maker is told that it went wrong, and when.
-            return maker.value
-                ? t(`chat.chatJobRow.failedPlain`, { elapsed: formatElapsed((current.took[1] - current.took[0]) / 1000) })
-                : t(`chat.chatJobRow.failed`, { code: current.exitCode, elapsed: formatElapsed((current.took[1] - current.took[0]) / 1000) });
-        case `ended`:
-            return t(`chat.chatJobRow.ended`, { elapsed: formatElapsed((current.took[1] - current.took[0]) / 1000) });
+            return maker.value ? t(`chat.chatJobRow.failedPlain`, { elapsed }) : t(`chat.chatJobRow.failed`, { code: current.exitCode, elapsed });
         default:
-            return t(`chat.chatJobRow.untracked`, { clock: formatClock(props.job.startedAt) });
+            return t(`chat.chatJobRow.ended`, { elapsed });
     }
 });
 

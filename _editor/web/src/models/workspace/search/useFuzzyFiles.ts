@@ -1,12 +1,12 @@
 import { isLockedWorkspacePath } from "@intentic/sandbox-contract/state/workspace-state";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import type { Ref } from "vue";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { useArtifactFiles, withArtifacts } from "./artifactFiles";
 import { pathRanker } from "./fuzzyPaths";
 import { recentFirst } from "./recentFiles";
 import { recentFiles } from "./recentFilesStore";
-import { type SearchScope, useWorkspaceSearch } from "./useWorkspaceSearch";
+import { useWorkspaceSearch } from "./useWorkspaceSearch";
 import { useSearchOptions } from "./useSearchOptions";
 import { useWorkspaceTree } from "../tree/useWorkspaceTree";
 import { reachesScope, withinScope } from "../../../app/projectScope";
@@ -64,9 +64,8 @@ export function useFuzzyFiles(query: Ref<string>, active: Ref<boolean>) {
     // The tree is walked only while the picker is open: every composer holds one of these, and a closed picker walked the
     // whole tree again on every delta the watcher pushed. Closed, nothing it answers is drawn.
     const serverMode = computed(() => includeIgnored.value || rootHidden.value > 0 || (active.value && clientTree.value.cut));
-    const scope = ref<SearchScope>(`files`);
     const serverActive = computed(() => active.value && serverMode.value);
-    const server = useWorkspaceSearch(query, scope, serverActive, SERVER_DEBOUNCE_MS);
+    const server = useWorkspaceSearch(query, `files`, serverActive, SERVER_DEBOUNCE_MS);
 
     const artifacts = useArtifactFiles(query, active);
 

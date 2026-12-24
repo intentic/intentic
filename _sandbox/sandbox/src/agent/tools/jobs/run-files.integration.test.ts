@@ -27,7 +27,6 @@ test("writes, appends, renames and reads a run's files, the last bytes when aske
     expect(readFileSync(join(run, "out"), "utf8")).toBe("first\nsecond\n");
     expect(readRunFile(run, "status").text).toBe("0\n");
     expect(readRunFile(run, "out", 7).text).toBe("second\n");
-    expect(readRunFile(run, "out").mtimeMs).toBeGreaterThan(0);
 });
 
 test("a link planted at a file's name is neither written through nor read through", () => {

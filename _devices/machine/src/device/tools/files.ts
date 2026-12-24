@@ -1,10 +1,12 @@
 import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readdir, readFile, rename, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { lstat, mkdir, readdir, readFile, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { writeFileAtomic } from "@intentic/base/fs";
-import { agentHome } from "@intentic/local-agent";
+import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
+import { baseDir } from "../../config.js";
+import { moveToTrash } from "../../upkeep/trash.js";
 import { assertHoldsNoProtected, assertPath, assertScope } from "../policy.js";
 
 // Files on somebody's device. Reads are bounded by the roots; writes need the roots AND the write switch, off by
@@ -178,19 +180,7 @@ const current = async (target: string, path: string, revision: string): Promise<
     return { file, mode };
 };
 
-// Beside the file and then renamed over it, so nothing ever reads half of it, carrying the file's own mode exactly.
-const replace = async (target: string, bytes: Buffer, mode: number): Promise<void> => await writeFileAtomic(target, bytes, mode);
-
-const exists = async (target: string): Promise<boolean> =>
-    await stat(target).then(
-        () => true,
-        (error: NodeJS.ErrnoException) => {
-            if (error.code === "ENOENT") {
-                return false;
-            }
-            throw error;
-        },
-    );
+const exists = async (target: string): Promise<boolean> => (await stat(target).catch(undefinedIfMissing)) !== undefined;
 
 export const writeTextFile = async (path: string, content: string, revision: string | undefined, scopes: DeviceScopes): Promise<string> => {
     assertScope(scopes, "write");
@@ -201,7 +191,8 @@ export const writeTextFile = async (path: string, content: string, revision: str
         }
         const { file, mode } = await current(target, path, revision);
         const bytes = encode(content, file);
-        await replace(target, bytes, mode);
+        // Whole, and carrying the file's own mode exactly.
+        await writeFileAtomic(target, bytes, mode);
         // Say which it was: "Wrote 40 lines to config.json" reads identically whether it created a file or replaced a
         // working configuration, and only one of those is worth mentioning.
         const kept = formatOf(file) === "" ? "" : `, saved ${formatOf(file)} as before`;
@@ -242,7 +233,7 @@ export const editTextFile = async (
         throw new Error(`old_string matches more than one place in "${path}": include more of the lines around it, so that it matches one.`);
     }
     const bytes = encode(`${file.text.slice(0, at)}${after}${file.text.slice(at + before.length)}`, file);
-    await replace(target, bytes, mode);
+    await writeFileAtomic(target, bytes, mode);
     return `Edited ${target}. Revision ${revisionOf(bytes)}.`;
 };
 
@@ -270,10 +261,7 @@ export const listDirectory = async (path: string, scopes: DeviceScopes): Promise
     );
 };
 
-const trashDir = (): string => join(agentHome("machine").dir, "trash");
-
-// A rename, not a copy: the cross-filesystem fallback is deliberately absent, since it would silently turn "moved"
-// into "duplicated and then really deleted".
+// Into this agent's own trash (upkeep/trash.ts), which never puts two removals of one name onto each other.
 export const trashFile = async (path: string, scopes: DeviceScopes): Promise<string> => {
     assertScope(scopes, "write");
     const target = await assertPath(path, scopes, "trash", { link: "itself" });
@@ -281,23 +269,8 @@ export const trashFile = async (path: string, scopes: DeviceScopes): Promise<str
     if ((await lstat(target)).isDirectory()) {
         await assertHoldsNoProtected(target, path, scopes, "trash");
     }
-    // Timestamped folder per removal, so two files of the same name never collide and the order of events is
-    // readable straight from the directory listing.
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    const destination = join(trashDir(), stamp);
-    await mkdir(destination, { recursive: true });
-    const moved = join(destination, basename(target));
-    try {
-        await rename(target, moved);
-    } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        if (code === "EXDEV") {
-            throw new Error(
-                `"${path}" is on a different drive from the trash folder (${trashDir()}), so it cannot be moved there safely. Ask the user to remove it themselves.`,
-                { cause: error },
-            );
-        }
-        throw error;
-    }
+    const moved = await moveToTrash(baseDir, target, Date.now()).catch((error: unknown) => {
+        throw new Error(`"${path}" was not moved to the trash: ${errorMessage(error)}. Ask the user to remove it themselves.`, { cause: error });
+    });
     return `Moved ${target} to ${moved}. It is recoverable from there until the user empties that folder.`;
 };

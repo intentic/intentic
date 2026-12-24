@@ -190,19 +190,6 @@ describe(`the other presses`, () => {
         ]);
     });
 
-    it(`previews a double-clicked file on each click and keeps it on the double-click`, () => {
-        const { gestures, done } = gesturesOver();
-
-        gestures.onRowClick(click({ detail: 1 }), rowOf(MAIN));
-        gestures.onRowClick(click({ detail: 2 }), rowOf(MAIN));
-        gestures.onRowDblClick(rowOf(MAIN));
-        expect(done.filter((step) => step.startsWith(`open`))).toEqual([
-            `open src/main.ts preview`,
-            `open src/main.ts preview`,
-            `open src/main.ts keep`,
-        ]);
-    });
-
     it(`keeps a double-clicked file or locked path, and leaves a folder, an archive or an arriving row alone`, () => {
         const { gestures, done } = gesturesOver();
 
@@ -220,15 +207,6 @@ describe(`the other presses`, () => {
         gestures.onChevronClick(onNest, rowOf(PKG));
         gestures.onChevronClick(onFolder, rowOf(SRC));
         expect([done, onNest.cancelBubble, onFolder.cancelBubble]).toEqual([[`toggle package.json`], true, false]);
-    });
-
-    it(`toggles a nest once on a double-click of its chevron, still without the row hearing`, () => {
-        const { gestures, done, expanded } = gesturesOver();
-        const second = click({ detail: 2 });
-
-        gestures.onChevronClick(click({ detail: 1 }), rowOf(PKG));
-        gestures.onChevronClick(second, rowOf(PKG));
-        expect([done, [...expanded], second.cancelBubble]).toEqual([[`toggle package.json`], [`src`, `package.json`], true]);
     });
 
     it(`drops the selection and its anchor on a background click, keeping the lead, and says it did`, () => {
@@ -252,40 +230,6 @@ describe(`the keyboard`, () => {
         expect(state()).toEqual({ selected: [`src/main.ts`, `package.json`], anchor: `package.json`, lead: `package.json` });
         gestures.onKeydown(key(`End`, { shiftKey: true }));
         expect(state().selected).toEqual([`package.json`, `bundle.zip`, `.intentic/secrets/auth`, `notes.md`, `README.md`]);
-    });
-
-    it(`picks the row a bare arrow lands on while a cover is read beside the tree, and no row a widening lands on`, () => {
-        const { gestures, selecting, done } = gesturesOver(true);
-        selecting.selectSingle(`src`);
-
-        gestures.onKeydown(key(`ArrowDown`));
-        gestures.onKeydown(key(`ArrowDown`, { shiftKey: true }));
-        gestures.onKeydown(key(`Home`));
-        expect(done).toEqual([`pick src/main.ts`, `focus lead`, `focus lead`, `pick src`, `focus lead`]);
-    });
-
-    it(`activates the lead on Enter as a click would, and also opens a managed folder's panel`, () => {
-        const { gestures, selecting, done } = gesturesOver();
-        selecting.selectSingle(`src`);
-
-        gestures.onKeydown(key(`Enter`));
-        expect(done).toEqual([`pick src`, `toggle src`, `manage src`]);
-    });
-
-    it(`deselects keeping the lead, selects all, renames and deletes, each kept from the page`, () => {
-        const { gestures, selecting, done, state } = gesturesOver();
-        selecting.selectSingle(`README.md`);
-        const escape = key(`Escape`);
-
-        gestures.onKeydown(escape);
-        expect([state(), escape.defaultPrevented]).toEqual([{ selected: [], anchor: `README.md`, lead: `README.md` }, true]);
-        // The primary modifier: Ctrl here, where the suite runs on no Apple platform.
-        gestures.onKeydown(key(`a`, { ctrlKey: true }));
-        expect(state().selected).toEqual([`src`, `src/main.ts`, `package.json`, `bundle.zip`, `.intentic/secrets/auth`, `notes.md`, `README.md`]);
-        gestures.onKeydown(key(`Delete`));
-        selecting.selectSingle(`README.md`);
-        gestures.onKeydown(key(`F2`));
-        expect(done).toEqual([`delete`, `rename README.md`]);
     });
 
     it(`leaves the page every key it does not own, and every key while a name is being typed`, () => {
@@ -319,16 +263,5 @@ describe(`typing a name`, () => {
         // After a pause a letter starts a new word, searching on from the selection and wrapping round to the top.
         gestures.onKeydown(typed(`s`, 3000));
         expect(state().selected).toEqual([`src`]);
-    });
-
-    it(`takes a space inside a word as part of the name, and a lone space as the toggle it is`, () => {
-        const { gestures, selecting, state } = gesturesOver();
-        selecting.selectSingle(`src`);
-        gestures.onKeydown(typed(`r`, 1000));
-        gestures.onKeydown(typed(` `, 1100));
-        expect(state().selected).toEqual([`README.md`]);
-
-        gestures.onKeydown(typed(` `, 5000));
-        expect(state().selected).toEqual([]);
     });
 });

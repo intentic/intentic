@@ -1,6 +1,6 @@
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { WaitingPermission } from "@intentic/sandbox-contract/schemas/agents";
-import { postTurnControl } from "../../../client/sandbox/streams/turnStream";
+import { postReply } from "../../../client/sandbox/streams/turnStream";
 import { SKIP_CALL } from "../../conversations/session/cardReplies";
 import type { FleetAgent } from "../useAgents-fleet";
 import { claim } from "../useAgents-provisional";
@@ -16,14 +16,14 @@ export const answerableAsk = (agent: Pick<FleetAgent, "attention" | "permissionA
     agent.archivedAt === undefined && agent.attention.permission ? agent.permissionAsk : undefined;
 
 // The reply an answer sends, addressed to the request the card named.
-export const boardReply = (ask: WaitingPermission, answer: BoardAnswer): AgentReply =>
+const boardReply = (ask: WaitingPermission, answer: BoardAnswer): AgentReply =>
     answer === `once` ? { kind: `permission`, requestId: ask.requestId, decision: `once` } : { ...SKIP_CALL, requestId: ask.requestId };
 
 // Sends it; true once the sandbox took it. The card reads answered from the press (the same claim a chat's answer
 // makes), and goes back to asking when the answer did not take.
 export const answerFromBoard = async (agent: Pick<FleetAgent, "id" | "sandboxId">, ask: WaitingPermission, answer: BoardAnswer): Promise<boolean> => {
     const press = claim(agent.id, agent.sandboxId, `answer`, `permission`);
-    const taken = await postTurnControl(agent.sandboxId, `reply`, boardReply(ask, answer));
+    const taken = await postReply(agent.sandboxId, boardReply(ask, answer));
     press.settle(taken);
     return taken;
 };

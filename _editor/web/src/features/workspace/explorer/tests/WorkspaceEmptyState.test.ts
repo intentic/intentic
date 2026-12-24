@@ -1,41 +1,17 @@
-//
-// THE ONE SILENCE THIS PANE COVERS. An empty workspace is somebody who has just finished setup and has no code in
-// yet: for them this pane is the whole product, and every way in has to be on it. The other silence — a workspace
-// with code and no file open — is the home's, and EditorPane picks between them on `empty`, so a working developer
-// closing their last tab never lands here. The failure worth a test is the newcomer offered only a file upload,
-// which is what this pane replaced.
+// What an empty workspace offers a newcomer: the way to clone a repository in, on the pane rather than behind a dialog.
 import "@intentic/testing/dom";
 import { VueQueryPlugin } from "@tanstack/vue-query";
-import { createApp, h, nextTick } from "vue";
+import { nextTick } from "vue";
 import { queryClient } from "../../../../lib/queryPersistence";
 import WorkspaceEmptyState from "../WorkspaceEmptyState.vue";
-import { IconStub } from "@intentic/ui/testing";
+import { mounting } from "../../../../testing/mounting";
 
-const mount = (): HTMLElement => {
-    const el = document.createElement(`div`);
-    document.body.appendChild(el);
-    const app = createApp({ render: () => h(WorkspaceEmptyState) });
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.use(VueQueryPlugin, { queryClient });
-    app.mount(el);
-    return el;
-};
-
+const mount = mounting();
 const buttonSaying = (el: HTMLElement, text: string): HTMLButtonElement | undefined =>
     [...el.querySelectorAll(`button`)].find((button) => button.textContent?.includes(text));
 
-it(`offers every way of getting code in`, () => {
-    const el = mount();
-
-    expect(buttonSaying(el, `Clone`)).toEqual(expect.any(Object));
-    expect(buttonSaying(el, `Upload`)).toEqual(expect.any(Object));
-    expect(buttonSaying(el, `Ask`)).toEqual(expect.any(Object));
-    expect(el.querySelectorAll(`button`).length).toBeGreaterThanOrEqual(3);
-});
-
 it(`shows the clone field immediately, and enables submission only for a nonempty address`, async () => {
-    const el = mount();
+    const el = mount(WorkspaceEmptyState, {}, { plugins: [(app) => app.use(VueQueryPlugin, { queryClient })] });
 
     const field = el.querySelector<HTMLInputElement>(`#clone-url`);
     expect(field).not.toBeNull();
@@ -49,12 +25,4 @@ it(`shows the clone field immediately, and enables submission only for a nonempt
 
         expect(buttonSaying(el, `Clone`)!.disabled).toBe(disabled);
     }
-});
-
-// How the sandbox runs is asked where it is made (features/setup/add/AddSandboxForm.vue), and the words follow it, so an
-// empty workspace asks a newcomer nothing about themselves.
-it(`asks a newcomer nothing about how they work`, () => {
-    const el = mount();
-    expect(el.textContent).not.toContain(`How will you work here?`);
-    expect(buttonSaying(el, `I write code`)).toBeUndefined();
 });

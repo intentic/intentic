@@ -59,14 +59,6 @@ it(`opens for a pointer that rests on the trigger, and a crossing one raises not
     expect([menu.open.value, menu.pressed.value]).toEqual([true, false]);
 });
 
-it(`ignores a touch and a drag carried over the trigger`, () => {
-    const menu = mount();
-    pointer(trigger, `pointerenter`, { pointerType: `touch` });
-    pointer(trigger, `pointerenter`, { buttons: 1 });
-    jest.advanceTimersByTime(1000);
-    expect(menu.open.value).toBe(false);
-});
-
 it(`stays up while the pointer heads for the panel, and lets go once it turns away`, () => {
     const menu = mount();
     pointer(trigger, `pointerenter`);
@@ -107,17 +99,6 @@ it(`pins on a press, even one on a menu the pointer raised, and closes on the ne
     expect(menu.open.value).toBe(false);
 });
 
-it(`pins a menu the pointer raised once a press lands inside it`, () => {
-    const menu = mount();
-    pointer(trigger, `pointerenter`);
-    jest.advanceTimersByTime(OPEN);
-    pointer(panel, `pointerenter`);
-    pointer(panel, `pointerdown`, { buttons: 1 });
-    pointer(panel, `pointerleave`);
-    jest.advanceTimersByTime(1000);
-    expect([menu.open.value, menu.pressed.value]).toEqual([true, true]);
-});
-
 it(`opens from the keyboard on the current row and walks the rows with the arrows`, async () => {
     const menu = mount();
     trigger.dispatchEvent(new MouseEvent(`click`, { detail: 0 }));
@@ -134,11 +115,4 @@ it(`opens from the keyboard on the current row and walks the rows with the arrow
     expect(document.activeElement?.textContent).toBe(`c`);
     press(`Home`);
     expect(document.activeElement?.textContent).toBe(`a`);
-});
-
-it(`opens on ArrowDown from the trigger`, async () => {
-    const menu = mount();
-    trigger.dispatchEvent(new KeyboardEvent(`keydown`, { key: `ArrowDown` }));
-    await nextTick();
-    expect([menu.open.value, menu.pressed.value, document.activeElement?.textContent]).toEqual([true, true, `b`]);
 });

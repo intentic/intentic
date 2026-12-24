@@ -1,7 +1,7 @@
 import { resolveExistingWithin, resolveWithin } from "../../../workspace/files/workspace-files-paths.js";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import type { Services } from "../../../composition.js";
-import type { RoutedTurn } from "../../../seams/turn-starter.js";
+import type { RoutedTurn, Steer } from "../../../seams/turn-starter.js";
 import { AgentDomainRefusedError, type AgentExecutionContext } from "../../../workload/agent-execution.js";
 import { handoffHistory } from "../../../sessions/turn-transcript.js";
 
@@ -43,7 +43,10 @@ export const handoffOf = async (services: Services, input: RoutedTurn, resumed: 
 // refuses these at the door, so reaching a refusal is a turn replayed from a record (resume, fork, a runner). Mentions
 // are a tokenizer's reading of the message, not files the user picked: one that escapes or names nothing is dropped,
 // since a `@path` pasted inside terminal output must not be able to kill the turn.
-export const attachmentsOf = async (root: string, input: RoutedTurn): Promise<{ readonly paths: string[] } | { readonly refused: string }> => {
+export const attachmentsOf = async (
+    root: string,
+    input: Pick<Steer, "attachments" | "mentions" | "editorContext">,
+): Promise<{ readonly paths: string[] } | { readonly refused: string }> => {
     const paths: string[] = [];
     for (const rel of input.attachments ?? []) {
         const abs = resolveWithin(root, rel);

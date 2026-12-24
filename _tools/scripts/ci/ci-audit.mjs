@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Groups the failed steps of the last N completed runs on a branch by `workflow :: job :: failed step`, marking
 // runner-only steps (`Set up job`, etc.) as infra; `--logs` adds each failed job's first error line. Reads the GitHub
-// API with `GITHUB_TOKEN`/`GH_TOKEN` if set, else anonymously; prints markdown, or JSON with `--json`.
+// API with `GITHUB_TOKEN`/`GH_TOKEN` if set, else anonymously; prints markdown.
 
 import { INFRA_STEP } from "../../constants/src/ci-infra-steps.mjs";
 
@@ -14,16 +14,8 @@ const repo = option("--repo", "intentic/intentic");
 const branch = option("--branch", "main");
 const wanted = Number(option("--runs", "100"));
 const logs = args.includes("--logs");
-const asJson = args.includes("--json");
 const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
 
-
-// Reach says whether a run by hand could ever catch a failure before CI does: `local` if `pnpm verify` or
-// `pnpm verify:push` runs what that job runs, `partial` if only part of it (rustfmt, not clippy), else `ci-only`.
-// Grouped by job: steps are the commands those two shell out to. `checks / ` is the job of ci.yml that calls them all.
-const GATE_REACHES = /^(?:checks \/ )?(verify-core|verify-shared|verify-platform|preflight)\b/;
-const GATE_PARTLY = /^(?:checks \/ )?(ic-check|desktop-check)\b/;
-const reachOf = (job) => (GATE_REACHES.test(job) ? "local" : GATE_PARTLY.test(job) ? "partial" : "ci-only");
 const ERROR_LINE = /error TS\d+|\bFAIL\b|✗|✘|Error:|error\[E\d+\]|rustfmt|Diff in|ERR_PNPM|exit code \d+/;
 const LOG_LINES = 3_000;
 
@@ -89,7 +81,7 @@ const failedSteps = async (run) => {
                 // Expired logs (past retention) read as no signature, not as a failure here.
             }
         }
-        found.push({ job: job.name, step, infra: INFRA_STEP.test(step), reach: reachOf(job.name), signature });
+        found.push({ job: job.name, step, infra: INFRA_STEP.test(step), signature });
     }
     return found;
 };
@@ -100,7 +92,7 @@ const rows = new Map();
 for (const run of failed) {
     for (const found of await failedSteps(run)) {
         const key = `${run.name} :: ${found.job} :: ${found.step}`;
-        const row = rows.get(key) ?? { key, infra: found.infra, reach: found.reach, runs: [], signatures: new Map() };
+        const row = rows.get(key) ?? { key, infra: found.infra, runs: [], signatures: new Map() };
         row.runs.push(run.head_sha.slice(0, 9));
         if (found.signature !== undefined) {
             row.signatures.set(found.signature, (row.signatures.get(found.signature) ?? 0) + 1);
@@ -111,49 +103,21 @@ for (const run of failed) {
 const table = [...rows.values()].sort((a, b) => b.runs.length - a.runs.length);
 const tally = (conclusion) => runs.filter((run) => run.conclusion === conclusion).length;
 
-if (asJson) {
-    console.log(
-        JSON.stringify(
-            {
-                repo,
-                branch,
-                runs: runs.length,
-                failed: failed.length,
-                success: tally("success"),
-                cancelled: tally("cancelled"),
-                steps: table.map((row) => ({ ...row, signatures: [...row.signatures] })),
-            },
-            null,
-            2,
-        ),
-    );
-    process.exit(0);
-}
-
 console.log(`## CI failures on \`${branch}\`: last ${runs.length} completed runs`);
 console.log("");
 console.log(
-    `${failed.length} failed, ${tally("success")} succeeded, ${tally("cancelled")} cancelled.${failed.length === 0 ? " Nothing to build." : ""}`,
+    `${failed.length} failed, ${tally("success")} succeeded, ${tally("cancelled")} cancelled.`,
 );
 if (table.length > 0) {
     console.log("");
-    console.log("| runs | workflow :: job :: step | kind | gate reach | seen in |");
-    console.log("|---:|---|---|---|---|");
+    console.log("| runs | workflow :: job :: step | kind | seen in |");
+    console.log("|---:|---|---|---|");
     for (const row of table) {
         console.log(
-            `| ${row.runs.length} | ${row.key} | ${row.infra ? "infra" : "code"} | ${row.reach} | ` +
+            `| ${row.runs.length} | ${row.key} | ${row.infra ? "infra" : "code"} | ` +
                 `${row.runs.slice(0, 6).join(", ")}${row.runs.length > 6 ? ", …" : ""} |`,
         );
     }
-    // The split the table doesn't show directly: whether building another local gate is worth it.
-    const reached = (which) => table.filter((one) => one.reach === which).reduce((sum, one) => sum + one.runs.length, 0);
-    const [local, partial, ciOnly] = [reached("local"), reached("partial"), reached("ci-only")];
-    const all = local + partial + ciOnly;
-    console.log("");
-    console.log(
-        `Of ${all} job-failures: **${local}** in jobs \`pnpm verify\` or \`pnpm verify:push\` reproduce by hand, ${partial} they half-reproduce (rustfmt only), ` +
-            `**${ciOnly} (${all === 0 ? 0 : Math.round((100 * ciOnly) / all)}%)** in jobs nothing run by hand can.`,
-    );
     if (logs) {
         console.log("");
         console.log("First error line per step, where the log still exists:");
@@ -166,10 +130,3 @@ if (table.length > 0) {
         }
     }
 }
-console.log("");
-console.log(
-    `The rule: a class visible to the 60-minute job gets a detector in the seconds-long one. ` +
-        `The top code row whose reach is \`local\` is the next gate; an infra row is the fleet's; and a \`ci-only\` row is ` +
-        `neither — no gate on a checkout can build an image or drive a Windows installer, so those are answered by making ` +
-        `the job itself sturdier, not by adding a check to the push check.`,
-);

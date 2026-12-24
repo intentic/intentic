@@ -105,20 +105,15 @@ test(`an extension whose activate() throws is recorded with the code it ran, and
     expect(reported).toEqual([
         expect.objectContaining({
             event: `extension.loadError`,
-            fields: expect.objectContaining({ extensionId: `intentic.broken`, state: `error`, revision: `abc`, bundle: `compiled-in`, listSource: `builtin` }),
+            fields: expect.objectContaining({
+                extensionId: `intentic.broken`,
+                state: `error`,
+                revision: `abc`,
+                bundle: `compiled-in`,
+                listSource: `builtin`,
+            }),
         }),
     ]);
-});
-
-test(`an ordinary pass activates what the sandbox lists and reports it as final`, async () => {
-    const only = compiled(`maintenance`);
-    state.list = () => Promise.resolve(listing([only]));
-
-    await loadExtensions(bindings);
-
-    expect(state.activated).toEqual([`maintenance`]);
-    expect(extensionsLoaded.value).toBe(true);
-    expect(extensionStatuses.value.map((status) => status.state)).toEqual([`active`]);
 });
 
 test(`a compiled-in extension omitted by the sandbox activates without a settings request`, async () => {

@@ -2,7 +2,7 @@ import { ICONS, type IconName } from "@intentic/ui/icons";
 import { glyphBody } from "@intentic/ui/glyph";
 
 /** Monaco's semantic defaults; its component-specific names inherit these through its icon registry. */
-export const EDITOR_ICONS = {
+const EDITOR_ICONS = {
     account: `user`,
     add: `plus`,
     "add-small": `plus`,

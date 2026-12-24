@@ -30,7 +30,7 @@ export const removalTakes = (tier: string): readonly RemovalTake[] =>
 // off says which computer, since that is what the reader has to go and wake; a box that answers says nothing. Asleep
 // was read off a hosted machine only until 2026-10-29, so a sandbox its own computer had put to sleep was "not answering"
 // in warning ink.
-export const answerNote = (answer: SandboxAnswer, machine?: string): { readonly text: string; readonly ink?: string } | undefined => {
+const answerNote = (answer: SandboxAnswer, machine?: string): { readonly text: string; readonly ink?: string } | undefined => {
     switch (answer) {
         case `asleep`:
             return { text: t(`sandbox.sandboxSwitcher.asleep`) };

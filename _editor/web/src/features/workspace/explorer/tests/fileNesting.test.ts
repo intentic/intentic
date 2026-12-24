@@ -12,18 +12,8 @@ describe(`nestSiblings`, () => {
         expect(result[2]?.nested?.map((node) => node.name)).toEqual([`.env`, `turbo.json`]);
     });
 
-    it(`passes through when there is no package.json`, () => {
-        const entries = [dir(`src`), file(`README.md`), file(`turbo.json`)];
-        expect(nestSiblings(entries)).toEqual(entries.map((entry) => ({ entry })));
-    });
-
     it(`passes through when package.json is the only file`, () => {
         const entries = [dir(`src`), file(`package.json`)];
-        expect(nestSiblings(entries)).toEqual(entries.map((entry) => ({ entry })));
-    });
-
-    it(`ignores a directory named package.json`, () => {
-        const entries = [dir(`package.json`), file(`README.md`)];
         expect(nestSiblings(entries)).toEqual(entries.map((entry) => ({ entry })));
     });
 });

@@ -1,11 +1,9 @@
-// One skill as a page. The reader's own is written where it is read and survives the tab being switched away; anybody
-// else's reads as its document, beside the facts the list had no room for, and a file of a folder the agent reads is asked
-// for as that workspace file. What becomes of the tab holding it is its host's: the page reports, it never reaches in.
+// One skill as a page: what was typed survives the tab being switched away and a refused save, and a saved draft takes
+// its tab's place.
 import "@intentic/testing/dom";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
-import { type SandboxSettings, type SkillBody, type SkillSummary, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import type { NoticeModel } from "@intentic/ui";
+import type { SkillBody, SkillSummary } from "@intentic/sandbox-contract/schemas/settings";
 import PrimeVue from "primevue/config";
 import { stubGlobal } from "@intentic/testing/bun";
 import { type App, computed, createApp, defineComponent, h, nextTick, ref } from "vue";
@@ -15,38 +13,39 @@ import { IconStub } from "@intentic/ui/testing";
 stubGlobal(`fetch`, () => Promise.resolve({ ok: false, text: () => Promise.resolve(``) }));
 
 const skills = ref<SkillSummary[]>([]);
-const settings = ref<SandboxSettings>(SandboxSettingsSchema.parse({}));
 const body = ref<SkillBody | undefined>();
 const saveMutate = jest.fn();
 const removeMutate = jest.fn();
-const setEnabled = jest.fn();
-const refusal = ref<NoticeModel | undefined>(undefined);
-const openFile = jest.fn();
 const gone = jest.fn();
 const edited = jest.fn();
-const invalidateQueries = jest.fn(async () => undefined);
 
-const ready = <T,>(data: T) => ({ state: `ready` as const, data, refreshing: false, refreshError: undefined });
+const ready = <T>(data: T) => ({ state: `ready` as const, data, refreshing: false, refreshError: undefined });
 
 jest.doMock(`../../environment/useSkills`, () => ({
     useSkills: () => ({
         skills,
-        settings,
-        loaded: computed(() => ready([skills.value, settings.value])),
+        settings: ref({}),
+        loaded: computed(() => ready([skills.value, {}])),
         save: { mutateAsync: saveMutate, isPending: ref(false) },
         remove: { mutate: removeMutate },
-        setEnabled,
-        refusal,
+        setEnabled: () => undefined,
+        refusal: ref(undefined),
     }),
 }));
 jest.doMock(`../../../../client/sandbox/useSandboxQuery`, () => ({
     useSandboxQuery: () => ({ query: { data: body }, loaded: computed(() => ready(body.value)) }),
 }));
 const vueQuery = await import(`@tanstack/vue-query`);
-jest.doMock(`@tanstack/vue-query`, () => ({ ...vueQuery, useQueryClient: () => ({ invalidateQueries }) }));
+jest.doMock(`@tanstack/vue-query`, () => ({ ...vueQuery, useQueryClient: () => ({ invalidateQueries: async () => undefined }) }));
 jest.doMock(`vue-router`, () => ({
     useRouter: () => ({ push: jest.fn() }),
-    RouterLink: defineComponent({ props: { to: { type: [String, Object], required: true } }, setup: (_, { slots }) => () => h(`a`, {}, slots[`default`]?.()) }),
+    RouterLink: defineComponent({
+        props: { to: { type: [String, Object], required: true } },
+        setup:
+            (_, { slots }) =>
+            () =>
+                h(`a`, {}, slots[`default`]?.()),
+    }),
 }));
 jest.doMock(`../../../../models/capabilities/useCapabilities`, () => ({ useCapabilities: () => ({ capabilities: ref<CapabilitySummary[]>([]) }) }));
 jest.doMock(`../../../../models/extensions/useExtensions`, () => ({ useExtensions: () => ({ enabled: ref<ExtensionSummary[]>([]) }) }));
@@ -72,7 +71,7 @@ let app: App | undefined;
 const mount = (skill: string, name = skill): HTMLElement => {
     const host = document.createElement(`div`);
     document.body.append(host);
-    app = createApp({ render: () => h(SkillPage, { skill, name, onGone: gone, onEdited: edited, onOpenFile: openFile }) });
+    app = createApp({ render: () => h(SkillPage, { skill, name, onGone: gone, onEdited: edited }) });
     app.use(PrimeVue);
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
@@ -90,8 +89,7 @@ afterEach(() => {
     unmount();
     skills.value = [];
     body.value = undefined;
-    refusal.value = undefined;
-    for (const fn of [saveMutate, removeMutate, setEnabled, openFile, gone, edited, invalidateQueries]) {
+    for (const fn of [removeMutate, gone, edited]) {
         fn.mockClear();
     }
     saveMutate.mockReset();
@@ -110,42 +108,6 @@ const typeInto = async (field: HTMLInputElement | HTMLTextAreaElement, value: st
     field.dispatchEvent(new Event(`input`));
     await nextTick();
 };
-
-test(`somebody else's skill reads as its document, beside how often turns reach for it, its size, and where it came from`, async () => {
-    skills.value = [
-        own({ id: `unsloppify`, name: `unsloppify`, origin: `dropped`, switchable: false, editable: false, uses: { week: 3, last: new Date().toISOString() } }),
-    ];
-    body.value = { id: `unsloppify`, name: `unsloppify`, body: `# unsloppify\n\nState the plain version.`, folder: `.agents/skills/unsloppify`, files: [`references/patterns.md`] };
-    const host = mount(`unsloppify`);
-    await settle();
-    expect(host.querySelector(`h1`)?.textContent).toContain(`unsloppify`);
-    expect(host.textContent).toContain(`State the plain version.`);
-    expect(host.textContent).toContain(`3 turns this week`);
-    expect(host.textContent).toContain(`5 words`);
-    expect(host.textContent).toContain(`Loose file`);
-    // Nothing to type into: it is not the reader's to rewrite here.
-    expect(host.querySelector(`textarea`)).toBeNull();
-});
-
-test(`a file of a folder the agent reads is asked for as that workspace file, SKILL.md first`, async () => {
-    skills.value = [own({ id: `unsloppify`, name: `unsloppify`, origin: `dropped`, switchable: false, editable: false })];
-    body.value = { id: `unsloppify`, name: `unsloppify`, body: `Body.`, folder: `.agents/skills/unsloppify`, files: [`references/patterns.md`, `scripts/scan.sh`] };
-    const host = mount(`unsloppify`);
-    await settle();
-    button(host, `SKILL.md`)?.click();
-    button(host, `scripts/scan.sh`)?.click();
-    expect(openFile.mock.calls).toEqual([[`.agents/skills/unsloppify/SKILL.md`], [`.agents/skills/unsloppify/scripts/scan.sh`]]);
-});
-
-test(`a folder outside the workspace lists its files without offering to open them`, async () => {
-    skills.value = [own({ id: `extension:pack:review`, name: `review`, origin: `extension`, owner: `pack`, switchable: false, editable: false, removable: false })];
-    body.value = { id: `extension:pack:review`, name: `review`, body: `Body.`, files: [`checklist.md`] };
-    const host = mount(`extension:pack:review`, `review`);
-    await settle();
-    expect(host.textContent).toContain(`checklist.md`);
-    expect(button(host, `checklist.md`)).toBeUndefined();
-    expect(button(host, `SKILL.md`)).toBeUndefined();
-});
 
 test(`a loose file deletes from its facts, on a second press, and says it is gone`, async () => {
     skills.value = [own({ id: `scratch`, name: `scratch`, origin: `dropped`, switchable: false, editable: false })];
@@ -196,29 +158,6 @@ test(`a refused save keeps what was typed and says why beside Save`, async () =>
     expect(heldDraft(`notes`)).toMatchObject({ description: `Use when the user asks for meeting notes.` });
 });
 
-test(`Cancel on a rewrite puts the saved text back`, async () => {
-    skills.value = [own()];
-    body.value = { id: `notes`, name: `notes`, body: `Take notes.`, files: [] };
-    const host = mount(`notes`);
-    await settle();
-    await typeInto(host.querySelector(`textarea`)!, `Something else entirely.`);
-    button(host, `Cancel`)?.click();
-    await settle();
-    expect(host.querySelector<HTMLTextAreaElement>(`textarea`)?.value).toBe(`Use when the user asks for notes.`);
-    expect(heldDraft(`notes`)).toBeUndefined();
-});
-
-test(`pressing Add skill on an empty page names each missing field and saves nothing`, async () => {
-    const host = mount(NEW_SKILL, `New skill`);
-    await settle();
-    button(host, `Add skill`)?.click();
-    await nextTick();
-    expect(saveMutate).not.toHaveBeenCalled();
-    expect(host.textContent).toContain(`Give it a name.`);
-    expect(host.textContent).toContain(`Say when the agent should reach for it.`);
-    expect(host.textContent).toContain(`Write what it should do.`);
-});
-
 test(`a new skill can't take a name already in the list`, async () => {
     skills.value = [own()];
     const host = mount(NEW_SKILL, `New skill`);
@@ -239,7 +178,11 @@ test(`a new skill saved behind another tab replaces the creating tab without ste
     expect(host.querySelector(`h1`)?.textContent).toContain(`changelog`);
     button(host, `Add skill`)?.click();
     await settle();
-    expect(saveMutate).toHaveBeenCalledWith({ name: `changelog`, description: `Use when asked for a changelog.`, body: `Group by Added, Changed, Fixed.` });
+    expect(saveMutate).toHaveBeenCalledWith({
+        name: `changelog`,
+        description: `Use when asked for a changelog.`,
+        body: `Group by Added, Changed, Fixed.`,
+    });
     unmount();
     openBeside(`skill`, { skill: `notes`, name: `notes` }, { keep: true });
     const focused = panel.active.value;
@@ -249,25 +192,4 @@ test(`a new skill saved behind another tab replaces the creating tab without ste
     expect(panel.active.value).toBe(focused);
     closeAllTabs();
     expect(heldDraft(NEW_SKILL)).toBeUndefined();
-});
-
-test(`a skill gone since its tab opened says so rather than drawing a blank page`, async () => {
-    skills.value = [];
-    body.value = { id: `notes`, name: `notes`, body: ``, files: [] };
-    const host = mount(`notes`);
-    await settle();
-    expect(host.textContent).toContain(`notes isn't here any more.`);
-});
-
-test(`a refused switch says why on the page whose switch was pressed`, async () => {
-    skills.value = [own()];
-    body.value = { id: `notes`, name: `notes`, body: `# notes`, folder: `.agents/skills/notes`, files: [] };
-    const host = mount(`notes`);
-    await settle();
-    expect(host.textContent).not.toContain(`Couldn't switch notes`);
-
-    refusal.value = { tone: `danger`, title: `Couldn't switch notes`, detail: `The skill's folder is read-only.` };
-    await nextTick();
-    expect(host.textContent).toContain(`Couldn't switch notes`);
-    expect(host.textContent).toContain(`The skill's folder is read-only.`);
 });

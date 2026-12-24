@@ -33,7 +33,7 @@ export const JUST_SET_UP_PATIENCE_MS = 2 * 60_000;
 
 // How long the waits this file names usually take, told beside how long they have run (components/progress/ProgressMeter.vue).
 // A reconnect to a sandbox that is up answers within seconds; a fresh one routes through its edge in under a minute.
-export const USUAL_RECONNECT_MS = 20_000;
+const USUAL_RECONNECT_MS = 20_000;
 // A swap of the container, which every restart this browser asked for ends in (sandboxRestart.ts): about half a minute.
 export const USUAL_RESTART_MS = 30_000;
 

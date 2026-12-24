@@ -1,5 +1,5 @@
 import type { Logger } from "pino";
-import { mapPool } from "@intentic/base/async";
+import { keyedLock, mapPool } from "@intentic/base/async";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { parentOfActor } from "../auth/principal.js";
 import { IN_FLIGHT_NOTE_HEADER, IN_FLIGHT_NOTE_TITLE } from "../sessions/vocabulary/prompt-envelope.js";
@@ -132,7 +132,7 @@ const openingNote = (agents: Registry, overlaps: readonly InFlightOverlap[]): Tu
 // The index itself: one reading per conversation holding anything, one reading in flight per conversation at a time.
 const heldReadings = ({ agents, read, logger }: FilesInFlightDeps) => {
     const held = new Map<string, Held>();
-    const reading = new Map<string, Promise<void>>();
+    const reading = keyedLock<string>();
     const readOne = async (id: string): Promise<void> => {
         const entry = agents.entry(id);
         if (!holding(entry) || entry.placement.runner !== undefined) {
@@ -150,15 +150,7 @@ const heldReadings = ({ agents, read, logger }: FilesInFlightDeps) => {
             logger.warn({ err: error, conversationId: id }, "files in flight: a conversation's unlanded files could not be read, its last reading stands");
         }
     };
-    const refresh = (id: string): Promise<void> => {
-        const next = (reading.get(id) ?? Promise.resolve()).then(() => readOne(id));
-        reading.set(id, next);
-        return next.finally(() => {
-            if (reading.get(id) === next) {
-                reading.delete(id);
-            }
-        });
-    };
+    const refresh = (id: string): Promise<void> => reading(id, () => readOne(id));
     // A file a turn changed between readings; only a conversation on a branch of its own holds anything.
     const note = (id: string, file: string): void => {
         if (!holding(agents.entry(id))) {

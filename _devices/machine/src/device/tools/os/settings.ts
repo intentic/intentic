@@ -21,28 +21,19 @@ import {
     icOsWifiListArgs,
     icOsWifiRadioArgs,
     INTENTIC_OS_RELEASE_PATH,
-    type IntenticOsDisplayList,
     IntenticOsDisplayListSchema,
     type IntenticOsDisplayMode,
     IntenticOsDisplayModeSchema,
     IntenticOsDisplayNameSchema,
-    type IntenticOsDrives,
     type IntenticOsKeyboardLayout,
-    type IntenticOsKeyboardLayouts,
     IntenticOsKeyboardLayoutsSchema,
-    type IntenticOsKeyboardStatus,
     IntenticOsKeyboardStatusSchema,
-    type IntenticOsNetworkStatus,
     IntenticOsNetworkStatusSchema,
     IntenticOsScaleSchema,
-    type IntenticOsSoundInputs,
     IntenticOsSoundInputsSchema,
-    type IntenticOsSoundOutputs,
     IntenticOsSoundOutputsSchema,
-    type IntenticOsSoundStatus,
     IntenticOsSoundStatusSchema,
     IntenticOsSsidSchema,
-    type IntenticOsWifiList,
     IntenticOsWifiListSchema,
     IntenticOsXkbNameSchema,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
@@ -50,11 +41,10 @@ import { type McpTool, textResult } from "@intentic/sandbox-contract/peer-mcp-se
 import { z } from "zod";
 import { deviceTool } from "../../device-tool.js";
 import { assertScope } from "../../policy.js";
-import { answerOf, OS_DEPS, type OsDeps, said } from "./os.js";
 import { clockTools } from "./clock.js";
 import { driveTools } from "./drives.js";
 import { pointerTools } from "./pointer.js";
-import { answerJson, CHANGE_DEADLINE_MS, icOs, MANAGING, NO_SCREEN, readOs, type Refusal, SEEING } from "./verb.js";
+import { answerJson, answerOf, CHANGE_DEADLINE_MS, icOs, MANAGING, NO_SCREEN, OS_DEPS, type OsDeps, readOs, type Refusal, said, SEEING } from "./verb.js";
 
 // THE MACHINE'S OWN SETTINGS, on Intentic OS (2026-10-16): its network, its sound, its screens, its keyboard, its pointer,
 // its clock and the drives a person plugs into it. Every setting a person can change at the machine (System settings, on its
@@ -70,20 +60,6 @@ const SCAN_DEADLINE_MS = 60_000;
 // Joining a network: NetworkManager gives one 90 seconds to answer, then the machine asks it for an address.
 const JOIN_DEADLINE_MS = 2 * 60_000;
 
-// What the reads answer with: ic's JSON as the contract reads it, passed on as JSON, as os_status is, since a model reads
-// keys as well as prose.
-type Answer =
-    | IntenticOsNetworkStatus
-    | IntenticOsWifiList
-    | IntenticOsSoundStatus
-    | IntenticOsSoundOutputs
-    | IntenticOsSoundInputs
-    | IntenticOsDisplayList
-    | IntenticOsKeyboardStatus
-    | IntenticOsKeyboardLayouts
-    | IntenticOsDrives;
-const json = (answer: Answer): string => answerJson(answer);
-
 // Where a Wi-Fi password comes from when this machine does not know it: never the chat, where it would stay in the
 // transcript for good.
 const PASSWORD_FROM =
@@ -97,8 +73,8 @@ const wifiPassword = (ssid: string, given: boolean): Refusal => ({
             : `"${ssid}" needs a password this machine does not know, so it did not join it. ${PASSWORD_FROM}\n\n${output}`,
 });
 
-export const networkStatus = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
-    json(
+const networkStatus = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
+    answerJson(
         await readOs(
             scopes,
             deps,
@@ -107,8 +83,8 @@ export const networkStatus = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS
         ),
     );
 
-export const wifiList = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
-    json(
+const wifiList = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
+    answerJson(
         await readOs(
             scopes,
             deps,
@@ -132,7 +108,7 @@ export const wifiConnect = async (ssid: string, password: string | undefined, sc
     return `${said(run, `Joined "${ssid}".`)}\n\nos_network_status says how this device is online now.`;
 };
 
-export const wifiForget = async (ssid: string, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
+const wifiForget = async (ssid: string, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
     assertScope(scopes, "sandboxes");
     const run = await icOs(deps, {
         args: icOsWifiForgetArgs(ssid),
@@ -142,7 +118,7 @@ export const wifiForget = async (ssid: string, scopes: DeviceScopes, deps: OsDep
     return `${said(run, `Forgot "${ssid}".`)}\n\nThis device will not rejoin it by itself, and joining it again takes its password.`;
 };
 
-export const wifiRadio = async (on: boolean, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
+const wifiRadio = async (on: boolean, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
     assertScope(scopes, "sandboxes");
     const run = await icOs(deps, {
         args: icOsWifiRadioArgs(on),
@@ -154,39 +130,32 @@ export const wifiRadio = async (on: boolean, scopes: DeviceScopes, deps: OsDeps 
         : `${said(run, "Wi-Fi is off.")}\n\nos_wifi_radio with \`on: true\`, or System settings on this machine's own screen, turns it back on.`;
 };
 
-export const soundStatus = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
-    json(await readOs(scopes, deps, { args: icOsSoundStatusArgs(), failed: "ic could not say this device's sound." }, IntenticOsSoundStatusSchema));
+const soundStatus = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
+    answerJson(await readOs(scopes, deps, { args: icOsSoundStatusArgs(), failed: "ic could not say this device's sound." }, IntenticOsSoundStatusSchema));
 
-// Only the fields given, as the contract's argv builder takes them.
-interface SoundChange {
-    volume?: number;
-    muted?: boolean;
-}
+// Only the fields given, as the contract's argv builders take them.
+const levelsGiven = (volume: number | undefined, muted: boolean | undefined): { volume?: number; muted?: boolean } => ({
+    ...(volume === undefined ? {} : { volume }),
+    ...(muted === undefined ? {} : { muted }),
+});
 
 // ic answers a change with the sound as it is after it, which is what the tool answers too.
-export const soundSet = async (
+const soundSet = async (
     { volume, muted }: { readonly volume?: number | undefined; readonly muted?: boolean | undefined },
     scopes: DeviceScopes,
     deps: OsDeps = OS_DEPS,
 ): Promise<string> => {
     assertScope(scopes, "sandboxes");
-    const change: SoundChange = {};
-    if (volume !== undefined) {
-        change.volume = volume;
-    }
-    if (muted !== undefined) {
-        change.muted = muted;
-    }
     if (volume === undefined && muted === undefined) {
         throw new Error("Nothing was changed: give `volume`, `muted`, or both.");
     }
-    const args = icOsSoundSetArgs(change);
+    const args = icOsSoundSetArgs(levelsGiven(volume, muted));
     const run = await icOs(deps, { args, deadlineMs: CHANGE_DEADLINE_MS, failed: "This device's sound could not be changed." });
-    return json(answerOf(run.output, IntenticOsSoundStatusSchema, args.join(" ")));
+    return answerJson(answerOf(run.output, IntenticOsSoundStatusSchema, args.join(" ")));
 };
 
-export const soundOutputs = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
-    json(
+const soundOutputs = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
+    answerJson(
         await readOs(
             scopes,
             deps,
@@ -195,7 +164,7 @@ export const soundOutputs = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS)
         ),
     );
 
-export const soundOutput = async (id: number, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
+const soundOutput = async (id: number, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
     assertScope(scopes, "sandboxes");
     const run = await icOs(deps, {
         args: icOsSoundOutputArgs(id),
@@ -205,8 +174,8 @@ export const soundOutput = async (id: number, scopes: DeviceScopes, deps: OsDeps
     return `${said(run, `Sound now plays on output ${id}.`)}\n\nos_sound_status names it.`;
 };
 
-export const soundInputs = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
-    json(
+const soundInputs = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
+    answerJson(
         await readOs(
             scopes,
             deps,
@@ -223,7 +192,6 @@ export const soundInputSet = async (
     deps: OsDeps = OS_DEPS,
 ): Promise<string> => {
     assertScope(scopes, "sandboxes");
-    const change: SoundChange = { ...(volume === undefined ? {} : { volume }), ...(muted === undefined ? {} : { muted }) };
     const levels = volume !== undefined || muted !== undefined;
     if (id === undefined && !levels) {
         throw new Error("Nothing was changed: give `id`, `volume` or `muted`.");
@@ -235,13 +203,13 @@ export const soundInputSet = async (
             failed: `This device could not hear through microphone ${id}.`,
         });
     }
-    const args = levels ? icOsSoundSetInputArgs(change) : icOsSoundInputsArgs();
+    const args = levels ? icOsSoundSetInputArgs(levelsGiven(volume, muted)) : icOsSoundInputsArgs();
     const run = await icOs(deps, { args, deadlineMs: CHANGE_DEADLINE_MS, failed: "This device's microphone could not be changed." });
-    return json(answerOf(run.output, IntenticOsSoundInputsSchema, args.join(" ")));
+    return answerJson(answerOf(run.output, IntenticOsSoundInputsSchema, args.join(" ")));
 };
 
-export const displayList = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
-    json(
+const displayList = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
+    answerJson(
         await readOs(
             scopes,
             deps,
@@ -250,30 +218,18 @@ export const displayList = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS):
         ),
     );
 
-interface DisplayChange {
-    mode?: IntenticOsDisplayMode;
-    scale?: number;
-}
-
-export const displaySet = async (
+const displaySet = async (
     output: string,
     { mode, scale }: { readonly mode?: IntenticOsDisplayMode | undefined; readonly scale?: number | undefined },
     scopes: DeviceScopes,
     deps: OsDeps = OS_DEPS,
 ): Promise<string> => {
     assertScope(scopes, "sandboxes");
-    const change: DisplayChange = {};
-    if (mode !== undefined) {
-        change.mode = mode;
-    }
-    if (scale !== undefined) {
-        change.scale = scale;
-    }
     if (mode === undefined && scale === undefined) {
         throw new Error("Nothing was changed: give `mode`, `scale`, or both.");
     }
     const run = await icOs(deps, {
-        args: icOsDisplaySetArgs(output, change),
+        args: icOsDisplaySetArgs(output, { ...(mode === undefined ? {} : { mode }), ...(scale === undefined ? {} : { scale }) }),
         deadlineMs: CHANGE_DEADLINE_MS,
         failed: `The screen ${output} could not be changed.`,
         refusal: NO_SCREEN,
@@ -281,8 +237,8 @@ export const displaySet = async (
     return `${said(run, `Changed ${output}.`)}\n\nos_display_list shows it as it is now.`;
 };
 
-export const keyboardStatus = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
-    json(
+const keyboardStatus = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
+    answerJson(
         await readOs(
             scopes,
             deps,
@@ -314,7 +270,7 @@ export const layoutsMatching = (layouts: readonly IntenticOsKeyboardLayout[], se
     return byCode.length > 0 ? byCode : layoutsWhere(layouts, (code, name) => folded(code).includes(wanted) || folded(name).includes(wanted));
 };
 
-export const keyboardLayouts = async (search: string | undefined, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
+const keyboardLayouts = async (search: string | undefined, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
     const { layouts } = await readOs(
         scopes,
         deps,
@@ -322,15 +278,15 @@ export const keyboardLayouts = async (search: string | undefined, scopes: Device
         IntenticOsKeyboardLayoutsSchema,
     );
     if (search === undefined || search.trim() === "") {
-        return json({ layouts });
+        return answerJson({ layouts });
     }
     const found = layoutsMatching(layouts, search);
     return found.length === 0
         ? `No keyboard layout or variant matches "${search}". Search by a language or country ("German", "Swiss") or by an xkb code ("de", "ch"), or leave \`search\` out for all ${plural(layouts.length, "layout")}.`
-        : json({ layouts: found });
+        : answerJson({ layouts: found });
 };
 
-export const keyboardSet = async (layout: string, variant: string | undefined, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
+const keyboardSet = async (layout: string, variant: string | undefined, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
     assertScope(scopes, "sandboxes");
     const named = variant === undefined ? layout : `${layout} (${variant})`;
     const run = await icOs(deps, {

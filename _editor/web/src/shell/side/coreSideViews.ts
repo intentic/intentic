@@ -1,4 +1,5 @@
 import type { Disposable } from "@intentic/extension-api";
+import { onScopeDispose } from "vue";
 import { isLockedWorkspacePath } from "@intentic/sandbox-contract/state/workspace-state";
 import type { PortSummary } from "@intentic/sandbox-contract/schemas/ports";
 import { explorerColorClass, iconForEntry, type IconName } from "@intentic/ui";
@@ -34,7 +35,7 @@ import { SCREEN_SIDE_VIEW, ScreenAtSchema } from "../../models/sandbox/devices/r
 import { handOffToMainWindow } from "../../workbench/window/mainWindow";
 import { browsersSlot } from "../../workbench/window/panelSlots";
 import { FILE_SIDE_VIEW, FileSideInputSchema } from "../../workbench/side/sideFileInput";
-import { registerSideView } from "../../workbench/side/sideViews";
+import { registerSideView, type SideHome } from "../../workbench/side/sideViews";
 import { agentScope } from "../../app/workspaceScope";
 
 // What a side tab calls its tab of the view before the view has named it (browsersTabNames): the app, server or window
@@ -117,6 +118,10 @@ const registerSkillSideView = (): Disposable =>
         component: async () => (await import(`./SideSkill.vue`)).default,
     });
 
+// A file's own place, in the copy of the workspace it is read from; none for an input that names no file.
+const workspaceHome = (path: string | undefined, agent?: string): SideHome | undefined =>
+    path === undefined ? undefined : { label: useVocabulary().value.workspace, open: () => void openInWorkspace(path, undefined, agentScope(agent)) };
+
 // One of the agent's memory files (an AGENTS.md), written beside whatever section is open (opened from Settings ▸ Agent ▸
 // Instructions), and in the Workspace's own editor by "Open in Workspace". Its tab reads like that file's tab would.
 const registerMemorySideView = (): Disposable =>
@@ -136,10 +141,7 @@ const registerMemorySideView = (): Disposable =>
                 tip: { title: folder === `` ? t(`sandbox.agentMemory.everyTurn`) : t(`sandbox.agentMemory.turnsInsideFolder`, { folder }) },
             };
         },
-        home: (input) => {
-            const path = MemorySideInputSchema.safeParse(input).data?.path;
-            return path === undefined ? undefined : { label: useVocabulary().value.workspace, open: () => void openInWorkspace(path, undefined, agentScope(undefined)) };
-        },
+        home: (input) => workspaceHome(MemorySideInputSchema.safeParse(input).data?.path),
         component: async () => (await import(`./SideMemory.vue`)).default,
     });
 
@@ -156,10 +158,7 @@ const registerNoteSideView = (): Disposable =>
             const path = NoteSideInputSchema.safeParse(input).data?.path ?? ``;
             return { title: noteTitleOf(path), icon: `file-edit`, tip: { title: path } };
         },
-        home: (input) => {
-            const path = NoteSideInputSchema.safeParse(input).data?.path;
-            return path === undefined ? undefined : { label: useVocabulary().value.workspace, open: () => void openInWorkspace(path, undefined, agentScope(undefined)) };
-        },
+        home: (input) => workspaceHome(NoteSideInputSchema.safeParse(input).data?.path),
         component: async () => (await import(`./SideNote.vue`)).default,
     });
 
@@ -186,7 +185,7 @@ const registerStorageSideView = (): Disposable =>
 // The side views the core draws itself, registered by each window with a side panel (the desktop shell, a popped-out
 // chat). Each names its home, the section its thing belongs to, so a peek can be moved there whole.
 
-export const registerCoreSideViews = (): readonly Disposable[] => {
+export const registerCoreSideViews = (): void => {
     const words = useVocabulary();
     const { agentById } = useAgents();
 
@@ -218,9 +217,7 @@ export const registerCoreSideViews = (): readonly Disposable[] => {
         home: (input) => {
             const parsed = FileSideInputSchema.safeParse(input).data;
             // Nothing to move there: a reference that matched no file has no home but this card.
-            return parsed === undefined || parsed.missing === true
-                ? undefined
-                : { label: words.value.workspace, open: () => void openInWorkspace(parsed.path, undefined, agentScope(parsed.agent)) };
+            return parsed === undefined || parsed.missing === true ? undefined : workspaceHome(parsed.path, parsed.agent);
         },
         component: async () => (await import(`./SideFile.vue`)).default,
     });
@@ -271,5 +268,14 @@ export const registerCoreSideViews = (): readonly Disposable[] => {
         lent: () => browsersSlot.value !== null,
     });
 
-    return [file, browsers, registerScreenSideView(), registerSkillSideView(), registerMemorySideView(), registerNoteSideView(), registerStorageSideView()];
+    const views = [
+        file,
+        browsers,
+        registerScreenSideView(),
+        registerSkillSideView(),
+        registerMemorySideView(),
+        registerNoteSideView(),
+        registerStorageSideView(),
+    ];
+    onScopeDispose(() => views.forEach((view) => view.dispose()));
 };

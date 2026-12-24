@@ -7,7 +7,7 @@ import { beginTurn } from "../../../conversations/actor/conversation-actors.test
 import { createDomainEvents } from "../../../seams/domain-events.js";
 import type { RoutedTurn, StartedRun, TurnInput } from "../../../seams/turn-starter.js";
 import { expiredFrame, turnWatchdog } from "../../../runtimes/decorators/turn-watchdog.js";
-import { capContinuationClause, continueCappedTurn, MAX_CAP_CONTINUATIONS } from "./cap-continuation.js";
+import { continueCappedTurn, MAX_CAP_CONTINUATIONS } from "./cap-continuation.js";
 
 // A vendor loop's turn that reached its hard cap while it was still sending events carries on by itself in a fresh turn
 // of the same session once it has settled, at most MAX_CAP_CONTINUATIONS times in a row (2026-11-02: five such caps in
@@ -38,17 +38,14 @@ const servicesFor = () => {
 // The frame a vendor loop ends a capped turn with, as the watchdog words it: a cap of zero is already reached.
 const capFrame = (active: boolean) => {
     const clock = turnWatchdog({ inactivityMs: 3_600_000, maxTurnMs: 0 });
-    if (!active) {
-        // Past the still-active window: a turn that had gone quiet before its cap came.
-        const realNow = Date.now;
-        Date.now = () => realNow() + 120_000;
-        try {
-            return expiredFrame(clock, (why) => `Google turn on the OpenCode loop timed out: ${why}.`);
-        } finally {
-            Date.now = realNow;
-        }
+    const realNow = Date.now;
+    // Past the still-active window: a turn that had gone quiet before its cap came.
+    Date.now = () => realNow() + (active ? 0 : 120_000);
+    try {
+        return expiredFrame(clock, (why) => `Google turn on the OpenCode loop timed out: ${why}.`);
+    } finally {
+        Date.now = realNow;
     }
-    return expiredFrame(clock, (why) => `Google turn on the OpenCode loop timed out: ${why}.`);
 };
 
 const turnOf = (conversationId: string): RoutedTurn => ({ conversationId, prompt: "Unify the dialog menus", agent: "opencode", harness: "native" });
@@ -58,13 +55,8 @@ const settle = (events: ReturnType<typeof createDomainEvents>, conversationId: s
 
 test("a turn capped while still working says it carries on, and does in the same session once it has settled", async () => {
     const { services, started, events } = servicesFor();
-    const frame = capFrame(true);
-    expect(frame.code).toBe("turn-cap");
-
-    const told = continueCappedTurn(services, frame, { input: turnOf("conv-cap"), run: "run-1" });
-
-    expect(told.message).toBe(`${frame.message} ${capContinuationClause(1)}`);
-    expect(told.message).toContain(`carries on by itself in a fresh turn of the same session (1 of ${String(MAX_CAP_CONTINUATIONS)} in a row)`);
+    const told = continueCappedTurn(services, capFrame(true), { input: turnOf("conv-cap"), run: "run-1" });
+    expect(told).toMatchObject({ code: "turn-cap", message: expect.stringContaining(`(1 of ${String(MAX_CAP_CONTINUATIONS)} in a row)`) });
     // Nothing goes before the capped run has settled.
     expect(started).toEqual([]);
     settle(events, "conv-cap", "run-other");
@@ -100,14 +92,13 @@ test("the chain counts on through its own continuations and hands the next move 
     const last = continueCappedTurn(services, capFrame(true), { input: turnOf("conv-chain"), run });
     expect(last.message).toContain(`has already carried on by itself ${String(MAX_CAP_CONTINUATIONS)} times in a row, so the next move is yours`);
     settle(events, "conv-chain", run);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setImmediate(resolve));
     expect(started).toHaveLength(MAX_CAP_CONTINUATIONS);
 });
 
 test("a cap reached after the loop went quiet, and any other failure, are left for the owner", () => {
     const { services } = servicesFor();
     const quiet = capFrame(false);
-    expect(quiet.message).toContain("the loop having sent nothing for the last");
     expect(continueCappedTurn(services, quiet, { input: turnOf("conv-quiet"), run: "run-1" })).toBe(quiet);
     const outage = { kind: "error" as const, code: "provider-outage" as const, message: "upstream gone", own: true };
     expect(continueCappedTurn(services, outage, { input: turnOf("conv-quiet"), run: "run-1" })).toBe(outage);

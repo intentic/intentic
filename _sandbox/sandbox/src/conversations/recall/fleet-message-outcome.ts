@@ -135,7 +135,7 @@ export const holdingWords = (services: Pick<Services, "agents" | "conversations"
 const REASON_CHARS = 600;
 
 /** The note the sender wakes to: the turn its message opened did not run, or failed partway, and what holds it now. */
-export const peerOutcomePrompt = (fields: { readonly to: string; readonly failure: string; readonly ranNothing: boolean; readonly holding: string }): string =>
+const peerOutcomePrompt = (fields: { readonly to: string; readonly failure: string; readonly ranNothing: boolean; readonly holding: string }): string =>
     [
         fields.ranNothing
             ? `Your message to \`${fields.to}\` did not run: ${oneLine(fields.failure, REASON_CHARS)}`

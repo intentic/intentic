@@ -28,7 +28,7 @@ import { identityHue } from "../../../../lib/identityHue";
 import { accessWantHash } from "../../../../models/sandbox/sandboxNav";
 import { presenceActivity, presenceOthers } from "../../../../workbench/presence/usePresence";
 import AiLiteracySettings from "../../ai-literacy/AiLiteracySettings.vue";
-import { type AccessDraft, accessWord, draftOf, newPerson } from "../accessGrant";
+import { ACCESS_WORDS, type AccessDraft, accessWord, draftOf, newPerson } from "../accessGrant";
 import { OPEN_BOUNDS, type PanelBounds, panelBounds, type PeopleManager } from "../person/accessBounds";
 import PersonCard from "../PersonCard.vue";
 import PersonPanel from "../PersonPanel.vue";
@@ -95,16 +95,7 @@ const grantOf = (address: string) => grants.value.find((grant) => grant.email ==
 
 // What a person's access is as the panel edits it: the daemon's row, or the platform's tier alone for one it never wrote.
 const accessOf = (member: InviteRecord): AccessDraft => draftOf(grantOf(member.email), member.tier);
-// The one word under a person's tile.
-const WORDS = {
-    manages: () => t(`sandbox.sandboxAccess.wordManages`),
-    chats: () => t(`sandbox.sandboxAccess.wordChats`),
-    homeOnly: () => t(`sandbox.sandboxAccess.wordHomeOnly`),
-    edits: () => t(`sandbox.sandboxAccess.wordEdits`),
-    runsAgents: () => t(`sandbox.sandboxAccess.wordRunsAgents`),
-    sees: () => t(`sandbox.sandboxAccess.wordSees`),
-} as const;
-const wordOf = (member: InviteRecord): string => WORDS[accessWord(accessOf(member))]();
+const wordOf = (member: InviteRecord): string => ACCESS_WORDS[accessWord(accessOf(member))]();
 // What the reader may change of this person: everything for the owner and Full access.
 const boundsOf = (member: InviteRecord): PanelBounds =>
     manager.value === undefined ? OPEN_BOUNDS : panelBounds(manager.value, member.email, grantOf(member.email), member.tier);

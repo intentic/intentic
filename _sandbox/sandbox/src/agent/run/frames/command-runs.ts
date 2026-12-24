@@ -43,7 +43,7 @@ export interface CommandFailure {
     instead?: string;
 }
 
-export interface CommandRuns {
+interface CommandRuns {
     readonly failures: readonly CommandFailure[];
     // Failed shell calls, including any past MAX_FAILURES.
     readonly failed: number;

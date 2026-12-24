@@ -209,8 +209,6 @@ const laidGallery = (entries: readonly WorkspaceTreeEntry[], start: number, key:
     }
 };
 
-export const EMPTY_LAYOUT: HomeLayout = { bands: [], heights: [], rows: [], columns: 1, count: 0 };
-
 /**
  * Lay a folder's groups out as bands.
  *

@@ -481,21 +481,25 @@ export const createCliProxyClient = (params: {
 
     let codexChild: ChildProcess | undefined;
     let codexLogin: { state: string; status: TranslatorStatus } | undefined;
+    const endCodexLogin = (why: string): void => {
+        if (codexLogin?.status.status === "wait") {
+            codexLogin.status = { status: "error", error: why };
+        }
+        codexChild?.kill("SIGTERM");
+        codexChild = undefined;
+    };
     // Codex has two sign-ins. The redirect one sends the browser to http://localhost:1455/auth/callback and is asked for
     // only where someone of the owner's watches that address (the route decides); it is the proxy's, like Google's.
     // Otherwise the device login, which finishes remotely: `--codex-device-login` as a subprocess, parsing its URL and
     // code. Either way a new connect retires the prior device child.
     const connectCodex = async (redirect: boolean): Promise<TranslatorLogin> => {
-        if (codexLogin?.status.status === "wait") {
-            codexLogin.status = { status: "error", error: "This sign-in was replaced by a newer attempt." };
-        }
-        codexChild?.kill("SIGTERM");
-        codexChild = undefined;
-        if (redirect) {
+        // The same binary the supervised proxy runs. Resolved before the prior child is retired, so of two connects at once
+        // the later always ends the earlier one's child.
+        const binary = redirect ? undefined : ((await engineBinary("translator")) ?? "cli-proxy-api");
+        endCodexLogin("This sign-in was replaced by a newer attempt.");
+        if (binary === undefined) {
             return await connectRedirect("codex-auth-url", "ChatGPT");
         }
-        // Resolved before the executor so the login drives the same binary the supervised proxy does.
-        const binary = (await engineBinary("translator")) ?? "cli-proxy-api";
         return new Promise((resolve, reject) => {
             const login = { state: `codex-${randomUUID()}`, status: { status: "wait" } as TranslatorStatus };
             codexLogin = login;
@@ -511,7 +515,8 @@ export const createCliProxyClient = (params: {
             const onData = (chunk: Buffer): void => {
                 buffer += chunk.toString();
                 url = buffer.match(/Codex device URL:\s*(\S+)/)?.[1] ?? url;
-                code = buffer.match(/Codex device code:\s*(\S+)/)?.[1] ?? code;
+                // Whole only once something follows it: a chunk may end inside the code.
+                code = buffer.match(/Codex device code:\s*(\S+)\s/)?.[1] ?? code;
                 if (!settled && url !== undefined && code !== undefined) {
                     settled = true;
                     // The subprocess polls to completion itself; no handshake is left for the UI to resume.
@@ -574,11 +579,7 @@ export const createCliProxyClient = (params: {
     // pending Codex login dies with any Codex disconnect, and the account's snapshot is dropped with it.
     const disconnect = async (provider: KeyedProvider, name: string): Promise<void> => {
         if (provider === "codex") {
-            if (codexLogin?.status.status === "wait") {
-                codexLogin.status = { status: "error", error: "This ChatGPT sign-in was cancelled." };
-            }
-            codexChild?.kill("SIGTERM");
-            codexChild = undefined;
+            endCodexLogin("This ChatGPT sign-in was cancelled.");
         }
         const cliproxyProvider = CLIPROXY_PROVIDER[provider];
         for (const file of await listFiles()) {

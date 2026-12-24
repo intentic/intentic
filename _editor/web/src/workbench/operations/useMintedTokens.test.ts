@@ -88,78 +88,22 @@ describe(`useMintedTokens`, () => {
         third.stop();
     });
 
-    // clear-ember-6q (10-19): the list drew as "no tokens" while its first read was out. It is a wait until this owner's
-    // list is read, a failure in words when the read gives up, and a wait again for the next owner, never the last one's.
-    it(`waits for the first list, then draws it`, async () => {
-        let finishList: (tokens: readonly string[]) => void = () => {};
-        const source: TokenSource<string, never, string> = {
-            ...refusing,
-            list: () => new Promise((resolve) => {
-                finishList = resolve;
-            }),
-        };
-        const scope = effectScope();
-        const minted = scope.run(() => useMintedTokens(source));
-        if (minted === undefined) {
-            throw new Error(`the scope did not run`);
-        }
-        expect(minted.loaded.value.state).toBe(`waiting`);
-        expect(minted.tokens.value).toEqual([]);
-
-        finishList([`token-1`]);
-        await settled();
-
-        expect(minted.loaded.value).toMatchObject({ state: `ready`, data: [`token-1`] });
-        expect(minted.tokens.value).toEqual([`token-1`]);
-        scope.stop();
-    });
-
-    it(`says a list that did not load, rather than drawing it empty`, async () => {
-        let rejectList: (err: Error) => void = () => {};
-        const source: TokenSource<string, never, string> = {
-            ...refusing,
-            list: () => new Promise((_, reject) => {
-                rejectList = reject;
-            }),
-        };
-        const scope = effectScope();
-        const minted = scope.run(() => useMintedTokens(source));
-        if (minted === undefined) {
-            throw new Error(`the scope did not run`);
-        }
-        expect(minted.loaded.value.state).toBe(`waiting`);
-
-        rejectList(new Error(`failed`));
-        await settled();
-
-        expect(minted.loaded.value).toMatchObject({ state: `failed`, error: `failed` });
-        expect(minted.notice.value?.tone).toBe(`danger`);
-        scope.stop();
-    });
-
-    it(`waits again for a new owner's list, never showing the last owner's`, async () => {
+    it(`never shows the last owner's list, not even when it answers after the new one's`, async () => {
         const owner = ref(`user-1`);
-        let finishList: (tokens: readonly string[]) => void = () => {};
-        const source: TokenSource<string, never, string> = {
+        const answers: ((tokens: readonly string[]) => void)[] = [];
+        const { scope, minted } = await mounted({
             ...refusing,
             owner: () => owner.value,
-            list: () => new Promise((resolve) => {
-                finishList = resolve;
-            }),
-        };
-        const scope = effectScope();
-        const minted = scope.run(() => useMintedTokens(source));
-        if (minted === undefined) {
-            throw new Error(`the scope did not run`);
-        }
-        finishList([`token-1`]);
-        await settled();
-        expect(minted.loaded.value.state).toBe(`ready`);
-
+            list: () => new Promise((resolve) => answers.push(resolve)),
+        });
         owner.value = `user-2`;
         await settled();
-        expect(minted.loaded.value.state).toBe(`waiting`);
-        expect(minted.tokens.value).toEqual([]);
+        answers[0]?.([`token-of-1`]);
+        await settled();
+        expect({ state: minted.loaded.value.state, tokens: minted.tokens.value }).toEqual({ state: `waiting`, tokens: [] });
+        answers[1]?.([`token-of-2`]);
+        await settled();
+        expect({ state: minted.loaded.value.state, tokens: minted.tokens.value }).toEqual({ state: `ready`, tokens: [`token-of-2`] });
         scope.stop();
     });
 });

@@ -1,29 +1,15 @@
 import "@intentic/testing/dom";
 import { t } from "@intentic/ui/i18n";
 import type { MenuItem } from "primevue/menuitem";
-import { NO_ATTENTION } from "../../agent-status/agentStatus-lanes";
+import { fleetAgent } from "../../../testing/fleetAgent";
 import type { FleetAgent } from "../useAgents-fleet";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
-import { type AgentMenuActions, type AgentMenuFacts, agentMenuItems, AUTO_APPROVE_ROUTE, NOTIFY_ROUTE, PROCEED_ROUTE } from "./agentMenu";
+import { type AgentMenuActions, type AgentMenuFacts, agentMenuItems } from "./agentMenu";
 
-// Pins the one agent menu every surface draws (the board card, the chat row, the agent page): the agent's rows are the
-// same wherever it is drawn, and what a surface hands over or already draws is all that tells them apart.
+// The one menu every surface draws for an agent: which rows the reader may press, and what each press answers.
 
 const ME = `ada@acme.dev`;
-const card = (over: Partial<FleetAgent> = {}): FleetAgent => ({
-    id: `a1`,
-    title: `agent a1`,
-    status: `landed`,
-    provider: `claude`,
-    harness: `native`,
-    updatedAt: 1_000,
-    attention: NO_ATTENTION,
-    open: false,
-    unread: false,
-    unsent: false,
-    branch: `agent/a1`,
-    ...over,
-});
+const card = (over: Partial<FleetAgent> = {}): FleetAgent => fleetAgent(`a1`, { branch: `agent/a1`, ...over });
 const facts = (over: Partial<AgentMenuFacts> = {}): AgentMenuFacts => ({ here: true, canShip: true, may: () => true, ...over });
 const actions = () => ({
     land: jest.fn(),
@@ -53,127 +39,102 @@ const press = (item: MenuItem | undefined): void => void item?.command?.({ origi
 const PROCEED = t(`agents.agentSessionMenu.proceedWithoutAsking`);
 const ASK_FIRST = t(`agents.agentSessionMenu.askBeforeGoingAhead`);
 const NOTIFY = t(`agents.agentSessionMenu.notifyLabel`);
-const COPY = t(`agents.agentsView.copySessionName`);
+const DISCARD = t(`ui.action.discard`);
+const labels = (over: Partial<FleetAgent>, given: Partial<AgentMenuFacts>, act: AgentMenuActions = actions()): string[] => rows(agentMenuItems(card(over), facts(given), act));
 
-describe(`the one agent menu`, () => {
-    // Every row the agent offers, in its groups: the two answers about how it asks stand together, ahead of filing.
-    it(`draws the agent's rows in one order, the two answers about asking side by side`, () => {
-        const items = agentMenuItems(card(), facts({ me: ME }), actions());
-        expect(rows(items)).toEqual([
-            t(`ui.action.rename`),
-            t(`agents.agentReactions.addReaction`),
-            t(`chat.chatTabList.share`),
-            COPY,
-            t(`agents.agentSessionMenu.bundle`),
-            `—`,
-            NOTIFY,
-            `—`,
-            PROCEED,
-            t(`agents.autoApprove.mark`),
-            `—`,
-            t(`agents.agentsView.archive`),
-            t(`ui.action.discard`),
-        ]);
-    });
+// Reaching a route the reader is refused, or another box's fleet through this one's store, is a press that only fails.
+it(`offers no row the reader may not press`, () => {
+    const all = { me: ME, shared: true };
+    expect(labels({}, all)).toEqual(expect.arrayContaining([NOTIFY, PROCEED, t(`agents.autoApprove.mark`), t(`agents.agentSessionMenu.claim`), t(`agents.agentsView.archive`), DISCARD]));
+    expect(labels({}, { ...all, canShip: false, may: () => false })).toEqual([
+        t(`ui.action.rename`),
+        t(`agents.agentReactions.addReaction`),
+        t(`chat.chatTabList.share`),
+        t(`agents.agentsView.copySessionName`),
+    ]);
+    const elsewhere = labels({}, { ...all, here: false });
+    for (const label of [NOTIFY, PROCEED, t(`agents.agentSessionMenu.claim`), t(`agents.agentsView.archive`), DISCARD]) {
+        expect(elsewhere).not.toContain(label);
+    }
+});
 
-    // A row whose press opens what only one surface draws (a field, a picker, a dialog, a confirm) is drawn only there.
-    it(`leaves out every press the surface does not hand over`, () => {
-        const { rename, react, handOver, discard, close, viewChanges, ...shared } = actions();
-        const items = agentMenuItems(card({ diff: { files: 1, insertions: 1, deletions: 0 } }), facts({ me: ME, shared: true }), shared);
-        for (const label of [t(`ui.action.rename`), t(`agents.agentReactions.addReaction`), t(`agents.agentSessionMenu.handOver`), t(`ui.action.discard`), t(`agents.agentStatus.viewChanges`)]) {
-            expect(rows(items)).not.toContain(label);
-        }
-        expect([rename, react, handOver, discard, close, viewChanges].every((unused) => unused.mock.calls.length === 0)).toBe(true);
-    });
+// The worktree a discard drops is the running turn's.
+it(`offers no discard while the turn runs, nor a land of filed or unready work`, () => {
+    const { land } = useVocabulary().value;
+    expect(labels({}, { streaming: true })).not.toContain(DISCARD);
+    expect(labels({ status: `ready` }, {})).toContain(land);
+    expect(labels({ status: `ready` }, { canShip: false })).not.toContain(land);
+    expect(labels({ status: `ready` }, { landDrawn: true })).not.toContain(land);
+    expect(labels({ status: `ready`, archivedAt: 1 }, {})).not.toContain(land);
+});
 
-    // The agent page draws Land in its header and its name in a chip: the menu says neither again, except a land its own
-    // press stood down for (Land again, or a retry once the press became the conflicts' fix).
-    it(`leaves the page's own Land and name to the page`, () => {
-        const words = useVocabulary().value;
-        const ready = card({ status: `ready` });
-        expect(rows(agentMenuItems(ready, facts(), actions()))).toContain(words.land);
-        expect(rows(agentMenuItems(ready, facts({ landDrawn: true, nameDrawn: true }), actions()))).not.toContain(words.land);
-        expect(rows(agentMenuItems(ready, facts({ landDrawn: true, nameDrawn: true }), actions()))).not.toContain(COPY);
-        const act = actions();
-        const retry = agentMenuItems(card({ status: `conflict` }), facts({ landDrawn: true, landRetry: true }), act);
-        press(find(retry, t(`agents.agentSessionMenu.tryLandAgain`)));
-        const away = agentMenuItems(card({ landedPresence: { landed: 2, present: 0 } }), facts({ landDrawn: true }), act);
-        press(find(away, words.landAgain));
-        expect(act.land.mock.calls.map(([, chosen]) => chosen)).toEqual([`land`, `reland`]);
-    });
+it(`lands again where work left the workspace, and plainly for a retry`, () => {
+    const act = actions();
+    press(find(agentMenuItems(card({ status: `conflict` }), facts({ landDrawn: true, landRetry: true }), act), t(`agents.agentSessionMenu.tryLandAgain`)));
+    press(find(agentMenuItems(card({ landedPresence: { landed: 2, present: 0 } }), facts({ landDrawn: true }), act), useVocabulary().value.landAgain));
+    expect(act.land.mock.calls.map(([, chosen]) => chosen)).toEqual([`land`, `reland`]);
+});
 
-    // What reaches the reader: one row opening onto three answers, the current one checked; the default clears the answer.
-    it(`asks what reaches the reader in one row, and clears the answer back to its default`, () => {
-        const act = actions();
-        const items = agentMenuItems(card({ startedBy: ME }), facts({ me: ME }), act);
-        const notify = find(items, NOTIFY);
-        expect(notify?.items?.map((choice) => [choice.label, choice[`checked`]])).toEqual([
-            [t(`agents.agentSessionMenu.notifyAll`), true],
-            [t(`agents.agentSessionMenu.notifyAsks`), false],
-            [t(`agents.agentSessionMenu.notifyNone`), false],
-        ]);
-        press(notify?.items?.[2]);
-        press(notify?.items?.[0]);
-        expect(act.notify.mock.calls.map(([, level]) => level)).toEqual([`none`]);
-        expect(rows(agentMenuItems(card(), facts(), actions()))).not.toContain(NOTIFY);
-        expect(rows(agentMenuItems(card(), facts({ me: ME, may: (route) => route !== NOTIFY_ROUTE }), actions()))).not.toContain(NOTIFY);
-    });
+// Choosing the default clears the answer rather than freezing a copy of it, and the current one writes nothing.
+it(`writes what reaches the reader only as a departure from their default`, () => {
+    const act = actions();
+    const choices = (over: Partial<FleetAgent>) => find(agentMenuItems(card(over), facts({ me: ME }), act), NOTIFY)?.items ?? [];
+    const took = choices({ startedBy: ME });
+    expect(took.map((choice) => choice[`checked`])).toEqual([true, false, false]);
+    press(took[2]);
+    press(took[0]);
+    const quiet = choices({});
+    expect(quiet.map((choice) => choice[`checked`])).toEqual([false, false, true]);
+    press(quiet[0]);
+    expect(act.notify.mock.calls.map(([, level]) => level)).toEqual([`none`, `all`]);
+});
 
-    // Whose a session is matters only with somebody else on the sandbox (the board's Everyone / Mine rule).
-    it(`offers claiming and handing over only on a shared sandbox`, () => {
-        const act = actions();
-        expect(rows(agentMenuItems(card(), facts({ me: ME }), act))).not.toContain(t(`agents.agentSessionMenu.claim`));
-        const shared = agentMenuItems(card(), facts({ me: ME, shared: true }), act);
-        expect(rows(shared)).toEqual(expect.arrayContaining([t(`agents.agentSessionMenu.claim`), t(`agents.agentSessionMenu.handOver`)]));
-        press(find(shared, t(`agents.agentSessionMenu.claim`)));
-        expect(act.claim).toHaveBeenCalledTimes(1);
-        const theirs = agentMenuItems(card({ owner: { email: `ola@acme.dev`, name: `Ola`, since: 1 } }), facts({ me: ME, shared: true }), act);
-        expect(find(theirs, t(`agents.agentSessionMenu.takeOver`))?.[`hint`]).toBe(t(`agents.agentSessionMenu.takeOverHint`, { name: `Ola` }));
-        expect(rows(agentMenuItems(card({ owner: { email: ME, since: 1 } }), facts({ me: ME, shared: true }), act))).not.toContain(t(`agents.agentSessionMenu.takeOver`));
-    });
+it(`offers claiming only where it changes whose the session is`, () => {
+    const claim = t(`agents.agentSessionMenu.claim`);
+    const takeOver = t(`agents.agentSessionMenu.takeOver`);
+    const offered = (over: Partial<FleetAgent>, shared: boolean) => labels(over, { me: ME, shared }).filter((label) => label === claim || label === takeOver);
+    expect(offered({}, false)).toEqual([]);
+    expect(offered({}, true)).toEqual([claim]);
+    expect(offered({ owner: { email: `ola@acme.dev`, since: 1 } }, true)).toEqual([takeOver]);
+    expect(offered({ owner: { email: ME, since: 1 } }, true)).toEqual([]);
+});
 
-    // Its own answer flips the sandbox's; choosing the sandbox's again clears its own rather than freezing a copy.
-    it(`turns going ahead without asking either way, clearing back to the sandbox's answer`, () => {
-        const act = actions();
-        press(find(agentMenuItems(card(), facts(), act), PROCEED));
-        press(find(agentMenuItems(card({ proceedWithoutAsking: true }), facts(), act), ASK_FIRST));
-        press(find(agentMenuItems(card(), facts({ proceedsByDefault: true }), act), ASK_FIRST));
-        expect(act.setProceed.mock.calls.map(([, answer]) => answer)).toEqual([true, null, false]);
-        // Which answer it follows now: the guardrails' for every conversation, or its own.
-        expect(find(agentMenuItems(card(), facts(), act), PROCEED)?.[`hint`]).toBe(t(`agents.agentSessionMenu.proceedFollows`));
-        expect(find(agentMenuItems(card({ proceedWithoutAsking: true }), facts(), act), ASK_FIRST)?.[`hint`]).toBe(t(`agents.agentSessionMenu.proceedApart`));
-        const refused = agentMenuItems(card(), facts({ may: (route) => route !== PROCEED_ROUTE && route !== AUTO_APPROVE_ROUTE }), actions());
-        expect(rows(refused)).not.toContain(PROCEED);
-        expect(rows(refused)).not.toContain(t(`agents.autoApprove.mark`));
-    });
+// Its own answer flips the sandbox's; choosing the sandbox's again clears its own rather than freezing a copy.
+it(`turns going ahead without asking either way, clearing back to the sandbox's answer`, () => {
+    const act = actions();
+    press(find(agentMenuItems(card(), facts(), act), PROCEED));
+    press(find(agentMenuItems(card({ proceedWithoutAsking: true }), facts(), act), ASK_FIRST));
+    press(find(agentMenuItems(card(), facts({ proceedsByDefault: true }), act), ASK_FIRST));
+    expect(act.setProceed.mock.calls.map(([, answer]) => answer)).toEqual([true, null, false]);
+});
 
-    // A discard drops the worktree the turn writes in, so it waits for the turn; a collaborator is never offered it.
-    // Nothing publishes a chat held on this computer, and it has no hard rules or subagents of a sandbox's to speak of.
-    it(`offers no Share for an agent on this computer, and says what going ahead means there`, () => {
-        const items = agentMenuItems(card(), facts({ computer: true }), actions());
-        const hints = items.map((item) => (item as { readonly hint?: string }).hint);
+// The card's own mark says which way the press goes, and every card selected with it goes along.
+it(`marks the cards selected with the one pressed, and that one alone from outside the selection`, () => {
+    const act = actions();
+    const [other, marked] = [fleetAgent(`a2`), card({ autoApprove: `own` })];
+    press(find(agentMenuItems(card(), facts({ selected: [card(), other] }), act), t(`agents.autoApprove.markSelected`, { count: 2 })));
+    press(find(agentMenuItems(marked, facts({ selected: [marked, other] }), act), t(`agents.autoApprove.unmarkSelected`, { count: 2 })));
+    press(find(agentMenuItems(card(), facts({ selected: [other, fleetAgent(`a3`)] }), act), t(`agents.autoApprove.mark`)));
+    expect(act.setAutoApprove.mock.calls).toEqual([
+        [[`a1`, `a2`], true],
+        [[`a1`, `a2`], false],
+        [[`a1`], true],
+    ]);
+});
 
-        expect(rows(items)).not.toContain(t(`chat.chatTabList.share`));
-        expect(hints).toContain(t(`agents.autoApprove.markHintComputer`));
-        expect(hints).not.toContain(t(`agents.autoApprove.markHint`));
-    });
-
-    it(`offers a discard only to a maintainer, and not while the turn runs`, () => {
-        const discard = t(`ui.action.discard`);
-        expect(find(agentMenuItems(card(), facts(), actions()), discard)).toMatchObject({ danger: true });
-        expect(rows(agentMenuItems(card(), facts({ streaming: true }), actions()))).not.toContain(discard);
-        expect(rows(agentMenuItems(card(), facts({ canShip: false }), actions()))).not.toContain(discard);
-    });
-
-    // The surface's own rows go in their places: what opens the agent first, the chat's closes last.
-    it(`places a surface's own rows around the agent's`, () => {
-        const { rename, react, handOver, discard, ...shared } = actions();
-        const items = agentMenuItems(card(), facts({ may: () => false }), shared, {
-            lead: [{ label: `Open chat` }],
-            place: [{ label: `Open beside` }],
-            close: [{ label: `Close` }],
-            tail: [[{ label: `Close all` }]],
-        });
-        expect(rows(items)).toEqual([`Open chat`, `—`, t(`chat.chatTabList.share`), COPY, `—`, `Open beside`, `—`, `Close`, `—`, `Close all`]);
-    });
+it(`offers a press only on a card it can act on`, () => {
+    const run = { id: `wfr-1`, name: `spaces`, calls: 13, working: 3, failed: 2, startedAt: 1 };
+    const label = { view: t(`agents.agentStatus.viewChanges`), stop: t(`agents.cardMenu.stopAll`), archive: t(`agents.agentsView.archive`), restore: t(`ui.action.restore`), close: t(`ui.action.close`) };
+    const offered = (over: Partial<FleetAgent>): string[] => {
+        const drawn = labels(over, {});
+        return Object.entries(label).flatMap(([name, text]) => (drawn.includes(text) ? [name] : []));
+    };
+    expect(offered({ diff: { files: 1, insertions: 3, deletions: 0 } })).toEqual([`view`, `archive`]);
+    expect(offered({})).toEqual([`archive`]);
+    // A workflow run starts the next agent as each one stops, with its card at rest.
+    expect(offered({ status: `stopped`, scriptRuns: [run] })).toEqual([`stop`, `archive`]);
+    expect(offered({ status: `running`, subagents: { running: 2, total: 5 } })).toEqual([`view`, `stop`]);
+    expect(offered({ status: `running`, subagents: { running: 0, total: 5 } })).toEqual([`view`]);
+    expect(offered({ archivedAt: 9, scriptRuns: [run] })).toEqual([`restore`]);
+    expect(offered({ status: `draft` })).toEqual([`close`]);
 });

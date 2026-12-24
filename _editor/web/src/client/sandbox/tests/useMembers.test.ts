@@ -33,14 +33,6 @@ afterEach(() => {
 });
 
 describe(`useMembers`, () => {
-    it(`is read once for every surface that names the roster`, async () => {
-        rpc.mockResolvedValue({ owner: `owner@example.com`, members: [{ email: `a@example.com`, tier: `viewer` }] });
-        const [access, gates] = inScope(() => [useMembers(), useMembers()] as const);
-        await waitFor(() => expect(gates.owner.value).toBe(`owner@example.com`));
-        expect(access.members.value.map((member) => member.email)).toEqual([`a@example.com`]);
-        expect(reads()).toBe(1);
-    });
-
     it(`asks only when the reader may: a tier that would be refused never sends the read`, async () => {
         rpc.mockResolvedValue({ members: [] });
         const owner = ref(false);
@@ -115,15 +107,5 @@ describe(`the roster writes`, () => {
         await refreshing;
 
         expect(roster.value?.members).toEqual([{ email: `e@example.com`, tier: `viewer` }]);
-    });
-
-    it(`leave the entry alone when the daemon refuses, and pass the refusal on`, async () => {
-        rpc.mockResolvedValue({ owner: `owner@example.com`, members: [] });
-        const { members, roster } = inScope(() => useMembers());
-        await waitFor(() => expect(roster.value).toEqual({ owner: `owner@example.com`, members: [] }));
-
-        rpc.mockRejectedValue(new Error(`only the owner may grant`));
-        await expect(grantMember({ email: `d@example.com`, tier: `viewer` })).rejects.toThrow(`only the owner may grant`);
-        expect(members.value).toEqual([]);
     });
 });

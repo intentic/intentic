@@ -7,36 +7,17 @@ import { linkedConversationHref } from "./linkedSubagent";
 
 const linked = { link: `ops`, sandbox: `ops`, sandboxId: `sbx 1`, conversationId: `link-brave-otter-1` };
 
-describe(`linkedConversationHref`, () => {
-    it(`names the far sandbox and the conversation the task opened there`, () => {
-        expect(linkedConversationHref({ kind: `linked`, status: `running`, linked })).toBe(`/?sandbox=sbx+1&conversation=link-brave-otter-1`);
-        expect(linkedConversationHref({ kind: `linked`, status: `completed`, linked })).toBe(`/?sandbox=sbx+1&conversation=link-brave-otter-1`);
-    });
+const conversation = `/?sandbox=sbx+1&conversation=link-brave-otter-1`;
+const messages = insidePath(`sbx 1`, page.messages());
 
-    // 2026-10-15: a task waited on the far sandbox's Access page, and nothing on its row here said where. Since 2026-12-19
-    // an older sandbox's link is answered on its Messages page too, under Older sandboxes.
-    it(`opens the far sandbox's Messages while a task over its link waits for its owner's yes`, () => {
-        expect(linkedConversationHref({ kind: `linked`, status: `pending`, linked })).toBe(insidePath(`sbx 1`, page.messages()));
-    });
-
-    // 2026-11-27: a task handed to a contact waits on the far sandbox's Messages page; its Linked sandboxes no longer lists it.
-    it(`opens the far sandbox's Messages while a task handed to a contact waits for its owner's Allow`, () => {
-        const viaContact = { ...linked, contact: `c-ops` };
-        expect(linkedConversationHref({ kind: `linked`, status: `pending`, linked: viaContact })).toBe(insidePath(`sbx 1`, page.messages()));
-        expect(linkedConversationHref({ kind: `linked`, status: `running`, linked: viaContact })).toBe(`/?sandbox=sbx+1&conversation=link-brave-otter-1`);
-    });
-
-    // 2026-11-24: a task handed over as the person is theirs over there; nothing waits on an owner's Allow.
-    it(`opens a task handed over as the person in its conversation, whatever its status`, () => {
-        const routed = { link: `route:sbx2`, sandbox: `ops`, sandboxId: `sbx2`, conversationId: `route-brave-otter-1`, via: `person` as const };
-        expect(linkedConversationHref({ kind: `linked`, status: `pending`, linked: routed })).toBe(`/?sandbox=sbx2&conversation=route-brave-otter-1`);
-    });
-
-    it(`has no address for a spawned or in-process row, or for a link card that never learned its sandbox's id`, () => {
-        expect(linkedConversationHref({ kind: `spawned`, status: `pending`, linked: undefined })).toBeUndefined();
-        expect(linkedConversationHref({ kind: `subagent`, status: `running`, linked: undefined })).toBeUndefined();
-        expect(
-            linkedConversationHref({ kind: `linked`, status: `pending`, linked: { link: `ops`, sandbox: `ops`, conversationId: `link-x` } }),
-        ).toBeUndefined();
-    });
+it.each([
+    [`a running task`, { kind: `linked`, status: `running`, linked }, conversation],
+    // 2026-10-15: a task waited on the far sandbox's owner, and nothing on its row here said where.
+    [`a task waiting for that sandbox's owner`, { kind: `linked`, status: `pending`, linked }, messages],
+    // 2026-11-24: one handed over as the person is theirs over there; nothing waits on an owner's Allow.
+    [`a pending task handed over as the person`, { kind: `linked`, status: `pending`, linked: { ...linked, via: `person` } }, conversation],
+    [`a spawned child`, { kind: `spawned`, status: `pending`, linked: undefined }, undefined],
+    [`a link that never learned its sandbox's id`, { kind: `linked`, status: `pending`, linked: { ...linked, sandboxId: undefined } }, undefined],
+] as const)(`knows where %s opens`, (_case, session, href) => {
+    expect(linkedConversationHref(session)).toBe(href);
 });

@@ -6,7 +6,7 @@ import type { IconName, TooltipValue } from "@intentic/ui";
 // left edge speaks one language; where it stands is its host's business, what it looks like is this.
 
 defineProps<{
-    icon?: IconName;
+    icon: IconName;
     // Whether what it stands for is open under it.
     open: boolean;
     // What a press opens, for the screen reader and a pointer that has not reached it yet.
@@ -30,6 +30,6 @@ const emit = defineEmits<{ toggle: [] }>();
         v-tooltip.left="tip"
         @click="emit(`toggle`)"
     >
-        <Icon v-if="icon" :name="icon" class="text-2xs" />
+        <Icon :name="icon" class="text-2xs" />
     </button>
 </template>

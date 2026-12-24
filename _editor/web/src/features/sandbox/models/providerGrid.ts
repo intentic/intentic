@@ -67,7 +67,7 @@ export type TileTone = `muted` | `live` | `warning` | `danger`;
  * is the tile's top-right corner (tileCount), not this line. Not the price: "Free" is the tile's own label beside
  * its name (isFreeTile), so it stays said once the tile holds accounts.
  */
-export const tileLine = (_key: TileKey, facts: TileFacts): { readonly text: string; readonly tone: TileTone } | undefined => {
+export const tileLine = (facts: TileFacts): { readonly text: string; readonly tone: TileTone } | undefined => {
     if (facts.signingIn) {
         return { text: t(`connect.providerTile.signingIn`), tone: `live` };
     }

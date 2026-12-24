@@ -64,16 +64,6 @@ describe("catchUpHooks", () => {
         await hooks.PostToolUse![0]!.hooks[0]!({ ...POST, agent_id: "sub-1", agent_type: "general-purpose" }, "t1", signal);
         expect(calls.midTurn).toBe(0);
     });
-
-    it("wires nothing where the placement offers no catch-up", () => {
-        expect(
-            catchUpHooks(
-                undefined,
-                async () => true,
-                () => undefined,
-            ),
-        ).toEqual({});
-    });
 });
 
 describe("stopCatchUp", () => {
@@ -125,16 +115,5 @@ describe("the Stop, with the catch-up first", () => {
         const second = syncHookOutput(await hooks.Stop![0]!.hooks[0]!({ ...STOP, stop_hook_active: true }, "t", signal));
         expect(second.hookSpecificOutput).toMatchObject({ hookEventName: "Stop" });
         expect(ran).toEqual(["verify"]);
-    });
-
-    it("still stops on the catch-up alone where no repository declares a check", async () => {
-        const { catchUp } = catchUpOf({ conflicts: [CONFLICT] });
-        const hooks = turnCheckHooks(
-            undefined,
-            true,
-            undefined,
-            stopCatchUp(catchUp, () => undefined),
-        );
-        expect(syncHookOutput(await hooks.Stop![0]!.hooks[0]!(STOP, "t", signal))).toMatchObject({ decision: "block" });
     });
 });

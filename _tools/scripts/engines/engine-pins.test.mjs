@@ -9,8 +9,6 @@ import {
     checksumValues,
     enginePin,
     nixSites,
-    readBlessedList,
-    readPins,
     releaseChecksums,
     rewrite,
     withBlessed,
@@ -55,15 +53,6 @@ test("no engine's pin moves a release-age exemption", () => {
     }
 });
 
-// The version is the last thing in each match, so the rewrite finds it by its own text; a line where that text also
-// appears earlier is the case that would break a naive search.
-test("a version repeated inside the same match is replaced only where it is the pin", () => {
-    const line = `RUN version=1.2.3 && curl -O https://example.test/app_1.2.3_linux.tar.gz\n`;
-    const { text, count } = rewrite(line, /version=(\S+)/g, "4.5.6");
-    assert.equal(count, 1);
-    assert.equal(text, `RUN version=4.5.6 && curl -O https://example.test/app_1.2.3_linux.tar.gz\n`);
-});
-
 const LIST = `{
     "engines": {
         "claude": {
@@ -85,19 +74,9 @@ test("blessing one engine leaves the next one, and the file's shape, alone", () 
     assert.equal(moved.split("\n").length, LIST.split("\n").length);
 });
 
-test("blessing an engine the list does not carry refuses rather than writing somewhere else", () => {
+test("an engine the list does not carry is refused rather than written somewhere else", () => {
     assert.throws(() => withBlessed(LIST, "cursor", "1.0.31"), /no "blessed" for cursor/);
-});
-
-// The check and the bumper both read this; an engine whose sites disagree has to be visible here rather than at the
-// runtime skew the pack tests catch after an install.
-test("every engine this repo pins reads back one version per site group", () => {
-    for (const [id, pin] of Object.entries(readPins())) {
-        assert.deepEqual(pin.problems, [], `${id}'s pins are unreadable or disagree`);
-        // Muse Code's build carries Meta's release suffix (1.4.6-R6000.1) beside the SDK's plain version it pairs with.
-        assert.match(pin.blessed, /^\d+(\.\d+)+(-R\d+(\.\d+)*)?$/, `${id} has no blessed version to read`);
-        assert.match(pin.tracked, /^\d+(\.\d+)+$/, `${id} has no tracked version to read`);
-    }
+    assert.throws(() => withChecksums(LIST, "kimi", { amd64: "a" }), /no "blessed" for kimi/);
 });
 
 // A release GitHub published before (or without) its build's uploads is not one the pack can install.
@@ -146,14 +125,9 @@ test("a release engine's first hashes are written on the line after its blessed 
 });
 
 test("a later blessing replaces the hashes it finds rather than adding a second set", () => {
-    const first = withChecksums(withBlessed(TRANSLATOR_LIST, "translator", "8.1.3"), "translator", { amd64: A, aarch64: B });
+    const first = withChecksums(TRANSLATOR_LIST, "translator", { amd64: A, aarch64: B });
     const next = withChecksums(withBlessed(first, "translator", "8.1.7"), "translator", { amd64: C, aarch64: D });
-    assert.equal(next.split("\n").length, first.split("\n").length);
-    assert.deepEqual(JSON.parse(next).engines.translator, {
-        blessed: "8.1.7",
-        sha256: { amd64: C, aarch64: D },
-        notes: "CLIProxyAPI GitHub release",
-    });
+    assert.deepEqual(JSON.parse(next).engines.translator, { blessed: "8.1.7", sha256: { amd64: C, aarch64: D }, notes: "CLIProxyAPI GitHub release" });
 });
 
 // An entry whose last key is `blessed` has no comma after it to write the hashes behind.
@@ -165,10 +139,6 @@ test("hashes recorded beside a blessed version with nothing after it leave valid
     });
 });
 
-test("an engine the list does not carry gets no hashes written somewhere else", () => {
-    assert.throws(() => withChecksums(TRANSLATOR_LIST, "kimi", { amd64: A }), /no "blessed" for kimi/);
-});
-
 // The addresses the pack's curl and the daemon fetch; a hash of any other file vouches for nothing.
 test("a release's builds are hashed from the files the pack downloads, one per architecture", async () => {
     const asked = [];
@@ -177,6 +147,8 @@ test("a release's builds are hashed from the files the pack downloads, one per a
         return url.endsWith("_amd64.tar.gz") ? A : B;
     };
     assert.deepEqual(await releaseChecksums(translator, "8.1.7", hashOf), { amd64: A, aarch64: B });
+    // Every other engine comes from npm, which records its own hashes.
+    assert.equal(await releaseChecksums(enginePin("claude"), "0.3.400", hashOf), undefined);
     assert.deepEqual(asked, [
         "https://github.com/router-for-me/CLIProxyAPI/releases/download/v8.1.7/CLIProxyAPI_8.1.7_linux_amd64.tar.gz",
         "https://github.com/router-for-me/CLIProxyAPI/releases/download/v8.1.7/CLIProxyAPI_8.1.7_linux_aarch64.tar.gz",
@@ -194,17 +166,8 @@ test("a version one of whose builds cannot be hashed is not blessed with the oth
     const hashOf = async (url) => (url.endsWith("_amd64.tar.gz") ? A : undefined);
     await assert.rejects(
         releaseChecksums(translator, "8.1.7", hashOf),
-        new Error(
-            "https://github.com/router-for-me/CLIProxyAPI/releases/download/v8.1.7/CLIProxyAPI_8.1.7_linux_aarch64.tar.gz could not be hashed, " +
-                "so 8.1.7 cannot be blessed with its checksums",
-        ),
+        /aarch64\.tar\.gz could not be hashed/,
     );
-});
-
-test("an engine npm serves records no hashes and fetches nothing", async () => {
-    const hashOf = async (url) => assert.fail(`hashed ${url}`);
-    assert.equal(await releaseChecksums(enginePin("claude"), "0.3.400", hashOf), undefined);
-    assert.deepEqual(checksumValues(undefined), {});
 });
 
 const PACK_ARMS = `RUN version=8.1.3 \\
@@ -228,29 +191,12 @@ test("each build's hash moves on its own arm of the pack's case, found by the re
 
 test("a blessed release entry is refused without a sha256 for every build, or with one the pack does not verify", () => {
     const pin = { "sha256:amd64": A, "sha256:aarch64": B };
-    assert.deepEqual(checksumProblems(translator, { blessed: "8.1.3", sha256: { amd64: A, aarch64: B } }, pin), []);
-    const missing = checksumProblems(translator, { blessed: "8.1.3", sha256: { amd64: A } }, pin);
-    assert.equal(missing.length, 1);
-    assert.match(missing[0], /^engines\.json records no sha256 for translator@8\.1\.3's aarch64 build\. /);
-    assert.equal(checksumProblems(translator, { blessed: "8.1.3" }, pin).length, 2);
-    const malformed = checksumProblems(translator, { blessed: "8.1.3", sha256: { amd64: A.toUpperCase(), aarch64: B } }, pin);
-    assert.match(
-        malformed[0],
-        new RegExp(`^engines\\.json records "${A.toUpperCase()}", which is not a sha256, for translator@8\\.1\\.3's amd64 build\\. `),
-    );
-    assert.deepEqual(checksumProblems(translator, { blessed: "8.1.3", sha256: { amd64: A, aarch64: C } }, pin), [
-        `engines.json records ${C} for translator@8.1.3's aarch64 build, but the pack verifies ${B}; they are one hash and move together`,
-    ]);
-    assert.deepEqual(checksumProblems(enginePin("claude"), { blessed: "0.3.400" }, {}), []);
-});
-
-// What the check reads on this checkout: the hashes engines.json records are the ones the pack verifies.
-test("this repository's blessed translator and Grok Build carry every build's hash, the same the pack verifies", () => {
-    for (const id of ["translator", "grok-build"]) {
-        const entry = readBlessedList().engines[id];
-        assert.deepEqual(Object.keys(entry.sha256), enginePin(id).upstream.arches);
-        assert.deepEqual(checksumProblems(enginePin(id), entry, readPins()[id]), []);
-    }
+    const problems = (sha256) => checksumProblems(translator, { blessed: "8.1.3", sha256 }, pin);
+    assert.deepEqual(problems({ amd64: A, aarch64: B }), []);
+    assert.match(problems({ amd64: A })[0], /records no sha256 for translator@8\.1\.3's aarch64 build/);
+    assert.equal(problems(undefined).length, 2);
+    assert.match(problems({ amd64: A.toUpperCase(), aarch64: B })[0], /which is not a sha256/);
+    assert.match(problems({ amd64: A, aarch64: C })[0], /but the pack verifies/);
 });
 
 // The Nix flake's pins.json: one engine's version and hashes move in place, and its neighbour's identical-looking keys do

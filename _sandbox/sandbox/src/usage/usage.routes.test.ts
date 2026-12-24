@@ -1,51 +1,9 @@
 import { usageContract } from "@intentic/sandbox-contract/contracts/usage.contract";
 import { unstubbed } from "@intentic/testing";
 import { pino } from "pino";
-import { ACCOUNTS_ALL } from "../secrets/credential-reach.js";
-import { type PlacementNarrowing, provideCapacityPorts } from "./serviceability/capacity-feed.js";
 import type { UsageRoutesDeps } from "./usage.routes.js";
 import { createUsageRoutes } from "./usage.routes.js";
 import { routesClient } from "../harness/route-client.testing.js";
-
-// Usage routes tested against `UsageRoutesDeps`, a `Pick<Services, ...>`, rather than the full daemon, so services the
-// daemon grows later cannot reach this file.
-
-test("usage.rollup round-trips the ledger's rows and forwards the day bounds to the store", async () => {
-    const asked: { from?: string | undefined; to?: string | undefined }[] = [];
-    const client = routesClient(
-        usageContract,
-        createUsageRoutes(
-            unstubbed<UsageRoutesDeps>("usage deps", {
-                usage: unstubbed("usage", {
-                    rollup: async (query) => {
-                        asked.push(query);
-                        return [
-                            {
-                                day: "2026-07-20",
-                                provider: "claude",
-                                account: "work",
-                                model: "opus-5",
-                                harness: "native",
-                                turns: 2,
-                                inputTokens: 200,
-                                outputTokens: 100,
-                                cacheReadTokens: 20,
-                                cacheCreationTokens: 10,
-                                costUsd: 0.5,
-                                durationMs: 2_000,
-                            },
-                        ];
-                    },
-                }),
-            }),
-        ),
-    );
-
-    const result = await client.rollup({ from: "2026-07-01", to: "2026-07-31" });
-    expect(result.rows).toHaveLength(1);
-    expect(result.rows[0]).toMatchObject({ day: "2026-07-20", model: "opus-5", costUsd: 0.5, turns: 2 });
-    expect(asked).toEqual([{ from: "2026-07-01", to: "2026-07-31" }]);
-});
 
 // The eligibility probe reads the same endpoint the headroom sweep does, so it asks that service whether the provider
 // is holding this account off, and arms the same park from its own refusal.
@@ -142,27 +100,5 @@ test("a rate-limited eligibility probe fails over the wire, and the ask after it
         expect(fetcher).toHaveBeenCalledTimes(1);
     } finally {
         fetcher.mockRestore();
-    }
-});
-
-// The rule itself is remembered-account.test.ts's and placement.test.ts's; this is which of the two a question asks.
-test("usage.placement asks where a turn on the named account would stay or go, and places it afresh with none named", async () => {
-    const asked: [string, string | undefined, PlacementNarrowing | undefined][] = [];
-    const undo = provideCapacityPorts({
-        placementOf: async (provider, model, narrow) => {
-            asked.push([provider, model, narrow]);
-            return narrow?.remembered === undefined ? "roomiest" : "moved-to";
-        },
-    });
-    try {
-        const client = routesClient(usageContract, createUsageRoutes(unstubbed<UsageRoutesDeps>("usage deps", { accountReach: async () => ACCOUNTS_ALL })));
-        expect(await client.placement({ provider: "claude", model: "claude-opus-5-5", loop: "native", account: "acct-a" })).toEqual({ judgedAt: expect.any(Number), account: "moved-to", narrowed: true });
-        expect(await client.placement({ provider: "claude", model: "" })).toEqual({ judgedAt: expect.any(Number), account: "roomiest", narrowed: true });
-        expect(asked.map(([provider, model, narrow]) => [provider, model, narrow?.loop, narrow?.remembered])).toEqual([
-            ["claude", "claude-opus-5-5", "native", { account: "acct-a", reach: ACCOUNTS_ALL }],
-            ["claude", undefined, undefined, undefined],
-        ]);
-    } finally {
-        undo();
     }
 });

@@ -19,13 +19,13 @@ import type { Conversation } from "../../../../models/conversations/session/conv
 // Machines' load moves on a scale of seconds; the daemon re-measures a runner at most this often anyway (fleet-facts.ts).
 const POLL_MS = 10_000;
 
-// The advice for one conversation, read while `active` says so and the draft could still be placed: `advice` is this
+// The advice for one conversation, read while the draft could still be placed: `advice` is this
 // draft's, `fleet` the machines' read every draft shares.
-export const useFleetAdvice = (of: MaybeRefOrGetter<Conversation>, active: MaybeRefOrGetter<boolean> = true) => {
+export const useFleetAdvice = (of: MaybeRefOrGetter<Conversation>) => {
     const { ready } = useRunners();
     const open = computed(() => {
         const conversation = toValue(of);
-        return toValue(active) && !conversation.registered.value && conversation.box.value === undefined && ready.value.length > 0;
+        return !conversation.registered.value && conversation.box.value === undefined && ready.value.length > 0;
     });
     const session = () => {
         const conversation = toValue(of);

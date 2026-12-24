@@ -62,14 +62,6 @@ export const crashLoopRestartsOf = (stdout: string): number | undefined => {
     return vitals !== undefined && vitals.node !== `up` && vitals.restarts >= CRASH_LOOP_RESTARTS ? vitals.restarts : undefined;
 };
 
-const crashLoopWords = (restarts: number): string => `its daemon kept crashing: netd restarted it ${restarts} times in ten minutes`;
-
-// Why one answer of the vitals reads as a daemon that keeps crashing, or undefined.
-export const crashLoopOf = (stdout: string): string | undefined => {
-    const restarts = crashLoopRestartsOf(stdout);
-    return restarts === undefined ? undefined : crashLoopWords(restarts);
-};
-
 export type DaemonVerdict =
     | { readonly kind: `up`; readonly slow: boolean }
     | { readonly kind: `down`; readonly reason: string }
@@ -129,15 +121,6 @@ const endOf = (baseline: DaemonBaseline, detail: FlyMachineDetail): DaemonVerdic
         : { kind: `down`, reason: `its machine reads ${detail.state} before the new version was ready` };
 };
 
-// Asks the daemon once; undefined when nothing readable answered (a refused exec, curl's failure, a netd answering 503).
-export const askHealth = async (config: Config, machine: DaemonMachine): Promise<DaemonHealthAnswer | undefined> => {
-    // allow(silent-catch): an exec Fly refuses is one more poll with no answer; the budget decides what silence means
-    const answer = await execMachine(config.hosted.flyApiToken, machine.appName, machine.machineId, DAEMON_HEALTH_COMMAND, HEALTH_EXEC_SECONDS).catch(
-        () => undefined,
-    );
-    return answer === undefined || answer.exitCode !== 0 ? undefined : readDaemonHealth(answer.stdout);
-};
-
 // One exec's stdout, or undefined when Fly refused it or the command failed.
 const execOut = async (config: Config, machine: DaemonMachine, command: readonly string[]): Promise<string | undefined> => {
     // allow(silent-catch): an exec Fly refuses says nothing of the daemon; the budget still decides what silence means
@@ -147,17 +130,18 @@ const execOut = async (config: Config, machine: DaemonMachine, command: readonly
     return answer === undefined || answer.exitCode !== 0 ? undefined : answer.stdout;
 };
 
+// Asks the daemon once; undefined when nothing readable answered (a refused exec, curl's failure, a netd answering 503).
+export const askHealth = async (config: Config, machine: DaemonMachine): Promise<DaemonHealthAnswer | undefined> => {
+    const answered = await execOut(config, machine, DAEMON_HEALTH_COMMAND);
+    return answered === undefined ? undefined : readDaemonHealth(answered);
+};
+
 // Asks netd whether the daemon keeps crashing, on its address and else in its file; undefined when it does not, or
 // nothing readable answered (a netd from before the file, listening on nothing).
 export const askCrashLoopRestarts = async (config: Config, machine: DaemonMachine): Promise<number | undefined> => {
     const answered = await execOut(config, machine, DAEMON_VITALS_COMMAND);
     const vitals = answered ?? (await execOut(config, machine, DAEMON_VITALS_FILE_COMMAND));
     return vitals === undefined ? undefined : crashLoopRestartsOf(vitals);
-};
-
-const askCrashLoop = async (config: Config, machine: DaemonMachine): Promise<string | undefined> => {
-    const restarts = await askCrashLoopRestarts(config, machine);
-    return restarts === undefined ? undefined : crashLoopWords(restarts);
 };
 
 // One look at the machine and its daemon; a verdict when this look decides one.
@@ -170,8 +154,8 @@ const look = async (config: Config, machine: DaemonMachine, baseline: DaemonBase
     }
     const answer = await askHealth(config, machine);
     if (answer === undefined) {
-        const looping = await askCrashLoop(config, machine);
-        return looping === undefined ? undefined : { kind: `down`, reason: looping };
+        const restarts = await askCrashLoopRestarts(config, machine);
+        return restarts === undefined ? undefined : { kind: `down`, reason: `its daemon kept crashing: netd restarted it ${restarts} times in ten minutes` };
     }
     if (answer.journal === `failed`) {
         return { kind: `down`, reason: `it could not convert this sandbox's stored files, and put them back as they were` };

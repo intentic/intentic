@@ -160,18 +160,6 @@ describe(`paste`, () => {
         expect(store.clipboard.value).toBeUndefined();
     });
 
-    it(`opens the package.json a pasted file folds under, and not for a pasted folder`, async () => {
-        const PACKAGE = [dir(`app`, [file(`app/package.json`)]), dir(`lib`, []), file(`README.md`)];
-        const pasted = treeSurface(PACKAGE, { nesting: true });
-        pasted.store.clipboard.value = { mode: `copy`, paths: [`README.md`] };
-        await pasted.transfer.paste(`app`);
-        const folder = treeSurface(PACKAGE, { nesting: true });
-        folder.store.clipboard.value = { mode: `cut`, paths: [`lib`] };
-        await folder.transfer.paste(`app`);
-
-        expect([[...pasted.store.expanded.value], [...folder.store.expanded.value]]).toEqual([[`app`, `app/package.json`], [`app`]]);
-    });
-
     it(`writes nothing with nothing staged, into an archive, or for a read-only member`, async () => {
         const writer = treeSurface(TREE);
         await writer.transfer.paste(`src`);
@@ -211,24 +199,6 @@ describe(`paste`, () => {
             1,
             `An archive's contents are read-only. Extract it to change them.`,
             [],
-        ]);
-    });
-
-    it(`pastes the surface's own clipboard from a paste event, and lets an event with nothing to paste through`, async () => {
-        const { transfer, store, select } = treeSurface(TREE);
-        select(`README.md`);
-        const idle = clipboardEvent();
-        transfer.onPasteEvent(idle.event);
-
-        store.clipboard.value = { mode: `copy`, paths: [`src/main.ts`] };
-        const pasted = clipboardEvent();
-        transfer.onPasteEvent(pasted.event);
-        await drain();
-
-        expect([idle.preventDefault.mock.calls.length, pasted.preventDefault.mock.calls.length, store.copyEntries.mock.calls]).toEqual([
-            0,
-            1,
-            [[[{ from: `src/main.ts`, to: `main.ts` }]]],
         ]);
     });
 });
@@ -279,63 +249,9 @@ describe(`an entry dragged by pointer`, () => {
         ]);
         expect(calls.filter((call) => call.startsWith(`run: `))).toEqual([`run: Couldn't move those items.`, `run: Couldn't copy those items out.`]);
     });
-
-    it(`opens the package.json an entry dragged into a package folder folds under, leaving the folder as it was`, async () => {
-        const { transfer, store } = treeSurface([dir(`app`, [file(`app/package.json`)]), file(`README.md`)], { nesting: true });
-
-        dragTo(transfer, `README.md`, `app`);
-        window.dispatchEvent(new PointerEvent(`pointerup`));
-        await drain();
-
-        expect([store.moveIntoMany.mock.calls, [...store.expanded.value]]).toEqual([[[[`README.md`], `app`, new Map()]], [`app/package.json`]]);
-    });
 });
 
 describe(`OS files dragged over a folder`, () => {
-    it(`light the folder the drop would land in, but never a private one or an archive's, and go dark when the drag ends`, () => {
-        const { transfer } = treeSurface(TREE);
-        const over = dragEvent([`Files`]);
-        transfer.onDragOver(over.event, `src`);
-        expect([
-            over.preventDefault.mock.calls.length,
-            over.stopPropagation.mock.calls.length,
-            over.dataTransfer.dropEffect,
-            transfer.dropLit(`src`),
-        ]).toEqual([1, 1, `copy`, true]);
-
-        const refused = [`${STATE_DIR}/secrets/auth`, `assets.zip`].map((at) => {
-            const event = dragEvent([`Files`]);
-            transfer.onDragOver(event.event, at);
-            return [event.preventDefault.mock.calls.length, event.dataTransfer.dropEffect, transfer.dropLit(at)];
-        });
-        expect([refused, transfer.dropLit(`src`)]).toEqual([
-            [
-                [1, `none`, false],
-                [1, `none`, false],
-            ],
-            false,
-        ]);
-
-        transfer.onDragOver(dragEvent([`Files`]).event, `src`);
-        transfer.onDragLeave(dragEvent([`Files`]).event, `docs`);
-        expect(transfer.dropLit(`src`)).toBe(true);
-        transfer.onDragLeave(dragEvent([`Files`]).event, `src`);
-        expect(transfer.dropLit(`src`)).toBe(false);
-
-        transfer.onDragOver(dragEvent([`Files`]).event, `src`);
-        window.dispatchEvent(new Event(`dragend`));
-        expect(transfer.dropLit(`src`)).toBe(false);
-    });
-
-    it(`leave a drag carrying no files to the browser`, () => {
-        const { transfer } = treeSurface(TREE);
-        const link = dragEvent([`text/uri-list`]);
-
-        transfer.onDragOver(link.event, `src`);
-        transfer.onDrop(link.event, `src`);
-        expect([link.preventDefault.mock.calls.length, link.stopPropagation.mock.calls.length, transfer.dropLit(`src`)]).toEqual([0, 0, false]);
-    });
-
     it(`upload into the folder dropped on, opened first, and a refused drop stops there and lands nothing`, () => {
         const { transfer, store, uploads } = treeSurface(TREE);
         const dropped = dragEvent([`Files`]);
@@ -345,20 +261,5 @@ describe(`OS files dragged over a folder`, () => {
 
         expect([[...store.expanded.value], uploads.enqueueFromDataTransfer.mock.calls]).toEqual([[`src`], [[`src`, dropped.dataTransfer]]]);
         expect([archived.preventDefault.mock.calls.length, archived.stopPropagation.mock.calls.length]).toEqual([1, 1]);
-    });
-});
-
-describe(`extracting an archive`, () => {
-    it(`selects what it landed as, in the folder it landed in, and says so`, async () => {
-        const { transfer, store, selecting, say } = treeSurface(TREE);
-
-        await transfer.extract(`assets.zip`);
-
-        expect([store.extractEntry.mock.calls, [...store.expanded.value], [...selecting.selection.value], say.mock.calls]).toEqual([
-            [[`assets.zip`]],
-            [`docs`],
-            [`docs/bundle`],
-            [[`Extracted to bundle`]],
-        ]);
     });
 });

@@ -43,7 +43,6 @@ const props = defineProps<{
     // Everything derived, built once per pass by the list and held while its fields are value-equal (cardView.ts).
     view: CardView;
     needle?: string;
-    matchCase?: boolean;
     // True when this chat is the focused one or holds a column.
     selected: boolean;
     // True when this chat is the focused one: only its card sweeps the selection's blade (RailCard.still).
@@ -100,7 +99,7 @@ const landRow = (event: Event): void => {
     }
 };
 
-// Its age, while no turn runs: a running row ends on its turn's clock instead (RailCard's `live`).
+// Its age, while no turn runs: a running row ends on its turn's clock instead (RailCard's `since`).
 const settledAt = computed(() =>
     props.agent !== undefined && !turnInFlight(props.agent) && props.agent.updatedAt > 0 ? answeredAt(props.agent) : undefined,
 );
@@ -118,18 +117,16 @@ const closeRow = (event: Event): void => {
         :title="tabLabel(props.conversation)"
         :session="props.agent"
         :needle="props.needle"
-        :match-case="props.matchCase"
         :provider="props.agent?.provider ?? props.conversation.selection.provider.value"
         :status="props.view.status"
         :chip="chip"
         :rim="props.view.rim"
-        :live="props.view.live"
+        :since="props.view.since"
         :at="settledAt"
         :selected="props.selected"
         :still="!props.focused"
         :peek="props.conversation.peek.value"
         :attention="props.attention"
-        :snippet="props.view.snippet"
         v-middleclick="() => emit('middleClose')"
         @click="emit('select', $event)"
         @contextmenu.prevent.stop="emit('menu', $event)"
@@ -176,7 +173,7 @@ const closeRow = (event: Event): void => {
         </template>
         <!-- Marks, not lines, all on the title's row: where it came from, the model (twins only), its children, where its work
              went. Why it needs you is the card's corner (see `chipOf`), where the board puts it too; its age or running time
-             ends the row (RailCard's `at` and `live`). -->
+             ends the row (RailCard's `at` and `since`). -->
         <template v-if="props.view.meta || twinFact !== undefined" #meta>
             <!-- One glyph, no countdown: the rail says which chat is about to stop being cheap to answer, the board says for how long. -->
             <Icon

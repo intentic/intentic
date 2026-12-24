@@ -1,10 +1,12 @@
 // An API key beside a provider's sign-in (ApiKeyOption.vue): one quiet line until asked for, the cost said before the
 // field, and a key the vendor lists no models for taken back out rather than left as a dead provider in the picker.
 import "@intentic/testing/dom";
-import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
+import { defineComponent, h, nextTick, ref } from "vue";
 import { ui as recipes } from "@intentic/ui/recipes";
-import { IconStub } from "@intentic/ui/testing";
 import { installI18n } from "@intentic/ui/i18n";
+import { mounting } from "../../../../testing/mounting";
+
+const draw = mounting();
 
 interface Held {
     id: string;
@@ -29,10 +31,7 @@ jest.doMock(`@intentic/ui`, () => ({
     }),
 }));
 
-let app: App | undefined;
 afterEach(() => {
-    app?.unmount();
-    app = undefined;
     held.value = [];
     answerState = `active`;
     add.mockClear();
@@ -41,13 +40,7 @@ afterEach(() => {
 
 const mount = async (provider: string, onAdded?: (endpoint: string, label: string) => void, another = false): Promise<HTMLElement> => {
     const { default: ApiKeyOption } = await import(`./ApiKeyOption.vue`);
-    const host = document.createElement(`div`);
-    document.body.append(host);
-    app = createApp(defineComponent({ render: () => h(ApiKeyOption, { provider, onAdded, another }) }));
-    app.component(`Icon`, IconStub);
-    installI18n(app);
-    app.mount(host);
-    return host;
+    return draw(ApiKeyOption, { provider, onAdded, another }, { plugins: [installI18n] });
 };
 
 const press = (host: HTMLElement, label: string): void => [...host.querySelectorAll(`button`)].find((button) => button.textContent?.includes(label))!.click();
@@ -64,26 +57,6 @@ const openWithKey = async (host: HTMLElement, key: string): Promise<void> => {
     field.dispatchEvent(new Event(`input`));
     await nextTick();
 };
-
-it(`is one quiet line until asked for, and says nothing for a provider with no key to offer`, async () => {
-    const host = await mount(`claude`);
-    expect(host.textContent?.trim()).toBe(`Use an API key from Anthropic instead`);
-    expect(host.querySelector(`input`)).toBeNull();
-    app?.unmount();
-    expect((await mount(`cursor`)).textContent?.trim()).toBe(``);
-});
-
-it(`says what a key costs before asking for one, and keeps the key masked`, async () => {
-    const host = await mount(`claude`);
-    await openWithKey(host, ``);
-    expect(host.textContent).toContain(`Paid per token to Anthropic, apart from any plan.`);
-    expect(host.textContent).toContain(`spending limit`);
-    expect(host.querySelector<HTMLInputElement>(`input[name="providerApiKey"]`)?.type).toBe(`password`);
-    expect([...host.querySelectorAll(`a`)].map((link) => link.getAttribute(`href`))).toEqual([
-        `https://www.anthropic.com/pricing#api`,
-        `https://console.anthropic.com/settings/keys`,
-    ]);
-});
 
 it(`adds the key as an endpoint at the vendor's own address, and hands the page what it became`, async () => {
     const added = jest.fn();

@@ -3,6 +3,7 @@ import { settleClone } from "./land/settle/nested-clone.js";
 import { conversationReader, registryProvenance } from "../auth/scope/conversation-reader.js";
 import { errorMessage } from "@intentic/base/errors";
 import { agentsContract } from "@intentic/sandbox-contract/contracts/agents.contract";
+import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { AgentChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { indexOfTerm, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
@@ -22,7 +23,7 @@ import { copyIntoMain, ignoredSkipOf, namedIgnoredOutputs } from "../git/changes
 import { anchorOf } from "./land/agent-changes.js";
 import { historyOf, liveConflicts } from "./land/review/review.js";
 import { createReviewReader } from "./land/review/review-cache.js";
-import type { IsolatedAgent, PersistedAgent } from "./registry/agents-store.js";
+import type { PersistedAgent } from "./registry/agents-store.js";
 import { MAX_REACTION_KINDS } from "./registry/agents-registry.js";
 import { standingsForRead } from "./standings-read.js";
 import { endingOf } from "./registry/projection/turn-ending.js";
@@ -31,6 +32,7 @@ import { archivableNow, archiveOnPress } from "./registry/archive-press.js";
 import { STOP_WAIT_MS } from "../agent/run/frames/stop-grace.js";
 import { landByHandLeased, landPressOf, settleByHand } from "./land/land-by-hand.js";
 import { assignVerdict, fenceVerdict, isMemberAddress } from "./ownership.js";
+import { ownerOf } from "../auth/principal.js";
 import { framedSummary, listedTo, provenanceOf, visibleTo } from "../auth/fleet-scope.js";
 import { agentLookups } from "./agent-lookups.js";
 import { refuseUnlessHome } from "./home/home-conversation.js";
@@ -49,25 +51,6 @@ import { moveConversationHere, moveHereDeps } from "../runners/move/move-here.js
 import { setAside } from "./left-open/left-open.js";
 // Fleet routes: list/get the registry, review a worktree's delta against its recorded bases, land it, archive it, or
 // discard it. Unknown id is NOT_FOUND; land/discard/archive on a running turn is CONFLICT, but an archive waits out a stop.
-// The card as a press left it, for the press to answer with, or as it stands for a read of it alone.
-const summaryAfter = (services: Pick<Services, "agents">, id: string): NonNullable<ReturnType<Services["agents"]["get"]>> => {
-    const summary = services.agents.get(id);
-    if (summary === undefined) {
-        throw new ORPCError("NOT_FOUND", { message: "unknown agent" });
-    }
-    return summary;
-};
-
-// The settle press: refused for a conversation in the shared tree or with a turn running (the guards, the routes' own),
-// then the card as it now stands.
-const settleRoute =
-    (services: Services, isolated: (id: string, context: OrpcContext) => IsolatedAgent, idle: (id: string) => void) =>
-    async ({ input, context }: { readonly input: { readonly id: string }; readonly context: OrpcContext }) => {
-        const entry = isolated(input.id, context);
-        idle(input.id);
-        await settleByHand(services, entry.id);
-        return summaryAfter(services, entry.id);
-    };
 
 export const createAgentsRoutes = (services: Services) => {
     const i = implement(agentsContract).$context<OrpcContext>();
@@ -94,6 +77,12 @@ export const createAgentsRoutes = (services: Services) => {
     // root, so its path has no session. `sessionIdOf`, not `entry.sessionId`, flushed only at finish.
     const sdkSessionIdOf = (agent: Pick<PersistedAgent, "id" | "profile">): string | undefined =>
         capabilitiesOf(agent.profile.provider, agent.profile.harness).runtime === "claude-code" ? services.conversations.sessionIdOf(agent.id) : undefined;
+    // The cards these ids show the caller, leaving out any gone or not theirs to see.
+    const shownCards = (ids: readonly string[], context: OrpcContext): AgentSummary[] =>
+        ids.flatMap((id) => {
+            const summary = services.agents.get(id);
+            return summary === undefined ? [] : (framedSummary(context.identity, summary) ?? []);
+        });
     // Merged with attention.routes.ts in router.ts, whose SandboxRouter type fails the build for a dropped handler.
     return {
         documents: i.documents.handler(async ({ input, context }) => ({ paths: await documentsOf(services, entryFor(input.id, context)) })),
@@ -142,10 +131,10 @@ export const createAgentsRoutes = (services: Services) => {
             return { matches, scanned: entries.length, indexing: services.saidIndex.indexing() };
         }),
         get: i.get.handler(({ input, context }) => {
-            const summary = summaryAfter(services, input.id);
+            const summary = services.agents.get(input.id);
             // Placed even while nobody follows the roster: a phone draws a notification from this card alone.
-            const placed = summary.board ?? services.agents.list().find((card) => card.id === input.id)?.board;
-            return framed(context, { ...summary, ...opt("board", placed) });
+            const placed = summary?.board ?? services.agents.list().find((card) => card.id === input.id)?.board;
+            return framed(context, summary === undefined ? undefined : { ...summary, ...opt("board", placed) });
         }),
         // Root-scoped: the workspace root is the working dir every turn saw, so restored paths match what streamed.
         // Answers for every agent from the daemon's own record (sessions/transcript-record.ts), not only ones a harness
@@ -241,11 +230,7 @@ export const createAgentsRoutes = (services: Services) => {
         // Legal mid-turn: the flag is read at completion, so flipping it mid-run holds this turn's work for review.
         autoLand: i.autoLand.handler(async ({ input, context }) => {
             isolatedEntryOf(input.id, context);
-            const summary = await services.agents.setAutoLand(input.id, input.autoLand);
-            if (summary === undefined) {
-                throw new ORPCError("NOT_FOUND", { message: "unknown agent" });
-            }
-            return framed(context, summary);
+            return framed(context, await services.agents.setAutoLand(input.id, input.autoLand));
         }),
         // Uses `entryOf`, not `isolatedEntryOf`: every one of these walls hits a workspace chat too. The resume pass
         // re-polls often, so answering just after a dying turn answers for the very turn that bounced, and a limit's
@@ -264,13 +249,13 @@ export const createAgentsRoutes = (services: Services) => {
         setAsideLeftOpen: i.setAsideLeftOpen.handler(async ({ input, context }) => {
             const entry = entryFor(input.id, context);
             await services.agents.amendLeftOpen(entry.id, (held) => setAside(held, input.items));
-            return framed(context, summaryAfter(services, entry.id));
+            return framed(context, services.agents.get(entry.id));
         }),
         // Legal on any conversation, mid-turn too: it is read as each turn is planned (agent/run/decide/proceed.ts).
         proceed: i.proceed.handler(async ({ input, context }) => {
             const entry = entryFor(input.id, context);
             await services.agents.setProceed(entry.id, input.proceed);
-            return framed(context, summaryAfter(services, entry.id));
+            return framed(context, services.agents.get(entry.id));
         }),
         // Legal on any conversation between turns; a refusal says why nothing can be kept, in words the press can show.
         keepWarm: i.keepWarm.handler(async ({ input, context }) => {
@@ -283,24 +268,17 @@ export const createAgentsRoutes = (services: Services) => {
                     throw new ORPCError("CONFLICT", { message: answer.refused });
                 }
             }
-            return framed(context, summaryAfter(services, entry.id));
+            return framed(context, services.agents.get(entry.id));
         }),
         // Isolated agents only, a workspace conversation has no land to ask for. Legal mid-turn, like `autoLand`; needs
         // a verified identity to attribute the request to.
         requestLand: i.requestLand.handler(async ({ input, context }) => {
             isolatedEntryOf(input.id, context);
-            if (context.identity === undefined) {
+            const by = ownerOf(context.identity);
+            if (by === undefined) {
                 throw new ORPCError("UNAUTHORIZED", { message: "no verified identity to attribute the request to" });
             }
-            const summary = await services.agents.requestLand(
-                input.id,
-                { email: context.identity.email, ...(context.identity.name !== undefined ? { name: context.identity.name } : {}) },
-                Date.now(),
-            );
-            if (summary === undefined) {
-                throw new ORPCError("NOT_FOUND", { message: "unknown agent" });
-            }
-            return framed(context, summary);
+            return framed(context, await services.agents.requestLand(input.id, by, Date.now()));
         }),
         // Changes hands. Legal in every state, like a reaction: it says who answers for the work, not anything about it.
         assign: i.assign.handler(async ({ input, context }) => {
@@ -324,51 +302,34 @@ export const createAgentsRoutes = (services: Services) => {
             // A name is known only for the caller's own sign-in; a colleague named by address gets theirs from presence
             // on the board.
             const name = input.to === context.identity.email.toLowerCase() ? context.identity.name : undefined;
-            const summary = await services.agents.assign(input.id, { email: input.to, ...opt("name", name) }, Date.now());
-            if (summary === undefined) {
-                throw new ORPCError("NOT_FOUND", { message: "unknown agent" });
-            }
-            return framed(context, summary);
+            return framed(context, await services.agents.assign(input.id, { email: input.to, ...opt("name", name) }, Date.now()));
         }),
         // The one write in this family a viewer may make (sandbox-contract protocol/member-reach.ts): a mark says something about the people
         // reading the board, not about the work. Legal in every state — mid-turn, archived, conflicted — since it
         // touches none of it.
         react: i.react.handler(async ({ input, context }) => {
             const entry = entryFor(input.id, context);
-            if (context.identity === undefined) {
+            const by = ownerOf(context.identity);
+            if (by === undefined) {
                 throw new ORPCError("UNAUTHORIZED", { message: "no verified identity to attribute the reaction to" });
             }
             const kinds = new Set(entry.social.reactions.map((mark) => mark.emoji));
             if (input.on && !kinds.has(input.emoji) && kinds.size >= MAX_REACTION_KINDS) {
                 throw new ORPCError("BAD_REQUEST", { message: `this conversation already carries ${MAX_REACTION_KINDS} different reactions` });
             }
-            const summary = await services.agents.react(
-                input.id,
-                input.emoji,
-                { email: context.identity.email, ...(context.identity.name !== undefined ? { name: context.identity.name } : {}) },
-                input.on,
-                Date.now(),
-            );
-            if (summary === undefined) {
-                throw new ORPCError("NOT_FOUND", { message: "unknown agent" });
-            }
-            return framed(context, summary);
+            return framed(context, await services.agents.react(input.id, input.emoji, by, input.on, Date.now()));
         }),
-        ...draftRoutes(i, services),
-        ...notifyRoutes(i, services),
+        ...draftRoutes(i, services, { entryFor, framed }),
+        ...notifyRoutes(i, services, { entryFor, framed }),
         ...autoApproveRoutes(i, services, { entryFor, framed }),
-        ...cardStopRoutes(i, services, { entryFor, workEntryFor, framed, summaryAfter }),
+        ...cardStopRoutes(i, services, { entryFor, workEntryFor, framed }),
         ...queuedFixRoutes(i, services, queuedFixes, { isolatedEntryOf }),
         ...scratchRoutes(i, services, { isolatedEntryOf, notRunning }),
         // Each person's own marker (auth/scope/read-markers.ts): opening it, or marking everything read, clears the caller's
         // badges on their every device and nobody else's.
         seen: i.seen.handler(async ({ input, context }) => {
             entryFor(input.id, context);
-            const summary = await services.agents.markSeen(input.id, readerOf(context.identity), Date.now());
-            if (summary === undefined) {
-                throw new ORPCError("NOT_FOUND", { message: "unknown agent" });
-            }
-            return framed(context, summary);
+            return framed(context, await services.agents.markSeen(input.id, readerOf(context.identity), Date.now()));
         }),
         seenAll: i.seenAll.handler(async ({ context }) => {
             const caller = context.identity;
@@ -488,9 +449,14 @@ export const createAgentsRoutes = (services: Services) => {
             workEntryFor(input.id, context, "drive");
             notRunning(input.id);
             await moveConversationHere(moveHereDeps(services), input.id);
-            return framed(context, summaryAfter(services, input.id));
+            return framed(context, services.agents.get(input.id));
         }),
-        settle: i.settle.handler(async (call) => framed(call.context, await settleRoute(services, isolatedEntryOf, notRunning)(call))),
+        settle: i.settle.handler(async ({ input, context }) => {
+            const entry = isolatedEntryOf(input.id, context);
+            notRunning(input.id);
+            await settleByHand(services, entry.id);
+            return framed(context, services.agents.get(entry.id));
+        }),
         // Archives exactly the ids named, the board's Clear included. Answers with what moved, not the roster, so
         // overlapping requests can't undo each other.
         archive: i.archive.handler(async ({ input, context }) => {
@@ -504,10 +470,7 @@ export const createAgentsRoutes = (services: Services) => {
             const { archived, failed } = await archiveOnPress(services, input.ids, Date.now, STOP_WAIT_MS);
             // Read after the archive: summaries carry a fresh archivedAt and revision; a failed id is only reported.
             return {
-                moved: archived.flatMap((id) => {
-                    const summary = services.agents.get(id);
-                    return summary === undefined ? [] : (framedSummary(context.identity, summary) ?? []);
-                }),
+                moved: shownCards(archived, context),
                 failed,
                 rev: services.agents.revision(),
             };
@@ -519,10 +482,7 @@ export const createAgentsRoutes = (services: Services) => {
             // No worktree restore: the next turn's ensure() rebuilds the checkout from the branch.
             await services.agents.clearArchived(input.ids);
             return {
-                moved: input.ids.flatMap((id) => {
-                    const summary = services.agents.get(id);
-                    return summary === undefined ? [] : (framedSummary(context.identity, summary) ?? []);
-                }),
+                moved: shownCards(input.ids, context),
                 rev: services.agents.revision(),
             };
         }),

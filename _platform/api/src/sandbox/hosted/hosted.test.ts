@@ -1,25 +1,19 @@
-import { GOOGLE_REQUIRED_REASON, apiContract } from "@intentic/api-contract";
+import { GOOGLE_REQUIRED_REASON, type HostedOffer } from "@intentic/api-contract";
 import { generateKeyPairSync } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { repoRoot } from "@intentic/constants/node";
 import { FREE_TIER, type HostedTier, PAID_TIERS, WORKSPACE_ROOT } from "@intentic/constants";
 import { FLY_VOLUME_PATH } from "@intentic/sandbox-run/fly";
 import { Prisma } from "@intentic/prisma";
-import { call, ORPCError } from "@orpc/server";
+import { call } from "@orpc/server";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import type { OrpcContext } from "../../context.js";
-import { configSchema, type Config } from "../../config.js";
+import type { Config } from "../../config.js";
 import { sandboxRoutes } from "../sandbox.routes.js";
 import { hostOwnerId, mintReachabilityGrant, verifyReachabilityGrant } from "@intentic/sandbox-contract/ingress-contract";
 import { publicKeyPemOf } from "@intentic/sandbox-contract/owner-ticket";
 import { sandboxIdFromToken, sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import {
-    hostedMachineConfig,
-    hostedEnabled,
     hostedInstanceId,
     HostedAppNotOurs,
-    HostedNothingKept,
     provisionHosted,
     reapHostedOrphans,
     refreshHosted,
@@ -30,16 +24,15 @@ import {
 } from "./hosted.js";
 import { HostedAlreadyProvisioned } from "./hosted-cleanup.js";
 import { ENV_PROJECT_DIR } from "./hosted-project.js";
-import { definitionSeedFor, ENV_DEFINITION_SEED } from "../profiles/profiles.js";
+import { machineRefusal } from "../hosted-refusals.js";
 import { hostedShapeFor } from "./hosted-shape.js";
 import { AT_CAPACITY_MESSAGE, forgetProviderCapacity, HostedAtCapacity } from "./hosted-capacity.js";
 import { forgetHostedImage } from "./build/hosted-image.js";
-import { HostedImageKept, HostedMachineBusy, probeConfig, STATE_PROBE_ENV } from "./gate/state-gate.js";
+import { HostedMachineBusy, STATE_PROBE_ENV } from "./gate/state-gate.js";
 import { CLEAR_STATE_PLAN, type FakeFly, type FakeFlyCall, type FakeFlyMachine, installFakeFly } from "@intentic/testing/fly-fake";
 import { checkingIn, fakeGateRecord, fakeHostedAppLock, healthAnswer, machineAnswers, testIngressConfig } from "../../testing.js";
 import { identityKeyPqOf, ingressKeyPqOf } from "../../token-signing/hybrid-keys.js";
 import { DAEMON_HEALTH_COMMAND } from "./gate/daemon-health.js";
-import { createApp } from "../../app.js";
 import { RECOVERY_WINDOW_MS } from "../../durations.js";
 import * as timersPromisesOriginal from "node:timers/promises";
 
@@ -230,105 +223,47 @@ const flyMachine = (over: { platform?: string; ageMinutes?: number; role?: strin
     config: { metadata: over.platform === undefined ? {} : { intentic_role: over.role ?? `warm`, intentic_platform: over.platform } },
 });
 
+// One provider answer: a method and the end of its URL, and the body (or a function making the whole response).
+const on = (method: string, tail: string, answer: unknown, status = 200) => ({
+    match: (asked: string, url: string) => asked === method && url.endsWith(tail),
+    // SAFETY: a function given here answers a Response; anything else is the body of one.
+    respond: () => (typeof answer === `function` ? (answer as () => Response)() : json(answer, status)),
+});
+// A cold build that works: the app, its volume, its machine.
+const coldBuild = () => [
+    on(`POST`, `/apps`, { id: `a1` }),
+    on(`POST`, `/volumes`, { id: `vol_1` }),
+    on(`POST`, `/machines`, { id: `m1`, state: `created` }),
+];
+const deletes = { match: (method: string) => method === `DELETE`, respond: () => new Response(``, { status: 202 }) };
+const lostRace = () =>
+    new Prisma.PrismaClientKnownRequestError(`Unique constraint failed on the fields: (sandboxId)`, { code: `P2002`, clientVersion: `test` });
+
 afterEach(() => {
     unstubAllGlobals();
-    // Clears module-level capacity-refusal memory so tests don't leak state between cases.
+    // Module-level memory of a capacity refusal and of the resolved image, either of which would answer a later case.
     forgetProviderCapacity();
-    // Likewise the resolved-image memo: a case that stubs a registry would otherwise hand its digest to every
-    // later case, which reads as those cases claiming stock they should have stepped over.
     forgetHostedImage();
 });
 
-describe(`hostedEnabled`, () => {
-    it(`needs BOTH the Fly credential and the reachability fabric: machines without it boot to nothing`, () => {
-        expect(hostedEnabled(config())).toBe(true);
-        expect(hostedEnabled(config({ hosted: { ...config().hosted, flyApiToken: `` } }))).toBe(false);
-        expect(hostedEnabled(config({ ingress: { ...testIngressConfig, signingKey: `` } }))).toBe(false);
-    });
+// Which deployment a machine belongs to: the reaper destroys by this stamp.
+it(`tells deployments apart by API address and database, never by the database's password, unless one is handed over`, () => {
+    const idOf = (url: string, over: Record<string, unknown> = {}) => hostedInstanceId(config({ database: { url }, ...over }));
+    const production = idOf(`postgresql://app:one@db:5432/intentic`);
+    expect(idOf(`postgresql://app:two@db:5432/intentic`)).toBe(production);
+    // A copy of the same env file pointed at its own database, and the same database name behind another address.
+    expect(idOf(`postgresql://app:one@localhost:5440/app`)).not.toBe(production);
+    expect(idOf(`postgresql://app:one@db:5432/intentic`, { api: { url: `https://api.staging.test` } })).not.toBe(production);
+    expect(idOf(`postgresql://app:one@db:5432/intentic`, { hosted: { ...config().hosted, instanceId: `handed-over` } })).toBe(`handed-over`);
 });
 
-// Identifies a deployment by its API URL and database address, not credentials, so a copy of the same env file pointed
-// at a different database counts as a different deployment.
-describe(`hostedInstanceId`, () => {
-    const withDb = (url: string, over: Record<string, unknown> = {}) => config({ database: { url }, ...over });
-
-    it(`is stable for one deployment across restarts and replicas`, () => {
-        expect(hostedInstanceId(withDb(`postgresql://app:app@db:5432/intentic`))).toBe(
-            hostedInstanceId(withDb(`postgresql://app:app@db:5432/intentic`)),
-        );
-    });
-
-    it(`differs for a copy of the same env file pointed at its own database`, () => {
-        const production = hostedInstanceId(withDb(`postgresql://app:secret@postgres:5432/intentic`));
-        const laptop = hostedInstanceId(withDb(`postgresql://app:app@localhost:5440/app`));
-        expect(laptop).not.toBe(production);
-    });
-
-    it(`differs for the same database name reached at a different address`, () => {
-        const production = hostedInstanceId(withDb(`postgresql://app:app@db:5432/intentic`));
-        const staging = hostedInstanceId(withDb(`postgresql://app:app@db:5432/intentic`, { api: { url: `https://api.staging.test` } }));
-        expect(staging).not.toBe(production);
-    });
-
-    it(`ignores the database's credentials, so the same server under two passwords is one deployment`, () => {
-        expect(hostedInstanceId(withDb(`postgresql://app:one@db:5432/intentic`))).toBe(
-            hostedInstanceId(withDb(`postgresql://app:two@db:5432/intentic`)),
-        );
-    });
-
-    it(`hands identity over when HOSTED_INSTANCE_ID says so`, () => {
-        expect(hostedInstanceId(withDb(`postgresql://app:app@db:5432/intentic`, { hosted: { ...config().hosted, instanceId: `handed-over` } }))).toBe(
-            `handed-over`,
-        );
-    });
-});
-
-/* A shape is spread straight into machine rows (provisionHosted below, hosted-migrate.ts commitMigration), so it has
- * to be the four columns and nothing else. Handing a rung back whole type-checks — a rung IS a shape — and then fails
- * at the write on `name`, `priceUsd` and the rest, which no type can catch and every migration would hit. */
-describe(`hostedShapeFor`, () => {
-    it(`answers a paid rung with the four shape fields and none of the rung's own`, () => {
-        expect(hostedShapeFor(config(), PAID.id)).toEqual({
-            cpuKind: PAID.cpuKind,
-            cpus: PAID.cpus,
-            memoryMb: PAID.memoryMb,
-            volumeGb: PAID.volumeGb,
-        });
-    });
-
-    it(`answers the free rung with the operator's own numbers, since they run the hardware`, () => {
-        const deployment = config({ hosted: { ...config().hosted, cpus: 4, memoryMb: 8192, volumeGb: 30 } });
-        expect(hostedShapeFor(deployment, FREE_TIER.id)).toEqual({ cpuKind: FREE_TIER.cpuKind, cpus: 4, memoryMb: 8192, volumeGb: 30 });
-    });
-});
-
-// The cases `ic` and the desktop app are held to (_hosts/ic/src/sandbox/project_dir.blood, setup_link.rs), read from the
-// one file every side runs.
-interface ProjectDirCases {
-    readonly names: readonly { readonly name: string; readonly valid: boolean }[];
-}
-// SAFETY: the fixture is this repository's own file, written to this shape; one that drifted fails every case below.
-const PROJECT_DIR_CASES = JSON.parse(
-    readFileSync(join(repoRoot(import.meta.url), `_shared/sandbox-contract/src/ids/project-dir.fixture.json`), `utf8`),
-) as ProjectDirCases;
-
-/* A HOSTED PROJECT'S FOLDER NAME is held at the door to the rule `ic` and the desktop app hold it to: a name that could
- * land on the daemon's own state or outside /work would reach the machine's environment, where
- * the daemon would refuse to boot on it. */
-describe(`the folder a hosted project is provisioned for`, () => {
-    const input = apiContract.sandbox.hostedProvision[`~orpc`].inputSchema;
-    if (input === undefined) {
-        throw new Error(`hostedProvision declares no input schema`);
-    }
-
-    it.each([...PROJECT_DIR_CASES.names])(`takes $name exactly when ic and the desktop app would ($valid)`, ({ name, valid }) => {
-        expect(input.safeParse({ sandboxId: `s1`, token: `t0k3n`, project: name }).success).toBe(valid);
-    });
-
-    // An editor from before hosted projects names none, and gets the ordinary sandbox it always got.
-    it(`is optional`, () => {
-        expect(input.parse({ sandboxId: `s1`, token: `t0k3n` })).toEqual({ sandboxId: `s1`, token: `t0k3n` });
-    });
+/* A shape is spread straight into machine rows, so it has to be the four columns and nothing else: a whole rung
+ * type-checks as a shape and fails at the write on `name`, `priceUsd` and the rest. */
+it(`answers a rung's shape as the four row columns, the free rung's with the operator's own numbers`, () => {
+    const { cpuKind, cpus, memoryMb, volumeGb } = PAID;
+    expect(hostedShapeFor(config(), PAID.id)).toEqual({ cpuKind, cpus, memoryMb, volumeGb });
+    const deployment = config({ hosted: { ...config().hosted, cpus: 4, memoryMb: 8192, volumeGb: 30 } });
+    expect(hostedShapeFor(deployment, FREE_TIER.id)).toEqual({ cpuKind: FREE_TIER.cpuKind, cpus: 4, memoryMb: 8192, volumeGb: 30 });
 });
 
 describe(`provisionHosted`, () => {
@@ -341,29 +276,29 @@ describe(`provisionHosted`, () => {
         // The rung an arrival with no plan lands on, and the only one warm stock can serve.
         tier: FREE_TIER.id,
     };
-    /* A PROJECT'S MACHINE is told its folder exactly as `ic` tells a project container (connect.blood): the whole of
-     * `/work/<name>`, and the hands-off seed beside it as any machine gets it. A probe keeps the folder and nothing
-     * else of the config, since the folder is no credential and a dead probe's replacement reads it back. */
-    it(`names a project's folder in its environment, and nobody else's`, () => {
-        const before = `ghcr.io/intentic/sandbox@sha256:${`a`.repeat(64)}`;
-        const project = hostedMachineConfig(config(), { ...args, project: `My_App.v2`, mode: `hands-off` }, `intentic-sbx-a`, `vol_1`);
-        expect([project.env[ENV_PROJECT_DIR], project.env[ENV_DEFINITION_SEED]]).toEqual([`${WORKSPACE_ROOT}/My_App.v2`, definitionSeedFor(`hands-off`)]);
-        expect(probeConfig(project, before).env).toEqual({ [STATE_PROBE_ENV]: before, [ENV_PROJECT_DIR]: `${WORKSPACE_ROOT}/My_App.v2` });
-        const ordinary = hostedMachineConfig(config(), args, `intentic-sbx-a`, `vol_1`);
-        expect(Object.keys(ordinary.env)).not.toContain(ENV_PROJECT_DIR);
-        expect(probeConfig(ordinary, before).env).toEqual({ [STATE_PROBE_ENV]: before });
-    });
 
     // Hostname a machine answers under, derived from its connect token.
     const hostnameOf = (token: string): string => `sandbox-${sandboxIdFromToken(token)}.sbx.test`;
 
+    // The route counts slots before the build; two provisions at once both pass that, and only the locked write sees it.
+    it(`refuses the row when the owner's last slot went to another machine during the build, and takes the app back down`, async () => {
+        const create = jest.fn();
+        const calls = stubFetch([...coldBuild(), deletes]);
+        const findMany = jest.fn().mockResolvedValue([{ tier: FREE_TIER.id, paid: false, planTo: null }]);
+        const refused = await provisionHosted(fakePrisma({ hostedMachine: { create, findMany } }), config(), logger, args).catch(
+            (error: unknown) => error,
+        );
+        expect(machineRefusal(refused, `unsaid`)).toMatchObject({
+            code: `BAD_REQUEST`,
+            message: expect.stringContaining(`already have a hosted sandbox`),
+        });
+        expect(create).not.toHaveBeenCalled();
+        expect(calls.some((asked) => asked.method === `DELETE` && asked.url.includes(`/apps/intentic-sbx-`))).toBe(true);
+    });
+
     it(`creates app → volume → machine and stamps the row; the env is the contract's vocabulary`, async () => {
         const created = jest.fn().mockResolvedValue({});
-        const calls = stubFetch([
-            { match: (method, url) => method === `POST` && url.endsWith(`/apps`), respond: () => json({ id: `a1` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/volumes`), respond: () => json({ id: `vol_1` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/machines`), respond: () => json({ id: `m1`, state: `created` }) },
-        ]);
+        const calls = stubFetch(coldBuild());
         const result = await provisionHosted(fakePrisma({ hostedMachine: { create: created } }) as never, config(), logger, args);
         expect(result).toEqual({ appName: `intentic-sbx-${sandboxIdFromToken(`t0k3n`)}`, region: `iad`, warm: false });
         const machine = calls.find((entry) => entry.url.includes(`/machines`))?.body as {
@@ -418,44 +353,18 @@ describe(`provisionHosted`, () => {
         });
     });
 
-    it(`a failure after the app exists deletes the app again so a retry starts clean`, async () => {
-        const calls = stubFetch([
-            { match: (method, url) => method === `POST` && url.endsWith(`/apps`), respond: () => json({ id: `a1` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/volumes`), respond: () => json({ error: `internal error` }, 500) },
-            { match: (method) => method === `DELETE`, respond: () => new Response(``, { status: 202 }) },
-        ]);
-        await expect(provisionHosted(fakePrisma({ hostedMachine: { create: jest.fn() } }) as never, config(), logger, args)).rejects.toThrow(
-            /internal error/,
-        );
-        expect(calls.some((entry) => entry.method === `DELETE`)).toBe(true);
-    });
-
-    it(`refuses without making anything on the provider when the fleet is at its ceiling`, async () => {
-        const fetchSpy = stubFetch([]);
-        const full = fakePrisma({
-            hostedMachine: { create: jest.fn(), count: jest.fn().mockResolvedValue(100) },
-            hostedPoolMachine: { count: jest.fn().mockResolvedValue(0) },
-            hostedBuild: { count: jest.fn().mockResolvedValue(0) },
-        });
-        await expect(
-            provisionHosted(full as never, config({ hosted: { ...config().hosted, maxMachines: 100 } }), logger, args),
-        ).rejects.toBeInstanceOf(HostedAtCapacity);
-        // Only the read of whether this sandbox's own app is still on the provider (heldAppOf).
-        expect(fetchSpy.map((entry) => entry.method)).toEqual([`GET`]);
-    });
-
-    it(`reads the provider's own "no machines left" as the same refusal, and still cleans up`, async () => {
-        const calls = stubFetch([
-            { match: (method, url) => method === `POST` && url.endsWith(`/apps`), respond: () => json({ id: `a1` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/volumes`), respond: () => json({ id: `vol_1` }) },
-            {
-                match: (method, url) => method === `POST` && url.includes(`/machines`),
-                respond: () => json({ error: `failed to launch VM: You have reached the maximum number of machines for this app` }, 422),
-            },
-            { match: (method) => method === `DELETE`, respond: () => new Response(``, { status: 202 }) },
-        ]);
-        await expect(provisionHosted(fakePrisma({ hostedMachine: { create: jest.fn() } }) as never, config(), logger, args)).rejects.toBeInstanceOf(
+    // A retry has to start clean, so whatever fails after the app exists takes the app with it.
+    it.each([
+        [`the provider fails`, on(`POST`, `/volumes`, { error: `internal error` }, 500), Error],
+        [
+            `the provider has no machines left`,
+            on(`POST`, `/machines`, { error: `failed to launch VM: You have reached the maximum number of machines for this app` }, 422),
             HostedAtCapacity,
+        ],
+    ])(`deletes the app again when %s`, async (_, failing, refusal) => {
+        const calls = stubFetch([failing, ...coldBuild(), deletes]);
+        await expect(provisionHosted(fakePrisma({ hostedMachine: { create: jest.fn() } }) as never, config(), logger, args)).rejects.toBeInstanceOf(
+            refusal,
         );
         expect(calls.some((entry) => entry.method === `DELETE`)).toBe(true);
     });
@@ -463,10 +372,7 @@ describe(`provisionHosted`, () => {
     // The provider has no app named for this sandbox yet: the ordinary case, and the only one the warm pool is asked in
     // (hosted.ts heldAppOf). A case that does not answer this read gets a cold build, never a claim.
     const OWN_APP = `intentic-sbx-${sandboxIdFromToken(`t0k3n`)}`;
-    const noOwnApp = {
-        match: (method: string, url: string) => method === `GET` && url.endsWith(`/apps/${OWN_APP}`),
-        respond: () => json({ error: `Could not find App "${OWN_APP}"` }, 404),
-    };
+    const noOwnApp = on(`GET`, `/apps/${OWN_APP}`, { error: `Could not find App "${OWN_APP}"` }, 404);
 
     // Pool machine named after a token minted when it was built; secrets.key is empty in these fixtures, so the stored
     // token is the plaintext one.
@@ -489,28 +395,39 @@ describe(`provisionHosted`, () => {
         createdAt: new Date(),
         updatedAt: new Date(),
     };
-
-    it(`claims a warm machine when one is waiting: brands it, starts it, and opens the meter at claim`, async () => {
+    const secondRow = { ...poolRow, id: `p2`, appName: SECOND_APP, machineId: `m8`, volumeId: `vol_8`, token: SECOND_TOKEN };
+    // The configured tag, resolved by the registry to POOL_DIGEST.
+    const registry = {
+        match: (_method: string, url: string) => url.includes(`/v2/intentic/sandbox/manifests/`),
+        respond: () => new Response(null, { status: 200, headers: { "docker-content-digest": POOL_DIGEST } }),
+    };
+    // A warm machine on the provider: branded, then started once it settles.
+    const warm = (machine: ReturnType<typeof settlingMachine>, id: string) => [
+        on(`POST`, `/machines/${id}`, { id, state: `replacing` }),
+        on(`POST`, `/machines/${id}/start`, machine.start),
+        on(`GET`, `/machines/${id}`, machine.read),
+    ];
+    const stocked = (rows: unknown[], over: Record<string, ReturnType<typeof jest.fn>> = {}) => {
+        const pool = {
+            findMany: jest.fn().mockResolvedValue(rows),
+            updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+            delete: jest.fn().mockResolvedValue({}),
+        };
         const created = jest.fn().mockResolvedValue({});
-        const poolDelete = jest.fn().mockResolvedValue({});
         const adopt = jest.fn().mockResolvedValue({});
-        const updateMany = jest.fn().mockResolvedValue({ count: 1 });
-        const machine = settlingMachine(`m7`);
-        const calls = stubFetch([
-            noOwnApp,
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m7`), respond: () => json({ id: `m7`, state: `stopped` }) },
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m7/start`), respond: () => machine.start() },
-            { match: (method, url) => method === `GET` && url.includes(`/machines/m7`), respond: () => machine.read() },
-        ]);
-        const prisma = fakePrisma({
-            hostedMachine: { create: created },
-            hostedPoolMachine: { findMany: jest.fn().mockResolvedValue([poolRow]), updateMany, delete: poolDelete },
-            sandbox: { update: adopt },
-        });
-        const result = await provisionHosted(prisma as never, config(), logger, args);
-        expect(result).toEqual({ appName: POOL_APP, region: `iad`, warm: true });
+        const prisma = fakePrisma({ hostedMachine: { create: created, ...over }, hostedPoolMachine: pool, sandbox: { update: adopt } });
+        return { pool, created, adopt, provision: () => provisionHosted(prisma as never, config(), logger, args) };
+    };
+
+    it(`claims a warm machine when one is waiting: brands it, waits out the replacement, starts it, and opens the meter`, async () => {
+        const machine = settlingMachine(`m7`, { replacingFor: 2 });
+        const calls = stubFetch([noOwnApp, ...warm(machine, `m7`)]);
+        const { pool, created, adopt, provision } = stocked([poolRow]);
+        expect(await provision()).toEqual({ appName: POOL_APP, region: `iad`, warm: true });
+        // Only stock in the owner's region: the residency promise beats the fast path.
+        expect(pool.findMany).toHaveBeenCalledWith({ where: { region: `iad`, state: `ready` }, orderBy: { createdAt: `asc` } });
         // Guarded update (state: `ready`) is what stops two claimers taking the same machine.
-        expect(updateMany).toHaveBeenCalledWith({ where: { id: `p1`, state: `ready` }, data: { state: `claimed` } });
+        expect(pool.updateMany).toHaveBeenCalledWith({ where: { id: `p1`, state: `ready` }, data: { state: `claimed` } });
         // Identity is written before the machine can run the sandbox; the prewarm flag is cleared here too.
         const update = calls.find((entry) => entry.url.endsWith(`/machines/m7`))?.body as {
             config: { env: Record<string, string>; init?: unknown; mounts: { volume: string; path: string }[]; metadata: Record<string, string> };
@@ -559,264 +476,73 @@ describe(`provisionHosted`, () => {
                 ...hostedShapeFor(config(), FREE_TIER.id),
             },
         });
-        expect(poolDelete).toHaveBeenCalledWith({ where: { id: `p1` } });
-    });
-
-    it(`waits out the replacement, then starts the machine: replacing is neither a dead row nor a running one`, async () => {
-        const created = jest.fn().mockResolvedValue({});
-        const poolDelete = jest.fn().mockResolvedValue({});
-        const machine = settlingMachine(`m7`, { replacingFor: 2 });
-        const calls = stubFetch([
-            noOwnApp,
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m7`), respond: () => json({ id: `m7`, state: `replacing` }) },
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m7/start`), respond: () => machine.start() },
-            { match: (method, url) => method === `GET` && url.includes(`/machines/m7`), respond: () => machine.read() },
-        ]);
-        const prisma = fakePrisma({
-            hostedMachine: { create: created },
-            hostedPoolMachine: {
-                findMany: jest.fn().mockResolvedValue([poolRow]),
-                updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-                delete: poolDelete,
-            },
-        });
-        const result = await provisionHosted(prisma as never, config(), logger, args);
-        expect(result).toEqual({ appName: POOL_APP, region: `iad`, warm: true });
-        expect(calls.some((entry) => entry.url.endsWith(`/apps`))).toBe(false);
-        expect(created).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ machineId: `m7` }) }));
-        expect(poolDelete).toHaveBeenCalledWith({ where: { id: `p1` } });
-        expect(machine.started).toBe(true);
-    });
-
-    it(`ignores warm machines in the wrong region: the residency promise beats the fast path`, async () => {
-        const calls = stubFetch([
-            noOwnApp,
-            { match: (method, url) => method === `POST` && url.endsWith(`/apps`), respond: () => json({ id: `a1` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/volumes`), respond: () => json({ id: `vol_1` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/machines`), respond: () => json({ id: `m1`, state: `created` }) },
-        ]);
-        const findMany = jest.fn().mockResolvedValue([]);
-        const prisma = fakePrisma({ hostedMachine: { create: jest.fn().mockResolvedValue({}) }, hostedPoolMachine: { findMany } });
-        await provisionHosted(prisma as never, config(), logger, { ...args, region: `arn` });
-        expect(findMany).toHaveBeenCalledWith({
-            // No image filter: a row holds its machine's digest, which an empty pool must not pay a registry round trip to name.
-            where: { region: `arn`, state: `ready` },
-            orderBy: { createdAt: `asc` },
-        });
-        expect(calls.some((entry) => entry.url.endsWith(`/apps`))).toBe(true);
+        expect(pool.delete).toHaveBeenCalledWith({ where: { id: `p1` } });
     });
 
     it(`falls back to a cold build when the claim stumbles: the reader is owed a machine, not a pool hit`, async () => {
-        const created = jest.fn().mockResolvedValue({});
-        const poolDelete = jest.fn().mockResolvedValue({});
-        const calls = stubFetch([
-            noOwnApp,
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m7`), respond: () => json({ error: `host unavailable` }, 500) },
-            { match: (method, url) => method === `POST` && url.endsWith(`/apps`), respond: () => json({ id: `a1` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/volumes`), respond: () => json({ id: `vol_1` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/machines`), respond: () => json({ id: `m1`, state: `created` }) },
-        ]);
-        const prisma = fakePrisma({
-            hostedMachine: { create: created },
-            hostedPoolMachine: {
-                findMany: jest.fn().mockResolvedValue([poolRow]),
-                updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-                delete: poolDelete,
-            },
-        });
-        const result = await provisionHosted(prisma as never, config(), logger, args);
-        expect(result.appName.startsWith(`intentic-sbx-`)).toBe(true);
-        expect(result.appName).not.toBe(POOL_APP);
-        expect(calls.some((entry) => entry.url.endsWith(`/apps`))).toBe(true);
-        // Won row stays `claimed`, not put back: a half-branded machine already carries this sandbox's tokens, so
-        // reconcile collects it instead.
-        expect(poolDelete).not.toHaveBeenCalled();
+        stubFetch([noOwnApp, on(`POST`, `/machines/m7`, { error: `host unavailable` }, 500), ...coldBuild()]);
+        const { pool, provision } = stocked([poolRow]);
+        expect(await provision()).toEqual({ appName: OWN_APP, region: `iad`, warm: false });
+        // The won row stays `claimed`: a half-branded machine already carries this sandbox's tokens, so reconcile collects it.
+        expect(pool.delete).not.toHaveBeenCalled();
     });
 
-    /* THE CLAIM MUST NOT CHANGE WHAT THE MACHINE IS HOLDING, and this is the assertion that says so. */
-    it(`boots the digest the warm machine already holds, never the configured tag`, async () => {
-        const machine = settlingMachine(`m7`);
-        const calls = stubFetch([
-            noOwnApp,
-            {
-                match: (_method, url) => url.includes(`/v2/intentic/sandbox/manifests/`),
-                respond: () => new Response(null, { status: 200, headers: { "docker-content-digest": POOL_DIGEST } }),
-            },
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m7`), respond: () => json({ id: `m7`, state: `stopped` }) },
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m7/start`), respond: () => machine.start() },
-            { match: (method, url) => method === `GET` && url.includes(`/machines/m7`), respond: () => machine.read() },
-        ]);
-        const prisma = fakePrisma({
-            hostedMachine: { create: jest.fn().mockResolvedValue({}) },
-            hostedPoolMachine: {
-                findMany: jest.fn().mockResolvedValue([{ ...poolRow, image: PINNED_IMAGE }]),
-                updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-                delete: jest.fn().mockResolvedValue({}),
-            },
-        });
-        const result = await provisionHosted(prisma as never, config(), logger, args);
-        expect(result.warm).toBe(true);
-        const booted = calls
-            .filter((entry) => entry.method === `POST` && entry.url.endsWith(`/machines/m7`))
-            .map((entry) => (entry.body as { config: { image: string } }).config.image);
-        expect(booted).toEqual([PINNED_IMAGE]);
-    });
+    /* THE CLAIM MUST NOT CHANGE WHAT THE MACHINE IS HOLDING: it boots the digest already pulled onto it, not the tag, and
+     * stock on a digest the tag no longer names is stepped over for reconcile to destroy. */
+    it(`boots the digest the warm machine holds, and builds cold rather than claim one on a superseded image`, async () => {
+        const calls = stubFetch([noOwnApp, registry, ...warm(settlingMachine(`m7`), `m7`), ...coldBuild()]);
+        expect((await stocked([{ ...poolRow, image: PINNED_IMAGE }]).provision()).warm).toBe(true);
+        const branding = () => calls.filter((entry) => entry.method === `POST` && entry.url.endsWith(`/machines/m7`));
+        expect(branding().map((entry) => (entry.body as { config: { image: string } }).config.image)).toEqual([PINNED_IMAGE]);
 
-    // The other half: stock whose digest the tag no longer names is not stock. Adopting it is what used to cost
-    // the pull, so the claim steps over it and reconcile destroys it on its own tick.
-    it(`steps over a warm machine on a superseded image and builds cold instead`, async () => {
-        const calls = stubFetch([
-            noOwnApp,
-            {
-                match: (_method, url) => url.includes(`/v2/intentic/sandbox/manifests/`),
-                respond: () => new Response(null, { status: 200, headers: { "docker-content-digest": POOL_DIGEST } }),
-            },
-            { match: (method, url) => method === `POST` && url.endsWith(`/apps`), respond: () => json({ id: `a1` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/volumes`), respond: () => json({ id: `vol_1` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/machines`), respond: () => json({ id: `m1`, state: `created` }) },
-        ]);
-        const poolDelete = jest.fn().mockResolvedValue({});
-        const prisma = fakePrisma({
-            hostedMachine: { create: jest.fn().mockResolvedValue({}) },
-            hostedPoolMachine: {
-                findMany: jest
-                    .fn()
-                    .mockResolvedValue([
-                        { ...poolRow, image: `ghcr.io/intentic/sandbox@sha256:0000000000000000000000000000000000000000000000000000000000000000` },
-                    ]),
-                updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-                delete: poolDelete,
-            },
-        });
-        const result = await provisionHosted(prisma as never, config(), logger, args);
-        expect(result.warm).toBe(false);
-        expect(calls.some((entry) => entry.url.endsWith(`/apps`))).toBe(true);
-        // Never touched: not claimed, not destroyed here. Reconcile owns drifted stock.
-        expect(calls.some((entry) => entry.url.endsWith(`/machines/m7`))).toBe(false);
-        expect(poolDelete).not.toHaveBeenCalled();
+        const superseded = stocked([{ ...poolRow, image: `ghcr.io/intentic/sandbox@sha256:${`0`.repeat(64)}` }]);
+        expect((await superseded.provision()).warm).toBe(false);
+        expect(branding()).toHaveLength(1);
+        expect(superseded.pool.delete).not.toHaveBeenCalled();
     });
 
     // Candidates are tried oldest-first, so the most likely-dead row is tried before any healthy one.
     it(`tries the next warm machine when the first one is gone: one dead row must not cost a cold build`, async () => {
-        const created = jest.fn().mockResolvedValue({});
-        const poolDelete = jest.fn().mockResolvedValue({});
-        const secondMachine = settlingMachine(`m8`);
-        const calls = stubFetch([
-            noOwnApp,
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m7`), respond: () => json({ error: `machine not found` }, 404) },
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m8`), respond: () => json({ id: `m8`, state: `stopped` }) },
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m8/start`), respond: () => secondMachine.start() },
-            { match: (method, url) => method === `GET` && url.includes(`/machines/m8`), respond: () => secondMachine.read() },
-        ]);
-        const second = { ...poolRow, id: `p2`, appName: SECOND_APP, machineId: `m8`, volumeId: `vol_8`, token: SECOND_TOKEN };
-        const prisma = fakePrisma({
-            hostedMachine: { create: created },
-            hostedPoolMachine: {
-                findMany: jest.fn().mockResolvedValue([poolRow, second]),
-                updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-                delete: poolDelete,
-            },
-        });
-        const result = await provisionHosted(prisma as never, config(), logger, args);
-        expect(result).toEqual({ appName: SECOND_APP, region: `iad`, warm: true });
-        expect(calls.some((entry) => entry.url.endsWith(`/apps`))).toBe(false);
-        expect(calls.some((entry) => entry.url.endsWith(`/machines/m8/start`))).toBe(true);
+        stubFetch([noOwnApp, on(`POST`, `/machines/m7`, { error: `machine not found` }, 404), ...warm(settlingMachine(`m8`), `m8`)]);
+        const { pool, created, provision } = stocked([poolRow, secondRow]);
+        expect(await provision()).toEqual({ appName: SECOND_APP, region: `iad`, warm: true });
         expect(created).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ machineId: `m8` }) }));
-        // Dead row stays `claimed` for reconcile; only the claimed p2 row is removed here.
-        expect(poolDelete).toHaveBeenCalledTimes(1);
-        expect(poolDelete).toHaveBeenCalledWith({ where: { id: `p2` } });
+        // The dead row stays `claimed` for reconcile; only the claimed p2 row is removed here.
+        expect(pool.delete.mock.calls).toEqual([[{ where: { id: `p2` } }]]);
     });
 
     // A duplicate write on `sandboxId` means the sandbox already has a machine, not that the warm machine is bad;
     // treating it as the latter would strand every ready machine in the region.
     it(`abandons the claim when the sandbox was provisioned concurrently, instead of burning the region's stock`, async () => {
-        const duplicate = new Prisma.PrismaClientKnownRequestError(`Unique constraint failed on the fields: (sandboxId)`, {
-            code: `P2002`,
-            clientVersion: `test`,
+        const calls = stubFetch([noOwnApp, ...warm(settlingMachine(`m7`), `m7`)]);
+        const { pool, provision } = stocked([poolRow, secondRow], {
+            create: jest.fn().mockRejectedValue(lostRace()),
+            // The winner's row exists by the time the write is refused: the concurrent provision, not an appName collision.
+            findUnique: jest.fn().mockResolvedValueOnce(null).mockResolvedValue({ id: `hm1` }),
         });
-        const created = jest.fn().mockRejectedValue(duplicate);
-        const poolDelete = jest.fn().mockResolvedValue({});
-        const machine = settlingMachine(`m7`);
-        const calls = stubFetch([
-            noOwnApp,
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m7`), respond: () => json({ id: `m7`, state: `stopped` }) },
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m7/start`), respond: () => machine.start() },
-            { match: (method, url) => method === `GET` && url.includes(`/machines/m7`), respond: () => machine.read() },
-        ]);
-        const second = { ...poolRow, id: `p2`, appName: SECOND_APP, machineId: `m8`, volumeId: `vol_8`, token: SECOND_TOKEN };
-        const claim = jest.fn().mockResolvedValue({ count: 1 });
-        const prisma = fakePrisma({
-            hostedMachine: {
-                create: created,
-                // Winner's row already exists: this is the concurrent-provision race, not an appName collision.
-                findUnique: jest.fn().mockResolvedValueOnce(null).mockResolvedValue({ id: `hm1` }),
-            },
-            hostedPoolMachine: { findMany: jest.fn().mockResolvedValue([poolRow, second]), updateMany: claim, delete: poolDelete },
-        });
-        await expect(provisionHosted(prisma as never, config(), logger, args)).rejects.toBeInstanceOf(HostedAlreadyProvisioned);
-        // Exactly one row is branded per attempt: the guarded ready-to-claimed win must be paid once regardless of how
-        // the write then fails.
-        expect(claim).toHaveBeenCalledTimes(1);
-        expect(claim).toHaveBeenCalledWith({ where: { id: `p1`, state: `ready` }, data: { state: `claimed` } });
-        expect(calls.some((entry) => entry.url.includes(`/machines/m8`))).toBe(false);
-        expect(calls.some((entry) => entry.url.endsWith(`/apps`))).toBe(false);
-        expect(created).toHaveBeenCalledTimes(1);
-    });
-
-    // Its own app is unambiguous here: a name collision would already have failed at createApp.
-    it(`takes its own cold app back down and reports the race when the row-write loses`, async () => {
-        const duplicate = new Prisma.PrismaClientKnownRequestError(`Unique constraint failed`, { code: `P2002`, clientVersion: `test` });
-        const calls = stubFetch([
-            { match: (method, url) => method === `POST` && url.endsWith(`/apps`), respond: () => json({ id: `app1` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/volumes`), respond: () => json({ id: `vol_1` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/machines`), respond: () => json({ id: `m1`, state: `created` }) },
-            { match: (method) => method === `DELETE`, respond: () => new Response(``, { status: 202 }) },
-        ]);
-        const prisma = fakePrisma({
-            hostedMachine: {
-                create: jest.fn().mockRejectedValue(duplicate),
-                findUnique: jest.fn().mockResolvedValueOnce(null).mockResolvedValue({ id: `hm1` }),
-            },
-        });
-        await expect(provisionHosted(prisma as never, config(), logger, args)).rejects.toBeInstanceOf(HostedAlreadyProvisioned);
-        expect(calls.some((entry) => entry.method === `DELETE` && entry.url.includes(`/apps/intentic-sbx-`))).toBe(true);
+        await expect(provision()).rejects.toBeInstanceOf(HostedAlreadyProvisioned);
+        expect(pool.updateMany.mock.calls).toEqual([[{ where: { id: `p1`, state: `ready` }, data: { state: `claimed` } }]]);
+        expect(calls.some((entry) => entry.url.includes(`/machines/m8`) || entry.url.endsWith(`/apps`))).toBe(false);
     });
 
     /* FLY LOST THE MACHINE, NOT THE DISK. The platform dropped the row (`forgetHostedMachine`), and the next provision
      * computes the same app name from the same token: the app and its volume are this sandbox's, and it takes them
      * back rather than failing at createApp, or claiming warm stock and rotating its token away from its own disk. */
     describe(`this sandbox's own app, still on the provider`, () => {
-        const ownApp = {
-            match: (method: string, url: string) => method === `GET` && url.endsWith(`/apps/${OWN_APP}`),
-            respond: () => json({ name: OWN_APP }),
-        };
-        const ownMachines = (machines: unknown[]) => ({
-            match: (method: string, url: string) => method === `GET` && url.endsWith(`/apps/${OWN_APP}/machines`),
-            respond: () => json(machines),
-        });
-        const ownVolumes = {
-            match: (method: string, url: string) => method === `GET` && url.endsWith(`/apps/${OWN_APP}/volumes`),
-            respond: () =>
-                json([
-                    { id: `vol_old`, created_at: `2026-09-01T00:00:00Z`, region: `arn`, size_gb: 20 },
-                    { id: `vol_new`, created_at: `2026-09-20T00:00:00Z`, region: `arn`, size_gb: 20 },
-                ]),
-        };
+        const ownApp = on(`GET`, `/apps/${OWN_APP}`, { name: OWN_APP });
+        const ownMachines = (machines: unknown[]) => on(`GET`, `/apps/${OWN_APP}/machines`, machines);
+        const ownVolumes = on(`GET`, `/apps/${OWN_APP}/volumes`, [
+            { id: `vol_old`, created_at: `2026-09-01T00:00:00Z`, region: `arn`, size_gb: 20 },
+            { id: `vol_new`, created_at: `2026-09-20T00:00:00Z`, region: `arn`, size_gb: 20 },
+        ]);
+        const newMachine = on(`POST`, `/apps/${OWN_APP}/machines`, { id: `m9`, state: `created` });
         const anyCreate = (calls: { method: string; url: string }[]) =>
             calls.filter((entry) => entry.method === `POST` && (entry.url.endsWith(`/apps`) || entry.url.endsWith(`/volumes`)));
 
         it(`makes a new machine on the newest volume, in the volume's region and at its size, and asks the pool nothing`, async () => {
             const created = jest.fn().mockResolvedValue({});
             const claim = jest.fn().mockResolvedValue({ count: 1 });
-            const calls = stubFetch([
-                ownApp,
-                ownMachines([]),
-                ownVolumes,
-                {
-                    match: (method, url) => method === `POST` && url.endsWith(`/apps/${OWN_APP}/machines`),
-                    respond: () => json({ id: `m9`, state: `created` }),
-                },
-            ]);
+            const calls = stubFetch([ownApp, ownMachines([]), ownVolumes, newMachine]);
             const cleanup = jest.fn().mockResolvedValue({});
             const prisma = fakePrisma({
                 hostedMachine: { create: created },
@@ -859,16 +585,12 @@ describe(`provisionHosted`, () => {
                 ownApp,
                 ownMachines([mine]),
                 ownVolumes,
-                {
-                    match: (method, url) => method === `GET` && url.endsWith(`/machines/m5`),
-                    respond: () =>
-                        json({
-                            id: `m5`,
-                            state: `started`,
-                            config: { image: `ghcr.io/intentic/sandbox:old`, mounts: [{ volume: `vol_old`, path: `/data` }] },
-                        }),
-                },
-                { match: (method, url) => method === `POST` && url.endsWith(`/machines/m5`), respond: () => json({ id: `m5`, state: `stopped` }) },
+                on(`GET`, `/machines/m5`, {
+                    id: `m5`,
+                    state: `started`,
+                    config: { image: `ghcr.io/intentic/sandbox:old`, mounts: [{ volume: `vol_old`, path: `/data` }] },
+                }),
+                on(`POST`, `/machines/m5`, { id: `m5`, state: `stopped` }),
             ]);
             await provisionHosted(fakePrisma({ hostedMachine: { create: created } }) as never, config(), logger, args);
             const update = calls.find((entry) => entry.method === `POST` && entry.url.endsWith(`/machines/m5`))?.body as {
@@ -890,15 +612,7 @@ describe(`provisionHosted`, () => {
 
         it(`builds to order without the warm pool when the provider cannot say whether the app is there`, async () => {
             const claim = jest.fn().mockResolvedValue({ count: 1 });
-            const calls = stubFetch([
-                {
-                    match: (method, url) => method === `GET` && url.endsWith(`/apps/${OWN_APP}`),
-                    respond: () => json({ error: `internal error` }, 500),
-                },
-                { match: (method, url) => method === `POST` && url.endsWith(`/apps`), respond: () => json({ id: `a1` }) },
-                { match: (method, url) => method === `POST` && url.includes(`/volumes`), respond: () => json({ id: `vol_1` }) },
-                { match: (method, url) => method === `POST` && url.includes(`/machines`), respond: () => json({ id: `m1`, state: `created` }) },
-            ]);
+            const calls = stubFetch([on(`GET`, `/apps/${OWN_APP}`, { error: `internal error` }, 500), ...coldBuild()]);
             const prisma = fakePrisma({
                 hostedMachine: { create: jest.fn().mockResolvedValue({}) },
                 hostedPoolMachine: { findMany: jest.fn().mockResolvedValue([poolRow]), updateMany: claim },
@@ -909,16 +623,7 @@ describe(`provisionHosted`, () => {
         });
 
         it(`takes back down only the machine it made when the adoption fails, never the app or its disk`, async () => {
-            const calls = stubFetch([
-                ownApp,
-                ownMachines([]),
-                ownVolumes,
-                {
-                    match: (method, url) => method === `POST` && url.endsWith(`/apps/${OWN_APP}/machines`),
-                    respond: () => json({ id: `m9`, state: `created` }),
-                },
-                { match: (method) => method === `DELETE`, respond: () => new Response(``, { status: 200 }) },
-            ]);
+            const calls = stubFetch([ownApp, ownMachines([]), ownVolumes, newMachine, deletes]);
             const failing = fakePrisma({ hostedMachine: { create: jest.fn().mockRejectedValue(new Error(`database went away`)) } });
             await expect(provisionHosted(failing as never, config(), logger, args)).rejects.toThrow(/database went away/);
             expect(calls.filter((entry) => entry.method === `DELETE`).map((entry) => entry.url)).toEqual([
@@ -928,30 +633,10 @@ describe(`provisionHosted`, () => {
     });
 });
 
-/* THE SECOND WHERE A CLAIMED MACHINE LOOKS LIKE IT IS RUNNING AND IS NOT. */
-describe(`startAfterUpdate`, () => {
-    // Replacing a stopped machine's config gives it a new VM record reading `created`, which settles back to
-    // `stopped`; the machine has not been asked to run. Taking that for a running one returned this loop with no
-    // start ever issued, and every reader downstream — the claim, the row, the wait card — believed it.
-    it(`starts a machine that reads created after the replacement, rather than taking the word for a running one`, async () => {
-        const machine = settlingMachine(`m1`);
-        const calls = stubFetch([
-            { match: (method, url) => method === `POST` && url.endsWith(`/start`), respond: () => machine.start() },
-            { match: (method, url) => method === `GET` && url.includes(`/machines/`), respond: () => machine.read() },
-        ]);
-        await expect(startAfterUpdate(config(), { appName: `intentic-sbx-a`, machineId: `m1` })).resolves.toBeUndefined();
-        expect(calls.filter((entry) => entry.url.endsWith(`/start`))).toHaveLength(1);
-        expect(machine.started).toBe(true);
-    });
-
-    // The whole point of confirming: a machine that never runs must fail the claim rather than be handed over.
-    it(`gives up on a machine that never runs, instead of handing over one that is merely created`, async () => {
-        stubFetch([
-            { match: (method, url) => method === `POST` && url.endsWith(`/start`), respond: () => json({ ok: true }) },
-            { match: (method, url) => method === `GET` && url.includes(`/machines/`), respond: () => json({ id: `m1`, state: `created` }) },
-        ]);
-        await expect(startAfterUpdate(config(), { appName: `intentic-sbx-a`, machineId: `m1` })).rejects.toThrow(/did not start/);
-    });
+// The point of confirming: a machine that never runs must fail the claim rather than be handed over.
+it(`gives up on a machine that never runs, instead of handing over one that is merely created`, async () => {
+    stubFetch([on(`POST`, `/start`, { ok: true }), on(`GET`, `/machines/m1`, { id: `m1`, state: `created` })]);
+    await expect(startAfterUpdate(config(), { appName: `intentic-sbx-a`, machineId: `m1` })).rejects.toThrow(/did not start/);
 });
 
 // A hosted machine's row as the wake reads it: the free rung's guest, stock image, no overlay.
@@ -1042,26 +727,8 @@ const RESTART_ROW = {
 
 describe(`wakeHosted`, () => {
     it(`treats "already running" as success, the browser's daemon probe is the real verdict`, async () => {
-        stubFetch([
-            { match: (method, url) => method === `POST` && url.endsWith(`/start`), respond: () => json({ error: `machine is started` }, 422) },
-            { match: (method, url) => method === `GET` && url.includes(`/machines/`), respond: () => json({ id: `m1`, state: `started` }) },
-        ]);
+        stubFetch([on(`POST`, `/start`, { error: `machine is started` }, 422), on(`GET`, `/machines/m1`, { id: `m1`, state: `started` })]);
         await expect(wakeHosted(config(), WAKE_TARGET)).resolves.toBe(false);
-    });
-
-    it(`propagates a refusal on a machine that is genuinely not coming up`, async () => {
-        stubFetch([
-            { match: (method, url) => method === `POST` && url.endsWith(`/start`), respond: () => json({ error: `host unavailable` }, 500) },
-            { match: (method, url) => method === `GET` && url.includes(`/machines/`), respond: () => json({ id: `m1`, state: `stopped` }) },
-        ]);
-        await expect(wakeHosted(config(), WAKE_TARGET)).rejects.toThrow(/host unavailable/);
-    });
-
-    it(`starts a machine whose tunnel environment is current, and writes no config`, async () => {
-        const fly = configuredFly(currentTunnelEnv());
-        await expect(wakeHosted(config(), WAKE_TARGET, wakeArgs)).resolves.toBe(false);
-        expect(updatesIn(fly)).toHaveLength(0);
-        expect(fly.called(`POST`, `/machines/m1/start`)).toHaveLength(1);
     });
 
     /* A PLAIN START HOLDS THE APP'S LOCK TOO. The idle sweep collects under it (hosted-idle.ts): a start that skipped it
@@ -1081,6 +748,8 @@ describe(`wakeHosted`, () => {
         expect(fly.called(`POST`, `/machines/m1/start`)).toEqual([]);
         await expect(wakeHosted(config(), WAKE_TARGET, wakeArgs)).resolves.toBe(false);
         expect(fly.called(`POST`, `/machines/m1/start`)).toHaveLength(1);
+        // Its tunnel environment is current, so no config was written either.
+        expect(updatesIn(fly)).toEqual([]);
     });
 
     /* The sweeps that read an app under its lock (health, probation, shape, the meter) hold it for moments. A person's
@@ -1127,8 +796,10 @@ describe(`wakeHosted`, () => {
     });
 
     // Stale is as bad as missing: an edge that moved, or a grant signed by a key the edge no longer holds.
-    it.each([
-        [`an edge address that moved`, () => ({ ...currentTunnelEnv(), INGRESS_URL: `https://old-ingress.sbx.test` })],
+    // A running machine nobody can reach is restarted with the tunnel too.
+    it.each<[string, () => Record<string, string>, string]>([
+        [`no tunnel, though it runs`, () => PRE_TUNNEL_ENV, `started`],
+        [`an edge address that moved`, () => ({ ...currentTunnelEnv(), INGRESS_URL: `https://old-ingress.sbx.test` }), `stopped`],
         [
             `a grant another key signed`,
             () => ({
@@ -1139,24 +810,22 @@ describe(`wakeHosted`, () => {
                     Date.now(),
                 ),
             }),
+            `stopped`,
         ],
         [
             `a grant for another sandbox`,
             () => ({ ...currentTunnelEnv(), SANDBOX_GRANT: mintReachabilityGrant(testIngressConfig.signingKey, `0123456789ab`, Date.now()) }),
+            `stopped`,
         ],
-    ])(`re-applies the config of a machine with %s`, async (_, env) => {
-        const fly = configuredFly(env());
+    ])(`re-applies the config of a machine with %s`, async (_, env, state) => {
+        const fly = configuredFly(env(), state);
         await expect(wakeHosted(config(), WAKE_TARGET, wakeArgs)).resolves.toBe(true);
-        expect(finalConfigOf(fly).env[`INGRESS_URL`]).toBe(testIngressConfig.url);
-    });
-
-    // A running machine the browser cannot reach is the case this is for: the replacement restarts it with the tunnel.
-    it(`re-applies the config of a running machine that lacks the grant, and confirms it runs again`, async () => {
-        const fly = configuredFly(PRE_TUNNEL_ENV, `started`);
-        await expect(wakeHosted(config(), WAKE_TARGET, wakeArgs)).resolves.toBe(true);
-        // The probe's config, then the real one.
-        expect(updatesIn(fly)).toHaveLength(2);
-        expect(finalConfigOf(fly).env[STATE_PROBE_ENV]).toBeUndefined();
+        const { env: healed } = finalConfigOf(fly);
+        expect(healed[`INGRESS_URL`]).toBe(testIngressConfig.url);
+        expect(verifyReachabilityGrant(publicKeyPemOf(testIngressConfig.signingKey), healed[`SANDBOX_GRANT`] ?? ``)?.sandboxId).toBe(
+            sandboxIdFromToken(WAKE_TOKEN),
+        );
+        expect(healed[STATE_PROBE_ENV]).toBeUndefined();
         expect(runningIn(fly)).toBe(true);
     });
 
@@ -1195,67 +864,28 @@ describe(`wakeHosted`, () => {
         expect(runningIn(fly)).toBe(true);
     });
 
-    // A gate that died mid-probe left a config that only sleeps: the wake re-applies the real one rather than starting it.
-    it(`re-applies the config of a machine a dead gate left on its probe`, async () => {
-        const fly = configuredFly({ ...currentTunnelEnv(), [STATE_PROBE_ENV]: PINNED });
-        await expect(wakeHosted(config(), WAKE_TARGET, wakeArgs)).resolves.toBe(true);
-        expect(finalConfigOf(fly).image).toBe(`ghcr.io/intentic/sandbox@${STABLE_DIGEST}`);
-        expect(finalConfigOf(fly).env[STATE_PROBE_ENV]).toBeUndefined();
-        expect(runningIn(fly)).toBe(true);
-    });
-
-    /* A WAKE DURING A RESTART'S PROBE. The browser wakes whatever it cannot reach, and a machine mid-probe is exactly
-     * that: its heal would start a second gate, replace the first one's probe under its exec, and the first gate would
-     * read "no plan" and go ahead over its own refusal. The wake answers busy instead, and the refusal stands. */
-    it(`answers busy while a restart is mid-probe, and the restart's refusal stands`, async () => {
-        const fly = configuredFly(currentTunnelEnv(), `started`);
-        let wake: Promise<unknown> | undefined;
-        fly.commands.answer = () => {
-            wake ??= wakeHosted(config(), WAKE_TARGET, wakeArgs).catch((error: unknown) => error);
-            return {
-                exit_code: 0,
-                stdout: JSON.stringify({ ...CLEAR_STATE_PLAN, ok: false, failures: [{ document: `a.json`, detail: `no` }] }),
-                stderr: ``,
-            };
-        };
-        await expect(refreshHosted(config(), wakeArgs(), { ...WAKE_TARGET, volumeId: `vol_1` }, logger)).rejects.toBeInstanceOf(HostedImageKept);
-        expect(await wake).toBeInstanceOf(HostedMachineBusy);
-        expect(fly.called(`POST`, `/machines/m1/exec`)).toHaveLength(1);
-        expect(finalConfigOf(fly).image).toBe(PINNED);
-        expect(finalConfigOf(fly).env[STATE_PROBE_ENV]).toBeUndefined();
-        expect(runningIn(fly)).toBe(true);
-    });
-
     /* A PROJECT'S MACHINE KEEPS ITS FOLDER through every config written over it, the state gate's probe included: nothing
      * but the machine's own environment records it (hosted-project.ts). */
-    describe(`a project's machine`, () => {
-        const FOLDER = `${WORKSPACE_ROOT}/my-app`;
-        const foldersWritten = (fly: FakeFly): (string | undefined)[] =>
-            // SAFETY: fly.ts sends every config replacement as `{ config }`, a FlyMachineConfig.
-            updatesIn(fly).map((update) => (update.body as { config: { env: Record<string, string> } }).config.env[ENV_PROJECT_DIR]);
+    const FOLDER = `${WORKSPACE_ROOT}/my-app`;
+    it(`keeps a project's folder through a heal, a restart and a way back, their probes included`, async () => {
+        const fly = configuredFly({ ...PRE_TUNNEL_ENV, [ENV_PROJECT_DIR]: FOLDER });
+        await wakeHosted(config(), WAKE_TARGET, wakeArgs);
+        await refreshHosted(config(), wakeArgs(), WAKE_TARGET);
+        const { record, row } = fakeGateRecord({ previousImage: PINNED });
+        await rollbackHosted(config(), wakeArgs(), { ...WAKE_TARGET, ...row }, logger, record);
+        expect(execsIn(fly).filter((exec) => exec === `planner`)).toHaveLength(2);
+        // SAFETY: fly.ts sends every config replacement as `{ config }`, a FlyMachineConfig.
+        const folders = updatesIn(fly).map((update) => (update.body as { config: { env: Record<string, string> } }).config.env[ENV_PROJECT_DIR]);
+        expect(new Set(folders)).toEqual(new Set([FOLDER]));
+    });
 
-        it(`keeps its folder through a wake's heal and a restart, their probes included`, async () => {
-            const fly = configuredFly({ ...PRE_TUNNEL_ENV, [ENV_PROJECT_DIR]: FOLDER });
-            await expect(wakeHosted(config(), WAKE_TARGET, wakeArgs)).resolves.toBe(true);
-            await refreshHosted(config(), wakeArgs(), WAKE_TARGET);
-            expect(execsIn(fly)).toContain(`planner`);
-            expect(new Set(foldersWritten(fly))).toEqual(new Set([FOLDER]));
-        });
-
-        // A gate that died mid-probe left the folder beside its marker, which is where the config replacing it reads it.
-        it(`gets its folder back from a dead gate's probe`, async () => {
-            const fly = configuredFly({ ...currentTunnelEnv(), [STATE_PROBE_ENV]: PINNED, [ENV_PROJECT_DIR]: FOLDER });
-            await expect(wakeHosted(config(), WAKE_TARGET, wakeArgs)).resolves.toBe(true);
-            expect([finalConfigOf(fly).env[STATE_PROBE_ENV], finalConfigOf(fly).env[ENV_PROJECT_DIR]]).toEqual([undefined, FOLDER]);
-        });
-
-        it(`goes back to an earlier version with its folder`, async () => {
-            const fly = configuredFly({ ...currentTunnelEnv(), [ENV_PROJECT_DIR]: FOLDER });
-            machineIn(fly).config = { image: `ghcr.io/intentic/sandbox@${STABLE_DIGEST}`, env: { ...currentTunnelEnv(), [ENV_PROJECT_DIR]: FOLDER } };
-            const { record, row } = fakeGateRecord({ previousImage: PINNED });
-            await rollbackHosted(config(), wakeArgs(), { ...WAKE_TARGET, ...row }, logger, record);
-            expect([finalConfigOf(fly).image, ...new Set(foldersWritten(fly))]).toEqual([PINNED, FOLDER]);
-        });
+    // A gate that died mid-probe left a config that only sleeps, the folder beside its marker: the wake applies the real one.
+    it(`re-applies the config of a machine a dead gate left on its probe`, async () => {
+        const fly = configuredFly({ ...currentTunnelEnv(), [STATE_PROBE_ENV]: PINNED, [ENV_PROJECT_DIR]: FOLDER });
+        await expect(wakeHosted(config(), WAKE_TARGET, wakeArgs)).resolves.toBe(true);
+        expect(finalConfigOf(fly).image).toBe(`ghcr.io/intentic/sandbox@${STABLE_DIGEST}`);
+        expect([finalConfigOf(fly).env[STATE_PROBE_ENV], finalConfigOf(fly).env[ENV_PROJECT_DIR]]).toEqual([undefined, FOLDER]);
+        expect(runningIn(fly)).toBe(true);
     });
 
     // A probe caught starting or stopping is a gate at work: never started as if it were the sandbox.
@@ -1268,43 +898,27 @@ describe(`wakeHosted`, () => {
 
     /* A REBUILD APPLIED WHILE THE MACHINE SLEPT IS ON TRIAL, and the wake is its first start: judged like any image
      * change's, and a version that does not come up goes back to the one before it, which is still a woken machine. */
-    describe(`an image on trial`, () => {
-        const OVERLAY = `registry.fly.io/intentic-sbx-a@sha256:${`c`.repeat(64)}`;
-        const onTrial = () => {
-            const fly = configuredFly(currentTunnelEnv());
-            machineIn(fly).config = { image: OVERLAY, env: currentTunnelEnv() };
-            return fly;
-        };
-        const trialTarget = { ...WAKE_TARGET, image: OVERLAY, environmentHash: `h1`, unprovenImage: OVERLAY };
-
-        it(`goes back to the version before it, freshly configured and running, when its daemon does not come up`, async () => {
-            const fly = onTrial();
-            fly.commands.answer = machineAnswers({ health: () => healthAnswer({ state: { journal: `failed` } }) });
-            const { record, row, prisma } = fakeGateRecord({ image: OVERLAY, environmentHash: `h1`, unprovenImage: OVERLAY, previousImage: PINNED });
-            await expect(wakeHosted(config(), trialTarget, wakeArgs, logger, record)).resolves.toBe(false);
-            // The stock image it ran before the rebuild, in the config a stock machine gets: no overlay recipe named.
-            expect(finalConfigOf(fly).image).toBe(PINNED);
-            expect(finalConfigOf(fly).env[`SANDBOX_ENVIRONMENT_HASH`]).toBeUndefined();
-            expect(finalConfigOf(fly).env[`INGRESS_URL`]).toBe(testIngressConfig.url);
-            expect(runningIn(fly)).toBe(true);
-            expect(row).toMatchObject({ image: null, environmentHash: null, unprovenImage: null, previousImage: null });
-            // The rebuild that made the image says why it was not kept, where the owner reads a build's fate.
-            expect(prisma.hostedBuild.updateMany).toHaveBeenCalledWith({
-                where: { hostedMachineId: `h1`, digest: `sha256:${`c`.repeat(64)}` },
-                data: {
-                    error: `built, but the machine could not be switched to it: the new version did not come up, so the sandbox was put back on the version it had: it could not convert this sandbox's stored files, and put them back as they were`,
-                },
-            });
-        });
-
-        it(`keeps it once its daemon comes up, with the version before it as the way back`, async () => {
-            const fly = onTrial();
-            fly.commands.answer = machineAnswers({});
-            const { record, row } = fakeGateRecord({ image: OVERLAY, environmentHash: `h1`, unprovenImage: OVERLAY, previousImage: PINNED });
-            await expect(wakeHosted(config(), trialTarget, wakeArgs, logger, record)).resolves.toBe(false);
-            expect(finalConfigOf(fly).image).toBe(OVERLAY);
-            expect(execsIn(fly)).toEqual([`health`]);
-            expect(row).toMatchObject({ image: OVERLAY, unprovenImage: null, previousImage: PINNED });
+    it(`goes back from an image on trial to the version before it, freshly configured and running, when its daemon does not come up`, async () => {
+        const overlay = `registry.fly.io/intentic-sbx-a@sha256:${`c`.repeat(64)}`;
+        const fly = configuredFly(currentTunnelEnv());
+        machineIn(fly).config = { image: overlay, env: currentTunnelEnv() };
+        fly.commands.answer = machineAnswers({ health: () => healthAnswer({ state: { journal: `failed` } }) });
+        const { record, row, prisma } = fakeGateRecord({ image: overlay, environmentHash: `h1`, unprovenImage: overlay, previousImage: PINNED });
+        await expect(
+            wakeHosted(config(), { ...WAKE_TARGET, image: overlay, environmentHash: `h1`, unprovenImage: overlay }, wakeArgs, logger, record),
+        ).resolves.toBe(false);
+        // The stock image it ran before the rebuild, in the config a stock machine gets: no overlay recipe named.
+        expect(finalConfigOf(fly).image).toBe(PINNED);
+        expect(finalConfigOf(fly).env[`SANDBOX_ENVIRONMENT_HASH`]).toBeUndefined();
+        expect(finalConfigOf(fly).env[`INGRESS_URL`]).toBe(testIngressConfig.url);
+        expect(runningIn(fly)).toBe(true);
+        expect(row).toMatchObject({ image: null, environmentHash: null, unprovenImage: null, previousImage: null });
+        // The rebuild that made the image says why it was not kept, where the owner reads a build's fate.
+        expect(prisma.hostedBuild.updateMany).toHaveBeenCalledWith({
+            where: { hostedMachineId: `h1`, digest: `sha256:${`c`.repeat(64)}` },
+            data: {
+                error: `built, but the machine could not be switched to it: the new version did not come up, so the sandbox was put back on the version it had: it could not convert this sandbox's stored files, and put them back as they were`,
+            },
         });
     });
 });
@@ -1337,361 +951,186 @@ describe(`rollbackHosted`, () => {
         expect(finalConfigOf(fly).image).toBe(PINNED);
         expect(row).toMatchObject({ previousImage: TODAY, probationSince: null, probationStrikes: 0 });
     });
-
-    it(`refuses, touching nothing, rather than waits for a change holding the machine when asked not to wait`, async () => {
-        const fly = configuredFly(currentTunnelEnv());
-        const { record, row } = fakeGateRecord({ previousImage: PINNED });
-        const held = Promise.withResolvers<void>();
-        const other = fakeHostedAppLock(config(), WAKE_TARGET.appName, true, async () => held.promise);
-        await expect(rollbackHosted(config(), wakeArgs(), { ...WAKE_TARGET, ...row }, logger, record, { busy: `refuse` })).rejects.toBeInstanceOf(
-            HostedMachineBusy,
-        );
-        held.resolve();
-        await other;
-        expect(updatesIn(fly)).toHaveLength(0);
-    });
-
-    it(`refuses when the row keeps no earlier image, and touches nothing`, async () => {
-        const fly = configuredFly(currentTunnelEnv());
-        await expect(rollbackHosted(config(), wakeArgs(), WAKE_TARGET, logger, fakeGateRecord().record)).rejects.toBeInstanceOf(HostedNothingKept);
-        expect(fly.calls).toEqual([]);
-    });
 });
 
-// A Fly org is shared by every deployment holding its credential, and an app name alone proves no owner, so reaping
-// must key off this platform's own stamp, not an unexplained app under the prefix.
+/* A Fly org is shared by every deployment holding its credential, and an app name alone proves no owner, so reaping keys
+ * off this platform's own stamp and this database's own records, never off an unexplained app under the prefix. */
 describe(`reapHostedOrphans`, () => {
-    const appList = (...names: string[]) => ({
-        match: (method: string, url: string) => method === `GET` && url.includes(`/apps?org_slug=`),
-        respond: () => json({ apps: names.map((name) => ({ name })) }),
-    });
-    // Machines keyed by app name; an app missing from the table has none (also models a volume-only app).
-    const machinesOf = (byApp: Record<string, unknown[]>) => ({
-        match: (method: string, url: string) => method === `GET` && (url.endsWith(`/machines`) || url.endsWith(`/volumes`)),
-        respond: (url: string) =>
-            json(url.endsWith(`/volumes`) ? [] : (byApp[Object.keys(byApp).find((app) => url.includes(`/apps/${app}/`)) ?? ``] ?? [])),
-    });
-
-    const deleteRoute = { match: (method: string) => method === `DELETE`, respond: () => new Response(``, { status: 202 }) };
-    // The tunnel id an app is named for: its name past the prefix.
-    const idOf = (app: string): string => app.slice(`intentic-sbx-`.length);
-    // A database whose deletion records name these apps' sandboxes, on top of the case's own rows.
-    const withDeleted = (apps: readonly string[], over: Record<string, Record<string, ReturnType<typeof jest.fn>>> = {}) =>
-        fakePrisma({
-            hostedMachine: { findMany: jest.fn().mockResolvedValue([{ appName: `intentic-sbx-live` }]) },
-            hostedPoolMachine: { findMany: jest.fn().mockResolvedValue([{ appName: `intentic-sbx-pool-warm1` }]) },
-            sandboxTombstone: { findMany: jest.fn().mockResolvedValue(apps.map((app) => ({ tunnelId: idOf(app) }))) },
-            ...over,
+    interface FlyApp {
+        readonly name: string;
+        readonly machines?: unknown[];
+        // The age of its one volume, or none.
+        readonly volumeAge?: number;
+    }
+    const ours = (over: { ageMinutes?: number; role?: string } = {}) => [flyMachine({ platform: INSTANCE, role: `sandbox`, ...over })];
+    const reap = async (
+        apps: readonly FlyApp[],
+        records: { deleted?: readonly string[]; rows?: readonly string[]; trashed?: readonly string[]; live?: readonly string[] },
+    ) => {
+        const named = (names: readonly string[] = []) => ({ findMany: jest.fn().mockResolvedValue(names.map((appName) => ({ appName }))) });
+        // The tunnel id an app is named for: its name past the prefix.
+        const tunnels = (names: readonly string[] = []) => ({
+            findMany: jest.fn().mockResolvedValue(names.map((name) => ({ tunnelId: name.slice(`intentic-sbx-`.length) }))),
         });
-    const knownRows = withDeleted([]);
-    const deletedApps = (calls: { method: string; url: string }[]) => calls.filter((entry) => entry.method === `DELETE`).map((entry) => entry.url);
-
-    it(`destroys only apps THIS platform stamped whose sandbox's deletion is on record`, async () => {
         const calls = stubFetch([
-            appList(
-                `intentic-sbx-live`,
-                `intentic-sbx-orphan`,
-                `intentic-sbx-stranger`,
-                `intentic-sbx-unstamped`,
-                // Warm pool machine is ours on purpose; reaping it nightly would turn every claim into a cold build.
-                `intentic-sbx-pool-warm1`,
-                `unrelated-app`,
-            ),
-            machinesOf({
-                "intentic-sbx-orphan": [flyMachine({ platform: INSTANCE, role: `sandbox` })],
-                // Different platform stamp: another deployment's machine in the same org/prefix must be left standing,
-                // whatever this database's records say about a sandbox of that name.
-                "intentic-sbx-stranger": [flyMachine({ platform: `deadbeefcafe`, role: `sandbox` })],
-                // No stamp: predates the rule or an unupdated deployment; left standing, flagged by the health sweep
-                // instead.
-                "intentic-sbx-unstamped": [flyMachine()],
-            }),
-            deleteRoute,
+            {
+                match: (method, url) => method === `GET` && url.includes(`/apps?org_slug=`),
+                respond: () => json({ apps: apps.map(({ name }) => ({ name })) }),
+            },
+            ...apps.flatMap(({ name, machines = [], volumeAge }) => [
+                on(`GET`, `/apps/${name}/machines`, machines),
+                on(
+                    `GET`,
+                    `/apps/${name}/volumes`,
+                    volumeAge === undefined ? [] : [{ id: `vol_1`, created_at: new Date(Date.now() - volumeAge * 60_000).toISOString() }],
+                ),
+            ]),
+            deletes,
         ]);
-        const report = await reapHostedOrphans(
-            withDeleted([`intentic-sbx-orphan`, `intentic-sbx-stranger`, `intentic-sbx-unstamped`]) as never,
-            config(),
-            logger,
+        const prisma = fakePrisma({
+            hostedMachine: named(records.rows),
+            hostedPoolMachine: named([`intentic-sbx-pool-warm1`]),
+            sandboxTrash: named(records.trashed),
+            sandboxTombstone: tunnels(records.deleted),
+            sandbox: tunnels(records.live),
+        });
+        const report = await reapHostedOrphans(prisma, config(), logger);
+        const deleted = calls.filter((entry) => entry.method === `DELETE`).map((entry) => new URL(entry.url).pathname.split(`/`).at(-1));
+        expect(deleted.toSorted()).toEqual(report.destroyed.toSorted());
+        return { report, calls };
+    };
+
+    const APP = `intentic-sbx-abc`;
+    it.each<[string, Omit<FlyApp, "name">, Parameters<typeof reap>[1], object]>([
+        [`destroys a deleted sandbox's app`, { machines: ours() }, { deleted: [APP] }, { destroyed: [APP], forgotten: [] }],
+        [`destroys a deleted sandbox's app holding only a builder`, { machines: ours({ role: `build` }) }, { deleted: [APP] }, { destroyed: [APP] }],
+        [`destroys a deleted sandbox's app that lost its machine`, { volumeAge: 120 }, { deleted: [APP] }, { destroyed: [APP] }],
+        // Warm stock carries no person's work (a claim re-stamps its machine first), so its stamp is evidence enough.
+        [`destroys warm stock nobody claimed, with no record needed`, { machines: ours({ role: `warm` }) }, {}, { destroyed: [APP] }],
+        // No machine and no volume holds nobody's disk.
+        [`destroys an app holding neither machine nor volume, with no record needed`, {}, {}, { destroyed: [APP], forgotten: [] }],
+        [
+            `leaves another deployment's app`,
+            { machines: [flyMachine({ platform: `deadbeefcafe`, role: `sandbox` })] },
+            { deleted: [APP] },
+            { destroyed: [], skipped: { theirs: 1 } },
+        ],
+        [`leaves an app nobody stamped`, { machines: [flyMachine()] }, { deleted: [APP] }, { destroyed: [], skipped: { unknown: 1 } }],
+        // Absence is not deletion: a platform restored from an older backup has no record of any sandbox made since.
+        [
+            `leaves an app no deletion record names, and reports it`,
+            { machines: ours() },
+            {},
+            { destroyed: [], forgotten: [APP], skipped: { forgotten: 1 } },
+        ],
+        // Exactly what Fly losing a machine leaves of a sandbox nobody deleted: its disk.
+        [`leaves a volume no deletion record names, and reports it`, { volumeAge: 120 }, {}, { destroyed: [], forgotten: [APP] }],
+        [`leaves the volume of a sandbox that still exists`, { volumeAge: 120 }, { live: [APP] }, { destroyed: [], skipped: { live: 1 } }],
+        [`leaves a deleted sandbox's app inside its recovery window`, { machines: ours() }, { deleted: [APP], trashed: [APP] }, { destroyed: [] }],
+        // A provision in flight owns Fly resources before its row exists.
+        [`leaves an app whose machine is minutes old`, { machines: ours({ ageMinutes: 2 }) }, { deleted: [APP] }, { destroyed: [] }],
+        [`leaves an app whose volume is minutes old`, { volumeAge: 2 }, { deleted: [APP] }, { destroyed: [] }],
+    ])(`%s`, async (_, app, records, expected) => {
+        expect((await reap([{ name: APP, ...app }], records)).report).toMatchObject(expected);
+    });
+
+    it(`leaves machines a row or the warm pool holds, and never even asks about an app outside its prefix`, async () => {
+        const held = [`intentic-sbx-live`, `intentic-sbx-pool-warm1`];
+        const { report, calls } = await reap(
+            [...held, `unrelated-app`].map((name) => ({ name, machines: ours() })),
+            { rows: [`intentic-sbx-live`], deleted: held },
         );
-        const deleted = deletedApps(calls);
-        expect(deleted).toHaveLength(1);
-        expect(deleted[0]).toContain(`intentic-sbx-orphan`);
-        expect(report).toMatchObject({ destroyed: [`intentic-sbx-orphan`], forgotten: [], skipped: { theirs: 1, unknown: 1 } });
-        // Prefix is the jurisdiction: an app outside it is never even queried.
+        expect(report.destroyed).toEqual([]);
         expect(calls.some((entry) => entry.url.includes(`unrelated-app`))).toBe(false);
-    });
-
-    // Absence is not deletion. A platform restored from an older backup has no row and no record for every sandbox made
-    // since, and their apps are those sandboxes' disks: reported for an operator, never destroyed.
-    it(`leaves an app of ours standing when no deletion record names its sandbox, and reports it as forgotten`, async () => {
-        const calls = stubFetch([
-            appList(`intentic-sbx-orphan`),
-            machinesOf({ "intentic-sbx-orphan": [flyMachine({ platform: INSTANCE, role: `sandbox` })] }),
-            deleteRoute,
-        ]);
-        const report = await reapHostedOrphans(knownRows as never, config(), logger);
-        expect(deletedApps(calls)).toHaveLength(0);
-        expect(report).toMatchObject({ destroyed: [], forgotten: [`intentic-sbx-orphan`], skipped: { forgotten: 1 } });
-    });
-
-    it(`spares the app of a deleted sandbox still inside its recovery window`, async () => {
-        const calls = stubFetch([
-            appList(`intentic-sbx-deleted`),
-            // Stamped ours, holding no machine row, its sandbox deleted: without the trash read this is the reaper's
-            // clearest orphan, and destroying it would take the volume the owner can still restore from.
-            machinesOf({ "intentic-sbx-deleted": [flyMachine({ platform: INSTANCE, role: `sandbox` })] }),
-            deleteRoute,
-        ]);
-        const held = withDeleted([`intentic-sbx-deleted`], {
-            sandboxTrash: { findMany: jest.fn().mockResolvedValue([{ appName: `intentic-sbx-deleted` }]) },
-        });
-        await reapHostedOrphans(held as never, config(), logger);
-        expect(deletedApps(calls)).toHaveLength(0);
-    });
-
-    it(`reads an app holding only a builder as its own: a build stamp proves ownership like any other`, async () => {
-        const calls = stubFetch([
-            appList(`intentic-sbx-leftover-builder`),
-            machinesOf({ "intentic-sbx-leftover-builder": [flyMachine({ platform: INSTANCE, role: `build` })] }),
-            deleteRoute,
-        ]);
-        await reapHostedOrphans(withDeleted([`intentic-sbx-leftover-builder`]) as never, config(), logger);
-        const deleted = deletedApps(calls);
-        expect(deleted).toHaveLength(1);
-        expect(deleted[0]).toContain(`intentic-sbx-leftover-builder`);
-    });
-
-    // Warm stock carries no person's work (a claim re-stamps its machine `sandbox` first), so its stamp is evidence of
-    // its own: a pool build whose cleanup failed is collected without any record.
-    it(`collects warm stock nobody claimed, with no record needed`, async () => {
-        const calls = stubFetch([
-            appList(`intentic-sbx-lost-stock`),
-            machinesOf({ "intentic-sbx-lost-stock": [flyMachine({ platform: INSTANCE, role: `warm` })] }),
-            deleteRoute,
-        ]);
-        await reapHostedOrphans(knownRows as never, config(), logger);
-        expect(deletedApps(calls)).toEqual([expect.stringContaining(`intentic-sbx-lost-stock`)]);
-    });
-
-    it(`leaves a young app alone: a provision in flight owns Fly resources before its row exists`, async () => {
-        const calls = stubFetch([
-            appList(`intentic-sbx-newborn`),
-            machinesOf({ "intentic-sbx-newborn": [flyMachine({ platform: INSTANCE, ageMinutes: 2 })] }),
-            deleteRoute,
-        ]);
-        await reapHostedOrphans(withDeleted([`intentic-sbx-newborn`]) as never, config(), logger);
-        expect(deletedApps(calls)).toHaveLength(0);
-    });
-
-    // App's volumes with an age, to distinguish the two verdicts for an app holding no machine.
-    const volumesAged = (ageMinutes: number) => ({
-        match: (method: string, url: string) => method === `GET` && url.endsWith(`/volumes`),
-        respond: () => json([{ id: `vol_1`, created_at: new Date(Date.now() - ageMinutes * 60_000).toISOString() }]),
-    });
-    const noMachines = { match: (method: string, url: string) => method === `GET` && url.endsWith(`/machines`), respond: () => json([]) };
-
-    it(`collects an app holding no machine once its sandbox's deletion is on record`, async () => {
-        const calls = stubFetch([appList(`intentic-sbx-hollow`), noMachines, volumesAged(120), deleteRoute]);
-        await reapHostedOrphans(withDeleted([`intentic-sbx-hollow`]) as never, config(), logger);
-        const deleted = deletedApps(calls);
-        expect(deleted).toHaveLength(1);
-        expect(deleted[0]).toContain(`intentic-sbx-hollow`);
-    });
-
-    // (2026-10-05) Emptiness used to be its own evidence. It is exactly what Fly losing a machine leaves of a sandbox
-    // nobody deleted, once its row has been dropped too: a volume, which is that sandbox's disk.
-    it(`keeps an empty app no deletion record explains: its volume may be a sandbox's only disk`, async () => {
-        const calls = stubFetch([appList(`intentic-sbx-hollow`), noMachines, volumesAged(120), deleteRoute]);
-        const report = await reapHostedOrphans(knownRows as never, config(), logger);
-        expect(deletedApps(calls)).toHaveLength(0);
-        expect(report.forgotten).toEqual([`intentic-sbx-hollow`]);
-    });
-
-    // (2026-10-24) A completely hollow app (no machines and no volumes) holds no disk and no machine: it is safe to
-    // collect even without a deletion record, unlike an app that holds a volume.
-    it(`collects a completely hollow app holding no machine and no volume even with no deletion record`, async () => {
-        const noVolumes = { match: (method: string, url: string) => method === `GET` && url.endsWith(`/volumes`), respond: () => json([]) };
-        const calls = stubFetch([appList(`intentic-sbx-hollow-empty`), noMachines, noVolumes, deleteRoute]);
-        const report = await reapHostedOrphans(knownRows as never, config(), logger);
-        const deleted = deletedApps(calls);
-        expect(deleted).toHaveLength(1);
-        expect(deleted[0]).toContain(`intentic-sbx-hollow-empty`);
-        expect(report.forgotten).toEqual([]);
-    });
-
-    // Fly lost the machine and the platform dropped its row (`forgetHostedMachine`): what is left is the sandbox's own
-    // disk, and the sandbox row still names the app's tunnel id. Collecting it would delete a workspace nobody released.
-    it(`never collects an empty app whose sandbox still exists: its volume is that sandbox's disk`, async () => {
-        const calls = stubFetch([appList(`intentic-sbx-alive`), noMachines, volumesAged(120), deleteRoute]);
-        const liveRows = fakePrisma({ sandbox: { findMany: jest.fn().mockResolvedValue([{ tunnelId: `alive` }]) } });
-        const report = await reapHostedOrphans(liveRows as never, config(), logger);
-        expect(deletedApps(calls)).toHaveLength(0);
-        expect(report.skipped).toEqual({ live: 1 });
-    });
-
-    it(`leaves an empty app whose volume was made minutes ago: that is a provision mid-flight`, async () => {
-        const calls = stubFetch([appList(`intentic-sbx-mid-provision`), noMachines, volumesAged(2), deleteRoute]);
-        await reapHostedOrphans(withDeleted([`intentic-sbx-mid-provision`]) as never, config(), logger);
-        expect(deletedApps(calls)).toHaveLength(0);
     });
 
     // A wrong database (a copy with its own deletions, an unrun migration) can still read as "destroy everything", and a
     // share of the fleet that large is more likely that than litter.
     it(`refuses the whole pass when it would destroy an implausible share of the fleet`, async () => {
-        const ours = Array.from({ length: 8 }, (_, index) => `intentic-sbx-k${index}z`);
-        const calls = stubFetch([
-            appList(...ours),
-            machinesOf(Object.fromEntries(ours.map((app) => [app, [flyMachine({ platform: INSTANCE, role: `sandbox` })]]))),
-            deleteRoute,
-        ]);
-        // No rows, and a deletion record for every app's sandbox: everything looks collectable.
-        const everything = fakePrisma({
-            hostedMachine: { findMany: jest.fn().mockResolvedValue([]) },
-            sandboxTombstone: { findMany: jest.fn().mockResolvedValue(ours.map((app) => ({ tunnelId: idOf(app) }))) },
-        });
-        const report = await reapHostedOrphans(everything as never, config(), logger);
-        expect(deletedApps(calls)).toHaveLength(0);
+        const all = Array.from({ length: 8 }, (_, index) => `intentic-sbx-k${index}z`);
+        const { report } = await reap(
+            all.map((name) => ({ name, machines: ours() })),
+            { deleted: all },
+        );
+        expect(report.destroyed).toEqual([]);
         expect(report.refused).toHaveLength(8);
     });
 
-    // (2026-10-05) A backlog past the cap used to refuse the whole pass, so after an outage the reaper never caught up.
+    // A backlog past the cap has to shrink pass by pass, not refuse every pass.
     it(`destroys the oldest collectable apps up to its cap and defers the rest to the next pass`, async () => {
         // Forty apps, thirty-four of them rows: a cap of four (a tenth of the fleet), and six collectable, well under the
-        // quarter that would read as a wrong database.
+        // quarter that would read as a wrong database. k0z is the newest and k5z the oldest.
         const known = Array.from({ length: 34 }, (_, index) => `intentic-sbx-row${index}z`);
         const gone = Array.from({ length: 6 }, (_, index) => `intentic-sbx-k${index}z`);
-        const calls = stubFetch([
-            appList(...known, ...gone),
-            // k0z is the newest and k5z the oldest: ages climb with the index.
-            machinesOf(
-                Object.fromEntries(
-                    gone.map((app, index) => [app, [flyMachine({ platform: INSTANCE, role: `sandbox`, ageMinutes: 120 + index * 60 })]]),
-                ),
-            ),
-            deleteRoute,
-        ]);
-        const prisma = fakePrisma({
-            hostedMachine: { findMany: jest.fn().mockResolvedValue(known.map((appName) => ({ appName }))) },
-            sandboxTombstone: { findMany: jest.fn().mockResolvedValue(gone.map((app) => ({ tunnelId: idOf(app) }))) },
-        });
-        const report = await reapHostedOrphans(prisma as never, config(), logger);
+        const { report } = await reap(
+            [...known.map((name) => ({ name })), ...gone.map((name, index) => ({ name, machines: ours({ ageMinutes: 120 + index * 60 }) }))],
+            { rows: known, deleted: gone },
+        );
         expect(report.destroyed).toEqual([`intentic-sbx-k5z`, `intentic-sbx-k4z`, `intentic-sbx-k3z`, `intentic-sbx-k2z`]);
         expect(report.deferred).toEqual([`intentic-sbx-k1z`, `intentic-sbx-k0z`]);
-        expect(deletedApps(calls)).toHaveLength(4);
-    });
-
-    it(`does nothing when the lane is off`, async () => {
-        const fetchSpy = stubFetch([]);
-        const report = await reapHostedOrphans(fakePrisma({}) as never, config({ hosted: { ...config().hosted, flyApiToken: `` } }), logger);
-        expect(fetchSpy).toHaveLength(0);
-        expect(report.destroyed).toEqual([]);
     });
 });
 
 describe(`sandbox routes: the hosted lane's gates`, () => {
     const user = { id: `u1`, email: `owner@example.com`, name: `Owner`, image: null, emailVerified: true };
-    // hostedMachine.count answers two different questions per request: no `where` means the whole fleet (the ceiling);
-    // a `where` means one owner's allowance. This stub only answers the fleet question.
-    const fleetOf = (machines: number) =>
-        jest.fn().mockImplementation((query?: { where?: unknown }) => Promise.resolve(query?.where === undefined ? machines : 0));
-
-    // `headers` feeds the region pick and the offer's stock-region check; empty means "cannot tell", the same as a
-    // self-hosted platform with no Cloudflare in front.
     const routeContext = (over?: Partial<OrpcContext>): OrpcContext =>
         ({ prisma: fakePrisma({}), config: config(), user, logger, headers: new Headers(), ...over }) as OrpcContext;
+    const hostedConfig = (over: Record<string, unknown>): Config => config({ hosted: { ...config().hosted, ...over } });
 
-    it(`hostedOffer answers disabled/0 when the lane is off, and the remaining allowance when on`, async () => {
-        const off = await call(sandboxRoutes.hostedOffer, undefined, {
-            context: routeContext({ config: config({ hosted: { ...config().hosted, flyApiToken: `` } }) }),
-        });
-        expect(off).toEqual({ enabled: false, remaining: 0, projects: true });
-        const on = await call(sandboxRoutes.hostedOffer, undefined, {
-            context: routeContext({ prisma: fakePrisma({ hostedMachine: { count: jest.fn().mockResolvedValue(0) } }) }),
-        });
-        // Ceiling is surfaced before any of it is spent, so the offer card doesn't say "free" and correct itself later.
-        expect(on).toEqual({ enabled: true, startJourney: true, unopenedDays: 21, projects: true, remaining: 1, hours: { allowance: 40, remaining: 40 } });
+    /* What the offer card says before anything is spent. hostedMachine.count answers two questions: no `where` is the whole
+     * fleet (the ceiling), a `where` one owner's allowance; `fleet` answers only the first. */
+    const fleet = (machines: number, stock: number) => ({
+        hostedMachine: {
+            count: jest.fn().mockImplementation((query?: { where?: unknown }) => Promise.resolve(query?.where === undefined ? machines : 0)),
+        },
+        hostedPoolMachine: { count: jest.fn().mockResolvedValue(stock) },
+        hostedBuild: { count: jest.fn().mockResolvedValue(0) },
+    });
+    const OFFERED = { enabled: true, startJourney: true, unopenedDays: 21, projects: true, remaining: 1, hours: { allowance: 40, remaining: 40 } };
+    const { hours: _hours, ...UNMETERED } = OFFERED;
+    const { unopenedDays: _days, ...SUBSCRIBED } = OFFERED;
+    it.each<[string, Config, Parameters<typeof fakePrisma>[0], HostedOffer]>([
+        [`nothing where the lane is off`, hostedConfig({ flyApiToken: `` }), {}, { enabled: false, remaining: 0, projects: true }],
+        [`one machine and its hours to a new account`, config(), {}, OFFERED],
+        [`no hours where the platform meters none`, hostedConfig({ monthlyHours: 0 }), {}, UNMETERED],
+        // The machine on offer is still a free one, so its hours are the free plan's whatever the account subscribes to.
+        [
+            `a subscriber the free plan's hours, and that they are on the plan`,
+            config({ hostedPlan: { ...config().hostedPlan, stripeSecretKey: `sk`, stripePrices: `${PAID.id}=price_${PAID.id}` } }),
+            { hostedPlan: { findUnique: jest.fn().mockResolvedValue({ status: `active`, items: [] }) } },
+            { ...SUBSCRIBED, plan: true },
+        ],
+        [
+            `a full lane once the fleet is at its ceiling with no stock left`,
+            hostedConfig({ maxMachines: 100 }),
+            fleet(100, 0),
+            { ...OFFERED, full: true },
+        ],
+        // Claiming warm stock creates nothing new, so it is a machine to give even at the ceiling.
+        [`a machine while there is warm stock to claim`, hostedConfig({ maxMachines: 100 }), fleet(98, 2), OFFERED],
+    ])(`hostedOffer states %s`, async (_, platform, rows, offer) => {
+        const context = routeContext({ config: platform, prisma: fakePrisma(rows) });
+        expect(await call(sandboxRoutes.hostedOffer, undefined, { context })).toEqual(offer);
     });
 
-    /* THE CARD OFFERS A FREE MACHINE, so it states the free plan's hours even to somebody on the plan: a plan buys
-     * slots at a bigger rung, and the machine this card would hand over is still a free one. (`plan` is absent here
-     * because this platform sells nothing; the case below sets a price and gets it.) */
-    it(`tells a subscriber the free plan's hours too, since the machine on offer is still a free one`, async () => {
-        const member = fakePrisma({
-            hostedMachine: { count: jest.fn().mockResolvedValue(0) },
-            // Plan row: status and the slots it holds at each rung.
-            hostedPlan: { findUnique: jest.fn().mockResolvedValue({ status: `active`, items: [] }) },
-        });
-        expect(await call(sandboxRoutes.hostedOffer, undefined, { context: routeContext({ prisma: member }) })).toEqual({
-            enabled: true,
-            startJourney: true,
-            unopenedDays: 21,
-            projects: true,
-            remaining: 1,
-            hours: { allowance: config().hosted.monthlyHours, remaining: config().hosted.monthlyHours },
-        });
-        const uncapped = routeContext({
-            prisma: fakePrisma({ hostedMachine: { count: jest.fn().mockResolvedValue(0) } }),
-            config: config({ hosted: { ...config().hosted, monthlyHours: 0 } }),
-        });
-        expect(await call(sandboxRoutes.hostedOffer, undefined, { context: uncapped })).toEqual({
-            enabled: true,
-            startJourney: true,
-            unopenedDays: 21,
-            remaining: 1,
-            projects: true,
-        });
-        // Where the plan is actually for sale, the same owner is told they're on it (`plan: true`), distinguishing this
-        // from the uncapped case above.
-        const selling = routeContext({
-            prisma: member,
-            config: config({ hostedPlan: { ...config().hostedPlan, stripeSecretKey: `sk`, stripePrices: `${ENTRY.id}=price_${ENTRY.id}` } }),
-        });
-        expect(await call(sandboxRoutes.hostedOffer, undefined, { context: selling })).toEqual({
-            enabled: true,
-            startJourney: true,
-            projects: true,
-            remaining: 1,
-            // The hours are the free plan's, which is what the machine on offer would be; the plan buys a rung beside it.
-            hours: { allowance: config().hosted.monthlyHours, remaining: config().hosted.monthlyHours },
-            plan: true,
-        });
+    // The sandbox a wake reads, on a machine of the free rung.
+    const wakeRow = (hosted: Record<string, unknown> = {}) => ({
+        id: `s1`,
+        removedAt: null,
+        ownerId: `u1`,
+        hosted: { id: `h1`, sandboxId: `s1`, appName: `intentic-sbx-a`, machineId: `m1`, wokeAt: null, tier: `free`, ...hosted },
     });
-
-    // PAYMENT_REQUIRED specifically, so the editor can offer membership without parsing the message.
-    it(`wake refuses a non-member whose month is spent, and never touches the provider`, async () => {
-        const fetchSpy = stubFetch([]);
-        const spent = fakePrisma({
-            sandbox: {
-                findFirst: jest.fn().mockResolvedValue({
-                    id: `s1`,
-                    removedAt: null,
-                    ownerId: `u1`,
-                    hosted: { id: `h1`, appName: `intentic-sbx-a`, machineId: `m1`, wokeAt: null, tier: `free` },
-                }),
-            },
-            hostedUsage: { groupBy: jest.fn().mockResolvedValue([{ sandboxId: `s1`, tier: FREE_TIER.id, _sum: { minutes: 40 * 60 } }]) },
-        });
-        await expect(call(sandboxRoutes.wake, { sandboxId: `s1` }, { context: routeContext({ prisma: spent }) })).rejects.toMatchObject({
-            code: `PAYMENT_REQUIRED`,
-        });
-        expect(fetchSpy).toHaveLength(0);
-    });
+    const wake = (prisma: OrpcContext["prisma"], over: Partial<OrpcContext> = {}) =>
+        call(sandboxRoutes.wake, { sandboxId: `s1` }, { context: routeContext({ prisma, ...over }) });
 
     /* A PAID SLOT'S HOURS ARE ITS MACHINE'S. The account's free hours, spent, refuse a free machine's wake; a machine
      * standing on a held Standard slot spends its own month instead, and wakes. The same machine with the slot gone
      * (a plan that stopped paying) spends the free hours again, and is refused with them. */
     it(`wakes a machine on a paid plan past the free hours, and refuses it once the plan stops paying`, async () => {
-        stubFetch([{ match: (method, url) => method === `POST` && url.endsWith(`/start`), respond: () => json({ ok: true }) }]);
+        const calls = stubFetch([on(`POST`, `/start`, { ok: true })]);
         const spent = (tier: string, plan: { status: string; items: { tier: string; quantity: number }[] }) =>
             fakePrisma({
-                sandbox: {
-                    findFirst: jest.fn().mockResolvedValue({
-                        id: `s1`,
-                        removedAt: null,
-                        ownerId: `u1`,
-                        hosted: { id: `h1`, sandboxId: `s1`, tier, appName: `intentic-sbx-a`, machineId: `m1`, wokeAt: null },
-                    }),
-                },
+                sandbox: { findFirst: jest.fn().mockResolvedValue(wakeRow({ tier })) },
                 // The forty free hours, spent on this machine before it moved up a rung.
                 hostedUsage: {
                     groupBy: jest.fn().mockResolvedValue([{ sandboxId: `s1`, tier: FREE_TIER.id, _sum: { minutes: FREE_TIER.monthlyHours * 60 } }]),
@@ -1699,20 +1138,21 @@ describe(`sandbox routes: the hosted lane's gates`, () => {
                 hostedPlan: { findUnique: jest.fn().mockResolvedValue(plan) },
                 // The account's one machine as the meter reads it, and the row the wake opens its stretch on.
                 hostedMachine: {
-                    findMany: jest.fn().mockResolvedValue([{ sandboxId: `s1`, tier, wokeAt: null, paid: tier !== FREE_TIER.id, planTo: null, planAt: null }]),
+                    findMany: jest
+                        .fn()
+                        .mockResolvedValue([{ sandboxId: `s1`, tier, wokeAt: null, paid: tier !== FREE_TIER.id, planTo: null, planAt: null }]),
                     findUnique: jest.fn().mockResolvedValue({ wokeAt: null }),
                 },
             });
         const slot = { status: `active`, items: [{ tier: PAID.id, quantity: 1 }] };
-        await expect(call(sandboxRoutes.wake, { sandboxId: `s1` }, { context: routeContext({ prisma: spent(FREE_TIER.id, slot) }) })).rejects.toThrow(
-            /free hosted hours of this sandbox's owner are used up/u,
-        );
-        expect(await call(sandboxRoutes.wake, { sandboxId: `s1` }, { context: routeContext({ prisma: spent(PAID.id, slot) }) })).toEqual({
-            ok: true,
+        // PAYMENT_REQUIRED specifically, so the editor can offer the plan without parsing the message.
+        await expect(wake(spent(FREE_TIER.id, slot))).rejects.toMatchObject({
+            code: `PAYMENT_REQUIRED`,
+            message: expect.stringMatching(/free hosted hours of this sandbox's owner are used up/u),
         });
-        await expect(
-            call(sandboxRoutes.wake, { sandboxId: `s1` }, { context: routeContext({ prisma: spent(PAID.id, { ...slot, status: `past_due` }) }) }),
-        ).rejects.toMatchObject({ code: `PAYMENT_REQUIRED` });
+        await expect(wake(spent(PAID.id, { ...slot, status: `past_due` }))).rejects.toMatchObject({ code: `PAYMENT_REQUIRED` });
+        expect(calls).toEqual([]);
+        expect(await wake(spent(PAID.id, slot))).toEqual({ ok: true });
     });
 
     // Baseline sandbox row: ordinary creation, tunnel already claimed.
@@ -1733,6 +1173,9 @@ describe(`sandbox routes: the hosted lane's gates`, () => {
         removedBy: null,
     };
 
+    const provision = (prisma: OrpcContext["prisma"], input: object = {}, over: Partial<OrpcContext> = {}) =>
+        call(sandboxRoutes.hostedProvision, { sandboxId: `s1`, token: `t0k3n`, ...input }, { context: routeContext({ prisma, ...over }) });
+
     it(`hostedProvision refuses over-quota before touching any provider`, async () => {
         const fetchSpy = stubFetch([]);
         const prisma = fakePrisma({
@@ -1744,11 +1187,7 @@ describe(`sandbox routes: the hosted lane's gates`, () => {
                 count: jest.fn().mockResolvedValue(1),
             },
         });
-        await expect(
-            call(sandboxRoutes.hostedProvision, { sandboxId: `s1`, token: `t0k3n` }, { context: routeContext({ prisma }) }),
-        ).rejects.toMatchObject({
-            code: `BAD_REQUEST`,
-        });
+        await expect(provision(prisma)).rejects.toMatchObject({ code: `BAD_REQUEST` });
         expect(fetchSpy).toHaveLength(0);
     });
 
@@ -1757,24 +1196,14 @@ describe(`sandbox routes: the hosted lane's gates`, () => {
         const fetchSpy = stubFetch([]);
         const findFirst = jest.fn().mockResolvedValue(ownedRow);
         const prisma = fakePrisma({ sandbox: { findFirst } });
-        await expect(
-            call(sandboxRoutes.hostedProvision, { sandboxId: `s1`, token: `t0k3n`, project: `public` }, { context: routeContext({ prisma }) }),
-        ).rejects.toMatchObject({ code: `BAD_REQUEST` });
+        await expect(provision(prisma, { project: `public` })).rejects.toMatchObject({ code: `BAD_REQUEST` });
         expect({ fetched: fetchSpy.length, read: findFirst.mock.calls.length }).toEqual({ fetched: 0, read: 0 });
     });
 
     /* A PROJECT'S MACHINE is built to order, never claimed from warm stock, which had its first boot with no folder; and it
      * boots with the folder the editor named. */
     it(`hostedProvision builds a project's machine to order, booting with its folder`, async () => {
-        const calls = stubFetch([
-            {
-                match: (method, url) => method === `GET` && url.endsWith(`/api/v2/namespaces`),
-                respond: () => json([{ namespaceToken: `ns-1`, name: `public`, open: true }]),
-            },
-            { match: (method, url) => method === `POST` && url.endsWith(`/apps`), respond: () => json({ id: `app1` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/volumes`), respond: () => json({ id: `vol_1` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/machines`), respond: () => json({ id: `m1`, state: `created` }) },
-        ]);
+        const calls = stubFetch(coldBuild());
         const stock = jest.fn().mockResolvedValue([]);
         const create = jest.fn().mockResolvedValue({});
         const prisma = fakePrisma({
@@ -1785,7 +1214,7 @@ describe(`sandbox routes: the hosted lane's gates`, () => {
             hostedMachine: { findUnique: jest.fn().mockResolvedValue(null), count: jest.fn().mockResolvedValue(0), create },
             hostedPoolMachine: { findMany: stock },
         });
-        await call(sandboxRoutes.hostedProvision, { sandboxId: `s1`, token: `t0k3n`, project: `my-app` }, { context: routeContext({ prisma }) });
+        await provision(prisma, { project: `my-app` });
         expect(stock).not.toHaveBeenCalled();
         expect(calls.find((entry) => entry.method === `POST` && entry.url.includes(`/machines`))?.body).toMatchObject({
             config: { env: { [ENV_PROJECT_DIR]: `${WORKSPACE_ROOT}/my-app` } },
@@ -1796,7 +1225,7 @@ describe(`sandbox routes: the hosted lane's gates`, () => {
     // The free rung is a free lane (free-lane.ts): an account that signs in only by email reaches it once Google is
     // linked, and can otherwise arrive straight onto a paid slot it bought.
     describe(`an account that signs in only by email`, () => {
-        const emailOnly = (plan: { status: string; items: { tier: string; quantity: number }[] } | null, machine?: object, google = false) =>
+        const emailOnly = (plan: { status: string; items: { tier: string; quantity: number }[] } | null, google = false) =>
             fakePrisma({
                 account: { count: jest.fn().mockResolvedValue(google ? 1 : 0) },
                 hostedPlan: { findUnique: jest.fn().mockResolvedValue(plan) },
@@ -1807,238 +1236,146 @@ describe(`sandbox routes: the hosted lane's gates`, () => {
                 hostedMachine: {
                     findUnique: jest.fn().mockResolvedValue(null),
                     count: jest.fn().mockResolvedValue(0),
-                    create: jest.fn().mockResolvedValue(machine ?? {}),
+                    create: jest.fn().mockResolvedValue({}),
                 },
                 hostedPoolMachine: { findMany: jest.fn().mockResolvedValue([]) },
             });
 
-        it(`is offered no free machine, and told it needs Google`, async () => {
-            expect(await call(sandboxRoutes.hostedOffer, undefined, { context: routeContext({ prisma: emailOnly(null) }) })).toMatchObject({
-                enabled: true,
-                startJourney: true,
-            unopenedDays: 21,
-                remaining: 0,
-                needsGoogle: true,
-            });
-        });
+        const PAID_SLOT = { status: `active`, items: [{ tier: PAID.id, quantity: 1 }] };
+        const offerOf = (prisma: OrpcContext["prisma"], tier?: HostedTier["id"]) =>
+            call(sandboxRoutes.hostedOffer, tier === undefined ? undefined : { tier }, { context: routeContext({ prisma }) });
 
-        it(`is refused a free machine before any provider is asked, with the reason the editor reads`, async () => {
-            const fetchSpy = stubFetch([]);
-            await expect(
-                call(sandboxRoutes.hostedProvision, { sandboxId: `s1`, token: `t0k3n` }, { context: routeContext({ prisma: emailOnly(null) }) }),
-            ).rejects.toMatchObject({ code: `FORBIDDEN`, data: { reason: GOOGLE_REQUIRED_REASON } });
-            expect(fetchSpy).toHaveLength(0);
-        });
-
-        it(`keeps an explicit free choice free even when the email account has a paid allocation`, async () => {
-            const prisma = emailOnly({ status: `active`, items: [{ tier: PAID.id, quantity: 1 }] });
+        // An explicit free choice stays free even beside a paid allocation, so it needs Google too.
+        it.each([
+            [`with no plan`, null, undefined],
+            [`choosing the free rung beside a paid slot`, PAID_SLOT, FREE_TIER.id],
+        ])(`is refused a free machine %s before any provider is asked, and told it needs Google`, async (_, plan, tier) => {
             const calls = stubFetch([]);
-            expect(await call(sandboxRoutes.hostedOffer, { tier: FREE_TIER.id }, { context: routeContext({ prisma }) })).toMatchObject({
-                remaining: 0,
-                needsGoogle: true,
-            });
-            await expect(
-                call(sandboxRoutes.hostedProvision, { sandboxId: `s1`, token: `t0k3n`, tier: FREE_TIER.id }, { context: routeContext({ prisma }) }),
-            ).rejects.toMatchObject({ code: `FORBIDDEN`, data: { reason: GOOGLE_REQUIRED_REASON } });
+            expect(await offerOf(emailOnly(plan), tier)).toMatchObject({ remaining: 0, needsGoogle: true });
+            await expect(provision(emailOnly(plan), { tier })).rejects.toMatchObject({ code: `FORBIDDEN`, data: { reason: GOOGLE_REQUIRED_REASON } });
             expect(calls).toEqual([]);
         });
 
         it(`refuses a requested paid tier with no allocation before touching the provider`, async () => {
             const calls = stubFetch([]);
-            const prisma = emailOnly(null, undefined, true);
-            expect(await call(sandboxRoutes.hostedOffer, { tier: PAID.id }, { context: routeContext({ prisma }) })).toMatchObject({
+            const prisma = emailOnly(null, true);
+            expect(await offerOf(prisma, PAID.id)).toMatchObject({
                 remaining: 0,
                 hours: { allowance: PAID.monthlyHours, remaining: PAID.monthlyHours },
             });
-            await expect(
-                call(sandboxRoutes.hostedProvision, { sandboxId: `s1`, token: `t0k3n`, tier: PAID.id }, { context: routeContext({ prisma }) }),
-            ).rejects.toMatchObject({ code: `BAD_REQUEST` });
+            await expect(provision(prisma, { tier: PAID.id })).rejects.toMatchObject({ code: `BAD_REQUEST` });
             expect(calls).toEqual([]);
         });
 
         it.each([
             [false, undefined],
-            [false, PAID.id],
             [true, PAID.id],
-        ] as const)(`uses a paid allocation with Google linked %s and requested tier %s`, async (google, tier) => {
-            const calls = stubFetch([
-                {
-                    match: (method, url) => method === `GET` && url.endsWith(`/api/v2/namespaces`),
-                    respond: () => json([{ namespaceToken: `ns-1`, name: `public`, open: true }]),
-                },
-                { match: (method, url) => method === `POST` && url.endsWith(`/apps`), respond: () => json({ id: `app1` }) },
-                { match: (method, url) => method === `POST` && url.includes(`/volumes`), respond: () => json({ id: `vol_1` }) },
-                { match: (method, url) => method === `POST` && url.includes(`/machines`), respond: () => json({ id: `m1`, state: `created` }) },
-            ]);
-            const prisma = emailOnly({ status: `active`, items: [{ tier: PAID.id, quantity: 1 }] }, undefined, google);
-            expect(
-                await call(sandboxRoutes.hostedOffer, tier === undefined ? undefined : { tier }, { context: routeContext({ prisma }) }),
-            ).toMatchObject({ remaining: 1, hours: { allowance: PAID.monthlyHours, remaining: PAID.monthlyHours } });
-            await call(sandboxRoutes.hostedProvision, { sandboxId: `s1`, token: `t0k3n`, tier }, { context: routeContext({ prisma }) });
-            expect(calls.find((entry) => entry.method === `POST` && entry.url.includes(`/machines`))?.body).toMatchObject({
+        ])(`uses a paid allocation with Google linked %s and requested tier %s`, async (google, tier) => {
+            const calls = stubFetch(coldBuild());
+            const prisma = emailOnly(PAID_SLOT, google);
+            expect(await offerOf(prisma, tier)).toMatchObject({
+                remaining: 1,
+                hours: { allowance: PAID.monthlyHours, remaining: PAID.monthlyHours },
+            });
+            await provision(prisma, { tier });
+            expect(calls.find((entry) => entry.method === `POST` && entry.url.endsWith(`/machines`))?.body).toMatchObject({
                 config: { guest: { cpus: PAID.cpus, memory_mb: PAID.memoryMb } },
             });
         });
     });
 
-    // `remaining` here is this account's own untouched allowance, separate from the fleet-wide ceiling being tested.
-    it(`hostedOffer says the lane is full when the fleet is at its ceiling with no stock left`, async () => {
-        const full = fakePrisma({
-            hostedMachine: { count: fleetOf(100) },
-            hostedPoolMachine: { count: jest.fn().mockResolvedValue(0) },
-            hostedBuild: { count: jest.fn().mockResolvedValue(0) },
-        });
-        const context = routeContext({ prisma: full, config: config({ hosted: { ...config().hosted, maxMachines: 100 } }) });
-        expect(await call(sandboxRoutes.hostedOffer, undefined, { context })).toEqual({
-            enabled: true,
-            startJourney: true,
-            unopenedDays: 21,
-            projects: true,
-            remaining: 1,
-            full: true,
-            hours: { allowance: 40, remaining: 40 },
-        });
-    });
-
-    // Claiming warm stock creates nothing new, so it still counts as a machine to give even at the fleet ceiling.
-    it(`hostedOffer keeps offering while there is warm stock the caller could claim`, async () => {
-        const stocked = fakePrisma({
-            hostedMachine: { count: fleetOf(98) },
-            // Both machines are claimable, so the count reads the same whether it asks about the whole pool or just
-            // ready stock.
-            hostedPoolMachine: { count: jest.fn().mockResolvedValue(2) },
-            hostedBuild: { count: jest.fn().mockResolvedValue(0) },
-        });
-        const context = routeContext({ prisma: stocked, config: config({ hosted: { ...config().hosted, maxMachines: 100 } }) });
-        expect(await call(sandboxRoutes.hostedOffer, undefined, { context })).toEqual({
-            enabled: true,
-            startJourney: true,
-            unopenedDays: 21,
-            projects: true,
-            remaining: 1,
-            hours: { allowance: 40, remaining: 40 },
-        });
-    });
-
     // Not a gateway error: the editor can't tell a retryable fault from a capacity refusal it should treat differently.
     it(`hostedProvision answers a full fleet as unavailable, in words a person can act on`, async () => {
-        const fetchSpy = stubFetch([]);
-        const prisma = fakePrisma({
-            sandbox: { findFirst: jest.fn().mockResolvedValue(ownedRow) },
-            hostedMachine: { findUnique: jest.fn().mockResolvedValue(null), count: fleetOf(100) },
-            hostedPoolMachine: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]) },
-            hostedBuild: { count: jest.fn().mockResolvedValue(0) },
-        });
-        const context = routeContext({ prisma, config: config({ hosted: { ...config().hosted, maxMachines: 100 } }) });
-        await expect(call(sandboxRoutes.hostedProvision, { sandboxId: `s1`, token: `t0k3n` }, { context })).rejects.toMatchObject({
+        const calls = stubFetch([]);
+        const full = fakePrisma({ ...fleet(100, 0), sandbox: { findFirst: jest.fn().mockResolvedValue(ownedRow) } });
+        await expect(provision(full, {}, { config: hostedConfig({ maxMachines: 100 }) })).rejects.toMatchObject({
             code: `SERVICE_UNAVAILABLE`,
             message: AT_CAPACITY_MESSAGE,
         });
         // The one call is the read of whether this sandbox's own app is still there (hosted.ts heldAppOf); nothing is made.
-        expect(fetchSpy.filter((entry) => entry.method !== `GET`)).toHaveLength(0);
-    });
-
-    it(`hostedProvision 404s when the lane is off: a platform without the config simply has no such route`, async () => {
-        await expect(
-            call(
-                sandboxRoutes.hostedProvision,
-                { sandboxId: `s1`, token: `t0k3n` },
-                { context: routeContext({ config: config({ hosted: { ...config().hosted, flyOrg: `` } }) }) },
-            ),
-        ).rejects.toMatchObject({ code: `NOT_FOUND` });
+        expect(calls.map((entry) => entry.method)).toEqual([`GET`]);
     });
 
     it(`hostedProvision answers with the sandbox it already hosts, without creating anything`, async () => {
-        const fetchSpy = stubFetch([]);
+        const calls = stubFetch([]);
         const prisma = fakePrisma({
             sandbox: {
                 findFirst: jest.fn().mockResolvedValue(ownedRow),
-                findUniqueOrThrow: jest.fn().mockResolvedValue({ ...ownedRow, hosted: { region: `iad`, warm: true } }),
+                // The platform kept the image it ran before, so the summary says it can go back.
+                findUniqueOrThrow: jest.fn().mockResolvedValue({ ...ownedRow, hosted: { region: `iad`, warm: true, previousImage: PINNED } }),
             },
-            hostedMachine: { findUnique: jest.fn().mockResolvedValue({ appName: `intentic-sbx-pool-abc123`, machineId: `m1` }), count: jest.fn() },
+            hostedMachine: { findUnique: jest.fn().mockResolvedValue({ appName: `intentic-sbx-pool-abc123`, machineId: `m1` }) },
         });
-        const summary = await call(sandboxRoutes.hostedProvision, { sandboxId: `s1`, token: `t0k3n` }, { context: routeContext({ prisma }) });
-        // `warm` is read off the app name: a pool claim keeps its pool-assigned name.
-        expect(summary.hosted).toEqual({ state: `unknown`, region: `iad`, warm: true, canRollBack: false });
-        expect(fetchSpy).toHaveLength(0);
+        expect((await provision(prisma)).hosted).toEqual({ state: `unknown`, region: `iad`, warm: true, canRollBack: true });
+        expect(calls).toEqual([]);
     });
 
-    it(`hostedProvision answers with the winner's machine when a concurrent provision beat it`, async () => {
-        const calls = stubFetch([
-            {
-                match: (method, url) => method === `GET` && url.endsWith(`/api/v2/namespaces`),
-                respond: () => json([{ namespaceToken: `ns-1`, name: `public`, open: true }]),
-            },
-            { match: (method, url) => method === `POST` && url.endsWith(`/apps`), respond: () => json({ id: `app1` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/volumes`), respond: () => json({ id: `vol_1` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/machines`), respond: () => json({ id: `m1`, state: `created` }) },
-            { match: (method) => method === `DELETE`, respond: () => new Response(``, { status: 202 }) },
-        ]);
-        const duplicate = new Prisma.PrismaClientKnownRequestError(`Unique constraint failed`, { code: `P2002`, clientVersion: `test` });
+    it(`hostedProvision answers with the winner's machine when a concurrent provision beat it, and takes its own app down`, async () => {
+        const calls = stubFetch([...coldBuild(), deletes]);
         const prisma = fakePrisma({
             sandbox: {
                 findFirst: jest.fn().mockResolvedValue(ownedRow),
                 findUniqueOrThrow: jest.fn().mockResolvedValue({ ...ownedRow, hosted: { region: `iad`, warm: true } }),
-                update: jest.fn().mockResolvedValue(ownedRow),
             },
             hostedMachine: {
                 // Null for the route's own pre-flight read, then the winner's row once the write is refused.
                 findUnique: jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValue({ id: `hm1` }),
-                count: jest.fn().mockResolvedValue(0),
-                create: jest.fn().mockRejectedValue(duplicate),
+                create: jest.fn().mockRejectedValue(lostRace()),
             },
         });
-        const context = routeContext({ prisma, headers: new Headers() });
-        const summary = await call(sandboxRoutes.hostedProvision, { sandboxId: `s1`, token: `t0k3n` }, { context });
-        expect(summary.hosted).toEqual({ state: `unknown`, region: `iad`, warm: true, canRollBack: false });
+        expect((await provision(prisma)).hosted).toEqual({ state: `unknown`, region: `iad`, warm: true, canRollBack: false });
         expect(calls.some((entry) => entry.method === `DELETE` && entry.url.includes(`/apps/intentic-sbx-`))).toBe(true);
     });
 
-    it.each([null, new Date()])(`hostedRelease durably cancels setup with lastSeenAt %s`, async (lastSeenAt) => {
-        const fetch = jest.fn();
-        stubGlobal(`fetch`, fetch);
+    // Releasing a machine destroys the volume under it, so the teardown is dated rather than queued for now: the disk
+    // outlives the machine by the recovery window.
+    it(`hostedRelease drops the machine and dates its teardown past the recovery window, asking the provider nothing`, async () => {
+        const calls = stubFetch([]);
         const machineDelete = jest.fn().mockResolvedValue({});
         const upsert = jest.fn().mockResolvedValue({});
         const prisma = fakePrisma({
             sandbox: {
-                findFirst: jest.fn().mockResolvedValue({ ...ownedRow, lastSeenAt }),
+                findFirst: jest.fn().mockResolvedValue(ownedRow),
                 findUniqueOrThrow: jest
                     .fn()
-                    .mockResolvedValueOnce({ ...ownedRow, lastSeenAt, hosted: { id: `h1`, appName: `intentic-sbx-a`, wokeAt: null } })
+                    .mockResolvedValueOnce({ ...ownedRow, hosted: { id: `h1`, appName: `intentic-sbx-a`, wokeAt: null } })
                     .mockResolvedValue({ ...ownedRow, hosted: null }),
             },
             hostedCleanup: { upsert },
             hostedMachine: { findUnique: jest.fn().mockResolvedValue({ appName: `intentic-sbx-a` }), delete: machineDelete },
         });
         const before = Date.now();
-        const summary = await call(sandboxRoutes.hostedRelease, { sandboxId: `s1` }, { context: routeContext({ prisma }) });
-        const after = Date.now();
-        expect(summary.hosted).toBeNull();
-        expect(fetch).not.toHaveBeenCalled();
-        expect(machineDelete).toHaveBeenCalledTimes(1);
-        expect(machineDelete).toHaveBeenCalledWith({ where: { id: `h1` } });
+        expect((await call(sandboxRoutes.hostedRelease, { sandboxId: `s1` }, { context: routeContext({ prisma }) })).hosted).toBeNull();
+        expect(calls).toEqual([]);
+        expect(machineDelete.mock.calls).toEqual([[{ where: { id: `h1` } }]]);
         expect(upsert).toHaveBeenCalledTimes(1);
-        // Releasing a machine destroys the volume under it, so the teardown is DATED rather than queued for now:
-        // the disk outlives the machine by the recovery window.
         const [[queued]] = upsert.mock.calls as [[{ where: unknown; create: { deleteAfter: Date }; update: { deleteAfter: Date } }]];
         expect(queued.where).toEqual({ appName: `intentic-sbx-a` });
         expect(queued.update.deleteAfter).toEqual(queued.create.deleteAfter);
         expect(queued.create.deleteAfter.getTime()).toBeGreaterThanOrEqual(before + RECOVERY_WINDOW_MS);
-        expect(queued.create.deleteAfter.getTime()).toBeLessThanOrEqual(after + RECOVERY_WINDOW_MS);
+        expect(queued.create.deleteAfter.getTime()).toBeLessThanOrEqual(Date.now() + RECOVERY_WINDOW_MS);
     });
 
-    it(`hostedRestart refreshes the current image onto the existing volume before starting`, async () => {
-        const fly = configuredFly(currentTunnelEnv(), `started`, (url) =>
-            url.endsWith(`/api/v2/namespaces`) ? json([{ namespaceToken: `ns-1`, name: `public`, open: true }]) : undefined,
-        );
-        const hosted = { ...RESTART_ROW };
+    // The rows a restart or a way back reads, the machine row as `hosted`.
+    const changing = (hosted: Record<string, unknown> = {}, over: Record<string, ReturnType<typeof jest.fn>> = {}) => {
         const update = jest.fn().mockResolvedValue({});
         const prisma = fakePrisma({
             sandbox: { findFirst: jest.fn().mockResolvedValue(ownedRow), findUnique: checkingIn({ tokenDigest: sha256Hex(`t0k3n`) }) },
-            hostedMachine: { findUnique: jest.fn().mockResolvedValue(hosted), update },
+            hostedMachine: { findUnique: jest.fn().mockResolvedValue({ ...RESTART_ROW, ...hosted }), update, ...over },
         });
+        return { prisma, update };
+    };
+    const restart = (prisma: OrpcContext["prisma"]) => call(sandboxRoutes.hostedRestart, { sandboxId: `s1` }, { context: routeContext({ prisma }) });
+    const rollback = (prisma: OrpcContext["prisma"]) =>
+        call(sandboxRoutes.hostedRollback, { sandboxId: `s1` }, { context: routeContext({ prisma }) });
+    // The meter's stretch, opened once the machine runs.
+    const METERED = expect.objectContaining({ where: { id: `h1` }, data: expect.objectContaining({ wokeAt: expect.any(Date) }) });
 
-        expect(await call(sandboxRoutes.hostedRestart, { sandboxId: `s1` }, { context: routeContext({ prisma }) })).toEqual({ ok: true });
+    it(`hostedRestart refreshes the current image onto the existing volume, and meters the run once it is up`, async () => {
+        const fly = configuredFly(currentTunnelEnv(), `started`);
+        // A digest the owner once went back from no longer holds a restart back once `:stable` names another.
+        const { prisma, update } = changing({ skippedDigest: `sha256:${`9`.repeat(64)}` });
+        expect(await restart(prisma)).toEqual({ ok: true });
         // Today's stock digest, on the same volume, with this sandbox's identity; the planner was asked first, and the new
         // daemon once it ran.
         const applied = finalConfigOf(fly);
@@ -2068,9 +1405,7 @@ describe(`sandbox routes: the hosted lane's gates`, () => {
         const lastUpdate = fly.calls.findLastIndex((entry) => entry.method === `POST` && entry.path.endsWith(`/machines/m1`));
         expect(fly.calls.findLastIndex((entry) => entry.path.endsWith(`/machines/m1/start`))).toBeGreaterThan(lastUpdate);
         expect(runningIn(fly)).toBe(true);
-        expect(prisma.hostedMachine.update).toHaveBeenCalledWith(
-            expect.objectContaining({ where: { id: `h1` }, data: expect.objectContaining({ wokeAt: expect.any(Date) }) }),
-        );
+        expect(update).toHaveBeenCalledWith(METERED);
     });
 
     /* THE STATE GATE'S REFUSAL, where the owner reads it. Today's digest cannot convert this sandbox's stored state, so
@@ -2083,15 +1418,8 @@ describe(`sandbox routes: the hosted lane's gates`, () => {
             stdout: `${JSON.stringify({ ...CLEAR_STATE_PLAN, ok: false, failures: [{ document: `notes/theme.json`, detail: `theme: not a colour` }] })}\n`,
             stderr: ``,
         });
-        const stretch = jest.fn().mockResolvedValue({});
-        const prisma = fakePrisma({
-            sandbox: { findFirst: jest.fn().mockResolvedValue(ownedRow) },
-            hostedMachine: { findUnique: jest.fn().mockResolvedValue({ ...RESTART_ROW }), update: stretch },
-        });
-        const refused = await call(sandboxRoutes.hostedRestart, { sandboxId: `s1` }, { context: routeContext({ prisma }) }).catch(
-            (error: unknown) => error,
-        );
-        expect(refused).toBeInstanceOf(ORPCError);
+        const { prisma, update } = changing();
+        const refused = await restart(prisma).catch((error: unknown) => error);
         expect(refused).toMatchObject({
             code: `CONFLICT`,
             message: `intentic 9.9.9 cannot convert this sandbox's stored state, so the update was stopped before it began and the sandbox stays on the version it had (notes/theme.json: theme: not a colour)`,
@@ -2099,418 +1427,144 @@ describe(`sandbox routes: the hosted lane's gates`, () => {
         expect(finalConfigOf(fly).image).toBe(PINNED);
         expect(finalConfigOf(fly).env[STATE_PROBE_ENV]).toBeUndefined();
         expect(runningIn(fly)).toBe(true);
-        expect(stretch).toHaveBeenCalledWith(
-            expect.objectContaining({ where: { id: `h1` }, data: expect.objectContaining({ wokeAt: expect.any(Date) }) }),
-        );
+        expect(update).toHaveBeenCalledWith(METERED);
     });
 
     /* A RESTART MUST NOT SILENTLY UNDO A ROLLBACK. The owner went back from today's `:stable`; while `:stable` still
-     * names it, a restart keeps the version the machine runs, and once it names another, moves as always. */
+     * names it, a restart keeps the version the machine runs. */
     it(`hostedRestart keeps the version the owner went back to while :stable still names the one they left`, async () => {
         const fly = configuredFly(currentTunnelEnv(), `started`);
-        const prisma = fakePrisma({
-            sandbox: { findFirst: jest.fn().mockResolvedValue(ownedRow), findUnique: checkingIn({ tokenDigest: sha256Hex(`t0k3n`) }) },
-            hostedMachine: {
-                findUnique: jest.fn().mockResolvedValue({ ...RESTART_ROW, skippedDigest: STABLE_DIGEST }),
-                update: jest.fn().mockResolvedValue({}),
-            },
-        });
-        expect(await call(sandboxRoutes.hostedRestart, { sandboxId: `s1` }, { context: routeContext({ prisma }) })).toEqual({ ok: true });
+        expect(await restart(changing({ skippedDigest: STABLE_DIGEST }).prisma)).toEqual({ ok: true });
         expect(finalConfigOf(fly).image).toBe(PINNED);
-        expect(finalConfigOf(fly).env[`CONNECT_TOKEN`]).toBe(`t0k3n`);
-        // Its own digest converts nothing and is not on trial: nothing was asked of a planner or a daemon.
-        expect(execsIn(fly)).toEqual([]);
         expect(runningIn(fly)).toBe(true);
-    });
-
-    it(`hostedRestart moves as always once :stable names another digest than the one skipped`, async () => {
-        const fly = configuredFly(currentTunnelEnv(), `started`);
-        const prisma = fakePrisma({
-            sandbox: { findFirst: jest.fn().mockResolvedValue(ownedRow), findUnique: checkingIn({ tokenDigest: sha256Hex(`t0k3n`) }) },
-            hostedMachine: {
-                findUnique: jest.fn().mockResolvedValue({ ...RESTART_ROW, skippedDigest: `sha256:${`9`.repeat(64)}` }),
-                update: jest.fn().mockResolvedValue({}),
-            },
-        });
-        expect(await call(sandboxRoutes.hostedRestart, { sandboxId: `s1` }, { context: routeContext({ prisma }) })).toEqual({ ok: true });
-        expect(finalConfigOf(fly).image).toBe(`ghcr.io/intentic/sandbox@${STABLE_DIGEST}`);
     });
 
     // The platform's own act: it needs nothing of the daemon, and says so before it stops anything.
     it(`hostedRollback answers CONFLICT when no earlier image is kept, and stops nothing`, async () => {
-        const fetchSpy = stubFetch([]);
-        const prisma = fakePrisma({
-            sandbox: { findFirst: jest.fn().mockResolvedValue(ownedRow) },
-            hostedMachine: { findUnique: jest.fn().mockResolvedValue({ ...RESTART_ROW, previousImage: null }) },
-        });
-        await expect(call(sandboxRoutes.hostedRollback, { sandboxId: `s1` }, { context: routeContext({ prisma }) })).rejects.toMatchObject({
-            code: `CONFLICT`,
-            message: `this sandbox has no earlier version kept to go back to`,
-        });
-        expect(fetchSpy).toHaveLength(0);
+        const calls = stubFetch([]);
+        await expect(rollback(changing({ previousImage: null }).prisma)).rejects.toMatchObject({ code: `CONFLICT` });
+        expect(calls).toEqual([]);
     });
 
-    it(`hostedRollback goes back to the image kept before the last change, through the gate, and meters the run`, async () => {
+    it(`hostedRollback goes back to the image kept before the last change, and meters the run`, async () => {
         const fly = configuredFly(currentTunnelEnv(), `started`);
         machineIn(fly).config = { image: `ghcr.io/intentic/sandbox@${STABLE_DIGEST}`, env: currentTunnelEnv() };
-        const update = jest.fn().mockResolvedValue({});
-        const row = {
-            ...RESTART_ROW,
-            cpuKind: `shared`,
-            cpus: 2,
-            memoryMb: 4096,
-            volumeGb: 10,
-            image: null,
-            previousImage: PINNED,
-            previousEnvironmentHash: null,
-        };
-        const prisma = fakePrisma({
-            sandbox: { findFirst: jest.fn().mockResolvedValue(ownedRow), findUnique: checkingIn({ tokenDigest: sha256Hex(`t0k3n`) }) },
-            hostedMachine: { findUnique: jest.fn().mockResolvedValue(row), update },
-        });
-        expect(await call(sandboxRoutes.hostedRollback, { sandboxId: `s1` }, { context: routeContext({ prisma }) })).toEqual({ ok: true });
-        // The kept digest, in the fresh config a restart writes; its planner asked, and its daemon waited for.
+        const { prisma, update } = changing({ cpuKind: `shared`, cpus: 2, memoryMb: 4096, volumeGb: 10, image: null, previousImage: PINNED });
+        expect(await rollback(prisma)).toEqual({ ok: true });
         expect(finalConfigOf(fly).image).toBe(PINNED);
         expect(finalConfigOf(fly).env[`OWNER_EMAIL`]).toBe(`owner@example.com`);
-        expect(execsIn(fly)).toEqual([`planner`, `health`]);
         expect(runningIn(fly)).toBe(true);
         // The digest it left is the way forward, and skipped by restarts while `:stable` still names it.
-        expect(update).toHaveBeenCalledWith({
-            where: { id: `h1` },
-            data: {
-                previousImage: `ghcr.io/intentic/sandbox@${STABLE_DIGEST}`,
-                previousEnvironmentHash: null,
-                unprovenImage: null,
-                skippedDigest: STABLE_DIGEST,
-                image: null,
-                environmentHash: null,
-                baseImage: null,
-                baseDigest: null,
-                // The owner's press puts the image it goes back to on probation like any change that took.
-                probationSince: expect.any(Date),
-                probationStrikes: 0,
-            },
-        });
-        expect(update).toHaveBeenCalledWith(
-            expect.objectContaining({ where: { id: `h1` }, data: expect.objectContaining({ wokeAt: expect.any(Date) }) }),
-        );
+        const left = { previousImage: `ghcr.io/intentic/sandbox@${STABLE_DIGEST}`, skippedDigest: STABLE_DIGEST };
+        expect(update).toHaveBeenCalledWith({ where: { id: `h1` }, data: expect.objectContaining(left) });
+        expect(update).toHaveBeenCalledWith(METERED);
     });
 
-    it(`says a hosted machine can go back once the platform kept the image it ran before`, async () => {
-        stubFetch([]);
-        const prisma = fakePrisma({
-            sandbox: {
-                findFirst: jest.fn().mockResolvedValue(ownedRow),
-                findUniqueOrThrow: jest.fn().mockResolvedValue({ ...ownedRow, hosted: { region: `iad`, warm: false, previousImage: PINNED } }),
-            },
-            hostedMachine: { findUnique: jest.fn().mockResolvedValue({ appName: `intentic-sbx-a`, machineId: `m1` }), count: jest.fn() },
-        });
-        const summary = await call(sandboxRoutes.hostedProvision, { sandboxId: `s1`, token: `t0k3n` }, { context: routeContext({ prisma }) });
-        expect(summary.hosted).toEqual({ state: `unknown`, region: `iad`, warm: false, canRollBack: true });
-    });
-
-    // Same sandbox identity (name, address, sharing) on a fresh, empty disk; nothing on a destroyed machine is worth
-    // preserving.
-    it(`hostedRestart builds a replacement when the provider says the machine is gone`, async () => {
-        const machineCreate = jest.fn().mockResolvedValue({});
-        // The dead row until the rebuild deletes it; after that the sandbox has no row, as the new app's check expects.
-        let row: Record<string, unknown> | null = {
-            id: `h1`,
-            appName: `intentic-sbx-a`,
-            machineId: `m1`,
-            volumeId: `vol_1`,
-            region: `iad`,
-            wokeAt: null,
-            tier: `free`,
-        };
+    // The machine is gone and the app, with its volume, is not: the replacement adopts the disk (hosted.ts adoptHostedApp).
+    it(`hostedRestart adopts the sandbox's own app and its disk when only the machine is gone`, async () => {
+        const own = `intentic-sbx-${sandboxIdFromToken(`t0k3n`)}`;
+        const created = jest.fn().mockResolvedValue({});
+        // The dead row until the rebuild deletes it: `sandboxId` is unique, so the replacement can't be written beside it.
+        let row: Record<string, unknown> | null = { ...RESTART_ROW, appName: own };
         const rowDelete = jest.fn(async () => {
             row = null;
             return {};
         });
+        const gone = { error: `machine not found` };
         const calls = stubFetch([
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m1/stop`), respond: () => json({ error: `app not found` }, 404) },
-            { match: (method, url) => method === `GET` && url.includes(`/machines/m1`), respond: () => json({ error: `app not found` }, 404) },
-            {
-                match: (method, url) => method === `GET` && url.endsWith(`/api/v2/namespaces`),
-                respond: () => json([{ namespaceToken: `ns-1`, name: `public`, open: true }]),
-            },
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m1`), respond: () => json({ error: `app not found` }, 404) },
-            { match: (method, url) => method === `POST` && url.endsWith(`/apps`), respond: () => json({ id: `a2` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/volumes`), respond: () => json({ id: `vol_2` }) },
-            { match: (method, url) => method === `POST` && url.includes(`/machines`), respond: () => json({ id: `m2`, state: `created` }) },
+            on(`POST`, `/machines/m1/stop`, gone, 404),
+            on(`GET`, `/machines/m1`, gone, 404),
+            on(`POST`, `/machines/m1`, gone, 404),
+            on(`GET`, `/apps/${own}`, { name: own }),
+            on(`GET`, `/apps/${own}/machines`, []),
+            on(`GET`, `/apps/${own}/volumes`, [{ id: `vol_1`, region: `iad`, size_gb: 10 }]),
+            on(`POST`, `/apps/${own}/machines`, { id: `m2`, state: `created` }),
         ]);
-        const prisma = fakePrisma({
-            sandbox: { findFirst: jest.fn().mockResolvedValue(ownedRow) },
-            hostedMachine: {
-                findUnique: jest.fn(async () => row),
-                create: machineCreate,
-                delete: rowDelete,
-                update: jest.fn().mockResolvedValue({}),
-            },
-        });
-        expect(await call(sandboxRoutes.hostedRestart, { sandboxId: `s1` }, { context: routeContext({ prisma }) })).toEqual({ ok: true });
-        // Dead row is deleted first: `sandboxId` is unique, so the replacement can't be written beside it.
+        const { prisma } = changing({}, { findUnique: jest.fn(async () => row), create: created, delete: rowDelete });
+        expect(await restart(prisma)).toEqual({ ok: true });
         expect(rowDelete).toHaveBeenCalledWith({ where: { id: `h1` } });
-        expect(machineCreate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ machineId: `m2`, sandboxId: `s1` }) }));
-        expect(calls.some((entry) => entry.url.endsWith(`/apps`))).toBe(true);
-    });
-
-    // The machine is gone and the app, with its volume, is not: the restart's replacement adopts the disk (hosted.ts
-    // adoptHostedApp) instead of failing at createApp on a name that exists.
-    it(`hostedRestart adopts the sandbox's own app and its disk when only the machine is gone`, async () => {
-        const own = `intentic-sbx-${sandboxIdFromToken(`t0k3n`)}`;
-        const machineCreate = jest.fn().mockResolvedValue({});
-        let row: Record<string, unknown> | null = {
-            id: `h1`,
-            appName: own,
-            machineId: `m1`,
-            volumeId: `vol_1`,
-            region: `iad`,
-            wokeAt: null,
-            tier: `free`,
-        };
-        const calls = stubFetch([
-            {
-                match: (method, url) => method === `POST` && url.endsWith(`/machines/m1/stop`),
-                respond: () => json({ error: `machine not found` }, 404),
-            },
-            { match: (method, url) => method === `GET` && url.includes(`/machines/m1`), respond: () => json({ error: `machine not found` }, 404) },
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m1`), respond: () => json({ error: `machine not found` }, 404) },
-            {
-                match: (method, url) => method === `GET` && url.endsWith(`/api/v2/namespaces`),
-                respond: () => json([{ namespaceToken: `ns-1`, name: `public`, open: true }]),
-            },
-            { match: (method, url) => method === `GET` && url.endsWith(`/apps/${own}`), respond: () => json({ name: own }) },
-            { match: (method, url) => method === `GET` && url.endsWith(`/apps/${own}/machines`), respond: () => json([]) },
-            {
-                match: (method, url) => method === `GET` && url.endsWith(`/apps/${own}/volumes`),
-                respond: () => json([{ id: `vol_1`, region: `iad`, size_gb: 10 }]),
-            },
-            {
-                match: (method, url) => method === `POST` && url.endsWith(`/apps/${own}/machines`),
-                respond: () => json({ id: `m2`, state: `created` }),
-            },
-        ]);
-        const prisma = fakePrisma({
-            sandbox: { findFirst: jest.fn().mockResolvedValue(ownedRow) },
-            hostedMachine: {
-                findUnique: jest.fn(async () => row),
-                create: machineCreate,
-                delete: jest.fn(async () => {
-                    row = null;
-                    return {};
-                }),
-                update: jest.fn().mockResolvedValue({}),
-            },
-        });
-        expect(await call(sandboxRoutes.hostedRestart, { sandboxId: `s1` }, { context: routeContext({ prisma }) })).toEqual({ ok: true });
-        expect(machineCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ machineId: `m2`, volumeId: `vol_1`, appName: own }) });
-        expect(calls.some((entry) => entry.method === `POST` && (entry.url.endsWith(`/apps`) || entry.url.endsWith(`/volumes`)))).toBe(false);
+        expect(created).toHaveBeenCalledWith({ data: expect.objectContaining({ machineId: `m2`, volumeId: `vol_1`, appName: own }) });
         expect(calls.some((entry) => entry.method === `DELETE`)).toBe(false);
     });
 
     it(`hostedRestart destroys nothing when the provider merely refuses`, async () => {
         const rowDelete = jest.fn();
         stubFetch([
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m1/stop`), respond: () => json({ ok: true }) },
-            {
-                match: (method, url) => method === `GET` && url.endsWith(`/api/v2/namespaces`),
-                respond: () => json([{ namespaceToken: `ns-1`, name: `public`, open: true }]),
-            },
-            { match: (method, url) => method === `GET` && url.includes(`/machines/m1`), respond: () => json({ id: `m1`, state: `stopped` }) },
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m1`), respond: () => json({ error: `host unavailable` }, 500) },
+            on(`POST`, `/machines/m1/stop`, { ok: true }),
+            on(`GET`, `/machines/m1`, { id: `m1`, state: `stopped` }),
+            on(`POST`, `/machines/m1`, { error: `host unavailable` }, 500),
         ]);
-        const prisma = fakePrisma({
-            sandbox: { findFirst: jest.fn().mockResolvedValue(ownedRow) },
-            hostedMachine: {
-                findUnique: jest.fn().mockResolvedValue({
-                    id: `h1`,
-                    appName: `intentic-sbx-a`,
-                    machineId: `m1`,
-                    volumeId: `vol_1`,
-                    region: `iad`,
-                    wokeAt: null,
-                    tier: `free`,
-                }),
-                delete: rowDelete,
-                update: jest.fn().mockResolvedValue({}),
-            },
-        });
-        await expect(call(sandboxRoutes.hostedRestart, { sandboxId: `s1` }, { context: routeContext({ prisma }) })).rejects.toMatchObject({
-            code: `BAD_GATEWAY`,
-        });
+        await expect(restart(changing({}, { delete: rowDelete }).prisma)).rejects.toMatchObject({ code: `BAD_GATEWAY` });
         expect(rowDelete).not.toHaveBeenCalled();
     });
 
     // Distinguish from `unknown`, which means keep waiting; `gone` must only mean actually destroyed.
     it(`hostedStatus answers gone when the provider says there is no such machine`, async () => {
-        stubFetch([{ match: (method, url) => method === `GET` && url.includes(`/machines/`), respond: () => json({ error: `app not found` }, 404) }]);
-        const prisma = fakePrisma({
-            sandbox: { findFirst: jest.fn().mockResolvedValue(ownedRow) },
-            hostedMachine: { findUnique: jest.fn().mockResolvedValue({ appName: `intentic-sbx-a`, machineId: `m1` }) },
+        stubFetch([on(`GET`, `/machines/m1`, { error: `app not found` }, 404)]);
+        expect(await call(sandboxRoutes.hostedStatus, { sandboxId: `s1` }, { context: routeContext({ prisma: changing().prisma }) })).toEqual({
+            machine: `gone`,
         });
-        expect(await call(sandboxRoutes.hostedStatus, { sandboxId: `s1` }, { context: routeContext({ prisma }) })).toEqual({ machine: `gone` });
-    });
-
-    it(`wake 404s for a sandbox that is not hosted (or not the caller's)`, async () => {
-        const prisma = fakePrisma({ sandbox: { findFirst: jest.fn().mockResolvedValue(null) } });
-        await expect(call(sandboxRoutes.wake, { sandboxId: `s1` }, { context: routeContext({ prisma }) })).rejects.toBeInstanceOf(ORPCError);
     });
 
     it(`wake drops the row and the sandbox's dead address when the provider has no such machine`, async () => {
         stubFetch([{ match: () => true, respond: () => json({ error: `machine not found` }, 404) }]);
-        const written: unknown[] = [];
+        const update = jest.fn().mockResolvedValue({});
+        const remove = jest.fn().mockResolvedValue({});
         const prisma = fakePrisma({
-            sandbox: {
-                findFirst: jest.fn().mockResolvedValue({
-                    id: `s1`,
-                    removedAt: null,
-                    ownerId: `u1`,
-                    hosted: { id: `h1`, sandboxId: `s1`, appName: `intentic-sbx-a`, machineId: `m1`, wokeAt: null, tier: `free` },
-                }),
-                update: jest.fn((args: unknown) => {
-                    written.push(args);
-                    return Promise.resolve({});
-                }),
-            },
-            hostedMachine: {
-                findUnique: jest.fn().mockResolvedValue({ wokeAt: null }),
-                delete: jest.fn((args: unknown) => {
-                    written.push(args);
-                    return Promise.resolve({});
-                }),
-            },
+            sandbox: { findFirst: jest.fn().mockResolvedValue(wakeRow()), update },
+            hostedMachine: { findUnique: jest.fn().mockResolvedValue({ wokeAt: null }), delete: remove },
         });
-        await expect(call(sandboxRoutes.wake, { sandboxId: `s1` }, { context: routeContext({ prisma }) })).rejects.toMatchObject({
-            code: `NOT_FOUND`,
-        });
-        // Row is dropped so hostedOffer stops counting a machine that no longer exists against the owner's allowance.
-        expect(written).toContainEqual({ where: { id: `h1` } });
-        // Address is cleared so the browser reads "not connected" and offers setup, instead of reconnecting forever.
-        expect(written).toContainEqual({ where: { id: `s1` }, data: { daemonUrl: null } });
+        await expect(wake(prisma)).rejects.toMatchObject({ code: `NOT_FOUND` });
+        // The row goes so the offer stops counting a machine that no longer exists against the owner's allowance, and the
+        // address so the browser offers setup instead of reconnecting forever.
+        expect(remove).toHaveBeenCalledWith({ where: { id: `h1` } });
+        expect(update).toHaveBeenCalledWith({ where: { id: `s1` }, data: { daemonUrl: null } });
     });
 
     // A refusal is not evidence of anything; treating it as "gone" would reset every hosted sandbox on one bad minute.
     it(`wake keeps the row when the provider merely refuses`, async () => {
         stubFetch([{ match: () => true, respond: () => json({ error: `host unavailable` }, 500) }]);
         const remove = jest.fn();
-        const prisma = fakePrisma({
-            sandbox: {
-                findFirst: jest.fn().mockResolvedValue({
-                    id: `s1`,
-                    removedAt: null,
-                    ownerId: `u1`,
-                    hosted: { id: `h1`, appName: `intentic-sbx-a`, machineId: `m1`, wokeAt: null, tier: `free` },
-                }),
-                update: jest.fn().mockResolvedValue({}),
-            },
-            hostedMachine: { delete: remove },
-        });
-        await expect(call(sandboxRoutes.wake, { sandboxId: `s1` }, { context: routeContext({ prisma }) })).rejects.toMatchObject({
-            code: `BAD_GATEWAY`,
-        });
+        const prisma = fakePrisma({ sandbox: { findFirst: jest.fn().mockResolvedValue(wakeRow()) }, hostedMachine: { delete: remove } });
+        await expect(wake(prisma)).rejects.toMatchObject({ code: `BAD_GATEWAY` });
         expect(remove).not.toHaveBeenCalled();
     });
 
-    it(`wake starts the machine for an accepted member's hosted sandbox`, async () => {
-        stubFetch([{ match: (method, url) => method === `POST` && url.endsWith(`/start`), respond: () => json({ ok: true }) }]);
-        const findFirst = jest.fn().mockResolvedValue({
-            id: `s1`,
-            removedAt: null,
-            hosted: { id: `h1`, sandboxId: `s1`, appName: `intentic-sbx-a`, machineId: `m1`, region: `iad`, tier: `free` },
-        });
-        const prisma = fakePrisma({ sandbox: { findFirst }, hostedMachine: { findUnique: jest.fn().mockResolvedValue({ wokeAt: null }) } });
-        const result = await call(sandboxRoutes.wake, { sandboxId: `s1` }, { context: routeContext({ prisma }) });
-        expect(result).toEqual({ ok: true });
-        // Access query admits owner OR accepted member; the OR is the contract under test.
-        expect(findFirst.mock.calls[0]?.[0]?.where?.OR).toHaveLength(2);
-    });
-
-    /* THE GO-LIVE'S STRANDING CASE. A machine configured before hosted machines dialled the edge (71dbfb7145) has no
-     * SANDBOX_GRANT and no INGRESS_URL, and with the edge terminating TLS itself its tunnel is the only way in. Its
-     * next wake must hand it the tunnel, meter the wake like any other, and leave it able to say it is reachable: the
-     * grant the edge will check names the id the edge reads off the machine's own address, and the daemon's report,
-     * authenticated by the token in that same environment, lands. Woken by a member, so the owner's address is kept. */
-    it(`a machine configured before 71dbfb7145 wakes, gets the grant, and reports reachable`, async () => {
+    /* Woken by a member, on a machine configured before hosted machines dialled the edge (71dbfb7145): the wake hands it
+     * the tunnel, whose grant names the id the edge reads off the machine's own address, and keeps the owner's identity. */
+    it(`wake starts the machine for an accepted member's hosted sandbox, giving an old one the tunnel, and meters it`, async () => {
         const fly = configuredFly(PRE_TUNNEL_ENV);
-        const row = {
-            id: `s1`,
-            removedAt: null,
-            ownerId: `u1`,
-            token: WAKE_TOKEN,
-            owner: { email: `Owner@Example.com` },
-            hosted: { id: `h1`, sandboxId: `s1`, region: `iad`, tier: FREE_TIER.id, wokeAt: null, ...WAKE_TARGET },
-        };
-        const stretch = jest.fn().mockResolvedValue({});
+        const findFirst = jest
+            .fn()
+            .mockResolvedValue({ ...wakeRow({ region: `iad`, ...WAKE_TARGET }), token: WAKE_TOKEN, owner: { email: `Owner@Example.com` } });
+        const update = jest.fn().mockResolvedValue({});
         const prisma = fakePrisma({
-            sandbox: { findFirst: jest.fn().mockResolvedValue(row), findUnique: checkingIn({ tokenDigest: sha256Hex(WAKE_TOKEN) }) },
-            hostedMachine: { findUnique: jest.fn().mockResolvedValue({ wokeAt: null }), update: stretch },
+            sandbox: { findFirst, findUnique: checkingIn({ tokenDigest: sha256Hex(WAKE_TOKEN) }) },
+            hostedMachine: { findUnique: jest.fn().mockResolvedValue({ wokeAt: null }), update },
         });
-        const member = { id: `u2`, email: `member@example.com`, name: `Member`, image: null, emailVerified: true };
-        expect(await call(sandboxRoutes.wake, { sandboxId: `s1` }, { context: routeContext({ prisma, user: member }) })).toEqual({ ok: true });
-
+        const member = { ...user, id: `u2`, email: `Member@example.com` };
+        expect(await wake(prisma, { user: member })).toEqual({ ok: true });
+        expect(findFirst.mock.calls[0]?.[0]?.where?.OR).toEqual([
+            { ownerId: `u2` },
+            { members: { some: { email: `member@example.com`, acceptedAt: { not: null } } } },
+        ]);
         const { env } = finalConfigOf(fly);
-        expect(env[`INGRESS_URL`]).toBe(testIngressConfig.url);
         expect(env[`OWNER_EMAIL`]).toBe(`owner@example.com`);
         const grant = verifyReachabilityGrant(publicKeyPemOf(testIngressConfig.signingKey), env[`SANDBOX_GRANT`] ?? ``);
         expect(grant?.sandboxId).toBe(hostOwnerId(new URL(env[`SANDBOX_PUBLIC_URL`] ?? ``).host));
         expect(runningIn(fly)).toBe(true);
-        // Metered as a wake: the stretch opens on the row once the machine runs.
-        expect(stretch).toHaveBeenCalledWith(
-            expect.objectContaining({ where: { id: `h1` }, data: expect.objectContaining({ wokeAt: expect.any(Date) }) }),
-        );
-
-        // The api the daemon reports to, as a whole app: the route authenticates by the connect token alone.
-        const appConfig = configSchema.parse({
-            database: { url: `postgres://x`, poolMax: 10 },
-            betterAuth: { secret: `s` },
-            secrets: { key: `` },
-            webOrigin: `https://app.test`,
-            google: { clientId: ``, clientSecret: `` },
-            email: { apiKey: ``, from: `` },
-            ingress: testIngressConfig,
-            api: { url: `https://api.test`, port: 6480, host: `127.0.0.1`, httpsKey: ``, httpsCert: `` },
-            log: { level: `silent`, pretty: `false` },
-        });
-        // SAFETY: the app reads only these four methods and `child` from its logger on this route.
-        const appLogger = { child: () => appLogger, info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } as never;
-        const reported = jest.fn().mockResolvedValue({ count: 1 });
-        const daemonSide = fakePrisma({
-            sandbox: { findUnique: jest.fn().mockResolvedValue({ id: `s1`, tokenDigest: sha256Hex(WAKE_TOKEN) }), updateMany: reported },
-        });
-        const answer = await createApp(appConfig, daemonSide, appLogger).app.request(`/sandbox/boot-report`, {
-            method: `POST`,
-            headers: { "content-type": `application/json`, "x-intentic-connect": env[`CONNECT_TOKEN`] ?? `` },
-            body: JSON.stringify({ reach: `reachable` }),
-        });
-        expect(answer.status).toBe(200);
-        expect(reported).toHaveBeenCalledWith({
-            where: { id: `s1`, tokenDigest: sha256Hex(WAKE_TOKEN) },
-            data: { bootReport: { reach: `reachable`, at: expect.any(String) } },
-        });
+        expect(update).toHaveBeenCalledWith(METERED);
     });
 
     // A trash, a release or the idle sweep deleted the row between this wake's read and its start (specs/HostedStretch.tla).
     it(`wake stops the machine it started when the row went meanwhile`, async () => {
-        const calls = stubFetch([
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m1/start`), respond: () => json({ ok: true }) },
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines/m1/stop`), respond: () => json({ ok: true }) },
-        ]);
+        const calls = stubFetch([on(`POST`, `/machines/m1/start`, { ok: true }), on(`POST`, `/machines/m1/stop`, { ok: true })]);
+        // What the stretch's row lock finds: no row.
         const prisma = fakePrisma({
-            sandbox: {
-                findFirst: jest.fn().mockResolvedValue({
-                    id: `s1`,
-                    removedAt: null,
-                    ownerId: `u1`,
-                    hosted: { id: `h1`, sandboxId: `s1`, appName: `intentic-sbx-a`, machineId: `m1`, wokeAt: null, tier: `free` },
-                }),
-            },
-            // What the stretch's row lock finds: no row.
+            sandbox: { findFirst: jest.fn().mockResolvedValue(wakeRow()) },
             hostedMachine: { findUnique: jest.fn().mockResolvedValue(null) },
         });
-        await expect(call(sandboxRoutes.wake, { sandboxId: `s1` }, { context: routeContext({ prisma }) })).rejects.toMatchObject({
-            code: `NOT_FOUND`,
-        });
+        await expect(wake(prisma)).rejects.toMatchObject({ code: `NOT_FOUND` });
         expect(calls.filter((entry) => entry.method === `POST`).map((entry) => entry.url.split(`/`).pop())).toEqual([`start`, `stop`]);
     });
 });

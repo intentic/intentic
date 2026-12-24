@@ -6,10 +6,11 @@ import { documentOf } from "@intentic/sandbox-contract/text/documents";
 import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import { codeLangForPath } from "@intentic/code-read";
 import { t } from "@intentic/ui/i18n";
-import { diffStat } from "./chatToolDiff";
+import { diffSummary } from "./chatToolDiff";
 import { numberedFileBody } from "./numberedText";
+import { pathLike } from "./shell/shellArgs";
 import { type ShellReading, readShell } from "./shell/shellOutput";
-import { commandSummary } from "./shell/shellSummary";
+import { commandSummary, files, lines, matches } from "./shell/shellSummary";
 
 // Per-tool rendering table for the chat's tool cards: a presenter is looked up by the tool's normalized display name
 // (case-insensitive), falling back to its ACP category so an unknown tool still renders sanely. `present()` is a pure
@@ -22,7 +23,7 @@ export type ToolBody =
     // Gutter stripped; firstLine is the row's true starting number; lang undefined renders plain monospace.
     | { readonly kind: "code"; readonly code: string; readonly lang: string | undefined; readonly firstLine: number }
     | { readonly kind: "files"; readonly entries: readonly ToolFileEntry[]; readonly hidden: number }
-    | { readonly kind: "command"; readonly command: string; readonly shell: ShellReading };
+    | { readonly kind: "command"; readonly shell: ShellReading };
 
 // A workspace path and, when the source line carried one, the 1-based line it matched at.
 export interface ToolFileEntry {
@@ -68,31 +69,13 @@ export const TEXT_CAP = 4000;
 // Cap on rendered file rows for the same reason; the header still reports the true total count.
 const FILE_ROW_CAP = 50;
 
-const countLines = (text: string): number => (text === `` ? 0 : text.split(`\n`).filter((line) => line !== ``).length);
-// A tool card's count, in the reader's language: one message per noun, since each language inflects its own.
-const lineCount = (text: string): string => {
-    const count = countLines(text);
-    return t(`chat.toolPresentation.lines`, { count }, count);
-};
-const matchCount = (text: string): string => {
-    const count = countLines(text);
-    return t(`chat.toolPresentation.matches`, { count }, count);
-};
-const fileCount = (text: string): string => {
-    const count = countLines(text);
-    return t(`chat.toolPresentation.files`, { count }, count);
-};
+const countLines = (text: string): number => text.split(`\n`).filter((line) => line !== ``).length;
 
-// Parses a `path[:line[:match]]` line as ripgrep/glob tools emit it; requires a path-shaped segment (`/` or a
-// dot-extension, no leading `-`), else undefined.
+// Parses a `path[:line[:match]]` line as ripgrep/glob tools emit it; undefined without a path-shaped segment.
 const parseFileLine = (raw: string): ToolFileEntry | undefined => {
-    const line = raw.trim();
-    if (line === `` || line.startsWith(`-`)) {
-        return undefined;
-    }
-    const match = /^([^\s:]+)(?::(\d+))?(?::.*)?$/.exec(line);
+    const match = /^([^\s:]+)(?::(\d+))?(?::.*)?$/.exec(raw.trim());
     const path = match?.[1];
-    if (path === undefined || (!path.includes(`/`) && !/\.[A-Za-z0-9]+$/.test(path))) {
+    if (path === undefined || !pathLike(path)) {
         return undefined;
     }
     const lineNumber = match?.[2];
@@ -102,9 +85,9 @@ const parseFileLine = (raw: string): ToolFileEntry | undefined => {
 // Shapes a path listing into clickable rows only when most lines parse as one; a search tool may return prose or counts
 // instead of paths.
 const filesBody = (text: string): ToolBody => {
-    const lines = text.split(`\n`).filter((line) => line.trim() !== ``);
-    const entries = lines.map(parseFileLine).filter((entry) => entry !== undefined);
-    if (lines.length === 0 || entries.length * 2 < lines.length) {
+    const printed = text.split(`\n`).filter((line) => line.trim() !== ``);
+    const entries = printed.map(parseFileLine).filter((entry) => entry !== undefined);
+    if (printed.length === 0 || entries.length * 2 < printed.length) {
         return { kind: `text`, text };
     }
     return { kind: `files`, entries: entries.slice(0, FILE_ROW_CAP), hidden: Math.max(0, entries.length - FILE_ROW_CAP) };
@@ -126,26 +109,10 @@ interface Presenter {
 // A Bash call's target is the command itself; its output is read against it (shell/shellOutput.ts).
 const commandBody = (text: string, tool: TranscriptTool): ToolBody => ({
     kind: `command`,
-    command: tool.target ?? ``,
     shell: readShell(tool.target ?? ``, text, { failed: tool.status === `failed`, exitCode: tool.exitCode }),
 });
 
-// Total +/− across the call's diffs; undefined when it carries none, so a diffless Edit-family tool shows no summary
-// instead of "+0 −0".
-const diffSummary = (_text: string, tool: TranscriptTool): string | undefined => {
-    const diffs = (tool.content ?? []).filter((entry) => entry.type === `diff`);
-    if (diffs.length === 0) {
-        return undefined;
-    }
-    let additions = 0;
-    let deletions = 0;
-    for (const diff of diffs) {
-        const stat = diffStat(diff.oldText, diff.newText);
-        additions += stat.additions;
-        deletions += stat.deletions;
-    }
-    return `+${additions} −${deletions}`;
-};
+const EDIT_PRESENTER: Presenter = { summary: (_text, tool) => diffSummary([tool]) };
 
 // Per-tool presenters keyed by lowercased display name (agent/tool-calls.ts normalizes it across backends).
 const PRESENTERS: Record<string, Presenter> = {
@@ -168,17 +135,17 @@ const PRESENTERS: Record<string, Presenter> = {
             const path = tool.locations?.[0]?.path ?? tool.target;
             return { kind: `code`, code: parsed.code, lang: path === undefined ? undefined : codeLangForPath(path), firstLine: parsed.firstLine };
         },
-        summary: (text) => (text === `` ? undefined : lineCount(text)),
+        summary: (text) => (text === `` ? undefined : lines(countLines(text))),
     },
-    grep: { body: filesBody, summary: (text) => (text === `` ? t(`chat.toolPresentation.noMatches`) : matchCount(text)) },
-    glob: { body: filesBody, summary: (text) => (text === `` ? t(`chat.toolPresentation.noMatches`) : fileCount(text)) },
-    edit: { summary: diffSummary },
-    write: { summary: diffSummary },
-    multiedit: { summary: diffSummary },
-    notebookedit: { summary: diffSummary },
+    grep: { body: filesBody, summary: (text) => (text === `` ? t(`chat.toolPresentation.noMatches`) : matches(countLines(text))) },
+    glob: { body: filesBody, summary: (text) => (text === `` ? t(`chat.toolPresentation.noMatches`) : files(countLines(text))) },
+    edit: EDIT_PRESENTER,
+    write: EDIT_PRESENTER,
+    multiedit: EDIT_PRESENTER,
+    notebookedit: EDIT_PRESENTER,
     // Covers both names for an in-process subagent call: the Claude SDK's `Agent` and native backends' lowercase `task`.
-    agent: { icon: `users`, delegates: true },
-    task: { icon: `users`, delegates: true },
+    agent: { delegates: true },
+    task: { delegates: true },
     websearch: { icon: `search` },
     webfetch: { icon: `globe` },
     // Asking the user is its own act, not `other`; the category default reads as a second fold chevron.
@@ -188,7 +155,7 @@ const PRESENTERS: Record<string, Presenter> = {
 // Shared presenter for every `Browser <verb>` tool; a snapshot's body is summarized by line count only.
 const BROWSER_PRESENTER: Presenter = {
     icon: `globe`,
-    summary: (text, tool) => (tool.name.toLowerCase() === `browser snapshot` && text !== `` ? lineCount(text) : undefined),
+    summary: (text, tool) => (tool.name.toLowerCase() === `browser snapshot` && text !== `` ? lines(countLines(text)) : undefined),
 };
 
 // The sandbox's spawn door as a runtime calls it: its own `subagents` server, or the custom tools Cursor mounts it as.
@@ -212,7 +179,7 @@ const spawnAnswer = (text: string): ToolBody | undefined => {
     return words === undefined ? undefined : { kind: `text`, text: words };
 };
 
-const SPAWN_PRESENTER: Presenter = { icon: `users`, delegates: true, body: spawnAnswer };
+const SPAWN_PRESENTER: Presenter = { delegates: true, body: spawnAnswer };
 
 const presenterFor = (name: string): Presenter => {
     const lower = name.toLowerCase();
@@ -289,14 +256,14 @@ export const present = (tool: TranscriptTool): ToolPresentation => {
             : capped === ``
               ? undefined
               : { kind: `text` as const, text: capped };
-    const shown = body !== undefined && (body.kind !== `command` || body.command !== `` || body.shell.sections.length > 0) ? body : undefined;
+    const shown = body !== undefined && (body.kind !== `command` || body.shell.rows.length > 0 || body.shell.sections.length > 0) ? body : undefined;
 
     return {
         icon: iconOf(tool, presenter, document),
         document,
         diffs,
         images,
-        body: diffs.length === 0 && images.length === 0 && document === undefined && shown === undefined ? undefined : shown,
+        body: shown,
         summary: summaryOf(tool, presenter, body, text),
         // Collapsed once a call settles cleanly; images and documents stay open regardless.
         defaultOpen: running || failed || images.length > 0 || document !== undefined,

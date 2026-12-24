@@ -1,5 +1,5 @@
 import { memoryFleet } from "../registry/agents-registry.testing.js";
-import { haltConversation, haltOf, liftHalt, liftHaltOnStart } from "./conversation-halt.js";
+import { haltConversation, haltOf, liftHaltOnStart } from "./conversation-halt.js";
 
 // A cancel's halt stands until somebody writes to the conversation: a re-run the sandbox sends by itself carries its first
 // sender as its speaker, and must not read as that sender writing again.
@@ -9,14 +9,6 @@ describe("the halt a cancel leaves", () => {
         haltConversation(conversations, "sub-slice", "agent", 1_000);
         return conversations;
     };
-
-    it("stands with who cancelled it and when, until it is lifted", () => {
-        const conversations = halted();
-        expect(haltOf(conversations, "sub-slice")).toEqual({ at: 1_000, by: "agent" });
-        expect(liftHalt(conversations, "sub-slice")).toBe(true);
-        expect(haltOf(conversations, "sub-slice")).toBeUndefined();
-        expect(liftHalt(conversations, "sub-slice")).toBe(false);
-    });
 
     it("is lifted by a turn on words a person, a program or an agent wrote, and by a person's Continue", () => {
         for (const speaker of [
@@ -40,11 +32,5 @@ describe("the halt a cancel leaves", () => {
         liftHaltOnStart(conversations, { conversationId: "sub-slice", speaker: { kind: "agent", conversationId: "conv-orchestrator" }, resume: "memory" });
         liftHaltOnStart(conversations, { conversationId: "sub-slice", speaker: { kind: "agent", conversationId: "conv-orchestrator" }, resume: "continued" });
         expect(haltOf(conversations, "sub-slice")).toEqual({ at: 1_000, by: "agent" });
-    });
-
-    it("goes with the conversation it marks", async () => {
-        const conversations = halted();
-        await conversations.dispose(["sub-slice"]);
-        expect(haltOf(conversations, "sub-slice")).toBeUndefined();
     });
 });

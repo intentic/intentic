@@ -44,7 +44,7 @@ export const jobsOf = (text) => {
 
 // What the shorthands (`permissions: read-all`) set every scope to at once.
 const SHORTHAND = { read: "read", write: "write", "read-all": "read", "write-all": "write", "{}": "none" };
-export const SCOPES = [
+const SCOPES = [
     "actions",
     "attestations",
     "checks",

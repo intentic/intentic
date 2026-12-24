@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { Button, Icon, StatusBadge, timeAgo, toneWash, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
-import { indexOfTerm, quoteOf } from "@intentic/sandbox-contract/schemas/agent-search";
+import { quoteOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
 import { computed } from "vue";
+import { holdsTerm } from "../../../../models/fleet/board/holdsTerm";
 import OriginMark from "../../../../parts/fleet/OriginMark.vue";
 import { useT } from "@intentic/ui/i18n";
-import { markSegments } from "../../../../lib/markSegments";
+import MarkedText from "../../../../components/match/MarkedText.vue";
 import type { CardFit } from "../view/boardGrid";
 
 // Approvals-queue row drawn on the board, a sibling of an agent card, not one: no conversation exists until Approve is
@@ -38,13 +39,10 @@ const snippet = computed(() => {
     if (payload === undefined) {
         return undefined;
     }
-    const found = query !== `` && indexOfTerm(matchCase ? payload : payload.toLowerCase(), query) !== -1;
-    return found ? quoteOf(payload.replace(/\s+/gu, ` `).trim(), query, matchCase) : payload.split("\n", 1)[0];
+    return query !== `` && holdsTerm(payload, query, matchCase) ? quoteOf(payload.replace(/\s+/gu, ` `).trim(), query, matchCase) : payload.split("\n", 1)[0];
 });
 const slim = computed(() => fit !== `full`);
 const title = computed(() => entry.title ?? entry.automationId);
-const marks = (text: string) => markSegments(text, query, matchCase);
-const HIT = `rounded-sm bg-primary-600/30 text-content`;
 
 // The shared clock rather than a timer of this card's own, armed only while a countdown shows, and quantized to the
 // 5s the label is coarse to: a finer tick would redraw the card for words that had not changed.
@@ -114,13 +112,13 @@ const autoRunLabel = computed(() => {
             <span
                 class="min-w-0 flex-1 font-semibold text-content"
                 :class="slim ? 'line-clamp-3 basis-[calc(100%-2.375rem)] break-words text-xs leading-snug' : dense ? 'truncate text-xs' : 'line-clamp-2 break-words text-xs leading-snug'"
-                ><span v-for="(run, at) in marks(title)" :key="at" :class="run.hit ? HIT : ''">{{ run.text }}</span></span
+                ><MarkedText :text="title" :needle="query" :match-case="matchCase" /></span
             >
             <!-- Loud: it waits on the reader's approve or reject. -->
             <StatusBadge variant="warning" loud size="xs" :label="t(`agents.heldWakeCard.held`)" class="shrink-0" />
         </div>
         <div v-if="snippet !== undefined && fit !== `tile` && fit !== `mini`" class="truncate text-2xs text-muted">
-            <span v-for="(run, at) in marks(snippet)" :key="at" :class="run.hit ? HIT : ''">{{ run.text }}</span>
+            <MarkedText :text="snippet" :needle="query" :match-case="matchCase" />
         </div>
         <div v-if="fit !== `tile`" class="flex items-center gap-2.5" :class="slim ? 'flex-wrap gap-y-2' : ''">
             <OriginMark :origin="entry.origin" />

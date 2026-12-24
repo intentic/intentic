@@ -147,7 +147,7 @@ export const stageArtifact = async (op: StageArtifact, scopes: DeviceScopes, san
                 throw new Error(`piece at ${op.offset} arrived when ${upload.received} bytes were held: push again`);
             }
             const bytes = Buffer.from(op.data, "base64");
-            await upload.handle.write(bytes);
+            await upload.handle.appendFile(bytes);
             upload.hash.update(bytes);
             upload.received += bytes.byteLength;
             upload.touched = now;

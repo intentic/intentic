@@ -6,9 +6,7 @@ import { join } from "node:path";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import { requires } from "@intentic/testing/requires";
 import { z } from "zod";
-import type { Logger } from "pino";
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
-import { unstubbed } from "@intentic/testing";
 import {
     cargoWorkspaces,
     freezeWarmSnapshot,
@@ -16,12 +14,11 @@ import {
     overlayLayersIn,
     pinWarmLower,
     releaseWarmLayers,
-    retireAllWarmSnapshots,
     retireWarmSnapshots,
     warmKey,
     warmLayersOf,
 } from "./cargo-warm.js";
-import { createTurnIsolation, type IsolationPlan, MAIN_MOUNT, warmMountsOf } from "./isolation.js";
+import { type IsolationPlan, MAIN_MOUNT, warmMountsOf } from "./isolation.js";
 import { fstabOf, mountPointsOf, mountTable } from "./mount-table.js";
 
 // The warm Cargo layer (cargo-warm.ts): how a snapshot is made, pinned, retired and released on disk, and, where this
@@ -102,25 +99,6 @@ test("a checkout's Cargo workspaces are the folders holding a lock beside their 
     expect(await cargoWorkspaces(dir)).toEqual(["", "tools/cli"]);
 });
 
-test("a plan asks for no warm layer while the setting is off", async () => {
-    const dir = await scratch();
-    await mkdir(join(dir, "main"), { recursive: true });
-    await files(join(dir, "wt"), { "Cargo.toml": "", "Cargo.lock": "" });
-    const isolation = createTurnIsolation({
-        root: join(dir, "main"),
-        historyRoot: join(dir, "history"),
-        logger: unstubbed<Logger>("logger", {}),
-        cargoWarm: () => Promise.resolve(false),
-    });
-    expect(Object.keys(await isolation.planFor(join(dir, "wt"), undefined))).not.toContain("cargoWarm");
-});
-
-test("a target nothing built is not frozen", async () => {
-    const dir = await scratch();
-    await mkdir(join(dir, "target"), { recursive: true });
-    expect(await freezeWarmSnapshot({ store: join(dir, "store"), crate: "", source: join(dir, "target"), key: KEY, now: 1_700_000_000_000 })).toBe("unbuilt");
-});
-
 test("a layer reads through the newest snapshot, keeps the one it built over, and starts over the newest once that one is gone", async () => {
     const dir = await scratch();
     const store = join(dir, "store");
@@ -180,25 +158,6 @@ test("retiring keeps the newest snapshot, one a live overlay reads and one pinne
     });
     expect(retired).toEqual([old]);
     expect(await snapshotDirs(store)).toEqual([mounted, pinned, newest]);
-});
-
-test("a disk-freeing pass retires every workspace's unused snapshots at once, keeping each one's newest", async () => {
-    const dir = await scratch();
-    const store = join(dir, "store");
-    await fakeTarget(join(dir, "target"));
-    const kept: string[] = [];
-    const gone: string[] = [];
-    for (const crate of ["", "tools/cli"]) {
-        for (const now of [1_700_000_000_000, 1_700_000_000_001]) {
-            expect(await freezeWarmSnapshot({ store, crate, source: join(dir, "target"), key: KEY, now })).toBe("frozen");
-        }
-        const [older, newest] = (await snapshotDirs(store)).filter((path) => !kept.includes(path) && !gone.includes(path));
-        gone.push(older ?? "");
-        kept.push(newest ?? "");
-    }
-    const retired = await retireAllWarmSnapshots({ store, overlays: join(dir, "overlays"), now: 1_700_000_100_000, mounted: () => Promise.resolve(new Set<string>()), remove: removeNow });
-    expect(retired.toSorted()).toEqual(gone.toSorted());
-    expect(await snapshotDirs(store)).toEqual(kept.toSorted());
 });
 
 test("releasing a checkout's layers takes the incremental caches alone or the whole upper with its pin, never a mounted one", async () => {

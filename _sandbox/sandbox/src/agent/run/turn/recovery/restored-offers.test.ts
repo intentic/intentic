@@ -21,7 +21,7 @@ describe("a card put back after a restart", () => {
         const hard = restoreParkedCard(cards, permission({ requestId: "hard", alwaysAsks: true }), "c-1", undefined).wait(controller.signal);
         const plain = restoreParkedCard(cards, permission({ requestId: "plain" }), "c-1", undefined).wait(controller.signal);
         expect((await plain).reply).toMatchObject({ kind: "permission", requestId: "plain", decision: "everything" });
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        // Asked first, so the standing yes would have reached it by now.
         controller.abort();
         expect((await hard).resolved.reply).toBeUndefined();
     });

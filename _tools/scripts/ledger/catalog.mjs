@@ -13,7 +13,7 @@ const TURN_CHECKS = "_sandbox/sandbox/src/agent/run/turn-checks.ts";
 
 // The last commit with the per-edit TypeScript check (the parent of ac1ac1fec8, 2026-12-15 13:32 UTC), which retired it
 // for one check at the turn's end; the notes it wrote are read from there.
-export const PER_EDIT_TS_REV = "c944e975cc3bef544d2929124289065577a9b2e0";
+const PER_EDIT_TS_REV = "c944e975cc3bef544d2929124289065577a9b2e0";
 
 // When the daemon began running that change: the last per-edit TypeScript note in the records is from 13:5x that day.
 // Splits the daemon's span records, which carry no check names, into the two eras.

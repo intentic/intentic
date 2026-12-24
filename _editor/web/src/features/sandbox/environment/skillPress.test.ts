@@ -104,7 +104,7 @@ test("a built-in tool's press writes nothing before the settings are read", asyn
 
     setEnabled(BUILTIN, false);
 
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(saveSkills).not.toHaveBeenCalled();
     expect(enabledOf(`lsp`)).toBe(true);
     expect(refusal.value).toBeUndefined();

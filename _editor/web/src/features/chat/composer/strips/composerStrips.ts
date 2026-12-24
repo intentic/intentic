@@ -21,7 +21,7 @@
 // What stands in the BOX's place is not a strip and is never folded: the subagent bar, a reader's read-only line, and the
 // account refusal or wait that replaces the whole footer (ChatPane).
 
-export const STRIP_PRIORITY = [`edit`, `unsent`, `command`, `dock`, `gate`, `fresh`, `queue`, `fleet`, `status`] as const;
+const STRIP_PRIORITY = [`edit`, `unsent`, `command`, `dock`, `gate`, `fresh`, `queue`, `fleet`, `status`] as const;
 export type ComposerStrip = (typeof STRIP_PRIORITY)[number];
 
 /** Top to bottom on the page: the least pressing furthest from the box, so the one standing alone is always against it. */

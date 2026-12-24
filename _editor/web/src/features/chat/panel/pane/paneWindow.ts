@@ -20,8 +20,8 @@ export interface RowSizes {
 // A phone's frame budget is a quarter of a laptop's, and so is its window. A desk opens on what a tall pane shows twice
 // over: 160 rows at once, and 80 more per step, were tasks of 60 to 100ms each between the press and a chat that answers
 // it (2026-12-22).
-export const PHONE_ROWS: RowSizes = { first: 24, slice: 16, most: 96 };
-export const DESK_ROWS: RowSizes = { first: 48, slice: 48, most: 320 };
+const PHONE_ROWS: RowSizes = { first: 24, slice: 16, most: 96 };
+const DESK_ROWS: RowSizes = { first: 48, slice: 48, most: 320 };
 // How many panes of rows an opening chat stands on before its first frame, however little each row shows.
 const PANES_FIRST = 2;
 

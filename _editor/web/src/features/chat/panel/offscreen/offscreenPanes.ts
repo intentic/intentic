@@ -11,7 +11,7 @@ import { computed, type ComputedRef, type Ref, shallowRef, watch } from "vue";
 // so it stays drawn while it stays in the split. The focused column is always drawn.
 
 /** The columns drawn empty: away from view, never worked in, and not the focused one. */
-export const withheldPanes = (
+const withheldPanes = (
     columns: readonly string[],
     away: ReadonlySet<string>,
     kept: ReadonlySet<string>,

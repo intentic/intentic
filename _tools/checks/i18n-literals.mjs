@@ -3,7 +3,7 @@
 // live in a catalog and the template asks for them: `:label="t(\`ui.action.save\`)"`.
 // What this does not judge: the sandbox daemon, the CLIs, the site (Astro has its own routing-based i18n), and the
 // standalone extension repositories, none of which render through vue-i18n.
-// Best-effort before an install, like vue-templates.mjs: vouches for less when vue/compiler-sfc cannot be resolved.
+// Best-effort before an install: vouches for less when vue/compiler-sfc cannot be resolved.
 import { eagerTranslationsIn } from "./lib/eager-labels.mjs";
 import { parsers, unparsed } from "./lib/parsers.mjs";
 import { visibleLiterals } from "./lib/visible-text.mjs";

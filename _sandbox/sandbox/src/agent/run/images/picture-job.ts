@@ -8,7 +8,7 @@ import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import { withAgentExecution } from "../../../workload/agent-execution.js";
-import { runSealedPicture, type SealedPicture, type SealedPictureAsk } from "../sealed/sealed-request.js";
+import { runSealedPicture, type SealedPicture } from "../sealed/sealed-request.js";
 import { drawOnConnection } from "./connected-picture.js";
 import { type ImageBackend, imageBackends, type LoopBackend } from "./image-backends.js";
 import { IMAGEGEN } from "./picture-file.js";
@@ -36,7 +36,7 @@ export interface PictureEnd {
 }
 
 // What the model is told around the agent's words: one picture with its own tool, nothing else.
-export const picturePrompt = (ask: Pick<PictureAsk, "prompt" | "references">): string =>
+const picturePrompt = (ask: Pick<PictureAsk, "prompt" | "references">): string =>
     [
         "Make exactly one image with your image generation tool. Do not write code, do not describe the image, and do not ask questions: make it.",
         ...(ask.references.length === 0
@@ -50,7 +50,7 @@ export const picturePrompt = (ask: Pick<PictureAsk, "prompt" | "references">): s
     ].join("\n");
 
 // A stem as a file name may carry it: letters, digits, dash and underscore, at most 80; empty means none.
-export const pictureStem = (name: string): string =>
+const pictureStem = (name: string): string =>
     name
         .trim()
         .replace(/\.(?:png|jpe?g|webp|gif|svg)$/iu, "")
@@ -98,10 +98,10 @@ const backendName = (backend: ImageBackend): string => `${endpointIdOf(backend.p
 
 // The end of a picture that was made: each path and size, who drew it and how long it took, and how to look at it. What
 // the model said beside it is left out: the picture is the answer, and its words are only quoted where none was made.
-const madeWords = async (root: string, drawn: SealedPicture, backend: ImageBackend, ms: number, stem: string | undefined): Promise<string> => {
+const madeWords = async (root: string, drawn: SealedPicture, backend: ImageBackend, ms: number, stem: string): Promise<string> => {
     const lines: string[] = [];
     for (const picture of drawn.pictures) {
-        const path = stem === undefined || stem === "" ? picture : await namedCopy(root, picture, stem);
+        const path = stem === "" ? picture : await namedCopy(root, picture, stem);
         lines.push(`- ${path} (${await pictureSize(join(root, path)).catch(() => "size unknown")})`);
     }
     const count = drawn.pictures.length === 1 ? "1 picture" : `${String(drawn.pictures.length)} pictures`;
@@ -121,8 +121,8 @@ const NOTHING_DRAWS =
 
 // The sealed picture ask on one backend, in the workspace's own view.
 const drawOnLoop = async (services: Services, backend: LoopBackend, ask: PictureAsk, signal: AbortSignal): Promise<SealedPicture> =>
-    await withAgentExecution(services.agentExecution, { localCwd: services.workspace.root }, async (execution) => {
-        const sealed: SealedPictureAsk = {
+    await withAgentExecution(services.agentExecution, { localCwd: services.workspace.root }, async (execution) =>
+        await runSealedPicture(services, {
             execution,
             provider: backend.provider,
             harness: backend.loop,
@@ -133,12 +133,8 @@ const drawOnLoop = async (services: Services, backend: LoopBackend, ask: Picture
             references: ask.references,
             ...opt("conversationId", ask.conversationId),
             signal,
-        };
-        return await runSealedPicture(services, sealed);
-    });
-
-const drawOn = async (services: Services, backend: ImageBackend, ask: PictureAsk, signal: AbortSignal): Promise<SealedPicture> =>
-    backend.loop === undefined ? await drawOnConnection(services, backend, ask, signal) : await drawOnLoop(services, backend, ask, signal);
+        }),
+    );
 
 // What drawing needs: the backends to try and the one call on each, faked by a suite.
 export interface PictureDeps {
@@ -162,7 +158,7 @@ export const drawPictureWith = async (deps: PictureDeps, ask: PictureAsk, signal
         const from = now();
         try {
             const drawn = await deps.draw(backend, ask, signal);
-            return { ok: true, output: await madeWords(deps.root, drawn, backend, now() - from, ask.name === undefined ? undefined : pictureStem(ask.name)) };
+            return { ok: true, output: await madeWords(deps.root, drawn, backend, now() - from, pictureStem(ask.name ?? "")) };
         } catch (error) {
             if (signal.aborted) {
                 throw error;
@@ -179,7 +175,8 @@ export const drawPicture = (services: Services, ask: PictureAsk, signal: AbortSi
         {
             root: services.workspace.root,
             backends: () => imageBackends(services),
-            draw: (backend, asked, stop) => drawOn(services, backend, asked, stop),
+            draw: async (backend, asked, stop) =>
+                backend.loop === undefined ? await drawOnConnection(services, backend, asked, stop) : await drawOnLoop(services, backend, asked, stop),
         },
         ask,
         signal,

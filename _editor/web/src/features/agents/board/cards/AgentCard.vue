@@ -61,11 +61,9 @@ import { useCardStamps } from "../../../../models/fleet/board/useCardStamps";
 import CardPermissionAsk from "../../../../parts/fleet/CardPermissionAsk.vue";
 import { reachLine } from "../../../../models/fleet/board/reachLine";
 import KeepWarmPanel from "../../../../parts/fleet/KeepWarmPanel.vue";
-// Not an emit: the destination is the same for every host this card has, and the review panel's own ladder sends the
-// user to exactly this place for exactly this refusal.
 import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
 import { useOriginSources } from "../../../../models/agent-status/originSources";
-import { sessionKind, sessionModule } from "../../../../models/agent-status/sessionKind";
+import { sessionKind } from "../../../../models/agent-status/sessionKind";
 import { useChildCount } from "../../../../parts/fleet/childCount";
 import MatchEvidence from "../../../../components/match/MatchEvidence.vue";
 import { useStackTitle } from "../../../../models/agent-status/extensionRuns";
@@ -321,7 +319,7 @@ const tileHint = computed((): TooltipValue => {
         title: kind.value.label,
         rows: [
             ...setupRows.value,
-            { label: t(`agents.sessionKind.package`), value: sessionModule(props.agent)?.name ?? `` },
+            { label: t(`agents.sessionKind.package`), value: props.agent.modules?.[0] ?? `` },
             { label: t(`agents.sessionKind.subagents`), value: family.value?.hint ?? `` },
             { label: t(`agents.agentCard.steps`), value: list === undefined ? `` : `${Math.min(list.done, list.total)}/${list.total}` },
             { label: t(`agents.agentCard.context`), value: percent === undefined ? `` : `${percent}%` },
@@ -530,16 +528,11 @@ const worded = computed(() => (fit.value === `full` || fit.value === `compact`) 
 // What floats over the top edge. A compact card's bar keeps the tools and the filing but drops the quick marks, which
 // made it wider than the card, as does the search face's, which draws no marks; a mini or tile card keeps the ⋯ alone, whose menu holds every press the card had.
 const bar = computed(() => {
-    if (props.row === true) {
-        return { shown: true, reactions: undefined, tools: toolActions.value, filing: barFiling.value };
+    if (fit.value === `mini` || fit.value === `tile`) {
+        return { shown: props.menus === true, reactions: undefined, tools: [], filing: [] };
     }
-    if (fit.value === `full` && !searchFace.value) {
-        return { shown: true, reactions: barReactions.value, tools: toolActions.value, filing: barFiling.value };
-    }
-    if (fit.value === `compact` || searchFace.value) {
-        return { shown: true, reactions: undefined, tools: toolActions.value, filing: barFiling.value };
-    }
-    return { shown: props.menus === true, reactions: undefined, tools: [], filing: [] };
+    const marks = fit.value === `full` && props.row !== true && !searchFace.value;
+    return { shown: true, reactions: marks ? barReactions.value : undefined, tools: toolActions.value, filing: barFiling.value };
 });
 // The root's spacing by fit; a tile is a size container, so its "when" shows only where it fits under the ring.
 const SLIM_PAD = { compact: `gap-2 p-3`, mini: `gap-1.5 p-2.5`, tile: `@container items-center gap-1 px-1 py-2` } as const;

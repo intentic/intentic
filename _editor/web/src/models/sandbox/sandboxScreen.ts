@@ -39,8 +39,7 @@ export const sandboxEntryPath = (sandboxId: string): string => sandboxEntry(sand
  * Where a sandbox opens in Home's frame, on the section chosen there (lib/routes/homeSection.ts): the screen it was last
  * left on in this window when that is the section's own (a file open in its Workspace), else the section itself.
  */
-export const sectionEntryPath = (sandboxId: string, section: Pick<HomeSection, `page`>): string =>
-    toHome(sandboxId, sectionScreen(sandboxId, section));
+const sectionEntryPath = (sandboxId: string, section: Pick<HomeSection, `page`>): string => toHome(sandboxId, sectionScreen(sandboxId, section));
 
 // The page of a section a sandbox opens on: the screen it was last left on in this window when that is the section's
 // own, else the section itself.

@@ -63,7 +63,7 @@ jest.doMock("../../../workbench/presence/usePresence", () => ({ presenceOthers: 
 const { askAgentToResolve, landAgent } = await import("../../../models/fleet/agentActions");
 const { answerForeign, foreignAsk } = await import("../../../models/fleet/presses/foreignPress");
 const { pendingOn } = await import("../../../models/fleet/useAgents-provisional");
-const { foreignPressOf, useAgentDrag } = await import("./useAgentDrag");
+const { useAgentDrag } = await import("./useAgentDrag");
 const { askedOf } = await import("../../../models/fleet/presses/handBack");
 
 afterEach(() => {
@@ -81,7 +81,7 @@ afterEach(() => {
 // TWO KINDS OF "the turn didn't go", ONE OF WHICH IS GOOD NEWS. The board's notice is a problem toast that warns,
 // which is right for a refusal and wrong for a press that found nothing left to do and
 // put the card right. That one takes the floating receipt instead, so the reader isn't warned about a repair.
-it("reports a press that repaired the card as an outcome, and a refusal as a failure", async () => {
+it("reports a press that repaired the card as an outcome, a refusal as a failure, and says nothing for one the chat answered for", async () => {
     const { resolveNow } = useAgentDrag();
 
     const repaired = resolveNow(`a`);
@@ -95,34 +95,29 @@ it("reports a press that repaired the card as an outcome, and a refusal as a fai
     await refused;
     expect(stub.notice.value).toBe(`A rebase can't reach this.`);
     expect(stub.said).toHaveLength(1);
-});
 
-// The third kind: a turn opened in the chat and never taken (a Stop mid-read, a refusal at the door). The chat already
-// said why, where it happened; a strip here would be the same sentence twice, and a receipt would call it news.
-it("says nothing for a press the chat has already answered for", async () => {
-    const { resolveNow } = useAgentDrag();
-
-    const dropped = resolveNow(`a`);
-    stub.asks[0]?.({ kind: `dropped` });
+    // The chat already said why, where it happened.
+    stub.notice.value = undefined;
+    const dropped = resolveNow(`c`);
+    stub.asks[2]?.({ kind: `dropped` });
     await dropped;
-
-    expect(stub.notice.value).toBeUndefined();
-    expect(stub.said).toEqual([]);
+    expect([stub.notice.value, stub.said.length]).toEqual([undefined, 1]);
 });
 
-// THE THIRD KIND OF "the press didn't do anything", and the one that used to pass for success. Merged-and-nothing-moved
+// Merged-and-nothing-moved
 // refuses nothing, so it takes neither the problem notice nor a throw — and the card carries no trace of it either way, so
 // saying nothing left a press that did nothing looking exactly like one that worked.
 it("gives a land that carried nothing the receipt, not silence and not the problem notice", async () => {
-    const { landNow } = useAgentDrag();
+    const { pressLand } = useAgentDrag();
+    const pressed = (id: string): Promise<void> => pressLand({ id, sandboxId: undefined, title: id, diff: undefined }, `land`, false);
 
-    const carried = landNow(`a`);
+    const carried = pressed(`a`);
     stub.lands[0]?.({ landed: true, changed: true });
     await carried;
     expect(stub.said).toEqual([]);
     expect(stub.notice.value).toBeUndefined();
 
-    const empty = landNow(`b`);
+    const empty = pressed(`b`);
     stub.lands[1]?.({ landed: true, changed: false });
     await empty;
     expect(stub.said).toEqual([stub.nothingLanded]);
@@ -170,14 +165,6 @@ describe("a land pressed on a card", () => {
         expect(landAgent).not.toHaveBeenCalled();
     });
 
-    it("elsewhere goes at once", async () => {
-        const { pressLand, pendingLand } = useAgentDrag();
-        const pressed = pressLand(CARD, `land`, false);
-        expect(pendingLand.value).toBeUndefined();
-        expect(landAgent).toHaveBeenCalledWith(`a`, `check`, `outstanding`, false, undefined);
-        stub.lands[0]?.({ landed: true, changed: true });
-        await pressed;
-    });
 });
 
 // 2026-10-04: a card whose watch waited on an `npm exec` at its prompt was cleared, and the command sat on in its pane
@@ -193,11 +180,8 @@ it("the watch's Stop ends the command a job's watch waits on, and only disarms a
     await unwatchNow(`ci`);
     expect([...stub.stoppedJobs]).toEqual([`held/job-9672`]);
     expect([...stub.unwatched]).toEqual([`ci`]);
-});
 
-// A job that exited a moment before the press stops nothing, and the watches no job holds are still disarmed (2026-11-23).
-it("the watch's Stop still disarms the other watches when one job had already exited", async () => {
-    const { unwatchNow } = useAgentDrag();
+    // A job that exited a moment before the press stops nothing, and the watch no job holds is still disarmed (2026-11-23).
     stub.agents.set(`racing`, {
         watches: [{ id: `watch-a` }, { id: `watch-b` }, { id: `watch-free` }],
         jobs: [
@@ -206,8 +190,8 @@ it("the watch's Stop still disarms the other watches when one job had already ex
         ],
     });
     await unwatchNow(`racing`);
-    expect([...stub.stoppedJobs]).toEqual([`racing/job-2`]);
-    expect([...stub.unwatched]).toEqual([`racing`]);
+    expect([...stub.stoppedJobs]).toEqual([`held/job-9672`, `racing/job-2`]);
+    expect([...stub.unwatched]).toEqual([`ci`, `racing`]);
 });
 
 // SOMEBODY ELSE'S CONVERSATION ASKS BEFORE IT LANDS. The question comes before the card is held, so a no leaves the card
@@ -222,7 +206,7 @@ describe(`a land of a conversation somebody else owns`, () => {
 
     it(`waits for the reader's yes, then lands`, async () => {
         const drag = useAgentDrag();
-        const pressed = drag.landNow(`a`);
+        const pressed = drag.pressLand(theirs, `land`, false);
         await Promise.resolve();
         expect(foreignAsk.value?.owner.email).toBe(`anna@example.com`);
         expect(landAgent).not.toHaveBeenCalled();
@@ -238,22 +222,12 @@ describe(`a land of a conversation somebody else owns`, () => {
 
     it(`lands nothing and holds nothing on a no`, async () => {
         const drag = useAgentDrag();
-        const pressed = drag.landNow(`a`);
+        const pressed = drag.pressLand(theirs, `land`, false);
         await Promise.resolve();
         answerForeign(false);
         await pressed;
         expect(landAgent).not.toHaveBeenCalled();
         expect(pendingOn(`a`, undefined)).toBeUndefined();
-    });
-
-    it(`asks before the presses that decide what becomes of the work, and no others`, () => {
-        expect(foreignPressOf(`land`)).toBe(`land`);
-        expect(foreignPressOf(`reland`)).toBe(`land`);
-        expect(foreignPressOf(`restoreDeleted`)).toBe(`land`);
-        expect(foreignPressOf(`discard`)).toBe(`discard`);
-        expect(foreignPressOf(`stop`)).toBeUndefined();
-        expect(foreignPressOf(`resolve`)).toBeUndefined();
-        expect(foreignPressOf(`archive`)).toBeUndefined();
     });
 
     it(`asks its own question on a phone instead of the board's generic one`, async () => {

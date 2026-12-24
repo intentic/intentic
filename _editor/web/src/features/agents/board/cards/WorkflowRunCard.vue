@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { formatAge, formatMoney, Icon, StatusBadge, toneWash, ui, useDevice } from "@intentic/ui";
-import { indexOfTerm, type MatchSnippet, quoteOf } from "@intentic/sandbox-contract/schemas/agent-search";
+import { type MatchSnippet, quoteOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
 import { computed } from "vue";
+import { holdsTerm } from "../../../../models/fleet/board/holdsTerm";
 import { laneOfRun, runningTitles, spentOn } from "../../../../models/fleet/useWorkflowRuns";
 import { liveSessions } from "../../../../models/conversations/run/chatRun";
 import { useT } from "@intentic/ui/i18n";
 import MatchEvidence from "../../../../components/match/MatchEvidence.vue";
-import { markSegments } from "../../../../lib/markSegments";
+import MarkedText from "../../../../components/match/MarkedText.vue";
 import { vSelectionBlade } from "../../../../models/fleet/board/selectionBlade";
 import { runCardKey } from "../../../../models/sandbox/liveMetrics";
 import SessionMetrics from "../../metrics/SessionMetrics.vue";
@@ -48,15 +49,13 @@ const spent = computed(() => spentOn(run));
 const done = computed(() => run.steps.filter(({ state }) => state === `done`).length);
 
 const found = computed(() => query !== ``);
-const marks = (text: string) => markSegments(text, query, matchCase);
-const HIT = `rounded-sm bg-primary-600/30 text-content`;
 // Under a query, the request where the words were found, or nothing of it where they are elsewhere.
 const request = computed(() => {
     const words = run.request;
     if (words === undefined || !found.value) {
         return words;
     }
-    return indexOfTerm(matchCase ? words : words.toLowerCase(), query) === -1 ? undefined : quoteOf(words.replace(/\s+/gu, ` `).trim(), query, matchCase);
+    return holdsTerm(words, query, matchCase) ? quoteOf(words.replace(/\s+/gu, ` `).trim(), query, matchCase) : undefined;
 });
 
 // State word in the board's own vocabulary.
@@ -151,7 +150,7 @@ const TONE: Record<WorkflowRun["state"], string> = {
                 :class="slim ? 'line-clamp-3 basis-[calc(100%-2.375rem)] break-words text-xs leading-snug' : bigLane ? 'line-clamp-2 break-words text-xs leading-snug' : 'truncate text-xs'"
                 @click.stop="emit(`open`)"
             >
-                <span v-for="(part, at) in marks(run.workflow.name)" :key="at" :class="part.hit ? HIT : ''">{{ part.text }}</span>
+                <MarkedText :text="run.workflow.name" :needle="query" :match-case="matchCase" />
             </button>
             <!-- Waiting runs use the agent card's attention chip. -->
             <StatusBadge
@@ -220,11 +219,11 @@ const TONE: Record<WorkflowRun["state"], string> = {
 
         <!-- What it was asked to do; absent for a run started on the workflows page, with no composer to read one from. -->
         <p v-if="request && !slim" class="line-clamp-2 text-2xs leading-4 text-muted" :class="found ? '' : 'italic'">
-            <span v-for="(part, at) in marks(request)" :key="at" :class="part.hit ? HIT : ''">{{ part.text }}</span>
+            <MarkedText :text="request" :needle="query" :match-case="matchCase" />
         </p>
         <div v-if="found && step !== undefined && !slim" class="flex min-w-0 flex-col">
             <span class="truncate text-2xs leading-4 text-muted">
-                <span v-for="(part, at) in marks(step)" :key="at" :class="part.hit ? HIT : ''">{{ part.text }}</span>
+                <MarkedText :text="step" :needle="query" :match-case="matchCase" />
             </span>
             <MatchEvidence :snippet="stepMatch" :needle="query" :match-case="matchCase" :lines="2" />
         </div>

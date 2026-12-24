@@ -82,18 +82,12 @@ const meta = (scope: CapabilityScope): Tip => {
 const compact = useCompact();
 
 // Same model as options; `description` carries the count shown in the Picker's right column.
+const optionOf = (scope: CapabilityScope) => ({ value: scope.key, label: scope.label, description: String(scope.total ?? ``), icon: scope.icon });
 const options = computed<PickerOptions<string>>(() => [
-    ...(pinned.length === 0
-        ? []
-        : [{ options: pinned.map((scope) => ({ value: scope.key, label: scope.label, description: String(scope.total ?? ``), icon: scope.icon })) }]),
+    ...(pinned.length === 0 ? [] : [{ options: pinned.map(optionOf) }]),
     {
         label: t(`capabilities.capabilityRail.add`),
-        options: [all, ...categories].map((scope) => ({
-            value: scope.key,
-            label: scope.label,
-            description: String(scope.total ?? ``),
-            icon: scope.icon,
-        })),
+        options: [all, ...categories].map(optionOf),
     },
 ]);
 </script>

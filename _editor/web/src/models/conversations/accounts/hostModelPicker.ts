@@ -128,13 +128,8 @@ export const requestModelPick = (
             request.chooseRun === true ? defaultPinRunSettings(request.provider, request.harness ?? `native`) : undefined;
         modelRequest.value = {
             ...request,
-            ...(seeded === undefined
-                ? {}
-                : {
-                      ...(seeded.effort !== undefined ? { effort: request.effort ?? seeded.effort } : {}),
-                      ...(seeded.thinking !== undefined ? { thinking: request.thinking ?? seeded.thinking } : {}),
-                      ...(request.fast !== undefined ? { fast: request.fast } : {}),
-                  }),
+            effort: request.effort ?? seeded?.effort,
+            thinking: request.thinking ?? seeded?.thinking,
             action: request.action ?? t(`chat.hostModelPicker.useThisModel`),
             settle: resolve,
         };

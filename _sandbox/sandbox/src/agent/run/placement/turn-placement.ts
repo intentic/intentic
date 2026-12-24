@@ -301,11 +301,10 @@ async function* landIntoParent(
         throw cause;
     });
     afterLand(deps, conversationId, landed);
-    if (landed.advanced === true) {
+    if (landed.advanced === true || landed.changed) {
         await deps.agents.recordLanded(conversationId, landed);
     }
     if (landed.changed) {
-        await deps.agents.recordLanded(conversationId, landed);
         yield landedFrame(landed, undefined);
         await settleParentBooks(deps, landed);
     }

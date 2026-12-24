@@ -10,10 +10,9 @@ import { requireFullAccess, requireOwnedSandbox, requireUser } from "../guards.j
 import { CloudflareTokenError, listZoneNames } from "./cloudflare.js";
 import { edgeTransports } from "./edge/edge-transports.js";
 import { getMachine, isFlyGone } from "./hosted/fly/fly.js";
-import { HostedAppNotOurs, HostedNothingKept, hostedEnabled, HostedSlotsExhausted, provisionHosted, rollbackHosted } from "./hosted/hosted.js";
+import { hostedEnabled, HostedSlotsExhausted, provisionHosted, rollbackHosted } from "./hosted/hosted.js";
 import { rebuildOnMovedBase } from "./hosted/build/base-rebuild.js";
 import { HostedBuildRefused, hostedBuildStatus, requestHostedBuild } from "./hosted/build/hosted-build.js";
-import { HostedAtCapacity } from "./hosted/hosted-capacity.js";
 import { HostedImageKept } from "./hosted/gate/state-gate.js";
 import { kickHostedPool } from "./hosted/hosted-pool.js";
 import {
@@ -38,7 +37,7 @@ import { mintTicketFor } from "../token-signing/platform-tokens.js";
 import { wakeHostedSandbox } from "./hosted/wake/hosted-wake.js";
 import { ingressEnabled } from "./reachability.js";
 import { ADOPTION_TICKET_TTL_MS, mintAdoptionTicketFor, standingsOf } from "./recovery.js";
-import { buildRefusal } from "./hosted-refusals.js";
+import { buildRefusal, machineRefusal } from "./hosted-refusals.js";
 import { SUMMARISED, toSummary } from "./sandbox-summary.js";
 import { pinListedIdentity } from "../directory/listed-identity.js";
 import {
@@ -213,24 +212,10 @@ export const sandboxRoutes = {
                 context.logger.error({ err: error, sandboxId: sandbox.id }, `hosted provision: recording the source failed`),
             );
         } catch (error) {
-            // The sandbox's own app holds a machine this platform did not make (hosted.ts heldAppOf): nobody's fault here,
-            // and nothing a retry changes until an operator says whose it is.
-            if (error instanceof HostedProvisionCancelled || error instanceof HostedAppNotOurs) {
-                throw new ORPCError(`CONFLICT`, { message: error.message });
-            }
             // The `existing` check above has no lock, so a concurrent provision can slip past it; answered with the
             // machine that now exists rather than a gateway error.
-            // No machine to give (hosted-capacity.ts), never this caller's fault: SERVICE_UNAVAILABLE, not BAD_GATEWAY,
-            // since only the first means come back or use another rung.
-            if (error instanceof HostedAtCapacity) {
-                throw new ORPCError(`SERVICE_UNAVAILABLE`, { message: error.message });
-            }
-            /* A concurrent allocation can fail at the locked row write after the early check passes. */
-            if (error instanceof HostedSlotsExhausted) {
-                throw new ORPCError(`BAD_REQUEST`, { message: error.message });
-            }
             if (!(error instanceof HostedAlreadyProvisioned)) {
-                throw new ORPCError(`BAD_GATEWAY`, { message: error instanceof Error ? error.message : `creating the hosted machine failed` });
+                throw machineRefusal(error, `creating the hosted machine failed`);
             }
             context.logger.info({ sandboxId: sandbox.id }, `hosted provision: a concurrent provision won; answering with its machine`);
         }
@@ -336,26 +321,12 @@ export const sandboxRoutes = {
                 await rebuildOnMovedBase(context.prisma, context.config, context.logger, hosted, { id: user.id, email: user.email.toLowerCase() });
             }
         } catch (error) {
-            if (error instanceof ORPCError) {
-                throw error;
-            }
             if (error instanceof HostedImageKept) {
                 throw await keptVersion(context, hosted, sandbox.ownerId, error);
             }
-            // The rebuild half provisions too, so it can meet a full fleet like any other provision; the sandbox and
-            // its address survive regardless.
-            if (error instanceof HostedAtCapacity) {
-                throw new ORPCError(`SERVICE_UNAVAILABLE`, { message: error.message });
-            }
-            // The rebuild dropped this sandbox's row and found the owner's slots taken by then (a plan with fewer
-            // slots than machines): the owner's own words, not a gateway's.
-            if (error instanceof HostedSlotsExhausted) {
-                throw new ORPCError(`BAD_REQUEST`, { message: error.message });
-            }
-            if (error instanceof HostedAppNotOurs) {
-                throw new ORPCError(`CONFLICT`, { message: error.message });
-            }
-            throw new ORPCError(`BAD_GATEWAY`, { message: error instanceof Error ? error.message : `restarting the machine failed` });
+            // The rebuild half provisions too, so it is refused like any other provision; the sandbox and its address
+            // survive regardless.
+            throw machineRefusal(error, `restarting the machine failed`);
         }
         return { ok: true };
     }),
@@ -376,19 +347,13 @@ export const sandboxRoutes = {
             });
             await openStretchOrStop(context, hosted, sandbox.ownerId);
         } catch (error) {
-            if (error instanceof ORPCError) {
-                throw error;
-            }
             if (error instanceof HostedImageKept) {
                 throw await keptVersion(context, hosted, sandbox.ownerId, error);
-            }
-            if (error instanceof HostedNothingKept) {
-                throw new ORPCError(`CONFLICT`, { message: error.message });
             }
             if (isFlyGone(error)) {
                 throw new ORPCError(`NOT_FOUND`, { message: `the machine this sandbox ran on no longer exists; restart it to give it a new one` });
             }
-            throw new ORPCError(`BAD_GATEWAY`, { message: error instanceof Error ? error.message : `going back to the earlier version failed` });
+            throw machineRefusal(error, `going back to the earlier version failed`);
         }
         return { ok: true };
     }),

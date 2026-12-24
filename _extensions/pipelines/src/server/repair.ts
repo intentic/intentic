@@ -21,7 +21,7 @@ export interface Repair {
     readonly desks: Readonly<Record<FixJob, Pick<ProblemDesk, "start" | "owedChanged">>>;
     readonly store: RepairStore;
     readonly logger: Logger;
-    // A row in the sandbox's activity feed (`ci.repair_started`, …), which the SDLC scoreboard counts.
+    // A row in the sandbox's activity feed (`ci.repair_started`, …).
     readonly activity: (row: ActivityRow) => Promise<void>;
     // (2026-12-21) Whether the `pipeline-repair` job is on a rung of the model ladder now (repair-switch.ts): main's
     // repair starts by itself only while it is, and on none main's failure is only reported. Until then the extension's

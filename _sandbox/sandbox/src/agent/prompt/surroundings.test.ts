@@ -18,10 +18,6 @@ const sent = (actors: ReturnType<typeof fleet>, conversationId: string, note: Re
     recordSurroundingsSaid(actors, conversationId, { notes: note === undefined ? [] : [note], fresh });
 };
 
-test("a fresh session with nothing that moves is told nothing", () => {
-    expect(surroundingsNote(fleet(), "c1", FRESH, QUIET)).toBeUndefined();
-});
-
 test("what moves is said once, then not again while it holds", () => {
     const actors = fleet();
     const first = surroundingsNote(actors, "c1", FRESH, UNWATCHED);
@@ -88,56 +84,17 @@ test("a stable block leaves out exactly what the note says, and nothing else", (
     }
 });
 
-// The owner away (agent/away): said as it begins, in place of the unwatched note, and in the words of what a
-// question gets then.
-test("an owner who is away is said as it begins, and says what a question gets", () => {
+// Away takes the unwatched note's place, moves when what a question gets does, and gives it back when the owner is seen.
+test("an owner going away, changing what a question gets, and coming back are each said", () => {
     const actors = fleet();
-    const decide = surroundingsNote(actors, "c1", FRESH, { ...UNWATCHED, away: { questions: "decide", minutes: 30 } });
-    expect(decide?.text).toContain("nobody has been at the editor for 30 minutes");
-    expect(decide?.text).toContain("Question cards are answered automatically");
-    // Which one waits on its card until the owner answers is no longer what this turn is told.
-    expect(decide?.text).not.toContain("Nobody is watching this turn");
-    sent(actors, "c1", decide, true);
-
-    const defer = surroundingsNote(actors, "c1", RESUMED, { ...UNWATCHED, away: { questions: "defer", minutes: 30 } });
-    expect(defer?.text).toContain("Question cards wait until the owner is back.");
-    expect(defer?.text).toContain("Plan approvals wait until the owner is back.");
-    sent(actors, "c1", defer);
-
-    // Back, and gone again a moment later: no longer away, and the turn is told so.
-    expect(surroundingsNote(actors, "c1", RESUMED, UNWATCHED)?.text).toContain("Nobody is watching this turn");
-});
-
-// While this sandbox is full and a runner is calm, the turn hears where its work can go; on a quiet fleet, nothing.
-test("a full sandbox is said with the machines that have room, and the spawn tool only where the turn holds it", () => {
-    const pressed = { ...QUIET, fleetPressure: { roomy: ["omen", "z440"] } };
-    const note = surroundingsNote(fleet(), "c1", FRESH, pressed)?.text ?? "";
-    expect(note).toContain("This sandbox is full right now (memory or CPU), while omen and z440 have room.");
-    expect(note).toContain("`mcp__subagents__spawn`");
-    expect(note).toContain("`remote-run [--out PATH]... [--needs mem=12G,gpu] -- <command>`");
-    expect(surroundingsNote(fleet(), "c1", FRESH, { ...pressed, subagents: false })?.text).not.toContain("spawn");
-    expect(surroundingsNote(fleet(), "c1", FRESH, QUIET)).toBeUndefined();
-    // Said once, then cleared in words that say the sandbox has room again.
-    const actors = fleet();
-    sent(actors, "c2", surroundingsNote(actors, "c2", FRESH, pressed), true);
-    expect(surroundingsNote(actors, "c2", RESUMED, QUIET)?.text).toContain("this sandbox is not full");
-});
-
-// The owner's standing go-ahead (the guardrails' `agents.questions`, or a conversation's own): said once it is switched on, taken back in words once
-// it is off, and left to the owner being away while they are, which says what a question gets instead.
-test("proceeding without asking is said when it is switched on, taken back when off, and yields to the owner being away", () => {
-    const actors = fleet();
-    const on = surroundingsNote(actors, "c1", FRESH, { ...QUIET, proceed: true });
-    expect(on?.text).toContain("The owner has enabled proceeding without questions");
-    expect(on?.text).toContain("authorization excludes destructive and outward-facing actions");
-    sent(actors, "c1", on, true);
-    expect(surroundingsNote(actors, "c1", RESUMED, { ...QUIET, proceed: true })).toBeUndefined();
-
-    const off = surroundingsNote(actors, "c1", RESUMED, QUIET);
-    expect(off?.text).toBe(SURROUNDINGS_CLEARED);
-    expect(off?.text).toContain("the owner has not asked you to proceed without asking");
-
-    const away = surroundingsNote(fleet(), "c1", FRESH, { ...UNWATCHED, proceed: true, away: { questions: "defer", minutes: 30 } });
-    expect(away?.text).toContain("Question cards wait until the owner is back.");
-    expect(away?.text).not.toContain("proceed without asking");
+    const away = (questions: "decide" | "defer") => ({ ...UNWATCHED, proceed: true, away: { questions, minutes: 30 } }) as const;
+    const said = [away("decide"), away("defer"), UNWATCHED].map((facts) => {
+        const note = surroundingsNote(actors, "c1", RESUMED, facts);
+        sent(actors, "c1", note);
+        return note?.text ?? "";
+    });
+    expect(said[0]).toContain("Question cards are answered automatically");
+    expect(said[0]).not.toContain("Nobody is watching this turn");
+    expect(said[1]).toContain("Question cards wait until the owner is back.");
+    expect(said[2]).toContain("Nobody is watching this turn");
 });

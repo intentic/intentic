@@ -128,7 +128,7 @@ const sliceSection = (head: ShellCommand, filters: readonly ShellCommand[], text
 const STATUS_LINE = /^([ MADRCUT?!]{2}) (.+)$/;
 const LOG_LINE = /^[*|\\/ ]*([0-9a-f]{7,40})\b[ \t]*(.*)$/;
 const PATCH_START = /^(?:diff --git |@@ -\d)/m;
-const SUMMARY_ONLY = [`stat`, `shortstat`, `numstat`, `name-only`, `name-status`, `oneline`];
+const SUMMARY_ONLY = [`stat`, `shortstat`, `numstat`, `name-only`, `name-status`];
 
 const statusSection = (args: readonly string[], text: string, cwd: string | undefined): CommandSection | undefined => {
     const { flags } = parseArgs(args, new Set());
@@ -184,7 +184,7 @@ const gitSection = (head: ShellCommand, filters: readonly ShellCommand[], text: 
         return statusSection(git.args, text, git.cwd);
     }
     const { flags } = parseArgs(git.args, new Set());
-    const summaryOnly = SUMMARY_ONLY.some((flag) => flags.has(flag) && flag !== `oneline`);
+    const summaryOnly = SUMMARY_ONLY.some((flag) => flags.has(flag));
     if (git.sub === `log` && !flags.has(`p`) && !flags.has(`patch`)) {
         return logSection(text);
     }
@@ -194,7 +194,7 @@ const gitSection = (head: ShellCommand, filters: readonly ShellCommand[], text: 
     return undefined;
 };
 
-const diffSection = (head: ShellCommand, text: string): CommandSection | undefined =>
+const diffSection = (head: ShellCommand, _filters: readonly ShellCommand[], text: string): CommandSection | undefined =>
     head.argv[0] === `diff` && /^@@ /m.test(text) ? { kind: `text`, text, lang: `diff` } : undefined;
 
 // Plain output, highlighted only when the whole of it is JSON.
@@ -204,13 +204,7 @@ const textSection = (text: string): CommandSection => {
     return { kind: `text`, text, lang: json ? `json` : undefined };
 };
 
-const RECOGNISERS = [
-    sliceSection,
-    searchSection,
-    listSection,
-    gitSection,
-    (head: ShellCommand, _filters: readonly ShellCommand[], text: string) => diffSection(head, text),
-];
+const RECOGNISERS = [sliceSection, searchSection, listSection, gitSection, diffSection];
 
 const sectionOf = (statement: ShellStatement, text: string, cwd: string | undefined): CommandSection => {
     const [head, ...filters] = statement.pipeline;
@@ -290,9 +284,9 @@ const cut = (steps: readonly Step[], output: string): { steps: Step[]; text: str
 };
 
 // Each statement with the directory it runs in, following the `cd`s before it; the quiet ones left out.
-const stepsOf = (statements: readonly ShellStatement[], cwd: string | undefined): Step[] => {
+const stepsOf = (statements: readonly ShellStatement[]): Step[] => {
     const steps: Step[] = [];
-    let here = cwd;
+    let here: string | undefined;
     for (const statement of statements) {
         const command = statement.pipeline[0];
         if (command?.argv[0] === `cd` && command.argv.length === 2 && command.expands[1] !== true) {
@@ -306,7 +300,7 @@ const stepsOf = (statements: readonly ShellStatement[], cwd: string | undefined)
 };
 
 const sectionsOf = (statements: readonly ShellStatement[], output: string, heredoc: boolean): CommandSection[] => {
-    const steps = heredoc ? [] : withDelimiters(stepsOf(statements, undefined));
+    const steps = heredoc ? [] : withDelimiters(stepsOf(statements));
     const pieces = cut(steps, output) ?? [{ steps: steps.filter((step) => step.delimiter === undefined), text: output }];
     return pieces.flatMap(({ steps: ran, text }) => {
         const trimmed = trimBlankLines(text);

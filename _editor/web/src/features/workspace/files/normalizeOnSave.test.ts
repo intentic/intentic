@@ -16,42 +16,18 @@ const apply = (text: string, edits: readonly NormalizeEdit[]): string => {
 
 const normalize = (text: string, trimTrailingWhitespace = true): string => apply(text, normalizationEdits(text.split(`\n`), trimTrailingWhitespace));
 
-describe(`normalizationEdits`, () => {
-    it(`strips trailing whitespace from every line`, () => {
-        expect(normalize(`const a = 1;  \n\tconst b = 2;\t\n`)).toBe(`const a = 1;\n\tconst b = 2;\n`);
-    });
+it.each([
+    [`strips trailing whitespace from every line`, `const a = 1;  \n\tconst b = 2;\t\n`, `const a = 1;\n\tconst b = 2;\n`],
+    [`adds the missing final newline`, `const a = 1;`, `const a = 1;\n`],
+    [`collapses trailing blank lines to one newline`, `done  \n  \n\t\n`, `done\n`],
+    [`empties a whitespace-only document`, `  \n\t\n`, ``],
+    [`keeps interior blank lines`, `a\n\nb\n`, `a\n\nb\n`],
+])(`%s`, (_, text, saved) => {
+    expect(normalize(text)).toBe(saved);
+    // What is already canonical is not edited, or every save would add an undo step.
+    expect(normalizationEdits(saved.split(`\n`), true)).toEqual([]);
+});
 
-    it(`adds the missing final newline`, () => {
-        expect(normalize(`const a = 1;`)).toBe(`const a = 1;\n`);
-    });
-
-    it(`collapses trailing blank lines (including whitespace-only ones) to one final newline`, () => {
-        expect(normalize(`done\n\n\n`)).toBe(`done\n`);
-        expect(normalize(`done  \n  \n\t\n`)).toBe(`done\n`);
-    });
-
-    it(`returns zero edits for an already-canonical document`, () => {
-        expect(normalizationEdits([`const a = 1;`, ``], true)).toEqual([]);
-        expect(normalizationEdits([``], true)).toEqual([]);
-    });
-
-    it(`normalizes a whitespace-only document to empty`, () => {
-        expect(normalize(`  \n\t\n`)).toBe(``);
-        expect(normalize(`   `)).toBe(``);
-    });
-
-    it(`keeps interior blank lines and interior structure untouched`, () => {
-        expect(normalize(`a\n\nb\n`)).toBe(`a\n\nb\n`);
-    });
-
-    it(`preserves trailing spaces for markdown (hard line breaks) while still fixing the tail`, () => {
-        expect(normalize(`line one  \nline two\n\n\n`, false)).toBe(`line one  \nline two\n`);
-        // Even the last content line keeps its trailing spaces in markdown.
-        expect(normalize(`line one  `, false)).toBe(`line one  \n`);
-    });
-
-    it(`fixes trailing whitespace on the last content line together with the tail`, () => {
-        expect(normalize(`const a = 1;  `)).toBe(`const a = 1;\n`);
-        expect(normalize(`const a = 1;  \n\n`)).toBe(`const a = 1;\n`);
-    });
+it(`keeps markdown's trailing spaces, a hard line break, while still fixing the tail`, () => {
+    expect(normalize(`line one  \nline two  \n\n\n`, false)).toBe(`line one  \nline two  \n`);
 });

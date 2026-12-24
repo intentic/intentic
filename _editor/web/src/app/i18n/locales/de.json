@@ -690,7 +690,6 @@
             },
             "processesLabel": "Prozesse",
             "pressureLabel": "Druck",
-            "ioLabel": "E/A",
             "pressureValue": "CPU {cpu} · Speicher {memory} · E/A {io}",
             "daemonLabel": "Daemon",
             "loop": "Schleife {percent}",
@@ -1071,7 +1070,6 @@
         },
         "useAgentChanges": {
             "landFailed": "Landen fehlgeschlagen.",
-            "autoLandFailed": "Konnte nicht ändern, wann dieser Agent landet.",
             "askResolveFailed": "Konnte den Agenten nicht bitten, es aufzulösen.",
             "discardFailed": "Verwerfen fehlgeschlagen.",
             "settleFailed": "Konnte es nicht als zusammengeführt markieren.",
@@ -1082,7 +1080,6 @@
             "landing": "{name} wird gelandet",
             "landed": "{name} in Ihrem Workspace gelandet",
             "landBlocked": "{name} konnte nicht landen: Öffnen Sie die Prüfung, um zu sehen, was blockiert hat",
-            "changingAutoLand": "Ändert, wann {name} landet",
             "askingResolve": "{name} wird gebeten, seinen Konflikt aufzulösen",
             "discarding": "Arbeit von {name} wird verworfen",
             "discarded": "Arbeit von {name} verworfen",
@@ -3797,7 +3794,6 @@
             "lineCount": "{count} Zeile | {count} Zeilen",
             "notShown": "nicht gezeigt",
             "openFile": "Datei öffnen",
-            "reading": "Datei wird gelesen…",
             "removeAttachment": "Anhang entfernen"
         },
         "chatForkCut": {
@@ -8812,7 +8808,6 @@
             "whatStaysOnDevice": "Was bleibt auf Ihrem Gerät?"
         },
         "devRebuild": {
-            "approvedRecipeAppliedPart": "Ihr genehmigtes Rezept wird dabei mit angewendet, der ausstehende Neubau erledigt sich also, sobald die Sandbox zurück ist.",
             "becomesButton": "wird der Neubau aus Ihrem Checkout hier zu einem Knopf.",
             "buildsImage": "Baut das Image",
             "checkoutNotPublishedRelease": "aus Ihrem Checkout, nicht aus einem veröffentlichten Release. Bauen Sie neu, um Code zu übernehmen, den Sie seither geschrieben haben.",
@@ -8942,7 +8937,6 @@
             "byState": "Geräte nach Zustand anzeigen",
             "all": "Alle",
             "live": "Live",
-            "liveCount": "{count} live | {count} live",
             "attention": "Braucht Aufmerksamkeit",
             "offline": "Offline",
             "noneAtState": "Gerade ist kein Gerät {state}.",
@@ -9144,14 +9138,12 @@
             "remote": "Fernzugriff"
         },
         "deviceRows": {
-            "fileSyncing": "Dateisynchronisierung",
             "offForAll": "Aus für alle {total} Sandboxes",
             "offForSome": "Aus für {off} von {total} Sandboxes",
             "onForAll": "An für alle {total} Sandboxes",
             "pauseAll": "Alle pausieren",
             "pausedForAll": "Pausiert für alle {total} Sandboxes",
             "pausedForSome": "Pausiert für {off} von {total} Sandboxes",
-            "portMirroring": "Portspiegelung",
             "resumeAll": "Alle fortsetzen",
             "turnAllOff": "Alle ausschalten",
             "turnAllOn": "Alle einschalten",
@@ -9229,7 +9221,6 @@
             "noSecurityAuditRecord": "Kein Sicherheitsprüfungs-Nachweis",
             "notBrowserIsolated": "Nicht browser-isoliert",
             "notSecurityAudited": "Nicht sicherheitsgeprüft.",
-            "pinned": "Angeheftet",
             "securityAuditOutOfDate": "Sicherheitsprüfung veraltet",
             "showInInstalled": "Unter „Installiert“ zeigen",
             "staysListedRatherThan": "Es bleibt gelistet, statt zu verschwinden, weil es alle, die es schon installiert haben, am meisten angeht.",
@@ -9288,9 +9279,7 @@
             "backTo": "Zurück zu {previous}",
             "backToImagesCopy": "Zurück zur Kopie des Images",
             "freezeRunningVersion": "Die laufende Version einfrieren.",
-            "image": "aus dem Image",
             "imageCopyOnly": "Nur die Image-Kopie.",
-            "installed": "installiert",
             "intenticTestedUpdatesIn": "Von Intentic getestet. Aktualisiert an Ort und Stelle.",
             "notInstalledHere": "hier nicht installiert",
             "pinned": "Angeheftet",
@@ -9505,7 +9494,6 @@
             "stillRunningBecauseAdvisory": "Es läuft noch, weil seine Advisory-Richtlinie auf „benachrichtigen“ steht: der Schalter oben ist der Ausweg.",
             "switchedOff": "Es ist ausgeschaltet.",
             "switchedOffAutomaticallySwitch": "Es wurde automatisch ausgeschaltet: der Schalter oben schaltet es wieder ein, wenn Sie anderer Meinung sind.",
-            "updateAvailable": "Update verfügbar",
             "updateCameUpWrong": "Ein Update kam falsch hoch und wurde zurückgerollt",
             "updateExtendsSandboxImage": "Dieses Update erweitert das Sandbox-Image: ein einmaliger Neubau ist nötig. Öffnen Sie „Umgebung“ auf der Sandbox-Seite für den Befehl.",
             "updateIsntHealthy": "Dieses Update ist nicht gesund",
@@ -10359,7 +10347,6 @@
             "agentProposedChangeTo": "Der Agent hat eine Änderung an Ihrer Umgebung vorgeschlagen",
             "desktopSyncStopped": "Desktop-Synchronisierung auf {devices} gestoppt, sein Ordner wird nicht synchronisiert",
             "environmentBuilding": "Die neue Umgebung Ihrer Sandbox wird gebaut",
-            "extensionsWaiting": "{count} Erweiterung wartet auf Ihre Freigabe | {count} Erweiterungen warten auf Ihre Freigabe",
             "extensionMoved": "{reason}: Installieren Sie sie von dort, um sie weiter zu nutzen",
             "filesOnlyOnCloudMachine": "Die Dateien liegen nur auf der Cloud-Maschine, keine Kopie auf diesem Computer",
             "newSandboxVersionAvailable": "Eine neue Sandbox-Version ist verfügbar",
@@ -10369,7 +10356,6 @@
             "rebuildNeededToFinish": "Ein Neubau ist nötig, um Ihre neuen Verbindungen fertig einzurichten",
             "applyToFinish": "Genehmigte Umgebungsänderungen sind bereit zum Anwenden",
             "sandboxUpdateReadyTo": "Ein Sandbox-Update ist bereit — ein Neustart von etwa einer halben Minute",
-            "peopleAskForAccess": "{count} Person bittet um Zugriff | {count} Personen bitten um Zugriff",
             "cleanBuildOutput": "Build-Ausgabe bereinigen",
             "cleanBuildOutputDetail": "Entfernt, was Builds in Checkouts hinterlassen haben, deren Unterhaltung gerade nichts ausführt; der nächste Build erzeugt es neu.",
             "diskLow": "Die Festplatte ist fast voll: {free} frei ({percent} %)",
@@ -11016,7 +11002,6 @@
             "rowsTurns": "{count} Zeilen · {turns} Züge",
             "showTable": "Tabelle zeigen",
             "showingMostRecentRows": "Es werden die {table_limit} neuesten von {count} Zeilen gezeigt: exportieren Sie die CSV für alle.",
-            "spend": "Kosten zu API-Preisen",
             "tokenSavings": "Token-Ersparnis",
             "tokens": "Tokens",
             "toolOutputAssistant": "Werkzeugausgabe → Assistent",
@@ -11063,9 +11048,7 @@
             "segmentTooltip": "{label} · ~{tokens} Tokens · {pct}% des Rohwerts"
         },
         "signInWall": {
-            "addPasskeyToContinue": "Fügen Sie einen Passkey hinzu, um fortzufahren",
             "backToSetup": "Zurück zur Einrichtung",
-            "continueInBrowser": "Im Browser fortfahren",
             "notNow": "Nicht jetzt",
             "openBrowser": "Browser öffnen",
             "or": "oder",
@@ -11117,9 +11100,7 @@
             "instructions": "Anweisungen für {name}",
             "keep": "Behalten",
             "noDescriptionAgentRarely": "Keine Beschreibung — ohne eine wählt der Agent einen Skill selten.",
-            "rawFile": "Rohdatei",
-            "showAll": "Alles anzeigen",
-            "showLess": "Weniger anzeigen"
+            "rawFile": "Rohdatei"
         },
         "usageChart": {
             "n7Days": "7 Tage"
@@ -11434,7 +11415,6 @@
             "commit": "Commit",
             "filesKeepSyncing": "Dateien synchronisieren weiter",
             "fileSyncUnchanged": "Dateisync bleibt, wie er ist",
-            "filesOnly": "Nur Dateien",
             "finishSettingUp": "{name} fertig einrichten",
             "access": "Zugriff",
             "home": "Home",
@@ -11471,7 +11451,6 @@
             "addDevice": "Ein Gerät hinzufügen",
             "runOnMyComputer": "Auf meinem Computer laufen lassen",
             "exports": "Exporte",
-            "devices": "Ihre Geräte",
             "nameEGWork": "Benennen Sie ihn, z. B. Arbeitslaptop",
             "addPasskey": "Einen Passkey hinzufügen",
             "export": "Exportieren",
@@ -13396,21 +13375,6 @@
                 "failure": "Fehler",
                 "summary": "Zusammenfassung"
             },
-            "tokenSavings": {
-                "label": "So funktionieren die Token-Einsparungen",
-                "title": "Was jede Anfrage enthält und was jeder Schalter entfernt",
-                "experience": "Sie merken nichts davon: Der Agent schlägt ein Werkzeug nach oder liest entfernte Ausgaben erneut, sobald er sie braucht.",
-                "tokens": "Jede Anfrage ist kleiner oder wird zu einem größeren Teil aus dem Cache des Anbieters gelesen. Das kostet einen Bruchteil des erneuten Sendens.",
-                "everyRequest": "Jede Anfrage, standardmäßig",
-                "cached": "im Cache",
-                "cleared": "entfernt",
-                "part": {
-                    "instructions": "Anweisungen",
-                    "tools": "Werkzeugbeschreibungen",
-                    "history": "Unterhaltung",
-                    "message": "Neue Nachricht"
-                }
-            },
             "repoChecks": {
                 "label": "So funktionieren Prüfungen nach Änderungen",
                 "title": "Jedes Repository prüft die Änderungen des Agenten auf eigene Weise",
@@ -13424,15 +13388,6 @@
                 "endChecks": "Prüfungen am Zugende",
                 "saidBack": "An den Agenten zurückgemeldet",
                 "neverBlocks": "Nichts hier blockiert je eine Übernahme, einen Commit oder einen Push."
-            },
-            "subagents": {
-                "label": "So funktionieren Subagentengrenzen",
-                "title": "Wie breit und tief der Agent Aufgaben delegieren darf",
-                "experience": "Große Aufgaben werden durch parallele Teilaufgaben früher fertig. Die Grenzen verhindern eine unkontrollierte Verzweigung.",
-                "tokens": "Jeder Subagent verbraucht Kontingent derselben Konten wie Sie. Der für Sie reservierte Anteil jedes Kontingentfensters bleibt unangetastet.",
-                "thisChat": "Dieser Chat",
-                "window": "Ein Kontingentfenster",
-                "roomKept": "Der grüne Anteil bleibt für Ihre eigenen Chats."
             },
             "offload": {
                 "label": "So wandert schwere Arbeit auf Ihre Maschine",
@@ -13891,7 +13846,6 @@
             "output": "Wiedergabe",
             "mic": "Mikrofon",
             "program": "Programm {pid}",
-            "count": "{count} Quelle | {count} Quellen",
             "starting": "Startet…",
             "reconnecting": "Verbindet erneut…",
             "stopsAt": "endet um {time}",
@@ -16475,11 +16429,9 @@
             "noHistoryYet": "Noch nichts im Verlauf: Jede Änderung von Ihnen oder Ihrem Assistenten wird hier von selbst aufbewahrt."
         },
         "words": {
-            "noOpenPorts": "Keine offenen Ports",
             "workspaceRoot": "das Wurzelverzeichnis des Workspace",
             "setUp": "Einrichten",
-            "neverOnPlatform": ": nie auf der Plattform.",
-            "whyCloudflareApiToken": "Warum das Cloudflare-API-Token nötig ist"
+            "neverOnPlatform": ": nie auf der Plattform."
         },
         "plain": {
             "assistants": "Assistenten",

@@ -31,7 +31,7 @@ export const PLAN_LIMIT = 400;
 // a diff for up to forty cards and a hundred and twenty workspace diffs, each validated on the main thread, over the
 // phone's own connection and again after every reconnect: most of it for screens a phone opens one at a time, if at
 // all. Lean keeps the few nearest wishes, which are what a tap is likeliest to open next.
-export const LEAN_PLAN_LIMIT = 24;
+const LEAN_PLAN_LIMIT = 24;
 
 interface NetworkInformationLike {
     readonly saveData?: boolean;
@@ -49,7 +49,7 @@ export const leanReadAhead = (screen: { readonly mobile: boolean; readonly coars
     screen.mobile || screen.coarse || connection?.saveData === true || [`slow-2g`, `2g`, `3g`].includes(connection?.effectiveType ?? ``);
 
 // The live answer, read on every beat: a phone rotated to a tablet's width is still a phone.
-export const leanNow = (): boolean => {
+const leanNow = (): boolean => {
     const { mobile, coarse } = useDevice();
     return leanReadAhead({ mobile: mobile.value, coarse: coarse.value }, navigator.connection);
 };

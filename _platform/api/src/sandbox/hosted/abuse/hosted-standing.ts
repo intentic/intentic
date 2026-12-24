@@ -34,7 +34,7 @@ export class HostedSuspended extends Error {
 }
 
 // Addressed to whoever reads it: says what is off, why, that their own computer is not, and where to write.
-export const suspendedMessage = (suspension: HostedSuspension): string =>
+const suspendedMessage = (suspension: HostedSuspension): string =>
     `hosted sandboxes are switched off for this account (${suspension.reason}). A sandbox on your own computer is unaffected; write to ${LEGAL_CONTACT_EMAIL} if you think this is wrong`;
 
 // The account's own suspension first, then one carried from a deleted account with the same Google subject.

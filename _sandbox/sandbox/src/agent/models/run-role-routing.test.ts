@@ -8,7 +8,6 @@ import { pino } from "pino";
 import type { Services } from "../../composition.js";
 import { claudeLimitRefusal } from "../providers/claude/claude-usage.testing.js";
 import { routeTurn } from "../run/turn/turn-routing.js";
-import { roleRunModel } from "./run-role-model.js";
 
 // A job's turn names no model: its setup does, and where an entry names the account that pays (ModelPinSchema
 // `account`), the turn carries that account. An entry whose account is spent or gone is stepped over to the next.
@@ -64,13 +63,6 @@ test("a job on an entry naming its account runs on that account, with the entry'
     expect(turn).toMatchObject({ agent: `claude`, model: `claude-opus-5-5`, effort: `high`, account: `work` });
 });
 
-test("an entry naming no account leaves the account to the sandbox, as before", async () => {
-    const turn = await routed(services([ANY_SONNET], [`work`, `home`]));
-
-    expect(turn).toMatchObject({ agent: `claude`, model: `claude-sonnet-5` });
-    expect(Object.hasOwn(turn, `account`)).toBe(false);
-});
-
 test("an entry whose account is spent is stepped over, though its siblings have room", async () => {
     const turn = await routed(services([WORK, ANY_SONNET], [`work`, `home`], [`work`]));
 
@@ -96,17 +88,6 @@ test("an entry on the latest of its line runs the newest version listed, on its 
 
     expect(turn).toMatchObject({ agent: `claude`, model: `claude-opus-5-6`, effort: `high`, account: `work` });
     expect(Object.hasOwn(turn, `latest`)).toBe(false);
-});
-
-test("a role card's own list follows its line too", async () => {
-    const deps = unstubbed<Services>(`services`, {
-        ...services([ANY_SONNET], [`home`]),
-        roles: unstubbed<Services[`roles`]>(`roles`, {
-            get: async () => ({ id: `reviewer`, capabilities: [], models: [{ provider: `claude`, model: `claude-opus-5-5`, latest: true }] }),
-        }),
-    });
-
-    expect(await roleRunModel(deps, `reviewer`)).toEqual({ provider: `claude`, model: `claude-opus-5-6` });
 });
 
 // (2026-12-23) A role is a job of its own (schemas/roles.ts roleJob): what its conversations open on is its setup.

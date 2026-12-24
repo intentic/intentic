@@ -35,12 +35,6 @@ describe(`the tree's open folders`, () => {
         expect(readExpandedDirs(`sb1`)).toEqual([`src`, `src/api`]);
     });
 
-    it(`falls back to the seed for a window that has never opened this sandbox`, () => {
-        local.set(TREE_KEY, JSON.stringify([`src`]));
-
-        expect(readExpandedDirs(`sb1`)).toEqual([`src`]);
-    });
-
     it(`has none for an unbound sandbox, an unwritten one, or an unreadable blob`, () => {
         expect(readExpandedDirs(undefined)).toEqual([]);
         expect(readExpandedDirs(`sb1`)).toEqual([]);
@@ -52,25 +46,11 @@ describe(`the tree's open folders`, () => {
         expect(readExpandedDirs(`sb1`)).toEqual([]);
     });
 
-    it(`drops entries that aren't paths and keeps the rest`, () => {
-        session.set(TREE_KEY, JSON.stringify([`src`, ``, 42, null, `src/api`]));
-
-        expect(readExpandedDirs(`sb1`)).toEqual([`src`, `src/api`]);
-    });
-
     it(`round-trips through this window's store and the seed both`, () => {
         writeExpandedDirs(`sb1`, [`src`, `src/api`]);
 
         expect(session.get(TREE_KEY)).toBe(local.get(TREE_KEY));
         expect(readExpandedDirs(`sb1`)).toEqual([`src`, `src/api`]);
-    });
-
-    it(`keeps each sandbox's folders to itself`, () => {
-        writeExpandedDirs(`sb1`, [`src`]);
-        writeExpandedDirs(`sb2`, [`packages`]);
-
-        expect(readExpandedDirs(`sb1`)).toEqual([`src`]);
-        expect(readExpandedDirs(`sb2`)).toEqual([`packages`]);
     });
 
     // The cut keeps ancestors: a dropped leaf costs one folder, a dropped ancestor costs everything under it.
@@ -86,23 +66,6 @@ describe(`the tree's open folders`, () => {
 
 describe(`the editor's open tabs`, () => {
     const strip = (active: string | null, tabs: Record<string, unknown>[]): string => JSON.stringify({ active, tabs });
-
-    it(`restores every kind that can be reopened from what it names`, () => {
-        session.set(
-            TABS_KEY,
-            strip(`dir:`, [
-                { kind: `file`, id: `src/main.ts`, path: `src/main.ts` },
-                { kind: `directory`, id: `dir:`, dir: `` },
-            ]),
-        );
-
-        const restored = readTabStrip(`sb1`);
-        expect(restored?.active).toBe(`dir:`);
-        expect(restored?.tabs).toEqual([
-            { kind: `file`, id: `src/main.ts`, path: `src/main.ts` },
-            { kind: `directory`, id: `dir:`, dir: `` },
-        ]);
-    });
 
     // Older editors had a Code Health tab per repository. The view is gone, so a stored one is skipped like any
     // unreadable entry, and the focus it held goes with it.

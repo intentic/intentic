@@ -27,7 +27,7 @@ import { admittedPlacement, assertAgentExecutionContext, type AgentExecutionCont
 
 // What a helper is told besides its prompt, under every runtime. Nothing about who the model is: an identity line is
 // exactly what Google's channel refuses (runtimes/gemini/gemini-provider.ts).
-export const SEALED_SYSTEM_PROMPT = "Answer with exactly what the prompt asks for and nothing else. No preamble, no explanation, no code fences.";
+const SEALED_SYSTEM_PROMPT = "Answer with exactly what the prompt asks for and nothing else. No preamble, no explanation, no code fences.";
 
 // The whole call's ceiling, longer for a model asked to think; the sentence always names the fast-path figure.
 const DEADLINE_MS = 20_000;
@@ -248,7 +248,6 @@ const runOnce = async (
     const reading: RunReading = { text: "", pictures: [], failedPictures: [] };
     let sessionId: string | undefined;
     let answered = false;
-    let early: { readonly outcome: RunOutcome } | { readonly error: Error } | undefined;
     // The one request goes out no earlier than this: what its answer may settle (providerAnswered).
     const askedAt = Date.now();
     const frames: AsyncIterable<AgentEvent> = endedAfterStop(
@@ -265,12 +264,15 @@ const runOnce = async (
         } else if (event.kind === "tool_call_update") {
             readPictures(event, reading);
         } else if (event.kind === "provider_retry" && (event.nextAttemptAt ?? 0) - Date.now() > MAX_RETRY_WAIT_MS) {
-            early = { error: new Error(`the model did not answer (retry deferred ${Math.round(((event.nextAttemptAt ?? 0) - Date.now()) / 1000)}s)`) };
+            stop();
+            throw new Error(`the model did not answer (retry deferred ${Math.round(((event.nextAttemptAt ?? 0) - Date.now()) / 1000)}s)`);
         } else if (event.kind === "error") {
             // Coded by its words as a turn's frame is at stream-agent's door (codedFailure): an ACP agent's spent allowance
             // (Devin's "weekly usage quota has been exhausted") arrives uncoded, and uncoded it was neither filed against
             // the account nor retried on a sibling, so the next turn went to the same spent account (2026-10-29).
-            early = { outcome: await failure(services, codedFailure(event), { ask, plan, sessionId, answered, askedAt }) };
+            const refused = await failure(services, codedFailure(event), { ask, plan, sessionId, answered, askedAt });
+            stop();
+            return refused;
         }
         // The first words on the wire, or the first picture filed, settle what this provider and account last refused,
         // as a turn's do.
@@ -278,16 +280,6 @@ const runOnce = async (
             answered = true;
             providerAnswered(services, ask.provider, plan.account, plan.request.spec.model, askedAt);
         }
-        if (early !== undefined) {
-            stop();
-            break;
-        }
-    }
-    if (early !== undefined) {
-        if ("error" in early) {
-            throw early.error;
-        }
-        return early.outcome;
     }
     return finished(reading, attempt.want, deadline);
 };

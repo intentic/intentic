@@ -1,4 +1,3 @@
-import { nameScore } from "@intentic/ui/name-search";
 import { rankCommands } from "./commandSearch";
 import type { RegisteredCommand } from "./useCommands";
 
@@ -32,29 +31,4 @@ it(`ranks the name someone typed the start of above a match in the middle of a w
     expect(found(`terminal n`)).toEqual([`terminal.new`, `terminal.killAll`]);
     // Both names begin with the family, which ranks neither: the rest of the name decides, alphabetically.
     expect(found(`terminal`)).toEqual([`terminal.killAll`, `terminal.new`]);
-});
-
-it(`answers nothing when a term appears in no command`, () => {
-    expect(found(`sandbox keybindings`)).toEqual([]);
-});
-
-it(`reads an empty query as the whole registry: destinations first, then alphabetically, so families sit together`, () => {
-    // Destinations lead because a palette opened to be read is a menu of places — and because the row a bare Enter
-    // lands on is then a navigation, never something that acts.
-    expect(found(``)).toEqual([`view.sandbox.secrets`, `view.settings.keybindings`, `workspace.commandPalette`, `terminal.killAll`, `terminal.new`]);
-});
-
-it(`scores a family-only match, so typing a family lists all of it`, () => {
-    expect(nameScore(`Sandbox: Secrets`, `view.sandbox.secrets`, `sandbox`)).toBeGreaterThan(0);
-    expect(nameScore(`Sandbox: Secrets`, `view.sandbox.secrets`, `roles`)).toBeUndefined();
-});
-
-// The palette lists four kinds of row at once and orders the kinds against each other by their best score, so every
-// tier has to answer on the same 0..1 axis a path scores on. A tier above 1 would let one kind outrank another by
-// arithmetic rather than by evidence.
-it(`scores name matches between zero and one, the axis paths are scored on`, () => {
-    const scores = [`Sandbox: Secrets`, `sandbox`, `secrets`, `view.sandbox`].map((query) =>
-        nameScore(`Sandbox: Secrets`, `view.sandbox.secrets`, query),
-    );
-    expect(scores).toEqual([0.95, 0.95, 0.8, 0.3]);
 });

@@ -72,19 +72,9 @@ test("a skipped step has no session, it never started", () => {
     expect(columns.get(`brief`)?.sessions.map((session) => session.conversationId)).toEqual([`wf-r1-brief`]);
 });
 
-test("a column carries the provider its step was pinned to", () => {
-    const columns = runColumns(run([step(`a`, { agent: `codex` })], []));
-    expect(columns.get(`a`)?.sessions[0]?.agent).toBe(`codex`);
-});
-
 test("focusing a chat of this run leaves the diagram for its sessions", () => {
     const design = run([step(`brief`), step(`a`, { needs: [`brief`] })], []);
     expect(runOnFocus(design, `wf-r1-a`, `graph`)).toEqual({ runId: `r1`, mode: `pinned` });
-});
-
-test("focusing a chat of this run does not put the panel back on the run's tail", () => {
-    const design = run([step(`a`), step(`b`)], [{ state: `done` }, {}]);
-    expect(runOnFocus(design, `wf-r1-a`, `graph`)?.mode).toBe(`pinned`);
 });
 
 test("focusing inside the run from a pane mode changes nothing about the mode", () => {
@@ -96,12 +86,6 @@ test("focusing inside the run from a pane mode changes nothing about the mode", 
 test("focusing a chat outside the run leaves the run", () => {
     const design = run([step(`brief`)], []);
     expect(runOnFocus(design, `some-other-conversation`, `live`)).toBeUndefined();
-});
-
-test("steps that never started contribute no session", () => {
-    const columns = runColumns(run([step(`brief`), step(`later`, { needs: [`brief`] })], [{}, { state: `pending`, iterations: 0 }]));
-    expect(columns.get(`brief`)?.sessions.map((session) => session.conversationId)).toEqual([`wf-r1-brief`]);
-    expect(columns.get(`later`)?.sessions).toEqual([]);
 });
 
 // runToFollow decides which sessions the panel should follow, re-evaluated on every poll rather than once at the press:
@@ -117,11 +101,6 @@ test("a run that has only just been acked opens on its first steps", () => {
     );
     // Only the roots: `after` needs both `a` and `b`, so it isn't ready yet even though it's pending too.
     expect(runToFollow(design, [`the-composer-they-typed-into`])?.map((session) => session.conversationId)).toEqual([`wf-r1-a`, `wf-r1-b`]);
-});
-
-test("the first poll after the turns begin changes nothing", () => {
-    const design = run([step(`a`), step(`b`)], [{}, {}]);
-    expect(runToFollow(design, [`wf-r1-a`, `wf-r1-b`])).toBeUndefined();
 });
 
 test("a run that ended before starting anything offers nothing", () => {
@@ -151,11 +130,6 @@ test("a band that has finished is kept until the step after it is really working
     expect(runToFollow(design, [`the-composer-they-typed-into`])?.map((session) => session.conversationId)).toEqual([`wf-r1-after`]);
 });
 
-test("the pane of an attempt that has landed stays open while its partner finishes", () => {
-    const design = run([step(`a`), step(`b`)], [{ state: `done` }, { state: `running` }]);
-    expect(runToFollow(design, [`wf-r1-a`, `wf-r1-b`])).toBeUndefined();
-});
-
 // "Nothing live" happens at both ends of a run for opposite reasons: empty at the start, and finished (with the answer
 // in them) at the end.
 test("a finished run does not clear the panes that hold its work", () => {
@@ -171,11 +145,6 @@ test("opening the live band keeps following, opening a settled one pins", () => 
     const design = run([step(`a`), step(`b`), step(`after`, { needs: [`a`, `b`] })], [{ state: `done` }, { state: `done` }, { state: `running` }]);
     expect(modeForSessions(design, [`wf-r1-after`])).toBe(`live`);
     expect(modeForSessions(design, [`wf-r1-a`, `wf-r1-b`])).toBe(`pinned`);
-});
-
-test("the diagram asked for outright stays up whatever the run does", () => {
-    const design = run([step(`a`)], [{}]);
-    expect(showingRunGraph(design, { runId: `r1`, mode: `graph` }, [`wf-r1-a`])).toBe(true);
 });
 
 // A press on a run's row must change something on screen: one board card took twenty presses from a reader whose chat

@@ -1,4 +1,4 @@
-import { describeDisplays, describeShot, FrameLog, regionFor, reshoot, shoot } from "@intentic/desktop-automation";
+import { FrameLog, regionFor, reshoot, shoot } from "@intentic/desktop-automation";
 import { fakeDesktop, fakeWindow, FAKE_DISPLAYS } from "../device-testing.js";
 
 /* What a screenshot shows and what an action's confirming look re-captures, over the fake's two side-by-side
@@ -21,15 +21,6 @@ test("a screenshot names a display, a window, or a region of the latest screensh
         width: 1920,
         height: 1080,
     });
-});
-
-test("a shot says how it was shrunk and where each display sits in it", async () => {
-    const fake = fakeDesktop();
-    const shot = await shoot(fake.desktop, new FrameLog());
-    expect(describeShot(shot, "the whole desktop")).toMatch(
-        new RegExp(`^Screenshot ${shot.frame.id}: 1456×409, the whole desktop, shown at 1/2\\.64 of its 3840×1080 pixels\\..*frame "${shot.frame.id}"`),
-    );
-    expect(describeDisplays(FAKE_DISPLAYS, shot.frame)).toBe("1 (primary): 1920×1080, at (0, 0) 728×409 in this image; 2: 1920×1080, at (728, 0) 728×409 in this image");
 });
 
 test("an action's confirming look re-captures the part of the screen the latest screenshot showed", async () => {

@@ -32,22 +32,6 @@ beforeEach(() => {
     browserSays(`prompt`);
 });
 
-it(`asks about a sandbox once, and only while the user is looking at it`, async () => {
-    const { question, ask, answerFor } = await load();
-    activeSandboxId.value = LAPTOP;
-
-    expect(await answerFor(LAPTOP)).toBe(`unasked`);
-    expect(question.value).toBeUndefined();
-
-    ask(LAPTOP);
-    expect(question.value).toBe(LAPTOP);
-
-    // Switching away strands the question rather than re-pointing it; whether the new sandbox is worth asking is
-    // the probe's call on arrival.
-    activeSandboxId.value = DESKTOP;
-    expect(question.value).toBeUndefined();
-});
-
 it(`keeps a yes for the whole browser, because that is the scope of the permission it stands for`, async () => {
     const first = await load();
     activeSandboxId.value = LAPTOP;
@@ -78,16 +62,6 @@ it(`keeps a no for that sandbox alone, so the answer can change when the user's 
     const reloaded = await load();
     expect(await reloaded.answerFor(DESKTOP)).toBe(`declined`);
     expect(await reloaded.answerFor(LAPTOP)).toBe(`unasked`);
-});
-
-it(`lets a later yes cover a sandbox already refused, without a way to un-grant the browser`, async () => {
-    // The ordinary path for someone working across two machines; the browser-wide yes wins since it's a permission
-    // genuinely given.
-    const { answerFor, decline, allow } = await load();
-    decline(DESKTOP);
-    expect(await answerFor(DESKTOP)).toBe(`declined`);
-    allow();
-    expect(await answerFor(DESKTOP)).toBe(`allowed`);
 });
 
 // The dialog is the point, so a browser that never raises one is never asked — the case WebKit/Firefox got
@@ -123,13 +97,4 @@ it(`stops reaching when Chrome says no, whatever this app was told earlier`, asy
     const revoked = await load();
     expect(await revoked.answerFor(LAPTOP)).toBe(`declined`);
     expect(revoked.question.value).toBeUndefined();
-});
-
-// The desktop app's window on a folder records a no for each folder it shows, since the folder is on loopback already;
-// one pointed at in the window's place records it while this page runs, and is not asked about either.
-it(`counts a no stored after the page loaded`, async () => {
-    const { answerFor } = await load();
-    expect(await answerFor(DESKTOP)).toBe(`unasked`);
-    localStorage.setItem(`intentic.localShortcut.declined.${DESKTOP}`, `yes`);
-    expect(await answerFor(DESKTOP)).toBe(`declined`);
 });

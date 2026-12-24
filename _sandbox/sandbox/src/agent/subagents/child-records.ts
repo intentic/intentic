@@ -123,7 +123,7 @@ export const isWorker = (actors: Actors, childId: string): boolean => actors.hol
    not give the task to another agent meanwhile" for a quota that reopened next week (2026-10-17). A child spawned with
    fallbacks keeps this horizon, so it moves to them rather than waiting; any other child waits as long as
    CHILD_RERUN_HORIZON_HOURS says (childRerunHorizonMs below, read by agent/run/frames/classify-failure.ts). */
-export const FAR_RERUN_MS = 90 * 60_000;
+const FAR_RERUN_MS = 90 * 60_000;
 
 /**
  * How far off a reset a spawned child's spent turn is still booked to re-run by itself (classify-failure.ts): the

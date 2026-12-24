@@ -90,7 +90,9 @@ it(`starts a dropped path over for whatever was still waiting on it`, async () =
     cache.drop(`shots/home.png`);
     expect(home.value).toBeUndefined();
     expect(load).toHaveBeenCalledTimes(2);
+    // The answer already on its way is the file as it was, whenever it lands.
     answer(1, `the new home page`);
+    answer(0, `the old home page`);
     await settle();
 
     expect(home.value).toBe(`the new home page`);

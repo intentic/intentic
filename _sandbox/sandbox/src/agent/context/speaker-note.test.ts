@@ -28,19 +28,15 @@ const deps = (held?: PersistedAgent, members: readonly Member[] = MEMBERS): Pick
 const person = (email: string, name?: string): TurnSpeaker => ({ kind: "person", email, ...(name === undefined ? {} : { name }) });
 const say = (speaker: TurnSpeaker | undefined) => ({ conversationId: "c1", speaker });
 
-test("a sandbox with nobody else in it is told nothing", async () => {
+test("a sandbox with nobody else in it is told nothing, and words no person typed carry no name", async () => {
     expect(await speakerNoteIfDue(deps(undefined, []), say(person(OWNER)), true)).toBeUndefined();
     expect(await speakerNoteIfDue(deps(undefined, [{ email: OWNER, tier: "maintainer" }]), say(person(OWNER)), true)).toBeUndefined();
-});
-
-test("words no person typed carry no name", async () => {
     expect(await speakerNoteIfDue(deps(), say({ kind: "sandbox", source: "watch" }), true)).toBeUndefined();
     expect(await speakerNoteIfDue(deps(), say(undefined), true)).toBeUndefined();
 });
 
 test("the owner alone is named, with nobody to outrank; somebody with less is told apart from who manages here", async () => {
     const owner = await speakerNoteIfDue(deps(entry([OWNER])), say(person(OWNER, "Ada")), true);
-    expect(owner?.title).toBe("Who is speaking");
     expect(owner?.text).toContain("from Ada (ada@example.com), who owns this sandbox.");
     expect(owner?.text).not.toContain("decides here");
 
@@ -62,9 +58,7 @@ test("on a session that has it already it is owed again only where more than one
     expect(owners?.text).not.toContain("Also writing here");
     const theirs = await speakerNoteIfDue(two, say(person("bo@example.com")), false);
     expect(theirs?.text).toContain("Also writing here: ada@example.com, who owns this sandbox.");
-});
 
-test("somebody whose access ended is said to have none", async () => {
     const note = await speakerNoteIfDue(deps(entry(["gone@example.com", OWNER])), say(person("gone@example.com")), false);
     expect(note?.text).toContain("gone@example.com, whose access to this sandbox has ended");
 });

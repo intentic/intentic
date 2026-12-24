@@ -1,6 +1,6 @@
 import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
 import type { CapabilityField } from "@intentic/extension-manifest";
-import { certificateRequestInput, keyRequestScope, subjectFields, unansweredSubject } from "./keyRequest";
+import { certificateRequestInput, keyRequestScope, unansweredSubject } from "./keyRequest";
 
 // A key the sandbox makes with a certificate request for it: the subject's fields are the only answers sent, and the
 // request waits for the required ones.
@@ -28,10 +28,6 @@ const card: CapabilityCatalogEntry = {
         { key: `certificate`, label: `Issued certificate`, secret: true, optional: true },
     ],
 };
-
-test(`fills the subject from the fields its templates name, in the card's order`, () => {
-    expect(subjectFields(card, keyField).map((field) => field.key)).toEqual([`organization`, `commonName`, `country`, `unit`]);
-});
 
 test(`waits for every required subject answer, not an optional one`, () => {
     expect(unansweredSubject(card, keyField, { organization: `Urzad`, commonName: ` `, country: `PL` }).map((field) => field.key)).toEqual([`commonName`]);

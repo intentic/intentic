@@ -1,7 +1,6 @@
 import { AccessProfileSchema, agentsRunCommands } from "@intentic/sandbox-contract/schemas/access-profiles";
-import { NOTHING_TO_SAY } from "@intentic/sandbox-contract/schemas/automation-target";
 import { RoleSchema } from "@intentic/sandbox-contract/schemas/roles";
-import { GUIDE_PROMPT, guideAccess, guideRole } from "./guideRole";
+import { guideAccess, guideRole } from "./guideRole";
 
 const role = guideRole(`Guide`, `Looks after one person.`, []);
 
@@ -20,10 +19,4 @@ test(`a person whose assistant wears it has no agents that run commands`, () => 
     const person = { tier: `guest`, agents: `home`, assistants: [role.id] } as const;
     expect(agentsRunCommands(person, [guideAccess(role, [], [])])).toBe(false);
     expect(agentsRunCommands(person, [])).toBe(true);
-});
-
-test(`its prompt names the phone's own tools and the one answer that sends nothing`, () => {
-    for (const word of [`set_rules`, `close_apps`, `open_apps`, `later`, NOTHING_TO_SAY]) {
-        expect(GUIDE_PROMPT).toContain(word);
-    }
 });

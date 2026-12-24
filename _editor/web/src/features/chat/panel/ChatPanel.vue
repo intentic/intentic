@@ -231,9 +231,6 @@ const { runs } = useWorkflowRuns();
 const trackedRun = computed(() => runs.value.find((run) => run.runId === chatRun.value?.runId));
 // Where the diagram can be drawn — the whole pane area, a trade only a window has room for.
 const shownRun = computed(() => (chatWide.value && !mobile.value ? trackedRun.value : undefined));
-// The bar is drawn wherever the run is driving the panes, not only where the diagram can show: docked, following
-// a run moved the panes silently, with no name for the cause and no way to stop it.
-const barRun = computed(() => trackedRun.value);
 // When the diagram is on screen: asked for outright (`graph`) it always is; following a run, it is only while
 // there's nothing to follow yet (before the first session, or after the run ends), stepping aside the moment a
 // session exists.
@@ -354,8 +351,9 @@ watch(
         </template>
 
         <div class="relative flex min-h-0 min-w-0 flex-1 flex-col pt-(--window-band)">
-            <!-- The run bar: drawn wherever a run drives the panes (barRun), not only where its diagram can show. -->
-            <div v-if="barRun && !bar" class="flex shrink-0 items-center gap-2 border-b border-line px-2 py-1">
+            <!-- The run bar: drawn wherever a run drives the panes, not only where its diagram can show: docked, following a run
+                 moved the panes silently, with no name for the cause and no way to stop it. -->
+            <div v-if="trackedRun && !bar" class="flex shrink-0 items-center gap-2 border-b border-line px-2 py-1">
                 <Button
                     v-if="shownRun && !showingGraph"
                     size="small"
@@ -368,9 +366,9 @@ watch(
                     <Icon name="arrow-left" class="text-2xs" />
                 </Button>
                 <Icon v-else name="sitemap" class="shrink-0 text-2xs text-link" />
-                <span class="min-w-0 flex-1 truncate text-2xs font-medium text-content">{{ barRun.workflow.name }}</span>
+                <span class="min-w-0 flex-1 truncate text-2xs font-medium text-content">{{ trackedRun.workflow.name }}</span>
                 <span class="shrink-0 text-2xs text-subtle"
-                    >{{ barRun.steps.filter((step) => step.state === `done`).length }}/{{ barRun.steps.length }}</span
+                    >{{ trackedRun.steps.filter((step) => step.state === `done`).length }}/{{ trackedRun.steps.length }}</span
                 >
                 <button
                     type="button"

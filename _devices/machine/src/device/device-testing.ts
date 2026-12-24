@@ -149,8 +149,7 @@ export interface FakeHelper {
     readonly events: NoticeEvents;
 }
 
-// The indicator's seams over fakes: helpers that record instead of drawing (none at all with `notices: false`, as
-// off Windows), the pause as a value rather than a file, and the audit log as a list.
+// The indicator's seams over fakes: helpers that record instead of drawing, the pause as a value rather than a file, and the audit log as a list.
 export interface FakeIndicatorDeps {
     readonly deps: IndicatorDeps;
     readonly helpers: FakeHelper[];
@@ -159,19 +158,13 @@ export interface FakeIndicatorDeps {
     readonly saved: () => boolean;
 }
 
-export const fakeIndicatorDeps = ({
-    paused = false,
-    notices = true,
-}: { readonly paused?: boolean; readonly notices?: boolean } = {}): FakeIndicatorDeps => {
+export const fakeIndicatorDeps = ({ paused = false }: { readonly paused?: boolean } = {}): FakeIndicatorDeps => {
     const helpers: FakeHelper[] = [];
     const audited: FakeIndicatorDeps["audited"] = [];
     let saved = paused;
     return {
         deps: {
             open: (events) => {
-                if (!notices) {
-                    return undefined;
-                }
                 const helper: FakeHelper = { shown: [], closed: false, events };
                 helpers.push(helper);
                 return {

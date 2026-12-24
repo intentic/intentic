@@ -72,7 +72,7 @@ export const refusedModelOf = (provider: AgentProvider, kind: ProviderRefusal["k
     kind === "limit" && providerHas(provider, "oneAllowance") ? undefined : model;
 
 /** What a rate-limit failure is evidence of: an allowance spent, which stands until it reopens, or a throttle, which passes. */
-export type LimitCause = "spent" | "throttle";
+type LimitCause = "spent" | "throttle";
 
 // What the translator gateway made of a routed model's refusals since the request began (FailureQueries.gatewayRefused).
 type GatewayVerdict = ReturnType<NonNullable<FailureQueries["gatewayRefused"]>>;

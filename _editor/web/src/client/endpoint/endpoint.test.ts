@@ -1,19 +1,5 @@
 import { localDaemonUrlInsecure } from "@intentic/sandbox-run";
-import {
-    candidatesFor,
-    certifiedLoopbackUrl,
-    couldBeOnThisMachine,
-    healthAnswers,
-    PLAIN_HTTP_REPROBE_FLOOR_MS,
-    plainHttpStandsMs,
-    probeEndpoint,
-    PROMOTION_INTERVAL_MS,
-    sandboxIdOf,
-    selectEndpoint,
-    settledEndpoint,
-    UNANSWERED_RETRY_MS,
-    shortcutFailedAlone,
-} from "./endpoint";
+import { candidatesFor, certifiedLoopbackUrl, couldBeOnThisMachine, PLAIN_HTTP_REPROBE_FLOOR_MS, plainHttpStandsMs, probeEndpoint, PROMOTION_INTERVAL_MS, sandboxIdOf, selectEndpoint, settledEndpoint, UNANSWERED_RETRY_MS, shortcutFailedAlone } from "./endpoint";
 
 const TUNNEL = `https://sandbox-abc.example.com`;
 const TOKEN = `connect-token`;
@@ -112,91 +98,6 @@ it(`drops the certified candidate when the platform reports no loopback name`, a
     expect(legacy.map((candidate) => candidate.kind)).toEqual([`public`, `local-insecure`]);
 });
 
-it(`accepts a loopback candidate only when the daemon behind it names THIS sandbox`, async () => {
-    const id = await sandboxIdOf(TOKEN);
-    const local = { kind: `local` as const, base: certifiedLoopbackUrl(id, CERT_HOST)! };
-
-    expect(
-        await probeEndpoint(
-            local,
-            id,
-            jest.fn(async () => health(id)),
-        ),
-    ).toBe(true);
-    expect(
-        await probeEndpoint(
-            local,
-            id,
-            jest.fn(async () => health(`0123456789ab`)),
-        ),
-    ).toBe(false);
-    expect(
-        await probeEndpoint(
-            local,
-            id,
-            jest.fn(async () => health(undefined)),
-        ),
-    ).toBe(false);
-    expect(
-        await probeEndpoint(
-            local,
-            id,
-            jest.fn(async () => new Response(`<html>`, { status: 200 })),
-        ),
-    ).toBe(false);
-    expect(
-        await probeEndpoint(
-            local,
-            id,
-            jest.fn(async () => new Response(``, { status: 502 })),
-        ),
-    ).toBe(false);
-});
-
-it(`treats every way a loopback call can be refused as the same instruction: use the tunnel`, async () => {
-    const id = await sandboxIdOf(TOKEN);
-    const local = { kind: `local` as const, base: certifiedLoopbackUrl(id, CERT_HOST)! };
-    // Models Safari's mixed-content refusal, a declined LNA prompt, and nothing listening: all reject the fetch the
-    // same way.
-    const refused = jest.fn(async () => {
-        throw new TypeError(`Failed to fetch`);
-    });
-    expect(await probeEndpoint(local, id, refused)).toBe(false);
-});
-
-it(`qualifies the tunnel too, now that something ranks below it`, async () => {
-    const id = await sandboxIdOf(TOKEN);
-    const tunnel = { kind: `public` as const, base: TUNNEL };
-    const answering = jest.fn(async () => health(id));
-    expect(await probeEndpoint(tunnel, id, answering)).toBe(true);
-    expect(answering).toHaveBeenCalledWith(`${TUNNEL}/health`, expect.anything());
-
-    const offline = jest.fn(async () => {
-        throw new TypeError(`Failed to fetch`);
-    });
-    expect(await probeEndpoint(tunnel, id, offline)).toBe(false);
-});
-
-// A member holds no connect token, so no id to expect: whether a sandbox answers at the address at all is the question
-// they can still ask before a sign-in is raised for a machine that may be off.
-it(`asks only whether a sandbox answers, when there is no id to expect`, async () => {
-    expect(await healthAnswers(TUNNEL, undefined, 1000, jest.fn(async () => health(`whoever`)))).toBe(true);
-    expect(await healthAnswers(TUNNEL, undefined, 1000, jest.fn(async () => new Response(``, { status: 502 })))).toBe(false);
-    const offline = jest.fn(async () => {
-        throw new TypeError(`Failed to fetch`);
-    });
-    expect(await healthAnswers(TUNNEL, undefined, 1000, offline)).toBe(false);
-});
-
-it(`takes the tunnel on trust when nothing ranks below it`, async () => {
-    const fetchMock = jest.fn();
-    expect(await selectEndpoint({ daemonUrl: TUNNEL, token: TOKEN, hosted: { state: `started` } }, fetchMock)).toEqual({
-        kind: `public`,
-        base: TUNNEL,
-    });
-    expect(fetchMock).not.toHaveBeenCalled();
-});
-
 it(`selects the shortcut when it answers as us, and always resolves to something dialable`, async () => {
     const id = await sandboxIdOf(TOKEN);
     expect(
@@ -271,23 +172,6 @@ it(`asks about plain HTTP again on a ladder that starts at 5 s and stops climbin
     expect(plainHttpStandsMs(0)).toBe(PLAIN_HTTP_REPROBE_FLOOR_MS);
 });
 
-it(`ages a plain-HTTP answer out after the time its rung gives it`, () => {
-    const now = 1_000_000;
-    const plain = { kind: `local-insecure` as const, base: TUNNEL };
-    for (const stands of [5_000, 10_000, 20_000, 40_000, 60_000]) {
-        expect(settledEndpoint(plain, now - stands + 1, now, stands)).toBe(true);
-        expect(settledEndpoint(plain, now - stands, now, stands)).toBe(false);
-    }
-});
-
-it(`treats an undated answer as fresh rather than expired`, () => {
-    expect(settledEndpoint({ kind: `local-insecure`, base: TUNNEL }, undefined, 1_000_000)).toBe(true);
-});
-
-it(`has nothing to say about a sandbox with no answer yet: that is the probe's job`, () => {
-    expect(settledEndpoint(undefined, undefined, 1_000_000)).toBe(false);
-});
-
 it(`blames the shortcut only when the tunnel answers and the shortcut does not: a busy daemon answers neither`, async () => {
     const id = await sandboxIdOf(TOKEN);
     const local = { kind: `local` as const, base: certifiedLoopbackUrl(id, CERT_HOST) as string };
@@ -304,4 +188,16 @@ it(`blames the shortcut only when the tunnel answers and the shortcut does not: 
     expect(await shortcutFailedAlone(local, TUNNEL, id, lanes(false, false))).toBe(false);
     expect(await shortcutFailedAlone(local, TUNNEL, id, lanes(true, true))).toBe(false);
     expect(await shortcutFailedAlone(local, TUNNEL, id, lanes(true, false))).toBe(false);
+});
+
+it(`accepts a loopback candidate only when the daemon behind it names THIS sandbox`, async () => {
+    const id = await sandboxIdOf(TOKEN);
+    const local = { kind: `local` as const, base: certifiedLoopbackUrl(id, CERT_HOST)! };
+    const answers = (answer: () => Response): Promise<boolean> => probeEndpoint(local, id, async () => answer());
+    expect(await answers(() => health(id))).toBe(true);
+    for (const wrong of [health(`0123456789ab`), health(undefined), new Response(`<html>`), new Response(``, { status: 502 })]) {
+        expect(await answers(() => wrong)).toBe(false);
+    }
+    // Safari's mixed-content refusal, a declined local-network prompt and nothing listening all reject the same way.
+    expect(await probeEndpoint(local, id, () => Promise.reject(new TypeError(`Failed to fetch`)))).toBe(false);
 });

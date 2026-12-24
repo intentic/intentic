@@ -1,18 +1,17 @@
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
-import { indexOfTerm } from "@intentic/sandbox-contract/schemas/agent-search";
 import { t } from "@intentic/ui/i18n";
 import { useVocabulary } from "../../../../workbench/views/vocabulary";
 import { computerAgents } from "../../../../client/sandbox/useDaemonRoutes";
 import { computed, type Ref } from "vue";
 import type { FleetLane } from "../../../../models/agent-status/agentStatus-lanes";
+import { holdsTerm } from "../../../../models/fleet/board/holdsTerm";
 import type { SubagentRoster } from "../../../../models/fleet/subagentRoster";
 import { clearableOf, FINISHED_WINDOW, type FleetAgent, windowFinished } from "../../../../models/fleet/useAgents-fleet";
 import { insideRun, runMatches, runsInLane, runsNeedingYou } from "../../../../models/fleet/useWorkflowRuns";
 import type { DropTarget } from "../laneDrop";
 import { type BoardView, windowedIn } from "./boardView";
 import { useBoardTrays } from "../../../../models/fleet/board/boardTrays";
-import { firstRun } from "./firstScreen";
 import { type HitRanks, leadWith, useLaneHits } from "./laneHits";
 import type { ActiveReading } from "../../../../models/fleet/board/activePhase";
 import { type FoldKey, isRoutine, LANE_ORDER, type LaneGroupsHost, useLaneGroups } from "./laneGroups";
@@ -58,7 +57,7 @@ export const laneHeads = (): readonly LaneHead[] => [
 
 // A lane's look while a card is in flight, one class string per state rather than composed flags: two ring widths or
 // min-heights in one list would resolve by Tailwind's emit order, not by intent.
-export const dropClass = (
+const dropClass = (
     lane: FleetLane,
     drop: { readonly accepts: boolean; readonly archive: boolean; readonly over: DropTarget | undefined },
 ): string => {
@@ -71,7 +70,7 @@ export const dropClass = (
 
 // Whether a held wake answers a query, by the two things its card shows of it: what it is called and what fired it.
 const wakeMatches = (entry: AutomationApproval, needle: string, matchCase: boolean): boolean =>
-    [entry.title ?? entry.automationId, entry.payload ?? ``].some((text) => indexOfTerm(matchCase ? text : text.toLowerCase(), needle) !== -1);
+    [entry.title ?? entry.automationId, entry.payload ?? ``].some((text) => holdsTerm(text, needle, matchCase));
 
 export interface LanesHost {
     readonly view: Readonly<Ref<BoardView>>;
@@ -190,6 +189,30 @@ const useLaneRuns = ({ view, scope, filter, agents }: LanesHost, windowed: Reado
     return { needingYou, foundStep, runsFor, hiddenRuns };
 };
 
+// What a query found off the board, lest a filter answer "nothing" for a hit one click away.
+const useBeyond = ({ view, scope, filter }: LanesHost, ranks: HitRanks, childrenOf: (card: FleetAgent) => readonly FleetAgent[]) => {
+    // A filed run lists its steps.
+    const archivedHits = computed(() =>
+        leadWith(
+            filter.archivedMatches.value.filter((agent) => !insideRun(agent, scope.ledgerRunIds.value)),
+            ranks,
+            childrenOf,
+        ),
+    );
+    const beyondCount = computed(() => archivedHits.value.length + filter.sessionMatches.value.length);
+    // Not while the archive is the Finished column, since those cards are on screen there already.
+    const beyondVisible = computed(() => filter.active.value && !view.value.archive && beyondCount.value > 0);
+    const beyondLabel = computed(() =>
+        [
+            archivedHits.value.length > 0 ? t(`agents.boardLanes.inArchive`, { count: archivedHits.value.length }) : ``,
+            filter.sessionMatches.value.length > 0 ? t(`agents.boardLanes.inEarlierChats`, { count: filter.sessionMatches.value.length }) : ``,
+        ]
+            .filter((part) => part !== ``)
+            .join(` · `),
+    );
+    return { archivedHits, beyondCount, beyondVisible, beyondLabel };
+};
+
 export const useBoardLanes = (host: LanesHost) => {
     const { view, scope, filter, agents, drag } = host;
     const windowed = computed(() => windowedIn(view.value, filter.active.value));
@@ -236,25 +259,7 @@ export const useBoardLanes = (host: LanesHost) => {
     });
     // What Finished's tail row folds away: the window's own count, plus the runs the same window capped.
     const hiddenFinished = computed(() => finishedWindow.value.hidden + hiddenRuns());
-    // What a query found off the board, lest a filter answer "nothing" for a hit one click away; a filed run lists its steps.
-    const archivedHits = computed(() =>
-        leadWith(
-            filter.archivedMatches.value.filter((agent) => !insideRun(agent, scope.ledgerRunIds.value)),
-            ranks,
-            trays.childrenOf,
-        ),
-    );
-    const beyondCount = computed(() => archivedHits.value.length + filter.sessionMatches.value.length);
-    // Not while the archive is the Finished column, since those cards are on screen there already.
-    const beyondVisible = computed(() => filter.active.value && !view.value.archive && beyondCount.value > 0);
-    const beyondLabel = computed(() =>
-        [
-            archivedHits.value.length > 0 ? t(`agents.boardLanes.inArchive`, { count: archivedHits.value.length }) : ``,
-            filter.sessionMatches.value.length > 0 ? t(`agents.boardLanes.inEarlierChats`, { count: filter.sessionMatches.value.length }) : ``,
-        ]
-            .filter((part) => part !== ``)
-            .join(` · `),
-    );
+    const { archivedHits, beyondCount, beyondVisible, beyondLabel } = useBeyond(host, ranks, trays.childrenOf);
     // Whether anything ever happened here: an untouched draft has not, an archive has (a history, not an empty workspace).
     const started = computed(
         () =>
@@ -276,7 +281,11 @@ export const useBoardLanes = (host: LanesHost) => {
     );
     // Counted off the very ids Clear sends, so the button never offers a sweep that would move nothing.
     const clearable = computed(() => clearableOf(agents.lanes.value).length);
-    const first = computed(() => host.waiting?.value !== true && firstRun(started.value, view.value.archive));
+    // AN EMPTY BOARD ALWAYS SHOWS THE LANES. A first board used to be a centred hero that turned into three columns the
+    // moment anything was sent, so a new reader met the board twice and learned the first one was a placeholder. A first run
+    // draws the lanes it will keep, with the first agent's slot in Active where its card will arrive; the archive always
+    // opens onto the lanes it fills, never onto a slot.
+    const first = computed(() => host.waiting?.value !== true && !started.value && !view.value.archive);
     const laneDropClass = (lane: FleetLane): string =>
         drag.dragging.value ? dropClass(lane, { accepts: drag.accepts(lane), archive: view.value.archive, over: drag.over.value }) : ``;
     return {

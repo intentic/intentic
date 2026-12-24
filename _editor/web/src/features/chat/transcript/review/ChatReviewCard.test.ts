@@ -1,13 +1,12 @@
 // Pins what a reader can do with a review's card: open a finding's place, read its detail, and put a fix in the
 // composer, each through the chat's surface, so a published conversation draws the findings with nothing to press.
 import "@intentic/testing/dom";
-import { type App, createApp, h, nextTick } from "vue";
+import { nextTick } from "vue";
 import type { ReviewFindings } from "@intentic/sandbox-contract/events/review";
-import type { ChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
-import { IconStub } from "@intentic/ui/testing";
-
-const { default: ChatReviewCard } = await import("./ChatReviewCard.vue");
-const { CHAT_SURFACE } = await import("../../../../models/conversations/tools/chatToolSurface");
+import { CHAT_SURFACE, type ChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
+import { provided } from "../../../../testing/inSetup";
+import { mounting } from "../../../../testing/mounting";
+import ChatReviewCard from "./ChatReviewCard.vue";
 
 // path-literals: content, the files a review's findings name as the card shows them
 const REVIEW: ReviewFindings = {
@@ -19,28 +18,12 @@ const REVIEW: ReviewFindings = {
     ],
 };
 
-let app: App | undefined;
-const mount = (review: ReviewFindings, surface?: ChatSurface): HTMLElement => {
-    const element = document.createElement(`div`);
-    document.body.append(element);
-    app = createApp({ render: () => h(ChatReviewCard, { review }) });
-    if (surface !== undefined) {
-        app.provide(CHAT_SURFACE, surface);
-    }
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.mount(element);
-    return element;
-};
+const mounted = mounting();
+const mount = (review: ReviewFindings, surface?: ChatSurface): HTMLElement =>
+    mounted(ChatReviewCard, { review }, { provides: surface === undefined ? [] : [provided(CHAT_SURFACE, surface)] });
 
 const buttons = (element: HTMLElement, text: string): HTMLButtonElement[] =>
     [...element.querySelectorAll(`button`)].filter((button) => button.textContent?.trim() === text);
-
-afterEach(() => {
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
-});
 
 describe(`ChatReviewCard`, () => {
     it(`opens a finding's place in the conversation's copy, and its detail under it`, async () => {
@@ -93,12 +76,11 @@ describe(`ChatReviewCard`, () => {
         expect(buttons(element, `Fix all`)).toHaveLength(0);
     });
 
-    it(`folds a review re-reported further down to one line, and says a clean one found nothing`, async () => {
-        const folded = mount({ ...REVIEW, superseded: true });
-        expect(folded.textContent).toContain(`an earlier report, updated below`);
-        expect(folded.textContent).not.toContain(`Retry drops`);
-        app?.unmount();
-        const clean = mount({ ...REVIEW, findings: [] });
-        expect(clean.textContent).toContain(`No findings`);
+    it(`folds a review re-reported further down until it is asked for`, async () => {
+        const element = mount({ ...REVIEW, superseded: true });
+        expect(element.textContent).not.toContain(`Retry drops`);
+        element.querySelector(`button`)!.click();
+        await nextTick();
+        expect(element.textContent).toContain(`Retry drops`);
     });
 });

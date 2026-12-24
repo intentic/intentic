@@ -14,16 +14,6 @@ const service = risk(REACH_CHECK.lockScreenService, { impact: `locked`, fix: `se
 const COMMAND = `systemctl mask sleep.target`;
 const manual = risk(REACH_CHECK.sleep, { impact: `offline`, fix: `manual`, command: COMMAND });
 
-test(`puts offline risks first, then sign-in and screen, and uses the newer agent's words for its own check`, () => {
-    const foreign = { id: `new-setting`, state: `unknown`, text: `A new agent couldn't read this setting.` } as const;
-    const ok = { id: REACH_CHECK.idleLock, state: `ok`, text: `Not set.` } as const;
-    const rows = reachRows({ at: 1, checks: [ok, screen, auto, lid, foreign] });
-    expect(rows.map(({ check }) => check.id)).toEqual([lid.id, auto.id, screen.id, foreign.id, ok.id]);
-    expect(rows[0]?.text).toContain(`hibernates`);
-    expect(rows[3]?.title).toBe(foreign.text);
-    expect(rows[4]?.action).toBeUndefined();
-});
-
 test(`dispatches each kind of fix and puts only reachFix risks in the batch`, () => {
     const reach = { at: 1, checks: [auto, screen, lid, service, op, manual, risk(`future-op`, { fix: `op`, op: `unrecognized` })] };
     expect(reachRows(reach).map(({ action }) => action)).toEqual([

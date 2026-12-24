@@ -11,6 +11,7 @@ const ListedToolSchema = z.object({
     name: z.string(),
     description: z.string().optional(),
     inputSchema: z.record(z.string(), z.unknown()),
+    annotations: z.record(z.string(), z.unknown()).optional(),
     _meta: z.record(z.string(), z.unknown()).optional(),
 });
 export type ListedTool = z.infer<typeof ListedToolSchema>;

@@ -35,16 +35,10 @@ test("a new file under a folder link that leads out is judged by where it would 
     await expect(assertPath(join(root, "outside-link", "new", "file.txt"), grant(root), "write")).rejects.toThrow(ScopeError);
 });
 
-test("a link that stays inside answers with the real file, the one to operate on", async () => {
+test("what is allowed is answered as the real path, the one to operate on, whether it exists yet or not", async () => {
     expect(await assertPath(join(root, "notes-link"), grant(root), "read")).toBe(join(root, "notes.txt"));
-});
-
-test("a path that does not exist yet is its nearest existing folder's real path with the rest appended", async () => {
     expect(await assertPath(join(base, "allowed-link", "a", "b.txt"), grant(root), "write")).toBe(join(root, "a", "b.txt"));
-});
-
-// macOS's /tmp is a link to /private/tmp: a root named through a link must still hold what is under it.
-test("a root named through a link still allows what is under it", async () => {
+    // macOS's /tmp is a link to /private/tmp: a root named through a link must still hold what is under it.
     expect(await assertPath(join(root, "notes.txt"), grant(join(base, "allowed-link")), "read")).toBe(join(root, "notes.txt"));
 });
 

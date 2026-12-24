@@ -1,13 +1,13 @@
 import { errorMessage } from "@intentic/base/errors";
 import { plural } from "@intentic/base/format";
-import { parseJsonWith } from "@intentic/base/json";
 import type { Log } from "@intentic/local-agent";
 import type { DeviceSandbox } from "@intentic/sandbox-contract/schemas/devices";
 import { z } from "zod";
 import { dailyBackupsOn, readMachineConfig } from "../../environments/machine.js";
-import { type IcRun, lastLine, newRoundState, type RoundState, type Rounds, runRound, startRounds } from "./ic-rounds.js";
+import { type IcRun, lastLine, newRoundState, type Rounds, runRound, type SlugJob, startRounds } from "./ic-rounds.js";
+import { lastJsonLine } from "../tools/json-lines.js";
 import { runIc } from "../tools/ic-run.js";
-import { fleet, icInFlight } from "../tools/sandboxes.js";
+import { fleet } from "../tools/sandboxes.js";
 
 // A copy of every sandbox on this machine once a day, only where the owner turned daily backups on (off by default:
 // `dailyBackupsOn`): `ic sandbox backup <slug> --auto` writes an encrypted, incremental backup, the one copy ic keeps, to
@@ -35,7 +35,7 @@ export const backupTargets = (boxes: readonly DeviceSandbox[]): string[] =>
         .map((box) => box.slug);
 
 // `--auto` is what lets ic say "not now"; `--json` is the one line this reads back.
-export const autoBackupArgs = (slug: string): string[] => ["sandbox", "backup", slug, "--auto", "--json"];
+const autoBackupArgs = (slug: string): string[] => ["sandbox", "backup", slug, "--auto", "--json"];
 
 // What `ic sandbox backup --json` answers, one line of it. `result` is ic's word, read as a string so a new one is
 // still reported rather than dropped.
@@ -46,16 +46,9 @@ const BackupAnswerSchema = z.object({
     reason: z.string().optional(),
 });
 
-const backupAnswer = (line: string): z.infer<typeof BackupAnswerSchema> | undefined => parseJsonWith(line, BackupAnswerSchema);
-
 // The sentence a finished backup is logged as: ic's own answer when it gave one, else its last line.
 export const backupNews = (slug: string, output: string): string => {
-    const answer = output
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.startsWith("{"))
-        .map(backupAnswer)
-        .findLast((found) => found !== undefined);
+    const answer = lastJsonLine(output, BackupAnswerSchema);
     if (answer === undefined) {
         return `auto-backup ${slug}: ${lastLine(output) ?? "done"}`;
     }
@@ -63,23 +56,17 @@ export const backupNews = (slug: string, output: string): string => {
     return `auto-backup ${slug}: ${answer.result}${detail === undefined ? "" : ` (${detail})`}`;
 };
 
-export const newBackupState = (): RoundState => newRoundState();
-
-// Split from the scheduler so the decisions are asserted with a fake backup, no timers and no ic.
-export const runBackupRound = async (
-    state: RoundState,
-    boxes: readonly DeviceSandbox[],
-    backup: (slug: string) => Promise<IcRun>,
-    log: Log,
-    busy: ReadonlySet<string> = icInFlight,
-): Promise<void> =>
-    await runRound(state, backupTargets(boxes), { name: "auto-backup", run: backup, said: (slug, run) => backupNews(slug, run.output) }, log, busy);
+const BACKUP: SlugJob = {
+    name: "auto-backup",
+    run: async (slug) => await runIc(autoBackupArgs(slug), () => undefined),
+    said: (slug, run) => backupNews(slug, run.output),
+};
 
 /* THE DAILY TIDY, after the backups: `ic sandbox tidy` clears what swaps and removals leave behind on this machine (images
    no sandbox can go back to any more, records of sandboxes that are gone, the trash past its week). It never deletes a
    volume: a set no sandbox claims is moved into ic's trash, from which a person can still restore it for a week. */
 
-export const autoTidyArgs = (): string[] => ["sandbox", "tidy", "--json"];
+const TIDY_ARGS = ["sandbox", "tidy", "--json"];
 
 // What `ic sandbox tidy --json` answers. Each list defaults to empty, so an ic that leaves one out reads as "none".
 const TidyAnswerSchema = z.object({
@@ -96,16 +83,9 @@ const TidyAnswerSchema = z.object({
     trimmedBackups: z.array(z.object({ slug: z.string(), bytes: z.number().optional() })).default([]),
 });
 
-const tidyAnswer = (line: string): z.infer<typeof TidyAnswerSchema> | undefined => parseJsonWith(line, TidyAnswerSchema);
-
 // One line for the whole tidy: what went, in counts, and the volumes nobody claims by name, since those stay.
 export const tidyNews = (run: IcRun): string => {
-    const answer = run.output
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.startsWith("{"))
-        .map(tidyAnswer)
-        .findLast((found) => found !== undefined);
+    const answer = lastJsonLine(run.output, TidyAnswerSchema);
     if (run.code !== 0 || answer === undefined) {
         return `auto-tidy: ${run.code === 0 ? "" : "failed — "}${lastLine(run.output) ?? "no output"}`;
     }
@@ -127,20 +107,11 @@ export const tidyNews = (run: IcRun): string => {
     return `auto-tidy: ${removed.length === 0 ? "nothing to clear" : `cleared ${removed.join(", ")}`}${trashed}${kept}`;
 };
 
-// The tidy, when its switch is on. A throw (no ic at all) is a failed line like any other, since the round goes on.
-export const runTidy = async (tidy: () => Promise<IcRun>, log: Log): Promise<void> => {
-    try {
-        log(tidyNews(await tidy()));
-    } catch (error) {
-        log(`auto-tidy: failed — ${errorMessage(error)}`);
-    }
-};
-
 // Both switches (`intentic-machine updates --backups`, `--tidy`) are re-read every round; a config that does not read
 // skips the round, since it may be the one holding them off.
 // `delayMs` pushes the first round later, for the second environment on one engine (resident.ts).
 export const startAutoBackup = (log: Log, { delayMs = 0 }: { readonly delayMs?: number } = {}): Rounds => {
-    const state = newBackupState();
+    const state = newRoundState();
     return startRounds(
         "auto-backup",
         log,
@@ -149,10 +120,11 @@ export const startAutoBackup = (log: Log, { delayMs = 0 }: { readonly delayMs?: 
         async () => {
             const config = await readMachineConfig();
             if (dailyBackupsOn(config)) {
-                await runBackupRound(state, await fleet(), async (slug) => await runIc(autoBackupArgs(slug), () => undefined), log);
+                await runRound(state, backupTargets(await fleet()), BACKUP, log);
             }
             if (config.sandboxTidy !== false) {
-                await runTidy(async () => await runIc(autoTidyArgs(), () => undefined), log);
+                // A throw (no ic at all) is a failed line like any other, since the round goes on.
+                log(tidyNews(await runIc(TIDY_ARGS, () => undefined).catch((error: unknown): IcRun => ({ code: 1, output: errorMessage(error) }))));
             }
         },
     );

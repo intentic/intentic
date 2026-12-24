@@ -36,7 +36,7 @@ const REVIEW_TOOLS = ["ReportFindings"];
 // whose panes and status lines nothing draws under the Agent SDK, fewer-permission-prompts tunes prompts a
 // bypassPermissions turn never shows, and init writes a CLAUDE.md where the daemon composes AGENTS.md. Each one listed
 // rides every request's skills list (2026-11-30: those last two were 260 characters of it).
-export const HIDDEN_SKILLS: Readonly<Record<string, "off">> = Object.fromEntries(
+const HIDDEN_SKILLS: Readonly<Record<string, "off">> = Object.fromEntries(
     ["loop", "schedule", "keybindings-help", "update-config", "plugin-authoring", "fewer-permission-prompts", "init"].map((name) => [name, "off"]),
 );
 

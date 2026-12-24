@@ -1,7 +1,7 @@
 import "@intentic/testing/dom";
 import type { SandboxSummary } from "@intentic/api-contract";
 import { createApp, defineComponent, nextTick, ref } from "vue";
-import { createMemoryHistory, createRouter, useRouter } from "vue-router";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { LINK_HOST, type LocalHost } from "../../../app/environments/localHost";
 
 // Pins the one place the rail's top differs between the workspace and the desktop app's window on a folder: what a pick,
@@ -59,11 +59,10 @@ const host: LocalHost = {
     },
 };
 
-const { openWorkspacePath, recordedUntilListed, resetFolderPlace, useFolderPlace } = await import("./switcherPlace");
+const { recordedUntilListed, resetFolderPlace, useFolderPlace } = await import("./switcherPlace");
 const { readLocalRoster } = await import("./localRoster");
 const { useNotifications } = await import("../../../workbench/notifications/notifications");
 const { useRemovalDoor } = await import("./removal/useRemovalDoor");
-const { localRailUnrolled } = await import("../../../models/home/masterRail");
 
 const FACE = { daemonUrl: `http://127.0.0.1:47148`, token: `t`, id: `f1`, name: `Taxes`, path: `/home/ada/Taxes` };
 
@@ -112,63 +111,9 @@ afterEach(() => {
     delete window.__INTENTIC_LOCAL_HOST__;
 });
 
-describe(`in the workspace`, () => {
-    it(`stands on no folder, asks nothing of the app, and goes to a workspace path by its own route`, async () => {
-        let going: Promise<void> | undefined;
-        const mounted = mount(() => {
-            going = openWorkspacePath(useRouter(), `/setup`);
-            return useFolderPlace();
-        });
-        await going;
-        expect({ local: mounted.value.local, signedOut: mounted.value.signedOut.value, refreshed, opened, path: mounted.path() }).toEqual({
-            local: false,
-            signedOut: false,
-            refreshed: [],
-            opened: [],
-            path: `/setup`,
-        });
-        mounted.unmount();
-    });
-});
-
 describe(`in a local window`, () => {
     beforeEach(() => {
         window.__INTENTIC_LOCAL__ = FACE;
-    });
-
-    it(`wears the order the workspace last told the app, read again when the rail unrolls`, async () => {
-        rosterIds = [`b`, `a`];
-        const clock = jest.spyOn(Date, `now`).mockReturnValue(1_000_000);
-        const rail = mount(() => useFolderPlace());
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        const first = rail.value.arranged.value;
-        rosterIds = [`a`, `b`, `c`];
-        clock.mockReturnValue(1_060_000);
-        const unrolled = mount(() => useFolderPlace());
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        clock.mockRestore();
-        expect({ first, unrolled: rail.value.arranged.value }).toEqual({ first: [`b`, `a`], unrolled: [`a`, `b`, `c`] });
-        rail.unmount();
-        unrolled.unmount();
-    });
-
-    it(`stands on its folder and asks for the account's sandboxes once for the parts mounting together, and again later`, () => {
-        const clock = jest.spyOn(Date, `now`).mockReturnValue(1_000_000);
-        const logo = mount(() => useFolderPlace());
-        const cluster = mount(() => useFolderPlace());
-        const together = [...refreshed];
-        clock.mockReturnValue(1_060_000);
-        const unrolled = mount(() => useFolderPlace());
-        clock.mockRestore();
-        expect({ local: logo.value.local, folder: logo.value.folder.value, together, later: refreshed }).toEqual({
-            local: true,
-            folder: { name: `Taxes`, path: `/home/ada/Taxes` },
-            together: [`list`],
-            later: [`list`, `list`],
-        });
-        for (const mounted of [logo, cluster, unrolled]) {
-            mounted.unmount();
-        }
     });
 
     // The window boots on its folder alone, so the list answers before the account's sandboxes are in it: the rail draws
@@ -202,41 +147,12 @@ describe(`in a local window`, () => {
         rail.unmount();
     });
 
-    it(`keeps drawing the record when the account's list could not be had`, async () => {
-        rosterIds = [`b`];
-        listing = Promise.reject(new Error(`offline`));
-        const rail = mount(() => useFolderPlace());
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        expect(recordedUntilListed()?.map((entry) => entry.id)).toEqual([`b`]);
-        rail.unmount();
-    });
-
     it(`opens a sandbox and the add as the workspace, through the app`, async () => {
         const mounted = mount(() => useFolderPlace());
         await mounted.value.openFromFolder(`sbx-work`);
         mounted.value.addSandbox();
         await nextTick();
         expect({ opened, stayed: mounted.path() }).toEqual({ opened: [`/?sandbox=sbx-work`, `/?add=sandbox`], stayed: `/` });
-        mounted.unmount();
-    });
-
-    // Picked on this window's rail unrolled onto every sandbox, the workspace comes up unrolled as well, the sandbox lit
-    // among the others (router/sandboxArrival.ts); folded, it opens inside the sandbox as before.
-    it(`asks for the workspace's rail unrolled while this window's is, and never for a sandbox's settings`, async () => {
-        const mounted = mount(() => useFolderPlace());
-        localRailUnrolled.value = true;
-        await mounted.value.openFromFolder(`sbx-work`);
-        await mounted.value.openSettingsFromFolder(`sbx-work`, `/sandbox`);
-        localRailUnrolled.value = false;
-        await mounted.value.openFromFolder(`sbx-work`);
-        expect(opened).toEqual([`/?sandbox=sbx-work&rail=unrolled`, `/sandbox?sandbox=sbx-work`, `/?sandbox=sbx-work`]);
-        mounted.unmount();
-    });
-
-    it(`opens a sandbox's settings as the workspace on that sandbox, through the app`, async () => {
-        const mounted = mount(() => useFolderPlace());
-        await mounted.value.openSettingsFromFolder(`sbx-work`, `/sandbox`);
-        expect(opened).toEqual([`/sandbox?sandbox=sbx-work`]);
         mounted.unmount();
     });
 

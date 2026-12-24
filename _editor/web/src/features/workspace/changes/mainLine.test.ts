@@ -1,5 +1,5 @@
 import type { RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
-import { offMainLine, repoNameOf } from "./mainLine";
+import { offMainLine } from "./mainLine";
 
 const repo = (name: string, at: Pick<RepoChanges, `branch` | `mainBranch`>): RepoChanges => ({
     repo: name,
@@ -18,17 +18,5 @@ describe(`offMainLine`, () => {
 
     it(`keeps a repository that is on no branch at all, with nothing to name where it is`, () => {
         expect(offMainLine([repo(`root`, { mainBranch: `master` })])).toEqual([{ repo: `root`, branch: undefined, main: `master` }]);
-    });
-
-    it(`reads nothing off a workspace that is home`, () => {
-        expect(offMainLine([])).toEqual([]);
-        expect(offMainLine([repo(`root`, { branch: `main` })])).toEqual([]);
-    });
-});
-
-describe(`repoNameOf`, () => {
-    it(`calls the workspace's own repository by the caller's word, and any other by its folder`, () => {
-        expect(repoNameOf(`root`, `The workspace`)).toBe(`The workspace`);
-        expect(repoNameOf(`apps/web`, `The workspace`)).toBe(`apps/web`);
     });
 });

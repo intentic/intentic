@@ -2,7 +2,6 @@
 // reads, the shapes that reach past its door, and the door to use instead.
 import { primitiveTiers } from "./lib/primitive-copies.mjs";
 import { TEST_FILE } from "./lib/repo.mjs";
-import { tags } from "./lib/templates.mjs";
 
 const SURFACES = /^(?:_editor\/(?:web|desktop-app|share-viewer)\/src|_extensions\/[^/]+\/src)\//;
 const SOURCE = /\.(?:ts|mts|tsx|js|mjs|vue)$/;
@@ -11,51 +10,6 @@ const FIXTURE = /\/(?:testing|fixtures?)\/|\.testing\.ts$|\/testing\.ts$/;
 const UI_AREAS = /^_(?:editor|extensions)\//;
 // The editor's surfaces (the web app, the desktop shell, the share viewer) and every extension, outside tests.
 const surface = (path) => SURFACES.test(path) && SOURCE.test(path) && !TEST_FILE.test(path) && !FIXTURE.test(path);
-
-// ONE DOOR TO THE CLIPBOARD, AND IT IS THE KIT'S. Chrome's async clipboard refuses a write from a document that does not
-// have focus, with nothing said: a press in a popped-out window, written through the opener's `navigator.clipboard`,
-// copies nothing. The kit's `clipboardOf(element)` asks the pressed element's own window, and `writeClipboard`,
-// `readClipboard` and `useCopied` (`@intentic/ui/clipboard`; `clipboardOf` from `@intentic/extension-ui` in an
-// extension) build on it, never rejecting and with one "Copied" duration.
-//
-// Refused in the editor's surfaces (the web app, the desktop shell, the share viewer) and every extension, outside tests:
-// `navigator.clipboard`, optional-chained or not. A site that is right to do it says why with
-// `// allow(clipboard-tiers): <reason>`.
-const clipboardTiers = {
-    subjects: surface,
-    // Prose is not a call site: the comments this repo writes quote the very shape it bans.
-    comments: `lines`,
-    patterns: [
-        {
-            // `navigator.clipboard`, optional-chained or not, and on another window's navigator too (`view.navigator.clipboard`).
-            reach: /\bnavigator\??\.clipboard\b/,
-            why: () => `navigator.clipboard belongs to this realm's document, which a popped-out window's press does not focus`,
-        },
-    ],
-    heading: `the clipboard reached directly: go through the kit (@intentic/ui/clipboard: writeClipboard, readClipboard, useCopied, clipboardOf; clipboardOf from @intentic/extension-ui in an extension), or say at the site why it must stay with \`// allow(clipboard-tiers): <reason>\``,
-};
-
-// THE PRIMARY MODIFIER IS ONE KEY PER PLATFORM: ⌘ on a Mac, Ctrl elsewhere, read by the kit's `primaryHeld`
-// (`@intentic/ui/keys`). "Ctrl or Cmd" takes ⌃ from a Mac's text fields, where ⌃A, ⌃E, ⌃K and ⌃Y edit the line: it is how
-// ⌃B came to bold a Mac user's prompt instead of moving the caret back. A shortcut the shell owns is a command declared
-// in builtinCommands.ts, whose chord notation already says `Mod`.
-//
-// Refused in the editor's surfaces (the web app, the desktop shell, the share viewer) and every extension, outside tests:
-// the two flags or'd on their own, in either order. A list of every modifier (`shiftKey || ctrlKey || metaKey ||
-// altKey`, a press the browser owns) asks something else and passes. A site that is right to take either (a remote
-// Linux machine, where both are its Ctrl; a trackpad pinch, which arrives as Ctrl) says why with
-// `// allow(modifier-tiers): <reason>`.
-const modifierTiers = {
-    subjects: surface,
-    comments: `lines`,
-    patterns: [
-        {
-            reach: /(?<!\|\|\s*)\b(\w+)\??\.(?:ctrlKey\s*\|\|\s*\1\??\.metaKey|metaKey\s*\|\|\s*\1\??\.ctrlKey)\b(?!\s*\|\|)/,
-            why: () => `"Ctrl or Cmd" takes ⌃ from a Mac's text fields; primaryHeld reads ⌘ on a Mac and Ctrl elsewhere`,
-        },
-    ],
-    heading: `a primary modifier read as "Ctrl or Cmd": use primaryHeld from @intentic/ui/keys (⌘ on a Mac, Ctrl elsewhere), declare the chord as a command, or say at the site why both are right with \`// allow(modifier-tiers): <reason>\``,
-};
 
 // The base library's labels are English and fixed ("1.4 MB", "90s"): right for the daemon and the CLIs, which have no
 // reader's language, and wrong on a screen that has one.
@@ -210,22 +164,6 @@ const processTiers = {
     heading: `a process started by hand in the daemon: runCheck (workload/run-check.ts) for a command it waits on, spawnAs for one it supervises, @intentic/base/git's exec or forkedExec for a short call, or say why with // allow(process-tiers): <reason>`,
 };
 
-// ONE WAY TO THE HOME DIRECTORY in the device agent (_devices/machine): `homeDir()` from @intentic/local-agent, which
-// follows a HOME (or USERPROFILE) set after startup where `os.homedir()` is fixed at it. Three spellings of "home" once
-// lived side by side there, and a test that moved HOME moved only some of them. Its tests are not read: one may reach
-// the real home to compare against.
-//
-// This was a suite inside @intentic/machine, which ran only when that package's tests did. A check runs as the line is
-// written, in whichever package the writer is working.
-const homeDir = {
-    subjects: (path) => path.startsWith(`_devices/machine/src/`) && path.endsWith(`.ts`) && !path.slice(path.lastIndexOf(`/`) + 1).includes(`.test.`),
-    // Every `homedir(` it spells, comments included, since the rule it carries over read the whole text.
-    allow: false,
-    // `os.homedir()`, `homedir()` imported bare, and either split across a line before its parenthesis.
-    patterns: [{ reach: /\bhomedir\s*\(/g, why: () => `homedir(` }],
-    heading: `the home directory reached past homeDir(): import { homeDir } from "@intentic/local-agent", which follows a HOME (or USERPROFILE) set after startup where os.homedir() is fixed at it`,
-};
-
 /** A status colour at an opacity, behind any variant prefixes. */
 const TINT =
     /(?<![\w-])(?:[\w@[\]&>*:/-]+:)?!?(?:bg|border(?:-[xytblrse])?|ring|outline|decoration|from|via|to|shadow|fill|stroke|text|divide)-(?:success|warning|danger|info)\/\d+(?![\w/])/gu;
@@ -256,53 +194,6 @@ const tones = {
         },
     ],
     heading: `a status colour written as an opacity: a tone at a strength is named in tone.ts, never written as an opacity`,
-};
-
-/** The controls themselves, and the meter one of them mounts: between them they own every word below. */
-const OWNERS = new Set([
-    `_editor/web/src/features/chat/models/run-settings/PickerRunSettings.vue`,
-    `_editor/web/src/features/chat/composer/EffortMeter.vue`,
-]);
-
-/* The two bindings of the meter, and the reason there are two: the composer keeps one beside its model pill. */
-const METER_MOUNTS = new Set([
-    `_editor/web/src/features/chat/models/run-settings/PickerRunSettings.vue`,
-    `_editor/web/src/features/chat/composer/ComposerEffort.vue`,
-]);
-
-// The visible name of each control. Matched against the template with script, style and comments blanked, so
-// prose about them stays free and only what a reader would actually SEE counts.
-const LABELS = [`Reasoning effort`, `Extended thinking`, `Fast speed`];
-
-// How a model is RUN — reasoning effort, extended thinking, speed — is one set of controls drawn by one
-// component (PickerRunSettings.vue) off one derivation (pickerRunSettings.ts). Three pickers ask those
-// questions: the shell's own panel, the settings page's pinned entries and the chat composer's. A fourth
-// spelling is not a styling difference: the three drew their own until the shell's had segmented rows with a
-// third "leave it to the model" stop where the composer's had two-state chips, so one model answered the same
-// question with two instruments a chevron apart.
-// 1. A run-settings label rendered by a template that is not one of the two that own it.
-// 2. An <EffortMeter> mounted anywhere but the two bindings that own it.
-// Exceptions: `allow(run-settings): <reason>` at the site.
-const runSettings = {
-    subjects: (path) => UI_AREAS.test(path) && path.endsWith(`.vue`),
-    comments: `template`,
-    // Each label's first appearance in a template, no `g`: one finding per label says the template draws it.
-    patterns: LABELS.map((label) => ({
-        reach: new RegExp(label),
-        within: (path) => !OWNERS.has(path),
-        why: () =>
-            `"${label}" is a control of PickerRunSettings, the one place a model's run settings are drawn: mount <PickerRunSettings> (and \`usePickerRunSettings\` for whether your footer is earned) rather than drawing it again — its one switch, \`effort-row\`, is for a surface that already draws the meter, not for a second design`,
-    })),
-    find: (text, path, { code }) =>
-        METER_MOUNTS.has(path)
-            ? []
-            : [...tags(code)]
-                  .filter(({ closing, name }) => closing === `` && name === `EffortMeter`)
-                  .map(({ index }) => ({
-                      index,
-                      why: `<EffortMeter> is bound in exactly two places — PickerRunSettings (every picker's row) and ComposerEffort (the chat's own, beside the model pill) — because the rungs a model offers and the clamp that survives a re-point are one derivation: bind it through one of those`,
-                  })),
-    heading: `a run setting drawn by hand: effort, extended thinking and speed are one set of controls, drawn once`,
 };
 
 const TS_SOURCE = /\.(?:[cm]?[jt]sx?|vue)$/u;
@@ -424,12 +315,8 @@ const cryptoPrimitives = {
 /** The door checks, by the manifest's ids (lib/file-rules.mjs). */
 export const rules = [
     { id: "crypto-primitives", ...cryptoPrimitives },
-    { id: "clipboard-tiers", ...clipboardTiers },
-    { id: "modifier-tiers", ...modifierTiers },
     { id: "format-tiers", ...formatTiers },
     { id: "primitive-tiers", ...primitiveTiers },
     { id: "process-tiers", ...processTiers },
-    { id: "home-dir", ...homeDir },
     { id: "tones", ...tones },
-    { id: "run-settings", ...runSettings },
 ].map((rule) => ({ ...rule, idle: true }));

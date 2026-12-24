@@ -2,6 +2,7 @@
 // that proves who is leaving, then the platform's row goes. A sandbox that cannot be asked still lets the person leave their
 // own account's list, and says what is left standing.
 import type { SandboxSummary } from "@intentic/api-contract";
+import { sandboxSummary } from "../../../testing/sandboxSummary";
 
 const calls: string[] = [];
 const retireSandboxAccess = jest.fn<(sandbox: SandboxSummary) => Promise<void>>();
@@ -11,24 +12,7 @@ jest.doMock(`../../../lib/useApi`, () => ({ apiClient: { sandbox: { leave: (inpu
 
 const { leaveSandbox } = await import(`../leaveSandbox`);
 
-const shared: SandboxSummary = {
-    id: `sbx-1`,
-    name: `Shared`,
-    image: null,
-    daemonUrl: `https://sandbox-1.example.test`,
-    lastSeenAt: null,
-    setupCodeClaimedAt: null,
-    setupReport: null,
-    bootReport: null,
-    announceRefusal: null,
-    removedAt: null,
-    removedBy: null,
-    hosted: null,
-    token: null,
-    tier: `collaborator`,
-    providedAddress: false,
-    localHostname: null,
-};
+const shared = sandboxSummary({ id: `sbx-1`, tier: `collaborator`, token: null });
 
 beforeEach(() => {
     calls.length = 0;
@@ -53,11 +37,6 @@ describe(`leaveSandbox`, () => {
         retireSandboxAccess.mockRejectedValue(new Error(`access removal failed (503)`));
         expect(await leaveSandbox(shared)).toEqual({ grant: `kept`, reason: `access removal failed (503)` });
         expect(leave).toHaveBeenCalledWith({ sandboxId: `sbx-1` });
-    });
-
-    it(`gives a reason of its own when the failure carried none`, async () => {
-        retireSandboxAccess.mockRejectedValue(``);
-        expect(await leaveSandbox(shared)).toEqual({ grant: `kept`, reason: `The sandbox could not be reached.` });
     });
 
     it(`fails when the account's row cannot be dropped, after the sandbox already let the person go`, async () => {

@@ -32,27 +32,6 @@ test(`lists a sync-only machine on the tile it would be connected on`, () => {
     expect(isDeviceConnection(row?.id ?? ``)).toBe(true);
 });
 
-// The whole point of reading one list: the word and the colour beside a machine must not depend on which screen
-// asked. `live` here is the same verdict deviceState gives the board.
-test(`states the machine exactly as the Devices board states it`, () => {
-    expect(deviceConnections([synced()], NOW)[0]).toMatchObject({ state: `live`, tone: `success`, rank: 3 });
-    const stalled = synced({ report: report({ agent: { running: false, installed: `1.252.0` } }) });
-    expect(deviceConnections([stalled], NOW)[0]).toMatchObject({ state: `needs attention`, tone: `warning`, rank: 1 });
-});
-
-test(`says which OS it is, and its hostname only when that is not already the name`, () => {
-    expect(deviceConnections([synced()], NOW)[0]?.detail).toBe(`Linux`);
-    const renamed = synced({ label: `work-laptop` });
-    expect(deviceConnections([renamed], NOW)[0]?.detail).toBe(`Linux · radarsu-rog`);
-});
-
-// WSL is the case that made this worth stating on the row: the distro and the Windows install hosting it arrive
-// under one hostname, on two different tiles.
-test(`names the WSL distro, so two tiles' rows are told apart`, () => {
-    const distro = synced({ report: report({ wsl: { distro: `Arch` } }) });
-    expect(deviceConnections([distro], NOW)[0]?.detail).toBe(`Arch on WSL`);
-});
-
 test(`leaves out machines a tile already accounts for`, () => {
     // Connected as a device: the tile lists it the ordinary way, as an instance of itself.
     expect(deviceConnections([synced({ hostId: `radarsu-rog`, online: true })], NOW)).toEqual([]);

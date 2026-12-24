@@ -123,14 +123,6 @@ describe.each(STARTS)("%s after a pick", (_name, start) => {
         expect(chat.agents.get(ID)).not.toHaveProperty("picked");
         expect(chat.agents.entry(ID)?.profile).toEqual({ provider: "codex", harness: "native", model: "gpt-6" });
     });
-
-    test("runs as the last turn did where nothing is picked", async () => {
-        const chat = await onA();
-        await start(chat);
-        await chat.over();
-        expect(chat.ran.map((turn) => [turn.agent, turn.account ?? "acct-a", turn.sessionId])).toEqual([["claude", "acct-a", "s-1"]]);
-        expect(chat.agents.entry(ID)?.profile).toMatchObject({ account: "acct-a" });
-    });
 });
 
 test.each<[string, AgentPick, Partial<ConversationTurn>, (string | undefined)[]]>([

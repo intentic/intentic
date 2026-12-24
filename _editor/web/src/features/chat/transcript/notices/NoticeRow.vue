@@ -34,8 +34,6 @@ const props = defineProps<{
     incident?: ChatIncident | undefined;
     // Drawn in a list of its own (a turn's receipt): the column's edge is the list's, not this row's.
     listed?: boolean;
-    // How the row's one press is drawn: quiet in a list or a line, the strip lights its own.
-    actionTier?: `quiet` | `boring`;
 }>();
 
 const t = useT();
@@ -68,9 +66,10 @@ const sent = computed(() => props.message.watchWake?.sent ?? props.message.needW
 const turnChecks = computed(() => isTurnChecks(props.message));
 const sentKind = computed(() => (props.message.watchWake ? `check` : turnChecks.value ? `findings` : `message`));
 // A failure's own words (a provider's, the harness's), or a move to another account's reason, in the provider's words.
-const failure = computed(() => noticeFailure(props.message));
-const movedFor = computed(() => (props.message.noticeCode?.code === `accountMoved` ? sandboxNoticeOf(props.message) : undefined));
-const said = computed(() => failure.value?.said ?? (movedFor.value?.code === `accountMoved` ? movedFor.value.params.said : undefined));
+const said = computed(() => {
+    const notice = sandboxNoticeOf(props.message);
+    return noticeFailure(props.message)?.said ?? (notice?.code === `accountMoved` ? notice.params.said : undefined);
+});
 
 // The counts the line carries for an incident: who reached the wall while it stood, and how often it refused.
 const wakes = computed(() => wakeEntries(props.incident?.wakes ?? []));
@@ -143,7 +142,7 @@ const detailsId = useId();
                 <span v-if="opens" class="sr-only">{{ open ? t(`chat.noticeParts.hideDetails`) : t(`chat.noticeParts.showDetails`) }}</span>
             </component>
             <!-- The one follow-up this notice offers, by its action's name (noticeActions.ts), on the same line. -->
-            <component :is="action" v-if="action" :message="message" :tier="actionTier ?? `quiet`" />
+            <component :is="action" v-if="action" :message="message" tier="quiet" />
             <NoticeHomeCommit v-if="homeLand" :message="message" />
         </div>
         <div v-if="open" :id="detailsId" class="pt-1 pb-2 pl-[var(--chat-hang,1.375rem)]">

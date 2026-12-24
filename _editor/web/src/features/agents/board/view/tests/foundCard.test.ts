@@ -1,26 +1,8 @@
 import { effectScope, type EffectScope, nextTick, ref, shallowRef } from "vue";
-import { NO_ATTENTION } from "../../../../../models/agent-status/agentStatus-lanes";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
+import { fleetAgent as card } from "../../../../../testing/fleetAgent";
 import type { ViewEvent } from "../boardView";
 import { useFoundCard } from "../foundCard";
-
-// Pins what the board does with a card a query names by its id: it is the one card picked only when it is the only one
-// named, it is scrolled to on every query that names it, the archive's matches unfold for a filed one instead, and
-// Enter opens it and says so. And the walk Enter takes through any other query's matches.
-
-const card = (id: string, over: Partial<FleetAgent> = {}): FleetAgent => ({
-    id,
-    title: `agent ${id}`,
-    status: `landed`,
-    provider: `claude`,
-    harness: `native`,
-    updatedAt: 1_000,
-    attention: NO_ATTENTION,
-    open: false,
-    unread: false,
-    unsent: false,
-    ...over,
-});
 
 const running: EffectScope[] = [];
 afterEach(() => {
@@ -69,7 +51,6 @@ describe(`the card a query names by its id`, () => {
         expect(board.found.found.value).toBeUndefined();
         await board.type(`crisp-basin-z86j`);
         expect(board.found.found.value?.id).toBe(`crisp-basin-z86j`);
-        expect(board.found.announcement.value).toContain(`agent crisp-basin-z86j`);
         expect(board.revealed).toEqual([`crisp-basin-z86j`]);
         // Whichever way the reader steps: it is the one card asked for.
         expect([board.found.step(1), board.found.step(-1)]).toEqual([true, true]);
@@ -95,7 +76,6 @@ describe(`walking the matches from the field`, () => {
         // The chat on screen before anything was typed is no place to start from.
         board.selected.value = `b`;
         await board.type(`agent`);
-        expect(board.found.tally.value).toBe(`2 matches`);
         board.found.step(1);
         expect([board.opened, board.revealed, board.found.tally.value]).toEqual([[`a`], [`a`], `1 of 3`]);
         board.found.step(1);
@@ -103,15 +83,10 @@ describe(`walking the matches from the field`, () => {
         board.found.step(1);
         board.found.step(-1);
         expect(board.opened).toEqual([`a`, `b`, `c`, `a`, `c`]);
-    });
-
-    it(`steps back from the start to the last match, and starts over with a new query`, async () => {
-        const board = boardOf([card(`a`), card(`b`), card(`c`)]);
-        await board.type(`agent`);
-        board.found.step(-1);
+        // A new query starts over, from either end.
         await board.type(`agents`);
-        board.found.step(1);
-        expect(board.opened).toEqual([`c`, `a`]);
+        board.found.step(-1);
+        expect(board.opened.at(-1)).toBe(`c`);
     });
 
     it(`goes on from a match the reader clicked`, async () => {

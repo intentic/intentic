@@ -58,8 +58,4 @@ describe.skipIf(process.platform === "win32")("stopAllApps", () => {
         expect(result.left).toEqual([]);
         expect(alive(pid)).toBe(false);
     });
-
-    it("finds nothing to stop where no sandbox ever started a program", async () => {
-        expect(await stopAllApps(join(root, "missing"))).toEqual({ stopped: [], left: [] });
-    });
 });

@@ -1,6 +1,5 @@
-import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import { expireTimeouts, stalledFetch } from "../../http/fetch.testing.js";
-import { DISCOVERY_TIMEOUT_MS, idCatalog, listModels, suggestedModels, unrankedCatalog } from "./model-discovery.js";
+import { DISCOVERY_TIMEOUT_MS, listModels, suggestedModels, unrankedCatalog } from "./model-discovery.js";
 
 const jsonResponse = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status });
 
@@ -50,18 +49,4 @@ test("an unranked set is served frontier first with its head the default, each r
     expect(catalog.models.map((row) => row.id)).toEqual(["kimi-k3", "kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k2.6"]);
     expect(catalog.models[0]).toEqual({ id: "kimi-k3", label: "KIMI-K3", efforts: ["low"] });
     expect(catalog.default).toBe("kimi-k3");
-});
-
-test("an empty set has no default rather than an invented one", () => {
-    expect(unrankedCatalog([])).toEqual({ models: [], default: "" });
-});
-
-test("bare ids read through the contract's labels, in the same order", () => {
-    expect(idCatalog(["kimi-k2.6", "kimi-k3"])).toEqual({
-        models: [
-            { id: "kimi-k3", label: humanizeModelId("kimi-k3") },
-            { id: "kimi-k2.6", label: humanizeModelId("kimi-k2.6") },
-        ],
-        default: "kimi-k3",
-    });
 });

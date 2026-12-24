@@ -58,16 +58,9 @@ it("checks the moment the signal file lands, not at the next interval", async ()
     const signalPath = join(dir, "status");
     expect((await armWatcher(specOf(signalPath))).kind).toBe("armed");
     check = { exitCode: 0, output: "exit 0" };
+    writeFileSync(join(dir, "unrelated"), "x");
     writeFileSync(signalPath, "0\n");
     await waitFor(() => expect(doors.started).toHaveLength(1));
     expect(checks).toHaveLength(2);
     expect(armedWatcherCount()).toBe(0);
-});
-
-it("keeps the interval as the floor when the signal file never comes", async () => {
-    expect((await armWatcher(specOf(join(dir, "never")))).kind).toBe("armed");
-    writeFileSync(join(dir, "unrelated"), "x");
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(checks).toHaveLength(1);
-    expect(armedWatcherCount()).toBe(1);
 });

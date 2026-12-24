@@ -54,7 +54,7 @@ export interface Reveal {
 }
 
 // The transcript round-trip behind a session entry, off the reveal's synchronous path.
-const loadSession = async (conversation: Conversation, sessionRef: string, title: string | null): Promise<void> => {
+const loadSession = async (conversation: Conversation, sessionRef: string): Promise<void> => {
     try {
         const restored = await fetchTranscript(conversation, sessionRef);
         if (restored !== undefined) {
@@ -64,7 +64,6 @@ const loadSession = async (conversation: Conversation, sessionRef: string, title
             // History-menu sessions live in the main tree's session namespace; resuming one in a worktree would miss it.
             conversation.isolated.value = false;
             conversation.selection.apply({ kind: `resumeHistory`, sessionId: sessionRef });
-            conversation.title.value = title;
             conversation.activeModel.value = null;
         }
     } finally {
@@ -116,7 +115,7 @@ const resolveEntry = (entry: RevealEntry, additions: Conversation[]): Conversati
         // A history row names a session, not a composer, so its draft is the only record of what was waiting to send.
         seedComposer(conversation);
         conversation.transcript.loading.value = true;
-        void loadSession(conversation, entry.sessionRef, entry.title ?? null);
+        void loadSession(conversation, entry.sessionRef);
         additions.push(conversation);
         return conversation;
     }

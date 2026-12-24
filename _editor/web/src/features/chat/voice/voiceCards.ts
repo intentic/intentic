@@ -38,7 +38,7 @@ const plain = (text: string): string =>
 // The answers that open with a yes or a no, in the languages there are voices for. Matched on the phrase's first words,
 // already plain.
 const YES = /^(yes|yeah|yep|sure|ok|okay|allow|approve|go ahead|do it|tak|jasne|dobrze|zgoda|pewnie|ok|ja|jawohl|si|claro|oui|d accord|sim|va bene|certo)\b/u;
-const NO = /^(no|nope|deny|dont|do not|stop|cancel|nie|nein|non|nao|niet)\b/u;
+const NO = /^(no|nope|deny|don ?t|do not|stop|cancel|nie|nein|non|nao|niet)\b/u;
 const ALWAYS = /\b(always|every time|zawsze|immer|siempre|toujours|sempre)\b/u;
 
 // Counting words, for "the second one": the index each names.

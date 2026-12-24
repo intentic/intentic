@@ -18,7 +18,7 @@ import { localFace } from "../../../app/environments/local";
 const STEERS: ReadonlySet<AgentProvider> = new Set([`claude`]);
 
 /** A sandbox loop's capabilities as that provider's harness has them on this computer. Pure. */
-export const computerCapabilities = (provider: AgentProvider, sandbox: AgentCapabilities): AgentCapabilities => ({
+const computerCapabilities = (provider: AgentProvider, sandbox: AgentCapabilities): AgentCapabilities => ({
     ...sandbox,
     steering: STEERS.has(provider),
     permissions: `modes`,

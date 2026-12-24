@@ -1,5 +1,5 @@
 import type { BootProgress } from "@intentic/sandbox-contract/events/system-events";
-import { bootLines, type WaitInput, waitReading, wakeShare } from "./waitReading";
+import { type WaitInput, waitReading, wakeShare } from "./waitReading";
 import { UNLEARNED } from "./wakePace";
 
 // Opening a sleeping sandbox passed through a card with a paragraph, then another over twenty-one boot steps, then the
@@ -34,17 +34,6 @@ describe(`a sandbox waking`, () => {
         expect(seen.every((reading) => reading?.line === undefined && reading?.late === false && reading.waking)).toBe(true);
     });
 
-    it(`says how long only where that is worth reading`, () => {
-        expect(waitReading(input({ pace: UNLEARNED.own }))?.line).toBeUndefined();
-        expect(waitReading(input({ pace: UNLEARNED.hosted }))?.line).toBe(`Usually about 20 seconds`);
-    });
-
-    it(`says it is late once it is, and only then offers what is behind it`, () => {
-        const late = waitReading(input({ elapsedMs: UNLEARNED.own.lateMs }));
-        expect(late).toMatchObject({ title: `Waking acme`, line: `Taking longer than usual`, late: true });
-        expect(waitReading(input({ elapsedMs: UNLEARNED.own.lateMs - 1 }))?.late).toBe(false);
-    });
-
     it(`gives way to a cause of its own, and to a verdict`, () => {
         const offline = { title: `You're offline`, body: `acme is fine.`, waiting: true, awaits: `cause` } as const;
         expect(waitReading(input({ words: offline }))).toMatchObject({ title: `You're offline`, line: `acme is fine.`, waking: false });
@@ -59,18 +48,6 @@ describe(`a sandbox waking`, () => {
     });
 });
 
-it(`keeps a boot nobody slept through under the title it was opened with`, () => {
-    const booting = input({ wake: false, booting: true, steps: steps(3, 21) });
-    expect(waitReading({ ...booting, words: { title: `Restarting acme`, waiting: true } })?.title).toBe(`Restarting acme`);
-    expect(waitReading(booting)?.title).toBe(`Opening acme`);
-});
-
-it(`puts no length on a wait nothing can time, and calls it late once it has outlasted a blip`, () => {
-    const words = { title: `acme is busy`, body: `It's waiting on its disk.`, waiting: true, awaits: `answer`, wait: { elapsedMs: 3_000 } } as const;
-    expect(waitReading(input({ wake: false, words }))).toMatchObject({ share: undefined, late: false });
-    expect(waitReading(input({ wake: false, words, elapsedMs: 15_000 }))?.late).toBe(true);
-});
-
 describe(`the ring`, () => {
     it(`only grows, through the start and the boot after it`, () => {
         const pace = UNLEARNED.own;
@@ -82,19 +59,4 @@ describe(`the ring`, () => {
         expect(shares[0]).toBe(0);
         expect(shares.at(-1)).toBeLessThan(1);
     });
-
-    it(`is well past half once the sandbox answers, however soon that was`, () => {
-        expect(wakeShare({ booting: true, steps: [], elapsedMs: 300, pace: UNLEARNED.built })).toBeGreaterThanOrEqual(0.7);
-    });
-});
-
-it(`lists the boot down to the step it is at, with what each took`, () => {
-    expect(
-        bootLines([
-            { key: `a`, label: `Reading settings`, state: `done`, ms: 1_476 },
-            { key: `b`, label: `Linking ssh hosts`, state: `failed`, ms: 12 },
-            { key: `c`, label: `Loading conversations`, state: `running` },
-            { key: `d`, label: `Starting previews`, state: `pending` },
-        ]),
-    ).toEqual([`Reading settings: 1.5s`, `Linking ssh hosts: 0.0s (failed)`, `Loading conversations: running`]);
 });

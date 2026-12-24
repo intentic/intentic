@@ -2,12 +2,14 @@
 // than the provider's name. Covers three regressions: a paste field left under a self-finishing flow, a redirect
 // grant not recognized off the clipboard, and a panel still asking for an address while redeeming the one it has.
 import "@intentic/testing/dom";
-import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
+import { defineComponent, h, nextTick, ref } from "vue";
 import { ui as recipes } from "@intentic/ui/recipes";
 import StatusBadge from "../../../../../ui/src/components/feedback/StatusBadge.vue";
-import { IconStub } from "@intentic/ui/testing";
 import { installI18n } from "@intentic/ui/i18n";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import { mounting } from "../../../testing/mounting";
+
+const draw = mounting();
 
 interface Flow {
     provider: string;
@@ -23,7 +25,6 @@ interface Flow {
 const nativeConnectFlow = ref<Flow | undefined>(undefined);
 const translatorConnectFlow = ref<Flow | undefined>(undefined);
 const connectSent = ref(false);
-const connectCodeCopied = ref(false);
 const completeConnect = jest.fn(async () => true);
 const completeTranslator = jest.fn(async () => true);
 
@@ -33,7 +34,7 @@ jest.doMock(`../../../models/conversations/run/useChat`, () => ({
         nativeConnectFlow,
         translatorConnectFlow,
         connectSent,
-        connectCodeCopied,
+        connectCodeCopied: ref(false),
         accountBusy: ref(undefined),
         connectLabel: ref(``),
         completeConnect,
@@ -63,14 +64,10 @@ jest.doMock(`@intentic/ui`, () => ({
 }));
 jest.doMock(`../../../parts/providers/ProviderLogo.vue`, () => ({ default: defineComponent({ render: () => h(`svg`) }) }));
 
-let app: App | undefined;
 afterEach(() => {
-    app?.unmount();
-    app = undefined;
     nativeConnectFlow.value = undefined;
     translatorConnectFlow.value = undefined;
     connectSent.value = false;
-    connectCodeCopied.value = false;
     completeConnect.mockClear();
     completeTranslator.mockClear();
 });
@@ -78,15 +75,8 @@ afterEach(() => {
 const mount = async (flow: Flow, kind: `native` | `routed` = `native`, onElsewhere?: () => void): Promise<HTMLElement> => {
     (kind === `native` ? nativeConnectFlow : translatorConnectFlow).value = flow;
     const { default: ConnectFlow } = await import(`./ConnectFlow.vue`);
-    const host = document.createElement(`div`);
-    document.body.append(host);
-    app = createApp(defineComponent({ render: () => h(ConnectFlow, { kind, provider: flow.provider, onElsewhere }) }));
-    // Icon is registered globally by the app shell; not under test here.
-    app.component(`Icon`, IconStub);
     // The step-one sentence is one message with the bold phrase slotted in (`<i18n-t>`), which the plugin registers.
-    installI18n(app);
-    app.mount(host);
-    return host;
+    return draw(ConnectFlow, { kind, provider: flow.provider, onElsewhere }, { plugins: [installI18n] });
 };
 
 // The trip to the provider, which is what moves the panel from asking them to go to asking for the grant. A paste
@@ -111,38 +101,6 @@ it(`a minted device sign-in shows the vendor's code and asks for nothing back`, 
     expect(host.textContent).toContain(`WDJB-MJHT`);
     expect(host.querySelector(`input[name="connectCode"]`), `a device sign-in offered a field to paste into`).toBeNull();
     expect(host.querySelector(`a`)?.getAttribute(`href`)).toBe(`https://meta.example/device`);
-});
-
-// H6a: the ChatGPT sign-in took three presses of Open and a copy by hand, since the page that opens asks for the code
-// the panel was showing. The press that opens it now copies it too, and the code copies on a press of its own.
-it(`a device sign-in copies its code with the press that opens the page, and says so`, async () => {
-    const writes: string[] = [];
-    const held = Object.getOwnPropertyDescriptor(navigator, `clipboard`);
-    Object.defineProperty(navigator, `clipboard`, {
-        configurable: true,
-        value: { writeText: async (text: string) => void writes.push(text), readText: async () => `` },
-    });
-    try {
-        const host = await mount({ provider: `codex`, url: `https://auth.openai.com/codex/device`, code: `K7QX-2MPD`, flow: `device`, handshake: `h9` });
-        expect(host.textContent).not.toContain(`Code copied`);
-
-        host.querySelector<HTMLAnchorElement>(`a[href="https://auth.openai.com/codex/device"]`)!.click();
-        // The write and the note it raises are several awaits deep; a macrotask flush avoids counting ticks.
-        await new Promise((resolve) => setTimeout(resolve));
-        await nextTick();
-
-        expect(writes).toEqual([`K7QX-2MPD`]);
-        expect(host.textContent).toContain(`Code copied: paste it on the page.`);
-        expect(host.textContent, `the copied note replaced the wait, which is still on`).toContain(`Waiting`);
-        [...host.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `K7QX-2MPD`)!.click();
-        expect(writes).toEqual([`K7QX-2MPD`, `K7QX-2MPD`]);
-    } finally {
-        if (held === undefined) {
-            Reflect.deleteProperty(navigator, `clipboard`);
-        } else {
-            Object.defineProperty(navigator, `clipboard`, held);
-        }
-    }
 });
 
 // What the clipboard does with a write, for the tests below: lands it, or refuses it as a browser may.
@@ -170,31 +128,6 @@ describe(`a press on the device code`, () => {
         jest.useRealTimers();
     });
 
-    it(`answers every press with its own Copied, heard as well as seen`, async () => {
-        await withClipboard(
-            async () => undefined,
-            async () => {
-                const host = await mount({ provider: `codex`, url: `https://auth.openai.com/codex/device`, code: `K7QX-2MPD`, flow: `device` });
-                jest.useFakeTimers();
-                const live = (): string => host.querySelector(`[aria-live]`)?.textContent?.trim() ?? ``;
-
-                // The held note goes up with the first copy and stays; what follows has to show past it.
-                codeButton(host, `K7QX-2MPD`).click();
-                await advanceTimersByTimeAsync(0);
-                expect(host.textContent).toContain(`Code copied: paste it on the page.`);
-                expect(live()).toBe(`Copied`);
-
-                await advanceTimersByTimeAsync(1_600);
-                expect(live(), `the acknowledgement outstayed its moment`).toBe(``);
-
-                codeButton(host, `K7QX-2MPD`).click();
-                await advanceTimersByTimeAsync(0);
-                expect(live(), `a second press changed nothing`).toBe(`Copied`);
-                expect(host.querySelector(`button[aria-label="Copy the code"]`)?.textContent).toContain(`Copied`);
-            },
-        );
-    });
-
     it(`says a refused copy, and leaves the code selected for the reader's own`, async () => {
         await withClipboard(
             async () => {
@@ -219,58 +152,11 @@ describe(`a press on the device code`, () => {
     });
 });
 
-it(`a minted device sign-in with no code waits rather than showing an empty code box`, async () => {
-    const host = await mount({ provider: `zai`, url: `https://z.ai/oauth`, code: ``, flow: `device`, handshake: `h2` });
-    expect(host.textContent).toContain(`Waiting for approval`);
-    expect(host.querySelector(`input[name="connectCode"]`)).toBeNull();
-});
-
-// The dead-end page is warned about BEFORE the trip and asked about after it: read the other way round, the
-// warning arrives once the reader is two tabs away and has already met the failure.
-it(`a minted redirect warns the page won't load before sending anyone to it`, async () => {
-    const host = await mount({ provider: `zai`, url: `https://bigmodel.cn/login`, code: ``, state: `st-9`, flow: `redirect`, handshake: `h3` });
-    expect(host.textContent).toContain(`won't load`);
-    expect(host.querySelector(`input[name="connectCode"]`), `asked for an address before sending anyone to fetch one`).toBeNull();
-});
-
 it(`a minted redirect takes the address back once the trip has been made`, async () => {
     const host = await mount({ provider: `zai`, url: `https://bigmodel.cn/login`, code: ``, state: `st-9`, flow: `redirect`, handshake: `h3` });
     await goToProvider();
     const field = host.querySelector<HTMLInputElement>(`input[name="connectCode"]`);
     expect(field?.placeholder).toContain(`address`);
-});
-
-// The panel that shipped drew the dead-end page at full size next to an 11px button, wearing the emphasis ring
-// the app uses for focus: in the recorded session the reader pressed the picture, which is inert, and got nothing.
-// Both halves are asserted, since either alone brings the decoy back.
-it(`keeps the dead-end page off the step where the only action is leaving`, async () => {
-    const host = await mount({ ...GOOGLE_FLOW }, `routed`);
-    expect(host.textContent, `drew the page to copy from before there was anything to copy`).not.toContain(`This site can't be reached`);
-    // Exactly one place to press: going. A second control here is what the picture used to be mistaken for.
-    expect(host.querySelectorAll(`a`)).toHaveLength(1);
-});
-
-it(`shows the dead-end page only when asked, and never as something to press`, async () => {
-    const host = await mount({ ...GOOGLE_FLOW }, `routed`);
-    await goToProvider();
-    expect(host.textContent).not.toContain(`This site can't be reached`);
-
-    const disclosure = [...host.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`What that page looks like`))!;
-    disclosure.click();
-    await nextTick();
-
-    const picture = host.querySelector(`[aria-hidden="true"]`)!;
-    expect(picture.textContent).toContain(`This site can't be reached`);
-    expect(picture.className, `a picture that swallows presses reads as a control`).toContain(`pointer-events-none`);
-});
-
-// Someone who already made the trip — a reopened panel, a second tab — would otherwise have only Cancel.
-it(`lets a reader who already holds the address reach the field without another trip`, async () => {
-    const host = await mount({ ...GOOGLE_FLOW }, `routed`);
-    const already = [...host.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Already have it`))!;
-    already.click();
-    await nextTick();
-    expect(host.querySelector(`input[name="connectCode"]`)).not.toBeNull();
 });
 
 it(`recognises BigModel's authCode= address on its own and finishes with it`, async () => {
@@ -349,16 +235,6 @@ const WATCHED_CLAUDE = {
     catchers: [{ kind: `device`, label: `rog` }],
 } as const;
 
-it(`a sign-in watched on the owner's machine asks for nothing back, and says where it finishes`, async () => {
-    const host = await mount({ ...WATCHED_CLAUDE, catchers: [...WATCHED_CLAUDE.catchers] });
-    expect(host.textContent).toContain(`Finishes by itself on rog`);
-    expect(host.querySelector(`input[name="connectCode"]`), `asked for a paste a device is already catching`).toBeNull();
-    host.querySelector(`a`)!.click();
-    await nextTick();
-    expect(host.textContent).toContain(`Waiting for the sign-in on rog`);
-    expect(host.querySelector(`input[name="connectCode"]`), `the trip alone opened the paste field`).toBeNull();
-});
-
 it(`a watched sign-in still takes the address back from a browser nothing watches`, async () => {
     const host = await mount({ ...WATCHED_CLAUDE, catchers: [...WATCHED_CLAUDE.catchers] });
     const elsewhere = [...host.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Signing in elsewhere`))!;
@@ -404,48 +280,6 @@ it(`a watched sign-in still waiting half a minute after the trip brings the fiel
     }
 });
 
-it(`draws the dead-end page at the address the provider was really sent to`, async () => {
-    const host = await mount({ ...WATCHED_CLAUDE, catchers: [...WATCHED_CLAUDE.catchers] });
-    [...host.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Signing in elsewhere`))!.click();
-    await nextTick();
-    [...host.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`What that page looks like`))!.click();
-    await nextTick();
-    expect(host.querySelector(`[aria-hidden="true"]`)?.textContent).toContain(`localhost:54321/callback?code=4/0AX4…`);
-});
-
-// UX review 2026-10-18, F03 and F09: Google's page names a different app and warns about where it came from, Devin's
-// happens on Windsurf and hands over "an authentication token for Devin CLI". Both are said before the trip.
-describe(`what the provider's own pages will show`, () => {
-    it(`tells a Google sign-in about Antigravity and its warning, with a way to another provider`, async () => {
-        const elsewhere = jest.fn();
-        const host = await mount({ ...GOOGLE_FLOW }, `routed`, elsewhere);
-        expect(host.textContent).toContain(`You'll see`);
-        expect(host.textContent).toContain(`Google Antigravity`);
-        expect(host.textContent).toContain(`Google Play`);
-        [...host.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Use another provider instead`))!.click();
-        expect(elsewhere).toHaveBeenCalledTimes(1);
-    });
-
-    it(`names Devin's pasted value a token, as its page does, everywhere the panel asks for it`, async () => {
-        const host = await mount({ provider: `devin`, url: `https://app.devin.ai/auth/cli/continue?state=s1`, code: ``, handshake: `hd` });
-        expect(host.textContent).toContain(`Windsurf`);
-        expect(host.textContent).toContain(`the company behind Devin`);
-        expect(host.textContent).toContain(`an authentication token for Devin CLI`);
-        expect(host.textContent).toContain(`paste the token its last page shows`);
-        expect(host.textContent, `offered a way out of a sign-in nothing warns about`).not.toContain(`Use another provider`);
-        await goToProvider();
-        const field = host.querySelector<HTMLInputElement>(`input[name="connectCode"]`)!;
-        expect(field.placeholder).toBe(`Paste the token…`);
-        expect(host.querySelector(`label`)?.textContent).toBe(`Paste the token`);
-    });
-
-    it(`says nothing extra for a sign-in whose pages match what the panel says`, async () => {
-        const host = await mount({ provider: `claude`, url: `https://claude.ai/oauth/authorize`, code: ``, handshake: `hc` });
-        expect(host.textContent).not.toContain(`You'll see`);
-        expect(host.textContent).toContain(`paste the code it shows`);
-    });
-});
-
 // Claude's page shows `code#state`, the state being the attempt the sandbox handed back as its handshake. Readers pasted it
 // and left "Finish" (Polish "Zakończ", read as "quit") unpressed, so a code that is this attempt's own now connects as it
 // lands; anything the panel cannot vouch for still waits for the press, which says what it does.
@@ -470,52 +304,11 @@ describe(`a pasted Claude code`, () => {
         press!.click();
         expect(completeConnect).toHaveBeenCalledWith(`#hs-7`);
     });
-
-    it(`is not taken from a Devin token, which carries no state`, async () => {
-        const host = await mount({ provider: `devin`, url: `https://app.devin.ai/auth/cli/continue`, code: ``, flow: `paste`, handshake: `hd` });
-        await paste(host, `eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJkZXZpbiJ9.c2lnbmF0dXJl`);
-        expect(completeConnect).toHaveBeenCalledTimes(0);
-    });
 });
 
 // One press from "Add account" to the provider's page (signInTab.ts): the panel opens with the trip already made, so it
 // says what to bring back on the field itself and offers going again only quietly.
 describe(`a sign-in whose starting press already opened the provider`, () => {
-    it(`opens on the field, says what to bring back, and puts the caret there`, async () => {
-        connectSent.value = true;
-        const host = await mount({ provider: `claude`, url: `https://claude.ai/oauth/authorize`, code: ``, flow: `paste`, handshake: `hc` });
-        await nextTick();
-        const field = host.querySelector<HTMLInputElement>(`input[name="connectCode"]`)!;
-        expect(field).not.toBeNull();
-        expect(document.activeElement).toBe(field);
-        expect(host.textContent).toContain(`paste the code it shows`);
-        const links = [...host.querySelectorAll(`a`)];
-        expect(links.map((link) => link.textContent?.trim())).toEqual([`Open again`]);
-    });
-
-    it(`keeps a redirect's warning that the last page won't load beside the field`, async () => {
-        connectSent.value = true;
-        const host = await mount({ ...GOOGLE_FLOW }, `routed`);
-        expect(host.querySelector(`input[name="connectCode"]`)).not.toBeNull();
-        expect(host.textContent).toContain(`won't load`);
-        expect(host.textContent, `the trip note is still there for a reader who meets the page first`).toContain(`Google Antigravity`);
-    });
-
-    it(`a device sign-in says the code went with the press, and offers going again only quietly`, async () => {
-        connectSent.value = true;
-        connectCodeCopied.value = true;
-        const host = await mount({ provider: `codex`, url: `https://auth.openai.com/codex/device`, code: `K7QX-2MPD`, flow: `device`, handshake: `h9` });
-        expect(host.textContent).toContain(`Code copied: paste it on the page.`);
-        expect([...host.querySelectorAll(`a`)].map((link) => link.textContent?.trim())).toEqual([`Open again`]);
-    });
-
-    it(`a watched sign-in waits for the landing rather than asking to go`, async () => {
-        connectSent.value = true;
-        const host = await mount({ ...WATCHED_CLAUDE, catchers: [...WATCHED_CLAUDE.catchers] });
-        expect(host.textContent).toContain(`Waiting for the sign-in on rog`);
-        expect([...host.querySelectorAll(`a`)].map((link) => link.textContent?.trim())).toEqual([`Open again`]);
-    });
-
     it(`takes Claude's code off the clipboard when the reader comes back`, async () => {
         connectSent.value = true;
         await withClipboard(

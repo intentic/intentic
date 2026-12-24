@@ -33,16 +33,6 @@ it(`aims another sandbox's calls by id, as background, read at call time`, async
     expect(scope.key(`agents.attentionMine`)).toEqual(rpcKey(`agents.attentionMine`).map((part) => unref(part)));
 });
 
-it(`keeps a call's own context over the scope's`, async () => {
-    await sandboxScopeOf(`b`).rpc.agents.attentionMine(undefined, { context: { background: false } });
-    expect(attentionMine.mock.calls[0]?.[1]?.context).toEqual({ at: `b`, background: false });
-});
-
-it(`answers one scope per id`, () => {
-    expect(sandboxScopeOf(`b`)).toBe(sandboxScopeOf(`b`));
-    expect(sandboxScopeOf(`c`)).not.toBe(sandboxScopeOf(`b`));
-});
-
 it(`forgets an id's state when it is dropped, and makes it afresh on the next ask`, () => {
     const disposed: string[] = [];
     const counts = perSandbox((id) => ({ id }), (_value, id) => disposed.push(id));

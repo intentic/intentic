@@ -66,12 +66,10 @@ it(`tells how they stand only to an app that carries it`, async () => {
     stop();
 
     start({ ...APP, presence: true });
-    await waitFor(() => expect(presences.at(-1)?.map((row) => [row.id, row.presence])).toEqual([[`a`, `asleep`], [`b`, `asleep`]]));
-});
-
-it(`tells nothing from a browser`, async () => {
-    user.value = ADA;
-    start(undefined);
-    await nextTick();
-    expect({ rosters, presences }).toEqual({ rosters: [], presences: [] });
+    await waitFor(() =>
+        expect(presences.at(-1)?.map((row) => [row.id, row.presence])).toEqual([
+            [`a`, `asleep`],
+            [`b`, `asleep`],
+        ]),
+    );
 });

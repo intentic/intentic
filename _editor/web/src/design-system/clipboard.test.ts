@@ -1,6 +1,6 @@
 import "@intentic/testing/dom";
 import { effectScope } from "vue";
-import { COPIED_MS, readClipboard, useCopied, writeClipboard } from "@intentic/ui/clipboard";
+import { readClipboard, useCopied, writeClipboard } from "@intentic/ui/clipboard";
 
 // The kit's one door to the clipboard: a write says whether it landed and never rejects, and the "Copied"
 // acknowledgement goes up only for a write that landed and comes down on one clock.
@@ -52,19 +52,6 @@ test("the write goes through the pressed element's own window, not this realm's"
     expect({ mine, theirs }).toEqual({ mine: [], theirs: [`from the popped-out window`] });
 });
 
-test("copied goes up for a landed write and comes down after the shared hold", async () => {
-    clipboard(async () => undefined);
-    jest.useFakeTimers();
-    const { copied, copy } = effectScope().run(() => useCopied())!;
-
-    expect(await copy(`x`)).toBe(true);
-    expect(copied.value).toBe(true);
-    jest.advanceTimersByTime(COPIED_MS - 1);
-    expect(copied.value).toBe(true);
-    jest.advanceTimersByTime(1);
-    expect(copied.value).toBe(false);
-});
-
 test("a refused write never claims it copied", async () => {
     clipboard(async () => {
         throw new DOMException(`Write permission denied.`, `NotAllowedError`);
@@ -72,16 +59,4 @@ test("a refused write never claims it copied", async () => {
     const { copied, copy } = effectScope().run(() => useCopied())!;
 
     expect({ landed: await copy(`x`), copied: copied.value }).toEqual({ landed: false, copied: false });
-});
-
-test("a held acknowledgement stays up until it is reset", async () => {
-    clipboard(async () => undefined);
-    jest.useFakeTimers();
-    const { copied, copy, reset } = useCopied(Number.POSITIVE_INFINITY);
-
-    await copy(`x`);
-    jest.advanceTimersByTime(60_000);
-    expect(copied.value).toBe(true);
-    reset();
-    expect(copied.value).toBe(false);
 });

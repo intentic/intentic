@@ -3,18 +3,19 @@ import { CAPABILITY_CATALOG } from "@intentic/capability-catalog";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { stashedMarker } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { McpSignInWait } from "@intentic/sandbox-contract/schemas/mcp-sign-in";
-import { IconStub } from "@intentic/ui/testing";
 import PrimeVue from "primevue/config";
-import { createApp, h, reactive, ref, shallowRef } from "vue";
+import { reactive, ref, shallowRef } from "vue";
 import type { FormValues } from "../../../models/capabilities/form";
 import { mcpField, signInForm } from "../../../models/capabilities/signIn/fieldSignIn";
 import { inSetup } from "../../../testing/inSetup";
+import { mounting } from "../../../testing/mounting";
 import FieldStandIn from "../connect/FieldStandIn.vue";
 import { useFieldStandIns } from "./fieldStandIns";
 
 const tile = CAPABILITY_CATALOG.find((entry) => entry.id === `custom`)!;
 const field = tile.fields.find((item) => item.key === `token`)!;
 const url = `https://mcp.example.com`;
+const mount = mounting();
 afterEach(() => resetSandboxScope());
 
 test(`a need reopened after a refused save reattaches to the signed-in row and can spend only its own grant`, async () => {
@@ -62,15 +63,10 @@ test(`a need reopened after a refused save reattaches to the signed-in row and c
     expect(values).toEqual({ url });
     const row = setup.result.of(field)!;
     expect(row.kind).toBe(`mcpSignIn`);
-    const host = document.createElement(`div`);
-    const app = createApp({ render: () => h(FieldStandIn, row) });
-    app.use(PrimeVue);
-    app.component(`Icon`, IconStub);
-    app.mount(host);
+    const host = mount(FieldStandIn, row, { plugins: [(app) => app.use(PrimeVue)] });
     expect(host.textContent).toContain(`reader@example.com`);
     expect(values[`token`]).toBe(stashedMarker(`mine`));
     expect(land).toHaveBeenCalledTimes(1);
-    app.unmount();
     selected.value = undefined;
     setup.stop();
     setup.result.forgetSignIns();

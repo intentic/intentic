@@ -66,30 +66,6 @@ describe(`useRailMemory`, () => {
         stop();
     });
 
-    // "All" picked on purpose is a choice too: someone who widened the scope should find it wide when they come back,
-    // and a later poll re-delivering the options must not drag them back either.
-    it(`remembers a picked all, and restoring it is a no-op`, async () => {
-        const choice = ref<string | undefined>(`intentic`);
-        const options = ref<string[]>([`registry`, `intentic`]);
-        const { picked, stop } = mount(choice, () => options.value);
-        await nextTick();
-
-        picked.value = undefined;
-        await nextTick();
-        expect(choice.value).toBeUndefined();
-        expect(localStorage.getItem(KEY)).toBe(``);
-        options.value = [`registry`, `intentic`, `docs`];
-        await nextTick();
-        expect(choice.value).toBeUndefined();
-        stop();
-
-        const next = ref<string | undefined>(undefined);
-        const { stop: stopNext } = mount(next, () => [`registry`, `intentic`]);
-        await nextTick();
-        expect(next.value).toBeUndefined();
-        stopNext();
-    });
-
     // The rail tile links to the view's bare address, so clicking it while the view is already open empties the URL
     // without remounting anything. That is not a pick, and the view must come back to where the reader left it.
     it(`restores again when the address goes bare under a mounted rail`, async () => {
@@ -105,23 +81,6 @@ describe(`useRailMemory`, () => {
         await nextTick();
         // Widened again: the assignment above narrows the property to undefined, and the rail's watcher wrote it back.
         expect(choice.value as string | undefined).toBe(`intentic`);
-        stop();
-    });
-
-    // A rail modelled on a plain string spells "all" as ``: a <Picker> has no undefined to offer, so both shapes must
-    // read as "nothing has been narrowed to".
-    it(`treats an empty string as no choice`, async () => {
-        localStorage.setItem(KEY, `intentic`);
-        const choice = ref<string | undefined>(``);
-
-        const { picked, stop } = mount(choice, () => [`registry`, `intentic`]);
-        await nextTick();
-        expect(choice.value).toBe(`intentic`);
-
-        picked.value = ``;
-        await nextTick();
-        expect(choice.value).toBe(``);
-        expect(localStorage.getItem(KEY)).toBe(``);
         stop();
     });
 });

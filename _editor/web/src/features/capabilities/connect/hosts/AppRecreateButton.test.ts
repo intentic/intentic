@@ -4,10 +4,10 @@
 import "@intentic/testing/dom";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import PrimeVue from "primevue/config";
-import { type App, createApp, h, nextTick, ref } from "vue";
+import { nextTick, ref } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
-import { IconStub } from "@intentic/ui/testing";
 import * as desktopOriginal from "../../../../app/environments/desktop";
+import { mounting } from "../../../../testing/mounting";
 import type { ProcessReport } from "../../../../app/environments/processes/processReport";
 
 const links: string[] = [];
@@ -25,7 +25,7 @@ const { restartExpected } = await import("../../../../models/sandbox/live/sandbo
 const { forgetOperations } = await import("../../../../workbench/operations/operations");
 const { default: AppRecreateButton } = await import("./AppRecreateButton.vue");
 
-let app: App | undefined;
+const mountHere = mounting();
 let router: Router;
 
 const settle = async (): Promise<void> => {
@@ -34,14 +34,12 @@ const settle = async (): Promise<void> => {
 };
 
 const mount = (): void => {
-    const el = document.createElement(`div`);
-    document.body.append(el);
     router = createRouter({ history: createMemoryHistory(), routes: [{ path: `/:any(.*)*`, component: { render: () => null } }] });
-    app = createApp({ render: () => h(AppRecreateButton, { slug: `sandbox-6a4ac`, action: `Update`, icon: `arrow-circle-up`, row: `` }) });
-    app.component(`Icon`, IconStub);
-    app.use(PrimeVue);
-    app.use(router);
-    app.mount(el);
+    mountHere(
+        AppRecreateButton,
+        { slug: `sandbox-6a4ac`, action: `Update`, icon: `arrow-circle-up`, row: `` },
+        { plugins: [(app) => app.use(PrimeVue).use(router)] },
+    );
 };
 
 const report = (over: Partial<ProcessReport>): ProcessReport => ({
@@ -65,9 +63,6 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
     list.value = [];
     links.length = 0;
     // Lets any follow a test left pending give up, so the next test starts on a clean slate.

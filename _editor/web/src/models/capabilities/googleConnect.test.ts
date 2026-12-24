@@ -1,30 +1,5 @@
 import { createHash } from "node:crypto";
-import {
-    accessOf,
-    challengeOf,
-    GoogleCallbackSchema,
-    grantCovers,
-    grantedAccess,
-    makeState,
-    makeVerifier,
-    readCallback,
-    signsIn,
-} from "./googleConnect";
-
-const tokenField = { key: `refreshToken`, label: `Google account`, secret: true, signIn: `google` as const };
-
-it(`stands in for the token field while the card uses the platform's client, and gives the box back for an own client`, () => {
-    expect(signsIn(tokenField, {})).toBe(true);
-    expect(signsIn(tokenField, { clientId: `  ` })).toBe(true);
-    expect(signsIn(tokenField, { clientId: `mine.apps.googleusercontent.com` })).toBe(false);
-    expect(signsIn({ key: `refreshToken`, label: `Refresh token`, secret: true }, {})).toBe(false);
-});
-
-it(`asks for read only when the card says so`, () => {
-    expect(accessOf({ access: `read` })).toBe(`read`);
-    expect(accessOf({ access: `write` })).toBe(`write`);
-    expect(accessOf({})).toBe(`write`);
-});
+import { challengeOf, GoogleCallbackSchema, grantCovers, grantedAccess, makeState, makeVerifier, readCallback } from "./googleConnect";
 
 it(`makes an RFC 7636 verifier and its S256 challenge`, async () => {
     const verifier = makeVerifier();

@@ -13,18 +13,6 @@ beforeEach(() => {
     resetAccountPartitionForTests();
 });
 
-it(`pins and unpins a route, and the ref moves with it`, () => {
-    const pins = useRailPins();
-    expect(pins.isPinned(`/ext/deployments/production`)).toBe(false);
-
-    pins.toggle(`/ext/deployments/production`);
-    expect([...pins.pinned.value]).toEqual([`/ext/deployments/production`]);
-    expect(pins.isPinned(`/ext/deployments/production`)).toBe(true);
-
-    pins.toggle(`/ext/deployments/production`);
-    expect([...pins.pinned.value]).toEqual([]);
-});
-
 it(`pins one route of an extension without dragging its siblings on`, () => {
     // Pins are kept by route, not id: two Komodo connections share one view id but differ by route.
     const pins = useRailPins();

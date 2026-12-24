@@ -38,18 +38,12 @@ const computerModes = () =>
         bypassPermissions: { label: t(`chat.catalog.auto`), icon: `forward`, description: t(`chat.computer.mode.autoNote`) },
     }) satisfies ModeTable;
 
-/** How each mode reads, in a sandbox or (`computer`) for an agent on this computer itself. Pure but for the catalog. */
-export const modeTableFor = (computer: boolean): ModeTable => (computer ? computerModes() : sandboxModes());
-
 // A desktop window on a folder has no sandbox behind it: every chat it draws is with an agent on this computer.
-export const modeMeta = (mode: PermissionMode): { label: string; icon: IconName; description: string } => modeTableFor(localFace() !== undefined)[mode];
+export const modeMeta = (mode: PermissionMode): { label: string; icon: IconName; description: string } => (localFace() === undefined ? sandboxModes() : computerModes())[mode];
 
 // The modes this conversation's runtime can actually be put in, in the contract's order, dressed for the menu.
 export const modeOptions = (capabilities: AgentCapabilities): { value: PermissionMode; label: string; icon: IconName; description: string }[] =>
-    modesFor(capabilities).map((value) => {
-        const meta = modeMeta(value);
-        return { value, label: meta.label, icon: meta.icon, description: meta.description };
-    });
+    modesFor(capabilities).map((value) => ({ value, ...modeMeta(value) }));
 
 // The status icon classes for a conversation tab (live spinner / needs-input / error / idle dot).
 // A tab's status glyph, bound straight onto an Icon.

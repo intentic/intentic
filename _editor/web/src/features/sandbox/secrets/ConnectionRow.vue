@@ -18,8 +18,6 @@ const {
     activity,
     headroom,
     rename,
-    interactive = false,
-    pending = false,
 } = defineProps<{
     title?: string;
     // `unknown` is the honest first frame: the daemon hasn't answered, so the dot must not claim either way. `blocked`
@@ -34,10 +32,7 @@ const {
     noteBusy?: boolean;
     // The half-sentence under the title: why it needs attention, or what it is waiting on.
     description?: string;
-    // Nothing read yet: placeholder bars in the name's and the status line's places, so the real rows land without a shift.
-    pending?: boolean;
     tone?: `default` | `warning`;
-    interactive?: boolean;
     // Where a new name goes. Passing nothing is what makes a row unrenamable: only the sandbox's own credentials
     // have a name to change.
     rename?: (label: string) => Promise<void>;
@@ -65,7 +60,7 @@ const DOT_TONE: Record<string, string> = {
     <!-- Every connection row stands at one height, two lines or one, so a list of them reads as a column rather than a staircase:
          that height is the tier's (row.ts `height`), never the row's own.
          A warning row takes the tint's fill only: the hairline under it is the group's, so it keeps the group's colour. -->
-    <Row :interactive="interactive" :class="tone === `warning` ? toneFill(`warning`) : ``">
+    <Row :class="tone === `warning` ? toneFill(`warning`) : ``">
         <!-- One column as wide as the tier's mark, so a dot, a meter and a plus all centre on the same line and every name starts at the same x. -->
         <template #lead="{ mark }">
             <span
@@ -74,17 +69,16 @@ const DOT_TONE: Record<string, string> = {
                 :style="{ width: basePx(mark) }"
             >
                 <Icon v-if="icon !== undefined" :name="icon" class="text-2xs" />
-                <UsageMeter v-else-if="headroom && !pending" :headroom="headroom" :activity="activity" flank="left" />
+                <UsageMeter v-else-if="headroom" :headroom="headroom" :activity="activity" flank="left" />
                 <span v-else class="h-1.5 w-1.5 rounded-full" :class="DOT_TONE[state]" />
             </span>
         </template>
         <template #title>
             <!-- One headline height and text origin across providers, whether the name is editable or plain. -->
             <span class="flex h-5 min-w-0 items-center gap-x-2.5" :class="[state === `action` ? `text-muted` : ``, exhausted ? `opacity-50` : ``]">
-                <span v-if="pending" class="flex min-h-[1lh] items-center px-1" aria-hidden="true"><span class="skeleton block h-3 w-40" /></span>
                 <!-- The name is the field: the row's own rename, in the same box the title sits in. -->
                 <InlineRename
-                    v-else-if="rename"
+                    v-if="rename"
                     :value="title"
                     :seed="renameFrom"
                     :write="rename"
@@ -103,12 +97,8 @@ const DOT_TONE: Record<string, string> = {
             </span>
         </template>
         <!-- Starts where the name's text does (past the rename box's border and padding), so the two lines read as one block. -->
-        <template v-if="description || pending" #description>
-            <span v-if="pending" class="flex min-h-[1lh] items-center px-[calc(0.25rem+1px)]" aria-hidden="true">
-                <span class="skeleton block h-2.5 w-56" />
-            </span>
+        <template v-if="description" #description>
             <span
-                v-else
                 class="block min-h-[1lh] truncate px-[calc(0.25rem+1px)]"
                 :class="tone === `warning` ? `text-warning` : exhausted ? `text-subtle` : ``"
                 v-tooltip.overflow="description"

@@ -67,18 +67,10 @@ const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolv
 
 afterEach(() => noteEngineServing("translator", undefined));
 
-test("a proxy whose copy is still the selected one is left running", async () => {
-    const h = harness(OLD);
-    await h.supervisor.start();
-
-    expect(await h.supervisor.swapIfStale()).toBe(false);
-    expect(h.spawned.map((entry) => entry.binary)).toEqual([OLD.binary]);
-    expect(engineServing("translator")?.version).toBe("8.0.12");
-});
-
 test("a newly selected version replaces the running proxy at once when no turn is running", async () => {
     const h = harness(OLD);
     await h.supervisor.start();
+    expect(await h.supervisor.swapIfStale()).toBe(false);
     h.select(NEW);
 
     expect(await h.supervisor.swapIfStale()).toBe(true);

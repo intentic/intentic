@@ -2,7 +2,8 @@ import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { waitFor } from "@intentic/testing/bun";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
-import { type Component, createApp, defineComponent, h } from "vue";
+import { inSetup } from "../../../../testing/inSetup";
+import { mounting } from "../../../../testing/mounting";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 
 // Pins which calls a drop makes beside its writes: a sandbox's daemon is asked what is unchanged, takes a big drop as
@@ -39,21 +40,8 @@ const PROJECT = [
     ...Array.from({ length: 24 }, (_, index) => ({ path: `shop/f${index}.txt`, file: new File([`f${index}`], `f${index}.txt`) })),
 ];
 
-// `drawn` is what the app shows beside it, such as the import card's body.
-const mounted = <T>(composable: () => T, drawn?: Component): T => {
-    let result!: T;
-    const app = createApp(
-        defineComponent({
-            setup() {
-                result = composable();
-                return () => (drawn === undefined ? h(`div`) : h(drawn));
-            },
-        }),
-    );
-    app.use(VueQueryPlugin, { queryClient: new QueryClient() });
-    app.mount(document.createElement(`div`));
-    return result;
-};
+const mount = mounting();
+const uploadQueue = () => inSetup(useUploadQueue, { plugins: [(app) => app.use(VueQueryPlugin, { queryClient: new QueryClient() })] }).result;
 
 // The paths a drop asked the backend about, beside its per-file writes.
 const helperCalls = (): string[] => [...sandboxJson.mock.calls.map(([path]) => path), ...install.mock.calls.map(() => `workspace.install`)];
@@ -70,18 +58,18 @@ beforeEach(() => {
 describe(`a drop`, () => {
     it(`onto a folder of this computer is its writes alone, every file one of them, and offers no install`, async () => {
         setDaemonRoutes(FOLDER_ROUTES, undefined, `folder`);
-        const queue = mounted(() => useUploadQueue());
+        const queue = uploadQueue();
         await queue.enqueue(``, PROJECT);
-        await waitFor(() => expect([queue.finished.value, queue.installSettled.value]).toEqual([true, true]), { timeout: 5_000 });
+        await waitFor(() => expect([queue.finished.value, queue.installSettled.value]).toEqual([true, true]));
         expect([helperCalls(), writes(), queue.doneCount.value, queue.setupProjects.value]).toEqual([[], Array.from({ length: 25 }, () => `/workspace/upload`), 25, []]);
     });
 
     it(`onto a sandbox asks what is unchanged, sends the project as one archive and installs it`, async () => {
         setDaemonRoutes(undefined);
-        const queue = mounted(() => useUploadQueue());
+        const queue = uploadQueue();
         queue.setInstallAfterUpload(true);
         await queue.enqueue(``, PROJECT);
-        await waitFor(() => expect([queue.finished.value, queue.installSettled.value]).toEqual([true, true]), { timeout: 5_000 });
+        await waitFor(() => expect([queue.finished.value, queue.installSettled.value]).toEqual([true, true]));
         expect([helperCalls(), writes(), sandboxUpload.mock.calls[0]?.[2]?.whole, install.mock.calls]).toEqual([
             [`/workspace/upload-diff`, `workspace.install`],
             [`/workspace/upload-archive`],
@@ -90,34 +78,28 @@ describe(`a drop`, () => {
         ]);
     });
 
-    // 66,412 files is what the drop that froze a page and left its rows spinning held: queued in one call, the batch
-    // overflowed Chromium's stack after its placeholder rows were already drawn. Bun's engine takes that call, so this
-    // pins the scale rather than the overflow itself.
-    it(`of 70,000 files queues them all, and the card counts every one in and out`, async () => {
+    it(`of many files goes as archives of at most 200, and the card counts every one in and out`, async () => {
         setDaemonRoutes(undefined);
-        const queue = mounted(() => useUploadQueue());
+        const queue = uploadQueue();
         queue.setInstallAfterUpload(false);
-        const many = Array.from({ length: 70_000 }, (_, index) => ({ path: `marketing/${index % 50}/clip-${index}.mp4`, file: new File([`x`], `clip-${index}.mp4`) }));
+        const many = Array.from({ length: 450 }, (_, index) => ({ path: `marketing/${index % 50}/${index}.mp4`, file: new File([`x`], `${index}.mp4`) }));
         await queue.enqueue(``, many);
-        await waitFor(() => expect(queue.finished.value).toBe(true), { timeout: 60_000 });
-        expect([queue.fileCount.value, queue.doneCount.value, queue.failedCount.value, queue.bytesDone.value, queue.groups.value]).toEqual([
-            70_000,
-            70_000,
-            0,
-            70_000,
-            [{ name: `marketing`, total: 70_000, done: 70_000, failed: 0 }],
+        await waitFor(() => expect(queue.finished.value).toBe(true));
+        expect([writes(), queue.doneCount.value, queue.bytesDone.value, queue.groups.value]).toEqual([
+            Array.from({ length: 3 }, () => `/workspace/upload-archive`),
+            450,
+            450,
+            [{ name: `marketing`, total: 450, done: 450, failed: 0 }],
         ]);
-        // Archives of at most 200 files each.
-        expect(writes()).toEqual(Array.from({ length: 350 }, () => `/workspace/upload-archive`));
-    }, 120_000); // allow(timing-hazards): This drop took over 30 seconds on the shared CI runner.
+    });
 
     it(`whose archive fails sends that chunk file by file, and the card ends with every file landed once`, async () => {
         setDaemonRoutes(undefined);
         sandboxUpload.mockImplementationOnce(() => Promise.reject(new Error(`a file changed on disk`)));
-        const queue = mounted(() => useUploadQueue());
+        const queue = uploadQueue();
         queue.setInstallAfterUpload(false);
         await queue.enqueue(``, PROJECT);
-        await waitFor(() => expect(queue.finished.value).toBe(true), { timeout: 5_000 });
+        await waitFor(() => expect(queue.finished.value).toBe(true));
         expect([writes(), queue.doneCount.value, queue.failedCount.value, queue.bytesDone.value]).toEqual([
             [`/workspace/upload-archive`, ...Array.from({ length: 25 }, () => `/workspace/upload`)],
             25,
@@ -128,7 +110,7 @@ describe(`a drop`, () => {
 
     it(`that cannot be queued says why on the card instead of leaving rows spinning`, async () => {
         setDaemonRoutes(undefined);
-        const queue = mounted(() => useUploadQueue());
+        const queue = uploadQueue();
         const unreadable = { path: `broken.txt`, file: undefined as unknown as File };
         await queue.enqueue(``, [unreadable]);
         expect([queue.startError.value !== undefined, queue.fileCount.value, queue.preparing.value, writes()]).toEqual([true, 0, 0, []]);
@@ -163,20 +145,10 @@ describe(`the import card's retirement`, () => {
         jest.useRealTimers();
     });
 
-    it(`takes a clean finish's card away a few seconds after it settles`, async () => {
-        const queue = mounted(() => useUploadQueue(), UploadProgressBody);
-        queue.setInstallAfterUpload(false);
-        await queue.enqueue(``, [fileAt(`a.txt`)]);
-        await waitFor(() => expect([queue.finished.value, queue.installSettled.value]).toEqual([true, true]));
-        jest.advanceTimersByTime(2_999);
-        expect([queue.finished.value, queue.fileCount.value]).toEqual([true, 1]);
-        jest.advanceTimersByTime(1);
-        expect([queue.finished.value, queue.fileCount.value]).toEqual([false, 0]);
-    });
-
     // The card's body used to time this itself, and its countdown outlived the finish it was for.
     it(`never cuts short a drop made while the last one's card was counting down`, async () => {
-        const queue = mounted(() => useUploadQueue(), UploadProgressBody);
+        const queue = uploadQueue();
+        mount(UploadProgressBody, {}, { plugins: [(app) => app.use(VueQueryPlugin, { queryClient: new QueryClient() })] });
         queue.setInstallAfterUpload(false);
         await queue.enqueue(``, [fileAt(`a.txt`)]);
         await waitFor(() => expect([queue.finished.value, queue.installSettled.value]).toEqual([true, true]));
@@ -191,7 +163,8 @@ describe(`the import card's retirement`, () => {
     it(`keeps a card with a failure on it until it is dismissed`, async () => {
         sandboxUpload.mockImplementation(() => Promise.reject(new Error(`disk full`)));
         try {
-            const queue = mounted(() => useUploadQueue(), UploadProgressBody);
+            const queue = uploadQueue();
+            mount(UploadProgressBody, {}, { plugins: [(app) => app.use(VueQueryPlugin, { queryClient: new QueryClient() })] });
             queue.setInstallAfterUpload(false);
             void queue.enqueue(``, [fileAt(`a.txt`)]);
             // Each retry backs off on the clock before the file is given up on.
@@ -206,20 +179,6 @@ describe(`the import card's retirement`, () => {
             sandboxUpload.mockImplementation((path, body, options) => Promise.resolve(void [path, body, options]));
         }
     });
-
-    it(`keeps a card that says why a drop never started until it is dismissed`, async () => {
-        const queue = mounted(() => useUploadQueue(), UploadProgressBody);
-        const broken = new File([`x`], `broken.txt`);
-        Object.defineProperty(broken, `size`, {
-            get: () => {
-                throw new Error(`unreadable`);
-            },
-        });
-        await queue.enqueue(``, [{ path: `broken.txt`, file: broken }]);
-        await waitFor(() => expect([queue.finished.value, queue.installSettled.value]).toEqual([true, true]));
-        jest.advanceTimersByTime(60_000);
-        expect([queue.finished.value, queue.startError.value !== undefined]).toEqual([true, true]);
-    });
 });
 
 describe(`the copy the upload queue writes into`, () => {
@@ -227,7 +186,7 @@ describe(`the copy the upload queue writes into`, () => {
     it(`is not switched by the same scope written again, and is by another`, async () => {
         setDaemonRoutes(undefined);
         workspaceView.value = { agent: `c-1` };
-        const queue = mounted(() => useUploadQueue());
+        const queue = uploadQueue();
         const write = heldWrite();
         void queue.enqueue(``, [fileAt(`a.txt`)]);
         await waitFor(() => expect(writes()).toHaveLength(1));

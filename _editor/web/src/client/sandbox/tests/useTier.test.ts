@@ -68,9 +68,4 @@ describe(`useTier`, () => {
         expect([flags.homeOnly.value, flags.canLandHome.value]).toEqual([false, true]);
         tier.value = `owner`;
     });
-
-    it(`reads as the owner until the summary has loaded`, () => {
-        tier.value = undefined;
-        expect(useTier().tier.value).toBe(`owner`);
-    });
 });

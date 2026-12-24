@@ -9,6 +9,7 @@ import { askedWords } from "../../../models/conversations/transcript/transcript"
 import type { ChatSession } from "../../../models/conversations/run/useChat-sessions";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
+import { holdsTerm } from "../../../models/fleet/board/holdsTerm";
 import { useAgents } from "../../../models/fleet/useAgents";
 import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
 import { handleOf, type IdMatch, idMatchOf } from "./idMatch";
@@ -90,7 +91,7 @@ const modelNamesOf = (agent: FleetAgent): readonly string[] =>
     agent.model === undefined ? [providerLabel(agent.provider)] : [modelLabelFor(agent.provider, agent.model), agent.model];
 
 const modelMatchOf = (agent: FleetAgent, term: string, caseSensitive: boolean): IdMatch | undefined => {
-    const name = modelNamesOf(agent).find((candidate) => indexOfTerm(caseSensitive ? candidate : candidate.toLowerCase(), term) !== -1);
+    const name = modelNamesOf(agent).find((candidate) => holdsTerm(candidate, term, caseSensitive));
     return name === undefined ? undefined : { text: name, mark: term.trim().toLowerCase(), exact: false, words: true };
 };
 
@@ -112,7 +113,7 @@ const hitFor = (agent: FleetAgent, inputs: HitInputs): AgentHit | undefined => {
     if (id !== undefined) {
         return { id };
     }
-    const names = (title: string | undefined): boolean => title !== undefined && indexOfTerm(caseSensitive ? title : title.toLowerCase(), term) !== -1;
+    const names = (title: string | undefined): boolean => title !== undefined && holdsTerm(title, term, caseSensitive);
     // "Code review: Draft the release notes" is about the release notes only as far as its origin is, so what it said
     // itself is the better evidence, and its title counts last.
     const kind = kindTitle(agent);
@@ -274,7 +275,7 @@ export function useAgentFilter(jobLabel: (job: string) => string | undefined) {
     const matches = (agent: FleetAgent): boolean => !active.value || hitOf(agent) !== undefined;
     const snippetOf = (agent: FleetAgent): MatchSnippet | undefined => hitOf(agent)?.snippet;
     // The same object while the answer stands (`held`), so it can ride in a card's `v-memo` as `snippetOf` does.
-    const idMatchOfAgent = (agent: FleetAgent): IdMatch | undefined => hitOf(agent)?.id;
+    const idOf = (agent: FleetAgent): IdMatch | undefined => hitOf(agent)?.id;
     // The query is this agent's id, branch or session id, whole: the card the board leads with and Enter opens.
     const exact = (agent: FleetAgent): boolean => hitOf(agent)?.id?.exact === true;
     // The query is in its title: a conversation about the words, which its lane leads with over the ones that mention them.
@@ -287,10 +288,12 @@ export function useAgentFilter(jobLabel: (job: string) => string | undefined) {
     // card alone, or every earlier run in its tray would answer for the name above them.
     const wears = (card: FleetAgent): boolean => {
         const worn = active.value ? stackTitleOf(card, jobLabel) : undefined;
-        return worn !== undefined && indexOfTerm(matchCase.value ? worn : worn.toLowerCase(), needle.value) !== -1;
+        return worn !== undefined && holdsTerm(worn, needle.value, matchCase.value);
     };
 
-    // The `Aa` switch itself, one preference so every surface shows the same one.
+    // Matches agents off the board, in the archive, since a filter answering "no matches" for something one click away
+    // is unforgivable. Excludes anything already lifted back onto the live lanes, to avoid reporting one chat as two
+    // results.
     const archivedMatches = computed(() => {
         if (!active.value) {
             return [];
@@ -299,9 +302,7 @@ export function useAgentFilter(jobLabel: (job: string) => string | undefined) {
         return archived.value.filter((agent) => !onBoard.has(agent.id) && hitOf(agent) !== undefined);
     });
 
-    // Matches agents off the board, in the archive, since a filter answering "no matches" for something one click away
-    // is unforgivable. Excludes anything already lifted back onto the live lanes, to avoid reporting one chat as two
-    // results.
+    // Conversations no agent owns; sessions a fleet agent already carries are dropped so one chat isn't reported twice.
     const sessionMatches = computed<readonly ChatSession[]>(() => {
         if (!active.value) {
             return [];
@@ -314,13 +315,12 @@ export function useAgentFilter(jobLabel: (job: string) => string | undefined) {
     return {
         query,
         needle,
-        // Conversations no agent owns; sessions a fleet agent already carries are dropped so one chat isn't reported
-        // twice.
+        // The `Aa` switch itself, one preference so every surface shows the same one.
         matchCase,
         active,
         matches,
         snippetOf,
-        idMatchOf: idMatchOfAgent,
+        idMatchOf: idOf,
         exact,
         titled,
         wears,

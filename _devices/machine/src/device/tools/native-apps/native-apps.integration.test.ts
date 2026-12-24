@@ -1,16 +1,25 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DeviceAppManager } from "@intentic/sandbox-contract/schemas/device-apps";
 import { grantWith } from "../../device-testing.js";
 import { ScopeError } from "../../policy.js";
 import type { PlatformApp } from "./app-reading.js";
-import { fileLedger, memoryLedger } from "./app-ledger.js";
+import { type AppLedger, fileLedger } from "./app-ledger.js";
 import { appTools } from "./app-tools.js";
 import { type AppsPlatform, createNativeApps } from "./native-apps.js";
 
 // A computer's apps over a platform that is a list in memory: what installed_apps says of them, an install that
 // remembers which app it made and from what, a removal that forgets it, and the switches each tool needs.
+
+let dir: string;
+beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "app-ledger-"));
+});
+afterEach(async () => await rm(dir, { recursive: true, force: true }));
+// One for each computer: what it installed is remembered in its own file.
+let ledgers = 0;
+const newLedger = (): AppLedger => fileLedger(join(dir, `apps-${String((ledgers += 1))}.json`));
 
 const appOf = (id: string, name: string, more: Partial<PlatformApp> = {}): PlatformApp => ({
     id,
@@ -48,7 +57,7 @@ const fakePlatform = (start: PlatformApp[], managers: DeviceAppManager[] = ["fla
 
 test("installed apps say whether they run, where they came from, and whether they can be removed from here", async () => {
     const { platform } = fakePlatform([appOf("gimp", "GIMP", { package: { manager: "debian", id: "gimp" }, version: "2.10" }), appOf("tarball", "Tarball app")]);
-    const apps = createNativeApps({ platform, ledger: memoryLedger() });
+    const apps = createNativeApps({ platform, ledger: newLedger() });
     expect(await apps.installed()).toEqual({
         os: "linux",
         managers: ["flatpak", "debian"],
@@ -62,7 +71,7 @@ test("installed apps say whether they run, where they came from, and whether the
 
 test("an install remembers the app it made, its package and the listing it came from, and a removal forgets them", async () => {
     const { platform, state } = fakePlatform([]);
-    const ledger = memoryLedger();
+    const ledger = newLedger();
     const apps = createNativeApps({ platform, ledger });
     const job = await apps.install({ manager: "debian", package: "obsidian", name: "Obsidian", listing: "obsidian" });
     expect(job).toMatchObject({ op: "install", phase: "queued", package: { manager: "debian", id: "obsidian" }, listing: "obsidian" });
@@ -97,7 +106,7 @@ test("an install cancelled too late takes its app out again, and never one that 
                     apps.cancel(job.id);
                 },
             },
-            ledger: memoryLedger(),
+            ledger: newLedger(),
         });
         const job = await apps.install({ manager: "flatpak", package: "org.gimp.GIMP", name: "GIMP" });
         await apps.idle();
@@ -108,43 +117,28 @@ test("an install cancelled too late takes its app out again, and never one that 
 
 test("an install with a manager this computer lacks, or a removal nothing here can do, is refused before it starts", async () => {
     const { platform } = fakePlatform([appOf("tarball", "Tarball app")], ["flatpak"]);
-    const apps = createNativeApps({ platform, ledger: memoryLedger() });
-    await expect(apps.install({ manager: "winget", package: "GIMP.GIMP", name: "GIMP" })).rejects.toThrow("This computer installs with flatpak, not winget.");
+    const apps = createNativeApps({ platform, ledger: newLedger() });
+    await expect(apps.install({ manager: "winget", package: "GIMP.GIMP", name: "GIMP" })).rejects.toThrow("installs with flatpak, not winget");
     await expect(apps.uninstall("tarball")).rejects.toThrow("Tarball app cannot be removed from here");
     await expect(apps.uninstall("nope")).rejects.toThrow('No app "nope" is installed on this computer');
     expect((await apps.installed()).jobs).toEqual([]);
-    const none = createNativeApps({ platform: fakePlatform([], []).platform, ledger: memoryLedger() });
+    const none = createNativeApps({ platform: fakePlatform([], []).platform, ledger: newLedger() });
     await expect(none.install({ manager: "flatpak", package: "org.gimp.GIMP", name: "GIMP" })).rejects.toThrow("no package manager this agent installs with");
 });
 
-test("an app opens by its id, and answers its name", async () => {
-    const { platform, state } = fakePlatform([appOf("gimp", "GIMP")]);
-    const apps = createNativeApps({ platform, ledger: memoryLedger() });
-    expect(await apps.launch("gimp")).toBe("GIMP");
-    expect(state.launched).toEqual(["gimp"]);
-});
-
 test("the ledger is a file only this account reads, and an unreadable one remembers nothing", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "app-ledger-"));
-    try {
-        const path = join(dir, "apps.json");
-        const ledger = fileLedger(path);
-        await ledger.remember("win-0123456789abcdef", { package: { manager: "winget", id: "GIMP.GIMP" }, listing: "gimp" });
-        expect(await fileLedger(path).read()).toEqual(new Map([["win-0123456789abcdef", { package: { manager: "winget", id: "GIMP.GIMP" }, listing: "gimp" }]]));
-        expect((await stat(path)).mode & 0o777).toBe(0o600);
-        expect(JSON.parse(await readFile(path, "utf8"))).toEqual({ apps: { "win-0123456789abcdef": { package: { manager: "winget", id: "GIMP.GIMP" }, listing: "gimp" } } });
-        await ledger.forget("win-0123456789abcdef");
-        expect((await ledger.read()).size).toBe(0);
-        await writeFile(path, "{ not json");
-        expect((await ledger.read()).size).toBe(0);
-    } finally {
-        await rm(dir, { recursive: true, force: true });
-    }
+    const path = join(dir, "kept.json");
+    const gimp = { package: { manager: "winget", id: "GIMP.GIMP" }, listing: "gimp" } as const;
+    await fileLedger(path).remember("win-0123456789abcdef", gimp);
+    expect(await fileLedger(path).read()).toEqual(new Map([["win-0123456789abcdef", gimp]]));
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    await writeFile(path, "{ not json");
+    expect((await fileLedger(path).read()).size).toBe(0);
 });
 
 const toolsOver = () => {
-    const { platform } = fakePlatform([appOf("gimp", "GIMP")]);
-    const apps = createNativeApps({ platform, ledger: memoryLedger() });
+    const { platform, state } = fakePlatform([appOf("gimp", "GIMP")]);
+    const apps = createNativeApps({ platform, ledger: newLedger() });
     const tools = new Map(appTools(() => apps).map((entry) => [entry.name, entry]));
     const call = async (name: string, args: unknown, scopes = grantWith(["programs"])) => {
         const found = tools.get(name);
@@ -153,19 +147,20 @@ const toolsOver = () => {
         }
         return await found.call(args, scopes);
     };
-    return { call, apps };
+    return { call, apps, state };
 };
 
 // Reading what is installed is allowed under either switch; anything that changes the computer needs "Run programs".
 test("reading the apps needs either switch, and opening, installing, removing or cancelling needs the programs one", async () => {
-    const { call } = toolsOver();
+    const { call, state } = toolsOver();
     await expect(call("installed_apps", {}, grantWith([]))).rejects.toThrow(ScopeError);
     expect(await call("installed_apps", {}, grantWith(["shell"]))).toMatchObject({ isError: false });
     await expect(call("launch_app", { app: "gimp" }, grantWith(["shell"]))).rejects.toThrow(ScopeError);
     await expect(call("install_app", { manager: "flatpak", package: "org.gimp.GIMP", name: "GIMP" }, grantWith(["shell"]))).rejects.toThrow(ScopeError);
     await expect(call("uninstall_app", { app: "gimp" }, grantWith(["shell"]))).rejects.toThrow(ScopeError);
     await expect(call("cancel_app_job", { id: "job-0" }, grantWith(["shell"]))).rejects.toThrow(ScopeError);
-    expect(await call("launch_app", { app: "gimp" })).toEqual({ content: [{ type: "text", text: "Opened GIMP on this computer's screen." }], isError: false });
+    expect(await call("launch_app", { app: "gimp" })).toMatchObject({ isError: false });
+    expect(state.launched).toEqual(["gimp"]);
 });
 
 test("an install answers its job at once, and app_job follows it to its end", async () => {

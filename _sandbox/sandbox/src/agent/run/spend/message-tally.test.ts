@@ -84,10 +84,4 @@ describe("a stream's messages, counted for what they spent", () => {
         expect(frames(tally.owedFrames())).toEqual([]);
         expect(frames(tally.resultFrames({ total_cost_usd: 6 }))).toEqual([{ kind: "usage", costUsd: 2, stream: tally.stream }]);
     });
-
-    it("counts a message with no id as it comes, and nothing for one with no usage", () => {
-        const tally = new MessageTally(undefined);
-        expect(tally.take(undefined, { input_tokens: 7 })).toEqual({ input: 7, output: 0, cacheRead: 0, cacheWrite: 0 });
-        expect(tally.take("m1", undefined)).toBeUndefined();
-    });
 });

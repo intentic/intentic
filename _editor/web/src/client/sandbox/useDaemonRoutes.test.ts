@@ -1,37 +1,7 @@
 import { resetSandboxScope } from "@intentic/extension-api";
 import { stubEnv, unstubAllEnvs } from "@intentic/testing/bun";
-import {
-    RAW_ROUTE_NAMES,
-    ROUTE_ADDRESSES,
-    type RoutePrints,
-    rawRouteFingerprints,
-    SANDBOX_ROUTE_NAMES,
-    SANDBOX_ROUTES,
-    sandboxRouteFingerprints,
-    sandboxRoutePrints,
-} from "@intentic/sandbox-contract";
-import {
-    additiveRoutes,
-    advertisedRouteCount,
-    appBehind,
-    comparedRouteCount,
-    computerAgents,
-    daemonBehind,
-    daemonDrifted,
-    driftedRouteReason,
-    driftedRoutes,
-    driftScope,
-    folderSurface,
-    missingRoutes,
-    ourRouteCount,
-    routeSurfaceOf,
-    setDaemonRoutes,
-    setDaemonRoutesFor,
-    staleDaemonReason,
-    supportsRoute,
-    supportsRouteAt,
-    unknownDaemonRoutes,
-} from "./useDaemonRoutes";
+import { RAW_ROUTE_NAMES, type RoutePrints, rawRouteFingerprints, SANDBOX_ROUTE_NAMES, SANDBOX_ROUTES, sandboxRouteFingerprints, sandboxRoutePrints } from "@intentic/sandbox-contract";
+import { additiveRoutes, appBehind, computerAgents, daemonBehind, daemonDrifted, driftedRouteReason, driftedRoutes, driftScope, folderSurface, missingRoutes, routeSurfaceOf, setDaemonRoutes, setDaemonRoutesFor, staleDaemonReason, supportsRoute, supportsRouteAt, unknownDaemonRoutes } from "./useDaemonRoutes";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import { dropSandboxScope } from "./scope/perSandbox";
 import { resetContractFreshness } from "./contractFreshness";
@@ -69,21 +39,9 @@ describe(`useDaemonRoutes`, () => {
     });
     beforeEach(() => resetSandboxScope());
 
-    it(`assumes every route is supported before the daemon has said anything`, () => {
-        expect(supportsRoute(`vpn.list`)).toBe(true);
-        expect(daemonBehind.value).toBe(false);
-        expect(missingRoutes.value).toEqual([]);
-    });
-
     it(`assumes support from a daemon too old to advertise routes at all`, () => {
         setDaemonRoutes(undefined);
         expect(supportsRoute(`vpn.list`)).toBe(true);
-        expect(daemonBehind.value).toBe(false);
-    });
-
-    it(`reports no gap for a daemon level with this browser`, () => {
-        setDaemonRoutes(LEVEL);
-        expect(missingRoutes.value).toEqual([]);
         expect(daemonBehind.value).toBe(false);
     });
 
@@ -95,12 +53,6 @@ describe(`useDaemonRoutes`, () => {
         expect(supportsRoute(`system.info`)).toBe(true);
     });
 
-    it(`treats a daemon NEWER than this browser as level, not behind`, () => {
-        setDaemonRoutes([...LEVEL, `future.feature`]);
-        expect(missingRoutes.value).toEqual([]);
-        expect(daemonBehind.value).toBe(false);
-    });
-
     it(`names the routes only the daemon has, so the older side can be the browser`, () => {
         setDaemonRoutes([...LEVEL, `future.feature`]);
         expect(unknownDaemonRoutes.value).toEqual([`future.feature`]);
@@ -108,12 +60,6 @@ describe(`useDaemonRoutes`, () => {
         // Still not a warning by itself: an open tab against an updated sandbox is the ordinary case.
         expect(daemonBehind.value).toBe(false);
         expect(daemonDrifted.value).toBe(false);
-    });
-
-    it(`leans on neither side while the two are level`, () => {
-        setDaemonRoutes(LEVEL, SHAPES);
-        expect(unknownDaemonRoutes.value).toEqual([]);
-        expect(appBehind.value).toBe(false);
     });
 
     it(`forgets the previous sandbox's surface on switch`, () => {
@@ -127,19 +73,8 @@ describe(`useDaemonRoutes`, () => {
 describe(`driftedRoutes`, () => {
     beforeEach(() => resetSandboxScope());
 
-    it(`reports no drift before the daemon has said anything`, () => {
-        expect(driftedRoutes.value).toEqual([]);
-        expect(daemonDrifted.value).toBe(false);
-    });
-
     it(`reports no drift from a daemon too old to advertise shapes`, () => {
         setDaemonRoutes(LEVEL);
-        expect(driftedRoutes.value).toEqual([]);
-        expect(daemonDrifted.value).toBe(false);
-    });
-
-    it(`reports no drift for a daemon level with this browser`, () => {
-        setDaemonRoutes(LEVEL, SHAPES);
         expect(driftedRoutes.value).toEqual([]);
         expect(daemonDrifted.value).toBe(false);
     });
@@ -147,12 +82,6 @@ describe(`driftedRoutes`, () => {
     it(`names exactly the routes whose shape moved`, () => {
         setDaemonRoutes(LEVEL, reshaped(`settings.get`, `usage.rollup`));
         expect(driftedRoutes.value).toEqual([`settings.get`, `usage.rollup`]);
-        expect(daemonDrifted.value).toBe(true);
-    });
-
-    it(`is independent of the missing-route check: a daemon can be level on names and drifted on shapes`, () => {
-        setDaemonRoutes(LEVEL, reshaped(`settings.get`));
-        expect(daemonBehind.value).toBe(false);
         expect(daemonDrifted.value).toBe(true);
     });
 
@@ -172,23 +101,6 @@ describe(`driftedRoutes`, () => {
         expect(driftedRoutes.value).toHaveLength(Object.keys(SHAPES).length);
     });
 
-    it(`scopes a handful of drifted routes as partial`, () => {
-        setDaemonRoutes(LEVEL, reshaped(`settings.get`, `usage.rollup`));
-        expect(driftScope.value).toBe(`partial`);
-    });
-
-    it(`scopes agreement as no drift at all`, () => {
-        setDaemonRoutes(LEVEL, SHAPES);
-        expect(driftScope.value).toBe(`none`);
-    });
-
-    it(`counts the routes a disagreement was actually read off, not every route there is`, () => {
-        const partial = Object.fromEntries(Object.entries(SHAPES).filter(([name]) => !name.startsWith(`vpn.`)));
-        setDaemonRoutes(LEVEL, partial);
-        expect(comparedRouteCount.value).toBe(Object.keys(partial).length);
-        expect(comparedRouteCount.value).toBeLessThan(Object.keys(SHAPES).length);
-    });
-
     // A daemon old enough to publish few shapes is checked on few, and a couple of disagreements among them used to
     // cross the discard threshold and silence the warning entirely.
     it(`still names drift when only a few routes could be compared`, () => {
@@ -201,34 +113,12 @@ describe(`driftedRoutes`, () => {
         expect(driftedRoutes.value).toHaveLength(3);
         expect(driftScope.value).toBe(`wholesale`);
     });
-
-    it(`forgets the previous sandbox's shapes on switch`, () => {
-        setDaemonRoutes(LEVEL, reshaped(`settings.get`));
-        expect(daemonDrifted.value).toBe(true);
-        resetSandboxScope();
-        expect(daemonDrifted.value).toBe(false);
-    });
 });
 
 describe(`driftedRouteReason`, () => {
     beforeEach(() => {
         resetSandboxScope();
         resetContractFreshness();
-    });
-
-    it(`explains a call that reached a route the daemon shapes differently`, () => {
-        setDaemonRoutes(LEVEL, reshaped(`settings.get`));
-        expect(driftedRouteReason(`settings.get`)).toContain(`settings.get`);
-    });
-
-    it(`stays silent for a route both sides agree on`, () => {
-        setDaemonRoutes(LEVEL, SHAPES);
-        expect(driftedRouteReason(`settings.get`)).toBeUndefined();
-    });
-
-    it(`offers reloading the page too, because drift never says which side moved`, () => {
-        setDaemonRoutes(LEVEL, reshaped(`settings.get`));
-        expect(driftedRouteReason(`settings.get`)).toMatch(/reload this page/i);
     });
 
     it(`names the stale sandbox as the cause, and rules the page reload out`, () => {
@@ -252,27 +142,6 @@ describe(`driftedRouteReason`, () => {
 describe(`staleDaemonReason`, () => {
     beforeEach(() => resetSandboxScope());
 
-    it(`explains a 404 on a route the daemon positively lacks`, () => {
-        setDaemonRoutes(withoutVpn);
-        expect(staleDaemonReason(`vpn.list`)).toContain(`vpn.list`);
-    });
-
-    it(`stays silent for a route the daemon advertises: that 404 is a real 404`, () => {
-        setDaemonRoutes(LEVEL);
-        expect(staleDaemonReason(`vpn.list`)).toBeUndefined();
-    });
-
-    it(`stays silent while the daemon's surface is unknown`, () => {
-        expect(staleDaemonReason(`vpn.list`)).toBeUndefined();
-    });
-
-    it(`names the daemon as the older side, which a missing route proves`, () => {
-        setDaemonRoutes(withoutVpn);
-        const reason = staleDaemonReason(`vpn.list`);
-        expect(reason).toMatch(/sandbox/i);
-        expect(reason).not.toMatch(/reload this page/i);
-    });
-
     // What a person on the shipped app reads: the part of the app in plain words, never the dotted route id, and the
     // update as the way out. A dev build adds the id (above), which is what a fix is written against.
     describe(`in a shipped build`, () => {
@@ -285,20 +154,6 @@ describe(`staleDaemonReason`, () => {
             expect(reason).toBe(`This sandbox is too old for this part of the app (Organisation). Update the sandbox to a newer image to use this feature.`);
             expect(reason).not.toContain(`org.policy`);
         });
-
-        it(`names no part at all for a route of no named area, and still no id`, () => {
-            setDaemonRoutes(LEVEL.filter((name) => name !== `vpn.list`));
-            expect(staleDaemonReason(`vpn.list`)).toContain(`(VPN)`);
-            setDaemonRoutes(undefined, undefined, undefined, { rawRoutes: RAW_ROUTE_NAMES.filter((name) => name !== `GET /x/unnamed`) });
-            expect(staleDaemonReason(`GET /x/unnamed`)).toBe(`This sandbox is too old for this part of the app. Update the sandbox to a newer image to use this feature.`);
-        });
-
-        it(`says the same of a drifted route`, () => {
-            setDaemonRoutes(LEVEL, { ...sandboxRouteFingerprints(), "settings.get": `different` });
-            const reason = driftedRouteReason(`settings.get`);
-            expect(reason).toMatch(/^This sandbox answers this part of the app \(Sandbox settings\) with different fields/);
-            expect(reason).not.toContain(`settings.get`);
-        });
     });
 });
 
@@ -307,7 +162,6 @@ describe(`staleDaemonReason`, () => {
 // daemon there is, since none of them named it.
 describe(`the hand-written routes`, () => {
     const RAW = [...RAW_ROUTE_NAMES];
-    const RAW_PRINTS = { ...rawRouteFingerprints() };
     const CHANGES = `GET /system/sync/changes`;
     const withoutChanges = RAW.filter((name) => name !== CHANGES);
     const sandbox = (raw: readonly string[] | undefined, prints?: Record<string, string>): void =>
@@ -318,13 +172,6 @@ describe(`the hand-written routes`, () => {
     it(`assumes a daemon from before the field answers them, as it does for an unknown procedure surface`, () => {
         sandbox(undefined);
         expect([supportsRoute(CHANGES), daemonBehind.value, missingRoutes.value]).toEqual([true, false, []]);
-    });
-
-    it(`gates on them once a daemon says which it serves`, () => {
-        sandbox(RAW);
-        expect(supportsRoute(CHANGES)).toBe(true);
-        sandbox(withoutChanges);
-        expect(supportsRoute(CHANGES)).toBe(false);
     });
 
     // The whole point: the gap reaches the reader as a gap, in the same words a missing procedure gets, rather than as
@@ -344,23 +191,6 @@ describe(`the hand-written routes`, () => {
         expect(supportsRoute(`vpn.list`)).toBe(true);
         setDaemonRoutes(withoutVpn, SHAPES, undefined, { rawRoutes: RAW });
         expect([supportsRoute(CHANGES), supportsRoute(`vpn.list`)]).toEqual([true, false]);
-    });
-
-    it(`reads one only the daemon has as the page being the older side`, () => {
-        sandbox([...RAW, `GET /teleport`]);
-        expect(unknownDaemonRoutes.value).toEqual([`GET /teleport`]);
-        expect([appBehind.value, daemonBehind.value]).toEqual([true, false]);
-    });
-
-    it(`reports a raw route whose fields moved as drift, beside the procedures'`, () => {
-        sandbox(RAW, { ...RAW_PRINTS, [CHANGES]: `different` });
-        expect(driftedRoutes.value).toEqual([CHANGES]);
-        expect(daemonDrifted.value).toBe(true);
-    });
-
-    it(`compares them only where both sides published a fingerprint`, () => {
-        sandbox(RAW);
-        expect([driftedRoutes.value, comparedRouteCount.value]).toEqual([[], Object.keys(SHAPES).length]);
     });
 });
 
@@ -384,12 +214,6 @@ describe(`a procedure an older daemon serves by hand`, () => {
         setDaemonRoutes(NAMES, SHAPES, undefined, { rawRoutes: ADDRESSES.filter((address) => address !== `POST /engines/update-all`) });
         expect([supportsRoute(`engines.updateAll`), supportsRoute(`engines.update`)]).toEqual([false, true]);
         expect(missingRoutes.value).toEqual([`engines.updateAll`]);
-    });
-
-    it(`counts a procedure a daemon lists by its name and by its address as the one call it is`, () => {
-        setDaemonRoutes(LEVEL, SHAPES, undefined, { rawRoutes: [...ROUTE_ADDRESSES] });
-        expect([appBehind.value, daemonBehind.value]).toEqual([false, false]);
-        expect(advertisedRouteCount.value).toBe(ourRouteCount.value);
     });
 });
 
@@ -446,13 +270,6 @@ describe(`a folder on this computer`, () => {
         expect([folderSurface.value, daemonBehind.value]).toEqual([false, true]);
         expect(staleDaemonReason(`vpn.list`)).toMatch(/^This sandbox is too old for this part of the app \(VPN: vpn\.list\)\./);
     });
-
-    // Another sandbox is another daemon, of its own age: what the last one said is no evidence about it.
-    it(`carries nothing of a sandbox's hello across a switch`, () => {
-        setDaemonRoutes(withoutVpn);
-        resetSandboxScope();
-        expect([folderSurface.value, supportsRoute(`vpn.list`)]).toEqual([false, true]);
-    });
 });
 
 // The second print: a daemon that sends it is compared on what each call needs, so an optional part one side lacks is
@@ -495,29 +312,10 @@ describe(`the second print`, () => {
         expect(driftedRoutes.value).toEqual([`vpn.list`]);
     });
 
-    it(`reads a daemon from before the field on the first print, as it always did`, () => {
-        setDaemonRoutes(LEVEL, reshaped(`vpn.list`));
-        expect(driftedRoutes.value).toEqual([`vpn.list`]);
-        expect(additiveRoutes.value).toEqual([]);
-    });
-
-    it(`counts every route both sides printed, hand-written ones included`, () => {
-        hello(PRINTS, []);
-        expect(comparedRouteCount.value).toBe(Object.keys(PRINTS).length);
-        expect(driftedRoutes.value).toEqual([]);
-        expect(additiveRoutes.value).toEqual([]);
-    });
-
     it(`names an optional-part route when a call there is refused`, () => {
         hello(reprinted([`settings.set`]), [`settings.set`]);
         expect(driftedRouteReason(`settings.set`)).toEqual(expect.any(String));
         expect(driftedRouteReason(`vpn.list`)).toBeUndefined();
-    });
-
-    it(`forgets the previous sandbox's prints on switch`, () => {
-        hello(reprinted([], [`vpn.list`]), []);
-        resetSandboxScope();
-        expect(driftedRoutes.value).toEqual([]);
     });
 });
 

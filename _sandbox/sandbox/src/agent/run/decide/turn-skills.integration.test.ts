@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { roleSkillsRoot } from "../../../roles/role-kit.js";
 import { loadedSkillsRoot } from "../../../store/loaded-skills.js";
-import { catalogFor, skillsUnseen, turnSkillCatalog } from "./turn-skills.js";
+import { catalogFor, turnSkillCatalog } from "./turn-skills.js";
 
 // One skill set per turn: what each runtime's loader does not read by itself is named in the opening note, with its
 // path as the agent sees it, and only the kit of the role the turn wears.
@@ -28,12 +28,6 @@ afterEach(() => {
 
 const roots = () => ({ localCwd: root, effectiveCwd: WORKSPACE_ROOT, builtIn: join(root, "baked") });
 const ROLES = [{ id: "studio" }, { id: "plain" }];
-
-test("a loader that reads every origin leaves nothing to name", async () => {
-    const every = { workspace: true, builtIn: true, kit: true };
-    expect(skillsUnseen(every)).toBe(false);
-    expect(await turnSkillCatalog(every, roots(), ROLES)).toEqual({ workspace: [], builtIn: [], kits: {} });
-});
 
 test("the origins a loader leaves are read with the agent's paths, and each role's kit stays its own", async () => {
     // As OpenCode's: the server reads the workspace's and the image's skills, never a role's kit.

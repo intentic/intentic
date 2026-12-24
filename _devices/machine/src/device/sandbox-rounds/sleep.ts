@@ -3,7 +3,8 @@ import { parseJsonWith } from "@intentic/base/json";
 import type { Log } from "@intentic/local-agent";
 import { z } from "zod";
 import type { MachineConfig } from "../../environments/machine.js";
-import { type IcRun, lastLine, type Rounds, startRounds } from "./ic-rounds.js";
+import { type IcRun, lastLine, type Rounds, sayOnce, startRounds } from "./ic-rounds.js";
+import { jsonLines, lastJsonLine } from "../tools/json-lines.js";
 
 /* The keeper sleeps idle sandboxes through ic; this loop wakes them on platform requests or ic's local schedule alarms.
  * Use --wait 25 with bounded immediate repolls after held asks; otherwise poll every 15s, or 5m when no sleeper is known.
@@ -50,59 +51,46 @@ const WokeSchema = z.object({ slug: z.string(), woke: z.boolean(), error: z.stri
 // `held`: the platform held the ask (`--wait`); absent from an ic or a platform from before the held ask.
 const AsleepSchema = z.object({ asleep: z.number().int().nonnegative(), held: z.boolean().optional() });
 
-const linesAs = <T>(schema: z.ZodType<T>, output: string): T[] =>
-    output
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.startsWith("{"))
-        .flatMap((line) => {
-            const parsed = parseJsonWith(line, schema);
-            return parsed === undefined ? [] : [parsed];
-        });
-
 // Every sandbox ic said it considered, whether it slept and why, as it said it: for a caller that names the why of one
 // left awake (memory-sleep.ts). Pure.
-export const sleepAnswers = (output: string): z.infer<typeof SleptSchema>[] => linesAs(SleptSchema, output);
+export const sleepAnswers = (output: string): z.infer<typeof SleptSchema>[] => jsonLines(output, SleptSchema);
 
-// `alarms`: the moment each sleep's alarm is set for, by slug, for the ones that set one.
-export type SleepReading =
-    | { readonly unavailable: string }
-    | { readonly slept: readonly string[]; readonly alarms: readonly { readonly slug: string; readonly at: number }[] };
-
-// An ic that answered no line of the shape and failed is one without the verb (or no ic at all). Pure.
-export const readSleepRun = (run: IcRun): SleepReading => {
-    const answers = linesAs(SleptSchema, run.output);
-    if (run.code !== 0 && answers.length === 0) {
-        return { unavailable: lastLine(run.output)?.trim() ?? `ic exited with ${run.code}` };
-    }
-    const slept = answers.filter((answer) => answer.slept);
-    return {
-        slept: slept.map((answer) => answer.slug),
-        alarms: slept.flatMap((answer) => (answer.wakeAt === undefined ? [] : [{ slug: answer.slug, at: answer.wakeAt }])),
-    };
+// The rows ic put to sleep. An ic that answered no line of the shape and failed is one without the verb (or no ic at
+// all). Pure.
+const readSleepRun = (run: IcRun): { readonly unavailable: string } | { readonly slept: readonly z.infer<typeof SleptSchema>[] } => {
+    const answers = sleepAnswers(run.output);
+    return run.code !== 0 && answers.length === 0
+        ? { unavailable: lastLine(run.output)?.trim() ?? `ic exited with ${run.code}` }
+        : { slept: answers.filter((answer) => answer.slept) };
 };
 
-export type WakesReading =
+// A sandbox ic started: `alarm`, ahead of what it had scheduled rather than for somebody opening it.
+interface Woken {
+    readonly slug: string;
+    readonly alarm: boolean;
+}
+
+const wokenIn = (answer: z.infer<typeof WokeSchema> | undefined): Woken | undefined =>
+    answer?.woke === true ? { slug: answer.slug, alarm: answer.for === "alarm" } : undefined;
+
+type WakesReading =
     | { readonly unavailable: string }
     | {
-          readonly woke: readonly string[];
-          // Of `woke`, the ones started ahead of their alarm rather than for somebody opening them.
-          readonly alarmed: readonly string[];
+          readonly woke: readonly Woken[];
           readonly failed: readonly { readonly slug: string; readonly error: string }[];
           readonly asleep: number | undefined;
           // Whether the platform held the ask: the next one may follow at once.
           readonly held: boolean;
       };
 
-export const readWakesRun = (run: IcRun): WakesReading => {
-    const answers = linesAs(WokeSchema, run.output);
-    const last = linesAs(AsleepSchema, run.output).at(-1);
+const readWakesRun = (run: IcRun): WakesReading => {
+    const answers = jsonLines(run.output, WokeSchema);
+    const last = lastJsonLine(run.output, AsleepSchema);
     if (run.code !== 0 && answers.length === 0 && last === undefined) {
         return { unavailable: lastLine(run.output)?.trim() ?? `ic exited with ${run.code}` };
     }
     return {
-        woke: answers.filter((answer) => answer.woke).map((answer) => answer.slug),
-        alarmed: answers.filter((answer) => answer.woke && answer.for === "alarm").map((answer) => answer.slug),
+        woke: answers.flatMap((answer) => wokenIn(answer) ?? []),
         failed: answers.filter((answer) => !answer.woke).map((answer) => ({ slug: answer.slug, error: answer.error ?? "it did not start" })),
         asleep: last?.asleep,
         held: last?.held === true,
@@ -113,12 +101,6 @@ export const readWakesRun = (run: IcRun): WakesReading => {
 // plain ask is then refused too and read as unavailable. Pure.
 export const refusedFlag = (run: IcRun): boolean =>
     run.code === CLAP_USAGE_EXIT && run.timedOut !== true && !run.output.split(/\r?\n/).some((line) => line.trim().startsWith("{"));
-
-// What the wake round reads off one line of ic's as it is printed: a sandbox it has just started. Pure.
-export const wokeOf = (line: string): { readonly slug: string; readonly alarm: boolean } | undefined => {
-    const answer = parseJsonWith(line.trim(), WokeSchema);
-    return answer?.woke === true ? { slug: answer.slug, alarm: answer.for === "alarm" } : undefined;
-};
 
 /* WHAT THIS AGENT KNOWS SLEEPS, shared by the keeper (which puts sandboxes to sleep, leaves a sleeping one's dead link
    alone, and reads the listing) and the wake round (which polls only while something sleeps). */
@@ -183,24 +165,17 @@ export const runSleep = async (sleepers: Sleepers, seams: SleepSeams, said: Map<
     const run = await seams.sleep(minutes).catch((error: unknown): IcRun => ({ code: 127, output: errorMessage(error) }));
     const reading = readSleepRun(run);
     if ("unavailable" in reading) {
-        const line = `keeper: this machine's ic cannot put unused sandboxes to sleep yet (${reading.unavailable}); they stay up until it is updated.`;
-        if (said.get(":sleep") !== line) {
-            said.set(":sleep", line);
-            log(line);
-        }
+        sayOnce(said, ":sleep", `keeper: this machine's ic cannot put unused sandboxes to sleep yet (${reading.unavailable}); they stay up until it is updated.`, log);
         return [];
     }
     said.delete(":sleep");
-    // ic's own word on how long each was quiet: a sandbox nothing ran in sleeps before the keeper's whole limit.
-    const answers = sleepAnswers(run.output);
-    for (const slug of reading.slept) {
+    // `why` is ic's own word on how long each was quiet: a sandbox nothing ran in sleeps before the keeper's whole limit.
+    for (const { slug, why: quiet, wakeAt } of reading.slept) {
         sleepers.slugs.add(slug);
-        const alarm = reading.alarms.find((set) => set.slug === slug);
         const after =
-            alarm === undefined
+            wakeAt === undefined
                 ? "it starts again when somebody opens it."
-                : `it starts again when somebody opens it, or ahead of what it has scheduled at ${new Date(alarm.at).toISOString()}.`;
-        const quiet = answers.find((answer) => answer.slug === slug)?.why;
+                : `it starts again when somebody opens it, or ahead of what it has scheduled at ${new Date(wakeAt).toISOString()}.`;
         const unneeded = quiet === undefined || quiet === "" ? `nobody needed it for ${minutes} min` : `nobody needed it (${quiet})`;
         log(`keeper ${slug}: ${unneeded}, so it is asleep; ${after}`);
     }
@@ -208,7 +183,7 @@ export const runSleep = async (sleepers: Sleepers, seams: SleepSeams, said: Map<
     if (reading.slept.length > 0) {
         sleepersChanged(sleepers);
     }
-    return reading.slept;
+    return reading.slept.map(({ slug }) => slug);
 };
 
 export interface WakeState {
@@ -246,10 +221,7 @@ const askHeldOrPlain = async (state: WakeState, holds: boolean, seams: WakeSeams
     if (!("unavailable" in readWakesRun(plain))) {
         state.plainUntil = seams.now() + WAIT_REFUSED_MS;
         const why = run.output.split(/\r?\n/).find((line) => line.trim() !== "")?.trim() ?? `ic exited with ${run.code}`;
-        if (state.said.get(":wait") !== why) {
-            state.said.set(":wait", why);
-            log(`keeper: this machine's ic cannot hold an ask for wakes yet (${why}), so it asks every ${WAKE_POLL_MS / 1_000} s until it is updated.`);
-        }
+        sayOnce(state.said, ":wait", `keeper: this machine's ic cannot hold an ask for wakes yet (${why}), so it asks every ${WAKE_POLL_MS / 1_000} s until it is updated.`, log);
     }
     return plain;
 };
@@ -272,7 +244,7 @@ export const runWakeRound = async (state: WakeState, sleepers: Sleepers, seams: 
     const holds = sleeping(sleepers) && now >= state.plainUntil;
     // Each start is said and its links dialled once, the moment ic prints it; the whole output is the final word.
     const started = new Set<string>();
-    const woke = (slug: string, alarm: boolean): void => {
+    const woke = ({ slug, alarm }: Woken): void => {
         if (started.has(slug)) {
             return;
         }
@@ -283,9 +255,9 @@ export const runWakeRound = async (state: WakeState, sleepers: Sleepers, seams: 
         seams.poke(slug);
     };
     const onLine = (line: string): void => {
-        const printed = wokeOf(line);
+        const printed = wokenIn(parseJsonWith(line.trim(), WokeSchema));
         if (printed !== undefined) {
-            woke(printed.slug, printed.alarm);
+            woke(printed);
         }
     };
     const run = await askHeldOrPlain(state, holds, seams, onLine, log);
@@ -293,15 +265,17 @@ export const runWakeRound = async (state: WakeState, sleepers: Sleepers, seams: 
     if ("unavailable" in reading) {
         // An ic without the verb stays that way until it is updated: asked again at the idle pace, said once.
         state.unavailableUntil = now + IDLE_POLL_MS;
-        if (state.said.get(":wakes") !== reading.unavailable) {
-            state.said.set(":wakes", reading.unavailable);
-            log(`keeper: this machine's ic cannot wake sleeping sandboxes yet (${reading.unavailable}); start one with \`intentic-machine sandbox start <slug>\`.`);
-        }
+        sayOnce(
+            state.said,
+            ":wakes",
+            `keeper: this machine's ic cannot wake sleeping sandboxes yet (${reading.unavailable}); start one with \`intentic-machine sandbox start <slug>\`.`,
+            log,
+        );
         return untilDue(state, sleepers, seams.now());
     }
     state.said.delete(":wakes");
-    for (const slug of reading.woke) {
-        woke(slug, reading.alarmed.includes(slug));
+    for (const woken of reading.woke) {
+        woke(woken);
     }
     for (const { slug, error } of reading.failed) {
         log(`keeper ${slug}: somebody opened it, but it did not start — ${error}`);

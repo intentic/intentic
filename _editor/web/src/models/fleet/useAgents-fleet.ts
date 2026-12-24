@@ -28,7 +28,7 @@ import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { onScreen } from "../../workbench/window/onScreen";
 import { asStarted, endedHere, overlaid } from "./useAgents-provisional";
 import { parentOf } from "../agent-status/ownership";
-import { archived, heldWakes, markSeen, registry, sameEntries, snapshotFingerprint } from "./useAgents-registry";
+import { archived, fingerprintOf, heldWakes, markSeen, registry, sameEntries } from "./useAgents-registry";
 import { sandboxNow } from "../agent-status/sandboxClock";
 import { activeLaneOrder } from "./board/activePhase";
 
@@ -96,9 +96,6 @@ export const windowFinished = <T>(
     return { shown, hidden: finished.length - shown.length };
 };
 
-// Built from the draft alone, since no daemon row or open tab exists for it: a chat closed with only its unsent message,
-// in any window or on another device. Carries its sandbox so actions address the right daemon, and who the message is
-// for, so reopening it opens on that pick. `updatedAt` is 0, since a draft isn't activity.
 // The spend a message not sent yet is to go on, as a card names it: one reading for every draft card, whether drawn from
 // an open tab or from the draft alone, so opening a closed draft never changes what its card says. Until 10-27 the two
 // read different projections of the pick and an opened draft lost its account and effort.
@@ -113,6 +110,9 @@ const spendOf = (serves: QueuedServing | undefined): Pick<FleetAgent, "model" | 
 const wearing = (card: FleetAgent, reactions: readonly AgentReaction[] | undefined): FleetAgent =>
     reactions === undefined || reactions.length === 0 ? card : { ...card, reactions: [...reactions] };
 
+// Built from the draft alone, since no daemon row or open tab exists for it: a chat closed with only its unsent message,
+// in any window or on another device. Carries its sandbox so actions address the right daemon, and who the message is
+// for, so reopening it opens on that pick. `updatedAt` is 0, since a draft isn't activity.
 const closedCard = (id: string, draft: DraftFacts): FleetAgent => {
     const card: FleetAgent = {
         id,
@@ -206,7 +206,7 @@ const stableFleet = sandboxValue<FleetAgent[]>(() => []);
 
 const stabilizeFleetEntry = (entry: FleetAgent): FleetAgent => {
     const cached = fleetStable.value.get(entry.id);
-    if (cached !== undefined && snapshotFingerprint(cached) === snapshotFingerprint(entry)) {
+    if (cached !== undefined && fingerprintOf(cached) === fingerprintOf(entry)) {
         return cached;
     }
     fleetStable.value.set(entry.id, entry);
@@ -247,27 +247,25 @@ const unsentTabs = computed<ReadonlyMap<string, UnsentTab>>(
 export const fleet = computed<FleetAgent[]>(() => {
     // Single source for open tabs, titles and unsent state; never this window's own tab list.
     const strip = chatStrip.value;
-    const openIds = new Set(strip.tabs.map((tab) => tab.id));
-    const carded = new Set(registry.value.map((agent) => agent.id));
     const unsent = unsentTabs.value;
     const marks = draftReactions.value;
     // Every open tab by conversation, for what only this browser knows about a registered agent: that a turn just went
     // (`sendingNow`), or that a person just ended one (`endedHere`).
     const live: ReadonlyMap<string, TabFacts> = new Map(strip.tabs.map((tab) => [tab.id, tab]));
-    // Draft = unregistered tab; `carded` stops an id the registry already rendered from rendering twice, unless the
+    // Draft = unregistered tab; `rows` stops an id the registry already rendered from rendering twice, unless the
     // conversation is leaving with the message this tab took back (leavesWithItsMessage), when the tab's draft stands
     // for it instead of the row. Excludes an empty placeholder tab (`unasked`); it joins the board itself once anything
     // happens in it.
     const rows = new Map(registry.value.map((agent) => [agent.id, agent] as const));
     const leaving = new Set(strip.tabs.filter((tab) => leavesWithItsMessage(tab, rows.get(tab.id))).map((tab) => tab.id));
     const drafts = strip.tabs
-        .filter((tab) => (leaving.has(tab.id) || (!tab.registered && !carded.has(tab.id))) && !unasked(tab))
+        .filter((tab) => (leaving.has(tab.id) || (!tab.registered && !rows.has(tab.id))) && !unasked(tab))
         .map((tab): FleetAgent => endedHere(wearing(draftCard(tab, unsent.get(tab.id)), marks.get(tab.id)), tab));
     // An archived agent stays off the board whatever its composer held; the words wait with it (withKeptWords).
     const archivedIds = new Set(archived.value.map((agent) => agent.id));
     // Drafts with nothing else to draw them: no roster row, archive entry, or open tab.
     const setAside = [...draftFacts.value]
-        .filter(([id]) => !openIds.has(id) && !carded.has(id) && !archivedIds.has(id))
+        .filter(([id]) => !live.has(id) && !rows.has(id) && !archivedIds.has(id))
         .map(([id, draft]): FleetAgent => wearing(closedCard(id, draft), marks.get(id)));
     const built = [
         ...registry.value.flatMap((agent): FleetAgent[] => {
@@ -282,7 +280,7 @@ export const fleet = computed<FleetAgent[]>(() => {
             const open = live.get(agent.id);
             const card: FleetAgent = {
                 ...agent,
-                open: openIds.has(agent.id),
+                open: open !== undefined,
                 unread: !turnInFlight(agent) && answeredAt(agent) > (agent.seenAt ?? 0),
                 unsent: tab !== undefined,
                 draftAt: tab?.at,
@@ -396,7 +394,7 @@ watch(
 );
 
 // A finished, read chat stays in the rail until it has sat untouched this long (ms); a pinned one stays regardless.
-export const TIDY_AFTER_MS = 12 * 60 * 60 * 1000;
+const TIDY_AFTER_MS = 12 * 60 * 60 * 1000;
 
 // Minutes are the tidy's resolution: a twelve-hour rule gains nothing from a finer clock. It runs only while some chat is
 // done with, the only kind the tidy can let go. Detached: the rail's tidy is the window's, not any one component's.

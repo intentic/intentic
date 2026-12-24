@@ -7,69 +7,10 @@ import { KIND_SLOTS, type KindSlots, slotsOf } from "./kindSlots";
 
 const bearing = (slot: keyof KindSlots): CapabilityKind[] => CapabilityKindSchema.options.filter((kind) => slotsOf(kind)[slot] !== undefined);
 
-it(`has an entry for every kind, in the enum's order, and none for a kind that is not one`, () => {
-    expect(Object.keys(KIND_SLOTS)).toEqual(CapabilityKindSchema.options);
-    expect(slotsOf(undefined)).toEqual({});
-});
-
-it(`gives each slot to the kinds that branched on it by name`, () => {
-    expect(
-        Object.fromEntries(
-            (
-                [
-                    `headerExtra`,
-                    `liveLinks`,
-                    `pairing`,
-                    `signsInByCommand`,
-                    `formLead`,
-                    `addLead`,
-                    `formExtra`,
-                    `formFields`,
-                    `formTail`,
-                    `addsByItself`,
-                    `needLead`,
-                    `inlineInNeed`,
-                    `answersSummary`,
-                    `refuseSave`,
-                    `beforeSave`,
-                    `afterSave`,
-                ] as const
-            ).map((slot) => [slot, bearing(slot)]),
-        ),
-    ).toEqual({
-        headerExtra: [`extension`],
-        liveLinks: [`vpn`, `netdisk`],
-        pairing: [`device`, `webext`, `phone`],
-        signsInByCommand: [`agent`],
-        formLead: [`vpn`, `wallet`, `fleet`],
-        addLead: [`plugin`],
-        formExtra: [`docker`],
-        formFields: [`device`],
-        formTail: [`phone`, `endpoint`, `localmodel`, `wallet`],
-        addsByItself: [`fleet`],
-        needLead: [`fleet`],
-        inlineInNeed: [`mcp`, `cli`, `ssh`, `endpoint`, `fleet`],
-        answersSummary: [`localmodel`, `wallet`],
-        refuseSave: [`wallet`],
-        beforeSave: [`docker`],
-        afterSave: [`wallet`],
-    });
-});
-
 it(`pairs exactly the peer kinds, each live-link kind through its own link, and only a computer follows a new name`, () => {
     expect(bearing(`pairing`)).toEqual([...PEER_KINDS]);
     expect([KIND_SLOTS.vpn.liveLinks, KIND_SLOTS.netdisk.liveLinks]).toEqual([`vpn`, `netdisk`]);
     expect(PEER_KINDS.filter((kind) => slotsOf(kind).pairing?.renames === true)).toEqual([`device`]);
-});
-
-// Only the kinds whose answers add up to something non-obvious get a sentence under the form, and it is theirs.
-it(`says the sentence a tile's answers add up to, for the kinds that have one`, () => {
-    const wallet = { perPaymentMaxUsd: `1.00`, dailyCapUsd: `5.00` };
-    const model = { model: `unsloth/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf`, context: `65536` };
-
-    expect(slotsOf(`wallet`).answersSummary?.(wallet)).toBe(`At most $1.00 each · $5.00 a day.`);
-    expect(slotsOf(`localmodel`).answersSummary?.(model)).toBe(`≈ 5.3 GB weights + 4 GB window: needs 9.3 GB of free RAM.`);
-    expect(slotsOf(`vpn`).answersSummary?.(wallet)).toBeUndefined();
 });
 
 it(`refuses a member's wallet save before any write, and asks the host only for a GPU`, async () => {

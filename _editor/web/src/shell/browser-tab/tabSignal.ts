@@ -85,16 +85,7 @@ export interface TabFrame {
     readonly settled: ReadonlySet<string>;
 }
 
-export interface TabNews {
-    // Something new calls the reader.
-    readonly asked: boolean;
-    // How many turns went from running to Finished between the two readings.
-    readonly finished: number;
-}
-
-export const NO_NEWS: TabNews = { asked: false, finished: 0 };
-
-// The same news by name, for what tells it one item at a time (a desktop notification per ask, desktopSignal.ts).
+// News by name, since a desktop notification is told per ask (desktopSignal.ts).
 export interface NewsItems {
     // Each new caller, with the source that reads it (a sandbox's roster, or `<sandbox>#held`).
     readonly asked: readonly { readonly source: string; readonly key: string }[];
@@ -116,9 +107,4 @@ export const newsItemsBetween = (before: TabFrame | undefined, after: TabFrame):
         }
     }
     return { asked, finished: [...before.working].filter((key) => after.settled.has(key)) };
-};
-
-export const newsBetween = (before: TabFrame | undefined, after: TabFrame): TabNews => {
-    const items = newsItemsBetween(before, after);
-    return { asked: items.asked.length > 0, finished: items.finished.length };
 };

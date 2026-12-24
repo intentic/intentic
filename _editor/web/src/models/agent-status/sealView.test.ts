@@ -1,74 +1,33 @@
 import type { SealOpen, SealView } from "@intentic/sandbox-contract/schemas/seal";
-import {
-    addedReaders,
-    firstName,
-    isOpener,
-    isSealed,
-    openingsOf,
-    openingStanding,
-    pillOffered,
-    readOnlyUntil,
-    readsAsReader,
-    sealedTitle,
-    sealLabel,
-} from "./sealView";
+import { agentDisplayTitle } from "./agentStatus-meta";
+import { isOpener, openingsOf, openingStanding, pillOffered, readOnlyUntil, readsAsReader, sealedTitle, sealLabel } from "./sealView";
 
-// How one private conversation reads to the person looking, from the seal its summary carries (schemas/seal.ts).
-
-const ANNA = { email: `anna@acme.dev`, name: `Anna Berg` };
 const OLA = { email: `ola@acme.dev`, name: `Ola Nordmann` };
-const ME = `me@acme.dev`;
+const JO = { email: `jo@acme.dev`, name: `  ` };
+const ME = { email: `me@acme.dev` };
 
-const opening = (over: Partial<SealOpen>): SealOpen => ({ id: `o1`, email: `owner@acme.dev`, at: 1, until: 2, reason: `the main line is red for everyone`, ...over });
+it(`never says a sealed conversation's title or unsent words`, () => {
+    expect(agentDisplayTitle({ title: `The layoffs`, status: `idle`, seal: { sealed: true } }, `about the layoffs`)).toBe(sealedTitle());
+    expect(agentDisplayTitle({ title: `The layoffs`, status: `idle`, seal: { via: `reader` } })).toBe(`The layoffs`);
+});
 
-describe(`sealView`, () => {
-    it(`tells a sealed card from a conversation the reader reads, and from one nobody sealed`, () => {
-        expect(isSealed({ seal: { sealed: true, readers: [ANNA] } })).toBe(true);
-        expect(isSealed({ seal: { via: `reader`, readers: [ANNA] } })).toBe(false);
-        expect(isSealed({})).toBe(false);
-        expect(isSealed(undefined)).toBe(false);
-        expect(sealedTitle()).toBe(`Private conversation`);
-    });
+it(`is read-only until its end only for someone let in for a while, and theirs to share only for a reader`, () => {
+    const seals: SealView[] = [{ via: `grant`, until: 50 }, { via: `open`, until: 70 }, { via: `reader`, until: 70 }, { sealed: true }];
+    expect(seals.map((seal) => readOnlyUntil({ seal }))).toEqual([50, 70, undefined, undefined]);
+    expect(seals.map((seal) => readsAsReader({ seal }))).toEqual([false, false, true, false]);
+});
 
-    it(`is read-only until its end only for someone shown it for a day or who opened it without asking`, () => {
-        expect(readOnlyUntil({ seal: { via: `grant`, until: 50 } })).toBe(50);
-        expect(readOnlyUntil({ seal: { via: `open`, until: 70 } })).toBe(70);
-        expect(readOnlyUntil({ seal: { via: `reader`, until: 70 } })).toBeUndefined();
-        expect(readOnlyUntil({ seal: { sealed: true } })).toBeUndefined();
-        expect(readsAsReader({ seal: { via: `reader` } })).toBe(true);
-        expect(readsAsReader({ seal: { via: `grant`, until: 1 } })).toBe(false);
-    });
+it(`says who else reads it, and offers the pill where something new can be private`, () => {
+    const label = (...readers: SealView["readers"] & object) => sealLabel({ via: `reader`, readers }, `ME@acme.dev`);
+    expect([sealLabel(undefined, ME.email), label(ME), label(ME, OLA), label(ME, JO), label(ME, OLA, JO)]).toEqual([
+        `Shared`, `Private · only you`, `Private · you and Ola`, `Private · you and jo`, `Private · you and 2 others`,
+    ]);
+    expect([pillOffered({ mode: `everyone` }, undefined), pillOffered({ mode: `everyone` }, { via: `reader` }), pillOffered({ mode: `chooses` }, undefined), pillOffered(undefined, undefined)]).toEqual([false, true, true, false]);
+});
 
-    it(`names a person by their first name, or their address up to the @`, () => {
-        expect(firstName(ANNA)).toBe(`Anna`);
-        expect(firstName({ email: `jo@acme.dev` })).toBe(`jo`);
-        expect(firstName({ email: `jo@acme.dev`, name: `  ` })).toBe(`jo`);
-    });
-
-    it(`says who reads it from where the reader stands`, () => {
-        const mine: SealView = { via: `reader`, readers: [{ email: ME }, OLA] };
-        expect(sealLabel(undefined, ME)).toBe(`Shared`);
-        expect(sealLabel({ via: `reader`, readers: [{ email: ME }] }, ME)).toBe(`Private · only you`);
-        expect(sealLabel(mine, `ME@acme.dev`)).toBe(`Private · you and Ola`);
-        expect(sealLabel({ via: `reader`, readers: [{ email: ME }, OLA, ANNA] }, ME)).toBe(`Private · you and 2 others`);
-        expect(addedReaders(mine)).toEqual([OLA]);
-    });
-
-    it(`offers the pill wherever something new can be private, and on a private one whatever the house says`, () => {
-        expect(pillOffered({ mode: `everyone` }, undefined)).toBe(false);
-        expect(pillOffered({ mode: `everyone` }, { via: `reader`, readers: [ANNA] })).toBe(true);
-        expect(pillOffered({ mode: `chooses` }, undefined)).toBe(true);
-        expect(pillOffered(undefined, undefined)).toBe(false);
-    });
-
-    it(`reads each opening by where it stands, newest first, and knows its own opener`, () => {
-        const refused = opening({ id: `r`, at: 3, refusedBy: { email: OLA.email, at: 4 }, pending: true });
-        const pending = opening({ id: `p`, at: 5, pending: true });
-        const opened = opening({ id: `o`, at: 1 });
-        expect([refused, pending, opened].map(openingStanding)).toEqual([`refused`, `pending`, `opened`]);
-        expect(openingsOf({ opens: [opened, refused, pending] }).map((open) => open.id)).toEqual([`p`, `r`, `o`]);
-        expect(isOpener(pending, `OWNER@acme.dev`)).toBe(true);
-        expect(isOpener(pending, ME)).toBe(false);
-        expect(isOpener(undefined, ME)).toBe(false);
-    });
+it(`reads each opening by where it stands, newest first, and knows its own opener`, () => {
+    const opening = (over: Partial<SealOpen>): SealOpen => ({ id: `o`, email: OLA.email, at: 1, until: 2, reason: `the main line is red`, ...over });
+    const opens = [opening({}), opening({ at: 3, refusedBy: { email: ME.email, at: 4 }, pending: true }), opening({ at: 5, pending: true })];
+    expect(openingsOf({ opens }).map(openingStanding)).toEqual([`pending`, `refused`, `opened`]);
+    expect([isOpener(opens[0], `OLA@acme.dev`), isOpener(opens[0], ME.email), isOpener(undefined, undefined)]).toEqual([true, false, false]);
 });

@@ -15,11 +15,11 @@ import { execBounded } from "@intentic/base/process";
 
 export const SANDBOX_APP_DIR = "C:\\app";
 // The variable that marks an Intentic install as the team's own test, not a person's (desktop-app launch.rs INTERNAL_ENV).
-export const INTERNAL_TELEMETRY_ENV = "INTENTIC_TELEMETRY_INTERNAL";
+const INTERNAL_TELEMETRY_ENV = "INTENTIC_TELEMETRY_INTERNAL";
 export const SANDBOX_LOG_DIR = "C:\\intentic-log";
 // The Windows Sandbox client processes: what is running while a sandbox is open, and what a stop ends. The host
 // service behind them (CmService, vmcompute) is Windows' own and never touched.
-export const SANDBOX_CLIENTS = ["WindowsSandbox.exe", "WindowsSandboxClient.exe", "WindowsSandboxRemoteSession.exe"] as const;
+const SANDBOX_CLIENTS = ["WindowsSandbox.exe", "WindowsSandboxClient.exe", "WindowsSandboxRemoteSession.exe"] as const;
 
 export const windowsSandboxExe = (): string => join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "WindowsSandbox.exe");
 

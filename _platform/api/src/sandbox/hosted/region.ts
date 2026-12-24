@@ -39,7 +39,7 @@ const EUROPEAN = new Set([
 ]);
 
 // Cloudflare's country for the request, uppercased; `XX` (unknown, e.g. Tor) is treated the same as an absent header.
-export const callerIsEuropean = (headers: Headers): boolean => {
+const callerIsEuropean = (headers: Headers): boolean => {
     const country = headers.get(`cf-ipcountry`)?.trim().toUpperCase();
     return country !== undefined && EUROPEAN.has(country);
 };

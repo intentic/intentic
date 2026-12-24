@@ -27,7 +27,8 @@ beforeEach(async () => {
     await mkdir(join(dir, "bin"));
     path = process.env["PATH"];
     process.env["PATH"] = `${join(dir, "bin")}:${path ?? ""}`;
-    await program("as-root", ["trap '' TERM", 'setsid -w "$@"']);
+    // A handler, not "ignore": what is ignored stays ignored in every program started from it, apt-get included.
+    await program("as-root", ["trap : TERM", 'setsid -w "$@"']);
     // Each step waits for the test's word, a file, and says what it is at the way apt's status lines do.
     await program("apt-get", [
         `case "$*" in *--download-only*) step=download; line=dlstatus:1:10:Retrieving;; update*) step=update; line=;; *) step=dpkg; line=pmstatus:gimp:50:Unpacking;; esac`,
@@ -68,7 +69,7 @@ test.skipIf(!linux.runs)(linux.title("a cancel ends root's download, and dpkg ne
     const { jobs, job } = install();
     await waitFor(async () => {
         expect(await ran()).toContain("download");
-        expect(jobs.read(job.id)?.progress).toBeDefined();
+        expect(jobs.read(job.id)?.progress).not.toBeUndefined();
     }, SETTLES);
     expect(jobs.cancel(job.id)).toBe("stopping");
     await jobs.idle();

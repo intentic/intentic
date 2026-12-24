@@ -3,7 +3,7 @@
 // Usage: node _tools/scripts/verify/verify-turn.mjs [--base <sha>] [--all]. Base: flag, INTENTIC_TURN_BASE, then main divergence.
 // Asks only the checks the change can move (checksFor), and says what they found by ANSWER_MS; --all asks every check about
 // the whole tree, however long it takes.
-// Compare committed, uncommitted and untracked files with that base using the push check's attribution; existing failures are not charged.
+// Compare committed, uncommitted and untracked files with that base (turn-findings.mjs); existing failures are not charged.
 // Exit 1 with added findings on stdout; exit 0 when clean or unable to judge (reason on stderr).
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -164,8 +164,8 @@ export const turnReport = ({ base, verdicts, judged }) => {
     out.push(
         `verify-turn: ${total} finding(s) this change added against ${at}. Each check's whole report, a whole-tree check's with main's own findings: node _tools/checks/run.mjs --only ${ids.join(",")} --base ${at}`,
     );
-    // The one exception a model can declare without editing the code: CI's push check reads the trailer on the commit
-    // the work lands in, and the land copies it there from the conversation's last word.
+    // The one exception a model can declare without editing the code: the land copies the trailer from the conversation's
+    // last word onto the commit, where sortJudged reads it.
     if (judged.mine.some(({ verdict }) => verdict.gate === "tidy")) {
         out.push("A tidy finding that is right where it stands is declared, with its reason, by an `Allow: <check> — <reason>` line ending your final message.");
     }

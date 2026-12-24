@@ -10,7 +10,7 @@ export type JumpKind = "agent" | "file" | "terminal" | "command";
 
 // Fixed precedence: where the work is, then what is being read, then what is running, then what can be done. It orders
 // the unqueried palette and breaks every tie in the queried one.
-export const JUMP_KINDS: readonly JumpKind[] = [`agent`, `file`, `terminal`, `command`];
+const JUMP_KINDS: readonly JumpKind[] = [`agent`, `file`, `terminal`, `command`];
 
 // `@` is a file here as it is in the composer, where `@path` attaches one; `#` is a conversation, `$` is a shell
 // prompt, and `>` is the command prefix this palette already had.

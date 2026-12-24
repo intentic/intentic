@@ -104,43 +104,27 @@ export interface DeviceSandboxPayload {
     at?: string | undefined;
 }
 
-// hash/to/shape/when/resources/setupCode/resumeTurns/egress are set only when present; the schema rejects an explicit undefined.
+// What a payload asks of the machine, less what it says to this page (its sink, and how the call is carried). A field left
+// undefined is not sent.
 const flowInput = (
-    hostId: string,
+    id: string,
     slug: string,
     op: DeviceSandboxOp,
     { hash, to, shape, when, resources, setupCode, resumeTurns, egress, egressProof }: DeviceSandboxPayload,
-): DeviceSandboxFlowInput => {
-    const input: DeviceSandboxFlowInput = { id: hostId, slug, op };
-    if (egress !== undefined) {
-        input.egress = egress;
-    }
-    if (egressProof !== undefined) {
-        input.egressProof = egressProof;
-    }
-    if (hash !== undefined) {
-        input.hash = hash;
-    }
-    if (to !== undefined) {
-        input.to = to;
-    }
-    if (shape !== undefined) {
-        input.shape = shape;
-    }
-    if (when !== undefined) {
-        input.when = when;
-    }
-    if (resources !== undefined) {
-        input.resources = resources;
-    }
-    if (setupCode !== undefined) {
-        input.setupCode = setupCode;
-    }
-    if (resumeTurns === true) {
-        input.resumeTurns = true;
-    }
-    return input;
-};
+): DeviceSandboxFlowInput => ({
+    id,
+    slug,
+    op,
+    hash,
+    to,
+    shape,
+    when,
+    resources,
+    setupCode,
+    egress,
+    egressProof,
+    resumeTurns: resumeTurns === true ? true : undefined,
+});
 
 // Stands in for the device's own sentence when the op that succeeded took the connection carrying it down: the
 // daemon relaying the call lived in the container the call acted on, so no result frame can ever arrive.
@@ -283,14 +267,7 @@ export interface DeviceCommandAsk {
 // never forwarding free text. `ok: false` is the device's own refusal as a result; only an unreachable
 // device rejects the promise.
 export async function runDeviceCommand(hostId: string, command: DeviceCommand, ask: DeviceCommandAsk = {}): Promise<DeviceCommandResult> {
-    return sandboxRpc.system.runDeviceCommand({
-        id: hostId,
-        command,
-        ...(ask.sandboxId === undefined ? {} : { sandboxId: ask.sandboxId }),
-        ...(ask.mode === undefined ? {} : { mode: ask.mode }),
-        ...(ask.localDir === undefined ? {} : { localDir: ask.localDir }),
-        ...(ask.port === undefined ? {} : { port: ask.port }),
-    });
+    return sandboxRpc.system.runDeviceCommand({ id: hostId, command, sandboxId: ask.sandboxId, mode: ask.mode, localDir: ask.localDir, port: ask.port });
 }
 
 // The same call for a command that takes its own answer down with it: `dev-restart` restarts the container serving

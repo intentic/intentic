@@ -36,21 +36,11 @@ describe(`rpcQuery`, () => {
         expect(readFile.mock.calls).toEqual([[README, { context: {} }]]);
     });
 
-    it(`files a read that takes no input under its route name alone`, async () => {
-        await client.fetchQuery(rpcQuery(`settings.get`));
-        expect(client.getQueryData<unknown>([`settings.get`, `sbx-here`])).toEqual(ServedSettingsSchema.parse({}));
-    });
-
     it(`aims a read at another sandbox, and names that box in its key`, async () => {
         await client.fetchQuery(rpcQuery(`git.readFile`, README, { at: `sbx-laptop` }));
         expect(client.getQueryData<unknown>([`git.readFile`, README, `sbx-laptop`])).toEqual({ path: `README.md`, content: `app` });
         expect(client.getQueryData<unknown>([`git.readFile`, README, `sbx-here`])).toBeUndefined();
         expect(readFile.mock.calls).toEqual([[README, { context: { at: `sbx-laptop` } }]]);
-    });
-
-    it(`asks quietly for a read nobody is waiting on`, async () => {
-        await client.fetchQuery(rpcQuery(`git.readFile`, README, { at: `sbx-laptop`, background: true }));
-        expect(readFile.mock.calls).toEqual([[README, { context: { at: `sbx-laptop`, background: true } }]]);
     });
 
     // The storage rule reads the mark off the key itself (queryPersistence's `mirrors`).

@@ -4,30 +4,21 @@ import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
 // asks for its own cut's forks (ChatForkCut), and filtering the whole fleet per turn on every roster frame made a long
 // chat's buttons cost the fleet's size times the chat's. A roster is replaced whole on each frame, never mutated, so its
 // identity is what the index is kept by.
-type Index = ReadonlyMap<string, ReadonlyMap<number, readonly FleetAgent[]>>;
-const indexes = new WeakMap<readonly FleetAgent[], Index>();
+const indexes = new WeakMap<readonly FleetAgent[], ReadonlyMap<string, readonly FleetAgent[]>>();
 
 // The same empty answer every time, so a turn nobody forked from keeps the value it had and redraws nothing.
 const NONE: readonly FleetAgent[] = [];
 
-const indexOf = (fleet: readonly FleetAgent[]): Index => {
-    const known = indexes.get(fleet);
-    if (known !== undefined) {
-        return known;
-    }
-    const index = new Map<string, Map<number, FleetAgent[]>>();
-    for (const agent of fleet) {
-        const from = agent.forkedFrom;
-        if (from === undefined) {
-            continue;
-        }
-        const cuts = index.get(from.conversationId) ?? new Map<number, FleetAgent[]>();
-        index.set(from.conversationId, cuts);
-        cuts.set(from.index, [...(cuts.get(from.index) ?? []), agent]);
-    }
-    indexes.set(fleet, index);
-    return index;
-};
+const keyOf = (conversationId: string, cut: number): string => `${conversationId}\0${cut}`;
 
-export const forksAt = (fleet: readonly FleetAgent[], conversationId: string, cut: number): readonly FleetAgent[] =>
-    indexOf(fleet).get(conversationId)?.get(cut) ?? NONE;
+export const forksAt = (fleet: readonly FleetAgent[], conversationId: string, cut: number): readonly FleetAgent[] => {
+    let index = indexes.get(fleet);
+    if (index === undefined) {
+        index = Map.groupBy(
+            fleet.filter((agent) => agent.forkedFrom !== undefined),
+            ({ forkedFrom }) => keyOf(forkedFrom!.conversationId, forkedFrom!.index),
+        );
+        indexes.set(fleet, index);
+    }
+    return index.get(keyOf(conversationId, cut)) ?? NONE;
+};

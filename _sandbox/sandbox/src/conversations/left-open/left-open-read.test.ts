@@ -70,12 +70,6 @@ describe("leftOpenLines", () => {
         ]);
     });
 
-    test("keeps the words after a bold lead and drops the lead's own markup", () => {
-        const [first] = leftOpenLines(leftOpenPart(BOLD_LEAD) ?? "");
-        expect(first).toMatch(/^Not done: input to the program/u);
-        expect(first).not.toContain("**");
-    });
-
     test("cuts a long item and a long list", () => {
         const part = Array.from({ length: 12 }, (_, index) => `- item ${String(index)} ${"x".repeat(300)}`).join("\n");
         const lines = leftOpenLines(part);

@@ -2,35 +2,14 @@
 // actually differs, and typed spaces/punctuation are repaired the same way the add form does, shown before submit.
 import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
-import { createApp, h, nextTick, ref } from "vue";
-import { IconStub } from "@intentic/ui/testing";
+import { nextTick } from "vue";
+import { mounting } from "../../../testing/mounting";
 
 const { default: CapabilityRenameDialog } = await import("./CapabilityRenameDialog.vue");
 
+const mount = mounting();
+
 // PrimeVue's Dialog teleports to the body, so everything below is queried there rather than under the mount.
-const mount = (): { open: () => void; renamed: () => string[] } => {
-    const el = document.createElement(`div`);
-    document.body.append(el);
-    const visible = ref(false);
-    const renamed: string[] = [];
-    const app = createApp({
-        render: () =>
-            h(CapabilityRenameDialog, {
-                visible: visible.value,
-                id: `reddit-work`,
-                onRename: (to: string) => renamed.push(to),
-            }),
-    });
-    app.component(`Icon`, IconStub);
-    app.use(PrimeVue);
-    app.mount(el);
-    return {
-        open: () => {
-            visible.value = true;
-        },
-        renamed: () => renamed,
-    };
-};
 
 const field = (): HTMLInputElement => document.body.querySelector(`input`)!;
 const renameButton = (): HTMLButtonElement =>
@@ -43,9 +22,8 @@ const type = async (value: string): Promise<void> => {
 };
 
 it(`starts from the current name, repairs what is typed, and refuses only an unchanged or empty one`, async () => {
-    document.body.innerHTML = ``;
-    const dialog = mount();
-    dialog.open();
+    const renamed = jest.fn();
+    mount(CapabilityRenameDialog, { visible: true, id: `reddit-work`, onRename: renamed }, { plugins: [(app) => app.use(PrimeVue)] });
     await nextTick();
 
     // The common edit is a word changed, not a name typed from nothing.
@@ -66,5 +44,5 @@ it(`starts from the current name, repairs what is typed, and refuses only an unc
     expect(renameButton().disabled).toBe(false);
     expect(document.body.textContent).toContain(`Reddit-Personal`);
     renameButton().click();
-    expect(dialog.renamed()).toEqual([`Reddit-Personal`]);
+    expect(renamed.mock.calls).toEqual([[`Reddit-Personal`]]);
 });

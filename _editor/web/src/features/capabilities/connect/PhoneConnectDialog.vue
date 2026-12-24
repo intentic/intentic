@@ -4,9 +4,9 @@ import { Button, Code, formatElapsed, Notice, useDevice, useNow } from "@intenti
 import { useT } from "@intentic/ui/i18n";
 import type { IconName } from "@intentic/ui/icons";
 import { renderSVG } from "uqr";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { nativePairsPhone } from "../../../app/environments/nativeApp";
-import { PHONE_DOOR, usePeerConnect } from "../../../models/sandbox/devices/usePeerConnect";
+import { PHONE_DOOR, pairWhileOpen, usePeerConnect } from "../../../models/sandbox/devices/usePeerConnect";
 import type { GrantChip } from "../../../models/capabilities/grants";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import GrantChips from "../../../components/GrantChips.vue";
@@ -31,7 +31,8 @@ const t = useT();
 const props = defineProps<{ visible: boolean; id: string; install: string; grants: readonly GrantChip[]; platform?: string; inline?: boolean }>();
 const emit = defineEmits<{ (event: "update:visible", value: boolean): void; (event: "connected"): void }>();
 
-const { peerFor, pairToken, pairExpiresAt, minting, error, rosterNotice, connect, refresh, close } = usePeerConnect(PHONE_DOOR);
+const peers = usePeerConnect(PHONE_DOOR);
+const { peerFor, pairToken, pairExpiresAt, minting, error, rosterNotice, connect } = peers;
 const { daemonUrl } = useSandbox();
 const { mobile } = useDevice();
 
@@ -85,34 +86,11 @@ const remaining = computed(() => (msLeft.value === undefined || lifetime.value =
 
 const wake = computed(() => phone.value === undefined ? undefined : wakeOutcome(phone.value));
 
-// Opening mints; closing forgets. A pairing left live in a closed tab is a credential nobody is watching. Drawn under
-// a row, the panel opens as it mounts and goes when it unmounts, so both ends are watched for.
-watch(
-    () => props.visible,
-    async (visible, was) => {
-        if (!visible) {
-            showCode.value = false;
-            if (was === true) {
-                close();
-            }
-            return;
-        }
-        // The roster the pairing is confirmed against is read afresh, not taken from what was cached.
-        void refresh();
-        await connect(props.id);
+pairWhileOpen(props, peers, {
+    connected: () => emit(`connected`),
+    closed: () => {
+        showCode.value = false;
     },
-    { immediate: true },
-);
-onBeforeUnmount(() => {
-    if (props.visible) {
-        close();
-    }
-});
-
-watch(online, (isOnline) => {
-    if (isOnline) {
-        emit(`connected`);
-    }
 });
 </script>
 

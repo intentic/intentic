@@ -4,7 +4,7 @@ import type { OrpcContext } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import { browserWindowRecord } from "../sessions/browser-sessions.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
-import { devtoolsBinding, devtoolsFrontendRoute, devtoolsSocketRoute } from "./devtools-proxy.js";
+import { DEVTOOLS_PATH, devtoolsBinding, devtoolsFrontendRoute, devtoolsSocketRoute } from "./devtools-proxy.js";
 
 // The page tools that open something of Chromium's own for a tab: its DevTools (devtools-proxy.ts carries them) and its
 // source, in a tab of its own.
@@ -37,7 +37,7 @@ export const createDevtoolsRoutes = (services: Pick<Services, "mediaTickets">) =
             }
             const { targetInfo } = await session.send("Target.getTargetInfo");
             const { ticket, expiresAt } = services.mediaTickets.mint(devtoolsBinding(input.name, targetInfo.targetId), DEVTOOLS_TICKET_MS, context.identity?.email);
-            const base = `/browser/devtools/${ticket}`;
+            const base = `${DEVTOOLS_PATH}${ticket}`;
             return { path: `${base}/inspector.html`, socket: `${base}/ws/page/${targetInfo.targetId}`, expiresAt };
         }),
         // A new tab of the same window, beside the page, the way view-source: opens from a browser's own menu.

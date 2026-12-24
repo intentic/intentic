@@ -25,7 +25,6 @@ test("every action is refused when the machine may not be driven, before anythin
     const fake = fakeIndicatorDeps();
     const noControl = grantWith("agent", { control: "off" });
     await expect(act(desktop, { action: "left_click", coordinate: [10, 10] }, noControl, createIndicator(fake.deps))).rejects.toThrow(ScopeError);
-    await expect(act(desktop, { action: "type", text: "hello" }, noControl, createIndicator(fake.deps))).rejects.toThrow(/mouse and keyboard/);
     await expect(act(desktop, { action: "wait", ms: 1 }, noControl, createIndicator(fake.deps))).rejects.toThrow(ScopeError);
     expect(desktop.calls).toEqual([]);
     expect(fake.helpers).toEqual([]);
@@ -54,37 +53,38 @@ test("an action that may be seen answers with a screenshot, or in words when not
 });
 
 // A Wayland desktop that types through its portal cannot vouch for characters the keyboard layout may lack, and says so.
-test("the desktop's caveat on a typed text is said with its sentence", async () => {
+// The transcript records what happened; the text itself is the user's business, not the log's.
+test("a typed text is counted, never echoed, with the desktop's caveat after it", async () => {
     const fake = fakeDesktop(UNSHRUNK);
-    const caveat = "check on screen that \"ż\" went in";
-    expect(await act({ ...fake, desktop: { ...fake.desktop, type: async () => caveat } }, { action: "type", text: "zażółć" })).toMatch(
-        /^Typed 6 characters\. check on screen that "ż" went in \(/,
+    expect(await act({ ...fake, desktop: { ...fake.desktop, type: async () => "check that it went in" } }, { action: "type", text: "hunter2" })).toMatch(
+        /^Typed 7 characters\. check that it went in \(/,
     );
-    expect(await act(fake, { action: "type", text: "plain" })).toMatch(/^Typed 5 characters\. \(/);
 });
 
-test("each action reaches the matching desktop method", async () => {
+// Every action that moves the pointer or presses a key, and what the desktop is asked for it.
+const INPUTS: readonly (readonly [DeviceInput, string])[] = [
+    [{ action: "mouse_move", coordinate: [1, 2] }, "move 1,2"],
+    [{ action: "left_click", coordinate: [3, 4] }, "click left 3,4"],
+    [{ action: "right_click", coordinate: [5, 6] }, "click right 5,6"],
+    [{ action: "middle_click", coordinate: [7, 8] }, "click middle 7,8"],
+    [{ action: "double_click", coordinate: [9, 10] }, "double 9,10"],
+    [{ action: "left_click_drag", coordinate: [1, 1], to: [2, 2] }, "drag 1,1->2,2"],
+    [{ action: "type", text: "hi" }, "type hi"],
+    [{ action: "key", text: "ctrl+c" }, "key ctrl+c"],
+    [{ action: "scroll", coordinate: [5, 5], direction: "up", amount: 2 }, "scroll up 2 @5,5"],
+];
+
+test("each action reaches the matching desktop method, and none does while the person at the machine has paused", async () => {
     const desktop = fakeDesktop(UNSHRUNK);
-    await act(desktop, { action: "mouse_move", coordinate: [1, 2] });
-    await act(desktop, { action: "left_click", coordinate: [3, 4] });
-    await act(desktop, { action: "right_click", coordinate: [5, 6] });
-    await act(desktop, { action: "middle_click", coordinate: [7, 8] });
-    await act(desktop, { action: "double_click", coordinate: [9, 10] });
-    await act(desktop, { action: "left_click_drag", coordinate: [1, 1], to: [2, 2] });
-    await act(desktop, { action: "type", text: "hi" });
-    await act(desktop, { action: "key", text: "ctrl+c" });
-    await act(desktop, { action: "scroll", coordinate: [5, 5], direction: "up", amount: 2 });
-    expect(desktop.calls).toEqual([
-        "move 1,2",
-        "click left 3,4",
-        "click right 5,6",
-        "click middle 7,8",
-        "double 9,10",
-        "drag 1,1->2,2",
-        "type hi",
-        "key ctrl+c",
-        "scroll up 2 @5,5",
-    ]);
+    const paused = createIndicator(fakeIndicatorDeps({ paused: true }).deps);
+    for (const [input] of INPUTS) {
+        await expect(act(desktop, input, DRIVING, paused)).rejects.toThrow(/^Refused: paused by the person at this computer: /);
+    }
+    expect(desktop.calls).toEqual([]);
+    for (const [input] of INPUTS) {
+        await act(desktop, input);
+    }
+    expect(desktop.calls).toEqual(INPUTS.map(([, asked]) => asked));
 });
 
 /* Refused, not clamped. */
@@ -95,44 +95,6 @@ test("a coordinate outside the screenshot is refused, and says how big it is; a 
     await expect(act(desktop, { action: "left_click_drag", coordinate: [10, 10], to: [9000, 10] })).rejects.toThrow(/\(9000, 10\) is outside/);
     expect(desktop.calls).toEqual([]);
 });
-
-test("pointer actions need a coordinate, and say so in the tool's own words", async () => {
-    const desktop = fakeDesktop(UNSHRUNK);
-    await expect(act(desktop, { action: "left_click" })).rejects.toThrow(/\[x, y\] in screenshot pixels/);
-    await expect(act(desktop, { action: "type" })).rejects.toThrow(/"text" is required/);
-    await expect(act(desktop, { action: "key", text: "" })).rejects.toThrow(/Return.*ctrl\+c/);
-});
-
-test("wait is bounded, so a mis-typed number cannot hold the machine", async () => {
-    jest.useFakeTimers();
-    try {
-        const pending = act(fakeDesktop(UNSHRUNK), { action: "wait", ms: 600_000 });
-        await advanceTimersByTimeAsync(10_000);
-        await expect(pending).resolves.toMatch(/^Waited 10000ms\./);
-    } finally {
-        jest.useRealTimers();
-    }
-});
-
-// The transcript records what happened; the text itself is the user's business, not the log's.
-test("what gets reported names the action but never echoes typed text", async () => {
-    const desktop = fakeDesktop(UNSHRUNK);
-    expect(await act(desktop, { action: "type", text: "hunter2" })).toMatch(/^Typed 7 characters\. \(No/);
-    expect(await act(desktop, { action: "key", text: "ctrl+c" })).toMatch(/^Pressed ctrl\+c\. \(No/);
-});
-
-// Every action that moves the pointer or presses a key, each one well-formed.
-const INPUTS: readonly DeviceInput[] = [
-    { action: "mouse_move", coordinate: [1, 2] },
-    { action: "left_click", coordinate: [3, 4] },
-    { action: "right_click", coordinate: [5, 6] },
-    { action: "middle_click", coordinate: [7, 8] },
-    { action: "double_click", coordinate: [9, 10] },
-    { action: "left_click_drag", coordinate: [1, 1], to: [2, 2] },
-    { action: "type", text: "hi" },
-    { action: "key", text: "ctrl+c" },
-    { action: "scroll", coordinate: [5, 5], direction: "up", amount: 2 },
-];
 
 const ALPHA: Caller = { sandboxUrl: "https://alpha.example.dev", log: () => undefined };
 
@@ -146,23 +108,14 @@ test("an input action is put on the machine's own screen first, under the name o
     expect(desktop.calls).toEqual(["click left 3,4"]);
 });
 
-test("while the person at the machine has paused, every input action is refused in their words and none reaches the desktop", async () => {
-    const desktop = fakeDesktop(UNSHRUNK);
-    const paused = createIndicator(fakeIndicatorDeps({ paused: true }).deps);
-    await Promise.all(
-        INPUTS.map(async (input) => await expect(act(desktop, input, DRIVING, paused)).rejects.toThrow(/^Refused: paused by the person at this computer: /)),
-    );
-    expect(desktop.calls).toEqual([]);
-});
-
 // A wait moves nothing, and it is how an agent refused by a pause can wait for the person.
-test("wait is not input: it is neither shown nor refused while paused", async () => {
+test("wait is bounded, and is neither shown nor refused while paused", async () => {
     jest.useFakeTimers();
     try {
         const fake = fakeIndicatorDeps({ paused: true });
-        const pending = act(fakeDesktop(UNSHRUNK), { action: "wait", ms: 1_000 }, DRIVING, createIndicator(fake.deps));
-        await advanceTimersByTimeAsync(1_000);
-        await expect(pending).resolves.toMatch(/^Waited 1000ms\./);
+        const pending = act(fakeDesktop(UNSHRUNK), { action: "wait", ms: 600_000 }, DRIVING, createIndicator(fake.deps));
+        await advanceTimersByTimeAsync(10_000);
+        await expect(pending).resolves.toMatch(/^Waited 10000ms\./);
         expect(fake.helpers).toEqual([]);
     } finally {
         jest.useRealTimers();

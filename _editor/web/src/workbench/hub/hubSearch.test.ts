@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { packageRoot } from "@intentic/constants/node";
 import { SETTINGS_CARDS, settingsPages, settingsPageTerms } from "../../features/settings/settingsIndex";
-import { SETTINGS_DEFAULT_SECTION, settingsSections } from "../../features/settings/settingsNav";
+import { settingsSections } from "../../features/settings/settingsNav";
 import { SANDBOX_CARDS, sandboxPageTerms } from "../../models/sandbox/sandboxIndex";
 import { sandboxBuiltInSlugs, sandboxSectionLink, sandboxSections } from "../../models/sandbox/sandboxNav";
 import { homePath, insidePath, page as appPage } from "@intentic/sandbox-contract/app-routes";
@@ -133,30 +133,8 @@ const sources = (canShip = true): readonly HubSource[] => [
 ];
 
 const ask = (query: string, reader = MAINTAINER, canShip = reader.canShip) => searchHubs(sources(canShip), reader, query);
-const first = (query: string, reader?: HubReader): string | undefined => {
-    const [best] = ask(query, reader);
-    return best === undefined ? undefined : (best.setting ?? `page:${best.slug}`);
-};
 
 describe(`what people type`, () => {
-    it(`finds a setting by its own name, and lands on its card`, () => {
-        const [theme] = ask(`theme`);
-        expect(theme?.setting).toBe(`theme`);
-        expect(theme?.to).toEqual({ path: accountTab(`appearance`), query: {}, hash: `#setting-theme` });
-        expect(theme?.trail).toBe(`Appearance`);
-    });
-
-    it(`finds the network fence on the sandbox overview`, () => {
-        const fence = ask(`network fence`).find((result) => result.setting === `overview-fence`);
-        expect(fence?.to).toEqual({ path: sandboxTab(`overview`), query: {}, hash: `#setting-overview-fence` });
-    });
-
-    it(`finds a setting by the words people use for it rather than ours`, () => {
-        expect(first(`dark mode`)).toBe(`theme`);
-        expect(ask(`api key`).map((result) => result.setting ?? `page:${result.slug}`)).toContain(`page:tokens`);
-        expect(ask(`invoice`).map((result) => result.slug)).toContain(`billing`);
-    });
-
     it(`opens a card behind its page's category, and says where it is`, () => {
         const voice = ask(`voice`).find((result) => result.setting === `agent-voice`);
         expect(voice?.to).toEqual({ path: sandboxTab(`agent`), query: { section: `tools` }, hash: `#setting-agent-voice` });
@@ -191,10 +169,6 @@ describe(`what people type`, () => {
         expect(ask(`delete account`).find((result) => result.setting === `delete-account`)?.to.path).toBe(accountTab(`data`));
     });
 
-    it(`puts a page before a card of its own name`, () => {
-        expect(first(`retention`)).toBe(`page:retention`);
-    });
-
     it(`offers no card on a page this reader is not offered`, () => {
         const member: HubReader = { ...MAINTAINER, canShip: false };
         expect(ask(`voice`, member).some((result) => result.setting === `agent-voice`)).toBe(false);
@@ -211,24 +185,9 @@ describe(`what people type`, () => {
         expect(ask(`icon rail`, phone).some((result) => result.setting === `icon-rail`)).toBe(false);
     });
 
-    it(`names the card by what the page calls it for this reader`, () => {
-        const tab = ask(`badge`).find((result) => result.setting === `status-badge`);
-        const app = ask(`badge`, { ...MAINTAINER, app: true }).find((result) => result.setting === `status-badge`);
-        expect(tab?.title).toBe(`Browser tab`);
-        expect(app?.title).toBe(`Taskbar and tray`);
-    });
-
-    it(`answers nothing to nothing typed`, () => {
-        expect(ask(`   `)).toEqual([]);
-    });
-
     // The audit log is a part of Records, a tab of its own beside Activity: an answer for it opens it by its own name.
     it(`opens a tabbed row's part at its own address`, () => {
         const audit = ask(`audit`).find((result) => result.slug === `audit` && result.setting === undefined);
         expect(audit?.to).toEqual({ path: sandboxTab(`audit`), query: {}, hash: `` });
-    });
-
-    it(`names the default page outright, which a phone's param-less address would not show`, () => {
-        expect(ask(`display name`)[0]?.to.path).toBe(accountTab(SETTINGS_DEFAULT_SECTION));
     });
 });

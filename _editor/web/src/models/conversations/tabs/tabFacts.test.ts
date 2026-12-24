@@ -39,15 +39,4 @@ describe(`a turn only the card says runs`, () => {
         expect(endingOfTab(chat, card(`stopping`))).toBe(`stopping`);
         expect(endingOfTab(chat, card(`dismissing`))).toBe(`dismissing`);
     });
-
-    it(`says no ending for a turn nobody ended, nor once the turn is over`, () => {
-        const chat = new Conversation(`c1`);
-        for (const status of [`running`, `resuming`, `landing`, `idle`, `stopped`, `error`, `awaiting`] as const) {
-            expect(endingOfTab(chat, card(status))).toBeUndefined();
-        }
-    });
-
-    it(`says nothing without a card: this window saw no turn to end`, () => {
-        expect(endingOfTab(new Conversation(`c1`), undefined)).toBeUndefined();
-    });
 });

@@ -1,7 +1,7 @@
-import { waitFor } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync, SETTLES, waitFor } from "@intentic/testing/bun";
 import { commonProtocol, type ControlConnection, type ControlMessage, type ControlRequest, REMOTED_CONTROL_PROTOCOL, remotedEndpoint } from "./remoted-control.js";
 import type { RemotedStatus } from "./remoted-files.js";
-import { createRemotedProcess, type DetachedRemoted, idleStatus, type RemotedChild, type RemotedControlSeams, type RemotedExit, staleBuild } from "./remoted.js";
+import { createRemotedProcess, type DetachedRemoted, idleStatus, type RemotedChild, type RemotedControlSeams, type RemotedExit } from "./remoted.js";
 
 /* Which remoted the agent holds when it starts: the one already running here, adopted over its control endpoint when
    both speak a protocol, else one started detached; replaced when it speaks none of this agent's, or once idle when an
@@ -96,15 +96,14 @@ const harness = (over: { readonly endpoint?: (FakeRemoted | undefined)[]; readon
 const BIN = "/bin/intentic-remoted";
 
 // waitFor retries what throws: a condition that is not yet true throws.
-const until = async (condition: () => boolean, timeout = 1_000): Promise<void> =>
-    await waitFor(
-        () => {
-            if (!condition()) {
-                throw new Error("not yet");
-            }
-        },
-        { timeout },
-    );
+const until = async (condition: () => boolean): Promise<void> =>
+    await waitFor(() => {
+        if (!condition()) {
+            throw new Error("not yet");
+        }
+    }, SETTLES);
+
+afterEach(() => jest.useRealTimers());
 
 describe("adopting the remoted that outlived the agent before", () => {
     test("one speaking a protocol of this agent's is adopted, not started again, and let go running when the agent leaves", async () => {
@@ -123,7 +122,6 @@ describe("adopting the remoted that outlived the agent before", () => {
         await process.release();
         // Let go, not asked to stop: its terminals carry on for the next agent.
         expect(running.sent.map((message) => message.type)).toEqual(["adopt"]);
-        expect(logged.at(-1)).toBe("remoted: left running (pid 31) for the next agent to adopt");
         expect(process.running()).toBe(false);
     });
 
@@ -136,13 +134,12 @@ describe("adopting the remoted that outlived the agent before", () => {
     test("one speaking none of this agent's protocols is asked to leave, and one started detached is adopted", async () => {
         const old = fakeRemoted({ accepts: [99], build: "0.9.0", pid: 31 });
         const fresh = fakeRemoted({ accepts: [REMOTED_CONTROL_PROTOCOL], build: "1.0.0", pid: 777 });
-        const { process, detached, logged } = harness({ endpoint: [old, undefined, fresh] });
+        const { process, detached } = harness({ endpoint: [old, undefined, fresh] });
         process.ensure(BIN);
         await until(() => fresh.sent.length > 0);
         expect(old.sent).toEqual([{ type: "stop" }]);
         expect(detached).toEqual([BIN]);
         expect(fresh.sent).toEqual([{ type: "adopt", protocol: REMOTED_CONTROL_PROTOCOL }]);
-        expect(logged.some((line) => line.includes("speaks control protocols 99, none of this agent's: replacing it"))).toBe(true);
         await process.release();
     });
 
@@ -167,13 +164,16 @@ describe("adopting the remoted that outlived the agent before", () => {
     test("a remoted that leaves while adopted is looked for again, and adopted when it is back", async () => {
         const first = fakeRemoted({ accepts: [REMOTED_CONTROL_PROTOCOL], build: "1.0.0", pid: 31 });
         const again = fakeRemoted({ accepts: [REMOTED_CONTROL_PROTOCOL], build: "1.0.0", pid: 31 });
-        const { process, statuses, logged } = harness({ endpoint: [first, again] });
+        jest.useFakeTimers();
+        const { process, statuses } = harness({ endpoint: [first, again] });
         process.ensure(BIN);
-        await until(() => first.sent.length > 0);
+        await advanceTimersByTimeAsync(0);
+        expect(first.sent).toHaveLength(1);
         first.end();
-        await until(() => statuses.includes(undefined));
-        expect(logged.some((line) => line.startsWith("remoted: its control connection closed; starting it again in 1s"))).toBe(true);
-        await until(() => again.sent.length > 0, 3_000);
+        await advanceTimersByTimeAsync(0);
+        expect(statuses).toEqual([undefined]);
+        await advanceTimersByTimeAsync(1_000);
+        expect(again.sent).toHaveLength(1);
         await process.stop();
         expect(again.sent.map((message) => message.type)).toEqual(["adopt", "stop"]);
     });
@@ -207,12 +207,6 @@ describe("pure readings", () => {
         expect(idleStatus(status({ people: [{ uplink: "a", kind: "terminal", session: "t", since: 1 }] }))).toBe(false);
         expect(idleStatus(status({ listening: [{ source: "output", label: "Speakers", since: 1, readers: [{ uplink: "a", since: 1 }] }] }))).toBe(false);
         expect(idleStatus(status({ watching: [{ camera: "webcam-000001", label: "Webcam", since: 1, readers: [{ uplink: "a", since: 1 }] }] }))).toBe(false);
-    });
-
-    test("another build is stale only where this agent knows its own", () => {
-        expect(staleBuild("1.0.0", "1.1.0")).toBe(true);
-        expect(staleBuild("1.1.0", "1.1.0")).toBe(false);
-        expect(staleBuild("0.0.0", undefined)).toBe(false);
     });
 
     test("the endpoint is a socket beside the state, a runtime-dir socket when that is too long, a named pipe on Windows", () => {

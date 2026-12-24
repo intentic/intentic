@@ -46,16 +46,3 @@ export const fileLedger = (path: string = join(baseDir, "apps.json")): AppLedger
         },
     };
 };
-
-export const memoryLedger = (): AppLedger => {
-    const apps = new Map<string, Remembered>();
-    return {
-        read: async () => new Map(apps),
-        remember: async (app, what) => {
-            apps.set(app, what);
-        },
-        forget: async (app) => {
-            apps.delete(app);
-        },
-    };
-};

@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
 import type { BackgroundJob } from "./background-jobs.js";
-import { redirectedOutput } from "./job-redirects.js";
 import { jobReport } from "./job-report.js";
 
 // 2026-11-17, the shinobi-society audit: `cmd > /tmp/x.log 2>&1` as a job left its capture empty, and `wait` said
@@ -54,7 +53,6 @@ describe("a job whose output goes to a file of its own", () => {
         add(200, "cargo\0test\0", 200, { 1: join(ROOT, "busy", "other.log") });
         writeFileSync(join(ROOT, "busy", "other.log"), "elsewhere\n");
 
-        expect(await redirectedOutput(job.dir, root)).toEqual({ path: log, mtimeMs: expect.any(Number) });
         expect(await jobReport(actors, job, now, root)).toEqual({
             id: job.id,
             command: "cargo build > /tmp/b.log 2>&1",
@@ -73,15 +71,8 @@ describe("a job whose output goes to a file of its own", () => {
         const { root, add } = proc("pane");
         add(100, `bash\0${join(job.dir, "runner")}\0`, 100, { 1: "/dev/pts/3" });
         add(101, "sleep\0", 100, { 1: "/dev/null", 2: "pipe:[123]" });
-        expect(await redirectedOutput(job.dir, root)).toBeUndefined();
-        expect(await jobReport(actors, job, now, root)).toMatchObject({ outputTail: "", quietForSeconds: 60 });
-        expect(Object.keys(await jobReport(actors, job, now, root))).not.toContain("outputTailFrom");
-    });
-
-    it("finds nothing once the job's runner is gone", async () => {
-        const job = jobIn("gone", Date.now());
-        const { root } = proc("gone");
-        mkdirSync(root, { recursive: true });
-        expect(await redirectedOutput(job.dir, root)).toBeUndefined();
+        const report = await jobReport(actors, job, now, root);
+        expect(report).toMatchObject({ outputTail: "", quietForSeconds: 60 });
+        expect(report).not.toHaveProperty("outputTailFrom");
     });
 });

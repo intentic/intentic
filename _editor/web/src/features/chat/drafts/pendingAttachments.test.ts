@@ -1,73 +1,34 @@
 import { effectScope, nextTick, ref } from "vue";
-import type { PendingAttachment } from "./useChatAttachments";
 import { startQueuedAttachments } from "../session/chatAttachments";
 import { queueAttachment, takeQueuedAttachments } from "./pendingAttachments";
+import type { PendingAttachment } from "./useChatAttachments";
 
-const file = (name: string): File => new File([`bytes of ${name}`], name, { type: `text/plain` });
+// Files queued for a chat no pane has mounted yet: its runner takes them, in order, each once, when there is a sandbox to
+// upload them to.
+const scope = effectScope();
+afterAll(() => scope.stop());
 
-// Only the runner and a conversation. There is no mounted composer to take a handoff.
 const follow = (conversationId: string, reachable = ref(true)) => {
     const attachments = ref<PendingAttachment[]>([]);
     const chat = { conversationId, attachments, box: ref<string>() };
-    const scope = effectScope();
     scope.run(() => startQueuedAttachments(() => [chat], reachable));
-    return {
-        get attached() {
-            return attachments.value.map((entry) => entry.name);
-        },
-        attachments,
-        stop: () => scope.stop(),
-    };
+    return () => attachments.value.map(({ name, status }) => `${name} ${status}`);
 };
 
-const stops: (() => void)[] = [];
-afterEach(() => {
-    stops.splice(0).forEach((stop) => stop());
-    // Whatever a case left queued goes with it.
-    takeQueuedAttachments(`c-1`);
-    takeQueuedAttachments(`c-2`);
-});
-
-describe(`files queued for a chat`, () => {
-    it(`are taken by the runner without a pane, in the order they came, and said to be taken`, () => {
-        const said: string[] = [];
-        queueAttachment({ conversationId: `c-1`, file: file(`brief.docx`), taken: () => said.push(`brief.docx`) });
-        queueAttachment({ conversationId: `c-1`, file: file(`notes.md`) });
-        const mounted = follow(`c-1`);
-        stops.push(mounted.stop);
-        expect(mounted.attached).toEqual([`brief.docx`, `notes.md`]);
-        expect(mounted.attachments.value.map((file) => file.status)).toEqual([`uploading`, `uploading`]);
-        expect(said).toEqual([`brief.docx`]);
-        expect(takeQueuedAttachments(`c-1`)).toEqual([]);
-    });
-
-    it(`are taken when they land for an open chat`, async () => {
-        const mounted = follow(`c-1`);
-        stops.push(mounted.stop);
-        queueAttachment({ conversationId: `c-1`, file: file(`brief.docx`) });
-        await nextTick();
-        expect(mounted.attached).toEqual([`brief.docx`]);
-    });
-
-    it(`are left to their own chat, and taken by only one`, async () => {
-        const other = follow(`c-2`);
-        const first = follow(`c-1`);
-        const second = follow(`c-1`);
-        stops.push(other.stop, first.stop, second.stop);
-        queueAttachment({ conversationId: `c-1`, file: file(`brief.docx`) });
-        await nextTick();
-        expect(other.attached).toEqual([]);
-        expect([...first.attached, ...second.attached]).toEqual([`brief.docx`]);
-    });
-
-    it(`wait while the sandbox is unreachable, and are taken once it can`, async () => {
-        const reachable = ref(false);
-        queueAttachment({ conversationId: `c-1`, file: file(`brief.docx`) });
-        const mounted = follow(`c-1`, reachable);
-        stops.push(mounted.stop);
-        expect(mounted.attached).toEqual([]);
-        reachable.value = true;
-        await nextTick();
-        expect(mounted.attached).toEqual([`brief.docx`]);
-    });
+it(`goes to its own chat, in order and once, as soon as the sandbox can take it`, async () => {
+    const taken = jest.fn();
+    const queue = (name: string, told?: () => void): void => queueAttachment({ conversationId: `c-1`, file: new File([name], name), taken: told });
+    queue(`brief.docx`, taken);
+    queue(`notes.md`);
+    const reachable = ref(false);
+    const [mine, twin, other] = [follow(`c-1`, reachable), follow(`c-1`, reachable), follow(`c-2`)];
+    await nextTick();
+    expect([mine(), taken.mock.calls.length]).toEqual([[], 0]);
+    reachable.value = true;
+    await nextTick();
+    expect([mine(), twin(), other(), taken.mock.calls.length]).toEqual([[`brief.docx uploading`, `notes.md uploading`], [], [], 1]);
+    queue(`later.txt`);
+    await nextTick();
+    expect([...mine(), ...twin()]).toHaveLength(3);
+    expect(takeQueuedAttachments(`c-1`)).toEqual([]);
 });

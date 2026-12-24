@@ -37,7 +37,6 @@ export function startTicksOf(pid: number, procRoot?: string): string | undefined
 export function ownerOf(pid: number, procRoot?: string): string | undefined;
 export function pidNamespaceOf(pid?: number | "self", procRoot?: string): string;
 export function parseRecord(text: string): PreviewRecord | undefined;
-export function recordIsOurs(record: PreviewRecord, procRoot?: string): boolean;
 export function recordIsLive(record: PreviewRecord, procRoot?: string): boolean;
 export function readRecords(dir?: string, procRoot?: string): PreviewRecord[];
 export function writeRecord(dir: string, record: PreviewRecord): string;

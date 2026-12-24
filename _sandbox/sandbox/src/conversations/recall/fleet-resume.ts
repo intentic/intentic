@@ -5,7 +5,7 @@ import type { StartedRun } from "../../seams/turn-starter.js";
 import { opt } from "../../opt.js";
 import { conversationProfile, type PersistedAgent } from "../registry/agents-store.js";
 import { sessionFor } from "../registry/routing.js";
-import { resolveHandle } from "./fleet-recall.js";
+import { type TargetRefusal, targetOf } from "./fleet-recall.js";
 
 // One agent pressing another conversation's Continue: the editor's "Send again" on a turn a spent allowance or a stop
 // held, or its Continue on one that simply ended, from a shell. Until 2026-10-19 an agent could only put words in front
@@ -28,8 +28,6 @@ export interface ResumeAsk {
     readonly effort?: string | undefined;
 }
 
-export type ResumeRefusal = 400 | 404 | 409;
-
 export type ResumeOutcome =
     | {
           readonly ok: true;
@@ -39,34 +37,11 @@ export type ResumeOutcome =
           readonly resumed: "held" | "continued";
           readonly on: { readonly provider: AgentProvider; readonly model?: string | undefined; readonly account?: string | undefined };
       }
-    | { readonly ok: false; readonly status: ResumeRefusal; readonly message: string; readonly candidates?: readonly PersistedAgent[] };
+    | TargetRefusal;
 
-type Refused = Extract<ResumeOutcome, { ok: false }>;
-
-const targetOf = (services: Services, from: string | undefined, handle: string): PersistedAgent | Refused => {
-    const resolved = resolveHandle(services, handle);
-    if (resolved.kind === "ambiguous") {
-        return {
-            ok: false,
-            status: 409,
-            message: `\`${handle}\` matches ${resolved.candidates.length} conversations; name one of them.`,
-            candidates: resolved.candidates,
-        };
-    }
-    if (resolved.kind === "unknown") {
-        return { ok: false, status: 404, message: `No conversation answers to \`${handle}\`. Search for one with \`agents find "<text>"\`.` };
-    }
-    if (resolved.entry.id === from) {
-        return { ok: false, status: 400, message: "That is this conversation, and it is running: there is nothing to resume." };
-    }
-    if (resolved.entry.archivedAt !== undefined) {
-        return {
-            ok: false,
-            status: 409,
-            message: `\`${resolved.entry.id}\` is archived: it is off the board, and resuming it would quietly start work on it. Only the owner can reopen it.`,
-        };
-    }
-    return resolved.entry;
+const REFUSALS = {
+    self: "That is this conversation, and it is running: there is nothing to resume.",
+    archived: (id: string): string => `\`${id}\` is archived: it is off the board, and resuming it would quietly start work on it. Only the owner can reopen it.`,
 };
 
 /**
@@ -117,7 +92,7 @@ const carryOn = async (services: Services, conversationId: string, routing: Retu
 
 /** `from` is the pressing conversation, absent for a shell with no turn stamp. */
 export const resumeConversation = async (services: Services, from: string | undefined, handle: string, ask: ResumeAsk = {}): Promise<ResumeOutcome> => {
-    const entry = targetOf(services, from, handle);
+    const entry = targetOf(services, from, handle, REFUSALS);
     if ("ok" in entry) {
         return entry;
     }

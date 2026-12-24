@@ -44,29 +44,29 @@ export const PROVIDER_NAMES = {
 
 // The secret name a newly picked provider starts on: the name its own documentation gives the key, so a key stored
 // the obvious way is found without the owner typing anything.
-export const PROVIDER_SECRETS = {
+const PROVIDER_SECRETS = {
     elevenlabs: `ELEVENLABS_API_KEY`,
     cartesia: `CARTESIA_API_KEY`,
     deepgram: `DEEPGRAM_API_KEY`,
 } as const satisfies Record<CloudVoiceProvider, string>;
 
 /** The paces offered; a speed set some other way (0.5–2) is offered beside them rather than shown as something else. */
-export const SPEEDS: readonly number[] = [0.8, 0.9, 1, 1.1, 1.25, 1.5];
+const SPEEDS: readonly number[] = [0.8, 0.9, 1, 1.1, 1.25, 1.5];
 
 // What speaks a language no local voice does, as the daemon falls back.
 const FALLBACK_LANGUAGE = `en`;
 
 /** `pl-PL` → `pl`: the language a voice speaks, from a locale tag. */
-export const primaryLanguage = (tag: string): string => (tag.split(`-`)[0] ?? tag).toLowerCase();
+const primaryLanguage = (tag: string): string => (tag.split(`-`)[0] ?? tag).toLowerCase();
 
 /** A language's name in the reader's language, capitalised for a list ("Polish", "Polski"). */
-export const languageName = (language: string, locale: string): string => {
+const languageName = (language: string, locale: string): string => {
     const name = new Intl.DisplayNames([locale], { type: `language` }).of(language) ?? language;
     return name.charAt(0).toLocaleUpperCase(locale) + name.slice(1);
 };
 
 /** The pace as a multiplier, written the reader's way ("1,25×" in Polish), with only the decimals it has. */
-export const speedLabel = (speed: number): string => `${formatFixed(speed, (String(speed).split(`.`)[1] ?? ``).length > 1 ? 2 : speed % 1 === 0 ? 0 : 1)}×`;
+const speedLabel = (speed: number): string => `${formatFixed(speed, (String(speed).split(`.`)[1] ?? ``).length > 1 ? 2 : speed % 1 === 0 ? 0 : 1)}×`;
 
 export const speedChoices = (current: number): Choice[] => {
     const speeds = SPEEDS.includes(current) ? SPEEDS : [...SPEEDS, current].toSorted((a, b) => a - b);
@@ -95,7 +95,7 @@ export const initialLanguage = (choices: readonly Choice[], locale: string): str
 };
 
 /** A provider's voice as an id, `<provider>/default` for its own default; undefined for a name the id cannot carry. */
-export const cloudVoiceId = (provider: CloudVoiceProvider, name: string): VoiceId | undefined => {
+const cloudVoiceId = (provider: CloudVoiceProvider, name: string): VoiceId | undefined => {
     const id = `${provider}/${name === `` ? `default` : name}`;
     return VOICE_ID.test(id) ? id : undefined;
 };
@@ -104,7 +104,7 @@ const genderWord = (gender: NonNullable<VoiceInfo[`gender`]>): string =>
     gender === `female` ? t(`sandbox.agentVoice.female`) : t(`sandbox.agentVoice.male`);
 
 /** A local voice as a person tells it apart: "Heart · US · female". */
-export const localVoiceLabel = (info: VoiceInfo): string =>
+const localVoiceLabel = (info: VoiceInfo): string =>
     [info.label, info.accent, info.gender === undefined ? undefined : genderWord(info.gender)].filter((part) => part !== undefined).join(` · `);
 
 // Decimal megabytes, the size a download is quoted in: Kokoro is "350 MB", as its release lists it.
@@ -125,7 +125,7 @@ const awayVoiceLabel = (provider: string, name: string): string =>
 const connectionLabel = (view: VoicesView | undefined): string => view?.connection?.label ?? t(`sandbox.agentVoice.connection`);
 
 /** Any voice id in words: a connection's, a service's, or one of this sandbox's by its name, accent and gender. */
-export const voiceLabel = (id: VoiceId, view: VoicesView | undefined, connected = ``): string => {
+const voiceLabel = (id: VoiceId, view: VoicesView | undefined, connected = ``): string => {
     const engine = voiceEngineOf(id);
     if (engine === `connected`) {
         return awayVoiceLabel(connectionLabel(view), connected);

@@ -1,11 +1,10 @@
 import type { Log } from "@intentic/local-agent";
-import type { Watcher } from "../indicator.js";
-import type { RemotedStatus, RemotedWatching } from "./remoted-files.js";
+import { hostOf, type Listener } from "../indicator.js";
 
-/* WHO WATCHES THIS COMPUTER'S CAMERAS (2026-12-02). remoted's status lists every camera being captured
-   (`watching`, schemas/device-camera.ts) with each stream or snapshot reading it, by uplink; the coordinator
-   (remote.ts) hands each status here, and this says in the log and the audit when a sandbox starts and stops watching a
-   camera (which, and for how long, never a frame) and keeps the notice naming every sandbox watching one. */
+/* WHO HEARS THIS COMPUTER, AND WHO WATCHES ITS CAMERAS (2026-12-02). remoted's status lists every sound source and every
+   camera being captured with each stream or snapshot reading it, by uplink; the coordinator (remote.ts) hands each status
+   here, and this says in the log and the audit when a sandbox starts and stops taking one (which, and for how long, never
+   the sound or a frame) and keeps the notice naming every sandbox that does. */
 
 // A span as the audit says it: whole seconds, minutes past one, hours past one. Pure.
 export const durationWords = (ms: number): string => {
@@ -17,77 +16,81 @@ export const durationWords = (ms: number): string => {
     return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 };
 
-const hostOf = (sandboxUrl: string): string => URL.parse(sandboxUrl)?.host ?? sandboxUrl;
+// One capture in a status: the source or camera by its id, its label, and every stream reading it.
+export interface Capture {
+    readonly id: string;
+    readonly label: string;
+    readonly readers: readonly { readonly uplink: string; readonly since: number }[];
+}
 
-// One sandbox watching one camera, as the notice and the audit name it, from the earliest of its streams and snapshots.
-export interface Seen {
+// One sandbox taking one capture, as the notice and the audit name it, from the earliest of its streams.
+export interface Taken {
     readonly sandboxUrl: string;
-    readonly camera: string;
+    readonly id: string;
     readonly label: string;
     readonly since: number;
 }
 
-const seenKey = (sandboxUrl: string, camera: string): string => `${sandboxUrl}\u0000${camera}`;
+const takenKey = ({ sandboxUrl, id }: Pick<Taken, "sandboxUrl" | "id">): string => `${sandboxUrl}\u0000${id}`;
 
-// Every sandbox watching every camera in a status, one entry per sandbox and camera however many streams it reads. Pure.
-export const seenIn = (watching: readonly RemotedWatching[]): Seen[] => {
-    const seen = new Map<string, Seen>();
-    for (const capture of watching) {
-        for (const reader of capture.readers) {
-            const key = seenKey(reader.uplink, capture.camera);
-            const held = seen.get(key);
-            if (held === undefined || reader.since < held.since) {
-                seen.set(key, { sandboxUrl: reader.uplink, camera: capture.camera, label: capture.label, since: reader.since });
+// Every sandbox taking every capture in a status, one entry per sandbox and capture however many streams it reads. Pure.
+export const takenIn = (captures: readonly Capture[]): Taken[] => {
+    const taken = new Map<string, Taken>();
+    for (const { id, label, readers } of captures) {
+        for (const { uplink, since } of readers) {
+            const one: Taken = { sandboxUrl: uplink, id, label, since };
+            const held = taken.get(takenKey(one));
+            if (held === undefined || since < held.since) {
+                taken.set(takenKey(one), one);
             }
         }
     }
-    return [...seen.values()];
+    return [...taken.values()];
 };
 
-// Who started and who stopped watching which camera between two statuses.
-export interface SeeingMoved {
-    readonly started: readonly Seen[];
-    readonly stopped: readonly Seen[];
+export interface Moved<T> {
+    readonly came: readonly T[];
+    readonly went: readonly T[];
 }
 
-// Pure.
-export const seeingMoved = (before: readonly Seen[], after: readonly Seen[]): SeeingMoved => {
-    const had = new Set(before.map((one) => seenKey(one.sandboxUrl, one.camera)));
-    const has = new Set(after.map((one) => seenKey(one.sandboxUrl, one.camera)));
-    return {
-        started: after.filter((one) => !had.has(seenKey(one.sandboxUrl, one.camera))),
-        stopped: before.filter((one) => !has.has(seenKey(one.sandboxUrl, one.camera))),
-    };
+// What came and what went between two statuses, the same one being the one of the same key. Pure.
+export const movedBetween = <T>(before: readonly T[], after: readonly T[], keyOf: (one: T) => string): Moved<T> => {
+    const had = new Set(before.map(keyOf));
+    const has = new Set(after.map(keyOf));
+    return { came: after.filter((one) => !had.has(keyOf(one))), went: before.filter((one) => !has.has(keyOf(one))) };
 };
 
-// What watchSeeing needs of the coordinator's seams (remote.ts RemoteSeams).
-export interface WatchingSeams {
+// How one kind of capture is said and shown.
+export interface TakingSeams {
+    // The audit entry's name, and the taking in words: "hearing output (Speakers)", "watching Webcam (webcam-01)".
+    readonly tool: string;
+    readonly doing: (one: Taken) => string;
+    readonly show: (taking: readonly Listener[], log: Log) => void;
     readonly audit: (entry: { tool: string; ok: boolean; detail: string }) => Promise<void>;
     readonly now: () => number;
-    readonly watching: (watchers: readonly Watcher[], log: Log) => void;
 }
 
-// Which sandbox started and stopped watching which camera, said in the log and the audit, and the notice told whenever
-// it changed.
-export const watchSeeing = (seams: WatchingSeams, log: Log) => {
-    let seen: readonly Seen[] = [];
-    return (status: RemotedStatus | undefined): void => {
-        const now = seenIn(status?.watching ?? []);
-        const { started, stopped } = seeingMoved(seen, now);
-        seen = now;
-        for (const one of started) {
-            const detail = `${hostOf(one.sandboxUrl)} started watching ${one.label} (${one.camera})`;
-            log(`remoted: ${detail}`);
-            void seams.audit({ tool: "remote-camera", ok: true, detail });
+// Which sandbox started and stopped taking which capture, said in the log and the audit, and the notice told whenever it
+// changed.
+export const watchTaking = ({ tool, doing, show, audit, now }: TakingSeams, log: Log) => {
+    let taken: readonly Taken[] = [];
+    const say = (detail: string): void => {
+        log(`remoted: ${detail}`);
+        void audit({ tool, ok: true, detail });
+    };
+    return (captures: readonly Capture[]): void => {
+        const after = takenIn(captures);
+        const { came, went } = movedBetween(taken, after, takenKey);
+        taken = after;
+        for (const one of came) {
+            say(`${hostOf(one.sandboxUrl)} started ${doing(one)}`);
         }
-        for (const one of stopped) {
-            const detail = `${hostOf(one.sandboxUrl)} stopped watching ${one.label} (${one.camera}) after ${durationWords(seams.now() - one.since)}`;
-            log(`remoted: ${detail}`);
-            void seams.audit({ tool: "remote-camera", ok: true, detail });
+        for (const one of went) {
+            say(`${hostOf(one.sandboxUrl)} stopped ${doing(one)} after ${durationWords(now() - one.since)}`);
         }
-        if (started.length > 0 || stopped.length > 0) {
-            seams.watching(
-                now.map((one) => ({ sandboxUrl: one.sandboxUrl, label: one.label })),
+        if (came.length > 0 || went.length > 0) {
+            show(
+                after.map(({ sandboxUrl, label }) => ({ sandboxUrl, label })),
                 log,
             );
         }

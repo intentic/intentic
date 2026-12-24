@@ -2,6 +2,7 @@
 import type { TranscriptEditorContext } from "@intentic/sandbox-contract/events/transcript";
 import { Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
+import { basename } from "@intentic/ui/path";
 import { computed } from "vue";
 import { useChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
 
@@ -12,7 +13,7 @@ const t = useT();
 const surface = useChatSurface();
 
 const name = computed(() => {
-    const base = context.file.split(`/`).pop() ?? context.file;
+    const base = basename(context.file);
     return context.startLine === undefined ? base : `${base}:${context.startLine}-${context.endLine ?? context.startLine}`;
 });
 const open = (): void => {

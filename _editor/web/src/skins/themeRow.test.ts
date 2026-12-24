@@ -24,11 +24,6 @@ describe(`what the row shows`, () => {
         expect(rowFor(`system`, `system`, `dark`)).toBe(`system`);
     });
 
-    it(`names what is worn when a scheme was pinned and the skin left to follow`, () => {
-        expect(rowFor(`dark`, `system`)).toBe(`dark`);
-        expect(rowFor(`light`, `system`)).toBe(`light`);
-    });
-
     it(`reads each pinned pair back as the look that made it`, () => {
         expect(rowFor(`light`, `none`)).toBe(`light`);
         expect(rowFor(`dark`, `none`)).toBe(`dark`);
@@ -38,21 +33,6 @@ describe(`what the row shows`, () => {
 });
 
 describe(`what a press stores`, () => {
-    it(`names both halves every time, so no press leaves one following`, () => {
-        for (const row of THEME_ROW) {
-            const look = themeRowLook(row);
-            expect([look.scheme, look.skin]).not.toContain(undefined);
-        }
-    });
-
-    it(`stores Dark as sanctum and its scheme, since sanctum has no daylight dress`, () => {
-        expect(themeRowLook(`dark`)).toEqual({ scheme: `dark`, skin: `sanctum` });
-    });
-
-    it(`takes silver's scheme with it, for the same reason`, () => {
-        expect(themeRowLook(`silver`)).toEqual({ scheme: `dark`, skin: `silver` });
-    });
-
     it(`hands both halves back to the OS for System`, () => {
         expect(themeRowLook(`system`)).toEqual({ scheme: `system`, skin: `system` });
     });

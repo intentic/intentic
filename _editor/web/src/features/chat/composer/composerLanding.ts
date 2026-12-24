@@ -20,7 +20,7 @@ import type { Conversation } from "../../../models/conversations/session/convers
  * box, whose reader's standing there this tab does not know.
  */
 export type HomeLanding = `lands` | `asks`;
-export const homeLandingOf = (
+const homeLandingOf = (
     chat: { readonly conversationId: string; readonly box: string | undefined },
     canLandHome: boolean,
 ): HomeLanding | undefined => {

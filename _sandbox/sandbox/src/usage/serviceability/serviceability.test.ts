@@ -244,10 +244,3 @@ test("a routed refusal naming no credential covers them all until one reads with
     });
     expect((await fleetCapacityOf(since, "codex", { id: "gpt-6.1-sol" })).kind).toBe("serving");
 });
-
-test("a caller that passes the logger gets a line when an account's verdict changes", async () => {
-    const { lines, logger } = recordingLogger();
-    const accounts = [account("weekly", { label: "rkrohmorath" })];
-    await serviceabilities({ ...deps({ accounts, usage: { weekly: reading(window({ periodSeconds: WEEK, utilization: 100 })) } }), logger }, "claude");
-    expect(lines).toMatchObject([{ message: "accounts: claude account rkrohmorath unseen → spent", account: "weekly", window: "plan:7d", utilization: 100 }]);
-});

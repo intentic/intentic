@@ -130,13 +130,6 @@ export const openRunnerSpend = (historyRoot: string, now: () => number = Date.no
     return loaded;
 };
 
-/** Forgets every stream booked so far, and the file it was kept in; for tests. */
-export const resetRunnerSpend = (): void => {
-    booked.clear();
-    file = undefined;
-    loaded = undefined;
-};
-
 // One stream as this dispatch has it: the most its `spend` frames said, and how much of that is on the books (by a usage
 // frame, or booked as owed here or by an earlier dispatch).
 interface StreamState {
@@ -150,7 +143,7 @@ interface Opened {
     readonly before: readonly AgentEvent[];
 }
 
-export interface RunnerSpend {
+interface RunnerSpend {
     /** The frames that go on in place of this one, in order: a usage frame net of what was booked of its stream, and
      *  ahead of a new stream's first frame, or of `done`, what the streams before it owe. */
     readonly pass: (event: AgentEvent) => readonly AgentEvent[];
@@ -161,7 +154,7 @@ export interface RunnerSpend {
 
 /** The book for one dispatch's relayed frames; `account` is the one its frames were attributed to, read when owed spend
  *  goes on. */
-export const runnerSpend = (account: () => string | undefined, now: () => number = Date.now): RunnerSpend => {
+export const runnerSpend = (account: () => string | undefined): RunnerSpend => {
     const streams = new Map<string, StreamState>();
 
     // What the given streams owe, booked, as one usage frame.
@@ -177,7 +170,7 @@ export const runnerSpend = (account: () => string | undefined, now: () => number
                 continue;
             }
             total = each(total, owed, plus);
-            keep(key, { tokens: each(booked.get(key)?.tokens ?? ZERO, owed, plus), through: state.latest, at: now() });
+            keep(key, { tokens: each(booked.get(key)?.tokens ?? ZERO, owed, plus), through: state.latest, at: Date.now() });
             state.accounted = state.latest;
         }
         if (isEmpty(total)) {

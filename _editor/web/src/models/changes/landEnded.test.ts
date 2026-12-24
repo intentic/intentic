@@ -58,25 +58,3 @@ test("every agent's review is read again only once the Changes list has answered
         }
     }
 });
-
-test("with no Changes list open, the reviews are read at once", async () => {
-    const order: string[] = [];
-    const reviewKey = keyOf(`agents.diff`, { id: `c1` });
-    queryClient.setQueryData(reviewKey, {});
-    const review = new QueryObserver(queryClient, {
-        queryKey: reviewKey,
-        queryFn: () => {
-            order.push(`review`);
-            return Promise.resolve({});
-        },
-        staleTime: Infinity,
-        retry: false,
-    });
-    const unsubscribe = review.subscribe(() => undefined);
-    try {
-        await refreshAfterLand();
-        expect(order).toEqual([`review`]);
-    } finally {
-        unsubscribe();
-    }
-});

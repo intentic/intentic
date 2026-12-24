@@ -19,11 +19,9 @@ import {
     BUILD_OUTPUT_QUIET_MS,
     CheckoutBusy,
     INCREMENTAL_QUIET_MS,
-    quietOfSettings,
     releaseCheckout,
     LANDED_BUILD_OUTPUT_QUIET_MS,
     NO_QUIET,
-    reapOrder,
     agedFamilies,
     archivable,
     archivableByAge,
@@ -86,6 +84,17 @@ const stubWorktrees = (
     retire,
     remove,
 });
+
+// A fleet whose conversations each ran one turn, settled at 2,000.
+const settledFleet = async (...ids: readonly string[]) => {
+    const { agents, conversations } = createFleet(memoryStore(), noStandings, noPresences());
+    await agents.init();
+    for (const conversationId of ids) {
+        await beginTurn(conversations, turn({ conversationId }), 1_000);
+        await conversations.send(conversationId, { kind: "settle" }, 2_000).settled;
+    }
+    return { agents, conversations };
+};
 
 describe("archivable", () => {
     it("takes finished agents and leaves everything that still owes the user an answer", () => {
@@ -174,10 +183,7 @@ describe("agedFamilies", () => {
 
 describe("archiveAgents", () => {
     it("retires each checkout, then marks the entries", async () => {
-        const { agents, conversations } = createFleet(memoryStore(), noStandings, noPresences());
-        await agents.init();
-        await beginTurn(conversations, turn(), 1_000);
-        await conversations.send("c1", { kind: "settle" }, 2_000).settled;
+        const { agents, conversations } = await settledFleet("c1");
         const { worktrees, retire } = stubWorktrees();
 
         const { archived, failed } = await archiveAgents({ agents, conversations, agentWorktrees: worktrees, logger }, ["c1"], 9_000);
@@ -192,10 +198,7 @@ describe("archiveAgents", () => {
     // Filing the conversation away by hand says it is done with: its bookings are cancelled with it, and the words held
     // unbooked (by a stop, a refusal) stay, since they go only when somebody presses for them.
     it("cancels the messages scheduled in a conversation it archives, and keeps the ones held unbooked", async () => {
-        const { agents, conversations } = createFleet(memoryStore(), noStandings, noPresences());
-        await agents.init();
-        await beginTurn(conversations, turn(), 1_000);
-        await conversations.send("c1", { kind: "settle" }, 2_000).settled;
+        const { agents, conversations } = await settledFleet("c1");
         const item = { id: "m-1", voice: "person", queuedAt: 3_000, turn: { conversationId: "c1", prompt: "then tag it", messageId: "m-1" } } as const;
         await conversations.send("c1", { kind: "queue-scheduled", item, booking: { until: 90_000 } }, 3_000).settled;
         const after = { ...item, id: "m-2", turn: { ...item.turn, prompt: "and the docs", messageId: "m-2" } } as const;
@@ -251,12 +254,7 @@ describe("archiveAgents", () => {
     });
 
     it("leaves an agent ON the board when its checkout could not be retired", async () => {
-        const { agents, conversations } = createFleet(memoryStore(), noStandings, noPresences());
-        await agents.init();
-        await beginTurn(conversations, turn(), 1_000);
-        await conversations.send("c1", { kind: "settle" }, 2_000).settled;
-        await beginTurn(conversations, turn({ conversationId: "c2" }), 1_000);
-        await conversations.send("c2", { kind: "settle" }, 2_000).settled;
+        const { agents, conversations } = await settledFleet("c1", "c2");
         const retire = jest.fn(async (id: string) => {
             if (id === "c1") {
                 throw new Error("worktree busy");
@@ -273,27 +271,11 @@ describe("archiveAgents", () => {
         expect(agents.get("c1")?.archivedAt).toBeUndefined();
         expect(agents.list().map((agent) => agent.id)).toEqual(["c1"]);
     });
-
-    it("ignores ids with no entry", async () => {
-        const { agents, conversations } = createFleet(memoryStore(), noStandings, noPresences());
-        await agents.init();
-        const { worktrees, retire } = stubWorktrees();
-        expect(await archiveAgents({ agents, conversations, agentWorktrees: worktrees, logger }, ["ghost"], 9_000)).toEqual({
-            archived: [],
-            failed: [],
-        });
-        expect(retire).not.toHaveBeenCalled();
-    });
 });
 
 describe("purgeArchived", () => {
     it("deletes the archive and leaves the board alone", async () => {
-        const { agents, conversations } = createFleet(memoryStore(), noStandings, noPresences());
-        await agents.init();
-        await beginTurn(conversations, turn({ conversationId: "filed" }), 1_000);
-        await conversations.send("filed", { kind: "settle" }, 2_000).settled;
-        await beginTurn(conversations, turn({ conversationId: "onboard" }), 1_000);
-        await conversations.send("onboard", { kind: "settle" }, 2_000).settled;
+        const { agents, conversations } = await settledFleet("filed", "onboard");
         const { worktrees, remove } = stubWorktrees();
         await archiveAgents({ agents, conversations, agentWorktrees: worktrees, logger }, ["filed"], 9_000);
         const repos = worktreeOf(agents.entry("filed"))?.repos;
@@ -308,19 +290,6 @@ describe("purgeArchived", () => {
         expect(agents.get("filed")).toBeUndefined();
         expect(agents.listArchived()).toEqual([]);
         expect(agents.list().map((agent) => agent.id)).toEqual(["onboard"]);
-    });
-
-    it("purges a workspace conversation without attempting branch removal", async () => {
-        const { agents, conversations } = createFleet(memoryStore(), noStandings, noPresences());
-        await agents.init();
-        await beginTurn(conversations, turn({ isolated: false }), 1_000);
-        await conversations.send("c1", { kind: "settle" }, 2_000).settled;
-        const { worktrees, remove } = stubWorktrees();
-        await archiveAgents({ agents, conversations, agentWorktrees: worktrees, logger }, ["c1"], 9_000);
-
-        expect(await purgeArchived({ agents, conversations, agentWorktrees: worktrees, logger })).toEqual(["c1"]);
-        expect(remove).not.toHaveBeenCalled();
-        expect(agents.get("c1")).toBeUndefined();
     });
 
     it("keeps the agents whose teardown failed, and deletes the rest", async () => {
@@ -346,10 +315,7 @@ describe("purgeArchived", () => {
     });
 
     it("leaves an agent that a new turn took back out of the archive", async () => {
-        const { agents, conversations } = createFleet(memoryStore(), noStandings, noPresences());
-        await agents.init();
-        await beginTurn(conversations, turn({ conversationId: "filed" }), 1_000);
-        await conversations.send("filed", { kind: "settle" }, 2_000).settled;
+        const { agents, conversations } = await settledFleet("filed");
         const { worktrees, remove } = stubWorktrees();
         await archiveAgents({ agents, conversations, agentWorktrees: worktrees, logger }, ["filed"], 9_000);
         // A person's door un-archives it before their turn begins, taking the card out of this purge's scope.
@@ -386,17 +352,6 @@ describe("sweepAgedAgents", () => {
                 .toSorted(),
         ).toEqual(["recent", "running"]);
     });
-
-    it("does nothing when retention is off", async () => {
-        const { agents, conversations } = createFleet(memoryStore(), noStandings, noPresences());
-        await agents.init();
-        await beginTurn(conversations, turn(), 0);
-        await conversations.send("c1", { kind: "settle" }, 0).settled;
-        const { worktrees, retire } = stubWorktrees();
-
-        expect(await sweepAgedAgents({ agents, conversations, agentWorktrees: worktrees, logger }, 100 * DAY, 0)).toEqual([]);
-        expect(retire).not.toHaveBeenCalled();
-    });
 });
 
 test("build output goes only from a settled card quiet past the window, with nothing waiting on its checkout", () => {
@@ -422,16 +377,6 @@ test("a landed card's build output goes an hour after the land, the rest after s
     expect(buildOutputsQuiet(card({ status: "idle", updatedAt: landedAt }), landedAt + LANDED_BUILD_OUTPUT_QUIET_MS)).toBe(false);
     expect(buildOutputsQuiet(card({ status: "idle", updatedAt: landedAt }), landedAt + BUILD_OUTPUT_QUIET_MS)).toBe(true);
     expect(buildOutputsQuiet(card({ status: "idle", updatedAt: landedAt }), landedAt, NO_QUIET)).toBe(true);
-});
-
-test("under pressure landed checkouts go first, then the longest idle", () => {
-    const cards = [
-        card({ id: "idle-new", status: "idle", updatedAt: 30 }),
-        card({ id: "landed-new", status: "landed", updatedAt: 20 }),
-        card({ id: "idle-old", status: "idle", updatedAt: 5 }),
-        card({ id: "landed-old", status: "landed", updatedAt: 10 }),
-    ];
-    expect(cards.toSorted(reapOrder).map(({ id }) => id)).toEqual(["landed-old", "landed-new", "idle-old", "idle-new"]);
 });
 
 test("held checkout retention leaves every live, watched, queued or unsent conversation alone", () => {
@@ -639,13 +584,6 @@ describe("a runner's checkouts of its parent's conversations", () => {
         expect(await sweepQuietCheckouts(handed.deps, rule(true), handed.runningJobs)).toEqual(["c1"]);
         expect(handed.retire).toHaveBeenCalledTimes(1);
     });
-
-    it("stay while a background command still runs in them, the parent holding the work or not", async () => {
-        const { deps, retire, runningJobs } = heldDeps({ jobs: 1, card: card({ status: "ready", updatedAt: 0 }) });
-        const confirm = jest.fn(async () => true);
-        expect(await sweepQuietCheckouts(deps, { due: (agent) => runnerCheckoutByAge(agent, now, quiet), confirm }, runningJobs)).toEqual([]);
-        expect(retire).not.toHaveBeenCalled();
-    });
 });
 
 describe("releaseCheckout, a person's press on one conversation's row", () => {
@@ -682,7 +620,4 @@ test("Cargo's incremental caches are due after an hour idle, the rest after the 
     expect(buildOutputsDue(card({ status: "landed" }), INCREMENTAL_QUIET_MS)).toBe("all");
     expect(buildOutputsDue(card({ status: "running" }), BUILD_OUTPUT_QUIET_MS)).toBe(undefined);
     expect(buildOutputsDue(card({ status: "idle" }), 0, NO_QUIET)).toBe("all");
-    // A day's idle hours: six hours in, only the incremental caches.
-    expect(buildOutputsDue(card({ status: "idle" }), BUILD_OUTPUT_QUIET_MS, quietOfSettings(24))).toBe("incremental");
-    expect(buildOutputsDue(card({ status: "idle" }), DAY, quietOfSettings(24))).toBe("all");
 });

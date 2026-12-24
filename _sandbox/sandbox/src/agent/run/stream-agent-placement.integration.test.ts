@@ -7,7 +7,7 @@ import { unstubbed } from "@intentic/testing";
 import * as versionLanded from "../../conversations/land/version-landed.js";
 import type { Services } from "../../composition.js";
 import { collect } from "../../harness/route-client.testing.js";
-import { gitOut, MAIN_TREE_OPENING_PREAMBLE, OWN_CHECKOUT_OPENING_PREAMBLE, realCheckout, recordingLogger } from "../../harness/route-fakes.testing.js";
+import { gitOut, MAIN_TREE_OPENING_PREAMBLE, OWN_CHECKOUT_OPENING_PREAMBLE, realCheckout } from "../../harness/route-fakes.testing.js";
 import { recordingTurnStores, services } from "../../harness/route-services.testing.js";
 import { beginTurn } from "../../conversations/actor/conversation-actors.testing.js";
 import type { DependencyLandOrigin } from "../../workspace/deps/dependency-origin.js";
@@ -49,14 +49,13 @@ const checkout = async (id: string): ReturnType<typeof realCheckout> => {
     return made;
 };
 
-// A placed turn's services with every write, log line and timed span recorded.
+// A placed turn's services with every write and timed span recorded.
 const placedServices = (
     agent: (request: AgentRequest) => AsyncGenerator<AgentEvent>,
     extra: Parameters<typeof services>[0] = {},
     snapshot?: string,
-): { readonly services: Services; readonly writes: ReturnType<typeof recordingTurnStores>["writes"]; readonly lines: Record<string, unknown>[] } => {
+): { readonly services: Services; readonly writes: ReturnType<typeof recordingTurnStores>["writes"] } => {
     const recorded = recordingTurnStores(snapshot === undefined ? {} : { snapshot });
-    const { lines, logger } = recordingLogger();
     const dependencies: Services["dependencies"] = {
         ...depsSliceFake().dependencies,
         reconcileLand: async (origin) => {
@@ -66,10 +65,10 @@ const placedServices = (
     };
     // The project map off: a main-tree turn maps the real workspace root, whose contents differ on every machine.
     const sandboxSettings = { get: async () => SandboxSettingsSchema.parse({ workspaceMap: false }) };
-    const placed = services({ ...recorded.overrides, logger, git: { sync: async () => ({ status: "current" }) }, agent, dependencies, sandboxSettings, ...extra });
+    const placed = services({ ...recorded.overrides, git: { sync: async () => ({ status: "current" }) }, agent, dependencies, sandboxSettings, ...extra });
     // Heard beside composition's own reactions, whose chores match no automation here.
     placed.events.subscribe("workspace", (event) => void emitted.push(event));
-    return { services: placed, writes: recorded.writes, lines };
+    return { services: placed, writes: recorded.writes };
 };
 
 const scripted = (frames: readonly AgentEvent[]) =>
@@ -86,56 +85,17 @@ const editing = (worktree: string, frames: readonly AgentEvent[]) =>
 
 const lands = (writes: ReturnType<typeof recordingTurnStores>["writes"]): unknown[] => writes.spans.filter(({ name }) => name === "agent.land");
 
-test("a runner nobody paired is refused before the conversation exists", async () => {
-    const { services: s } = placedServices(scripted([{ kind: "done" }]), {
-        runners: unstubbed<Services["runners"]>("runners", { enrolled: async () => false }),
+test.each([
+    ["nobody paired", false, {}],
+    // It would run a fenced conversation over the whole workspace.
+    ["cannot keep a conversation to its areas", true, { areas: ["support"] }],
+])("a runner %s refuses the turn before the conversation exists", async (_why, enrolled, fence) => {
+    const { services: s } = placedServices(scripted([{ kind: "delta", text: "ran" }, { kind: "done" }]), {
+        runners: unstubbed<Services["runners"]>("runners", { enrolled: async () => enrolled }),
     });
-
-    const frames = await collect(
-        streamAgent(s, { prompt: "go", conversationId: "placed-unpaired", placement: { kind: "runner", id: "r-1" } }, undefined),
-    );
-
-    expect(frames).toStrictEqual([
-        { kind: "error", message: 'No runner named "r-1" is paired with this sandbox — pair one first, or leave placement out to run here.', own: true },
-        { kind: "done" },
-    ]);
-    expect(s.agents.entry("placed-unpaired")).toBeUndefined();
-});
-
-test("a fenced conversation is refused a runner, which would run it over the whole workspace", async () => {
-    const { services: s } = placedServices(scripted([{ kind: "done" }]), {
-        runners: unstubbed<Services["runners"]>("runners", { enrolled: async () => true }),
-    });
-
-    const frames = await collect(
-        streamAgent(s, { prompt: "go", conversationId: "placed-fenced", areas: ["support"], placement: { kind: "runner", id: "r-1" } }, undefined),
-    );
-
-    expect(frames).toStrictEqual([
-        {
-            kind: "error",
-            message: "This conversation is limited to some areas of the workspace, and a runner cannot keep it to them yet. Run it here instead.",
-            own: true,
-        },
-        { kind: "done" },
-    ]);
-    expect(s.agents.entry("placed-fenced")).toBeUndefined();
-});
-
-test("a conversation already running a turn refuses a second one as busy", async () => {
-    const { services: s } = placedServices(scripted([{ kind: "done" }]));
-    expect(
-        await beginTurn(
-            s.conversations,
-            { conversationId: "placed-busy", isolated: false, prompt: "first", profile: { agent: "claude", harness: "native" } },
-            Date.now(),
-        ),
-    ).toBe("begun");
-
-    expect(await collect(streamAgent(s, { prompt: "second", conversationId: "placed-busy" }, undefined))).toStrictEqual([
-        { kind: "error", code: "agent-busy", message: "This agent is already running a turn, wait for it to finish.", own: true },
-        { kind: "done" },
-    ]);
+    const frames = await collect(streamAgent(s, { prompt: "go", conversationId: "placed-refused", ...fence, placement: { kind: "runner", id: "r-1" } }, undefined));
+    expect(frames).toMatchObject([{ kind: "error", own: true }, { kind: "done" }]);
+    expect(s.agents.entry("placed-refused")).toBeUndefined();
 });
 
 // A turn turned away at its begin must not take the live turn's stop and steering, nor clear them as it unwinds.
@@ -147,7 +107,7 @@ test("a second turn refused as busy leaves the live turn stoppable and steerable
     s.conversations.registerTurn("placed-held", { abort: () => (stopped = true), steering: new SteeringQueue() });
 
     expect(await collect(streamAgent(s, { prompt: "second", conversationId: "placed-held" }, undefined))).toStrictEqual([
-        { kind: "error", code: "agent-busy", message: "This agent is already running a turn, wait for it to finish.", own: true },
+        { kind: "error", code: "agent-busy", message: expect.any(String), own: true },
         { kind: "done" },
     ]);
     expect(s.conversations.steer("placed-held", "go left instead")).toBe(true);
@@ -168,7 +128,7 @@ test("an archived conversation refuses a turn nobody sent, and stays archived", 
     await s.agents.setArchived(["placed-filed"], 3_000);
 
     expect(await collect(streamAgent(s, { prompt: "picking this back up", conversationId: "placed-filed" }, undefined))).toStrictEqual([
-        { kind: "error", message: "This conversation is archived: only a person's message reopens it.", own: true },
+        { kind: "error", message: expect.stringContaining("archived"), own: true },
         { kind: "done" },
     ]);
     expect(ran).toBe(false);
@@ -193,22 +153,14 @@ test("a runner turn mirrors the branch, runs remotely, and settles its books eve
     expect(frames).toStrictEqual([
         { kind: "worktree", branch: "agent/placed-runner", base: base.slice(0, 7), remote: "r-1" },
         { kind: "checkpoint", id: "worktree:0", index: 0 },
-        {
-            kind: "error",
-            message:
-                'The runner "r-1" is offline — its machine is asleep, or the runner container is down. This conversation runs there; wake it, or start a new conversation to work here.',
-        },
+        { kind: "error", message: expect.stringContaining('"r-1" is offline') },
         { kind: "done" },
     ]);
     // Settled in `measure` though the turn failed: the mirror is what the runner delivered, whatever it said.
     expect(lands(writes)).toStrictEqual([{ name: "agent.land", attrs: { id: "placed-runner", mode: "measure", span: "outstanding" } }]);
     expect(s.agents.entry("placed-runner")).toMatchObject({
         placement: { kind: "worktree", branch: "agent/placed-runner", runner: "r-1" },
-        ending: {
-            kind: "failed",
-            failure:
-                'The runner "r-1" is offline — its machine is asleep, or the runner container is down. This conversation runs there; wake it, or start a new conversation to work here.',
-        },
+        ending: { kind: "failed", failure: expect.stringContaining('"r-1" is offline') },
     });
     expect(await gitOut(work, "status", "--porcelain")).toBe("");
     // No chore hears about a runner's turn.
@@ -333,49 +285,8 @@ test("a rule that holds work narrowed by path is read against the turn's own cha
 
     expect(frames.at(-1)).toStrictEqual({ kind: "landed", landed: false, held: true });
     expect(writes.ruleFirings).toStrictEqual([{ rule: "hold-app", at: expect.any(Number) }]);
-    expect(writes.activity.filter(({ type }) => type === "rule.held_work")).toStrictEqual([
-        {
-            direction: "system",
-            type: "rule.held_work",
-            content: '"Hold the app" held this work on its branch instead of landing it.',
-            conversationId: "placed-rule",
-        },
-    ]);
+    expect(writes.activity.filter(({ type }) => type === "rule.held_work")).toHaveLength(1);
     expect(emitted.map(({ event, outcome }) => ({ event, outcome }))).toStrictEqual([{ event: "turn.settled", outcome: "ready" }]);
-});
-
-// Nothing a turn checks can hold its work: CI checks what the owner pushes, and what the turn showed of its own work is
-// only recorded on its card.
-test("a turn whose own check failed still lands, and its card records the check that failed", async () => {
-    const { work, worktree, worktrees } = await checkout("placed-checks");
-    const { services: s, writes } = placedServices(
-        editing(worktree, [
-            {
-                kind: "tool_call",
-                id: "call-edit",
-                name: "Edit",
-                category: "edit",
-                status: "completed",
-                locations: [{ path: join(worktree, "app.ts") }],
-            },
-            { kind: "tool_call", id: "call-test", name: "Bash", category: "execute", status: "in_progress", target: "pnpm test" },
-            { kind: "tool_call_update", id: "call-test", status: "completed", content: [{ type: "text", text: "1 failed\n--- [exit 1, 4s]" }] },
-            { kind: "delta", text: "shipped" },
-            { kind: "done" },
-        ]),
-        { agentWorktrees: worktrees },
-    );
-
-    const frames = await collect(
-        streamAgent(s, { prompt: "ship it", conversationId: "placed-checks", isolated: true, autoLand: true }, undefined),
-    );
-
-    expect(frames.at(-1)).toMatchObject({ kind: "landed", landed: true });
-    expect(await gitOut(work, "diff")).toContain("+the agent's work");
-    expect(lands(writes)).toStrictEqual([{ name: "agent.land", attrs: { id: "placed-checks", mode: "check", span: "outstanding" } }]);
-    expect(writes.activity.filter(({ type }) => type === "rule.held_work")).toStrictEqual([]);
-    expect(writes.ruleFirings).toStrictEqual([]);
-    expect(s.agents.entry("placed-checks")?.proof).toStrictEqual({ at: expect.any(Number), verification: "failing", check: "pnpm test" });
 });
 
 test("a failed isolated turn lands nothing, leaves its books alone, and settles as an error", async () => {

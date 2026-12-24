@@ -53,7 +53,7 @@ const availableMemory = async (): Promise<number> => {
     return kib === undefined ? freemem() : Number(kib) * 1024;
 };
 
-export const readHostStats = async (docker: Docker = machineDocker): Promise<HostStats> => {
+const readHostStats = async (docker: Docker): Promise<HostStats> => {
     const root = await dockerRoot(docker);
     const [dockerDisk, stacksDisk, available] = await Promise.all([
         root === undefined ? undefined : diskAt("docker", root, false),

@@ -58,36 +58,23 @@ test("a start folder whose name starts with two dots is inside the workspace", a
     expect(note).toContain("Drafts are never published.");
 });
 
-test("a workspace with no memory file says nothing at all", async () => {
-    const root = await scaffold({ "README.md": "# Shop" });
+test.each([
+    ["no memory file", { "README.md": "# Shop" }],
+    ["an empty one", { [MEMORY_FILE]: "\n  \n" }],
+])("%s is nothing to say", async (_what, files) => {
+    const root = await scaffold(files);
 
     expect(workspaceMemoryNote({ root, cwd: root })).toBeUndefined();
 });
 
-test("an empty memory file is nothing to say, not an empty heading", async () => {
-    const root = await scaffold({ [MEMORY_FILE]: "\n  \n" });
+test("a file over the budget is dropped whole and named, whether or not the workspace has rules of its own", async () => {
+    for (const own of [{ [MEMORY_FILE]: "Keep it short." }, {}]) {
+        const root = await scaffold({ ...own, [`shop/${MEMORY_FILE}`]: "x".repeat(MEMORY_MAX_CHARS + 1) });
 
-    expect(workspaceMemoryNote({ root, cwd: root })).toBeUndefined();
-});
+        const note = workspaceMemoryNote({ root, cwd: join(root, "shop") });
 
-test("a file over the budget is dropped whole and named, never the workspace's own", async () => {
-    const root = await scaffold({
-        [MEMORY_FILE]: "Keep it short.",
-        [`shop/${MEMORY_FILE}`]: "x".repeat(MEMORY_MAX_CHARS + 1),
-    });
-
-    const note = workspaceMemoryNote({ root, cwd: join(root, "shop") });
-
-    expect(note).toContain("Keep it short.");
-    expect(note).not.toContain("x".repeat(100));
-    expect(note).toContain(`Too long to include here, read them yourself if the work goes near them: shop/${MEMORY_FILE}.`);
-});
-
-test("a workspace whose only file is over the budget still names it, rather than saying nothing", async () => {
-    const root = await scaffold({ [`shop/${MEMORY_FILE}`]: "x".repeat(MEMORY_MAX_CHARS + 1) });
-
-    const note = workspaceMemoryNote({ root, cwd: join(root, "shop") });
-
-    expect(note).not.toContain("x".repeat(100));
-    expect(note).toContain(`Too long to include here, read them yourself if the work goes near them: shop/${MEMORY_FILE}.`);
+        expect(note?.includes("Keep it short.")).toBe(MEMORY_FILE in own);
+        expect(note).not.toContain("x".repeat(100));
+        expect(note).toContain(`shop/${MEMORY_FILE}`);
+    }
 });

@@ -9,11 +9,6 @@ import { useBoardPresses } from "../boardPresses";
 import { linkOf, page } from "../../../../../lib/routes/links";
 import { activeSandboxId } from "../../../../../app/storage/activeSandbox";
 
-// Pins the presses that land on no agent card: a run's stop stays marked until the ledger says it stopped, a refused
-// stop or filing says why on the notice strip rather than throwing at the row, a run's diagram is the workflows page
-// (or the chat, where that extension is not installed), a refused wake re-reads the board, and a synthesis that cannot
-// start says why on the notice strip.
-
 const run = (runId: string, state: WorkflowRun[`state`]): WorkflowRun =>
     ({ runId, workflow: { id: `wf`, name: `Review`, steps: [], maxParallel: 1 }, state, startedAt: 1, steps: [] }) as unknown as WorkflowRun;
 
@@ -64,17 +59,6 @@ const stepped = (runId: string, state: WorkflowRun[`state`]): WorkflowRun => {
 };
 
 describe(`a workflow run's row`, () => {
-    it(`stays stopping after its request returns, until the ledger says the run stopped`, async () => {
-        const { runs, workflows, presses } = pressesOf();
-        await presses.stopRun(run(`r1`, `running`));
-        expect(workflows.stop.mutateAsync.mock.calls).toEqual([[`r1`]]);
-        expect([...presses.stoppingRuns.value]).toEqual([`r1`]);
-
-        runs.value = [run(`r1`, `stopped`)];
-        await nextTick();
-        expect([...presses.stoppingRuns.value]).toEqual([]);
-    });
-
     // The daemon has no `stopping`: a run reads `running` until it winds down, so a board that forgot its own ask
     // offered Stop again to whoever left and came back.
     it(`stays stopping on a board opened again, and takes no second press, until the ledger says the run stopped`, async () => {
@@ -83,7 +67,7 @@ describe(`a workflow run's row`, () => {
         first.effects.stop();
 
         const back = pressesOf(first.runs);
-        expect([...back.presses.stoppingRuns.value]).toEqual([`r1`]);
+        expect([...first.presses.stoppingRuns.value, ...back.presses.stoppingRuns.value]).toEqual([`r1`, `r1`]);
         await back.presses.stopRun(run(`r1`, `running`));
         expect(back.workflows.stop.mutateAsync).not.toHaveBeenCalled();
 
@@ -102,113 +86,48 @@ describe(`a workflow run's row`, () => {
         expect(agents.notice.value).toBe(`The ledger is locked by another write.`);
     });
 
-    it(`files a run away and back without ever throwing at the row, and a refusal says why on the strip`, async () => {
+    it(`says why a filing or a restore was refused, rather than throwing at the row`, async () => {
         const { workflows, agents, presses } = pressesOf();
-        await presses.archiveRun(run(`r1`, `done`));
-        expect(agents.notice.value).toBeUndefined();
-
-        workflows.archive.mutateAsync.mockImplementation(async () => {
-            throw new Error(`refused`);
-        });
+        workflows.archive.mutateAsync.mockRejectedValue(new Error(`refused`));
+        workflows.unarchive.mutateAsync.mockRejectedValue(new Error(`gone`));
         await presses.archiveRun(run(`r1`, `done`));
         expect(agents.notice.value).toBe(`refused`);
-
-        workflows.unarchive.mutateAsync.mockImplementation(async () => {
-            throw new Error(`gone`);
-        });
-        await presses.restoreRun(run(`r2`, `done`));
+        await presses.restoreRun(run(`r1`, `done`));
         expect(agents.notice.value).toBe(`gone`);
-        expect([workflows.archive.mutateAsync.mock.calls, workflows.unarchive.mutateAsync.mock.calls]).toEqual([[[`r1`], [`r1`]], [[`r2`]]]);
-    });
-
-    it(`opens its diagram on the workflows page`, () => {
-        const { push, presses } = pressesOf();
-        presses.openRunGraph(run(`r1`, `running`));
-        expect(push.mock.calls.map(([to]) => linkOf(String(to)))).toEqual([page.extension(`workflows`, undefined, { query: { run: `r1` } })]);
-    });
-
-    // The page is a listed extension: a sandbox without it still answers the press, in the chat, never with a 404.
-    it(`opens its diagram in the chat when the Workflows extension is not installed`, () => {
-        const { chat, push, presses, workflowsPage } = pressesOf();
-        workflowsPage.value = false;
-        presses.openRunGraph(run(`r1`, `running`));
-        expect(push).not.toHaveBeenCalled();
-        expect(chat.follow.mock.calls.map(([pressed]) => pressed.runId)).toEqual([`r1`]);
     });
 });
 
 // The row's own press never answers with nothing: twenty presses on one card got nothing from a chat already showing it.
-describe(`a press on a workflow run's row`, () => {
-    it(`puts the run's sessions in the chat when they are not there yet`, () => {
-        const { chat, push, presses } = pressesOf();
-        presses.openRun(stepped(`r1`, `running`));
-        expect(chat.follow.mock.calls.map(([pressed]) => pressed.runId)).toEqual([`r1`]);
-        expect(chat.point).not.toHaveBeenCalled();
-        expect(push).not.toHaveBeenCalled();
-    });
-
-    it(`points at the chat when it already shows the run, and still follows it`, () => {
-        const { chat, presses } = pressesOf();
+// A sandbox without the Workflows extension still answers the press, in the chat, never with a 404.
+it.each([
+    { what: `a running run follows it in the chat`, state: `running`, answers: `follow` },
+    { what: `one the chat already shows points at the chat too`, state: `running`, shown: true, answers: `follow point` },
+    { what: `an ended run a docked chat has nothing of opens its diagram's page`, state: `done`, answers: `page` },
+    { what: `an ended run beside a chat wide enough draws it there`, state: `done`, wide: true, answers: `follow` },
+    { what: `an ended run with no workflows page is followed`, state: `done`, pageless: true, answers: `follow` },
+    { what: `any run on a phone, with no chat beside the board, opens the page`, state: `running`, mobile: true, answers: `page` },
+] as const)(`a press on a run's row: $what`, ({ state, answers, ...at }) => {
+    const { chat, push, presses, workflowsPage } = pressesOf();
+    chat.diagram.value = `wide` in at;
+    chat.mobile.value = `mobile` in at;
+    workflowsPage.value = !(`pageless` in at);
+    if (`shown` in at) {
         chat.strip.value = { active: `wf-r1-b`, panes: [`wf-r1-a`, `wf-r1-b`], tabs: [], run: { runId: `r1`, mode: `live` } };
-        presses.openRun(stepped(`r1`, `running`));
-        expect(chat.follow).toHaveBeenCalledTimes(1);
-        expect(chat.point).toHaveBeenCalledTimes(1);
-    });
-
-    it(`opens the diagram for an ended run a docked chat has nothing of, and leaves the chat alone`, () => {
-        const { chat, push, presses } = pressesOf();
-        presses.openRun(stepped(`r1`, `done`));
-        expect(push.mock.calls.map(([to]) => linkOf(String(to)))).toEqual([page.extension(`workflows`, undefined, { query: { run: `r1` } })]);
-        expect(chat.follow).not.toHaveBeenCalled();
-    });
-
-    it(`draws an ended run's diagram in a chat wide enough for it, rather than leaving the board`, () => {
-        const { chat, push, presses } = pressesOf();
-        chat.diagram.value = true;
-        presses.openRun(stepped(`r1`, `done`));
-        expect(chat.follow).toHaveBeenCalledTimes(1);
-        expect(push).not.toHaveBeenCalled();
-    });
-
-    it(`follows an ended run in the chat instead of leaving the board, when there is no workflows page to open`, () => {
-        const { chat, push, presses, workflowsPage } = pressesOf();
-        workflowsPage.value = false;
-        presses.openRun(stepped(`r1`, `done`));
-        expect(push).not.toHaveBeenCalled();
-        expect(chat.follow).toHaveBeenCalledTimes(1);
-    });
-
-    it(`opens the diagram on a phone, where no chat stands beside the board`, () => {
-        const { chat, push, presses } = pressesOf();
-        chat.mobile.value = true;
-        presses.openRun(stepped(`r1`, `running`));
-        expect(push).toHaveBeenCalledTimes(1);
-        expect(chat.follow).not.toHaveBeenCalled();
-    });
+    }
+    presses.openRun(stepped(`r1`, state));
+    const pages = push.mock.calls.map(([to]) => linkOf(String(to)));
+    expect([...chat.follow.mock.calls.map(() => `follow`), ...chat.point.mock.calls.map(() => `point`), ...pages.map(() => `page`)].join(` `)).toBe(answers);
+    if (answers === `page`) {
+        expect(pages).toEqual([page.extension(`workflows`, undefined, { query: { run: `r1` } })]);
+    }
 });
 
-describe(`a held wake's row`, () => {
-    it(`releases with the verb pressed, and re-reads the board when the daemon had already moved on`, async () => {
-        const { agents, presses } = pressesOf();
-        await presses.releaseWake(`w1`, `approve`);
-        expect(agents.refresh).not.toHaveBeenCalled();
-
-        agents.releaseHeld.mockImplementation(async () => {
-            throw new Error(`already released`);
-        });
-        await presses.releaseWake(`w2`, `reject`);
-        expect(agents.releaseHeld.mock.calls).toEqual([
-            [`w1`, `approve`],
-            [`w2`, `reject`],
-        ]);
-        expect(agents.refresh).toHaveBeenCalledTimes(1);
-    });
-});
-
-describe(`Synthesize`, () => {
-    it(`says on the notice strip why it could not start`, async () => {
-        const { agents, presses } = pressesOf();
-        await presses.synthesize();
-        expect(agents.notice.value).toBe(`Open at least two conversations side by side to synthesize them.`);
-    });
+// Usually the countdown or another device beat the press to it.
+it(`re-reads the board when the daemon refuses a held wake's release`, async () => {
+    const { agents, presses } = pressesOf();
+    await presses.releaseWake(`w1`, `approve`);
+    expect(agents.refresh).not.toHaveBeenCalled();
+    agents.releaseHeld.mockRejectedValue(new Error(`already released`));
+    await presses.releaseWake(`w2`, `reject`);
+    expect(agents.refresh).toHaveBeenCalledTimes(1);
 });

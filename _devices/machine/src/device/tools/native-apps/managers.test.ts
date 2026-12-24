@@ -3,13 +3,11 @@ import {
     aptInstall,
     aptLine,
     aptRemove,
-    availableManagers,
     brewLine,
     type JobPlan,
-    type ManagerHost,
+    linuxManagers,
     type RootHost,
     rootRoute,
-    simulatedRemovals,
     WINGET,
     wingetInstall,
     wingetLine,
@@ -82,14 +80,13 @@ test("winget installs for this user first, and for every user only when the pack
         "winget.exe install --id Git.Git --exact --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity",
     ]);
     expect(job?.phase).toBe("done");
-    expect(job?.log).toContain("It has no installer for one user alone: installing it for every user, which Windows asks an administrator's yes for.");
 });
 
-test("winget's own codes are said in words, an already installed package is done, and a Store id is the Store's", async () => {
-    expect((await runPlan(wingetInstall("Nope.Nope"), () => ({ exitCode: WINGET.noPackageFound }))).job?.error).toBe('winget knows no package "Nope.Nope".');
-    expect((await runPlan(wingetInstall("GIMP.GIMP"), () => ({ exitCode: WINGET.alreadyInstalled }))).job?.phase).toBe("done");
+test("winget's own codes are read as signed or unsigned, an already installed package is done, and a Store id is the Store's", async () => {
+    expect((await runPlan(wingetInstall("Nope.Nope"), () => ({ exitCode: WINGET.noPackageFound }))).job?.error).toContain("knows no package");
+    expect((await runPlan(wingetInstall("GIMP.GIMP"), () => ({ exitCode: WINGET.alreadyInstalled | 0 }))).job?.phase).toBe("done");
     const failed = await runPlan(wingetInstall("GIMP.GIMP"), () => ({ exitCode: 0x8a150999, lines: ["Installer failed with exit code: 1603"] }));
-    expect(failed.job?.error).toBe("winget failed (exit 2316634521): Installer failed with exit code: 1603 (0x8A150999)");
+    expect(failed.job?.error).toContain("Installer failed with exit code: 1603 (0x8A150999)");
     expect((await runPlan(wingetInstall("9NBLGGH4NNS1"), () => ({}))).ran[0]).toContain("--source msstore");
 });
 
@@ -97,7 +94,6 @@ test("apt's status lines are read the same in every language", () => {
     expect(aptLine("dlstatus:1:12.5:Retrieving file 1 of 3")).toEqual({ phase: "download", progress: { done: 13, total: 100 }, detail: "Retrieving file 1 of 3", waiting: null });
     expect(aptLine("pmstatus:gimp:80:Installing gimp (amd64)")).toEqual({ phase: "install", progress: { done: 80, total: 100 }, detail: "Installing gimp (amd64)", waiting: null });
     expect(aptLine("Reading package lists...")).toBeUndefined();
-    expect(simulatedRemovals(["Reading package lists...", "Remv gimp [2.10.36-3]", "Remv gimp-data [2.10.36-3]"])).toEqual(["gimp", "gimp-data"]);
 });
 
 test("Homebrew's steps are its phases", () => {
@@ -136,27 +132,15 @@ test("a Debian package installs through the root route, its prompt said while it
 test("a Debian package is removed only when apt would take nothing else with it", async () => {
     const both = await runPlan(aptRemove("gimp", async () => ({ prefix: [], asks: false })), () => ({ lines: ["Remv gimp [2.10]", "Remv gimp-plugin-registry [9]"] }));
     expect(both.ran).toEqual(["apt-get -s remove -- gimp"]);
-    expect(both.job?.error).toBe('Removing "gimp" would also remove gimp-plugin-registry, so it was not done from here. Remove it on the computer itself if that is meant.');
+    expect(both.job?.error).toContain("would also remove gimp-plugin-registry, so it was not done");
     const alone = await runPlan(aptRemove("gimp", async () => ({ prefix: [], asks: false })), (command) => ({ lines: command === "apt-get" ? ["Remv gimp [2.10]"] : [] }));
     expect(alone.ran[1]).toMatch(/^sh -c .*apt-get remove .* sh gimp$/);
     expect(alone.job?.phase).toBe("done");
 });
 
-const managerHost = (over: Partial<ManagerHost>): ManagerHost => ({
-    platform: "linux",
-    has: async () => true,
-    wingetAnswers: async () => true,
-    brew: async () => "/opt/homebrew/bin/brew",
-    root: async () => ({ prefix: ["sudo", "-n"], asks: false }),
-    ...over,
-});
-
-test("each computer installs with the managers it has, Flatpak before apt, and apt only with a way to root", async () => {
-    expect(await availableManagers(managerHost({}))).toEqual(["flatpak", "debian"]);
-    expect(await availableManagers(managerHost({ root: async () => undefined }))).toEqual(["flatpak"]);
-    expect(await availableManagers(managerHost({ has: async (program) => program !== "flatpak" }))).toEqual(["debian"]);
-    expect(await availableManagers(managerHost({ platform: "win32" }))).toEqual(["winget"]);
-    expect(await availableManagers(managerHost({ platform: "win32", wingetAnswers: async () => false }))).toEqual([]);
-    expect(await availableManagers(managerHost({ platform: "darwin" }))).toEqual(["brew"]);
-    expect(await availableManagers(managerHost({ platform: "freebsd" }))).toEqual([]);
+test("Linux installs with Flatpak before apt, and with apt only where there is a way to root", async () => {
+    const root = async () => ({ prefix: ["sudo", "-n"], asks: false });
+    expect(await linuxManagers(async () => true, root)).toEqual(["flatpak", "debian"]);
+    expect(await linuxManagers(async () => true, async () => undefined)).toEqual(["flatpak"]);
+    expect(await linuxManagers(async (program) => program !== "flatpak", root)).toEqual(["debian"]);
 });

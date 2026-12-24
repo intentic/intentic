@@ -1,4 +1,3 @@
-import { indexOfTerm } from "@intentic/sandbox-contract/schemas/agent-search";
 import type { Workflow, WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
@@ -9,6 +8,7 @@ import { pushedKeys, rpcKey } from "../../lib/queryKeys";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import type { FleetLane } from "../agent-status/agentStatus-lanes";
 import { blocked } from "../agent-status/agentStatus-standing";
+import { holdsTerm } from "./board/holdsTerm";
 import type { FleetAgent } from "./useAgents-fleet";
 
 // Workflow runs for surfaces other than the workflows page: the fleet board and chat composer. A run gets its own
@@ -56,7 +56,7 @@ export const runMatches = (
     agentMatches: (agent: FleetAgent) => boolean,
     matchCase = false,
 ): boolean =>
-    [run.workflow.name, run.request ?? ``].some((words) => indexOfTerm(matchCase ? words : words.toLowerCase(), needle) !== -1) ||
+    [run.workflow.name, run.request ?? ``].some((words) => holdsTerm(words, needle, matchCase)) ||
     fleet.some((agent) => agent.workflow?.runId === run.runId && agentMatches(agent));
 
 // Runs in a lane, shared by the board and rail. Finished is capped by the caller: a capped run hides its steps

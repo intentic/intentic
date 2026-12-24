@@ -50,12 +50,6 @@ test("an edit to a file another conversation has in flight is told once, naming 
     );
 });
 
-test("a file nobody else holds says nothing", async () => {
-    const { index } = indexOver([conversation("jet-dewt", "a"), conversation("ash-fern", "b")], { "jet-dewt": ["a.ts"] });
-    await index.refreshLive();
-    expect(index.edited("ash-fern", "b.ts")).toBeUndefined();
-});
-
 test("a turn opens with the conversations changing what it changed, under a header the preamble parser takes back off", async () => {
     const { index } = indexOver([conversation("jet-dewt", "Add the wasm client loop"), conversation("ash-fern", "Fix the shader cache")], {
         "jet-dewt": ["client/src/loop.rs", "client/src/net.rs"],

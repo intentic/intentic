@@ -15,7 +15,7 @@ const OVERLAY_SIZE = 32;
 const WINDOW_SIZE = 64;
 
 /** What the mark means, beside the app's name in the tray's tooltip. */
-export const badgeTooltip = (mark: TabMark | undefined): string | undefined => {
+const badgeTooltip = (mark: TabMark | undefined): string | undefined => {
     switch (mark?.kind) {
         case `asks`:
             return t(`shell.browserTab.asksTooltip`, { count: mark.count }, mark.count);
@@ -33,7 +33,9 @@ export const badgeTooltip = (mark: TabMark | undefined): string | undefined => {
 // A PNG data URL as the app takes an image: unpadded URL-safe base64, which rides a link with nothing to escape.
 const PNG_PREFIX = `data:image/png;base64,`;
 export const linkImage = (dataUrl: string | undefined): string | undefined =>
-    dataUrl?.startsWith(PNG_PREFIX) === true ? dataUrl.slice(PNG_PREFIX.length).replaceAll(`+`, `-`).replaceAll(`/`, `_`).replace(/=+$/u, ``) : undefined;
+    dataUrl?.startsWith(PNG_PREFIX) === true
+        ? dataUrl.slice(PNG_PREFIX.length).replaceAll(`+`, `-`).replaceAll(`/`, `_`).replace(/=+$/u, ``)
+        : undefined;
 
 // Which request is the latest, so a slow drawing for an older mark cannot land over a newer one.
 let drawing = 0;
@@ -81,6 +83,14 @@ export const showDesktopBadge = (mark: TabMark | undefined, logo?: string, sandb
             if (turn !== drawing) {
                 return;
             }
-            announceDesktopBadge({ mark: kind, count, tooltip, icon: linkImage(icon), overlay: linkImage(overlay), window: linkImage(window), sandbox });
+            announceDesktopBadge({
+                mark: kind,
+                count,
+                tooltip,
+                icon: linkImage(icon),
+                overlay: linkImage(overlay),
+                window: linkImage(window),
+                sandbox,
+            });
         });
 };

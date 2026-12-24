@@ -77,18 +77,18 @@ export const dockBrowserOf = (place: DockPlace | undefined, browser: string | nu
  *  BrowsersArea.vue), on their own window, which holds the tab a link just opened. It was `browsers`, or that window by
  *  name, until 2026-12-09: a bare `browsers` opened on whatever tab the full view had in front, a live app the editor
  *  pinned on a first visit among them, and drew the agents' windows on the same strip as the person's own. */
-export const STREAMED_PAGE = `browsers/${YOUR_BROWSER_KEY}`;
+const STREAMED_PAGE = `browsers/${YOUR_BROWSER_KEY}`;
 
 /** The agent's brief behind Add a browser: the image's pack, which the owner approves, never a browser of its own
  *  installing. The brief is the agent's prompt, so it stays English whatever the reader's language. */
-export const ADD_BROWSER_BRIEF =
+const ADD_BROWSER_BRIEF =
     `The owner pressed Add a browser on Intentic OS's bar: this sandbox has no browser it can show on their screen or open their links in. ` +
     `Ask for the image's browser pack with \`environment propose browser --pack --why "a browser for the owner's screen and their links"\`, ` +
     `then tell the owner in one or two sentences that Chromium arrives with the rebuild once they approve it. Do not install a browser any other way.`;
 
 /** A docked sandbox's apps in the dock's order, by name: every app it has, whether or not it may draw yet, so the dock
  *  shows what the setup would let start. Pure. */
-export const dockAppsOf = (sandbox: LauncherSandbox, apps: readonly LauncherApp[`app`][]): LauncherApp[] =>
+const dockAppsOf = (sandbox: LauncherSandbox, apps: readonly LauncherApp[`app`][]): LauncherApp[] =>
     apps.map((app) => ({ key: `${sandbox.id}/${app.id}`, sandbox, app })).toSorted((one, other) => one.app.name.localeCompare(other.app.name));
 
 /** One of the pinned sandbox's rail tiles, drawn in the bar beside its mark: a press opens that page in its Space. */
@@ -153,7 +153,7 @@ interface Rect {
 }
 
 /** Whether a pointer at `x`, `y` is over the dock, `slack` around its edge included. Pure. */
-export const overDock = (x: number, y: number, rect: Rect | undefined, slack: number = DOCK_SLACK_PX): boolean =>
+const overDock = (x: number, y: number, rect: Rect | undefined, slack: number = DOCK_SLACK_PX): boolean =>
     rect !== undefined && x >= rect.left - slack && x <= rect.right + slack && y >= rect.top - slack && y <= rect.bottom + slack;
 
 /** The sandbox being carried, where its lifted tile is drawn, and whether letting go now would dock it. */

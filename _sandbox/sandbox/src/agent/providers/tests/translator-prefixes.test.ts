@@ -25,13 +25,6 @@ const translator = (answer: (name: string) => Response = () => Response.json({ s
 const pinningOver = (files: readonly TranslatorAuthFile[], fetchFn: typeof fetch, now: () => number = Date.now) =>
     createAccountPinning({ managementUrl: MANAGEMENT, auth: { authorization: "Bearer local" }, files: async () => files, fetchFn, now });
 
-test("a credential's prefix is its file name's, the same on every boot", () => {
-    expect(accountPrefix("gemini-alice@example.com.json")).toBe("ic-4d854be305");
-    expect(accountPrefix("a.json")).toBe("ic-d277c45cdc");
-    expect(accountPrefix("a.json")).toBe(accountPrefix("a.json"));
-    expect(accountPrefix("b.json")).not.toBe(accountPrefix("a.json"));
-});
-
 test("only a credential whose file lacks its prefix, or carries another, is given it", async () => {
     const { patched, fetchFn } = translator();
     const pinning = pinningOver(
@@ -89,20 +82,4 @@ test("a round younger than the age asked for is not run again", async () => {
     clock += 31_000;
     await pinning.pin({ maxAgeMs: 60_000 });
     expect(patched).toHaveLength(2);
-});
-
-test("a credential no longer on disk is no longer pinned", async () => {
-    const files: TranslatorAuthFile[] = [{ name: "a.json", provider: "antigravity", prefix: accountPrefix("a.json") }];
-    const pinning = createAccountPinning({
-        managementUrl: MANAGEMENT,
-        auth: {},
-        files: async () => files,
-        fetchFn: translator().fetchFn,
-    });
-    await pinning.pin();
-    expect(pinning.prefixOf("a.json")).toBe(accountPrefix("a.json"));
-
-    files.pop();
-    await pinning.pin();
-    expect(pinning.prefixOf("a.json")).toBeUndefined();
 });

@@ -140,9 +140,6 @@ export const parseRecord = (text) => {
     return RECORD_RULES.every((holds) => holds(record)) ? record : undefined;
 };
 
-// Whether a record was written from this reader's pid namespace, so its pid means the process it meant.
-export const recordIsOurs = (record, procRoot = "/proc") => record.pidNamespace === pidNamespaceOf("self", procRoot);
-
 // Whether the process a record names is the one that wrote it, still running.
 export const recordIsLive = (record, procRoot = "/proc") =>
     startTicksOf(record.pid, procRoot) === record.startTicks && ownerOf(record.pid, procRoot) === record.conversation;

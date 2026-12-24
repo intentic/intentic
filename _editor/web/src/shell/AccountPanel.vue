@@ -3,11 +3,22 @@ import { errorMessage } from "@intentic/base/errors";
 import { useGettingStarted } from "../features/gettingStarted/useGettingStarted";
 import CommunityInvite from "../features/community/CommunityInvite.vue";
 import { useCommunityInvite } from "../features/community/useCommunityInvite";
-import type { Disposable } from "@intentic/extension-api";
-import { AnchoredOverlay, Avatar, browserOwnsClick, Button, ConfirmDialog, Notice, StatusBadge, useDevice, useHoverMenu, vAction } from "@intentic/ui";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import {
+    AnchoredOverlay,
+    Avatar,
+    browserOwnsClick,
+    Button,
+    ConfirmDialog,
+    Notice,
+    StatusBadge,
+    useDevice,
+    useHoverMenu,
+    vAction,
+} from "@intentic/ui";
+import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { registerBuiltin } from "../workbench/commands/builtinCommands";
+import { commandsWhileMounted } from "../workbench/commands/useCommands";
 import { useAccount } from "../client/auth/useAccount";
 import type { SignedOutAs } from "../client/auth/deviceAccounts";
 import type { DeviceSession } from "../client/auth/useAuth";
@@ -254,23 +265,12 @@ const reopenTour = (): void => {
 // The other half of this popover is a place (Settings, a destination like any other); this half is the one thing the
 // account menu does, registered here so the palette runs the same flow rather than a second copy of it.
 // The community's door sits in this menu too, so the palette reaches it from wherever the reader is.
-let commands: Disposable[] = [];
-
-onMounted(() => {
-    commands = [
-        registerBuiltin(`account.signOut`, askSignOut),
-        registerBuiltin(`account.signOutAll`, logoutAll),
-        registerBuiltin(`account.add`, addAccount),
-        registerBuiltin(`account.joinCommunity`, () => invite.open(`palette`)),
-    ];
-});
-
-onUnmounted(() => {
-    for (const command of commands) {
-        command.dispose();
-    }
-    commands = [];
-});
+commandsWhileMounted(() => [
+    registerBuiltin(`account.signOut`, askSignOut),
+    registerBuiltin(`account.signOutAll`, logoutAll),
+    registerBuiltin(`account.add`, addAccount),
+    registerBuiltin(`account.joinCommunity`, () => invite.open(`palette`)),
+]);
 
 // The plain row is a link like the note's Join: the reader found their own way in, which answers the ask too.
 const communityPressed = (): void => {
@@ -388,7 +388,9 @@ const communityPressed = (): void => {
                 :title="canAddAccount ? undefined : t(`auth.accounts.limit`, { count: MAX_DEVICE_ACCOUNTS })"
                 @click="addAccount"
             >
-                <span class="flex h-5 w-5 shrink-0 items-center justify-center"><Icon name="plus" class="text-base text-muted group-disabled:text-subtle" /></span>
+                <span class="flex h-5 w-5 shrink-0 items-center justify-center"
+                    ><Icon name="plus" class="text-base text-muted group-disabled:text-subtle"
+                /></span>
                 {{ t(`auth.accounts.add`) }}
             </button>
 
@@ -486,7 +488,9 @@ const communityPressed = (): void => {
     <ConfirmDialog
         :open="askingSignOut"
         :header="t(`auth.accounts.signOutTitle`, { email: user?.email ?? `` })"
-        :description="others.length === 1 ? t(`auth.accounts.signOutStay`, { email: others[0]?.user.email ?? `` }) : t(`auth.accounts.signOutStayMany`)"
+        :description="
+            others.length === 1 ? t(`auth.accounts.signOutStay`, { email: others[0]?.user.email ?? `` }) : t(`auth.accounts.signOutStayMany`)
+        "
         header-icon="sign-out"
         :confirm-label="t(`auth.accounts.signOutThis`)"
         :destructive="false"

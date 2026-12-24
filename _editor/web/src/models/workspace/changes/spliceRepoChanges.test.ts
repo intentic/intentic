@@ -1,58 +1,23 @@
-import type { CommitResult, GitChanges, RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
+import type { GitChanges, RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { spliceRepoChanges } from "./spliceRepoChanges";
 
-// Pins that a commit's one-repo answer can stand in for a full rescan: it replaces only its own repo, drops it
-// on the daemon's say-so, and leaves every other repo's rows and attribution untouched.
-
-const repo = (name: string, unstaged: RepoChanges["unstaged"] = []): RepoChanges => ({
+// A commit's one-repo answer stands in for a full rescan: it replaces only its own repo, drops it on the daemon's say-so,
+// and leaves every other repo's rows and attribution untouched.
+const repo = (name: string, path?: string): RepoChanges => ({
     repo: name,
     conflicted: [],
     staged: [],
-    unstaged,
+    unstaged: path === undefined ? [] : [{ path, status: `modified` }],
+});
+const held: GitChanges = { repos: [repo(`root`), repo(`intentic`, `a.ts`), repo(`logs`)], originAgents: { a1: { title: `Older land`, provider: `claude` } } };
+
+it(`replaces the committed repo in place and merges its agents over the held ones`, () => {
+    const after = spliceRepoChanges(held, `intentic`, { committed: true, changes: repo(`intentic`, `notes.md`), originAgents: { a2: { title: `Write notes`, provider: `codex` } } });
+    expect(after.repos).toEqual([repo(`root`), repo(`intentic`, `notes.md`), repo(`logs`)]);
+    expect(Object.keys(after.originAgents ?? {})).toEqual([`a1`, `a2`]);
 });
 
-const held = (repos: readonly RepoChanges[], originAgents?: GitChanges["originAgents"]): GitChanges => ({
-    repos: [...repos],
-    ...(originAgents === undefined ? {} : { originAgents }),
-});
-
-const committed = (changes?: RepoChanges, originAgents?: CommitResult["originAgents"]): CommitResult => ({
-    committed: true,
-    ...(changes === undefined ? {} : { changes }),
-    ...(originAgents === undefined ? {} : { originAgents }),
-});
-
-describe(`folding a commit's answer into the review`, () => {
-    it(`replaces the committed repo IN PLACE, so the groups around it do not move`, () => {
-        const before = held([repo(`root`), repo(`intentic`, [{ path: `a.ts`, status: `modified` }]), repo(`extensions/logs`)]);
-        const after = spliceRepoChanges(before, `intentic`, committed(repo(`intentic`, [{ path: `notes.md`, status: `added` }])));
-        expect(after.repos.map((entry) => entry.repo)).toEqual([`root`, `intentic`, `extensions/logs`]);
-        expect(after.repos[1]?.unstaged).toEqual([{ path: `notes.md`, status: `added` }]);
-    });
-
-    it(`drops the repo when the commit reports nothing left, and leaves the others alone`, () => {
-        // Absent `changes` is the daemon's own inclusion rule — same `undefined` a workspace scan filters on.
-        const before = held([repo(`root`), repo(`intentic`, [{ path: `a.ts`, status: `modified` }])]);
-        const after = spliceRepoChanges(before, `intentic`, committed());
-        expect(after.repos.map((entry) => entry.repo)).toEqual([`root`]);
-    });
-
-    it(`appends a repo the cache was not holding, rather than swallowing it`, () => {
-        const after = spliceRepoChanges(held([repo(`root`)]), `intentic`, committed(repo(`intentic`, [{ path: `notes.md`, status: `added` }])));
-        expect(after.repos.map((entry) => entry.repo)).toEqual([`root`, `intentic`]);
-    });
-
-    it(`merges the answer's agents over the ones already held instead of replacing them`, () => {
-        const before = held([repo(`root`), repo(`intentic`)], { a1: { title: `Older land`, provider: `claude` } });
-        const after = spliceRepoChanges(before, `intentic`, committed(repo(`intentic`), { a2: { title: `Write notes`, provider: `codex` } }));
-        expect(after.originAgents).toEqual({
-            a1: { title: `Older land`, provider: `claude` },
-            a2: { title: `Write notes`, provider: `codex` },
-        });
-    });
-
-    it(`leaves originAgents absent when neither side names anyone`, () => {
-        // An empty object would be a third state; absence is the only signal for "nobody named here".
-        expect(spliceRepoChanges(held([repo(`intentic`)]), `intentic`, committed(repo(`intentic`)))).not.toHaveProperty(`originAgents`);
-    });
+it(`drops the repo when the commit reports nothing left, and appends one the cache was not holding`, () => {
+    expect(spliceRepoChanges(held, `intentic`, { committed: true }).repos).toEqual([repo(`root`), repo(`logs`)]);
+    expect(spliceRepoChanges({ repos: [repo(`root`)] }, `web`, { committed: true, changes: repo(`web`, `b.ts`) }).repos).toEqual([repo(`root`), repo(`web`, `b.ts`)]);
 });

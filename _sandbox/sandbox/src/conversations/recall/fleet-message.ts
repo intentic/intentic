@@ -12,7 +12,7 @@ import { conversationProfile, type PersistedAgent } from "../registry/agents-sto
 import { fileStartWindow, type StartWindow, turnStartsDocument } from "../../store/start-window.js";
 import { liveRunOf } from "../actor/conversation-holdings.js";
 import { AFTER_RUNNING_TURN, releaseHeldBy } from "../queue-waits.js";
-import { resolveHandle } from "./fleet-recall.js";
+import { targetOf } from "./fleet-recall.js";
 import { trackPeerMessage } from "./fleet-message-outcome.js";
 import { followTurns, type MessageWaited, type WaitAsk } from "./fleet-message-wait.js";
 
@@ -118,39 +118,10 @@ export type MessageOutcome =
       }
     | { readonly ok: false; readonly status: MessageRefusal; readonly message: string; readonly candidates?: readonly PersistedAgent[] };
 
-type Refused = Extract<MessageOutcome, { ok: false }>;
 type Delivered = Extract<MessageOutcome, { ok: true }>;
 
-const archivedRefusal = (id: string): Refused => ({
-    ok: false,
-    status: 409,
-    message: `\`${id}\` is archived: it is off the board, and a message would quietly start work on it. Only the owner can reopen it.`,
-});
-
-// The conversation a handle names, or why a message cannot go there.
-const targetOf = (services: Services, from: string | undefined, handle: string): PersistedAgent | Refused => {
-    const resolved = resolveHandle(services, handle);
-    if (resolved.kind === "ambiguous") {
-        return {
-            ok: false,
-            status: 409,
-            message: `\`${handle}\` matches ${resolved.candidates.length} conversations; name one of them.`,
-            candidates: resolved.candidates,
-        };
-    }
-    if (resolved.kind === "unknown") {
-        return { ok: false, status: 404, message: `No conversation answers to \`${handle}\`. Search for one with \`agents find "<text>"\`.` };
-    }
-    const entry = resolved.entry;
-    if (entry.id === from) {
-        return { ok: false, status: 400, message: "That is this conversation. A message to yourself is a note; write it down instead." };
-    }
-    // Asked before the steer and the hourly budget, so a refusal spends neither.
-    if (entry.archivedAt !== undefined) {
-        return archivedRefusal(entry.id);
-    }
-    return entry;
-};
+const archivedWords = (id: string): string =>
+    `\`${id}\` is archived: it is off the board, and a message would quietly start work on it. Only the owner can reopen it.`;
 
 /* WHAT THE SENDER IS TOLD, from what the door knows when it answers and nothing it hopes. On 2026-10-28 a sender was told
    "Delivered: a turn on it is starting" about a turn the provider then refused twice, and told its user the turn had
@@ -249,7 +220,7 @@ const deliver = async (
         turn: { ...conversationProfile(entry), conversationId: entry.id, prompt: text, messageId, actor: `agent:${sender}` },
     });
     if (!("delivered" in receipt)) {
-        return "invalid" in receipt ? { ok: false, status: 400, message: receipt.invalid } : archivedRefusal(entry.id);
+        return "invalid" in receipt ? { ok: false, status: 400, message: receipt.invalid } : { ok: false, status: 409, message: archivedWords(entry.id) };
     }
     return deliveredAs(services, entry.id, from, { messageId, receipt, waiting });
 };
@@ -267,7 +238,11 @@ export const messageConversation = async (
     wait?: WaitAsk,
     senderTurn: SenderTurnRead = senderTaintOf(services),
 ): Promise<MessageOutcome> => {
-    const entry = targetOf(services, from, handle);
+    // Asked before the steer and the hourly budget, so a refusal spends neither.
+    const entry = targetOf(services, from, handle, {
+        self: "That is this conversation. A message to yourself is a note; write it down instead.",
+        archived: archivedWords,
+    });
     if ("ok" in entry) {
         return entry;
     }

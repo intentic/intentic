@@ -6,8 +6,7 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 
 // The file moves the manifest's entries share: into this agent's trash, and the checks that come before one.
 
-// The stamp a trash entry's name begins with: an ISO time with `:` and `.` made safe for every file system, as
-// `trash_file` names its folders (device/tools/files.ts).
+// The stamp a trash entry's name begins with: an ISO time with `:` and `.` made safe for every file system.
 export const trashStamp = (at: number): string => new Date(at).toISOString().replace(/[:.]/g, "-");
 
 // When a trash entry was put there, read off the stamp its name begins with; undefined for a name without one. Read off

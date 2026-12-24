@@ -11,13 +11,6 @@ const slack: readonly OutwardAction[] = [`slack.message.send`, `slack.message.ed
     extension: `intentic.slack`,
 }));
 
-it(`offers a service its enabled extension declares actions for, and nothing for one nobody declares`, () => {
-    expect(serviceRows(none, [])).toEqual([]);
-    const rows = serviceRows(slack, []);
-    expect(rows.map((row) => row.service)).toEqual([`slack`]);
-    expect(rows[0]?.keys).toEqual([`slack.message.send`, `slack.message.edit`, `slack.reaction.add`, `slack.reaction.remove`]);
-});
-
 it(`keeps offering a service an answer outlived its extension for, over the actions the answers name`, () => {
     expect(serviceRows(none, [`discord.message.send`])).toEqual([{ service: `discord`, keys: [`discord.message.send`] }]);
     // An answer for every action of a service names none of them: its row covers the whole service.

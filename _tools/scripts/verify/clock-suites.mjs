@@ -4,7 +4,7 @@
 // Usage: clock-suites.mjs [--list] <package dir>...; CLOCK_ZONES overrides the comma-separated zone list.
 // --list runs nothing; otherwise run every package/zone despite failures and exit 1 if any failed.
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { INTEGRATION_NAME, MANUAL_NAME } from "../../constants/src/test-suites.mjs";
@@ -13,7 +13,7 @@ export const DEFAULT_ZONES = ["Pacific/Kiritimati", "Pacific/Niue"];
 
 // What a test file that can observe the zone spells somewhere in itself: a Date built or read, Intl, a local-component
 // getter or setter, a zone named, a cron, a fake clock, or a fixture timestamp (an ISO date-time or epoch milliseconds).
-export const TIME = new RegExp(
+const TIME = new RegExp(
     [
         String.raw`new Date\(`,
         String.raw`\bDate\.(?:now|UTC|parse)\b`,
@@ -47,7 +47,7 @@ export const clockFiles = (dir) => {
     return listed.stdout
         .split("\0")
         // A manual suite spends real model allowance, so no gate re-runs it, in any zone.
-        .filter((path) => TEST_FILE.test(path) && !MANUAL_NAME.test(path) && !path.includes("/node_modules/"))
+        .filter((path) => TEST_FILE.test(path) && !MANUAL_NAME.test(path) && !path.includes("/node_modules/") && existsSync(path))
         .filter((path) => timeSensitive(readFileSync(path, "utf8")))
         .map((path) => relative(dir, path))
         .sort();

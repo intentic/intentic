@@ -105,7 +105,7 @@ const dropActionHere = (agent: FleetAgent, target: DropTarget): DropAction | und
 };
 
 // Worth carrying in the UI since most drops are refused; the reason is what teaches the board's rules.
-export const dropRejection = (agent: FleetAgent, target: DropTarget): string | undefined => {
+const dropRejection = (agent: FleetAgent, target: DropTarget): string | undefined => {
     if (dropActionFor(agent, target) !== undefined) {
         return undefined;
     }
@@ -154,24 +154,20 @@ const rejectionForTarget = (agent: FleetAgent, target: DropTarget): string => {
     return conflictIsYours(agent) ? t(`agents.laneDrop.commitFirst`) : t(`agents.laneDrop.answerFirst`);
 };
 
-// The verb shown on the drag hint while a legal target is hovered.
-export const dropActionLabel = (action: DropAction): string =>
-    action === `stop`
-        ? t(`agents.laneDrop.stopTurn`)
-        : action === `land`
-          ? t(`agents.laneDrop.landWork`)
-          : action === `resolve`
-            ? t(`agents.laneDrop.askResolve`)
-            : // Names what it ends, not what it "cancels": the promise was to watch, and the drop withdraws it.
-              // Same words as the card menu's row, one vocabulary per action.
-              action === `unwatch`
-              ? t(`agents.words.stopWatching`)
-              : t(`agents.laneDrop.discardAgent`);
+// The verb shown on the drag hint while a legal target is hovered. A watch's names what it ends, not what it "cancels": the
+// promise was to watch, and the drop withdraws it, in the card menu's own words.
+const ACTION_LABEL = {
+    stop: () => t(`agents.laneDrop.stopTurn`),
+    land: () => t(`agents.laneDrop.landWork`),
+    resolve: () => t(`agents.laneDrop.askResolve`),
+    unwatch: () => t(`agents.words.stopWatching`),
+    discard: () => t(`agents.laneDrop.discardAgent`),
+} satisfies Record<DropAction, () => string>;
 
 // What the ghost promises over a target: the action's verb, or the reason there isn't one.
 export const dropHint = (action: DropAction | undefined, dragged: FleetAgent | undefined, over: DropTarget | undefined): string | undefined => {
     if (action !== undefined) {
-        return dropActionLabel(action);
+        return ACTION_LABEL[action]();
     }
     if (dragged === undefined || over === undefined) {
         return t(`agents.laneDrop.dropOnLane`);

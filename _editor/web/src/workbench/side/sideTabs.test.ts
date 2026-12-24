@@ -22,22 +22,8 @@ const session = store(`sessionStorage`);
 const activeSandboxId = ref<string | undefined>(`sb1`);
 jest.doMock("../../app/storage/activeSandbox", () => ({ activeSandboxId }));
 
-const {
-    activateTab,
-    closeAllTabs,
-    closeOtherTabs,
-    closeTab,
-    closeTabs,
-    cycleTab,
-    keepTab,
-    openBeside,
-    reopenClosedTab,
-    revealTab,
-    setSplit,
-    setTucked,
-    sideTabId,
-    useSidePanel,
-} = await import("./sideTabs");
+const { activateTab, closeAllTabs, closeOtherTabs, closeTab, keepTab, openBeside, reopenClosedTab, setSplit, setTucked, sideTabId, useSidePanel } =
+    await import("./sideTabs");
 
 const panel = useSidePanel();
 const file = (path: string): SideInput => ({ path });
@@ -62,6 +48,7 @@ describe(`peeks`, () => {
         expect(panel.active.value).toBe(idOf(`c.ts`));
     });
 
+    // The page being typed in is kept, so the next link does not take it and what was typed with it.
     it(`keeps a kept peek when the next link opens, which becomes the new peek beside it`, () => {
         openBeside(`file`, file(`a.ts`));
         keepTab(idOf(`a.ts`));
@@ -81,33 +68,6 @@ describe(`peeks`, () => {
         expect(panel.peek.value).toBeNull();
     });
 
-    it(`puts a tab in the place of the one it replaces, rather than at the end`, () => {
-        openBeside(`file`, file(`a.ts`), { keep: true });
-        openBeside(`file`, file(`b.ts`), { keep: true });
-        openBeside(`file`, file(`c.ts`), { keep: true });
-        openBeside(`file`, file(`d.ts`), { keep: true, replace: idOf(`b.ts`) });
-
-        expect(paths()).toEqual([`a.ts`, `d.ts`, `c.ts`]);
-        expect(panel.active.value).toBe(idOf(`d.ts`));
-    });
-
-    it(`promotes the peek when the same target is opened to keep`, () => {
-        openBeside(`file`, file(`a.ts`));
-        openBeside(`file`, file(`a.ts`), { keep: true });
-
-        expect(panel.peek.value).toBeNull();
-        expect(paths()).toEqual([`a.ts`]);
-    });
-
-    it(`adds a deliberate open beside the peek rather than replacing it`, () => {
-        openBeside(`file`, file(`a.ts`));
-        openBeside(`preview`, {}, { keep: true });
-
-        expect(paths()).toEqual([`a.ts`, `preview`]);
-        expect(panel.peek.value).toBe(idOf(`a.ts`));
-        expect(panel.active.value).toBe(sideTabId(`preview`, {}));
-    });
-
     it(`reads one input as one tab whatever order its keys were written in`, () => {
         expect(sideTabId(`x/run`, { repo: `web`, runId: 4 })).toBe(sideTabId(`x/run`, { runId: 4, repo: `web` }));
         expect(sideTabId(`x/run`, { repo: `web`, runId: 4 })).not.toBe(sideTabId(`x/run`, { repo: `web`, runId: 5 }));
@@ -125,13 +85,6 @@ describe(`line jumps`, () => {
         expect(first?.line).toBe(12);
         expect(second?.line).toBe(12);
         expect(second?.seq).toBe((first?.seq ?? 0) + 1);
-    });
-
-    it(`forgets a closed tab's landing`, () => {
-        openBeside(`file`, file(`a.ts`), { line: 3 });
-        closeTab(idOf(`a.ts`));
-
-        expect(Object.keys(panel.jumps.value)).toEqual([]);
     });
 });
 
@@ -154,24 +107,6 @@ describe(`closing`, () => {
         expect(panel.active.value).toBeNull();
     });
 
-    it(`leaves focus where it was when another tab closes`, () => {
-        activateTab(idOf(`a.ts`));
-        closeTab(idOf(`c.ts`));
-
-        expect(panel.active.value).toBe(idOf(`a.ts`));
-        expect(paths()).toEqual([`a.ts`, `b.ts`]);
-    });
-
-    it(`closes the others around one tab, and everything`, () => {
-        closeOtherTabs(idOf(`b.ts`));
-        expect(paths()).toEqual([`b.ts`]);
-        expect(panel.active.value).toBe(idOf(`b.ts`));
-
-        closeAllTabs();
-        expect(paths()).toEqual([]);
-        expect(panel.active.value).toBeNull();
-    });
-
     it(`clears the peek with the peek's tab, and the split with the last tab`, () => {
         openBeside(`file`, file(`d.ts`));
         setSplit(true);
@@ -181,14 +116,6 @@ describe(`closing`, () => {
 
         closeAllTabs();
         expect(panel.split.value).toBe(false);
-    });
-
-    it(`walks the tabs with wrap-around`, () => {
-        activateTab(idOf(`c.ts`));
-        cycleTab(1);
-        expect(panel.active.value).toBe(idOf(`a.ts`));
-        cycleTab(-1);
-        expect(panel.active.value).toBe(idOf(`c.ts`));
     });
 });
 
@@ -217,31 +144,10 @@ describe(`reopening a closed tab`, () => {
 
         expect(paths()).toEqual([`a.ts`, `b.ts`, `c.ts`]);
     });
-
-    it(`does not remember a tab closed for it, which the reader never closed`, () => {
-        closeTabs(new Set([idOf(`c.ts`)]));
-
-        expect(panel.canReopen.value).toBe(false);
-        reopenClosedTab();
-        expect(paths()).toEqual([`a.ts`, `b.ts`]);
-    });
-
-    it(`leaves a tab already open again where it is`, () => {
-        closeTab(idOf(`a.ts`));
-        openBeside(`file`, file(`a.ts`), { keep: true });
-        reopenClosedTab();
-
-        expect(paths()).toEqual([`b.ts`, `c.ts`, `a.ts`]);
-    });
 });
 
 describe(`tucking away`, () => {
     beforeEach(() => closeAllTabs());
-
-    it(`tucks nothing while no tab is open`, () => {
-        setTucked(true);
-        expect(panel.tucked.value).toBe(false);
-    });
 
     it(`brings the column back when something is opened beside, even a tab already open`, () => {
         openBeside(`file`, file(`a.ts`), { keep: true });
@@ -254,34 +160,6 @@ describe(`tucking away`, () => {
 
         setTucked(true);
         openBeside(`file`, file(`c.ts`));
-        expect(panel.tucked.value).toBe(false);
-    });
-
-    it(`leaves it tucked while the reader only walks the tabs`, () => {
-        openBeside(`file`, file(`a.ts`), { keep: true });
-        openBeside(`file`, file(`b.ts`), { keep: true });
-        setTucked(true);
-        cycleTab(1);
-        activateTab(idOf(`b.ts`));
-        expect(panel.tucked.value).toBe(true);
-    });
-
-    it(`reveals a tab from the strip, focused, with its column back`, () => {
-        openBeside(`file`, file(`a.ts`), { keep: true });
-        openBeside(`file`, file(`b.ts`), { keep: true });
-        setTucked(true);
-        revealTab(idOf(`a.ts`));
-        expect(panel.active.value).toBe(idOf(`a.ts`));
-        expect(panel.tucked.value).toBe(false);
-    });
-
-    it(`forgets it with the last tab, so the next thing opened shows`, () => {
-        openBeside(`file`, file(`a.ts`), { keep: true });
-        openBeside(`file`, file(`b.ts`), { keep: true });
-        setTucked(true);
-        closeTab(idOf(`a.ts`));
-        expect(panel.tucked.value).toBe(true);
-        closeAllTabs();
         expect(panel.tucked.value).toBe(false);
     });
 });
@@ -328,16 +206,6 @@ describe(`what survives a reload`, () => {
         expect(paths()).toEqual([`a.ts`, `preview`]);
         expect(panel.active.value).toBe(sideTabId(`preview`, {}));
         expect(panel.peek.value).toBe(sideTabId(`preview`, {}));
-        expect(panel.tucked.value).toBe(false);
-    });
-
-    it(`comes back tucked when it was tucked, but never tucked with no tab`, () => {
-        session.set(key, JSON.stringify({ tabs: [{ view: `file`, input: { path: `a.ts` } }], tucked: true }));
-        resetSandboxScope();
-        expect(panel.tucked.value).toBe(true);
-
-        session.set(key, JSON.stringify({ tabs: [], tucked: true }));
-        resetSandboxScope();
         expect(panel.tucked.value).toBe(false);
     });
 

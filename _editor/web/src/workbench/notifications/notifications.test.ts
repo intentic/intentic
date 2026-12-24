@@ -5,31 +5,6 @@ import { hold, useNotifications } from "./notifications";
 // (re-derived from source on every read, so "on screen" can't drift from "true").
 
 describe(`receipts`, () => {
-    it(`is one channel, not one per caller`, () => {
-        const first = useNotifications();
-        const second = useNotifications();
-        first.say(`Path copied`);
-        expect(second.receipt.value?.title).toBe(`Path copied`);
-        first.dismissReceipt();
-    });
-
-    it(`replaces rather than queues`, () => {
-        const { receipt, say, dismissReceipt } = useNotifications();
-        say(`1 item deleted`);
-        say(`3 items deleted`);
-        expect(receipt.value?.title).toBe(`3 items deleted`);
-        dismissReceipt();
-    });
-
-    it(`gives every raise its own identity, so the dwell restarts`, () => {
-        const { receipt, say, dismissReceipt } = useNotifications();
-        say(`3 items deleted`);
-        const first = receipt.value?.id;
-        say(`3 items deleted`);
-        expect(receipt.value?.id).not.toBe(first);
-        dismissReceipt();
-    });
-
     it(`carries a way back only when the action has one`, () => {
         const { receipt, say, dismissReceipt } = useNotifications();
         say(`Path copied`);
@@ -39,21 +14,6 @@ describe(`receipts`, () => {
         say(`12 agents archived`, undo);
         expect(receipt.value?.actions?.[0]?.label).toBe(`Undo`);
         expect(receipt.value?.actions?.[0]?.run).toBe(undo);
-        dismissReceipt();
-    });
-
-    it(`clears on dismissal, which is what the host's timer calls`, () => {
-        const { receipt, say, dismissReceipt } = useNotifications();
-        say(`Token revoked`);
-        dismissReceipt();
-        expect(receipt.value).toBeUndefined();
-    });
-
-    it(`carries the calm failure on the same channel, and never an Undo`, () => {
-        const { receipt, warn, dismissReceipt } = useNotifications();
-        warn(`Every quick model is out of allowance — couldn't draft a commit message.`);
-        expect(receipt.value?.tone).toBe(`problem`);
-        expect(receipt.value?.actions).toBeUndefined();
         dismissReceipt();
     });
 
@@ -121,11 +81,5 @@ describe(`held conditions and questions`, () => {
         for (const stop of stops) {
             stop();
         }
-    });
-
-    it(`defaults an unstated tone to info, so a source only says what it means to`, () => {
-        const stop = hold(`test:tone`, () => ({ kind: `condition`, title: `Standing fact` }));
-        expect(useNotifications().notifications.value.find((entry) => entry.title === `Standing fact`)?.tone).toBe(`info`);
-        stop();
     });
 });

@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { PRIVACY_RULES_MAX, type PersonalDataClass, type PrivacyRule, type PrivacyShieldPolicy } from "@intentic/sandbox-contract/schemas/privacy";
 import { Button, Icon, Row, ToggleSwitch, ui } from "@intentic/ui";
-import { formatFixed } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import { mintId, newRule, rulesOf, withoutRule, withRule, withRuleBack } from "./privacyOwn";
+import { mintId, newRule, rulesOf, ruleWords, withoutRule, withRule, withRuleBack } from "./privacyOwn";
 import PrivacyRuleEditor from "./PrivacyRuleEditor.vue";
 
 // The owner's own rules: what only their data has (a customer number, a code name, an ID from another country), masked
@@ -29,11 +28,7 @@ const looked = computed(() => new Set(policy?.classes ?? []));
 const rows = computed(() =>
     rules.value.map((rule) => ({
         rule,
-        summary:
-            rule.match === `pattern`
-                ? rule.pattern
-                : t(`sandbox.agentPrivacyShield.rule.termsCount`, { count: formatFixed(rule.terms.length, 0) }, rule.terms.length),
-        masksAs: t(`sandbox.agentPrivacyShield.rule.masksAs`, { kind: kinds[rule.class] }),
+        ...ruleWords(rule, kinds),
         // A rule counts as the kind it masks as, so it is silent while that kind is not looked for.
         silenced: !looked.value.has(rule.class),
     })),

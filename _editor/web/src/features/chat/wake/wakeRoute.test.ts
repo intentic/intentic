@@ -1,77 +1,57 @@
 import { alternativeOf, FOLLOW_UP_MS, lastSaidAt, routeWake, type WakeSituation, type WakeTarget } from "./wakeRoute";
 
-// Pins where words said to the agent by name go: on into a conversation only on a clear sign of an exchange under way,
-// a new session otherwise, and the switch offered while they wait points at the other of the two.
-
+// Where words said to the agent by name go: on into a conversation only on a clear sign of an exchange under way, a new
+// session otherwise, and the switch offered while they wait points at the other of the two. `a` is the last wake's
+// conversation, `b` the chat on screen.
 const NOW = 1_800_000_000_000;
-const target = (id: string, fields: Partial<WakeTarget> = {}): WakeTarget => ({ id, asking: false, running: false, lastSaidAt: undefined, ...fields });
-const situation = (fields: Partial<WakeSituation> = {}): WakeSituation => ({ now: NOW, askedForNew: false, thread: undefined, onScreen: undefined, ...fields });
-const minutesAgo = (minutes: number): number => NOW - minutes * 60_000;
+const target = (id: string, minutesAgo?: number, facts: Partial<WakeTarget> = {}): WakeTarget => ({
+    id,
+    asking: false,
+    running: false,
+    lastSaidAt: minutesAgo === undefined ? undefined : NOW - minutesAgo * 6e4,
+    ...facts,
+});
+const NEW = { kind: `new`, why: `nothing-recent` };
+const inThread = (kind: string) => ({ kind, id: `a`, why: `thread` });
+const onScreen = (kind: string) => ({ kind, id: `b`, why: `screen` });
 
-describe(`routeWake`, () => {
-    test(`asking for a new session gets one, whatever is under way`, () => {
-        expect(
-            routeWake(situation({ askedForNew: true, thread: target(`a`, { lastSaidAt: minutesAgo(1), asking: true }), onScreen: target(`b`, { running: true }) })),
-        ).toEqual({ kind: `new`, why: `asked` });
-    });
-
-    test(`a card waiting in the conversation being talked to takes the words as its answer, the last wake's first`, () => {
-        expect(routeWake(situation({ thread: target(`a`, { lastSaidAt: minutesAgo(2), asking: true }), onScreen: target(`b`, { asking: true, running: true }) }))).toEqual({
-            kind: `answer`,
-            id: `a`,
-            why: `thread`,
-        });
-        expect(routeWake(situation({ onScreen: target(`b`, { asking: true, lastSaidAt: minutesAgo(3) }) }))).toEqual({ kind: `answer`, id: `b`, why: `screen` });
-    });
-
-    test(`a card asked long ago is not an exchange under way, so it is not answered by a call across the room`, () => {
-        expect(routeWake(situation({ onScreen: target(`b`, { asking: true, lastSaidAt: minutesAgo(45) }) }))).toEqual({ kind: `new`, why: `nothing-recent` });
-    });
-
-    test(`the last wake's conversation goes on while that exchange is recent, even when another chat is on screen`, () => {
-        expect(routeWake(situation({ thread: target(`a`, { lastSaidAt: minutesAgo(9) }), onScreen: target(`b`, { lastSaidAt: minutesAgo(1) }) }))).toEqual({
-            kind: `continue`,
-            id: `a`,
-            why: `thread`,
-        });
-    });
-
-    test(`the chat on screen goes on when something was said in it recently, or it is working`, () => {
-        expect(routeWake(situation({ thread: target(`a`, { lastSaidAt: minutesAgo(30) }), onScreen: target(`b`, { lastSaidAt: minutesAgo(4) }) }))).toEqual({
-            kind: `continue`,
-            id: `b`,
-            why: `screen`,
-        });
-        expect(routeWake(situation({ onScreen: target(`b`, { running: true, lastSaidAt: minutesAgo(90) }) }))).toEqual({ kind: `continue`, id: `b`, why: `screen` });
-    });
-
-    test(`anything else is a new session: an old chat on screen, an empty one, nothing at all`, () => {
-        expect(routeWake(situation({ onScreen: target(`b`, { lastSaidAt: NOW - FOLLOW_UP_MS }) }))).toEqual({ kind: `new`, why: `nothing-recent` });
-        expect(routeWake(situation({ onScreen: target(`b`) }))).toEqual({ kind: `new`, why: `nothing-recent` });
-        expect(routeWake(situation())).toEqual({ kind: `new`, why: `nothing-recent` });
-    });
+test.each<[string, Partial<WakeSituation>, object]>([
+    [
+        `a new session when asked for one, whatever is under way`,
+        { askedForNew: true, thread: target(`a`, 1, { asking: true }) },
+        { kind: `new`, why: `asked` },
+    ],
+    [
+        `a card waiting in the last wake's conversation first`,
+        { thread: target(`a`, 2, { asking: true }), onScreen: target(`b`, 1, { asking: true }) },
+        inThread(`answer`),
+    ],
+    [`a card waiting on screen`, { onScreen: target(`b`, 3, { asking: true }) }, onScreen(`answer`)],
+    // Not to be answered by a call across the room.
+    [`not a card asked long ago`, { onScreen: target(`b`, 45, { asking: true }) }, NEW],
+    [`the last wake's conversation while recent, whatever is on screen`, { thread: target(`a`, 9), onScreen: target(`b`, 1) }, inThread(`continue`)],
+    [`the chat on screen once that one is old`, { thread: target(`a`, 30), onScreen: target(`b`, 4) }, onScreen(`continue`)],
+    [`a chat on screen that is working, however old`, { onScreen: target(`b`, 90, { running: true }) }, onScreen(`continue`)],
+    [`not a chat just past the follow-up time`, { onScreen: target(`b`, FOLLOW_UP_MS / 60_000) }, NEW],
+    [`not an empty one`, { onScreen: target(`b`) }, NEW],
+])(`goes to %s`, (_name, facts, route) => {
+    expect(routeWake({ now: NOW, askedForNew: false, thread: undefined, onScreen: undefined, ...facts })).toEqual(route as never);
 });
 
-describe(`alternativeOf`, () => {
-    test(`words bound for a conversation can go to a new session instead`, () => {
-        const here = situation({ onScreen: target(`b`, { lastSaidAt: minutesAgo(1) }) });
-        expect(alternativeOf(routeWake(here), here)).toEqual({ kind: `new`, why: `asked` });
-    });
-
-    test(`words bound for a new session can go on in the conversation nearest to being continued`, () => {
-        const both = situation({ thread: target(`a`, { lastSaidAt: minutesAgo(50) }), onScreen: target(`b`, { lastSaidAt: minutesAgo(40) }) });
-        expect(alternativeOf(routeWake(both), both)).toEqual({ kind: `continue`, id: `a`, why: `thread` });
-        const screen = situation({ onScreen: target(`b`, { lastSaidAt: minutesAgo(40) }) });
-        expect(alternativeOf(routeWake(screen), screen)).toEqual({ kind: `continue`, id: `b`, why: `screen` });
-        expect(alternativeOf(routeWake(situation()), situation())).toBeUndefined();
-    });
+test.each<[string, Partial<WakeSituation>, object | undefined]>([
+    [`a new session for words bound for a conversation`, { onScreen: target(`b`, 1) }, { kind: `new`, why: `asked` }],
+    [`the last wake's conversation for words bound for a new one`, { thread: target(`a`, 50), onScreen: target(`b`, 40) }, inThread(`continue`)],
+    [`else the chat on screen`, { onScreen: target(`b`, 40) }, onScreen(`continue`)],
+    [`nothing where there is no chat`, {}, undefined],
+])(`offers %s`, (_name, facts, route) => {
+    const situation: WakeSituation = { now: NOW, askedForNew: false, thread: undefined, onScreen: undefined, ...facts };
+    expect(alternativeOf(routeWake(situation), situation)).toEqual(route as never);
 });
 
-describe(`lastSaidAt`, () => {
-    test(`the newest stamp of either side, skipping unstamped rows`, () => {
-        expect(lastSaidAt([{ sentAt: 10 }, { openedAt: 30 }, {}])).toBe(30);
-        expect(lastSaidAt([{ openedAt: 5 }, {}, {}, {}, {}, {}, {}])).toBe(5);
-        expect(lastSaidAt([])).toBeUndefined();
-        expect(lastSaidAt([{}, {}])).toBeUndefined();
-    });
+test(`reads the newest stamp of either side, skipping unstamped rows`, () => {
+    expect([[{ sentAt: 10 }, { openedAt: 30 }, {}], [{ openedAt: 5 }, {}, {}, {}, {}, {}, {}], [{}]].map((rows) => lastSaidAt(rows))).toEqual([
+        30,
+        5,
+        undefined,
+    ]);
 });

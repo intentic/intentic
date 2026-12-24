@@ -489,9 +489,6 @@ catalogs:
     oxlint:
       specifier: 1.99.0
       version: 1.99.0
-    oxlint-plugin-complexity:
-      specifier: 4.2.1
-      version: 4.2.1
     parse5:
       specifier: 8.1.1
       version: 8.1.1
@@ -693,9 +690,6 @@ importers:
       oxlint:
         specifier: 'catalog:'
         version: 1.99.0
-      oxlint-plugin-complexity:
-        specifier: 'catalog:'
-        version: 4.2.1(diff@9.0.0)(estree-walker@3.0.3)(oxc-parser@0.155.0)
       prettier:
         specifier: 'catalog:'
         version: 3.9.10
@@ -10728,21 +10722,6 @@ packages:
   oxc-resolver@11.24.2:
     resolution: {integrity: sha512-FY91FiDBj7ls5MsFS9jN3tjz2o0/zsdSsymlakySaBwVJZorHhkWyICLZMKxlu1R9vYo+sd3z1jwb4J8x7bNDw==}
 
-  oxlint-plugin-complexity@4.2.1:
-    resolution: {integrity: sha512-jkOBGtA6rw/SfkFoGIjjBaa2u13QcsaCLHDLhSV1Ei1L1GJttvbNnNIbAMXfy16qJiKb/GnL0Ou9STQRo525iw==}
-    engines: {node: '>=22'}
-    peerDependencies:
-      diff: '>=5.0.0'
-      estree-walker: '>=3.0.0'
-      oxc-parser: '>=0.60.0'
-    peerDependenciesMeta:
-      diff:
-        optional: true
-      estree-walker:
-        optional: true
-      oxc-parser:
-        optional: true
-
   oxlint@1.99.0:
     resolution: {integrity: sha512-0zssG4TwCY0FtIsaSfanm4t/vPwb1jMhF0b58OMvQk/gwdC+Zexe3s074qfQrIGVN1sIORH0qNONfebafe9MqA==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -18997,14 +18976,6 @@ snapshots:
       '@oxc-resolver/binding-wasm32-wasi': 11.24.2
       '@oxc-resolver/binding-win32-arm64-msvc': 11.24.2
       '@oxc-resolver/binding-win32-x64-msvc': 11.24.2
-
-  oxlint-plugin-complexity@4.2.1(diff@9.0.0)(estree-walker@3.0.3)(oxc-parser@0.155.0):
-    dependencies:
-      '@oxlint/plugins': 1.99.0
-    optionalDependencies:
-      diff: 9.0.0
-      estree-walker: 3.0.3
-      oxc-parser: 0.155.0
 
   oxlint@1.99.0:
     optionalDependencies:

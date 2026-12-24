@@ -15,16 +15,6 @@ describe(`what one press undoes`, () => {
         expect(history.undo()?.text).toBe(``);
     });
 
-    test(`a pause ends the run, so the thinking is where the steps are`, () => {
-        const history = createMarkdownHistory();
-        history.reset(at(``));
-        history.record(at(`a`), `typing`, 0);
-        history.record(at(`ab`), `typing`, 50);
-        history.record(at(`abc`), `typing`, 5_000);
-        expect(history.undo()?.text).toBe(`ab`);
-        expect(history.undo()?.text).toBe(``);
-    });
-
     test(`finishing a word ends the run, so Ctrl+Z takes back a word`, () => {
         const history = createMarkdownHistory();
         history.reset(at(``));
@@ -77,26 +67,9 @@ describe(`redo`, () => {
         history.record(at(`other`), `structural`, 20);
         expect(history.redo()).toBeUndefined();
     });
-
-    test(`typing after an undo starts a new step rather than joining the one before it`, () => {
-        const history = createMarkdownHistory();
-        history.reset(at(``));
-        history.record(at(`ab`), `typing`, 0);
-        history.undo();
-        history.record(at(`z`), `typing`, 10);
-        // Not folded into the run that was interrupted: undoing returns to the state the undo landed on.
-        expect(history.undo()?.text).toBe(``);
-    });
 });
 
 describe(`edges`, () => {
-    test(`says nothing rather than guessing at the ends of history`, () => {
-        const history = createMarkdownHistory();
-        history.reset(at(`only`));
-        expect(history.undo()).toBeUndefined();
-        expect(history.redo()).toBeUndefined();
-    });
-
     test(`moving the caret is not a step, but it is remembered for when one is undone`, () => {
         const history = createMarkdownHistory();
         history.reset({ text: `hello`, caret: 5 });

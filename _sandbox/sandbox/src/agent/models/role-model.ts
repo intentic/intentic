@@ -175,10 +175,6 @@ export interface RoleModelAttempt {
 // events. A listener's throw must not kill the walk it only watches.
 export type RoleModelProgress = (attempts: readonly RoleModelAttempt[]) => void;
 
-// Every throw this walk catches already carries a user-facing sentence; this only keeps a non-Error from becoming
-// "[object Object]" in the report.
-const refusalText = (error: unknown): string => errorMessage(error);
-
 /* A SHORT MEMO OF A RUNG'S LAST REFUSAL, FOR ITS HEALTH, NEVER ITS ALLOWANCE. In memory: a refusal lasts
    OTHER_REFUSED_FOR_MS, so a rung that just failed (a throttle, an outage, a refused sign-in, a model off the plan) is
    stepped over for the next asks rather than asked into the same wall each time; an answer clears it, and so does the
@@ -201,23 +197,14 @@ const BAD_SAMPLES = [UnusableAnswerError, SealedDeadlineError, DecisionServerAsl
 // What earns no memo: a bad sample, and a spent allowance, which the ledger holds (above).
 const UNMEMOED = [...BAD_SAMPLES, SpentAllowanceError] as const;
 
-interface Memo {
-    readonly until: number;
-    readonly reason: string;
-}
-
-const refusals = new Map<string, Memo>();
-
-const remember = (key: string, reason: string, now: number): void => {
-    refusals.set(key, { until: now + OTHER_REFUSED_FOR_MS, reason });
-};
+const refusals = new Map<string, { readonly until: number; readonly reason: string }>();
 
 // What this rung last refused with, while the memo still stands; undefined means ask it (expired, or never refused). Kept
 // per rung (rungKey), so one named account's refusal holds back neither another account's entry for the same model nor
 // the entry that leaves the account to the sandbox.
-const cooling = (choice: ModelChoice, now: number): Memo | undefined => {
+const cooling = (choice: ModelChoice, now: number): string | undefined => {
     const held = refusals.get(rungKey(choice));
-    return held !== undefined && held.until > now ? held : undefined;
+    return held !== undefined && held.until > now ? held.reason : undefined;
 };
 
 // A role whose whole chain failed (a commit subject, a title, a judge's verdict) handed the error to whoever asked and
@@ -416,12 +403,18 @@ export const askRoleModel = async <T>(
     // Reason not to ask this rung: the memo from its last refusal, else its allowance as the ledger and the readings
     // judge it (spentRung).
     const stepOverReason = async (choice: ModelChoice): Promise<string | undefined> =>
-        cooling(choice, now)?.reason ?? (await spentRung(services, choice, now))?.reason;
+        cooling(choice, now) ?? (await spentRung(services, choice, now))?.reason;
     // Its questions as they stand where the rung decides, the prompt otherwise.
     const putTo = async (choice: ModelPin, { prompt, decision }: RungForm<T>): Promise<T> =>
         decision === undefined
             ? readRoleAnswer(ask.answer, await askRung(services, execution, choice, prompt, signal, options.conversationId))
             : decideOnRung(services, execution, choice, decision, signal, { conversationId: options.conversationId, last: choice === chain.at(-1) });
+    // Stepped over without asking, reported with the reason that stood in the way.
+    const skip = (choice: ModelPin, reason: string): void => {
+        skipped.push({ choice, reason });
+        attempts.push({ choice, status: `skipped`, reason });
+        tell();
+    };
     // One pass over the chain; `honourSkips` picks between the two calls below. `asked` tells the caller whether
     // anything was attempted, since a chain skipped entirely and one refused entirely both end with no answer.
     const walk = async (honourSkips: boolean): Promise<{ answer?: RoleModelAnswer<T>; asked: boolean }> => {
@@ -430,24 +423,19 @@ export const askRoleModel = async <T>(
         skipped.length = 0;
         let asked = false;
         for (const choice of chain) {
-            // Stepped over without asking, reported with the reason that stood in the way.
             const stepOver = honourSkips ? await stepOverReason(choice) : undefined;
             if (stepOver !== undefined) {
-                skipped.push({ choice, reason: stepOver });
-                attempts.push({ choice, status: `skipped`, reason: stepOver });
-                tell();
+                skip(choice, stepOver);
                 continue;
             }
             const form = formFor(ask, decides(choice), windows.get(modelPinKey(choice)));
             // A prompt the rung cannot hold is stepped over here rather than sent and refused. Sending it costs a
-            // provider round trip, earns a ten-minute memo (`remember` below), and comes back as the server's own 400
+            // provider round trip, earns a ten-minute memo (`refusals`), and comes back as the server's own 400
             // instead of the two numbers and the two switches that change the answer — so the same job reads as
             // intermittent rather than as mis-sized. Never honourSkips-gated: this one is a fact about the request,
             // not a memo that can go stale.
             if (form.overflow !== undefined) {
-                skipped.push({ choice, reason: form.overflow });
-                attempts.push({ choice, status: `skipped`, reason: form.overflow });
-                tell();
+                skip(choice, form.overflow);
                 continue;
             }
             asked = true;
@@ -477,13 +465,14 @@ export const askRoleModel = async <T>(
                     // Cancellation or execution refusal is not a provider's failure: no memo, retry or next rung.
                     throw error;
                 }
+                const reason = errorMessage(error);
                 services.perf.record("role.model", spent(), { role, provider: choice.provider, model: choice.model }, true);
                 if (!UNMEMOED.some((kind) => error instanceof kind)) {
-                    remember(key, refusalText(error), Date.now());
+                    refusals.set(key, { until: Date.now() + OTHER_REFUSED_FOR_MS, reason });
                 }
                 services.logger.debug({ err: error, role, model: choice.model }, "role model: refused, trying the next in the chain");
-                skipped.push({ choice, reason: refusalText(error) });
-                settle({ choice, status: `refused`, at: from, ms: spent(), reason: refusalText(error) });
+                skipped.push({ choice, reason });
+                settle({ choice, status: `refused`, at: from, ms: spent(), reason });
             }
         }
         return { asked };

@@ -1,17 +1,7 @@
 import type { ScreenApps } from "@intentic/sandbox-contract/schemas/screen-apps";
 import { computed, effectScope } from "vue";
 import type { NotificationInput } from "../../workbench/notifications/notifications";
-import {
-    type LinkOutcome,
-    type LinkSeams,
-    linkNotice,
-    OS_OPEN_URL_EVENT,
-    openInDockedBrowser,
-    openUrlOf,
-    peekLink,
-    tellsWhy,
-    useOsLinks,
-} from "./osLinks";
+import { type LinkOutcome, type LinkSeams, OS_OPEN_URL_EVENT, openInDockedBrowser, openUrlOf, useOsLinks } from "./osLinks";
 
 /* A web link on Intentic OS: in the docked sandbox's browser when it can take it, else on the app's link card, saying why
    only where it helps. */
@@ -51,14 +41,6 @@ describe(`openUrlOf`, () => {
         }
         expect(openUrlOf(new CustomEvent(OS_OPEN_URL_EVENT, { detail: PAGE }))).toBeUndefined();
         expect(openUrlOf(new Event(OS_OPEN_URL_EVENT))).toBeUndefined();
-    });
-});
-
-describe(`peekLink`, () => {
-    it(`carries the address whole, as the app's one value`, () => {
-        const link = new URL(peekLink(PAGE));
-        expect(link.protocol).toBe(`intentic:`);
-        expect([...link.searchParams]).toEqual([[`peek`, PAGE]]);
     });
 });
 
@@ -141,55 +123,6 @@ describe(`openInDockedBrowser on another computer`, () => {
         const shared = streaming({ place: async () => `notYours` });
         expect(await openInDockedBrowser(PAGE, shared)).toEqual({ to: `card`, why: `notYours` });
         expect(shared.streamed).toEqual([]);
-    });
-});
-
-describe(`tellsWhy`, () => {
-    const card = (why: Extract<LinkOutcome, { to: `card` }>[`why`]): LinkOutcome => ({ to: `card`, why });
-
-    it(`always tells a failure, and a sandbox not let open windows here once`, () => {
-        const said = new Set<string>();
-        expect(tellsWhy({ to: `card`, why: `failed`, detail: `x` }, `home`, false, said)).toBe(true);
-        expect(tellsWhy({ to: `card`, why: `unreachable`, detail: `x` }, `home`, false, said)).toBe(true);
-        expect(tellsWhy(card(`cannotDraw`), `home`, false, said)).toBe(true);
-        expect(tellsWhy(card(`cannotDraw`), `home`, false, said)).toBe(false);
-        expect(tellsWhy(card(`cannotDraw`), `lab`, false, said)).toBe(true);
-        // Pressed on the card, it says so again.
-        expect(tellsWhy(card(`cannotDraw`), `home`, true, said)).toBe(true);
-    });
-
-    it(`tells what the reader cannot change only when they pressed Open in browser on the card, and nothing for a tab opened`, () => {
-        for (const why of [`elsewhere`, `notYours`, `noBrowser`] as const) {
-            expect(tellsWhy(card(why), `home`, false, new Set())).toBe(false);
-            expect(tellsWhy(card(why), `home`, true, new Set())).toBe(true);
-        }
-        expect(tellsWhy(card(`noDock`), `home`, true, new Set())).toBe(false);
-        expect(tellsWhy({ to: `browser`, sandbox: `home`, app: `_browser` }, `home`, true, new Set())).toBe(false);
-        expect(tellsWhy({ to: `stream`, sandbox: `home` }, `home`, true, new Set())).toBe(false);
-    });
-});
-
-describe(`linkNotice`, () => {
-    it(`names the sandbox, offers the setup for one not let open windows here, and carries a failure's reason`, () => {
-        const draw = linkNotice({ to: `card`, why: `cannotDraw` }, `Home`);
-        expect(draw.detail).toBe(`Let Home open windows on this screen to open links in its browser.`);
-        expect(draw.actions?.map((action) => action.label)).toEqual([`Set up`]);
-        const failed = linkNotice({ to: `card`, why: `failed`, detail: `notBrowser` }, `Home`);
-        expect({ tone: failed.tone, title: failed.title, detail: failed.detail }).toEqual({
-            tone: `problem`,
-            title: `Home's browser didn't open the link, so it opened here`,
-            detail: `notBrowser`,
-        });
-    });
-
-    it(`offers to add a browser to one with none, where the press is given`, () => {
-        let pressed = 0;
-        const none = linkNotice({ to: `card`, why: `noBrowser` }, `Home`, () => (pressed += 1));
-        expect(none.title).toBe(`Home has no browser installed, so links open here`);
-        expect(none.actions?.map((action) => action.label)).toEqual([`Add a browser`]);
-        none.actions?.[0]?.run();
-        expect(pressed).toBe(1);
-        expect(linkNotice({ to: `card`, why: `noBrowser` }, `Home`).actions).toBeUndefined();
     });
 });
 

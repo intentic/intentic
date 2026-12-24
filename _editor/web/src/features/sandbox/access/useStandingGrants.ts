@@ -12,7 +12,7 @@ import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 // to a need; with the `grants` runtime push, for a yes a card wrote mid-turn or a purge took (both bound in
 // lib/queryKeys.ts, applied by the live events handler); and after a take-back.
 
-export const standingGrantsKey = rpcKey(`needs.grants`);
+const standingGrantsKey = rpcKey(`needs.grants`);
 
 type StandingConversation = StandingGrants["conversations"][number];
 

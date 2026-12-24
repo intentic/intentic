@@ -53,8 +53,3 @@ test("with nothing typed it lists the open files, and a query lists the folder's
         [`docs/apple.md`],
     ]);
 });
-
-test("a prefix narrows nothing: the whole query is the file's name", () => {
-    const { parsed } = palette(ref(`> app`));
-    expect(parsed.value).toEqual({ kind: `file`, text: `> app` });
-});

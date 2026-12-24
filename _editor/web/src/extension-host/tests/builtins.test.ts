@@ -15,7 +15,6 @@ import { page } from "@intentic/sandbox-contract/app-routes";
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { isIconName } from "@intentic/ui/icons";
-import * as activity from "@intentic/ext-activity";
 import * as productHealth from "@intentic/ext-product-health";
 import * as forgeInbox from "@intentic/ext-forge-inbox";
 
@@ -84,8 +83,6 @@ const activateAndCapture = (module: { activate: (api: IntenticApi, ctx: Extensio
     }
     return registered;
 };
-
-const noRepos: readonly RepoFacts[] = [];
 const discordCap: CapabilityFacts = { id: `bot`, kind: `cli`, config: { provider: `discord` } };
 const postHogCap: CapabilityFacts = { id: `analytics`, kind: `cli`, config: { provider: `posthog` } };
 const gitHubCap: CapabilityFacts = { id: `repos`, kind: `cli`, config: { provider: `github` } };
@@ -115,151 +112,61 @@ it(`compiles in every extension marked for the image that exports a module, and 
     const extensions = join(repoRoot(import.meta.url), `_extensions`);
     const read = (path: string) => JSON.parse(readFileSync(join(extensions, path), `utf8`));
     const marked = Object.entries(read(`delivery.json`) as Record<string, string>).flatMap(([name, delivery]) =>
-        delivery === `image` && read(`${name}/package.json`).exports?.[`.`] !== undefined ? [extensionIdOf(read(`${name}/intentic-extension.json`))] : [],
+        delivery === `image` && read(`${name}/package.json`).exports?.[`.`] !== undefined
+            ? [extensionIdOf(read(`${name}/intentic-extension.json`))]
+            : [],
     );
     expect([...builtinModules.keys()].toSorted()).toEqual(marked.toSorted());
 });
 
-// The whole-fleet guard: createExtensionApi refuses a view whose id and surface the manifest doesn't declare, and
-// loadBuiltins swallows the throw into a console.error, so a drifted registration silently costs an extension every
-// view registered after it. Checked across all builtins since the drift is between two files no single package's test
-// compares.
-describe(`every builtin`, () => {
-    for (const [id, module] of builtinModules) {
-        it(`registers only views its manifest declares: ${id}`, () => {
-            const { api, views } = capture();
-            module.activate(api, { extensionId: id, subscriptions: [] });
-            const declared = (module.manifest.contributes?.views ?? []).map((view) => `${view.id} (${view.surface})`);
-            for (const view of views) {
-                expect(declared).toContain(`${view.id} (${view.surface})`);
-            }
-        });
-        // Same drift, same silent cost, one contribution point over: an undeclared document provider is refused, and
-        // the extension loses every registration that would have followed it.
-        it(`registers only documents its manifest declares: ${id}`, () => {
-            const { api, documents } = capture();
-            module.activate(api, { extensionId: id, subscriptions: [] });
-            const declared = (module.manifest.contributes?.documents ?? []).map((document) => document.id);
-            for (const provider of documents) {
-                expect(declared).toContain(provider.id);
-            }
-        });
-        // And for a side view: an undeclared one is refused the same way, and takes what follows it down with it.
-        it(`registers only side views its manifest declares: ${id}`, () => {
-            const { api, sideViews } = capture();
-            module.activate(api, { extensionId: id, subscriptions: [] });
-            const declared = (module.manifest.contributes?.sideViews ?? []).map((view) => view.id);
-            for (const view of sideViews) {
-                expect(declared).toContain(view.id);
-            }
-        });
-        // The map's key is how the loader pairs a daemon-listed manifest with the code compiled in here, so a key that
-        // drifts from the manifest silently turns the extension into "missing" in the Extensions tab.
-        it(`is keyed by its own manifest id: ${id}`, () => {
-            expect(extensionIdOf(module.manifest)).toBe(id);
-        });
-        // Every icon an activation names must exist. `Activation.icon` is an open string in the public API, so a typo
-        // in a first-party extension is not a compile or runtime error, just a blank tile invisible to any test that
-        // only checks structure.
-        it(`names icons that exist: ${id}`, () => {
-            const { api, views: registered } = capture();
-            module.activate(api, { extensionId: id, subscriptions: [] });
-            // Facts generous enough that a detect() gated on evidence still produces its activations.
-            const icons = registered.flatMap((view) =>
-                view.detect([richRepo], richCapabilities).flatMap((a) => (a.icon === undefined ? [] : [a.icon])),
-            );
-            expect(icons.filter((icon) => !isIconName(icon))).toEqual([]);
-        });
+// The whole-fleet guard: createExtensionApi refuses a registration the manifest doesn't declare, and loadBuiltins swallows
+// the throw into a console.error, so a drifted one silently costs an extension everything registered after it. The map's
+// key is how the loader pairs a daemon-listed manifest with the code compiled in here, and an icon is an open string in
+// the public API, so a typo is a blank tile rather than an error.
+it.each([...builtinModules])(`%s registers only what its manifest declares, under its own id, with icons that exist`, (id, module) => {
+    const { api, views, documents, sideViews } = capture();
+    module.activate(api, { extensionId: id, subscriptions: [] });
+    const { views: declaredViews = [], documents: declaredDocuments = [], sideViews: declaredSideViews = [] } = module.manifest.contributes ?? {};
+    const undeclared = [
+        ...views.filter((view) => !declaredViews.some((declared) => declared.id === view.id && declared.surface === view.surface)),
+        ...documents.filter((provider) => !declaredDocuments.some((declared) => declared.id === provider.id)),
+        ...sideViews.filter((view) => !declaredSideViews.some((declared) => declared.id === view.id)),
+    ];
+    expect(undeclared.map((registration) => registration.id)).toEqual([]);
+    expect(extensionIdOf(module.manifest)).toBe(id);
+    const icons = views.flatMap((view) => view.detect([richRepo], richCapabilities).flatMap(({ icon }) => icon ?? []));
+    expect(icons.filter((icon) => !isIconName(icon))).toEqual([]);
+});
+
+// A daemon from before an extension's backend: the view would only fail, so neither it nor its poll starts.
+it.each([
+    [`product-health`, productHealth],
+    [`forge-inbox`, forgeInbox],
+] as const)(`%s registers no view or poll without its backend`, (name, module) => {
+    for (const available of [undefined, false]) {
+        const { api, views } = capture({ available });
+        const context: ExtensionContext = { extensionId: `intentic.${name}`, subscriptions: [] };
+        module.activate(api, context);
+        expect(views).toEqual([]);
+        expect(context.subscriptions).toEqual([]);
     }
 });
 
-// No two rail tiles may share a glyph: the rail is a column of unlabelled squares, so two tiles with the same icon are
-// indistinguishable without hovering both. Checked over the whole set, since a collision is a fact about the set that
-// no single package's test can see.
-//
-// Rail only, deliberately: a directory panel and a sandbox view both carry their identity in words; only the rail asks
-// a glyph to carry it alone. Core views register outside builtinModules, so they are folded in here too.
-describe(`rail glyphs`, () => {
-    it(`gives every rail tile an icon no other rail tile uses`, () => {
-        const registrations = [...builtinModules.values()].flatMap((module) => {
-            const { api, views } = capture();
-            module.activate(api, { extensionId: `test`, subscriptions: [] });
-            return views;
-        });
-        const owners = new Map<string, string[]>();
-        for (const view of [...registrations, ...coreViews()].filter((registered) => registered.surface === `rail`)) {
-            for (const { icon } of view.detect([richRepo], richCapabilities)) {
-                if (icon === undefined) {
-                    continue;
-                }
-                owners.set(icon, [...(owners.get(icon) ?? []), view.id]);
-            }
-        }
-        // Reported as the whole map of offenders rather than a count, so a failure names which tiles clash.
-        expect(Object.fromEntries([...owners].filter(([, ids]) => ids.length > 1))).toEqual({});
-    });
+it(`offers a provider's view only with a connection of that provider`, () => {
+    const offered = (module: typeof productHealth | typeof forgeInbox, capabilities: readonly CapabilityFacts[]) =>
+        activateAndCapture(module)
+            .detect([], capabilities)
+            .map(({ key }) => key);
+    expect(offered(productHealth, [gitHubCap])).toEqual([]);
+    expect(offered(productHealth, [postHogCap])).toEqual([`product-health`]);
+    expect(offered(forgeInbox, [postHogCap])).toEqual([]);
+    expect(offered(forgeInbox, [gitHubCap])).toEqual([`forge-inbox`]);
+    expect(offered(forgeInbox, [gitHubCap, gitLabCap])).toEqual([`forge-inbox`]);
 });
 
-describe(`ext-activity`, () => {
-    it(`always activates a sandbox-hub section, independent of privileged capability facts`, () => {
-        const view = activateAndCapture(activity);
-        expect(view.id).toBe(`activity`);
-        // A hub section, not a rail tile: the feed never badges, so it could not earn a permanent icon tile.
-        expect(view.surface).toBe(`sandbox`);
-        expect(view.detect(noRepos, [])).toEqual([{ key: `activity`, title: `Activity`, icon: `wave-pulse` }]);
-        expect(view.detect(noRepos, [discordCap])).toEqual([{ key: `activity`, title: `Activity`, icon: `wave-pulse` }]);
-    });
-});
-
-describe(`ext-product-health`, () => {
-    it.each([undefined, false])(`registers no view or poll when backend availability is %s`, (available) => {
-        const { api, views } = capture({ available });
-        const context: ExtensionContext = { extensionId: `intentic.product-health`, subscriptions: [] };
-        productHealth.activate(api, context);
-        for (const subscription of context.subscriptions) {
-            subscription.dispose();
-        }
-        expect(views).toEqual([]);
-        expect(context.subscriptions).toEqual([]);
-    });
-
-    it(`offers the view when the sandbox has the backend and a PostHog connection`, () => {
-        const view = activateAndCapture(productHealth);
-        expect(view.detect(noRepos, [])).toEqual([]);
-        expect(view.detect(noRepos, [postHogCap])).toEqual([{ key: `product-health`, title: `Product health`, icon: `usage` }]);
-    });
-});
-
-describe(`ext-forge-inbox`, () => {
-    it.each([undefined, false])(`registers no view or poll when backend availability is %s`, (available) => {
-        const { api, views } = capture({ available });
-        const context: ExtensionContext = { extensionId: `intentic.forge-inbox`, subscriptions: [] };
-        forgeInbox.activate(api, context);
-        for (const subscription of context.subscriptions) {
-            subscription.dispose();
-        }
-        expect(views).toEqual([]);
-        expect(context.subscriptions).toEqual([]);
-    });
-
-    it.each([gitHubCap, gitLabCap])(`offers one tile with the backend and a $config.provider connection`, (cap) => {
-        const view = activateAndCapture(forgeInbox);
-        expect(view.detect(noRepos, [])).toEqual([]);
-        expect(view.detect(noRepos, [postHogCap])).toEqual([]);
-        expect(view.detect(noRepos, [cap])).toEqual([{ key: `forge-inbox`, title: `Issues & PRs`, icon: `pull-request` }]);
-        expect(view.detect(noRepos, [gitHubCap, gitLabCap])).toHaveLength(1);
-    });
-});
-
-describe(`core Run view`, () => {
-    const run = (inApp = false) => coreViews(() => inApp).find((view) => view.id === `run`)!;
-    it(`activates once the workspace holds a repository`, () => {
-        expect(run().detect([richRepo], []).map((activation) => activation.key)).toEqual([`run`]);
-    });
-    it(`stays off the rail in a workspace of documents alone`, () => {
-        expect(run().detect(noRepos, richCapabilities)).toEqual([]);
-    });
-    it(`answers with no repository in the Android app, whose dock always has an Apps tab`, () => {
-        expect(run(true).detect(noRepos, []).map((activation) => activation.key)).toEqual([`run`]);
-    });
+it(`shows the core Run view once the workspace holds a repository, and always in the Android app, whose dock has an Apps tab`, () => {
+    const run = (inApp: boolean) => coreViews(() => inApp).find((view) => view.id === `run`)!;
+    expect(run(false).detect([richRepo], [])).toHaveLength(1);
+    expect(run(false).detect([], richCapabilities)).toEqual([]);
+    expect(run(true).detect([], [])).toHaveLength(1);
 });

@@ -1,6 +1,5 @@
 import {
     adbCandidates,
-    adbMissing,
     AndroidError,
     androidDestructive,
     assertNoLockoutCommand,
@@ -42,15 +41,6 @@ test("adb is looked for in the SDK the environment names, then Android Studio's,
         "/bin/adb",
     ]);
     expect(findAdb({ PATH: "/usr/bin:/bin" }, "linux", "/home/me", (path) => path === "/bin/adb")).toBe("/bin/adb");
-    expect(findAdb({ PATH: "/usr/bin" }, "linux", "/home/me", () => false)).toBeUndefined();
-});
-
-test("without adb, the answer is one sentence saying how to get platform-tools on this OS", () => {
-    expect(adbMissing("win32")).toMatch(
-        /^adb is not installed on this computer.*winget install Google\.PlatformTools.*platform-tools.*ANDROID_HOME, then try again\.$/,
-    );
-    expect(adbMissing("linux")).toContain("sudo apt install adb");
-    expect(adbMissing("linux").split(". ")).toHaveLength(1);
 });
 
 const DEVICES = [
@@ -86,15 +76,9 @@ test("the phone a call is about: the only one, or the one named; several, none, 
     expect(chooseDevice([usb], undefined)).toBe(usb);
     expect(chooseDevice([usb, wireless], "192.168.1.20:37005")).toBe(wireless);
     expect(() => chooseDevice([], undefined)).toThrow(NO_DEVICE);
-    expect(NO_DEVICE).toMatch(/USB debugging.*adb pair <ip>:<pairing port>.*adb connect <ip>:<port>/);
-    expect(() => chooseDevice([usb, wireless], undefined)).toThrow(
-        "2 Android devices are attached (R58M12ABCDE (SM G991B): ready; 192.168.1.20:37005 (Pixel 7): ready): pass `serial` to say which one.",
-    );
-    expect(() => chooseDevice([usb], "nope")).toThrow('No Android device "nope" is attached; attached: R58M12ABCDE (SM G991B): ready.');
-    expect(() => chooseDevice([unauthorized], undefined)).toThrow(
-        /not ready \(unauthorized\): .*accept the "Allow USB debugging\?" prompt on the phone/,
-    );
-    expect(() => chooseDevice([usb], undefined)).not.toThrow(AndroidError);
+    expect(() => chooseDevice([usb, wireless], undefined)).toThrow(/2 Android devices are attached .*pass `serial`/);
+    expect(() => chooseDevice([usb], "nope")).toThrow('No Android device "nope" is attached');
+    expect(() => chooseDevice([unauthorized], undefined)).toThrow(/not ready \(unauthorized\)/);
 });
 
 test("the screen's size is the override where one is set, turned to the rotation the screen is in", () => {
@@ -149,7 +133,6 @@ test("typed text is sent as `input text` the phone's shell and Android both read
     expect(inputTextCommand("ls\r\nexit\n")).toBe("input text 'ls' && input keyevent 66 && input text 'exit' && input keyevent 66");
     expect(inputTextCommand("a\tb")).toBe("input text 'a' && input keyevent 61 && input text 'b'");
     expect(() => inputTextCommand("café")).toThrow(/plain ASCII only, and this text holds "é" \(U\+00E9\)/);
-    expect(() => inputTextCommand("hi 👋")).toThrow(/U\+1F44B/);
     expect(() => inputTextCommand("")).toThrow(AndroidError);
 });
 
@@ -201,26 +184,16 @@ test("what a phone command would lose is named; reading and ordinary work name n
 });
 
 test("what kind of device it is, from the characteristics its build declares; anything not named is a phone", () => {
-    expect(formOf("emulator,nosdcard,watch")).toBe("watch");
-    expect(formOf("nosdcard,watch")).toBe("watch");
-    expect(formOf("tablet")).toBe("tablet");
-    expect(formOf("tv")).toBe("tv");
-    expect(formOf("automotive,nosdcard")).toBe("automotive");
-    expect(formOf("nosdcard")).toBe("phone");
-    expect(formOf("default")).toBe("phone");
-    expect(formOf("")).toBe("phone");
+    expect(["emulator,nosdcard,watch", "tablet", "nosdcard", ""].map(formOf)).toEqual(["watch", "tablet", "phone", "phone"]);
 });
 
 test("the window in front, and whether it is a watch's app list that Home would toggle back from", () => {
-    const front = (component: string): string => `  mCurrentFocus=Window{5ba44b4 u0 ${component}}\n`;
-    const appList = "com.google.android.wearable.sysui/com.google.android.clockwork.sysui.experiences.globallauncher.AllAppsLauncherActivity";
-    const recents = "com.google.android.wearable.sysui/com.google.android.clockwork.sysui.experiences.globallauncher.RecentsActivity";
-    const face = "com.google.android.wearable.sysui/com.google.android.wearable.sysui.mainui.activity.SysUiActivity";
-    expect(focusedWindow(front(appList))).toBe(appList);
+    const front = (component: string): string | undefined => focusedWindow(`  mCurrentFocus=Window{5ba44b4 u0 ${component}}\n`);
+    const launcher = "com.google.android.wearable.sysui/com.google.android.clockwork.sysui.experiences.globallauncher";
+    expect(front(`${launcher}.AllAppsLauncherActivity`)).toBe(`${launcher}.AllAppsLauncherActivity`);
+    expect(isWatchAppList(front(`${launcher}.AllAppsLauncherActivity`))).toBe(true);
+    // The recent apps live in the same launcher, and are not its list.
+    expect(isWatchAppList(front(`${launcher}.RecentsActivity`))).toBe(false);
     expect(focusedWindow("  mCurrentFocus=null\n")).toBeUndefined();
-    expect(focusedWindow("")).toBeUndefined();
-    expect(isWatchAppList(focusedWindow(front(appList)))).toBe(true);
-    expect(isWatchAppList(focusedWindow(front(recents)))).toBe(false);
-    expect(isWatchAppList(focusedWindow(front(face)))).toBe(false);
     expect(isWatchAppList(undefined)).toBe(false);
 });

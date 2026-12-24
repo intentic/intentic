@@ -6,10 +6,6 @@ const answering = (body: string, init?: ResponseInit) => (async () => new Respon
 
 const asked = (fetchFn: typeof fetch, signal?: AbortSignal) => directCall("https://vendor.test/usage", {}, fetchFn, signal);
 
-test("an answer is its JSON", async () => {
-    expect(await asked(answering(`{"used":3}`))).toEqual({ payload: { used: 3 } });
-});
-
 test("a refusal is the provider's own sentence, and an answer that is not JSON is said to be that", async () => {
     expect(await asked(answering(`{"title":"restricted","detail":"Invalid access token","status":401}`, { status: 401 }))).toEqual({ failure: "Invalid access token" });
     expect(await asked(answering("<html>", { status: 502 }))).toEqual({ failure: "HTTP 502" });

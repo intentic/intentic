@@ -13,16 +13,6 @@ import { defaultPinRunSettings } from "../../../../models/providers/pickerRunSet
 // How the child-agent card reads the run a child would start on, and turns the shell picker's answer back into one.
 // The card only draws what these return.
 
-/** The run in one line, as the picker's commit bar and a run button's caret spell it: model, the tier it thinks at, speed. */
-export const childRunLine = (run: ChildRun): string =>
-    [
-        shortModelLabel(modelLabelFor(run.provider, run.model)),
-        effortLabelOf(run.effort, run.provider, run.model, run.thinking, run.harness),
-        run.fast === true ? t(`chat.chatChildAgentAsk.fast`) : undefined,
-    ]
-        .filter((part) => part !== undefined)
-        .join(` · `);
-
 /** The run as the card's Model row draws it: the model by its catalog name, its tier on the composer's own ladder (each
  *  rung's fill, lit up to the tier), or as a word where the model has no ladder, and Fast where it was asked for. */
 export interface ChildRunLook {
@@ -40,6 +30,12 @@ export const childRunLook = (run: ChildRun): ChildRunLook => {
         tier: effortLabelOf(run.effort, run.provider, run.model, run.thinking, run.harness),
         fast: run.fast === true,
     };
+};
+
+/** The run in one line, as the picker's commit bar and a run button's caret spell it: model, the tier it thinks at, speed. */
+export const childRunLine = (run: ChildRun): string => {
+    const { model, tier, fast } = childRunLook(run);
+    return [model, tier, fast ? t(`chat.chatChildAgentAsk.fast`) : undefined].filter((part) => part !== undefined).join(` · `);
 };
 
 /** The parent's words in one line, for the row that opens them: their section names where they have sections, else their

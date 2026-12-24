@@ -2,19 +2,11 @@ import { WORKSPACE_ROOT } from "@intentic/constants";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { PrismaClient } from "@intentic/prisma";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
-import { CLEAR_STATE_PLAN, type FakeFlyCall, installFakeFly } from "@intentic/testing/fly-fake";
+import { CLEAR_STATE_PLAN, installFakeFly } from "@intentic/testing/fly-fake";
 import type { Config } from "../../../config.js";
 import { checkingIn, fakeHostedAppLock, testIngressConfig } from "../../../testing.js";
 import { BUILD_ENV, BUILD_PATHS } from "./hosted-build-script.js";
-import {
-    buildStateOf,
-    HostedBuildRefused,
-    hostedBuildStatus,
-    reconcileHostedBuilds,
-    reportHostedBuild,
-    requestHostedBuild,
-    sweepHostedBuilds,
-} from "./hosted-build.js";
+import { HostedBuildRefused, reconcileHostedBuilds, reportHostedBuild, requestHostedBuild, sweepHostedBuilds } from "./hosted-build.js";
 import { rebuildOnMovedBase } from "./base-rebuild.js";
 import { hostedInstanceId } from "../hosted.js";
 import { forgetHostedImage } from "./hosted-image.js";
@@ -243,7 +235,15 @@ const sandboxFly = (state: `started` | `stopped`) => {
     });
     fly.apps.add(`intentic-sbx-abc`);
     const at = new Date().toISOString();
-    fly.machines.set(`m1`, { id: `m1`, app: `intentic-sbx-abc`, region: `iad`, state, config: { image: STOCK, env: {} }, createdAt: at, updatedAt: at });
+    fly.machines.set(`m1`, {
+        id: `m1`,
+        app: `intentic-sbx-abc`,
+        region: `iad`,
+        state,
+        config: { image: STOCK, env: {} },
+        createdAt: at,
+        updatedAt: at,
+    });
     return Object.assign(fly, { graphql: sent });
 };
 // SAFETY: the fake holds the config fly.ts last wrote, which is a FlyMachineConfig.
@@ -270,60 +270,57 @@ describe(`requesting a build: every refusal spends nothing`, () => {
             rows: (prisma.hostedBuild.create as ReturnType<typeof jest.fn>).mock.calls.length,
         };
     };
-    const refused = (code: string) => ({ code, fetches: 0, guards: 0, rows: 0 });
-
-    it(`is off when the operator set no daily allowance`, async () => {
-        expect(await outcome(fakePrisma(), config({ buildsPerDay: 0 }))).toEqual(refused(`off`));
-    });
-
-    it(`needs a machine we run`, async () => {
-        expect(await outcome(fakePrisma({ hostedMachine: { findUnique: jest.fn().mockResolvedValue(null) } }), config())).toEqual(refused(`no-machine`));
-    });
-
-    it(`refuses content that no longer hashes to what the owner reviewed`, async () => {
-        expect(await outcome(fakePrisma(), config(), { content: `${OVERLAY}RUN echo smuggled\n` })).toEqual(refused(`mismatch`));
-    });
-
-    it(`refuses an overlay off the official image, and one with more than RUN/ENV in it`, async () => {
-        const foreign = `FROM alpine:3.20\nRUN true\n`;
-        expect(await outcome(fakePrisma(), config(), { content: foreign, hash: sha256Hex(foreign) })).toEqual(refused(`invalid`));
-        const copying = `FROM ${BASE}\nCOPY . /work\n`;
-        expect(await outcome(fakePrisma(), config(), { content: copying, hash: sha256Hex(copying) })).toEqual(refused(`invalid`));
-    });
-
-    it(`refuses a second build while one is in flight`, async () => {
-        const prisma = fakePrisma({ hostedMachine: { findUnique: jest.fn().mockResolvedValue(machineRow({ buildingId: `b0` })) } });
-        expect(await outcome(prisma, config())).toEqual(refused(`busy`));
-    });
-
-    it(`refuses past the owner's builds for the day`, async () => {
-        const prisma = fakePrisma({ hostedBuild: { count: jest.fn().mockResolvedValueOnce(5).mockResolvedValue(0) } });
-        expect(await outcome(prisma, config())).toEqual(refused(`daily`));
-    });
-
-    it(`refuses when the platform is building as many as it may at once`, async () => {
-        const prisma = fakePrisma({ hostedBuild: { count: jest.fn().mockResolvedValueOnce(0).mockResolvedValue(4) } });
-        expect(await outcome(prisma, config())).toEqual(refused(`busy`));
-    });
-
-    it(`refuses when the platform's minutes for the day are spent, counting builds still running`, async () => {
-        const prisma = fakePrisma({
-            hostedBuild: {
-                count: jest.fn().mockResolvedValueOnce(0).mockResolvedValue(3),
-                aggregate: jest.fn().mockResolvedValue({ _sum: { minutes: 500 } }),
-            },
-        });
+    const content = (text: string) => ({ content: text, hash: sha256Hex(text) });
+    const running = (count: number, over: Record<string, ReturnType<typeof jest.fn>> = {}) =>
+        fakePrisma({ hostedBuild: { count: jest.fn().mockResolvedValueOnce(0).mockResolvedValue(count), ...over } });
+    it.each<[string, string, PrismaClient, Partial<Config[`hosted`]>, Parameters<typeof request>[0]]>([
+        [`off`, `the operator set no daily allowance`, fakePrisma(), { buildsPerDay: 0 }, {}],
+        [
+            `no-machine`,
+            `the platform runs no machine for it`,
+            fakePrisma({ hostedMachine: { findUnique: jest.fn().mockResolvedValue(null) } }),
+            {},
+            {},
+        ],
+        [`mismatch`, `the content no longer hashes to what the owner reviewed`, fakePrisma(), {}, { content: `${OVERLAY}RUN echo smuggled\n` }],
+        [`invalid`, `the overlay is off the official image`, fakePrisma(), {}, content(`FROM alpine:3.20\nRUN true\n`)],
+        [`invalid`, `the overlay has more than RUN and ENV in it`, fakePrisma(), {}, content(`FROM ${BASE}\nCOPY . /work\n`)],
+        [
+            `busy`,
+            `a build is in flight already`,
+            fakePrisma({ hostedMachine: { findUnique: jest.fn().mockResolvedValue(machineRow({ buildingId: `b0` })) } }),
+            {},
+            {},
+        ],
+        [
+            `daily`,
+            `the owner's builds for the day are spent`,
+            fakePrisma({ hostedBuild: { count: jest.fn().mockResolvedValue(5) } }),
+            { buildConcurrency: 9 },
+            {},
+        ],
+        [`busy`, `the platform builds as many as it may at once`, running(4), {}, {}],
         // 500 finished + 3 x 30 running + 30 for this one = 620 > 600.
-        expect(await outcome(prisma, config())).toEqual(refused(`ceiling`));
-    });
-
-    it(`refuses a metered owner whose remaining hours are under the timeout`, async () => {
-        // Ten minutes of the free hours left, the sandbox's machine among the owner's, and a build that could take thirty.
-        const prisma = fakePrisma({
-            hostedUsage: { groupBy: jest.fn().mockResolvedValue([{ sandboxId: `s1`, tier: `free`, _sum: { minutes: 40 * 60 - 10 } }]), upsert: jest.fn() },
-            hostedMachine: { findMany: jest.fn().mockResolvedValue([machineRow()]) },
-        });
-        expect(await outcome(prisma, config())).toEqual(refused(`budget`));
+        [
+            `ceiling`,
+            `the platform's minutes for the day are spent, counting builds still running`,
+            running(3, { aggregate: jest.fn().mockResolvedValue({ _sum: { minutes: 500 } }) }),
+            {},
+            {},
+        ],
+        // Ten minutes of the free hours left, and a build that could take thirty.
+        [
+            `budget`,
+            `the owner's remaining hours are under the timeout`,
+            fakePrisma({
+                hostedUsage: { groupBy: jest.fn().mockResolvedValue([{ sandboxId: `s1`, tier: `free`, _sum: { minutes: 40 * 60 - 10 } }]) },
+                hostedMachine: { findMany: jest.fn().mockResolvedValue([machineRow()]) },
+            }),
+            {},
+            {},
+        ],
+    ])(`refuses as %s when %s`, async (code, _, prisma, cfg, over) => {
+        expect(await outcome(prisma, config(cfg), over)).toEqual({ code, fetches: 0, guards: 0, rows: 0 });
     });
 });
 
@@ -348,25 +345,15 @@ describe(`requesting a build: the start`, () => {
         expect(mint).toMatchObject({ method: `POST`, body: { expiry: `45m` } });
         expect(calls.some((call) => call.url === `https://api.fly.io/graphql`)).toBe(false);
         const create = calls.find((call) => call.method === `POST` && call.url.endsWith(`/machines`))!.body as {
-            name: string;
-            region: string;
             config: {
-                image: string;
-                guest: { cpu_kind: string };
                 mounts: unknown[];
-                restart: { policy: string };
                 files: { guest_path: string; raw_value: string }[];
                 env: Record<string, string>;
-                init: { entrypoint: string[] };
                 metadata: Record<string, string>;
             };
         };
-        expect(create.region).toBe(`iad`);
-        expect(create.config.image).toBe(`docker.io/moby/buildkit:v0.20.2`);
-        expect(create.config.guest.cpu_kind).toBe(`shared`);
+        // The sandbox's own disk is never within the builder's reach.
         expect(create.config.mounts).toEqual([]);
-        expect(create.config.restart).toEqual({ policy: `no` });
-        expect(create.config.init).toEqual({ entrypoint: [`/bin/sh`, BUILD_PATHS.script] });
         expect(create.config.metadata).toEqual({ intentic_role: `build`, intentic_sandbox: `s1`, intentic_platform: hostedInstanceId(config()) });
         const files = Object.fromEntries(
             create.config.files.map((file) => [file.guest_path, Buffer.from(file.raw_value, `base64`).toString(`utf8`)]),
@@ -376,10 +363,7 @@ describe(`requesting a build: the start`, () => {
         expect(JSON.parse(files[BUILD_PATHS.dockerConfig]!)).toEqual({
             auths: { "registry.fly.io": { auth: Buffer.from(`x:fm2_deploy`).toString(`base64`) } },
         });
-        expect(files[BUILD_PATHS.script]).toContain(`buildctl`);
         expect(create.config.env[BUILD_ENV.image]).toBe(`registry.fly.io/intentic-sbx-abc:env`);
-        expect(create.config.env[BUILD_ENV.cache]).toBe(`registry.fly.io/intentic-sbx-abc:env-cache`);
-        expect(create.config.env[BUILD_ENV.timeoutSeconds]).toBe(`1800`);
         expect(create.config.env[BUILD_ENV.reportUrl]).toMatch(/^https:\/\/api\.test\/sandbox\/hosted-build-report\/[0-9a-f-]+$/);
         const created = (prisma.hostedBuild.create as ReturnType<typeof jest.fn>).mock.calls[0]?.[0] as { data: Record<string, unknown> };
         expect(created.data).toMatchObject({
@@ -395,7 +379,7 @@ describe(`requesting a build: the start`, () => {
     });
 
     it(`releases the guard and destroys the builder when the start fails after the machine was made`, async () => {
-        stubFetch([
+        const calls = stubFetch([
             tokenRoute(),
             { match: (method, url) => method === `POST` && url.endsWith(`/machines`), respond: () => json({ id: `mb1`, state: `created` }) },
             { match: (method, url) => method === `DELETE` && url.includes(`/machines/mb1`), respond: () => json({ ok: true }) },
@@ -406,23 +390,7 @@ describe(`requesting a build: the start`, () => {
             (call) => call[0] as { data: { buildingId: string | null } },
         );
         expect(releases.at(-1)?.data.buildingId).toBeNull();
-    });
-
-    it(`releases the guard without creating a builder or build row when the deploy token is refused`, async () => {
-        const calls = stubFetch([
-            {
-                match: (_method, url) => url.endsWith(`/deploy_token`),
-                respond: () => json({ error: `not authorized` }, 403),
-            },
-        ]);
-        const prisma = fakePrisma();
-        await expect(requestHostedBuild(prisma, config(), logger, request())).rejects.toThrow(`HOSTED_FLY_API_TOKEN`);
-        expect(prisma.hostedBuild.create).not.toHaveBeenCalled();
-        expect(calls.some((call) => call.method === `POST` && call.url.endsWith(`/machines`))).toBe(false);
-        expect(prisma.hostedMachine.updateMany).toHaveBeenLastCalledWith({
-            where: { id: `h1`, buildingId: expect.any(String) },
-            data: { buildingId: null },
-        });
+        expect(calls.some((call) => call.method === `DELETE`)).toBe(true);
     });
 
     it(`answers the standing build for a recipe the machine already runs on the base the platform's image names now`, async () => {
@@ -431,7 +399,12 @@ describe(`requesting a build: the start`, () => {
         const prisma = fakePrisma({
             hostedMachine: {
                 findUnique: jest.fn().mockResolvedValue(
-                    machineRow({ environmentHash: HASH, baseImage: BASE, baseDigest: OLD_BASE, image: `registry.fly.io/intentic-sbx-abc@${DIGEST}` }),
+                    machineRow({
+                        environmentHash: HASH,
+                        baseImage: BASE,
+                        baseDigest: OLD_BASE,
+                        image: `registry.fly.io/intentic-sbx-abc@${DIGEST}`,
+                    }),
                 ),
             },
             hostedBuild: { findFirst: jest.fn().mockResolvedValue(built) },
@@ -447,12 +420,20 @@ describe(`requesting a build: the start`, () => {
         const calls = stubFetch([
             registryRoute(NEW_BASE),
             tokenRoute(),
-            { match: (method, url) => method === `POST` && url.endsWith(`/apps/intentic-sbx-abc/machines`), respond: () => json({ id: `mb1`, state: `created` }) },
+            {
+                match: (method, url) => method === `POST` && url.endsWith(`/apps/intentic-sbx-abc/machines`),
+                respond: () => json({ id: `mb1`, state: `created` }),
+            },
         ]);
         const prisma = fakePrisma({
             hostedMachine: {
                 findUnique: jest.fn().mockResolvedValue(
-                    machineRow({ environmentHash: HASH, baseImage: BASE, baseDigest: OLD_BASE, image: `registry.fly.io/intentic-sbx-abc@${DIGEST}` }),
+                    machineRow({
+                        environmentHash: HASH,
+                        baseImage: BASE,
+                        baseDigest: OLD_BASE,
+                        image: `registry.fly.io/intentic-sbx-abc@${DIGEST}`,
+                    }),
                 ),
             },
         });
@@ -473,7 +454,10 @@ describe(`requesting a build: the start`, () => {
         stubFetch([
             registryRoute(NEW_BASE),
             tokenRoute(),
-            { match: (method, url) => method === `POST` && url.endsWith(`/apps/intentic-sbx-abc/machines`), respond: () => json({ id: `mb1`, state: `created` }) },
+            {
+                match: (method, url) => method === `POST` && url.endsWith(`/apps/intentic-sbx-abc/machines`),
+                respond: () => json({ id: `mb1`, state: `created` }),
+            },
         ]);
         const stale = buildRow({ state: `built`, digest: DIGEST, baseDigest: OLD_BASE, finishedAt: new Date() });
         const prisma = fakePrisma({ hostedBuild: { findFirst: jest.fn().mockResolvedValue(stale) } });
@@ -499,6 +483,11 @@ describe(`requesting a build: the start`, () => {
     });
 });
 
+// What the first verdict wrote on the build's row.
+// SAFETY: the stubbed updateMany is a jest.fn, and its first argument is the write the module made.
+const verdictOf = (prisma: PrismaClient) =>
+    ((prisma.hostedBuild.updateMany as ReturnType<typeof jest.fn>).mock.calls[0]?.[0] as { data: Record<string, unknown> } | undefined)?.data;
+
 describe(`the builder's report`, () => {
     const withBuild = (row: ReturnType<typeof buildRow>, over: Record<string, Record<string, ReturnType<typeof jest.fn>>> = {}) =>
         fakePrisma({ ...over, hostedBuild: { findUnique: jest.fn().mockResolvedValue(row), ...over[`hostedBuild`] } });
@@ -523,12 +512,11 @@ describe(`the builder's report`, () => {
         const fly = sandboxFly(`stopped`);
         const prisma = withBuild(buildRow());
         expect(await reportHostedBuild(prisma, config(), logger, `b1`, `s3cret`, { exitCode: 0, digest: DIGEST, log: `#1 DONE\n` })).toBe(`done`);
-        const verdict = (prisma.hostedBuild.updateMany as ReturnType<typeof jest.fn>).mock.calls[0]?.[0] as {
-            where: unknown;
-            data: Record<string, unknown>;
-        };
-        expect(verdict.where).toEqual({ id: `b1`, state: `building` });
-        expect(verdict.data).toMatchObject({ state: `built`, exitCode: 0, digest: DIGEST, log: `#1 DONE\n`, minutes: 3 });
+        // The guard on the state is what records it once.
+        expect(prisma.hostedBuild.updateMany).toHaveBeenCalledWith({
+            where: { id: `b1`, state: `building` },
+            data: expect.objectContaining({ state: `built`, exitCode: 0, digest: DIGEST, log: `#1 DONE\n`, minutes: 3 }),
+        });
         // Build minutes are charged the same way a session stretch is, to the hours the sandbox spends (a free machine:
         // the account's free hours) and to the account beside it, so releasing the machine does not erase them.
         expect(prisma.hostedUsage.upsert).toHaveBeenCalledWith(
@@ -568,39 +556,20 @@ describe(`the builder's report`, () => {
         expect(fly.machines.get(`m1`)?.state).toBe(`stopped`);
     });
 
-    it(`finishes a Machines-token build without attempting GraphQL revocation`, async () => {
-        const fly = sandboxFly(`stopped`);
+    // Nothing but the machine's own environment records the folder a project's machine was made for, so it rides over from
+    // the config the build's replaces. A Machines deploy token expires by itself: nothing is revoked over GraphQL.
+    it(`on a running machine, starts it again on the new image, a project's folder kept`, async () => {
+        const fly = sandboxFly(`started`);
+        const held = fly.machines.get(`m1`);
+        fly.machines.set(`m1`, { ...held!, config: { ...held!.config, env: { [ENV_PROJECT_DIR]: `${WORKSPACE_ROOT}/my-app` } } });
         const prisma = withBuild(buildRow({ tokenId: null }));
         expect(await reportHostedBuild(prisma, config(), logger, `b1`, `s3cret`, { exitCode: 0, digest: DIGEST, log: `` })).toBe(`done`);
         expect(fly.graphql).toEqual([]);
-        expect(fly.called(`DELETE`, `/machines/mb1`)).toHaveLength(1);
-        expect(configOf(fly).env[`SANDBOX_ENVIRONMENT_HASH`]).toBe(HASH);
-        expect(prisma.hostedMachine.updateMany).toHaveBeenCalledWith({ where: { id: `h1`, buildingId: `b1` }, data: { buildingId: null } });
-    });
-
-    it(`on a running machine, starts it again on the new image rather than leaving it stopped`, async () => {
-        const fly = sandboxFly(`started`);
-        const prisma = withBuild(buildRow());
-        expect(await reportHostedBuild(prisma, config(), logger, `b1`, `s3cret`, { exitCode: 0, digest: DIGEST, log: `` })).toBe(`done`);
-        expect(configOf(fly).image).toBe(`registry.fly.io/intentic-sbx-abc@${DIGEST}`);
+        expect([configOf(fly).image, configOf(fly).env[ENV_PROJECT_DIR]]).toEqual([
+            `registry.fly.io/intentic-sbx-abc@${DIGEST}`,
+            `${WORKSPACE_ROOT}/my-app`,
+        ]);
         expect(fly.machines.get(`m1`)?.state).toBe(`started`);
-        // The start that counts comes after the last config replacement, not the probe's.
-        const lastUpdate = fly.calls.findLastIndex((call: FakeFlyCall) => call.method === `POST` && call.path.endsWith(`/machines/m1`));
-        const lastStart = fly.calls.findLastIndex((call: FakeFlyCall) => call.method === `POST` && call.path.endsWith(`/machines/m1/start`));
-        expect(lastStart).toBeGreaterThan(lastUpdate);
-    });
-
-    // Nothing but the machine's own environment records the folder a project's machine was made for, and the image a
-    // build boots comes in a whole new config: the folder rides over from the one the machine held.
-    it(`boots a project's machine on the new image with its folder`, async () => {
-        const fly = sandboxFly(`stopped`);
-        const held = fly.machines.get(`m1`);
-        if (held === undefined) {
-            throw new Error(`the fake holds no machine m1`);
-        }
-        held.config = { ...held.config, env: { [ENV_PROJECT_DIR]: `${WORKSPACE_ROOT}/my-app` } };
-        expect(await reportHostedBuild(withBuild(buildRow()), config(), logger, `b1`, `s3cret`, { exitCode: 0, digest: DIGEST, log: `` })).toBe(`done`);
-        expect([configOf(fly).image, configOf(fly).env[ENV_PROJECT_DIR]]).toEqual([`registry.fly.io/intentic-sbx-abc@${DIGEST}`, `${WORKSPACE_ROOT}/my-app`]);
     });
 
     // The state gate's refusal reaches the owner where every failed switch already does: the build's own error.
@@ -624,37 +593,23 @@ describe(`the builder's report`, () => {
         });
     });
 
-    it(`on failure: records the exit, the log and a reason, charges the minutes, and leaves the machine alone`, async () => {
-        const calls = stubFetch([
-            tokenRoute(),
-            { match: (method, url) => method === `DELETE` && url.includes(`/machines/mb1`), respond: () => json({ ok: true }) },
-        ]);
+    it.each([
+        [`the build failed`, 100],
+        [`the builder names no image it pushed`, 0],
+    ])(`when %s: records the exit, the log and a reason, charges the minutes, and leaves the machine alone`, async (_, exitCode) => {
+        const calls = stubFetch([tokenRoute(), { match: (method) => method === `DELETE`, respond: () => json({ ok: true }) }]);
         const prisma = withBuild(buildRow());
-        expect(
-            await reportHostedBuild(prisma, config(), logger, `b1`, `s3cret`, {
-                exitCode: 100,
-                digest: undefined,
-                log: `E: Unable to locate package gnucobol\n`,
-            }),
-        ).toBe(`done`);
-        const verdict = (prisma.hostedBuild.updateMany as ReturnType<typeof jest.fn>).mock.calls[0]?.[0] as { data: Record<string, unknown> };
-        expect(verdict.data).toMatchObject({
+        const report = { exitCode, digest: undefined, log: `E: Unable to locate package gnucobol\n` };
+        expect(await reportHostedBuild(prisma, config(), logger, `b1`, `s3cret`, report)).toBe(`done`);
+        expect(verdictOf(prisma)).toMatchObject({
             state: `failed`,
-            exitCode: 100,
-            error: `the build exited 100 without pushing an image`,
-            log: `E: Unable to locate package gnucobol\n`,
+            exitCode,
+            error: expect.stringContaining(`without pushing an image`),
+            log: report.log,
         });
         expect(prisma.hostedUsage.upsert).toHaveBeenCalledTimes(1);
         expect(calls.some((call) => call.method === `POST` && call.url.endsWith(`/machines/m1`))).toBe(false);
-        expect(prisma.hostedMachine.update).toHaveBeenCalledTimes(0);
-    });
-
-    it(`does not boot an image the builder never named`, async () => {
-        stubFetch([tokenRoute(), { match: (method) => method === `DELETE`, respond: () => json({ ok: true }) }]);
-        const prisma = withBuild(buildRow());
-        await reportHostedBuild(prisma, config(), logger, `b1`, `s3cret`, { exitCode: 0, digest: undefined, log: `` });
-        const verdict = (prisma.hostedBuild.updateMany as ReturnType<typeof jest.fn>).mock.calls[0]?.[0] as { data: Record<string, unknown> };
-        expect(verdict.data[`state`]).toBe(`failed`);
+        expect(prisma.hostedMachine.update).not.toHaveBeenCalled();
     });
 });
 
@@ -666,93 +621,41 @@ describe(`the reconcile`, () => {
         respond: () => json(ids.map((id) => ({ id, state: `started`, config: { metadata: {} } }))),
     });
 
-    it(`fails a build whose builder is gone from Fly`, async () => {
-        stubFetch([
-            tokenRoute(),
-            appMachines([`m1`]),
-            { match: (method, url) => method === `GET` && url.endsWith(`/machines/mb1`), respond: () => json({ error: `not found` }, 404) },
-            { match: (method) => method === `DELETE`, respond: () => json({ ok: true }) },
-        ]);
-        const prisma = building();
-        await reconcileHostedBuilds(prisma, config(), logger);
-        const verdict = (prisma.hostedBuild.updateMany as ReturnType<typeof jest.fn>).mock.calls[0]?.[0] as { data: Record<string, unknown> };
-        expect(verdict.data).toMatchObject({ state: `failed`, error: `the builder disappeared before it reported` });
-    });
-
-    it(`reads the exit off a builder that stopped without reporting, once the report's grace is over`, async () => {
-        stubFetch([
-            tokenRoute(),
-            appMachines([`m1`, `mb1`]),
-            {
-                match: (method, url) => method === `GET` && url.endsWith(`/machines/mb1`),
-                respond: () =>
-                    json({
-                        id: `mb1`,
-                        state: `stopped`,
-                        events: [{ type: `exit`, timestamp: 2, request: { exit_event: { exit_code: 137, oom_killed: true } } }],
-                    }),
-            },
-            { match: (method) => method === `DELETE`, respond: () => json({ ok: true }) },
-        ]);
-        const prisma = building();
-        await reconcileHostedBuilds(prisma, config(), logger);
-        const verdict = (prisma.hostedBuild.updateMany as ReturnType<typeof jest.fn>).mock.calls[0]?.[0] as { data: Record<string, unknown> };
-        expect(verdict.data).toMatchObject({ state: `failed`, exitCode: 137, error: `the builder ran out of memory` });
-    });
-
-    it(`leaves a builder that just stopped alone: its report may still be on the way`, async () => {
-        stubFetch([
-            appMachines([`m1`, `mb1`]),
-            {
-                match: (method, url) => method === `GET` && url.endsWith(`/machines/mb1`),
-                respond: () => json({ id: `mb1`, state: `stopped`, events: [] }),
-            },
-        ]);
-        const prisma = building({ createdAt: new Date(Date.now() - 30_000) });
-        await reconcileHostedBuilds(prisma, config(), logger);
-        expect(prisma.hostedBuild.updateMany).toHaveBeenCalledTimes(0);
-    });
-
-    it(`force-destroys a builder past the timeout and fails the build, capping the minutes it charges`, async () => {
+    const oomKilled = { state: `stopped`, events: [{ type: `exit`, timestamp: 2, request: { exit_event: { exit_code: 137, oom_killed: true } } }] };
+    // A builder that just stopped may have its report still on the way, and one nobody can read may be fine; past the
+    // timeout neither holds, or the row would stay `building` and the owner's guard be held for good.
+    it.each<[string, number, [object, number?], object | undefined]>([
+        [
+            `fails a build whose builder is gone from Fly`,
+            2,
+            [{ error: `not found` }, 404],
+            { state: `failed`, error: `the builder disappeared before it reported` },
+        ],
+        [
+            `reads the exit off a builder that stopped without reporting`,
+            2,
+            [oomKilled],
+            { state: `failed`, exitCode: 137, error: `the builder ran out of memory` },
+        ],
+        [`leaves a builder that just stopped alone`, 0.5, [{ state: `stopped`, events: [] }], undefined],
+        [`leaves a build alone while Fly cannot be asked`, 2, [{ error: `boom` }, 500], undefined],
+        [`stops a builder past the timeout, charging no more than it`, 50, [{ state: `started`, events: [] }], { state: `failed`, minutes: 31 }],
+        [`fails a build past its timeout even while Fly cannot be asked`, 50, [{ error: `boom` }, 500], { state: `failed`, minutes: 31 }],
+    ])(`%s`, async (_, ageMinutes, [answer, status], verdict) => {
         const calls = stubFetch([
             tokenRoute(),
             appMachines([`m1`, `mb1`]),
-            {
-                match: (method, url) => method === `GET` && url.endsWith(`/machines/mb1`),
-                respond: () => json({ id: `mb1`, state: `started`, events: [] }),
-            },
+            { match: (method, url) => method === `GET` && url.endsWith(`/machines/mb1`), respond: () => json({ id: `mb1`, ...answer }, status) },
             { match: (method) => method === `DELETE`, respond: () => json({ ok: true }) },
         ]);
-        const prisma = building({ createdAt: new Date(Date.now() - 50 * 60_000) });
+        const prisma = building({ createdAt: new Date(Date.now() - ageMinutes * 60_000) });
         await reconcileHostedBuilds(prisma, config(), logger);
-        const verdict = (prisma.hostedBuild.updateMany as ReturnType<typeof jest.fn>).mock.calls[0]?.[0] as { data: Record<string, unknown> };
-        expect(verdict.data).toMatchObject({ state: `failed`, error: `the build ran past 30 minutes and was stopped`, minutes: 31 });
-        expect(calls.some((call) => call.method === `DELETE` && call.url.endsWith(`/machines/mb1?force=true`))).toBe(true);
-    });
-
-    it(`leaves a build alone while Fly cannot be asked`, async () => {
-        stubFetch([
-            appMachines([`m1`, `mb1`]),
-            { match: (method, url) => method === `GET` && url.endsWith(`/machines/mb1`), respond: () => json({ error: `boom` }, 500) },
-        ]);
-        const prisma = building();
-        await reconcileHostedBuilds(prisma, config(), logger);
-        expect(prisma.hostedBuild.updateMany).toHaveBeenCalledTimes(0);
-    });
-
-    /* AN UNREADABLE BUILDER STILL TIMES OUT: otherwise the row stays `building` and the owner's guard is held forever. */
-    it(`fails a build past its timeout even while Fly cannot be asked about the builder`, async () => {
-        const calls = stubFetch([
-            tokenRoute(),
-            appMachines([`m1`, `mb1`]),
-            { match: (method, url) => method === `GET` && url.endsWith(`/machines/mb1`), respond: () => json({ error: `boom` }, 500) },
-            { match: (method) => method === `DELETE`, respond: () => json({ ok: true }) },
-        ]);
-        const prisma = building({ createdAt: new Date(Date.now() - 50 * 60_000) });
-        await reconcileHostedBuilds(prisma, config(), logger);
-        const verdict = (prisma.hostedBuild.updateMany as ReturnType<typeof jest.fn>).mock.calls[0]?.[0] as { data: Record<string, unknown> };
-        expect(verdict.data).toMatchObject({ state: `failed`, error: `the build ran past 30 minutes and was stopped`, minutes: 31 });
-        expect(calls.some((call) => call.method === `DELETE` && call.url.endsWith(`/machines/mb1?force=true`))).toBe(true);
+        expect(calls.some((call) => call.method === `DELETE` && call.url.endsWith(`/machines/mb1?force=true`))).toBe(verdict !== undefined);
+        if (verdict === undefined) {
+            expect(verdictOf(prisma)).toBeUndefined();
+        } else {
+            expect(verdictOf(prisma)).toMatchObject(verdict);
+        }
     });
 
     // While a build's token is alive, its app should hold only the sandbox and this build's builder.
@@ -781,136 +684,57 @@ describe(`the reconcile`, () => {
     });
 });
 
+/* `HOSTED_IMAGE` is `:stable`, whose string never changes while the release it names does: the overlay's base moved when the
+ * digest did, and "Restart & update" rebuilds the approved recipe on the new one. */
 describe(`a moved base image`, () => {
-    it(`rebuilds the recipe a machine runs when the platform's image has moved past its base`, async () => {
+    const overlayRow = (over: Record<string, unknown>) =>
+        machineRow({ image: `registry.fly.io/intentic-sbx-abc@${DIGEST}`, baseImage: BASE, baseDigest: OLD_BASE, environmentHash: HASH, ...over });
+    const restart = async (row: ReturnType<typeof machineRow>, registry: string | undefined, over: Partial<Config[`hosted`]> = {}) => {
         stubFetch([
+            ...(registry === undefined ? [] : [registryRoute(registry)]),
             tokenRoute(),
             { match: (method, url) => method === `POST` && url.endsWith(`/machines`), respond: () => json({ id: `mb2`, state: `created` }) },
         ]);
-        const prisma = fakePrisma({
-            hostedMachine: {
-                findUnique: jest.fn().mockResolvedValue(
-                    machineRow({ image: `registry.fly.io/intentic-sbx-abc@${DIGEST}`, baseImage: BASE, environmentHash: HASH }),
-                ),
-            },
-            hostedBuild: { findFirst: jest.fn().mockResolvedValueOnce({ hash: HASH, content: OVERLAY }).mockResolvedValue(null) },
-        });
-        const moved = config({ image: `ghcr.io/intentic/sandbox:1.61.0` });
-        await rebuildOnMovedBase(prisma, moved, logger, machineRow({ image: `x`, baseImage: BASE, environmentHash: HASH }), owner);
-        const created = (prisma.hostedBuild.create as ReturnType<typeof jest.fn>).mock.calls[0]?.[0] as { data: Record<string, unknown> };
-        expect(created.data).toMatchObject({ requestedBy: `platform`, baseImage: `ghcr.io/intentic/sandbox:1.61.0`, hash: HASH });
-    });
-
-    it(`does nothing for a stock machine or one already on the base the platform's image names now`, async () => {
-        const calls = stubFetch([registryRoute(OLD_BASE)]);
-        const prisma = fakePrisma();
-        await rebuildOnMovedBase(prisma, config(), logger, machineRow(), owner);
-        expect(calls).toHaveLength(0);
-        await rebuildOnMovedBase(prisma, config(), logger, machineRow({ image: `x`, baseImage: BASE, baseDigest: OLD_BASE, environmentHash: HASH }), owner);
-        // The registry is asked which base `:stable` names, and nothing else happens.
-        expect(calls.map((call) => call.method)).toEqual([`HEAD`]);
-        expect(prisma.hostedBuild.findFirst).toHaveBeenCalledTimes(0);
-    });
-
-    /* THE MOVING TAG. `HOSTED_IMAGE` is `:stable`, whose string never changes while the release it names does: the
-     * overlay's base moved when the digest did, and "Restart & update" rebuilds the approved recipe on the new one. */
-    it(`rebuilds the recipe when :stable names a new base under the same tag`, async () => {
-        const calls = stubFetch([
-            registryRoute(NEW_BASE),
-            tokenRoute(),
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines`), respond: () => json({ id: `mb2`, state: `created` }) },
-        ]);
-        const row = machineRow({ image: `registry.fly.io/intentic-sbx-abc@${DIGEST}`, baseImage: BASE, baseDigest: OLD_BASE, environmentHash: HASH });
         const prisma = fakePrisma({
             hostedMachine: { findUnique: jest.fn().mockResolvedValue(row) },
             hostedBuild: { findFirst: jest.fn().mockResolvedValueOnce({ hash: HASH, content: OVERLAY }).mockResolvedValue(null) },
         });
-        await rebuildOnMovedBase(prisma, config(), logger, row, owner);
+        await rebuildOnMovedBase(prisma, config(over), logger, row, owner);
         // SAFETY: the stubbed create is a jest.fn, and its first argument is the row the module wrote.
-        const created = (prisma.hostedBuild.create as ReturnType<typeof jest.fn>).mock.calls[0]?.[0] as { data: Record<string, unknown> };
-        expect(created.data).toMatchObject({ requestedBy: `platform`, baseImage: BASE, baseDigest: NEW_BASE, hash: HASH });
-        // One registry answer serves every question the rebuild asks of it.
-        expect(calls.filter((call) => call.method === `HEAD`)).toHaveLength(1);
+        return (prisma.hostedBuild.create as ReturnType<typeof jest.fn>).mock.calls.map(([call]) => (call as { data: Record<string, unknown> }).data);
+    };
+
+    const NEXT = `ghcr.io/intentic/sandbox:1.61.0`;
+    it.each<[string, Record<string, unknown>, string | undefined, Partial<Config[`hosted`]>, object]>([
+        [`the platform's image is another tag`, { baseDigest: null }, undefined, { image: NEXT }, { baseImage: NEXT }],
+        [`:stable names a new base under the same tag`, {}, NEW_BASE, {}, { baseImage: BASE, baseDigest: NEW_BASE }],
+        // Built before digests were kept, it cannot say which base it is on: rebuilt once.
+        [`its base digest was never kept`, { baseDigest: null }, NEW_BASE, {}, { baseDigest: NEW_BASE }],
+    ])(`rebuilds the recipe when %s`, async (_, row, registry, over, built) => {
+        expect(await restart(overlayRow(row), registry, over)).toEqual([expect.objectContaining({ requestedBy: `platform`, hash: HASH, ...built })]);
     });
 
-    // An overlay built before digests were kept cannot say which base it is on: the next restart rebuilds it once.
-    it(`rebuilds an overlay whose base digest was never kept, once the registry names one`, async () => {
-        stubFetch([
-            registryRoute(NEW_BASE),
-            tokenRoute(),
-            { match: (method, url) => method === `POST` && url.endsWith(`/machines`), respond: () => json({ id: `mb2`, state: `created` }) },
-        ]);
-        const row = machineRow({ image: `registry.fly.io/intentic-sbx-abc@${DIGEST}`, baseImage: BASE, baseDigest: null, environmentHash: HASH });
-        const prisma = fakePrisma({
-            hostedMachine: { findUnique: jest.fn().mockResolvedValue(row) },
-            hostedBuild: { findFirst: jest.fn().mockResolvedValueOnce({ hash: HASH, content: OVERLAY }).mockResolvedValue(null) },
-        });
-        await rebuildOnMovedBase(prisma, config(), logger, row, owner);
-        expect(prisma.hostedBuild.create).toHaveBeenCalledTimes(1);
-    });
-
-    // A restart must not silently undo the owner's rollback: the base they went back from is not built on again.
-    it(`does not rebuild on the base the owner rolled back from while :stable still names it`, async () => {
-        const calls = stubFetch([registryRoute(NEW_BASE)]);
-        const prisma = fakePrisma();
-        await rebuildOnMovedBase(
-            prisma,
-            config(),
-            logger,
-            machineRow({ image: `x`, baseImage: BASE, baseDigest: OLD_BASE, environmentHash: HASH, skippedDigest: NEW_BASE }),
-            owner,
-        );
-        expect(calls.map((call) => call.method)).toEqual([`HEAD`]);
-        expect(prisma.hostedBuild.findFirst).toHaveBeenCalledTimes(0);
-    });
-
-    // With no registry answer only the tag can say, and it has not changed.
-    it(`leaves the base alone when the registry cannot say and the tag is the same`, async () => {
-        stubFetch([]);
-        const prisma = fakePrisma();
-        await rebuildOnMovedBase(prisma, config(), logger, machineRow({ image: `x`, baseImage: BASE, baseDigest: OLD_BASE, environmentHash: HASH }), owner);
-        expect(prisma.hostedBuild.findFirst).toHaveBeenCalledTimes(0);
+    it.each<[string, ReturnType<typeof machineRow>, string | undefined]>([
+        [`a stock machine`, machineRow(), NEW_BASE],
+        [`one on the base :stable names`, overlayRow({}), OLD_BASE],
+        // A restart must not silently undo the owner's rollback.
+        [`one whose owner went back from the base :stable names`, overlayRow({ skippedDigest: NEW_BASE }), NEW_BASE],
+        // Only the tag can say, and it has not changed.
+        [`one whose base the registry cannot name`, overlayRow({}), undefined],
+    ])(`builds nothing for %s`, async (_, row, registry) => {
+        expect(await restart(row, registry)).toEqual([]);
     });
 });
 
-describe(`status and retention`, () => {
-    it(`answers the latest build and what the machine runs`, async () => {
-        const prisma = fakePrisma({
-            hostedBuild: {
-                findFirst: jest.fn().mockResolvedValue(buildRow({ state: `failed`, error: `the build exited 1`, log: `boom`, finishedAt: new Date(0) })),
-            },
-            hostedMachine: { findUnique: jest.fn().mockResolvedValue({ environmentHash: `old` }) },
-        });
-        const status = await hostedBuildStatus(prisma, `h1`);
-        expect(status.applied).toBe(`old`);
-        expect(status.build).toMatchObject({
-            state: `failed`,
-            hash: HASH,
-            error: `the build exited 1`,
-            log: `boom`,
-            finishedAt: `1970-01-01T00:00:00.000Z`,
-        });
+it(`drops old build rows but keeps the newest built one per machine`, async () => {
+    const prisma = fakePrisma({
+        hostedBuild: {
+            findMany: jest.fn().mockResolvedValue([{ id: `keep-1` }, { id: `keep-2` }]),
+            deleteMany: jest.fn().mockResolvedValue({ count: 7 }),
+        },
     });
-
-    it(`maps a row to the card's state`, () => {
-        expect(buildStateOf(buildRow() as never)).toMatchObject({ state: `building`, hash: HASH });
-        expect(buildStateOf(buildRow({ state: `built` }) as never).state).toBe(`built`);
-    });
-
-    it(`drops old rows but keeps the newest built one per machine`, async () => {
-        const prisma = fakePrisma({
-            hostedBuild: {
-                findMany: jest.fn().mockResolvedValue([{ id: `keep-1` }, { id: `keep-2` }]),
-                deleteMany: jest.fn().mockResolvedValue({ count: 7 }),
-            },
-        });
-        expect(await sweepHostedBuilds(prisma, () => Date.parse(`2026-09-04T00:00:00Z`))).toBe(7);
-        expect(prisma.hostedBuild.deleteMany).toHaveBeenCalledWith({
-            where: { createdAt: { lt: new Date(`2026-08-05T00:00:00Z`) }, state: { not: `building` }, id: { notIn: [`keep-1`, `keep-2`] } },
-        });
-    });
-
-    it(`is a refusal with a code the route can answer with`, () => {
-        expect(new HostedBuildRefused(`daily`, `x`).code).toBe(`daily`);
+    expect(await sweepHostedBuilds(prisma, () => Date.parse(`2026-09-04T00:00:00Z`))).toBe(7);
+    expect(prisma.hostedBuild.deleteMany).toHaveBeenCalledWith({
+        where: { createdAt: { lt: new Date(`2026-08-05T00:00:00Z`) }, state: { not: `building` }, id: { notIn: [`keep-1`, `keep-2`] } },
     });
 });

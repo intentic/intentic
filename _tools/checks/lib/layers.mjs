@@ -21,10 +21,10 @@ export const layering = (layers) => {
 };
 
 /** Which way an import from layer `from` to layer `to` points. */
-export const directionOf = (from, to) => (to > from ? "up" : to === from ? "same" : "down");
+const directionOf = (from, to) => (to > from ? "up" : to === from ? "same" : "down");
 
 /** Adds one `site` under `key`, counting sites per key: the ratchet's unit for upward imports. */
-export const countSite = (counts, sites, key, site) => {
+const countSite = (counts, sites, key, site) => {
     counts.set(key, (counts.get(key) ?? 0) + 1);
     (sites.get(key) ?? sites.set(key, []).get(key)).push(site);
 };

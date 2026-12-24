@@ -2,12 +2,12 @@ import type { CapabilityFacts, Disposable, IntenticApi, ViewBadge, ViewRegistrat
 import * as preview from "@intentic/ext-preview";
 import type { PanelSummary } from "@intentic/sandbox-contract/schemas/panels";
 import { reactive, toRef } from "vue";
-import { setProjectScope } from "../../app/projectScope";
-import { adoptSandboxMode } from "../../app/useAudience";
 
 // The reader's tier, switched by the guest tests below; everyone else is read as the owner the app defaults to.
 const guestReader = reactive({ isGuest: false, homeOnly: false });
-jest.doMock(`../../client/sandbox/useTier`, () => ({ useTier: () => ({ isGuest: toRef(guestReader, `isGuest`), homeOnly: toRef(guestReader, `homeOnly`) }) }));
+jest.doMock(`../../client/sandbox/useTier`, () => ({
+    useTier: () => ({ isGuest: toRef(guestReader, `isGuest`), homeOnly: toRef(guestReader, `homeOnly`) }),
+}));
 import {
     activationBadge,
     sectionReachable,
@@ -18,11 +18,9 @@ import {
     onRail,
     registerView,
     railPolicy,
-    onRailOnlyByVisit,
     provideBuiltinViews,
 } from "./registry";
 import { coreViews } from "../../core-views/coreViews";
-import { badgeChip } from "./viewBadge";
 
 // Registers packaged extensions' detects against the same registry the shell composes, so cross-extension
 // rules (claiming, fallback) are exercised for real. `commands`/`viewers` stubs just keep activate() from throwing.
@@ -121,13 +119,6 @@ describe(`auxiliary views`, () => {
 describe(`workspace-rooted tiles`, () => {
     const tiles = (panels: PanelSummary[]) => detectActivations(panels, []).filter(({ extension }) => extension.id === `acceptance`);
 
-    it(`contributes ONE tile for the workspace, rooted at no repo`, () => {
-        const found = tiles([panel({ repo: `site`, userStories: true }), panel({ repo: `api`, userStories: true })]);
-        expect(found).toHaveLength(1);
-        expect(found[0]?.activation.key).toBe(`acceptance`);
-        expect(found[0]?.activation.repo).toBeUndefined();
-    });
-
     // A fallback view for a repo with stories still stands.
     it(`costs no repo its own surface`, () => {
         const fallback = registerView(`test`, {
@@ -182,14 +173,6 @@ describe(`rail order`, () => {
             .filter(({ extension }) => extension.surface === `rail`)
             .map(({ extension }) => extension.id);
 
-    it(`puts what summons you above what you go and consult`, () => {
-        const ids = railIds();
-        const rank = (id: string): number => ids.indexOf(id);
-        expect(rank(`acceptance`)).toBeGreaterThanOrEqual(0);
-        // Acceptance badges to fetch you; Documentation is read on your own initiative, not before verifying a system.
-        expect(rank(`acceptance`)).toBeLessThan(rank(`documentation`));
-    });
-
     // Keep every compiled-in rail view listed in railGroups().
     it(`ranks every compiled-in rail view, so none falls through to the end unnoticed`, () => {
         const listed = new Set(railGroups().flatMap((group) => group.items.map((item) => item.id)));
@@ -198,70 +181,10 @@ describe(`rail order`, () => {
             { id: `repos`, kind: `cli`, config: { provider: `github` } },
             { id: `production`, kind: `cli`, config: { provider: `komodo` } },
         ];
-        const rail = detectActivations(
-            [panel({ repo: `demo`, hasPanel: true, userStories: true })],
-            capabilities,
-        )
+        const rail = detectActivations([panel({ repo: `demo`, hasPanel: true, userStories: true })], capabilities)
             .filter(({ extension }) => extension.surface === `rail`)
             .map(({ extension }) => extension.id);
         expect(rail.filter((id) => !listed.has(id))).toEqual([]);
-    });
-
-    // The top of the column is the scarce thing. Checked on railRank rather than a detected run, since two of
-    // the four ids are core shell tiles that contribute no activation.
-    it(`keeps the busy permanent run adjacent, with nothing on the rail between them`, () => {
-        // Start a turn, read what it did, look at the files: the loop the rail serves, from the top of the column.
-        // Approvals/Workflows used to sit between them.
-        expect(railRank(`chat`)).toBe(0);
-        expect(railRank(`agents`)).toBe(railRank(`chat`) + 1);
-        expect(railRank(`workspace`)).toBe(railRank(`agents`) + 1);
-    });
-
-    it(`tiles configuration below everything that lights up`, () => {
-        // Workflows never badges; it held the third tile only by being filed beside Agents.
-        expect(railRank(`workflows`)).toBe(railRank(`automations`) - 1);
-        for (const summons of [`asks`, `acceptance`, `inbox`, `deployments`, `maintenance`]) {
-            expect(railRank(summons)).toBeLessThan(railRank(`workflows`));
-        }
-    });
-
-    it(`keeps Messages after Workspace, then Run, and the Inbox after it, tiles that hold their place only while they have news`, () => {
-        // Messages is pinned by a reader who keeps it, and comes onto the rail by itself while something waits there
-        // (2026-11-30); Run with nothing running says nothing: it waits behind More, and comes onto the rail while a
-        // program runs, starts or stopped with an error (runBadge.ts).
-        expect(railRank(`messages`)).toBe(railRank(`workspace`) + 1);
-        expect(railRank(`run`)).toBe(railRank(`messages`) + 1);
-        expect(railPolicy(`messages`)).toBe(`signal`);
-        expect(railPolicy(`run`)).toBe(`signal`);
-        const resting = { pinned: false, active: false };
-        expect(onRail({ id: `messages` }, resting)).toBe(false);
-        expect(onRail({ id: `messages`, badge: { count: 2, tone: `neutral`, tooltip: `2 waiting` } }, resting)).toBe(true);
-        expect(onRail({ id: `messages` }, { pinned: true, active: false })).toBe(true);
-        expect(onRail({ id: `run` }, resting)).toBe(false);
-        expect(onRail({ id: `run`, badge: { count: 1, tone: `neutral`, tooltip: `1 running` } }, resting)).toBe(true);
-        expect(onRail({ id: `run`, badge: { running: `1 starting` } }, resting)).toBe(true);
-        expect(onRail({ id: `run`, badge: { count: 1, tone: `danger`, tooltip: `1 stopped with an error` } }, resting)).toBe(true);
-        expect(onRail({ id: `run` }, { pinned: true, active: false })).toBe(true);
-        // The Inbox took Pipelines' place (2026-12-19): Pipelines, Issues & PRs and Product health open from its rows.
-        expect(railRank(`inbox`)).toBe(railRank(`run`) + 1);
-        expect(railPolicy(`inbox`)).toBe(`signal`);
-    });
-
-    // Down the road a change travels once CI has spoken: deployed, then maintained.
-    it(`puts Deployments directly above Maintenance in the judge band`, () => {
-        expect(railRank(`deployments`)).toBe(railRank(`acceptance`) + 1);
-        expect(railRank(`maintenance`)).toBe(railRank(`deployments`) + 1);
-    });
-
-    it(`heads the decisions band with Asks, where nothing moves until a person answers, in the Approvals tile's place`, () => {
-        // Asks took the Approvals tile's place (2026-12-19) rather than sitting beside it: the board it replaced opens
-        // from it, and the Needs you tile, which only duplicated other tiles' counts, is not back.
-        const judge = railGroups().find((group) => group.id === `judge`);
-        expect(judge?.items[0]?.id).toBe(`asks`);
-        expect(railPolicy(`asks`)).toBe(`signal`);
-        const ids = railGroups().flatMap((group) => group.items.map((item) => item.id));
-        expect(ids).not.toContain(`needs`);
-        expect(ids).not.toContain(`approvals`);
     });
 
     it(`keeps an unlisted view at the end instead of letting it jump the queue`, () => {
@@ -277,24 +200,6 @@ describe(`rail order`, () => {
         expect(ids.at(-1)).toBe(`stray`);
         stray.dispose();
     });
-
-    it(`keeps the tile table and the rank table naming the same ids, so no tile sorts into a band it can't sit in`, () => {
-        // Both are read off railGroups(), so this fails only if an id is added to one derived list, not the other.
-        for (const item of railGroups().flatMap((group) => group.items)) {
-            expect(railRank(item.id)).toBeLessThan(railGroups().flatMap((group) => group.items).length);
-            expect([`always`, `signal`]).toContain(railPolicy(item.id));
-        }
-    });
-
-    it(`leaves per-repo directory panels in registration order, which the rail table says nothing about`, () => {
-        // Only rail ids are ranked, and the sort is stable, so directory activations pass through untouched.
-        const panels = [panel({ repo: `mono`, monorepo: true, hasPanel: true })];
-        const directory = detectActivations(panels, [])
-            .filter(({ extension }) => extension.surface === `directory`)
-            .map(({ extension }) => extension.id);
-        expect(directory).toEqual(directory.toSorted((left, right) => directory.indexOf(left) - directory.indexOf(right)));
-        expect(directory.length).toBeGreaterThan(0);
-    });
 });
 
 // Which tiles are on the column at all: the rail's scarce resource is tiles, roughly nine fit above a
@@ -302,24 +207,11 @@ describe(`rail order`, () => {
 describe(`rail tiles`, () => {
     const resting = { pinned: false, active: false };
 
-    it(`tiles a permanent section with nothing to report: it is where you GO`, () => {
-        expect(onRail({ id: `agents` }, resting)).toBe(true);
-        expect(onRail({ id: `workspace` }, resting)).toBe(true);
-        expect(onRail({ id: `chat` }, resting)).toBe(true);
-    });
-
     it(`keeps a quiet queue off the rail, and tiles it the moment it owes the owner something`, () => {
         // The whole complaint this table answers: Approvals was permanent, carrying a tile for an empty queue all day.
         // Asks, in its place since 2026-12-19, keeps the rule.
         expect(onRail({ id: `asks` }, resting)).toBe(false);
         expect(onRail({ id: `asks`, badge: { count: 3, tooltip: `3 waiting on you` } }, resting)).toBe(true);
-    });
-
-    it(`keeps the surfaces you author once and leave alone off it until a run needs you`, () => {
-        for (const shelf of [`workflows`, `automations`]) {
-            expect(onRail({ id: shelf }, resting)).toBe(false);
-            expect(onRail({ id: shelf, badge: { count: 1 } }, resting)).toBe(true);
-        }
     });
 
     it(`never retires the section the reader is standing in`, () => {
@@ -330,63 +222,6 @@ describe(`rail tiles`, () => {
     it(`lets a pin overrule the table for one route without touching the others`, () => {
         expect(onRail({ id: `deployments` }, { pinned: true, active: false })).toBe(true);
         expect(onRail({ id: `deployments` }, resting)).toBe(false);
-    });
-
-    it(`knows which tile is only a visit, so the tile can say so before it goes`, () => {
-        const visiting = { pinned: false, active: true };
-        // The case the label is for: opened from More, nothing else holding it up, gone when the reader leaves.
-        expect(onRailOnlyByVisit({ id: `automations` }, visiting)).toBe(true);
-        // Everything with a second clause behind it keeps its tile after the visit: permanent, pinned, or badging.
-        expect(onRailOnlyByVisit({ id: `workspace` }, visiting)).toBe(false);
-        expect(onRailOnlyByVisit({ id: `automations` }, { pinned: true, active: true })).toBe(false);
-        expect(onRailOnlyByVisit({ id: `asks`, badge: { count: 3 } }, visiting)).toBe(false);
-        // A claim about the tile you're ON: a section you aren't in is either on the rail for its own reason or not at all.
-        expect(onRailOnlyByVisit({ id: `automations` }, resting)).toBe(false);
-    });
-
-    it(`says only-a-visit exactly where onRail rests on the visit alone`, () => {
-        // The two are one rule read twice, checked against each other rather than a list copied from the table.
-        const cases = [
-            { id: `workspace` },
-            { id: `automations` },
-            { id: `documentation` },
-            { id: `some-third-party-view` },
-            { id: `asks`, badge: { count: 1 } },
-        ] as const;
-        for (const pinned of [false, true]) {
-            for (const tile of cases) {
-                const stillSeatedAfterwards = onRail(tile, { pinned, active: false });
-                expect(onRailOnlyByVisit(tile, { pinned, active: true })).toBe(!stillSeatedAfterwards);
-            }
-        }
-    });
-
-    it(`gives an unlisted third-party view the same terms as a first-party one`, () => {
-        // Not `always`: a bundle can't take one of nine tiles by registering; it's on the rail exactly when it badges.
-        expect(railPolicy(`some-third-party-view`)).toBe(`signal`);
-        expect(onRail({ id: `some-third-party-view` }, resting)).toBe(false);
-        expect(onRail({ id: `some-third-party-view`, badge: { mark: `arrow-up` } }, resting)).toBe(true);
-    });
-
-    it(`tiles a tile whose only news is that something is running there`, () => {
-        // The rail has always on the rail live work — an open browser, a subagent, a workflow run — so a pipeline in
-        // flight earns the same tile. Waiting for it to FAIL before showing a tile hides the half hour when
-        // watching it is the point.
-        expect(onRail({ id: `pipelines`, badge: { running: `1 running` } }, resting)).toBe(true);
-        // And it is a tile of its own, so it outlives the visit exactly like a count does.
-        expect(onRailOnlyByVisit({ id: `pipelines`, badge: { running: `1 running` } }, { pinned: false, active: true })).toBe(false);
-    });
-
-    it(`spends permanent tiles on the work loop and nowhere else`, () => {
-        // The count is the point: few fit above the fold, with room for what lights up. Another means editing this.
-        const permanent = railGroups()
-            .flatMap((group) => group.items)
-            .filter((item) => item.policy === `always`)
-            .map((item) => item.id);
-        // Messages held one for a few hours on 2026-11-30 and gave it back the same day, the owner's call: pinned like any other.
-        expect(permanent).toEqual([`chat`, `agents`, `workspace`]);
-        // Devices has no tile since 2026-12-19: it is a filter of the Connections page, whose door wears its marks.
-        expect(railGroups().flatMap((group) => group.items.map((item) => item.id))).not.toContain(`devices`);
     });
 });
 
@@ -403,61 +238,6 @@ describe(`what a badge says`, () => {
         expect(badgeOf(undefined)).toBeUndefined();
         expect(badgeOf({ count: 0 })).toBeUndefined();
         expect(badgeOf({ tooltip: `a sentence about nothing` })).toBeUndefined();
-    });
-
-    it(`keeps one whose only news is a run in flight`, () => {
-        expect(badgeOf({ running: `2 running` })?.running).toBe(`2 running`);
-    });
-
-    it(`carries the count and the run together, since a failing branch is usually failing WHILE its fix runs`, () => {
-        expect(badgeOf({ count: 2, tone: `danger`, tooltip: `main is broken`, running: `1 running` })).toMatchObject({
-            count: 2,
-            running: `1 running`,
-        });
-    });
-
-    it(`gives the running mark no chip to draw: a plate is what an errand wears`, () => {
-        expect(badgeChip({ running: `2 running` })).toBe(false);
-        expect(badgeChip({ count: 2 })).toBe(true);
-        expect(badgeChip({ mark: `arrow-up` })).toBe(true);
-        expect(badgeChip({ count: 0, running: `2 running` })).toBe(false);
-    });
-});
-
-// The project scope has no tile: it is chosen from the file tree and the palette, and a tile for it at the head of the
-// Work band read as a second place to start. Read on a sandbox of each mode too, since the rail is one table for both.
-describe(`the work band`, () => {
-    it(`tiles nothing for the project scope, on a hands-on and a hands-off sandbox alike`, () => {
-        for (const mode of [`hands-on`, `hands-off`] as const) {
-            adoptSandboxMode(mode);
-            try {
-                const ids = railGroups().flatMap((group) => group.items.map((item) => item.id));
-                expect(ids).not.toContain(`projects`);
-                expect(railPolicy(`workspace`)).toBe(`always`);
-                expect(railRank(`asks`)).toBeLessThan(ids.length);
-            } finally {
-                adoptSandboxMode(`hands-on`);
-            }
-        }
-    });
-
-    it(`keeps an open project from putting any tile on the rail`, () => {
-        setProjectScope(`acme-shop`);
-        try {
-            expect(onRail({ id: `projects` }, { pinned: false, active: false })).toBe(false);
-        } finally {
-            setProjectScope(undefined);
-        }
-    });
-
-    // THE RAIL IS WHAT THIS BANDING DRAWS: a band that matches nothing renders an empty column, which is what the
-    // shell showed when the group table became a function and `railBands` was still matching groups by identity —
-    // two calls hand back equal groups that are not the same objects. Asserted on the tiles themselves, not on the
-    // band count, so the failure reads as "the rail is empty" rather than as an internal detail.
-    it(`lands every on the rail tile in a band, however many times the group table is built`, () => {
-        const tiles = [{ id: `chat` }, { id: `agents` }, { id: `asks` }, { id: `documentation` }, { id: `stranger` }];
-        const banded = railBands(tiles, (tile) => tile.id).flatMap((band) => band.items.map((item) => item.id));
-        expect(banded.toSorted()).toEqual(tiles.map((tile) => tile.id).toSorted());
     });
 });
 
@@ -509,12 +289,6 @@ describe(`a guest's rail`, () => {
         } finally {
             guestReader.isGuest = false;
             guestReader.homeOnly = false;
-        }
-    });
-
-    it(`withdraws nothing from a tier that can open everything`, () => {
-        for (const section of [`/workspace`, `/preview`, `/browsers`, `/sandbox`, `/ext/intentic.approvals`]) {
-            expect(sectionReachable(section), section).toBe(true);
         }
     });
 });

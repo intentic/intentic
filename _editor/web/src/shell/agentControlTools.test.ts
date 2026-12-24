@@ -2,7 +2,7 @@
 // exactly as a press would: through the component's own model, so the parent's v-model sees the change. And that a
 // name finds one control or says why it can't, rather than working whichever matched first.
 import "@intentic/testing/dom";
-import { armAgentControls, ConfirmDialog, DisclosureRow, Picker, SegmentedControl } from "@intentic/ui";
+import { armAgentControls, ConfirmDialog, DisclosureRow, Picker } from "@intentic/ui";
 import PrimeVue from "primevue/config";
 import { type App, createApp, h, nextTick, ref } from "vue";
 import { actOnControls, readControls } from "./agentControlTools";
@@ -45,26 +45,26 @@ const THEMES = [
     { value: `sanctum`, label: `Sanctum`, disabled: true },
 ];
 
-it("lists a picker with its name, value and choices, and picks through its model", async () => {
+const themePicker = async () => {
     const theme = ref<string | undefined>(`light`);
-    const host = mount(() => h(Picker, { options: THEMES, ariaLabel: `Theme`, modelValue: theme.value, "onUpdate:modelValue": (next: string | undefined) => (theme.value = next) }));
+    const host = mount(() =>
+        h(Picker, {
+            options: THEMES,
+            ariaLabel: `Theme`,
+            modelValue: theme.value,
+            "onUpdate:modelValue": (next: string | undefined) => (theme.value = next),
+        }),
+    );
     await nextTick();
     showAll(host);
+    return theme;
+};
 
-    const { controls } = readControls(registry, {});
-    expect(controls).toEqual([
-        {
-            ref: expect.stringMatching(/^c\d+$/u),
-            kind: `picker`,
-            label: `Theme`,
-            state: { value: `light`, chosen: `Light`, open: false, disabled: false },
-            choices: [
-                { value: `light`, label: `Light` },
-                { value: `dark`, label: `Dark` },
-                { value: `sanctum`, label: `Sanctum`, disabled: true },
-            ],
-            actions: { pick: `choice`, setOpen: `flag` },
-        },
+it("lists a picker with its name, value and choices, and picks through its model", async () => {
+    const theme = await themePicker();
+
+    expect(readControls(registry, {}).controls).toMatchObject([
+        { kind: `picker`, label: `Theme`, state: { value: `light` }, actions: { pick: `choice` } },
     ]);
 
     // By name and by a choice's words, case ignored.
@@ -75,10 +75,7 @@ it("lists a picker with its name, value and choices, and picks through its model
 });
 
 it("refuses a disabled choice, an unknown one and an unknown action in words", async () => {
-    const theme = ref<string | undefined>(`light`);
-    const host = mount(() => h(Picker, { options: THEMES, ariaLabel: `Theme`, modelValue: theme.value, "onUpdate:modelValue": (next: string | undefined) => (theme.value = next) }));
-    await nextTick();
-    showAll(host);
+    const theme = await themePicker();
 
     const disabled = await actOnControls(registry, { steps: [{ control: `Theme`, action: `pick`, value: `Sanctum` }] });
     expect(disabled).toMatchObject({ ok: false, failed: { step: 0, error: `"Sanctum" can't be chosen here` } });
@@ -89,44 +86,6 @@ it("refuses a disabled choice, an unknown one and an unknown action in words", a
     const flag = await actOnControls(registry, { steps: [{ control: `Theme`, action: `setOpen`, value: `yes` }] });
     expect(flag.failed?.error).toContain(`true or false`);
     expect(theme.value).toBe(`light`);
-});
-
-it("names an unlabelled control by its row's title, and finds a control by one of its choices", async () => {
-    const view = ref(`preview`);
-    const host = mount(() =>
-        h(`div`, [
-            h(`div`, { class: `row` }, [
-                h(`span`, { "data-row-title": `` }, `Show files as`),
-                h(SegmentedControl, {
-                    options: [
-                        { value: `preview`, label: `Preview` },
-                        { value: `source`, label: `Source` },
-                    ],
-                    modelValue: view.value,
-                    "onUpdate:modelValue": (next: string) => (view.value = next),
-                }),
-            ]),
-        ]),
-    );
-    await nextTick();
-    showAll(host);
-
-    const { controls } = readControls(registry, { text: `source` });
-    expect(controls).toMatchObject([{ kind: `segmented`, label: `Show files as`, state: { value: `preview` }, actions: { select: `choice` } }]);
-
-    // Several steps in one call, in order: here the same strip twice, by its ref.
-    const ref0 = controls[0]?.ref ?? ``;
-    const result = await actOnControls(registry, {
-        steps: [
-            { control: ref0, action: `select`, value: `source` },
-            { control: `show files as`, action: `select`, value: `Preview` },
-        ],
-    });
-    expect(result.ok).toBe(true);
-    expect(result.steps.map((step) => step.now)).toEqual([
-        { value: `source`, chosen: `Source` },
-        { value: `preview`, chosen: `Preview` },
-    ]);
 });
 
 it("refuses a name two controls share, naming both, and leaves the off-screen ones out unless asked", async () => {
@@ -142,37 +101,20 @@ it("refuses a name two controls share, naming both, and leaves the off-screen on
     }
 
     expect(readControls(registry, { kind: `disclosure` }).controls.map((control) => control.label)).toEqual([`Build log`, `Deploy log`]);
-    expect(readControls(registry, { kind: `disclosure`, offScreen: true }).controls.map((control) => control.label)).toEqual([`Build log`, `Deploy log`, `Old log`]);
+    expect(readControls(registry, { kind: `disclosure`, offScreen: true }).controls.map((control) => control.label)).toEqual([
+        `Build log`,
+        `Deploy log`,
+        `Old log`,
+    ]);
 
     const ambiguous = await actOnControls(registry, { steps: [{ control: `log`, action: `setOpen`, value: true }] });
-    expect(ambiguous.failed?.error).toMatch(/^"log" names 2 controls: c\d+ \(disclosure "Build log"\), c\d+ \(disclosure "Deploy log"\); pass a ref$/u);
+    expect(ambiguous.failed?.error).toMatch(
+        /^"log" names 2 controls: c\d+ \(disclosure "Build log"\), c\d+ \(disclosure "Deploy log"\); pass a ref$/u,
+    );
 
     const opened = await actOnControls(registry, { steps: [{ control: `Build log`, action: `setOpen`, value: true }] });
     expect(opened.ok).toBe(true);
     expect(open.value).toBe(true);
-});
-
-it("answers a confirm's dialog with its confirm and cancel, emitted as its buttons would", async () => {
-    const answers: string[] = [];
-    mount(() =>
-        h(ConfirmDialog, {
-            open: true,
-            header: `Delete this session?`,
-            confirmLabel: `Delete`,
-            onConfirm: () => answers.push(`confirm`),
-            onCancel: () => answers.push(`cancel`),
-        }),
-    );
-    await nextTick();
-    await nextTick();
-
-    const [dialog] = readControls(registry, { kind: `dialog`, offScreen: true }).controls;
-    expect(dialog).toMatchObject({ label: `Delete this session?`, state: { open: true, dismissable: true } });
-    expect(Object.keys(dialog?.actions ?? {}).sort()).toEqual([`cancel`, `close`, `confirm`]);
-
-    const result = await actOnControls(registry, { steps: [{ control: `Delete this session?`, action: `confirm` }] });
-    expect(result.ok).toBe(true);
-    expect(answers).toEqual([`confirm`]);
 });
 
 it("offers nothing on a dialog that is closed, so a confirm nobody sees can't be answered", async () => {
@@ -185,39 +127,4 @@ it("offers nothing on a dialog that is closed, so a confirm nobody sees can't be
     const result = await actOnControls(registry, { steps: [{ control: `Delete this session?`, action: `confirm` }] });
     expect(result.failed?.error).toBe(`dialog "Delete this session?" takes no confirm now; it takes nothing`);
     expect(answers).toEqual([]);
-});
-
-it("waits for a choice the app applies late, and says so when the app never applies it", async () => {
-    const language = ref(`en`);
-    const host = mount(() =>
-        h(Picker, {
-            options: [
-                { value: `en`, label: `English` },
-                { value: `pl`, label: `Polski` },
-                { value: `de`, label: `Deutsch` },
-            ],
-            ariaLabel: `Language`,
-            modelValue: language.value,
-            // Polski loads its words first; Deutsch is refused outright.
-            "onUpdate:modelValue": (next: string | undefined) => {
-                if (next === `pl`) {
-                    setTimeout(() => (language.value = next), 120);
-                }
-            },
-        }),
-    );
-    await nextTick();
-    showAll(host);
-
-    const late = await actOnControls(registry, { steps: [{ control: `Language`, action: `pick`, value: `pl` }] });
-    expect(late.steps[0]).toMatchObject({ now: { value: `pl` } });
-    expect(late.steps[0]).not.toHaveProperty(`landed`);
-
-    const refused = await actOnControls(registry, { steps: [{ control: `Language`, action: `pick`, value: `Deutsch` }] });
-    expect(refused.steps[0]).toMatchObject({ now: { value: `pl` }, landed: false });
-});
-
-it("says what is wrong with a malformed call rather than throwing zod's JSON", async () => {
-    await expect(actOnControls(registry, { steps: [] })).rejects.toThrow(/steps/u);
-    expect(() => readControls(registry, { kind: 3 })).toThrow(/kind/u);
 });

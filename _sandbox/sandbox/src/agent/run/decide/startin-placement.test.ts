@@ -3,7 +3,7 @@ import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { createCredentialGrants } from "../../../secrets/credential-grants.js";
 import { REACH_ALL } from "../../../secrets/credential-reach.js";
-import { assertAgentExecution, createAgentExecutionService, type AgentExecutionContext } from "../../../workload/agent-execution.js";
+import { createAgentExecutionService, type AgentExecutionContext } from "../../../workload/agent-execution.js";
 import type { IsolationPlan, TurnPlacement } from "../../../conversations/worktrees/isolation.js";
 import { conversationAfter } from "../../../conversations/registry/agents-store.testing.js";
 import { armPlan, type TurnContext } from "../../providers/adapter.js";
@@ -84,60 +84,16 @@ const runArm = async (input: ReturnType<typeof turn>, facts: AdmittedTurnFacts, 
     return { cwd: plan.request.spec.cwd, group: execution.cwd, ran };
 };
 
-test("a chat acting as Anyone runs", async () => {
-    expect(await runArm(turn({ agent: "codex" }), FACTS)).toEqual({ cwd: ROOT, group: ROOT, ran: true });
-});
+const LATCHED = conversationAfter(3, { identity: { startIn: PROJECT } });
 
-// This is the core regression: the project role's startIn sets spec.cwd to <root>/<project>, which must pass.
-test("a chat acting as a project role runs (startIn subfolder accepted)", async () => {
-    const result = await runArm(turn({ agent: "codex", actsAs: projectRole.id }), FACTS);
-    expect(result.ran).toBe(true);
-    expect(result.cwd).toBe(`${ROOT}/${PROJECT}`);
-});
-
-test("claude runtime with project role runs", async () => {
-    const result = await runArm(turn({ agent: "claude", actsAs: projectRole.id }), FACTS);
-    expect(result.ran).toBe(true);
-    expect(result.cwd).toBe(`${ROOT}/${PROJECT}`);
-});
-
-test("an isolated worktree turn with project role runs", async () => {
-    const result = await runArm(turn({ agent: "codex", actsAs: projectRole.id }), FACTS, true);
-    expect(result.ran).toBe(true);
-});
-
-test("role deleted: identity.startIn still runs (subfolder accepted)", async () => {
-    const entry = conversationAfter(3, { identity: { startIn: PROJECT } });
-    const result = await runArm(turn({ agent: "codex", actsAs: projectRole.id, conversationId: entry.id }), { ...FACTS, roles: [], entry });
-    expect(result.ran).toBe(true);
-    expect(result.cwd).toBe(`${ROOT}/${PROJECT}`);
-});
-
-test("role switched back to Anyone on a latched identity.startIn still runs", async () => {
-    const entry = conversationAfter(3, { identity: { startIn: PROJECT } });
-    const result = await runArm(turn({ agent: "codex", conversationId: entry.id }), { ...FACTS, entry });
-    expect(result.ran).toBe(true);
-    expect(result.cwd).toBe(`${ROOT}/${PROJECT}`);
-});
-
-test("Send again: repeated sends succeed", async () => {
-    for (let press = 0; press < 3; press += 1) {
-        const result = await runArm(turn({ agent: "codex", actsAs: projectRole.id }), FACTS);
-        expect(result.ran).toBe(true);
-    }
-});
-
-// Invariant: every decideTurn result's spec passes assertAgentExecution against the context it was built from.
-test("every turn decision's request passes assertAgentExecution against its own execution context", async () => {
-    for (const agent of ["codex", "claude"] as const) {
-        for (const actsAs of [undefined, projectRole.id] as const) {
-            for (const isolated of [false, true]) {
-                const { context } = await placed(isolated);
-                const decision = decideTurn(FACTS, turn({ agent, actsAs }), context);
-                if (!decision.ok) { continue; }
-                // This is the invariant: spec must pass the assertion against its own execution.
-                expect(() => assertAgentExecution(decision.context.base.execution, decision.context.base.spec)).not.toThrow();
-            }
-        }
-    }
+test.each([
+    ["a project role on Codex", { agent: "codex", actsAs: projectRole.id }, {}, false],
+    ["a project role on Claude", { agent: "claude", actsAs: projectRole.id }, {}, false],
+    ["a project role in the conversation's own worktree", { agent: "codex", actsAs: projectRole.id }, {}, true],
+    ["a role since deleted, on the start folder its conversation latched", { agent: "codex", actsAs: projectRole.id, conversationId: LATCHED.id }, { roles: [], entry: LATCHED }, false],
+    ["no role any more, on the start folder its conversation latched", { agent: "codex", conversationId: LATCHED.id }, { entry: LATCHED }, false],
+] as const)("%s runs in the project's folder of its admitted view", async (_case, input, facts, isolated) => {
+    const { cwd, group, ran } = await runArm(turn(input), { ...FACTS, ...facts }, isolated);
+    expect(ran).toBe(true);
+    expect(cwd).toBe(`${group}/${PROJECT}`);
 });

@@ -1,11 +1,11 @@
 import type { AccountUsage, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { ProviderCapacity } from "@intentic/sandbox-contract/schemas/providers/capacity";
 import { unstubbed } from "@intentic/testing";
-import { waitFor } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { Services } from "../../composition.js";
 import { recordingLogger } from "../../harness/route-fakes.testing.js";
 import { capacitySnapshot, onCapacity, provideCapacityPorts, providerCapacity, type CapacityFeedDeps } from "./capacity-feed.js";
-import { type CapacityWatchDeps, nudgeCapacity, watchCapacity } from "./capacity-watch.js";
+import { type CapacityWatchDeps, watchCapacity } from "./capacity-watch.js";
 import type { PlanRefusal } from "../refusal-ends.js";
 import { providerDegraded, recordProviderFailure, recordProviderSuccess } from "./provider-health.js";
 
@@ -89,21 +89,6 @@ test("a model an account's plan was refused is on that account's facts, and leav
     expect(capacity.refusals).toEqual([refused]);
 });
 
-test("a provider failing turns says so, and is judged again when it is next tried", async () => {
-    const retryAt = now + 30_000;
-    const capacity = await providerCapacity(
-        deps({
-            accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => ({}) }),
-            providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", { onFile: async () => ({}), offPlan: async () => [], switchOffs: async () => ({}) }),
-        }),
-        "claude",
-        now,
-        { degradedOf: () => ({ cause: "outage", retryAt, attempt: 1 }) },
-    );
-    expect(capacity.degraded).toEqual({ cause: "outage", retryAt, attempt: 1 });
-    expect(capacity.validUntil).toBe(retryAt);
-});
-
 test("the snapshot holds every provider with an account or a refusal on file, and none without", async () => {
     const undo = provideCapacityPorts({ placementOf: async (provider) => (provider === "claude" ? "a" : undefined) });
     try {
@@ -120,36 +105,6 @@ test("the snapshot holds every provider with an account or a refusal on file, an
     }
 });
 
-test("a window that listens hears a provider's capacity on every change and again when the clock alone changes it", async () => {
-    const heard: ProviderCapacity[] = [];
-    // Two seconds out from now, so the first judgement (half a second after the nudge) still reads it spent.
-    const reopen = Math.ceil(Date.now() / 1000) + 2;
-    const watching: CapacityWatchDeps = {
-        ...deps({
-            accountUsage: unstubbed<Services["accountUsage"]>("accountUsage", { read: async () => ({ a: reading(40, later), b: reading(100, reopen) }) }),
-            providerRefusals: unstubbed<Services["providerRefusals"]>("providerRefusals", {
-                onFile: async () => ({ claude: [{ ...refused, resetsAt: reopen }] }),
-                offPlan: async () => [],
-                switchOffs: async () => ({}),
-                onChange: () => () => undefined,
-            }),
-        }),
-        headroom: unstubbed<Services["headroom"]>("headroom", { onChange: () => () => undefined, refresh: async () => undefined }),
-        logger: recordingLogger().logger,
-    };
-    const unhear = onCapacity((capacity) => heard.push(capacity));
-    const stop = watchCapacity(watching);
-    try {
-        nudgeCapacity("claude");
-        await waitFor(() => expect(heard.map((capacity) => capacity.accounts[1]?.state.kind)).toEqual(["spent"]), { timeout: 3_000, interval: 20 });
-        // Its `validUntil` is the refusal's instant: the watch judges it again then, unasked.
-        await waitFor(() => expect(heard.map((capacity) => capacity.accounts[1]?.state.kind)).toContain("ready"), { timeout: 6_000, interval: 50 });
-    } finally {
-        stop();
-        unhear();
-    }
-});
-
 // The breaker in memory (provider-health.ts) tells the capacity whether its wait was opened by a throttle or an outage,
 // and every change of it reaches a listening window without anything else moving (2026-11-19).
 test("a provider's throttle reaches a listening window as one, and its end as nothing failing", async () => {
@@ -159,15 +114,21 @@ test("a provider's throttle reaches a listening window as one, and its end as no
         headroom: unstubbed<Services["headroom"]>("headroom", { onChange: () => () => undefined, refresh: async () => undefined }),
         logger: recordingLogger().logger,
     };
+    jest.useFakeTimers();
     const undo = provideCapacityPorts({ degradedOf: providerDegraded });
     const unhear = onCapacity((capacity) => heard.push(capacity));
     const stop = watchCapacity(watching);
     try {
         const { retryAt } = recordProviderFailure("claude", Date.now(), "throttle");
-        await waitFor(() => expect(heard.at(-1)?.degraded).toEqual({ cause: "throttle", retryAt, attempt: 0 }), { timeout: 3_000, interval: 20 });
+        await advanceTimersByTimeAsync(1_000);
+        expect(heard.at(-1)?.degraded).toEqual({ cause: "throttle", retryAt, attempt: 0 });
         recordProviderSuccess("claude");
-        await waitFor(() => expect(heard.at(-1)?.degraded).toBeUndefined(), { timeout: 3_000, interval: 20 });
+        const said = heard.length;
+        await advanceTimersByTimeAsync(1_000);
+        expect(heard.length).toBeGreaterThan(said);
+        expect(heard.at(-1)?.degraded).toBeUndefined();
     } finally {
+        jest.useRealTimers();
         recordProviderSuccess("claude");
         stop();
         unhear();

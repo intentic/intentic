@@ -14,6 +14,7 @@ import { z } from "zod";
 import { ELEVATED_TIMEOUT_MS, type ElevatedOutcome, elevatedRun, runAsAdministrator } from "../../admin/elevated.js";
 import { MACHINE_VERSION } from "../../version.js";
 import { audit } from "../audit.js";
+import { hostOf } from "../indicator.js";
 import { runningBeforeSignIn } from "../session.js";
 import { realRemotedIo, resolveRemoted } from "./remoted-binary.js";
 
@@ -49,7 +50,7 @@ const VERSION = /^\d+\.\d+\.\d+$/u;
 /** What remoted is run with for each action; `client` is the remoted the installed service serves, `result` the file an
  * elevated run writes its answer to, `trust` the sandbox signing keys an install pins for administrator runs and
  * `trustPq` their hsig/1 keys (2026-12-01), after which a grant must carry a signature by those too. Pure. */
-export const serviceArgs = (action: RemoteServiceAction, client: string, result?: string, trust: readonly string[] = [], trustPq: readonly string[] = []): string[] => {
+const serviceArgs = (action: RemoteServiceAction, client: string, result?: string, trust: readonly string[] = [], trustPq: readonly string[] = []): string[] => {
     const pins = [...trust.flatMap((key) => ["--trust", key]), ...trustPq.flatMap((key) => ["--trust-pq", key])];
     const args = action === "install" ? ["service", "install", "--client", client, ...pins] : ["service", action];
     return result === undefined || action === "status" ? args : [...args, "--result", result];
@@ -105,7 +106,7 @@ const ServiceLineSchema = z.union([
         pinnedKeys: z.array(z.string()).optional(),
     }),
 ]);
-export type ServiceLine = z.infer<typeof ServiceLineSchema>;
+type ServiceLine = z.infer<typeof ServiceLineSchema>;
 type ServiceStatus = Exclude<ServiceLine, { readonly error: string }>;
 
 /** The JSON line remoted ends its stdout with; undefined when its last line is not one. Pure. */
@@ -113,7 +114,7 @@ export const readServiceLine = (stdout: string): ServiceLine | undefined =>
     parseJsonWith(stdout.trimEnd().split(/\r?\n/u).at(-1)?.trim() ?? "", ServiceLineSchema);
 
 /** The status as the agent answers it, judged against the agent's own remoted version (undefined: not known). Pure. */
-export const answerOf = (line: ServiceStatus, agentVersion: string | undefined): RemoteServiceResult => {
+const answerOf = (line: ServiceStatus, agentVersion: string | undefined): RemoteServiceResult => {
     let answer: RemoteServiceResult;
     if (!line.supported) {
         answer = { supported: false, installed: false, outOfDate: false };
@@ -147,7 +148,7 @@ export interface AdminService {
 }
 
 /** The status line's account of administrator runs; undefined where the service cannot be had at all. Pure. */
-export const adminServiceOf = (line: ServiceStatus): AdminService | undefined => {
+const adminServiceOf = (line: ServiceStatus): AdminService | undefined => {
     if (!line.supported) {
         return undefined;
     }
@@ -226,8 +227,6 @@ export interface RemotedService {
     // undefined off Windows and where the status could not be read. Throws where there is no remoted to ask.
     readonly admin: (log: Log) => Promise<AdminService | undefined>;
 }
-
-const hostOf = (sandboxUrl: string): string => URL.parse(sandboxUrl)?.host ?? sandboxUrl;
 
 const binaryOf = async (seams: RemotedServiceSeams, log: Log): Promise<string> => {
     try {

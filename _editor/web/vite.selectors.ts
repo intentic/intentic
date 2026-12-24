@@ -113,7 +113,7 @@ export const filedSelectors = (list: string): string => (/:is\(|:where\(/.test(l
 // The text before each `{`, comments skipped whole. An at-rule's own words hold no selector list, and are left alone.
 const PRELUDE = /\/\*[\s\S]*?\*\/|((?:\\.|[^{};/\\]|\/(?!\*))*:(?:is|where)\((?:\\.|[^{};/\\]|\/(?!\*))*)\{/g;
 
-export const filedSheet = (css: string): string =>
+const filedSheet = (css: string): string =>
     css.replaceAll(PRELUDE, (whole: string, list: string | undefined) => {
         if (list === undefined || list.trimStart().startsWith(`@`)) {
             return whole;

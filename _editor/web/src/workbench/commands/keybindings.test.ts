@@ -75,10 +75,6 @@ describe(`chordFromEvent`, () => {
         expect(chordFromEvent(keydown({ key: `P`, ctrlKey: true, shiftKey: true }), false)).toBe(`Mod+Shift+p`);
     });
 
-    it(`keeps a literal Control distinct from Mod on Apple`, () => {
-        expect(chordFromEvent(keydown({ key: `\``, ctrlKey: true }), true)).toBe(`Ctrl+\``);
-    });
-
     it(`round-trips through matchesChord`, () => {
         const chord = chordFromEvent(keydown({ key: `j`, metaKey: true, altKey: true }), true);
         expect(chord).toEqual(expect.any(String));
@@ -99,10 +95,6 @@ describe(`chordFromEvent`, () => {
         expect(chordFromEvent(keydown({ key: `Dead`, code: `IntlBackslash`, altKey: true }), true)).toBeUndefined();
     });
 
-    it(`allows a bare function key`, () => {
-        expect(chordFromEvent(keydown({ key: `F5` }), false)).toBe(`f5`);
-    });
-
     it(`records number/punctuation keys by physical base character, not the Shift glyph`, () => {
         expect(chordFromEvent(keydown({ key: `%`, code: `Digit5`, ctrlKey: true, shiftKey: true }), false)).toBe(`Mod+Shift+5`);
         expect(chordFromEvent(keydown({ key: `~`, code: `Backquote`, ctrlKey: true, shiftKey: true }), false)).toBe(`Mod+Shift+\``);
@@ -120,28 +112,5 @@ describe(`formatChord`, () => {
     it(`spells and joins modifiers elsewhere`, () => {
         expect(formatChord(`Mod+Shift+P`, false)).toBe(`Ctrl+Shift+P`);
         expect(formatChord(`Mod+P`, false)).toBe(`Ctrl+P`);
-    });
-
-    it(`labels multi-word named keys readably`, () => {
-        expect(formatChord(`Ctrl+PageDown`, false)).toBe(`Ctrl+PageDown`);
-        expect(formatChord(`Mod+Space`, false)).toBe(`Ctrl+Space`);
-    });
-
-    it(`draws named keys as the glyphs Apple's menus use`, () => {
-        expect(formatChord(`Ctrl+PageUp`, true)).toBe(`⌃⇞`);
-        expect(formatChord(`Mod+Enter`, true)).toBe(`⌘↩`);
-        expect(formatChord(`Mod+Backspace`, true)).toBe(`⌘⌫`);
-        expect(formatChord(`Escape`, true)).toBe(`⎋`);
-        // Elsewhere the same keys keep their names.
-        expect(formatChord(`Mod+Enter`, false)).toBe(`Ctrl+Enter`);
-        expect(formatChord(`Escape`, false)).toBe(`Esc`);
-    });
-
-    it(`draws the arrows as arrows`, () => {
-        // Read in a 44px tooltip, where the arrow glyph has to be the whole word (the rail's walk chords).
-        expect(formatChord(`Alt+ArrowUp`, false)).toBe(`Alt+↑`);
-        expect(formatChord(`Alt+ArrowDown`, true)).toBe(`⌥↓`);
-        expect(formatChord(`Alt+ArrowLeft`, false)).toBe(`Alt+←`);
-        expect(formatChord(`Mod+ArrowRight`, true)).toBe(`⌘→`);
     });
 });

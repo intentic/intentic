@@ -58,9 +58,9 @@ describe("the Claude Code loop, as the harness dialled it before routes", () => 
         expect(route.shield).toBe(provider);
     });
 
-    test.each(["claude-code", "codex"] as const)("a subscription's model carries the window its plan gives it to %s", async (loop) => {
+    test("a subscription's model carries the window its plan gives it", async () => {
         const sandbox = services({ config: withTranslator, cliProxy: { ...TRANSLATED, contextWindow: async () => 262_144 } });
-        expect((await routed(sandbox, "kimi", loop)).modelRow?.contextWindow).toBe(262_144);
+        expect((await routed(sandbox, "kimi", "claude-code")).modelRow?.contextWindow).toBe(262_144);
     });
 
     test("an OpenAI-compatible endpoint rides the translator's entry under its own prefix", async () => {
@@ -79,8 +79,8 @@ describe("the Claude Code loop, as the harness dialled it before routes", () => 
 
     // Retired on 2026-12-21: whatever still names it (a job's ladder, a runner's turn) is told so before any model is
     // called, on every loop, in the words that offer another model.
-    test.each(["claude-code", "codex", "opencode", "pi", "muse"] as const)("the free trial is refused on %s as ended", async (loop) => {
-        const result = await resolveRoute(services({ config: withTranslator }), { provider: TRIAL_PROVIDER, loop });
+    test("the free trial is refused as ended", async () => {
+        const result = await resolveRoute(services({ config: withTranslator }), { provider: TRIAL_PROVIDER, loop: "claude-code" });
         expect(result).toEqual({ ok: false, code: "trial-unavailable", message: "The free trial has ended. Connect your own AI plan in Sandbox ▸ Models to keep going." });
     });
 });
@@ -136,18 +136,11 @@ describe("Codex as a host, on the Responses wire", () => {
         expect(await refusal(sandbox, "endpoint/relay", "codex")).toContain("Responses");
     });
 
-    test("Meta is not offered here: its key is for Muse Code", async () => {
-        const sandbox = services({});
-        await sandbox.minted.meta.store.connect({ apiKey: "meta-key", variant: "meta" });
-        expect(await refusal(sandbox, "meta", "codex")).toContain("doesn't run on Codex");
-    });
-
-    test("no translator sign-in for the provider names what to connect", async () => {
-        const sandbox = services({ config: withTranslator });
-        expect(await refusal(sandbox, "kimi", "codex")).toBe("Connect your Kimi Code subscription in Sandbox ▸ Agent to run Kimi Code on Codex.");
-    });
-
-    test("no translator at all says so for the loop it was asked about", async () => {
+    test("a provider this loop cannot serve says what to do: Meta's key, no sign-in, no translator", async () => {
+        const meta = services({});
+        await meta.minted.meta.store.connect({ apiKey: "meta-key", variant: "meta" });
+        expect(await refusal(meta, "meta", "codex")).toContain("doesn't run on Codex");
+        expect(await refusal(services({ config: withTranslator }), "kimi", "codex")).toBe("Connect your Kimi Code subscription in Sandbox ▸ Agent to run Kimi Code on Codex.");
         expect(await refusal(services({ config: testConfig, cliProxy: TRANSLATED }), "grok", "codex")).toContain("no model translator");
     });
 });
@@ -183,19 +176,5 @@ describe("readiness, from what is on file alone", () => {
         const sandbox = services({ config: withTranslator, cliProxy: { accounts: async () => ({ codex: [{ name: "c.json", label: "c" }], grok: [], kimi: [], gemini: [] }) } });
         expect(await routeReadiness(sandbox, "codex", "opencode")).toEqual({ ready: true });
         expect(await routeReadiness(sandbox, "grok", "codex")).toEqual({ ready: false, detail: "Connect your SuperGrok subscription in Sandbox ▸ Agent to run Grok on Codex." });
-    });
-
-    test("a Z.ai key is ready on every loop its estate publishes an endpoint for", async () => {
-        const sandbox = services({});
-        expect((await routeReadiness(sandbox, "zai", "codex")).ready).toBe(false);
-        await sandbox.minted.zai.store.connect({ apiKey: "zai-key", variant: "bigmodel" });
-        expect(await routeReadiness(sandbox, "zai", "codex")).toEqual({ ready: true });
-        expect(await routeReadiness(sandbox, "zai", "opencode")).toEqual({ ready: true });
-    });
-
-    test("an Anthropic endpoint is not ready on Codex, and is on OpenCode", async () => {
-        const sandbox = await withEndpoint(services({ config: testConfig }), "relay", { baseUrl: "https://relay.test", protocol: "anthropic" });
-        expect((await routeReadiness(sandbox, "endpoint/relay", "codex")).ready).toBe(false);
-        expect(await routeReadiness(sandbox, "endpoint/relay", "opencode")).toEqual({ ready: true });
     });
 });

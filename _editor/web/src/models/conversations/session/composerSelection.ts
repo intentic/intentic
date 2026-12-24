@@ -120,11 +120,11 @@ const segmentOf = (session: SessionRef | undefined, next: { readonly provider: A
 };
 
 // The pending divider's words while settings change; undefined retracts it.
-export const switchNoticeText = (point: SwitchPoint): string | undefined => segmentSwitchText(point) ?? modelSwitchText(point);
+const switchNoticeText = (point: SwitchPoint): string | undefined => segmentSwitchText(point) ?? modelSwitchText(point);
 
 // The divider a turn's settle owes for switches made while it ran; a segment switch counts only when one was made,
 // since a sessionless provider would otherwise always look switched.
-export const midTurnSwitchText = (point: SwitchPoint, switchedMidTurn: boolean): string | undefined =>
+const midTurnSwitchText = (point: SwitchPoint, switchedMidTurn: boolean): string | undefined =>
     (switchedMidTurn ? segmentSwitchText(point) : undefined) ?? modelSwitchText(point);
 
 // What a selection reads and writes of the conversation around it.

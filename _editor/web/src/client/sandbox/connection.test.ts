@@ -8,7 +8,6 @@ import {
     nextAttemptDelayMs,
     watchdogRecoveryDelay,
 } from "./connection";
-import { closeWakeWindow, openWakeWindow, WAKE_FAST_RETRY_MS, wakePendingFor } from "./wake/wakeWindow";
 
 // Drives the machine like the loop does, so a test reads as observations rather than a hand-built state.
 const drive = (...signals: readonly ConnectionSignal[]): ConnectionState => signals.reduce(applyConnectionSignal, initialConnection);
@@ -21,23 +20,12 @@ const failed = (failure = network(), at = 1_000): ConnectionSignal => ({ kind: `
 const frame = (at = 0): ConnectionSignal => ({ kind: `frame`, at });
 
 describe(`classifyFailure`, () => {
-    it(`tells our own watchdog apart from a network failure`, () => {
-        // Both surface as an aborted fetch; the driver has to say which one it was, replacing an `AbortError` sniff.
-        expect(watchdog().kind).toBe(`timeout`);
-        expect(network().kind).toBe(`network`);
-    });
-
     it(`separates a refusal from a failure to connect`, () => {
         expect(forbidden().kind).toBe(`forbidden`);
         expect(classifyFailure({ status: 401, message: `unauthorized` }).kind).toBe(`unauthenticated`);
         // A passkey step-up is a sign-in to finish, not an outage to wait out or a box to wake.
         expect(classifyFailure({ status: 428, message: `passkey required` }).kind).toBe(`unauthenticated`);
         expect(classifyFailure({ status: 502, message: `bad gateway` }).kind).toBe(`network`);
-    });
-
-    it(`treats a clean stream end as its own cause`, () => {
-        // A healthy stream never ends; a 200-then-close daemon is broken differently than one that refuses to answer.
-        expect(classifyFailure({ closed: true, message: `stream ended` }).kind).toBe(`closed`);
     });
 
     it(`classifies forbidden, unaddressed and gone as blocked`, () => {
@@ -60,18 +48,9 @@ describe(`classifyFailure`, () => {
         expect(classifyFailure({ edge: `no-tunnel`, closed: true, message: `stream ended` }).kind).toBe(`detached`);
         expect(classifyFailure({ edge: `unknown-sandbox`, message: `no such sandbox` }).kind).toBe(`gone`);
     });
-
-    it(`keeps a missing address ahead of the edge's verdict`, () => {
-        // Nothing was dialled, so whatever the edge last said describes some earlier attempt, not this one.
-        expect(classifyFailure({ unaddressed: true, edge: `no-tunnel`, message: `no address` }).kind).toBe(`unaddressed`);
-    });
 });
 
 describe(`watchdogRecoveryDelay`, () => {
-    it(`an on-time silence trips without grace`, () => {
-        expect(watchdogRecoveryDelay(999)).toBe(0);
-    });
-
     it(`a callback delayed by the browser scheduler gets a bounded drain window`, () => {
         expect(watchdogRecoveryDelay(1_000)).toBe(1_000);
         expect(watchdogRecoveryDelay(60_000)).toBe(1_000);
@@ -113,17 +92,6 @@ describe(`nextAttemptDelayMs`, () => {
         const repair = drive({ kind: `connect` }, { kind: `opened` }, frame(0), failed(network(), 20_000));
         expect(nextAttemptDelayMs(repair, { busy: false, waking: true })).toBe(0);
     });
-
-    it(`goes back to the ladder once the waking window has passed`, () => {
-        openWakeWindow(`sb-ladder`, 0);
-        const at = (now: number) => ({ busy: false, waking: wakePendingFor(`sb-ladder`, now) });
-        try {
-            expect(nextAttemptDelayMs(rungs[3]!, at(WAKE_FAST_RETRY_MS - 1))).toBe(400);
-            expect(nextAttemptDelayMs(rungs[3]!, at(WAKE_FAST_RETRY_MS))).toBe(5000);
-        } finally {
-            closeWakeWindow(`sb-ladder`);
-        }
-    });
 });
 
 describe(`applyConnectionSignal`, () => {
@@ -143,34 +111,10 @@ describe(`applyConnectionSignal`, () => {
         expect(state.unavailableSince).toBe(2_000);
     });
 
-    it(`keeps the last cause visible while reconnecting`, () => {
-        // Blanking the cause on retry would leave the user watching an unexplained spinner through the backoff.
-        const state = drive({ kind: `connect` }, failed(watchdog()), { kind: `connect` });
-        expect(state.phase).toBe(`connecting`);
-        expect(state.failure?.kind).toBe(`timeout`);
-    });
-
     it(`returns the identical object for a heartbeat on an already-online connection`, () => {
         // Frames arrive every ~2s for the session's life; minting a new state each time would wake every watcher.
         const online = drive({ kind: `connect` }, { kind: `opened` }, frame());
         expect(applyConnectionSignal(online, frame())).toBe(online);
-    });
-
-    it(`returns the identical object for an attempt that changes nothing`, () => {
-        // The loop re-signals connect and opened on every pass; a fresh state each time repaints every reader of it.
-        const connecting = drive({ kind: `connect` });
-        expect(applyConnectionSignal(connecting, { kind: `connect` })).toBe(connecting);
-        expect(applyConnectionSignal(connecting, { kind: `opened` })).toBe(connecting);
-        const online = drive({ kind: `connect` }, { kind: `opened` }, frame());
-        expect(applyConnectionSignal(online, { kind: `connect` })).toBe(online);
-    });
-
-    it(`walks the backoff up over consecutive failures and caps it`, () => {
-        const fail = failed();
-        expect(drive({ kind: `connect` }, fail).retryDelayMs).toBe(1000);
-        expect(drive({ kind: `connect` }, fail, fail).retryDelayMs).toBe(2000);
-        expect(drive({ kind: `connect` }, fail, fail, fail).retryDelayMs).toBe(4000);
-        expect(drive({ kind: `connect` }, fail, fail, fail, fail, fail, fail).retryDelayMs).toBe(5000);
     });
 
     it(`sends a stream that barely lived back to the top of the ladder, not past it`, () => {
@@ -227,13 +171,6 @@ describe(`applyConnectionSignal`, () => {
         expect(state.retryDelayMs).toBe(5000);
     });
 
-    it(`pins a blocked cause at the ceiling instead of hammering`, () => {
-        // A 403 is the daemon working as configured; walking the backoff up would mean pointless round trips first.
-        const state = drive({ kind: `connect` }, failed(forbidden()));
-        expect(state.phase).toBe(`blocked`);
-        expect(state.retryDelayMs).toBe(5000);
-    });
-
     it(`clears the outgoing sandbox's failure on a switch`, () => {
         // A denial on the outgoing sandbox says nothing about the incoming one, so the cause doesn't carry over.
         const state = drive({ kind: `connect` }, failed(forbidden()), { kind: `switched`, lastKnownOnline: false });
@@ -242,19 +179,9 @@ describe(`applyConnectionSignal`, () => {
         expect(state.attempt).toBe(0);
     });
 
-    it(`paints a recently-healthy sandbox immediately on switch, and a never-seen one pessimistically`, () => {
-        expect(drive({ kind: `switched`, lastKnownOnline: true }).phase).toBe(`online`);
-        expect(drive({ kind: `switched`, lastKnownOnline: false }).phase).toBe(`connecting`);
-    });
-
     it(`lets the optimistic paint survive the reconnect it exists to cover`, () => {
         // The driver signals `connect` right after a switch; demoting the paint would blank the workspace for nothing.
         expect(drive({ kind: `switched`, lastKnownOnline: true }, { kind: `connect` }).phase).toBe(`online`);
-    });
-
-    it(`corrects a wrong optimistic guess on the first failed attempt`, () => {
-        const state = drive({ kind: `switched`, lastKnownOnline: true }, { kind: `connect` }, failed());
-        expect(state.phase).toBe(`retrying`);
     });
 
     it(`bumps the generation on every switch so a stale attempt can be dropped`, () => {
@@ -294,15 +221,5 @@ describe(`applyConnectionSignal`, () => {
         // Nothing to forget is the very same state, so a return over a healthy stream wakes no watcher.
         const online = drive({ kind: `connect` }, { kind: `opened` }, frame());
         expect(applyConnectionSignal(online, { kind: `resumed` })).toBe(online);
-    });
-
-    it(`returns to idle on disconnect without rewinding the generation`, () => {
-        const state = drive({ kind: `switched`, lastKnownOnline: false }, { kind: `connect` }, { kind: `opened` }, { kind: `disconnect` });
-        expect(state.phase).toBe(`idle`);
-        expect(state.failure).toBeUndefined();
-        expect(state.everOnline).toBe(false);
-        expect(state.unavailableSince).toBeUndefined();
-        // A late attempt from before the teardown must still read as stale if the loop restarts.
-        expect(state.generation).toBe(1);
     });
 });

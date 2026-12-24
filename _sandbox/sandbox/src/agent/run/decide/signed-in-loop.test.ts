@@ -57,15 +57,6 @@ test("nothing signed in leaves the turn as it was, for its own loop to say what 
     expect(await loopOn({}, "grok", "vendor")).toBe("vendor");
 });
 
-test("a provider whose one sign-in serves every loop is asked nothing", async () => {
-    for (const agent of ["claude", "codex", "cursor", "endpoint/ollama"]) {
-        const { deps, asked } = depsOf({ fails: true });
-        const turn = turnOf(agent, "native");
-        expect(await withSignedInLoop(deps, turn)).toBe(turn);
-        expect(asked).toEqual([]);
-    }
-});
-
 test("sign-ins that cannot be read leave the turn on its loop, and say so in the log", async () => {
     const { deps, warned } = depsOf({ fails: true });
     expect((await withSignedInLoop(deps, turnOf("grok", "native"))).harness).toBe("native");

@@ -152,10 +152,8 @@ const ERROR_TONE: Record<VoiceError, NoticeTone> = {
 
 // Where each sandbox-side failure is fixed: the update card's own button (updateAnchor.ts). The microphone's fix is in
 // the browser, so its sentence says where instead; a failed download is retried from the line itself, by anyone.
-const ERROR_ACTION: Partial<Record<VoiceError, () => { label: string; to: string }>> = {
-    "needs-rebuild": () => ({ label: t(`chat.composerVoice.updateSandbox`), to: here(page.sandboxSettings(undefined, { hash: UPDATE_ACTION_ANCHOR })) }),
-    unavailable: () => ({ label: t(`chat.composerVoice.updateSandbox`), to: here(page.sandboxSettings(undefined, { hash: UPDATE_ACTION_ANCHOR })) }),
-};
+const updateSandbox = () => ({ label: t(`chat.composerVoice.updateSandbox`), to: here(page.sandboxSettings(undefined, { hash: UPDATE_ACTION_ANCHOR })) });
+const ERROR_ACTION: Partial<Record<VoiceError, typeof updateSandbox>> = { "needs-rebuild": updateSandbox, unavailable: updateSandbox };
 
 const UNSUPPORTED_NOTE: Record<VoiceUnsupported, () => string> = {
     insecure: () => t(`chat.composerVoice.unsupportedInsecure`),

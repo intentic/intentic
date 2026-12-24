@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import type { IconName } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
+import { basename } from "@intentic/ui/path";
 import { computed, ref } from "vue";
 import ResultPreview from "../../../../parts/workspace/ResultPreview.vue";
 import { saveResult } from "../../../../models/workspace/viewers/resultFiles";
 import { setHtmlPreviewed } from "../../../../models/workspace/viewers/htmlPreviewed";
 import { useChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
 import { askShareLink } from "../../../../models/share-links/shareLinkAsk";
-import { type ChatDeliverable, deliverableName, headliners } from "./deliverables";
+import { type ChatDeliverable, headliners } from "./deliverables";
 
 // The documents a finished turn made or changed, under its answer where it is read: one chip each, the file's name over
 // what kind of document it is, a press opening it in the editor's viewer for that kind. A web page opens rendered, since
@@ -83,7 +84,7 @@ const chips = computed(() =>
     listed.value.map((deliverable) => {
         const look = LOOK[deliverable.kind];
         const served = deliverable.left !== true;
-        return { deliverable, name: deliverableName(deliverable.path), kind: look.kind(), icon: look.icon, tint: look.tint, served };
+        return { deliverable, name: basename(deliverable.path), kind: look.kind(), icon: look.icon, tint: look.tint, served };
     }),
 );
 const openable = computed(() => inPlace.value || openFile !== undefined);

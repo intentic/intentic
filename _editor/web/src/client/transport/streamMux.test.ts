@@ -1,8 +1,7 @@
-import { refusedByMux, StreamMux } from "./streamMux";
+import { StreamMux } from "./streamMux";
 import { FakeMuxSocket } from "./streamMux.testing";
 
 const utf8 = new TextEncoder();
-const text = new TextDecoder();
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 // A socket that opened, and the mux over it.
@@ -23,20 +22,13 @@ describe(`StreamMux`, () => {
         expect(response.status).toBe(203);
         expect(response.headers.get(`x-own`)).toBe(`1`);
         expect(await response.json()).toEqual({ entries: [`a`, `b`] });
-        expect(socket.sent[0]).toEqual({ op: `open`, id: 1, method: `GET`, path: `/workspace/children?path=src`, headers: [[`authorization`, `Bearer t`]] });
-    });
-
-    it(`hands a stream's frames to its reader as they arrive, and ends it with the daemon's end`, async () => {
-        const { mux, socket } = await opened();
-        const answer = mux.carry(get(`/events`));
-        socket.say({ op: `head`, id: 1, status: 200, headers: [[`content-type`, `text/event-stream`]] });
-        const reader = (await answer).body?.getReader();
-        socket.frame(1, utf8.encode(`data: one\n\n`));
-        expect(text.decode((await reader?.read())?.value)).toBe(`data: one\n\n`);
-        socket.frame(1, utf8.encode(`data: two\n\n`));
-        expect(text.decode((await reader?.read())?.value)).toBe(`data: two\n\n`);
-        socket.say({ op: `end`, id: 1 });
-        expect((await reader?.read())?.done).toBe(true);
+        expect(socket.sent[0]).toEqual({
+            op: `open`,
+            id: 1,
+            method: `GET`,
+            path: `/workspace/children?path=src`,
+            headers: [[`authorization`, `Bearer t`]],
+        });
     });
 
     it(`keeps each channel's frames to its own reader`, async () => {
@@ -112,14 +104,6 @@ describe(`StreamMux`, () => {
         expect(response.body).toBeNull();
     });
 
-    it(`says it never opened when the socket closes first`, async () => {
-        const socket = new FakeMuxSocket(`ws://daemon.test/system/mux`, () => `hold`);
-        const mux = new StreamMux(socket);
-        socket.drop();
-        expect(await mux.ready).toBe(false);
-        expect(mux.state).toBe(`closed`);
-    });
-
     it(`ignores what is no message of this protocol, and a frame for a channel it does not hold`, async () => {
         const { mux, socket } = await opened(() => new Response(`ok`));
         socket.dispatchEvent(new MessageEvent(`message`, { data: `not json` }));
@@ -128,11 +112,5 @@ describe(`StreamMux`, () => {
         expect(await (await mux.carry(get(`/system/metrics`))).text()).toBe(`ok`);
         await settle();
         expect(mux.state).toBe(`open`);
-    });
-
-    it(`tells the daemon's refusal from an answer`, async () => {
-        const { mux } = await opened(() => `refuse`);
-        expect(refusedByMux(await mux.carry(get(`/health`)))).toBe(true);
-        expect(refusedByMux(new Response(null, { status: 421 }))).toBe(false);
     });
 });

@@ -66,9 +66,6 @@ const summaryOf = (skill: { name: string; description: string }): SkillSummary =
     removable: true,
 });
 
-// A kit skill belongs to no extension or connection, so its mark falls back to the origin glyph.
-const NO_SOURCES = { capabilities: [], extensions: [] };
-
 // Which row is open, and whether the new-skill form is; separate flags since a skill may be named anything.
 const openName = ref<string | undefined>(undefined);
 const adding = ref(false);
@@ -217,7 +214,6 @@ watch(
                 :expanded="openName === skill.name"
                 :body="openName === skill.name ? openBody : undefined"
                 :body-error="openName === skill.name ? bodyError : undefined"
-                :sources="NO_SOURCES"
                 :disabled="busy"
                 :saving="openName === skill.name && busy"
                 :save-error="openName === skill.name ? saveError : undefined"

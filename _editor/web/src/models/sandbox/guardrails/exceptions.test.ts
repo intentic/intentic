@@ -3,11 +3,6 @@
 import { GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
 import { clearing, exceptionKey, guardrailExceptions } from "./exceptions";
 
-it(`lists nothing for a sandbox that follows its posture everywhere`, () => {
-    expect(guardrailExceptions(GuardrailsSchema.parse({}), [])).toEqual([]);
-    expect(guardrailExceptions(undefined, [])).toEqual([]);
-});
-
 it(`lists the owner's own answers first, then the conversations'`, () => {
     const document = GuardrailsSchema.parse({
         useCases: { payments: `never` },

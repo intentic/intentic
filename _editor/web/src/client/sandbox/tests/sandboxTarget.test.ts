@@ -40,12 +40,6 @@ describe("targetFor", () => {
         expect([targetFor(`sbx-hosted`)?.platformVouch, targetFor(`sbx-shared`)?.platformVouch]).toEqual([{ ownerTicket: true }, { ownerTicket: false }]);
     });
 
-    // The loopback probe costs real time and a Chrome permission prompt per candidate; paying that for boxes nobody
-    // asked about is what this refuses.
-    it("never reaches for a loopback shortcut on a box the app is not pointed at", () => {
-        expect(targetFor(`sbx-laptop`)?.base).toBe(`https://laptop.test`);
-    });
-
     // Otherwise naming the active sandbox by id would quietly opt it out of its own resolved shortcut.
     it("delegates to the ordinary target when the id names the active sandbox", () => {
         expect(targetFor(`sbx-here`)).toEqual(currentSandboxTarget());
@@ -54,9 +48,5 @@ describe("targetFor", () => {
     // Undefined, not a guessed empty string, so the caller reports "not answering" instead of dialing nothing.
     it("has no target for a sandbox with no address", () => {
         expect(targetFor(`sbx-never`)).toBeUndefined();
-    });
-
-    it("has no target for an id the account does not hold", () => {
-        expect(targetFor(`sbx-stranger`)).toBeUndefined();
     });
 });

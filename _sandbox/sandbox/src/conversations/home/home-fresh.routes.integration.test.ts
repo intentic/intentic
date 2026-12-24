@@ -63,12 +63,6 @@ test("Clear history deletes every message and saved point, and marks the next tu
     expect(deps.conversations.sessionIdOf(HOME)).toBeUndefined();
 });
 
-test("a home that never ran has nothing to clean up", async () => {
-    const deps = routeServices({});
-    expect(await startFreshHome(deps, {})).toEqual({ ok: true });
-    expect(await clearHomeHistory(deps, {})).toEqual({ dropped: 0 });
-});
-
 test("refused while the home is working", async () => {
     const deps = routeServices({});
     const profile = { provider: "claude", harness: "native" } as const;

@@ -38,8 +38,6 @@ const without = (set: Ref<ReadonlySet<string>>, id: string): void => {
     set.value = next;
 };
 
-/** Whether a fix pressed mid-turn waits for that turn to end. */
-const fixQueuedOf = (id: string): boolean => fixAfterTurn.value.has(id);
 /**
  * Queues the fix for when the agent's running turn ends: sandbox `at` asks it then where it keeps the queue, else
  * startQueuedFixes does. The sandbox's refusal of the press is thrown, for the press to keep as its failure.
@@ -69,7 +67,7 @@ export const cancelQueuedFix = (at: string | undefined, id: string, fix?: Queued
 export const useFixStanding = (id: () => string, at: () => string | undefined) => {
     const held = useHeldFixes(at);
     const fix = computed(() => (heldFixesOffered(at()) ? held.value.find((one) => one.agent === id()) : undefined));
-    const queued = computed(() => (heldFixesOffered(at()) ? fix.value?.state === `waiting` : fixQueuedOf(id())));
+    const queued = computed(() => (heldFixesOffered(at()) ? fix.value?.state === `waiting` : fixAfterTurn.value.has(id())));
     const asked = computed(() => askedOf(id()) || fix.value?.state === `asking` || fix.value?.state === `asked`);
     return { fix, queued, asked };
 };
@@ -86,9 +84,8 @@ export const inTurnOf = (id: string): boolean => {
  */
 export const reviewWork = (id: string, at?: string): string => `${agentWork(id, at)}/review`;
 
-// The review's press: a refusal (e.g. a stale report) is thrown, for the press to keep as its failure like any other.
-const askToResolve = async (id: string, send?: () => Promise<ResolveAsk>): Promise<void> => {
-    const ask = await handBackConflict(id, send);
+// How the ask ended: a refusal (e.g. a stale report) is thrown, for the press to keep as its failure like any other.
+const tellAsk = (ask: ResolveAsk): void => {
     // A press that found nothing left and put the card right is not a declined mutation: it takes the same
     // floating receipt the board gives it, rather than this panel's error line.
     if (ask.kind === `settled`) {
@@ -99,27 +96,32 @@ const askToResolve = async (id: string, send?: () => Promise<ResolveAsk>): Promi
     }
 };
 
-/** The queue press as the ledger runs it: the sandbox's refusal of it is kept as the review's failure. */
-export const queuePress = (at: string | undefined, id: string, called: string) => ({
+// The ask as the ledger runs it, in the same words whoever sent it: the review's button, its queue, or the sandbox.
+const askPress = (called: string, task: () => Promise<void>) => ({
     what: t(`agents.useAgentChanges.askingResolve`, { name: called }),
     failed: t(`agents.useAgentChanges.askResolveFailed`),
-    task: () => queueFix(at, id),
+    task,
 });
 
-/** The resolve press as the ledger runs it, the same words and ask whether the review's button sent it or its queue. */
-export const resolvePress = (id: string, called: string, send?: () => Promise<ResolveAsk>) => ({
-    what: t(`agents.useAgentChanges.askingResolve`, { name: called }),
-    failed: t(`agents.useAgentChanges.askResolveFailed`),
-    task: () => askToResolve(id, send),
-});
+/** The queue press: the sandbox's refusal of it is kept as the review's failure. */
+export const queuePress = (at: string | undefined, id: string, called: string) => askPress(called, () => queueFix(at, id));
 
-// A queued fix whose turn has ended, asked under the review's own key. Not quiet, unlike the page's press: a refusal
-// that ends while nobody has the review open reaches the reader as a receipt, and the page shows it when opened. A sent
-// ask says nothing, since the turn it starts shows itself on the board.
+/** The resolve press. `send`: its own way of asking, when it has one (handBackConflict). */
+export const resolvePress = (id: string, called: string, send?: () => Promise<ResolveAsk>) =>
+    askPress(called, async () => tellAsk(await handBackConflict(id, send)));
+
+// An ask nobody pressed just now, filed under the review's own key. Not quiet, unlike the page's press: a refusal that
+// ends while nobody has the review open reaches the reader as a receipt, and the page shows it when opened. A sent ask
+// says nothing, since the turn it starts shows itself on the board.
+const fileUnwatched = (id: string, task: () => Promise<void>): void => {
+    const called = useAgents().agentById(id)?.title ?? t(`agents.agentStatus.untitledAgent`);
+    void startOperation(`${reviewWork(id)}/resolve`, { ...askPress(called, task), tag: `resolve`, quietWhen: () => true });
+};
+
+// A queued fix whose turn has ended.
 const askQueued = (id: string): void => {
     without(fixAfterTurn, id);
-    const called = useAgents().agentById(id)?.title ?? t(`agents.agentStatus.untitledAgent`);
-    void startOperation(`${reviewWork(id)}/resolve`, { ...resolvePress(id, called), tag: `resolve`, quietWhen: () => true });
+    fileUnwatched(id, async () => tellAsk(await handBackConflict(id)));
 };
 
 // Armed only while something is asked or queued. The asks first: one whose turn was seen running and is now over is
@@ -169,20 +171,9 @@ const tellFix = (fix: QueuedFix): void => {
     if (fix.why === `gone`) {
         return;
     }
-    const called = useAgents().agentById(fix.agent)?.title ?? t(`agents.agentStatus.untitledAgent`);
     const why = refusalOf(fix);
-    void startOperation(`${reviewWork(fix.agent)}/resolve`, {
-        what: t(`agents.useAgentChanges.askingResolve`, { name: called }),
-        failed: t(`agents.useAgentChanges.askResolveFailed`),
-        tag: `resolve`,
-        quietWhen: () => true,
-        task: async () => {
-            if (why !== undefined) {
-                throw new Error(why);
-            }
-            useNotifications().say(t(`agents.agentActions.readyToLand`));
-        },
-    });
+    const ended: ResolveAsk = why === undefined ? { kind: `settled`, why: t(`agents.agentActions.readyToLand`) } : { kind: `refused`, why };
+    fileUnwatched(fix.agent, async () => tellAsk(ended));
 };
 
 // What became of the fixes the sandbox held, said once in this window, and only to the person who pressed.

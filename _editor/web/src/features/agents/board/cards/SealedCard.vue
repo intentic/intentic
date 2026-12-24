@@ -5,6 +5,7 @@
      it opens its gate in the chat's place (SealGate). AgentCard draws this in its own place for a sealed card. -->
 <script setup lang="ts">
 import { Avatar } from "@intentic/ui";
+import { formatCompact } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useTier } from "../../../../client/sandbox/useTier";
@@ -19,7 +20,7 @@ import AgentCardClock from "./AgentCardClock.vue";
 import AgentCardWhen from "./AgentCardWhen.vue";
 import { useCardClock } from "./cardClock";
 import CardLandPresses from "./CardLandPresses.vue";
-import { diffCount, diffTip } from "./cardPresses";
+import { diffTip } from "./cardPresses";
 import type { CardFit } from "../view/boardGrid";
 
 const t = useT();
@@ -125,7 +126,7 @@ const grab = (event: PointerEvent): void => {
                 v-tooltip.top="diffTip(diff)"
                 @click.stop="emit(`changes`)"
             >
-                <span class="font-mono tabular-nums"><span class="text-success">+{{ diffCount(diff.insertions) }}</span> <span class="text-danger">−{{ diffCount(diff.deletions) }}</span></span>
+                <span class="font-mono tabular-nums"><span class="text-success">+{{ formatCompact(diff.insertions) }}</span> <span class="text-danger">−{{ formatCompact(diff.deletions) }}</span></span>
                 <span>·</span>
                 <span class="font-medium text-link">{{ t(`agents.sealedCard.reviewDiff`) }}</span>
             </button>

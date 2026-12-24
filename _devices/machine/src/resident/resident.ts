@@ -317,7 +317,7 @@ interface Round {
 
 // The rounds of an agent somebody is signed in for, or that runs where there is no sign-in to wait for (a distro, Linux).
 const sessionRounds = (later: number, connections: ReadonlyMap<string, Connection>, lease: PidRecord, log: Log): Round[] => {
-    const watch = startProbationWatch(log, { sweeps: true });
+    const watch = startProbationWatch(log);
     const keeper = startKeeper(log, {
         links: () => [...connections].map(([url, held]) => ({ url, reading: linkReading(held.peer, held.link) })),
         loopback: reachedOverLoopback,

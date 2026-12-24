@@ -1,5 +1,7 @@
+import type { SandboxSummary } from "@intentic/api-contract";
 import { computed, ref, shallowRef } from "vue";
 import {
+    type Addressing,
     couldBeOnThisMachine,
     type Endpoint,
     PLAIN_HTTP_REPROBE_FLOOR_MS,
@@ -192,6 +194,18 @@ const climbPlainHttp = (id: string, before: Endpoint | undefined, chosen: Endpoi
     armPlainHttpReprobe(id);
 };
 
+const addressingOf = (sandbox: Pick<SandboxSummary, `id` | `token` | `hosted` | `localHostname`>, publicUrl: string): Addressing => ({
+    daemonUrl: publicUrl,
+    // Null on a member's row: no id to derive a loopback candidate from, so the tunnel it is (endpoint.ts).
+    token: sandbox.token ?? undefined,
+    // Null too on a row opened directly while the platform is down (directMode.ts): the id this device remembered for it
+    // stands in, so a sandbox on this computer is still dialled here.
+    localId: sandbox.token === null ? rememberedLocalId(sandbox.id) : undefined,
+    hosted: sandbox.hosted,
+    // Forwarded, never recomputed: the platform owns the certificate zone (endpoint.ts Addressing).
+    localHostname: sandbox.localHostname,
+});
+
 // Qualifies the active sandbox's fastest address; safe to call on every reconnect or frame since it short-circuits
 // once settled and coalesces concurrent callers.
 const resolve = async (): Promise<void> => {
@@ -225,17 +239,7 @@ const resolve = async (): Promise<void> => {
         return pending;
     }
     const attempt = (async (): Promise<void> => {
-        const endpoint = await selectEndpoint({
-            daemonUrl: url,
-            // Null on a member's row: no id to derive a loopback candidate from, so the tunnel it is (endpoint.ts).
-            token: sandbox.token ?? undefined,
-            // Null too on a row opened directly while the platform is down (directMode.ts): the id this device remembered
-            // for it stands in, so a sandbox on this computer is still dialled here.
-            localId: sandbox.token === null ? rememberedLocalId(id) : undefined,
-            hosted: sandbox.hosted,
-            // Forwarded, never recomputed: the platform owns the certificate zone (endpoint.ts Addressing).
-            localHostname: sandbox.localHostname,
-        });
+        const endpoint = await selectEndpoint(addressingOf(sandbox, url));
         // Written under the id probed for, not whatever is active now, in case the sandbox switched mid-probe.
         if (!demotionHolds(id, Date.now())) {
             const before = endpoints.value.get(id);
@@ -339,24 +343,11 @@ const reset = (sandboxId: string): void => {
  * elsewhere only a way to it (shell/os/osDock.ts). The same probe the open sandbox gets, and only where the loopback
  * shortcut is already allowed: nothing is asked of the reader for it. A probe nobody answered leaves what was known.
  */
-export const probeWhereItRuns = async (sandbox: {
-    readonly id: string;
-    readonly daemonUrl: string | null;
-    readonly token: string | null;
-    readonly hosted: object | null;
-    readonly localHostname: string | null;
-}): Promise<void> => {
+export const probeWhereItRuns = async (sandbox: Pick<SandboxSummary, `id` | `daemonUrl` | `token` | `hosted` | `localHostname`>): Promise<void> => {
     if (sandbox.daemonUrl === null || !couldBeOnThisMachine(sandbox) || (await shortcutAnswer(sandbox.id)) !== `allowed`) {
         return;
     }
-    const endpoint = await selectEndpoint({
-        daemonUrl: sandbox.daemonUrl,
-        token: sandbox.token ?? undefined,
-        localId: sandbox.token === null ? rememberedLocalId(sandbox.id) : undefined,
-        hosted: sandbox.hosted,
-        localHostname: sandbox.localHostname,
-    });
-    rememberRoute(sandbox.id, endpoint);
+    rememberRoute(sandbox.id, await selectEndpoint(addressingOf(sandbox, sandbox.daemonUrl)));
 };
 
 export function useEndpoint() {

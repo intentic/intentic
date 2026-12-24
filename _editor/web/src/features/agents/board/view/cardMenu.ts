@@ -13,7 +13,7 @@ import { useAgentDrag } from "../useAgentDrag";
 // agent page draw too; this file adds only the board's own around them: Open, and the crossing to another box.
 
 // What the menu is told about a card beyond what every agent menu is.
-export interface MenuFacts extends AgentMenuFacts {
+interface MenuFacts extends AgentMenuFacts {
     // A phone leaves the review to the card's own tap.
     readonly mobile: boolean;
     // Another sandbox's name, for the row that crosses to it.
@@ -37,14 +37,14 @@ export interface CardOwnPresses {
 }
 
 // What each row does: every agent menu's presses, and the board's own.
-export interface MenuActions extends Omit<AgentMenuActions, `rename` | `react` | `viewChanges` | `close`> {
+interface MenuActions extends Omit<AgentMenuActions, `rename` | `react` | `viewChanges` | `close`> {
     readonly focusAgent: (agent: FleetAgent) => void;
     readonly reviewAgent: (agent: FleetAgent) => void;
     readonly closeAgent: (agent: FleetAgent) => void;
     readonly openInSandbox: (sandboxId: string, agentId: string) => void;
 }
 
-export const menuItemsFor = (agent: FleetAgent, facts: MenuFacts, act: MenuActions): MenuItem[] => {
+const menuItemsFor = (agent: FleetAgent, facts: MenuFacts, act: MenuActions): MenuItem[] => {
     const { sandboxId } = agent;
     // The chat, here; another box's card opens its page, which is where the crossing lives (useCardFocus.focusAgent).
     const open: MenuItem = facts.here

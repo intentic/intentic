@@ -84,7 +84,6 @@ const probe = async (): Promise<void> => {
         probing.value = false;
     }
 };
-const recheck = (): Promise<void> => probe();
 onMounted(probe);
 
 const ready = computed(() => hosts.value.filter((host) => host.found !== undefined));
@@ -243,7 +242,7 @@ const cancel = async (): Promise<void> => {
                     :class="ui.iconButton()"
                     :aria-label="t(`sandbox.arrivalPanel.checkDeviceAgain`)"
                     v-tooltip.top="t(`ui.action.checkAgain`)"
-                    v-action="recheck"
+                    v-action="probe"
                 >
                     <Icon name="refresh" :spin="probing" class="text-sm" />
                 </button>

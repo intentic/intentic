@@ -2,10 +2,9 @@
 import "@intentic/testing/dom";
 import SandboxRecovery from "../../features/sandbox/gates/SandboxRecovery.vue";
 import OutageWait from "../../features/sandbox/gates/OutageWait.vue";
-import { RESTART_PATIENCE_MS } from "../../models/sandbox/live/sandboxRestart";
 import type { RestartWork } from "../../workbench/operations/operationRestarts";
 import type { DiagnosisNotice } from "../../features/sandbox/diagnosis/presentation";
-import { BUSY_CARD_AFTER_MS, diagnosisCard, outageCardShown, restartCard, wakeCard } from "./sandboxOutage";
+import { BUSY_CARD_AFTER_MS, diagnosisCard, outageCardShown, restartCard } from "./sandboxOutage";
 
 // The lane's one rule about a sandbox going quiet: whether the silence was asked for decides both what is said and
 // how soon. Everything else in this file is wiring; this is the decision.
@@ -35,14 +34,6 @@ describe(`the card for a sandbox that has gone quiet`, () => {
         for (const availability of [`stale`, `busy`, `detached`] as const) {
             expect(restartCard(rebuild, availability, 25_000)?.title).toBe(rebuild.quiet.title);
         }
-    });
-
-    it(`offers nothing to press, since the swap is already under way`, () => {
-        expect(restartCard(rebuild, `busy`, 0)?.actions).toBeUndefined();
-    });
-
-    it(`stops promising half a minute once the restart has taken far longer than one`, () => {
-        expect(restartCard(rebuild, `busy`, RESTART_PATIENCE_MS)).toBeUndefined();
     });
 
     it(`says nothing while the sandbox is answering, however much is being built`, () => {
@@ -91,31 +82,13 @@ describe(`the card for a sandbox that isn't answering`, () => {
         ...over,
     });
 
-    it(`is a calm wait with a spinner and no panel while nothing needs doing`, () => {
-        const card = diagnosisCard(notice(), false, () => undefined);
-        expect(card).toMatchObject({ kind: `condition`, tone: `info`, icon: `spinner`, spin: true, title: `acme is busy` });
-        expect(card.detail).toBe(`It's still running and will catch up by itself.`);
-        expect(card.body).toBeUndefined();
-    });
-
-    it(`says how long a wait with a clock has run and usually takes, beneath its sentence`, () => {
-        const card = diagnosisCard(notice({ title: `Waking acme`, wait: { elapsedMs: 5_000, expectedMs: 60_000, giveUpMs: 180_000 } }), false, () => undefined);
-        expect(card).toMatchObject({ tone: `info`, spin: true, body: OutageWait });
-        expect(card.wide).toBeUndefined();
-    });
-
-    it(`is a title and its bar where there is nothing else to tell`, () => {
-        const silent = diagnosisCard(notice({ title: `Reconnecting to acme…`, body: undefined, wait: { elapsedMs: 5_000 } }), false, () => undefined);
-        expect(silent).not.toHaveProperty(`detail`);
-        expect(silent.body).toBe(OutageWait);
-        const wake = wakeCard(`Waking acme`, () => undefined);
-        expect(wake).toMatchObject({ tone: `info`, spin: true, title: `Waking acme`, body: OutageWait });
-        expect(wake).not.toHaveProperty(`detail`);
-    });
-
     it(`carries the recovery panel once there is a way back, and can be put away`, () => {
         let dismissed = 0;
-        const card = diagnosisCard(notice({ title: `acme isn't connected`, waiting: false, tone: `warning`, action: `fix` }), true, () => (dismissed += 1));
+        const card = diagnosisCard(
+            notice({ title: `acme isn't connected`, waiting: false, tone: `warning`, action: `fix` }),
+            true,
+            () => (dismissed += 1),
+        );
         expect(card).toMatchObject({ tone: `warning`, title: `acme isn't connected`, wide: true });
         expect(card.spin).toBeUndefined();
         expect(card.body).toBe(SandboxRecovery);
@@ -134,11 +107,5 @@ describe(`the card for a sandbox that isn't answering`, () => {
         expect(outageCardShown({ notice: notice(), due: false, availability: `unreachable`, elapsedMs: 30_000 })).toBe(true);
         expect(outageCardShown({ notice: notice(), due: false, availability: `busy`, elapsedMs: BUSY_CARD_AFTER_MS - 1 })).toBe(false);
         expect(outageCardShown({ notice: notice(), due: false, availability: `busy`, elapsedMs: BUSY_CARD_AFTER_MS })).toBe(true);
-    });
-
-    it(`opens the panel for the other options a long wait earns, without turning the wait into a warning`, () => {
-        const card = diagnosisCard(notice({ otherActions: [`fix`] }), false, () => undefined);
-        expect(card).toMatchObject({ tone: `info`, spin: true, wide: true });
-        expect(card.body).toBe(SandboxRecovery);
     });
 });

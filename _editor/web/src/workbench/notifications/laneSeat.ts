@@ -39,7 +39,12 @@ const drawn = (box: LaneBox): boolean => box.right > box.left && box.bottom > bo
  * match); a floor counts when it reaches down into the lower half and is under the lane's column, `width` wide from its
  * left edge. Reaching down, not starting there: a docked terminal dragged tall still holds the lane on its top edge.
  */
-export const laneSeat = (walls: readonly LaneBox[], floors: readonly LaneBox[], viewport: { readonly width: number; readonly height: number }, width: number): LaneSeat => {
+export const laneSeat = (
+    walls: readonly LaneBox[],
+    floors: readonly LaneBox[],
+    viewport: { readonly width: number; readonly height: number },
+    width: number,
+): LaneSeat => {
     const wall = walls.filter((box) => drawn(box) && box.right <= viewport.width / 2).reduce((edge, box) => Math.max(edge, box.right), 0);
     const left = wall + LANE_GAP_PX;
     const floor = floors
@@ -47,14 +52,3 @@ export const laneSeat = (walls: readonly LaneBox[], floors: readonly LaneBox[], 
         .reduce((edge, box) => Math.min(edge, box.top), viewport.height);
     return { left, bottom: viewport.height - floor + LANE_GAP_PX };
 };
-
-/* A wall or floor arriving or leaving is the DOM change that can move the corner; anything else is a resize the
-   observers already see. */
-const holdsMark = (nodes: NodeList): boolean =>
-    [...nodes].some(
-        (node) => node instanceof Element && (node.matches(`${LANE_WALL}, ${LANE_FLOOR}`) || node.querySelector(`${LANE_WALL}, ${LANE_FLOOR}`) !== null),
-    );
-
-/** Whether a batch of DOM records put a wall or a floor into the document or took one out. */
-export const marksChanged = (records: readonly MutationRecord[]): boolean =>
-    records.some((record) => holdsMark(record.addedNodes) || holdsMark(record.removedNodes));

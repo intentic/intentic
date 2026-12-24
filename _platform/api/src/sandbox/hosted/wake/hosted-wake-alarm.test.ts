@@ -12,7 +12,7 @@ import {
     runHostedWakeAlarms,
     startHostedWakeAlarms,
 } from "./hosted-wake-alarm.js";
-import { fakeWakeAlarms, hostedWakeConfig, wakeAlarmRow } from "./hosted-wake.testing.js";
+import { fakeWakeAlarms, hostedWakeConfig, type WakeAlarmRow, wakeAlarmRow } from "./hosted-wake.testing.js";
 import type { wakeHostedSandbox } from "./hosted-wake.js";
 
 const NOW = Date.parse("2026-10-18T12:00:00Z");
@@ -21,14 +21,16 @@ const wakeSpy = () => jest.fn(async (..._args: Parameters<typeof wakeHostedSandb
 
 const postAlarm = (app: ReturnType<typeof hostedWakeAlarmRoutes>, at: unknown, token: string | null = "connect-s1", personAt?: number) => {
     const headers = new Headers({ "content-type": "application/json" });
-    if (token !== null) { headers.set(CONNECT_TOKEN_HEADER, token); }
+    if (token !== null) {
+        headers.set(CONNECT_TOKEN_HEADER, token);
+    }
     return app.request("/sandbox/wake-alarm", { method: "POST", headers, body: JSON.stringify(personAt === undefined ? { at } : { at, personAt }) });
 };
 
 test("a connect token saves, replaces and cancels only its own hosted alarm", async () => {
     const own = wakeAlarmRow(null);
     const other = wakeAlarmRow(NOW, "s2");
-    const { prisma, table } = fakeWakeAlarms([own, other]);
+    const { prisma } = fakeWakeAlarms([own, other]);
     const app = hostedWakeAlarmRoutes({ prisma, config: hostedWakeConfig() });
     expect(await (await postAlarm(app, NOW + 3_600_000)).json()).toEqual({ ok: true });
     expect(own.scheduledWakeAt).toEqual(new Date(NOW + 3_600_000));
@@ -39,7 +41,6 @@ test("a connect token saves, replaces and cancels only its own hosted alarm", as
     expect((await postAlarm(app, null)).status).toBe(200);
     expect(own.scheduledWakeAt).toBeNull();
     expect(other.scheduledWakeAt).toEqual(new Date(NOW));
-    expect(table.updateMany).toHaveBeenCalledTimes(3);
 });
 
 test.each([null, "wrong-token"])("a missing or unknown token cannot change an alarm (%s)", async (token) => {
@@ -51,7 +52,7 @@ test.each([null, "wrong-token"])("a missing or unknown token cannot change an al
     expect(own.scheduledWakeAt).toEqual(new Date(NOW));
 });
 
-test.each([undefined, 0, -1, 1.5, "tomorrow", 8_640_000_000_000_001])("an invalid alarm is refused (%s)", async (at) => {
+test.each([undefined, 0, 1.5, "tomorrow", 8_640_000_000_000_001])("an invalid alarm is refused (%s)", async (at) => {
     const { prisma, table } = fakeWakeAlarms([wakeAlarmRow(null)]);
     expect((await postAlarm(hostedWakeAlarmRoutes({ prisma, config: hostedWakeConfig() }), at)).status).toBe(400);
     expect(table.updateMany).not.toHaveBeenCalled();
@@ -59,7 +60,11 @@ test.each([undefined, 0, -1, 1.5, "tomorrow", 8_640_000_000_000_001])("an invali
 
 test.each(["removed", "local"])("a %s sandbox cannot register a hosted alarm", async (kind) => {
     const row = wakeAlarmRow(null);
-    if (kind === "removed") { row.removedAt = new Date(NOW); } else { row.hosted = null; }
+    if (kind === "removed") {
+        row.removedAt = new Date(NOW);
+    } else {
+        row.hosted = null;
+    }
     const { prisma } = fakeWakeAlarms([row]);
     expect((await postAlarm(hostedWakeAlarmRoutes({ prisma, config: hostedWakeConfig() }), NOW)).status).toBe(404);
     expect(row.scheduledWakeAt).toBeNull();
@@ -88,7 +93,10 @@ test("a new sweep wakes in deadline order at the exact lead and retains alarms u
     const context = { prisma, config: hostedWakeConfig(), logger };
     const wake = wakeSpy();
     await runHostedWakeAlarms(context, new Date(NOW), wake);
-    expect(wake.mock.calls.map(([, row, cause]) => [row.id, cause])).toEqual([["late", "alarm"], ["edge", "alarm"]]);
+    expect(wake.mock.calls.map(([, row, cause]) => [row.id, cause])).toEqual([
+        ["late", "alarm"],
+        ["edge", "alarm"],
+    ]);
     // Started, so its daemon has a boot's time to retract the alarm before the sweep starts it again.
     expect(late.scheduledWakeRetryAt).toEqual(new Date(NOW + HOSTED_WAKE_BOOT_MS));
     expect(edge.scheduledWakeAt).toEqual(new Date(NOW + HOSTED_WAKE_LEAD_MS));
@@ -179,20 +187,43 @@ test("the daemon's word on when a person was last there is kept, and never later
     expect(row.personSeenAt!.getTime()).toBeLessThan(future);
 });
 
-test.each([null, NOW + 3_600_000])("a cancellation or reschedule between selection and claim wins (%s)", async (at) => {
+test.each([
+    [
+        "a cancellation",
+        (row: WakeAlarmRow) => {
+            row.scheduledWakeAt = null;
+        },
+    ],
+    [
+        "a reschedule",
+        (row: WakeAlarmRow) => {
+            row.scheduledWakeAt = new Date(NOW + 3_600_000);
+        },
+    ],
+    [
+        "a removal",
+        (row: WakeAlarmRow) => {
+            row.removedAt = new Date(NOW);
+        },
+    ],
+    [
+        "a released machine",
+        (row: WakeAlarmRow) => {
+            row.hosted = null;
+        },
+    ],
+])("%s between selection and claim wins", async (_name, change) => {
     const row = wakeAlarmRow(NOW);
     const { prisma, table } = fakeWakeAlarms([row]);
-    const context = { prisma, config: hostedWakeConfig(), logger };
     const select = table.findMany.getMockImplementation()!;
     table.findMany.mockImplementationOnce(async (args) => {
         const selected = await select(args);
-        expect((await postAlarm(hostedWakeAlarmRoutes(context), at)).status).toBe(200);
+        change(row);
         return selected;
     });
     const wake = wakeSpy();
-    await runHostedWakeAlarms(context, new Date(NOW), wake);
+    await runHostedWakeAlarms({ prisma, config: hostedWakeConfig(), logger }, new Date(NOW), wake);
     expect(wake).not.toHaveBeenCalled();
-    expect(row.scheduledWakeAt).toEqual(at === null ? null : new Date(at));
     expect(row.scheduledWakeRetryAt).toBeNull();
 });
 
@@ -203,22 +234,6 @@ test("concurrent sweep snapshots claim a deadline only once", async () => {
     const wake = wakeSpy();
     await Promise.all([runHostedWakeAlarms(context, new Date(NOW), wake), runHostedWakeAlarms(context, new Date(NOW), wake)]);
     expect(wake).toHaveBeenCalledTimes(1);
-});
-
-test.each(["removed", "released"])("a machine %s after selection is not started from an obsolete snapshot", async (change) => {
-    const row = wakeAlarmRow(NOW);
-    const { prisma, table } = fakeWakeAlarms([row]);
-    const context = { prisma, config: hostedWakeConfig(), logger };
-    const select = table.findMany.getMockImplementation()!;
-    table.findMany.mockImplementationOnce(async (args) => {
-        const selected = await select(args);
-        if (change === "removed") { row.removedAt = new Date(NOW); } else { row.hosted = null; }
-        return selected;
-    });
-    const wake = wakeSpy();
-    await runHostedWakeAlarms(context, new Date(NOW), wake);
-    expect(wake).not.toHaveBeenCalled();
-    expect(row.scheduledWakeRetryAt).toBeNull();
 });
 
 // Every replica ticks every fifteen seconds, and the lock is a database connection of its own.

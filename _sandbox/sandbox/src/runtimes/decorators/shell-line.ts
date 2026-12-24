@@ -71,16 +71,16 @@ const SECRETS_UNREADABLE =
 // The Claude loop's own Bash hooks, built once per runner so a call's PreToolUse and PostToolUse halves share what the
 // first kept of it: the rewrite before the line runs, the job filing after it returned.
 const panelHooks = (options: ShellLineOptions) => {
-    const hooks = bashTmuxHooks(
-        Object.keys(options.tools.cliEnv ?? {}),
-        options.isolation,
-        options.owner,
-        options.tools.secrets,
-        options.tools.heavyCommands,
-        options.tools.offloadCommands,
-        options.jobs,
-        options.tools.learnedPeaks,
-    );
+    const hooks = bashTmuxHooks({
+        envKeys: Object.keys(options.tools.cliEnv ?? {}),
+        isolation: options.isolation,
+        owner: options.owner,
+        secrets: options.tools.secrets,
+        heavy: options.tools.heavyCommands,
+        offload: options.tools.offloadCommands,
+        jobs: options.jobs,
+        learned: options.tools.learnedPeaks,
+    });
     return {
         pre: hooks.PreToolUse?.[0]?.hooks[0],
         post: hooks.PostToolUse?.find((matcher) => matcher.matcher === "Bash")?.hooks[0],

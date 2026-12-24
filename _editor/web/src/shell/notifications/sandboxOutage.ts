@@ -51,7 +51,7 @@ export const BUSY_CARD_AFTER_MS = 90_000;
 // used. It used to be the diagnosis's card, four lines about whose computer had put it to sleep and that the files were
 // still there, over a page showing those files; and it left the moment the stream opened, seconds before the boot behind it
 // was done and the page answered anything.
-export const wakeCard = (title: string, dismiss: () => void): NotificationInput => ({
+const wakeCard = (title: string, dismiss: () => void): NotificationInput => ({
     kind: `condition`,
     tone: `info`,
     icon: `spinner`,
@@ -88,7 +88,9 @@ export const outageCardShown = (input: {
 }): boolean =>
     input.due ||
     input.notice.sayAtOnce ||
-    (input.availability === `busy` ? input.elapsedMs >= BUSY_CARD_AFTER_MS : input.availability === `unreachable` || input.availability === `detached`);
+    (input.availability === `busy`
+        ? input.elapsedMs >= BUSY_CARD_AFTER_MS
+        : input.availability === `unreachable` || input.availability === `detached`);
 
 // An expired session: the one cause that waiting cannot repair, and it stays on the threshold it has always had rather than
 // borrowing the restart's earlier one.

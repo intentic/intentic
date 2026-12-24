@@ -91,8 +91,7 @@ export const namesCredentialMaterial = (toolInput: unknown): boolean => {
 // left alone; returns the same reference when nothing matched, avoiding a copy on the common no-op case.
 const mapStrings = (value: unknown, transform: (text: string) => string): unknown => {
     if (typeof value === "string") {
-        const mapped = transform(value);
-        return mapped === value ? value : mapped;
+        return transform(value);
     }
     if (Array.isArray(value)) {
         const items = value.map((item) => mapStrings(item, transform));

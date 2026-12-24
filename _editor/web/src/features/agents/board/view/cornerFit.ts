@@ -109,7 +109,7 @@ interface LaneRoom {
     readonly pad: number;
 }
 const NO_ROOM: LaneRoom = { top: 0, height: 0, foot: 0, reach: 0, pad: 0 };
-export const barRoom = (bar: number, side: number): Pick<LaneRoom, `reach` | `pad`> => {
+const barRoom = (bar: number, side: number): Pick<LaneRoom, `reach` | `pad`> => {
     const reach = Math.min(BLEED_PX + bar, Math.max(side, bar));
     return { reach, pad: reach - bar };
 };

@@ -27,7 +27,7 @@ export interface ConnectionSources {
 
 // A phone names itself and its Android release (a watch, its Wear OS), and says when it cannot be woken yet: asleep is its usual state, so
 // "can't be woken" is the one thing worth the owner's attention.
-export const phoneFacts = (instance: CapabilitySummary, sources: ConnectionSources): string => {
+const phoneFacts = (instance: CapabilitySummary, sources: ConnectionSources): string => {
     const phone = sources.phone(instance.id);
     if (phone?.facts === undefined) {
         return connectionFacts(instance);
@@ -45,7 +45,7 @@ export const phoneFacts = (instance: CapabilitySummary, sources: ConnectionSourc
 
 // A device's facts line: its OS, and the other doors onto the same PC when it has any, so two ids that are one
 // computer read as one on this screen too.
-export const hostFacts = (instance: CapabilitySummary, sources: ConnectionSources): string =>
+const hostFacts = (instance: CapabilitySummary, sources: ConnectionSources): string =>
     [sources.host(instance.id)?.facts?.os ?? connectionFacts(instance), sameMachineNote(sources.devices, instance.id)]
         .filter((fact): fact is string => fact !== undefined && fact !== ``)
         .join(` · `);
@@ -67,7 +67,7 @@ const netdiskRowFacts = (instance: CapabilitySummary, sources: ConnectionSources
 type RowFacts = (instance: CapabilitySummary, sources: ConnectionSources) => string;
 
 // The kinds whose facts line a live source knows more of than their stored config, in CapabilityKindSchema's order.
-export const ROW_FACTS: ReadonlyMap<CapabilityKind, RowFacts> = new Map<CapabilityKind, RowFacts>([
+const ROW_FACTS: ReadonlyMap<CapabilityKind, RowFacts> = new Map<CapabilityKind, RowFacts>([
     [`vpn`, vpnRowFacts],
     [`netdisk`, netdiskRowFacts],
     [`device`, hostFacts],

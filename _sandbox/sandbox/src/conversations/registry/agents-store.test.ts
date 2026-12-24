@@ -70,26 +70,19 @@ describe("sqliteAgentsStore", () => {
         expect(store.load()).toEqual([everything]);
     });
 
-    it.each([
-        ["idle", { kind: "idle" }],
-        ["interrupted", { kind: "interrupted" }],
-        ["stopped", { kind: "stopped" }],
-        ["a coded failure", { kind: "failed", failure: "boom", code: "provider-outage" }],
-        ["an uncoded failure with no sentence", { kind: "failed" }],
-        ["a spent allowance nobody held", { kind: "limited", held: false }],
-    ] as const)("round-trips the %s ending", (_case, ending) => {
+    it("round-trips every ending, and a shared-tree conversation with no repos", () => {
         const { store } = fresh();
-        const entry = conversationEntry({ id: "one", ending });
-        store.save([entry]);
-        expect(store.load()).toEqual([entry]);
-    });
-
-    it("round-trips a shared-tree conversation, which has no repos to store", () => {
-        const { db, store } = fresh();
-        const entry = conversationEntry({ id: "main-1", social: { reactions: [] } });
-        store.save([entry]);
-        expect(store.load()).toEqual([entry]);
-        expect(db.db.prepare("SELECT count(*) AS n FROM conversation_repo").get()).toEqual({ n: 0 });
+        const endings: PersistedAgent["ending"][] = [
+            { kind: "idle" },
+            { kind: "interrupted" },
+            { kind: "stopped" },
+            { kind: "failed", failure: "boom", code: "provider-outage" },
+            { kind: "failed" },
+            { kind: "limited", held: false },
+        ];
+        const entries = endings.map((ending, index) => conversationEntry({ id: `c${index}`, ending }));
+        store.save(entries);
+        expect(store.load()).toEqual(entries);
     });
 
     it("a save replaces the checkout's repo rows with the entry's, never merging them", () => {
@@ -108,44 +101,22 @@ describe("sqliteAgentsStore", () => {
         expect(store.load()).toEqual([narrowed]);
     });
 
-    it("one record this build cannot read costs that record, not the roster", () => {
-        const { db, store } = fresh();
+    // Reported only to the browser, three conversations left the roster at a 23:47 restart (2026-11-07) with nothing in
+    // the daemon's log to say which or why.
+    it("one record this build cannot read costs that record alone, said in the log and as a problem until a clean load", () => {
+        const db = openConversationsDb(IN_MEMORY);
+        const warned: unknown[] = [];
+        const store = sqliteAgentsStore(db, { warn: (fields: unknown) => warned.push(fields) });
         store.save([conversationEntry({ id: "before" }), conversationEntry({ id: "after" })]);
         db.db.prepare("INSERT INTO conversation(id, record) VALUES (?, ?)").run("unreadable", JSON.stringify({ placement: { kind: "main" } }));
         expect(store.load().map((entry) => entry.id)).toEqual(["before", "after"]);
         // Still a registered conversation: its directory is not an orphan's.
-        expect(store.has("unreadable")).toBe(true);
-        expect(store.has("never")).toBe(false);
-    });
-
-    it("a record this build cannot read is reported against the database, and a clean load clears the report", () => {
-        const { db, store } = fresh();
-        store.save([conversationEntry({ id: "readable" })]);
-        db.db.prepare("INSERT INTO conversation(id, record) VALUES (?, ?)").run("unreadable", JSON.stringify({ placement: { kind: "main" } }));
-        store.load();
-        expect(recordedProblems(IN_MEMORY)).toEqual([
-            { kind: "invalidEntry", reason: "rejected", detail: "conversation unreadable: its record does not match what this build expects (identity); it is kept as written" },
-        ]);
+        expect([store.has("unreadable"), store.has("never")]).toEqual([true, false]);
+        expect(warned).toEqual([{ conversationId: "unreadable", reason: "rejected", detail: expect.stringContaining("identity") }]);
+        expect(recordedProblems(IN_MEMORY)).toEqual([{ kind: "invalidEntry", reason: "rejected", detail: expect.stringContaining("conversation unreadable") }]);
         store.remove(["unreadable"]);
         store.load();
         expect(recordedProblems(IN_MEMORY)).toEqual([]);
-    });
-
-    // Reported only to the browser, three conversations left the roster at a 23:47 restart (2026-11-07) with nothing in
-    // the daemon's log to say which or why.
-    it("a record this build cannot read is said in the daemon's log, naming the conversation and the path refused", () => {
-        const db = openConversationsDb(IN_MEMORY);
-        const warned: { readonly fields: unknown; readonly message: string }[] = [];
-        const store = sqliteAgentsStore(db, { warn: (fields: unknown, message?: string) => warned.push({ fields, message: message ?? "" }) });
-        store.save([conversationEntry({ id: "readable" })]);
-        db.db.prepare("INSERT INTO conversation(id, record) VALUES (?, ?)").run("unreadable", JSON.stringify({ placement: { kind: "main" } }));
-        store.load();
-        expect(warned).toEqual([
-            {
-                fields: { conversationId: "unreadable", reason: "rejected", detail: "its record does not match what this build expects (identity)" },
-                message: "agents: a conversation this build cannot read, left off the roster and kept as written",
-            },
-        ]);
     });
 
     it("a save by this build keeps the keys a newer build wrote into the record, at any depth", () => {

@@ -11,8 +11,8 @@ import { type CommandRunsFold, createCommandRuns } from "./command-runs.js";
 import { createNoteTouches, type NoteTouches } from "../../../notes/note-touches.js";
 import { createSkillLoads, type SkillLoads } from "../../../store/skills/skill-uses.js";
 
-// One fold per concern over a turn's frames, walked once in stream order: each owns its state and answers a reading at
-// any point, final once the stream is. The proof ledgers and the call metrics fold the same frames beside them.
+// A turn's frames, folded once in stream order into its readings, answered at any point and final once the stream is. The
+// proof ledgers and the call metrics fold the same frames beside them.
 
 // Frames a successful model request produces, which is what clears a standing outage.
 export const ANSWERED_FRAMES: ReadonlySet<AgentEvent["kind"]> = new Set(["delta", "thinking", "tool_call"]);
@@ -30,9 +30,9 @@ export const ANSWERED_FRAMES: ReadonlySet<AgentEvent["kind"]> = new Set(["delta"
    went out (the tool result it answers, or the turn's opening for its first), and the settle keeps what came after. */
 
 // How often a running turn's later answers re-settle its provider's refusals.
-export const RESETTLE_EVERY_MS = 60_000;
+const RESETTLE_EVERY_MS = 60_000;
 
-export interface AnswerResettle {
+interface AnswerResettle {
     // When this frame is a fresh request's answer worth settling refusals on, the instant that request went out (the
     // tool result it answers); undefined for every other frame.
     readonly note: (event: AgentEvent, now: number) => number | undefined;
@@ -87,73 +87,64 @@ export interface Silence {
 // Walls an answer after them proves the harness rode out; every other hold stands.
 const RIDDEN_OUT: ReadonlySet<HeldReason> = new Set(["limit", "outage"]);
 
-export const foldUsage = (total: UsageFrame | undefined, event: AgentEvent): UsageFrame | undefined =>
-    event.kind === "usage" ? sumUsage(total, event) : total;
-
-export const foldSilence = (silence: Silence, event: AgentEvent): Silence => ({
-    proseChars: event.kind === "delta" ? silence.proseChars + event.text.length : silence.proseChars,
-    kinds: silence.kinds.has(event.kind) ? silence.kinds : new Set([...silence.kinds, event.kind]),
-    answered: silence.answered || ANSWERED_FRAMES.has(event.kind),
-});
-
-// The agent's own checklist as last reported; undefined means it kept none, not an empty one.
-export const foldChecklist = (checklist: readonly TodoItem[] | undefined, event: AgentEvent): readonly TodoItem[] | undefined =>
-    event.kind === "todos" ? event.items : checklist;
-
-export const foldCompactions = (compactions: number, event: AgentEvent): number => (event.kind === "compact" ? compactions + 1 : compactions);
-
-export const foldContext = (context: ContextFrame | undefined, event: AgentEvent): ContextFrame | undefined =>
-    event.kind === "context_usage" ? event : context;
-
-// An advisory rides the error channel without being a failure (the turn went on and answered): counting it would end a
-// finished turn as errored, a warning in attention and a "failed" report to whoever spawned it.
-export const foldFailure = (failure: TurnFailure | undefined, event: AgentEvent): TurnFailure | undefined =>
-    event.kind === "error" && event.code !== "codex-advisory" ? { code: event.code, message: event.message } : failure;
-
-// The session the turn runs on, replaced by the stream's own frame.
-export const foldSession = (sessionId: string | undefined, event: AgentEvent): string | undefined =>
-    event.kind === "session" ? event.sessionId : sessionId;
-
-// The reset instant the stream last named, so a spent allowance can say when its window reopens.
-export const foldLimitReset = (resetsAt: number | undefined, event: AgentEvent): number | undefined =>
-    event.kind === "rate_limit_info" ? (event.resetsAt ?? resetsAt) : resetsAt;
-
-export const foldHeld = (held: HeldTurn | undefined, event: AgentEvent): HeldTurn | undefined =>
-    held !== undefined && RIDDEN_OUT.has(held.reason) && ANSWERED_FRAMES.has(event.kind) ? undefined : held;
-
-// A fold with its state: `note` takes each frame in stream order, `reading` answers at any point.
-export interface FrameReducer<Reading> {
-    readonly note: (event: AgentEvent) => void;
-    readonly reading: () => Reading;
-}
-
-export const frameReducer = <Reading>(initial: Reading, fold: (reading: Reading, event: AgentEvent) => Reading): FrameReducer<Reading> => {
-    let reading = initial;
-    return {
-        note: (event) => {
-            reading = fold(reading, event);
-        },
-        reading: () => reading,
-    };
-};
-
 // Every reading the turn's frames have produced so far.
-export interface TurnReadings {
+interface TurnReadings {
     readonly sessionId: string | undefined;
     // Summed, not last-wins: a steer is a second SDK turn inside the same one.
     readonly usage: UsageFrame | undefined;
     readonly silence: Silence;
+    // The agent's own checklist as last reported; undefined means it kept none, not an empty one.
     readonly checklist: readonly TodoItem[] | undefined;
     // How many times the window was compacted, and how full it was at the end: whether the turn hit the wall.
     readonly compactions: number;
     readonly context: ContextFrame | undefined;
     readonly failure: TurnFailure | undefined;
+    // The reset instant the stream last named, so a spent allowance can say when its window reopens.
     readonly limitReset: number | undefined;
     // What the last failure frame's classification held the turn as, unless an answer since rode it out.
     readonly held: HeldTurn | undefined;
     // No later than the turn's first request went out: what a record about the turn's own requests is read against.
     readonly openedAt: number;
 }
+
+// What the frame's own kind says beyond that it came.
+const readingOf = (readings: TurnReadings, event: AgentEvent): Partial<TurnReadings> => {
+    switch (event.kind) {
+        case "session":
+            return { sessionId: event.sessionId };
+        case "usage":
+            return { usage: sumUsage(readings.usage, event) };
+        case "todos":
+            return { checklist: event.items };
+        case "compact":
+            return { compactions: readings.compactions + 1 };
+        case "context_usage":
+            return { context: event };
+        case "rate_limit_info":
+            return { limitReset: event.resetsAt ?? readings.limitReset };
+        case "error":
+            // An advisory rides the error channel without being a failure (the turn went on and answered): counting it would
+            // end a finished turn as errored, a warning in attention and a "failed" report to whoever spawned it.
+            return event.code === "codex-advisory" ? {} : { failure: { code: event.code, message: event.message } };
+        default:
+            return {};
+    }
+};
+
+const foldReadings = (readings: TurnReadings, event: AgentEvent): TurnReadings => {
+    const { silence, held } = readings;
+    const answers = ANSWERED_FRAMES.has(event.kind);
+    return {
+        ...readings,
+        silence: {
+            proseChars: event.kind === "delta" ? silence.proseChars + event.text.length : silence.proseChars,
+            kinds: silence.kinds.has(event.kind) ? silence.kinds : new Set([...silence.kinds, event.kind]),
+            answered: silence.answered || answers,
+        },
+        held: answers && held !== undefined && RIDDEN_OUT.has(held.reason) ? undefined : held,
+        ...readingOf(readings, event),
+    };
+};
 
 export interface TurnFrames {
     // Folds one frame into every reading and ledger. When it is the first proof the provider answered, or a fresh
@@ -185,14 +176,6 @@ export interface TurnFrames {
 // `openedAt` is no later than the turn's first request goes out, which is all its first answer can be held to.
 // `shellEdits` reads which code files a command wrote, so a shell edit needs proof like an edit call does.
 export const createTurnFrames = (root: string, resumed: string | undefined, openedAt: number = Date.now(), shellEdits?: ShellEdits): TurnFrames => {
-    const sessionId = frameReducer(resumed, foldSession);
-    const usage = frameReducer<UsageFrame | undefined>(undefined, foldUsage);
-    const silence = frameReducer<Silence>({ proseChars: 0, kinds: new Set(), answered: false }, foldSilence);
-    const checklist = frameReducer<readonly TodoItem[] | undefined>(undefined, foldChecklist);
-    const compactions = frameReducer(0, foldCompactions);
-    const context = frameReducer<ContextFrame | undefined>(undefined, foldContext);
-    const failure = frameReducer<TurnFailure | undefined>(undefined, foldFailure);
-    const limitReset = frameReducer<number | undefined>(undefined, foldLimitReset);
     const verification = createFrameLedger(shellEdits);
     const viewing = createViewFrameLedger();
     const reach = createReachFrameLedger(root);
@@ -216,53 +199,36 @@ export const createTurnFrames = (root: string, resumed: string | undefined, open
             }
         },
     };
-    const folds: readonly { readonly note: (event: AgentEvent) => void }[] = [
-        sessionId,
-        usage,
-        silence,
-        checklist,
-        compactions,
-        context,
-        failure,
-        limitReset,
-        verification,
-        viewing,
-        reach,
-        callMetrics,
-        clock,
-        commands,
-        skills,
-        notes,
-    ];
-    // Moved from both sides, by frames and by classifications, so one state both fold into.
-    let held: HeldTurn | undefined;
+    const ledgers: readonly { readonly note: (event: AgentEvent) => void }[] = [verification, viewing, reach, callMetrics, clock, commands, skills, notes];
+    let readings: TurnReadings = {
+        sessionId: resumed,
+        usage: undefined,
+        silence: { proseChars: 0, kinds: new Set(), answered: false },
+        checklist: undefined,
+        compactions: 0,
+        context: undefined,
+        failure: undefined,
+        limitReset: undefined,
+        held: undefined,
+        openedAt,
+    };
     // A later fresh answer settles refusals too, not only the first.
     const resettle = createAnswerResettle();
     return {
         note: (event) => {
-            const answered = silence.reading().answered;
-            held = foldHeld(held, event);
-            for (const fold of folds) {
-                fold.note(event);
+            const { answered } = readings.silence;
+            readings = foldReadings(readings, event);
+            for (const ledger of ledgers) {
+                ledger.note(event);
             }
             const again = resettle.note(event, Date.now());
-            return !answered && silence.reading().answered ? openedAt : again;
+            return !answered && readings.silence.answered ? openedAt : again;
         },
-        hold: (next) => {
-            held = next;
+        // Moved from both sides, by frames and by classifications.
+        hold: (held) => {
+            readings = { ...readings, held };
         },
-        readings: () => ({
-            sessionId: sessionId.reading(),
-            usage: usage.reading(),
-            silence: silence.reading(),
-            checklist: checklist.reading(),
-            compactions: compactions.reading(),
-            context: context.reading(),
-            failure: failure.reading(),
-            limitReset: limitReset.reading(),
-            held,
-            openedAt,
-        }),
+        readings: () => readings,
         verification,
         viewing,
         reach,

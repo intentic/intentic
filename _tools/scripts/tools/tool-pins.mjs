@@ -24,7 +24,7 @@ export const DEFAULT_SOAK_HOURS = 72;
 const TIMEOUT_MS = 120_000;
 
 // The multi-arch index digest Docker Hub serves for a tag, which is what a `name:tag@sha256:…` reference pins.
-export const dockerHubDigest = async (repository, tag) => {
+const dockerHubDigest = async (repository, tag) => {
     try {
         const auth = await fetch(`https://auth.docker.io/token?service=registry.docker.io&scope=repository:${repository}:pull`, {
             signal: AbortSignal.timeout(TIMEOUT_MS),

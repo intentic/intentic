@@ -1,6 +1,6 @@
 // The checks' one door to the two exception forms (the site pragma and the `Allow:` trailer, parsed in
 // @intentic/constants/allow so a guard suite reads them the same way). A check reads a site with `allowedAt`; a run
-// that judges a range (CI's push check) asks `allowedInRange` which checks that range excused. A correct finding is
+// that judges a range (the turn check) asks `allowedInRange` which checks that range excused. A correct finding is
 // excused only three ways, each with its reason: this pragma at the site, a whole-tree check's shrink-only baseline
 // (ratchet.mjs), or an `Allow:` commit trailer. A table that says what a rule IS (OWNERS, INDEX_DIRS, REVIEWED) is no exception and stays in
 // its check.

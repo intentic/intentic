@@ -11,7 +11,7 @@ import type { FormValues } from "./form";
 const TEMPLATE_FIELD = /\$\{([a-zA-Z][a-zA-Z0-9]*)(?::uri)?\}/gu;
 
 // The fields the subject is filled from, in the tile's order: never a secret, since only these are sent.
-export const subjectFields = (entry: CapabilityCatalogEntry, field: CapabilityField): readonly CapabilityField[] => {
+const subjectFields = (entry: CapabilityCatalogEntry, field: CapabilityField): readonly CapabilityField[] => {
     const named = new Set(Object.values(field.keyRequest?.subject ?? {}).flatMap((template) => [...template.matchAll(TEMPLATE_FIELD)].map((match) => match[1])));
     const seen = new Set<string>();
     return entry.fields.filter((candidate) => {

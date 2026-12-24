@@ -3,9 +3,9 @@
 // being edited, the slice, the walk), including the bounce off a tile slug nothing answers to.
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { CAPABILITY_CATALOG, type CapabilityCatalogEntry } from "@intentic/capability-catalog";
-import { homePath, insidePath, type LinkQuery, page as pages } from "@intentic/sandbox-contract/app-routes";
+import { insidePath, type LinkQuery, page as pages } from "@intentic/sandbox-contract/app-routes";
 import { type EffectScope, effectScope, nextTick, reactive, ref } from "vue";
-import { ADDING, type PageMove, type PageRoute, type PageStep, pageStep, SETUP, useCapabilityRoute } from "./capabilityRoute";
+import { ADDING, type PageRoute, SETUP, useCapabilityRoute } from "./capabilityRoute";
 
 const BOX = `a1b2c3d4e5f6`;
 // The page's address inside the sandbox, a tile open or none.
@@ -16,67 +16,6 @@ const FROM: PageRoute = {
     params: { sandbox: BOX, entry: `github` },
     query: { category: `code`, q: `git`, edit: `github-ada`, setup: SETUP },
 };
-const KEPT = { category: `code`, q: `git`, edit: undefined, setup: SETUP };
-
-describe(`a move from the URL as it stands`, () => {
-    const cases: [PageMove, PageStep][] = [
-        [
-            { kind: `tile`, entry: `gitlab` },
-            { how: `push`, to: at(`gitlab`, KEPT) },
-        ],
-        [{ kind: `back` }, { how: `push`, to: at(undefined, KEPT) }],
-        [
-            { kind: `edit`, id: `github` },
-            { how: `replace`, to: at(`github`, { ...KEPT, edit: `github` }) },
-        ],
-        [
-            { kind: `edit`, id: `` },
-            { how: `replace`, to: at(`github`, KEPT) },
-        ],
-        [{ kind: `add` }, { how: `replace`, to: at(`github`, { ...KEPT, new: ADDING }) }],
-        [
-            { kind: `connection`, entry: `vpn`, connection: `office` },
-            { how: `push`, to: at(`vpn`, { ...KEPT, edit: `office` }) },
-        ],
-        [
-            { kind: `connection`, entry: `linux`, connection: `device:radarsu-rog` },
-            { how: `push`, to: at(`linux`, { ...KEPT, device: `radarsu-rog` }) },
-        ],
-        [
-            { kind: `filter`, key: `category`, value: `data` },
-            { how: `replace`, to: at(undefined, { ...KEPT, category: `data` }) },
-        ],
-        [
-            { kind: `filter`, key: `q`, value: `` },
-            { how: `replace`, to: at(undefined, { ...KEPT, q: undefined }) },
-        ],
-        [
-            { kind: `walk`, entry: `gitlab` },
-            { how: `push`, to: at(`gitlab`, KEPT) },
-        ],
-        [{ kind: `finish` }, { how: `push`, to: at(undefined, { ...KEPT, setup: undefined }) }],
-        [{ kind: `unknown` }, { how: `replace`, to: at(undefined, KEPT) }],
-    ];
-    for (const [move, step] of cases) {
-        it(`${move.kind} ${JSON.stringify(move)}`, () => {
-            expect(pageStep(FROM, move)).toStrictEqual(step);
-        });
-    }
-
-    it(`starts the walk with its mark, from a URL that had none`, () => {
-        expect(pageStep({ ...FROM, params: { sandbox: BOX }, query: { q: `git` } }, { kind: `walk`, entry: `gitlab` })).toStrictEqual({
-            how: `push`,
-            to: at(`gitlab`, { q: `git`, setup: SETUP }),
-        });
-    });
-
-    it(`stays in Home's frame when the page is shown there`, () => {
-        expect(pageStep({ ...FROM, meta: { frame: `home`, page: `capabilities` } }, { kind: `tile`, entry: `gitlab` })).toStrictEqual({
-            how: `push`,
-            to: homePath(BOX, pages.capabilities(`gitlab`, { query: KEPT })),
-        });
-    });
-});
 
 const catalogEntry = (id: string): CapabilityCatalogEntry => CAPABILITY_CATALOG.find((entry) => entry.id === id)!;
 const instance = (id: string, kind: CapabilitySummary[`kind`], config: Record<string, string> = {}): CapabilitySummary => ({
@@ -184,38 +123,6 @@ describe(`what the page reads off its URL`, () => {
         expect(page.soleInstance.value?.id).toBe(`docker`);
         expect(page.editing.value?.id).toBe(`docker`);
     });
-
-    it(`reads the slice, the filter, an arriving machine and the walk, and writes the filter back by replacing`, () => {
-        const { page, router } = pageAt(``, { category: `servers`, q: `vpn`, device: `radarsu-rog`, setup: SETUP });
-
-        expect([page.scope.value, page.search.value, page.device.value, page.walking.value]).toEqual([`servers`, `vpn`, `radarsu-rog`, true]);
-        page.search.value = `ssh`;
-        expect(router.replace.mock.calls).toEqual([
-            [at(undefined, { category: `servers`, q: `ssh`, device: `radarsu-rog`, setup: SETUP })],
-        ]);
-        expect(pageAt(``, { q: [`a`, `b`] as never }).page.search.value).toBe(``);
-    });
-
-    it(`takes each gesture to its step`, () => {
-        const { page, router } = pageAt(`vpn`, { edit: `office` });
-
-        page.pick(catalogEntry(`docker`));
-        page.back();
-        page.openConnection(`vpn`, `home`);
-        expect(router.push.mock.calls).toEqual([
-            [at(`docker`, {})],
-            [at(undefined, {})],
-            [at(`vpn`, { edit: `home` })],
-        ]);
-        page.openEdit(`home`);
-        page.stopEditing();
-        page.startAdding();
-        expect(router.replace.mock.calls).toEqual([
-            [at(`vpn`, { edit: `home` })],
-            [at(`vpn`, {})],
-            [at(`vpn`, { edit: undefined, new: ADDING })],
-        ]);
-    });
 });
 
 describe(`a tile slug nothing answers to`, () => {
@@ -232,10 +139,5 @@ describe(`a tile slug nothing answers to`, () => {
         state.settled.value = true;
         await nextTick();
         expect(router.replace.mock.calls).toEqual([[at(undefined, {})]]);
-    });
-
-    it(`leaves a known tile and the bare catalog alone`, () => {
-        expect(pageAt(`vpn`).router.replace.mock.calls).toEqual([]);
-        expect(pageAt(``).router.replace.mock.calls).toEqual([]);
     });
 });

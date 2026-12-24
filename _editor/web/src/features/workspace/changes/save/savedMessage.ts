@@ -10,7 +10,7 @@ import { truncatedTotal } from "../../../../models/workspace/changes/truncation"
 
 // The subject the daemon writes for the tree's own dirty remainder (version-landed.ts). Reused verbatim so a save
 // pressed by hand and one made for the owner read the same in the history.
-export const OWN_EDITS_SUBJECT = `Your edits`;
+const OWN_EDITS_SUBJECT = `Your edits`;
 
 // The one assistant every uncommitted file in the tree was landed by, or undefined when it holds anyone else's
 // work. A path with no origin is the owner's own hand edit, which disqualifies a landing's sentence from
@@ -22,8 +22,8 @@ export const soleOrigin = (repos: readonly RepoChanges[]): string | undefined =>
         if (truncatedTotal(repo) > 0) {
             return undefined;
         }
-        for (const path of new Set(ALL_SIDES.flatMap((side) => repo[side]).map((change) => change.path))) {
-            const landed = originsOf(repo, path);
+        for (const change of ALL_SIDES.flatMap((side) => repo[side])) {
+            const landed = originsOf(repo, change);
             if (landed.length === 0) {
                 return undefined;
             }

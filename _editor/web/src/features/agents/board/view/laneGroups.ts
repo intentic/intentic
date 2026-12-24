@@ -72,7 +72,7 @@ const KEY = settingKey(`intentic.board.activeFolds`);
 
 const isFoldKey = (value: string): value is FoldKey => value === `routines` || ACTIVE_PHASES.some((phase) => phase === value);
 
-export const readFolds = (stored: string | undefined): ReadonlySet<FoldKey> => new Set((stored ?? ``).split(`,`).filter(isFoldKey));
+const readFolds = (stored: string | undefined): ReadonlySet<FoldKey> => new Set((stored ?? ``).split(`,`).filter(isFoldKey));
 
 const folds = shallowRef<ReadonlySet<FoldKey>>(readFolds(storedValue(KEY)));
 

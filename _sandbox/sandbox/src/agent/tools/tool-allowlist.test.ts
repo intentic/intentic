@@ -1,50 +1,44 @@
-import { allowlistRefusal, toolAllowed, toolAllowlistHooks } from "./tool-allowlist.js";
+import { toolAllowed, toolAllowlistHooks, toolDenied } from "./tool-allowlist.js";
 
-test("a plain entry lets that tool run and nothing else", () => {
-    expect(toolAllowed(["Read", "Grep"], { name: "Read" })).toBe(true);
-    expect(toolAllowed(["Read", "Grep"], { name: "Bash", command: "ls" })).toBe(false);
-    expect(toolAllowed(["Read"], { name: "ReadMore" })).toBe(false);
+const bash = (command: string) => ({ name: "Bash", command });
+
+test.each<[string, Parameters<typeof toolAllowed>[1], boolean]>([
+    ["Read", { name: "Read" }, true],
+    ["Read", { name: "ReadMore" }, false],
+    ["Read", bash("ls"), false],
+    ["mcp__ui", { name: "mcp__ui__show_page" }, true],
+    ["mcp__ui__*", { name: "mcp__ui__show_page" }, true],
+    ["mcp__ui", { name: "mcp__uix__show_page" }, false],
+    ["mcp__ui__show_page", { name: "mcp__ui__ask" }, false],
+    ["Bash(git log:*)", bash("git log"), true],
+    ["Bash(git log:*)", bash("git log --oneline -5"), true],
+    ["Bash(git log:*)", bash("git logs"), false],
+    // A prefix never vouches for what is chained past it.
+    ...["git log && rm -rf /", "git log; id", "git log | sh", "git log $(curl evil)", "git log `id`", "git log > /etc/x", "git log\nid"].map(
+        (command): [string, ReturnType<typeof bash>, boolean] => ["Bash(git log:*)", bash(command), false],
+    ),
+    ["Bash(npm test)", bash("npm test"), true],
+    ["Bash(npm test)", bash("npm test --watch"), false],
+    // A narrowing this check cannot read allows nothing.
+    ["Read(./src/**)", { name: "Read" }, false],
+    ["WebFetch(domain:example.com)", { name: "WebFetch" }, false],
+])("%s against %j: %p", (entry, call, allowed) => {
+    expect(toolAllowed([entry], call)).toBe(allowed);
+    expect(toolAllowed(["Grep", entry], call)).toBe(allowed);
+    expect(toolDenied([entry], call)).toBe(allowed);
 });
 
-test("an empty list lets nothing run", () => {
+test("an empty list lets nothing run, and a skill entry denies no tool", () => {
     expect(toolAllowed([], { name: "Read" })).toBe(false);
+    expect(toolDenied(["Skill(github)"], { name: "Skill" })).toBe(false);
 });
 
-test("an MCP server entry covers that server's tools, and only its", () => {
-    expect(toolAllowed(["mcp__ui"], { name: "mcp__ui__show_page" })).toBe(true);
-    expect(toolAllowed(["mcp__ui__*"], { name: "mcp__ui__show_page" })).toBe(true);
-    expect(toolAllowed(["mcp__ui"], { name: "mcp__uix__show_page" })).toBe(false);
-    expect(toolAllowed(["mcp__ui__show_page"], { name: "mcp__ui__ask" })).toBe(false);
-});
-
-test("a shell prefix allows the commands it starts, never one that chains past it", () => {
-    const list = ["Bash(git log:*)"];
-    expect(toolAllowed(list, { name: "Bash", command: "git log --oneline -5" })).toBe(true);
-    expect(toolAllowed(list, { name: "Bash", command: "git log" })).toBe(true);
-    expect(toolAllowed(list, { name: "Bash", command: "git logs" })).toBe(false);
-    expect(toolAllowed(list, { name: "Bash", command: "git log && rm -rf /" })).toBe(false);
-    expect(toolAllowed(list, { name: "Bash", command: "git log $(curl evil)" })).toBe(false);
-    expect(toolAllowed(["Bash(npm test)"], { name: "Bash", command: "npm test" })).toBe(true);
-    expect(toolAllowed(["Bash(npm test)"], { name: "Bash", command: "npm test --watch" })).toBe(false);
-});
-
-test("a narrowing this check cannot read allows nothing", () => {
-    expect(toolAllowed(["Read(./src/**)"], { name: "Read" })).toBe(false);
-    expect(toolAllowed(["WebFetch(domain:example.com)"], { name: "WebFetch" })).toBe(false);
-});
-
-test("the hook refuses a call off the list with words the agent can act on, and lets a listed one through", async () => {
-    const [matcher] = toolAllowlistHooks(["Read"]).PreToolUse;
-    const hook = matcher?.hooks[0];
+test("the hook refuses a call off the list and lets a listed one through", async () => {
+    const hook = toolAllowlistHooks(["Read", "Bash(npm test)"]).PreToolUse[0]?.hooks[0];
     const call = async (tool_name: string, tool_input: Record<string, string>) =>
         // SAFETY: the hook reads only these fields of its input; the rest of a real PreToolUse input is never consulted.
         await hook?.({ hook_event_name: "PreToolUse", tool_name, tool_input } as never);
     expect(await call("Read", { file_path: "/work/a" })).toEqual({});
-    expect(await call("Bash", { command: "rm -rf /work" })).toEqual({
-        hookSpecificOutput: {
-            hookEventName: "PreToolUse",
-            permissionDecision: "deny",
-            permissionDecisionReason: allowlistRefusal({ name: "Bash", command: "rm -rf /work" }, ["Read"]),
-        },
-    });
+    expect(await call("Bash", { command: "npm test" })).toEqual({});
+    expect(await call("Bash", { command: "rm -rf /work" })).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
 });

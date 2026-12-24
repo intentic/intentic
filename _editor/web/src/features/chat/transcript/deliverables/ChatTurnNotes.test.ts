@@ -3,12 +3,13 @@
 import "@intentic/testing/dom";
 import type { NotesFolder, NoteSummary } from "@intentic/sandbox-contract/schemas/notes";
 import type { RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
-import { IconStub } from "@intentic/ui/testing";
-import { type App, computed, createApp, h, nextTick, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { rpcKey } from "../../../../lib/queryKeys";
 import { queryClient } from "../../../../lib/queryPersistence";
 import type { ActionFailure } from "../../../../models/changes/actionRuns";
 import { CHAT_SURFACE, type ChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
+import { provided } from "../../../../testing/inSetup";
+import { mounting } from "../../../../testing/mounting";
 import { closeAllTabs, sideDocked, useSidePanel } from "../../../../workbench/side/sideTabs";
 import ChatTurnNotes from "./ChatTurnNotes.vue";
 import { NOTE_CHANGES, type NoteChanges } from "./noteChanges";
@@ -28,19 +29,10 @@ const changes: NoteChanges = { repos: computed(() => repos.value), discarding: c
 
 const panel = useSidePanel();
 
-let app: App | undefined;
 const openFile = jest.fn<(path: string, line?: number) => void>();
-const mount = (paths: readonly string[], surface: ChatSurface = { imageUrl: () => undefined, openFile }): HTMLElement => {
-    const element = document.createElement(`div`);
-    document.body.append(element);
-    app = createApp({ render: () => h(ChatTurnNotes, { paths }) });
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.provide(CHAT_SURFACE, surface);
-    app.provide(NOTE_CHANGES, changes);
-    app.mount(element);
-    return element;
-};
+const mounted = mounting();
+const surface: ChatSurface = { imageUrl: () => undefined, openFile };
+const mount = (paths: readonly string[]): HTMLElement => mounted(ChatTurnNotes, { paths }, { provides: [provided(CHAT_SURFACE, surface), provided(NOTE_CHANGES, changes)] });
 const button = (element: HTMLElement, name: string): HTMLButtonElement | undefined =>
     [...element.querySelectorAll<HTMLButtonElement>(`button`)].find((entry) => entry.getAttribute(`aria-label`)?.startsWith(name));
 
@@ -49,9 +41,6 @@ beforeEach(() => {
     list(TEA_NOTE);
 });
 afterEach(() => {
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
     queryClient.clear();
     closeAllTabs();
     repos.value = [];
@@ -67,8 +56,6 @@ it(`names the notes among a turn's markdown files, and draws nothing for a turn 
         `Open the note Tea is served at four`,
         `Open the note Use fly`,
     ]);
-    app?.unmount();
-
     expect(mount([`README.md`]).querySelector(`section`)).toBeNull();
 });
 
@@ -111,6 +98,6 @@ it(`says why a note could not be taken back, and goes on offering it`, async () 
     await new Promise((resolve) => setTimeout(resolve));
 
     expect(element.querySelector(`[role="alert"]`)?.textContent).toBe(`index.lock exists`);
-    expect(button(element, `Undo`)).toBeDefined();
+    expect(button(element, `Undo`)?.disabled).toBe(false);
     expect(element.textContent).not.toContain(`Undone`);
 });

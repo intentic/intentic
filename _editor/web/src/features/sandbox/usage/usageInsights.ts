@@ -16,10 +16,10 @@ import {
 
 const dayToMs = (day: string): number => Date.parse(`${day}T00:00:00Z`);
 // Monday-first (0 = Monday … 6 = Sunday): the week a working reader plans in, the same in every language here.
-export const weekdayOf = (day: string): number => (new Date(dayToMs(day)).getUTCDay() + 6) % 7;
+const weekdayOf = (day: string): number => (new Date(dayToMs(day)).getUTCDay() + 6) % 7;
 
 // The window's first day: its own, or for All time the ledger's first row. Undefined when nothing ran before its end.
-export const firstDayOf = (rows: readonly UsageRollupRow[], window: DayWindow): string | undefined => {
+const firstDayOf = (rows: readonly UsageRollupRow[], window: DayWindow): string | undefined => {
     const from = window.from ?? rows.map((row) => row.day).toSorted()[0];
     return from === undefined || from > window.to ? undefined : from;
 };
@@ -59,11 +59,7 @@ export const breakdownOf = (
     groupOf: ProviderGroup,
     measure: UsageMeasure,
 ): BreakdownEntry[] => {
-    const groups = new Map<string | undefined, UsageRollupRow[]>();
-    for (const row of rows) {
-        const key = keyOf(row);
-        groups.set(key, [...(groups.get(key) ?? []), row]);
-    }
+    const groups = Map.groupBy(rows, keyOf);
     const whole = measureOf(totalsOf(rows), measure);
     return [...groups.entries()]
         .map(([key, members]): BreakdownEntry => {
@@ -92,7 +88,7 @@ export const perTurn = (totals: UsageTotals, measure: UsageMeasure): number | un
 // light and one heavy day doesn't flatten the rest.
 export type ActivityLevel = 0 | 1 | 2 | 3 | 4;
 const LEVEL_CUTS = [0.15, 0.35, 0.6] as const;
-export const activityLevel = (value: number, max: number): ActivityLevel => {
+const activityLevel = (value: number, max: number): ActivityLevel => {
     if (value <= 0 || max <= 0) {
         return 0;
     }
@@ -122,10 +118,7 @@ const ACTIVITY_WEEKS = 53;
 
 // Each day's totals, read by day: the map and the facts both ask one day at a time.
 const totalsByDay = (rows: readonly UsageRollupRow[]): ((day: string) => UsageTotals) => {
-    const byDay = new Map<string, UsageRollupRow[]>();
-    for (const row of rows) {
-        byDay.set(row.day, [...(byDay.get(row.day) ?? []), row]);
-    }
+    const byDay = Map.groupBy(rows, (row) => row.day);
     return (day) => totalsOf(byDay.get(day) ?? []);
 };
 

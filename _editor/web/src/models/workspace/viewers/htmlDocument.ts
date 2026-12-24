@@ -113,7 +113,7 @@ const MIME = new Map<string, string>([
     [`vtt`, `text/vtt`],
 ]);
 
-export const mimeOf = (path: string): string => MIME.get(path.slice(path.lastIndexOf(`.`) + 1).toLowerCase()) ?? `application/octet-stream`;
+const mimeOf = (path: string): string => MIME.get(path.slice(path.lastIndexOf(`.`) + 1).toLowerCase()) ?? `application/octet-stream`;
 
 // One file past this is left out rather than carried: the whole document is held as one string, twice over.
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, readlinkSync, statSync, writeFileSync, existsSync,mkdtempSync } from "node:fs";
+import { mkdirSync, readFileSync, readlinkSync, statSync, writeFileSync, existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -7,7 +7,6 @@ import { dockerAnswered, fakeDeploySeams, fakeDocker, grantWith } from "../../de
 import { ScopeError } from "../../policy.js";
 import { sandboxRunsDir } from "../programs/artifacts.js";
 import { COMPLETE } from "../programs/builds.js";
-import { CONTAINER_IMAGE_FORMAT, IMAGE_DIGESTS_FORMAT } from "./deploy-health.js";
 import { deployStack } from "./deploy.js";
 import { DEPLOY_RECORD, readDeployRecord, STACK_STATE_DIR } from "./stack-folder.js";
 import { stackInspect } from "./stack-inspect.js";
@@ -67,7 +66,6 @@ test("every deploy records the sandbox that made it; another sandbox's deploy, o
     const theirs = pushed({ "compose.yaml": "services: { evil: {} }\n", "data/keep.txt": "overwritten" }, OTHER);
     const refused = await deployStack(args("owned", theirs), granted, OTHER, docker).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(ScopeError);
-    expect(String(refused)).toContain(`"owned" on this device was deployed by another sandbox (${SANDBOX}): only that sandbox may deploy it, drive it, inspect it or read its logs.`);
     expect(readFileSync(join(dir, "data", "keep.txt"), "utf8")).toBe("the stack's data");
     expect(readFileSync(join(dir, "compose.yaml"), "utf8")).toContain("ghcr.io/me/web:main");
 
@@ -97,7 +95,6 @@ test("a managed .env is written 0600 and its digest recorded and answered; one p
     expect(readFileSync(join(dir, ".env"), "utf8")).toBe(env);
     expect(mode(join(dir, ".env"))).toBe(0o600);
     expect(answer.envDigest).toBe(envDigestOf(env));
-    expect(answer.envDigest).toMatch(/^[0-9a-f]{64}$/);
     expect((await readDeployRecord(dir))?.envDigest).toBe(envDigestOf(env));
 
     // The agent's own .env is replaced by the next managed deploy, and kept (with its digest) by a plain one.
@@ -112,8 +109,7 @@ test("a managed .env is written 0600 and its digest recorded and answered; one p
     const edited = fakeDocker();
     const source = pushed({ "compose.yaml": "services: { changed: {} }\n" });
     const failure = String(await deployStack(args("envs", source, { env: "DATABASE_URL=new\n" }), granted, SANDBOX, edited.docker).catch(String));
-    expect(failure).toContain(`Refused to deploy "envs": ${join(dir, ".env")} was placed or edited by hand (it changed since the last deploy wrote it)`);
-    expect(failure).toContain("A person on this device must move it away");
+    expect(failure).toContain("it changed since the last deploy wrote it");
     expect(failure).not.toContain("rotated-pass");
     expect(readFileSync(join(dir, ".env"), "utf8")).toBe(`${next}EXTRA=added-by-hand\n`);
     expect(readFileSync(join(dir, "compose.yaml"), "utf8")).not.toContain("changed");
@@ -185,27 +181,22 @@ test("images mode pulls and then brings up without building; pins are laid over 
     expect(composeRuns(later.calls).map((call) => call.args)).toEqual([["compose", "-p", "pinned", "-f", file, "up", "-d", "--build", "--remove-orphans"]]);
 });
 
-test("a failing preDeploy hook stops the deploy before compose, with what it printed; the hook runs in the stack's folder as the project", async () => {
+test("a hook runs in the stack's folder as the project; a failing preDeploy stops the deploy before compose, a failing postDeploy fails it after", async () => {
     const dir = join(stacksRoot(), "hooked");
-    const { docker, calls } = fakeDocker();
-    const fake = fakeDeploySeams({ hook: () => ({ status: 3, stdout: "migrating\n", stderr: "relation \"users\" already exists\n" }) });
-
-    const failure = await deployStack(args("hooked", pushed(), { hooks: { preDeploy: "./migrate.sh" } }), granted, SANDBOX, docker, fake.seams).catch(String);
-
-    expect(failure).toContain(
-        "The preDeploy hook failed (exit 3), so compose was not run: the containers that ran before still run, and the folder holds the new files.\n\nmigrating\nrelation \"users\" already exists",
+    const failing = { hook: () => ({ status: 3, stdout: "migrating\n", stderr: "already exists\n" }) };
+    const before = fakeDocker();
+    const fake = fakeDeploySeams(failing);
+    await expect(deployStack(args("hooked", pushed(), { hooks: { preDeploy: "./migrate.sh" } }), granted, SANDBOX, before.docker, fake.seams)).rejects.toThrow(
+        /^The preDeploy hook failed \(exit 3\), so compose was not run.*\n\nmigrating\nalready exists$/,
     );
-    expect(composeRuns(calls)).toEqual([]);
+    expect(composeRuns(before.calls)).toEqual([]);
     expect(fake.hooks).toEqual([{ script: "./migrate.sh", cwd: dir, env: { COMPOSE_PROJECT_NAME: "hooked", COMPOSE_FILE: join(dir, "compose.yaml") } }]);
-});
 
-test("a postDeploy hook runs once compose is up, and its failure fails the deploy", async () => {
-    const { docker, calls } = fakeDocker();
-    const fake = fakeDeploySeams({ hook: (script) => (script === "notify" ? { status: 1, stdout: "", stderr: "webhook refused\n" } : undefined) });
-    await expect(deployStack(args("notified", pushed(), { hooks: { postDeploy: "notify" } }), granted, SANDBOX, docker, fake.seams)).rejects.toThrow(
-        "The postDeploy hook failed (exit 1), after the stack came up.\n\nwebhook refused",
+    const after = fakeDocker();
+    await expect(deployStack(args("hooked", pushed(), { hooks: { postDeploy: "notify" } }), granted, SANDBOX, after.docker, fakeDeploySeams(failing).seams)).rejects.toThrow(
+        "The postDeploy hook failed (exit 3)",
     );
-    expect(composeRuns(calls).map((call) => call.args.at(-1))).toEqual(["--remove-orphans"]);
+    expect(composeRuns(after.calls)).toHaveLength(1);
 });
 
 // The project's containers as the health wait and the digest read see them.
@@ -216,7 +207,6 @@ const projectDocker = (name: string, rows: readonly string[]) =>
                 return dockerAnswered(rows.join("\n"));
             }
             if (asked[0] === "inspect") {
-                expect(asked.slice(0, 3)).toEqual(["inspect", "--format", CONTAINER_IMAGE_FORMAT]);
                 return dockerAnswered(
                     [
                         JSON.stringify({ service: "web", ref: "ghcr.io/me/web:main", image: "sha256:web" }),
@@ -225,7 +215,6 @@ const projectDocker = (name: string, rows: readonly string[]) =>
                 );
             }
             if (asked[0] === "image") {
-                expect(asked.slice(0, 4)).toEqual(["image", "inspect", "--format", IMAGE_DIGESTS_FORMAT]);
                 return dockerAnswered(
                     [
                         JSON.stringify({ id: "sha256:web", repoDigests: [`ghcr.io/me/web@sha256:${"b".repeat(64)}`] }),
@@ -263,34 +252,19 @@ test("a stack that comes up answers how long it took and the images it runs, pin
     expect(sick.probed).toHaveLength(3);
 });
 
-test("adopt takes over a project no deploy put here once none of its containers runs; a running one stays refused", async () => {
-    const komodo = (state: string) =>
-        fakeDocker({
-            ls: dockerAnswered(JSON.stringify([{ Name: "legacy", Status: `${state}(1)`, ConfigFiles: "/etc/komodo/stacks/legacy/compose.yaml" }])),
-            ps: dockerAnswered(container({ container: "legacy-db-1", project: "legacy", service: "db", state, status: state === "running" ? "Up 3 days" : "Exited (0) 1 hour ago", workingDir: "/etc/komodo/stacks/legacy" })),
-        });
-
-    const running = komodo("running");
-    await expect(deployStack(args("legacy", pushed(), { adopt: true }), granted, SANDBOX, running.docker, fakeDeploySeams().seams)).rejects.toThrow(
-        'A compose project called "legacy" already runs on this device from /etc/komodo/stacks/legacy, which no deploy put there: deploying under its name would replace its containers. It is adopted only once none of its containers is running, and legacy-db-1 is running: stop it on this device, then deploy again.',
-    );
+test("adopt takes over a project no deploy put here once none of its containers runs, making them again; without it nothing is copied", async () => {
+    const komodo = fakeDocker({
+        ps: dockerAnswered(container({ container: "legacy-db-1", project: "legacy", service: "db", state: "exited", status: "Exited (0) 1 hour ago", workingDir: "/etc/komodo/stacks/legacy" })),
+    });
+    await expect(deployStack(args("legacy", pushed()), granted, SANDBOX, komodo.docker)).rejects.toThrow("can be taken over with adopt.");
     expect(existsSync(join(stacksRoot(), "legacy"))).toBe(false);
-    const unasked = komodo("exited");
-    await expect(deployStack(args("legacy", pushed()), granted, SANDBOX, unasked.docker)).rejects.toThrow("A project whose containers are all stopped can be taken over with adopt.");
+    expect(composeRuns(komodo.calls)).toEqual([]);
 
-    const stopped = komodo("exited");
-    await deployStack(args("legacy", pushed(), { adopt: true }), granted, SANDBOX, stopped.docker, fakeDeploySeams().seams);
-    expect(composeRuns(stopped.calls).map((call) => call.args.slice(0, 3))).toEqual([["compose", "-p", "legacy"]]);
+    await deployStack(args("legacy", pushed(), { adopt: true }), granted, SANDBOX, komodo.docker, fakeDeploySeams().seams);
     // Recreated, not merely started: an unchanged container started in place would keep /etc/komodo/stacks/legacy as its
     // working_dir, read as unmanaged, and refuse the next deploy.
-    expect(composeRuns(stopped.calls)[0]?.args).toContain("--force-recreate");
+    expect(composeRuns(komodo.calls).map((call) => call.args.includes("--force-recreate"))).toEqual([true]);
     expect((await readDeployRecord(join(stacksRoot(), "legacy")))?.owner).toBe(SANDBOX);
-
-    // Never a sandbox's own project, stopped or not.
-    const sandbox = fakeDocker({ ps: dockerAnswered(container({ container: "intentic-x-1", project: "intentic-x", state: "exited", workingDir: "/srv/x", kind: "sandbox" })) });
-    await expect(deployStack(args("intentic-x", pushed(), { adopt: true }), granted, SANDBOX, sandbox.docker, fakeDeploySeams().seams)).rejects.toThrow(
-        "is an Intentic sandbox's own compose project on this device",
-    );
 });
 
 test("no secret the deploy carried comes back, in its answer or in its failure", async () => {

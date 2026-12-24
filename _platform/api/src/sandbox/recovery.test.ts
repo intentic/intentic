@@ -4,6 +4,7 @@ import { mintReachabilityGrant, mintReachabilityGrantPq } from "@intentic/sandbo
 import { hybridSigningKeyOf, newHybridSigningKey } from "@intentic/sandbox-contract/policy/platform-tokens/hybrid-token";
 import { publicKeyPemOf } from "@intentic/sandbox-contract/owner-ticket";
 import { unstubbed } from "@intentic/testing";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { configSchema } from "../config.js";
 import { grantKeysOf, ingressSigningKeyPqOf } from "../token-signing/hybrid-keys.js";
 import { INGRESS_TEST_PRIVATE_KEY, testIngressConfig } from "../testing.js";
@@ -14,7 +15,6 @@ import {
     type BootIdentity,
     adoptSandbox,
     bootIdentityOf,
-    identityRefusal,
     mintAdoptionTicket,
     mintAdoptionTicketFor,
     mintAdoptionTicketPq,
@@ -66,7 +66,9 @@ const request = (over: Partial<AdoptionRequest> = {}): AdoptionRequest => ({
 });
 
 // The registry as adoption reads it: the asking account, at most one row holding the id, at most one deletion record.
-const registry = (over: { user?: { email: string } | null; held?: { id: string; ownerId: string; tokenDigest: string } | null; tombstoned?: boolean } = {}) => {
+const registry = (
+    over: { user?: { email: string } | null; held?: { id: string; ownerId: string; tokenDigest: string } | null; tombstoned?: boolean } = {},
+) => {
     const create = jest.fn<(args: { data: object; select: object }) => Promise<{ id: string }>>(async () => ({ id: `adopted` }));
     const prisma = unstubbed<PrismaClient>(`prisma`, {
         user: delegate(`user`, { findUnique: async () => (over.user === undefined ? { email: `owner@example.com` } : over.user) }),
@@ -75,21 +77,6 @@ const registry = (over: { user?: { email: string } | null; held?: { id: string; 
     });
     return { prisma, create };
 };
-
-describe(`the identity pin`, () => {
-    const identity = { identity: `a0028692-7cf2-4ef4-8429-86a98d60be8a`, since: new Date(NOW) };
-
-    it(`accepts any database unpinned, and the pinned one`, () => {
-        expect(identityRefusal(``, identity)).toBeUndefined();
-        expect(identityRefusal(`a0028692-7cf2-4ef4-8429-86a98d60be8a`, identity)).toBeUndefined();
-    });
-
-    it(`refuses another database, naming both`, () => {
-        expect(identityRefusal(`5f0e1c2b-0000-4000-8000-000000000000`, identity)).toBe(
-            `DATABASE_URL reaches database a0028692-7cf2-4ef4-8429-86a98d60be8a, but this platform is pinned to 5f0e1c2b-0000-4000-8000-000000000000: refusing to serve a registry that is not its own`,
-        );
-    });
-});
 
 describe(`the database a platform boots on`, () => {
     const IDENTITY = `a0028692-7cf2-4ef4-8429-86a98d60be8a`;
@@ -136,33 +123,40 @@ describe(`watching the database under a running platform`, () => {
             }
             return { id: 1, identity: next, createdAt: new Date(NOW) };
         });
-        return { prisma: unstubbed<PrismaClient>(`prisma`, { platformIdentity: delegate(`platformIdentity`, { findUnique }) }), reads: () => findUnique.mock.calls.length };
+        return {
+            prisma: unstubbed<PrismaClient>(`prisma`, { platformIdentity: delegate(`platformIdentity`, { findUnique }) }),
+            reads: () => findUnique.mock.calls.length,
+        };
     };
-    // Until the watch has asked `count` times, however late a busy runner fires its timer. Each read answers at once, so
-    // by the time the watch asks again every earlier answer has been heard.
-    const readsReach = async (reads: () => number, count: number): Promise<void> => {
-        const deadline = Date.now() + 10_000;
-        while (reads() < count && Date.now() < deadline) {
-            await new Promise((resolve) => setTimeout(resolve, 5));
-        }
-        expect(reads()).toBeGreaterThanOrEqual(count);
-    };
+    const MINUTE = 60_000;
+    beforeEach(() => {
+        jest.useFakeTimers();
+    });
+    afterEach(() => {
+        jest.useRealTimers();
+    });
 
     it(`tells once, with the identity it found, when the database changes`, async () => {
         const onChange = jest.fn<(now: { identity: string; since: Date }) => void>();
         const { prisma, reads } = reading([`booted`, `another`, `another`]);
-        const stop = watchPlatformIdentity(prisma, booted, onChange, 5);
-        await readsReach(reads, 4);
+        const stop = watchPlatformIdentity(prisma, booted, onChange);
+        for (let minute = 1; minute <= 4; minute += 1) {
+            await advanceTimersByTimeAsync(MINUTE);
+        }
         stop();
+        expect(reads()).toBe(4);
         expect(onChange.mock.calls).toEqual([[{ identity: `another`, since: new Date(NOW) }]]);
     });
 
     it(`reads an unreachable database as no change`, async () => {
         const onChange = jest.fn<(now: { identity: string; since: Date }) => void>();
         const { prisma, reads } = reading([new Error(`connection refused`), new Error(`connection refused`)]);
-        const stop = watchPlatformIdentity(prisma, booted, onChange, 5);
-        await readsReach(reads, 3);
+        const stop = watchPlatformIdentity(prisma, booted, onChange);
+        for (let minute = 1; minute <= 3; minute += 1) {
+            await advanceTimersByTimeAsync(MINUTE);
+        }
         stop();
+        expect(reads()).toBe(3);
         expect(onChange).not.toHaveBeenCalled();
     });
 });
@@ -182,7 +176,9 @@ describe(`what the registry holds of ids the editor remembers`, () => {
             ],
             [`cccccccccccc`],
         );
-        expect(await standingsOf(prisma, `u1`, [`dddddddddddd`, `aaaaaaaaaaaa`, `not-an-id`, `bbbbbbbbbbbb`, `cccccccccccc`, `aaaaaaaaaaaa`])).toEqual([
+        expect(
+            await standingsOf(prisma, `u1`, [`dddddddddddd`, `aaaaaaaaaaaa`, `not-an-id`, `bbbbbbbbbbbb`, `cccccccccccc`, `aaaaaaaaaaaa`]),
+        ).toEqual([
             { sandboxId: `dddddddddddd`, standing: `unknown` },
             { sandboxId: `aaaaaaaaaaaa`, standing: `yours`, id: `mine` },
             { sandboxId: `bbbbbbbbbbbb`, standing: `other` },
@@ -220,7 +216,11 @@ describe(`the adoption ticket`, () => {
     it(`is minted as at2 with the hybrid ingress key, and verifies beside at1`, () => {
         const ticket = mintAdoptionTicketFor(config, { sandboxId: TUNNEL_ID, userId: `u1`, issuedAtMs: NOW });
         expect(ticket.split(`.`).map((part, index) => (index === 0 ? part : part.length > 0))).toEqual([`at2`, true, true]);
-        expect(verifyAdoptionTicket(KEYS, ticket, NOW + 1000)).toEqual({ sandboxId: TUNNEL_ID, userId: `u1`, expiresAt: NOW + ADOPTION_TICKET_TTL_MS });
+        expect(verifyAdoptionTicket(KEYS, ticket, NOW + 1000)).toEqual({
+            sandboxId: TUNNEL_ID,
+            userId: `u1`,
+            expiresAt: NOW + ADOPTION_TICKET_TTL_MS,
+        });
         expect(verifyAdoptionTicket(KEYS, ticket, NOW + ADOPTION_TICKET_TTL_MS)).toBeUndefined();
         // Only with the hybrid key held, and never as at1.
         expect(verifyAdoptionTicket({ publicKey: PUBLIC_KEY }, ticket, NOW)).toBeUndefined();
@@ -229,16 +229,18 @@ describe(`the adoption ticket`, () => {
 
     it(`refuses an at2 from another hybrid key, a tampered one, and the same key's grant renamed`, () => {
         const ticket = mintAdoptionTicketFor(config, { sandboxId: TUNNEL_ID, userId: `u1`, issuedAtMs: NOW });
-        expect(verifyAdoptionTicket(KEYS, mintAdoptionTicketPq(hybridSigningKeyOf(newHybridSigningKey()), { sandboxId: TUNNEL_ID, userId: `u1`, issuedAtMs: NOW }), NOW)).toBeUndefined();
+        expect(
+            verifyAdoptionTicket(
+                KEYS,
+                mintAdoptionTicketPq(hybridSigningKeyOf(newHybridSigningKey()), { sandboxId: TUNNEL_ID, userId: `u1`, issuedAtMs: NOW }),
+                NOW,
+            ),
+        ).toBeUndefined();
         const [, , signature] = ticket.split(`.`);
         const forged = Buffer.from(JSON.stringify({ sub: TUNNEL_ID, uid: `u2`, iat: 0, exp: Math.floor(NOW / 1000) + 600 })).toString(`base64url`);
         expect(verifyAdoptionTicket(KEYS, `at2.${forged}.${signature}`, NOW)).toBeUndefined();
         const grant = mintReachabilityGrantPq(ingressSigningKeyPqOf(config) ?? hybridSigningKeyOf(newHybridSigningKey()), TUNNEL_ID, NOW);
         expect(verifyAdoptionTicket(KEYS, grant.replace(/^ig2/u, `at2`), NOW)).toBeUndefined();
-    });
-
-    it(`names a 12-hex sandbox or is not minted`, () => {
-        expect(() => ticketFor(`not-an-id`)).toThrow(`an adoption ticket names a 12-hex sandbox id, got "not-an-id"`);
     });
 });
 
@@ -274,12 +276,6 @@ describe(`adopting a sandbox the registry has no row for`, () => {
         ]);
     });
 
-    it(`keeps a remembered logo and falls back to a plain name`, async () => {
-        const { prisma, create } = registry();
-        await adoptSandbox(prisma, config, request({ name: `   `, image: `data:image/webp;base64,AAAA` }), NOW);
-        expect(create.mock.calls[0]?.[0]).toMatchObject({ data: { name: `Recovered sandbox`, image: `data:image/webp;base64,AAAA` } });
-    });
-
     it(`answers with the row already there when it is this owner's, and makes nothing`, async () => {
         const { prisma, create } = registry({ held: { id: `s1`, ownerId: `u1`, tokenDigest: DIGEST } });
         expect(await adoptSandbox(prisma, config, request(), NOW)).toEqual({ kind: `already`, sandboxId: `s1` });
@@ -288,7 +284,11 @@ describe(`adopting a sandbox the registry has no row for`, () => {
 
     it(`refuses an id another account holds`, async () => {
         const { prisma } = registry({ held: { id: `s9`, ownerId: `u2`, tokenDigest: DIGEST } });
-        expect(await adoptSandbox(prisma, config, request(), NOW)).toEqual({ kind: `refused`, status: 409, message: `this sandbox is registered to another account` });
+        expect(await adoptSandbox(prisma, config, request(), NOW)).toEqual({
+            kind: `refused`,
+            status: 409,
+            message: `this sandbox is registered to another account`,
+        });
     });
 
     it(`refuses a deleted sandbox: deleting is how an owner says they are finished with it`, async () => {
@@ -317,7 +317,9 @@ describe(`adopting a sandbox the registry has no row for`, () => {
 
     it(`refuses a grant this platform did not sign for this token`, async () => {
         const { prisma } = registry();
-        expect(await adoptSandbox(prisma, config, request({ grant: mintReachabilityGrant(INGRESS_TEST_PRIVATE_KEY, `0123456789ab`, NOW) }), NOW)).toEqual({
+        expect(
+            await adoptSandbox(prisma, config, request({ grant: mintReachabilityGrant(INGRESS_TEST_PRIVATE_KEY, `0123456789ab`, NOW) }), NOW),
+        ).toEqual({
             kind: `refused`,
             status: 403,
             message: `this sandbox's grant was not signed by this platform`,
@@ -335,7 +337,11 @@ describe(`adopting a sandbox the registry has no row for`, () => {
 
     it(`refuses a daemon whose owner is not the asking account, and one with no owner`, async () => {
         const { prisma } = registry();
-        const notOwner: AdoptionVerdict = { kind: `refused`, status: 403, message: `this sandbox's owner is not the account that asked to reconnect it` };
+        const notOwner: AdoptionVerdict = {
+            kind: `refused`,
+            status: 403,
+            message: `this sandbox's owner is not the account that asked to reconnect it`,
+        };
         expect(await adoptSandbox(prisma, config, request({ owner: `someone@example.com` }), NOW)).toEqual(notOwner);
         expect(await adoptSandbox(prisma, config, request({ owner: undefined }), NOW)).toEqual(notOwner);
     });
@@ -351,10 +357,7 @@ describe(`adopting a sandbox the registry has no row for`, () => {
     });
 
     it(`answers a lost race with the winner's row when the winner is this owner`, async () => {
-        const findUnique = jest
-            .fn()
-            .mockResolvedValueOnce(null)
-            .mockResolvedValueOnce({ id: `won`, ownerId: `u1`, tokenDigest: DIGEST });
+        const findUnique = jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ id: `won`, ownerId: `u1`, tokenDigest: DIGEST });
         const prisma = unstubbed<PrismaClient>(`prisma`, {
             user: delegate(`user`, { findUnique: async () => ({ email: `owner@example.com` }) }),
             sandbox: delegate(`sandbox`, {

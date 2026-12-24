@@ -4,6 +4,7 @@ import { Icon } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import type { PageDraftView } from "../../../../models/conversations/session/turnLiveState";
+import { draftStretch } from "./pageDraft";
 import { usePageTheme } from "./pageTheme";
 
 // A page as the agent is still writing it, drawn as its markup streams in, the way prose is. The browser's own HTML
@@ -60,11 +61,10 @@ const flush = (): void => {
             return;
         }
     }
-    if (html.length > written) {
-        // The policy governs what loads, not where the frame goes: a refresh or a base is renamed into an element that does
-        // nothing, so neither takes the frame elsewhere.
-        doc.write(html.slice(written).replace(/<(meta|base)\b(?=[^>]*(?:http-equiv\s*=\s*["']?refresh|href))/gi, `<intentic-inert-$1`));
-        written = html.length;
+    const { markup, until } = draftStretch(html, written);
+    if (until > written) {
+        doc.write(markup);
+        written = until;
     }
     measure();
 };

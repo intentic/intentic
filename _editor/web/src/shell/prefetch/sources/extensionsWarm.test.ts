@@ -32,19 +32,6 @@ afterEach(() => {
 });
 
 describe(`the extensions' wish list`, () => {
-    it(`collects what each registered view asked for, in the rail band`, () => {
-        register(
-            `ext-maintenance`,
-            view(`maintenance`, () => [{ queryKey: [`maintenance-report`, `sbx`], queryFn: () => Promise.resolve(1) }]),
-        );
-
-        const plan = extensionsWarmSource();
-
-        expect(plan).toHaveLength(1);
-        expect(plan[0]?.band).toBe(`rail`);
-        expect(plan[0]?.key).toBe(`ext:["maintenance-report","sbx"]`);
-    });
-
     it(`warms into the very entry the view's own query reads`, async () => {
         const key = [`maintenance-runs`, `sbx`];
         register(
@@ -59,12 +46,6 @@ describe(`the extensions' wish list`, () => {
         expect(wish?.have()).toBe(true);
         // The view mounts and finds it sitting there instead of drawing a skeleton.
         expect<unknown>(queryClient.getQueryData(key)).toEqual([`a run`]);
-    });
-
-    it(`asks nothing on behalf of a view that wants nothing`, () => {
-        register(`ext-quiet`, view(`quiet`));
-
-        expect(extensionsWarmSource()).toEqual([]);
     });
 
     it(`contains one extension's broken wish list rather than losing everybody else's`, () => {

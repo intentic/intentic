@@ -5,7 +5,7 @@ import CatalogTile from "../../../components/catalog/CatalogTile.vue";
 import { publisherShown } from "../../../models/sandbox/discoverListing";
 import { inTrouble } from "../../extensions/extensionsOwed";
 import type { ExtensionEntry } from "../../extensions/useExtensionList";
-import { devLineOf } from "./extensionDev";
+import { devLineOf, sourceWordsOf } from "./extensionDev";
 import ExtensionSwitch from "./ExtensionSwitch.vue";
 import { useT } from "@intentic/ui/i18n";
 
@@ -31,16 +31,7 @@ const manifest = computed(() => entry.extension.manifest);
 const ink = computed(() => (entry.state.variant === `danger` ? `text-danger` : entry.state.variant === `warning` ? `text-warning` : `text-muted`));
 
 // Where its code comes from, for an extension that shows up nowhere a reader can point at.
-const sourceWords = computed(() => {
-    switch (entry.extension.source) {
-        case `builtin`:
-            return t(`sandbox.extensionRow.sourceBuiltin`);
-        case `workspace`:
-            return t(`sandbox.extensionRow.sourceWorkspace`);
-        default:
-            return t(`sandbox.extensionRow.sourceInstalled`);
-    }
-});
+const sourceWords = computed(() => sourceWordsOf(entry.extension.source));
 
 // The one line under the name: what it says, and in which ink.
 interface TileLine {

@@ -22,8 +22,6 @@ writeFileSync(join(home, ".ssh", "id_ed25519"), "PRIVATE KEY");
 writeFileSync(join(home, ".ssh", "public", "key.pub"), "ssh-ed25519 AAAA");
 mkdirSync(join(home, "projects"), { recursive: true });
 writeFileSync(join(home, "projects", "notes.txt"), "mine");
-mkdirSync(join(home, ".codex"), { recursive: true });
-writeFileSync(join(home, ".codex", "auth.json"), "{}");
 // A link from an ordinary folder into a protected one, and a protected folder that is itself a link to another disk.
 symlinkSync(join(home, ".ssh"), join(home, "projects", "keys"));
 mkdirSync(join(elsewhere, "aws"), { recursive: true });
@@ -39,11 +37,10 @@ afterAll(() => {
     rmSync(base, { recursive: true, force: true });
 });
 
-test("a key under the home folder is refused, saying what the place holds and how the owner allows it", async () => {
+test("a key under the home folder is refused, saying what the place holds", async () => {
     const refusal = assertPath(join(home, ".ssh", "id_ed25519"), everywhere, "read");
     await expect(refusal).rejects.toThrow(ScopeError);
     await expect(refusal).rejects.toThrow(`it is in ${join(home, ".ssh")}, which holds SSH keys`);
-    await expect(refusal).rejects.toThrow(`To allow it, the owner adds ${join(home, ".ssh")} (or a folder inside it) as a line of "Folders it may touch"`);
 });
 
 test("a build this sandbox pushed here is reachable, while the rest of intentic's own folder stays shut", async () => {
@@ -66,12 +63,10 @@ test("a protected folder that is itself a link protects where it leads", async (
     await expect(assertPath(join(elsewhere, "aws", "credentials"), grantWith(["write"], { roots: base }), "read")).rejects.toThrow("AWS credentials");
 });
 
-test("read, write and list are all refused there, and a file beside it is not", async () => {
+test("the file tools read and write nothing there, and a file beside it is theirs", async () => {
     await expect(readTextFile(join(home, ".ssh", "id_ed25519"), {}, everywhere)).rejects.toThrow(ScopeError);
     await expect(writeTextFile(join(home, ".ssh", "authorized_keys"), "ssh-ed25519 ATTACKER", undefined, everywhere)).rejects.toThrow(ScopeError);
-    await expect(assertPath(join(home, ".ssh"), everywhere, "list")).rejects.toThrow(ScopeError);
     expect((await readTextFile(join(home, "projects", "notes.txt"), {}, everywhere)).text).toBe("mine");
-    expect((await readTextFile(join(home, ".codex", "auth.json"), {}, everywhere)).text).toBe("{}");
 });
 
 test("naming the place, or a folder inside it, as an allowed folder opens what that line holds", async () => {

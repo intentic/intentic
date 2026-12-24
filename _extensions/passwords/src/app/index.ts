@@ -4,7 +4,7 @@ import { messages, PASSWORDS_EXTENSION_ID } from "../i18n.js";
 
 // The Passwords app as its host mounts it: the desktop app, over its Tauri port, as This computer's Passwords. No sandbox
 // hosts it (2026-11-11): a sandbox lists the pointers it was given as secrets. The one entry a package outside
-// _extensions may import (_tools/checks/lib/extension-deps.mjs CONSUMERS).
+// _extensions may import.
 export * from "./model.js";
 export * from "./port.js";
 export type { PasswordsSelection } from "./selection.js";

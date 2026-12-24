@@ -11,13 +11,12 @@ import { type McpTool, textResult } from "@intentic/sandbox-contract/peer-mcp-se
 import { z } from "zod";
 import { deviceTool } from "../../device-tool.js";
 import { assertScope } from "../../policy.js";
-import { answerOf, OS_DEPS, type OsDeps } from "./os.js";
-import { answerJson, CHANGE_DEADLINE_MS, icOs, MANAGING, NO_SCREEN, readOs, SEEING } from "./verb.js";
+import { answerJson, answerOf, CHANGE_DEADLINE_MS, icOs, MANAGING, NO_SCREEN, OS_DEPS, type OsDeps, readOs, SEEING } from "./verb.js";
 
 // THE TOUCHPAD AND THE MOUSE of a machine on Intentic OS (2026-12-22), beside its other settings (settings.ts): each
 // device's own, since a person who wants one slower rarely wants both.
 
-export const pointerStatus = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
+const pointerStatus = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
     answerJson(
         await readOs(
             scopes,
@@ -28,7 +27,7 @@ export const pointerStatus = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS
     );
 
 // ic answers a change with both devices as they are after it, which is what the tool answers too.
-export const pointerSet = async (
+const pointerSet = async (
     device: IntenticOsPointerDevice,
     { tap, naturalScroll, speed }: { readonly [Field in keyof IntenticOsPointerChange]: IntenticOsPointerChange[Field] | undefined },
     scopes: DeviceScopes,

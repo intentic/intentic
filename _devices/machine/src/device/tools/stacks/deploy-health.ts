@@ -1,16 +1,16 @@
 import { errorMessage } from "@intentic/base/errors";
-import { parseJsonWith } from "@intentic/base/json";
 import type { StackHealth, StackImageDigests } from "@intentic/sandbox-contract/schemas/device-stacks";
 import { z } from "zod";
-import { type ContainerRow, CONTAINERS_FORMAT, type Docker, healthOf, parseContainers, PROJECT_LABEL, READ_TIMEOUT_MS } from "./stacks.js";
+import { jsonLines } from "../json-lines.js";
+import { containerName, type ContainerRow, CONTAINERS_FORMAT, type Docker, healthOf, parseContainers, PROJECT_LABEL, READ_TIMEOUT_MS } from "./stacks.js";
 
 /* HOW A MANAGED DEPLOY KNOWS IT CAME UP, AND WHAT IT RAN (2026-11-25). After `up`, the machine watches the project's
    containers and the stack's own URLs until all of them say so, and then reads which image each service runs, pinned
    by digest, so the daemon can record it and a rollback can run exactly those images again (`pins`). */
 
 // The first seconds are not trusted: `up` returns while an old container may still be answering on the port.
-export const HEALTH_SETTLE_MS = 5_000;
-export const HEALTH_POLL_MS = 3_000;
+const HEALTH_SETTLE_MS = 5_000;
+const HEALTH_POLL_MS = 3_000;
 // One URL's answer, fetched from the machine: a stack that does not answer in this long is not ready yet.
 const PROBE_TIMEOUT_MS = 5_000;
 
@@ -33,7 +33,7 @@ export const machineProbe = async (url: string, timeoutMs: number): Promise<stri
 };
 
 // Every container compose made for the project, `run`'s one-off ones (a hook's migration) left out.
-export const projectContainersArgs = (name: string): string[] => [
+const projectContainersArgs = (name: string): string[] => [
     "ps",
     "-a",
     "--filter",
@@ -53,7 +53,7 @@ export const notReadyBecause = (row: ContainerRow): string | undefined => {
         const health = healthOf(row.status);
         return health === "starting" ? `${who} is still starting (its healthcheck has not passed yet)` : health === "unhealthy" ? `${who} is unhealthy` : undefined;
     }
-    if (state === "exited" && row.status.startsWith('Exited (0)')) {
+    if (state === "exited" && row.status.startsWith("Exited (0)")) {
         return undefined;
     }
     return `${who} is ${state === "" ? "in no known state" : state}${row.status === "" ? "" : ` (${row.status})`}`;
@@ -103,15 +103,15 @@ export const waitHealthy = async (name: string, health: StackHealth, docker: Doc
 const InspectedSchema = z.object({ service: z.string().catch(""), ref: z.string().catch(""), image: z.string() });
 const ImageSchema = z.object({ id: z.string(), repoDigests: z.array(z.string()).nullable().catch(null) });
 
-export const CONTAINER_IMAGE_FORMAT = '{"service":{{json (index .Config.Labels "com.docker.compose.service")}},"ref":{{json .Config.Image}},"image":{{json .Image}}}';
-export const IMAGE_DIGESTS_FORMAT = '{"id":{{json .Id}},"repoDigests":{{json .RepoDigests}}}';
+const CONTAINER_IMAGE_FORMAT = '{"service":{{json (index .Config.Labels "com.docker.compose.service")}},"ref":{{json .Config.Image}},"image":{{json .Image}}}';
+const IMAGE_DIGESTS_FORMAT = '{"id":{{json .Id}},"repoDigests":{{json .RepoDigests}}}';
 
 // A repository as Docker spells it in RepoDigests: Docker Hub's own prefixes left off (`postgres`, `me/app`).
 const familiarRepo = (repo: string): string => repo.replace(/^(?:docker\.io|index\.docker\.io)\//, "").replace(/^library\//, "");
 
 // The repository an image reference names, without its tag or digest: `ghcr.io/o/api:main` is `ghcr.io/o/api`, and a
 // registry's port (`localhost:5000/app:1`) is no tag.
-export const repoOf = (ref: string): string => {
+const repoOf = (ref: string): string => {
     const named = ref.split("@")[0] ?? ref;
     const slash = named.lastIndexOf("/");
     const colon = named.lastIndexOf(":");
@@ -123,14 +123,6 @@ export const repoOf = (ref: string): string => {
 export const pinnedImage = (ref: string, imageId: string, repoDigests: readonly string[]): string =>
     repoDigests.find((digest) => familiarRepo(digest.split("@")[0] ?? "") === repoOf(ref)) ?? imageId;
 
-// One JSON object per line, as a `--format` template prints them; a line of any other shape is left out.
-const linesOf = <T>(text: string, schema: z.ZodType<T>): T[] =>
-    text
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line !== "")
-        .flatMap((line) => parseJsonWith(line, schema) ?? []);
-
 // What one docker read printed, or nothing when it failed.
 const printed = async (docker: Docker, args: readonly string[], timeoutMs: number): Promise<string> => {
     const result = await docker(args, { timeoutMs });
@@ -141,16 +133,16 @@ const printed = async (docker: Docker, args: readonly string[], timeoutMs: numbe
 // it; undefined when docker could not say, which leaves the deploy's answer without digests rather than failing a stack
 // that is up.
 export const readDigests = async (name: string, docker: Docker, timeoutMs: number): Promise<StackImageDigests | undefined> => {
-    const containers = parseContainers(await printed(docker, projectContainersArgs(name), timeoutMs)).map((row) => row.container.split(",")[0] ?? row.container);
+    const containers = parseContainers(await printed(docker, projectContainersArgs(name), timeoutMs)).map(containerName);
     const services =
         containers.length === 0
             ? []
-            : linesOf(await printed(docker, ["inspect", "--format", CONTAINER_IMAGE_FORMAT, ...containers], timeoutMs), InspectedSchema).filter((one) => one.service !== "");
+            : jsonLines(await printed(docker, ["inspect", "--format", CONTAINER_IMAGE_FORMAT, ...containers], timeoutMs), InspectedSchema).filter((one) => one.service !== "");
     const ids = [...new Set(services.map((one) => one.image))];
     if (ids.length === 0) {
         return undefined;
     }
-    const images = linesOf(await printed(docker, ["image", "inspect", "--format", IMAGE_DIGESTS_FORMAT, ...ids], timeoutMs), ImageSchema);
+    const images = jsonLines(await printed(docker, ["image", "inspect", "--format", IMAGE_DIGESTS_FORMAT, ...ids], timeoutMs), ImageSchema);
     const digests = new Map(images.map((image) => [image.id, image.repoDigests ?? []]));
     const pinned = new Map<string, string>();
     for (const one of services.toSorted((a, b) => a.service.localeCompare(b.service))) {

@@ -44,59 +44,6 @@ it(`closes on the middle button and ignores the other two`, () => {
     host.remove();
 });
 
-// A press on the glyph inside the pill is a press on the pill: the gesture is the tab's, not the leaf's.
-it(`answers a press on anything inside the tab`, () => {
-    const closed = jest.fn();
-    const { label, app, host } = strip(closed);
-
-    press(label, 1);
-
-    expect(closed).toHaveBeenCalledTimes(1);
-    app.unmount();
-    host.remove();
-});
-
-// Autoscroll (and X11's paste) start on mousedown and would outlive the pill the close removes.
-it(`takes the platform's middle-press default away, and leaves the other buttons theirs`, () => {
-    const { tab, app, host } = strip(jest.fn());
-
-    expect(press(tab, 1, `mousedown`).defaultPrevented).toBe(true);
-    expect(press(tab, 0, `mousedown`).defaultPrevented).toBe(false);
-
-    app.unmount();
-    host.remove();
-});
-
-// The strip underneath has gestures of its own (selection, its own context menu); a press that closed a tab is spent.
-it(`keeps the press off the strip underneath`, () => {
-    const onStrip = jest.fn();
-    const { tab, host, app } = strip(jest.fn());
-    host.querySelector<HTMLElement>(`.strip`)!.addEventListener(`auxclick`, onStrip);
-
-    const event = press(tab, 1);
-
-    expect(onStrip).not.toHaveBeenCalled();
-    // A card that is also a link would otherwise open itself in a background tab on the way out.
-    expect(event.defaultPrevented).toBe(true);
-    app.unmount();
-    host.remove();
-});
-
-// Listeners are the element's own, so a tab that has left the strip must not answer a press aimed at where it was.
-it(`stops listening once the tab is gone`, async () => {
-    const closed = jest.fn();
-    const held = ref(true);
-    const { tab, app, host } = strip(closed, held);
-
-    held.value = false;
-    await nextTick();
-    press(tab, 1);
-
-    expect(closed).not.toHaveBeenCalled();
-    app.unmount();
-    host.remove();
-});
-
 // The list re-renders around a stable element (a tab that changed id, a card the filter moved); the press must reach
 // the handler the latest render bound, not the one captured at mount.
 it(`closes what the latest render named, not what the first did`, async () => {

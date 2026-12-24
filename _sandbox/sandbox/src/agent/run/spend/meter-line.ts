@@ -52,7 +52,7 @@ const contextPart = (reading: MeterReading): string | undefined => {
 };
 
 /** The line itself, about thirty tokens: `[harness] context 84.2k / 200k tokens · turn spend $1.23 · 14.2 min elapsed`. */
-export const meterText = (reading: MeterReading): string => {
+const meterText = (reading: MeterReading): string => {
     const spend = reading.usd === undefined ? `${compact(reading.weighted)} input-token equivalents` : `$${reading.usd.toFixed(2)}`;
     const parts = [contextPart(reading), `turn spend ${spend}`, `${(reading.elapsedMs / 60_000).toFixed(1)} min elapsed`];
     return `${PREFIX} ${parts.filter((part) => part !== undefined).join(" · ")}`;

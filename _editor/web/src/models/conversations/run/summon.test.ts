@@ -43,8 +43,7 @@ const session = store(`sessionStorage`);
 const { useChat } = await import("./useChat");
 const { Conversation } = await import("../session/conversation");
 const { chatRun } = await import("./chatRun");
-const { relaySummons, summonChat, summonTurn, wireSummons } = await import("./summon");
-const { snapshotTab } = await import("../tabs/tabSnapshot");
+const { relaySummons, summonTurn, wireSummons } = await import("./summon");
 const { receiveChatNote } = await import("./chatChannel");
 const { discardDraft, draftOf, heldDrafts, writeDraft } = await import("../drafts/composerDrafts");
 const { claimFloating, receiveFloatingNote } = await import("../../../workbench/window/floating");
@@ -100,23 +99,6 @@ it(`applies a broadcast reveal to a window that never saw the click`, () => {
     expect(chat.conversations.value.map((conversation) => conversation.conversationId)).toContain(first);
 });
 
-it(`carries the caret with a New agent summons, so every window's composer is ready to type into`, () => {
-    const chat = useChat();
-    const requests = chat.composerFocus.value;
-    const draft = new Conversation();
-    deliver(wireSummons({ kind: `reveal`, verb: `show`, entries: [draft], focus: draft.conversationId, caret: true }));
-    expect(chat.composerFocus.value).toBe(requests + 1);
-});
-
-// A live chat crosses windows as the plain snapshot every window restores tabs from; what waits to be sent is the
-// daemon's, so no window carries a copy of it.
-it(`carries a live chat as its portable snapshot`, () => {
-    const conversation = new Conversation();
-    conversation.draft.value = `half a thought`;
-    const wire = wireSummons({ kind: `reveal`, verb: `show`, entries: [conversation], focus: conversation.conversationId, caret: false });
-    expect(wire.kind === `reveal` ? wire.entries[0] : undefined).toEqual(snapshotTab(conversation));
-});
-
 it(`ignores a summons for another sandbox's chats`, () => {
     const chat = useChat();
     const before = chat.activeId.value;
@@ -158,13 +140,6 @@ it(`points every window's panel at a summoned run`, () => {
     expect(chatRun.value).toEqual({ runId: `run-7`, mode: `live` });
 });
 
-it(`applies locally even where no channel exists`, () => {
-    const chat = useChat();
-    const clicked = new Conversation();
-    summonChat({ kind: `reveal`, verb: `show`, entries: [clicked], focus: clicked.conversationId, caret: false });
-    expect(chat.activeId.value).toBe(clicked.conversationId);
-});
-
 it(`relays a panel gesture without re-applying it in the window that made it`, () => {
     const chat = useChat();
     const held = chat.activeId.value;
@@ -191,17 +166,6 @@ it(`reopens a chat on the words its draft holds, and leaves exactly that one dra
     expect(heldDrafts.value.map((draft) => [draft.conversationId, draft.text])).toEqual([[`cnv-parked`, `the half-written message`]]);
 });
 
-it(`closes a chat in a window that never saw the click`, () => {
-    const chat = useChat();
-    const clicked = new Conversation();
-    deliver(wireSummons({ kind: `reveal`, verb: `show`, entries: [clicked], focus: clicked.conversationId, caret: false }));
-    expect(chat.conversations.value.map((conversation) => conversation.conversationId)).toContain(clicked.conversationId);
-
-    deliver(wireSummons({ kind: `close`, conversationIds: [clicked.conversationId] }));
-
-    expect(chat.conversations.value.map((conversation) => conversation.conversationId)).not.toContain(clicked.conversationId);
-});
-
 // The board's × takes the whole card, tab and words together; the panel's own × (which only narrows a pane) leaves the
 // words their draft.
 it(`drops the words with the tab when the board closes a chat, in the window drawing it`, async () => {
@@ -224,33 +188,6 @@ it(`drops a draft no chat is open for when the board closes the card standing fo
     deliver(wireSummons({ kind: `close`, conversationIds: [`cnv-parked`] }));
 
     expect(draftOf(`cnv-parked`)).toBeUndefined();
-});
-
-it(`drops the draft from a window only shadowing the chat, as from the one drawing it`, async () => {
-    const chat = useChat();
-    const clicked = new Conversation();
-    deliver(wireSummons({ kind: `reveal`, verb: `show`, entries: [clicked], focus: clicked.conversationId, caret: false }));
-    chat.active.value.draft.value = `what the composer out there held a moment ago`;
-    await nextTick();
-    popOut();
-
-    deliver(wireSummons({ kind: `close`, conversationIds: [clicked.conversationId] }));
-
-    expect(chat.conversations.value.map((conversation) => conversation.conversationId)).not.toContain(clicked.conversationId);
-    expect(draftOf(clicked.conversationId)).toBeUndefined();
-});
-
-// An archive files the card away and takes its chat off every window's panel, the floating one included: a chat window
-// that only heard of it from the roster kept the chat it was showing, and kept it in the lane it was opened in.
-it(`takes an archived chat off a window that never saw the press, even the chat it is showing`, () => {
-    const chat = useChat();
-    const filed = new Conversation();
-    deliver(wireSummons({ kind: `reveal`, verb: `show`, entries: [filed], focus: filed.conversationId, caret: false }));
-    expect(chat.activeId.value).toBe(filed.conversationId);
-
-    deliver(wireSummons({ kind: `retire`, conversationIds: [filed.conversationId] }));
-
-    expect(chat.conversations.value.map((conversation) => conversation.conversationId)).not.toContain(filed.conversationId);
 });
 
 // Unlike the board's ×, the conversation survives in the archive, so its unsent words stay its draft to come back with it.

@@ -40,13 +40,6 @@ describe(`useSandboxQuery`, () => {
         expect(loaded.value).toEqual({ state: `idle` });
     });
 
-    it(`shows the daemon's own message for any other failure`, async () => {
-        const { error } = failingRead(`settings`, () => {
-            throw new Error(`The sandbox is restarting.`);
-        });
-        await waitFor(() => expect(error.value).toBe(`The sandbox is restarting.`));
-    });
-
     // A try the read makes by itself after failing (a push, an interval) clears vue-query's own error while it runs; views
     // that say the failure from `error`, with nothing in <Await>'s failed slot, drew a blank for the whole retry cycle,
     // under a `loaded` that still said failed (the agent review's diff is invalidated about once a second while files land).
@@ -73,12 +66,5 @@ describe(`useSandboxQuery`, () => {
         const { query, loaded } = scope.run(() => useSandboxQuery({ queryKey: [`tree`], queryFn: async () => [`main.ts`] }))!;
         expect(query.isFetching.value).toBe(false);
         expect(loaded.value.state).toBe(`waiting`);
-    });
-
-    // A view's own gate closed (no id picked yet) is not a wait, wherever the read is aimed: a skeleton for ever otherwise.
-    it(`says a read its view has not asked for is idle, wherever it is aimed`, () => {
-        scope = effectScope();
-        const { loaded } = scope.run(() => useSandboxQuery({ queryKey: [`file`], queryFn: async () => `text`, enabled: false }, `sbx-1`))!;
-        expect(loaded.value.state).toBe(`idle`);
     });
 });

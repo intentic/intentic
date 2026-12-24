@@ -66,44 +66,33 @@ const client = (root: string, tickets = createMediaTickets(), caller?: ProvenCal
         caller,
     );
 
-test("appCall refuses a page path that climbs out of the pages folder", async () => {
-    const root = await pagesWorkspace();
-    expect(await errorCode(client(root).appCall({ page: `${PAGES_DIR}../../../../docs/x.html`, name: "t" }))).toBe("BAD_REQUEST");
-    expect(await errorCode(client(root).appCall({ page: `${PAGES_DIR}conv/../../../../../docs/x.html`, name: "t" }))).toBe("BAD_REQUEST");
+// The links and the climbs out of the pages folder, by the path a request names them with.
+const OUTSIDE = [`${PAGES_DIR}../../../../docs/x.html`, `${PAGES_DIR}conv/../../../../../docs/x.html`, `${PAGES_DIR}away/x.html`];
+
+test("appCall reads a stored page alone: one outside the pages folder, or through a link out of it, is refused", async () => {
+    const pages = client(await pagesWorkspace());
+    for (const page of OUTSIDE) {
+        expect(await errorCode(pages.appCall({ page, name: "t" }))).toBe("BAD_REQUEST");
+    }
+    // Read, and it holds no app.
+    expect(await errorCode(pages.appCall({ page: `${PAGES_DIR}conv/a.html`, name: "t" }))).toBe("NOT_FOUND");
 });
 
-test("appCall refuses a page reached through a link out of the pages folder", async () => {
-    const root = await pagesWorkspace();
-    expect(await errorCode(client(root).appCall({ page: `${PAGES_DIR}away/x.html`, name: "t" }))).toBe("BAD_REQUEST");
-});
-
-test("appCall reads a stored page, and answers that it holds no app", async () => {
-    const root = await pagesWorkspace();
-    expect(await errorCode(client(root).appCall({ page: `${PAGES_DIR}conv/a.html`, name: "t" }))).toBe("NOT_FOUND");
-});
-
-test("mediaTicket mints a pass bound to a stored page that streams video, and to nothing else", async () => {
+test("mediaTicket mints a pass bound to a stored page the daemon signed media for, and to nothing else", async () => {
     const root = await pagesWorkspace();
     const tickets = createMediaTickets();
     const { ticket, expiresAt } = await client(root, tickets).mediaTicket({ page: `${PAGES_DIR}conv/takes.html` });
     expect(tickets.bound(ticket)).toBe(pageMediaBinding(`${PAGES_DIR}conv/takes.html`));
     expect(expiresAt).toBeGreaterThan(Date.now());
+    for (const page of [`${PAGES_DIR}conv/forged.html`, `${PAGES_DIR}conv/a.html`, ...OUTSIDE]) {
+        expect(await errorCode(client(root).mediaTicket({ page }))).toBe("NOT_FOUND");
+    }
 });
 
-test("mediaTicket refuses a page whose manifest the daemon did not sign, and a caller who may not see the conversation that showed it", async () => {
+test("mediaTicket refuses a caller who may not see the conversation that showed the page", async () => {
     const root = await pagesWorkspace();
-    expect(await errorCode(client(root).mediaTicket({ page: `${PAGES_DIR}conv/forged.html` }))).toBe("NOT_FOUND");
-    const guest: ProvenCaller = { email: "dee@example.com", tier: "guest", methods: ["google"] };
-    expect(await errorCode(client(root, createMediaTickets(), guest).mediaTicket({ page: `${PAGES_DIR}conv/takes.html` }))).toBe("FORBIDDEN");
-    const owner: ProvenCaller = { email: "ada@example.com", tier: "guest", methods: ["google"] };
-    const tickets = createMediaTickets();
-    const { ticket } = await client(root, tickets, owner).mediaTicket({ page: `${PAGES_DIR}conv/takes.html` });
-    expect(tickets.bound(ticket)).toBe(pageMediaBinding(`${PAGES_DIR}conv/takes.html`));
-});
-
-test("mediaTicket refuses a page that streams nothing, and a path out of the pages folder", async () => {
-    const root = await pagesWorkspace();
-    expect(await errorCode(client(root).mediaTicket({ page: `${PAGES_DIR}conv/a.html` }))).toBe("NOT_FOUND");
-    expect(await errorCode(client(root).mediaTicket({ page: `${PAGES_DIR}away/x.html` }))).toBe("NOT_FOUND");
-    expect(await errorCode(client(root).mediaTicket({ page: `${PAGES_DIR}../../../../docs/x.html` }))).toBe("NOT_FOUND");
+    const minted = (email: string) =>
+        client(root, createMediaTickets(), { email, tier: "guest", methods: ["google"] }).mediaTicket({ page: `${PAGES_DIR}conv/takes.html` });
+    expect(await errorCode(minted("dee@example.com"))).toBe("FORBIDDEN");
+    expect(await minted("ada@example.com")).toHaveProperty("ticket");
 });

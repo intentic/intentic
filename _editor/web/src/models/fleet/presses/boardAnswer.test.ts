@@ -6,7 +6,7 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 // press and asks again when the sandbox did not take it.
 
 // The daemon's reply route, the only call an answer makes.
-const { replyRoute } = { replyRoute: jest.fn<SandboxRpc["agent"]["reply"]>(async () => ({ ok: true as const })) };
+const replyRoute = jest.fn<SandboxRpc["agent"]["reply"]>();
 
 // The fleet store pulls the app shell at import time; the same cuts as useAgents-provisional.test.ts.
 jest.doMock("../../../app/analytics", () => ({ track: jest.fn(), replaySessionId: () => undefined, noteTurnCompleted: jest.fn() }));
@@ -20,12 +20,12 @@ jest.doMock("../../../app/clientDiagnostics", () => ({ reportClient: jest.fn() }
 
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { ref } from "vue";
+import { NO_ATTENTION } from "../../agent-status/agentStatus-lanes";
 import { SKIP_CALL } from "../../conversations/session/cardReplies";
-import { answerableAsk, answerFromBoard, boardReply } from "./boardAnswer";
+import { answerableAsk, answerFromBoard } from "./boardAnswer";
 import { useAgents } from "../useAgents";
 import { setAgents } from "../useAgents-registry";
 
-const none = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
 const ASK = { requestId: `perm-1`, ask: "Run `pnpm build`?" };
 const asking = (over: Partial<AgentSummary> = {}): AgentSummary => ({
     id: `c1`,
@@ -33,59 +33,39 @@ const asking = (over: Partial<AgentSummary> = {}): AgentSummary => ({
     provider: `claude`,
     harness: `native`,
     updatedAt: 1_000,
-    attention: { ...none, permission: true },
+    attention: { ...NO_ATTENTION, permission: true },
     permissionAsk: ASK,
     ...over,
 });
 
-let rev = 0;
-const roster = (...agents: AgentSummary[]): void => setAgents(agents, (rev += 1));
 const shown = () => useAgents().fleet.value.find((agent) => agent.id === `c1`);
 
 beforeEach(() => {
     resetSandboxScope();
-    rev = 0;
-    replyRoute.mockReset();
+    setAgents([asking()], 1);
 });
 
-describe("what a card may answer", () => {
-    test("the permission its turn waits on, while the flag stands on a live card", () => {
-        expect(answerableAsk(asking())).toEqual(ASK);
-    });
-
-    // A sandbox older than the field raises the flag alone: the drill-in to the chat stays the one way.
-    test("nothing without the ask, the flag, or once archived", () => {
-        expect(answerableAsk(asking({ permissionAsk: undefined }))).toBeUndefined();
-        expect(answerableAsk(asking({ attention: none }))).toBeUndefined();
-        expect(answerableAsk(asking({ archivedAt: 5_000 }))).toBeUndefined();
-    });
+// A sandbox older than the field raises the flag alone: the drill-in to the chat stays the one way.
+test("answers the permission its turn waits on, and nothing without the ask, the flag, or once archived", () => {
+    expect(answerableAsk(asking())).toEqual(ASK);
+    for (const over of [{ permissionAsk: undefined }, { attention: NO_ATTENTION }, { archivedAt: 5_000 }]) {
+        expect(answerableAsk(asking(over))).toBeUndefined();
+    }
 });
 
-describe("what an answer sends", () => {
-    test("allow once is this call alone; skip refuses it and tells the agent to carry on, as the chat's skip does", () => {
-        expect(boardReply(ASK, `once`)).toEqual({ kind: `permission`, requestId: `perm-1`, decision: `once` });
-        expect(boardReply(ASK, `skip`)).toEqual({ ...SKIP_CALL, requestId: `perm-1` });
-    });
+test("allows this call alone, reading answered from the press", async () => {
+    const answer = Promise.withResolvers<{ ok: true }>();
+    replyRoute.mockReturnValue(answer.promise);
+    const answered = answerFromBoard({ id: `c1` }, ASK, `once`);
+    expect(shown()).toMatchObject({ status: `running`, attention: { permission: false } });
+    answer.resolve({ ok: true });
+    expect(await answered).toBe(true);
+    expect(replyRoute.mock.lastCall?.[0]).toEqual({ kind: `permission`, requestId: `perm-1`, decision: `once` });
 });
 
-describe("answering from the board", () => {
-    test("reads answered from the press, and says the sandbox took it", async () => {
-        roster(asking());
-        let take: (() => void) | undefined;
-        replyRoute.mockImplementation(() => new Promise((resolve) => (take = () => resolve({ ok: true }))));
-        const answered = answerFromBoard({ id: `c1` }, ASK, `once`);
-        expect(shown()?.attention.permission).toBe(false);
-        expect(shown()?.status).toBe(`running`);
-        take?.();
-        expect(await answered).toBe(true);
-        expect(replyRoute).toHaveBeenCalledWith({ kind: `permission`, requestId: `perm-1`, decision: `once` }, { context: { at: undefined } });
-    });
-
-    test("asks again when the sandbox did not take it", async () => {
-        roster(asking());
-        replyRoute.mockRejectedValue(new Error(`the turn ended`));
-        expect(await answerFromBoard({ id: `c1` }, ASK, `skip`)).toBe(false);
-        expect(shown()?.attention.permission).toBe(true);
-        expect(shown()?.status).toBe(`awaiting`);
-    });
+test("refuses the call and lets the turn carry on, and asks again when the sandbox did not take it", async () => {
+    replyRoute.mockRejectedValue(new Error(`the turn ended`));
+    expect(await answerFromBoard({ id: `c1` }, ASK, `skip`)).toBe(false);
+    expect(replyRoute.mock.lastCall?.[0]).toEqual({ ...SKIP_CALL, requestId: `perm-1` });
+    expect(shown()).toMatchObject({ status: `awaiting`, attention: { permission: true } });
 });

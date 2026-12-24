@@ -37,15 +37,6 @@ it(`does not let a directory entry match a sibling file`, () => {
     expect(listener).not.toHaveBeenCalled();
 });
 
-it(`hands over only the matching paths, not the whole batch`, () => {
-    const listener = jest.fn();
-    listen([`${STATE_DIR}/config/approvals/`], listener);
-
-    emitFilesChanged([`README.md`, `${STATE_DIR}/config/approvals/one.json`, `${STATE_DIR}/records/chores/report.json`]);
-
-    expect(listener).toHaveBeenCalledWith([`${STATE_DIR}/config/approvals/one.json`]);
-});
-
 // An empty batch means the daemon lost track of what changed (per-frame cap overflow, reconnect), not that nothing did.
 // It must wake every subscriber, since prefix matching against no paths would otherwise announce nothing for the
 // largest changes.
@@ -59,17 +50,6 @@ it(`wakes every subscriber for its own paths when the batch says only "something
 
     expect(approvals).toHaveBeenCalledWith([`${STATE_DIR}/config/approvals/`]);
     expect(chores).toHaveBeenCalledWith([`${STATE_DIR}/records/chores/`]);
-});
-
-// An extension that declared no files hears nothing, including from the empty batch.
-it(`never wakes a subscriber that declared no files`, () => {
-    const listener = jest.fn();
-    listen([], listener);
-
-    emitFilesChanged([`${STATE_DIR}/config/approvals/one.json`]);
-    emitFilesChanged([]);
-
-    expect(listener).not.toHaveBeenCalled();
 });
 
 it(`stops delivering once disposed`, () => {

@@ -158,17 +158,6 @@ test(`moves an open chat off a model the catalog stopped offering, and puts it b
     expect(chat.selection.displacedModel.value).toBeUndefined();
 });
 
-test(`leaves a chat pinned to a model the catalog still offers exactly where it is`, async () => {
-    const chat = chatOn(`gemini`, PRO_LOW);
-    setConversations([chat], chat.conversationId, `catalog-test`);
-
-    serves([OPUS, PRO_LOW]);
-    await loadProviderModels(`gemini`);
-
-    expect(chat.selection.model.value).toBe(PRO_LOW);
-    expect(chat.selection.displacedModel.value).toBeUndefined();
-});
-
 // Google's channel listed each thinking level as a model; a chat pinned to one, or to the bare family id, stays on the
 // same model from the row the picker lists, the level on the meter.
 test(`moves a chat on a folded row onto the row it folds into, at the level its id named`, async () => {

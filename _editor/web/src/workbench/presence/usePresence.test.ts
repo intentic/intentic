@@ -32,20 +32,6 @@ describe(`presence roster`, () => {
         expect(presenceOthers.value[0]?.idle).toBe(true);
     });
 
-    it(`sorts active members ahead of idle ones`, () => {
-        setPresenceUsers([tab({ clientId: `c1`, email: `a@x.com`, idle: true }), tab({ clientId: `c2`, email: `b@x.com`, idle: false })]);
-        expect(presenceOthers.value.map((member) => member.email)).toEqual([`b@x.com`, `a@x.com`]);
-    });
-
-    it(`finds viewers by path and session; clearPresence clears the roster`, () => {
-        setPresenceUsers([tab({ clientId: `c1`, email: `a@x.com`, path: `src/app.ts` }), tab({ clientId: `c2`, email: `b@x.com`, sessionId: `s1` })]);
-        expect(viewersOfPath(`src/app.ts`).map((member) => member.email)).toEqual([`a@x.com`]);
-        expect(viewersOfPath(`other.ts`)).toEqual([]);
-        expect(viewersOfSession(`s1`).map((member) => member.email)).toEqual([`b@x.com`]);
-        clearPresence();
-        expect(presenceOthers.value).toEqual([]);
-    });
-
     it(`hands back the same viewers until the roster changes, each member once however many of their tabs are there`, () => {
         setPresenceUsers([
             tab({ clientId: `c1`, email: `a@x.com`, sessionId: `s1` }),

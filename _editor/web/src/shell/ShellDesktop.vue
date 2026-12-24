@@ -5,8 +5,7 @@ import { here, isPage, page, sameScreen } from "../lib/routes/links";
 import { tileShows } from "./rail/tileShows";
 import { useGettingStarted } from "../features/gettingStarted/useGettingStarted";
 import TourMark from "../features/tour/TourMark.vue";
-import type { MarkStep } from "../features/tour/tourMarks";
-import type { Disposable, ViewBadge } from "@intentic/extension-api";
+import type { ViewBadge } from "@intentic/extension-api";
 import { ui, ContextMenu, type TipTone, type TooltipValue } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, onMounted, onUnmounted, provide, ref, watch, watchPostEffect } from "vue";
@@ -22,6 +21,7 @@ import RailTools from "./rail/tools/RailTools.vue";
 import { useNavigationCommands } from "./commands/useNavigationCommands";
 import { useProjectCommands } from "./commands/useProjectCommands";
 import { registerBuiltin } from "../workbench/commands/builtinCommands";
+import { commandsWhileMounted } from "../workbench/commands/useCommands";
 import { railBands, railRank, railPolicy, onRailOnlyByVisit } from "../workbench/views/registry";
 import ViewBadgeChip from "../workbench/views/ViewBadgeChip.vue";
 import { chatFills, chatTucked, showPage } from "../models/conversations/panel/chatPanelLayout";
@@ -55,7 +55,7 @@ import {
 } from "./side/sideLayout";
 import { type RailTile, useRailMemory } from "./rail/railMemory";
 import { type SectionTile, tileLabel, tileParts, useConnectionsBadge, useSectionTiles } from "./rail/sectionTiles";
-import { useRailSplit } from "./rail/railSplit";
+import { railMarks, useRailSplit } from "./rail/railSplit";
 import { useRailMorph } from "./rail/railMorph";
 import { appOpening, onThisComputer } from "../models/home/thisComputerAway";
 import ThisComputerHold from "./ThisComputerHold.vue";
@@ -138,7 +138,9 @@ const onConnections = computed(() => isPage(route, `capabilities`) || isPage(rou
 const connectionsBadge = useConnectionsBadge();
 // Its name, then what its corners say, for the hover and a screen reader, as every tile's (sectionTiles.ts `tileLabel`).
 const connectionsLabel = computed(() =>
-    [t(`shell.words.addCapability`), connectionsBadge.value?.tooltip, connectionsBadge.value?.running].filter((part) => part !== undefined && part !== ``).join(` · `),
+    [t(`shell.words.addCapability`), connectionsBadge.value?.tooltip, connectionsBadge.value?.running]
+        .filter((part) => part !== undefined && part !== ``)
+        .join(` · `),
 );
 
 // By page, not active-class: a splat param (workspace/:path) drops it once set, and a tile is its page in any frame.
@@ -165,7 +167,11 @@ const railNav = ref<HTMLElement | null>(null);
 // (rail/railMorph.ts), so it reads as one rail rearranging rather than a second screen. Not when the desktop app makes the
 // change (a sandbox picked on This computer's rail, models/home/thisComputerAway.ts) or makes it out of sight: the reader
 // pressed nothing on this rail, and the one they pressed on already had the shape this one takes.
-useRailMorph(() => railNav.value, masterRail, () => appOpening.value || !onScreen.value);
+useRailMorph(
+    () => railNav.value,
+    masterRail,
+    () => appOpening.value || !onScreen.value,
+);
 
 // Only the permanent tiles and this reader's pins — the tiles that will still be there tomorrow.
 const keptOnRail = (tile: RailTile): boolean => railPolicy(tile.id) === `always` || pins.isPinned(tile.to);
@@ -198,29 +204,21 @@ const cycleSection = (delta: number): void => {
     }
 };
 
-let sectionCommands: readonly Disposable[] = [];
+// Follows the tiles: cached views stay useful during a stall, even while live actions wait on reachability.
+commandsWhileMounted(() => [
+    registerBuiltin(`view.previousSection`, () => cycleSection(-1)),
+    registerBuiltin(`view.nextSection`, () => cycleSection(1)),
+]);
 // What the side panel can show of the core's own: a file, the running app.
-const coreSideViews = registerCoreSideViews();
+registerCoreSideViews();
 
 onMounted(() => {
     // References opened from here on land in the side panel rather than moving the main area (openBeside).
     sideDocked.value = true;
-    sectionCommands = [
-        // Follows the tiles: cached views stay useful during a stall, even while live actions wait on reachability.
-        registerBuiltin(`view.previousSection`, () => cycleSection(-1)),
-        registerBuiltin(`view.nextSection`, () => cycleSection(1)),
-    ];
 });
 
 onUnmounted(() => {
     sideDocked.value = false;
-    for (const disposable of coreSideViews) {
-        disposable.dispose();
-    }
-    for (const disposable of sectionCommands) {
-        disposable.dispose();
-    }
-    sectionCommands = [];
 });
 
 // Position the menu beside the rail tile using a synthetic event.
@@ -330,9 +328,6 @@ const liveMetrics = useLiveMetrics();
 provide(LIVE_METRICS_KEY, liveMetrics);
 // The same reading folded into the board's cards, so a card and the panel's list say what a whole family holds.
 provide(CARD_METRICS_KEY, useCardMetrics(liveMetrics));
-// Which getting-started marks a rail tile carries: the page each step is done on. Only the current one draws (TourMark).
-const RAIL_MARKS: Readonly<Record<string, readonly MarkStep[]>> = { workspace: [`work`], agents: [`agent`, `board`, `land`] };
-const railMarks = (id: string): readonly MarkStep[] => RAIL_MARKS[id] ?? [];
 // Registers the shell's built-in palette commands on mount, each with its own keybinding.
 useShellCommands();
 // One destination per place the shell has: every rail section on the rail or not, every sandbox and settings section.

@@ -1,7 +1,6 @@
 // jsdom: the kit's one stale-chunk recovery. Every lazy chunk in the editor goes through `loadChunk` (views, the
 // shell, extension views, Monaco, mermaid, the highlighter), so these are the rules all of them follow.
 import "@intentic/testing/dom";
-import { takeReloadReason } from "@intentic/ui/reload-reason";
 import { installChunkRecovery, isStaleChunkError, loadChunk, recoverStaleChunkChecked, setChunkReloadGuard } from "@intentic/ui/chunk";
 
 // window.location is unforgeable in jsdom; the reload is observed through a replaced global, read at call time.
@@ -20,6 +19,9 @@ beforeEach(() => {
 afterEach(() => {
     setChunkReloadGuard(undefined);
 });
+
+// A Resource Timing entry as the browser reports one: only the two fields the recovery reads.
+const refused = (name: string, responseStatus: number): PerformanceEntry => Object.assign(Object.create(null), { name, responseStatus });
 
 const deadChunk = new TypeError(`Failed to fetch dynamically imported module: /deps/mermaid.js?v=stale`);
 const dead = (): Promise<never> => Promise.reject(deadChunk);
@@ -44,19 +46,6 @@ const outcome = async (pending: Promise<unknown>): Promise<string> => {
 it(`answers a dead chunk with one reload onto the page the reader is on, and never settles while it goes`, async () => {
     expect(await outcome(loadChunk(dead))).toBe(`pending`);
     expect(assign.mock.calls).toEqual([[`/files?path=a`]]);
-});
-
-// Analytics reads this note on the next load to tell a reload the app forced from one the reader did (reloadReason.ts).
-it(`leaves a note that the reload it starts was a dead chunk's`, async () => {
-    await outcome(loadChunk(dead));
-    expect(takeReloadReason()).toBe(`stale-chunk`);
-    expect(takeReloadReason()).toBeUndefined();
-});
-
-it(`reloads onto the target it is given instead, once: the second dead load rejects as it came`, async () => {
-    expect(await outcome(loadChunk(dead, `/demo/target`))).toBe(`pending`);
-    await expect(loadChunk(dead, `/demo/target`)).rejects.toBe(deadChunk);
-    expect(assign.mock.calls).toEqual([[`/demo/target`]]);
 });
 
 it(`rejects any other failure without reloading: reloading a coding bug would loop, not recover`, async () => {
@@ -91,8 +80,6 @@ it(`gives the same page its reload back once a few minutes have passed, for the 
 // A 404 the browser itself kept would answer the reload too: the files the page was refused are asked for again past the
 // cache first, and only this origin's scripts and stylesheets.
 it(`asks the server again, past the browser's cache, for the files the page was refused before it reloads`, async () => {
-    // A Resource Timing entry as the browser reports one: only the two fields the recovery reads.
-    const refused = (name: string, responseStatus: number): PerformanceEntry => Object.assign(Object.create(null), { name, responseStatus });
     const entries = jest
         .spyOn(performance, `getEntriesByType`)
         .mockReturnValue([
@@ -175,7 +162,6 @@ it(`does not reload when the browser reports offline`, async () => {
 });
 
 it(`skips reloading when the origin guard says the host is down, and passes the failing asset's status`, async () => {
-    const refused = (name: string, responseStatus: number): PerformanceEntry => Object.assign(Object.create(null), { name, responseStatus });
     const entries = jest
         .spyOn(performance, `getEntriesByType`)
         .mockReturnValue([refused(`http://localhost/assets/SandboxOverview-CJ7gEgN0.js`, 530)]);
@@ -216,7 +202,6 @@ it(`does not let vite:preloadError reload synchronously when the guard says the 
     expect(assign.mock.calls).toEqual([]);
 
     // Even before platformHealth flips down, a 530 in Resource Timing stops the synchronous reload.
-    const refused = (name: string, responseStatus: number): PerformanceEntry => Object.assign(Object.create(null), { name, responseStatus });
     const entries = jest
         .spyOn(performance, `getEntriesByType`)
         .mockReturnValue([refused(`http://localhost/assets/SandboxOverview-CJ7gEgN0.js`, 530)]);

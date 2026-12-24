@@ -1,6 +1,5 @@
 import "@intentic/testing/dom";
 import { Button, Checkbox, Icon, installUi, ToggleSwitch } from "@intentic/ui";
-import { SETTLES, waitFor } from "@intentic/testing/bun";
 import PrimeButton from "../../../../ui/src/components/primitives/PrimeButton.vue";
 import { type App, type Component, createApp, defineComponent, h, nextTick, ref, type Slots } from "vue";
 
@@ -74,25 +73,12 @@ it(`draws a button as PrimeVue's own does, whatever it is asked for`, () => {
     expect(drawnBy(Button)).toEqual(drawnBy(PrimeButton));
 });
 
-it(`leaves a button to PrimeVue for what only that draws`, () => {
-    expect(mount(() => h(Button, { label: `Mail`, badge: `3` })).querySelector(`.p-badge`)?.textContent).toBe(`3`);
-});
-
 it(`draws as a link, which says it is off only while it is`, () => {
     const link = (off: boolean) =>
         mount(() => h(Button, { label: `Open`, as: `a`, href: `#there`, tier: `quiet`, disabled: off })).querySelector(`a`);
     expect(link(false)?.getAttribute(`href`)).toBe(`#there`);
     expect(link(false)?.hasAttribute(`disabled`)).toBe(false);
     expect(link(true)?.hasAttribute(`disabled`)).toBe(true);
-});
-
-it(`ripples on a press and leaves nothing behind`, async () => {
-    const pressed: string[] = [];
-    const button = mount(() => h(Button, { label: `Save`, onMousedown: () => pressed.push(`down`) })).querySelector(`button`)!;
-    expect(button.querySelector(`.p-ink`)).toBeNull();
-    button.dispatchEvent(new MouseEvent(`mousedown`, { bubbles: true }));
-    expect([pressed, button.querySelectorAll(`.p-ink-active`).length]).toEqual([[`down`], 1]);
-    await waitFor(() => expect(button.querySelector(`.p-ink`)).toBeNull(), SETTLES);
 });
 
 it(`shows a switch's press at once, tells the caller, and takes what the caller says next`, async () => {

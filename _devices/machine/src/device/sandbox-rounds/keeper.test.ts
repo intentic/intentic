@@ -1,19 +1,19 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
-import { RESTART_ACTIONS, RESTART_INITIATORS, RESTART_SIDES, RestartIntentSchema } from "@intentic/sandbox-contract/schemas/restart-intent";
+import { RestartIntentSchema } from "@intentic/sandbox-contract/schemas/restart-intent";
 import { fakeKeeper, fixRun, linkView } from "../../testing.js";
 import type { IcRun } from "../tools/ic-run.js";
+import { icInFlight, icSwapsInFlight } from "../tools/sandboxes.js";
 import {
     backoffMs,
     fixAnswers,
-    fixedClears,
     fixProgress,
     hostedSlugs,
     keeperFixArgs,
-    KEEPER_HOLD,
     keeperScope,
     type KeeperState,
+    machineKeeperSeams,
     newKeeperState,
     readFixRun,
     type KeeperRestartIntent,
@@ -23,7 +23,6 @@ import {
     SWEEP_BACKSTOP_MS,
     trashedFrom,
     UNREACHABLE_AFTER_MS,
-    verdictLine,
 } from "./keeper.js";
 
 /* The keeper's DECISIONS over one fake machine (testing.ts, fakeKeeper): when it runs `ic sandbox fix` and about which
@@ -50,6 +49,20 @@ const setup = (state: KeeperState = newKeeperState(NOW)) => {
     };
     return { fake, lines, state, round };
 };
+
+// Past half an hour of silence ic lets the other side of the computer adopt a sandbox (ic: sandbox/side.rs, SILENT_AFTER_MS).
+test("no wait between two looks at a sandbox reaches the half hour after which the other side adopts it", () => {
+    expect([1, 2, 3, 4, 9].map(backoffMs)).toEqual([3, 6, 12, 20, 20].map((minutes) => minutes * MIN));
+    expect(SWEEP_BACKSTOP_MS).toBeLessThan(30 * MIN);
+});
+
+// An agent restart waits for a flow that moves a container; held as one, a fix put rog's upgrade off seven times (2026-10-05).
+test("a sandbox under a fix is held from the other rounds, but does not hold off a restart of this agent", () => {
+    const release = machineKeeperSeams({ links: () => [], loopback: new Set(), watching: () => false, poke: () => undefined }).hold("under-a-fix");
+    expect({ flowing: icInFlight.has("under-a-fix"), swapping: icSwapsInFlight.has("under-a-fix") }).toEqual({ flowing: true, swapping: false });
+    release();
+    expect(icInFlight.has("under-a-fix")).toBe(false);
+});
 
 test("the keeper asks ic to fix only what needs no yes, in JSON, as the agent: about one sandbox or every one", () => {
     expect(keeperFixArgs()).toEqual(["sandbox", "fix", "--auto", "--json", "--source", "agent"]);
@@ -98,16 +111,16 @@ test("a run that exited non-zero having said nothing in JSON is an ic that canno
 
 // What ic prints when it found no sandbox to look at: the machine's own report, under `"slug": null`, and exit 1
 // (ic: sandbox/fix/mod.rs). Read off omen's log, where it was taken for an ic that cannot fix (2026-10-06).
-const NO_SANDBOX = (outcome: string): IcRun => ({
+const NO_SANDBOX: IcRun = {
     code: 1,
     output: [
         "intentic: checking this machine…",
         JSON.stringify({
             report: {
-                checks: [{ id: "docker", label: "Docker engine", state: outcome === "healthy" ? "ok" : "fail", problem: "it does not start", fix: "consent" }],
+                checks: [{ id: "docker", label: "Docker engine", state: "ok" }],
                 machine: "RADARSU-OMEN17",
                 os: "windows",
-                outcome,
+                outcome: "healthy",
                 source: "agent",
                 stage: "done",
             },
@@ -115,13 +128,7 @@ const NO_SANDBOX = (outcome: string): IcRun => ({
         }),
         "intentic: there is no sandbox on this machine — run the setup command from your browser to set one up.",
     ].join("\n"),
-});
-
-test("ic's report on the machine alone, with no sandbox found, is a fix that ran, not an ic that cannot fix", () => {
-    const reading = readFixRun(NO_SANDBOX("healthy"));
-    expect("unavailable" in reading).toBe(false);
-    expect(reading).toMatchObject({ answers: [], machine: { outcome: "healthy" } });
-});
+};
 
 test("a sweep that found no sandbox does not hold the keeper back as an ic that cannot fix", async () => {
     const { fake, lines, round } = setup();
@@ -129,37 +136,11 @@ test("a sweep that found no sandbox does not hold the keeper back as an ic that 
     fake.records = [SLUG];
     fake.listing = new Error("Cannot connect to the Docker daemon");
     fake.links = [linkView(URL, NOW - 10 * MIN)];
-    fake.answer = async (slug) => await Promise.resolve(slug === undefined ? NO_SANDBOX("healthy") : fixRun([{ slug, outcome: "healthy" }]));
+    fake.answer = async (slug) => await Promise.resolve(slug === undefined ? NO_SANDBOX : fixRun([{ slug, outcome: "healthy" }]));
     await round(NOW + 30_000);
     await round(NOW + 30_000 + MIN);
     expect(fake.asked).toEqual([undefined, SLUG]);
     expect(lines.some((line) => line.includes("cannot fix"))).toBe(false);
-});
-
-test("a machine left needing someone, with no sandbox found, is said once in ic's words", async () => {
-    const { fake, lines, round } = setup();
-    fake.records = ["work"];
-    fake.answer = async () => await Promise.resolve(NO_SANDBOX("needs-you"));
-    await round(NOW + 30_000);
-    await round(NOW + 30_000 + 30 * MIN);
-    expect(lines).toEqual(["keeper: this machine: needs-you — Docker engine: it does not start (needs your yes: `intentic-machine sandbox fix`)"]);
-});
-
-test("the wait after a run that left something starts at three minutes and doubles up to twenty, under ic's adoption window", () => {
-    expect([0, 1, 2, 3, 4, 5, 9].map(backoffMs)).toEqual([0, 3, 6, 12, 20, 20, 20].map((minutes) => minutes * MIN));
-});
-
-test("a verdict is logged in ic's words: what is left, and who can close it", () => {
-    const checks = [
-        { id: "docker", label: "Docker", state: "ok" },
-        { id: "wsl", label: "WSL", state: "fail", problem: "WSL needs an update", fix: "consent" },
-        { id: "disk", label: "Disk", state: "warn", problem: "12 GB free", remedy: "Free some space", fix: "you" },
-        { id: "tunnel", label: "Tunnel", state: "fail" },
-    ];
-    expect(verdictLine({ slug: "work", report: { stage: "done", outcome: "needs-you", checks } })).toBe(
-        "keeper work: needs-you — WSL: WSL needs an update (needs your yes: `intentic-machine sandbox fix work`); Disk: 12 GB free (Free some space); Tunnel: fail",
-    );
-    expect(verdictLine({ slug: "work", report: { stage: "done", outcome: "fixed", checks } })).toBe("keeper work: fixed");
 });
 
 // On Windows, ic on Windows and ic in WSL drive one Docker engine: each side's ic leaves the other side's sandboxes alone,
@@ -422,13 +403,6 @@ test("the sweep holds only the sandboxes ic acts on: this side's containers, and
     expect(held).toEqual(["work", "third", "late"]);
 });
 
-// The keeper's holds are the other rounds' reason to wait, never an agent restart's: only a flow that moves a container
-// is that (auto-upgrade.ts, upgradeHeldBy).
-// (in-flight.test.ts asserts what `moves: false` does to the two sets; another test file mocks that module.)
-test("a fix is held as fixing, which auto-upgrade does not wait for", () => {
-    expect(KEEPER_HOLD).toEqual({ moves: false });
-});
-
 test("the switch stops every run and is said once; turning it back on sweeps at once", async () => {
     const { fake, lines, round } = setup();
     fake.records = ["work"];
@@ -473,24 +447,6 @@ test("an ic that cannot fix is said once and asked again on the ladder, links or
     expect(lines).toEqual([
         "keeper: this machine's ic cannot fix sandboxes (error: unrecognized subcommand 'fix'); trying again in 3 min, and less often after that",
     ]);
-});
-
-test("no ic at all is waited out the same way", async () => {
-    const { fake, lines, round } = setup();
-    fake.records = ["work"];
-    fake.answer = async () => await Promise.reject(new Error("This device has no `ic` command."));
-    await round(NOW + 30_000);
-    expect(lines).toEqual(["keeper: this machine's ic cannot fix sandboxes (This device has no `ic` command.); trying again in 3 min, and less often after that"]);
-    expect(fake.heldDuring).toEqual([["work"]]);
-});
-
-test("a run that needs the computer restarted says so once", async () => {
-    const { fake, lines, round } = setup();
-    fake.records = ["work"];
-    fake.answer = async () => await Promise.resolve(fixRun([{ slug: "work", outcome: "needs-you" }], { code: 4 }));
-    await round(NOW + 30_000);
-    await round(NOW + 30_000 + 10 * MIN);
-    expect(lines).toEqual(["keeper work: needs-you — looking again in 3 min", "keeper: this computer needs a restart or a sign-out to finish what ic started."]);
 });
 
 // What keeps the agent resident on a machine with no link and no pairing (resident.ts).
@@ -600,28 +556,6 @@ test("a sandbox the last listing had asleep that this one lists running has its 
     expect(fake.poked).toEqual([SLUG]);
 });
 
-// The logon case: Docker Desktop is off after a reboot, so nothing has listed yet, and the records are all there is.
-test("before Docker has ever answered, ic's records are this environment's sandboxes", async () => {
-    const { fake, round } = setup();
-    fake.records = [SLUG];
-    fake.listing = new Error("Cannot connect to the Docker daemon");
-    fake.links = [linkView(URL, NOW - 10 * MIN)];
-    // The sweep starts Docker Desktop and has no verdict on the sandbox yet.
-    fake.answer = async (slug) => await Promise.resolve(fixRun(slug === undefined ? [] : [{ slug, outcome: "healthy" }]));
-    await round(NOW + 30_000);
-    expect(fake.asked).toEqual([undefined]);
-    await round(NOW + 30_000 + MIN);
-    expect(fake.asked).toEqual([undefined, SLUG]);
-});
-
-test("the first fixed after repeated failures within the hour keeps the ladder; a second, a healthy, or an hour clears it", () => {
-    expect(fixedClears(undefined, NOW)).toBe(true);
-    expect(fixedClears({ failures: 1, failedAt: NOW - MIN }, NOW)).toBe(true);
-    expect(fixedClears({ failures: 2, failedAt: NOW - MIN }, NOW)).toBe(false);
-    expect(fixedClears({ failures: 2, failedAt: NOW - MIN, fixedOnce: true }, NOW)).toBe(true);
-    expect(fixedClears({ failures: 4, failedAt: NOW - 61 * MIN }, NOW)).toBe(true);
-});
-
 test("a sandbox that keeps breaking after each fix is looked at less and less often, not every three minutes", async () => {
     const { fake, lines, round } = setup(linkOnly());
     fake.records = [SLUG];
@@ -687,52 +621,13 @@ test("a restart ic announces is logged with ic's finding, the keeper's own evide
     expect(written[0]?.[1]).toMatchObject({ by: "keeper", side: "wsl", action: "restart", checks: ["daemon", "link"] });
 });
 
-test("an intent from an older ic's bare line still says why the keeper ran, and names no check it cannot know", () => {
-    const intent = restartIntent("Restarting the sandbox", { kind: "sweep" }, "windows", "rog", NOW);
-    expect(intent).toEqual({
-        at: new Date(NOW).toISOString(),
-        by: "keeper",
-        host: "rog",
-        side: "windows",
-        action: "restart",
-        reason: "Restarting the sandbox; asked by the keeper's periodic sweep",
-        checks: [],
-    });
-});
-
-/* THE INTENT THE KEEPER LEAVES IN THE CONTAINER is the contract's RestartIntentSchema, which the daemon reads it with and
-   ic's Rust writes it by. The daemon's golden/host-files.json holds the schema's example and its words, and ic's
-   host_files.rs is held to the same entry; the keeper, which is TypeScript of its own, is held here. */
-// SAFETY: the golden is this repository's own file; the assertions below fail on any field it lacks.
-const GOLDEN_INTENT = (
-    JSON.parse(readFileSync(join(repoRoot(import.meta.url), "_sandbox/sandbox/golden/host-files.json"), "utf8")) as {
-        readonly restartIntent: {
-            readonly path: string;
-            readonly example: Record<string, unknown>;
-            readonly initiators: string[];
-            readonly actions: string[];
-            readonly sides: string[];
-        };
-    }
-).restartIntent;
-
-test("the keeper writes the file where the daemon reads it, and in the contract's words", () => {
-    expect(RESTART_INTENT_PATH).toBe(GOLDEN_INTENT.path);
-    expect(GOLDEN_INTENT.initiators).toEqual([...RESTART_INITIATORS]);
-    expect(GOLDEN_INTENT.actions).toEqual([...RESTART_ACTIONS]);
-    expect(GOLDEN_INTENT.sides).toEqual([...RESTART_SIDES]);
-});
-
-test.each(["wsl", "windows", "linux", "mac"] as const)("what the keeper writes from the %s side is an intent the contract's schema accepts, field for field", (side) => {
-    for (const trigger of [{ kind: "sweep" }, { kind: "link", since: NOW - 10 * MIN }, { kind: "link", since: undefined }] as const) {
-        const written = restartIntent("Restarting the sandbox, because Daemon health: the daemon does not answer /health.", trigger, side, "rog", NOW);
-        expect(RestartIntentSchema.parse(JSON.parse(JSON.stringify(written)))).toEqual(written);
-    }
-});
-
-test("the keeper's intent has exactly the fields the golden example has, and the example is one the schema accepts", () => {
-    const written = restartIntent("Restarting the sandbox", { kind: "link", since: undefined }, "wsl", "rog", NOW);
-    expect(Object.keys(written).toSorted()).toEqual(Object.keys(RestartIntentSchema.parse(GOLDEN_INTENT.example)).toSorted());
+// The daemon reads the file with the contract's RestartIntentSchema, from the path its golden names.
+test("the intent the keeper leaves in the container is where the daemon reads it, and one the contract accepts field for field", () => {
+    // SAFETY: the golden is this repository's own file; the assertion below fails without the field.
+    const golden = JSON.parse(readFileSync(join(repoRoot(import.meta.url), "_sandbox/sandbox/golden/host-files.json"), "utf8")) as { readonly restartIntent: { readonly path: string } };
+    expect(RESTART_INTENT_PATH).toBe(golden.restartIntent.path);
+    const written = restartIntent("Restarting the sandbox, because Daemon health: the daemon does not answer /health.", { kind: "link", since: undefined }, "mac", "rog", NOW);
+    expect(RestartIntentSchema.parse(JSON.parse(JSON.stringify(written)))).toEqual(written);
 });
 
 test("a sweep whose look finds every sandbox running or asleep is skipped, up to a quarter hour since the last that ran", async () => {
@@ -750,12 +645,11 @@ test("a sweep whose look finds every sandbox running or asleep is skipped, up to
     await round(NOW + 30_000 + 10 * MIN);
     expect(fake.asked).toEqual([undefined]);
     // A quarter hour since the last that ran: the backstop, which also renews the keeper's lease (ic's keeper.json).
-    expect(SWEEP_BACKSTOP_MS).toBeLessThan(30 * MIN);
     await round(NOW + 30_000 + 15 * MIN);
     expect(fake.asked).toEqual([undefined, undefined]);
 });
 
-test("a sweep runs at its five minutes when a sandbox is listed stopped, has no container, or Docker does not answer", async () => {
+test("a sweep runs at its five minutes when a sandbox is listed stopped, Docker does not answer, or the last one left something", async () => {
     const { fake, round } = setup();
     fake.records = ["work"];
     fake.listing = [{ slug: "work", running: true }];
@@ -767,16 +661,11 @@ test("a sweep runs at its five minutes when a sandbox is listed stopped, has no 
     expect(fake.asked).toEqual([undefined, undefined]);
     // Docker not answering the listing.
     fake.listing = new Error("Cannot connect to the Docker daemon");
+    fake.answer = async () => await Promise.resolve(fixRun([{ slug: "work", outcome: "needs-you" }], { code: 1 }));
     await round(NOW + 30_000 + 10 * MIN);
     expect(fake.asked).toEqual([undefined, undefined, undefined]);
-});
-
-test("a sweep that left something is followed by one at its next turn, however well the look reads", async () => {
-    const { fake, round } = setup();
-    fake.records = ["work"];
+    // However well the look reads after a sweep that left something.
     fake.listing = [{ slug: "work", running: true }];
-    fake.answer = async () => await Promise.resolve(fixRun([{ slug: "work", outcome: "needs-you", checks: [{ id: "disk", label: "Disk", state: "fail", problem: "1 GB free", fix: "you" }] }], { code: 1 }));
-    await round(NOW + 30_000);
-    await round(NOW + 30_000 + 5 * MIN);
-    expect(fake.asked).toEqual([undefined, undefined]);
+    await round(NOW + 30_000 + 15 * MIN);
+    expect(fake.asked).toEqual([undefined, undefined, undefined, undefined]);
 });

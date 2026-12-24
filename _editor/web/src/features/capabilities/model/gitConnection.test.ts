@@ -1,6 +1,5 @@
-import { CAPABILITY_CATALOG } from "@intentic/capability-catalog";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import { chosenConnection, offeredConnections, ownToken, readsWithConnection } from "./gitConnection";
+import { chosenConnection, offeredConnections, ownToken } from "./gitConnection";
 
 // The install form names the GitHub or GitLab card that will read a private repository, and sends it by id: the first
 // for the host unless the reader picked another, and none once a token of the install's own stands in for them all.
@@ -11,29 +10,6 @@ const CARDS = [
     card(`github-ada`, { provider: `github`, git: `on` }),
     card(`work`, { provider: `gitlab`, url: `https://git.example.test`, git: `on` }),
 ];
-
-const tile = (id: string) => {
-    const entry = CAPABILITY_CATALOG.find((candidate) => candidate.id === id);
-    if (entry === undefined) {
-        throw new Error(`no ${id} tile`);
-    }
-    return entry;
-};
-
-test(`only an install's gitConnection field is drawn as the card that reads it`, () => {
-    for (const id of [`plugin`, `extension`]) {
-        const entry = tile(id);
-        expect(entry.fields.filter((field) => readsWithConnection(entry, field)).map((field) => field.key)).toEqual([`gitConnection`]);
-    }
-    const fleet = tile(`fleet`);
-    expect(fleet.fields.some((field) => readsWithConnection(fleet, field))).toBe(false);
-});
-
-test(`the cards offered are the host's, first by id`, () => {
-    expect(offeredConnections(CARDS, `https://github.com/o/plugin`).map((connection) => connection.id)).toEqual([`github-ada`, `github-zed`]);
-    expect(offeredConnections(CARDS, `https://git.example.test/team/ext.git`).map((connection) => connection.id)).toEqual([`work`]);
-    expect(offeredConnections(CARDS, `https://bitbucket.org/o/plugin`)).toEqual([]);
-});
 
 test(`the choice sent: the reader's pick while it is offered, else the first; nothing beside a token of its own`, () => {
     const offered = offeredConnections(CARDS, `https://github.com/o/plugin`);

@@ -10,7 +10,7 @@ import { justSetUpKey, removeStoredValue, storedValue, storeValue } from "../../
 
 // How long after the hand-over a quiet sandbox is still "just set up": well past the minute or two a fresh machine
 // can take to become reachable through its edge, short enough that a sandbox that never came up stops being excused.
-export const JUST_SET_UP_MS = 5 * 60_000;
+const JUST_SET_UP_MS = 5 * 60_000;
 
 /** Records that /setup is opening this sandbox's workspace now. */
 export const markJustSetUp = (sandbox: string, now: number = Date.now()): void => {

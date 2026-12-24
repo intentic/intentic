@@ -21,7 +21,7 @@ const FRAMES = 5;
 // A message is a template; its pasted-in values are what stop it grouping. Rules below apply widest-first, so a uuid
 // isn't half-eaten by the hex rule first.
 const MESSAGE_MAX = 200;
-export const messageClass = (message: string): string =>
+const messageClass = (message: string): string =>
     message
         .slice(0, MESSAGE_MAX * 4)
         // A uuid, whole: a request id, a tenant, a row.

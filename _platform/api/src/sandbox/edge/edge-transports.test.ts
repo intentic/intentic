@@ -1,5 +1,5 @@
 import { testIngressConfig } from "../../testing.js";
-import { declaredTransports, edgeTransportReader } from "./edge-transports.js";
+import { edgeTransportReader } from "./edge-transports.js";
 
 type Ask = Parameters<typeof edgeTransportReader>[0];
 
@@ -15,15 +15,9 @@ const answering = (body: unknown, status = 200): { ask: Ask; asked: string[] } =
 const testConfig = () => ({ ingress: { ...testIngressConfig } });
 
 describe(`edge transports`, () => {
-    it(`reads what the edge's /health declares, and only the tokens this build knows`, () => {
-        expect(declaredTransports({ transports: [`webtransport`, `carrier-pigeon`, `quic`] })).toEqual([`quic`, `webtransport`]);
-        expect(declaredTransports({ status: `ok`, build: `abc` })).toEqual([]);
-        expect(declaredTransports(undefined)).toEqual([]);
-    });
-
-    it(`asks the configured edge once a minute and shares the answer`, async () => {
+    it(`asks the configured edge once a minute, shares the answer, and drops a transport this build does not know`, async () => {
         let clock = 0;
-        const { ask, asked } = answering({ transports: [`quic`, `h3`, `webtransport`] });
+        const { ask, asked } = answering({ transports: [`webtransport`, `carrier-pigeon`, `quic`, `h3`] });
         const reader = edgeTransportReader(ask, () => clock);
         const read = reader.read;
         const config = testConfig();

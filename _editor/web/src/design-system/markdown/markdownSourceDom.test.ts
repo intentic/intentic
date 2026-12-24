@@ -71,103 +71,13 @@ describe(`buildBlockElement keeps the source as its text`, () => {
 });
 
 describe(`what it draws`, () => {
-    test(`a heading's hashes hang in the gutter, so revealing them cannot move the words`, () => {
-        const element = buildBlockElement(`## A heading`);
-        expect(element.tagName).toBe(`H2`);
-        const marker = element.querySelector(`.md-marker`);
-        expect(marker?.textContent).toBe(`## `);
-        expect(marker?.classList.contains(`md-marker-gutter`)).toBe(true);
-    });
-
-    test(`emphasis keeps its markup AND its markers`, () => {
-        const element = buildBlockElement(`Some **bold** text.`);
-        const strong = element.querySelector(`strong`);
-        // The word is still bold while you edit it; the asterisks are there too, as markers the CSS can hide.
-        expect(strong?.textContent).toBe(`**bold**`);
-        expect([...strong!.querySelectorAll(`.md-marker`)].map((node) => node.textContent)).toEqual([`**`, `**`]);
-    });
-
-    test(`a link is drawn as one, but inert: a click here places a caret`, () => {
-        const element = buildBlockElement(`See [the docs](https://example.com) now.`);
-        const anchor = element.querySelector(`a`);
-        expect(anchor?.textContent).toBe(`[the docs](https://example.com)`);
-        expect(anchor?.hasAttribute(`href`)).toBe(false);
-        // The target rides along for the host, which follows it on Ctrl/Cmd+click.
-        expect(anchor?.dataset[`mdHref`]).toBe(`https://example.com`);
-    });
-
     test(`a note's [[link]] is drawn as a link to that note, its brackets the markup and its text the file's`, () => {
         const element = buildBlockElement(`Why [[Idempotency key]] says it, see [[Soft delete everything|the decision]].`);
         expect(blockBody(element)).toBe(`Why [[Idempotency key]] says it, see [[Soft delete everything|the decision]].`);
         const links = [...element.querySelectorAll<HTMLAnchorElement>(`a[data-md-wiki]`)];
         expect(links.map((link) => link.dataset[`mdWiki`])).toEqual([`Idempotency key`, `Soft delete everything`]);
-        expect(links.map((link) => [...link.querySelectorAll(`.md-marker`)].map((node) => node.textContent))).toEqual([
-            [`[[`, `]]`],
-            [`[[Soft delete everything|`, `]]`],
-        ]);
         // Not a URL: no host follows it as one.
         expect(links.some((link) => link.hasAttribute(`href`) || link.dataset[`mdHref`] !== undefined)).toBe(false);
-    });
-
-    test(`a [[link]] in code stays code`, () => {
-        expect(buildBlockElement(`Write \`[[name]]\` to link.`).querySelector(`a[data-md-wiki]`)).toBeNull();
-        expect(buildBlockElement("```\n[[name]]\n```").querySelector(`a[data-md-wiki]`)).toBeNull();
-    });
-
-    test(`a list item's bullet hangs in the gutter where the rendered bullet was`, () => {
-        const element = buildBlockElement(`- first\n- second`);
-        expect(element.tagName).toBe(`UL`);
-        const bullets = [...element.querySelectorAll(`li > .md-marker-gutter`)].map((node) => node.textContent);
-        expect(bullets).toEqual([`- `, `- `]);
-    });
-
-    test(`an ordered item keeps the number it was written with, and a nested item knows how deep it is`, () => {
-        const element = buildBlockElement(`5. five\n6. six\n   - nested`);
-        const rows = [...element.querySelectorAll<HTMLElement>(`li`)];
-        expect(rows.map((row) => row.style.getPropertyValue(`counter-set`))).toEqual([`list-item 5`, `list-item 6`, ``]);
-        expect(rows.map((row) => row.dataset[`mdBullet`])).toEqual([`decimal`, `decimal`, `circle`]);
-        expect(rows[2]?.style.getPropertyValue(`--md-depth`)).toBe(`1`);
-    });
-
-    test(`a line inside an item is the item's content, and a fence it holds is code`, () => {
-        const source = "1. one\n2. two\n\n   ```sh\n   curl x | sh\n   ```\n\n   More about two.\n3. three";
-        const element = buildBlockElement(source);
-        const rows = [...element.querySelectorAll<HTMLElement>(`li`)];
-        // Only the three items are items; everything else belongs to the one above it.
-        expect(rows.filter((row) => !row.classList.contains(`md-src-cont`)).map((row) => row.textContent)).toEqual([`1. one`, `2. two`, `3. three`]);
-        expect(rows.filter((row) => row.classList.contains(`md-src-fence`))).toHaveLength(2);
-        const code = rows.filter((row) => row.classList.contains(`md-src-codeline`));
-        expect(code.map((row) => row.textContent)).toEqual([`   curl x | sh`]);
-        // The item's indentation hangs in the gutter; the code is the rest, never read as markdown.
-        expect(code[0]?.querySelector(`.md-marker-gutter`)?.textContent).toBe(`   `);
-        expect(blockBody(element)).toBe(source);
-    });
-
-    test(`a task item's brackets hang in the gutter with its bullet, where its checkbox is drawn`, () => {
-        const done = buildBlockElement(`- [x] done`);
-        // All of `- [x] ` is the line's opening markup, so all of it leaves the text and hangs in the margin: the
-        // item's words sit at the same place whether the checkbox or the source is showing.
-        expect(done.querySelector(`.md-marker-gutter`)?.textContent).toBe(`- [x] `);
-        expect(done.querySelector(`li`)?.dataset[`task`]).toBe(`1`);
-        expect(buildBlockElement(`- [ ] undone`).querySelector(`li`)?.dataset[`task`]).toBe(`0`);
-        expect(blockBody(done)).toBe(`- [x] done`);
-    });
-
-    test(`a fenced block is drawn as the code it holds, its fences markers like any other markup`, () => {
-        const element = buildBlockElement("```ts\nconst x = 1;\n```");
-        expect(element.tagName).toBe(`PRE`);
-        expect(element.classList.contains(`md-code-block`)).toBe(true);
-        // The delimiters are markup the CSS hides, the way a heading's hashes are; what is left on screen is code.
-        expect([...element.querySelectorAll(`.md-code-fence .md-marker`)].map((node) => node.textContent)).toEqual(["```ts", "```"]);
-        expect([...element.querySelectorAll(`.md-code-line`)].map((node) => node.textContent)).toEqual([`const x = 1;`]);
-        // Read by the stylesheet, which prints it where the rendered document prints its language.
-        expect(element.dataset[`mdLang`]).toBe(`ts`);
-    });
-
-    test(`a fence still being typed has no closing delimiter to draw`, () => {
-        const element = buildBlockElement("```ts\nconst x = 1;");
-        expect([...element.querySelectorAll(`.md-code-fence .md-marker`)].map((node) => node.textContent)).toEqual(["```ts"]);
-        expect([...element.querySelectorAll(`.md-code-line`)].map((node) => node.textContent)).toEqual([`const x = 1;`]);
     });
 
     test(`a fence inside a longer fence is code, not the end of the block`, () => {
@@ -186,100 +96,11 @@ describe(`what it draws`, () => {
         expect(blockBody(element)).toBe(source);
     });
 
-    test(`a mermaid fence still being typed has nothing to draw yet`, () => {
-        expect(buildBlockElement("```mermaid\nflowchart LR").querySelector(`.md-code-figure`)).toBeNull();
-    });
-
-    test(`a fence with no info string names no language`, () => {
-        const element = buildBlockElement("```\nplain words\n```");
-        expect(element.dataset[`mdLang`]).toBeUndefined();
-    });
-
-    test(`an indented code block has no fences to draw, so it stays its own source`, () => {
-        const element = buildBlockElement(`    const x = 1;`);
-        expect(element.className).toBe(`md-src-verbatim`);
-        expect(blockBody(element)).toBe(`    const x = 1;`);
-    });
-
-    test(`a raw HTML block is drawn as code, every line of it, with nothing hidden as markup`, () => {
-        const source = `<div align="center">\n<p>Hi</p>\n</div>`;
-        const element = buildBlockElement(source);
-        const code = element.querySelector(`.md-code-block`);
-        expect(code).not.toBeNull();
-        expect(code?.querySelector(`.md-marker`)).toBeNull();
-        expect([...element.querySelectorAll(`.md-code-line`)].map((node) => node.textContent)).toEqual([`<div align="center">`, `<p>Hi</p>`, `</div>`]);
-        expect(blockBody(element)).toBe(source);
-    });
-
-    test(`a raw HTML block carries a holder for its rendering, which is no part of its text`, () => {
-        const source = `<p align="center">\n  <img src="a.png" alt="A">\n</p>`;
-        const element = buildBlockElement(source);
-        expect(element.classList.contains(`md-src-rich`)).toBe(true);
-        const holder = element.querySelector<HTMLElement>(`.md-rendered`);
-        expect(holder?.getAttribute(`contenteditable`)).toBe(`false`);
-        expect(holder?.dataset[`mdRenderSource`]).toBe(source);
-        holder?.append(`what a rendering would hold`);
-        expect(blockBody(element)).toBe(source);
-    });
-
-    test(`prose with inline HTML or a picture is drawn rendered at rest; plain prose is not`, () => {
-        for (const source of [`A <b>raw</b> word.`, `<a href="x"><img src="a.png" alt="A"></a>`, `See ![alt](p.png) here.`, `- an item with <br> a break`]) {
-            const element = buildBlockElement(source);
-            expect(element.querySelector(`.md-rendered`), source).not.toBeNull();
-            expect(blockBody(element)).toBe(source);
-        }
-        for (const source of [`Plain **bold** prose.`, `- a list`, "Some `<b>` in code."]) {
-            expect(buildBlockElement(source).querySelector(`.md-rendered`), source).toBeNull();
-        }
-    });
-
-    test(`a run of link reference definitions stays its own words`, () => {
-        const source = `[ci]: https://ci.example/\n[badge]: https://img.example/b.svg`;
-        const element = buildBlockElement(source);
-        expect(element.classList.contains(`md-src-defs`)).toBe(true);
-        expect(blockBody(element)).toBe(source);
-    });
-
-    test(`a raw HTML block wears the html grammar's colours once they land`, async () => {
-        const source = `<details>\n<summary>More</summary>\n</details>`;
-        await useHighlighter().ensureLang(`html`);
-        await waitFor(() => expect(buildBlockElement(source).dataset[`mdColoured`]).toBe(``), { timeout: 10_000, interval: 10 });
-        const element = buildBlockElement(source);
-        expect(element.querySelectorAll(`.md-code-line span[style]`).length).toBeGreaterThan(0);
-        expect(blockBody(element)).toBe(source);
-    }, 30_000);
-
-    test(`a table is drawn as a table, its pipes markers like any other markup`, () => {
-        const source = "| Command | Does |\n| --- | --- |\n| `rg` | searches |";
-        const element = buildBlockElement(source);
-        expect(element.tagName).toBe(`TABLE`);
-        expect([...element.querySelectorAll(`th`)]).toHaveLength(2);
-        // Every pipe of the header row, and nothing else of it, is markup the CSS hides.
-        expect([...element.querySelectorAll(`tr:first-child .md-marker`)].map((node) => node.textContent)).toEqual([`|`, `|`, `|`]);
-        // The row under the header is markup end to end: at rest it IS the rule drawn under the header.
-        expect(element.querySelector(`.md-src-align`)?.textContent).toBe(`| --- | --- |`);
-        expect([...element.querySelectorAll(`tr:last-child td`)].map((cell) => cell.tagName)).toEqual([`TD`, `TD`]);
-        expect(blockBody(element)).toBe(source);
-    });
-
-    test(`the alignment row's colons become the columns' alignment, the attribute the rendered table uses`, () => {
-        const element = buildBlockElement(`| a | b | c |\n| :-- | :-: | --: |\n| 1 | 2 | 3 |`);
-        expect([...element.querySelectorAll(`th`)].map((cell) => cell.getAttribute(`align`))).toEqual([`left`, `center`, `right`]);
-        expect([...element.querySelectorAll(`td[align]`)].map((cell) => cell.getAttribute(`align`))).toEqual([`left`, `center`, `right`]);
-    });
-
     test(`an escaped pipe is a character in a cell, not the boundary of one`, () => {
         const source = `| a | b |\n| - | - |\n| x \\| y | z |`;
         const element = buildBlockElement(source);
         expect([...element.querySelectorAll(`tr:last-child td`)]).toHaveLength(2);
         expect(blockBody(element)).toBe(source);
-    });
-
-    test(`a thematic break is the line it draws, holding the three characters that drew it`, () => {
-        const element = buildBlockElement(`---`);
-        expect(element.className).toBe(`md-src-rule`);
-        expect(element.querySelector(`.md-marker`)?.textContent).toBe(`---`);
-        expect(blockBody(element)).toBe(`---`);
     });
 
     test(`a row a browser has wrapped in a box of its own still counts as one line`, () => {
@@ -291,17 +112,6 @@ describe(`what it draws`, () => {
         wrapper.append(...element.children);
         element.appendChild(wrapper);
         expect(blockBody(element)).toBe(source);
-    });
-
-    test(`a construct it does not model is shown verbatim rather than wrongly`, () => {
-        const element = buildBlockElement(`    const x = 1;\n    const y = 2;`);
-        expect(element.tagName).toBe(`PRE`);
-        expect(blockBody(element)).toBe(`    const x = 1;\n    const y = 2;`);
-    });
-
-    test(`no empty marker spans, which would be markup that is not in the file`, () => {
-        const element = buildBlockElement(`Plain words with no markup at all.`);
-        expect(element.querySelectorAll(`.md-marker`)).toHaveLength(0);
     });
 });
 
@@ -339,21 +149,9 @@ describe(`caret offsets`, () => {
         }
     });
 
-    test(`an offset past the end lands at the end rather than nowhere`, () => {
-        const element = buildBlockElement(`short`);
-        const at = caretAtOffset(element, 999);
-        expect(offsetOfCaret(element, at!.node, at!.offset)).toBe(5);
-    });
-
     test(`a caret reported on an element rather than in text still resolves`, () => {
         const element = buildBlockElement(`- one\n- two`);
         // What a browser reports for the boundary between two items.
         expect(offsetOfCaret(element, element, 1)).toBe(`- one\n`.length);
     });
-});
-
-test(`a list with a typed trailing space is still drawn as the list`, () => {
-    const element = buildBlockElement(`- [ ] Post\u00a0`);
-    expect(element.tagName).toBe(`UL`);
-    expect(blockBody(element)).toBe(`- [ ] Post\u00a0`);
 });

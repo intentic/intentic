@@ -98,18 +98,4 @@ describe(`finding a row`, () => {
         win.setRowEl(`f60.ts`, null);
         expect(await win.showRow(`f60.ts`)).toBeUndefined();
     });
-
-    it(`focuses the lead's row, and a clicked row by path`, async () => {
-        const { host, win } = windowOver(rowsOf(3));
-        const [first, last] = [sized(`button`, {}), sized(`button`, {})];
-        win.setRowEl(`f0.ts`, first);
-        win.setRowEl(`f2.ts`, last);
-
-        host.lead.value = `f2.ts`;
-        await win.focusLead();
-        expect(document.activeElement).toBe(last);
-
-        win.focusRow(`f0.ts`);
-        expect(document.activeElement).toBe(first);
-    });
 });

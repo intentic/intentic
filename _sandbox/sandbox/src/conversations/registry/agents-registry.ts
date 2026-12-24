@@ -33,7 +33,7 @@ import { MAX_NOTE_LENGTH, MAX_SUBJECT_LENGTH } from "../../git/ops/commit-messag
 import type { ConversationUnits } from "../../store/conversation-units.js";
 import { type ConversationActors, type ConversationBooks, createConversationActors } from "../actor/conversation-actors.js";
 import { activateLoadedFleet } from "./fleet-activation.js";
-import { type LandMarkBooks, type LandMarks, landMarksAmender, markedOnLand } from "./land-marks.js";
+import { type LandMarks, landMarksAmender, markedOnLand } from "./land-marks.js";
 import type { BeginTurn, SettleFlush } from "../actor/conversation-decide.js";
 import { repeatedFailure, turnedAwayEntry, withdrawnEntry } from "../actor/turn-failure.js";
 import { unfinishedOf } from "./unfinished-work.js";
@@ -407,7 +407,7 @@ export interface AgentsRegistry {
     readonly repointAccount: (from: string, to: string) => Promise<number>;
     // Stamps a collaborator's ask to land; leaves `updatedAt` alone. Re-asking re-stamps rather than queuing; the land
     // or discard that answers it clears the ask.
-    readonly requestLand: (id: string, by: { email: string; name?: string }, at: number) => Promise<AgentSummary | undefined>;
+    readonly requestLand: (id: string, by: { email: string; name?: string | undefined }, at: number) => Promise<AgentSummary | undefined>;
     // Makes a member answerable for the conversation; who may is the route's decision (conversations/ownership.ts). Leaves
     // `updatedAt` alone: changing hands is not the conversation doing something.
     readonly assign: (id: string, to: { email: string; name?: string }, at: number) => Promise<AgentSummary | undefined>;
@@ -421,7 +421,7 @@ export interface AgentsRegistry {
     readonly placeHere: (id: string) => Promise<AgentSummary | undefined>;
     // Adds or takes back one person's mark. `on` is the intent, not a flip, so a retried request settles where the
     // first one did. Leaves `updatedAt` alone: somebody reacting is not the conversation doing something.
-    readonly react: (id: string, emoji: string, by: { email: string; name?: string }, on: boolean, at: number) => Promise<AgentSummary | undefined>;
+    readonly react: (id: string, emoji: string, by: { email: string; name?: string | undefined }, on: boolean, at: number) => Promise<AgentSummary | undefined>;
     // Counts a person among those who took part (people/participation.ts), and sets one person's answer to how much of its
     // news reaches them (null clears it). Neither writes when nothing changes; both leave `updatedAt` alone.
     readonly join: (id: string, person: Person, via: Participation, at: number) => Promise<AgentSummary | undefined>;
@@ -527,7 +527,7 @@ const withLeftOpen = ({ leftOpen: held, ...rest }: PersistedAgent, next: LeftOpe
     next === held ? undefined : next === undefined ? rest : { ...rest, leftOpen: next };
 
 // The entry with a land asked for by `by`, who joins the conversation by asking.
-const landAsked = (entry: PersistedAgent, by: { email: string; name?: string }, at: number): PersistedAgent => {
+const landAsked = (entry: PersistedAgent, by: { email: string; name?: string | undefined }, at: number): PersistedAgent => {
     const asked = { ...entry, social: { ...entry.social, landRequested: { email: by.email, ...opt("name", by.name), at } } };
     return joinedEntry(asked, by, "land", at) ?? asked;
 };
@@ -539,54 +539,22 @@ const withPosture = (entry: PersistedAgent, key: keyof Postures, value: Postures
     return { ...entry, postures: (value === null ? held : { ...held, [key]: value }) as Postures };
 };
 
-// The registry's own books, as the land recorders below write through them.
-type RecordBooks = LandMarkBooks & { readonly broadcast: () => void };
+// The entry with a land that broke on it, or undefined where nothing is to be kept. A land's own failure outranks a
+// check's: the check says less, and its success must not clear what a land said.
+const withLandFailure = (entry: PersistedAgent, failure: Parameters<AgentsRegistry["recordLandFailure"]>[1]): PersistedAgent | undefined => {
+    const standing = entry.landing.failure;
+    if (!isIsolated(entry) || (failure.check === true && standing !== undefined && standing.check !== true)) {
+        return undefined;
+    }
+    const kept = { reason: failure.reason, ...opt("code", failure.code), at: Date.now(), ...(failure.check === true ? { check: true } : {}) };
+    return { ...entry, landing: { ...entry.landing, failure: kept } };
+};
 
-// AgentsRegistry.recordLandFailure over the registry's own books: the land that broke onto the record, published.
-const landFailureRecorder =
-    (books: RecordBooks): AgentsRegistry["recordLandFailure"] =>
-    async (id, failure) => {
-        const entry = books.entryOf(id);
-        if (entry === undefined || !isIsolated(entry)) {
-            return;
-        }
-        // A land's own failure outranks a check's: the check says less, and its success must not clear what a land said.
-        const standing = entry.landing.failure;
-        if (failure.check === true && standing !== undefined && standing.check !== true) {
-            return;
-        }
-        const kept = { reason: failure.reason, ...opt("code", failure.code), at: Date.now(), ...(failure.check === true ? { check: true } : {}) };
-        books.replace({ ...entry, landing: { ...entry.landing, failure: kept } });
-        await books.persist();
-        books.broadcast();
-    };
-
-// AgentsRegistry.recordDelivery over the registry's own books: the delivery onto the record whole, published.
-const deliveryRecorder =
-    (books: RecordBooks): AgentsRegistry["recordDelivery"] =>
-    async (id, delivery) => {
-        const entry = books.entryOf(id);
-        if (entry === undefined || !isIsolated(entry)) {
-            return;
-        }
-        books.replace({ ...entry, landing: { ...entry.landing, delivery } });
-        await books.persist();
-        books.broadcast();
-    };
-
-// AgentsRegistry.clearCheckFailure over the registry's own books.
-const checkFailureClearer =
-    (books: RecordBooks): AgentsRegistry["clearCheckFailure"] =>
-    async (id) => {
-        const entry = books.entryOf(id);
-        if (entry === undefined || !isIsolated(entry) || entry.landing.failure?.check !== true) {
-            return;
-        }
-        const { failure: _cleared, ...landing } = entry.landing;
-        books.replace({ ...entry, landing });
-        await books.persist();
-        books.broadcast();
-    };
+// The entry with the end-of-turn check's failure off it, or undefined where it holds none.
+const withoutCheckFailure = (entry: PersistedAgent): PersistedAgent | undefined => {
+    const { failure, ...landing } = entry.landing;
+    return isIsolated(entry) && failure?.check === true ? { ...entry, landing } : undefined;
+};
 
 // The registry's writes (`wrote`): each entry owed to the next persist, and whoever waits for one not opened yet
 // (AgentsRegistry.entryOpened) told the moment a write opens it.
@@ -777,16 +745,11 @@ export const createFleet = (
             });
             return probing;
         }
-        following ??= probing.then(
-            () => {
-                following = undefined;
-                return reprobe();
-            },
-            () => {
-                following = undefined;
-                return reprobe();
-            },
-        );
+        const again = (): Promise<boolean> => {
+            following = undefined;
+            return reprobe();
+        };
+        following ??= probing.then(again, again);
         return following;
     };
 
@@ -1004,22 +967,18 @@ export const createFleet = (
     const cardsOf = (ids: readonly string[]): AgentSummary[] => ids.map(entryOf).flatMap((entry) => (entry === undefined || entry.archivedAt !== undefined ? [] : [summaryOf(entry)]));
     const cardOf = (entry: PersistedAgent): AgentSummary => ({ ...summaryOf(entry), ...opt("board", sends.placeOf(entry.id)) });
 
-    // Applies `change` to the entry and writes it, answering the summary it left; undefined for an unknown id.
-    const amend = async (id: string, change: (entry: PersistedAgent) => PersistedAgent): Promise<AgentSummary | undefined> => {
+    // Applies `change` to the entry and writes it, answering the summary it left; undefined for an unknown id. A change
+    // that turns out to be none answers undefined, which writes nothing and answers the card as it stands.
+    const amend = async (id: string, change: (entry: PersistedAgent) => PersistedAgent | undefined): Promise<AgentSummary | undefined> => {
         const entry = entryOf(id);
-        if (entry === undefined) {
-            return undefined;
+        const changed = entry === undefined ? undefined : change(entry);
+        if (changed === undefined) {
+            return entry === undefined ? undefined : cardOf(entry);
         }
-        const next = replace(change(entry));
+        const next = replace(changed);
         await persist();
         broadcast();
         return cardOf(next);
-    };
-    // `amend` for a change that may be none: undefined from `change` writes nothing and answers the card as it stands.
-    const amendIf = async (id: string, change: (entry: PersistedAgent) => PersistedAgent | undefined): Promise<AgentSummary | undefined> => {
-        const entry = entryOf(id);
-        const next = entry === undefined ? undefined : change(entry);
-        return next === undefined ? (entry === undefined ? undefined : cardOf(entry)) : amend(id, () => next);
     };
 
     const agents: AgentsRegistry = {
@@ -1194,14 +1153,14 @@ export const createFleet = (
             return moving.length;
         },
         requestLand: (id, by, at) => amend(id, (entry) => landAsked(entry, by, at)),
-        join: (id, person, via, at) => amendIf(id, (entry) => joinedEntry(entry, person, via, at)),
-        setNotify: (id, email, level, at) => amendIf(id, (entry) => notifiedEntry(entry, email, level, at)),
+        join: (id, person, via, at) => amend(id, (entry) => joinedEntry(entry, person, via, at)),
+        setNotify: (id, email, level, at) => amend(id, (entry) => notifiedEntry(entry, email, level, at)),
         assign: (id, to, at) =>
             amend(id, (entry) => ({ ...entry, social: { ...entry.social, owner: { email: to.email, ...opt("name", to.name), since: at } } })),
-        placeHere: (id) => amendIf(id, offRunner),
+        placeHere: (id) => amend(id, offRunner),
         setSeal: (id, seal) =>
             amend(id, ({ seal: _held, ...entry }) => (seal === undefined ? entry : { ...entry, seal })),
-        amendLeftOpen: (id, change) => amendIf(id, (entry) => withLeftOpen(entry, change(entry.leftOpen))),
+        amendLeftOpen: (id, change) => amend(id, (entry) => withLeftOpen(entry, change(entry.leftOpen))),
         react: async (id, emoji, by, on, at) => {
             const entry = entryOf(id);
             if (entry === undefined) {
@@ -1257,9 +1216,15 @@ export const createFleet = (
             // landedTips just moved, half of what every standing is measured against.
             await standAfterLand(entryOf(id), { standings, presences, reprobe, broadcast });
         },
-        recordLandFailure: landFailureRecorder({ entryOf, replace, persist, broadcast }),
-        clearCheckFailure: checkFailureClearer({ entryOf, replace, persist, broadcast }),
-        recordDelivery: deliveryRecorder({ entryOf, replace, persist, broadcast }),
+        recordLandFailure: async (id, failure) => {
+            await amend(id, (entry) => withLandFailure(entry, failure));
+        },
+        clearCheckFailure: async (id) => {
+            await amend(id, withoutCheckFailure);
+        },
+        recordDelivery: async (id, delivery) => {
+            await amend(id, (entry) => (isIsolated(entry) ? { ...entry, landing: { ...entry.landing, delivery } } : undefined));
+        },
         recordHomeCommit: async (id, commit) => {
             await amend(id, (entry) => ({ ...entry, commits: [...(entry.commits ?? []), commit].slice(-HOME_COMMITS_KEPT) }));
         },

@@ -31,43 +31,32 @@ const stranded = (resetInSeconds: number | undefined): FleetAgent =>
         limitResetsAt: resetInSeconds === undefined ? undefined : Math.floor(Date.now() / 1000) + resetInSeconds,
     }) as FleetAgent;
 
-const pressFor = async (agent: FleetAgent) => {
+const requestsFor = (agent: FleetAgent) => {
     const scope = effectScope();
     const requests = scope.run(() => useCardRequests(() => agent, () => `t`, () => true))!;
-    const atReset = requests.atReset.value;
-    await requests.resend();
-    scope.stop();
-    return atReset;
+    return { requests, stop: () => scope.stop() };
 };
 
-// A re-run into a window still shut is only refused again: the press books it for the reset, as the chat's answer does.
-it(`books the resend for the reset while the allowance is still spent`, async () => {
-    expect(await pressFor(stranded(40 * 60))).toBe(true);
-    expect(setBreakPolicy).toHaveBeenCalledWith(`a1`, `limit`, `resend`);
-    expect(resumeHeldTurn).not.toHaveBeenCalled();
-});
+// The press the sandbox states, for a card that carries one: it goes the way the chat's strip does (pressWay.ts).
+const stated = (card: FleetAgent): FleetAgent => {
+    const ending: TurnEnding = { reason: `limit`, held: { ran: true }, ...(card.limitResetsAt === undefined ? {} : { resetsAt: card.limitResetsAt }) };
+    return { ...card, press: { kind: `continue`, ending } };
+};
 
-it(`sends the held turn now once the window is open or no reset is known`, async () => {
-    for (const agent of [stranded(-60), stranded(undefined)]) {
-        expect(await pressFor(agent)).toBe(false);
-    }
-    expect(resumeHeldTurn).toHaveBeenCalledTimes(2);
-    expect(setBreakPolicy).not.toHaveBeenCalled();
-});
-
-// The card's press goes the way the chat's strip does for the same reopen (pressWay.ts), from a sandbox that states the
-// press too: a reset ahead books the resend, none known (Cursor, Grok, Devin publish none) or one passed sends it now.
-it(`goes the strip's way from a card that states its press`, async () => {
-    const withPress = (resetInSeconds: number | undefined): FleetAgent => {
-        const card = stranded(resetInSeconds);
-        const ending: TurnEnding = card.limitResetsAt === undefined ? { reason: `limit`, held: { ran: true } } : { reason: `limit`, resetsAt: card.limitResetsAt, held: { ran: true } };
-        return { ...card, press: { kind: `continue`, ending } };
-    };
-    expect(await pressFor(withPress(40 * 60))).toBe(true);
-    expect(setBreakPolicy).toHaveBeenCalledTimes(1);
-    expect(await pressFor(withPress(undefined))).toBe(false);
-    expect(await pressFor(withPress(-60))).toBe(false);
-    expect(resumeHeldTurn).toHaveBeenCalledTimes(2);
+// A re-run into a window still shut is only refused again, so the press books it for the reset; with none known (Cursor,
+// Grok, Devin publish none) or one passed it sends the held turn now.
+it.each([
+    [`books the resend`, `a reset is ahead`, stranded(40 * 60), 1, 0],
+    [`books the resend`, `a reset is ahead and the card states its press`, stated(stranded(40 * 60)), 1, 0],
+    [`sends now`, `the window is open`, stranded(-60), 0, 1],
+    [`sends now`, `the window is open and the card states its press`, stated(stranded(-60)), 0, 1],
+    [`sends now`, `no reset is known`, stranded(undefined), 0, 1],
+])(`%s while %s`, async (_way, _case, agent, booked, resumed) => {
+    const { requests, stop } = requestsFor(agent);
+    expect(requests.atReset.value).toBe(booked === 1);
+    await requests.resend();
+    stop();
+    expect([setBreakPolicy.mock.calls.length, resumeHeldTurn.mock.calls.length]).toEqual([booked, resumed]);
 });
 
 // The strip's Continue rests after a refusal where nothing ran, and Send again is the same press on the same turn.
@@ -77,10 +66,9 @@ it(`rests while the sandbox says sending again would only be refused, and not wh
         return { ...card, chat: chatStateOf({ status: `error`, ending: { reason: `limit`, held: { ran: false } }, continues: { id: `r1`, restsUntil } }) };
     };
     const rests = (agent: FleetAgent): boolean => {
-        const scope = effectScope();
-        const { resendRests } = scope.run(() => useCardRequests(() => agent, () => `t`, () => true))!;
-        const { value } = resendRests;
-        scope.stop();
+        const { requests, stop } = requestsFor(agent);
+        const { value } = requests.resendRests;
+        stop();
         return value;
     };
     expect(rests(refused(undefined, Date.now() + 60_000))).toBe(true);

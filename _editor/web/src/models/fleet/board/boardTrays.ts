@@ -1,5 +1,6 @@
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import { computed, type Ref, shallowRef } from "vue";
+import { holdsTerm } from "./holdsTerm";
 import type { SubagentRoster } from "../subagentRoster";
 import { type FamilyChip, familyChip } from "../../agent-status/agentStatus-chips";
 import { clearable, type FleetAgent, withKeptWords } from "../useAgents-fleet";
@@ -84,13 +85,8 @@ export const useBoardTrays = (host: TraysHost) => {
     const subagentsOf = (card: FleetAgent): readonly SubagentSession[] =>
         card.sandboxId === undefined ? host.roster.rowsOf(card.id) : NO_SUBAGENTS;
     // Only its title can answer a query, having no transcript the filter's index reads, under the filter's own case rule.
-    const subagentMatches = (session: SubagentSession): boolean => {
-        if (!filter.active.value) {
-            return true;
-        }
-        const title = subagentTitle(session) ?? ``;
-        return (filter.matchCase.value ? title : title.toLowerCase()).includes(filter.needle.value);
-    };
+    const subagentMatches = (session: SubagentSession): boolean =>
+        !filter.active.value || holdsTerm(subagentTitle(session) ?? ``, filter.needle.value, filter.matchCase.value);
     // A card stays under a query when it or anything riding under it matched, as a run answers for its steps: a child
     // has no card of its own to answer with, and its parent's is where the reader goes looking for it.
     const answers = (card: FleetAgent): boolean =>

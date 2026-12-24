@@ -1,14 +1,12 @@
-// ensureProviderCommands: asks for the given provider (not just Claude), retries while the list is
-// empty, never re-reads once populated, and drops an answer that arrives after a sandbox switch.
+// ensureProviderCommands: a provider's slash commands as the daemon last recorded them.
 import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import type { ProcedureInput } from "../../../client/sandbox/sandboxRpc";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
-const reads = { answer: [] as { name: string; description: string }[] };
-
-// The one seam under test: a provider's commands as the daemon last recorded them. Any other read throws naming itself.
-const commandReads = jest.fn(async (_input: ProcedureInput<`agent.commands`>) => ({ commands: reads.answer }));
+const COMPACT = [{ name: `compact`, description: `Summarize the conversation` }];
+let answer: typeof COMPACT = [];
+const commandReads = jest.fn(async (_input: ProcedureInput<`agent.commands`>) => ({ commands: answer }));
 jest.doMock(`../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ agent: { commands: commandReads } }) }));
 
 import { providerCommands } from "../../../models/providers/providerCatalog";
@@ -16,53 +14,26 @@ import { ensureProviderCommands } from "../../../models/conversations/accounts/u
 
 beforeEach(() => {
     commandReads.mockClear();
-    reads.answer = [{ name: `compact`, description: `Summarize the conversation` }];
     resetSandboxScope();
 });
 
-// loadAccountStatus only ever asked for `claude`, so any other provider's pane read an empty record
-// regardless of its daemon.
-it(`asks for the provider it was given, not only claude`, async () => {
-    await ensureProviderCommands(`cursor`);
-
+// The first read can land before any turn has run, answering empty; the composer asks on every keystroke, so a list
+// once read is final.
+it(`reads the provider it was given, again while the list is empty, and never once it has one`, async () => {
+    answer = [];
+    await Promise.all([ensureProviderCommands(`cursor`), ensureProviderCommands(`cursor`)]);
     expect(commandReads.mock.calls).toEqual([[{ agent: `cursor` }]]);
-    expect(providerCommands.value[`cursor`]).toEqual([{ name: `compact`, description: `Summarize the conversation` }]);
+
+    answer = COMPACT;
+    await ensureProviderCommands(`cursor`);
+    await ensureProviderCommands(`cursor`);
+    expect(commandReads).toHaveBeenCalledTimes(2);
+    expect(providerCommands.value[`cursor`]).toEqual(COMPACT);
 });
 
-// The first read can land before any turn has run, answering empty; without a retry, the popover
-// stays empty until reload.
-it(`asks again while the list is still empty, so a read that came back too early self-heals`, async () => {
-    reads.answer = [];
-    await ensureProviderCommands(`claude`);
-    expect(providerCommands.value[`claude`]).toEqual([]);
-
-    reads.answer = [{ name: `compact`, description: `Summarize the conversation` }];
-    await ensureProviderCommands(`claude`);
-
-    expect(commandReads.mock.calls).toEqual([[{ agent: `claude` }], [{ agent: `claude` }]]);
-    expect(providerCommands.value[`claude`]).toHaveLength(1);
-});
-
-// A populated list is final for this daemon's life; the composer calls this on every keystroke, so
-// re-reading each time would cost a request per slash.
-it(`never re-reads a list it already has`, async () => {
-    await ensureProviderCommands(`claude`);
-    await ensureProviderCommands(`claude`);
-    await ensureProviderCommands(`claude`);
-
-    expect(commandReads.mock.calls).toEqual([[{ agent: `claude` }]]);
-});
-
-// Concurrent askers share one request rather than each opening its own.
-it(`shares one request between concurrent askers`, async () => {
-    await Promise.all([ensureProviderCommands(`claude`), ensureProviderCommands(`claude`), ensureProviderCommands(`claude`)]);
-
-    expect(commandReads.mock.calls).toEqual([[{ agent: `claude` }]]);
-});
-
-// A read in flight when the sandbox changes answers for the box the user left; applying it risks an
-// unknown `/name` that discards the rest of the message.
+// Applied, it risks an unknown `/name` that discards the rest of the message.
 it(`drops an answer that arrives after a sandbox switch`, async () => {
+    answer = COMPACT;
     const inFlight = ensureProviderCommands(`claude`);
     resetSandboxScope();
     await inFlight;

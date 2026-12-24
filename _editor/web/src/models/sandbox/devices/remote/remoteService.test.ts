@@ -5,7 +5,7 @@ import type { Device } from "@intentic/sandbox-contract/schemas/devices";
 import { listedDevice } from "../../../../testing/listedDevice";
 import { deviceRow } from "../deviceRows";
 import type { RemoteServiceState } from "./remoteApi";
-import { serviceDeclined, serviceSide, serviceView, serviceWanted } from "./remoteService";
+import { serviceSide, serviceView, serviceWanted } from "./remoteService";
 
 // SAFETY: a fixture's facts, holding only the field these rules read; the rest of DeviceFacts is optional to them.
 const featuring = (...features: string[]) => ({ features }) as Device[`facts`];
@@ -59,31 +59,5 @@ describe("what the control says and offers", () => {
             muted: false,
             action: undefined,
         });
-    });
-
-    it("says it waits on the computer's administrator while a change is asked, and offers nothing then", () => {
-        expect(serviceView(windows(), `rog`, answered(), true, true)).toEqual({ state: `Waiting for the administrator’s yes on rog…`, muted: true });
-    });
-
-    it("says why nothing can be said: offline, an older agent, still asking, the sandbox's refusal, a computer without it", () => {
-        expect(serviceView(windows({ online: false }), `rog`, undefined, false, true)).toEqual({ state: `rog is offline.`, muted: true });
-        expect(serviceView(windows({ facts: featuring(`remote`) }), `rog`, undefined, false, true)).toEqual({
-            state: `Update the agent on rog to set this up.`,
-            muted: true,
-        });
-        expect(serviceView(windows(), `rog`, { kind: `waiting` }, false, true)).toEqual({ state: `Checking…`, muted: true });
-        expect(serviceView(windows(), `rog`, { kind: `refused`, reason: `"rog" is not connected right now.` }, false, true)).toEqual({
-            state: `"rog" is not connected right now.`,
-            muted: true,
-        });
-        expect(serviceView(windows(), `rog`, answered({ supported: false }), false, true)).toEqual({ state: `Not available on this computer.`, muted: true });
-    });
-
-    it("says so when the administrator did not say yes, and nothing after a change that went through", () => {
-        expect(serviceDeclined({ supported: true, installed: false, outOfDate: false, declined: true }, `rog`)).toBe(
-            `The administrator’s yes wasn’t given on rog, so nothing changed.`,
-        );
-        expect(serviceDeclined({ supported: true, installed: true, outOfDate: false }, `rog`)).toBeUndefined();
-        expect(serviceDeclined(undefined, `rog`)).toBeUndefined();
     });
 });

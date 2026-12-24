@@ -116,12 +116,6 @@ export const noteKeepable = (
     releaseColdRequest(deps, conversationId, now);
 };
 
-/** Whether this conversation still holds the request its last turn sent, and when that is next looked at. */
-export const heldRequestOf = (deps: RequestDeps, conversationId: string): { readonly held: boolean; readonly lookAt: number | undefined } => ({
-    held: deps.conversations.holdings(KEEPABLE).get(conversationId) !== undefined,
-    lookAt: coldOf(deps).at(conversationId),
-});
-
 /** Clears every request's deadline, for a daemon shutting down. */
 export const stopColdRequests = (deps: RequestDeps): void => coldOf(deps).clearAll();
 

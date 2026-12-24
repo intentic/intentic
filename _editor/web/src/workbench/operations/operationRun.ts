@@ -137,8 +137,9 @@ export const factsAfter = (facts: RunFacts, thrown: unknown): RunFacts => {
 };
 
 /** Whether a run says its failure in the app's sentence, rather than in a view's own shape. */
-export const sentence = <F extends OperationFailure>(failed: RunOptions<unknown, F, unknown>[`failed`]): failed is NoticeModel extends F ? string : never =>
-    typeof failed === `string`;
+export const sentence = <F extends OperationFailure>(
+    failed: RunOptions<unknown, F, unknown>[`failed`],
+): failed is NoticeModel extends F ? string : never => typeof failed === `string`;
 
 const isText = <T>(value: T): value is T & string => typeof value === `string`;
 
@@ -177,20 +178,29 @@ export interface TaskRace<T> {
  * itself, so a run is filed as ended in the very microtask its task settles in, and its starter hears so in that one:
  * a view, and a suite stepping through ticks, sees the outcome as soon as the work is done.
  */
-export const raceTask = <T, F extends OperationFailure, P>(options: RunOptions<T, F, P>, report: OperationReport<P>, abort: AbortController): TaskRace<T> => {
+export const raceTask = <T, F extends OperationFailure, P>(
+    options: RunOptions<T, F, P>,
+    report: OperationReport<P>,
+    abort: AbortController,
+): TaskRace<T> => {
     // The task first: one that throws at once leaves no give-up clock behind it.
     const run = options.task(report);
     const givenUp = giveUpAfter(options.giveUpMs, abort);
     return { run: givenUp.at === undefined ? run : Promise.race([run, givenUp.at]), clear: givenUp.clear };
 };
 
-const noticeOf = (failure: OperationFailure): NoticeModel => (`notice` in failure ? failure.notice : failure);
+/** The sentence a failure carries, whichever of its two shapes it has. */
+export const noticeOf = (failure: OperationFailure): NoticeModel => (`notice` in failure ? failure.notice : failure);
 
 /**
  * A receipt for work that ended with nobody watching: the reader learns it ended wherever they are, with a way back.
  * It waits its turn behind a receipt already showing, so two that end in one moment both reach the reader.
  */
-export const announce = <T, F extends OperationFailure, P>(ended: Operation<T, F, P>, options: RunOptions<T, F, P>, back: (() => void) | undefined): void => {
+export const announce = <T, F extends OperationFailure, P>(
+    ended: Operation<T, F, P>,
+    options: RunOptions<T, F, P>,
+    back: (() => void) | undefined,
+): void => {
     const actions = back === undefined ? undefined : [{ label: t(`shell.operations.show`), run: back }];
     if (ended.state === `failed` && ended.failure !== undefined) {
         const notice = noticeOf(ended.failure);

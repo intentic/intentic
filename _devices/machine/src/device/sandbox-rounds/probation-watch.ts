@@ -1,7 +1,7 @@
-import { parseJsonWith } from "@intentic/base/json";
 import type { Log } from "@intentic/local-agent";
 import { z } from "zod";
 import { type IcRun, lastLine, newRoundState, type RoundState, type Rounds, runRound, startRounds, ticksToSkip } from "./ic-rounds.js";
+import { jsonLines } from "../tools/json-lines.js";
 import { readSwaps } from "./ic-swaps.js";
 import type { SwapRecord } from "./swap-records.js";
 import { runIc } from "../tools/ic-run.js";
@@ -19,7 +19,7 @@ const WATCH_EVERY_MS = 60_000;
 const SWEEP_FIRST_MS = 30_000;
 const SWEEP_EVERY_MS = 10 * 60_000;
 
-export const watchArgs = (slug?: string): string[] => ["sandbox", "watch", ...(slug === undefined ? [] : [slug]), "--json"];
+const watchArgs = (slug?: string): string[] => ["sandbox", "watch", ...(slug === undefined ? [] : [slug]), "--json"];
 
 // The sandboxes this minute's watch asks about: each whose record names a phase, except one a flow of this process is
 // touching, which is that flow's to finish.
@@ -29,17 +29,9 @@ export const watchTargets = (records: readonly SwapRecord[], busy: ReadonlySet<s
 // One line of `ic sandbox watch --json`. `action` is ic's word (none, watching, restored, rolled-back, kept, busy), read
 // as a string so one a newer ic adds is still reported.
 const WatchAnswerSchema = z.object({ slug: z.string(), action: z.string(), reason: z.string().optional() });
-export type WatchAnswer = z.infer<typeof WatchAnswerSchema>;
+type WatchAnswer = z.infer<typeof WatchAnswerSchema>;
 
-const watchAnswer = (line: string): WatchAnswer | undefined => parseJsonWith(line, WatchAnswerSchema);
-
-export const watchAnswers = (output: string): WatchAnswer[] =>
-    output
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.startsWith("{"))
-        .map(watchAnswer)
-        .filter((answer) => answer !== undefined);
+const watchAnswers = (output: string): WatchAnswer[] => jsonLines(output, WatchAnswerSchema);
 
 // The two answers that describe a standing state rather than something the watch did: said when they begin, not every
 // minute they last.
@@ -59,7 +51,7 @@ export const watchNews = (answers: readonly WatchAnswer[], last: Map<string, str
 
 // The sweep over every sandbox, when it is due and nothing of this process holds a sandbox (ic would wait for that
 // flow's lock and hold the minute's watch with it). Pure, so the cadence is asserted without a clock.
-export const sweepDue = (dueAt: number, now: number, busy: ReadonlySet<string>): boolean => now >= dueAt && busy.size === 0;
+const sweepDue = (dueAt: number, now: number, busy: ReadonlySet<string>): boolean => now >= dueAt && busy.size === 0;
 
 interface WatchState {
     readonly slugs: RoundState;
@@ -70,16 +62,15 @@ interface WatchState {
     sweepFailures: number;
 }
 
-// One minute's watch. `sweeps` is whether this environment runs the sweep at all (every environment does, over its own
-// sandboxes; see resident.ts).
+// One minute's watch.
 export const runWatchRound = async (
     state: WatchState,
     records: readonly SwapRecord[],
     watch: (slug: string | undefined) => Promise<IcRun>,
     log: Log,
-    { now, sweeps, busy = icInFlight }: { readonly now: number; readonly sweeps: boolean; readonly busy?: ReadonlySet<string> },
+    { now, busy = icInFlight }: { readonly now: number; readonly busy?: ReadonlySet<string> },
 ): Promise<void> => {
-    if (sweeps && sweepDue(state.sweepDueAt, now, busy)) {
+    if (sweepDue(state.sweepDueAt, now, busy)) {
         const run = await watch(undefined);
         state.sweepFailures = run.code === 0 ? 0 : state.sweepFailures + 1;
         state.sweepDueAt = now + SWEEP_EVERY_MS * (1 + ticksToSkip(state.sweepFailures));
@@ -103,7 +94,7 @@ export const runWatchRound = async (
 export const newWatchState = (now: number): WatchState => ({ slugs: newRoundState(), last: new Map(), sweepDueAt: now + SWEEP_FIRST_MS, sweepFailures: 0 });
 
 // Every minute, the first one half a minute after start so the first sweep lands then.
-export const startProbationWatch = (log: Log, { sweeps }: { readonly sweeps: boolean }): Rounds => {
+export const startProbationWatch = (log: Log): Rounds => {
     const state = newWatchState(Date.now());
     return startRounds(
         "probation watch",
@@ -116,7 +107,7 @@ export const startProbationWatch = (log: Log, { sweeps }: { readonly sweeps: boo
                 await readSwaps(),
                 async (slug) => await runIc(watchArgs(slug), () => undefined),
                 log,
-                { now: Date.now(), sweeps },
+                { now: Date.now() },
             ),
     );
 };

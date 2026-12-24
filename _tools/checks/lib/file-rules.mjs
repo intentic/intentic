@@ -16,9 +16,8 @@
 //             too), `idle` (an `allow` comment that excuses nothing is a finding), `crossFile` (`find` reads `tree`, so an
 //             unchanged file can gain a finding), `standing` (main holds findings of it: without a base to tell old from
 //             new a run does not ask it), `brings` (`(path, tree)` to the files a change to `path` asks about
-//             besides itself), `whole` (`(tree, codeOf)` to findings only the whole tree shows, `path` with each),
-//             `partial` (why it read less than it should here, before an install, said on its pass line) and `judge`
-//             (measures its files itself, code-shape.mjs)
+//             besides itself), `whole` (`(tree, codeOf)` to findings only the whole tree shows, `path` with each) and
+//             `partial` (why it read less than it should here, before an install, said on its pass line)
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { allowingLine, pragmaReason } from "./allow.mjs";
@@ -277,16 +276,12 @@ export const judgeFiles = async ({ checks, root, paths, base, every = false }) =
         const asked = unasked(run.rule, before, every) ? [] : [...listed, ...brought].filter((path) => !narrowed || before.changed(path));
         run.wants = new Set(asked.filter(run.rule.subjects));
     });
-    // A rule that measures its files itself starts first: what it waits on runs while the rest are read here.
-    const [own, readers] = [true, false].map((itself) => runs.filter((run) => (run.rule?.judge !== undefined) === itself));
-    const measured = Promise.all(own.filter((run) => !unasked(run.rule, before, every)).map((run) => step(run, async () => Object.assign(run, await run.rule.judge({ paths: [...run.wants], tree, before })))));
-    await readAll(readers, new Set(readers.flatMap((run) => [...run.wants])), tree);
-    before?.tree.load([...new Set(readers.flatMap((run) => run.found.map(({ path }) => path)))]);
-    await each(readers, (run) => {
+    await readAll(runs, new Set(runs.flatMap((run) => [...run.wants])), tree);
+    before?.tree.load([...new Set(runs.flatMap((run) => run.found.map(({ path }) => path)))]);
+    await each(runs, (run) => {
         const whole = paths === undefined ? wholeOf(run.rule, tree) : [];
         run.findings = [...run.found.flatMap(({ findings }) => findings), ...whole];
         run.added = before === undefined ? [] : [...run.found.flatMap(({ path, text, findings }) => addedIn(run.rule, path, text, findings, before)), ...addedWhole(run.rule, whole, before)];
     });
-    await measured;
     return runs.map((run) => verdictOf({ ...run, before, every }));
 };

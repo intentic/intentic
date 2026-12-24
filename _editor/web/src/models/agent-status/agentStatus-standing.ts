@@ -31,36 +31,26 @@ export type { ClientAgentStatus, AgentStanding, EndingByHand } from "@intentic/s
 // every field `laneOf` reads and nothing else, with absent ones left out rather than spelled as undefined, since
 // this is persisted and posted between windows.
 export const standingFrom = (agent: AgentStanding): AgentStanding => {
-    const copied = standingCopy(agent);
-    const standing = agent.landFailure === undefined ? copied : { ...copied, landFailure: agent.landFailure };
-    const placed = agent.board === undefined ? standing : { ...standing, board: { lane: agent.board.lane, why: agent.board.why } };
-    return agent.next === undefined ? placed : { ...placed, next: agent.next };
-};
-const standingCopy = (agent: AgentStanding): AgentStanding => {
     const copy: AgentStanding = {
         status: agent.status,
         // Copied, not referenced: this outlives the roster entry it was read from, in a tab and in storage.
         attention: { ...agent.attention },
-        ...(agent.watches !== undefined ? { watches: agent.watches } : {}),
-        ...(agent.awaitingWake !== undefined ? { awaitingWake: agent.awaitingWake } : {}),
-        ...(agent.conflictCauses !== undefined ? { conflictCauses: agent.conflictCauses } : {}),
-        ...(agent.failureCode !== undefined ? { failureCode: agent.failureCode } : {}),
-        ...(agent.limitResetsAt !== undefined ? { limitResetsAt: agent.limitResetsAt } : {}),
-        ...(agent.limitHeld !== undefined ? { limitHeld: agent.limitHeld } : {}),
+        watches: agent.watches,
+        awaitingWake: agent.awaitingWake,
+        conflictCauses: agent.conflictCauses,
+        failureCode: agent.failureCode,
+        limitResetsAt: agent.limitResetsAt,
+        limitHeld: agent.limitHeld,
+        // A job at a prompt holds the card's lane (heldByPrompt).
+        jobs: agent.jobs,
+        // What it started that still works on (supervising): a run going, or children live, keeps the lane Active.
+        scriptRuns: agent.scriptRuns?.length ? agent.scriptRuns : undefined,
+        subagents: agent.subagents?.running ? { running: agent.subagents.running } : undefined,
+        landFailure: agent.landFailure,
+        board: agent.board && { lane: agent.board.lane, why: agent.board.why },
+        next: agent.next,
     };
-    // The jobs go with it: a job at a prompt holds the card's lane (heldByPrompt).
-    return withFamily(agent.jobs === undefined ? copy : { ...copy, jobs: agent.jobs }, agent);
-};
-// And what it started that still works on (supervising): a run going, or children live, keeps the lane Active.
-const withFamily = (copy: AgentStanding, agent: AgentStanding): AgentStanding => {
-    let standing = copy;
-    if (agent.scriptRuns !== undefined && agent.scriptRuns.length > 0) {
-        standing = { ...standing, scriptRuns: agent.scriptRuns };
-    }
-    if (agent.subagents !== undefined && agent.subagents.running > 0) {
-        standing = { ...standing, subagents: { running: agent.subagents.running } };
-    }
-    return standing;
+    return Object.fromEntries(Object.entries(copy).filter(([, value]) => value !== undefined)) as unknown as AgentStanding;
 };
 
 // Whether a clean turn's work lands by itself, folding the agent's own override, the sandbox default, and the

@@ -19,7 +19,6 @@ export const FileSideInputSchema = z.object({
     // The path names a folder: the tab lists what is in it rather than reading it.
     folder: z.literal(true).optional(),
 });
-export type FileSideInput = z.infer<typeof FileSideInputSchema>;
 
 // The shared tree leaves `agent` out rather than storing an empty one, so one file is one tab however it was named.
 export const fileSideInput = (path: string, agent: string | undefined): SideInput => (agent === undefined ? { path } : { path, agent });
@@ -28,7 +27,10 @@ export const fileSideInput = (path: string, agent: string | undefined): SideInpu
 export const folderSideInput = (path: string, agent: string | undefined): SideInput => ({ ...fileSideInput(path, agent), folder: true });
 
 // The tab for a reference that matched nothing: a tab of its own kind, so the same words followed twice find it again.
-export const missingFileSideInput = (reference: string, agent: string | undefined): SideInput => ({ ...fileSideInput(reference, agent), missing: true });
+export const missingFileSideInput = (reference: string, agent: string | undefined): SideInput => ({
+    ...fileSideInput(reference, agent),
+    missing: true,
+});
 
 /**
  * How a file tab was reached, when that is worth saying: the reference matched several files, named one the conversation

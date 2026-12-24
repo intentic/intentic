@@ -64,18 +64,20 @@ export const sessionOf = (run: WorkflowRun, stepId: string, conversationId: stri
     return { conversationId, agent: design?.agent, harness: design?.harness };
 };
 
-// Sessions actually running, deduped since a `continue` step shares its predecessor's conversation; what "open this
-// run" lands on before any column is picked.
-export const liveSessions = (run: WorkflowRun): RunSession[] => {
+// The sessions of the steps `test` holds for, deduped since a `continue` step shares its predecessor's conversation.
+const sessionsWhere = (run: WorkflowRun, test: (step: WorkflowRun["steps"][number]) => boolean): RunSession[] => {
     const seen = new Set<string>();
     return run.steps.flatMap((step) => {
-        if (step.state !== `running` || seen.has(step.conversationId)) {
+        if (!test(step) || seen.has(step.conversationId)) {
             return [];
         }
         seen.add(step.conversationId);
         return [sessionOf(run, step.stepId, step.conversationId)];
     });
 };
+
+// Sessions actually running; what "open this run" lands on before any column is picked.
+export const liveSessions = (run: WorkflowRun): RunSession[] => sessionsWhere(run, (step) => step.state === `running`);
 
 // What's running, or — while nothing is yet, right after the press, before the scheduler has caught up — what's about
 // to: the run's ready roots, derived and written before any turn starts. Only while the run is actually going; a
@@ -87,15 +89,7 @@ const frontSessions = (run: WorkflowRun): RunSession[] => {
     }
     const stateOf = new Map(run.steps.map((step) => [step.stepId, step.state]));
     const needsOf = new Map(run.workflow.steps.map((step) => [step.id, step.needs]));
-    const seen = new Set<string>();
-    return run.steps.flatMap((step) => {
-        const ready = (needsOf.get(step.stepId) ?? []).every((need) => stateOf.get(need) === `done`);
-        if (step.state !== `pending` || !ready || seen.has(step.conversationId)) {
-            return [];
-        }
-        seen.add(step.conversationId);
-        return [sessionOf(run, step.stepId, step.conversationId)];
-    });
+    return sessionsWhere(run, (step) => step.state === `pending` && (needsOf.get(step.stepId) ?? []).every((need) => stateOf.get(need) === `done`));
 };
 
 // Same chats regardless of order; neither caller cares which order dagre put a band in.

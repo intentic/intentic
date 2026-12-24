@@ -50,7 +50,7 @@ export const caskApps = (text: string): Map<string, string> => {
 };
 
 const BREW = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"];
-const brewPath = async (): Promise<string | undefined> => {
+export const macBrew = async (): Promise<string | undefined> => {
     for (const path of BREW) {
         // in order: Apple silicon's prefix first
         if ((await output(path, ["--version"])) !== "") {
@@ -89,7 +89,7 @@ export const readMacApps = async (): Promise<PlatformApp[]> => {
     const folders = ["/Applications", join(homeDir(), "Applications")];
     // allow(silent-catch): a folder that is not there holds no apps
     const bundles = (await Promise.all(folders.map(async (folder) => (await readdir(folder).catch((): string[] => [])).filter((name) => name.endsWith(".app")).map((name) => join(folder, name))))).flat();
-    const brew = await brewPath();
+    const brew = await macBrew();
     const casks = brew === undefined ? new Map<string, string>() : caskApps(await output(brew, ["info", "--cask", "--installed", "--json=v2"], 60_000));
     const apps = await Promise.all(
         bundles.map(async (bundle): Promise<PlatformApp | undefined> => {
@@ -126,5 +126,3 @@ export const launchMacApp = async (bundle: string): Promise<void> => {
         throw new Error(`Could not open it: ${result.stderr.text.trim() || (result.spawnError?.message ?? `open exited ${String(result.exitCode)}`)}`);
     }
 };
-
-export const macBrew = brewPath;

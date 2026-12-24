@@ -56,21 +56,16 @@ test("the roots are the first static segment of every page, old address and fram
     ]);
 });
 
-test("a literal of any quote opening with a root and then its end, a slash, a query, an anchor or a substitution", () => {
-    assert.deepEqual(
-        lines(
-            `go('/agents');\ngo("/agents/1");\ngo(\`/settings?tab=x\`);\ngo(\`/sandbox#storage\`);\ngo(\`/s/\${id}/chat\`);\ngo(\`/agents\${tail}\`);`,
-        ),
-        [1, 2, 3, 4, 5, 6],
-    );
-    assert.deepEqual(routeLiterals("a.ts", "const to = `/agents/${encodeURIComponent(id)}?focus=1`;", roots), [
-        { line: 1, literal: "/agents/${…}?focus=1" },
-    ]);
+test("an address is a literal of any quote whose whole first segment is a root", () => {
+    for (const address of ["'/agents'", '"/agents/1"', "`/settings?tab=x`", "`/sandbox#storage`", "`/s/${id}/chat`", "`/agents${tail}`"]) {
+        assert.deepEqual(lines(`go(${address});`), [1], address);
+    }
+    for (const other of ["`/agents-list`", "'/api/agents'", "`${base}/agents`", "`agents/${id}`", "'/'", "'/sessions'"]) {
+        assert.deepEqual(lines(`go(${other});`), [], other);
+    }
+    assert.deepEqual(routeLiterals("a.ts", "const to = `/agents/${encodeURIComponent(id)}?focus=1`;", roots), [{ line: 1, literal: "/agents/${…}?focus=1" }]);
     assert.deepEqual(lines("const a = { b: `${x ? `/home/${id}` : `/login/confirm`}` };"), [1, 1]);
-});
-
-test("a root only counts whole and first: a longer word, a nested path, a based or relative one are not addresses", () => {
-    assert.deepEqual(lines("go(`/agents-list`);\ngo('/api/agents');\ngo(`${base}/agents`);\ngo(`agents/${id}`);\ngo('/');\ngo('/sessions');"), []);
+    assert.deepEqual(lines("// go('/agents')\n/* go('/agents') */\n/**\n * Opens `/agents/<id>`.\n */\nconst a = 1; // then '/chat'"), []);
 });
 
 test("a component's script, its to and href attributes and the code of its bindings are read, each at its own line", () => {
@@ -93,10 +88,6 @@ test("a component's script, its to and href attributes and the code of its bindi
         `</script>`,
     ].join("\n");
     assert.deepEqual(lines(component, "A.vue"), [15, 2, 3, 5, 8, 8, 9]);
-});
-
-test("comments are not read: line, block, doc and markup", () => {
-    assert.deepEqual(lines("// go('/agents')\n/* go('/agents') */\n/**\n * Opens `/agents/<id>`.\n */\nconst a = 1; // then '/chat'"), []);
 });
 
 test("a site that says why is excused, on its line or the line above, and only with a reason", () => {
@@ -139,29 +130,20 @@ test("a user's home directory is no frame, but Home's addresses still are", () =
     );
 });
 
-test("the files read: the scoped trees' .ts, .mts and .vue, less the tables, tests, fixtures and testing.ts", () => {
-    const read = [
-        "_editor/web/src/router/index.ts",
-        "_editor/desktop-app/src/device/DeviceView.vue",
-        "_extensions/pipelines/src/runSide.ts",
-        "_site/demo/src/main.ts",
-        "_sandbox/sandbox/src/push/notifications.ts",
-        "_sandbox/sandbox/src/links/link-tasks.ts",
-        "_platform/api/src/sign-in.ts",
-        "_editor/web/src/a.mts",
-    ];
-    const skipped = [
-        "_sandbox/sandbox/src/runtimes/execution.testing.ts",
-        "_platform/web/src/main.ts",
-        "_editor/web/src/router/index.test.ts",
-        "_editor/web/src/a.spec.ts",
-        "_editor/web/src/lib/testing.ts",
-        "_extensions/discord/src/fixtures/case.ts",
-        "_site/demo/src/fixture/home/x.ts",
-        "_shared/sandbox-contract/src/app-routes/paths.ts",
-        "_editor/web/src/a.js",
-        "_editor/web/README.md",
-    ];
-    assert.deepEqual(read.filter(isSubject), read);
-    assert.deepEqual(skipped.filter(isSubject), []);
+test("the files read: the scoped trees' own source, less the tables, tests, fixtures and testing.ts", () => {
+    for (const [path, read] of [
+        ["_editor/web/src/router/index.ts", true],
+        ["_editor/desktop-app/src/device/DeviceView.vue", true],
+        ["_extensions/pipelines/src/runSide.ts", true],
+        ["_sandbox/sandbox/src/push/notifications.ts", true],
+        ["_platform/api/src/sign-in.ts", true],
+        ["_platform/web/src/main.ts", false],
+        ["_editor/web/src/router/index.test.ts", false],
+        ["_editor/web/src/lib/testing.ts", false],
+        ["_extensions/discord/src/fixtures/case.ts", false],
+        ["_shared/sandbox-contract/src/app-routes/paths.ts", false],
+        ["_editor/web/README.md", false],
+    ]) {
+        assert.equal(isSubject(path), read, path);
+    }
 });

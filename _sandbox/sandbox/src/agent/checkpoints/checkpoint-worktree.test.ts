@@ -1,4 +1,4 @@
-import { checkpointNote, checkpointWorktree, type CheckpointDeps, forkWorktreeBase, takeCheckpointNote } from "./checkpoint-worktree.js";
+import { checkpointWorktree, type CheckpointDeps, forkWorktreeBase, takeCheckpointNote } from "./checkpoint-worktree.js";
 import type { TurnCheckpoint } from "../../store/journals/turn-checkpoints.js";
 
 const CONVERSATION = "conv-1";
@@ -69,49 +69,40 @@ test("a clean checkout is pinned without committing anything", async () => {
         { repo: "intent", base: "head-intent" },
     ]);
     expect(calls.filter((call) => call.startsWith("commit") || call.startsWith("add"))).toEqual([]);
+    expect(takeCheckpointNote(CONVERSATION)).toBeUndefined();
 });
 
 // The checkpoint exists for this: uncommitted edits between turns would be missing from a HEAD-only pin, so a fork or
-// rewind aimed at this message would silently lose that work.
-test("a checkout holding work commits it before pinning, so the checkpoint includes it", async () => {
-    const { git, calls } = gitFake({ dirty: ["root"] });
-
-    const anchored = await checkpointWorktree(services, CONVERSATION, REPOS, TITLE, git);
-
-    expect(calls).toContain("add:root");
-    expect(anchored).toContainEqual({ repo: "root", base: "new-root" });
-    expect(anchored).toContainEqual({ repo: "intent", base: "head-intent" });
-});
-
-// A clean `git status` after a resume read as lost work, until the prompt said where it went.
-test("a commit of the checkout's work is told once, in the next prompt, with how to see it", async () => {
+// rewind aimed at this message would silently lose that work. A clean `git status` after a resume read as lost work, until
+// the prompt said where it went.
+test("a checkout holding work commits it before pinning, and says so once, in the next prompt", async () => {
     const { git } = gitFake({ dirty: ["root"] });
     const messages: string[] = [];
-    const recording = { ...services, logger: { warn: jest.fn(), info: jest.fn() } } as unknown as CheckpointDeps;
-    const gitRecording = async (dir: string, args: readonly string[]) => {
+    const anchored = await checkpointWorktree(services, CONVERSATION, REPOS, TITLE, async (dir, args) => {
         const commit = args.indexOf("-m");
         if (commit !== -1) {
             messages.push(args[commit + 1] ?? "");
         }
         return git(dir, args);
-    };
+    });
 
-    await checkpointWorktree(recording, "conv-told", REPOS, TITLE, gitRecording);
-
+    expect(anchored).toEqual([
+        { repo: "root", base: "new-root" },
+        { repo: "intent", base: "head-intent" },
+    ]);
     // Every agent commit has one author; the trailer is what says whose conversation made it.
-    expect(messages).toEqual([`${TITLE}\n\nConversation-Id: conv-told`]);
-    const note = takeCheckpointNote("conv-told");
-    expect(note?.title).toBe("Uncommitted work committed");
-    expect(note?.text).toContain(`root: 2 files committed as new-root "${TITLE}"`);
-    expect(note?.text).toContain("git diff new-root~1");
-    expect(takeCheckpointNote("conv-told")).toBeUndefined();
+    expect(messages).toEqual([`${TITLE}\n\nConversation-Id: ${CONVERSATION}`]);
+    expect(takeCheckpointNote(CONVERSATION)?.text).toContain(`root: 2 files committed as new-root "${TITLE}"`);
+    expect(takeCheckpointNote(CONVERSATION)).toBeUndefined();
 });
 
-test("a clean checkout leaves nothing to tell", async () => {
-    const { git } = gitFake();
-    await checkpointWorktree(services, "conv-clean", REPOS, TITLE, git);
-    expect(takeCheckpointNote("conv-clean")).toBeUndefined();
-    expect(checkpointNote([])).toBeUndefined();
+// The note went out with a prompt that was called back before it was sent.
+test("a note taken by a turn called back before it was sent is owed again", async () => {
+    await checkpointWorktree(services, "conv-back", REPOS, TITLE, gitFake({ dirty: ["root"] }).git);
+    let callBack = (): void => {};
+    expect(takeCheckpointNote("conv-back", { whenCalledBack: (undo) => void (callBack = undo as () => void) })).toMatchObject({ text: expect.stringContaining("root: 2 files") });
+    callBack();
+    expect(takeCheckpointNote("conv-back")?.text).toContain("root: 2 files");
 });
 
 test("a repo that refuses drops out of the checkpoint without taking the others with it", async () => {
@@ -120,30 +111,15 @@ test("a repo that refuses drops out of the checkpoint without taking the others 
     expect(await checkpointWorktree(services, CONVERSATION, REPOS, TITLE, git)).toEqual([{ repo: "intent", base: "head-intent" }]);
 });
 
-const checkpoints = (checkpoint: TurnCheckpoint | undefined) => ({ of: async () => checkpoint });
+// Old files are answerable only from the source's own commits; a main-tree checkpoint is no commit a checkout can be
+// created at. Anything else falls through to today's files rather than refusing the fork.
+test("only a fork asking for the files as they were, of a message with commits of its own, starts at them", async () => {
+    const worktree: TurnCheckpoint = { kind: "worktree", repos: [{ repo: "root", base: "sha-root" }] };
+    const base = (checkpoint: TurnCheckpoint | undefined, files: "then" | "now") =>
+        forkWorktreeBase({ of: async () => checkpoint }, { conversationId: "src", keep: 4, files });
 
-// Old files are answerable only from the source's own commits; anything else falls through to today's files rather than
-// refusing the fork.
-test("a fork asking for the files as they were starts at the source's commits for that message", async () => {
-    const checkpoint: TurnCheckpoint = { kind: "worktree", repos: [{ repo: "root", base: "sha-root" }] };
-
-    expect(await forkWorktreeBase(checkpoints(checkpoint), { conversationId: "src", keep: 4, files: "then" })).toEqual([
-        { repo: "root", base: "sha-root" },
-    ]);
-});
-
-test("a fork that wants today's files names no base at all", async () => {
-    const checkpoint: TurnCheckpoint = { kind: "worktree", repos: [{ repo: "root", base: "sha-root" }] };
-
-    expect(await forkWorktreeBase(checkpoints(checkpoint), { conversationId: "src", keep: 4, files: "now" })).toBeUndefined();
-    expect(await forkWorktreeBase(checkpoints(checkpoint), undefined)).toBeUndefined();
-});
-
-// A main-tree checkpoint is a workspace checkpoint, not a commit a checkout can be created at, so the fork starts on
-// today's files anyway.
-test("a main-tree source, and a message with no checkpoint, both fall through to today's files", async () => {
-    expect(
-        await forkWorktreeBase(checkpoints({ kind: "tree", snapshot: "snap-1" }), { conversationId: "src", keep: 4, files: "then" }),
-    ).toBeUndefined();
-    expect(await forkWorktreeBase(checkpoints(undefined), { conversationId: "src", keep: 4, files: "then" })).toBeUndefined();
+    expect(await base(worktree, "then")).toEqual([{ repo: "root", base: "sha-root" }]);
+    expect(await base(worktree, "now")).toBeUndefined();
+    expect(await base({ kind: "tree", snapshot: "snap-1" }, "then")).toBeUndefined();
+    expect(await base(undefined, "then")).toBeUndefined();
 });

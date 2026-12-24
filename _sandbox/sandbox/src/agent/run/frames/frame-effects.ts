@@ -26,7 +26,7 @@ import { runningOn } from "../turn/turn-pulse.js";
 export type TurnActivity = Omit<ActivityEvent, "id" | "at" | "provider" | "direction">;
 
 // The row a frame is beyond the turn's start and end: a plan it showed, a failure it hit.
-export const activityOf = (event: AgentEvent): TurnActivity | undefined => {
+const activityOf = (event: AgentEvent): TurnActivity | undefined => {
     if (event.kind === "plan") {
         return { type: "turn.plan", content: event.text, extra: { requestId: event.requestId } };
     }
@@ -214,14 +214,9 @@ const noteRunOut = async (deps: FailureWriteDeps, provider: string, refusal: Acc
     await deps.runOuts.record(provider, runOut);
 };
 
-// Performs what a failure's classification named, in its order, without waiting on any of it: a turn's frames go out
-// whatever the records do.
-export const performFailureWrites = (deps: FailureWriteDeps, writes: readonly FailureWrite[]): void => {
-    void fileFailureWrites(deps, writes);
-};
-
-// The same writes, settled once every record is on file (never rejecting: each failure has its own named line), for a
-// caller whose next step reads them back, as a sealed request re-planned off the account that just refused does.
+// Performs what a failure's classification named, settled once every record is on file (never rejecting: each failure has
+// its own named line). A turn does not wait on it, since its frames go out whatever the records do; a sealed request
+// re-planned off the account that just refused does, since its next step reads them back.
 export const fileFailureWrites = async (deps: FailureWriteDeps, writes: readonly FailureWrite[]): Promise<void> => {
     await Promise.all(writes.map((write) => performFailureWrite(deps, write)));
 };

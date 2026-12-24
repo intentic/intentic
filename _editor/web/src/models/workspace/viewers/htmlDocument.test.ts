@@ -1,7 +1,7 @@
 // A web page made into one sealed document: what it refuses (the policy, pinned directive by directive), which files
 // beside it are carried in and from where, what is counted and left out, and how a link is handed to the window.
 import "@intentic/testing/dom";
-import { buildPreviewDocument, candidatePaths, MAX_FILE_BYTES, mimeOf, PREVIEW_POLICY, PreviewAskSchema, refKind } from "./htmlDocument";
+import { buildPreviewDocument, candidatePaths, MAX_FILE_BYTES, PREVIEW_POLICY, PreviewAskSchema, refKind } from "./htmlDocument";
 
 // A workspace of text files, recording every read.
 const workspaceOf = (files: Record<string, string | Blob>) => {
@@ -61,12 +61,6 @@ describe(`candidatePaths`, () => {
 
     it(`names nothing for a reference that climbs out of the workspace`, () => {
         expect(candidatePaths(`site/index.html`, `../../secret.css`)).toEqual([]);
-    });
-});
-
-describe(`mimeOf`, () => {
-    it(`labels what a browser refuses unlabelled, and falls back to bytes`, () => {
-        expect([`a.SVG`, `f.woff2`, `x.js`, `y.unknown`].map(mimeOf)).toEqual([`image/svg+xml`, `font/woff2`, `text/javascript`, `application/octet-stream`]);
     });
 });
 
@@ -156,11 +150,6 @@ describe(`buildPreviewDocument`, () => {
         expect(doc.querySelector(`base`)).toBeNull();
         expect(doc.querySelector(`meta[http-equiv="Refresh"]`)).toBeNull();
         expect([...doc.querySelectorAll(`a`)].map((link) => link.getAttribute(`data-intentic-path`))).toEqual([`site/about.html`, null, null]);
-    });
-
-    it(`keeps a page with no doctype without one, so it renders as it would anywhere else`, async () => {
-        const built = await buildPreviewDocument(`<p>quirks</p>`, `old.htm`, workspaceOf({}).load);
-        expect(built.html.startsWith(`<html>`)).toBe(true);
     });
 });
 

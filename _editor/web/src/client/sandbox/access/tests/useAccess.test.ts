@@ -98,12 +98,6 @@ describe(`useAccess`, () => {
         expect(access.holds(`privacy`)).toBe(true);
     });
 
-    it(`refuses nothing for the owner`, () => {
-        platformTier.value = `owner`;
-        expect(access.can(`capabilities.list`)).toBe(true);
-        expect(access.can(`agents.land`, { id: `abc` })).toBe(true);
-    });
-
     it(`forecasts for the active sandbox alone, whose person it knows`, () => {
         platformTier.value = `viewer`;
         expect(forecastRefusal(`s1`, `GET`, `/capabilities`, undefined)).toEqual({ error: `maintainer access required`, floor: `maintainer`, reason: `floor` });

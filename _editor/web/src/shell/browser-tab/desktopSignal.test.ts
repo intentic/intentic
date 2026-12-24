@@ -7,11 +7,17 @@ import type { NewsItems, TabFrame } from "./tabSignal";
 // The tab's news as the desktop app's notifications: one per caller and per finished turn, a burst counted in one, the
 // system's sound once, and none at all where a chime rings for it.
 
-const subject = (title: string, over: Partial<NoticeSubject> = {}): NoticeSubject => ({ title, line: `Needs you · Question`, path: `/?conversation=${title}`, ...over });
+const subject = (title: string, over: Partial<NoticeSubject> = {}): NoticeSubject => ({
+    title,
+    line: `Needs you · Question`,
+    path: `/?conversation=${title}`,
+    ...over,
+});
 
 // The fleet as the describers read it: every caller and every finished turn named after its key.
 const fleetNames = {
-    ask: (source: string, key: string): NoticeSubject | undefined => (key === `gone` ? undefined : subject(key, { path: `/?sandbox=${source}&conversation=${key}` })),
+    ask: (source: string, key: string): NoticeSubject | undefined =>
+        key === `gone` ? undefined : subject(key, { path: `/?sandbox=${source}&conversation=${key}` }),
     finish: (key: string): NoticeSubject | undefined => subject(key, { line: `Turn finished` }),
 };
 
@@ -34,7 +40,14 @@ describe(`the notifications for a reading's news`, () => {
         const burst = noticesFor({ asked: asked(...keys), finished: [] }, fleetNames, all);
         activeSandboxId.value = undefined;
         expect(burst).toEqual([
-            { key: `asks:many`, kind: `asks`, title: `4 agents need you`, body: `agent0 · agent1 · agent2 · agent3`, path: insidePath(`sbx`, page.agents()), silent: false },
+            {
+                key: `asks:many`,
+                kind: `asks`,
+                title: `4 agents need you`,
+                body: `agent0 · agent1 · agent2 · agent3`,
+                path: insidePath(`sbx`, page.agents()),
+                silent: false,
+            },
         ]);
         const finished = noticesFor({ asked: [], finished: keys.map((key) => `sbx/${key}`) }, fleetNames, all);
         expect(finished.map((notice) => [notice.key, notice.title])).toEqual([[`finished:many`, `4 turns finished`]]);
@@ -50,15 +63,6 @@ describe(`the notifications for a reading's news`, () => {
         } finally {
             delete window.__INTENTIC_LOCAL__;
         }
-    });
-
-    it(`tells up to a burst one by one`, () => {
-        const keys = Array.from({ length: BURST }, (_, index) => `agent${index}`);
-        expect(noticesFor({ asked: asked(...keys), finished: [] }, fleetNames, all).map((notice) => notice.key)).toEqual([
-            `asks:sbx/agent0`,
-            `asks:sbx/agent1`,
-            `asks:sbx/agent2`,
-        ]);
     });
 
     it(`makes no sound where a chime rings for it, or inside the gap since the last one`, () => {

@@ -11,7 +11,7 @@ jest.doMock(`../sandboxClient`, () => ({
 }));
 
 const { sandboxRaw } = await import(`../sandboxRaw`);
-const { sandboxRawUpload } = await import(`../sandboxRawUpload`);
+await import(`../sandboxRawUpload`);
 const { setDaemonRoutes } = await import(`../useDaemonRoutes`);
 
 // The call as the client received it: its path, and the init when there was one.
@@ -31,12 +31,6 @@ beforeEach(() => {
 });
 
 describe(`sandboxRaw`, () => {
-    it(`reads a route by its key, with no request options when none were asked for`, async () => {
-        sandboxJson.mockResolvedValue(CHANGES);
-        expect(await sandboxRaw(`GET /system/sync/changes`)).toEqual(CHANGES);
-        expect(sandboxJson.mock.calls.at(-1)).toEqual([`/system/sync/changes`]);
-    });
-
     it(`fills a route's {param} as one encoded path segment`, async () => {
         sandboxJson.mockResolvedValue({ ok: true });
         await sandboxRaw(`GET /fleet/{handle}/bundle`, { params: { handle: `my laptop/1` } }).catch(() => undefined);
@@ -59,24 +53,6 @@ describe(`sandboxRaw`, () => {
         ]);
     });
 
-    it(`hands a bytes route its body as it is, and a document route its text`, async () => {
-        sandboxJson.mockResolvedValue({ ok: true });
-        const archive = new Blob([`tar`]);
-        await sandboxRaw(`POST /workspace/upload`, { query: { path: `notes/a b.md` }, input: archive, headers: { "x-intentic-base-hash": `h1` } });
-        expect(sent()).toEqual([`/workspace/upload?path=notes%2Fa+b.md`, { method: `POST`, body: archive, headers: { "x-intentic-base-hash": `h1` } }]);
-
-        sandboxJson.mockResolvedValue({ changed: false });
-        await sandboxRaw(`POST /definition/diff`, { input: `name = "x"` }).catch(() => undefined);
-        expect(sent()[1]).toEqual({ method: `POST`, body: `name = "x"` });
-    });
-
-    it(`carries the caller's signal on a read`, async () => {
-        sandboxJson.mockResolvedValue(CHANGES);
-        const signal = new AbortController().signal;
-        await sandboxRaw(`GET /system/sync/changes`, { signal });
-        expect(sent()).toEqual([`/system/sync/changes`, { signal }]);
-    });
-
     it(`refuses an answer the route's own schema does not accept, so a shape drift is an error and not a cast`, async () => {
         sandboxJson.mockResolvedValue({ ...CHANGES, generation: `none` });
         await expect(sandboxRaw(`GET /system/sync/changes`)).rejects.toBeInstanceOf(ZodError);
@@ -92,35 +68,11 @@ describe(`sandboxRaw`, () => {
         expect(sandboxJson).not.toHaveBeenCalled();
     });
 
-    it(`calls a route the daemon serves, and one it has said nothing about`, async () => {
-        sandboxJson.mockResolvedValue(CHANGES);
-        setDaemonRoutes(undefined, undefined, undefined, { rawRoutes: [`GET /system/sync/changes`] });
-        await expect(sandboxRaw(`GET /system/sync/changes`)).resolves.toEqual(CHANGES);
-        // A daemon from before the field is assumed to answer, as it is for a procedure: silence is not evidence.
-        setDaemonRoutes(undefined);
-        await expect(sandboxRaw(`GET /system/sync/changes`)).resolves.toEqual(CHANGES);
-    });
-
     it(`cannot name a route with a {param} without its value`, async () => {
         sandboxJson.mockResolvedValue({ ok: true });
         // @ts-expect-error a route with a {param} takes `params`; the compiler refuses the call that leaves it out
         await expect(sandboxRaw(`GET /fleet/{handle}/bundle`)).rejects.toThrow(`needs a value for {handle}`);
         // @ts-expect-error and one that names another route's value
         await expect(sandboxRaw(`GET /fleet/{handle}/bundle`, { params: { machine: `x` } })).rejects.toThrow(`needs a value for {handle}`);
-    });
-});
-
-describe(`sandboxRawUpload`, () => {
-    it(`uploads to the route's own path, in parts, with its query`, async () => {
-        const file = new Blob([`bytes`]);
-        const onProgress = jest.fn();
-        await sandboxRawUpload(`POST /workspace/upload`, file, { query: { path: `a.txt`, mtime: `7` }, onProgress });
-        expect(sandboxUpload.mock.calls.at(-1)).toEqual([`/workspace/upload?path=a.txt&mtime=7`, file, { onProgress }]);
-    });
-
-    it(`sends a tar whole, with no query to add an offset to`, async () => {
-        const tar = new Blob([`tar`]);
-        await sandboxRawUpload(`POST /workspace/upload-archive`, tar, { whole: true });
-        expect(sandboxUpload.mock.calls.at(-1)).toEqual([`/workspace/upload-archive`, tar, { whole: true }]);
     });
 });

@@ -59,7 +59,7 @@ export const providerTrusted = (provider: PrivacyProvider, policy: PrivacyShield
 
 // Values from typed or pasted text, one per line: trimmed, blanks dropped, and a value the shield reads as one already
 // given kept once, as first written.
-export const allowValuesFrom = (text: string, split: ValueSplit = `lines`): string[] => {
+const allowValuesFrom = (text: string, split: ValueSplit = `lines`): string[] => {
     const seen = new Set<string>();
     const values: string[] = [];
     for (const line of text.split(SPLITS[split])) {
@@ -76,7 +76,7 @@ export const allowValuesFrom = (text: string, split: ValueSplit = `lines`): stri
 // Why a list cannot be saved, said before the daemon refuses the whole policy for it.
 export type AllowListProblem = { readonly kind: `tooLong`; readonly value: string } | { readonly kind: `tooMany`; readonly count: number };
 
-export const allowListProblem = (values: readonly string[], limits: ValueLimits = ALLOW_LIMITS): AllowListProblem | undefined => {
+const allowListProblem = (values: readonly string[], limits: ValueLimits = ALLOW_LIMITS): AllowListProblem | undefined => {
     if (values.length > limits.max) {
         return { kind: `tooMany`, count: values.length };
     }
@@ -186,7 +186,7 @@ export interface Found {
 }
 
 // Zero counts are left out, since a class the log names with nothing found says nothing a reader can use.
-export const foundIn = (entry: Pick<PrivacyLedgerEntry, `counts`>): Found => {
+const foundIn = (entry: Pick<PrivacyLedgerEntry, `counts`>): Found => {
     const parts = PERSONAL_DATA_CLASSES.flatMap((kind) => {
         const count = entry.counts[kind] ?? 0;
         return count > 0 ? [{ kind, count }] : [];
@@ -395,7 +395,7 @@ export const nameVerdict = (lookup: Pick<PrivacyNameLookup, `found` | `words`>):
 };
 
 // What the lists say of one word, in the order the page lists them.
-export const NAME_TRAITS = [`firstName`, `surname`, `surnameForm`, `ambiguous`, `never`] as const;
+const NAME_TRAITS = [`firstName`, `surname`, `surnameForm`, `ambiguous`, `never`] as const;
 export type NameTrait = (typeof NAME_TRAITS)[number];
 
 export const traitsOf = (word: PrivacyNameWord): NameTrait[] => NAME_TRAITS.filter((trait) => word[trait]);

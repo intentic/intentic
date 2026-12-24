@@ -78,18 +78,16 @@ const subpaths = Object.entries(ManifestSchema.parse(JSON.parse(readFileSync(joi
     },
 );
 
-// Proves the manifest was read rather than parsed to nothing, which would pass every check below by checking none.
-test("reads the subpaths the kit publishes off its manifest", () => {
-    expect(subpaths.map(([name]) => name)).toEqual(expect.arrayContaining(["diff", "format", "i18n", "worker"]));
-});
-
-describe.each(subpaths)("the %s subpath", (name, source) => {
+// A subpath's published bridge is generated off what the barrel re-exports from it, so a name left out resolves in-repo and
+// fails to link in an installed bundle.
+test("every subpath re-exports every runtime name of its file through the barrel", () => {
     const barrel = readFileSync(indexPath, "utf8");
-
-    test("re-exports every runtime name of its file through the barrel, so its published bridge carries it", () => {
-        const held = new Set(sourceOnly.get(name) ?? []);
-        const exported = runtimeExportNames(readFileSync(join(kitDir, source), "utf8")).filter((entry) => !held.has(entry));
-        const bridged = new Set(runtimeExportNames(barrel, `./${name}.js`));
-        expect(exported.filter((entry) => !bridged.has(entry))).toEqual([]);
+    const unbridged = subpaths.flatMap(([name, source]) => {
+        const bridged = new Set([...runtimeExportNames(barrel, `./${name}.js`), ...(sourceOnly.get(name) ?? [])]);
+        return runtimeExportNames(readFileSync(join(kitDir, source), "utf8"))
+            .filter((entry) => !bridged.has(entry))
+            .map((entry) => `${name}: ${entry}`);
     });
+    expect(subpaths.length).toBeGreaterThan(3);
+    expect(unbridged).toEqual([]);
 });

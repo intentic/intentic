@@ -2,6 +2,7 @@ import { type IconName, useNarrow } from "@intentic/ui";
 import { computed, nextTick, type Ref, ref, watch } from "vue";
 import type { FleetLane } from "../../../../models/agent-status/agentStatus-lanes";
 import type { BoardView, ViewEvent } from "./boardView";
+import { LANE_ORDER } from "./laneGroups";
 import type { LaneContent } from "./phoneLanes";
 
 // The board's own width, measured (useNarrow): a container query's `container-type` would contain the fixed drag ghost.
@@ -37,7 +38,7 @@ const COMPACT_BOARD_REM = 20;
 const MINI_BOARD_REM = 12;
 const TILE_BOARD_REM = 7;
 
-export const cardFit = (underCompact: boolean, underMini: boolean, underTile: boolean): CardFit => {
+const cardFit = (underCompact: boolean, underMini: boolean, underTile: boolean): CardFit => {
     if (underTile) {
         return `tile`;
     }
@@ -86,7 +87,7 @@ export const HEADER_PAD = {
     tile: `px-1.5`,
 } satisfies Record<CardFit, string>;
 
-// AND BY WHAT THE LANES HOLD. On a wide board an empty lane still took a third of it for one sentence, while the lane
+// AND BY WHAT THE LANE_ORDER HOLD. On a wide board an empty lane still took a third of it for one sentence, while the lane
 // with something to read cut its titles short beside it. So an empty lane gives its column away and says its sentence
 // on its header's line:
 // - paired:  Attention or Active empty: the two share the first column, Finished has the second.
@@ -108,8 +109,6 @@ export interface LaneLayout {
     readonly wide?: FleetLane;
 }
 
-const LANES: readonly FleetLane[] = [`attention`, `active`, `finished`];
-
 export const boardLayout = (narrow: boolean, underThree: boolean, quiet: QuietLanes, roomy = false): LaneLayout => {
     if (narrow) {
         return { kind: `stacked` };
@@ -117,7 +116,7 @@ export const boardLayout = (narrow: boolean, underThree: boolean, quiet: QuietLa
     if (roomy) {
         return { kind: `three` };
     }
-    const full = LANES.filter((lane) => !quiet[lane]);
+    const full = LANE_ORDER.filter((lane) => !quiet[lane]);
     if (full.length === 1) {
         return { kind: `ledger`, wide: full[0] };
     }
@@ -215,7 +214,7 @@ export const useBoardGrid = ({ board, view, move, content, saysEmpty, filtering,
     // The lanes standing over this one in its column, whose cards push it down as they are drawn (boardOpening.ts).
     const above = (lane: FleetLane): readonly FleetLane[] => {
         if (kind.value === `stacked`) {
-            return LANES.slice(0, LANES.indexOf(lane));
+            return LANE_ORDER.slice(0, LANE_ORDER.indexOf(lane));
         }
         if (kind.value === `paired` && lane === `active`) {
             return [`attention`];

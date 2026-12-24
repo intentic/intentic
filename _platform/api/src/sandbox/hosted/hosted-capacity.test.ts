@@ -10,21 +10,12 @@ const config = (maxMachines: number): Config => ({ hosted: { maxMachines, image:
 
 // pool is asked twice: once for the whole pool, once (with a `where`) for claimable stock, and the stub matches.
 const fakePrisma = (fleet: { machines?: number; pooled?: number; building?: number; ready?: number } = {}) => {
-    const pooled = fleet.pooled ?? 0;
-    const ready = fleet.ready ?? 0;
-    const counts = {
-        machines: jest.fn().mockResolvedValue(fleet.machines ?? 0),
-        pool: jest.fn().mockImplementation((args?: { where?: Record<string, unknown> }) => Promise.resolve(args?.where === undefined ? pooled : ready)),
-        builds: jest.fn().mockResolvedValue(fleet.building ?? 0),
-    };
+    const { machines = 0, pooled = 0, building = 0, ready = 0 } = fleet;
     return {
-        counts,
-        prisma: {
-            hostedMachine: { count: counts.machines },
-            hostedPoolMachine: { count: counts.pool },
-            hostedBuild: { count: counts.builds },
-        } as never,
-    };
+        hostedMachine: { count: async () => machines },
+        hostedPoolMachine: { count: async (args?: { where?: object }) => (args?.where === undefined ? pooled : ready) },
+        hostedBuild: { count: async () => building },
+    } as never;
 };
 
 beforeEach(() => {
@@ -32,73 +23,35 @@ beforeEach(() => {
 });
 
 describe(`hostedCapacity`, () => {
-    it(`asks the database nothing when there is no ceiling and nothing has been refused`, async () => {
-        const { prisma, counts } = fakePrisma({ machines: 40 });
-        const capacity = await hostedCapacity(prisma, config(0));
-        expect(capacity).toEqual({
-            cap: 0,
-            used: undefined,
-            headroom: Number.POSITIVE_INFINITY,
-            warm: 0,
-            full: false,
-            reason: undefined,
-            refusals: [],
-        });
-        expect(counts.machines).not.toHaveBeenCalled();
-        expect(counts.pool).not.toHaveBeenCalled();
-        expect(counts.builds).not.toHaveBeenCalled();
+    it.each([
+        // Machines, stock and builders alike count against the ceiling.
+        [
+            { machines: 90, pooled: 4, building: 2 },
+            { used: 96, headroom: 4, full: false },
+        ],
+        [{ machines: 100 }, { used: 100, headroom: 0, warm: 0, full: true, reason: `cap` }],
+        // Warm stock is served even at the ceiling; headroom stays 0, since new building would take an arrival's own slot.
+        [
+            { machines: 98, pooled: 2, ready: 2 },
+            { used: 100, headroom: 0, warm: 2, full: false },
+        ],
+    ])(`measures %j against a ceiling of a hundred`, async (fleet, expected) => {
+        expect(await hostedCapacity(fakePrisma(fleet), config(100), `iad`)).toMatchObject(expected);
     });
 
-    it(`counts machines, stock and builders alike against the ceiling`, async () => {
-        const { prisma } = fakePrisma({ machines: 90, pooled: 4, building: 2 });
-        const capacity = await hostedCapacity(prisma, config(100));
-        expect(capacity.used).toBe(96);
-        expect(capacity.headroom).toBe(4);
-        expect(capacity.full).toBe(false);
-    });
-
-    it(`is full at the ceiling, with the ceiling named as the reason`, async () => {
-        const { prisma } = fakePrisma({ machines: 100 });
-        const capacity = await hostedCapacity(prisma, config(100));
-        expect(capacity).toMatchObject({ used: 100, headroom: 0, warm: 0, full: true, reason: `cap` });
-    });
-
-    // Warm stock is served even at the ceiling; headroom stays 0, since new building would take an arrival's own slot.
-    it(`is not full while there is warm stock to hand over`, async () => {
-        const { prisma } = fakePrisma({ machines: 98, pooled: 2, ready: 2 });
-        const capacity = await hostedCapacity(prisma, config(100), `iad`);
-        expect(capacity.warm).toBe(2);
-        expect(capacity.headroom).toBe(0);
-        expect(capacity.full).toBe(false);
-    });
-
-    it(`believes a refusal only in the region it came from, and only for a few minutes`, async () => {
-        const { prisma } = fakePrisma({ machines: 12 });
+    // Fly publishes no status code for an out-of-capacity refusal, so its own wording is the only diagnosis there is.
+    it(`believes a refusal, in the provider's words, only in the region it came from and only for a few minutes`, async () => {
         const at = Date.UTC(2026, 0, 1, 12, 0, 0);
-        noteProviderAtCapacity(`arn`, `insufficient capacity to create volume`, at);
-        expect((await hostedCapacity(prisma, config(0), `arn`, at + 60_000)).full).toBe(true);
-        expect((await hostedCapacity(prisma, config(0), `arn`, at + 60_000)).reason).toBe(`provider`);
-        expect((await hostedCapacity(prisma, config(0), `iad`, at + 60_000)).full).toBe(false);
+        const refusal = { region: `arn`, detail: `insufficient capacity to create volume` };
+        noteProviderAtCapacity(refusal.region, refusal.detail, at);
+        const read = (region: string | undefined, minutes: number) =>
+            hostedCapacity(fakePrisma({ machines: 12 }), config(0), region, at + minutes * 60_000);
+        const refused = { full: true, reason: `provider`, refusals: [refusal] };
+        expect(await read(`arn`, 1)).toMatchObject(refused);
+        // Asked about no region in particular, any region's refusal counts.
+        expect(await read(undefined, 1)).toMatchObject(refused);
+        expect(await read(`iad`, 1)).toMatchObject({ full: false, refusals: [] });
         // Past the window, belief lapses on its own, without anybody deploying anything.
-        expect((await hostedCapacity(prisma, config(0), `arn`, at + 6 * 60_000)).full).toBe(false);
-    });
-
-    // Fly publishes no status code for an out-of-capacity refusal, so its wording is the only thing that says whether
-    // an org allowance or a region's hardware was hit — opposite fixes, and the machine count distinguishes neither.
-    it(`carries the provider's own words, for the region they were said about`, async () => {
-        const { prisma } = fakePrisma({ machines: 12 });
-        const at = Date.UTC(2026, 0, 1, 12, 0, 0);
-        noteProviderAtCapacity(`arn`, `insufficient capacity to create volume`, at);
-        expect((await hostedCapacity(prisma, config(0), `arn`, at + 60_000)).refusals).toEqual([
-            { region: `arn`, detail: `insufficient capacity to create volume` },
-        ]);
-        expect((await hostedCapacity(prisma, config(0), `iad`, at + 60_000)).refusals).toEqual([]);
-    });
-
-    it(`answers a region-less question with any region's refusal`, async () => {
-        const { prisma } = fakePrisma({ machines: 12 });
-        const at = Date.UTC(2026, 0, 1, 12, 0, 0);
-        noteProviderAtCapacity(`arn`, `insufficient capacity to create volume`, at);
-        expect((await hostedCapacity(prisma, config(0), undefined, at + 60_000)).full).toBe(true);
+        expect(await read(`arn`, 6)).toMatchObject({ full: false });
     });
 });

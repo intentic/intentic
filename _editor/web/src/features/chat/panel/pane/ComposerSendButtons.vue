@@ -24,7 +24,7 @@ defineProps<{
     scheduledIcon: IconName;
 }>();
 const emit = defineEmits<{ stop: [] }>();
-const laterOpen = defineModel<boolean>(`laterOpen`, { required: true });
+const laterOpen = defineModel<boolean>("laterOpen", { required: true });
 const t = useT();
 const caretHint = computed((): TooltipValue => ({ title: t(`chat.sendLater.title`), note: t(`chat.sendLater.caretNote`) }));
 </script>

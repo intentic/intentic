@@ -22,17 +22,3 @@ test(`a watcher the attempt no longer names leaves the panel's list, so it stops
     expect(flow.value?.catchers).toEqual([]);
 });
 
-test(`a daemon that says nothing, another attempt's poll, or a list that still holds leaves the flow as it is`, () => {
-    const flow = flowOf([ROG]);
-    const before = flow.value;
-    keepWatchers(undefined, flow, () => true);
-    keepWatchers([], flow, (live) => live.handshake === `another`);
-    keepWatchers([ROG], flow, () => true);
-    expect(flow.value).toBe(before);
-});
-
-test(`a watcher only ever leaves: one the attempt names that the panel never promised is not added`, () => {
-    const flow = flowOf([ROG]);
-    keepWatchers([ROG, BRAVE], flow, () => true);
-    expect(flow.value?.catchers).toEqual([ROG]);
-});

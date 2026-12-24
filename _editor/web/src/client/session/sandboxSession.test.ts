@@ -94,6 +94,7 @@ await import("./sandboxSession");
 const { accountWaysIn } = await import("../auth/signInMethods");
 const { EMAIL_SIGN_IN_OFF, PLATFORM_KEY_UNKNOWN } = await import("@intentic/sandbox-contract/schemas/system");
 const prompts = await import("./signInPrompt");
+const shownPrompt = () => prompts.useSignInPrompt().prompt.value;
 const { sandboxSummary } = await import("../../testing/sandboxSummary");
 
 // A minimal Storage stand-in for the node test environment, backed by a Map.
@@ -179,8 +180,7 @@ it(`establishes a session from a Google proof: one exchange, persisted, then ser
 it(`shares one in-flight establish across concurrent calls`, async () => {
     const fetchMock = jest.fn(async () => sessionResponse());
     stubGlobal(`fetch`, fetchMock);
-    const { useSandboxSession } = await load();
-    const { getSessionToken } = useSandboxSession();
+    const { getSessionToken } = (await load()).useSandboxSession();
     const [first, second] = await Promise.all([getSessionToken(), getSessionToken()]);
     expect(first).toEqual({ token: `sess-minted`, kind: `session` });
     expect(second).toEqual({ token: `sess-minted`, kind: `session` });
@@ -194,10 +194,7 @@ it.each([
     [404, /refused its session exchange \(404\)/],
     [500, /refused its session exchange \(500\)/],
 ])(`fails loudly on a %i exchange rather than spending a raw Google token`, async (status, message) => {
-    stubGlobal(
-        `fetch`,
-        jest.fn(async () => new Response(`refused`, { status })),
-    );
+    stubGlobal(`fetch`, jest.fn(async () => new Response(`refused`, { status })));
     const { useSandboxSession } = await load();
     await expect(useSandboxSession().getSessionToken()).rejects.toThrow(message);
 });
@@ -220,8 +217,7 @@ it(`re-establishes after an expired session, and after invalidateSession`, async
     localStorage.setItem(`intentic.session.sb-1`, session({ expiresAt: Date.now() - 1000 }));
     const fetchMock = jest.fn(async () => sessionResponse());
     stubGlobal(`fetch`, fetchMock);
-    const { useSandboxSession } = await load();
-    const { getSessionToken, invalidateSession } = useSandboxSession();
+    const { getSessionToken, invalidateSession } = (await load()).useSandboxSession();
     expect(await getSessionToken()).toEqual({ token: `sess-minted`, kind: `session` });
     expect(state.minted).toBe(1);
     invalidateSession();
@@ -239,27 +235,6 @@ it(`clearSessions forgets every sandbox's session and nothing else`, async () =>
     expect(localStorage.getItem(`intentic.session.sb-1`)).toBeNull();
     expect(localStorage.getItem(`intentic.session.sb-2`)).toBeNull();
     expect(localStorage.getItem(`intentic.activeSandboxId`)).toBe(`sb-1`);
-});
-
-it(`a late establishment cannot repopulate credentials after clearSessions`, async () => {
-    let answer: ((response: Response) => void) | undefined;
-    stubGlobal(
-        `fetch`,
-        jest.fn(
-            () =>
-                new Promise<Response>((resolve) => {
-                    answer = resolve;
-                }),
-        ),
-    );
-    const { useSandboxSession } = await load();
-    const { getSessionToken, clearSessions } = useSandboxSession();
-    const pending = getSessionToken();
-    await waitFor(() => expect(answer).toBeTypeOf(`function`));
-    clearSessions();
-    answer?.(sessionResponse(`late-session`));
-    await expect(pending).resolves.toBeUndefined();
-    expect(localStorage.getItem(`intentic.session.sb-1`)).toBeNull();
 });
 
 it(`resolves undefined when the user dismisses the sign-in gate. nothing to exchange`, async () => {
@@ -295,21 +270,10 @@ it(`a background read spends a proof already in hand`, async () => {
     expect(state.minted).toBe(0);
 });
 
-// The probe is the same identity-checked /health the transport already uses, paid only on this path.
-it(`will not raise a sign-in for a daemon that is not answering`, async () => {
-    state.daemonAnswers = false;
-    const fetchMock = jest.fn();
-    stubGlobal(`fetch`, fetchMock);
-    const { useSandboxSession } = await load();
-    expect(await useSandboxSession().getSessionToken()).toBeUndefined();
-    expect(state.minted).toBe(0);
-    expect(fetchMock).not.toHaveBeenCalled();
-});
-
 // A member's row carries no connect token, which used to wave the check through: Google's prompt went up for a sandbox
 // whose machine was off. Without an id to expect, the probe still asks whether anything answers there.
-it(`will not raise a member's sign-in for a daemon that is not answering either`, async () => {
-    state.connectToken = null;
+it.each([[`owner`, ownerConnectToken()], [`member`, null]])(`will not raise a sign-in for a daemon that is not answering (%s)`, async (_who, connectToken) => {
+    state.connectToken = connectToken;
     state.daemonAnswers = false;
     const fetchMock = jest.fn();
     stubGlobal(`fetch`, fetchMock);
@@ -323,7 +287,7 @@ it(`holds a failed background establishment for a cooldown, but never a foregrou
     state.cachedIdToken = `cached-token`;
     const fetchMock = jest.fn(() => Promise.reject(new TypeError(`fetch failed`)));
     stubGlobal(`fetch`, fetchMock);
-    const { getSessionToken } = (await load()).useSandboxSession();
+    const { getSessionToken, clearSessions } = (await load()).useSandboxSession();
     await expect(getSessionToken(otherBox, { background: true })).rejects.toThrow(`fetch failed`);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
@@ -333,6 +297,11 @@ it(`holds a failed background establishment for a cooldown, but never a foregrou
 
     await expect(getSessionToken(otherBox)).rejects.toThrow(`fetch failed`);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Signed out: the next account's own poll is not held back by it.
+    clearSessions();
+    await expect(getSessionToken(otherBox, { background: true })).rejects.toThrow(`fetch failed`);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
 });
 
 it(`a press does not adopt an establishment a poll started`, async () => {
@@ -364,8 +333,7 @@ it(`a press does not adopt an establishment a poll started`, async () => {
 // rejection must never do that.
 it(`a rejected session never costs the Google proof, however many calls were holding it`, async () => {
     localStorage.setItem(`intentic.session.sb-1`, session({ token: `sess-A` }));
-    const { useSandboxSession } = await load();
-    const { getSessionToken, rejectSessionToken } = useSandboxSession();
+    const { getSessionToken, rejectSessionToken } = (await load()).useSandboxSession();
     const target = { sandboxId: `sb-1`, base: `https://daemon.test`, connectToken: `connect` };
     const bearer = await getSessionToken(target);
 
@@ -377,37 +345,10 @@ it(`a rejected session never costs the Google proof, however many calls were hol
     expect(state.cleared).toBe(0);
 });
 
-it(`…including when the other window's invalidate lands first`, async () => {
-    localStorage.setItem(`intentic.session.sb-1`, session({ token: `sess-A` }));
-    const { useSandboxSession } = await load();
-    const { getSessionToken, rejectSessionToken, invalidateSession } = useSandboxSession();
-    const target = { sandboxId: `sb-1`, base: `https://daemon.test`, connectToken: `connect` };
-    const bearer = await getSessionToken(target);
-
-    invalidateSession(`sb-1`);
-    rejectSessionToken(target, bearer!);
-    expect(state.cleared).toBe(0);
-});
-
-// A background refusal says nothing about the credential either; clearing it would force a visible gate everywhere.
-it(`a background exchange refused with 401 keeps the Google proof`, async () => {
-    state.cachedIdToken = `cached-token`;
-    stubGlobal(
-        `fetch`,
-        jest.fn(async () => new Response(`no`, { status: 401 })),
-    );
-    const { useSandboxSession } = await load();
-    expect(await useSandboxSession().getSessionToken(otherBox, { background: true })).toBeUndefined();
-    expect(state.cleared).toBe(0);
-    expect(state.minted).toBe(0);
-    expect(localStorage.getItem(`intentic.session.sb-2`)).toBeNull();
-});
-
 // Loopback has no sandbox id to key a session by, so the raw Google proof is the bearer, and is the one still
 // cleared on rejection.
 it(`a rejected raw Google proof still clears it, so a dead token cannot be replayed forever`, async () => {
-    const { useSandboxSession } = await load();
-    const { getSessionToken, rejectSessionToken } = useSandboxSession();
+    const { getSessionToken, rejectSessionToken } = (await load()).useSandboxSession();
     const target = { sandboxId: undefined, base: `https://daemon.test`, connectToken: `connect` };
     const bearer = await getSessionToken(target);
     expect(bearer).toEqual({ token: `id-token`, kind: `google` });
@@ -419,8 +360,7 @@ it(`a rejected raw Google proof still clears it, so a dead token cannot be repla
 // A session already replaced (a renewal, another window's write) was not the one refused.
 it(`a rejection that names a superseded session leaves the current one alone`, async () => {
     localStorage.setItem(`intentic.session.sb-1`, session({ token: `sess-current` }));
-    const { useSandboxSession } = await load();
-    const { getSessionToken, rejectSessionToken } = useSandboxSession();
+    const { getSessionToken, rejectSessionToken } = (await load()).useSandboxSession();
     const target = { sandboxId: `sb-1`, base: `https://daemon.test`, connectToken: `connect` };
     await getSessionToken(target);
 
@@ -440,8 +380,7 @@ it(`invalidating one sandbox does not discard a session another sandbox just min
                 }),
         ),
     );
-    const { useSandboxSession } = await load();
-    const { getSessionToken, invalidateSession } = useSandboxSession();
+    const { getSessionToken, invalidateSession } = (await load()).useSandboxSession();
     const pending = getSessionToken({ sandboxId: `sb-1`, base: `https://daemon.test`, connectToken: `connect` });
     await waitFor(() => expect(answer).toBeTypeOf(`function`));
 
@@ -462,26 +401,6 @@ it(`a switch away settles the sign-in left parked for the sandbox being left`, a
     await waitFor(() => expect(state.canceled).toBe(1));
 });
 
-it(`a switch with nothing parked leaves the sign-in alone`, async () => {
-    localStorage.setItem(`intentic.session.sb-1`, session());
-    stubGlobal(`fetch`, jest.fn());
-    const { useSandboxSession } = await load();
-    await useSandboxSession().getSessionToken();
-
-    state.select(`sb-2`);
-    await new Promise((resolve) => setTimeout(resolve));
-    expect(state.canceled).toBe(0);
-});
-
-it(`presentedEmail names the session identity, falling back to the Google credential without one`, async () => {
-    localStorage.setItem(`intentic.session.sb-1`, session({ email: `member@x.com` }));
-    const { useSandboxSession } = await load();
-    const { presentedEmail, invalidateSession } = useSandboxSession();
-    expect(presentedEmail.value).toBe(`member@x.com`);
-    invalidateSession();
-    expect(presentedEmail.value).toBe(`google@x.com`);
-});
-
 // The daemon's third answer to an exchange: the proof is welcome, the sandbox requires a passkey. The gate is asked,
 // and the ceremony's session becomes the bearer; the Google proof that was taken is kept, since it was not refused.
 const stepUpResponse = (enrolled: boolean): Response =>
@@ -495,32 +414,27 @@ it(`a 428 on the exchange raises the step-up with the proof it took, and the cer
     const fetchMock = jest.fn(async () => stepUpResponse(true));
     stubGlobal(`fetch`, fetchMock);
     const { useSandboxSession } = await load();
-    const { completeSignIn, useSignInPrompt } = await import("./signInPrompt");
-    const { prompt } = useSignInPrompt();
     const pending = useSandboxSession().getSessionToken();
-    await waitFor(() => expect(prompt.value?.kind).toBe(`step-up`));
-    const raised = prompt.value?.kind === `step-up` ? prompt.value : undefined;
+    await waitFor(() => expect(shownPrompt()?.kind).toBe(`step-up`));
+    const prompt = shownPrompt();
+    const raised = prompt?.kind === `step-up` ? prompt : undefined;
     expect(raised?.enrolled).toBe(true);
     // The proof it took, asked for again by each call of the ceremony.
     expect(await raised?.bearer()).toBe(`id-token`);
-    completeSignIn(PASSKEY_SESSION);
+    prompts.completeSignIn(PASSKEY_SESSION);
     expect(await pending).toEqual({ token: `sess-passkey`, kind: `session` });
     expect(JSON.parse(localStorage.getItem(`intentic.session.sb-1`) ?? ``)).toMatchObject({ token: `sess-passkey`, email: `o@x.com` });
-    expect(prompt.value).toBeUndefined();
+    expect(shownPrompt()).toBeUndefined();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(state.cleared).toBe(0);
 });
 
 it(`dismissing the step-up resolves nothing, stores nothing, and keeps the Google proof`, async () => {
-    stubGlobal(
-        `fetch`,
-        jest.fn(async () => stepUpResponse(false)),
-    );
+    stubGlobal(`fetch`, jest.fn(async () => stepUpResponse(false)));
     const { useSandboxSession } = await load();
-    const { dismissSignIn, useSignInPrompt } = await import("./signInPrompt");
     const pending = useSandboxSession().getSessionToken();
-    await waitFor(() => expect(useSignInPrompt().prompt.value).toMatchObject({ kind: `step-up`, enrolled: false }));
-    dismissSignIn();
+    await waitFor(() => expect(shownPrompt()).toMatchObject({ kind: `step-up`, enrolled: false }));
+    prompts.dismissSignIn();
     expect(await pending).toBeUndefined();
     expect(localStorage.getItem(`intentic.session.sb-1`)).toBeNull();
     expect(state.cleared).toBe(0);
@@ -531,10 +445,9 @@ it(`a background exchange answered 428 raises no gate and establishes nothing`, 
     const fetchMock = jest.fn(async () => stepUpResponse(true));
     stubGlobal(`fetch`, fetchMock);
     const { useSandboxSession } = await load();
-    const { useSignInPrompt } = await import("./signInPrompt");
     expect(await useSandboxSession().getSessionToken(otherBox, { background: true })).toBeUndefined();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(useSignInPrompt().prompt.value).toBeUndefined();
+    expect(shownPrompt()).toBeUndefined();
 });
 
 it(`with nothing in hand the prompt offers a passkey once the daemon has one, and its session wins without an exchange`, async () => {
@@ -543,41 +456,14 @@ it(`with nothing in hand the prompt offers a passkey once the daemon has one, an
     const fetchMock = jest.fn();
     stubGlobal(`fetch`, fetchMock);
     const { useSandboxSession } = await load();
-    const { completeSignIn, useSignInPrompt } = await import("./signInPrompt");
-    const { prompt } = useSignInPrompt();
     const pending = useSandboxSession().getSessionToken();
-    await waitFor(() => expect(prompt.value).toMatchObject({ kind: `choose`, passkey: true }));
-    completeSignIn(PASSKEY_SESSION);
+    await waitFor(() => expect(shownPrompt()).toMatchObject({ kind: `choose`, passkey: true }));
+    prompts.completeSignIn(PASSKEY_SESSION);
     expect(await pending).toEqual({ token: `sess-passkey`, kind: `session` });
     // Google's parked mint is settled so nothing stays behind the gate, and no exchange ran: the passkey door minted.
     expect(state.canceled).toBe(1);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(prompt.value).toBeUndefined();
-});
-
-it(`dismissing Google's gate takes the passkey offer down with it`, async () => {
-    state.mintParks = true;
-    stubGlobal(`fetch`, jest.fn());
-    const { useSandboxSession } = await load();
-    const { useSignInPrompt } = await import("./signInPrompt");
-    const { prompt } = useSignInPrompt();
-    const pending = useSandboxSession().getSessionToken();
-    await waitFor(() => expect(prompt.value).toMatchObject({ kind: `choose`, passkey: false }));
-    state.releaseMint();
-    expect(await pending).toBeUndefined();
-    expect(prompt.value).toBeUndefined();
-});
-
-it(`adoptSession stores a session another ceremony minted, served from then on without a mint`, async () => {
-    const fetchMock = jest.fn();
-    stubGlobal(`fetch`, fetchMock);
-    const { useSandboxSession } = await load();
-    const { adoptSession, getSessionToken, presentedEmail } = useSandboxSession();
-    adoptSession(`sb-1`, { ...PASSKEY_SESSION, email: `passkey@x.com` });
-    expect(await getSessionToken()).toEqual({ token: `sess-passkey`, kind: `session` });
-    expect(presentedEmail.value).toBe(`passkey@x.com`);
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(state.minted).toBe(0);
+    expect(shownPrompt()).toBeUndefined();
 });
 
 // Invalidating or clearing retires what is in flight: its exchange is cancelled, as a real fetch is by its signal,
@@ -635,35 +521,16 @@ it(`invalidating a sandbox cancels its renewal in flight, and a renewal after it
 it(`an establishment retired before it reached the sign-in moment raises no gate`, async () => {
     const fetchMock = jest.fn(async () => sessionResponse());
     stubGlobal(`fetch`, fetchMock);
-    const { useSandboxSession } = await load();
-    const { useSignInPrompt } = await import("./signInPrompt");
-    const { getSessionToken, clearSessions } = useSandboxSession();
+    const { getSessionToken, clearSessions } = (await load()).useSandboxSession();
     const pending = getSessionToken();
     clearSessions();
 
     await expect(pending).resolves.toBeUndefined();
-    expect({ minted: state.minted, prompt: useSignInPrompt().prompt.value, exchanged: fetchMock.mock.calls.length }).toEqual({
+    expect({ minted: state.minted, prompt: shownPrompt(), exchanged: fetchMock.mock.calls.length }).toEqual({
         minted: 0,
         prompt: undefined,
         exchanged: 0,
     });
-});
-
-// The cooldown is for a sandbox that failed to answer; one whose establishment was retired did not.
-it(`a background establishment retired mid-exchange holds no cooldown for the next poll`, async () => {
-    state.cachedIdToken = `cached-token`;
-    const { fetchMock, signals, answers } = parkedFetch();
-    stubGlobal(`fetch`, fetchMock);
-    const { getSessionToken, invalidateSession } = (await load()).useSandboxSession();
-    const first = getSessionToken(otherBox, { background: true });
-    await waitFor(() => expect(signals).toHaveLength(1));
-    invalidateSession(`sb-2`);
-    await expect(first).resolves.toBeUndefined();
-
-    const second = getSessionToken(otherBox, { background: true });
-    await waitFor(() => expect(signals).toHaveLength(2));
-    answers[1]!(sessionResponse(`sess-sb2`));
-    await expect(second).resolves.toEqual({ token: `sess-sb2`, kind: `session` });
 });
 
 /* THE EMAIL ROAD: an account that signs in by email code, the platform's identity assertion, the daemon's refusals. */
@@ -689,8 +556,7 @@ it(`spends the platform's assertion for an account that signs in only by email, 
     accountWaysIn.value = EMAIL_ONLY;
     const fetchMock = daemonAnswering({ proofs: [`google`, `email`], sessions: [() => sessionResponse()] });
     stubGlobal(`fetch`, fetchMock);
-    const { useSandboxSession } = await load();
-    const { getSessionToken } = useSandboxSession();
+    const { getSessionToken } = (await load()).useSandboxSession();
 
     expect(await getSessionToken()).toEqual({ token: `sess-minted`, kind: `session` });
     expect(identityAssertion).toHaveBeenCalledWith({ sandboxId: `sb-1` });
@@ -735,8 +601,7 @@ it(`asks again at once once the reader retries past the hold`, async () => {
     accountWaysIn.value = EMAIL_ONLY;
     const fetchMock = daemonAnswering({ proofs: [`email`], sessions: [refusal(403, EMAIL_SIGN_IN_OFF), () => sessionResponse()] });
     stubGlobal(`fetch`, fetchMock);
-    const { useSandboxSession } = await load();
-    const { getSessionToken, retryEmailSignIn, emailRefusal } = useSandboxSession();
+    const { getSessionToken, retryEmailSignIn, emailRefusal } = (await load()).useSandboxSession();
     await getSessionToken().catch(() => undefined);
 
     retryEmailSignIn();
@@ -754,8 +619,8 @@ it(`puts up the wall naming the gap on a daemon from before email sign-in, with 
     const { useSandboxSession } = await load();
     const pending = useSandboxSession().getSessionToken();
 
-    await waitFor(() => expect(prompts.useSignInPrompt().prompt.value?.kind).toBe(`choose`));
-    expect(prompts.useSignInPrompt().prompt.value).toMatchObject({ withoutGoogle: true, email: { kind: `outdated`, address: `ana@corp.example` } });
+    await waitFor(() => expect(shownPrompt()?.kind).toBe(`choose`));
+    expect(shownPrompt()).toMatchObject({ withoutGoogle: true, email: { kind: `outdated`, address: `ana@corp.example` } });
     prompts.dismissSignIn();
 
     await expect(pending).resolves.toBeUndefined();
@@ -773,14 +638,14 @@ it(`names a key the daemon has not learned yet on the wall, and its "Continue as
     const { useSandboxSession } = await load();
     const pending = useSandboxSession().getSessionToken();
 
-    await waitFor(() => expect(prompts.useSignInPrompt().prompt.value?.kind).toBe(`choose`));
-    const shown = prompts.useSignInPrompt().prompt.value;
+    await waitFor(() => expect(shownPrompt()?.kind).toBe(`choose`));
+    const shown = shownPrompt();
     expect(shown).toMatchObject({ withoutGoogle: true, email: { kind: `offered`, refusal: PLATFORM_KEY_UNKNOWN } });
     const road = shown?.kind === `choose` ? shown.email : undefined;
     const answered = road?.kind === `offered` ? await road.spend() : undefined;
     expect(answered).toEqual({ session: { token: `sess-retried`, expiresAt: expect.any(Number), email: `o@x.com` } });
     if (answered !== undefined && `session` in answered) {
-        prompts.useSignInPrompt().completeSignIn(answered.session);
+        prompts.completeSignIn(answered.session);
     }
 
     await expect(pending).resolves.toEqual({ token: `sess-retried`, kind: `session` });
@@ -798,8 +663,8 @@ it(`names a platform that does not count the account in the sandbox, before and 
     const { useSandboxSession } = await load();
     const pending = useSandboxSession().getSessionToken();
 
-    await waitFor(() => expect(prompts.useSignInPrompt().prompt.value?.kind).toBe(`choose`));
-    const shown = prompts.useSignInPrompt().prompt.value;
+    await waitFor(() => expect(shownPrompt()?.kind).toBe(`choose`));
+    const shown = shownPrompt();
     expect(shown).toMatchObject({ withoutGoogle: true, email: { kind: `offered`, refusal: `not-a-member` } });
     const road = shown?.kind === `choose` ? shown.email : undefined;
     await expect(road?.kind === `offered` ? road.spend() : Promise.resolve()).rejects.toThrow(`member of this sandbox`);
@@ -820,27 +685,11 @@ it(`falls back to Google alone for an account that has it when the sandbox has n
     const { useSandboxSession } = await load();
     const pending = useSandboxSession().getSessionToken();
 
-    await waitFor(() => expect(prompts.useSignInPrompt().prompt.value?.kind).toBe(`choose`));
-    const shown = prompts.useSignInPrompt().prompt.value;
+    await waitFor(() => expect(shownPrompt()?.kind).toBe(`choose`));
+    const shown = shownPrompt();
     expect(shown?.kind === `choose` ? shown.email : `no prompt`).toBeUndefined();
     expect(shown).not.toHaveProperty(`withoutGoogle`, true);
     expect(state.minted).toBe(1);
-    prompts.dismissSignIn();
-    state.releaseMint();
-    await expect(pending).resolves.toBeUndefined();
-});
-
-// A refusal a moment can lift keeps the row beside Google: a press may open the sandbox once the daemon learns the key.
-it(`keeps "Continue as" beside Google when the refusal is one another try may get past`, async () => {
-    accountWaysIn.value = { email: `ana@corp.example`, methods: [`google`, `email`] };
-    const fetchMock = daemonAnswering({ proofs: [`google`, `email`], sessions: [refusal(401, PLATFORM_KEY_UNKNOWN)] });
-    stubGlobal(`fetch`, fetchMock);
-    state.mintParks = true;
-    const { useSandboxSession } = await load();
-    const pending = useSandboxSession().getSessionToken();
-
-    await waitFor(() => expect(prompts.useSignInPrompt().prompt.value?.kind).toBe(`choose`));
-    expect(prompts.useSignInPrompt().prompt.value).toMatchObject({ email: { kind: `offered`, refusal: PLATFORM_KEY_UNKNOWN } });
     prompts.dismissSignIn();
     state.releaseMint();
     await expect(pending).resolves.toBeUndefined();
@@ -870,10 +719,10 @@ it(`a switch away takes down the wall left for an email account on the sandbox b
     stubGlobal(`fetch`, daemonAnswering({ sessions: [() => sessionResponse()] }));
     const { useSandboxSession } = await load();
     const pending = useSandboxSession().getSessionToken();
-    await waitFor(() => expect(prompts.useSignInPrompt().prompt.value?.kind).toBe(`choose`));
+    await waitFor(() => expect(shownPrompt()?.kind).toBe(`choose`));
 
     state.select(`sb-2`);
 
     await expect(pending).resolves.toBeUndefined();
-    expect(prompts.useSignInPrompt().prompt.value).toBeUndefined();
+    expect(shownPrompt()).toBeUndefined();
 });

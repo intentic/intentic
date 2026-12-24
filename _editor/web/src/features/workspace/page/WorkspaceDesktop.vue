@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
-import { Button, ui, ContextMenu, type IconName, ResizeSeam, SegmentedControl, type Tip, useNarrow } from "@intentic/ui";
+import { Button, ui, ContextMenu, ResizeSeam, SegmentedControl, type Tip, useNarrow } from "@intentic/ui";
 import type { Disposable } from "@intentic/extension-api";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
@@ -35,13 +35,11 @@ import {
 } from "../../../workbench/window/useLayout";
 import { toAppPx, toScreenPx, uiLength } from "../../../workbench/window/uiScale";
 import { reportOpenPath } from "../../../workbench/presence/usePresence";
-import { useDiffStat } from "../changes/useDiffStat";
 import { useSidebarParts } from "./sidebarParts";
 import { useChanges } from "../../../models/changes/useChanges";
 import { useUploadQueue } from "../files/upload/useUploadQueue";
 import { useWorkspaceRoute } from "../health/useWorkspaceRoute";
 import { useExplorerSearch } from "../search/useExplorerSearch";
-import type { SearchScope } from "../../../models/workspace/search/useWorkspaceSearch";
 import CloseGuardDialog from "../tabs/CloseGuardDialog.vue";
 import { useCloseGuard } from "../tabs/useCloseGuard";
 import { useWorkspaceTabs } from "../../../models/workspace/tabs/useWorkspaceTabs";
@@ -461,6 +459,12 @@ const stripActions = computed<TabStripActions>(() => ({
 }));
 const stripItems = computed<MenuItem[]>(() => tabStripMenu(`workspace`, stripActions.value));
 
+// What the close verbs about one tab take with them: every other tab of its pane, or those after it.
+const tabsBeside = (paneTabs: readonly { readonly id: string }[], id: string) => {
+    const ids = paneTabs.map((tab) => tab.id);
+    return { others: new Set(ids.filter((other) => other !== id)), toRight: new Set(ids.slice(ids.indexOf(id) + 1)) };
+};
+
 // The file-tab menu every strip shares (tabMenu.ts), with the Workspace's own way to the side: its other pane.
 const tabMenuItems = computed<MenuItem[]>(() => {
     const id = menuTabId.value;
@@ -470,13 +474,11 @@ const tabMenuItems = computed<MenuItem[]>(() => {
     // Acts on the tab that was right-clicked, in whichever pane holds it: a strip is a strip.
     const home = paneOf(strip.value, id) ?? `main`;
     const paneTabs = strip.value[home].tabs;
-    const index = paneTabs.findIndex((tab) => tab.id === id);
-    const menuTab = paneTabs[index];
+    const menuTab = paneTabs.find((tab) => tab.id === id);
     if (menuTab === undefined) {
         return [];
     }
-    const others = new Set(paneTabs.filter((tab) => tab.id !== id).map((tab) => tab.id));
-    const toRight = new Set(paneTabs.slice(index + 1).map((tab) => tab.id));
+    const { others, toRight } = tabsBeside(paneTabs, id);
     return fileTabMenu(`workspace`, {
         ...stripActions.value,
         keep: id === strip.value[home].preview ? () => keepTab(id) : undefined,
@@ -526,23 +528,13 @@ const closeActiveTab = (): void => {
     }
 };
 const closeOtherTabs = (): void => {
-    const id = activeId.value;
-    if (id === null) {
-        return;
-    }
-    const others = new Set(tabs.value.filter((tab) => tab.id !== id).map((tab) => tab.id));
-    if (others.size > 0) {
-        requestClose(others);
+    if (activeId.value !== null) {
+        requestClose(tabsBeside(tabs.value, activeId.value).others);
     }
 };
 const closeTabsToRight = (): void => {
-    const index = tabs.value.findIndex((tab) => tab.id === activeId.value);
-    if (index === -1) {
-        return;
-    }
-    const toRight = new Set(tabs.value.slice(index + 1).map((tab) => tab.id));
-    if (toRight.size > 0) {
-        requestClose(toRight);
+    if (activeId.value !== null) {
+        requestClose(tabsBeside(tabs.value, activeId.value).toRight);
     }
 };
 // The one close verb not about a single pane: "Close All" takes the companion pane's tabs too, ending the split.
@@ -554,7 +546,7 @@ const closeAllTabs = (): void => {
 const searchBar = ref<InstanceType<typeof ExplorerSearchBar>>();
 // Reveals the Files sidebar with focus in the search input, selecting any previous query. Plain find keeps
 // the last scope; Search in Files forces text scope.
-const focusSearch = (scope?: "name" | SearchScope): void => {
+const focusSearch = (scope?: "name" | "text"): void => {
     layout.setSidebarCollapsed(false);
     autoHidden.value = false; // asked for the explorer by name: a split must not swallow the answer
     layout.setSidebarPanel(`files`);

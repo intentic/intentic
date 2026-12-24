@@ -1,59 +1,31 @@
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { archiveAbove, isArchiveContent, opensAsFolder } from "./archiveEntries";
 
-const file = (path: string): WorkspaceTreeEntry => ({ name: path.split(`/`).at(-1) ?? path, path, type: `file` });
-const dir = (path: string): WorkspaceTreeEntry => ({ name: path.split(`/`).at(-1) ?? path, path, type: `dir` });
-
+const entry = (path: string, type: `file` | `dir` = `file`): WorkspaceTreeEntry => ({ name: path.split(`/`).at(-1) ?? path, path, type });
 // The tree as these helpers read it: a path it knows, or undefined for one the walk never listed.
 const treeOf = (...entries: readonly WorkspaceTreeEntry[]) => {
-    const byPath = new Map(entries.map((entry) => [entry.path, entry]));
+    const byPath = new Map(entries.map((listed) => [listed.path, listed]));
     return (path: string): WorkspaceTreeEntry | undefined => byPath.get(path);
 };
 
-describe(`which entries open like a folder`, () => {
-    it(`takes a zip or tar, and leaves the single-file formats alone`, () => {
-        expect(opensAsFolder(file(`drop/photos.zip`))).toBe(true);
-        expect(opensAsFolder(file(`drop/site.tar.gz`))).toBe(true);
-        // One compressed file, no structure inside: Extract is the only thing to do with it.
-        expect(opensAsFolder(file(`drop/server.log.gz`))).toBe(false);
-        expect(opensAsFolder(file(`drop/bundle.7z`))).toBe(false);
-        expect(opensAsFolder(file(`src/a.ts`))).toBe(false);
-    });
-
-    it(`never takes a folder, whatever it is called`, () => {
-        expect(opensAsFolder(dir(`drop/photos.zip`))).toBe(false);
-    });
+it(`opens a zip or tar like a folder, never a single compressed file or a folder named like one`, () => {
+    expect([`photos.zip`, `site.tar.gz`, `server.log.gz`, `bundle.7z`, `a.ts`].map((name) => opensAsFolder(entry(name)))).toEqual([true, true, false, false, false]);
+    expect(opensAsFolder(entry(`photos.zip`, `dir`))).toBe(false);
 });
 
-describe(`what counts as an archive's contents`, () => {
-    const tree = treeOf(file(`drop/photos.zip`), dir(`drop/photos.zip/holiday`), file(`drop/photos.zip/holiday/a.jpg`), dir(`src`), file(`src/a.ts`));
+const ZIP = `drop/photos.zip`;
+const zipped = treeOf(entry(ZIP), entry(`${ZIP}/holiday`, `dir`), entry(`${ZIP}/holiday/a.jpg`), entry(`src`, `dir`), entry(`src/a.ts`));
+it.each([
+    [`everything under an archive, at any depth`, `${ZIP}/holiday/a.jpg`, zipped, true],
+    // Renaming, moving or deleting the zip is ordinary file management.
+    [`not the archive file itself`, ZIP, zipped, false],
+    [`not the workspace proper`, `src/a.ts`, zipped, false],
+    [`not a folder the tree says is one, whatever its name`, `${ZIP}/a.jpg`, treeOf(entry(ZIP, `dir`), entry(`${ZIP}/a.jpg`)), false],
+    [`a path under an unlisted archive, erring towards read-only`, `${ZIP}/a.jpg`, treeOf(), true],
+])(`counts as an archive's contents: %s`, (_, path, tree, content) => {
+    expect(isArchiveContent(path, tree)).toBe(content);
+});
 
-    it(`leaves the workspace proper alone`, () => {
-        expect(isArchiveContent(`src/a.ts`, tree)).toBe(false);
-        expect(archiveAbove(`src`, tree)).toBeUndefined();
-    });
-
-    it(`counts everything under an archive, at any depth`, () => {
-        expect(isArchiveContent(`drop/photos.zip/holiday/a.jpg`, tree)).toBe(true);
-        expect(archiveAbove(`drop/photos.zip/holiday`, tree)).toBe(`drop/photos.zip`);
-    });
-
-    it(`keeps the archive file itself writable, while the folder it opens as is not`, () => {
-        // Renaming, moving or deleting the zip is ordinary file management.
-        expect(isArchiveContent(`drop/photos.zip`, tree)).toBe(false);
-        // Creating or dropping INTO it is not: as a folder, it is the archive's contents.
-        expect(archiveAbove(`drop/photos.zip`, tree)).toBe(`drop/photos.zip`);
-    });
-
-    it(`believes the tree over the name: a folder called photos.zip is a folder`, () => {
-        const folders = treeOf(dir(`drop/photos.zip`), file(`drop/photos.zip/a.jpg`));
-        expect(isArchiveContent(`drop/photos.zip/a.jpg`, folders)).toBe(false);
-        expect(archiveAbove(`drop/photos.zip`, folders)).toBeUndefined();
-    });
-
-    it(`errs towards read-only for a prefix the tree has not listed`, () => {
-        // Nothing reaches a path under an unlisted archive except by having been told it is one; refusing a write the
-        // daemon would refuse anyway beats offering it.
-        expect(isArchiveContent(`drop/photos.zip/a.jpg`, treeOf())).toBe(true);
-    });
+it(`names the archive a folder is inside, or is`, () => {
+    expect([`${ZIP}/holiday`, ZIP, `src`].map((dir) => archiveAbove(dir, zipped))).toEqual([ZIP, ZIP, undefined]);
 });

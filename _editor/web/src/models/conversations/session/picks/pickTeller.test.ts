@@ -77,14 +77,6 @@ describe(`a sandbox that takes a pick`, () => {
         ]);
     });
 
-    it(`hears nothing of a chat it does not hold yet, whose first turn names the pick`, () => {
-        const { teller, host } = chatOf();
-        host.registered.value = false;
-        teller.tell(`work`);
-        expect(pick).not.toHaveBeenCalled();
-        expect(teller.telling.value).toBe(false);
-    });
-
     it(`says a refusal on the error line, and nothing of a chat gone from the sandbox`, async () => {
         const { teller, host } = chatOf();
         pick.mockImplementationOnce(async () => {

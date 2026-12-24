@@ -6,6 +6,7 @@ import type { DeviceSignInStart, DeviceSignInWait } from "@intentic/sandbox-cont
 import { messageOr } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
 import { ref, shallowRef } from "vue";
+import { type ProcedureInput, sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import type { FormValues } from "../form";
 
 // Sign in with Microsoft, as the form drives it: the sandbox asks Microsoft for a one-time code (a device-code sign-in,
@@ -27,6 +28,13 @@ export interface DeviceSignInCalls {
     readonly wait: (flow: string) => Promise<DeviceSignInWait>;
 }
 
+const SANDBOX_DEVICE_CALLS: DeviceSignInCalls = {
+    // SAFETY: the form fills config by field, as strings; the daemon's schema coerces and refuses what does not fit,
+    // in its own words, as the probe's input does (useCapabilities.ts, asDeclared).
+    start: (input) => sandboxRpc.capabilities.deviceSignIn(input as ProcedureInput<`capabilities.deviceSignIn`>),
+    wait: (flow) => sandboxRpc.capabilities.deviceSignInWait({ flow }),
+};
+
 // A finished sign-in, as the form keeps it: the marker it put in the field, and what to say about it.
 export interface MicrosoftGrant {
     readonly marker: string;
@@ -45,7 +53,7 @@ const IDLE: SignInPhase = { kind: `idle` };
 
 // One form's sign-in: start, show the code, and wait with the sandbox until it ends. A newer start or a cancel
 // ends the wait; a late answer for an attempt that was let go is dropped.
-export const useDeviceSignIn = (calls: DeviceSignInCalls) => {
+export const useDeviceSignIn = (calls: DeviceSignInCalls = SANDBOX_DEVICE_CALLS) => {
     const phase = shallowRef<SignInPhase>(IDLE);
     const problem = ref<string>();
     let attempt = 0;

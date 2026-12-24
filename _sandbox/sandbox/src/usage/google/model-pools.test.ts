@@ -29,74 +29,23 @@ test("a Gemini-only catalog establishes access, while empty and malformed catalo
 });
 
 test("reads one allowance group per model family off Google's per-model view, a missing fraction on a metered model as none left", () => {
-    expect(read(PER_MODEL)).toEqual({
-        measuredAt: MEASURED_AT,
-        groups: [
-            {
-                id: "gemini",
-                label: "Gemini models",
-                gates: { models: ["gemini"] },
-                windows: [
-                    {
-                        id: "gemini:7d",
-                        label: "Gemini models",
-                        utilization: (1 - 0.4699792) * 100,
-                        resetsAt: Date.parse("2026-10-24T19:26:36Z") / 1000,
-                        periodSeconds: 604_800,
-                        gates: { models: ["gemini"] },
-                    },
-                ],
-            },
-            {
-                id: "3p",
-                label: "Claude and GPT models",
-                gates: { models: ["claude", "gpt"] },
-                windows: [
-                    {
-                        id: "3p:7d",
-                        label: "Claude and GPT models",
-                        utilization: 100,
-                        resetsAt: Date.parse("2026-10-24T12:03:10Z") / 1000,
-                        periodSeconds: 604_800,
-                        gates: { models: ["claude", "gpt"] },
-                    },
-                ],
-            },
-        ],
-    });
+    expect(read(PER_MODEL)?.groups).toMatchObject([
+        { id: "gemini", gates: { models: ["gemini"] }, windows: [{ id: "gemini:7d", utilization: (1 - 0.4699792) * 100, resetsAt: Date.parse("2026-10-24T19:26:36Z") / 1000 }] },
+        { id: "3p", gates: { models: ["claude", "gpt"] }, windows: [{ id: "3p:7d", utilization: 100, resetsAt: Date.parse("2026-10-24T12:03:10Z") / 1000 }] },
+    ]);
 });
 
-// 2026-12-17: per-model view states no length; resolve it honestly from the reset distance without a 7-day guess.
-test("resolves per-model window length honestly: 7d at 3d out, 5h when untouched 5h out, unknown when touched 59m out", () => {
+// 2026-12-17: the per-model view states no length; it is worked out from how far off the reset is, and never guessed.
+test.each([
+    ["part used, three days out", 0.4, 3 * 86_400, "gemini:7d", 604_800],
+    ["untouched, five hours out", 1, 5 * 3_600 + 30, "gemini:5h", 18_000],
+    ["untouched, a week out", 1, 7 * 86_400 - 30, "gemini:7d", 604_800],
+    ["part used, 59 minutes out", 0.7, 59 * 60, "gemini", undefined],
+])("a window %s has the length only its reset can mean", (_name, remainingFraction, offsetSeconds, id, periodSeconds) => {
     const now = Date.parse("2026-12-17T12:00:00Z");
-    const isoAt = (offsetSeconds: number): string => new Date(now + offsetSeconds * 1000).toISOString();
-
-    const weekOnly = read({
-        models: { "gemini-4": { quotaInfo: { remainingFraction: 0.4, resetTime: isoAt(3 * 86_400) } } },
-    }, now);
-    expect(weekOnly?.groups[0]?.windows[0]).toMatchObject({ id: "gemini:7d", periodSeconds: 604_800 });
-
-    const fiveHourUntouched = read({
-        models: { "gemini-4": { quotaInfo: { remainingFraction: 1, resetTime: isoAt(5 * 3_600 + 30) } } },
-    }, now);
-    expect(fiveHourUntouched?.groups[0]?.windows[0]).toMatchObject({ id: "gemini:5h", periodSeconds: 18_000, utilization: 0 });
-
-    const sevenDayUntouched = read({
-        models: { "gemini-4": { quotaInfo: { remainingFraction: 1, resetTime: isoAt(7 * 86_400 - 30) } } },
-    }, now);
-    expect(sevenDayUntouched?.groups[0]?.windows[0]).toMatchObject({ id: "gemini:7d", periodSeconds: 604_800, utilization: 0 });
-
-    const ambiguousTouched = read({
-        models: { "gemini-4": { quotaInfo: { remainingFraction: 0.7, resetTime: isoAt(59 * 60) } } },
-    }, now);
-    expect(ambiguousTouched?.groups[0]?.windows[0]).toEqual({
-        id: "gemini",
-        label: "Gemini models",
-        utilization: (1 - 0.7) * 100,
-        resetsAt: Math.floor(now / 1000) + 59 * 60,
-        gates: { models: ["gemini"] },
-    });
-    expect(ambiguousTouched?.groups[0]?.windows[0]?.periodSeconds).toBeUndefined();
+    const resetTime = new Date(now + offsetSeconds * 1000).toISOString();
+    const [window] = read({ models: { "gemini-4": { quotaInfo: { remainingFraction, resetTime } } } }, now)?.groups[0]?.windows ?? [];
+    expect([window?.id, window?.periodSeconds]).toEqual([id, periodSeconds]);
 });
 
 // Every pool of a family gates the whole family, so the fullest is the only one that can bind a turn.

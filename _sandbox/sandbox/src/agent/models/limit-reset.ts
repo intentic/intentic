@@ -14,10 +14,12 @@ import { fleetCapacityOf, type ServiceabilityDeps } from "../../usage/serviceabi
 // any of a routed provider's accounts (the soonest, since the gateway places the next request on whichever reopens
 // first). The pool may not read full yet, since a reading freezes before the pool empties; the vendor's sentence is what
 // says it did.
-const namedPoolReset = (windows: readonly UsageWindow[], period: number, nowSeconds: number): number | undefined =>
-    windows
-        .filter((window) => windowPeriod(window)?.seconds === period && window.resetsAt !== undefined && window.resetsAt > nowSeconds)
-        .reduce<number | undefined>((soonest, window) => (soonest === undefined || (window.resetsAt ?? soonest) < soonest ? window.resetsAt : soonest), undefined);
+const namedPoolReset = (windows: readonly UsageWindow[], period: number, nowSeconds: number): number | undefined => {
+    const ahead = windows.flatMap(({ resetsAt, ...window }) =>
+        resetsAt !== undefined && resetsAt > nowSeconds && windowPeriod(window)?.seconds === period ? [resetsAt] : [],
+    );
+    return ahead.length === 0 ? undefined : Math.min(...ahead);
+};
 
 const periodReset = async (params: { readonly services: ServiceabilityDeps; readonly provider: AgentProvider; readonly account: string | undefined; readonly period: number }) => {
     const { services, provider, account, period } = params;

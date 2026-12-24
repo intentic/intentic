@@ -1,3 +1,4 @@
+import { clamp } from "@intentic/base/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onBeforeUnmount, onMounted, ref, type Ref } from "vue";
 import type { ViewerPicture } from "../attachments/PictureViewer.vue";
@@ -86,7 +87,6 @@ const usePictureLook = (frame: Readonly<Ref<HTMLIFrameElement | null>>) => {
             hide();
             return;
         }
-        const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value));
         const left = clamp(box.left + picture.rect.left, box.left, box.right);
         const top = clamp(box.top + picture.rect.top, box.top, box.bottom);
         const right = clamp(box.left + picture.rect.left + picture.rect.width, left, box.right);

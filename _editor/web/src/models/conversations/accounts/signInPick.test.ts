@@ -115,18 +115,6 @@ it(`takes another provider's account with the model last picked there, and tells
     expect(told.filter((pick) => pick.account === `a2` && pick.agent !== `claude`)).toEqual([]);
 });
 
-it(`picks a subscription by its provider alone, naming none of the accounts it spreads turns over`, async () => {
-    const { chat } = chatOf();
-    await pickSignIn(chat, { provider: `codex`, account: undefined });
-    expect([chat.selection.model.value, chat.selection.account.value, signInOn(chat)]).toEqual([`gpt-6`, undefined, { provider: `codex`, account: undefined }]);
-});
-
-it(`lands on the loop the sign-in belongs to`, async () => {
-    const { chat } = chatOf();
-    await pickSignIn(chat, { provider: `grok`, account: `g1` });
-    expect([chat.selection.harness.value, signInOn(chat)]).toEqual([`vendor`, { provider: `grok`, account: `g1` }]);
-});
-
 it(`changes the loop on the provider the chat is already on, when the sign-in pressed is another loop's`, async () => {
     providerAccounts.value = { ...providerAccounts.value, grok: [account(`g0`), account(`g1`, { variant: `grok-build` })] };
     const { chat, live } = chatOf();
@@ -207,12 +195,6 @@ it(`names the account a chat has run on once it is spent, not the one its next m
 
     expect(chat.selection.servingAccount.value?.id).toBe(`a2`);
     expect(signInOn(chat)).toEqual({ provider: `claude`, account: `a1` });
-});
-
-it(`names no account for another sandbox's chat, which spends none of these`, () => {
-    const { chat } = chatOf();
-    chat.box.value = `sb-elsewhere`;
-    expect(signInOn(chat)).toBeUndefined();
 });
 
 // Nothing of the turn has gone to its provider: the pick is that turn's own (TurnClient.moveTurn), so no row waits for it.

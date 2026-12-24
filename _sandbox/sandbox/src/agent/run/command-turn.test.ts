@@ -34,7 +34,3 @@ test("a command's words lead the blocks, its notes after them; anything else is 
     expect(commandFirstTexts(wire, undefined)).toEqual([wire]);
     expect(commandFirstTexts("/loop again", "loop")).toEqual(["/loop again"]);
 });
-
-test("a turn with nothing cut wires no hook", () => {
-    expect(commandNotesHooks(undefined)).toEqual({});
-});

@@ -3,7 +3,7 @@ import type { Tip } from "@intentic/ui";
 import { evaluateWhen, parseWhen, type WhenExpression } from "@intentic/base/when";
 import { isTypingTarget } from "@intentic/ui/event-target";
 import { isMacTextChord } from "@intentic/ui/keys";
-import { shallowRef } from "vue";
+import { onBeforeUnmount, onMounted, shallowRef, watch } from "vue";
 import type { CommandVia } from "../../app/analyticsEvents/productWords";
 import { categoryLabel } from "./categories";
 import { commandContext } from "./contextKeys";
@@ -59,6 +59,36 @@ export const registerCommand = (registration: CommandRegistration): Disposable =
             commands.value = commands.value.filter((existing) => existing !== entry);
         },
     };
+};
+
+/**
+ * Keeps the commands `register` answers registered while the calling component is mounted: from onMounted rather than
+ * setup, since the shell may discard an instance before it ever mounts, and let go on unmount so a remount (the
+ * mobile/desktop crossover, HMR) finds their ids free. Given what they follow, they are made again whenever it changes.
+ */
+export const commandsWhileMounted = <Followed = undefined>(
+    register: (followed: Followed) => readonly Disposable[],
+    follow: () => Followed = () => undefined as Followed,
+): void => {
+    let held: readonly Disposable[] = [];
+    const release = (): void => {
+        for (const command of held) {
+            command.dispose();
+        }
+        held = [];
+    };
+    onMounted(() => {
+        watch(
+            follow,
+            (followed) => {
+                // Let go first: a command made again is not refused as a duplicate of its own previous self.
+                release();
+                held = register(followed);
+            },
+            { immediate: true },
+        );
+    });
+    onBeforeUnmount(release);
 };
 
 export const executeCommand = async (command: string, ...args: unknown[]): Promise<unknown> => {

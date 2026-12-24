@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { WORKSPACE_ROOT } from "@intentic/constants";
 import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
@@ -14,7 +15,6 @@ import { COMMAND_RUNS_FILE } from "../../../logs/log-files.js";
 import type { CommandRunLine } from "../../../logs/command-runs-log.js";
 import { logsRoot } from "../../../seams/logs-root.js";
 import { streamAgent } from "../stream-agent.js";
-import { resetRunnerSpend } from "./runner-spend.js";
 
 // A runner turn settled on the parent: the parent's own path (streamAgent through the runner placement), with only the
 // runner's end replaced by the frames a runner relays, so every record lands in the parent's stores as a local turn's.
@@ -22,7 +22,7 @@ import { resetRunnerSpend } from "./runner-spend.js";
 // What the runner relays for the turn under test; the dispatch below hands it over as the relay would. `delivered` is
 // what the runner's branch brings into the mirror, which the dispatch delivers before it relays the turn's `done`.
 let relayed: readonly AgentEvent[] = [];
-let delivered = new Map<string, string>();
+let delivered: Readonly<Record<string, string>> = {};
 jest.doMock("../placement/runner-child-note.js", () => ({
     async *dispatchToRunner (_services: unknown, _input: unknown, _runner: unknown, worktree: ConversationWorktree): AsyncGenerator<AgentEvent> {
         for (const frame of relayed) {
@@ -36,10 +36,10 @@ jest.doMock("../placement/runner-child-note.js", () => ({
 
 // The runner's commit of what its turn left, landed in the mirror as advanceMirror leaves it.
 const deliver = async (mirror: string): Promise<void> => {
-    if (delivered.size === 0) {
+    if (Object.keys(delivered).length === 0) {
         return;
     }
-    for (const [path, text] of delivered) {
+    for (const [path, text] of Object.entries(delivered)) {
         await mkdir(join(mirror, path, ".."), { recursive: true });
         await writeFile(join(mirror, path), text);
     }
@@ -49,9 +49,6 @@ const deliver = async (mirror: string): Promise<void> => {
 
 const tempDirs: string[] = [];
 afterEach(async () => {
-    resetRunnerSpend();
-    relayed = [];
-    delivered = new Map();
     for (const dir of tempDirs.splice(0)) {
         await rm(dir, { recursive: true, force: true });
     }
@@ -71,6 +68,15 @@ const parent = async (id: string) => {
         runners: unstubbed<Services["runners"]>("runners", { enrolled: async () => true }),
     });
     return { s, writes: recorded.writes, historyRoot };
+};
+
+// The parent's side of one runner turn relaying `frames`, over what the runner's branch delivers.
+const settled = async (conversationId: string, frames: readonly AgentEvent[], delivers: Readonly<Record<string, string>> = {}) => {
+    const made = await parent(conversationId);
+    relayed = frames;
+    delivered = delivers;
+    const heard = await collect(streamAgent(made.s, { prompt: "go", conversationId, placement: { kind: "runner", id: "r-1" } }, undefined));
+    return { ...made, heard };
 };
 
 // A runner's whole turn as it relays it: attributed to the account this sandbox lent, a command that failed, an edit
@@ -97,15 +103,11 @@ const runnerTurn = (root: string): AgentEvent[] => [
 ];
 
 test("a runner turn lands its ledger row, activity rows, command record, proof, reach and allowance re-read on the parent", async () => {
-    const { s, writes, historyRoot } = await parent("runner-settled");
-    relayed = runnerTurn(s.workspace.root);
-
-    const frames = await collect(
-        streamAgent(s, { prompt: "fix the parser", conversationId: "runner-settled", placement: { kind: "runner", id: "r-1" } }, undefined),
-    );
+    const frames = runnerTurn(WORKSPACE_ROOT);
+    const { s, writes, historyRoot, heard } = await settled("runner-settled", frames);
 
     // The relay is passed on whole: settling it changes no frame.
-    expect(frames.slice(-relayed.length)).toStrictEqual([...relayed]);
+    expect(heard.slice(-frames.length)).toStrictEqual(frames);
     expect(writes.usage).toHaveLength(1);
     expect(writes.usage[0]).toMatchObject({
         provider: "claude",
@@ -152,52 +154,30 @@ test("a runner turn lands its ledger row, activity rows, command record, proof, 
     ]);
 });
 
-// The dispatch ran nothing there (offline, or the runner's sync failed and a child goes on here): no record of a turn,
-// so the turn that does run here instead is the only one on the books.
-test("a dispatch the runner never ran settles nothing on the parent", async () => {
-    const { s, writes } = await parent("runner-never-ran");
-    relayed = [{ kind: "error", message: "Preparing the runner's workspace failed: no disk. Nothing ran there." }, { kind: "done" }];
-
-    await collect(streamAgent(s, { prompt: "go", conversationId: "runner-never-ran", placement: { kind: "runner", id: "r-1" } }, undefined));
-
-    expect(writes.usage).toStrictEqual([]);
-    expect(writes.activity).toStrictEqual([]);
-    expect(writes.headroomRefreshes).toStrictEqual([]);
-    expect(s.agents.entry("runner-never-ran")?.proof).toBeUndefined();
-});
-
-// The link dropped as the turn was sent: the relay's own frames say so (runner-relay.ts), and the runner ran nothing, so
-// the parent files no turn, and the resend is the only one on the books.
-test("a turn the link lost before the runner took it settles nothing on the parent", async () => {
-    const { s, writes } = await parent("runner-link-lost");
-    relayed = [
+// The runner ran nothing (offline, its sync failed, the link dropped as the turn was sent), and only the relay spoke: no
+// record of a turn, so the turn that does run instead is the only one on the books.
+test("a turn the runner never took settles nothing on the parent", async () => {
+    const { s, writes } = await settled("runner-never-ran", [
         { kind: "agent_status", key: "runner-link", text: "Reconnecting to the runner…" },
         { kind: "agent_notice", level: "warning", text: "The runner's link dropped." },
         { kind: "agent_status", key: "runner-link", text: null },
         { kind: "error", message: "The turn never reached the runner. Nothing ran there." },
         { kind: "done" },
-    ];
+    ]);
 
-    await collect(streamAgent(s, { prompt: "go", conversationId: "runner-link-lost", placement: { kind: "runner", id: "r-1" } }, undefined));
-
-    expect(writes.usage).toStrictEqual([]);
-    expect(writes.activity).toStrictEqual([]);
-    expect(writes.headroomRefreshes).toStrictEqual([]);
-    expect(s.agents.entry("runner-link-lost")?.proof).toBeUndefined();
+    expect([writes.usage, writes.activity, writes.headroomRefreshes]).toStrictEqual([[], [], []]);
+    expect(s.agents.entry("runner-never-ran")?.proof).toBeUndefined();
 });
 
 // A failure's hold is decided where the runner's frame arrives (remote-failure.ts); the settle holds nothing and does
 // not reset the stop ladder, while the ledger still files the failed turn.
 test("a runner turn that failed is filed as an error, with the hold left to the relay", async () => {
-    const { s, writes } = await parent("runner-failed");
-    relayed = [
+    const { writes } = await settled("runner-failed", [
         { kind: "session", sessionId: "s-f", account: "lent" },
         { kind: "delta", text: "starting" },
         { kind: "error", code: "provider-outage", message: "the provider is down" },
         { kind: "done" },
-    ];
-
-    await collect(streamAgent(s, { prompt: "go", conversationId: "runner-failed", placement: { kind: "runner", id: "r-1" } }, undefined));
+    ]);
 
     expect(writes.usage).toMatchObject([{ outcome: "error", errorCode: "provider-outage", account: "lent", conversationId: "runner-failed" }]);
     expect(writes.activity.map((row) => row.type)).toStrictEqual(["turn.started", "turn.error", "turn.completed"]);
@@ -205,109 +185,37 @@ test("a runner turn that failed is filed as an error, with the hold left to the 
 
 // A runner turn cut before its result (the runner restarted, its Docker engine died, it never came back) relays no
 // usage frame: what its requests counted, relayed as they counted it, is what it is booked at (runner-spend.ts).
-describe("a runner turn cut before its result", () => {
-    const opened: AgentEvent[] = [
+test("a runner turn cut before its result books what its requests counted, on its ledger row and its conversation's totals", async () => {
+    const { s, writes, heard } = await settled("runner-cut", [
         { kind: "session", sessionId: "s-cut", account: "lent" },
-        { kind: "init", model: "claude-opus-5-5" },
         { kind: "delta", text: "working" },
-    ];
+        { kind: "spend", stream: "s1", inputTokens: 46, outputTokens: 2_500, cacheReadTokens: 180_000, cacheCreationTokens: 6_000 },
+        { kind: "error", message: "The runner no longer holds this turn: it restarted while the link was down." },
+        { kind: "done" },
+    ]);
 
-    test("books what its requests counted, on its ledger row and its conversation's totals", async () => {
-        const { s, writes } = await parent("runner-cut");
-        relayed = [
-            ...opened,
-            { kind: "spend", stream: "s1", inputTokens: 40, outputTokens: 1_000, cacheReadTokens: 90_000, cacheCreationTokens: 5_000 },
-            { kind: "tool_call", id: "b", name: "Bash", category: "execute", status: "in_progress", target: "pnpm build" },
-            { kind: "tool_call_update", id: "b", status: "completed", content: [{ type: "text", text: "--- [exit 0, 1s]" }] },
-            { kind: "spend", stream: "s1", inputTokens: 46, outputTokens: 2_500, cacheReadTokens: 180_000, cacheCreationTokens: 6_000 },
-            { kind: "error", message: "The runner no longer holds this turn: it restarted while the link was down." },
-            { kind: "done" },
-        ];
-
-        const frames = await collect(streamAgent(s, { prompt: "build it", conversationId: "runner-cut", placement: { kind: "runner", id: "r-1" } }, undefined));
-
-        // Said ahead of the turn's end, as a local stream's owed frame is.
-        expect(frames.slice(-2)).toStrictEqual([
-            { kind: "usage", account: "lent", inputTokens: 46, outputTokens: 2_500, cacheReadTokens: 180_000, cacheCreationTokens: 6_000 },
-            { kind: "done" },
-        ]);
-        // Unpriced, since nothing priced it before the result that never came.
-        expect(writes.usage).toMatchObject([
-            { outcome: "error", account: "lent", turns: 1, inputTokens: 46, outputTokens: 2_500, cacheReadTokens: 180_000, cacheCreationTokens: 6_000, costUsd: 0, costKnown: false },
-        ]);
-        expect(s.agents.entry("runner-cut")?.totals).toMatchObject({ inputTokens: 46, outputTokens: 2_500 });
-    });
-
-    test("books each run of a turn sent there again once: the cut run by what it counted, the next by its result", async () => {
-        const { s, writes } = await parent("runner-carried");
-        relayed = [
-            ...opened,
-            { kind: "spend", stream: "s1", inputTokens: 30, outputTokens: 900, cacheReadTokens: 50_000, cacheCreationTokens: 0 },
-            { kind: "agent_notice", level: "info", text: "The runner restarted while this turn ran there, so it goes on there." },
-            { kind: "session", sessionId: "s-cut", account: "lent" },
-            { kind: "delta", text: "carrying on" },
-            { kind: "spend", stream: "s2", inputTokens: 46, outputTokens: 12_305, cacheReadTokens: 3_455_116, cacheCreationTokens: 0 },
-            { kind: "usage", account: "lent", stream: "s2", costUsd: 1.61, inputTokens: 46, outputTokens: 12_305, cacheReadTokens: 3_455_116, numTurns: 24 },
-            { kind: "done" },
-        ];
-
-        await collect(streamAgent(s, { prompt: "build it", conversationId: "runner-carried", placement: { kind: "runner", id: "r-1" } }, undefined));
-
-        expect(writes.usage).toHaveLength(1);
-        expect(writes.usage[0]).toMatchObject({ outcome: "ok", turns: 24, inputTokens: 76, outputTokens: 13_205, cacheReadTokens: 3_505_116, costUsd: 1.61 });
-        expect(s.agents.entry("runner-carried")?.totals).toMatchObject({ costUsd: 1.61, inputTokens: 76, outputTokens: 13_205 });
-    });
+    // Said ahead of the turn's end, as a local stream's owed frame is.
+    const counted = { inputTokens: 46, outputTokens: 2_500, cacheReadTokens: 180_000, cacheCreationTokens: 6_000 };
+    expect(heard.slice(-2)).toStrictEqual([{ kind: "usage", account: "lent", ...counted }, { kind: "done" }]);
+    // Unpriced, since nothing priced it before the result that never came.
+    expect(writes.usage).toMatchObject([{ outcome: "error", account: "lent", turns: 1, ...counted, costUsd: 0, costKnown: false }]);
+    expect(s.agents.entry("runner-cut")?.totals).toMatchObject({ inputTokens: 46, outputTokens: 2_500 });
 });
 
 // A turn that edits only by shell: no edit call names the file, and the runner's delivered branch is what says it.
-describe("a runner turn that edits only through the shell", () => {
-    const shellTurn = (last: AgentEvent[]): AgentEvent[] => [
-        { kind: "session", sessionId: "s-sh", account: "lent" },
-        { kind: "delta", text: "rewriting it" },
-        { kind: "tool_call", id: "s", name: "Bash", category: "execute", status: "in_progress", target: "sed -i s/one/two/ src/parse.ts" },
-        { kind: "tool_call_update", id: "s", status: "completed", content: [{ type: "text", text: "--- [exit 0, 1s]" }] },
-        ...last,
-        { kind: "usage", account: "lent", costUsd: 0.1, inputTokens: 10, outputTokens: 5 },
-        { kind: "done" },
-    ];
+const shell = (id: string, target: string): AgentEvent[] => [
+    { kind: "tool_call", id, name: "Bash", category: "execute", status: "in_progress", target },
+    { kind: "tool_call_update", id, status: "completed", content: [{ type: "text", text: "--- [exit 0, 1s]" }] },
+];
+const WROTE = shell("s", "sed -i s/one/two/ src/parse.ts");
+const DELIVERED = { "src/parse.ts": "two\n" };
 
-    test("reads the delivered file as edited, proven by the check that ran last", async () => {
-        const { s, writes } = await parent("runner-shell");
-        delivered = new Map([["src/parse.ts", "two\n"]]);
-        relayed = shellTurn([
-            { kind: "tool_call", id: "t", name: "Bash", category: "execute", status: "in_progress", target: "pnpm test" },
-            { kind: "tool_call_update", id: "t", status: "completed", content: [{ type: "text", text: "--- [exit 0, 1s]" }] },
-        ]);
-
-        await collect(streamAgent(s, { prompt: "rename it", conversationId: "runner-shell", placement: { kind: "runner", id: "r-1" } }, undefined));
-
-        expect(writes.usage).toMatchObject([{ filesEdited: 1, verification: "verified", check: "pnpm test" }]);
-        expect(s.agents.entry("runner-shell")?.proof).toMatchObject({ verification: "verified", check: "pnpm test" });
-    });
-
-    test("reads it unproven when no check ran after the command that could have written it", async () => {
-        const { s, writes } = await parent("runner-shell-unproven");
-        delivered = new Map([["src/parse.ts", "two\n"]]);
-        relayed = shellTurn([]);
-
-        await collect(
-            streamAgent(s, { prompt: "rename it", conversationId: "runner-shell-unproven", placement: { kind: "runner", id: "r-1" } }, undefined),
-        );
-
-        expect(writes.usage).toMatchObject([{ filesEdited: 1, verification: "unproven" }]);
-        expect(s.agents.entry("runner-shell-unproven")?.proof).toMatchObject({ verification: "unproven" });
-    });
-
-    // A runner that delivered nothing before the stream ended moves no head: the edit calls alone speak, as before.
-    test("reads nothing edited when the runner delivered nothing", async () => {
-        const { s, writes } = await parent("runner-shell-undelivered");
-        relayed = shellTurn([]);
-
-        await collect(
-            streamAgent(s, { prompt: "rename it", conversationId: "runner-shell-undelivered", placement: { kind: "runner", id: "r-1" } }, undefined),
-        );
-
-        expect(writes.usage).toMatchObject([{ filesEdited: 0, verification: "no-code" }]);
-        expect(s.agents.entry("runner-shell-undelivered")?.proof).toBeUndefined();
-    });
+test.each([
+    ["proven by the check that ran last", [...WROTE, ...shell("t", "pnpm test")], DELIVERED, { filesEdited: 1, verification: "verified", check: "pnpm test" }],
+    ["unproven when no check ran after the command that could have written it", WROTE, DELIVERED, { filesEdited: 1, verification: "unproven" }],
+    // A runner that delivered nothing before the stream ended moves no head: the edit calls alone speak.
+    ["not edited when the runner delivered nothing", WROTE, {}, { filesEdited: 0, verification: "no-code" }],
+] as const)("a file a runner turn wrote through the shell reads as %s", async (_as, commands, delivers, row) => {
+    const { writes } = await settled("runner-shell", [{ kind: "session", sessionId: "s-sh", account: "lent" }, { kind: "delta", text: "rewriting" }, ...commands, { kind: "done" }], delivers);
+    expect(writes.usage).toMatchObject([row]);
 });

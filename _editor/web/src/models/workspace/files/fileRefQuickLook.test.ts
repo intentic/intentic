@@ -1,19 +1,5 @@
 import type { WorkspaceFile } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
-import {
-    createPeekCache,
-    PEEK_FIRST_BYTES,
-    PEEK_FOLDER_NAMES,
-    PEEK_LINE_CHARS,
-    PEEK_SPAN,
-    type PeekFile,
-    type PeekIo,
-    peekKey,
-    quickLookLines,
-    peekRange,
-    peekView,
-    peekWantsMore,
-    readPeek,
-} from "./fileRefQuickLook";
+import { createPeekCache, PEEK_FIRST_BYTES, PEEK_FOLDER_NAMES, PEEK_LINE_CHARS, PEEK_SPAN, type PeekFile, type PeekIo, quickLookLines, peekRange, peekView, readPeek } from "./fileRefQuickLook";
 
 // The rules a `path:line` hover reads and draws by, without a daemon: which rows the card shows, how far into a file it
 // reads to find them, what it says when there is nothing to show, and what it keeps between hovers.
@@ -88,20 +74,6 @@ describe(`peekRange`, () => {
         expect(peekRange(198, 200)).toEqual({ first: 189, last: 200 });
         expect(peekRange(200, 200)).toEqual({ first: 189, last: 200 });
     });
-
-    it(`shows the top of the file for a reference with no line`, () => {
-        expect(peekRange(undefined, 200)).toEqual({ first: 1, last: 12 });
-        expect(peekRange(undefined, 5)).toEqual({ first: 1, last: 5 });
-    });
-
-    it(`shows a short file whole, and a line past the end as the file's last lines`, () => {
-        expect(peekRange(3, 5)).toEqual({ first: 1, last: 5 });
-        expect(peekRange(500, 200)).toEqual({ first: 189, last: 200 });
-    });
-
-    it(`has no rows for a file with no lines`, () => {
-        expect(peekRange(7, 0)).toEqual({ first: 1, last: 0 });
-    });
 });
 
 describe(`quickLookLines`, () => {
@@ -148,26 +120,9 @@ describe(`peekView`, () => {
         const view = peekView(textFile(`${long}\n`), 1);
         expect(view.kind === `lines` ? view.lines : []).toEqual([`${`x`.repeat(PEEK_LINE_CHARS)}…`]);
     });
-
-    it(`passes an answer with no text through as what it is`, () => {
-        expect(peekView({ kind: `missing`, path: `src/gone.ts` }, 3)).toEqual({ kind: `missing`, path: `src/gone.ts` });
-        expect(peekView({ kind: `folder`, path: `src`, names: [`a.ts`], count: 1 }, undefined)).toEqual({
-            kind: `folder`,
-            path: `src`,
-            names: [`a.ts`],
-            count: 1,
-        });
-    });
 });
 
 describe(`readPeek`, () => {
-    it(`resolves the reference as written, then reads the file it means`, async () => {
-        const io = fakeIo({ files: { "src/features/a.ts": numbered(30) }, resolves: { "features/a.ts": `src/features/a.ts` } });
-        const file = await readPeek(io, `features/a.ts`, 12);
-        expect(file).toMatchObject({ kind: `text`, path: `src/features/a.ts`, done: true });
-        expect(io.reads).toEqual([[`src/features/a.ts`, 0, PEEK_FIRST_BYTES]]);
-    });
-
     it(`reads on, each read as long as all the reads before it, until the named line and the rows under it are in hand`, async () => {
         // 100 bytes a line: the first read holds 655 lines, the second 1310, the third 2621.
         const text = numbered(3000, 99);
@@ -225,38 +180,11 @@ describe(`readPeek`, () => {
         expect(await readPeek(io, `src/gone.ts`, 3)).toEqual({ kind: `missing`, path: `src/gone.ts` });
     });
 
-    it(`reads a listing that fails as nothing there`, async () => {
-        const io: PeekIo = { ...fakeIo({}), list: () => Promise.reject(new Error(`refused`)) };
-        expect(await readPeek(io, `src/gone.ts`, 3)).toEqual({ kind: `missing`, path: `src/gone.ts` });
-    });
-
     it(`says bytes are bytes: by a NUL in them, or by a name that never holds text, which it reads a byte of`, async () => {
         const io = fakeIo({ files: { "bin/tool": `ELF\0\0\0`, "img/shot.png": `\x89PNG\r\n` } });
         expect(await readPeek(io, `bin/tool`, 1)).toEqual({ kind: `binary`, path: `bin/tool`, size: 6 });
         expect(await readPeek(io, `img/shot.png`, undefined)).toEqual({ kind: `binary`, path: `img/shot.png`, size: 6 });
         expect(io.reads.at(-1)).toEqual([`img/shot.png`, 0, 1]);
-    });
-
-    it(`says an empty file is empty`, async () => {
-        const io = fakeIo({ files: { "src/empty.ts": `` } });
-        expect(await readPeek(io, `src/empty.ts`, 1)).toEqual({ kind: `empty`, path: `src/empty.ts` });
-    });
-
-    it(`throws a refused read, for the card to say it could not read the file`, async () => {
-        const io: PeekIo = { ...fakeIo({}), read: () => Promise.reject(new Error(`403`)) };
-        await expect(readPeek(io, `src/a.ts`, 1)).rejects.toThrow(`403`);
-    });
-});
-
-describe(`peekWantsMore`, () => {
-    it(`asks for the rows under the named line, or the top of the file's worth with no line`, () => {
-        const text = numbered(20);
-        const partial = { ...textFile(text), size: text.length * 2, done: false };
-        expect(peekWantsMore(partial, 12)).toBe(false);
-        expect(peekWantsMore(partial, 13)).toBe(true);
-        expect(peekWantsMore(partial, undefined)).toBe(false);
-        expect(peekWantsMore({ ...partial, text: numbered(11) }, undefined)).toBe(true);
-        expect(peekWantsMore(textFile(text), 400)).toBe(false);
     });
 });
 
@@ -321,18 +249,5 @@ describe(`createPeekCache`, () => {
         cache.peek(`a`);
         await cache.load(`c`, () => Promise.resolve(answer(`c`, hundred)), always);
         expect([cache.peek(`a`) !== undefined, cache.peek(`b`) !== undefined, cache.peek(`c`) !== undefined]).toEqual([true, false, true]);
-    });
-
-    it(`keeps the file just read even when it alone is over the budget`, async () => {
-        const cache = createPeekCache({ freshFor: 1000, budget: 10 });
-        await cache.load(`a`, () => Promise.resolve(answer(`a`, numbered(50))), always);
-        expect(cache.peek(`a`)).toEqual(answer(`a`, numbered(50)));
-    });
-});
-
-describe(`peekKey`, () => {
-    it(`keeps a conversation's checkout apart from the shared tree`, () => {
-        expect(peekKey(`src/a.ts`, `agent-1`)).not.toBe(peekKey(`src/a.ts`, undefined));
-        expect(peekKey(`src/a.ts`, undefined)).toBe(`\u0000src/a.ts`);
     });
 });

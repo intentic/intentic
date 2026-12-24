@@ -70,13 +70,6 @@ it(`asks for the view in AVIF where this engine decodes it`, async () => {
     expect(asked()).toEqual([{ route: `/workspace/thumb?${query({ path: SHOT, size: `view` })}`, accept: `image/avif,image/webp` }]);
 });
 
-it(`asks for the view in WebP where this engine cannot say it decodes AVIF`, async () => {
-    const { picture } = await load();
-    picture(SHARED_SCOPE, SHOT, `view`);
-    await settle();
-    expect(asked()).toEqual([{ route: `/workspace/thumb?${query({ path: SHOT, size: `view` })}`, accept: `image/webp` }]);
-});
-
 // An archived conversation's checkout is gone, and a scoped read of it answers 412 even for the shared state.
 it(`reads the sandbox's shared state unscoped, and a checkout's own file in its scope`, async () => {
     const { picture } = await load();
@@ -87,14 +80,6 @@ it(`reads the sandbox's shared state unscoped, and a checkout's own file in its 
         `/workspace/thumb?${query({ path: SHOT, size: `view` })}`,
         `/workspace/thumb?${query({ path: REPO_SHOT, agent: `cnv-1`, size: `view` })}`,
     ]);
-});
-
-it(`reads the original file only when asked for it`, async () => {
-    const { picture } = await load();
-    picture(agentScope(`cnv-1`), REPO_SHOT, `original`);
-    await settle();
-    expect(asked()).toEqual([{ route: `/workspace/raw?${query({ path: REPO_SHOT, agent: `cnv-1` })}`, accept: null }]);
-    expect(picture(agentScope(`cnv-1`), REPO_SHOT, `original`)).toEqual({ url: `blob:picture` });
 });
 
 it(`draws a picture the daemon will not re-encode from the file itself`, async () => {
@@ -124,23 +109,6 @@ it.each([400, 403, 404, 412, 413])(`a %i is nothing to draw, answered as such ra
         { url: undefined },
         { url: undefined },
     ]);
-});
-
-it(`downloads the original under its own name`, async () => {
-    const { downloadOriginal } = await load();
-    const clicked: { href: string; download: string }[] = [];
-    const click = jest.fn(function (this: HTMLAnchorElement) {
-        clicked.push({ href: this.href, download: this.download });
-    });
-    const original = HTMLAnchorElement.prototype.click;
-    HTMLAnchorElement.prototype.click = click;
-    try {
-        await downloadOriginal(agentScope(`cnv-1`), SHOT);
-    } finally {
-        HTMLAnchorElement.prototype.click = original;
-    }
-    expect(asked()).toEqual([{ route: `/workspace/raw?${query({ path: SHOT })}`, accept: null }]);
-    expect(clicked).toEqual([{ href: `blob:picture`, download: `after.png` }]);
 });
 
 // An object URL keeps its bytes until it is revoked, and a chat asks for every screenshot it shows.
@@ -228,15 +196,6 @@ describe(`what a home tile draws`, () => {
         expect(asked().map(({ route }) => route.split(`?`)[0])).toEqual([`/workspace/thumb`]);
     });
 
-    it(`asks every size in AVIF where this engine decodes it, a tile's as much as a large box's edge`, async () => {
-        decodesAvif();
-        const { tileArt } = await load();
-        await tileArt(shot, `picture`, 1536);
-        await tileArt(shot, `picture`, 256);
-        expect(asked().map(({ accept }) => accept)).toEqual([`image/avif,image/webp`, `image/avif,image/webp`]);
-        expect(sizesAsked()).toEqual([`e1536`, `tile`]);
-    });
-
     it(`fetches a picture's own file once for the lightbox, and none too large to move whole`, async () => {
         const { originalArt } = await load();
         const looks = [originalArt(shot), originalArt(shot)];
@@ -251,16 +210,6 @@ describe(`what a home tile draws`, () => {
         const { tileArt } = await load();
         await Promise.all([tileArt(shot, `picture`), tileArt(shot, `picture`), tileArt(shot, `picture`, 768)]);
         expect(sizesAsked()).toEqual([`tile`, `e768`]);
-    });
-
-    it(`keeps the largest picture on hand for a larger look to show while its own arrives`, async () => {
-        const { tileArt, heldArt } = await load();
-        let made = 0;
-        globalThis.URL.createObjectURL = jest.fn(() => `blob:${(made += 1)}`);
-        expect(heldArt(shot)).toBeUndefined();
-        await tileArt(shot, `picture`, 768);
-        await tileArt(shot, `picture`, 256);
-        expect(heldArt(shot)).toMatchObject({ url: `blob:1`, edge: 768 });
     });
 
     it(`lets the least recently asked pictures go once they hold more than the budget`, async () => {

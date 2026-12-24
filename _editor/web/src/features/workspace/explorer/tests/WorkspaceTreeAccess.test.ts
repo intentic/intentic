@@ -105,40 +105,31 @@ afterEach(() => {
     app = undefined;
 });
 
-it(`answers a read-only member's Delete with nothing, and asks the daemon nothing`, async () => {
+// Selects a row and presses F2, or Delete, on it, answering whether the name field opened and what was deleted.
+const reach = async (key: string): Promise<unknown[]> => {
     const el = await mount();
     const row = rowFor(el, `notes.txt`);
     row.click();
     await nextTick();
-    row.dispatchEvent(new KeyboardEvent(`keydown`, { key: `Delete`, bubbles: true }));
-    await nextTick();
+    row.dispatchEvent(new KeyboardEvent(`keydown`, { key, bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const reached = [el.querySelector(`input`) !== null, [...daemon.calls], feedback?.actionError.value];
+    app?.unmount();
+    return reached;
+};
 
-    expect(daemon.calls.filter((call) => call.procedure === `workspace.delete`)).toEqual([]);
-    expect(document.body.textContent).not.toContain(`Delete file?`);
-    expect(feedback?.actionError.value).toBeUndefined();
+it(`answers a read-only member's rename and Delete keys with nothing, and asks the daemon nothing`, async () => {
+    expect([await reach(`F2`), await reach(`Delete`)]).toEqual([
+        [false, [], undefined],
+        [false, [], undefined],
+    ]);
 });
 
-it(`does not open the rename field for a read-only member`, async () => {
-    const el = await mount();
-    const row = rowFor(el, `notes.txt`);
-    row.click();
-    await nextTick();
-    row.dispatchEvent(new KeyboardEvent(`keydown`, { key: `F2`, bubbles: true }));
-    await nextTick();
-
-    expect(el.querySelector(`input`)).toBeNull();
-    expect(feedback?.actionError.value).toBeUndefined();
-});
-
-it(`lets the writing tier through unchanged`, async () => {
+it(`lets the writing tier through`, async () => {
     role.canWrite = true;
-    const el = await mount();
-    const row = rowFor(el, `notes.txt`);
-    row.click();
-    await nextTick();
-    row.dispatchEvent(new KeyboardEvent(`keydown`, { key: `F2`, bubbles: true }));
-    await nextTick();
-
-    expect(el.querySelector(`input`)).not.toBeNull();
-    expect(feedback?.actionError.value).toBeUndefined();
+    const deleted = { procedure: `workspace.delete`, input: { path: `notes.txt`, view: {} } };
+    expect([await reach(`F2`), await reach(`Delete`)]).toEqual([
+        [true, [], undefined],
+        [false, [deleted], undefined],
+    ]);
 });

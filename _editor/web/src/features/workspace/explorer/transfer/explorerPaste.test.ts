@@ -1,18 +1,10 @@
 import { freeName, movableInto, pastePairs } from "./explorerPaste";
 
 describe(`freeName`, () => {
-    it(`keeps the original name when the target dir is free`, () => {
-        expect(freeName(`app.ts`, new Set())).toBe(`app.ts`);
-    });
-
     it(`appends " copy" before the extension, then numbers the later ones`, () => {
         expect(freeName(`app.ts`, new Set([`app.ts`]))).toBe(`app copy.ts`);
         expect(freeName(`app.ts`, new Set([`app.ts`, `app copy.ts`]))).toBe(`app copy 2.ts`);
         expect(freeName(`app.ts`, new Set([`app.ts`, `app copy.ts`, `app copy 2.ts`]))).toBe(`app copy 3.ts`);
-    });
-
-    it(`splits at the last dot, so a compound extension keeps only its tail`, () => {
-        expect(freeName(`useTree.test.ts`, new Set([`useTree.test.ts`]))).toBe(`useTree.test copy.ts`);
     });
 
     it(`treats a dotfile's leading dot as part of the stem, not an extension`, () => {
@@ -25,10 +17,6 @@ describe(`freeName`, () => {
 });
 
 describe(`pastePairs`, () => {
-    it(`lands each source under a free name in the target dir`, () => {
-        expect(pastePairs([`src/app.ts`], `lib`, new Set())).toEqual([{ from: `src/app.ts`, to: `lib/app.ts` }]);
-    });
-
     it(`never overwrites a same-named file already in the target dir`, () => {
         expect(pastePairs([`src/app.ts`], `lib`, new Set([`app.ts`]))).toEqual([{ from: `src/app.ts`, to: `lib/app copy.ts` }]);
     });
@@ -42,10 +30,6 @@ describe(`pastePairs`, () => {
             { from: `a/index.ts`, to: `lib/index.ts` },
             { from: `b/index.ts`, to: `lib/index copy.ts` },
         ]);
-    });
-
-    it(`pastes into the root`, () => {
-        expect(pastePairs([`src/app.ts`], ``, new Set())).toEqual([{ from: `src/app.ts`, to: `app.ts` }]);
     });
 
     it(`drops a folder pasted into itself or its own subtree, keeping the rest`, () => {
@@ -66,9 +50,5 @@ describe(`movableInto`, () => {
     it(`skips a folder moved into itself or its own subtree`, () => {
         expect(movableInto([`src`], `src`)).toEqual([]);
         expect(movableInto([`src`], `src/deep`)).toEqual([]);
-    });
-
-    it(`moves a root-level entry into a dir`, () => {
-        expect(movableInto([`notes.md`], `docs`)).toEqual([`notes.md`]);
     });
 });

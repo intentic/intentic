@@ -1,5 +1,5 @@
 import { localZone, UTC, type Zone } from "@intentic/sandbox-contract/time/zone";
-import { latestOf, namedPeriod, namedReset } from "./reset-sentences.js";
+import { namedPeriod, namedReset } from "./reset-sentences.js";
 
 /* A loop hands a spent allowance over with its own retry instant, which is when it would ask again, not when the plan
    reopens. These are the vendors' own sentences from turns that were booked at the loop's instant instead (2026-10-17). */
@@ -116,9 +116,4 @@ test("names the pool a sentence says ran out by its length", () => {
     expect(namedPeriod(`You've reached your 5-hour usage limit. Your quota will reset when the current 5-hour window ends.`)).toBe(5 * 3_600);
     expect(namedPeriod(`You have hit your weekly limit.`)).toBe(7 * 86_400);
     expect(namedPeriod(`You're out of usage.`)).toBeUndefined();
-});
-
-test("the latest instant wins, and nothing named is nothing", () => {
-    expect(latestOf(5, undefined, 9, 7)).toBe(9);
-    expect(latestOf(undefined, undefined)).toBeUndefined();
 });

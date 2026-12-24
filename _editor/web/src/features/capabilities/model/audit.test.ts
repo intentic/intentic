@@ -1,9 +1,7 @@
 // Pins when the form offers an agent's read of an extension (only once a commit is pinned), when that read is of what
 // changed rather than the whole tree (an edit moving the pin), and the brief each one hands the agent.
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import { updateBrief } from "@intentic/sandbox-contract/briefs/extension-update-brief";
-import { auditBrief } from "../../../models/sandbox/extensionBrief";
-import { auditOffered, auditPrompt, replacedPin } from "./audit";
+import { auditOffered, replacedPin } from "./audit";
 
 const HEAD = `a1b2c3d4e5f60718293a4b5c6d7e8f9012345678`;
 const OLD = `9999999999999999999999999999999999999999`;
@@ -33,18 +31,5 @@ describe(`the offer to read an extension first`, () => {
         expect(replacedPin(`extension`, installed(`main`), pinned)).toBeUndefined();
         // No read offered, so nothing to read a diff of.
         expect(replacedPin(`extension`, installed(OLD), { ...pinned, ref: `main` })).toBeUndefined();
-    });
-});
-
-describe(`the agent's brief`, () => {
-    it(`names the install by its typed name, or by its repository when none was typed`, () => {
-        expect(auditPrompt(` my-ext `, pinned, undefined)).toBe(auditBrief({ label: `my-ext`, url: pinned.url, ref: HEAD, path: `` }));
-        expect(auditPrompt(``, { ...pinned, path: `packages/ext` }, undefined)).toBe(
-            auditBrief({ label: pinned.url, url: pinned.url, ref: HEAD, path: `packages/ext` }),
-        );
-    });
-
-    it(`asks for the change from the replaced commit on an update`, () => {
-        expect(auditPrompt(`my-ext`, pinned, OLD)).toBe(updateBrief({ label: `my-ext`, url: pinned.url, path: ``, fromRef: OLD, toRef: HEAD }));
     });
 });

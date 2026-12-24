@@ -1,7 +1,6 @@
 import { RESUME_NOTES, withResumeNote } from "@intentic/sandbox-contract/events/resume";
 import { opensWithInjectedNote, stripInjectedPreamble, WORKSPACE_ROOT } from "@intentic/constants";
 import { setupNoticeFor, SETUP_NOTICE_HEADER } from "../../workspace/layout/workspace-setup.js";
-import { SKILL_CATALOG_NOTE_HEADER, SKILL_CATALOG_NOTE_TITLE } from "../../store/loaded-skills.js";
 import { withRuntimeHistory } from "../../sessions/vocabulary/runtime-history.js";
 import { withAttachmentNote } from "../../sessions/vocabulary/attachment-note.js";
 import { checkpointNote } from "../checkpoints/checkpoint-worktree.js";
@@ -12,7 +11,6 @@ import {
     ownCheckoutNote,
     ownCheckoutReminder,
     sharedTreeNote,
-    WORKTREE_NOTE_TITLE,
     withTurnPreamble,
 } from "./turn-preamble.js";
 import {
@@ -24,7 +22,6 @@ import {
     parseQueuedPrompt,
     preambleNotes,
     stripTurnPreamble,
-    WORKTREE_NOTE_HEADER,
 } from "../../sessions/vocabulary/prompt-envelope.js";
 
 const notice = `${SETUP_NOTICE_HEADER}\n(a dropped project arrives without them on purpose):\n- intentic: run \`pnpm install\` there first.`;
@@ -40,20 +37,6 @@ test("every header the daemon parses is one session recall recognises and cuts a
     }
 });
 
-test("strip is the builder's inverse, for one note and for both", () => {
-    expect(stripTurnPreamble(withTurnPreamble([notice], "fix the bug"))).toBe("fix the bug");
-    expect(stripTurnPreamble(withTurnPreamble([note], "fix the bug"))).toBe("fix the bug");
-    expect(stripTurnPreamble(withTurnPreamble([note, notice], "fix the bug"))).toBe("fix the bug");
-});
-
-test("the generated skill catalogue strips from provider history and keeps its disclosure title", () => {
-    const catalogue = `${SKILL_CATALOG_NOTE_HEADER}\n\n- **quill** → \`${WORKSPACE_ROOT}/.agents/skills/quill/SKILL.md\``;
-    const prompt = withTurnPreamble([catalogue], "draw one");
-
-    expect(stripTurnPreamble(prompt)).toBe("draw one");
-    expect(preambleNotes(prompt)).toEqual([{ title: SKILL_CATALOG_NOTE_TITLE, text: catalogue }]);
-});
-
 test("the literal-slash note moves the user's `/` off the front, and strip puts it back", () => {
     const prompt = "/workspace view does not remember the file tree";
     const sent = withTurnPreamble([LITERAL_SLASH_NOTE.text], prompt);
@@ -62,38 +45,16 @@ test("the literal-slash note moves the user's `/` off the front, and strip puts 
     expect(stripTurnPreamble(withTurnPreamble([note, notice, LITERAL_SLASH_NOTE.text], prompt))).toBe(prompt);
 });
 
-test("the stale-only notice (the shape this workspace itself produces) strips like every other", () => {
-    const stale = setupNoticeFor([
-        {
-            dir: "intentic",
-            recipe: { ecosystem: "node", manager: "pnpm", command: "pnpm install", evidence: "pnpm-lock.yaml", marker: "node_modules" },
-            state: "stale",
-            unresolved: [{ dir: "", names: ["vue", "zod"] }],
-        },
-    ]);
+const QUOTED = `My sessions get appended:\n\n${notice}\n\n---\n\nDespite dependencies being installed!`;
 
-    expect(stale).toEqual(expect.any(String));
-    expect(stale).not.toContain(SETUP_NOTICE_HEADER);
-    expect(stripTurnPreamble(withTurnPreamble([stale ?? ""], `Say "hello"`))).toBe(`Say "hello"`);
-});
-
-test("no notes ⇒ the prompt rides untouched, and strip leaves ordinary messages alone", () => {
-    expect(withTurnPreamble([], "fix the bug")).toBe("fix the bug");
-    expect(stripTurnPreamble("fix the bug")).toBe("fix the bug");
-});
-
-test("a user quoting the notice mid-message keeps their text: strip anchors on the START", () => {
-    const quoted = `My sessions get appended:\n\n${notice}\n\n---\n\nDespite dependencies being installed!`;
-    expect(stripTurnPreamble(quoted)).toBe(quoted);
-});
-
-test("only the FIRST separator is consumed: a prompt containing --- survives", () => {
-    const prompt = "intro\n\n---\n\noutro";
-    expect(stripTurnPreamble(withTurnPreamble([notice], prompt))).toBe(prompt);
-});
-
-test("a message that starts with a header but has no separator is left alone", () => {
-    expect(stripTurnPreamble(notice)).toBe(notice);
+test.each<[string, string, string]>([
+    ["an ordinary message", "fix the bug", "fix the bug"],
+    ["a user quoting the notice mid-message", QUOTED, QUOTED],
+    ["a header with no separator after it", notice, notice],
+    ["a separator of the user's own after the preamble's", withTurnPreamble([notice], "intro\n\n---\n\noutro"), "intro\n\n---\n\noutro"],
+])("strip keeps the user's words: %s", (_what, stored, words) => {
+    expect(stripTurnPreamble(stored)).toBe(words);
+    expect(preambleNotes(stored)).toHaveLength(stored === words ? 0 : 1);
 });
 
 // Two real layers add notes (honoured() per runtime, then harness-plan.ts's arm on top); nesting must never double
@@ -118,64 +79,25 @@ test("what strip removes, the split hands back: titled, whole, and in the order 
     expect(stripTurnPreamble(sent)).toBe("fix the bug");
 });
 
-// A turn whose runtime sees its own worktree at the root (a namespace's bind mount, or the jail) cannot see the shared
-// checkout: 2026-11-11's agents edited their own checkout's `.git` believing it the shared one, and jailed ones pruned and
-// repaired the worktree records they saw as dangling.
-test("the own-checkout note says whose checkout the root is and who keeps worktree records, once in full, then briefly", () => {
-    for (const hidden of [false, true]) {
-        const full = ownCheckoutNote(WORKSPACE_ROOT, hidden);
-        expect(full.title).toBe(WORKTREE_NOTE_TITLE);
-        expect(full.text.startsWith(`${WORKTREE_NOTE_HEADER}\n\n\`${WORKSPACE_ROOT}\` here is this conversation's own checkout`)).toBe(true);
-        for (const said of [
-            "not on this filesystem",
-            "Back to main",
-            "Changes view",
-            "`git worktree prune`",
-            "`repair`",
-            "`move`",
-            "`remove`",
-            "main line",
-        ]) {
-            expect(full.text).toContain(said);
-        }
-        expect(full.text.includes("prunable")).toBe(hidden);
-    }
-
-    const brief = ownCheckoutReminder(WORKSPACE_ROOT);
-    expect(brief.text).toBe(
-        `${WORKTREE_NOTE_HEADER}\n\n\`${WORKSPACE_ROOT}\` is this conversation's own checkout, not the shared workspace; worktree records and the main line belong to the sandbox.`,
-    );
-
-    // Under the worktree header, so it comes back off a stored prompt as a note and never as the user's words.
-    for (const placed of [ownCheckoutNote(WORKSPACE_ROOT, true), brief, sharedTreeNote(WORKSPACE_ROOT)]) {
+// Every note the daemon builds comes back off a stored prompt as a titled note, never as the user's own words.
+test("each built note reads back as itself, and the words after it as typed", () => {
+    const checkpoint = checkpointNote([{ repo: "root", sha: "abcdef0123456789", files: 2, title: "Agent: before this turn" }]);
+    const built = [
+        ownCheckoutNote(WORKSPACE_ROOT, true),
+        ownCheckoutReminder(WORKSPACE_ROOT),
+        sharedTreeNote(WORKSPACE_ROOT),
+        fencedNote(WORKSPACE_ROOT),
+        ...(checkpoint === undefined ? [] : [checkpoint]),
+    ];
+    expect(built).toHaveLength(5);
+    for (const placed of built) {
         const sent = composeWirePrompt([placed], "carry on");
         expect(stripTurnPreamble(sent)).toBe("carry on");
         expect(preambleNotes(sent)).toEqual([placed]);
     }
 });
 
-// A fenced sandbox holds the reference shelf read-only.
-test("the fenced note says the shelf is read-only there and where a studied codebase is cloned instead", () => {
-    const fenced = fencedNote(WORKSPACE_ROOT);
-    expect(fenced.title).toBe(WORKTREE_NOTE_TITLE);
-    expect(fenced.text).toContain(`\`${WORKSPACE_ROOT}/refs/\` is read-only here`);
-    expect(fenced.text).toContain("under `$TMPDIR`");
-    expect(preambleNotes(composeWirePrompt([fenced], "carry on"))).toEqual([fenced]);
-});
-
 // Stored prompts keep the header the note had when they were sent; retitling it must not leak them back into history.
-// The checkpoint note rides the stored prompt like any other: read back, it is a titled note, not the user's words.
-test("the checkpoint note comes back off a stored prompt under its own title", () => {
-    const checkpoint = checkpointNote([{ repo: "root", sha: "abcdef0123456789", files: 2, title: "Agent: before this turn" }]);
-    if (checkpoint === undefined) {
-        throw new Error("a capture makes a note");
-    }
-    const sent = composeWirePrompt([checkpoint], "carry on");
-
-    expect(stripTurnPreamble(sent)).toBe("carry on");
-    expect(preambleNotes(sent)).toEqual([checkpoint]);
-});
-
 test("a prompt stored under the spawn note's old header still reads apart, under the title it had", () => {
     const stored = `${LEGACY_SPAWN_NOTE_HEADER}\n\nThis sandbox can start full agents on any connected provider from your shell.`;
     const sent = withTurnPreamble([stored, notice], "fix the bug");
@@ -208,12 +130,6 @@ test("the dependency notice's two halves come back as two rows", () => {
         { title: "Dependencies aren't installed yet" },
         { title: "Dependencies are behind" },
     ]);
-});
-
-test("the split stays silent exactly where the strip declines to cut", () => {
-    expect(preambleNotes("fix the bug")).toEqual([]);
-    expect(preambleNotes(`My sessions get appended:\n\n${notice}\n\n---\n\nDespite dependencies being installed!`)).toEqual([]);
-    expect(preambleNotes(notice)).toEqual([]);
 });
 
 // Nesting order differs by store: the daemon's own record has the re-run note outermost, a provider's session store has

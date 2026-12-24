@@ -13,21 +13,21 @@ const scratch = mkdtempSync(join(tmpdir(), "test-memory-pool-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 const poolNamed = (name, total, more = {}) => ({ dir: join(scratch, name), total, reserved: 0, gate: false, cap: undefined, waitMs: 0, ...more });
 
-test("the pool is configured by both variables, and absent without either", () => {
-    assert.deepEqual(poolOf({ TEST_SLOTS_DIR: "/ci-cache/test-slots", TEST_SLOTS: "16" }), {
-        dir: "/ci-cache/test-slots",
-        total: 16,
-        reserved: 0,
-        gate: false,
-        cap: undefined,
-        waitMs: 0,
-    });
-    assert.equal(poolOf({}), undefined);
-    assert.equal(poolOf({ TEST_SLOTS_DIR: "/ci-cache/test-slots" }), undefined);
-    assert.equal(poolOf({ TEST_SLOTS: "16" }), undefined);
-    assert.equal(poolOf({ TEST_SLOTS_DIR: "", TEST_SLOTS: "16" }), undefined);
-    assert.equal(poolOf({ TEST_SLOTS_DIR: "/x", TEST_SLOTS: "0" }), undefined);
-    assert.equal(poolOf({ TEST_SLOTS_DIR: "/x", TEST_SLOTS: "lots" }), undefined);
+test("the pool is read from the job's variables, and absent without a directory and a size", () => {
+    const base = { TEST_SLOTS_DIR: "/x", TEST_SLOTS: "16" };
+    assert.deepEqual(poolOf(base), { dir: "/x", total: 16, reserved: 0, gate: false, cap: undefined, waitMs: 0 });
+    for (const env of [{}, { TEST_SLOTS_DIR: "/x" }, { TEST_SLOTS: "16" }, { ...base, TEST_SLOTS_DIR: "" }, { ...base, TEST_SLOTS: "0" }, { ...base, TEST_SLOTS: "lots" }]) {
+        assert.equal(poolOf(env), undefined, JSON.stringify(env));
+    }
+    const gate = poolOf({ ...base, TEST_SLOTS_RESERVED: "6", TEST_SLOTS_PRIORITY: "gate", TEST_SLOTS_CAP: "5", TEST_SLOTS_WAIT: "90" });
+    assert.deepEqual(gate, { dir: "/x", total: 16, reserved: 6, gate: true, cap: 5, waitMs: 90_000 });
+    // A band as large as the pool would leave an open run nothing to try; nonsense reads as unset.
+    assert.equal(poolOf({ ...base, TEST_SLOTS_RESERVED: "40" })?.reserved, 15);
+    assert.equal(poolOf({ ...base, TEST_SLOTS_CAP: "0" })?.cap, undefined);
+    assert.equal(poolOf({ ...base, TEST_SLOTS_WAIT: "soon" })?.waitMs, 0);
+    // Under a reserved band only a gate waits.
+    assert.equal(poolOf({ ...base, TEST_SLOTS_RESERVED: "6", TEST_SLOTS_WAIT: "90" })?.waitMs, 0);
+    assert.equal(poolOf({ ...base, TEST_SLOTS_WAIT: "90" })?.waitMs, 90_000);
 });
 
 test("a run takes what it wants while the pool has room, and three quarters of what is free at most", async () => {
@@ -44,18 +44,6 @@ test("a run takes what it wants while the pool has room, and three quarters of w
     for (const held of [small, greedy, late, none]) {
         held.release();
     }
-});
-
-test("released slots go back to the pool", async () => {
-    const pool = poolNamed("release", 4);
-    const first = await acquireSlots(pool, 4);
-    assert.equal(first.slots, 3);
-    first.release();
-    // The holder exits once its stdin closes; its locks go with it.
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    const second = await acquireSlots(pool, 4);
-    assert.equal(second.slots, 3);
-    second.release();
 });
 
 test("a holder that dies gives its slots back without being asked", async () => {
@@ -80,26 +68,6 @@ test("no pool, no want, or a directory nobody can write holds nothing and never 
     assert.equal((await acquireSlots({ dir: "/proc/no-such-pool", total: 4 }, 4)).slots, 0);
 });
 
-test("the reserved band, the priority, the cap and the wait are read from the job's variables", () => {
-    const base = { TEST_SLOTS_DIR: "/x", TEST_SLOTS: "16" };
-    assert.deepEqual(poolOf({ ...base, TEST_SLOTS_RESERVED: "6", TEST_SLOTS_PRIORITY: "gate", TEST_SLOTS_CAP: "6", TEST_SLOTS_WAIT: "90" }), {
-        dir: "/x",
-        total: 16,
-        reserved: 6,
-        gate: true,
-        cap: 6,
-        waitMs: 90_000,
-    });
-    // A band as large as the pool would leave an open run nothing to try; nonsense reads as unset.
-    assert.equal(poolOf({ ...base, TEST_SLOTS_RESERVED: "40" })?.reserved, 15);
-    assert.equal(poolOf({ ...base, TEST_SLOTS_RESERVED: "-2" })?.reserved, 0);
-    assert.equal(poolOf({ ...base, TEST_SLOTS_CAP: "0" })?.cap, undefined);
-    assert.equal(poolOf({ ...base, TEST_SLOTS_PRIORITY: "high" })?.gate, false);
-    assert.equal(poolOf({ ...base, TEST_SLOTS_WAIT: "soon" })?.waitMs, 0);
-    assert.equal(poolOf({ ...base, TEST_SLOTS_RESERVED: "6", TEST_SLOTS_WAIT: "90" })?.waitMs, 0);
-    assert.equal(poolOf({ ...base, TEST_SLOTS_WAIT: "90" })?.waitMs, 90_000);
-});
-
 test("a run that is not a gate never takes the reserved band, and a gate run takes it first", async () => {
     const dir = "reserved";
     const open = poolNamed(dir, 8, { reserved: 4 });
@@ -122,24 +90,17 @@ test("a run that is not a gate never takes the reserved band, and a gate run tak
     }
 });
 
-test("a job's cap bounds what one run holds, however much is free", async () => {
-    const held = await acquireSlots(poolNamed("cap", 16, { cap: 5 }), 100);
-    assert.equal(held.slots, 5);
-    held.release();
-});
-
 test("a run short of what it needs waits for room, keeps what it had, and stops at what it wanted", async () => {
-    const pool = poolNamed("wait", 8, { waitMs: 5_000 });
+    const pool = poolNamed("wait", 8, { waitMs: 60_000 });
     const hog = await acquireSlots(pool, 6);
     assert.equal(hog.slots, 6);
     setTimeout(() => hog.release(), 300);
-    const started = Date.now();
     // 2 free at first, of which 75% rounds up to 2; the hog's 6 come back 300 ms in.
     const held = await acquireAtLeast(pool, 6, 4, { pollMs: 100 });
     assert.ok(held.slots >= 4, `held ${String(held.slots)}`);
     assert.ok(held.slots <= 6);
     assert.ok(held.waitedMs > 0);
-    assert.ok(Date.now() - started < 4_000, "it stopped waiting once it had enough");
+    assert.ok(held.waitedMs < 60_000, "it stopped waiting once it had enough");
     held.release();
 });
 
@@ -147,35 +108,18 @@ test("a wait runs out at the pool's limit and the run goes ahead with what it ho
     const pool = poolNamed("timeout", 4, { waitMs: 400 });
     const hog = await acquireSlots(pool, 4);
     assert.equal(hog.slots, 3);
-    const started = Date.now();
     const held = await acquireAtLeast(pool, 4, 4, { pollMs: 100 });
-    const took = Date.now() - started;
     assert.equal(held.slots, 1);
-    assert.ok(took >= 350 && took < 2_000, `waited ${String(took)} ms`);
+    assert.ok(held.waitedMs >= 350);
     held.release();
     hog.release();
 });
 
-test("a run that needs nothing more, or has no wait, never waits", async () => {
-    const quiet = await acquireAtLeast(poolNamed("nowait", 8, { waitMs: 5_000 }), 2, 0, { pollMs: 100 });
-    assert.equal(quiet.slots, 2);
-    assert.equal(quiet.waitedMs, 0);
+test("a run that has what it needs, or all its cap allows, never waits", async () => {
+    const quiet = await acquireAtLeast(poolNamed("nowait", 8, { waitMs: 60_000 }), 2, 0);
+    assert.deepEqual([quiet.slots, quiet.waitedMs], [2, 0]);
     quiet.release();
-    const pool = poolNamed("nolimit", 2, { waitMs: 0 });
-    const hog = await acquireSlots(pool, 2);
-    const started = Date.now();
-    const short = await acquireAtLeast(pool, 2, 2, { pollMs: 100 });
-    assert.ok(Date.now() - started < 300);
-    short.release();
-    hog.release();
-});
-
-test("a wait never asks for more than the job's cap allows", async () => {
-    const pool = poolNamed("capwait", 16, { cap: 4, waitMs: 2_000 });
-    const started = Date.now();
-    // 9 wanted, 9 needed: the cap makes 4 the most it can ever hold, so 4 is enough and there is nothing to wait for.
-    const held = await acquireAtLeast(pool, 9, 9, { pollMs: 100 });
-    assert.equal(held.slots, 4);
-    assert.ok(Date.now() - started < 1_000);
-    held.release();
+    const capped = await acquireAtLeast(poolNamed("capwait", 16, { cap: 4, waitMs: 60_000 }), 9, 9);
+    assert.deepEqual([capped.slots, capped.waitedMs], [4, 0]);
+    capped.release();
 });

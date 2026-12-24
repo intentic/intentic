@@ -38,7 +38,7 @@ const WORKSPACE_FILE = "pnpm-workspace.yaml";
 const LIST_ITEM = /^\s+-\s*["']?([^"'#\s]+)/;
 
 /** The `packages:` entries of a pnpm-workspace.yaml's text, in order, a negation keeping its `!`. */
-export const workspaceGlobsOf = (text) => {
+const workspaceGlobsOf = (text) => {
     const globs = [];
     let listing = false;
     for (const line of text.split("\n")) {
@@ -73,15 +73,6 @@ const globMatcher = (glob) =>
 const memberTest = (globs) => {
     const rules = globs.map((glob) => ({ include: !glob.startsWith("!"), match: globMatcher(glob.replace(/^!/, "")) }));
     return (dir) => rules.reduce((member, rule) => (rule.match.test(dir) ? rule.include : member), false);
-};
-
-/**
- * The package directories (`_area/name`) no entry in `globs` names, as a member or as a negation: ones pnpm neither
- * installs nor links, with nothing in the workspace file saying that was meant.
- */
-export const unnamedPackages = (globs, dirs) => {
-    const named = globs.map((glob) => globMatcher(glob.replace(/^!/, "")));
-    return dirs.filter((dir) => !named.some((match) => match.test(dir)));
 };
 
 const MANIFEST = "/package.json";

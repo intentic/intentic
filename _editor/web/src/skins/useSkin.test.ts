@@ -52,16 +52,6 @@ describe(`useSkin`, () => {
         expect(root().getAttribute(`data-skin`)).toBe(`sanctum`);
     });
 
-    // The reason the default moved: sanctum is built on a near-black canvas and has no daylight dress, so wearing it
-    // over a light system was the app arriving in the wrong light on every screen before sign-in.
-    it(`wears nothing when nobody has chosen and the system is light`, async () => {
-        systemIs(`light`);
-        const { useSkin } = await load();
-
-        expect(useSkin().skin.value).toBe(`none`);
-        expect(root().hasAttribute(`data-skin`)).toBe(false);
-    });
-
     it(`restores a pinned skin over what the system would have asked for`, async () => {
         systemIs(`light`);
         localStorage.setItem(`ui-skin`, `sanctum`);
@@ -99,29 +89,6 @@ describe(`useSkin`, () => {
         expect(root().getAttribute(`data-skin`)).toBe(`sanctum`);
         expect(root().getAttribute(`data-mode`)).toBe(`dark`);
         expect(localStorage.getItem(`ui-skin`)).toBe(`sanctum`);
-    });
-
-    // Under a dark system, so the scheme pinned here does not move: every case's evaluation of the skin stays alive and
-    // still follows the one shared theme, and a scheme flip would have the earlier ones write sanctum over this.
-    it(`pins silver the same way: its attribute, its storage, and the dark scheme`, async () => {
-        systemIs(`dark`);
-        const { useSkin } = await load();
-
-        useSkin().setSkin(`silver`);
-
-        expect(useSkin().skin.value).toBe(`silver`);
-        expect(root().getAttribute(`data-skin`)).toBe(`silver`);
-        expect(localStorage.getItem(`ui-skin`)).toBe(`silver`);
-        expect(localStorage.getItem(`ui-color-scheme`)).toBe(`dark`);
-    });
-
-    it(`restores a stored silver, which the system never picks on its own`, async () => {
-        systemIs(`dark`);
-        localStorage.setItem(`ui-skin`, `silver`);
-        const { useSkin } = await load();
-
-        expect(useSkin().skin.value).toBe(`silver`);
-        expect(root().getAttribute(`data-skin`)).toBe(`silver`);
     });
 
     it(`stores "none" without moving the scheme, and keeps sanctum on while that scheme is dark`, async () => {

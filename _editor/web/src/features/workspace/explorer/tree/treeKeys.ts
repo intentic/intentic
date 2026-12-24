@@ -92,8 +92,13 @@ const inward = (view: KeyView): KeyIntent => {
     return child !== undefined && !(`more` in child) && child.depth > at.row.depth ? { kind: `select`, path: child.entry.path } : NONE;
 };
 
-// Left: an open folder or nest closes; any other row hands the lead to the nearest shallower row above, which is the
-// containing dir, or a nest parent for a folded file.
+// The nearest shallower row above: the containing dir, or a nest parent for a folded file.
+const climb = (view: KeyView, at: { readonly row: Row; readonly index: number }): KeyIntent => {
+    const above = view.rows.slice(0, at.index).findLast((row): row is Row => !(`more` in row) && row.depth < at.row.depth);
+    return above === undefined ? NONE : { kind: `select`, path: above.entry.path };
+};
+
+// Left: an open folder or nest closes; any other row climbs.
 const outward = (view: KeyView): KeyIntent => {
     const at = leadRowAt(view);
     if (at === undefined) {
@@ -102,15 +107,13 @@ const outward = (view: KeyView): KeyIntent => {
     if (opens(at.row) && at.row.isExpanded) {
         return { kind: `toggleExpand`, path: at.row.entry.path };
     }
-    const above = view.rows.slice(0, at.index).findLast((row): row is Row => !(`more` in row) && row.depth < at.row.depth);
-    return above === undefined ? NONE : { kind: `select`, path: above.entry.path };
+    return climb(view, at);
 };
 
 // Up to the folder holding the lead (Finder's ⌘↑), whether or not the lead is an open folder itself.
 const parent = (view: KeyView): KeyIntent => {
     const at = leadRowAt(view);
-    const above = at === undefined ? undefined : view.rows.slice(0, at.index).findLast((row): row is Row => !(`more` in row) && row.depth < at.row.depth);
-    return above === undefined ? NONE : { kind: `select`, path: above.entry.path };
+    return at === undefined ? NONE : climb(view, at);
 };
 
 // Enter behaves like a single click (preview), leaving the same one tab behind as clicking down the rows.

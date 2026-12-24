@@ -1,5 +1,5 @@
 import type { IssueReport } from "@intentic/sandbox-contract/schemas/issues";
-import { culpritOf, deHash, fingerprintOf, frameOf, framesOf, messageClass, titleOf } from "./report-fingerprint.js";
+import { culpritOf, deHash, fingerprintOf, frameOf, framesOf, titleOf } from "./report-fingerprint.js";
 
 // Each case pins one way a bug could over-count (billed once per false split) or under-count (buried in another issue's
 // group), written as must-group / must-not-group pairs.
@@ -20,19 +20,14 @@ test("one crash groups across builds, line numbers, hosts and stack dialects", (
     expect(fingerprintOf("bugs", chrome, "a")).toBe(fingerprintOf("bugs", firefoxNextDeployBehindACdn, "b"));
 });
 
-test("different code paths, different messages and different intakes stay apart", () => {
-    const here = crash({ stack: "    at doThing (https://s/assets/app.js:1:1)" });
-    const elsewhere = crash({ stack: "    at otherThing (https://s/assets/app.js:1:1)" });
-    const otherMessage = crash({ message: "TypeError: y is not a function", stack: "    at doThing (https://s/assets/app.js:1:1)" });
-    expect(fingerprintOf("bugs", here, "a")).not.toBe(fingerprintOf("bugs", elsewhere, "a"));
-    expect(fingerprintOf("bugs", here, "a")).not.toBe(fingerprintOf("bugs", otherMessage, "a"));
-    expect(fingerprintOf("bugs", here, "a")).not.toBe(fingerprintOf("other-site", here, "a"));
-});
-
-test("values inside a message do not split it", () => {
-    const a = crash({ message: `Failed to load "/api/users/8813" (request 3f2a9c1b-1111-4222-8333-abcdefabcdef)` });
-    const b = crash({ message: `Failed to load "/api/users/9204" (request 7d1e0000-2222-4333-9444-fedcbafedcba)` });
-    expect(fingerprintOf("bugs", a, "x")).toBe(fingerprintOf("bugs", b, "x"));
+test("different code paths, messages and intakes stay apart, and values inside a message do not split it", () => {
+    const at = (fn: string) => `    at ${fn} (https://s/assets/app.js:1:1)`;
+    const here = crash({ message: `Failed to load "/api/users/8813" (request 3f2a9c1b-1111-4222-8333-abcdefabcdef) at 14:02`, stack: at("doThing") });
+    const print = (over: Partial<IssueReport> = {}, intake = "bugs") => fingerprintOf(intake, { ...here, ...over }, "x");
+    expect(print({ message: `Failed to load "/api/users/9204" (request 7d1e0000-2222-4333-9444-fedcbafedcba) at 9:41` })).toBe(print());
+    expect(print({ stack: at("otherThing") })).not.toBe(print());
+    expect(print({ message: "TypeError: y is not a function" })).not.toBe(print());
+    expect(print({}, "other-site")).not.toBe(print());
 });
 
 // "Script error." is the window.onerror cross-origin / old-browser stackless case.
@@ -79,10 +74,6 @@ test("the culprit shown is the site's own code, not the framework it went throug
     // All frames vendor: falls back to the real top frame rather than nothing.
     expect(culpritOf("    at flush (https://s/node_modules/react-dom/index.js:1:1)")).toBe("flush@/node_modules/react-dom/index.js");
     expect(culpritOf(undefined)).toBeUndefined();
-});
-
-test("the message class keeps the sentence and loses the values", () => {
-    expect(messageClass(`Cannot read "name" of undefined at 14:02`)).toBe(`Cannot read "<v>" of undefined at #:#`);
 });
 
 // A written report's title is what the person wrote; a crash's is the browser's own message, ids included.

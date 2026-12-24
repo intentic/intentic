@@ -96,6 +96,8 @@ test("--help says the options and runs nothing, and an option it does not know i
     assert.equal(typo.status, 2);
     assert.match(typo.stderr, /no such option --olny tracked/u);
     assert.equal(typo.stdout, "");
+    // What verify and the turn check ask by (check-snapshot.mjs): refused, they judge nothing and pass.
+    assert.equal(JSON.parse(run("--tidy=warn", "--json", "--only", "tracked", "--base", "HEAD", "--within", "15").stdout)[0].ok, true);
 });
 
 test("a run by hand reads a file git does not track yet and says so; --json reads the tree as its caller set it", () => {

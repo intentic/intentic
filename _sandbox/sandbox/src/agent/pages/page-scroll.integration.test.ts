@@ -9,12 +9,7 @@ import type { Browser, Frame, Page } from "playwright";
    frame is built the way the chat builds it (sealed, then held until it has a width) and the way a published
    conversation frames a stored page. */
 
-let playwright: typeof import("playwright") | undefined;
-try {
-    playwright = await import("playwright");
-} catch {
-    playwright = undefined;
-}
+const playwright = await import("playwright").catch(() => undefined);
 const chromium = requires(playwright !== undefined && existsSync(playwright.chromium.executablePath()), "Playwright's Chromium", {
     absentOnCi: "no CI job that runs the daemon's suites installs the browser pack; the sandbox image carries it",
 });

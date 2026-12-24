@@ -93,8 +93,7 @@ export const createExtensionDoors = (services: Services, ownCaller: OwnCaller) =
     },
 
     // A row in the sandbox's activity feed, as the extension's own: the system's direction, and the extension named on it
-    // from its token. What main's fix agent did (the pipelines extension's `ci.repair_*` rows) is the first, read by the
-    // SDLC scoreboard as it read the daemon's own.
+    // from its token. What main's fix agent did (the pipelines extension's `ci.repair_*` rows) is the first.
     activity: async (c: Context<AppEnv>): Promise<Response> => {
         const extension = await ownCaller(c);
         if (extension instanceof Response) {

@@ -26,12 +26,6 @@ const started = (over: Partial<DomainEventMap["run.started"]> = {}): DomainEvent
 });
 
 describe("person opening", () => {
-    it("keeps a person's words, lower-casing who typed them, with the files that went along", () => {
-        const actors = actorsOf();
-        notePersonOpening(actors, started({ attachments: 2 }), 5);
-        expect(personOpeningOf(actors, "conv-1")).toEqual({ email: "ada@acme.test", words: "fix the login bug in acme/app", attachments: 2, at: 5 });
-    });
-
     it("is replaced by the person's next message, and left alone by a re-run or a turn nobody typed", () => {
         const actors = actorsOf();
         notePersonOpening(actors, started(), 1);
@@ -40,12 +34,6 @@ describe("person opening", () => {
         notePersonOpening(actors, started({ prompt: "an automation fired", speaker: { kind: "sandbox", source: "watch" } }), 4);
         expect(personOpeningOf(actors, "conv-1")?.words).toBe("fix the login bug in acme/app");
         notePersonOpening(actors, started({ prompt: "actually, the signup bug" }), 5);
-        expect(personOpeningOf(actors, "conv-1")).toMatchObject({ words: "actually, the signup bug", attachments: 0, at: 5 });
-    });
-
-    it("holds nothing for a conversation no person has spoken in", () => {
-        const actors = actorsOf();
-        notePersonOpening(actors, started({ speaker: undefined }));
-        expect(personOpeningOf(actors, "conv-1")).toBeUndefined();
+        expect(personOpeningOf(actors, "conv-1")).toEqual({ email: "ada@acme.test", words: "actually, the signup bug", attachments: 0, at: 5 });
     });
 });

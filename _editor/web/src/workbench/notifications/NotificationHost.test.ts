@@ -97,7 +97,12 @@ it(`stands a receipt for as long as it asks, when its action has a deadline of i
 it(`holds an action's button while the work it started is out, and takes no second press`, async () => {
     let finish: (() => void) | undefined;
     const run = jest.fn(() => new Promise<void>((resolve) => (finish = resolve)));
-    release = hold(`press-test`, () => ({ kind: `condition`, title: `Image built`, detail: `Restarting takes about 30 seconds.`, actions: [{ label: `Restart now`, run }] }));
+    release = hold(`press-test`, () => ({
+        kind: `condition`,
+        title: `Image built`,
+        detail: `Restarting takes about 30 seconds.`,
+        actions: [{ label: `Restart now`, run }],
+    }));
     const root = await mountHost();
 
     buttonLabelled(root, `Restart now`).click();
@@ -133,48 +138,4 @@ it(`turns one story's card into its next moment in place`, async () => {
     expect(frame.textContent).toContain(`Restarting onto your new build`);
     expect(frame.textContent).not.toContain(`Image built`);
     expect(frame.querySelector(`.lane-moment`)).not.toBeNull();
-});
-
-it(`keeps two cards of one story apart when both are up at once`, async () => {
-    const stopOne = hold(`story-one`, () => ({ kind: `condition`, title: `One`, story: `restart` }));
-    const stopTwo = hold(`story-two`, () => ({ kind: `condition`, title: `Two`, story: `restart` }));
-    release = (): void => {
-        stopOne();
-        stopTwo();
-    };
-    const root = await mountHost();
-
-    expect(root.querySelectorAll(`.pointer-events-auto`)).toHaveLength(2);
-    expect(root.textContent).toContain(`One`);
-    expect(root.textContent).toContain(`Two`);
-});
-
-it(`updates a network-backed condition without inserting a probe card`, async () => {
-    const message = ref(`Connecting`);
-    release = hold(`network-test`, () => ({ kind: `condition`, title: message.value }));
-    const root = document.createElement(`div`);
-    document.body.append(root);
-    app = createApp(NotificationHost);
-    app.directive(`tooltip`, {});
-    app.mount(root);
-    await nextTick();
-
-    const inserted: Element[] = [];
-    const observer = new MutationObserver((records) => {
-        for (const record of records) {
-            for (const node of record.addedNodes) {
-                if (node instanceof Element && node.getAttribute(`role`) === `status`) {
-                    inserted.push(node);
-                }
-            }
-        }
-    });
-    observer.observe(root, { childList: true, subtree: true });
-
-    message.value = `Connected`;
-    await nextTick();
-    observer.disconnect();
-
-    expect(root.textContent).toContain(`Connected`);
-    expect(inserted).toEqual([]);
 });

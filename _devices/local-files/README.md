@@ -12,7 +12,6 @@ It answers in the sandbox's own contract, so a local folder looks to the editor 
 - A document opened on its own cannot read hidden files beside it.
 - A delete goes to the system's trash, or does not happen.
 - Caches and kept originals go in the app's cache, never into the user's folder.
-- It may import an extension only through the entries listed in `CONSUMERS` (`_tools/checks/lib/extension-deps.mjs`).
 
 ## Key files
 

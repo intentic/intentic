@@ -86,13 +86,7 @@ test("the Start menu's program shortcuts are the apps, each with its entry's ver
         uninstaller: { command: '"C:\\Program Files\\GIMP 2\\uninst\\unins000.exe" /VERYSILENT', quiet: true },
     });
     expect(code?.package).toEqual({ manager: "winget", id: "Microsoft.VisualStudioCode" });
-    expect(code?.id).toMatch(/^win-[0-9a-f]{16}$/);
-});
-
-test("an app's id stays the same between readings", () => {
-    const ids = (): string[] => windowsAppsOf(listing, [], new Map()).map((app) => app.id);
-    expect(ids()).toEqual(ids());
-    expect(new Set(ids()).size).toBe(4);
+    expect(new Set(apps.map((app) => app.id)).size).toBe(4);
 });
 
 // Squirrel's Update.exe starts the app from a versioned folder beside it, so an app runs when anything in its own folder

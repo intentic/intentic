@@ -8,7 +8,7 @@ import { selfMember, useMembers } from "../../../../client/sandbox/useMembers";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { idFromName } from "../../../../lib/idFromName";
-import { accessWord, draftProblem } from "../accessGrant";
+import { ACCESS_WORDS, accessWord, draftProblem } from "../accessGrant";
 import { useRoleReach } from "../useRoleReach";
 import { useAccessProfiles } from "../../../../models/sandbox/access/useAccessProfiles";
 import { useServices } from "../profiles/useServices";
@@ -27,15 +27,6 @@ const runsPeople = computed(() => holds(`people`));
 const ownProfile = computed(() => (tier.value === `owner` || tier.value === `maintainer` ? undefined : self.value?.profile));
 const editable = (profile: AccessProfileEntry): boolean => runsPeople.value && profile.origin !== `org` && profile.id !== ownProfile.value;
 const readOnlyLine = ref(``);
-// What its people do, in the word a person's tile says it with.
-const WORDS = {
-    manages: () => t(`sandbox.sandboxAccess.wordManages`),
-    chats: () => t(`sandbox.sandboxAccess.wordChats`),
-    homeOnly: () => t(`sandbox.sandboxAccess.wordHomeOnly`),
-    edits: () => t(`sandbox.sandboxAccess.wordEdits`),
-    runsAgents: () => t(`sandbox.sandboxAccess.wordRunsAgents`),
-    sees: () => t(`sandbox.sandboxAccess.wordSees`),
-} as const;
 const { profiles, loaded, save, remove } = useAccessProfiles();
 const { services } = useServices();
 const { members } = useMembers();
@@ -199,7 +190,7 @@ const destroy = async (id: string): Promise<void> => {
                 :title="profile.label ?? profile.id"
                 :description="
                     [
-                        WORDS[accessWord(profileAccess(profile))](),
+                        ACCESS_WORDS[accessWord(profileAccess(profile))](),
                         holders(profile.id),
                         profile.origin === `org` ? t(`sandbox.accessProfiles.org`) : undefined,
                     ]

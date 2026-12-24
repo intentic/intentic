@@ -2,7 +2,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { peerMessagePrompt } from "@intentic/sandbox-contract/events/agent-words";
 import { watchWakePrompt } from "@intentic/sandbox-contract/events/watch-wake";
 import { clearTurnTaint, conversationTaintSource, createTurnTaint, publishTurnTaint } from "../../guard/turn-taint.js";
-import { startTurnRun, type TurnRun } from "../run/turn/turn-runs.js";
+import { startTurnRun } from "../run/turn/turn-runs.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { SteeringQueue, steeringRelay, steerTurn } from "./agent-steering.js";
 import { createDomainEvents } from "../../seams/domain-events.js";
@@ -18,157 +18,90 @@ const settle = (conversations: Actors, conversationId: string): void => {
     conversations.send(conversationId, { kind: "settle" });
 };
 // Whether a person has steered the conversation's live turn, the fact the gates read.
-const watched = (conversations: ReturnType<typeof actors>, conversationId: string): boolean => conversations.state(conversationId)?.steered === true;
+const watched = (conversations: Actors, conversationId: string): boolean => conversations.state(conversationId)?.steered === true;
 
 const person = (text: string): Steer => ({ text, voice: "person" });
 
-const drain = async (queue: SteeringQueue): Promise<string[]> => {
+const drain = async (queue: AsyncIterable<string>): Promise<string[]> => {
     const out: string[] = [];
     for await (const text of queue) {
         out.push(text);
     }
     return out;
 };
+const parked = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
-test("pushed messages are yielded in order and close() ends iteration", async () => {
+test("the queue yields in order, wakes a parked consumer, and takes nothing once closed", async () => {
     const queue = new SteeringQueue();
     queue.push("first");
     const drained = drain(queue);
+    // The consumer is awaiting before this is pushed: the wake path, not the buffered path.
+    await parked();
     queue.push("second");
     queue.close();
+    expect(queue.push("late")).toBe(false);
     expect(await drained).toEqual(["first", "second"]);
     expect(queue.delivered).toBe(2);
 });
 
-test("push after close reports undelivered and does not count as delivered", () => {
-    const queue = new SteeringQueue();
-    queue.close();
-    expect(queue.push("late")).toBe(false);
-    expect(queue.delivered).toBe(0);
-});
-
-test("a consumer parked on an empty queue wakes on push", async () => {
-    const queue = new SteeringQueue();
-    const drained = drain(queue);
-    // The consumer is awaiting before anything is pushed: the wake path, not the buffered path.
-    await new Promise((resolve) => setImmediate(resolve));
-    queue.push("woken");
-    queue.close();
-    expect(await drained).toEqual(["woken"]);
-});
-
 // The relay exists for one shape: a plan turn is two runs with an approval pause between them, and both borrow the
-// conversation's single queue. Shared by the Codex and Cursor adapters, which both run that shape.
-
-test("each phase borrows the queue in turn, and a closed phase yields nothing more", async () => {
-    const queue = new SteeringQueue();
-    const lend = steeringRelay(queue);
-    const first = lend();
-    queue.push("during planning");
-    const planning: string[] = [];
-    const reading = (async () => {
-        for await (const text of first.steering) {
-            planning.push(text);
-        }
-    })();
-    await new Promise((resolve) => setImmediate(resolve));
-    first.close();
-    await reading;
-    expect(planning).toEqual(["during planning"]);
-});
-
+// conversation's single queue.
 test("a message typed during the pause waits for the next phase rather than reaching the closed one", async () => {
     const queue = new SteeringQueue();
     const lend = steeringRelay(queue);
     const first = lend();
-    const planning: string[] = [];
-    const reading = (async () => {
-        for await (const text of first.steering) {
-            planning.push(text);
-        }
-    })();
-    await new Promise((resolve) => setImmediate(resolve));
+    const planning = drain(first.steering);
+    queue.push("during planning");
+    await parked();
     first.close();
-    await reading;
+    expect(await planning).toEqual(["during planning"]);
     // Typed while the plan card is on screen: no phase is reading, so the relay holds it.
     queue.push("actually, skip the tests");
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(planning).toEqual([]);
+    await parked();
 
-    const second = lend();
-    const executing: string[] = [];
-    const draining = (async () => {
-        for await (const text of second.steering) {
-            executing.push(text);
-        }
-    })();
+    const executing = drain(lend().steering);
     queue.close();
-    await draining;
-    expect(executing).toEqual(["actually, skip the tests"]);
+    expect(await executing).toEqual(["actually, skip the tests"]);
 });
 
-test("steer and stop reach the registered turn until it settles; unknown conversations report false", () => {
+test("steer and stop reach the registered turn until it settles; a steer marks only the turn that took it as watched", () => {
     const conversations = actors();
     begin(conversations, "conv-1");
-    const queue = new SteeringQueue();
-    let aborted = false;
-    conversations.registerTurn("conv-1", { abort: () => (aborted = true), steering: queue });
+    let aborted = 0;
+    conversations.registerTurn("conv-1", { abort: () => (aborted += 1), steering: new SteeringQueue() });
+    expect(watched(conversations, "conv-1")).toBe(false);
     expect(steerTurn(conversations, "conv-1", person("go left"))).toBe(true);
+    expect(watched(conversations, "conv-1")).toBe(true);
     expect(steerTurn(conversations, "conv-2", person("nobody home"))).toBe(false);
     expect(conversations.abort("conv-1")).toBe(true);
-    expect(aborted).toBe(true);
+    expect(aborted).toBe(1);
     settle(conversations, "conv-1");
     expect(steerTurn(conversations, "conv-1", person("gone"))).toBe(false);
     expect(conversations.abort("conv-1")).toBe(false);
+    // A wake hours later must not inherit an audience that typed once and left.
+    begin(conversations, "conv-1");
+    expect(watched(conversations, "conv-1")).toBe(false);
 });
 
-test("a turn without a steering queue can be stopped but not steered", () => {
+test("a turn with no queue, or one already closed, takes no steer and stays unwatched, and can still be stopped", () => {
     const conversations = actors();
-    let aborted = false;
-    conversations.registerTurn("conv-native", { abort: () => (aborted = true) });
-    expect(steerTurn(conversations, "conv-native", person("text"))).toBe(false);
-    expect(conversations.abort("conv-native")).toBe(true);
-    expect(aborted).toBe(true);
+    const closed = new SteeringQueue();
+    closed.close();
+    for (const [id, steering] of [["c-native", undefined], ["c-closed", closed]] as const) {
+        conversations.registerTurn(id, { abort: () => {}, ...(steering === undefined ? {} : { steering }) });
+        expect(steerTurn(conversations, id, person("too late"))).toBe(false);
+        expect(watched(conversations, id)).toBe(false);
+        expect(conversations.abort(id)).toBe(true);
+    }
 });
 
-// Attendance, which is the one fact about a turn that can arrive after it starts
-
-test("a delivered steer marks the turn as watched, and a new turn starts unwatched again", () => {
-    const conversations = actors();
-    const queue = new SteeringQueue();
-    begin(conversations, "c1");
-    conversations.registerTurn("c1", { abort: () => {}, steering: queue });
-    expect(watched(conversations, "c1")).toBe(false);
-    expect(steerTurn(conversations, "c1", person("actually, do it this way"))).toBe(true);
-    expect(watched(conversations, "c1")).toBe(true);
-    // The next turn in the same conversation is its own turn: a wake hours later must not inherit an audience that
-    // typed once and left.
-    settle(conversations, "c1");
-    begin(conversations, "c1");
-    expect(watched(conversations, "c1")).toBe(false);
-});
-
-test("a steer nobody could deliver leaves the turn unwatched", () => {
-    const conversations = actors();
-    const queue = new SteeringQueue();
-    conversations.registerTurn("c2", { abort: () => {}, steering: queue });
-    queue.close();
-    expect(steerTurn(conversations, "c2", person("too late"))).toBe(false);
-    expect(watched(conversations, "c2")).toBe(false);
-    // And a conversation with no turn at all was never watched.
-    expect(watched(conversations, "c3")).toBe(false);
-});
-
-// A run held open on the conversation's actor until released, the one a steer's notice row lands in.
-const liveRun = (conversations: ReturnType<typeof actors>, conversationId: string): { readonly run: TurnRun; readonly release: () => void } => {
-    let release = (): void => {};
-    const held = new Promise<void>((resolve) => {
-        release = resolve;
-    });
+// A run held open on the conversation's actor until released, steered with `steer`: the rows it added, and its queue's.
+const steerRun = (conversations: Actors, conversationId: string, steer: Parameters<typeof steerTurn>[2]) => {
+    const held = Promise.withResolvers<void>();
     const run = startTurnRun(
         { conversations, events: createDomainEvents(() => {}) },
         async function* (): AsyncGenerator<AgentEvent> {
-            await held;
+            await held.promise;
             yield { kind: "done" };
         },
         { prompt: "start", conversationId },
@@ -176,59 +109,32 @@ const liveRun = (conversations: ReturnType<typeof actors>, conversationId: strin
     if (typeof run === "string") {
         throw new Error(`no run on ${conversationId}: ${run}`);
     }
-    return { run, release };
+    conversations.registerTurn(conversationId, { abort: () => {}, steering: new SteeringQueue() });
+    const before = run.rows.length;
+    expect(steerTurn(conversations, conversationId, steer)).toBe(true);
+    held.resolve();
+    return run.rows.slice(before);
 };
 
-const WAKE = watchWakePrompt({
-    outcome: "met",
-    id: "watch-k3f9",
-    note: "CI run 316",
-    elapsed: "4m",
-    command: "gh run view 316",
-    exitCode: 0,
-    output: "completed",
-});
-
-test("a wake steered into a turn leaves it unattended: the sandbox is not somebody at the composer", () => {
+test("a wake steered into a live turn is its notice row, and leaves it unattended: the sandbox is nobody at the composer", () => {
     const conversations = actors();
-    const run = liveRun(conversations, "c-wake");
-    conversations.registerTurn("c-wake", { abort: () => {}, steering: new SteeringQueue() });
-    expect(steerTurn(conversations, "c-wake", { text: WAKE, voice: "sandbox" })).toBe(true);
+    const text = watchWakePrompt({ outcome: "met", id: "watch-k3f9", note: "CI run 316", elapsed: "4m", command: "gh run view 316", exitCode: 0, output: "completed" });
+    expect(steerRun(conversations, "c-wake", { text, voice: "sandbox" })).toMatchObject([{ role: "notice", watchWake: { outcome: "met", note: "CI run 316" } }]);
     expect(watched(conversations, "c-wake")).toBe(false);
-    run.release();
-});
-
-test("a wake steered into a live turn becomes its notice row, where before it reached the model and nobody else", () => {
-    const conversations = actors();
-    const run = liveRun(conversations, "c-row");
-    conversations.registerTurn("c-row", { abort: () => {}, steering: new SteeringQueue() });
-    steerTurn(conversations, "c-row", { text: WAKE, voice: "sandbox" });
-    const rows = run.run.rows ?? [];
-    expect(rows.at(-1)).toMatchObject({ role: "notice", watchWake: { outcome: "met", note: "CI run 316" } });
-    expect(run.run.steerRows).toEqual([]);
-    run.release();
 });
 
 test("a peer's message steered in is drawn as the peer's, and taints the turn it lands in", () => {
     const conversations = actors();
-    const run = liveRun(conversations, "c-peer");
-    conversations.registerTurn("c-peer", { abort: () => {}, steering: new SteeringQueue() });
     publishTurnTaint("c-peer", createTurnTaint());
-    const prompt = peerMessagePrompt({ from: "sharp-shale-htw8", title: "Bun migration", message: "the sweep is done" });
-    expect(steerTurn(conversations, "c-peer", { text: prompt, voice: "agent", outside: "agent:sharp-shale-htw8" })).toBe(true);
-    expect(run.run.rows.at(-1)).toMatchObject({ role: "notice", agentWords: { kind: "peer", from: "sharp-shale-htw8" } });
+    const text = peerMessagePrompt({ from: "sharp-shale-htw8", title: "Bun migration", message: "the sweep is done" });
+    expect(steerRun(conversations, "c-peer", { text, voice: "agent", outside: "agent:sharp-shale-htw8" })).toMatchObject([
+        { role: "notice", agentWords: { kind: "peer", from: "sharp-shale-htw8" } },
+    ]);
     expect(conversationTaintSource("c-peer")).toBe("agent:sharp-shale-htw8");
     expect(watched(conversations, "c-peer")).toBe(false);
     clearTurnTaint("c-peer");
-    run.release();
 });
 
 test("a person's steer is framed by the route that took it, so the registry adds no second row", () => {
-    const conversations = actors();
-    const run = liveRun(conversations, "c-person");
-    conversations.registerTurn("c-person", { abort: () => {}, steering: new SteeringQueue() });
-    const before = run.run.rows.length;
-    steerTurn(conversations, "c-person", person("try the other branch"));
-    expect(run.run.rows.length).toBe(before);
-    run.release();
+    expect(steerRun(actors(), "c-person", person("try the other branch"))).toEqual([]);
 });

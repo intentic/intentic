@@ -14,7 +14,7 @@ import { t } from "@intentic/ui/i18n";
 /** Where one agent's commit-message draft stands in a roster frame: none, under way, or ended one way or the other. */
 export type DraftPhase = "none" | "running" | "written" | "failed";
 
-export const draftPhase = (draft: LandedMessageDraft | undefined): DraftPhase => (draft === undefined ? `none` : (draft.outcome ?? `running`));
+const draftPhase = (draft: LandedMessageDraft | undefined): DraftPhase => (draft === undefined ? `none` : (draft.outcome ?? `running`));
 
 /** A change worth a receipt, between two frames of the roster. */
 export interface DraftReceipt {
@@ -44,7 +44,7 @@ export const draftReceipts = (before: ReadonlyMap<string, DraftPhase>, after: Re
  * Why a failed draft wrote nothing, for the line under the receipt: which models refused, or the daemon's own reason
  * when none was asked that far. The full list of steps is in the panel.
  */
-export const draftBlame = (draft: LandedMessageDraft | undefined): string | undefined => {
+const draftBlame = (draft: LandedMessageDraft | undefined): string | undefined => {
     const refused = draft?.steps.filter((step) => step.status === `refused`) ?? [];
     return refused.length > 0 ? t(`workspace.draftingReceipts.modelsRefused`, { models: refused.map((step) => step.model).join(`, `) }) : draft?.reason;
 };

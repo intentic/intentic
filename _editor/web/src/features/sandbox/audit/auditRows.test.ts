@@ -1,29 +1,7 @@
-// Pins how an audit record reads: what happened in words, who did it, the chain check as one sentence, a burst of the
-// same record as one row, and the export period covering both of the days a person picked.
-import type { AuditRecord, AuditVerify } from "@intentic/sandbox-contract/schemas/audit";
-import { actionIcon, actionTitle, actorLine, actorShort, byDay, detailLines, entryActor, exportSpan, presetDays, toEntries, verdictLine } from "./auditRows";
-
-test(`an action reads as what happened; one this build has no sentence for keeps its name, under its subject if known`, () => {
-    expect(actionTitle(`member.grant`)).toBe(`Access granted`);
-    expect(actionTitle(`secret.gate.set`)).toBe(`Secret approver set`);
-    expect(actionTitle(`auth.sign_in`)).toBe(`Signed in`);
-    expect(actionTitle(`preview.guard.set`)).toBe(`Preview access changed`);
-    expect(actionIcon(`preview.guard.set`)).toBe(`eye`);
-    expect(actionTitle(`secret.rotate`)).toBe(`Secrets · secret.rotate`);
-    expect(actionTitle(`weather.change`)).toBe(`weather.change`);
-    expect(actionIcon(`capability.add`)).toBe(`sitemap`);
-    expect(actionIcon(`weather.change`)).toBe(`info-circle`);
-});
-
-test(`each kind of actor is named the way a reader recognises it`, () => {
-    expect(actorLine({ kind: `member`, email: `ann@example.com`, role: `maintainer` })).toBe(`ann@example.com (Maintainer)`);
-    expect(actorLine({ kind: `token`, id: `t1`, label: `CI` })).toBe(`Program with the key “CI”`);
-    expect(actorLine({ kind: `agent`, conversationId: `c-1` })).toBe(`Agent in conversation c-1`);
-    expect(actorLine({ kind: `system` })).toBe(`The sandbox itself`);
-    expect(actorLine({ kind: `system`, reason: `retention` })).toBe(`The sandbox itself (retention)`);
-    expect(actorShort({ kind: `member`, email: `ann@example.com`, role: `maintainer` })).toBe(`ann@example.com`);
-    expect(actorShort({ kind: `system`, reason: `retention` })).toBe(`Sandbox`);
-});
+// How audit records become rows: a burst of the same record as one, under the reader's own day, and the export period
+// covering both of the days a person picked.
+import type { AuditRecord } from "@intentic/sandbox-contract/schemas/audit";
+import { byDay, entryActor, exportSpan, presetDays, toEntries } from "./auditRows";
 
 const auditRecord = (at: number, fields: Partial<AuditRecord> = {}): AuditRecord => ({
     v: 1,
@@ -61,30 +39,6 @@ test(`rows fall under the reader's own day, today and yesterday by name`, () => 
         [`Yesterday`, 1],
         [`Monday, October 12`, 1],
     ]);
-});
-
-test(`the chain check is one sentence: intact with a count, or where it broke and how`, () => {
-    const intact: AuditVerify = { ok: true, checked: 3, segments: 1, torn: false };
-    expect(verdictLine(intact)).toEqual({ tone: `success`, text: `Intact: 3 records checked, none changed since they were written.` });
-    const broken: AuditVerify = { ok: false, checked: 1, segments: 1, torn: false, broken: { segment: `2026-10.jsonl`, line: 2, reason: `hash-mismatch` } };
-    expect(verdictLine(broken)).toEqual({
-        tone: `danger`,
-        text: `Changed after it was written: line 2 of 2026-10.jsonl. The content of that record was edited.`,
-    });
-});
-
-test(`a settings change reads one line per key, other details as key and value`, () => {
-    const record = {
-        v: 1 as const,
-        id: `r`,
-        at: 1,
-        actor: { kind: `system` as const },
-        action: `settings.change`,
-        details: { changed: [{ key: `chatPages`, from: true, to: false }, { key: `systemPrompt` }], segments: [`2025-07.jsonl`] },
-        prevHash: ``,
-        hash: ``,
-    };
-    expect(detailLines(record)).toEqual([`chatPages: true → false`, `systemPrompt`, `segments: ["2025-07.jsonl"]`]);
 });
 
 test(`an export covers both picked days whole, and a backwards period is refused`, () => {

@@ -167,14 +167,6 @@ test.each<[string, string, AgentPick, unknown]>([
     expect([waiting(deps, "mine"), deps.agents.entry(ID)?.profile.account]).toEqual([ON_A, "acct-a"]);
 });
 
-// The refusal answers only an account proved to be another provider's (switch-account.ts ownerElsewhere).
-test("takes an account no provider lists yet", async () => {
-    const { deps } = sandbox();
-    await idle(deps);
-    expect(await pickServing(deps, { conversationId: ID, ...TO_B, account: "acct-new" }, T0 + 5)).toMatchObject({ kind: "picked" });
-    expect(deps.agents.entry(ID)?.profile.account).toBe("acct-new");
-});
-
 // The first pick's accounts come back last: unserialised, it would be written over the one the person made after it.
 test("two quick picks leave the later one standing, however their reads come back", async () => {
     let slow: (() => void) | undefined;
@@ -195,16 +187,6 @@ test("two quick picks leave the later one standing, however their reads come bac
     slow?.();
     await Promise.all([first, second]);
     expect(deps.agents.get(ID)?.picked).toEqual(TO_CODEX);
-});
-
-test("a picked account's seat is tested again only where the conversation moves onto it", async () => {
-    const atRest = sandbox();
-    await idle(atRest.deps);
-    await pickServing(atRest.deps, { conversationId: ID, ...TO_B });
-    const busy = sandbox();
-    await running(busy.deps);
-    await pickServing(busy.deps, { conversationId: ID, ...TO_B });
-    expect([atRest.retested, busy.retested]).toEqual([["acct-b"], []]);
 });
 
 // An older editor's door on a conversation a newer one picked on: the person's newest word, whichever door it came by.

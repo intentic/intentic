@@ -321,24 +321,13 @@ export const followRun = async (
     }
 };
 
-// The side channel into a running turn, and what each message carries.
-export interface TurnControl {
-    readonly reply: ProcedureInput<`agent.reply`>;
-}
-
-// Sends a turn-control message to the conversation's own box, per followRun's addressing rule: the wrong daemon would
+// Answers a running turn's question on the conversation's own box, per followRun's addressing rule: the wrong daemon would
 // report success for a turn still running elsewhere. Undefined once the daemon took it, else why it did not.
-export const sendTurnControl = async <K extends keyof TurnControl>(at: string | undefined, control: K, input: TurnControl[K]): Promise<Error | undefined> => {
-    const options = { context: { at } };
-    const send: { readonly [C in keyof TurnControl]: (input: TurnControl[C]) => Promise<unknown> } = {
-        reply: (body) => sandboxRpc.agent.reply(body, options),
-    };
-    return send[control](input).then(
+export const sendReply = (at: string | undefined, reply: ProcedureInput<`agent.reply`>): Promise<Error | undefined> =>
+    sandboxRpc.agent.reply(reply, { context: { at } }).then(
         () => undefined,
         (error: unknown) => (error instanceof Error ? error : new Error(String(error))),
     );
-};
 
 // The same, answering only whether the daemon took it.
-export const postTurnControl = async <K extends keyof TurnControl>(at: string | undefined, control: K, input: TurnControl[K]): Promise<boolean> =>
-    (await sendTurnControl(at, control, input)) === undefined;
+export const postReply = async (at: string | undefined, reply: ProcedureInput<`agent.reply`>): Promise<boolean> => (await sendReply(at, reply)) === undefined;

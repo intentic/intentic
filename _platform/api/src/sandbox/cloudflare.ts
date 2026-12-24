@@ -144,33 +144,21 @@ const RECORD_PAGE = 100;
 const MAX_RECORD_PAGES = 200;
 // Deletes per pass, the rest left for the next one (`deferred`): the destruction cap the hosted reaper has, so a bug in
 // a verdict costs one pass's worth of records rather than the zone.
-export const DNS_REAP_PER_PASS = 100;
+const DNS_REAP_PER_PASS = 100;
 const zoneRecordSchema = z.object({ id: z.string(), type: z.string(), name: z.string(), content: z.string() });
 
-// The sandbox a tunnel record's name belongs to (`sandbox-<id>`, `ssh-<id>`, `<slot>-<id>`, ...), by the rule the edge
-// routes a Host by, or undefined if it carries no id.
-const recordSandboxId = (record: z.infer<typeof zoneRecordSchema>): string | undefined => hostOwnerId(record.name);
+type ZoneRecord = z.infer<typeof zoneRecordSchema>;
 
-// The sandbox id a record of a sandbox-keyed shape belongs to: a CNAME onto a Cloudflare tunnel, or a loopback
-// `_acme-challenge` TXT. Undefined for any other record, and for a name with no id, which this platform did not mint.
-const keyedSandboxId = (record: z.infer<typeof zoneRecordSchema>, context: Pick<Reapable, `zone`>): string | undefined => {
-    if (record.type === `CNAME` && /^[0-9a-f-]{36}\.cfargotunnel\.com$/.test(record.content)) {
-        return recordSandboxId(record);
+// The sandbox id a record of a sandbox-keyed shape belongs to: a CNAME onto a Cloudflare tunnel (`sandbox-<id>`,
+// `ssh-<id>`, `<slot>-<id>`, ..., by the rule the edge routes a Host by), or a loopback `_acme-challenge` TXT, in either
+// spelling: `<id>.local.<zone>` or the `local-<id>.<zone>` it replaced. Undefined for any other record, and for a name
+// with no id, which this platform did not mint.
+const keyedSandboxId = (record: ZoneRecord, zone: string): string | undefined => {
+    if (record.type === `CNAME`) {
+        return /^[0-9a-f-]{36}\.cfargotunnel\.com$/.test(record.content) ? hostOwnerId(record.name) : undefined;
     }
-    const perSandbox = record.name.endsWith(`.${LOCAL_LABEL}.${context.zone}`) || /^_acme-challenge\.local-[0-9a-f]{12}\./.test(record.name);
-    const challenge = /^_acme-challenge\.(?:local-)?([0-9a-f]{12})\./.exec(record.name);
-    return record.type === `TXT` && perSandbox && challenge !== null ? challenge[1] : undefined;
-};
-
-// A CNAME onto a Cloudflare tunnel whose sandbox was deleted. Not tied to whether anything still creates these:
-// sandboxes from before the tunnel migration are still reachable only through them.
-const danglingTunnelCname = (record: z.infer<typeof zoneRecordSchema>, context: Reapable): boolean => {
-    if (record.type !== `CNAME`) {
-        return false;
-    }
-    const owner = keyedSandboxId(record, context);
-    // A name with no id wasn't minted by this platform, so it isn't collected.
-    return owner !== undefined && context.deleted.has(owner) && !context.liveSandboxIds.has(owner);
+    const challenge = record.type === `TXT` ? /^_acme-challenge\.(local-)?([0-9a-f]{12})\./.exec(record.name) : null;
+    return challenge !== null && (challenge[1] !== undefined || record.name.endsWith(`.${LOCAL_LABEL}.${zone}`)) ? challenge[2] : undefined;
 };
 
 interface Reapable {
@@ -182,31 +170,21 @@ interface Reapable {
     readonly wildcardPresent: boolean;
 }
 
-const orphanLoopbackRecord = (record: z.infer<typeof zoneRecordSchema>, context: Reapable): boolean => {
-    const { zone, liveSandboxIds, deleted, wildcardPresent } = context;
-    // The record every loopback name resolves under; never itself orphaned.
-    if (record.name === localWildcardHostname(zone)) {
+const orphanRecord = (record: ZoneRecord, { zone, liveSandboxIds, deleted, wildcardPresent }: Reapable): boolean => {
+    if (!record.name.endsWith(`.${zone}`)) {
         return false;
     }
-    // Either spelling: the current `<id>.local.<zone>` or the `local-<id>.<zone>` the wildcard replaced.
-    const perSandbox = record.name.endsWith(`.${LOCAL_LABEL}.${zone}`) || /^local-[0-9a-f]{12}\./.test(record.name);
-    if (!perSandbox || !wildcardPresent) {
-        return false;
-    }
-    // Not keyed to liveness: with the wildcard up, no sandbox needs its own A record.
+    // Not keyed to liveness: with the wildcard up, no sandbox needs an A record of its own, in either spelling. The
+    // wildcard itself, the record every loopback name resolves under, stays.
     if (record.type === `A`) {
-        return true;
+        const perSandbox = record.name.endsWith(`.${LOCAL_LABEL}.${zone}`) || /^local-[0-9a-f]{12}\./.test(record.name);
+        return wildcardPresent && perSandbox && record.name !== localWildcardHostname(zone);
     }
-    // An ACME challenge lives for one order; the only loopback record a live sandbox may still legitimately own, so it
-    // goes only once its sandbox's deletion is on record.
-    const challenge = /^_acme-challenge\.(?:local-)?([0-9a-f]{12})\./.exec(record.name);
-    const owner = challenge?.[1] ?? ``;
-    return record.type === `TXT` && challenge !== null && deleted.has(owner) && !liveSandboxIds.has(owner);
+    // A tunnel's CNAME (sandboxes from before the tunnel migration are reachable only through theirs) or a challenge,
+    // which a live sandbox may own for one order: either goes only once its sandbox's deletion is on record.
+    const owner = keyedSandboxId(record, zone);
+    return owner !== undefined && deleted.has(owner) && !liveSandboxIds.has(owner);
 };
-
-// Garbage is either kind, scoped to intentic's own zone first.
-const orphanRecord = (record: z.infer<typeof zoneRecordSchema>, context: Reapable): boolean =>
-    record.name.endsWith(`.${context.zone}`) && (danglingTunnelCname(record, context) || orphanLoopbackRecord(record, context));
 
 export const reapOrphanDnsRecords = async (args: {
     apiToken: string;
@@ -222,7 +200,7 @@ export const reapOrphanDnsRecords = async (args: {
 }): Promise<{ total: number; orphaned: number; reaped: number; failed: number; deferred: number; forgotten: number }> => {
     const { apiToken, zone, liveSandboxIds, deletedAmong, dryRun, log, onError, perPass = DNS_REAP_PER_PASS } = args;
     const { zoneId } = await resolveZone(apiToken, zone);
-    const records: z.infer<typeof zoneRecordSchema>[] = [];
+    const records: ZoneRecord[] = [];
     for (let page = 1; page <= MAX_RECORD_PAGES; page += 1) {
         // pagination
         const batch = await cfCall(
@@ -238,12 +216,12 @@ export const reapOrphanDnsRecords = async (args: {
     // Reuses the listing already fetched, so it matches the same snapshot as the verdicts below.
     const wildcardPresent = records.some((record) => record.type === `A` && record.name === localWildcardHostname(zone));
     const scoped = records.filter((record) => record.name.endsWith(`.${zone}`));
-    const keyed = [...new Set(scoped.map((record) => keyedSandboxId(record, { zone })).filter((id): id is string => id !== undefined))];
+    const keyed = [...new Set(scoped.map((record) => keyedSandboxId(record, zone)).filter((id): id is string => id !== undefined))];
     const unknownIds = keyed.filter((id) => !liveSandboxIds.has(id));
     const deleted = unknownIds.length === 0 ? new Set<string>() : await deletedAmong(unknownIds);
     // Keyed to a sandbox this database has neither a row nor a deletion record for: never deleted, only counted.
     const forgotten = scoped.filter((record) => {
-        const owner = keyedSandboxId(record, { zone });
+        const owner = keyedSandboxId(record, zone);
         return owner !== undefined && !liveSandboxIds.has(owner) && !deleted.has(owner);
     }).length;
     const orphaned = records.filter((record) => orphanRecord(record, { zone, liveSandboxIds, deleted, wildcardPresent }));

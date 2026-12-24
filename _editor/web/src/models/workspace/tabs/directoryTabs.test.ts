@@ -13,45 +13,15 @@ const tab = (id: string, repo: string, surface: ViewRegistration[`surface`] = `d
 
 const ids = (tabs: readonly ActiveExtension[]): readonly string[] => tabs.map(({ extension }) => extension.id);
 
-describe(`directoryTabs`, () => {
-    // Detection order is arbitrary (core views seed the registry before any extension activates), so the panel opens
-    // on whatever was registered first unless the order is declared.
-    it(`leads with Git and ends with the repo's own UI, whatever order they were detected in`, () => {
-        const detected = [
-            tab(`directory-ui`, `shop`),
-            tab(`apps`, `shop`),
-            tab(`maintenance-repo`, `shop`),
-            tab(`documentation-repo`, `shop`),
-            tab(`git-history-repo`, `shop`),
-        ];
-
-        expect(ids(directoryTabs(detected, `shop`, false))).toEqual([
-            `git-history-repo`,
-            `documentation-repo`,
-            `maintenance-repo`,
-            `apps`,
-            `directory-ui`,
-        ]);
-    });
-
-    // A third-party directory surface has no declared rank; it sits after the ones that do rather than displacing Git.
-    it(`puts an unlisted surface last, in its detection order`, () => {
-        const detected = [tab(`acme.audit`, `shop`), tab(`acme.costs`, `shop`), tab(`documentation-repo`, `shop`)];
-
-        expect(ids(directoryTabs(detected, `shop`, false))).toEqual([`documentation-repo`, `acme.audit`, `acme.costs`]);
-    });
-
-    // Git history is a developer's surface: it left the tree row for this panel, and the audience rule has to travel
-    // with it or a maker gets it back through the cog.
-    it(`hides Git from a maker, keeping the rest`, () => {
-        const detected = [tab(`git-history-repo`, `shop`), tab(`documentation-repo`, `shop`), tab(`apps`, `shop`)];
-
-        expect(ids(directoryTabs(detected, `shop`, true))).toEqual([`documentation-repo`, `apps`]);
-    });
-
-    it(`takes only this directory's surfaces, and only directory ones`, () => {
-        const detected = [tab(`apps`, `shop`), tab(`apps`, `intentic`), tab(`documentation`, `shop`, `rail`)];
-
-        expect(ids(directoryTabs(detected, `shop`, false))).toEqual([`apps`]);
-    });
+it(`shows this directory's own panels, Git first, unlisted ones last, and hides Git from a maker`, () => {
+    // Detected in an arbitrary order: core views seed the registry before any extension activates.
+    const detected = [
+        tab(`acme.audit`, `shop`),
+        tab(`documentation-repo`, `shop`),
+        tab(`apps`, `intentic`),
+        tab(`documentation`, `shop`, `rail`),
+        tab(`git-history-repo`, `shop`),
+    ];
+    expect(ids(directoryTabs(detected, `shop`, false))).toEqual([`git-history-repo`, `documentation-repo`, `acme.audit`]);
+    expect(ids(directoryTabs(detected, `shop`, true))).toEqual([`documentation-repo`, `acme.audit`]);
 });

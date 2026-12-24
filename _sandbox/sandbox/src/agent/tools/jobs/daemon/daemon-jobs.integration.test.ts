@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { waitFor } from "@intentic/testing/bun";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import { backgroundJobOf, jobFinished, jobStatusPath, OUTPUT_TAIL_BYTES, settledBackgroundJobs, stopBackgroundJob } from "../background-jobs.js";
 import { type DaemonJobEnd, fittedOutput, startDaemonJob } from "./daemon-jobs.js";
@@ -75,10 +76,9 @@ test("a stopped job ends at once, its work is told, and what it answers later is
     const { job, end, signal } = controlled("conv-daemon-stop");
     expect(await stopBackgroundJob(actors, job, "agent")).toBe(true);
     expect(readFileSync(jobStatusPath(job), "utf8").trim()).toBe("143");
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(signal()?.aborted).toBe(true);
+    await waitFor(() => expect(signal()?.aborted).toBe(true));
     end({ ok: true, output: "late words" });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setImmediate(resolve));
     expect(readFileSync(jobStatusPath(job), "utf8").trim()).toBe("143");
     expect(output(job.dir)).not.toContain("late words");
 });

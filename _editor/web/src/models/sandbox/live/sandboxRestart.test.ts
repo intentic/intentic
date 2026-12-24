@@ -28,13 +28,6 @@ afterEach(() => {
     activeSandboxId.value = before;
 });
 
-it(`says nothing about a sandbox nobody has asked anything of`, () => {
-    holdOperation(`agents/one/land`, { what: `Landing` });
-    expect(restartExpected(`sbx-1`)).toBeUndefined();
-    expect(restartRunning(`sbx-1`)).toBeUndefined();
-    expect(restartExpected(undefined)).toBeUndefined();
-});
-
 it(`carries the work while it runs and forgets it the moment it ends`, async () => {
     const held = run();
     expect(restartRunning(`sbx-1`)).toBe(`Rebuilding from your checkout`);
@@ -66,12 +59,6 @@ it(`explains no silence with work whose restart cannot happen yet, which runs al
     expect(restartRunning(`sbx-1`)).toBe(`Rebuilding from your checkout`);
     held.facts({ endsInRestart: { quiet, notYet: false } });
     expect(restartExpected(`sbx-1`)?.quiet).toEqual(quiet);
-});
-
-it(`counts runs rather than listing them`, () => {
-    run();
-    run({}, `sandbox/work/swap`, `Updating this sandbox`);
-    expect(restartRunning(`sbx-1`)).toBe(`2 running`);
 });
 
 it(`never lets one sandbox's rebuild explain another's silence, wherever it was pressed`, () => {

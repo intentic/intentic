@@ -12,7 +12,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/devices";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { z } from "zod";
-import { assertScope } from "../policy.js";
+import { assertReadable, assertScope } from "../policy.js";
 import { type LineSink, runIc } from "./ic-run.js";
 import { inFlightMarks } from "../sandbox-rounds/in-flight.js";
 import { liveNow, restartedInstead } from "./shape-now.js";
@@ -67,9 +67,7 @@ export const ListSandboxesInputSchema = z.object({
 });
 
 export const listSandboxes = async (scopes: DeviceScopes, { movedAway: withMovedAway = false }: z.infer<typeof ListSandboxesInputSchema> = {}): Promise<string> => {
-    if (scopes.shell !== "on") {
-        assertScope(scopes, "sandboxes");
-    }
+    assertReadable(scopes, "sandboxes");
     // allow(silent-catch): the kept copies only annotate the listing; an ic that cannot say them still lists its sandboxes
     const [sandboxes, kept] = await Promise.all([fleet(), withMovedAway ? movedAway().catch(() => undefined) : undefined]);
     return JSON.stringify(listingAnswer(sandboxes, withMovedAway, kept), undefined, 2);
@@ -94,10 +92,7 @@ export const manageSandbox = async (
     assertScope(scopes, "sandboxes");
     const target = await find(given);
     const slug = target.slug;
-    const run = await icFlow(slug, icPowerArgs(op, slug), onLine, { moves: true });
-    if (run.code !== 0) {
-        throw new Error(`That ${op} failed on this device.\n\n${run.output}`);
-    }
+    await icDone(`That ${op} failed on this device.`, slug, icPowerArgs(op, slug), onLine, { moves: true });
     if (op === "sleep") {
         return `Put sandbox "${slug}" to sleep. It starts again by itself when somebody opens it.`;
     }
@@ -169,7 +164,7 @@ export const icConnectEnv = (platformUrl: string | undefined): { readonly PLATFO
 // The parent sandbox's shape, riding along on runner-up so the container starts as its twin: a settings-only
 // definition, and the approved overlay pinned to its hash. All optional, and file-based because the overlay is
 // a Dockerfile and the definition is TOML, neither of which belongs on a command line.
-export interface RunnerShapeFiles {
+interface RunnerShapeFiles {
     readonly definitionFile?: string;
     readonly overlayFile?: string;
     readonly environmentHash?: string;
@@ -284,6 +279,15 @@ export const icFlow = async (
     }
 };
 
+// The same run, for a flow with nothing to say to a failure but that it failed: ic's output, or `failed` over it.
+export const icDone = async (failed: string, ...run: Parameters<typeof icFlow>): Promise<string> => {
+    const { code, output } = await icFlow(...run);
+    if (code !== 0) {
+        throw new Error(`${failed}\n\n${output}`);
+    }
+    return output;
+};
+
 // `prepare` under the unattended rules, the one argv the background tick (sandbox-rounds/auto-prepare.ts) and the
 // `prepare-background` op both run: nobody pressed anything, so ic skips a pinned sandbox and the version it went back
 // from, and treats low disk as "not now". Dropping `--auto` would run the attended flow's judgement calls unattended.
@@ -295,10 +299,7 @@ export const icBackgroundPrepareArgs = (slug: string): string[] => ["sandbox", "
 export const prepareInBackground = async (given: string, scopes: DeviceScopes, onLine: LineSink): Promise<string> => {
     assertScope(scopes, "sandboxes");
     const { slug } = await find(given);
-    const { code, output } = await icFlow(slug, icBackgroundPrepareArgs(slug), onLine, { moves: false });
-    if (code !== 0) {
-        throw new Error(`The background download for "${slug}" failed on this device.\n\n${output}`);
-    }
+    const output = await icDone(`The background download for "${slug}" failed on this device.`, slug, icBackgroundPrepareArgs(slug), onLine, { moves: false });
     return output.split(/\r?\n/).findLast((line) => line.trim() !== ``) ?? `Nothing to download for "${slug}" right now.`;
 };
 
@@ -331,10 +332,7 @@ export const swapSandbox = async (
     const { slug } = await find(given);
     const args = icSwapArgs(swap, slug, hash, to);
     // A prepare and a live apply leave the container where it is, so neither holds an agent restart back.
-    const { code, output } = await icFlow(slug, args, onLine, { moves: swap !== "prepare" && swap !== "apply" });
-    if (code !== 0) {
-        throw new Error(`That ${swap} failed on this device.\n\n${output}`);
-    }
+    const output = await icDone(`That ${swap} failed on this device.`, slug, args, onLine, { moves: swap !== "prepare" && swap !== "apply" });
     return swapResult(swap, slug, output, to);
 };
 
@@ -354,15 +352,13 @@ export const shapeSandbox = async (
     }
     const box = await find(given);
     const slug = box.slug;
-    const run = await icFlow(slug, icShapeArgs(slug, fields, when), onLine, { moves: when === "now" });
-    if (run.code !== 0) {
-        throw new Error(`That shape was not ${when === "now" ? "applied" : "saved"} on this device.\n\n${run.output}`);
-    }
+    const failed = `That shape was not ${when === "now" ? "applied" : "saved"} on this device.`;
+    const output = await icDone(failed, slug, icShapeArgs(slug, fields, when), onLine, { moves: when === "now" });
     // The memory, the CPUs and the swap changed now are applied without a restart (ic's sandbox/desired.rs): said in ic's
     // own words, which name what is in force, rather than claiming a restart that did not happen. Unless ic says it
     // restarted instead (a memory cap below what the sandbox uses, docker refusing), which is then the answer below.
-    if (when === "now" && liveNow(box, fields) && !restartedInstead(run.output)) {
-        return run.output.trim() === "" ? `Changed the shape of sandbox "${slug}". Nothing was restarted.` : run.output.trim();
+    if (when === "now" && liveNow(box, fields) && !restartedInstead(output)) {
+        return output.trim() === "" ? `Changed the shape of sandbox "${slug}". Nothing was restarted.` : output.trim();
     }
     return when === "now"
         ? `Reshaped sandbox "${slug}". Its files and its history were kept, and the new shape survives every later update.`
@@ -372,10 +368,7 @@ export const shapeSandbox = async (
 export const forgetShape = async (given: string, scopes: DeviceScopes, onLine: LineSink): Promise<string> => {
     assertScope(scopes, "sandboxes");
     const { slug } = await find(given);
-    const run = await icFlow(slug, icForgetShapeArgs(slug), onLine, { moves: false });
-    if (run.code !== 0) {
-        throw new Error(`That could not be forgotten on this device.\n\n${run.output}`);
-    }
+    await icDone("That could not be forgotten on this device.", slug, icForgetShapeArgs(slug), onLine, { moves: false });
     return `Nothing is saved for the next restart of "${slug}" any more. It keeps running as it is.`;
 };
 
@@ -383,7 +376,7 @@ export const forgetShape = async (given: string, scopes: DeviceScopes, onLine: L
 // same `ic sandbox shape` argv as `set-shape` (the contract's `icShapeArgs`) so there is one spelling of the shape
 // flags: a delta now is a shape now, a delta with `later` a shape for the next restart, an empty `later` the forget,
 // and an empty delta now the restart that applies what is saved. Pure, so the mapping is asserted without an ic.
-export type OlderResizePlan =
+type OlderResizePlan =
     | { readonly kind: "shape"; readonly fields: SandboxShapeFields; readonly when: SandboxShapeWhen }
     | { readonly kind: "forget" }
     | { readonly kind: "apply-saved" };
@@ -430,10 +423,7 @@ export const reconnectSandbox = async (
     const env = icConnectEnv(platformUrl);
     // find(slug) first: redeeming the claim for a slug not on this machine would burn it for nothing.
     const { slug } = await find(given);
-    const run = await icFlow(slug, args, onLine, { env, moves: true });
-    if (run.code !== 0) {
-        throw new Error(`That reconnect failed on this device.\n\n${run.output}`);
-    }
+    await icDone("That reconnect failed on this device.", slug, args, onLine, { env, moves: true });
     return `Reconnected sandbox "${slug}". Its files, history, logins and settings were kept, and it now has what it was missing.`;
 };
 
@@ -455,10 +445,7 @@ export const createSandbox = async (
     if ((await fleet()).some((box) => box.slug === slug)) {
         throw new Error(`This device already runs a sandbox called "${slug}". Nothing was created and the setup code was not spent.`);
     }
-    const run = await icFlow(slug, args, onLine, { env, moves: true });
-    if (run.code !== 0) {
-        throw new Error(`That sandbox could not be created on this device.\n\n${run.output}`);
-    }
+    await icDone("That sandbox could not be created on this device.", slug, args, onLine, { env, moves: true });
     return `Created sandbox "${slug}" on this device.`;
 };
 
@@ -472,15 +459,8 @@ export const createSandbox = async (
 // it says a sandbox already put away is already removed and exits 0, and still refuses a name it has never had.
 export const removeSandbox = async (slug: string, scopes: DeviceScopes, onLine: LineSink): Promise<string> => {
     assertScope(scopes, "sandboxes");
-    // What find() used to guarantee for free: a name ic will read as its positional and never as a flag.
-    if (!ADDRESSABLE_SLUG.test(slug)) {
-        throw new Error(`"${slug}" is not a sandbox slug; list_sandboxes names them.`);
-    }
-    const run = await icFlow(slug, icRemoveArgs(slug), onLine, { moves: true });
-    if (run.code !== 0) {
-        throw new Error(`That removal failed on this device.\n\n${run.output}`);
-    }
-    return removalResult(slug, run.output);
+    assertSlug(slug);
+    return removalResult(slug, await icDone("That removal failed on this device.", slug, icRemoveArgs(slug), onLine, { moves: true }));
 };
 
 /** The sentence a removal answers with: an earlier removal that already put it away is said as that. Pure. */
@@ -489,17 +469,19 @@ export const removalResult = (slug: string, output: string): string =>
         ? `Sandbox "${slug}" was already removed from this device. Its files and its history are kept until its week is up — 'ic sandbox restore ${slug}' on this device brings it back.`
         : `Removed sandbox "${slug}". Its files and its history are kept for a week — 'ic sandbox restore ${slug}' on this device brings it back.`;
 
-// What `diagnose_sandbox` and `inspect_sandbox` may name: a container name's characters, never starting with the dash ic would
-// read as a flag.
-export const ADDRESSABLE_SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
+// For the verbs that name a sandbox without finding it in the listing first: a container name's characters, never starting
+// with the dash ic would read as a flag.
+export const assertSlug = (slug: string): void => {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(slug)) {
+        throw new Error(`"${slug}" is not a sandbox slug; list_sandboxes names them.`);
+    }
+};
 
 // A doctor probes a handful of addresses, each bounded by ic; past this it is hung, and a model is waiting.
 const DOCTOR_DEADLINE_MS = 2 * 60_000;
 
-export const icDoctorArgs = (slug: string): string[] => {
-    if (!ADDRESSABLE_SLUG.test(slug)) {
-        throw new Error(`"${slug}" is not a sandbox slug; list_sandboxes names them.`);
-    }
+const icDoctorArgs = (slug: string): string[] => {
+    assertSlug(slug);
     return ["sandbox", "doctor", slug, "--json"];
 };
 
@@ -509,9 +491,7 @@ export const icDoctorArgs = (slug: string): string[] => {
 // not know itself. A doctor that found something broken exits non-zero with its report, which is still the answer; one
 // that printed no JSON at all is an ic from before `doctor --json`, said as a failure with ic's own words.
 export const diagnoseSandbox = async (slug: string, scopes: DeviceScopes): Promise<string> => {
-    if (scopes.shell !== "on") {
-        assertScope(scopes, "sandboxes");
-    }
+    assertReadable(scopes, "sandboxes");
     const run = await runIc(icDoctorArgs(slug), () => {}, {}, { deadlineMs: DOCTOR_DEADLINE_MS });
     if (run.code !== 0 && !run.output.includes("{")) {
         throw new Error(`"${slug}" could not be diagnosed on this device.\n\n${run.output}`);
@@ -530,9 +510,7 @@ export const MAX_LOG_LINES = 2_000;
 // through `ic sandbox logs` like every other verb here: both streams, since a container that died wrote its reason to
 // stderr. Possibly empty, since the two readers phrase "it has said nothing" differently.
 const readLogs = async (given: string, lines: number, scopes: DeviceScopes): Promise<string> => {
-    if (scopes.shell !== "on") {
-        assertScope(scopes, "sandboxes");
-    }
+    assertReadable(scopes, "sandboxes");
     const { slug } = await find(given);
     const run = await runIc(["sandbox", "logs", slug, "--tail", String(lines)], () => {});
     if (run.code !== 0) {

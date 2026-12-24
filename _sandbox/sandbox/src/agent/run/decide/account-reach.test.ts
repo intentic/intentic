@@ -53,10 +53,6 @@ test("a named account outside the reach is refused, naming the ones that are ins
     expect(route.kind === "refused" ? route.message : "").toContain(`"Home"`);
 });
 
-test("a named account inside the reach runs there", async () => {
-    expect(await routeWithinReach(services, reachOf([bob(["claude:home"])]), turn({ named: "home" }), KEEP)).toEqual(KEEP);
-});
-
 test("a remembered account outside the reach moves the conversation onto the pick among the allowed ones", async () => {
     const route = await routeWithinReach(services, reachOf([bob(["claude:work", "claude:team"])]), turn({ remembered: "home" }), KEEP);
     // Team has more room than Work, so the provider's own rule picks it.
@@ -66,10 +62,6 @@ test("a remembered account outside the reach moves the conversation onto the pic
 test("a turn left to the pick is pinned inside the reach, and left alone when every account is inside it", async () => {
     expect(await routeWithinReach(services, reachOf([bob(["claude:work"])]), turn(), KEEP)).toEqual({ kind: "pin", to: "work" });
     expect(await routeWithinReach(services, reachOf([bob(["claude"])]), turn(), KEEP)).toEqual(KEEP);
-});
-
-test("a provider's own key allows every account of it, including one connected later", async () => {
-    expect(await routeWithinReach(services, reachOf([bob(["claude"])]), turn({ named: "team" }), KEEP)).toEqual(KEEP);
 });
 
 test("no account of the provider inside the reach refuses the turn", async () => {

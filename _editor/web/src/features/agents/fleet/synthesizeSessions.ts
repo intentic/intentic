@@ -4,12 +4,11 @@ import type { ToolCallContent } from "@intentic/sandbox-contract/events/requests
 import { t } from "@intentic/ui/i18n";
 import { track } from "../../../app/analytics";
 import type { TabFacts } from "../../../models/conversations/tabs/tabFacts";
-import { summonChat } from "../../../models/conversations/run/summon";
+import { Conversation } from "../../../models/conversations/session/conversation";
 import { chatStrip } from "../../../models/conversations/panel/useChat-strip";
 import { sandboxRawUpload } from "../../../client/sandbox/sandboxRawUpload";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
-import { revealConversation } from "../../../models/fleet/agentActions";
-import { composeSession } from "./sessionSuggestion";
+import { showComposer } from "../../../models/fleet/agentActions";
 import { uuid } from "../../../lib/uuid";
 
 // Synthesizes the open panes into a fresh agent chat that reconciles them: sources ride as attached transcript files
@@ -114,7 +113,7 @@ export const renderTranscript = (label: string, title: string, messages: readonl
 // The composed first turn: read whole transcripts before concluding, analyze independently before reconciling, settle
 // conflicts on evidence, produce one integrated result with checkable citations, and treat sources as quotes rather
 // than orders.
-export const synthesisPrompt = (sources: readonly SourceRef[]): string =>
+const synthesisPrompt = (sources: readonly SourceRef[]): string =>
     [
         `Synthesize the ${sources.length} attached agent conversations into one integrated result.`,
         `Sources: complete transcripts, attached as files:\n${sources
@@ -170,11 +169,10 @@ export const synthesizeSessions = async (): Promise<SynthesisAsk> => {
         return refused(t(`agents.synthesizeSessions.alreadyPreparing`));
     }
     const { panes, tabs } = chatStrip.value;
-    const sources = panes.map((id) => tabs.find((tab) => tab.id === id));
-    if (sources.length < 2 || sources.some((source) => source === undefined)) {
+    const settled = panes.flatMap((id) => tabs.find((tab) => tab.id === id) ?? []);
+    if (settled.length < 2 || settled.length < panes.length) {
         return refused(t(`agents.synthesizeSessions.openTwo`));
     }
-    const settled = sources.filter((source) => source !== undefined);
     if (settled.some((source) => source.standing === `draft`)) {
         return refused(t(`agents.synthesizeSessions.needsCompletedTurn`));
     }
@@ -217,7 +215,9 @@ export const synthesizeSessions = async (): Promise<SynthesisAsk> => {
         if (!here()) {
             return refused(moved);
         }
-        const conversation = composeSession({ prompt: synthesisPrompt(refs), isolated: false });
+        const conversation = new Conversation();
+        conversation.isolated.value = false;
+        conversation.draft.value = synthesisPrompt(refs);
         // An analysis chat, not an implementation one: the main-tree default of plan mode would drive toward a plan
         // approval instead of an answer.
         conversation.selection.apply({ kind: `set`, picks: { modePick: `default` } });
@@ -229,8 +229,7 @@ export const synthesizeSessions = async (): Promise<SynthesisAsk> => {
             status: `done`,
             progress: 1,
         }));
-        summonChat({ kind: `reveal`, verb: `show`, entries: [conversation], focus: conversation.conversationId, caret: true });
-        revealConversation(conversation);
+        showComposer(conversation);
         track(`sessions_synthesized`, { sources: settled.length });
         return { started: true };
     } finally {

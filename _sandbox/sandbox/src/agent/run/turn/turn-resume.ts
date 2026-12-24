@@ -50,7 +50,7 @@ import { releaseBooked } from "./booked-release.js";
 import { holdsAnything } from "./holds/resume-nudges.js";
 import { type DueAt, nudgedPass } from "../../../workload/nudged-pass.js";
 import { droppedForHalt } from "./holds/halted-holds.js";
-import { type AuthWatches, runAuthHold } from "./holds/auth-hold.js";
+import { type AuthWatches, runAuthHold, stillHeld } from "./holds/auth-hold.js";
 
 // Re-runs a turn once its blocker clears. Two kinds live here and should not be confused: the daemon's own bookkeeping
 // (a rotated token, a restart, a session past its window), which needs nobody's permission, and the three walls the
@@ -293,8 +293,8 @@ const STOP_LADDER_GAVE_UP = `This turn was picked back up ${RETRY_LADDER_TRIES} 
 // origin and states the very instant the pass will then act on. Keeps every piece of ladder arithmetic in this module.
 export const stopResumeAt = (tries: number, now: number = Date.now()): number | undefined => stopRungAt(now, tries);
 
-// Fire it (re-pointed by a booked move) or give up with the card's words, once `armedBy`'s policy is armed; undefined waits.
-type Verdict = { readonly armedBy?: TurnBreak; readonly gaveUp?: string; readonly routing?: ResumeRouting } | undefined;
+// Fire it or give up with the card's words, once `armedBy`'s policy is armed; undefined waits.
+type Verdict = { readonly armedBy?: TurnBreak; readonly gaveUp?: string } | undefined;
 
 // When a hold is due or given up, what a landed give-up leaves (dropped, or the ladder stood down), and how it fires.
 interface Rung {
@@ -302,7 +302,7 @@ interface Rung {
     // The next instant this hold's verdict may change by the clock alone (epoch ms), for the pass to be woken at it.
     readonly nextAt?: (held: HeldRecord, now: number) => number | undefined;
     readonly spent: "resume-dropped" | "ladder-spent";
-    readonly fire: (services: Services, held: HeldRecord, routing: ResumeRouting | undefined, now: number) => Promise<void>;
+    readonly fire: (services: Services, held: HeldRecord, now: number) => Promise<void>;
 }
 
 // A held turn's re-run, the sandbox's own, logged once it starts; a refusal names why it did not.
@@ -333,9 +333,9 @@ const rerun = async (services: Services, held: HeldTurn, turn = rerunOf(services
 // start sure to be refused spends it. It ends the booking the card stated (`next`), so the re-run is a turn on its way
 // until it begins (conversation-holdings.ts), or the card reads its old ending, in Attention, while the start takes.
 const dispatch =
-    (ladder: boolean): Rung["fire"] =>
-    async (services, held, routing) => {
-        await fireBooking(services, held, rerunOf(services.conversations, held, routing), ladder);
+    (ladder: boolean) =>
+    async (services: Services, held: HeldRecord): Promise<void> => {
+        await fireBooking(services, held, rerunOf(services.conversations, held), ladder);
     };
 
 const fireBooking = async (services: Services, held: HeldRecord, turn: ConversationTurn, ladder: boolean): Promise<boolean> => {
@@ -347,12 +347,6 @@ const fireBooking = async (services: Services, held: HeldRecord, turn: Conversat
         return typeof (await rerun(services, held, turn)) !== "string";
     });
 };
-
-// Whether the conversation still holds the very record the pass read: every change to a hold makes a new record, so a
-// different one is a hold replaced, re-pointed or fired since, which the next pass judges as it stands. Asked right
-// before acting, with no await in between, where an act other than a fire (a drop, a give-up) would land on it.
-const stillHeld = (services: Pick<Services, "conversations">, conversationId: string, held: HeldRecord): boolean =>
-    services.conversations.state(conversationId)?.resume.held === held;
 
 // A door hold has no rung: whether a turn goes past the wall that stopped it is a person's call, not a clock's. The one
 // door a moment's wait clears by itself, low memory, is let go on its own answer once there is room (releaseRoomHolds).
@@ -377,7 +371,7 @@ const RUNGS: { readonly [R in HeldReason]?: Rung } = {
         spent: "resume-dropped",
         // Counted and dropped at dispatch, so the breaker's window closes even if starting conflicts; a turn on its way
         // from the drop, which takes the card's `resuming` with it (held-decide.ts onDropped), until the re-run begins.
-        fire: async (services, held, _routing, now) => {
+        fire: async (services, held, now) => {
             const { conversationId } = held.input;
             await carryingOn(services.conversations, conversationId, "held-rerun", async () => {
                 if (services.conversations.send(conversationId, { kind: "held-fired", ladder: false, judged: held }).reply) {
@@ -472,13 +466,6 @@ interface PassNotes {
     readonly due: DueAt;
 }
 
-// When the allowance in front of where a rung would send its hold reopens (ms), where the records call it spent with
-// that still ahead; undefined to send it.
-const wallAhead = (services: Services, held: HeldRecord, routing: ResumeRouting | undefined, now: number): Promise<number | undefined> => {
-    const account = routing?.account ?? held.input.account;
-    return spentUntil(services, account === undefined ? held.input : { ...held.input, account }, now);
-};
-
 // A given-up hold tells the card first; what it leaves waits until that lands, for a turn still unwinding.
 const giveUp = async (
     services: Services,
@@ -487,11 +474,11 @@ const giveUp = async (
     { reason, spent }: { readonly reason: string; readonly spent: Rung["spent"] },
     now: number,
 ): Promise<void> => {
-    if (!stillHeld(services, conversationId, held)) {
+    if (!stillHeld(services, held)) {
         return;
     }
     if (await services.conversations.send(conversationId, { kind: "resume-abandoned", reason }, now).settled) {
-        if (!stillHeld(services, conversationId, held)) {
+        if (!stillHeld(services, held)) {
             return;
         }
         services.conversations.send(conversationId, { kind: spent });
@@ -529,13 +516,13 @@ const runRung = async (services: Services, conversationId: string, held: HeldRec
         return;
     }
     if (verdict.gaveUp === undefined) {
-        const until = await wallAhead(services, held, verdict.routing, now);
+        const until = await spentUntil(services, held.input, now);
         if (until !== undefined) {
             heldBehind(services, pass.told, conversationId, held, until);
             pass.due(until);
             return;
         }
-        await rung.fire(services, held, verdict.routing, now);
+        await rung.fire(services, held, now);
         return;
     }
     await giveUp(services, conversationId, held, { reason: verdict.gaveUp, spent: rung.spent }, now);
@@ -589,12 +576,14 @@ export const createTurnResumeScheduler = (services: Services, backstopMs = RESUM
         }
         await releaseBooked(services, now, due);
         try {
-            await releaseRoomHolds(services, now, due, (held) => dispatch(false)(services, held, undefined, now));
+            await releaseRoomHolds(services, now, due, (held) => dispatch(false)(services, held));
         } catch (error) {
             services.logger.error({ err: error }, "resume pass: a low-memory hold could not be let go, the next pass tries again");
         }
         try {
-            await releaseKeyHolds(services, now, (held, routing) => dispatch(false)(services, held, routing, now));
+            await releaseKeyHolds(services, now, async (held, routing) => {
+                await fireBooking(services, held, rerunOf(services.conversations, held, routing), false);
+            });
         } catch (error) {
             services.logger.error({ err: error }, "resume pass: what a refused API key held could not be sent on its sign-in, the next pass tries again");
         }

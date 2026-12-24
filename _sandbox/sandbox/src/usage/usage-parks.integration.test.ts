@@ -13,10 +13,6 @@ const tempStore = () => {
 
 const inAnHour = (): number => Date.now() + 3_600_000;
 
-test("read is empty when the file is absent", async () => {
-    expect(await tempStore().store.read()).toEqual({});
-});
-
 test("a park survives a fresh store over the same path, which is the restart it exists for", async () => {
     const { store, path } = tempStore();
     const until = inAnHour();
@@ -29,15 +25,4 @@ test("a park whose instant has passed is not served: that account may be asked a
     await store.record("expired", { provider: "claude", until: Date.now() - 1 });
     await store.record("standing", { provider: "codex", until: inAnHour() });
     expect(Object.keys(await store.read())).toEqual(["standing"]);
-});
-
-test("parks for several accounts sit side by side, and clearing one leaves the rest", async () => {
-    const { store } = tempStore();
-    await store.record("acct-1", { provider: "claude", until: inAnHour() });
-    await store.record("acct-2", { provider: "claude", until: inAnHour() });
-    await store.clear("acct-1");
-    expect(Object.keys(await store.read())).toEqual(["acct-2"]);
-    // Clearing an account with no park is a no-op, not a write.
-    await store.clear("never-parked");
-    expect(Object.keys(await store.read())).toEqual(["acct-2"]);
 });

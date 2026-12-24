@@ -6,8 +6,7 @@
 <script setup lang="ts">
 import { Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref } from "vue";
-import { useSandbox } from "../../../../client/sandbox/useSandbox";
+import { computed } from "vue";
 import ChatAgentCase from "../../../../components/card/ChatAgentCase.vue";
 import ChatCardFacts from "../../../../components/card/ChatCardFacts.vue";
 import ChatCardOutcome from "../../../../components/card/ChatCardOutcome.vue";
@@ -17,8 +16,9 @@ import type { CardAnswer } from "../../../../models/conversations/session/cardRe
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import { useCardApprover } from "../../../wallet/cards/cardApprover";
 import { purchaseAmount, purchaseFacts } from "../../../wallet/cards/cardPurchase";
-import { approvalRefusal, cardSubject, useWalletApproval } from "../../../wallet/walletApproval";
+import { cardSubject } from "../../../wallet/walletApproval";
 import { cardOfferStatus } from "./cardStatus";
+import { useOfferApproval } from "./offerApproval";
 
 const t = useT();
 
@@ -30,30 +30,14 @@ const facts = computed(() => purchaseFacts(card.value.offer));
 // The money is the owner's, and the sandbox takes a card's answer from the owner alone, as a payment's.
 const isOwner = useCardApprover();
 
-// The approval first; whatever stops it (no passkey, a cancelled one, the platform's refusal) leaves the card waiting,
-// with the reason under it. Skip never needs one.
-const { activeSandboxId } = useSandbox();
-const approveOnWallet = useWalletApproval();
-const approving = ref(false);
-const refusal = ref<string | undefined>(undefined);
+// The approval first; Skip never needs one.
+const { approving, refusal, approvalFor } = useOfferApproval();
 const approve = async (): Promise<void> => {
-    refusal.value = undefined;
-    const sandboxId = activeSandboxId.value;
-    if (sandboxId === undefined) {
-        return;
-    }
     const { offer, requestId } = card.value;
-    approving.value = true;
-    let approvalId: string;
-    try {
-        approvalId = (await approveOnWallet({ sandboxId, item: requestId, subject: cardSubject(offer) })).approvalId;
-    } catch (caught) {
-        refusal.value = approvalRefusal(caught instanceof Error ? caught : new Error(String(caught)));
-        return;
-    } finally {
-        approving.value = false;
+    const approvalId = await approvalFor({ item: requestId, subject: cardSubject(offer) });
+    if (approvalId !== undefined) {
+        await props.reply({ kind: `card_offer`, approve: true, approvalId });
     }
-    await props.reply({ kind: `card_offer`, approve: true, approvalId });
 };
 </script>
 

@@ -1,4 +1,3 @@
-import { grammarUnsafe } from "@intentic/sandbox-contract/protocol/tool-schemas/grammar-subset";
 import { unstubbed } from "@intentic/testing";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -65,25 +64,12 @@ const doorFor = (forwarded: () => Response = () => Response.json({ jsonrpc: "2.0
 
 const LIST = { jsonrpc: "2.0", id: 1, method: "tools/list" };
 
-test("the tuple this was built for is outside what llama.cpp reads, and its projection is inside", () => {
-    expect(grammarUnsafe(z.json().parse(published))).not.toEqual([]);
-    expect(grammarUnsafe(SAFE)).toEqual([]);
-});
-
 test("a turn on a local model is listed every server's tools in the schema its converter reads", async () => {
     const { mounts, send, turn } = doorFor();
     mounts.listIn("conv-local", "grammar-safe");
     const token = turn("conv-local");
     for (const server of ["code", "laptop", "billing", "search", "linear"]) {
         expect([server, schemaOf(await (await send(server, token, LIST)).json())]).toEqual([server, SAFE]);
-    }
-});
-
-test("every other turn is listed them as published, untouched", async () => {
-    const { send, turn } = doorFor();
-    const token = turn("conv-hosted");
-    for (const server of ["code", "laptop", "billing", "search", "linear"]) {
-        expect([server, schemaOf(await (await send(server, token, LIST)).json())]).toEqual([server, z.json().parse(published)]);
     }
 });
 

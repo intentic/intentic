@@ -1,46 +1,34 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { auditTurboHits } from "./cache-audit.mjs";
+import { test } from "node:test";
+import { sampledTurboHits } from "./cache-audit.mjs";
 
-const AUDIT = fileURLToPath(new URL("./cache-audit.mjs", import.meta.url));
+const hit = (name) => ({ taskId: `pkg#${name}`, package: "pkg", task: name, cache: { status: "HIT" } });
+const MISS = { taskId: "pkg#miss", package: "pkg", task: "miss", cache: { status: "MISS" } };
 
-test("Turbo audits re-execute only sampled hits and preserve failures", () => {
-    const summary = {
-        tasks: [
-            { taskId: "pkg#a", task: "a", cache: { status: "HIT" } },
-            { taskId: "pkg#b", task: "b", cache: { status: "HIT" } },
-            { taskId: "pkg#miss", task: "miss", cache: { status: "MISS" } },
-        ],
-    };
-    const executed = [];
-    const audits = auditTurboHits(summary, 2, "run", "attempt", (task) => {
-        executed.push(task.taskId);
-        return task.task === "a" ? 1 : 0;
-    });
-    assert.deepEqual(
-        audits.map((audit) => audit.task),
-        executed,
-    );
-    assert.equal(audits.length, 2);
-    assert.ok(!executed.includes("pkg#miss"));
-    assert.deepEqual(
-        auditTurboHits(summary, 2, "run", "attempt", () => 0),
-        audits.map((audit) => ({ ...audit, exitCode: 0 })),
-    );
+test("the sample is hits alone, the same for a run whatever order its summary lists them in", () => {
+    const tasks = [hit("a"), hit("b"), hit("c"), MISS];
+    const ids = (listed) => sampledTurboHits({ tasks: listed }, 2, "run", "attempt").map((task) => task.taskId);
+    assert.equal(ids(tasks).length, 2);
+    assert.deepEqual(ids(tasks), ids(tasks.toReversed()));
+    assert.deepEqual(sampledTurboHits({ tasks: [MISS] }, 2), []);
 });
 
-test("a run that wrote no summary audits nothing and passes", () => {
+test("a sampled hit that fails when run again fails the audit; a run that wrote no summary audits nothing and passes", (t) => {
     const root = mkdtempSync(join(tmpdir(), "cache-audit-"));
-    try {
-        const ran = spawnSync("node", [AUDIT, join(root, "runs")], { cwd: root, encoding: "utf8" });
-        assert.equal(ran.status, 0, ran.stderr);
-        assert.match(ran.stdout, /nothing audited/);
-    } finally {
-        rmSync(root, { recursive: true, force: true });
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const audit = () => spawnSync(process.execPath, [join(import.meta.dirname, "cache-audit.mjs"), "runs"], { cwd: root, encoding: "utf8", env: { ...process.env, CACHE_RUN_STARTED: "0" } });
+    assert.equal(audit().status, 0);
+    // A turbo that fails `bad` and passes everything else.
+    mkdirSync(join(root, "node_modules/.bin"), { recursive: true });
+    mkdirSync(join(root, "runs"));
+    writeFileSync(join(root, "node_modules/.bin/turbo"), '#!/bin/sh\n[ "$2" != bad ]\n');
+    chmodSync(join(root, "node_modules/.bin/turbo"), 0o755);
+    for (const [task, status] of [["good", 0], ["bad", 1]]) {
+        writeFileSync(join(root, "runs/run.json"), JSON.stringify({ tasks: [hit(task), MISS] }));
+        assert.equal(audit().status, status, task);
     }
 });

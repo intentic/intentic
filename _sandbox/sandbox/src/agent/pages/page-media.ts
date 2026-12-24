@@ -39,7 +39,7 @@ export interface MediaTally {
 // One page's media as it is carried: each file checked and recorded once however often the page names it, numbered in
 // the order first named. `roots` are the folders a page may name media from: the workspace and the turn's own checkout.
 export const mediaRecorder = (roots: readonly string[]) => {
-    const recorded = new Map<string, { readonly index: number; readonly file: PageMediaFile; readonly named: string }>();
+    const recorded = new Map<string, { readonly ref: string; readonly file: PageMediaFile; readonly named: string }>();
     const refused = new Map<string, string>();
 
     const refuse = (named: string, reason: string): undefined => {
@@ -63,7 +63,7 @@ export const mediaRecorder = (roots: readonly string[]) => {
         }
         const known = recorded.get(real);
         if (known !== undefined) {
-            return `${PAGE_MEDIA_REF}${known.index}`;
+            return known.ref;
         }
         const info = await stat(real).catch(undefinedIfMissing);
         if (info === undefined || !info.isFile()) {
@@ -75,9 +75,9 @@ export const mediaRecorder = (roots: readonly string[]) => {
         if (recorded.size >= PAGE_MEDIA_MAX) {
             return refuse(named, `a page streams at most ${PAGE_MEDIA_MAX} video and audio files`);
         }
-        const index = recorded.size;
-        recorded.set(real, { index, file: { path: real, type: STREAMED_MEDIA_TYPES[extension], size: info.size, mtimeMs: info.mtimeMs }, named });
-        return `${PAGE_MEDIA_REF}${index}`;
+        const ref = `${PAGE_MEDIA_REF}${recorded.size}`;
+        recorded.set(real, { ref, file: { path: real, type: STREAMED_MEDIA_TYPES[extension], size: info.size, mtimeMs: info.mtimeMs }, named });
+        return ref;
     };
 
     // One at a time, in the order the page names them: carrying asks for every reference at once, and numbering in the
@@ -91,7 +91,7 @@ export const mediaRecorder = (roots: readonly string[]) => {
     };
 
     const tally = (): MediaTally => {
-        const ordered = [...recorded.values()].toSorted((a, b) => a.index - b.index);
+        const ordered = [...recorded.values()];
         return {
             media: ordered.map((entry) => entry.file),
             mediaNamed: ordered.map((entry) => entry.named),

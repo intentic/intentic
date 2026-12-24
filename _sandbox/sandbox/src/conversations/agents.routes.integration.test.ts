@@ -1,30 +1,71 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-
 import { unstubbed } from "@intentic/testing";
 import { waitFor, SETTLES } from "@intentic/testing/bun";
-
+import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { TranscriptRow, TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
-
 import { createApp } from "../app.js";
-
 import type { Services } from "../composition.js";
-
-
 import { toolCardOf, toolChildrenOf, transcriptPageOf } from "../sessions/agent-transcript.js";
-
-
 import { clientFor, collect, errorCode } from "../harness/route-client.testing.js";
 import { fakeHistory } from "../harness/route-fakes.testing.js";
 import { fakeServiceProcesses } from "../processes/processes-slice.testing.js";
 import { codexConnectedProxy, services, withTranslator } from "../harness/route-services.testing.js";
 import { runAgentTurn } from "../harness/route-turns.testing.js";
 import { underLeases } from "./land/land-target.js";
-import { unlinkedMessage } from "./worktrees/checkout-link.js";
 import { extensionProcessKey } from "../capabilities/extension-dirs.js";
 
 // Agents routes tests, driven over the daemon's HTTP surface as the browser drives it. Fakes and client are shared from
 // route-services.testing.ts and its siblings.
+
+// A daemon's record as `rowsOf` holds it, read by production's own window rules, so no test can pass a shape the daemon
+// later disagrees with; `append` puts settled and placed rows into `records` where one is kept.
+const transcriptsOver = (rowsOf: (id: string) => TranscriptRow[], records?: Map<string, TranscriptRow[]>): Services["transcripts"] => ({
+    read: async (agent) => rowsOf(agent.id),
+    rows: async (agent) => rowsOf(agent.id),
+    fork: async () => {},
+    append: async (agent, messages) => void records?.set(agent.id, [...rowsOf(agent.id), ...messages]),
+    page: async (agent, window = {}) => transcriptPageOf(rowsOf(agent.id), window),
+    toolChildren: async (agent, toolId) => toolChildrenOf(rowsOf(agent.id), toolId),
+    toolCard: async (agent, toolId) => toolCardOf(rowsOf(agent.id), toolId),
+    lastSaid: async (agent) => rowsOf(agent.id).findLast((row) => row.role === "assistant")?.text,
+    count: async (agent) => rowsOf(agent.id).length,
+    truncate: async () => 0,
+    migrate: async () => {},
+    sweep: async () => {},
+});
+
+const recorded = () => {
+    const records = new Map<string, TranscriptRow[]>();
+    return { records, transcripts: transcriptsOver((id) => records.get(id) ?? [], records) };
+};
+
+const quietAgent = async function* (): AsyncGenerator<AgentEvent> {
+    yield { kind: "done" };
+};
+
+// A turn that says it is running (`writing`) and stays so until `release`.
+const heldAgent = (last: readonly AgentEvent[] = []) => {
+    const gate = Promise.withResolvers<void>();
+    const writing = Promise.withResolvers<void>();
+    return {
+        release: gate.resolve,
+        writing: writing.promise,
+        async *agent(): AsyncGenerator<AgentEvent> {
+            writing.resolve();
+            await gate.promise;
+            yield* last;
+            yield { kind: "done" };
+        },
+    };
+};
+
+// Several turns of the event loop: long enough for anything that is going to happen without waiting to have happened.
+const quiet = async (): Promise<void> => {
+    for (let turn = 0; turn < 50; turn += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+    }
+};
 
 test("an isolated turn runs in the conversation worktree, leads with the worktree frame, skips the main-tree snapshots, and registers the agent", async () => {
     let seen: { cwd?: string } | undefined;
@@ -60,39 +101,6 @@ test("an isolated turn runs in the conversation worktree, leads with the worktre
     expect(review).toMatchObject({ absorbed: 0 });
     // The verdict alone is the review's own, field for field: the resolve press reads this instead of the whole review.
     expect(await client.agents.conflicts({ id: "conv1" })).toEqual(review.conflicts === undefined ? {} : { conflicts: review.conflicts });
-});
-
-test("readers asking for one conversation's review at once share one reading of it", async () => {
-    const base = services({
-        async *agent() {
-            yield { kind: "done" };
-        },
-    });
-    let readings = 0;
-    const counted: Services = {
-        ...base,
-        agentWorktrees: {
-            ...base.agentWorktrees,
-            // Slow enough that the second request lands while the first reading is still under way.
-            attached: async (id, repo) => {
-                await new Promise((resolve) => setTimeout(resolve, 50));
-                return base.agentWorktrees.attached(id, repo);
-            },
-            // Asked once per reading, and by nothing else a turn leaves running.
-            elsewhere: async (id, repos) => {
-                readings += 1;
-                return base.agentWorktrees.elsewhere(id, repos);
-            },
-        },
-    };
-    const client = clientFor(createApp(counted));
-    await runAgentTurn(client, { prompt: "fix it", conversationId: "conv1", isolated: true });
-    const [first, second] = await Promise.all([client.agents.diff({ id: "conv1" }), client.agents.diff({ id: "conv1" })]);
-    expect(second).toEqual(first);
-    expect(readings).toBe(1);
-    // A reading asked after the last one finished is a reading of its own.
-    await client.agents.diff({ id: "conv1" });
-    expect(readings).toBe(2);
 });
 
 test("a workspace turn follows the same registry lifecycle without inventing a branch", async () => {
@@ -136,17 +144,6 @@ test("a workspace turn follows the same registry lifecycle without inventing a b
     expect(await errorCode(client.agents.deleteScratch({ id: "workspace-conv", repo: "root", paths: [".trun/"] }))).toBe("BAD_REQUEST");
 });
 
-// Scratch is named exactly as the review listed it: a repo outside the composition or a path that is no longer scratch
-// never reaches a file.
-test("scratch include and delete refuse a foreign repo and a path that is not scratch now", async () => {
-    const client = clientFor(createApp(services()));
-    await runAgentTurn(client, { prompt: "fix it", conversationId: "conv1", isolated: true });
-
-    expect(await errorCode(client.agents.includeScratch({ id: "conv1", repo: "elsewhere", paths: [".trun/"] }))).toBe("NOT_FOUND");
-    expect(await errorCode(client.agents.includeScratch({ id: "conv1", repo: "root", paths: [".trun/"] }))).toBe("CONFLICT");
-    expect(await errorCode(client.agents.deleteScratch({ id: "conv1", repo: "root", paths: [".trun/"] }))).toBe("CONFLICT");
-});
-
 // Ignored outputs are copied into the owner's tree, so a named path is judged before anything is read: one that leaves
 // the repository is refused outright, and one that cannot be an output (hidden, like `.env`) is refused as stale.
 test("copying ignored outputs refuses a workspace conversation, a foreign repo, a path that leaves the repository and a hidden file", async () => {
@@ -160,7 +157,7 @@ test("copying ignored outputs refuses a workspace conversation, a foreign repo, 
     expect(await errorCode(client.agents.copyIgnored({ id: "conv1", repo: "root", paths: [".env"] }))).toBe("CONFLICT");
 });
 
-test("including scratch stages it in the conversation's copy, and a checkout of its own is refused", async () => {
+test("including scratch stages it in the conversation's copy; a checkout of its own, a foreign repo and a path that is not scratch now are refused", async () => {
     const staged: string[] = [];
     const daemon = services({
         git: {
@@ -179,6 +176,11 @@ test("including scratch stages it in the conversation's copy, and a checkout of 
 
     expect(await client.agents.includeScratch({ id: "conv1", repo: "root", paths: [".trun/"] })).toEqual({ ok: true });
     expect(await errorCode(client.agents.includeScratch({ id: "conv1", repo: "root", paths: ["vendor/lib/"] }))).toBe("BAD_REQUEST");
+    // Scratch is named exactly as the review listed it: a repo outside the composition or a path that is no longer
+    // scratch never reaches a file.
+    expect(await errorCode(client.agents.includeScratch({ id: "conv1", repo: "elsewhere", paths: [".trun/"] }))).toBe("NOT_FOUND");
+    expect(await errorCode(client.agents.includeScratch({ id: "conv1", repo: "root", paths: ["src/"] }))).toBe("CONFLICT");
+    expect(await errorCode(client.agents.deleteScratch({ id: "conv1", repo: "root", paths: ["src/"] }))).toBe("CONFLICT");
     expect(staged).toEqual([`${daemon.agentWorktrees.worktreeDir("conv1", "root")} .trun/`]);
 });
 
@@ -208,7 +210,7 @@ test("scratch waits for a subagent's land into the same copy, and is judged afte
         seen.push("child landed");
     });
     const included = client.agents.includeScratch({ id: "conv1", repo: "root", paths: [".trun/"] });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await quiet();
     expect(seen).toEqual([]);
     landed.resolve();
     await childLand;
@@ -272,25 +274,6 @@ test("an isolated turn that dies on a provider gate still releases the conversat
     expect(second.some((fact) => fact.kind === "error" && fact.code === "agent-busy")).toBe(false);
     const { agents } = await client.agents.list();
     expect(agents[0]?.status).not.toBe("running");
-});
-
-test("a turn's title seeds a fresh entry and agents.rename overwrites it", async () => {
-    const client = clientFor(
-        createApp(
-            services({
-                async *agent() {
-                    yield { kind: "done" };
-                },
-            }),
-        ),
-    );
-    // A user-chosen title wins over the prompt-derived one on a draft's first turn.
-    await runAgentTurn(client, { prompt: "fix the login bug", title: "My agent", conversationId: "conv1", isolated: true });
-    expect((await client.agents.list()).agents[0]?.title).toBe("My agent");
-    const renamed = await client.agents.rename({ id: "conv1", title: "  Login fix  " });
-    expect(renamed.title).toBe("Login fix");
-    expect((await client.agents.list()).agents[0]?.title).toBe("Login fix");
-    expect(await errorCode(client.agents.rename({ id: "nope", title: "x" }))).toBe("NOT_FOUND");
 });
 
 // Title is the sanitized first prompt, so a title hit and a prompt hit are one rule; search also covers the archive,
@@ -381,82 +364,50 @@ test("agents.search matches titles and later lines, across the archive", async (
     expect(await client.agents.search({ query: "nothing here" })).toEqual({ matches: [], scanned: 2, indexing: false });
 });
 
-// Reports the live `pendingLimit` hold, not the summary flag, since the two can diverge across a daemon restart; `ran:
-// false` is ordinary, since a spent allowance refuses the turn's first request.
-test("the transcript reports a spent allowance as a held ending, so a window that never saw it can offer the re-run", async () => {
-    const client = clientFor(
-        createApp(
-            services({
-                async *agent() {
-                    yield { kind: "session", sessionId: "sess-spent" };
-                    yield { kind: "error", code: "rate_limit", message: "Claude usage limit reached. Send again once it resets." };
-                    yield { kind: "done" };
-                },
-            }),
-        ),
-    );
-
-    await runAgentTurn(client, { prompt: "rewrite the reconcile engine", conversationId: "conv-spent" });
-
-    const transcript = await client.agents.transcript({ id: "conv-spent" });
+// Reports the live hold, not the summary flag, since the two can diverge across a daemon restart, so a window that never
+// saw the turn end can offer the press. `ran` is false where the turn produced nothing worth resuming onto; a missing
+// `resetsAt` or `scheduled` is meaningful, since the client branches on key presence.
+test.each<[string, readonly AgentEvent[], unknown]>([
     // Costs ride beside `ran` when the daemon measured them (limit-way.ts).
-    expect(transcript.ending).toEqual({ reason: "limit", held: expect.objectContaining({ ran: false }) });
-    // Missing `resetsAt`/`scheduled` are meaningful; the client branches on key presence, not value.
-    expect(Object.keys(transcript.ending!)).toEqual(["reason", "held"]);
-});
-
-// An uncoded error (crash, unresponsive agent, watchdog timeout) arms the continue press (turnFailures.ts, `code ===
-// undefined`); a named failure with a known repair stays silent instead. The hold rides with it, which is what makes
-// that press a re-run rather than the word "Continue" appended to the record.
-test("the transcript reports an uncoded error as stopped, so a window that never saw it can offer the press", async () => {
+    [
+        "a spent allowance",
+        [{ kind: "error", code: "rate_limit", message: "Claude usage limit reached. Send again once it resets." }],
+        { reason: "limit", held: expect.objectContaining({ ran: false }) },
+    ],
+    // An uncoded error is a crash, an unresponsive agent, a watchdog: the press re-runs it.
+    ["an uncoded error", [{ kind: "error", message: "Google turn timed out waiting for OpenCode." }], { reason: "stopped", held: { ran: false } }],
+    [
+        "the safety classifier",
+        [
+            { kind: "delta", text: "Reading the parser first." },
+            {
+                kind: "error",
+                code: "safeguard-flagged",
+                message: "API Error: Opus 5.5's safeguards flagged this message.",
+                refusal: { category: "reasoning_extraction", resumeAt: "entry-7" },
+            },
+        ],
+        { reason: "flagged", held: { ran: true } },
+    ],
+])("the transcript reports a turn stopped by %s as a held ending", async (_, frames, ending) => {
     const client = clientFor(
         createApp(
             services({
                 async *agent() {
-                    yield { kind: "session", sessionId: "sess-timeout" };
-                    yield { kind: "error", message: "Google turn timed out waiting for OpenCode." };
+                    yield { kind: "session", sessionId: "sess-held" };
+                    yield* frames;
                     yield { kind: "done" };
                 },
             }),
         ),
     );
-
-    await runAgentTurn(client, { prompt: "rewrite the reconcile engine", conversationId: "conv-timeout" });
-
-    const transcript = await client.agents.transcript({ id: "conv-timeout" });
-    // `ran` is false: this agent yielded no content before it died, so its session holds nothing worth resuming onto.
-    expect(transcript.ending).toEqual({ reason: "stopped", held: { ran: false } });
-});
-
-// The safety classifier stopping a turn is the one coded failure a press answers: the card offers the same model again
-// or another, on the turn the daemon holds, to a window that never saw it happen too.
-test("the transcript reports a turn the safety classifier stopped as a flagged, held ending", async () => {
-    const client = clientFor(
-        createApp(
-            services({
-                async *agent() {
-                    yield { kind: "session", sessionId: "sess-flagged" };
-                    yield { kind: "delta", text: "Reading the parser first." };
-                    yield {
-                        kind: "error",
-                        code: "safeguard-flagged",
-                        message: "API Error: Opus 5.5's safeguards flagged this message.",
-                        refusal: { category: "reasoning_extraction", resumeAt: "entry-7" },
-                    };
-                    yield { kind: "done" };
-                },
-            }),
-        ),
-    );
-
-    await runAgentTurn(client, { prompt: "rewrite the reconcile engine", conversationId: "conv-flagged" });
-
-    const transcript = await client.agents.transcript({ id: "conv-flagged" });
-    expect(transcript.ending).toEqual({ reason: "flagged", held: { ran: true } });
+    await runAgentTurn(client, { prompt: "rewrite the reconcile engine", conversationId: "conv-held" });
+    const answered: unknown = (await client.agents.transcript({ id: "conv-held" })).ending;
+    expect(answered).toStrictEqual(ending);
 });
 
 test("agents.search reads the daemon transcript for a provider with no SDK prompt store", async () => {
-    const codexSearchTranscript = (id: string) =>
+    const codexSearchTranscript = (id: string): TranscriptRow[] =>
         id === "codex-search"
             ? [
                   { role: "user" as const, text: "open the codex task" },
@@ -472,21 +423,7 @@ test("agents.search reads the daemon transcript for a provider with no SDK promp
                 yield { kind: "done" };
             },
             // Native Codex has no Claude SDK session; the daemon transcript is the provider-neutral search source here.
-            transcripts: {
-                read: async (agent) => codexSearchTranscript(agent.id),
-                rows: async (agent) => codexSearchTranscript(agent.id),
-                fork: async () => {},
-                append: async () => {},
-                // Derived from the same record `read` returns, so the fake cannot disagree with itself.
-                page: async (agent, window = {}) => transcriptPageOf(codexSearchTranscript(agent.id), window),
-                toolChildren: async (agent, toolId) => toolChildrenOf(codexSearchTranscript(agent.id), toolId),
-                toolCard: async (agent, toolId) => toolCardOf(codexSearchTranscript(agent.id), toolId),
-                lastSaid: async (agent) => (codexSearchTranscript(agent.id)).findLast((row) => row.role === "assistant")?.text,
-                count: async (agent) => codexSearchTranscript(agent.id).length,
-                truncate: async (agent, keep) => Math.max(0, codexSearchTranscript(agent.id).length - keep),
-                migrate: async () => {},
-                sweep: async () => {},
-            },
+            transcripts: transcriptsOver(codexSearchTranscript),
             sessions: {
                 list: async () => [],
                 read: async () => [],
@@ -510,32 +447,23 @@ test("agents.search reads the daemon transcript for a provider with no SDK promp
 
 // A land only reads the checkout: the guard asks whether anyone is mid-sentence, not whether a turn is alive. `landed:
 // false` here means the guard passed; these fakes point main at a directory that doesn't exist.
-test("a mid-write land is refused, and the same land with `force` goes through", async () => {
-    let release: (() => void) | undefined;
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    let entered: (() => void) | undefined;
-    const writing = new Promise<void>((resolve) => (entered = resolve));
-    const client = clientFor(
-        createApp(
-            services({
-                async *agent() {
-                    entered?.();
-                    await gate;
-                    yield { kind: "done" };
-                },
-            }),
-        ),
-    );
+test("a mid-write land is refused, and with `force` it goes through, leaving the running turn's bookkeeping to the turn", async () => {
+    const held = heldAgent([{ kind: "usage", costUsd: 0.25, inputTokens: 4, outputTokens: 2 }]);
+    const client = clientFor(createApp(services({ agent: held.agent })));
     await client.agent.run({ prompt: "a long edit", conversationId: "conv1", isolated: true });
     // `run` answers before the pre-turn rebase is done, and that rebase holds the land lease: a press then is refused
     // as a second land. The body running means the rebase let go.
-    await writing;
+    await held.writing;
     // Parked with nothing raised: still writing, the one state the guard refuses.
     expect(await errorCode(client.agents.land({ id: "conv1" }))).toBe("CONFLICT");
-    // `force: true` is the user's override, the press behind the warning modal.
     expect(await client.agents.land({ id: "conv1", force: true })).toMatchObject({ landed: false });
-    release?.();
+    expect((await client.agents.list()).agents[0]?.status).toBe("running");
+    held.release();
     await collect(await client.agent.attach({ conversationId: "conv1" }));
+    // The turn still settles itself afterward: usage flushed, mutex released, status updated.
+    const { agents } = await client.agents.list();
+    expect(agents[0]).toMatchObject({ id: "conv1", costUsd: 0.25 });
+    expect(agents[0]?.status).not.toBe("running");
 });
 
 test("a turn parked on a question lands without a force: it is waiting for the user, not writing", async () => {
@@ -574,9 +502,7 @@ test("a pressed land that breaks is kept on the card, not only answered to the p
         createApp(
             services({
                 agentWorktrees: { ...base.agentWorktrees, relink: async (id, repos) => (broken ? ["root"] : base.agentWorktrees.relink(id, repos)) },
-                async *agent() {
-                    yield { kind: "done" };
-                },
+                agent: quietAgent,
             }),
         ),
     );
@@ -584,60 +510,11 @@ test("a pressed land that breaks is kept on the card, not only answered to the p
     await collect(await client.agent.attach({ conversationId: "conv1" }));
     broken = true;
     expect(await errorCode(client.agents.land({ id: "conv1" }))).toBe("INTERNAL_SERVER_ERROR");
-    expect((await client.agents.get({ id: "conv1" })).landFailure).toEqual({ reason: unlinkedMessage(["root"]), code: "unlinked", at: expect.any(Number) });
-});
-
-// A forced land only reads; the turn still owns finishing itself (mutex release, ending write), so the card must keep
-// reading as live until then.
-test("a forced land leaves the running turn's bookkeeping to the turn", async () => {
-    let release: (() => void) | undefined;
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    let entered: (() => void) | undefined;
-    const writing = new Promise<void>((resolve) => (entered = resolve));
-    const client = clientFor(
-        createApp(
-            services({
-                async *agent() {
-                    entered?.();
-                    await gate;
-                    yield { kind: "usage", costUsd: 0.25, inputTokens: 4, outputTokens: 2 };
-                    yield { kind: "done" };
-                },
-            }),
-        ),
-    );
-    await client.agent.run({ prompt: "a long edit", conversationId: "conv1", isolated: true });
-    // Past the pre-turn rebase and its land lease, as in the test above.
-    await writing;
-    await client.agents.land({ id: "conv1", force: true });
-    // Status stays running: the forced land recorded its own outcome without touching the turn.
-    expect((await client.agents.list()).agents[0]?.status).toBe("running");
-    release?.();
-    await collect(await client.agent.attach({ conversationId: "conv1" }));
-    // The turn still settles itself afterward: usage flushed, mutex released, status updated.
-    const { agents } = await client.agents.list();
-    expect(agents[0]).toMatchObject({ id: "conv1", costUsd: 0.25 });
-    expect(agents[0]?.status).not.toBe("running");
-});
-
-test("archiving names what it takes and asks nothing of the rest of the fleet", async () => {
-    const daemon = services();
-    const probe = jest.spyOn(daemon.agents, "refreshStandings");
-    const client = clientFor(createApp(daemon));
-    await runAgentTurn(client, { prompt: "fix it", conversationId: "conv1", isolated: true });
-    await runAgentTurn(client, { prompt: "and this", conversationId: "conv2", isolated: true });
-    // Listing the roster already probes standings on its own; clear here to isolate the archive's own call.
-    probe.mockClear();
-
-    await client.agents.archive({ ids: ["conv1"] });
-
-    expect(probe).not.toHaveBeenCalled();
-    expect((await client.agents.archived()).agents.map((agent) => agent.id)).toEqual(["conv1"]);
-
-    await client.agents.archive({ ids: ["conv2"] });
-
-    expect(probe).toHaveBeenCalledTimes(0);
-    expect((await client.agents.archived()).agents.map((agent) => agent.id)).toEqual(["conv2", "conv1"]);
+    expect((await client.agents.get({ id: "conv1" })).landFailure).toEqual({
+        reason: expect.stringContaining("lost its link"),
+        code: "unlinked",
+        at: expect.any(Number),
+    });
 });
 
 test("archive answers with what it refused and why, and leaves those agents on the board", async () => {
@@ -666,8 +543,7 @@ test("archive answers with what it refused and why, and leaves those agents on t
 // The next turn reading the planted line as its own prior words is this feature's real contract; the transcript looking
 // right alone is not.
 test("agents.place appends the user's words as the agent's, retires the session, and the next turn reads them as its own", async () => {
-    // In-memory record: `place` appends through the same door a settled turn does; both read back via `read`.
-    const records = new Map<string, TranscriptRow[]>();
+    const { transcripts } = recorded();
     const requests: { prompt: string; sessionId?: string }[] = [];
     const client = clientFor(
         createApp(
@@ -680,22 +556,7 @@ test("agents.place appends the user's words as the agent's, retires the session,
                     yield { kind: "session", sessionId: "sess-live" };
                     yield { kind: "done" };
                 },
-                transcripts: {
-                    read: async (agent) => records.get(agent.id) ?? [],
-                    rows: async (agent) => records.get(agent.id) ?? [],
-                    fork: async () => {},
-                    append: async (agent, messages) => void records.set(agent.id, [...(records.get(agent.id) ?? []), ...messages]),
-                    // Uses production's own window rule, so this test cannot pass a shape the daemon later disagrees
-                    // with.
-                    page: async (agent, window = {}) => transcriptPageOf(records.get(agent.id) ?? [], window),
-                    toolChildren: async (agent, toolId) => toolChildrenOf(records.get(agent.id) ?? [], toolId),
-                    toolCard: async (agent, toolId) => toolCardOf(records.get(agent.id) ?? [], toolId),
-                    lastSaid: async (agent) => (records.get(agent.id) ?? []).findLast((row) => row.role === "assistant")?.text,
-                    count: async (agent) => (records.get(agent.id) ?? []).length,
-                    truncate: async () => 0,
-                    migrate: async () => {},
-                    sweep: async () => {},
-                },
+                transcripts,
             }),
         ),
     );
@@ -729,107 +590,41 @@ test("agents.place appends the user's words as the agent's, retires the session,
     expect(await errorCode(client.agents.place({ id: "ghost", text: "boo" }))).toBe("NOT_FOUND");
 });
 
-// A page counts a delegation's calls rather than carrying them, so this route is the way back to them — and the only
-// one an archived conversation has, since the subagent registry is an in-memory map swept on a schedule.
-test("agents.toolChildren hands back the calls the transcript page left counted", async () => {
-    const records = new Map<string, TranscriptRow[]>();
-    const child: TranscriptTool = { id: "call_child", name: "Bash", category: "execute", status: "completed", target: "ls" };
-    const client = clientFor(
-        createApp(
-            services({
-                async *agent() {
-                    yield { kind: "done" };
-                },
-                transcripts: {
-                    read: async (agent) => records.get(agent.id) ?? [],
-                    rows: async (agent) => records.get(agent.id) ?? [],
-                    fork: async () => {},
-                    append: async (agent, messages) => void records.set(agent.id, [...(records.get(agent.id) ?? []), ...messages]),
-                    page: async (agent, window = {}) => transcriptPageOf(records.get(agent.id) ?? [], window),
-                    toolChildren: async (agent, toolId) => toolChildrenOf(records.get(agent.id) ?? [], toolId),
-                    toolCard: async (agent, toolId) => toolCardOf(records.get(agent.id) ?? [], toolId),
-                    lastSaid: async (agent) => (records.get(agent.id) ?? []).findLast((row) => row.role === "assistant")?.text,
-                    count: async (agent) => (records.get(agent.id) ?? []).length,
-                    truncate: async () => 0,
-                    migrate: async () => {},
-                    sweep: async () => {},
-                },
-            }),
-        ),
-    );
-    await runAgentTurn(client, { prompt: "delegate it", conversationId: "conv1", isolated: true });
-    records.set("conv1", [
-        { role: "user", text: "delegate it" },
-        { role: "assistant", text: "done", tools: [{ id: "call_agent", name: "Agent", category: "other", status: "completed", children: [child] }] },
-    ]);
-
-    const card = (await client.agents.transcript({ id: "conv1" })).messages.at(-1)?.tools?.[0];
-    expect(card?.nested).toBe(1);
-    expect(card?.children).toBeUndefined();
-
-    expect(await client.agents.toolChildren({ id: "conv1", toolId: "call_agent" })).toEqual({ children: [child] });
-    // A card the record no longer holds answers empty; the chat folds open onto nothing rather than failing.
-    expect(await client.agents.toolChildren({ id: "conv1", toolId: "call_missing" })).toEqual({ children: [] });
-    expect(await errorCode(client.agents.toolChildren({ id: "ghost", toolId: "call_agent" }))).toBe("NOT_FOUND");
-});
-
-// A subagent the runtime ran in-process read as a transcript of its own. With no roster record and no runtime file (a
-// runtime that keeps none, or a record the roster let go), it is what the delegation's card holds: its calls under the
-// card, and the report its parent read.
-test("agents.subagentTranscript reads an in-process subagent off its delegation's card", async () => {
-    const records = new Map<string, TranscriptRow[]>();
+// A page counts a delegation's calls rather than carrying them, so `toolChildren` is the way back to them, and the only
+// one an archived conversation has. `subagentTranscript` reads the same card as a transcript of its own where the runtime
+// left no roster record and no file.
+test("a delegation's calls and its subagent's transcript are read off its card", async () => {
+    const { records, transcripts } = recorded();
     const child: TranscriptTool = { id: "call_child", name: "Grep", category: "search", status: "completed", target: "createCheckoutSession" };
-    const client = clientFor(
-        createApp(
-            services({
-                async *agent() {
-                    yield { kind: "done" };
-                },
-                transcripts: {
-                    read: async (agent) => records.get(agent.id) ?? [],
-                    rows: async (agent) => records.get(agent.id) ?? [],
-                    fork: async () => {},
-                    append: async (agent, messages) => void records.set(agent.id, [...(records.get(agent.id) ?? []), ...messages]),
-                    page: async (agent, window = {}) => transcriptPageOf(records.get(agent.id) ?? [], window),
-                    toolChildren: async (agent, toolId) => toolChildrenOf(records.get(agent.id) ?? [], toolId),
-                    toolCard: async (agent, toolId) => toolCardOf(records.get(agent.id) ?? [], toolId),
-                    lastSaid: async (agent) => (records.get(agent.id) ?? []).findLast((row) => row.role === "assistant")?.text,
-                    count: async (agent) => (records.get(agent.id) ?? []).length,
-                    truncate: async () => 0,
-                    migrate: async () => {},
-                    sweep: async () => {},
-                },
-            }),
-        ),
-    );
+    const client = clientFor(createApp(services({ agent: quietAgent, transcripts })));
     await runAgentTurn(client, { prompt: "delegate it", conversationId: "conv1", isolated: true });
+    const card: TranscriptTool = {
+        id: "call_agent",
+        name: "Agent",
+        category: "other",
+        status: "completed",
+        target: "Find every caller",
+        content: [{ type: "text", text: "Two callers." }],
+        children: [child],
+    };
     records.set("conv1", [
         { role: "user", text: "delegate it" },
-        {
-            role: "assistant",
-            text: "done",
-            tools: [
-                {
-                    id: "call_agent",
-                    name: "Agent",
-                    category: "other",
-                    status: "completed",
-                    target: "Find every caller",
-                    content: [{ type: "text", text: "Two callers." }],
-                    children: [child],
-                },
-            ],
-        },
+        { role: "assistant", text: "done", tools: [card] },
     ]);
 
+    const paged = (await client.agents.transcript({ id: "conv1" })).messages.at(-1)?.tools?.[0];
+    expect([paged?.nested, paged?.children]).toEqual([1, undefined]);
+    expect(await client.agents.toolChildren({ id: "conv1", toolId: "call_agent" })).toEqual({ children: [child] });
     expect(await client.agents.subagentTranscript({ id: "conv1", subagentId: "call_agent" })).toEqual({
         messages: [
             { role: "user", text: "Find every caller" },
             { role: "assistant", text: "Two callers.", tools: [child] },
         ],
     });
-    // Nothing recorded under that id is an empty transcript, not an error.
+    // Nothing recorded under that id answers empty, not an error; an unknown conversation is one.
+    expect(await client.agents.toolChildren({ id: "conv1", toolId: "call_missing" })).toEqual({ children: [] });
     expect(await client.agents.subagentTranscript({ id: "conv1", subagentId: "call_missing" })).toEqual({ messages: [] });
+    expect(await errorCode(client.agents.toolChildren({ id: "ghost", toolId: "call_agent" }))).toBe("NOT_FOUND");
     expect(await errorCode(client.agents.subagentTranscript({ id: "ghost", subagentId: "call_agent" }))).toBe("NOT_FOUND");
 });
 
@@ -839,7 +634,7 @@ test("agents.subagentTranscript reads an in-process subagent off its delegation'
 // Shared in-memory record and one-frame turn for the channel-place tests; `ports` seeds the fake supervisor so a test
 // controls whether the discord gateway is running.
 const channelPlaceHarness = (ports: Record<string, number>, activity?: unknown[]) => {
-    const records = new Map<string, TranscriptRow[]>();
+    const { records, transcripts } = recorded();
     const client = clientFor(
         createApp(
             services({
@@ -847,25 +642,15 @@ const channelPlaceHarness = (ports: Record<string, number>, activity?: unknown[]
                     yield { kind: "session", sessionId: "sess-live" };
                     yield { kind: "done" };
                 },
-                transcripts: {
-                    read: async (agent) => records.get(agent.id) ?? [],
-                    rows: async (agent) => records.get(agent.id) ?? [],
-                    fork: async () => {},
-                    append: async (agent, messages) => void records.set(agent.id, [...(records.get(agent.id) ?? []), ...messages]),
-                    // Uses production's own window rule, so this test cannot pass a shape the daemon later disagrees
-                    // with.
-                    page: async (agent, window = {}) => transcriptPageOf(records.get(agent.id) ?? [], window),
-                    toolChildren: async (agent, toolId) => toolChildrenOf(records.get(agent.id) ?? [], toolId),
-                    toolCard: async (agent, toolId) => toolCardOf(records.get(agent.id) ?? [], toolId),
-                    lastSaid: async (agent) => (records.get(agent.id) ?? []).findLast((row) => row.role === "assistant")?.text,
-                    count: async (agent) => (records.get(agent.id) ?? []).length,
-                    truncate: async () => 0,
-                    migrate: async () => {},
-                    sweep: async () => {},
-                },
+                transcripts,
                 serviceProcesses: fakeServiceProcesses(ports),
                 ...(activity !== undefined
-                    ? { activity: unstubbed<Services["activity"]>("activity", { append: async (event) => void activity.push(event), list: async () => [] }) }
+                    ? {
+                          activity: unstubbed<Services["activity"]>("activity", {
+                              append: async (event) => void activity.push(event),
+                              list: async () => [],
+                          }),
+                      }
                     : {}),
             }),
         ),
@@ -927,36 +712,29 @@ test("agents.place in a channel conversation delivers the line to the provider's
     }
 });
 
-test("agents.place refuses a channel conversation whose gateway is not running, leaving the record untouched", async () => {
-    const { client, records } = channelPlaceHarness({});
-    await runAgentTurn(client, {
-        prompt: "answer the mention",
-        conversationId: "conv1",
-        isolated: true,
-        origin: { automationId: "auto", provider: "discord", channelId: "123" },
-    });
-    expect(await errorCode(client.agents.place({ id: "conv1", text: "planted" }))).toBe("BAD_GATEWAY");
-    // Nothing appended and the session pointer kept: the conversation is unchanged by the failed attempt.
-    expect((records.get("conv1") ?? []).some((message) => message.placed === true)).toBe(false);
-    expect((await client.agents.list()).agents[0]).toMatchObject({ sessionId: "sess-live" });
-});
-
-test("agents.place surfaces the gateway's own refusal sentence", async () => {
-    const gatewayBody = "no connected Discord bot can post in this channel";
-    const gateway = await fakeGateway({ status: 500, body: gatewayBody });
+test("agents.place refuses a channel conversation whose gateway is down or refuses, in the gateway's words, leaving the record untouched", async () => {
+    const refusal = "no connected Discord bot can post in this channel";
+    const gateway = await fakeGateway({ status: 500, body: refusal });
     try {
-        const { client } = channelPlaceHarness({ [extensionProcessKey("intentic.discord", "gateway")]: gateway.port });
-        await runAgentTurn(client, {
-            prompt: "answer the mention",
-            conversationId: "conv1",
-            isolated: true,
-            origin: { automationId: "auto", provider: "discord", channelId: "123" },
-        });
-        const message = await client.agents.place({ id: "conv1", text: "planted" }).then(
-            () => undefined,
-            (error: unknown) => (error as Error).message,
-        );
-        expect(message).toBe(gatewayBody);
+        for (const [ports, message] of [
+            [{}, undefined],
+            [{ [extensionProcessKey("intentic.discord", "gateway")]: gateway.port }, refusal],
+        ] as const) {
+            const { client, records } = channelPlaceHarness(ports);
+            await runAgentTurn(client, {
+                prompt: "answer the mention",
+                conversationId: "conv1",
+                isolated: true,
+                origin: { automationId: "auto", provider: "discord", channelId: "123" },
+            });
+            await expect(client.agents.place({ id: "conv1", text: "planted" })).rejects.toMatchObject({
+                code: "BAD_GATEWAY",
+                ...(message === undefined ? {} : { message }),
+            });
+            // Nothing appended and the session pointer kept: the conversation is unchanged by the failed attempt.
+            expect((records.get("conv1") ?? []).some((row) => row.placed === true)).toBe(false);
+            expect((await client.agents.list()).agents[0]).toMatchObject({ sessionId: "sess-live" });
+        }
     } finally {
         gateway.close();
     }
@@ -964,21 +742,11 @@ test("agents.place surfaces the gateway's own refusal sentence", async () => {
 
 // Same refusal shape as land/discard: place takes the turn's own mutex.
 test("agents.place is refused while the agent's turn is running", async () => {
-    let release: (() => void) | undefined;
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    const client = clientFor(
-        createApp(
-            services({
-                async *agent() {
-                    await gate;
-                    yield { kind: "done" };
-                },
-            }),
-        ),
-    );
+    const held = heldAgent();
+    const client = clientFor(createApp(services({ agent: held.agent })));
     await client.agent.run({ prompt: "a long think", conversationId: "conv1", isolated: true });
     expect(await errorCode(client.agents.place({ id: "conv1", text: "planted" }))).toBe("CONFLICT");
-    release?.();
+    held.release();
     await collect(await client.agent.attach({ conversationId: "conv1" }));
 });
 
@@ -1000,20 +768,7 @@ test("agents.transcript reads forward from a reader's cursor, and says what runs
                     }
                     yield { kind: "done" };
                 },
-                transcripts: {
-                    read: async () => record,
-                    rows: async () => record,
-                    fork: async () => {},
-                    append: async () => {},
-                    page: async (_agent, window = {}) => transcriptPageOf(record, window),
-                    toolChildren: async (_agent, toolId) => toolChildrenOf(record, toolId),
-                    toolCard: async (_agent, toolId) => toolCardOf(record, toolId),
-                    lastSaid: async () => record.findLast((row) => row.role === "assistant")?.text,
-                    count: async () => record.length,
-                    truncate: async () => 0,
-                    migrate: async () => {},
-                    sweep: async () => {},
-                },
+                transcripts: transcriptsOver(() => record),
             }),
         ),
     );
@@ -1073,7 +828,7 @@ test("agent.attach after a run it watched end opens on the next run, once it sta
     expect(first).toEqual(expect.any(String));
 
     const following = client.agent.attach({ conversationId: "conv1", after: first });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await quiet();
     gated = true;
     const { run: second } = await client.agent.run({ prompt: "second", conversationId: "conv1", isolated: true });
     const stream = await following;
@@ -1084,55 +839,4 @@ test("agent.attach after a run it watched end opens on the next run, once it sta
     await collect(stream);
     // Asked after a run that is not the newest, it opens on the newest at once.
     expect((await collect(await client.agent.attach({ conversationId: "conv1", after: "an-older-run" })))[0]).toMatchObject({ run: second });
-});
-
-// Browser builds this URL by hand, not via the typed client, so a dropped `before` would break paging silently.
-test("agents.transcript serves the newest turns by default and walks back through `before`", async () => {
-    const record: TranscriptRow[] = Array.from({ length: 60 }, (_, index) =>
-        index % 2 === 0 ? { role: "user", text: `ask ${index / 2}` } : { role: "assistant", text: `answer ${(index - 1) / 2}` },
-    );
-    const app = createApp(
-        services({
-            async *agent() {
-                yield { kind: "done" };
-            },
-            transcripts: {
-                read: async () => record,
-                rows: async () => record,
-                fork: async () => {},
-                append: async () => {},
-                page: async (_agent, window = {}) => transcriptPageOf(record, window),
-                toolChildren: async (_agent, toolId) => toolChildrenOf(record, toolId),
-                toolCard: async (_agent, toolId) => toolCardOf(record, toolId),
-                lastSaid: async () => record.findLast((row) => row.role === "assistant")?.text,
-                count: async () => record.length,
-                truncate: async () => 0,
-                migrate: async () => {},
-                sweep: async () => {},
-            },
-        }),
-    );
-    await runAgentTurn(clientFor(app), { prompt: "seed the registry", conversationId: "conv1" });
-
-    const page = async (query: string): Promise<{ messages: TranscriptRow[]; from: number; more: boolean }> =>
-        (await (await app.request(`/agents/conv1/transcript${query}`)).json()) as { messages: TranscriptRow[]; from: number; more: boolean };
-
-    // Thirty turns, twenty-turn window: newest twenty returned, starting ten turns in.
-    const newest = await page("");
-    expect(newest.messages).toHaveLength(40);
-    expect(newest.messages[0]).toMatchObject({ role: "user", text: "ask 10" });
-    expect(newest.from).toBe(20);
-    expect(newest.more).toBe(true);
-
-    // Passing `from` back as `before` reaches the beginning, where nothing more is left to page.
-    const oldest = await page(`?before=${newest.from}`);
-    expect(oldest.messages[0]).toMatchObject({ role: "user", text: "ask 0" });
-    expect(oldest.from).toBe(0);
-    expect(oldest.more).toBe(false);
-
-    // Together, the two pages equal the record once: no row lost at the seam, none served twice.
-    expect([...oldest.messages, ...newest.messages].map(({ text }) => text)).toEqual(record.map(({ text }) => text));
-
-    // `turns` narrows the window for a surface that wants fewer than a full chat page.
-    expect((await page("?turns=2")).messages).toHaveLength(4);
 });

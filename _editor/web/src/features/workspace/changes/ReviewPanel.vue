@@ -37,7 +37,6 @@ import { useSyncPress } from "./commit/syncPress";
 import { phaseWords, useRunLine } from "./commit/runLine";
 import { sideViews, type SideView } from "./reviewSides";
 import { clickIntent, rangeSelect } from "../../../lib/multiSelect";
-import { rendersAsBytes } from "../../../models/workspace/tree/fileType";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { useChat } from "../../../models/conversations/run/useChat";
 import { promptsOf } from "../../../models/conversations/transcript/transcript";
@@ -64,7 +63,7 @@ import { currentAction } from "../../../models/agent-status/agentStatus-meta";
 import { vSelectionBlade } from "../../../models/fleet/board/selectionBlade";
 import { diffRawUrls } from "../../../models/workspace/changes/diffRaw";
 import { repoOfPath, turnWrites } from "../../../models/workspace/files/liveWrites";
-import { ahead, behind, syncable, unpublished } from "../../../models/workspace/push/outgoingWork";
+import { syncable, syncTarget } from "../../../models/workspace/push/outgoingWork";
 import { type ActionFailure, COMMIT_SCOPE, type PressFace, useChanges } from "../../../models/changes/useChanges";
 import { operationFix, unreadableFix } from "../../../models/changes/gitFixes";
 import { justCommittedIn } from "../../../models/changes/justCommitted";
@@ -80,7 +79,7 @@ import { inScratchFolder, scratchFolders, truncatedRecordable } from "../../../m
 import { deleteQuestion } from "./scratchWords";
 import type { OpenMode } from "../../../models/workspace/tabs/workspaceTabs";
 import { useChangeGrouping } from "../../../models/workspace/changes/useChangeGrouping";
-import { addedIn, sumCode, sumShown, useChangeWeight, type ShownStat } from "../../../models/workspace/changes/changeWeight";
+import { addedIn, sumShown, useChangeWeight, type ShownStat } from "../../../models/workspace/changes/changeWeight";
 import { useModules } from "../health/useModules";
 import ChangeRowName from "../../../components/ChangeRowName.vue";
 import MainLineBanner from "./MainLineBanner.vue";
@@ -987,11 +986,7 @@ const fetchTip = computed((): Tip => ({
 // have.
 // One click, every repo with remote work: git can't span remotes, so this fans out into one real sync per repo.
 const doSync = (): void =>
-    pushFlow.askSync(
-        syncMeta.value?.label ?? words.value.sync,
-        syncWhat(),
-        syncRepos.value.map((repo) => ({ repo: repo.repo, pull: behind(repo) > 0, push: ahead(repo) > 0 || unpublished(repo) })),
-    );
+    pushFlow.askSync(syncMeta.value?.label ?? words.value.sync, syncWhat(), syncRepos.value.map(syncTarget));
 
 // Hover-revealed but always laid out, so revealing on hover never moves the button out from under the pointer; touch
 // keeps them visible.

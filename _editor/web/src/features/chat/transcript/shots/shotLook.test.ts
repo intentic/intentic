@@ -26,32 +26,18 @@ const frame = (width: number, height: number, background: Rgba, ...boxes: { x: n
 const judge = (picture: ReturnType<typeof frame>) => lookOf(picture.data, picture.width, picture.height);
 
 describe(`lookOf`, () => {
-    it(`calls a flat frame plain, white, black or transparent`, () => {
-        expect(judge(frame(256, 160, WHITE)).plain).toBe(true);
-        expect(judge(frame(256, 160, [10, 10, 10, 255])).plain).toBe(true);
-        expect(judge(frame(256, 160, [0, 0, 0, 0])).plain).toBe(true);
-    });
-
-    it(`calls an empty page with only a floating pill in a corner plain`, () => {
-        expect(judge(frame(256, 160, WHITE, { x: 195, y: 146, w: 56, h: 8 })).plain).toBe(true);
-    });
-
-    it(`ignores a scrollbar down the edge`, () => {
-        expect(judge(frame(256, 160, [10, 10, 10, 255], { x: 253, y: 0, w: 3, h: 160, colour: [120, 120, 120, 255] })).plain).toBe(true);
-    });
-
-    it(`keeps a line of text across a third of the page, and a dialog, as content`, () => {
-        expect(judge(frame(256, 160, WHITE, { x: 10, y: 10, w: 90, h: 10 })).plain).toBe(false);
-        expect(judge(frame(256, 160, WHITE, { x: 68, y: 30, w: 120, h: 70 })).plain).toBe(false);
-    });
-
-    it(`keeps two small things far apart as content, since what lies between them is the picture`, () => {
-        expect(judge(frame(256, 160, WHITE, { x: 10, y: 10, w: 6, h: 6 }, { x: 230, y: 140, w: 6, h: 6 })).plain).toBe(false);
-    });
-
-    it(`does not judge a thin crop of one element, or a tiny one`, () => {
-        expect(judge(frame(256, 40, [235, 235, 235, 255], { x: 120, y: 15, w: 8, h: 8 })).plain).toBe(false);
-        expect(judge(frame(20, 20, [30, 30, 30, 255])).plain).toBe(false);
+    const BLACK: Rgba = [10, 10, 10, 255];
+    it.each([
+        [`a flat white frame`, true, frame(256, 160, WHITE)],
+        [`a transparent one`, true, frame(256, 160, [0, 0, 0, 0])],
+        [`an empty page with only a floating pill`, true, frame(256, 160, WHITE, { x: 195, y: 146, w: 56, h: 8 })],
+        [`an empty page with a scrollbar`, true, frame(256, 160, BLACK, { x: 253, y: 0, w: 3, h: 160, colour: [120, 120, 120, 255] })],
+        [`one line of text`, false, frame(256, 160, WHITE, { x: 10, y: 10, w: 90, h: 10 })],
+        [`two small things far apart`, false, frame(256, 160, WHITE, { x: 10, y: 10, w: 6, h: 6 }, { x: 230, y: 140, w: 6, h: 6 })],
+        [`a thin crop of one element, not judged`, false, frame(256, 40, WHITE, { x: 120, y: 15, w: 8, h: 8 })],
+        [`a tiny one, not judged`, false, frame(20, 20, BLACK)],
+    ])(`%s: plain is %s`, (_name, plain, picture) => {
+        expect(judge(picture).plain).toBe(plain);
     });
 
     it(`prints identical pixels alike and any changed pixel apart`, () => {

@@ -1,6 +1,6 @@
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { ModelSource } from "@intentic/sandbox-contract/models/model-pins";
-import { imageChipNote, imageDrawer, imageWarning } from "./imageJob";
+import { imageDrawer, imageWarning } from "./imageJob";
 
 const gemini: ModelPin = { provider: `gemini`, model: `gemini-4` };
 const gpt: ModelPin = { provider: `codex`, model: `gpt-6.1` };
@@ -38,20 +38,4 @@ test(`a connection that could draw is never fallen back to, and the panel asks f
     expect(drawer).toEqual({ kind: `none`, offered: true });
     expect(imageWarning(drawer, true)).toContain(`image model`);
     expect(imageWarning(drawer, true)).not.toBe(imageWarning({ kind: `none`, offered: false }, true));
-});
-
-test(`the chip names the drawing model only where others are stepped over, and warns where nothing on its setup draws`, () => {
-    expect(imageChipNote({ kind: `pin`, pin: gpt, skipped: 0 }, true)).toBeUndefined();
-    expect(imageChipNote({ kind: `pin`, pin: gpt, skipped: 2 }, true)?.warn).toBeUndefined();
-    expect(imageChipNote({ kind: `fallback`, provider: `codex` }, true)?.warn).toBe(true);
-    // A job on no setup is expected to fall back: no warning there.
-    expect(imageChipNote({ kind: `fallback`, provider: `codex` }, false)).toBeUndefined();
-    expect(imageChipNote({ kind: `none`, offered: false }, false)?.warn).toBe(true);
-});
-
-test(`the panel warns only where the job's own placement cannot draw`, () => {
-    expect(imageWarning({ kind: `pin`, pin: gpt, skipped: 1 }, true)).toBeUndefined();
-    expect(imageWarning({ kind: `fallback`, provider: `codex` }, false)).toBeUndefined();
-    expect(imageWarning({ kind: `fallback`, provider: `codex` }, true)).toContain(`Codex`);
-    expect(imageWarning({ kind: `none`, offered: false }, true)).toEqual(expect.any(String));
 });

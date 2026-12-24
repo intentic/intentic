@@ -1,5 +1,6 @@
 import { lockAxis, tick } from "@intentic/ui/motion";
 import { onBeforeUnmount, onMounted, type Ref } from "vue";
+import { touchOf } from "../../edgeBack";
 
 // THE SANDBOX BAR, ON CALL. The bar of sandboxes along the board's foot (PhoneSandboxBar.vue) is put away until asked
 // for (2026-12-14: the owner wanted the board's height back): a finger drawn up from the board's foot brings it up, and
@@ -43,16 +44,6 @@ export function useFootReveal(host: FootRevealHost): void {
     // A finger that has already moved the bar: the rest of its travel is the bar's too, never the list's scroll.
     let spent: number | undefined;
 
-    const touchOf = (list: TouchList, id: number | undefined): Touch | undefined => {
-        for (let i = 0; i < list.length; i += 1) {
-            const touch = list.item(i);
-            if (id !== undefined && touch?.identifier === id) {
-                return touch;
-            }
-        }
-        return undefined;
-    };
-
     const onStart = (event: TouchEvent): void => {
         finger = undefined;
         spent = undefined;
@@ -74,11 +65,11 @@ export function useFootReveal(host: FootRevealHost): void {
     };
 
     const onMove = (event: TouchEvent): void => {
-        if (spent !== undefined && touchOf(event.changedTouches, spent) !== undefined && event.cancelable) {
+        if (touchOf(event.changedTouches, spent) !== undefined && event.cancelable) {
             event.preventDefault();
             return;
         }
-        const touch = finger === undefined ? undefined : touchOf(event.changedTouches, finger.id);
+        const touch = touchOf(event.changedTouches, finger?.id);
         if (finger === undefined || touch === undefined) {
             return;
         }

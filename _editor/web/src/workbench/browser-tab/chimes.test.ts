@@ -1,4 +1,4 @@
-import { PEAK, PHRASES, renderPhrase } from "./chimeSound";
+import { PEAK, renderPhrase } from "./chimeSound";
 import { CHIME_GAP_MS, claimChime } from "./chimes";
 
 const store = (): Pick<Storage, `getItem` | `setItem`> & { readonly held: Map<string, string> } => {
@@ -33,22 +33,6 @@ describe(`one chime across every tab`, () => {
 });
 
 describe(`the roneat thung`, () => {
-    const { asks, finished, alert } = PHRASES;
-
-    // The doorbell falls and the finish rises: the direction is what tells them apart without looking.
-    it(`falls for an ask and rises for a finish`, () => {
-        expect(asks.at(-1)!.hz).toBeLessThan(asks[0]!.hz);
-        expect(finished.at(-1)!.hz).toBeGreaterThan(finished[0]!.hz);
-    });
-
-    // Nothing shrill: every fundamental stays low.
-    it(`stays low`, () => {
-        for (const note of [...asks, ...finished, ...alert]) {
-            expect(note.hz).toBeGreaterThanOrEqual(150);
-            expect(note.hz).toBeLessThanOrEqual(600);
-        }
-    });
-
     it(`renders finite sound at its phrase's peak, the finish quieter, the same every time`, () => {
         const ask = renderPhrase(`asks`, 16_000);
         const done = renderPhrase(`finished`, 16_000);

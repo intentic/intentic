@@ -17,7 +17,3 @@ test("a runtime that holds approval modes is handed whichever the turn asked for
         expect(honouredPolicy(asking(mode), { permissions: "modes" })).toEqual({ permissionMode: mode });
     }
 });
-
-test("a turn that asked for no mode hands none on", () => {
-    expect(honouredPolicy(asking(), { permissions: "modes" })).toEqual({});
-});

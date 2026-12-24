@@ -87,6 +87,13 @@ export interface RunThrough {
     readonly claimSend: () => boolean;
 }
 
+// Empties the box of what went with the run, and only that: words typed for the next message while it was starting stay.
+const clearSent = (chat: Conversation, sent: string): void => {
+    if (chat.draft.value.trim() === sent) {
+        chat.draft.value = ``;
+    }
+};
+
 export const useRunThrough = (
     conversation: Ref<Conversation>,
     composer: {
@@ -160,7 +167,7 @@ export const useRunThrough = (
             done: () => t(`chat.runThrough.workflowStarted`, { name: design.name }),
             task: async () => {
                 const run = await startWorkflow.mutateAsync({ id: design.id, ...(request === `` ? {} : { request }) });
-                chat.draft.value = ``;
+                clearSent(chat, request);
                 chat.workflowId.value = undefined;
                 await openRunInChat(run);
             },
@@ -180,7 +187,7 @@ export const useRunThrough = (
             done: () => t(`chat.runThrough.loopStarted`, { name: design.name }),
             task: async () => {
                 await startLoop(loopOf);
-                chat.draft.value = ``;
+                clearSent(chat, goal);
                 chat.loopId.value = undefined;
             },
         });

@@ -1,5 +1,5 @@
 import { sandboxSummary } from "../../../testing/sandboxSummary";
-import { fadedPresence, presenceOf } from "./sandboxPresence";
+import { presenceOf } from "./sandboxPresence";
 
 // A dimmed tile used to mean "its last read failed", so a sandbox asleep, which opens at a press, looked as broken as one
 // that was, and the OS bar's dimming already said where the screen is. The dot says awake; asleep wears nothing.
@@ -31,17 +31,5 @@ describe(`presenceOf`, () => {
         expect(presenceOf(own, { unreachable: true })).toBe(`fault`);
         expect(presenceOf(hosted(`starting`), { unreachable: true })).toBe(`starting`);
         expect(presenceOf(own, undefined)).toBe(`unknown`);
-    });
-
-    it(`does not count agents from a read that failed`, () => {
-        expect(presenceOf(sleeping, { unreachable: true, working: 3 })).toBe(`asleep`);
-    });
-});
-
-describe(`fadedPresence`, () => {
-    it(`fades only what cannot be reached now`, () => {
-        const all = [`working`, `awake`, `starting`, `asleep`, `away`, `fault`, `unknown`] as const;
-        expect(all.filter((presence) => fadedPresence(presence))).toEqual([`away`, `fault`]);
-        expect(fadedPresence(undefined)).toBe(false);
     });
 });

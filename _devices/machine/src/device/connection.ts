@@ -24,12 +24,12 @@ export interface Dial {
     // that token's digest (../daemon-base.ts).
     readonly resolveBase: (sandboxUrl: string, token: string) => Promise<DaemonBase>;
     readonly socket: (url: string) => WebSocket;
-    // Whether the platform's edge says this sandbox no longer exists (`probeEdge`); absent in a test that never asks.
-    readonly gone?: (sandboxUrl: string) => Promise<boolean>;
-    // Whether this machine's keeper knows the sandbox is asleep (sleep.ts `sleepersHere`); absent in a test that never asks.
-    readonly asleep?: (sandboxUrl: string) => boolean;
+    // Whether the platform's edge says this sandbox no longer exists (`probeEdge`).
+    readonly gone: (sandboxUrl: string) => Promise<boolean>;
+    // Whether this machine's keeper knows the sandbox is asleep (sleep.ts `sleepersHere`).
+    readonly asleep: (sandboxUrl: string) => boolean;
     // Calls `hear` whenever what the keeper knows sleeps changes (sleep.ts `onSleepersChange`), until the answer is called.
-    readonly onAsleepChange?: (hear: () => void) => () => void;
+    readonly onAsleepChange: (hear: () => void) => () => void;
 }
 
 /* A LINK TO A SANDBOX ASLEEP ON THIS COMPUTER WAITS FOR IT TO WAKE (2026-12-04). A sleeping sandbox holds no tunnel, so
@@ -50,7 +50,7 @@ const sleepWatch = (config: HostLink, dial: Dial, now: () => number, linkLog: Lo
     let since: number | undefined;
     // Made for each wait, so a wake told while none is under way cuts nothing later: the keeper had already said by then.
     let woken: AbortController | undefined;
-    const asleep = (): boolean => dial.asleep?.(config.sandboxUrl) === true;
+    const asleep = (): boolean => dial.asleep(config.sandboxUrl);
     const awake = (): void => {
         if (since !== undefined) {
             since = undefined;
@@ -67,7 +67,7 @@ const sleepWatch = (config: HostLink, dial: Dial, now: () => number, linkLog: Lo
                 }
                 const cut = new AbortController();
                 woken = cut;
-                const unhear = dial.onAsleepChange?.(() => {
+                const unhear = dial.onAsleepChange(() => {
                     if (!asleep()) {
                         cut.abort();
                     }
@@ -76,7 +76,7 @@ const sleepWatch = (config: HostLink, dial: Dial, now: () => number, linkLog: Lo
                     // The backstop: a single timer, ended early by the keeper's word or the link's stop.
                     await sleep(ASLEEP_REDIAL_MS, { signal: anySignal(signal, cut.signal) });
                 } finally {
-                    unhear?.();
+                    unhear();
                     woken = undefined;
                 }
                 if (!cut.signal.aborted) {
@@ -161,13 +161,13 @@ const PROBE_TIMEOUT_MS = 10_000;
    hour, a sandbox back at 19:25 had rog again at once and omen and z440 not until 19:34 and later: each machine's link
    rested on its own clock, and the card read "the device is offline" for whichever had just missed it. A dial is one
    request the edge answers at once, so a minute of rest costs nothing a machine notices. */
-export const DEVICE_LONG_OUTAGE_MS = 60_000;
+const DEVICE_LONG_OUTAGE_MS = 60_000;
 
 // The edge's word on a sandbox's address, by a plain GET of `/health`: true only for its final verdict. Every other
 // answer, a network error included, says nothing.
-export const probeEdge = async (sandboxUrl: string, fetchImpl: typeof fetch = fetch): Promise<boolean> => {
+const probeEdge = async (sandboxUrl: string): Promise<boolean> => {
     try {
-        return answeredGone(await fetchImpl(`${sandboxUrl.replace(/\/$/, "")}/health`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) }));
+        return answeredGone(await fetch(`${sandboxUrl.replace(/\/$/, "")}/health`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) }));
     } catch {
         // allow(silent-catch): a probe that could not be made is no verdict, which is what it returns
         return false;
@@ -177,7 +177,7 @@ export const probeEdge = async (sandboxUrl: string, fetchImpl: typeof fetch = fe
 const realDial: Dial = {
     resolveBase: resolveDaemonBase,
     socket: (url) => new WebSocket(url),
-    gone: async (sandboxUrl) => await probeEdge(sandboxUrl),
+    gone: probeEdge,
     asleep: (sandboxUrl) => asleepUnder(pairingSlugs(sandboxUrl)),
     onAsleepChange: (hear) => onSleepersChange(sleepersHere, hear),
 };
@@ -207,19 +207,6 @@ const fileGoneStore: LinkGoneStore = {
     },
 };
 
-// What a link said to be gone does next, given whether the edge still says so now: dial again (it answered), forget it
-// (still gone past the trash window), or wait for the next hourly look. Pure, so the window is a rule with a test.
-export const goneLinkStep = (goneSince: number, now: number, stillGone: boolean): "dial" | "forget" | "wait" => {
-    if (!stillGone) {
-        return "dial";
-    }
-    return now - goneSince >= GONE_RETIRE_MS ? "forget" : "wait";
-};
-
-// Whether this attempt asks the edge first: only once the link has failed enough dials in a row that "restarting" has
-// stopped being the likely reading.
-export const probesFirst = (attempt: number): boolean => attempt > GONE_PROBE_AFTER_ATTEMPTS;
-
 // The links this process has reached over this machine's loopback, by sandbox URL: a daemon that proved itself this
 // sandbox's there runs on this machine. Kept for the process's life, since the keeper (sandbox-rounds/keeper.ts) needs it
 // most once that address has stopped answering.
@@ -241,25 +228,20 @@ const goneWatch = (config: HostLink, dial: Dial, forget: (sandboxUrl: string) =>
         // allow(product-polling): the platform pushes nothing about a sandbox it says no longer exists; one edge probe
         // an hour until it answers or the week is up
         while (goneSince !== undefined && !signal.aborted) {
-            // one look an hour, by design
-            const step = goneLinkStep(goneSince, now(), (await dial.gone?.(config.sandboxUrl)) === true);
-            if (step === "dial") {
+            if (!(await dial.gone(config.sandboxUrl))) {
                 goneSince = undefined;
                 attempts = 0;
                 linkLog("answers again, so it is not gone after all: dialling it again.");
-                // once, as the loop ends
                 await goneStore.mark(config, undefined).catch((error: unknown) => linkLog(`could not clear its gone mark (${errorMessage(error)})`));
                 return true;
             }
-            if (step === "forget") {
+            if (now() - goneSince >= GONE_RETIRE_MS) {
                 linkLog(
                     "the platform still says this sandbox no longer exists, a week on: this link is forgotten. Connect again from the sandbox to restore it.",
                 );
-                // once, as the loop ends
                 await forget(config.sandboxUrl).catch((error: unknown) => linkLog(`could not drop the link (${String(error)})`));
                 return false;
             }
-            // ditto
             await sleep(GONE_RECHECK_MS, { signal });
         }
         return !signal.aborted;
@@ -268,7 +250,8 @@ const goneWatch = (config: HostLink, dial: Dial, forget: (sandboxUrl: string) =>
     // with the day it will be forgotten), and the link then waits in `whileGone` rather than dialling.
     const askEdgeFirst = async (): Promise<void> => {
         attempts += 1;
-        if (goneSince !== undefined || !probesFirst(attempts) || (await dial.gone?.(config.sandboxUrl)) !== true) {
+        // Only after enough failed dials in a row that "restarting" has stopped being the likely reading.
+        if (goneSince !== undefined || attempts <= GONE_PROBE_AFTER_ATTEMPTS || !(await dial.gone(config.sandboxUrl))) {
             return;
         }
         goneSince = now();

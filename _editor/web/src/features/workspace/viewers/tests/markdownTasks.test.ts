@@ -1,28 +1,15 @@
 import { toggleTaskCheckbox } from "../markdownTasks";
 
-describe(`toggleTaskCheckbox`, () => {
-    const plan = `# Plan\n\n- [ ] first\n- [x] second\n- [ ] third\n`;
+const plan = `# Plan\n\n- [ ] first\n- [x] second\n`;
 
-    test(`ticks and unticks the box that was clicked`, () => {
-        expect(toggleTaskCheckbox(plan, 0)).toBe(`# Plan\n\n- [x] first\n- [x] second\n- [ ] third\n`);
-        expect(toggleTaskCheckbox(plan, 1)).toBe(`# Plan\n\n- [ ] first\n- [ ] second\n- [ ] third\n`);
-        expect(toggleTaskCheckbox(plan, 2)).toBe(`# Plan\n\n- [ ] first\n- [x] second\n- [x] third\n`);
-    });
-
-    test(`counts nested and ordered task items, since the rendered list does too`, () => {
-        const nested = `- [ ] top\n    - [ ] nested\n\n1. [ ] numbered\n`;
-        expect(toggleTaskCheckbox(nested, 1)).toBe(`- [ ] top\n    - [x] nested\n\n1. [ ] numbered\n`);
-        expect(toggleTaskCheckbox(nested, 2)).toBe(`- [ ] top\n    - [ ] nested\n\n1. [x] numbered\n`);
-    });
-
-    test(`leaves brackets that are prose alone`, () => {
-        // Not a task item: no bullet in front of it, so the renderer draws no checkbox either.
-        const prose = `An array literal like [ ] is not a checkbox.\n\n- [ ] but this is\n`;
-        expect(toggleTaskCheckbox(prose, 0)).toBe(`An array literal like [ ] is not a checkbox.\n\n- [x] but this is\n`);
-    });
-
-    test(`says nothing rather than guessing when the box is not there`, () => {
-        expect(toggleTaskCheckbox(plan, 9)).toBeUndefined();
-        expect(toggleTaskCheckbox(plan, -1)).toBeUndefined();
-    });
+// The index is the checkbox's place in the rendered list, so what the renderer draws as one is what has to be counted.
+it.each([
+    [`ticks the box clicked`, plan, 0, `# Plan\n\n- [x] first\n- [x] second\n`],
+    [`unticks it`, plan, 1, `# Plan\n\n- [ ] first\n- [ ] second\n`],
+    [`counts nested and numbered items`, `- [ ] top\n    - [ ] nested\n\n1. [ ] numbered\n`, 2, `- [ ] top\n    - [ ] nested\n\n1. [x] numbered\n`],
+    [`leaves brackets that are prose alone`, `An array like [ ] is no box.\n\n- [ ] this is\n`, 0, `An array like [ ] is no box.\n\n- [x] this is\n`],
+    [`changes nothing when the box is not there`, plan, 9, undefined],
+    [`changes nothing for a box the list does not hold`, plan, -1, undefined],
+])(`%s`, (_, source, index, ticked) => {
+    expect(toggleTaskCheckbox(source, index)).toBe(ticked);
 });

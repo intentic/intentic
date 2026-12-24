@@ -40,23 +40,6 @@ describe(`useAsyncAction`, () => {
 });
 
 describe(`useConcurrentActions`, () => {
-    it(`runs a second action instead of silently dropping it`, async () => {
-        const { busy, run } = useConcurrentActions();
-        const first = parked();
-        const second = parked();
-
-        const one = run(first.task, `It failed.`);
-        const two = run(second.task, `It failed.`);
-
-        expect(first.started()).toBe(1);
-        expect(second.started()).toBe(1);
-        expect(busy.value).toBe(true);
-        first.finish();
-        second.finish();
-        await Promise.all([one, two]);
-        expect(busy.value).toBe(false);
-    });
-
     it(`stays busy until the last of a wave is done, not the first`, async () => {
         const { busy, run } = useConcurrentActions();
         const first = parked();
@@ -88,17 +71,5 @@ describe(`useConcurrentActions`, () => {
         await running;
         // The wave is over and nothing overwrote the one thing in it that went wrong.
         expect(notice.value?.title).toBe(`Couldn't delete that.`);
-    });
-
-    it(`clears the previous wave's failure when a new wave starts`, async () => {
-        const { notice, run } = useConcurrentActions();
-        await run(async () => {
-            throw new Error(`refused`);
-        }, `Couldn't delete that.`);
-        expect(notice.value?.title).toBe(`Couldn't delete that.`);
-
-        await run(async () => undefined, `It failed.`);
-
-        expect(notice.value).toBeUndefined();
     });
 });

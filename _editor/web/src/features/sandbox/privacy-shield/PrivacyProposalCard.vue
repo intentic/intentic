@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import type { PersonalDataClass, PrivacyNameListKind } from "@intentic/sandbox-contract/schemas/privacy";
+import type { PersonalDataClass } from "@intentic/sandbox-contract/schemas/privacy";
 import { leakWordKey, type PrivacyLeakWord, type PrivacyProposal } from "@intentic/sandbox-contract/schemas/privacy-leaks";
 import { Button, formatDate, formatDateTime, Notice, type NoticeModel, Row } from "@intentic/ui";
 import { formatFixed } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
+import { listKindWords, ruleWords } from "./privacyOwn";
 import { ledgerTime } from "./privacyShield";
 
 // One hardening proposal waiting for the owner: what the session said it is for, what it measured when it proposed
@@ -25,16 +26,7 @@ const { proposal, words, kinds, busy, notice } = defineProps<{
 
 const emit = defineEmits<{ apply: []; dismiss: [] }>();
 
-const LIST_KINDS = computed(
-    () =>
-        ({
-            "first-name": t(`sandbox.agentPrivacyShield.ownList.kinds.firstName`),
-            surname: t(`sandbox.agentPrivacyShield.ownList.kinds.surname`),
-            ambiguous: t(`sandbox.agentPrivacyShield.ownList.kinds.ambiguous`),
-            title: t(`sandbox.agentPrivacyShield.ownList.kinds.title`),
-            never: t(`sandbox.agentPrivacyShield.ownList.kinds.never`),
-        }) satisfies Record<PrivacyNameListKind, string>,
-);
+const LIST_KINDS = computed(listKindWords);
 
 const measured = computed(() => proposal.measured);
 const caughtLine = computed(() => {
@@ -53,14 +45,7 @@ const addedLine = computed(() => {
 });
 
 const rules = computed(() =>
-    proposal.hardening.rules.map((rule) => ({
-        rule,
-        summary:
-            rule.match === `pattern`
-                ? rule.pattern
-                : t(`sandbox.agentPrivacyShield.rule.termsCount`, { count: formatFixed(rule.terms.length, 0) }, rule.terms.length),
-        masksAs: t(`sandbox.agentPrivacyShield.rule.masksAs`, { kind: kinds[rule.class] }),
-    })),
+    proposal.hardening.rules.map((rule) => ({ rule, ...ruleWords(rule, kinds) })),
 );
 
 // A word named by its leak reads as the daemon resolved it; where it could not, by which leak's which word.

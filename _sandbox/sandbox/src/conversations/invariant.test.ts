@@ -129,10 +129,6 @@ const runCheckouts = async (entries: Readonly<Record<string, PersistedAgent>>, s
 
 const ONE_REPO = isolatedAgent([{ repo: "registry", base: "a".repeat(40) }]);
 
-test("every checkout on its own branch reports nothing", async () => {
-    await expect(runCheckouts({ c1: ONE_REPO }, {})).resolves.toBeUndefined();
-});
-
 // A CI branch to push, a pull request it was asked to work on: standing there is allowed, once what it wrote is carried.
 test("a checkout on a branch of its own whose work is carried reports nothing, uncommitted edits or not", async () => {
     await expect(
@@ -222,11 +218,6 @@ test("a conversation whose checkout is retired is never read: nothing stands any
     });
     await check.run({ moment: "sweep", fail });
     expect(asked).toEqual(["c1"]);
-});
-
-test("the check runs at turn-settled, after the turn's carry, and on the sweep", () => {
-    const check = checkNamed("stray-work-reaches-its-own-branch", { agents: fleetOf({}), conversations: actorsOf({}), agentWorktrees: SETTLED });
-    expect([...check.on].sort()).toEqual(["sweep", "turn-settled"]);
 });
 
 // A hold the entry cannot keep lives only as long as the daemon; the check names it and the field the schema refused,

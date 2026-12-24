@@ -13,7 +13,3 @@ it("keys a runner's desktop and its windows by the runner, and reads them back",
         { kind: `app`, id: `0x1a`, runner: `rog` },
     ]);
 });
-
-it("reads a runner's browser window as a web tab, by its merged name", () => {
-    expect(parseTabKey(`rog~browser-1`)).toEqual({ kind: `web`, session: `rog~browser-1` });
-});

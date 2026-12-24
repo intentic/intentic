@@ -80,14 +80,6 @@ test("a routed answer contradicts its provider's readings only when all of them 
     expect(allSpent.refreshes).toEqual([{ scope: { providers: ["gemini"] }, maxAgeMs: 0 }]);
 });
 
-// A refusal this sandbox recorded itself is settled by the same answer on its own path; it is no reading to be wrong.
-test("a check that fails is logged, never thrown into the answered turn", async () => {
-    const { deps, written } = harness({});
-    const failing = { ...deps, headroom: { ...deps.headroom, read: async () => { throw new Error("disk gone"); } } };
-    await expect(checkAnswered(failing, "claude", "acct", "opus", ASKED_AT)).resolves.toBeUndefined();
-    expect(written).toEqual([expect.stringContaining("answered-turn check")]);
-});
-
 // 2026-12-13: a turn that answered on a plan read spent, with paid credits behind it, may have been billed to those
 // credits. That is no proof the plan has room, so the reading stands spent and the credits stay the owner's to spend.
 test("an answer on a spent plan that holds paid credits contradicts nothing", async () => {

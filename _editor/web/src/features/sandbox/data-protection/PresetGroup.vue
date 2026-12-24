@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Measure, PresetItem } from "@intentic/sandbox-contract/schemas/compliance";
+import type { PresetItem } from "@intentic/sandbox-contract/schemas/compliance";
 import { Button, Checkbox, ConfirmDialog, Notice, type NoticeModel, Row, RowGroup, RowNote, StatusBadge } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
@@ -7,7 +7,7 @@ import { computed, ref } from "vue";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import HintedTitle from "./HintedTitle.vue";
 import PresetExplainer from "./PresetExplainer.vue";
-import { deletesRecords, keyOf, presetLabel, presetValue, type Recommendation, statusTone } from "./dataProtection";
+import { deletesRecords, measureName, measureStatus, measureWhat, presetLabel, presetValue, type Recommendation, statusTone, unavailableWhy } from "./dataProtection";
 import { usePreset } from "./useCompliance";
 
 // The public-office preset's changes, each filed under the protection it switches and applied together after a
@@ -63,10 +63,6 @@ const description = computed(() => {
     return pickedItems.value.some(deletesRecords) ? `${effect} ${t(`sandbox.dataProtection.confirmDeletes`)}` : effect;
 });
 
-const nameOf = (measure: Measure): string => t(`sandbox.dataProtection.measure.${keyOf(measure.id)}.name`);
-const whatOf = (measure: Measure): string => t(`sandbox.dataProtection.measure.${keyOf(measure.id)}.what`);
-const statusOf = (measure: Measure): string => t(`sandbox.dataProtection.status.${measure.status}`);
-const reasonOf = (item: PresetItem): string => t(`sandbox.dataProtection.unavailable.${keyOf(item.id)}`);
 </script>
 
 <template>
@@ -92,9 +88,9 @@ const reasonOf = (item: PresetItem): string => t(`sandbox.dataProtection.unavail
             </template>
             <RowNote v-if="othersApply" :label="t(`sandbox.dataProtection.fullAccessApplies`)" />
             <Row v-for="entry in entries" :key="entry.measure.id" indent>
-                <template #title><HintedTitle :title="nameOf(entry.measure)">{{ whatOf(entry.measure) }}</HintedTitle></template>
+                <template #title><HintedTitle :title="measureName(entry.measure)">{{ measureWhat(entry.measure) }}</HintedTitle></template>
                 <template #control>
-                    <StatusBadge :variant="statusTone(entry.measure.status, recommends)" :label="statusOf(entry.measure)" size="xs" />
+                    <StatusBadge :variant="statusTone(entry.measure.status, recommends)" :label="measureStatus(entry.measure)" size="xs" />
                 </template>
                 <template #below>
                     <!-- The unticked box's edge, named here: Comfort starts with every box unticked, and the light look's own edge
@@ -115,7 +111,7 @@ const reasonOf = (item: PresetItem): string => t(`sandbox.dataProtection.unavail
                                 <span class="font-medium text-content">{{ presetValue(item, item.proposed) }}</span>
                             </span>
                         </label>
-                        <p v-for="item in entry.unavailable" :key="item.id" class="text-xs text-muted">{{ presetLabel(item) }}: {{ reasonOf(item) }}</p>
+                        <p v-for="item in entry.unavailable" :key="item.id" class="text-xs text-muted">{{ presetLabel(item) }}: {{ unavailableWhy(item) }}</p>
                     </div>
                 </template>
             </Row>

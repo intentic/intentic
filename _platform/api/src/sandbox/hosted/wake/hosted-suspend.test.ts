@@ -17,13 +17,19 @@ const MINUTE = 60_000;
 const unanswered = await refusedFetchError();
 let fly: FakeFly;
 
-beforeEach(() => { fly = installFakeFly((name, value) => stubGlobal(name, value)); });
-afterEach(() => { unstubAllGlobals(); });
+beforeEach(() => {
+    fly = installFakeFly((name, value) => stubGlobal(name, value));
+});
+afterEach(() => {
+    unstubAllGlobals();
+});
 
 // One hosted sandbox asleep-to-be: its machine up on the fake, idle since before anyone could have woken it.
 const idle = (change: (row: WakeAlarmRow & { hosted: NonNullable<WakeAlarmRow["hosted"]> }) => void = () => undefined, maxMb = 4_096) => {
     const row = wakeAlarmRow(null);
-    if (row.hosted === null) { throw new Error("the row under test is hosted"); }
+    if (row.hosted === null) {
+        throw new Error("the row under test is hosted");
+    }
     const hosted = row.hosted;
     const { machine } = fly.seedSandbox(hosted.appName);
     hosted.machineId = machine.id;
@@ -48,9 +54,13 @@ const idle = (change: (row: WakeAlarmRow & { hosted: NonNullable<WakeAlarmRow["h
 };
 const suspends = (): number => fly.called("POST", "/suspend").length;
 
-test("suspending is off until the setting says how large a machine it is for", async () => {
-    expect(hostedWakeConfig().hosted.suspendMaxMemoryMb).toBe(0);
-    const { ask, machine } = idle(undefined, 0);
+test.each([
+    ["suspending is off, as it is until the setting says how large a machine it is for", 4_096, hostedWakeConfig().hosted.suspendMaxMemoryMb],
+    ["the machine is past the size", 8_192, 4_096],
+])("stops, asking the provider nothing, when %s", async (_name, memoryMb, maxMb) => {
+    const { ask, machine } = idle((row) => {
+        row.hosted.memoryMb = memoryMb;
+    }, maxMb);
     expect(await ask("suspend")).toEqual({ status: 200, body: { ok: true, sleep: "stop" } });
     expect(machine.state).toBe("started");
     expect(suspends()).toBe(0);
@@ -62,15 +72,11 @@ test("an idle machine within the size is suspended", async () => {
     expect(machine.state).toBe("suspended");
 });
 
-test("a machine past the size stops, asking the provider nothing", async () => {
-    const { ask } = idle((row) => { row.hosted.memoryMb = 8_192; });
-    expect((await ask("suspend")).body.sleep).toBe("stop");
-    expect(suspends()).toBe(0);
-});
-
 test("a machine the provider will not suspend stops", async () => {
     // Allowed by the setting and refused by the provider, which is the last word on its own limit.
-    const { ask, machine } = idle((row) => { row.hosted.memoryMb = 8_192; }, 16_384);
+    const { ask, machine } = idle((row) => {
+        row.hosted.memoryMb = 8_192;
+    }, 16_384);
     expect((await ask("suspend")).body.sleep).toBe("stop");
     expect(suspends()).toBe(1);
     expect(machine.state).toBe("started");
@@ -95,16 +101,40 @@ test.each([
     ["a move under way", { migratingId: "m1" }],
     ["a move left half done", { strandedAt: new Date() }],
 ])("%s stops the machine, so its next start is a boot", async (_name, held) => {
-    const { ask } = idle((row) => { Object.assign(row.hosted, held); });
+    const { ask } = idle((row) => {
+        Object.assign(row.hosted, held);
+    });
     expect((await ask("suspend")).body.sleep).toBe("stop");
     expect(suspends()).toBe(0);
 });
 
 test.each([
-    ["a person", (row: WakeAlarmRow) => { row.personSeenAt = new Date(); }],
-    ["a request at a wake door", (row: WakeAlarmRow) => { row.requestWakeAt = new Date(Date.now() - 5 * MINUTE); }],
-    ["the alarm", (row: WakeAlarmRow) => { row.scheduledWakeRetryAt = new Date(Date.now() + 5 * MINUTE); }],
-    ["a start already metered", (row: WakeAlarmRow) => { if (row.hosted !== null) { row.hosted.wokeAt = new Date(); } }],
+    [
+        "a person",
+        (row: WakeAlarmRow) => {
+            row.personSeenAt = new Date();
+        },
+    ],
+    [
+        "a request at a wake door",
+        (row: WakeAlarmRow) => {
+            row.requestWakeAt = new Date(Date.now() - 5 * MINUTE);
+        },
+    ],
+    [
+        "the alarm",
+        (row: WakeAlarmRow) => {
+            row.scheduledWakeRetryAt = new Date(Date.now() + 5 * MINUTE);
+        },
+    ],
+    [
+        "a start already metered",
+        (row: WakeAlarmRow) => {
+            if (row.hosted !== null) {
+                row.hosted.wokeAt = new Date();
+            }
+        },
+    ],
 ])("a wake by %s while the daemon was going to sleep wins over the sleep", async (_name, woke) => {
     const { ask } = idle(woke);
     expect((await ask("suspend")).body.sleep).toBe("woken");

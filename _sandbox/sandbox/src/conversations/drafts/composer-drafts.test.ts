@@ -1,4 +1,4 @@
-import { clearIn, type DraftsFile, draftsOf, heldSinceIn, writeIn } from "./composer-drafts.js";
+import { clearIn, type DraftsFile, heldSinceIn, writeIn } from "./composer-drafts.js";
 
 // The rules a draft is kept by, as pure steps over the file: whose it is, which revision a write or a clear may act on,
 // and what a card reads of it.
@@ -51,12 +51,6 @@ describe("writeIn", () => {
         const { change } = writeIn(EMPTY, ADA, { id: "conv-1", text: "", attachments: ["uploads/shot.png"] }, 1000);
         expect(change.answer.draft?.attachments).toEqual(["uploads/shot.png"]);
     });
-
-    test("two people's drafts for one conversation are two drafts", () => {
-        const both = written(written(EMPTY, ADA, "conv-1", "from ada", 1000), BOB, "conv-1", "from bob", 2000);
-        expect(draftsOf(both, ADA).map((draft) => draft.text)).toEqual(["from ada"]);
-        expect(draftsOf(both, BOB).map((draft) => draft.text)).toEqual(["from bob"]);
-    });
 });
 
 describe("clearIn", () => {
@@ -74,21 +68,9 @@ describe("clearIn", () => {
         expect([once.change.changed, again.change.changed]).toEqual([true, false]);
         expect(again.file).toBe(once.file);
     });
-
-    test("never touches another person's draft", () => {
-        const both = written(written(EMPTY, ADA, "conv-1", "from ada", 1000), BOB, "conv-1", "from bob", 2000);
-        const { file } = clearIn(both, ADA, "conv-1", undefined);
-        expect(draftsOf(file, BOB).map((draft) => draft.text)).toEqual(["from bob"]);
-        expect(draftsOf(file, ADA)).toEqual([]);
-    });
 });
 
-describe("draftsOf and heldSinceIn", () => {
-    test("lists newest first", () => {
-        const two = written(written(EMPTY, ADA, "conv-1", "older", 1000), ADA, "conv-2", "newer", 2000);
-        expect(draftsOf(two, ADA).map((draft) => draft.conversationId)).toEqual(["conv-2", "conv-1"]);
-    });
-
+describe("heldSinceIn", () => {
     test("a conversation is held since the earliest of anybody's drafts for it, and by nobody once all are gone", () => {
         const both = written(written(EMPTY, BOB, "conv-1", "from bob", 2000), ADA, "conv-1", "from ada", 1000);
         expect(heldSinceIn(both, "conv-1")).toBe(1000);

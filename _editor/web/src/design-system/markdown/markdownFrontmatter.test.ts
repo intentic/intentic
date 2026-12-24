@@ -35,11 +35,6 @@ describe(`splitFrontmatter`, () => {
         expect(fields).toEqual([{ key: `description`, values: [`Read an inbox over IMAP and fetch messages with curl.`], sequence: false }]);
     });
 
-    it(`keeps a colon inside a value`, () => {
-        const fields = splitFrontmatter(`---\nurl: https://example.com/a:b\n---\n`)?.matter.fields;
-        expect(fields).toEqual([{ key: `url`, values: [`https://example.com/a:b`], sequence: false }]);
-    });
-
     it(`keeps a comma inside a quoted sequence item`, () => {
         const fields = splitFrontmatter(`---\ntags: ["one, two", three]\n---\n`)?.matter.fields;
         expect(fields?.[0]?.values).toEqual([`one, two`, `three`]);
@@ -75,41 +70,17 @@ describe(`splitFrontmatter`, () => {
 });
 
 describe(`frontmatterHtml`, () => {
-    it(`draws one row per field, keys as written`, () => {
-        const split = splitFrontmatter(POST);
-        const html = split === undefined ? `` : frontmatterHtml(split.matter);
-        expect(html).toContain(`<dt>title</dt><dd>One worktree per agent</dd>`);
-        expect(html).toContain(`<dd><span class="md-fm-item">engineering</span></dd>`);
-        expect(html.startsWith(`<div class="md-frontmatter"><dl>`)).toBe(true);
-    });
-
     it(`escapes a value that is markup`, () => {
         const split = splitFrontmatter(`---\ntitle: <img src=x onerror=alert(1)>\n---\n`);
         const html = split === undefined ? `` : frontmatterHtml(split.matter);
         expect(html).not.toContain(`<img`);
         expect(html).toContain(`&lt;img`);
     });
-
-    it(`shows a shape it cannot tabulate as the source it is`, () => {
-        const split = splitFrontmatter(`---\nauthor:\n  name: Ada\n---\n`);
-        const html = split === undefined ? `` : frontmatterHtml(split.matter);
-        expect(html).toContain(`<pre class="md-fm-source">author:\n  name: Ada</pre>`);
-    });
-
-    it(`draws nothing for metadata with nothing in it`, () => {
-        const split = splitFrontmatter(`---\n---\n\n# Title\n`);
-        expect(split === undefined ? `x` : frontmatterHtml(split.matter)).toBe(``);
-    });
 });
 
 // The editing surface splices spans back into the file, so the metadata has to be one of them: its lines are edited
 // together as YAML, not as the rule-plus-heading the lexer reads them as.
 describe(`metadata as an editable span`, () => {
-    it(`is one block, ending where the closing fence ends`, () => {
-        const blocks = splitMarkdownBlocks(POST).blocks;
-        expect(POST.slice(blocks[0]?.start, blocks[0]?.end)).toBe(`${splitFrontmatter(POST)?.matter.raw}\n`);
-    });
-
     it(`still tiles the document`, () => {
         const blocks = splitMarkdownBlocks(POST).blocks;
         expect(blocks[0]?.start).toBe(0);

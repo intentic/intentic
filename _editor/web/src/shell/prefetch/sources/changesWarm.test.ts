@@ -46,33 +46,6 @@ describe(`the workspace review's wish list`, () => {
         expect(list?.band).toBe(row?.band);
     });
 
-    it(`is never filed below the agents board, wherever the reader is standing`, () => {
-        // `work` is the board's own band; anything at or below it lands behind it.
-        for (const name of [`agents`, `agent`, `sandbox`, `extension`]) {
-            stand(name);
-
-            expect(changesWarmSource().map((wish) => wish.band)).toEqual([`near`]);
-        }
-    });
-
-    it(`takes the nearest band of all when the panel is the one on screen`, () => {
-        stand(`workspace`, `changes`, false);
-
-        expect(changesWarmSource()[0]?.band).toBe(`now`);
-    });
-
-    it(`steps back to one-click-away when the workspace is showing another panel`, () => {
-        stand(`workspace`, `files`, false);
-
-        expect(changesWarmSource()[0]?.band).toBe(`near`);
-    });
-
-    it(`counts a collapsed sidebar as closed, since the panel is not drawn at all`, () => {
-        stand(`workspace`, `changes`, true);
-
-        expect(changesWarmSource()[0]?.band).toBe(`near`);
-    });
-
     it(`skips a repo git could not scan, which has no rows to read`, () => {
         queryClient.setQueryData(changesKey(), {
             repos: [

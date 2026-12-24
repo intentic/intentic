@@ -57,7 +57,7 @@ const MOVES: Moves = {
 };
 
 // The table is keyed by the event's own kind, so the entry read always takes the event it is handed.
-export const stepView = (view: BoardView, event: ViewEvent): BoardView =>
+const stepView = (view: BoardView, event: ViewEvent): BoardView =>
     (MOVES[event.kind] as (view: BoardView, event: ViewEvent) => BoardView)(view, event);
 
 // Finished's window applies only while browsing its own recent tail: a filter or the expand lifts it, the archive

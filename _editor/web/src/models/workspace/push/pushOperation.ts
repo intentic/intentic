@@ -10,7 +10,7 @@ import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { sandboxScopeOf } from "../../../client/sandbox/scope/sandboxScopeOf";
 import { supportsRouteAt } from "../../../client/sandbox/useDaemonRoutes";
 import { operationAt, operationKey, type ReattachContext, type RunOptions, runOperation } from "../../../workbench/operations/operations";
-import { refusalSummary } from "./refusalSummary";
+import { PushRefused } from "./refusalSummary";
 import type { RunWatcher } from "./runWatcher";
 
 // A PUSH FOUND AGAIN. A push runs the repository's pre-push hook, which can be a whole suite and take minutes, and the
@@ -43,16 +43,9 @@ export interface PushProgress {
     readonly run?: PushRun | undefined;
 }
 
-// Thrown by a push's task when the daemon settles it refused, so its failure keeps the run.
-class RefusedPush extends Error {
-    constructor(readonly run: PushRun) {
-        super(refusalSummary(run));
-    }
-}
-
 const pushFailure = (error: unknown): PushFailure => ({
     notice: noticeFrom(error, t(`workspace.useChanges.pushFailed`)),
-    run: error instanceof RefusedPush ? error.run : undefined,
+    run: error instanceof PushRefused ? error.run : undefined,
 });
 
 /** The sandbox a look for pushes asks: its doors, whether it is the one on screen, and whether it answers every copy at once. */
@@ -107,7 +100,7 @@ const followPush = (sandbox: PushSandbox, repo: string, view: ViewScope): RunOpt
             throw new Error(t(`workspace.usePushRun.lostContact`));
         }
         if (settled.status !== `passed`) {
-            throw new RefusedPush(settled);
+            throw new PushRefused(settled);
         }
         return settled;
     },
@@ -192,7 +185,7 @@ export const sendPush = async (repo: string, view: ViewScope, watcher: Pick<RunW
             try {
                 const settled = await watcher.start();
                 if (settled.status !== `passed`) {
-                    throw new RefusedPush(settled);
+                    throw new PushRefused(settled);
                 }
                 return settled;
             } finally {

@@ -1,3 +1,4 @@
+import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { fleetCapacity } from "@intentic/sandbox-contract/models/plan-pools";
 import { memoryProviderRefusalStore } from "./provider-refusals.js";
 import { markSpentByHand, unmarkSpentByHand } from "./spent-by-hand.js";
@@ -59,42 +60,17 @@ test("unmarking drops that one model and leaves the account's others standing", 
     expect((await capacityOf(deps, MODEL)).kind).toBe(`serving`);
 });
 
-test("says so plainly rather than silently doing nothing when there was no mark", async () => {
-    const deps = stand([{ id: `one` }]);
-
-    await expect(unmarkSpentByHand(deps, { provider: "cursor", model: MODEL })).resolves.toMatchObject({
-        ok: true,
-        message: expect.stringContaining(`nothing to unmark`),
-    });
-});
-
-// A provider that publishes its own allowance reads it directly; a mark here would be ignored and then overwritten, so
-// it is refused with the reason rather than written and forgotten.
-test("refuses to mark a provider that publishes its own allowance", async () => {
-    const deps = stand([{ id: `one` }]);
-
-    const outcome = await markSpentByHand(deps, { provider: "claude", model: MODEL });
-
-    expect(outcome.ok).toBe(false);
-    expect(outcome.message).toContain(`publishes its own allowance`);
+// A provider that publishes its own allowance reads it directly: a mark here would be overwritten, so it is refused.
+test.each([
+    ["claude", [{ id: `one` }], `publishes its own allowance`],
+    ["kurzor", [], `There is no provider "kurzor"`],
+    ["cursor", [], `No cursor account is connected`],
+])("refuses to mark %s, saying why", async (provider, accounts, why) => {
+    const deps = stand(accounts);
+    // SAFETY: the point of the case is a provider name that may not be in the union, as one arriving off the wire can be.
+    const outcome = await markSpentByHand(deps, { provider: provider as AgentProvider, model: MODEL });
+    expect(outcome).toMatchObject({ ok: false, message: expect.stringContaining(why) });
     expect(await deps.providerRefusals.onFile()).toEqual({});
-});
-
-test("refuses a provider that is not one, naming the ones that are", async () => {
-    const deps = stand([]);
-
-    // SAFETY: the point of the case is a provider name that is not in the union, as one arriving off the wire can be.
-    await expect(markSpentByHand(deps, { provider: "kurzor" as never, model: MODEL })).resolves.toMatchObject({
-        ok: false,
-        message: expect.stringContaining(`There is no provider "kurzor"`),
-    });
-});
-
-test("refuses a provider with no account connected, which has no allowance to mark", async () => {
-    await expect(markSpentByHand(stand([]), { provider: "cursor", model: MODEL })).resolves.toMatchObject({
-        ok: false,
-        message: expect.stringContaining(`No cursor account is connected`),
-    });
 });
 
 // 2026-11-14: Codex refused GPT 6.1 Sol naming a reset four days out that no window it publishes had, and every Codex

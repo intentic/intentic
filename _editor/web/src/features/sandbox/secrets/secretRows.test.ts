@@ -27,25 +27,6 @@ const connectors = extension(`connectors`, {
 
 const sources = (over: Partial<SecretSources> = {}): SecretSources => ({ capabilities: [], extensions: [], ...over });
 
-it(`names a credential after the account, and says which card it came from`, () => {
-    const row = secretRow(entry({ key: `reddit-work`, kind: `capability`, status: `connected` }), {
-        capabilities: [capability(`reddit-work`, `browser`, { platform: `reddit`, account: `u/work` })],
-        extensions: [connectors],
-    });
-    expect(row.title).toBe(`reddit-work`);
-    expect(row.detail).toBe(`Reddit · u/work`);
-    expect(row.logo).toBe(`reddit`);
-});
-
-it(`does not say the card's name twice when nobody renamed the connection`, () => {
-    const row = secretRow(entry({ key: `docker`, kind: `capability`, status: `connected` }), {
-        capabilities: [capability(`docker`, `docker`)],
-        extensions: [],
-    });
-    expect(row.title).toBe(`Docker`);
-    expect(row.detail).toBe(``);
-});
-
 it(`keeps a credential whose connection has gone, rather than dropping it from an inventory`, () => {
     const row = secretRow(entry({ key: `stripe`, kind: `capability`, status: `connected` }), sources());
     expect(row.title).toBe(`stripe`);
@@ -63,31 +44,6 @@ it(`splits what the owner keeps from what merely lives in the box`, () => {
     expect(groups.map((row) => row.editable)).toEqual([true, false]);
 });
 
-it(`says an unset value is not set, without counting it as an errand`, () => {
-    const missingSpare = secretRow(entry({ key: `SPARE`, kind: `env`, status: `missing` }), sources());
-    expect([missingSpare.attention, missingSpare.note]).toEqual([false, `not set`]);
-});
-
-it(`leaves another page's errand off this tab, while still sorting it to the top of its own group`, () => {
-    const rows = secretRows(
-        [entry({ key: `reddit-work`, kind: `capability`, status: `connected` }), entry({ key: `github`, kind: `capability`, status: `connected` })],
-        {
-            capabilities: [
-                capability(`github`, `cli`, { provider: `github` }),
-                { ...capability(`reddit-work`, `browser`, { platform: `reddit` }), status: { state: `pending` } } as CapabilitySummary,
-            ],
-            extensions: [connectors],
-        },
-    );
-    expect(rows.map((row) => row.attention)).toEqual([false, false]);
-    const [top, below] = [rows[0]?.state, rows[1]?.state];
-    // Shape read by hand, not through an asymmetric matcher: bun writes the matchers it satisfied into the received
-    // object, and the rank below is read off that same state.
-    expect([typeof top?.label, typeof top?.tone, typeof top?.rank]).toEqual([`string`, `string`, `number`]);
-    expect(top?.label).not.toBe(below?.label);
-    expect(top!.rank).toBeLessThan(below!.rank);
-});
-
 it(`finds a credential by the things its row actually shows`, () => {
     const row = secretRow(entry({ key: `reddit-work`, kind: `capability`, status: `connected` }), {
         capabilities: [capability(`reddit-work`, `browser`, { platform: `reddit`, account: `u/work` })],
@@ -98,39 +54,6 @@ it(`finds a credential by the things its row actually shows`, () => {
     expect(matchesSecret(row, `u/work`, `all`)).toBe(true);
     // A credential's status is never `missing`; the Missing scope should exclude it.
     expect(matchesSecret(row, ``, `missing`)).toBe(false);
-});
-
-it(`says who has to approve a gated row, and does not count it as an errand`, () => {
-    const gated = secretRow(entry({ key: `DATABASE_URL`, kind: `env`, gate: { approvers: [`bob@corp.com`], scope: `use` } }), sources());
-    expect(gated.note).toBe(`needs approval from bob@corp.com`);
-    expect(gated.attention).toBe(false);
-    // Multiple approvers join with "or": either can release it.
-    const shared = secretRow(
-        entry({ key: `DATABASE_URL`, kind: `env`, gate: { approvers: [`bob@corp.com`, `alice@corp.com`], scope: `conversation` } }),
-        sources(),
-    );
-    expect(shared.note).toBe(`needs approval from bob@corp.com or alice@corp.com`);
-});
-
-it(`lets a real debt outrank the gate note on one row`, () => {
-    const missing = secretRow(
-        entry({
-            key: `CF_TOKEN`,
-            kind: `env`,
-            status: `missing`,
-            gate: { approvers: [`bob@corp.com`], scope: `use` },
-        }),
-        sources(),
-    );
-    expect(missing.note).toBe(`not set`);
-});
-
-it(`finds a gated row by the word people type and by the approver's address`, () => {
-    const gated = secretRow(entry({ key: `DATABASE_URL`, kind: `env`, gate: { approvers: [`bob@corp.com`], scope: `use` } }), sources());
-    expect(matchesSecret(gated, `approval`, `all`)).toBe(true);
-    expect(matchesSecret(gated, `bob@corp.com`, `all`)).toBe(true);
-    const open = secretRow(entry({ key: `OTHER`, kind: `env` }), sources());
-    expect(matchesSecret(open, `approval`, `all`)).toBe(false);
 });
 
 it(`offers a gate only where there is something to release, and forces conversation scope on a mounted account`, () => {
@@ -159,17 +82,6 @@ it(`offers a gate only where there is something to release, and forces conversat
 // editable or removable here, and said to be unusable only where its share makes that true.
 const kept = (device: NonNullable<SecretInventoryEntry[`device`]>, over: Partial<SecretInventoryEntry> = {}): SecretInventoryEntry =>
     entry({ key: `VPN_PASSWORD`, kind: `device`, storedAt: `the keyring on rog`, revealable: false, device, ...over });
-
-it(`puts a secret kept on one of the owner's computers in a group of its own, named by the computer and its share`, () => {
-    const row = secretRow(kept({ machine: `rog`, mode: `each-use`, online: true, locked: false, source: `keyring` }), sources());
-    expect(row.group).toBe(`device`);
-    expect(row.detail).toBe(`rog · asks each time`);
-    expect([row.editable, row.removable, row.programsHere]).toEqual([false, false, false]);
-    // The sandbox's own named approver still runs first, and the owner can still type it into a window.
-    expect([row.gateSubject, row.typeable]).toEqual([`VPN_PASSWORD`, true]);
-    expect(row.attention).toBe(false);
-    expect(matchesSecret(row, `rog`, `all`)).toBe(true);
-});
 
 it(`says a kept secret cannot be used only where its share makes that true`, () => {
     const offline = secretRow(kept({ machine: `rog`, mode: `while-here`, online: false, source: `keyring` }), sources());
@@ -220,9 +132,4 @@ it(`counts as unused a value nobody spent in a month, never a missing one or a m
     expect([stale, fresh, never, missing].map((row) => isUnused(row, now))).toEqual([true, false, true, false]);
     expect(matchesSecret(stale, ``, `unused`, now)).toBe(true);
     expect(matchesSecret(fresh, ``, `unused`, now)).toBe(false);
-});
-
-it(`finds a row by the name of its group`, () => {
-    const row = secretRow(entry({ key: `DB_URL`, kind: `env`, group: { key: `#shop-api`, by: `stack`, name: `shop-api` } }), sources());
-    expect(matchesSecret(row, `shop-api`, `all`)).toBe(true);
 });

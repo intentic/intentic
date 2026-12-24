@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { SearchBar, useDevice, vAction } from "@intentic/ui";
-import { computed, nextTick, type Ref, ref, toRef } from "vue";
+import { computed, nextTick, ref, toRef } from "vue";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { TurnPick } from "../../../models/conversations/run/turnDefaults";
 import UsageMeter from "../session/UsageMeter.vue";
@@ -80,86 +80,73 @@ const autoPickedId = computed(() => (on.value?.byAllowance === true ? on.value.i
 // The "Any account" row is the pick while no account is named; on a key it is the way back to the subscription's accounts.
 const anyPicked = computed(() => anyAccount && !onKey.value && account === undefined);
 
-// Two folds, one behaviour, written separately: the choosable list keeps its active row visible while
-// folded, the routed list keeps none.
-
-const accountsOpen = ref(false);
-const accountsQuery = ref(``);
-const accountsLong = computed(() => accountRows.value.length > ACCOUNT_LIST_LIMIT);
-const accountsOrdered = computed(() => pickerOrder(family.value, accountRows.value));
-const accountsShown = computed(() => {
-    if (!accountsLong.value) {
-        return accountsOrdered.value;
-    }
-    return accountsOpen.value
-        ? matchAccounts(accountsOrdered.value, accountsQuery.value)
-        : accountsOrdered.value.filter((row) => row.id === activeAccountId.value);
-});
-
-const routedOpen = ref(false);
-const routedQuery = ref(``);
-const routedLong = computed(() => routedRows.value.length > ACCOUNT_LIST_LIMIT);
-const routedShown = computed(() => {
-    if (!routedLong.value) {
-        return routedRows.value;
-    }
-    return routedOpen.value ? matchAccounts(routedRows.value, routedQuery.value) : [];
-});
-
-const accountsList = ref<HTMLElement>();
-const accountsFilter = ref<{ focus: (select?: boolean) => void } | null>(null);
-const routedFilter = ref<{ focus: (select?: boolean) => void } | null>(null);
-
-// Closing takes the query with it: a fold reopened onto someone else's stale filter looks like a list that lost
-// its accounts.
-const closeFold = (open: Ref<boolean>, query: Ref<string>): void => {
-    open.value = false;
-    query.value = ``;
-};
-
-// Escape backs out of the filter first, not the whole picker: one layer per press. The host binds it
-// in the bubble phase so content can claim it first.
-const escapeFold = (event: KeyboardEvent, open: Ref<boolean>, query: Ref<string>): void => {
-    event.stopPropagation();
-    if (query.value !== ``) {
+// A list past ACCOUNT_LIST_LIMIT folded to the rows `kept`, its filter while open.
+const useFold = <T extends { readonly label: string; readonly subtitle?: string | undefined }>(rows: () => readonly T[], kept: (row: T) => boolean) => {
+    const open = ref(false);
+    const query = ref(``);
+    const filter = ref<{ focus: (select?: boolean) => void } | null>(null);
+    const long = computed(() => rows().length > ACCOUNT_LIST_LIMIT);
+    const shown = computed(() => (!long.value ? rows() : open.value ? matchAccounts(rows(), query.value) : rows().filter(kept)));
+    // Closing takes the query with it: a fold reopened onto someone else's stale filter looks like a list that lost
+    // its accounts.
+    const close = (): void => {
+        open.value = false;
         query.value = ``;
-        return;
-    }
-    closeFold(open, query);
+    };
+    // Opening a fold hands over the keyboard: unfolding a long list means searching it, not scrolling.
+    // Mobile skips the focus, since its keyboard would cover the list.
+    const toggle = async (): Promise<void> => {
+        if (open.value) {
+            close();
+            return;
+        }
+        open.value = true;
+        await nextTick();
+        if (!mobile.value) {
+            filter.value?.focus();
+        }
+    };
+    // Escape backs out of the filter first, not the whole picker: one layer per press. The host binds it
+    // in the bubble phase so content can claim it first.
+    const escape = (event: KeyboardEvent): void => {
+        event.stopPropagation();
+        if (query.value === ``) {
+            close();
+        }
+        query.value = ``;
+    };
+    return { open, query, filter, long, shown, close, toggle, escape };
 };
 
-// Opening a fold hands over the keyboard: unfolding a long list means searching it, not scrolling.
-// Mobile skips the focus, since its keyboard would cover the list.
-const openFold = async (open: Ref<boolean>, filter: Ref<{ focus: (select?: boolean) => void } | null>): Promise<void> => {
-    open.value = true;
-    await nextTick();
-    if (!mobile.value) {
-        filter.value?.focus();
-    }
-};
+// The choosable list keeps its active row visible while folded, the routed list keeps none.
+const accountsOrdered = computed(() => pickerOrder(family.value, accountRows.value));
+const {
+    open: accountsOpen,
+    query: accountsQuery,
+    filter: accountsFilter,
+    long: accountsLong,
+    shown: accountsShown,
+    close: closeAccounts,
+    toggle: toggleFold,
+    escape: escapeAccounts,
+} = useFold(
+    () => accountsOrdered.value,
+    (row) => row.id === activeAccountId.value,
+);
+const { open: routedOpen, query: routedQuery, filter: routedFilter, long: routedLong, shown: routedShown, toggle: toggleRouted, escape: escapeRouted } = useFold(
+    () => routedRows.value,
+    () => false,
+);
 
 // Scrolls the current account into view on open, since it's both the row being compared against and
 // the one worth finding first. `nearest` keeps the panel from moving.
+const accountsList = ref<HTMLElement>();
 const toggleAccounts = async (): Promise<void> => {
+    await toggleFold();
     if (accountsOpen.value) {
-        closeFold(accountsOpen, accountsQuery);
-        return;
+        accountsList.value?.querySelector(`[data-current="true"]`)?.scrollIntoView({ block: `nearest` });
     }
-    await openFold(accountsOpen, accountsFilter);
-    accountsList.value?.querySelector(`[data-current="true"]`)?.scrollIntoView({ block: `nearest` });
 };
-
-const toggleRouted = async (): Promise<void> => {
-    if (routedOpen.value) {
-        closeFold(routedOpen, routedQuery);
-        return;
-    }
-    await openFold(routedOpen, routedFilter);
-};
-
-// Named bindings so the template stays refs-free; the shared helpers need the raw refs, not unwrapped values.
-const escapeAccounts = (event: KeyboardEvent): void => escapeFold(event, accountsOpen, accountsQuery);
-const escapeRouted = (event: KeyboardEvent): void => escapeFold(event, routedOpen, routedQuery);
 
 // A pick closes the fold behind it, so the chosen row is what's left on screen and the model list
 // regains its height. From a key, an account is the provider it belongs to as well.
@@ -169,7 +156,7 @@ const pickAccount = (id: string): void => {
     } else {
         emit(`selectAccount`, id);
     }
-    closeFold(accountsOpen, accountsQuery);
+    closeAccounts();
 };
 
 // A key, or from a key the provider's own sign-ins (a subscription the translator balances, named by none of its rows).
@@ -186,7 +173,7 @@ const pickAny = (): void => {
     } else {
         emit(`selectAny`);
     }
-    closeFold(accountsOpen, accountsQuery);
+    closeAccounts();
 };
 </script>
 

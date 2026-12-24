@@ -1,5 +1,4 @@
 import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
-import { diffStat } from "./chatToolDiff";
 import { delegates } from "./toolPresentation";
 
 // Groups consecutive tool calls that do the same thing (30 edits to one file, a batch of reads) into one
@@ -26,7 +25,7 @@ const groupKey = (tool: TranscriptTool): string => `${delegates(tool) ? `\0subag
 
 export const groupConsecutiveTools = (tools: readonly TranscriptTool[]): readonly ToolEntry[] => {
     if (tools.length < GROUP_THRESHOLD) {
-        return tools as ToolEntry[];
+        return tools;
     }
     const result: ToolEntry[] = [];
     let run: TranscriptTool[] = [];
@@ -34,9 +33,7 @@ export const groupConsecutiveTools = (tools: readonly TranscriptTool[]): readonl
 
     const flushRun = (): void => {
         if (run.length < GROUP_THRESHOLD) {
-            for (const tool of run) {
-                result.push(tool);
-            }
+            result.push(...run);
         } else {
             result.push({
                 kind: `group`,
@@ -59,24 +56,4 @@ export const groupConsecutiveTools = (tools: readonly TranscriptTool[]): readonl
     }
     flushRun();
     return result;
-};
-
-// Aggregated +/- across every tool in a group, for the collapsed header; undefined when nothing in the group
-// carries a structured diff.
-export const groupDiffSummary = (tools: readonly TranscriptTool[]): string | undefined => {
-    let additions = 0;
-    let deletions = 0;
-    let hasDiffs = false;
-    for (const tool of tools) {
-        for (const entry of tool.content ?? []) {
-            if (entry.type !== `diff`) {
-                continue;
-            }
-            hasDiffs = true;
-            const stat = diffStat(entry.oldText, entry.newText);
-            additions += stat.additions;
-            deletions += stat.deletions;
-        }
-    }
-    return hasDiffs ? `+${additions} −${deletions}` : undefined;
 };

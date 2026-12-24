@@ -87,3 +87,14 @@ it(`says a failure that ends with no dialog on it, with the way back to its retr
     receipt?.actions?.[0]?.run();
     expect(removeSandboxAsked.value?.id).toBe(row.id);
 });
+
+// The machine goes first: the account's row taken away before it would leave a container nothing lists any more.
+it(`keeps the sandbox on the account when its machine did not delete it`, async () => {
+    const removeRow = jest.fn(() => Promise.resolve());
+    const carry = (): Promise<void> => Promise.reject(new Error(`docker is not running`));
+    const door = { relay: `here`, hostId: `here`, machineKey: `here`, machineLabel: `This computer`, severs: false, carry };
+    await runRemoval({ row, steps: [`device`, `account`], done: [], door, slug: `half` }, seamsWith(removeRow));
+
+    expect(removeRow).not.toHaveBeenCalled();
+    expect(useNotifications().receipt.value).toMatchObject({ tone: `problem`, detail: `docker is not running` });
+});

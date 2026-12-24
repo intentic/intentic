@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { root } from "./repo.mjs";
 
-export const unquote = (value) =>
+const unquote = (value) =>
     /^'.*'$/s.test(value) ? value.slice(1, -1).replaceAll("''", "'") : /^".*"$/s.test(value) ? value.slice(1, -1) : value;
 
 const LEVELS = [

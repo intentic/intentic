@@ -1,11 +1,9 @@
 import { experimentArm } from "@intentic/agent-context/experiments";
-import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../../composition.js";
 import { conversationAfter } from "../../../../conversations/registry/agents-store.testing.js";
 import { opt } from "../../../../opt.js";
-import { GUIDANCE_HEADER, guidanceParagraphs } from "../../../prompt/guidance.js";
-import { harnessGuidance, harnessGuidanceFacts, promptInputOf, type PromptRequest, terminalMounted } from "../../../prompt/system-prompt.js";
+import { harnessGuidance, promptInputOf, type PromptRequest, terminalMounted } from "../../../prompt/system-prompt.js";
 import type { AgentRequest } from "../../../providers/agent-request.js";
 import type { RoutedTurn } from "../../../../seams/turn-starter.js";
 import type { TurnContext } from "../../../providers/adapter.js";
@@ -34,29 +32,16 @@ import { context, harnessServices, turn } from "../turn-plan.testing.js";
    What it is told in place of the paragraphs written for a person (who answers its question card, that its brief is its
    parent's words) rides its brief's note (subagents/starting/child-preamble.ts), not this block. */
 
-const credentials = jest.fn<(...args: unknown[]) => Promise<Record<string, unknown>>>();
 jest.doMock("../../../providers/harness-credentials.js", async () => ({
     ...harnessCredentialsOriginal,
-    resolveHarnessCredentials: (...args: unknown[]) => credentials(...args),
+    resolveHarnessCredentials: async () => ({ ok: true, credentials: { oauthToken: "***", account: "acc-1" } }),
 }));
-const browserServers = jest.fn();
 jest.doMock("../../../../browser/tools/browser-tools.js", () => ({
     ROUTED_BROWSER_SERVER: "browser",
     ANONYMOUS_BROWSER_SERVER: "web",
-    browserServersOf: (...args: unknown[]) => browserServers(...args),
+    browserServersOf: async () => ({ servers: [], accounts: {}, ports: {}, passkeys: {} }),
     prepareBrowserOwner: jest.fn(),
 }));
-
-beforeEach(() => {
-    credentials.mockReset();
-    credentials.mockResolvedValue({ ok: true, credentials: { oauthToken: "***", account: "acc-1" } });
-    browserServers.mockReset();
-    browserServers.mockResolvedValue({ servers: [], accounts: {}, ports: {}, passkeys: {} });
-});
-
-// Every prompt experiment measuring, each holding half the conversations out, as the engine does.
-const SETTINGS = SandboxSettingsSchema.parse({
-});
 
 const LEAD = "lead-c";
 const DRAWN = [EXPERIMENTS.stablePrompt, EXPERIMENTS.guidanceOnDemand, EXPERIMENTS.toolHotSet] as const;
@@ -68,22 +53,9 @@ const KID =
     Array.from({ length: 256 }, (_, index) => `kid-${index}`).find((id) => armsOf(id).every((arm, index) => arm !== armsOf(LEAD)[index])) ??
     "no child id draws against the lead";
 
-const agents = (): Services["agents"] =>
-    unstubbed<Services["agents"]>("agents", {
-        entry: (id) =>
-            id === LEAD
-                ? conversationAfter(4, { id: LEAD, identity: { startedBy: "ada@example.com" } })
-                : id === KID
-                  ? conversationAfter(0, { id: KID, identity: { startedBy: `agent:${LEAD}` } })
-                  : undefined,
-    });
-
-const services = (overrides: Partial<Services> = {}): Services =>
-    harnessServices({
-        agents: agents(),
-        sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SETTINGS }),
-        ...overrides,
-    });
+const agents = unstubbed<Services["agents"]>("agents", {
+    entry: (id) => (id === LEAD ? conversationAfter(4, { id }) : conversationAfter(0, { id, identity: { startedBy: `agent:${LEAD}` } })),
+});
 
 // A turn as stream-agent.ts hands it to the plan: a child's spec carries how deep it was spawned.
 const turnContext = (conversationId: string, spawnDepth?: number): TurnContext => ({
@@ -91,8 +63,8 @@ const turnContext = (conversationId: string, spawnDepth?: number): TurnContext =
     base: { ...context.base, spec: { ...context.base.spec, conversationId, ...opt("spawnDepth", spawnDepth) } },
 });
 
-const planned = async (input: RoutedTurn, at: TurnContext, overrides: Partial<Services> = {}): Promise<AgentRequest> => {
-    const plan = await planTurn(services(overrides), input, at);
+const planned = async (input: RoutedTurn, at: TurnContext): Promise<AgentRequest> => {
+    const plan = await planTurn(harnessServices({ agents }), input, at);
     if (!plan.ok) {
         throw new Error(`the turn was refused: ${plan.code}`);
     }
@@ -125,33 +97,6 @@ test("a child composes its parent's system prompt byte for byte, but for the too
     const asParent: PromptRequest = { ...kid, tools: { ...kidTools, ...opt("watch", parent.tools.watch), ...opt("pages", parent.tools.pages) } };
     expect(systemOf(asParent)).toBe(systemOf(parent));
     expect(systemOf(kid)).not.toBe(systemOf(parent));
-
-    // Which paragraphs those mounts move, so a new difference cannot hide among them.
-    const paragraphs = (request: PromptRequest): ReadonlyMap<string, string> => {
-        const input = promptInputOf(request, terminalMounted(true));
-        return new Map(guidanceParagraphs(harnessGuidanceFacts(input), input.stable).map(({ id, text }) => [id, text]));
-    };
-    const ofParent = paragraphs(parent);
-    const ofKid = paragraphs(kid);
-    const moved = [...new Set([...ofParent.keys(), ...ofKid.keys()])].filter((id) => ofParent.get(id) !== ofKid.get(id));
-    expect(moved).toEqual(["waiting"]);
-    expect(ofParent.get("waiting")).toContain("`mcp__watch__start`");
-    expect(ofKid.get("waiting")).not.toContain("mcp__watch__");
-
-    expect(systemOf(kid)).toContain("contacts forward");
-    expect(systemOf(kid)).not.toContain("The conversation that spawned you");
-});
-
-test("a child's siblings compose one system prompt between them, whatever their own ids draw", async () => {
-    const sibling = `${KID}-sibling`;
-    const family = unstubbed<Services["agents"]>("agents", {
-        entry: (asked) =>
-            asked === LEAD ? conversationAfter(4, { id: LEAD }) : conversationAfter(0, { id: asked, identity: { startedBy: `agent:${LEAD}` } }),
-    });
-    const kid = await planned(turn({ conversationId: KID, unattended: true }), turnContext(KID, 1), { agents: family });
-    const other = await planned(turn({ conversationId: sibling, unattended: true }), turnContext(sibling, 1), { agents: family });
-    expect(systemOf(other)).toBe(systemOf(kid));
-    expect(systemOf(kid).startsWith(GUIDANCE_HEADER)).toBe(true);
 });
 
 /* CONSECUTIVE TURNS OF ONE CONVERSATION, what moves between them moving: who is watching, the owner away, their

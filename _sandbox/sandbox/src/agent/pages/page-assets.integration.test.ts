@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { answeringFetch, streamedResponse } from "../../http/fetch.testing.js";
-import { carryPage, PAGE_CDN_HOSTS } from "./page-assets.js";
+import { carryPage } from "./page-assets.js";
 
 // A one-pixel PNG, and the same bytes under a picture's name that are not a picture.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
@@ -57,11 +57,11 @@ describe("carryPage", () => {
             fetched.push(url);
             return new Response("window.lib = 1;", { status: 200 });
         }) as unknown as typeof fetch;
-        const html = `<script src="https://cdn.jsdelivr.net/npm/lib@1/lib.min.js"></script><script src="https://evil.example.com/x.js"></script><img src="http://cdn.jsdelivr.net/a.png">`;
+        // A hint at the network, which the frame will never reach, is dropped.
+        const html = `<link rel="preconnect" href="https://fonts.gstatic.com"><script src="https://cdn.jsdelivr.net/npm/lib@1/lib.min.js"></script><script src="https://evil.example.com/x.js"></script><img src="http://cdn.jsdelivr.net/a.png">`;
         const carried = await carryPage(html, { ...context(), fetch: fakeFetch });
-        expect(PAGE_CDN_HOSTS.has("cdn.jsdelivr.net")).toBe(true);
         expect(fetched).toEqual(["https://cdn.jsdelivr.net/npm/lib@1/lib.min.js"]);
-        expect(carried.html).toContain("<script>window.lib = 1;</script>");
+        expect(carried.html).toStartWith("<script>window.lib = 1;</script>");
         expect(carried.fetched).toEqual(["https://cdn.jsdelivr.net/npm/lib@1/lib.min.js"]);
         expect(carried.leftOut.toSorted()).toEqual(["http://cdn.jsdelivr.net/a.png", "https://evil.example.com/x.js"]);
     });
@@ -77,10 +77,5 @@ describe("carryPage", () => {
         expect(carried.leftOut).toEqual(["https://cdn.jsdelivr.net/npm/huge@1/huge.js"]);
         expect(pulled.cancelled).toBe(true);
         expect(pulled.count).toBeLessThanOrEqual(12);
-    });
-
-    it("drops hints that point at the network, which the frame will never reach", async () => {
-        const carried = await carryPage(`<link rel="preconnect" href="https://fonts.gstatic.com"><p>x</p>`, context());
-        expect(carried.html).toBe(`<p>x</p>`);
     });
 });

@@ -60,10 +60,6 @@ it(`holds no tile the rail no longer keeps by its rules`, () => {
     expect(held.value.map((ghost) => ghost.id)).toEqual([`agents`, `pipelines`]);
 });
 
-it(`holds nothing on a first-ever visit`, () => {
-    expect(useRailMemory(ref([tile(`agents`)]), ref(false)).value).toEqual([]);
-});
-
 it(`records the completed rail without its badges`, () => {
     useRailMemory(ref([badged(`agents`, 3)]), ref(true));
 

@@ -13,7 +13,7 @@ import { publishPage } from "./page-store.js";
 // its server (`tools/call`) is carried by the daemon (pages.routes.ts), since the app's frame reaches no network.
 
 // The `ui://` resource a tool shows its result with, in the extension's spelling or either older one.
-export const uiResourceOf = (tool: McpTool): string | undefined => {
+const uiResourceOf = (tool: McpTool): string | undefined => {
     const meta = tool["_meta"] ?? {};
     const ui = meta["ui"] as { readonly resourceUri?: unknown } | undefined;
     const uri = ui?.resourceUri ?? meta["ui/resourceUri"] ?? meta["openai/outputTemplate"];
@@ -21,7 +21,7 @@ export const uiResourceOf = (tool: McpTool): string | undefined => {
 };
 
 // Whether the app may call this tool itself: visible to the app unless the server limits it to the model.
-export const appMayCall = (tool: McpTool): boolean => {
+const appMayCall = (tool: McpTool): boolean => {
     const visibility = (tool["_meta"]?.["ui"] as { readonly visibility?: unknown } | undefined)?.visibility;
     return !Array.isArray(visibility) || visibility.includes("app");
 };
@@ -38,7 +38,7 @@ interface AppResource {
 const domainsIn = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : []);
 
 // The app's HTML, from a `resources/read` answer: text, or a blob of it.
-export const appResourceOf = (answer: unknown): AppResource | undefined => {
+const appResourceOf = (answer: unknown): AppResource | undefined => {
     const contents = (answer as { readonly contents?: readonly Record<string, unknown>[] } | undefined)?.contents ?? [];
     const content = contents.find((entry) => typeof entry["text"] === "string" || typeof entry["blob"] === "string");
     if (content === undefined) {

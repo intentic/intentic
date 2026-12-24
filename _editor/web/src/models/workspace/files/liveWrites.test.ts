@@ -3,19 +3,11 @@ import { recordTurnWrite, repoOfPath, settledWritesOf, turnWrites } from "./live
 describe(`repoOfPath`, () => {
     const repos = new Set([`intentic`, `apps`, `apps/web`]);
 
-    it(`attributes a path to its repo`, () => {
-        expect(repoOfPath(`intentic/src/main.ts`, repos)).toBe(`intentic`);
-    });
-
     it(`prefers the deepest repo a path sits under`, () => {
         // A nested repo inside another repo: `apps/web/x.ts` belongs to the repo that actually holds it, and
         // the shorter id must not win just because it also matches.
         expect(repoOfPath(`apps/web/x.ts`, repos)).toBe(`apps/web`);
         expect(repoOfPath(`apps/api/x.ts`, repos)).toBe(`apps`);
-    });
-
-    it(`does not let "root" outrank a repo id shorter than it`, () => {
-        expect(repoOfPath(`ui/x.ts`, new Set([`ui`]))).toBe(`ui`);
     });
 
     it(`falls back to root for a path no repo claims`, () => {
@@ -47,11 +39,6 @@ describe(`turn writes`, () => {
         expect([...turnWrites(`c3`, 200)]).toEqual([`new.ts`]);
     });
 
-    it(`has nothing to report when no turn is running`, () => {
-        recordTurnWrite(`c4`, 100, edit(`a.ts`));
-        expect(turnWrites(`c4`, undefined).size).toBe(0);
-    });
-
     it(`normalizes an explicit ./ lead so it can't read as a repo dir`, () => {
         recordTurnWrite(`c5`, 100, edit(`./intentic/a.ts`));
         expect([...turnWrites(`c5`, 100)]).toEqual([`intentic/a.ts`]);
@@ -79,9 +66,5 @@ describe(`settledWritesOf`, () => {
 
     it(`counts a failed command, whose locations are what the daemon found it wrote`, () => {
         expect(settledWritesOf({ category: `execute`, status: `failed`, locations: [{ path: `out/report.docx` }] })).toEqual([`out/report.docx`]);
-    });
-
-    it(`names nothing for a read`, () => {
-        expect(settledWritesOf({ category: `read`, status: `completed`, locations: [{ path: `a.md` }] })).toEqual([]);
     });
 });

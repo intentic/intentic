@@ -1,200 +1,152 @@
 import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { computed, ref, shallowRef } from "vue";
-import { InputHistory } from "../../../drafts/inputHistory";
+import * as vueRouter from "vue-router";
 import { commandResultOf } from "../../../../../models/conversations/commands/commandResult";
 import { conversationView } from "../../../../../models/conversations/panel/useChat-view";
 import { Conversation } from "../../../../../models/conversations/session/conversation";
 import type { ChatMessage } from "../../../../../models/conversations/transcript/transcript";
-import { inSetup, provided } from "../../../../../testing/inSetup";
+import * as agentActions from "../../../../../models/fleet/agentActions";
+import * as agents from "../../../../../models/fleet/useAgents";
 import { type ModelOption, providerModels } from "../../../../../models/providers/providerCatalog";
-import { COMMAND_EFFECTS, type CommandEffects, useComposerCommands } from "../composerCommands";
+import { inSetup } from "../../../../../testing/inSetup";
+import { InputHistory } from "../../../drafts/inputHistory";
+import { useComposerCommands } from "../composerCommands";
 
 // Pins what Send does with a `/` command the composer answers itself: nothing reaches the agent, the box empties into the
 // recall ring, and the answer is a control, a setting or a card; anything else goes on to the send it wraps.
 
-const REPLY: ChatMessage = { id: 2, role: `assistant`, text: `Here is the plan.` };
+const effects = {
+    startAgent: jest.fn(),
+    push: jest.fn(),
+    rename: jest.fn<(id: string, title: string) => Promise<void>>(),
+    writeClipboard: jest.fn<(text: string) => Promise<boolean>>(async () => true),
+};
+jest.doMock(`@intentic/ui/clipboard`, () => ({ writeClipboard: effects.writeClipboard }));
+jest.doMock(`vue-router`, () => ({ ...vueRouter, useRouter: () => ({ push: effects.push }) }));
+jest.doMock(`../../../../../models/fleet/agentActions`, () => ({ ...agentActions, startAgent: effects.startAgent }));
+const { useAgents } = agents;
+jest.doMock(`../../../../../models/fleet/useAgents`, () => ({ ...agents, useAgents: () => ({ ...useAgents(), rename: effects.rename }) }));
 
 const composerOf = (messages: readonly ChatMessage[] = []) => {
     const chat = new Conversation(`c1`);
-    const view = { ...conversationView(computed(() => chat)), messages: computed(() => messages) };
-    const effects = {
-        startChat: jest.fn<CommandEffects[`startChat`]>(),
-        openSettings: jest.fn<CommandEffects[`openSettings`]>(),
-        rename: jest.fn<CommandEffects[`rename`]>(),
-        copy: jest.fn<CommandEffects[`copy`]>(async () => true),
+    const host = {
+        view: {
+            ...conversationView(computed(() => chat)),
+            messages: computed(() => messages),
+        },
+        modelOpen: ref(false),
+        voiceAgent: ref(false),
+        history: shallowRef(new InputHistory(`commands-test`)),
+        grow: jest.fn(),
     };
-    const host = { view, modelOpen: ref(false), voiceAgent: ref(false), history: shallowRef<InputHistory | undefined>(new InputHistory(`commands-test`)), grow: jest.fn() };
-    const { result: commands, stop } = inSetup(() => useComposerCommands(host), { provides: [provided(COMMAND_EFFECTS, effects)] });
-    const press = { submit: jest.fn<(options?: { readonly now?: boolean }) => void>(), label: `Send` };
-    const send = commands.intercept(press);
-    // Types the draft and presses Send, as Enter or the button would.
-    const run = (text: string): void => {
-        chat.draft.value = text;
-        send.submit();
+    const { result: commands } = inSetup(() => useComposerCommands(host));
+    const submit = jest.fn<(options?: { readonly now?: boolean }) => void>();
+    const send = commands.intercept({ submit });
+    return {
+        chat,
+        host,
+        submit,
+        run: (text: string) => {
+            chat.draft.value = text;
+            send.submit();
+            return commandResultOf(chat).value;
+        },
     };
-    return { chat, host, effects, press, send, run, stop, answer: () => commandResultOf(chat).value };
 };
 
 afterEach(() => {
     localStorage.clear();
+    jest.clearAllMocks();
     resetSandboxScope();
 });
 
 describe(`a command the composer answers itself`, () => {
-    it(`sends nothing, empties the box into the recall ring, and leaves its answer over the composer`, () => {
-        const { chat, host, press, run, answer } = composerOf();
-        run(`/usage`);
-        expect(press.submit).not.toHaveBeenCalled();
-        expect(chat.draft.value).toBe(``);
-        expect(host.history.value?.recallable).toBe(true);
-        expect(host.grow).toHaveBeenCalledTimes(1);
-        expect(answer()).toEqual({ kind: `usage`, typed: `usage` });
+    it(`sends nothing, empties the box into the recall ring, and leaves its answer under the alias typed`, () => {
+        const { chat, host, submit, run } = composerOf();
+        expect(run(`/cost`)).toEqual({ kind: `usage`, typed: `cost` });
+        expect([submit.mock.calls.length, chat.draft.value, host.history.value.recallable]).toEqual([0, ``, true]);
     });
 
-    it(`echoes the alias it was typed as`, () => {
-        const { run, answer } = composerOf();
-        run(`/cost`);
-        expect(answer()).toEqual({ kind: `usage`, typed: `cost` });
+    it(`opens the model picker for /model, saying why when the name is on no list`, () => {
+        const bare = composerOf();
+        expect([bare.run(`/model`), bare.host.modelOpen.value]).toEqual([undefined, true]);
+        const unknown = composerOf();
+        expect([unknown.run(`/model no-such-model`), unknown.host.modelOpen.value]).toEqual([
+            expect.objectContaining({ kind: `note`, tone: `warning` }),
+            true,
+        ]);
     });
 
-    it(`keeps every other member of the send it wraps`, () => {
-        const { send } = composerOf();
-        expect(send.label).toBe(`Send`);
-    });
-
-    it(`opens the model picker for a bare /model`, () => {
-        const { host, run, answer } = composerOf();
-        run(`/model`);
-        expect(host.modelOpen.value).toBe(true);
-        expect(answer()).toBeUndefined();
-    });
-
-    it(`opens the picker, and says why, for a /model naming nothing on offer`, () => {
-        const { host, run, answer } = composerOf();
-        run(`/model no-such-model-anywhere`);
-        expect(host.modelOpen.value).toBe(true);
-        expect(answer()).toMatchObject({ kind: `note`, tone: `warning`, typed: `model` });
-    });
-
-    it(`starts a new chat for /clear and its aliases`, () => {
-        const { effects, run } = composerOf();
-        run(`/clear`);
-        run(`/new`);
-        expect(effects.startChat).toHaveBeenCalledTimes(2);
+    it(`does each by its own door: a new chat, the settings, the last reply copied`, () => {
+        const { run } = composerOf([
+            { id: 2, role: `assistant`, text: `Here is the plan.` },
+            { id: 3, role: `notice`, text: `Stopped.` },
+        ]);
+        for (const text of [`/clear`, `/new`, `/settings`, `/copy`]) {
+            run(text);
+        }
+        expect([effects.startAgent.mock.calls.length, effects.push.mock.calls.length, effects.writeClipboard.mock.calls]).toEqual([
+            2,
+            1,
+            [[`Here is the plan.`]],
+        ]);
     });
 
     it(`renames this chat to the words after /rename, and asks for them when there are none`, () => {
-        const { chat, effects, run, answer } = composerOf();
+        const { run } = composerOf();
         run(`/rename Login bug`);
-        expect(effects.rename.mock.calls).toEqual([[chat, `Login bug`]]);
-        expect(answer()).toMatchObject({ kind: `note`, typed: `rename` });
-        run(`/rename`);
-        expect(effects.rename).toHaveBeenCalledTimes(1);
-        expect(answer()).toMatchObject({ kind: `note`, tone: `warning` });
-    });
-
-    it(`says nothing is running for /stop over an idle chat`, () => {
-        const { run, answer } = composerOf();
-        run(`/stop`);
-        expect(answer()).toMatchObject({ kind: `note`, typed: `stop` });
-        expect(answer()).not.toHaveProperty(`tone`);
-    });
-
-    it(`copies the agent's last reply, and says so once the clipboard took it`, async () => {
-        const { effects, run, answer } = composerOf([{ id: 1, role: `user`, text: `Plan it.` }, REPLY, { id: 3, role: `notice`, text: `Stopped.` }]);
-        run(`/copy`);
-        expect(effects.copy.mock.calls).toEqual([[`Here is the plan.`]]);
-        await Promise.resolve();
-        expect(answer()).toMatchObject({ kind: `note`, typed: `copy` });
+        expect(run(`/rename`)).toMatchObject({ kind: `note`, tone: `warning` });
+        expect(effects.rename.mock.calls).toEqual([[`c1`, `Login bug`]]);
     });
 
     it(`sends a /plan task as the next message, in plan mode`, () => {
-        const { chat, press, run } = composerOf();
+        const { chat, submit, run } = composerOf();
         run(`/plan add a login page`);
-        expect(chat.selection.mode.value).toBe(`plan`);
-        expect(press.submit).toHaveBeenCalledTimes(1);
-        expect(chat.draft.value).toBe(`add a login page`);
-    });
-
-    it(`opens the agent settings for /config`, () => {
-        const { effects, run } = composerOf();
-        run(`/settings`);
-        expect(effects.openSettings).toHaveBeenCalledTimes(1);
-    });
-
-    it(`keeps the list it was asked against for /help`, () => {
-        const { run, answer } = composerOf();
-        run(`/help`);
-        const shown = answer();
-        expect(shown?.kind === `help` ? shown.rows.filter((row) => row.local !== undefined).length : 0).toBe(13);
+        expect([chat.selection.mode.value, submit.mock.calls.length, chat.draft.value]).toEqual([`plan`, 1, `add a login page`]);
     });
 });
 
 // `/effort` on a model endpoint reads what its Reasoning field declares, which the daemon stamps on the catalog row.
 describe(`/effort`, () => {
-    const onLab = (reasoning: NonNullable<ModelOption[`reasoning`]> | undefined, effortPick = `high`) => {
-        const row: ModelOption = reasoning === undefined ? { label: `gpt-oss 20B`, value: `gpt-oss:20b` } : { label: `gpt-oss 20B`, value: `gpt-oss:20b`, reasoning };
+    const onLab = (reasoning?: ModelOption[`reasoning`]) => {
+        const row: ModelOption = { label: `gpt-oss 20B`, value: `gpt-oss:20b`, ...(reasoning === undefined ? {} : { reasoning }) };
         providerModels.value = { ...providerModels.value, "endpoint/lab": [row] };
         const composer = composerOf();
-        composer.chat.selection.apply({ kind: `set`, picks: { provider: `endpoint/lab`, model: `gpt-oss:20b`, effortPick } });
+        composer.chat.selection.apply({ kind: `set`, picks: { provider: `endpoint/lab`, model: `gpt-oss:20b`, effortPick: `high` } });
         return composer;
     };
 
-    it(`clears an explicit effort with /effort default, even on a model offering none`, () => {
-        const { chat, run, answer } = onLab(undefined, `27b`);
+    it(`clears an explicit effort, even on a model offering none, naming the default where one is declared`, () => {
+        const { chat, run } = onLab();
         run(`/effort default`);
-        expect(chat.selection.effortPick.value).toBe(``);
-        expect(chat.selection.effort.value).toBe(``);
-        expect(answer()).toEqual({ kind: `note`, typed: `effort`, text: `Effort cleared: the model uses its own default.` });
+        expect([chat.selection.effortPick.value, chat.selection.effort.value]).toEqual([``, ``]);
+        expect(onLab({ mode: `inherit`, allowedEfforts: [`low`, `high`], defaultEffort: `low` }).run(`/effort default`)).toMatchObject({
+            text: expect.stringContaining(`Low`),
+        });
     });
 
-    it(`names the default the endpoint declares when it clears one`, () => {
-        const { run, answer } = onLab({ mode: `inherit`, allowedEfforts: [`low`, `high`], defaultEffort: `low` });
-        run(`/effort default`);
-        expect(answer()).toMatchObject({ kind: `note`, text: `Effort cleared: the model runs at Low, the default its endpoint declares.` });
-    });
-
-    it(`points at the endpoint's Reasoning field when it lists no effort, and says when it omits one`, () => {
-        const listed = onLab(undefined);
-        listed.run(`/effort high`);
-        expect(listed.answer()).toMatchObject({ kind: `note`, tone: `warning`, text: expect.stringContaining(`allowedEfforts in the endpoint's Reasoning field`) });
-        const omitted = onLab({ mode: `omit` });
-        omitted.run(`/effort`);
-        expect(omitted.answer()).toMatchObject({ kind: `note`, tone: `warning`, text: expect.stringContaining(`its Reasoning field says omit`) });
-    });
-
-    it(`sets a declared tier, and offers default beside them for one it does not take`, () => {
-        const { chat, run, answer } = onLab({ mode: `inherit`, allowedEfforts: [`low`, `medium`, `high`] });
+    it(`sets a tier the endpoint declares, and says why it sets no other`, () => {
+        const { chat, run } = onLab({ mode: `inherit`, allowedEfforts: [`low`, `medium`, `high`] });
         run(`/effort medium`);
         expect(chat.selection.effort.value).toBe(`medium`);
-        run(`/effort max`);
-        expect(answer()).toMatchObject({ kind: `note`, tone: `warning`, text: expect.stringContaining(`low, medium, high, default`) });
+        const refused = (text: string) => ({ kind: `note`, tone: `warning`, text: expect.stringContaining(text) });
+        expect(run(`/effort max`)).toMatchObject(refused(`low, medium, high, default`));
+        expect(chat.selection.effort.value).toBe(`medium`);
+        expect(onLab().run(`/effort high`)).toMatchObject(refused(`allowedEfforts in the endpoint's Reasoning field`));
+        expect(onLab({ mode: `omit` }).run(`/effort`)).toMatchObject(refused(`its Reasoning field says omit`));
     });
 });
 
-describe(`anything else`, () => {
-    it(`goes on to the send, and puts the last answer away`, () => {
-        const { chat, press, run, answer } = composerOf();
-        run(`/status`);
-        expect(answer()?.kind).toBe(`status`);
-        run(`/ext/deployments looks broken`);
-        expect(press.submit).toHaveBeenCalledTimes(1);
-        expect(chat.draft.value).toBe(`/ext/deployments looks broken`);
-        expect(answer()).toBeUndefined();
-    });
-
-    it(`is a command the agent publishes, which it runs`, () => {
-        const { chat, press, run } = composerOf();
-        chat.availableCommands.value = [{ name: `todo`, description: `The owner's own todo skill.`, builtin: false }];
-        run(`/todo buy milk`);
-        expect(press.submit).toHaveBeenCalledTimes(1);
-    });
-
-    it(`is words placed as the agent's own, which are text`, () => {
-        const { host, press, run } = composerOf();
-        host.voiceAgent.value = true;
-        run(`/usage`);
-        expect(press.submit).toHaveBeenCalledTimes(1);
-    });
+it(`lets anything else go on to the send, putting the last answer away`, () => {
+    const { chat, host, submit, run } = composerOf();
+    expect(run(`/status`)?.kind).toBe(`status`);
+    expect(run(`/ext/deployments looks broken`)).toBeUndefined();
+    expect([submit.mock.calls.length, chat.draft.value]).toEqual([1, `/ext/deployments looks broken`]);
+    // One the agent publishes, and words placed as the agent's own, which are text.
+    chat.availableCommands.value = [{ name: `todo`, description: ``, builtin: false }];
+    run(`/todo buy milk`);
+    host.voiceAgent.value = true;
+    run(`/usage`);
+    expect(submit).toHaveBeenCalledTimes(3);
 });

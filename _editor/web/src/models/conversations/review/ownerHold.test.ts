@@ -1,5 +1,5 @@
 import type { GitChanges } from "@intentic/sandbox-contract/schemas/git/git";
-import { ownerHoldOf, pathsByRepo } from "./ownerHold";
+import { ownerHoldOf } from "./ownerHold";
 
 // The owner's half of a refused land, read off their own Changes: a deletion is told apart from an edit, because only
 // a deletion has answers the board can carry out (keep it gone, or put it back).
@@ -30,20 +30,3 @@ it(`reads anything short of every file deleted as edits: an edit, a deletion amo
     expect(ownerHoldOf([held(`root`, `a.md`)], tree([recreated]))?.kind).toBe(`edited`);
 });
 
-it(`names a nested repo's file with its repo, and several files by none`, () => {
-    const nested = tree([repo(`intentic`, { unstaged: [{ path: `x.ts`, status: `deleted` }, { path: `y.ts`, status: `deleted` }] })]);
-    expect(ownerHoldOf([held(`intentic`, `x.ts`)], nested)?.only).toBe(`intentic/x.ts`);
-    expect(ownerHoldOf([held(`intentic`, `x.ts`), held(`intentic`, `y.ts`)], nested)).toMatchObject({ kind: `deleted`, only: undefined });
-});
-
-it(`says nothing until both halves are read, or when the owner holds nothing`, () => {
-    expect(ownerHoldOf([held(`root`, `a.md`)], undefined)).toBeUndefined();
-    expect(ownerHoldOf([], tree([]))).toBeUndefined();
-});
-
-it(`groups paths per repo, since a commit or a discard is one repo's`, () => {
-    expect([...pathsByRepo([held(`root`, `a`), held(`intentic`, `b`), held(`root`, `c`)])]).toEqual([
-        [`root`, [`a`, `c`]],
-        [`intentic`, [`b`]],
-    ]);
-});

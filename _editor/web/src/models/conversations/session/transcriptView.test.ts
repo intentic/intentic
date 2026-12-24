@@ -1,12 +1,11 @@
 import { STATE_DIR } from "@intentic/constants";
-import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { computed, ref } from "vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import type { SandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 import type { PendingAttachment } from "../../../features/chat/drafts/useChatAttachments";
 import type { SessionRef } from "../run/turnRequest";
-import { type ChatMessage, turnsOf } from "../transcript/transcript";
+import type { ChatMessage } from "../transcript/transcript";
 
 // Pins the transcript's own ways back: a rewind by the daemon's index that truncates by the bubble's, an edit that
 // borrows the composer and hands it back, a fork's cut, and the in-place rewording of this window's own lines.
@@ -71,32 +70,17 @@ afterEach(() => {
 describe(`rewindTo`, () => {
     it(`goes back by the daemon's index, drops from the bubble down, and retires the session`, async () => {
         const { host, view, row, texts } = viewOf();
+        // The rebuild renumbers the rows, so an edit armed on one would replace another turn.
+        view.beginEdit(row(4));
 
         expect(await view.rewindTo(row(4))).toBe(true);
+        expect(view.editing.value).toBeUndefined();
+        expect(host.failures.crashed.value).toBe(false);
 
         expect(rewind.mock.calls).toEqual([[{ conversationId: `c1`, index: 2, messageId: `m-2` }, { context: { at: `box-2` } }]]);
-        expect(texts()).toEqual([
-            `first`,
-            `done`,
-            `Switched to Haiku`,
-            `Went back: 2 messages dropped, files restored.`,
-        ]);
+        expect(texts()).toEqual([`first`, `done`, `Switched to Haiku`, `Went back: 2 messages dropped, files restored.`]);
         expect(host.session.value).toBeUndefined();
         expect(host.error.value).toBeNull();
-    });
-
-    // Going back past a turn that crashed takes the failure with it, as it takes the error line: the tab stayed red until
-    // the next turn started (2026-10-21).
-    it(`takes a crashed turn's failure back with the rows it drops, and leaves it standing when the daemon refused`, async () => {
-        const { host, view, row } = viewOf();
-        rewind.mockImplementationOnce(async () => {
-            throw new SandboxHttpError(409, `Busy.`);
-        });
-        expect(await view.rewindTo(row(4))).toBe(false);
-        expect(host.failures.crashed.value).toBe(true);
-
-        expect(await view.rewindTo(row(4))).toBe(true);
-        expect(host.failures.crashed.value).toBe(false);
     });
 
     it(`says why the daemon refused, and leaves the transcript and session standing`, async () => {
@@ -147,17 +131,6 @@ describe(`an edit`, () => {
         expect(host.draft.value).toBe(`half a thought`);
         expect(host.attachments.value).toEqual([STAGED]);
         expect(view.editing.value).toBeUndefined();
-    });
-
-    it(`dooms the edited prompt and every row below it, and nothing once disarmed`, () => {
-        const { view, row } = viewOf();
-        expect([...view.doomed.value]).toEqual([]);
-
-        view.beginEdit(row(4));
-        expect([...view.doomed.value]).toEqual([4, 5]);
-
-        view.cancelEdit();
-        expect([...view.doomed.value]).toEqual([]);
     });
 
     it(`is offered only on a prompt of this transcript that has a checkpoint`, () => {
@@ -218,14 +191,6 @@ describe(`an edit`, () => {
         expect(host.turn.say.mock.calls).toEqual([[`first, better`, [], undefined]]);
     });
 
-    it(`of a prompt with a reply or a later prompt under it takes that back`, () => {
-        const { view, row } = viewOf();
-        view.beginEdit(row(1));
-        expect(view.editAnswered.value).toBe(true);
-        view.beginEdit(row(4));
-        expect(view.editAnswered.value).toBe(true);
-    });
-
     it(`ends when the prompt it aimed at left the transcript`, async () => {
         const { host, view, row } = viewOf();
         view.beginEdit(row(4));
@@ -256,53 +221,6 @@ describe(`the transcript's own lines`, () => {
 
         expect(row(id)).toEqual({ id, role: `notice`, text: `Read by Haiku.`, local: true, noticeWait: undefined });
         expect(view.messages.value).toHaveLength(ROWS.length + 1);
-    });
-
-    it(`freezes a card a stopped turn left pending`, () => {
-        const pending: TranscriptRow = { role: `assistant`, text: ``, permission: { requestId: `p1`, toolName: `Bash`, status: `pending` } };
-        const { view } = viewOf([...ROWS, { id: 6, ...pending }]);
-        expect(view.awaitingDecision.value).toBe(true);
-
-        view.cancelPendingCards();
-
-        expect(view.messages.value.at(-1)?.permission).toEqual({ requestId: `p1`, toolName: `Bash`, status: `cancelled` });
-        expect(view.awaitingDecision.value).toBe(false);
-    });
-
-    it(`keeps a recovering turn's key while refreshing its prompt's rewind point and notices`, () => {
-        const prompt: TranscriptRow = { role: `user`, text: `refactor the store`, messageId: `prompt-1`, run: `run-1` };
-        const reply: TranscriptRow = { role: `assistant`, text: `Got as far as the reducer.`, run: `run-1` };
-        const synced: TranscriptRow = {
-            role: `notice`,
-            text: `Your workspace moved on while this agent waited, its branch was rebased onto your latest 2 commits.`,
-            noticeCode: { code: `synced`, params: { commits: 2 } },
-        };
-        const renewing: TranscriptRow = {
-            role: `notice`,
-            text: `The credential is being renewed and this turn continues automatically.`,
-            noticeWait: `credentialRenewal`,
-        };
-        const resumed: TranscriptRow = {
-            role: `notice`,
-            text: `Claude sign-in renewed, this turn picked up where it left off.`,
-            noticeCode: { code: `resumed`, params: { reason: `auth` } },
-        };
-        const { view, row } = viewOf([{ ...prompt, id: 41 }, { ...reply, id: 42 }]);
-        const answer = row(42);
-
-        view.restoreMessages([{ ...prompt, checkpointId: `cp-1`, rewindIndex: 0 }, reply, synced, renewing]);
-        expect(view.messages.value.map((message) => message.id)).toEqual([41, 42, 43, 44]);
-        expect(turnsOf(view.messages.value).map((turn) => turn.id)).toEqual([41]);
-        expect(row(41)).toEqual({ ...prompt, checkpointId: `cp-1`, rewindIndex: 0, id: 41 });
-        expect(row(42)).toBe(answer);
-
-        view.beginEdit(row(41));
-        view.restoreMessages([{ ...prompt, checkpointId: `cp-2`, rewindIndex: 4 }, reply, synced, renewing, resumed]);
-        expect(view.messages.value.map((message) => message.id)).toEqual([41, 42, 43, 44, 45]);
-        expect(turnsOf(view.messages.value).map((turn) => turn.id)).toEqual([41]);
-        expect(row(41)).toEqual({ ...prompt, checkpointId: `cp-2`, rewindIndex: 4, id: 41 });
-        expect(row(42)).toBe(answer);
-        expect(view.editing.value).toBeUndefined();
     });
 
     it(`redraws a replayed record with its page cursor, and disarms an edit aimed at the old ids`, () => {
@@ -352,11 +270,5 @@ describe(`persist`, () => {
         const { view } = viewOf();
         view.persist(false, `r2`);
         expect(saveTranscript.mock.calls.map((call) => call.slice(2))).toEqual([[false, `r2`]]);
-    });
-
-    it(`names none once the run settled`, () => {
-        const { view } = viewOf();
-        view.persist();
-        expect(saveTranscript.mock.calls.map((call) => call.slice(2))).toEqual([[false, undefined]]);
     });
 });

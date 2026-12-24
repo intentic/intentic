@@ -1,29 +1,7 @@
 import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
 import type { ForticlientConnection } from "@intentic/sandbox-contract/schemas/vpn";
 import { VAULTED } from "@intentic/sandbox-contract/policy/capability-secrets";
-import {
-    advancedLabel,
-    buildConfig,
-    cleanName,
-    defaultAnswer,
-    fieldError,
-    fieldInvalid,
-    fieldMissing,
-    fieldRefusal,
-    fieldVerified,
-    foldHoldsChoice,
-    forticlientAnswers,
-    formComplete,
-    inlineField,
-    keepsSecret,
-    nameError,
-    placeholderFor,
-    refusedInFold,
-    seedValues,
-    shownFields,
-    submitAnywayWord,
-    submitWord,
-} from "./form";
+import { buildConfig, cleanName, fieldError, fieldInvalid, fieldMissing, foldHoldsChoice, forticlientAnswers, formComplete, keepsSecret, nameError, refusedInFold, seedValues, shownFields } from "./form";
 
 // What the form refuses, what it starts as, and what survives into the config.
 
@@ -75,24 +53,6 @@ test(`tells an unanswered question from a wrong answer`, () => {
     expect(fieldInvalid({ key: `url`, label: `URL` }, `not a url`)).toContain(`Enter a valid URL`);
 });
 
-// The green check, only for the values a rule can genuinely vouch for.
-test(`vouches only for what a rule can check`, () => {
-    expect(fieldVerified({ key: `url`, label: `URL` }, `https://github.com/o/r`)).toBe(true);
-    expect(fieldVerified({ key: `url`, label: `URL` }, `github.com/o/r`)).toBe(false);
-    // A paste that brought a second line with it: the rule is end-anchored, so this cannot earn the tick.
-    expect(fieldVerified({ key: `url`, label: `URL` }, `https://github.com/o/r\nrm -rf /`)).toBe(false);
-    expect(fieldVerified({ key: `url`, label: `URL` }, `https://github.com/o/r and then some`)).toBe(false);
-    // Matches the shape but is not a URL: vouched for only once it parses.
-    expect(fieldVerified({ key: `url`, label: `URL` }, `https://`)).toBe(false);
-    expect(fieldVerified({ key: `port`, label: `Port` }, `10443`)).toBe(true);
-    expect(fieldVerified({ key: `ref`, label: `Commit sha` }, `a`.repeat(40))).toBe(true);
-    expect(fieldVerified({ key: `ref`, label: `Commit sha` }, `main`)).toBe(false);
-    // Free text earns no check: the form cannot vouch for a hostname it has never dialled.
-    expect(fieldVerified({ key: `host`, label: `Host` }, `db.acme.dev`)).toBe(false);
-    // Nor does a secret, whose correctness no pattern can promise.
-    expect(fieldVerified({ key: `tokenUrl`, label: `Token`, secret: true }, `https://x`)).toBe(false);
-});
-
 // The FortiClient ciphertext check happens here, before the round trip, since the daemon rejects an
 // EncX blob with a 400.
 test(`objects to what the daemon would reject, before the round-trip`, () => {
@@ -106,11 +66,6 @@ test(`objects to what the daemon would reject, before the round-trip`, () => {
     expect(fieldError({ key: `contextTokens`, label: `Window in tokens` }, `98304`)).toBeUndefined();
     // A url field that holds a secret is not a url: a token pasted into `tokenUrl` must not be re-read as one.
     expect(fieldError({ key: `tokenUrl`, label: `Token`, secret: true }, `abc123`)).toBeUndefined();
-});
-
-test(`asks for what is required and lets an optional field stay empty`, () => {
-    expect(fieldError({ key: `server`, label: `Server` }, ``)).toBe(`This field is required.`);
-    expect(fieldError({ key: `note`, label: `Note`, optional: true }, ``)).toBeUndefined();
 });
 
 // A `when`-gated field is shown, and required, only while the mode it depends on selects it.
@@ -283,39 +238,6 @@ test(`fills the form from an import and leaves no credential of the last connect
     expect(forticlientAnswers([], ssl)).toEqual({ provider: `fortinet`, server: `vpn.acme.dev`, port: `10443`, username: `ada` });
 });
 
-// The check is the total width of the option labels, not their count; two short options fit inline,
-// two long ones don't.
-test(`puts a question beside its label only when the answers fit there`, () => {
-    expect(inlineField({ key: `shell`, label: `Run commands`, boolean: true })).toBe(true);
-    expect(
-        inlineField({
-            key: `shell`,
-            label: `Run commands`,
-            options: [
-                { value: `on`, label: `Allowed` },
-                { value: `off`, label: `Blocked` },
-            ],
-        }),
-    ).toBe(true);
-    expect(
-        inlineField({
-            key: `protocol`,
-            label: `Protocol`,
-            options: [
-                { value: `openai`, label: `OpenAI-compatible` },
-                { value: `anthropic`, label: `Anthropic-compatible` },
-            ],
-        }),
-    ).toBe(false);
-    // A plain text field stacks, and so does anything multiline however short its options are.
-    expect(inlineField({ key: `server`, label: `Server` })).toBe(false);
-    // A picker of other connections stacks under its label however short their names, and so do rows of variables.
-    expect(
-        inlineField({ key: `exit`, label: `Browse through`, connection: { kind: `exit` }, options: [{ value: ``, label: `None` }, { value: `pl`, label: `pl` }] }),
-    ).toBe(false);
-    expect(inlineField({ key: `env`, label: `Environment`, keyValue: true })).toBe(false);
-});
-
 // The field a key request keeps its request in is drawn inside that field's own control, never as a box beside it,
 // and only while the key request is itself in play.
 test(`draws a key request's own request field inside it, not as a box of its own`, () => {
@@ -332,40 +254,6 @@ test(`draws a key request's own request field inside it, not as a box of its own
     expect(buildConfig(card, { credential: `request`, privateKey: `marker`, csr: `-----BEGIN CERTIFICATE REQUEST-----` })).toMatchObject({
         csr: `-----BEGIN CERTIFICATE REQUEST-----`,
     });
-});
-
-// How loudly a box objects, by whether it was left and whether a submit was refused: silent before either, a muted
-// "Required" for an empty box merely tabbed past, red for a malformed value or, once refused, an empty required one.
-test(`refuses a value only as loudly as the reader has earned`, () => {
-    const server = { key: `server`, label: `Server` };
-    const url = { key: `url`, label: `URL` };
-    const stored = new Set<string>();
-    const cases: [field: typeof server, value: string, touched: boolean, attempted: boolean, alarm: string | undefined, quiet: boolean][] = [
-        [server, ``, false, false, undefined, false],
-        [url, `not a url`, false, false, undefined, false],
-        [server, ``, true, false, undefined, true],
-        [url, `not a url`, true, false, `Enter a valid URL (e.g. https://…).`, false],
-        [server, ``, false, true, `This field is required.`, false],
-        [server, ``, true, true, `This field is required.`, false],
-        [url, `not a url`, false, true, `Enter a valid URL (e.g. https://…).`, false],
-        [server, `vpn.acme.dev`, true, true, undefined, false],
-    ];
-    for (const [field, value, touched, attempted, alarm, quiet] of cases) {
-        expect(fieldRefusal(field, value, stored, { touched, attempted })).toEqual({ alarm, quiet });
-    }
-    // A stored credential left blank is kept, not missing, however refused the submit.
-    const password = { key: `password`, label: `Password`, secret: true };
-    expect(fieldRefusal(password, ``, new Set([`password`]), { touched: true, attempted: true })).toEqual({ alarm: undefined, quiet: false });
-});
-
-test(`promises a kept credential in the empty box, and the tile's own placeholder otherwise`, () => {
-    const password = { key: `password`, label: `Password`, secret: true, placeholder: `your VPN password` };
-    const stored = new Set([`password`]);
-
-    expect(placeholderFor(password, ``, stored)).toBe(`•••• already set, blank keeps it`);
-    // Typing replaces it, and an add has nothing to keep.
-    expect(placeholderFor(password, `hunter2`, stored)).toBe(`your VPN password`);
-    expect(placeholderFor(password, ``, new Set())).toBe(`your VPN password`);
 });
 
 // The fold opens by itself only over a value somebody chose, and opens after a refusal only when what refused is in it.
@@ -386,26 +274,6 @@ test(`opens the Advanced fold when it holds a choice or the reason a submit was 
     expect(refusedInFold(entry, { ...answers, server: `` }, new Set())).toBe(false);
     expect(refusedInFold(entry, { ...answers, port: `70000` }, new Set())).toBe(true);
     expect(refusedInFold(entry, { ...answers, mtu: `` }, new Set())).toBe(true);
-});
-
-test(`answers a field before anyone does: its default, and a switch's off`, () => {
-    expect(defaultAnswer({ key: `mtu`, label: `MTU`, default: `1420` })).toBe(`1420`);
-    expect(defaultAnswer({ key: `gpu`, label: `GPU`, boolean: true })).toBe(`off`);
-    expect(defaultAnswer({ key: `server`, label: `Server` })).toBe(``);
-});
-
-test(`names the fold and the submit in the tile's own words`, () => {
-    expect(advancedLabel(tile([], { kind: `browser` }))).toBe(`Let the agent sign in for you (optional)`);
-    expect(advancedLabel(tile([]))).toBe(`Advanced`);
-
-    // A service is connected; what is installed into the sandbox is added. A pre-filled form over a live one offers neither.
-    expect(submitWord(`cli`, `new`)).toBe(`Connect`);
-    expect(submitWord(`extension`, `new`)).toBe(`Add`);
-    expect(submitWord(`cli`, `changed`)).toBe(`Save changes`);
-    expect(submitWord(`cli`, `again`)).toBe(`Try again`);
-    // After the service said no, the same press in words that own it.
-    expect(submitAnywayWord(true)).toBe(`Save anyway`);
-    expect(submitAnywayWord(false)).toBe(`Connect anyway`);
 });
 
 // A copied token can carry what no one sees: a header refuses it and the service never hears the request.

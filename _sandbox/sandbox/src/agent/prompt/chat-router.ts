@@ -41,7 +41,7 @@ const excerpt = (text: string): string => {
 };
 
 // One line per role: its name, then what it says of itself (roleFacts).
-export const candidateLine = (role: Role, siteOf: SiteOf): string => {
+const candidateLine = (role: Role, siteOf: SiteOf): string => {
     const facts = roleFacts(role, siteOf);
     const name = role.label === undefined || role.label === role.id ? role.id : `${role.id} (${role.label})`;
     return `- ${name}${facts === "" ? "" : `: ${facts}`}`;

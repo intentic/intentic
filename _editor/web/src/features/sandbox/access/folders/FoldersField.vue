@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { isSandboxPath } from "@intentic/sandbox-contract/policy/fence-paths";
 import { roleHome } from "@intentic/sandbox-contract/policy/role-home";
-import { Notice, type NoticeModel, RoleFace, SegmentedControl } from "@intentic/ui";
-import { noticeFrom } from "@intentic/ui/async";
+import { Notice, RoleFace, SegmentedControl } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { here, page } from "../../../../lib/routes/links";
 import { useRoles } from "../../../../models/sandbox/roles/useRoles";
@@ -27,7 +26,7 @@ const { picked, chat = false, disabled = false } = defineProps<{ picked: readonl
 // `undefined` is the whole workspace; a list, even empty, is the access deciding.
 const emit = defineEmits<{ change: [areas: string[] | undefined] }>();
 
-const { areas, foldersOf, areasFor } = useFolderAreas();
+const { areas, foldersOf, pick, busy, failure } = useFolderAreas();
 const { reach } = useRoleReach();
 const { roles } = useRoles();
 const { modeOf } = useOrgPolicy();
@@ -55,21 +54,8 @@ const SCOPES = computed(() => [
 const pickScope = (next: Scope): void => emit(`change`, next === `whole` ? undefined : [...(picked ?? [])]);
 
 // The folders picked, as chips; a pick is turned into the areas admitting it before it is handed on.
-const busy = ref(false);
-const failure = ref<NoticeModel>();
 const folders = computed(() => foldersOf(picked));
-const pickFolders = async (next: string[]): Promise<void> => {
-    failure.value = undefined;
-    busy.value = true;
-    try {
-        // allow(view-lifetime): the area made here admits one folder and is reused by the next pick of it, so a pick lost to a closing panel leaves nothing half done; the emit only fills the open panel's unsaved draft, which closes with it. The picker is held while it runs, so a press cannot repeat it.
-        emit(`change`, await areasFor(next, picked));
-    } catch (error) {
-        failure.value = noticeFrom(error, t(`sandbox.sandboxAccess.foldersFailed`));
-    } finally {
-        busy.value = false;
-    }
-};
+const pickFolders = (next: string[]): Promise<void> => pick(next, picked, (ids) => emit(`change`, ids));
 
 // Only the organisation's areas: each by the folders it admits, ticked as a whole.
 const heldSections = computed<PickSection[]>(() => [

@@ -32,8 +32,8 @@ const setPrefetch = (answer: LocalModelPrefetch): void => {
 
 // Only ever a stop: nothing in the editor starts one (SandboxModels.vue says why), but a transfer an older editor
 // began still answers to it.
-const post = async (action: "stop"): Promise<void> => {
-    setPrefetch(await sandboxRpc.endpoints.localModelPrefetch({ action }));
+const stopPrefetch = async (): Promise<void> => {
+    setPrefetch(await sandboxRpc.endpoints.localModelPrefetch({ action: `stop` }));
 };
 
 // Deletes a curated model's downloaded weights; the answer is the machine's fit as it now stands, so the lane redraws
@@ -51,7 +51,7 @@ export const useLocalModelFit = (): LocalModelFitView => {
     return {
         fit: computed(() => query.data.value),
         prefetch: computed(() => query.data.value?.prefetch),
-        stopPrefetch: () => post(`stop`),
+        stopPrefetch,
         refetch: () => query.refetch(),
     };
 };

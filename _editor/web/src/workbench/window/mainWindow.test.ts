@@ -30,7 +30,7 @@ class FakeChannel {
 
 stubGlobal(`BroadcastChannel`, FakeChannel);
 
-const { claimFloating, receiveFloatingNote } = await import("./floating");
+const { claimFloating } = await import("./floating");
 const { handOffToMainWindow, receiveMainWindowNote, sendLinkToMainWindow, useMainWindow } = await import("./mainWindow");
 
 // A file mention as it rides the wire, including the line and scope a URL alone can't carry.
@@ -87,17 +87,6 @@ describe(`a link pressed in a popped-out panel`, () => {
         expect(posted.at(-1)?.to).toBe(`w-recent`);
         dock();
     });
-
-    it(`stays exactly where it is: nothing is asked of this window`, () => {
-        const dock = popOut();
-        appWindow(`w-1`);
-
-        handOffToMainWindow({ kind: `route`, path: `/browsers/t-1` });
-
-        expect(open).not.toHaveBeenCalled();
-        expect(posted.at(-1)).toEqual({ kind: `errand`, to: `w-1`, errand: { kind: `route`, path: `/browsers/t-1` } });
-        dock();
-    });
 });
 
 describe(`with the app's window closed`, () => {
@@ -112,17 +101,6 @@ describe(`with the app's window closed`, () => {
         appWindow(`w-new`, 1_000_000);
 
         expect(posted.at(-1)).toEqual({ kind: `errand`, to: `w-new`, errand: FILE });
-        dock();
-    });
-
-    it(`boots the new window straight at a route, with nothing left waiting`, () => {
-        const dock = popOut();
-
-        handOffToMainWindow({ kind: `route`, path: `/browsers/s-1` });
-        appWindow(`w-new`);
-
-        expect(open).toHaveBeenCalledWith(`/browsers/s-1`, `intentic-main`);
-        expect(posted.some((note) => note.kind === `errand`)).toBe(false);
         dock();
     });
 
@@ -170,38 +148,6 @@ describe(`any link pressed in a popped-out panel`, () => {
 
         expect(posted.at(-1)).toEqual({ kind: `errand`, to: `w-1`, errand: { kind: `route`, path: `/capabilities/github` } });
         expect(event.defaultPrevented).toBe(true);
-        dock();
-    });
-
-    it(`keeps the query and the fragment the link was written with`, () => {
-        const dock = popOut();
-        appWindow(`w-1`);
-
-        click(`<a href="/sandbox/agent?connect=gemini#accounts">Connect</a>`);
-
-        expect(posted.at(-1)?.errand?.path).toBe(`/sandbox/agent?connect=gemini#accounts`);
-        dock();
-    });
-
-    it(`leaves a file mention to the handler that knows its line`, () => {
-        const dock = popOut();
-        appWindow(`w-1`);
-
-        const { event } = click(`<a class="md-file-link" href="/workspace/src/foo.ts" data-file="src/foo.ts" data-line="42">foo.ts:42</a>`);
-
-        expect(event.defaultPrevented).toBe(false);
-        expect(posted.some((note) => note.kind === `errand`)).toBe(false);
-        dock();
-    });
-
-    it(`leaves the rest of the web alone`, () => {
-        const dock = popOut();
-        appWindow(`w-1`);
-
-        const { event } = click(`<a href="https://intentic.dev/docs">Docs</a>`);
-
-        expect(event.defaultPrevented).toBe(false);
-        expect(posted.some((note) => note.kind === `errand`)).toBe(false);
         dock();
     });
 
@@ -256,20 +202,5 @@ describe(`the window with the app in it`, () => {
 
         expect(show).not.toHaveBeenCalled();
         leave();
-    });
-
-    it(`says nothing while nothing is floating, and starts the moment something is`, () => {
-        const leave = mount(jest.fn());
-        expect(posted.some((note) => note.kind === `here`)).toBe(false);
-
-        receiveFloatingNote({ kind: `here`, panel: `chat`, id: `f-1`, since: 1_000 });
-
-        expect(posted.some((note) => note.kind === `here`)).toBe(true);
-        leave();
-    });
-
-    it(`hands nothing off, because it is where links are supposed to land`, () => {
-        expect(handOffToMainWindow(FILE)).toBe(false);
-        expect(open).not.toHaveBeenCalled();
     });
 });

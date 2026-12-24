@@ -1,16 +1,15 @@
 <script setup lang="ts">
 import { Button, FilterBar, Modal, Row, RowGroup, RowNote } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
-import type { Disposable } from "@intentic/extension-api";
 import { here, page } from "../../lib/routes/links";
 import { installApp, installOffered } from "../../workbench/commands/appInstall";
 import { registerBuiltin } from "../../workbench/commands/builtinCommands";
 import { categoryLabel } from "../../workbench/commands/categories";
 import { rankCommands } from "../../workbench/commands/commandSearch";
 import { formatChord, isApplePlatform } from "../../workbench/commands/keybindings";
-import { commands } from "../../workbench/commands/useCommands";
+import { commands, commandsWhileMounted } from "../../workbench/commands/useCommands";
 import { effectiveKeybinding } from "../../workbench/commands/useKeymap";
 import { inAppWindow } from "../../workbench/commands/windowKind";
 
@@ -25,14 +24,12 @@ const query = ref(``);
 const isMac = isApplePlatform();
 const appWindow = inAppWindow();
 
-let registration: Disposable | undefined;
-onMounted(() => {
-    registration = registerBuiltin(`workbench.shortcuts`, () => {
+commandsWhileMounted(() => [
+    registerBuiltin(`workbench.shortcuts`, () => {
         query.value = ``;
         open.value = true;
-    });
-});
-onUnmounted(() => registration?.dispose());
+    }),
+]);
 
 interface Family {
     readonly name: string;

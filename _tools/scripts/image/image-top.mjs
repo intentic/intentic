@@ -19,10 +19,10 @@ import { basename, posix } from "node:path";
 // The line between the image's two stages (the core Dockerfile says why).
 export const RUNTIME_STAGE = "FROM tools AS runtime";
 
-// The label carrying the replay, and the one naming the `tools` image (set at build time, build-sandbox-image.sh and
-// publish-images.sh, since the stage's image exists only once built). ic reads both: _hosts/ic/src/sandbox/layered.blood.
-export const IMAGE_TOP_LABEL = "dev.intentic.image-top";
-export const TOOLS_LABEL = "dev.intentic.tools";
+// The label carrying the replay. ic reads it, beside the one naming the `tools` image (set at build time,
+// build-sandbox-image.sh and publish-images.sh, since the stage's image exists only once built):
+// _hosts/ic/src/sandbox/layered.blood.
+const IMAGE_TOP_LABEL = "dev.intentic.image-top";
 
 const CONFIG_KEYWORDS = new Set(["EXPOSE", "ENTRYPOINT", "CMD", "LABEL", "STOPSIGNAL", "USER", "HEALTHCHECK"]);
 

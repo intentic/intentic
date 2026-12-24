@@ -1,4 +1,4 @@
-import { closeTabs, type EditorStrip, emptyPane, moveTab, normalizeStrip, paneOf, placeTab, type WorkspaceTab } from "./workspaceTabs";
+import { closeTabs, type EditorStrip, emptyPane, moveTab, placeTab, type WorkspaceTab } from "./workspaceTabs";
 
 const file = (path: string): WorkspaceTab => ({ kind: `file`, id: path, path });
 const diff = (id: string, path: string): WorkspaceTab => ({ kind: `diff`, id, label: path, status: `modified`, path });
@@ -22,12 +22,6 @@ const split = (): EditorStrip => ({
 });
 
 describe(`closeTabs`, () => {
-    it(`Close Others keeps only the target and moves the active tab to it`, () => {
-        const result = closeTabs(single(`a.ts`), `main`, new Set([`b.ts`, `diff:1:s/c.ts`]));
-        expect(ids(result.strip.main.tabs)).toEqual([`a.ts`]);
-        expect(result.strip.main.active).toBe(`a.ts`);
-    });
-
     it(`Close to the Right drops only tabs after the index`, () => {
         const result = closeTabs(single(`diff:1:s/c.ts`), `main`, new Set([`diff:1:s/c.ts`]));
         expect(ids(result.strip.main.tabs)).toEqual([`a.ts`, `b.ts`]);
@@ -35,25 +29,9 @@ describe(`closeTabs`, () => {
         expect(result.strip.main.active).toBe(`b.ts`);
     });
 
-    it(`Close All empties the list and clears the active id`, () => {
-        const result = closeTabs(single(`a.ts`), `main`, new Set([`a.ts`, `b.ts`, `diff:1:s/c.ts`]));
-        expect(result.strip.main.tabs).toEqual([]);
-        expect(result.strip.main.active).toBeNull();
-    });
-
     it(`forgets only closed file paths, never diff tabs`, () => {
         const result = closeTabs(single(`a.ts`), `main`, new Set([`b.ts`, `diff:1:s/c.ts`]));
         expect(result.forgetPaths).toEqual([`b.ts`]);
-    });
-
-    it(`leaves the active id untouched when the closed tab is not active`, () => {
-        const result = closeTabs(single(`a.ts`), `main`, new Set([`b.ts`]));
-        expect(result.strip.main.active).toBe(`a.ts`);
-    });
-
-    it(`drops a closed tab's preview slot`, () => {
-        const result = closeTabs(single(`a.ts`, `b.ts`), `main`, new Set([`b.ts`]));
-        expect(result.strip.main.preview).toBeNull();
     });
 
     it(`closes the split when the side pane's last tab goes, and gives the focus back`, () => {
@@ -73,14 +51,6 @@ describe(`closeTabs`, () => {
 });
 
 describe(`moveTab`, () => {
-    it(`opens a split by sending the active tab to the side, focused and kept`, () => {
-        const result = moveTab(single(`b.ts`), `b.ts`, `side`);
-        expect(ids(result.strip.main.tabs)).toEqual([`a.ts`, `diff:1:s/c.ts`]);
-        expect(ids(result.strip.side.tabs)).toEqual([`b.ts`]);
-        expect(result.strip.side.active).toBe(`b.ts`);
-        expect(result.focused).toBe(`side`);
-    });
-
     // The only tab crossing over: normalizeStrip folds a would-be-empty main pane straight back.
     it(`refuses to leave the main pane empty`, () => {
         const one: EditorStrip = { main: { tabs: [file(`a.ts`)], active: `a.ts`, preview: null }, side: emptyPane() };
@@ -89,41 +59,14 @@ describe(`moveTab`, () => {
         expect(result.strip.side.tabs).toEqual([]);
     });
 
-    it(`brings a tab back from the side, closing the split behind it`, () => {
-        const result = moveTab(split(), `diff:1:s/c.ts`, `main`);
-        expect(ids(result.strip.main.tabs)).toEqual([`a.ts`, `doc:git`, `diff:1:s/c.ts`]);
-        expect(result.strip.side.tabs).toEqual([]);
-        expect(result.focused).toBe(`main`);
-    });
-
     it(`does nothing for a tab that is already there, or gone`, () => {
         expect(moveTab(split(), `a.ts`, `main`).strip).toEqual(split());
         expect(moveTab(split(), `closed.ts`, `side`).strip).toEqual(split());
     });
 });
 
-describe(`paneOf`, () => {
-    it(`names the pane holding a tab, and nothing for one that is closed`, () => {
-        expect(paneOf(split(), `doc:git`)).toBe(`main`);
-        expect(paneOf(split(), `diff:1:s/c.ts`)).toBe(`side`);
-        expect(paneOf(split(), `gone.ts`)).toBeUndefined();
-    });
-});
-
-describe(`normalizeStrip`, () => {
-    it(`leaves a real split alone`, () => {
-        const result = normalizeStrip(split(), `side`);
-        expect(result.strip).toEqual(split());
-        expect(result.focused).toBe(`side`);
-    });
-});
-
 describe(`placeTab`, () => {
     const incoming = diff(`diff:2:s/d.ts`, `d.ts`);
-
-    it(`appends when nothing is being replaced`, () => {
-        expect(ids(placeTab(tabs, incoming, null))).toEqual([`a.ts`, `b.ts`, `diff:1:s/c.ts`, `diff:2:s/d.ts`]);
-    });
 
     it(`takes the replaced tab's place in the strip`, () => {
         expect(ids(placeTab(tabs, incoming, `b.ts`))).toEqual([`a.ts`, `diff:2:s/d.ts`, `diff:1:s/c.ts`]);

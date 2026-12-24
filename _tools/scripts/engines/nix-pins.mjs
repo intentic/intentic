@@ -13,7 +13,7 @@ import { npmManifest } from "./upstream.mjs";
 
 const root = repoRoot(import.meta.url);
 
-export const NIX_FLAKE = join("_sandbox", "sandbox", "nix");
+const NIX_FLAKE = join("_sandbox", "sandbox", "nix");
 export const NIX_PINS = join(NIX_FLAKE, "pins.json");
 // The folder of an engine pinned by an npm lockfile: package.json names the one package, package-lock.json the rest.
 export const nixNpmDir = (id) => join(NIX_FLAKE, "pkgs", "npm", id);
@@ -55,7 +55,7 @@ const museHashes = async (version) => {
 
 // Each engine's hashes for one version, as the values its pins.json sites carry. The translator and Grok Build have none
 // here: their sites carry the builds' own sha256 keys, which the bumper records for the pack and engines.json already.
-export const NIX_HASHES = {
+const NIX_HASHES = {
     codex: (version) => perSystem((system) => npmIntegrity("@openai/codex", `${version}-linux-${NPM_ARCH[system]}`)),
     devin: (version) => perSystem((system) => npmIntegrity("devin", `${version}-linux-${NPM_ARCH[system]}`)),
     opencode: (version) => perSystem((system) => npmIntegrity(`@opencode/cli-linux-${NPM_ARCH[system]}`, version)),

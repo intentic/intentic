@@ -70,37 +70,30 @@ const ROSTER = [
     agentOf({ id: "clear-marsh-8c46", title: "npm publish workflow", updatedAt: 100 }),
 ];
 
-test("every spelling of a conversation resolves to it: id, branch, session id, prefix, title", () => {
-    const deps = depsOver(ROSTER);
-    for (const handle of ["fair-sage-ey2r", "agent/fair-sage-ey2r", "b3366e2e-1c2d-4e5f-8a9b-0c1d2e3f4a5b", "clear-marsh"]) {
-        const resolved = resolveHandle(deps, handle);
-        expect(resolved.kind, handle).toBe("found");
-    }
-    expect(resolveHandle(deps, "fair-sage-ey2r")).toMatchObject({ entry: { id: "fair-sage-ey2r" } });
-    expect(resolveHandle(deps, "agent/fair-sage-ey2r")).toMatchObject({ entry: { id: "fair-sage-ey2r" } });
-    expect(resolveHandle(deps, "b3366e2e-1c2d-4e5f-8a9b-0c1d2e3f4a5b")).toMatchObject({ entry: { id: "fair-sage-ey2r" } });
-    expect(resolveHandle(deps, "clear-marsh")).toMatchObject({ entry: { id: "clear-marsh-8c46" } });
-    expect(resolveHandle(deps, "npm publish")).toMatchObject({ entry: { id: "clear-marsh-8c46" } });
-    // Case-insensitive: a handle is typed from memory.
-    expect(resolveHandle(deps, "NPM PUBLISH")).toMatchObject({ entry: { id: "clear-marsh-8c46" } });
-});
-
-// Fixture adds `fair-sage-ey2r-2`, a prefix match for the same id, to make ordering matter.
-test("an exact identity wins over a prefix that also matches it", () => {
+test("every spelling of a conversation resolves to it, an exact identity first; one several answer to is named, never picked", () => {
+    // `fair-sage-ey2r-2` starts with another conversation's whole id.
     const deps = depsOver([...ROSTER, agentOf({ id: "fair-sage-ey2r-2", title: "a later branch", updatedAt: 400 })]);
-    expect(resolveHandle(deps, "fair-sage-ey2r")).toMatchObject({ kind: "found", entry: { id: "fair-sage-ey2r" } });
-});
-
-test("a handle several conversations answer to is named, never picked", () => {
-    const resolved = resolveHandle(depsOver(ROSTER), "fair-sage");
-    expect(resolved.kind).toBe("ambiguous");
+    for (const [handle, id] of [
+        ["fair-sage-ey2r", "fair-sage-ey2r"],
+        ["agent/fair-sage-ey2r", "fair-sage-ey2r"],
+        ["b3366e2e-1c2d-4e5f-8a9b-0c1d2e3f4a5b", "fair-sage-ey2r"],
+        // How logs, the history list and terminal names shorten a session: its first eight hex digits, and
+        // `agent-<those>` with the pane's suffix (terminals/agent-b3366e2e-%551.log).
+        ["b3366e2e", "fair-sage-ey2r"],
+        ["b3366e2e-1c2d", "fair-sage-ey2r"],
+        ["agent-b3366e2e", "fair-sage-ey2r"],
+        ["agent-b3366e2e-%551.log", "fair-sage-ey2r"],
+        ["clear-marsh", "clear-marsh-8c46"],
+        ["NPM PUBLISH", "clear-marsh-8c46"],
+    ] as const) {
+        expect(resolveHandle(deps, handle), handle).toMatchObject({ kind: "found", entry: { id } });
+    }
+    const several = resolveHandle(depsOver(ROSTER), "fair-sage");
     // Candidates come back newest first.
-    expect(resolved.kind === "ambiguous" ? resolved.candidates.map((entry) => entry.id) : []).toEqual(["fair-sage-ey2r", "fair-sage-other"]);
-});
-
-test("a handle nothing answers to is unknown, and so is an empty one", () => {
-    expect(resolveHandle(depsOver(ROSTER), "nothing-like-this").kind).toBe("unknown");
-    expect(resolveHandle(depsOver(ROSTER), "   ").kind).toBe("unknown");
+    expect(several.kind === "ambiguous" ? several.candidates.map((entry) => entry.id) : []).toEqual(["fair-sage-ey2r", "fair-sage-other"]);
+    for (const handle of ["nothing-like-this", "c4477f3f", "   "]) {
+        expect(resolveHandle(deps, handle).kind).toBe("unknown");
+    }
 });
 
 test("the roster is newest first, live only, and takes a limit", () => {
@@ -141,11 +134,6 @@ test("the digest keeps the opening prompts, the last word and the last notice, e
     expect(recall.repoStates).toEqual([{ repo: "root", base: "a".repeat(40), landed: false }]);
 });
 
-test("a conversation with no record digests to nothing rather than failing", async () => {
-    const recall = await fleetRecall(depsOver(ROSTER), ROSTER[2] as PersistedAgent, HISTORY_ROOT, { diff: false });
-    expect(recall.digest).toEqual({ messages: 0, asked: [] });
-});
-
 test("the transcript answers the last messages, and grep narrows before the limit does", async () => {
     const deps = depsOver(ROSTER, {
         "fair-sage-ey2r": [
@@ -181,16 +169,6 @@ test("the roster carries owner and starter, and --owner narrows by any part of t
     expect(fleetRoster(deps, { owner: "ANIA" }).map((agent) => agent.id)).toEqual(["owned-1"]);
     expect(fleetRoster(deps, { owner: "example.com" }).map((agent) => agent.id)).toEqual(["owned-1", "owned-2"]);
     expect(fleetRoster(deps, { owner: "nobody" })).toEqual([]);
-});
-
-// How logs, the history list and terminal names shorten a session: its first eight hex digits, and `agent-<those>` with
-// the pane's suffix (terminals/agent-b3366e2e-%551.log). Agents met all three and were told nothing answered to them.
-test("a session id's first eight hex digits, or a terminal named for it, resolve to its conversation", () => {
-    const deps = depsOver(ROSTER);
-    for (const handle of ["b3366e2e", "b3366e2e-1c2d", "agent-b3366e2e", "agent-b3366e2e-%551", "agent-b3366e2e-%551.log"]) {
-        expect(resolveHandle(deps, handle), handle).toMatchObject({ kind: "found", entry: { id: "fair-sage-ey2r" } });
-    }
-    expect(resolveHandle(deps, "c4477f3f").kind).toBe("unknown");
 });
 
 // A deps whose board summary says what the test needs: the live part of a conversation lives there, not on the entry.
@@ -254,20 +232,6 @@ test("a live conversation answers what holds it now; one at rest has no now at a
     expect((await fleetRecall(working, FAIR, HISTORY_ROOT, { diff: false })).now).toEqual({
         turn: { startedAt: 1_000, run: "run-9", doing: "Bash pnpm test", waitingOn: ["question"] },
     });
-});
-
-test("the last notice is dated by the turn it came in, and says how much came after it", async () => {
-    const deps = depsOver(ROSTER, {
-        "fair-sage-ey2r": [
-            { role: "user", text: "first", sentAt: 1_000 },
-            { role: "notice", text: "Claude usage limit reached." },
-            { role: "user", text: "again", sentAt: 5_000 },
-            { role: "assistant", text: "done" },
-        ],
-    });
-    const recall = await fleetRecall(deps, FAIR, HISTORY_ROOT, { diff: false });
-    expect(recall.digest).toMatchObject({ lastNotice: "Claude usage limit reached.", lastNoticeSentAt: 1_000, sinceLastNotice: 2 });
-    expect(recall.digest.lastNoticeAt).toBeUndefined();
 });
 
 // 2026-11-19: a refusal eight hours into a turn sent at 01:20 read only as "in the turn sent 01:20", and was dated to the

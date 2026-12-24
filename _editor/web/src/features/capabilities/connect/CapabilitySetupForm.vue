@@ -2,6 +2,7 @@
      one-per-sandbox tile's whole page. Its buttons close it at the foot of its own content, never stuck over it. -->
 <script setup lang="ts">
 import type { CapabilityCatalogEntry, AddCapabilityInput } from "@intentic/capability-catalog";
+import type { CapabilityField } from "@intentic/extension-manifest";
 import type { CapabilityRecommendation, CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
 import { Button, Notice, type NoticeModel, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
@@ -80,6 +81,24 @@ const { fieldConfSummary, fieldPlaceholder, mainFields, advancedFields, versionT
 const { auditable, updateFrom, submitLabel, changed, liveEffects } = form;
 const { probing, canProbe, runProbe, failure: probeFailure } = probe;
 const { submit, submitting, run, locking, failedHere, refused, meter } = saving;
+
+// What a field's row draws and answers with, the same for a main field and one behind Advanced.
+const fieldRow = (field: CapabilityField) => ({
+    field,
+    values,
+    inline: inlineField(field),
+    placeholder: fieldPlaceholder(field),
+    alarm: fieldAlarm(field),
+    quiet: fieldQuiet(field),
+    checked: fieldChecked(field),
+    urlFix: fieldUrlFix(field),
+    note: pasteNotes[field.key],
+    summary: fieldConfSummary(field),
+    onEdited: () => onFieldInput(field),
+    onPasted: (event: ClipboardEvent) => onFieldPaste(field, event),
+    onLeft: () => finishField(field),
+    onFix: () => applyUrlFix(field),
+});
 
 // A card with a press of its own (a pairing, Allow) shows the by-hand Connect only once that way is taken.
 const byItself = computed(() => addsByItself(entry, editing, advancedOpen.value, values));
@@ -213,24 +232,7 @@ const credentialLink = computed(() => {
                 />
                 <!-- A box answered by doing rather than typing: a key, a sign-in, the card a repository is read with. -->
                 <FieldStandIn v-else-if="standIns.of(field)" v-bind="standIns.of(field)!" @left="finishField(field)" @paste="standIns.paste()" />
-                <CapabilityFieldRow
-                    v-else
-                    :field="field"
-                    :values="values"
-                    :inline="inlineField(field)"
-                    :placeholder="fieldPlaceholder(field)"
-                    :alarm="fieldAlarm(field)"
-                    :quiet="fieldQuiet(field)"
-                    :checked="fieldChecked(field)"
-                    :url-fix="fieldUrlFix(field)"
-                    :note="pasteNotes[field.key]"
-                    :summary="fieldConfSummary(field)"
-                    :link="field.key === credentialBox ? credentialLink : undefined"
-                    @edited="onFieldInput(field)"
-                    @pasted="onFieldPaste(field, $event)"
-                    @left="finishField(field)"
-                    @fix="applyUrlFix(field)"
-                />
+                <CapabilityFieldRow v-else v-bind="fieldRow(field)" :link="field.key === credentialBox ? credentialLink : undefined" />
             </template>
             <!-- What the tile's kind adds after them, saved on its own: whether an endpoint's models call tools. -->
             <component v-if="parts.tail" :is="parts.tail.is" v-bind="parts.tail.props" />
@@ -240,24 +242,7 @@ const credentialLink = computed(() => {
                     {{ advancedLabel(entry) }}
                 </button>
                 <template v-if="advancedOpen">
-                    <CapabilityFieldRow
-                        v-for="field in advancedFields(entry)"
-                        :key="field.key"
-                        :field="field"
-                        :values="values"
-                        :inline="inlineField(field)"
-                        :placeholder="fieldPlaceholder(field)"
-                        :alarm="fieldAlarm(field)"
-                        :quiet="fieldQuiet(field)"
-                        :checked="fieldChecked(field)"
-                        :url-fix="fieldUrlFix(field)"
-                        :note="pasteNotes[field.key]"
-                        :summary="fieldConfSummary(field)"
-                        @edited="onFieldInput(field)"
-                        @pasted="onFieldPaste(field, $event)"
-                        @left="finishField(field)"
-                        @fix="applyUrlFix(field)"
-                    />
+                    <CapabilityFieldRow v-for="field in advancedFields(entry)" :key="field.key" v-bind="fieldRow(field)" />
                 </template>
             </template>
             <!-- The sentence the answers add up to, computed live so it matches what submit actually agrees to. -->

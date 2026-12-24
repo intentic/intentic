@@ -10,7 +10,8 @@ import { readMachineConfig } from "../../environments/machine.js";
 import { thisSide } from "../../environments/wsl.js";
 import { pairingSlugs } from "../../sync/config.js";
 import type { LinkReading } from "../config.js";
-import { type IcRun, lastLine, type Rounds, startRounds } from "./ic-rounds.js";
+import { type IcRun, lastLine, type Rounds, sayOnce, startRounds } from "./ic-rounds.js";
+import { jsonLines } from "../tools/json-lines.js";
 import { readSwaps, swapsUnderway } from "./ic-swaps.js";
 import { readChannelSlugs } from "./swap-records.js";
 import { runIc } from "../tools/ic-run.js";
@@ -55,7 +56,7 @@ const LOOK_EVERY_MS = 10_000;
 export const UNREACHABLE_AFTER_MS = 60_000;
 // Starting Docker Desktop alone can take five minutes; past eight the run is stopped, so one hung run cannot hold the
 // keeper for good.
-export const FIX_DEADLINE_MS = 8 * 60_000;
+const FIX_DEADLINE_MS = 8 * 60_000;
 // After a run that left something (needs-you, failed, no verdict), the wait before the next: 3 minutes, doubling to 20.
 // (2026-10-05) The ceiling was 30 minutes, the same as the silence after which ic lets the other side of the computer
 // adopt a sandbox whose keeper stopped writing its heartbeat (ic: sandbox/side.blood, `/history/.ic/keeper.json`). A
@@ -81,7 +82,7 @@ export const keeperFixArgs = (slug?: string): string[] => ["sandbox", "fix", ...
 /* WHAT `ic sandbox fix --json` SAYS: progress lines `intentic-fix: {…}` while it works, then one line per sandbox,
    `{"slug", "report"}`. Every word is read as a string, so a state, a fix or an outcome a newer ic adds is still said. */
 
-export const FIX_PROGRESS_PREFIX = "intentic-fix:";
+const FIX_PROGRESS_PREFIX = "intentic-fix:";
 
 const FixCheckSchema = z.object({
     id: z.string(),
@@ -101,8 +102,8 @@ const FixReportSchema = z.object({
 });
 
 const FixAnswerSchema = z.object({ slug: z.string(), report: FixReportSchema });
-export type FixAnswer = z.infer<typeof FixAnswerSchema>;
-export type FixReport = FixAnswer["report"];
+type FixAnswer = z.infer<typeof FixAnswerSchema>;
+type FixReport = FixAnswer["report"];
 
 // The machine's own report, under `"slug": null`, which ic prints (and exits 1 after) when it found no sandbox to look
 // at. It is a fix that ran: read as an ic that cannot fix, it held every round of the keeper back on the ladder
@@ -116,46 +117,29 @@ const FixProgressSchema = z.object({
     report: z.object({ doing: z.string().optional() }).optional(),
 });
 // What a progress line says: which sandbox, when ic names one, and what ic is doing now, when it is doing something.
-export interface FixProgress {
+interface FixProgress {
     readonly slug: string | undefined;
     readonly doing: string | undefined;
 }
 
-// One line read by `schema`, or undefined for a line that is not JSON or not of that shape.
-const lineAs = <T>(schema: z.ZodType<T>, text: string): T | undefined => parseJsonWith(text, schema);
-
 export const fixProgress = (line: string): FixProgress | undefined => {
     const trimmed = line.trim();
-    const parsed = trimmed.startsWith(FIX_PROGRESS_PREFIX) ? lineAs(FixProgressSchema, trimmed.slice(FIX_PROGRESS_PREFIX.length)) : undefined;
+    const parsed = trimmed.startsWith(FIX_PROGRESS_PREFIX) ? parseJsonWith(trimmed.slice(FIX_PROGRESS_PREFIX.length), FixProgressSchema) : undefined;
     return parsed === undefined ? undefined : { slug: parsed.slug, doing: parsed.report?.doing ?? parsed.doing };
 };
 
-// The object lines of a run's whole captured output, already decoded as one string; base's json-lines reads a stream as
-// it arrives, which this never sees.
-const objectLines = (output: string): string[] =>
-    output
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.startsWith("{"));
-
 // The final lines of a run, one per sandbox; a progress line, prose, or JSON of another shape is none.
-export const fixAnswers = (output: string): FixAnswer[] =>
-    objectLines(output)
-        .map((line) => lineAs(FixAnswerSchema, line))
-        .filter((answer) => answer !== undefined);
+export const fixAnswers = (output: string): FixAnswer[] => jsonLines(output, FixAnswerSchema);
 
 // The machine's report of a run that found no sandbox, when it printed one.
-const machineAnswer = (output: string): FixReport | undefined =>
-    objectLines(output)
-        .map((line) => lineAs(FixMachineSchema, line)?.report)
-        .find((report) => report !== undefined);
+const machineAnswer = (output: string): FixReport | undefined => jsonLines(output, FixMachineSchema)[0]?.report;
 
 const progressCount = (output: string): number => output.split(/\r?\n/).filter((line) => fixProgress(line) !== undefined).length;
 
 // What one run comes to. `unavailable` is an ic that cannot fix at all: one from before `sandbox fix` (clap refuses the
 // verb), or no ic, which runs nothing and prints no JSON. A run that timed out, or said anything in JSON, was a fix;
 // `machine` is the machine's own report when it found no sandbox.
-export type FixRunReading =
+type FixRunReading =
     { readonly unavailable: string } | { readonly answers: readonly FixAnswer[]; readonly machine?: FixReport };
 
 // Why ic said no: its `error:` line where it printed one (clap's usage text follows it and ends in "try --help"), else
@@ -183,7 +167,7 @@ export const readFixRun = (run: IcRun): FixRunReading => {
 const ELSEWHERE = "elsewhere";
 
 // Nothing left to do about it: the keeper waits only after anything else.
-export const settled = (answer: Pick<FixAnswer, "report">): boolean =>
+const settled = (answer: Pick<FixAnswer, "report">): boolean =>
     answer.report.outcome === "healthy" || answer.report.outcome === "fixed" || answer.report.outcome === ELSEWHERE;
 
 // ic's exit code for "a restart or a sign-out of this computer finishes it", which no fix can do by itself.
@@ -191,36 +175,36 @@ const EXIT_RESTART = 4;
 
 // What is left on one sandbox (or on the machine, with no slug), in ic's words: each check that warns or fails, and who
 // can close it.
-const leftLine = (slug: string | undefined, check: FixCheck): string => {
-    const what = `${check.label}: ${check.problem ?? check.state}`;
-    if (check.fix === "consent") {
-        return `${what} (needs your yes: \`intentic-machine sandbox fix${slug === undefined ? "" : ` ${slug}`}\`)`;
-    }
-    return check.remedy === undefined ? what : `${what} (${check.remedy})`;
+const leftText = (slug: string | undefined, checks: readonly FixCheck[]): string => {
+    const left = checks
+        .filter((check) => check.state === "fail" || check.state === "warn")
+        .map((check) => {
+            const what = `${check.label}: ${check.problem ?? check.state}`;
+            if (check.fix === "consent") {
+                return `${what} (needs your yes: \`intentic-machine sandbox fix${slug === undefined ? "" : ` ${slug}`}\`)`;
+            }
+            return check.remedy === undefined ? what : `${what} (${check.remedy})`;
+        });
+    return left.length === 0 ? "" : ` — ${left.join("; ")}`;
 };
 
 // The line one sandbox's verdict is logged as. "fixed" says only that: what was done was said as it happened.
-export const verdictLine = (answer: FixAnswer): string => {
+const verdictLine = (answer: FixAnswer): string => {
     if (answer.report.outcome === ELSEWHERE) {
         return `keeper ${answer.slug}: ${answer.report.doing ?? "left to the other side of this computer, whose machine agent keeps it."}`;
     }
-    const outcome = answer.report.outcome ?? answer.report.stage;
-    const left = settled(answer) ? [] : answer.report.checks.filter((check) => check.state === "fail" || check.state === "warn");
-    return `keeper ${answer.slug}: ${outcome}${left.length === 0 ? "" : ` — ${left.map((check) => leftLine(answer.slug, check)).join("; ")}`}`;
+    return `keeper ${answer.slug}: ${answer.report.outcome ?? answer.report.stage}${settled(answer) ? "" : leftText(answer.slug, answer.report.checks)}`;
 };
 
 // The line a machine's report is logged as, when a run found no sandbox and left something on the machine.
-const machineLine = (report: FixReport): string => {
-    const left = report.checks.filter((check) => check.state === "fail" || check.state === "warn");
-    return `keeper: this machine: ${report.outcome ?? report.stage}${left.length === 0 ? "" : ` — ${left.map((check) => leftLine(undefined, check)).join("; ")}`}`;
-};
+const machineLine = (report: FixReport): string => `keeper: this machine: ${report.outcome ?? report.stage}${leftText(undefined, report.checks)}`;
 
 /* WHICH SANDBOXES RUN HERE. A link names its sandbox by URL; ic knows it by slug. */
 
 // The slug a link's sandbox has on this machine, when it runs here: whichever of its possible slugs this environment's
 // ic knows (a record, the last listing), else, for a sandbox this agent reached over loopback, its hostname's first
 // label, which is what ic names a sandbox with a public hostname (sync/config.ts, pairingSlugs).
-export const localSlugOf = (sandboxUrl: string, known: ReadonlySet<string>, loopback: boolean): string | undefined => {
+const localSlugOf = (sandboxUrl: string, known: ReadonlySet<string>, loopback: boolean): string | undefined => {
     const slugs = pairingSlugs(sandboxUrl);
     return slugs.find((slug) => known.has(slug)) ?? (loopback ? slugs[0] : undefined);
 };
@@ -232,7 +216,7 @@ export interface LinkView {
 }
 
 // The sandboxes of this machine whose link has failed for at least UNREACHABLE_AFTER_MS, by slug, in link order.
-export const unreachableHere = (links: readonly LinkView[], known: ReadonlySet<string>, loopback: ReadonlySet<string>, now: number): string[] =>
+const unreachableHere = (links: readonly LinkView[], known: ReadonlySet<string>, loopback: ReadonlySet<string>, now: number): string[] =>
     links.flatMap(({ url, reading }) => {
         const since = reading.state === "open" ? undefined : reading.outage?.since;
         const slug = since !== undefined && now - since >= UNREACHABLE_AFTER_MS ? localSlugOf(url, known, loopback.has(url)) : undefined;
@@ -335,14 +319,6 @@ export const newKeeperState = (start: number, sleepers: Sleepers = newSleepers()
     memory: newMemorySleepState(),
 });
 
-// Says `line` under `key` unless it is what was said there last.
-const sayOnce = (state: KeeperState, key: string, line: string, log: Log): void => {
-    if (state.said.get(key) !== line) {
-        state.said.set(key, line);
-        log(line);
-    }
-};
-
 const readSwitch = async (state: KeeperState, seams: KeeperSeams, log: Log): Promise<boolean> => {
     let on: boolean;
     try {
@@ -350,7 +326,7 @@ const readSwitch = async (state: KeeperState, seams: KeeperSeams, log: Log): Pro
         state.said.delete(":switch");
     } catch (error) {
         // A switch that cannot be read may be the one holding the keeper off: nothing runs until it reads again.
-        sayOnce(state, ":switch", `keeper: not running while machine.json does not read — ${errorMessage(error)}`, log);
+        sayOnce(state.said, ":switch", `keeper: not running while machine.json does not read — ${errorMessage(error)}`, log);
         on = false;
     }
     if (state.on === undefined && !on) {
@@ -376,7 +352,7 @@ const waitAfter = (state: KeeperState, slug: string, now: number): number => {
 
 // Whether a "fixed" clears a sandbox's ladder (see REPEATED_FAILURES): not the first one after repeated failures within
 // the hour. Pure.
-export const fixedClears = (wait: Pick<Wait, "failures" | "failedAt" | "fixedOnce"> | undefined, now: number): boolean =>
+const fixedClears = (wait: Pick<Wait, "failures" | "failedAt" | "fixedOnce"> | undefined, now: number): boolean =>
     wait === undefined ||
     wait.failures < REPEATED_FAILURES ||
     wait.fixedOnce === true ||
@@ -405,15 +381,12 @@ const noteAnswer = (state: KeeperState, answer: FixAnswer, log: Log, now: number
             state.said.set(answer.slug, line);
             log(line);
         } else {
-            sayOnce(state, answer.slug, line, log);
+            sayOnce(state.said, answer.slug, line, log);
         }
         return true;
     }
     const wait = waitAfter(state, answer.slug, now);
-    if (state.said.get(answer.slug) !== line) {
-        state.said.set(answer.slug, line);
-        log(`${line} — looking again in ${minutes(wait)}`);
-    }
+    sayOnce(state.said, answer.slug, `${line} — looking again in ${minutes(wait)}`, log, line);
     return false;
 };
 
@@ -425,10 +398,13 @@ const noteRun = (state: KeeperState, run: IcRun, asked: string | undefined, log:
         const failures = state.unavailable.failures + 1;
         state.unavailable = { failures, until: now + backoffMs(failures) };
         // Said once per reason, not at every wait: an ic from before `sandbox fix` stays that way until it is updated.
-        if (state.said.get(":ic") !== reading.unavailable) {
-            state.said.set(":ic", reading.unavailable);
-            log(`keeper: this machine's ic cannot fix sandboxes (${reading.unavailable}); trying again in ${minutes(backoffMs(failures))}, and less often after that`);
-        }
+        sayOnce(
+            state.said,
+            ":ic",
+            `keeper: this machine's ic cannot fix sandboxes (${reading.unavailable}); trying again in ${minutes(backoffMs(failures))}, and less often after that`,
+            log,
+            reading.unavailable,
+        );
         return false;
     }
     state.unavailable = { failures: 0, until: 0 };
@@ -437,12 +413,12 @@ const noteRun = (state: KeeperState, run: IcRun, asked: string | undefined, log:
     // A run that found no sandbox still says how the machine stands: what it left is said once, and waited out.
     const machineSettled = reading.machine === undefined || settled({ report: reading.machine });
     if (reading.machine !== undefined && !machineSettled) {
-        sayOnce(state, ":machine", machineLine(reading.machine), log);
+        sayOnce(state.said, ":machine", machineLine(reading.machine), log);
     } else {
         state.said.delete(":machine");
     }
     if (run.code === EXIT_RESTART) {
-        sayOnce(state, ":restart", "keeper: this computer needs a restart or a sign-out to finish what ic started.", log);
+        sayOnce(state.said, ":restart", "keeper: this computer needs a restart or a sign-out to finish what ic started.", log);
     } else {
         state.said.delete(":restart");
     }
@@ -492,7 +468,7 @@ const IC_CHECK_IDS = new Map<string, string>([
 ]);
 
 // The keeper's own evidence: what made it run ic. `link` is this agent's link to the sandbox, down since `since`.
-export type FixTrigger = { readonly kind: "sweep" } | { readonly kind: "link"; readonly since: number | undefined };
+type FixTrigger = { readonly kind: "sweep" } | { readonly kind: "link"; readonly since: number | undefined };
 
 const triggerText = (trigger: FixTrigger, now: number): string =>
     trigger.kind === "sweep"
@@ -518,7 +494,7 @@ export const restartIntent = (doing: string, trigger: FixTrigger, side: RestartS
 };
 
 // How long writing the intent may take: it races the restart it announces, and never holds it up.
-export const INTENT_DEADLINE_MS = 3_000;
+const INTENT_DEADLINE_MS = 3_000;
 export const RESTART_INTENT_PATH = `${HISTORY_ROOT}/logs/restart-intent.json`;
 
 const sideOf = async (): Promise<RestartSide> => {
@@ -635,7 +611,7 @@ const sweepWanted = (state: KeeperState, scope: KeeperScope, answered: boolean, 
 // leaves something. An environment that keeps none has nothing to sweep (KeeperScope says why), and says so once.
 const sweep = async (state: KeeperState, seams: KeeperSeams, scope: KeeperScope, answered: boolean, log: Log): Promise<void> => {
     if (scope.own.length === 0) {
-        sayOnce(state, ":none", "keeper: this environment keeps no sandbox of its own, so there is nothing to sweep.", log);
+        sayOnce(state.said, ":none", "keeper: this environment keeps no sandbox of its own, so there is nothing to sweep.", log);
         state.sweepDueAt = seams.now() + SWEEP_EVERY_MS;
         return;
     }
@@ -709,7 +685,7 @@ const dueTarget = async (
 ): Promise<string | undefined> => {
     const here = unreachableHere(links, known, seams.loopback, now).filter((slug) => {
         if (!scope.present(slug)) {
-            sayOnce(state, slug, `keeper ${slug}: its link is down, but this engine has no container and no trash entry for it, so there is nothing here to fix.`, log);
+            sayOnce(state.said, slug, `keeper ${slug}: its link is down, but this engine has no container and no trash entry for it, so there is nothing here to fix.`, log);
             return false;
         }
         // A sleeping sandbox's link is down on purpose: waking it is a visitor's to ask (sleep.ts), never a repair.
@@ -772,7 +748,7 @@ export interface KeeperWiring {
 }
 
 // How the keeper holds a sandbox its run acts on: as a flow that does not move a container (machineKeeperSeams says why).
-export const KEEPER_HOLD = { moves: false } as const;
+const KEEPER_HOLD = { moves: false } as const;
 
 export const keeperOn = async (): Promise<boolean> => (await readMachineConfig()).sandboxKeeper !== false;
 

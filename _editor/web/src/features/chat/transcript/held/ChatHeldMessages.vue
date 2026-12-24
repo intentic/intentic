@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Button, Icon, ResponsiveOverlay, type Tip } from "@intentic/ui";
+import { Button, Icon, ResponsiveOverlay } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, watch } from "vue";
 import TurnBreakQuestion from "../../panel/TurnBreakQuestion.vue";
@@ -45,22 +45,16 @@ watch(held, (isHeld) => {
 // The one press, worded for what it overrides: a warning it goes past (memory, a short disk), a refusal it tries again, a stop it undoes. All
 // three let the hold go (TurnClient.resume), and none touches a booked message: a low-memory hold warns a person once a
 // spell, so the next try runs. Only the warning's press has a hover: the risk it runs.
-interface HeldPress {
-    readonly label: string;
-    readonly hint?: Tip | undefined;
-}
 // What the press lets go: the messages the hold kept, by id, so a booking beside them stays on its time. Sent only to a
 // sandbox that books each message (TurnClient.resume); an older one lets its whole queue go, as it always did.
 const heldIds = computed(() => waiting.value.map((message) => message.id));
 // The account these would go on is spent until a reopen still ahead, whatever held them, memory included: sent now they
 // are refused before anything runs, so the solid press books them for the reopen and the press that sends them now steps
 // back to a quiet one (heldPresses.ts, the one decision every surface drawing a held message reads).
-const reopen = useReopenPress(() => held.value, useLimitResend(() => conversation.value).arm);
-const reopenAt = reopen.reopenAt;
-const spentHint = reopen.sendNowHint;
-const sendAtLabel = reopen.label;
-const sendAtHint = reopen.hint;
-const sendAtReopen = (): void => reopen.bookWords(heldIds.value);
+const { reopenAt, label: sendAtLabel, hint: sendAtHint, sendNowHint, bookWords, blockedHint, blockedLine } = useReopenPress(
+    () => held.value,
+    useLimitResend(() => conversation.value).arm,
+);
 // Or at a time of the reader's own, or after another agent lands, whatever held them and whatever the account reads: the
 // same panel that books a message from the composer, booking these as they stand (TurnClient.reschedule). Before
 // 2026-12-07 a held message could only go now or at the reopen.
@@ -85,17 +79,17 @@ const bubbles = computed(() => waiting.value.filter((message) => message.continu
 // Each group stands in a column as wide as its widest message, so its line breaks where the messages' own edge is and
 // keeps to their right edge (ChatHeldStatus). Over the quick bar's composer the card is the column.
 const column = (compact: boolean): string => (compact ? `flex flex-col gap-2` : `flex max-w-[85%] flex-col items-end gap-2`);
-const press = computed((): HeldPress => {
+const press = computed(() => {
     switch (reason.value) {
         case `memory`:
             return { label: t(`chat.chatHeld.sendAnyway`), hint: sendAnywayTip() };
         case `stopped`:
-            return { label: t(`chat.chatQueue.sendNow`), hint: spentHint.value };
+            return { label: t(`chat.chatQueue.sendNow`), hint: sendNowHint.value };
         default:
             // A short disk is said once per conversation, so the next try goes past it (checkout-admission.ts).
             return {
                 label: lastFailure.value?.code === `sandbox-disk-low` ? t(`chat.chatHeld.sendAnyway`) : t(`agents.words.sendAgain`),
-                hint: spentHint.value,
+                hint: sendNowHint.value,
             };
     }
 });
@@ -139,15 +133,15 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                     size="small"
                     thumb
                     :tier="reopenAt === undefined && accessWall === undefined && wayOut === undefined && !trialRefused ? `accent` : `quiet`"
-                    v-tooltip.top="reopen.blockedHint.value ?? press.hint"
+                    v-tooltip.top="blockedHint ?? press.hint"
                     @click="resumeQueue(heldIds)"
                     >{{ press.label }}</Button
                 >
-                <Button tier="accent" v-if="reopenAt !== undefined" size="small" thumb v-tooltip.top="sendAtHint" @click="sendAtReopen()">
+                <Button tier="accent" v-if="reopenAt !== undefined" size="small" thumb v-tooltip.top="sendAtHint" @click="bookWords(heldIds)">
                     <Icon name="clock" class="mr-1 text-2xs" />{{ sendAtLabel }}
                 </Button>
             </ChatHeldStatus>
-            <p v-if="reopen.blockedLine.value" class="text-2xs text-muted" role="status">{{ reopen.blockedLine.value }}</p>
+            <p v-if="blockedLine" class="text-2xs text-muted" role="status">{{ blockedLine }}</p>
             <ChatHeldRouting :messages="bubbles" :compact="compact" />
             <ResponsiveOverlay v-model="laterOpen" @update:model-value="!$event && laterPanel?.keepSheetPick()" :anchor="laterAnchor" cross="end" :header="t(`chat.sendLater.title`)" panel-class="w-80 p-1">
                 <ComposerSendLater ref="laterPanel" :conversation="conversation" @pick="sendLater($event)" />

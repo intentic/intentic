@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { chmod, copyFile, lstat, mkdir, readdir, readFile, readlink, rename, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { keyedLock } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { forkedExec } from "@intentic/base/git";
@@ -9,7 +9,7 @@ import { readText } from "../../system/resources/cgroup.js";
 import { listPids } from "../../system/resources/process-scan.js";
 import { spawnAs } from "../../workload/workload-class.js";
 import { walkDirs } from "../../workspace/layout/dir-walk.js";
-import { cargoTagged, removeQuietly } from "./build-outputs/build-outputs.js";
+import { cargoTagged, incrementalDirs, type PruneScope, removeQuietly } from "./build-outputs/build-outputs.js";
 
 // ONE SET OF COMPILED RUST DEPENDENCIES PER REPOSITORY (2026-11-04, a prototype that was behind `sharedCargoTargets`, off by
 // default; since 2026-12-19 no setting reaches it, and createTurnIsolation's `cargoWarm` option, absent, keeps it off). Every checkout that built a Rust workspace held its own full `target/`: 32 of them filled a 1 TB disk with
@@ -389,14 +389,9 @@ export const retireWarmSnapshots = async (request: RetireRequest): Promise<strin
     return retired;
 };
 
-export interface RetireAllRequest extends Pick<RetireRequest, "overlays" | "now" | "remove"> {
-    readonly store: string;
-    readonly mounted?: () => Promise<ReadonlySet<string>>;
-}
-
 // Every workspace's unused snapshots at once, for a pass that frees disk rather than one that froze (the disk-pressure
 // watch, after the build-output reaper released layers and so unpinned what they read); the mount tables read once.
-export const retireAllWarmSnapshots = async (request: RetireAllRequest): Promise<string[]> => {
+export const retireAllWarmSnapshots = async (request: Omit<RetireRequest, "crate">): Promise<string[]> => {
     const homes = await subdirsOf(request.store);
     if (homes.length === 0) {
         return [];
@@ -471,38 +466,21 @@ export interface ReleaseOptions {
     readonly proceed?: () => boolean;
     // `incremental` takes only rustc's incremental caches from each upper, as build-outputs.ts's pass of that name does
     // from a plain target; the pin stays. `all`, the default, the whole upper.
-    readonly scope?: "all" | "incremental";
+    readonly scope?: PruneScope;
     readonly remove?: (path: string) => Promise<void>;
     readonly mounted?: () => Promise<ReadonlySet<string>>;
 }
 
-// An upper's incremental caches, upper-relative (`debug/incremental`, `wasm32-unknown-unknown/debug/incremental`). Only
-// ever in the upper, since no snapshot carries one, so taking them needs no whiteout in the lower's place.
-const incrementalIn = async (upper: string): Promise<string[]> => {
-    const found: string[] = [];
-    for (const first of await subdirsOf(upper)) {
-        const below = await subdirsOf(join(upper, first));
-        if (below.includes("incremental")) {
-            found.push(`${first}/incremental`);
-        }
-        for (const second of below) {
-            if ((await subdirsOf(join(upper, first, second))).includes("incremental")) {
-                found.push(`${first}/${second}/incremental`);
-            }
-        }
-    }
-    return found;
-};
-
 // One layer released by the pass's scope; answers the checkout-relative paths that went.
-const releaseLayer = async (layer: WarmLayer, scope: "all" | "incremental", remove: (path: string) => Promise<void>): Promise<string[]> => {
+const releaseLayer = async (layer: WarmLayer, scope: PruneScope, remove: (path: string) => Promise<void>): Promise<string[]> => {
     const upper = join(layer.layer, "upper");
     if (scope === "incremental") {
-        const caches = await incrementalIn(upper);
+        // Only ever in the upper, since no snapshot carries one, so taking them needs no whiteout in the lower's place.
+        const caches = await incrementalDirs(upper);
         for (const cache of caches) {
-            await remove(join(upper, cache));
+            await remove(cache);
         }
-        return caches.map((cache) => `${layer.rel}/${cache}`);
+        return caches.map((cache) => `${layer.rel}/${relative(upper, cache)}`);
     }
     await rm(join(layer.layer, PIN), { force: true });
     await openWorkDir(layer.layer);

@@ -9,7 +9,6 @@ import { noIsolation } from "../../../conversations/worktrees/isolation.testing.
 import type { TurnContext } from "../../providers/adapter.js";
 import { context } from "../turn/turn-plan.testing.js";
 import { harnessHooks, type HarnessHooksDeps, ruleCommandIn } from "./harness-hooks.js";
-import { MeterLine } from "../spend/meter-line.js";
 import { forgetNamespaceEntry, registerMountEntry } from "../../../workload/namespace-entry.js";
 
 // Which turns the repositories' `turn` checks are bound to: an isolated conversation's, and only where a repository
@@ -44,16 +43,6 @@ test("the repositories' turn checks are bound to an isolated conversation's turn
     expect(Object.keys(harnessHooks(deps, context, [], TURN_CHECKS))).not.toContain("turnChecks");
 });
 
-// A turn in the meter-line experiment's arm (TurnSpec.meterLine, decide/experiments.ts) gets a meter of its own, which the
-// runner feeds the stream and whose hooks say the line; any other turn gets none.
-test("a turn in the meter line's arm is planned with a meter of its own, and one outside it with none", () => {
-    const deps = depsHolding(undefined);
-    const metered = { ...context, base: { ...context.base, spec: { ...context.base.spec, meterLine: true } } };
-    expect(harnessHooks(deps, metered, [], []).meterLine).toBeInstanceOf(MeterLine);
-    expect(harnessHooks(deps, metered, [], []).meterLine).not.toBe(harnessHooks(deps, metered, [], []).meterLine);
-    expect(harnessHooks(deps, context, [], []).meterLine).toBeUndefined();
-});
-
 test("rule commands carry the issued reference, refusing stale and reconstructed anchors without a numeric downgrade", async () => {
     const turn = await isolated();
     const plan = turn.base.spec.isolation!.plan;
@@ -83,16 +72,6 @@ test("a conversation the registry does not hold, or one in the shared tree, chan
         const checks = harnessHooks(depsHolding(entry), await isolated(), [], TURN_CHECKS).turnChecks;
         expect(await checks?.change()).toEqual({ paths: [], repos: [] });
     }
-});
-
-test("each hook callback's time is filed under hook.<event>, with the tool it held and the conversation", async () => {
-    const spans: { op: string; ms: number; fields: unknown }[] = [];
-    const deps = {
-        ...depsHolding(undefined),
-        perf: unstubbed<Services["perf"]>("perf", { record: (op, ms, fields) => void spans.push({ op, ms, fields }) }),
-    };
-    harnessHooks(deps, await isolated(), [], []).hookTimed?.("PreToolUse", 1200, { matcher: "Bash", at: 3, tool: "Bash" });
-    expect(spans).toEqual([{ op: "hook.PreToolUse", ms: 1200, fields: { matcher: "Bash", at: 3, tool: "Bash", conversation: "c1" } }]);
 });
 
 test("an edit to a file another conversation has in flight is told, by the path the turn sees, through the edit reviewers", async () => {

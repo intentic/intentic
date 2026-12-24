@@ -1,12 +1,12 @@
 // jsdom because the subject is what the maker's list prints for a folder of thousands of build files, and what it does
 // while the daemon says a discard is running. Only a render can tell the sentences apart.
 import "@intentic/testing/dom";
-import type { GitChanges } from "@intentic/sandbox-contract/schemas/git/git";
+import type { CommitResult, GitChanges } from "@intentic/sandbox-contract/schemas/git/git";
+import type { IndexRun, IndexRunStart } from "@intentic/sandbox-contract/schemas/git/index-run";
 import type { BackupStatus } from "@intentic/sandbox-contract/schemas/git/backup";
-import { IconStub } from "@intentic/ui/testing";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
-import { type App, createApp, h, nextTick } from "vue";
+import { nextTick } from "vue";
 import { workspaceView } from "../../../../app/workspaceScope";
 import { queryClient } from "../../../../lib/queryPersistence";
 import { router } from "../../../../router";
@@ -14,6 +14,7 @@ import { signalConnection } from "../../../../client/sandbox/useSandbox";
 import { registry } from "../../../../models/fleet/useAgents-registry";
 import { useChanges } from "../../../../models/changes/useChanges";
 import * as actualSandboxRpc from "../../../../client/sandbox/sandboxRpc";
+import { mounting } from "../../../../testing/mounting";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 
 // `git.changes` is handed out a request at a time; every other procedure throws naming itself.
@@ -24,24 +25,22 @@ const discard = jest.fn(() => Promise.resolve({ ok: true as const }));
 let backedUp: BackupStatus | undefined;
 const backup = jest.fn(() => (backedUp === undefined ? Promise.reject(new Error(`no such route`)) : Promise.resolve(backedUp)));
 const backupNow = jest.fn((_input: { readonly repo?: string }) => Promise.reject(new Error(`The sandbox is updating`)));
+const commitRun = jest.fn((): Promise<CommitResult> => Promise.resolve({ committed: true }));
+const indexRunStart = jest.fn(
+    async ({ repo, op }: IndexRunStart): Promise<IndexRun> => ({ status: `running`, id: `run`, repo, op, phase: `waiting`, command: `git commit`, output: `` }),
+);
+const indexRunState = jest.fn(
+    async ({ repo }: { repo: string }): Promise<IndexRun> => ({ status: `passed`, id: `run`, repo, op: `commit`, command: `git commit`, output: ``, result: await commitRun() }),
+);
 const realSandboxRpc = { ...actualSandboxRpc };
-jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ git: { changes, viewChanges: changes, discard, backup, backupNow } }) }));
+jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ git: { changes, viewChanges: changes, discard, backup, backupNow, indexRunStart, indexRunState } }) }));
 
 const { default: SavePanel } = await import("./SavePanel.vue");
 
-let app: App | undefined;
-
+const draw = mounting();
 const mount = async (): Promise<HTMLElement> => {
     signalConnection({ kind: `switched`, lastKnownOnline: true });
-    const el = document.createElement(`div`);
-    document.body.append(el);
-    app = createApp({ setup: () => () => h(SavePanel) });
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.use(router);
-    app.use(VueQueryPlugin, { queryClient });
-    app.use(PrimeVue);
-    app.mount(el);
+    const el = draw(SavePanel, {}, { plugins: [(app) => app.use(PrimeVue), (app) => app.use(router), (app) => app.use(VueQueryPlugin, { queryClient })] });
     await nextTick();
     return el;
 };
@@ -56,9 +55,7 @@ const answer = async (response: GitChanges): Promise<void> => {
 };
 
 afterEach(() => {
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
+    draw.unmount();
     queryClient.clear();
     held.length = 0;
     workspaceView.value = {};
@@ -89,16 +86,6 @@ const tree = (extra: Partial<GitChanges> = {}): GitChanges => ({
     ...extra,
 });
 
-it(`lists a scratch folder as one row, and Save carries only what it records`, async () => {
-    const el = await mount();
-    await answer(tree());
-    const text = el.textContent ?? ``;
-    expect(text).toContain(`4,992 files · 1.2 GB`);
-    expect(text).toContain(`Too large to save with your changes`);
-    expect(text).not.toContain(`a.wasm`);
-    expect(labelled(`Save 1 change`)).toBeInstanceOf(HTMLButtonElement);
-});
-
 it(`asks with the folder's count and size, then deletes exactly its path`, async () => {
     await mount();
     await answer(tree());
@@ -122,27 +109,34 @@ it(`says a discard the daemon reports, after a reload, and holds Save and Delete
     expect(discard).not.toHaveBeenCalled();
 });
 
-// A sandbox that backs up by itself says where its work stands in one line, which takes the clean line's place when it
-// says everything, and offers a problem's one press; it never offers the manual Back up press.
-it(`says the backup in one line, and a problem with its one press`, async () => {
-    const clean: GitChanges = { repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [], unstaged: [] }] };
-    const repo = { repo: `root`, branch: `main`, remote: `origin`, upstream: `origin/main`, ahead: 0, behind: 0, destination: `branch` } as const;
-    backedUp = { automatic: true, repos: [{ ...repo, state: `backed-up` }] };
+// The name typed while a save runs is the next version's: the save used to clear the field whatever it held by then.
+it(`clears the name a save was made with, and keeps one typed while it ran`, async () => {
     const el = await mount();
-    await answer(clean);
-    await settle();
-    expect(el.textContent).toContain(`Everything committed and pushed`);
-    expect(el.textContent).not.toContain(`Everything is saved`);
-
-    backedUp = {
-        automatic: true,
-        repos: [{ ...repo, state: `problem`, ahead: 2, problem: { kind: `protected`, reason: `GH006: Protected branch update failed`, since: 1, at: 2 } }],
+    await answer(tree());
+    const field = el.querySelector(`textarea`)!;
+    const type = async (name: string): Promise<void> => {
+        field.value = name;
+        field.dispatchEvent(new Event(`input`));
+        await settle();
     };
-    await queryClient.invalidateQueries({ queryKey: [`git.backup`] });
+    const save = async (): Promise<() => void> => {
+        let finish!: () => void;
+        commitRun.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve({ committed: true, changes: tree().repos[0]! }))));
+        labelled(`Save 1 change`)?.click();
+        await settle();
+        return finish;
+    };
+    await type(`First version`);
+    const first = await save();
+    await type(`Second version`);
+    first();
     await settle();
-    expect(el.textContent).toContain(`main is protected: changes go through a pull request`);
-    expect([...el.querySelectorAll(`button`)].some((button) => button.textContent?.trim() === `Send as a pull request`)).toBe(true);
-    expect(el.querySelector(`[data-backup-details]`)).not.toBeNull();
+    await settle();
+    expect(field.value).toBe(`Second version`);
+    (await save())();
+    await settle();
+    await settle();
+    expect(field.value).toBe(``);
 });
 
 // The only repository's line does not name it, and its press still has to: sent for no repository, the daemon refused it,

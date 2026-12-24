@@ -7,15 +7,17 @@ import {
     type EgressPolicy,
     type EgressProof,
     type EgressStatus,
-    EgressStatusSchema,icEgressSetArgs,icEgressShowArgs
+    EgressStatusSchema,
+    icEgressSetArgs,
+    icEgressShowArgs,
 } from "@intentic/sandbox-contract/schemas/egress";
 import { environmentKeyOf } from "@intentic/sandbox-contract/schemas/hosts";
-import { parseJsonWith } from "@intentic/base/json";
 import { machineId } from "../../machine-id.js";
 import { wslEnvironment } from "../../environments/wsl.js";
 import { audit } from "../audit.js";
 import { assertScope } from "../policy.js";
 import { runIc } from "../tools/ic-run.js";
+import { lastJsonLine } from "../tools/json-lines.js";
 import { findIn, fleet, icFlow } from "../tools/sandboxes.js";
 import { type EgressPin, type EgressPinStore, egressPinStore, narrowsOwnerKeys, type PinnedSandbox, sameOwnerKeys } from "./pins.js";
 import { EgressRefusal, looseningText, verifyEgressProof } from "./proof.js";
@@ -47,13 +49,7 @@ export interface SetEgressSeams {
 }
 
 // What `ic sandbox egress <slug> --json` printed: its last JSON line, read as the contract's status. Pure.
-export const egressStatusFrom = (stdout: string): EgressStatus | undefined => {
-    const line = stdout
-        .split(/\r?\n/)
-        .map((text) => text.trim())
-        .findLast((text) => text.startsWith("{"));
-    return line === undefined ? undefined : parseJsonWith(line, EgressStatusSchema);
-};
+export const egressStatusFrom = (stdout: string): EgressStatus | undefined => lastJsonLine(stdout, EgressStatusSchema);
 
 const noPinSentence = (slug: string, opens: string): string =>
     `${opens[0]?.toUpperCase() ?? ""}${opens.slice(1)}, and this machine has no passkey pinned for "${slug}", so it cannot check that you asked for it. Change it on the machine itself with \`ic sandbox egress ${slug}\`, or add a passkey in Access → Sign-in, save the fence once from the editor (a change that only tightens pins your passkeys here), then make this change again.`;

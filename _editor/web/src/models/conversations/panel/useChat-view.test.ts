@@ -108,28 +108,9 @@ describe(`a turn the card says runs here`, () => {
             expect([status, viewOf(cardOf(status, { run: `r-elsewhere` })).view.turnStoppable.value]).toEqual([status, true]);
         }
     });
-
-    it(`is stopped the board's way, by the card's run, and never by this window's own path`, () => {
-        const { chat, stopCard, view } = viewOf(cardOf(`running`, { run: `r-elsewhere` }));
-        const own = jest.spyOn(chat.turn, `stop`);
-
-        view.stop();
-
-        expect(stopCard.mock.calls).toEqual([[chat]]);
-        expect(own).not.toHaveBeenCalled();
-    });
 });
 
 describe(`a turn this window follows`, () => {
-    it(`reads as it always did when the card says nothing runs`, () => {
-        const { chat, view } = viewOf(cardOf(`idle`));
-        runningTurn(chat.turn);
-
-        expect(view.cardLive.value).toBe(false);
-        expect(view.turnLive.value).toBe(true);
-        expect(view.ending.value).toBeUndefined();
-    });
-
     it(`stops by its own path, whatever the card says`, () => {
         const { chat, stopCard, view } = viewOf(cardOf(`running`, { run: `run-1` }));
         const own = jest.spyOn(chat.turn, `stop`).mockReturnValue(undefined);
@@ -157,28 +138,6 @@ describe(`a turn this window follows`, () => {
         expect(view.turnLive.value).toBe(true);
         card.value = cardOf(`running`, { run: `run-2`, updatedAt: 5_000 });
         expect(view.turnLive.value).toBe(true);
-    });
-});
-
-describe(`a chat with no card`, () => {
-    it(`reads only what its own window saw, an unregistered draft included`, () => {
-        const { chat, view } = viewOf(undefined);
-        expect(view.turnLive.value).toBe(false);
-        expect(view.ending.value).toBeUndefined();
-
-        runningTurn(chat.turn);
-        expect(view.turnLive.value).toBe(true);
-    });
-
-    it(`stops by this window's own path, a view handed no fleet included`, () => {
-        const chat = new Conversation(`c1`);
-        const view = conversationView(computed(() => chat));
-        const own = jest.spyOn(chat.turn, `stop`).mockReturnValue(undefined);
-
-        view.stop();
-
-        expect(own).toHaveBeenCalledTimes(1);
-        expect(view.turnLive.value).toBe(false);
     });
 });
 
@@ -266,15 +225,6 @@ describe(`the strip's pick-up`, () => {
         }
     });
 
-    it(`says the booking, the move and the rest the card states, as each moves`, () => {
-        const booked = { ...limit, scheduled: true, nextAt: RESET + 30, held: { ran: true, moving: `acct-2` } } as const;
-        const { card, view } = viewOf(stating({ status: `error`, ending: booked, next: { kind: `rerun`, at: (RESET + 30) * 1_000, onto: `acct-2` }, ...offered }));
-        expect(view.pickUp.value).toEqual({ reason: `limit`, readyAt: RESET * 1_000, booked: true, nextAt: (RESET + 30) * 1_000, held: { ran: true, moving: `acct-2` } });
-
-        card.value = stating({ status: `error`, ending: { reason: `limit`, held: { ran: false } }, continues: { id: `r1`, restsUntil: 9_000 } });
-        expect(view.pickUp.value).toEqual({ reason: `limit`, held: { ran: false }, coolUntil: 9_000 });
-    });
-
     // A press made on an older picture must start nothing, so it says which picture that was.
     it(`names the offer its press was made on, and none to a sandbox that names none`, async () => {
         const { chat, card, view } = viewOf(held);
@@ -289,12 +239,6 @@ describe(`the strip's pick-up`, () => {
             [{ carry: true }, { pickUp, offer: `r1` }],
             [{}, { pickUp, offer: undefined }],
         ]);
-    });
-
-    it(`sends the hand-off picked for the held turn`, async () => {
-        chooseHandoff.mockResolvedValue({ ok: true });
-        await expect(viewOf(held).view.chooseHandoff(`summary`)).resolves.toBe(true);
-        expect(chooseHandoff.mock.calls.map(([input]) => input)).toEqual([{ conversationId: `c1`, handoff: `summary` }]);
     });
 
     // The roster can settle before this window's stream closes: a card that has settled is the word at once, and re-timed

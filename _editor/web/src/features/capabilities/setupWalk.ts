@@ -11,7 +11,7 @@ import type { CatalogTile } from "./model/slices";
 // removes it by itself.
 
 // Recommended tiles nothing is connected on yet, in catalog order.
-export const setupQueue = (tiles: readonly CatalogTile[]): CapabilityCatalogEntry[] =>
+const setupQueue = (tiles: readonly CatalogTile[]): CapabilityCatalogEntry[] =>
     tiles.filter((tile) => tile.recommendation !== undefined && tile.connected === 0).map((tile) => tile.entry);
 
 // The tile after this one, read before the change that removes it from the queue, or "next" answers wrong; one no

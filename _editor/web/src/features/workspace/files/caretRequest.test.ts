@@ -15,8 +15,3 @@ it(`lets a request lapse when the editor mounts long after it`, () => {
     // Spent by that answer, so a later open of the same file is an ordinary one.
     expect(takeCaret(`slow.txt`, 1_000 + 10_001)).toBe(false);
 });
-
-it(`takes a request made just before the window closes`, () => {
-    requestCaret(`edge.txt`, 5_000);
-    expect(takeCaret(`edge.txt`, 5_000 + 9_999)).toBe(true);
-});

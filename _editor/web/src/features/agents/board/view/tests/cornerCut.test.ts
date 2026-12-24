@@ -28,9 +28,7 @@ it(`cuts the same cards whatever is unfolded, and has the corner give way only f
     expect(fitLane(lane({ routinesOpened: 36 }), lines, chip)).toEqual({ keep: 3, gives: false, cramped: false });
     expect(fitLane(lane({ routinesOpened: 240 }), lines, chip)).toEqual({ keep: 3, gives: true, cramped: false });
     expect(fitLane(lane({ opened: [0, 300, 0, 0, 0] }), lines, chip)).toEqual({ keep: 3, gives: true, cramped: false });
-});
-
-it(`lets a tray under a card it does not draw change nothing`, () => {
+    // A tray under a card that is not drawn takes no room.
     expect(fitLane(lane({ opened: [0, 0, 0, 0, 900] }), lines, chip)).toEqual({ keep: 3, gives: false, cramped: false });
 });
 

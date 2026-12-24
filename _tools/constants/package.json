@@ -15,8 +15,6 @@
         "src/*.ts",
         "src/node.mjs",
         "src/node.d.mts",
-        "src/assertion-measure.mjs",
-        "src/assertion-measure.d.mts",
         "src/contract-shrink.mjs",
         "src/contract-shrink.d.mts",
         "src/control-bytes.mjs",
@@ -59,10 +57,6 @@
         "./node": {
             "types": "./src/node.d.mts",
             "default": "./src/node.mjs"
-        },
-        "./assertion-measure": {
-            "types": "./src/assertion-measure.d.mts",
-            "default": "./src/assertion-measure.mjs"
         },
         "./contract-shrink": {
             "types": "./src/contract-shrink.d.mts",

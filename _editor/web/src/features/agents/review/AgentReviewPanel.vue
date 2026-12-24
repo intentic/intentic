@@ -153,10 +153,10 @@ const filterOptions = computed<{ label: string; value: ReviewFilter }[]>(() => [
     ...(changes.blocked.value.length > 0
         ? [{ label: t(`agents.agentReviewPanel.conflicts`, { count: changes.blocked.value.length }), value: `blocked` as const }]
         : []),
-    ...(changes.testStat.value.files > 0 && changes.codeStat.value.files > 0
+    ...(changes.testCount.value > 0 && changes.testCount.value < changes.count.value
         ? [
-              { label: t(`agents.agentReviewPanel.code`, { files: changes.codeStat.value.files }), value: `code` as const },
-              { label: t(`agents.agentReviewPanel.tests`, { files: changes.testStat.value.files }), value: `tests` as const },
+              { label: t(`agents.agentReviewPanel.code`, { files: changes.count.value - changes.testCount.value }), value: `code` as const },
+              { label: t(`agents.agentReviewPanel.tests`, { files: changes.testCount.value }), value: `tests` as const },
           ]
         : []),
     ...(mixedLanding.value
@@ -281,25 +281,24 @@ interface GroupStats {
     // What most-added-first ranks this heading by: its rows' reading, summed to the same measure.
     readonly order: ShownStat;
 }
-const codeSumOf = (files: readonly AgentReviewFile[]): LineStat => sumCode(files.map((file) => file.change));
 // What the header's totals track: every filter but `history` narrows the review; `history` swaps in other work.
 const bodyFiles = computed<readonly AgentReviewFile[]>(() => (filter.value === `history` ? history.files.value : changes.files.value));
 // Over every row the list, the switcher and the open file are drawn from, history's too: which are reviewed as they read
 // now, and which the agent changed after they were reviewed (reviewMarks).
 const viewed = computed(() => viewedAmong(changes.marks.value, bodyFiles.value));
 const changedSince = computed(() => changedAmong(changes.marks.value, bodyFiles.value));
-const bodyViewed = computed(() => viewed.value.size);
 const statsOf = (files: readonly AgentReviewFile[]): GroupStats => ({
     additions: files.reduce((total, file) => total + (file.change.additions ?? 0), 0),
     deletions: files.reduce((total, file) => total + (file.change.deletions ?? 0), 0),
-    code: codeSumOf(files),
+    code: sumCode(files.map((file) => file.change)),
     blocked: files.filter((file) => file.blocked !== undefined).length,
     order: sumShown(files.map(readingOfRow)),
 });
 // The whole body of work for the header, not the filtered rows: every file, exactly as git counted it.
-const reviewCode = computed(() => codeSumOf(bodyFiles.value));
-const bodyAdditions = computed(() => bodyFiles.value.reduce((total, file) => total + (file.change.additions ?? 0), 0));
-const bodyDeletions = computed(() => bodyFiles.value.reduce((total, file) => total + (file.change.deletions ?? 0), 0));
+const totals = computed(() => {
+    const { code, additions, deletions } = statsOf(bodyFiles.value);
+    return { code, additions, deletions, viewed: viewed.value.size, total: bodyFiles.value.length };
+});
 
 interface RepoGroup extends GroupStats {
     // What folding and the module views key on: the repo, or CONFLICTS for the pinned group.
@@ -320,22 +319,11 @@ const pinned = computed<readonly AgentReviewFile[]>(() =>
 
 // Repo groups in the daemon's order, rebuilt from filtered rows so an emptied group loses its heading too.
 const groups = computed<readonly RepoGroup[]>(() => {
-    const byRepo = new Map<string, AgentReviewFile[]>();
-    for (const file of filtered.value) {
-        if (pinned.value.length > 0 && file.blocked !== undefined) {
-            continue;
-        }
-        const bucket = byRepo.get(file.repo);
-        if (bucket === undefined) {
-            byRepo.set(file.repo, [file]);
-        } else {
-            bucket.push(file);
-        }
-    }
-    const built: RepoGroup[] = [];
-    for (const [repo, files] of byRepo) {
-        built.push({ key: repo, title: repo, repo, files, conflicts: false, ...statsOf(files) });
-    }
+    const byRepo = Map.groupBy(
+        pinned.value.length > 0 ? filtered.value.filter((file) => file.blocked === undefined) : filtered.value,
+        (file) => file.repo,
+    );
+    const built = [...byRepo].map(([repo, files]): RepoGroup => ({ key: repo, title: repo, repo, files, conflicts: false, ...statsOf(files) }));
     // Most-added-first reaches repos too, unlike the workspace's Changes panel, where a repo row is operable (its own
     // sync/discard) and reordering it would be a different kind of surprise.
     const ranked = bySize(built, (group) => group.order);
@@ -665,7 +653,7 @@ const seamWidth = computed<number>({
                             </span>
                             <span v-if="changes.fetching.value" class="inline-flex items-center"><Icon name="spinner" class="text-2xs text-muted" spin /></span>
                             <!-- Totals for the whole review; the code/tests split is carried by the filter options instead. -->
-                            <ReviewTotals class="ml-auto" :code="reviewCode" :additions="bodyAdditions" :deletions="bodyDeletions" :viewed="bodyViewed" :total="bodyFiles.length" />
+                            <ReviewTotals class="ml-auto" v-bind="totals" />
                         </div>
                     </div>
 
@@ -860,7 +848,7 @@ const seamWidth = computed<number>({
                         :changed="changedSince"
                         @pick="select"
                     >
-                        <ReviewTotals :code="reviewCode" :additions="bodyAdditions" :deletions="bodyDeletions" :viewed="bodyViewed" :total="bodyFiles.length" />
+                        <ReviewTotals v-bind="totals" />
                     </ReviewFileSwitcher>
                     <template v-if="selected !== undefined">
                         <!-- The same toolbar the workspace tab renders, so Split|Unified and Comments sit in the same place everywhere. -->

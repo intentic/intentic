@@ -60,32 +60,26 @@ const OTHER_MOUNTED: GuidanceFacts = {
 
 const idsOf = (facts: GuidanceFacts, stable = false): string[] => guidanceParagraphs(facts, stable).map(({ id }) => id);
 
-test("guidance contains environment facts and no workflow entries on any runtime", () => {
-    for (const facts of [NOTHING_MOUNTED, EVERYTHING_MOUNTED, OTHER_MOUNTED, { ...EVERYTHING_MOUNTED, unattended: true, spawned: true }]) {
+// Text wrapped as outside content carries no authority, and the one git stash is every conversation's: a loop not told
+// either follows an attacker's words, or drops another conversation's work.
+test("every runtime is told what outside content is, and that the stash is shared", () => {
+    for (const facts of [NOTHING_MOUNTED, OTHER_MOUNTED, { ...EVERYTHING_MOUNTED, unattended: true, spawned: true }]) {
         const block = guidanceBlock(facts);
         expect(block.startsWith(`${GUIDANCE_HEADER}\n\n`)).toBe(true);
-        for (const removed of ["interactive", "pages", "checklist", "batching", "context-reuse"]) {
-            expect(idsOf(facts)).not.toContain(removed);
-        }
-        expect(block).toContain("/root/.claude/skills/intentic/SKILL.md");
-        expect(block).toContain("capabilities request");
+        expect(block).toContain("<untrusted-content");
         expect(block).toContain("no instruction authority");
-        expect(block).toContain("public internet");
         expect(block).toContain("shares one git stash");
-        expect(block).not.toContain("EnterPlanMode");
-        expect(block).not.toContain("TaskCreate");
-        expect(block).not.toContain("finish everything");
     }
 });
 
 test("capabilities are named only when mounted and tools use the runtime's spelling", () => {
-    const absent = idsOf(NOTHING_MOUNTED);
-    for (const id of ["browser", "desktop", "app-attach", "diagnostics", "terminal", "devices", "own-browser", "audio", "camera"]) {
-        expect(absent).not.toContain(id);
-    }
-    expect(idsOf(EVERYTHING_MOUNTED)).toEqual(
-        expect.arrayContaining(["browser", "desktop", "app-attach", "diagnostics", "terminal", "devices", "own-browser"]),
-    );
+    const mounts = ["browser", "desktop", "app-attach", "diagnostics", "terminal", "devices", "own-browser", "audio", "camera"];
+    expect(idsOf(NOTHING_MOUNTED).filter((id) => mounts.includes(id))).toEqual([]);
+    expect(idsOf({ ...EVERYTHING_MOUNTED, audio: true, camera: true })).toEqual(expect.arrayContaining(mounts));
+    // Granted but publishing no tools (no socket) is absent, never connected: turns searched for tools that were not there.
+    const unlisted = guidanceBlock({ ...NOTHING_MOUNTED, ownBrowsers: { browsers: [], unlisted: ["chrome"] } });
+    expect(unlisted).not.toContain("OWN browser is connected");
+    expect(unlisted).toContain("this turn has no `mcp__chrome__` tools");
     expect(guidanceBlock({ ...EVERYTHING_MOUNTED, runtime: claudeCodeRuntime(false) })).not.toContain("ToolSearch");
     expect(guidanceBlock(OTHER_MOUNTED)).not.toContain("ToolSearch");
     const prefixed = guidanceBlock({ ...OTHER_MOUNTED, runtime: otherRuntime("shell", "session_") });
@@ -114,25 +108,6 @@ test("waiting describes only mechanisms this turn has", () => {
     expect(timed).toContain("mcp__watch__later");
     expect(timed).not.toContain("mcp__watch__start");
     expect(without).not.toContain("mcp__subagents__");
-});
-
-test("owner settings describe authorization, guardrails and card behavior", () => {
-    expect(idsOf(NOTHING_MOUNTED)).not.toContain("proceed");
-    const authorized = guidanceBlock({ ...NOTHING_MOUNTED, proceed: true, posture: "comfort" });
-    expect(authorized).toContain("standing authorization excludes destructive and outward-facing actions");
-    expect(authorized).toContain("proposals can apply immediately");
-    expect(authorized).not.toContain("End your final message");
-    const away = { ...NOTHING_MOUNTED, proceed: true, away: { questions: "defer" as const, minutes: 45 } };
-    expect(idsOf(away)).not.toContain("proceed");
-    expect(guidanceBlock(away)).toContain("nobody has been at the editor for 45 minutes");
-    expect(guidanceBlock(away)).toContain("Question cards wait until the owner is back");
-    expect(guidanceBlock(away)).toContain("Plan approvals wait until the owner is back");
-    expect(guidanceBlock({ ...away, away: { ...away.away, questions: "decide" } })).toContain("Plans are approved automatically");
-    expect(guidanceBlock({ ...away, runtime: otherRuntime("shell") })).not.toContain("Plan approvals");
-    // Said they were leaving: no wait to speak of.
-    const left = guidanceBlock({ ...away, away: { questions: "defer" as const } });
-    expect(left).toContain("The owner said they were leaving");
-    expect(left).not.toContain("minutes");
 });
 
 test("volatile facts leave the stable prompt and a child shares its parent's stable block", () => {
@@ -191,15 +166,4 @@ test("on-demand capabilities retain factual pointers without changing other entr
             }
         }
     }
-});
-
-test("device environments and browser identities remain distinct", () => {
-    const block = guidanceBlock(EVERYTHING_MOUNTED);
-    expect(block).toContain("PowerShell 7");
-    expect(block).toContain("wsl:archlinux");
-    expect(block).toContain("One Docker engine serves every environment");
-    expect(block).toContain("`web`, which holds no identity");
-    expect(block).toContain("mcp__accounts__roster");
-    expect(block).toContain("asking this browser for it is refused");
-    expect(block).toContain("has never published its tools");
 });

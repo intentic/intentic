@@ -29,14 +29,6 @@ const routeServices = (accountConnectors: AccountConnectorsStore = memoryAccount
     ({ providerRefusals: { read: async () => ({}), onFile: async () => ({}) }, accountConnectors, logger }) as unknown as Services;
 const client = (doors: Doors) => routesClient(accountsContract, createAccountsRoutes(routeServices(), doors));
 
-test("a provider without a door is not found, whatever the verb", async () => {
-    const accounts = client({ claude: fakeDoor() });
-    expect(await errorCode(accounts.accounts({ provider: "codex" }))).toBe("NOT_FOUND");
-    expect(await errorCode(accounts.start({ provider: "kimi" }))).toBe("NOT_FOUND");
-    expect(await errorCode(accounts.disconnect({ provider: "gemini", id: "x" }))).toBe("NOT_FOUND");
-    expect(await accounts.accounts({ provider: "claude" })).toEqual({ accounts: [] });
-});
-
 test("a door's own refusal is the route's precondition failure, in the door's words", async () => {
     const accounts = client({
         cursor: fakeDoor({

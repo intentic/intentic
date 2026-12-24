@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
+import { keyedLock } from "@intentic/base/async";
 import { insideRel } from "@intentic/base/contained";
 import { parseJsonWith } from "@intentic/base/json";
 import { clipText } from "@intentic/base/process";
@@ -19,6 +20,7 @@ import { z } from "zod";
 import { baseDir } from "../../../config.js";
 import { type ExecResult, runProcess } from "../../../sync/exec.js";
 import { assertScope } from "../../policy.js";
+import { jsonLines } from "../json-lines.js";
 import { readDeployRecord, refuseOtherOwner } from "./stack-folder.js";
 import { stackDockerConfig } from "./stack-state.js";
 
@@ -73,8 +75,8 @@ export const CONTAINERS_FORMAT = `{${Object.entries(CONTAINER_FIELDS)
     .map(([key, field]) => `"${key}":{{json ${field}}}`)
     .join(",")}}`;
 
-export const COMPOSE_LS_ARGS: readonly string[] = ["compose", "ls", "--all", "--format", "json"];
-export const CONTAINERS_ARGS: readonly string[] = ["ps", "-a", "--no-trunc", "--filter", `label=${PROJECT_LABEL}`, "--format", CONTAINERS_FORMAT];
+const COMPOSE_LS_ARGS: readonly string[] = ["compose", "ls", "--all", "--format", "json"];
+const CONTAINERS_ARGS: readonly string[] = ["ps", "-a", "--no-trunc", "--filter", `label=${PROJECT_LABEL}`, "--format", CONTAINERS_FORMAT];
 
 const ComposeLsRowSchema = z.object({ Name: z.string(), Status: z.string().catch(""), ConfigFiles: z.string().catch("") });
 
@@ -95,7 +97,7 @@ type Details = Pick<StackService, "restart" | "exitCode" | "startedAt" | "finish
 export type ContainerRow = z.infer<typeof ContainerRowSchema> & { readonly details?: Details };
 
 // The full id from ps --no-trunc joins an inspect to the same container even if compose replaced it in the meantime.
-export const INSPECT_FORMAT =
+const INSPECT_FORMAT =
     '{"id":{{json .Id}},"restart":{{json .HostConfig.RestartPolicy.Name}},"exitCode":{{json .State.ExitCode}},"startedAt":{{json .State.StartedAt}},"finishedAt":{{json .State.FinishedAt}}}';
 const InspectRowSchema = z.object({
     id: z.string(),
@@ -108,13 +110,7 @@ const InspectRowSchema = z.object({
 const realTime = (time: string): boolean => time !== "" && time !== "0001-01-01T00:00:00Z";
 
 const inspectedContainers = (rows: ContainerRow[], stdout: string): ContainerRow[] => {
-    const byId = new Map<string, z.infer<typeof InspectRowSchema>>();
-    for (const line of stdout.split(/\r?\n/)) {
-        const read = parseJsonWith(line, InspectRowSchema);
-        if (read !== undefined) {
-            byId.set(read.id, read);
-        }
-    }
+    const byId = new Map(jsonLines(stdout, InspectRowSchema).map((read) => [read.id, read]));
     return rows.map((row) => {
         const found = byId.get(row.id);
         if (found === undefined) {
@@ -137,7 +133,7 @@ const inspectedContainers = (rows: ContainerRow[], stdout: string): ContainerRow
     });
 };
 
-export interface ComposeProject {
+interface ComposeProject {
     readonly name: string;
     readonly status: string;
     readonly configFiles: readonly string[];
@@ -216,7 +212,7 @@ const serviceOf = (row: ContainerRow): StackService => {
 
 // Compose's summary for a project `ls` did not list, built as `ls` builds it (compose's combinedStatus): each state with
 // how many containers are in it, the states in alphabetical order.
-export const combinedStatus = (states: readonly string[]): string => {
+const combinedStatus = (states: readonly string[]): string => {
     const counts = new Map<string, number>();
     for (const state of states) {
         counts.set(state, (counts.get(state) ?? 0) + 1);
@@ -393,7 +389,7 @@ const NEEDS_FILES: ReadonlySet<StackOp> = new Set(["up", "pull"]);
 export const stackOpArgs = (name: string, op: StackOp, files: readonly string[]): string[][] =>
     OP_COMMANDS[op].map((command) => [...composeArgs(name, files), ...command]);
 
-export const stackLogsArgs = (name: string, tail: number, files: readonly string[]): string[] => [
+const stackLogsArgs = (name: string, tail: number, files: readonly string[]): string[] => [
     ...composeArgs(name, files),
     "logs",
     "--no-color",
@@ -403,22 +399,7 @@ export const stackLogsArgs = (name: string, tail: number, files: readonly string
 
 // One change to a stack at a time: two deploys of one name copying into one folder, or a stop racing an up, would each
 // leave whatever the other half did.
-const turns = new Map<string, Promise<void>>();
-export const oneAtATime = async <T>(name: string, work: () => Promise<T>): Promise<T> => {
-    const turn = (turns.get(name) ?? Promise.resolve()).then(work);
-    const settled = turn.then(
-        () => undefined,
-        () => undefined,
-    );
-    turns.set(name, settled);
-    try {
-        return await turn;
-    } finally {
-        if (turns.get(name) === settled) {
-            turns.delete(name);
-        }
-    }
-};
+export const inStackTurn = keyedLock<string>();
 
 // Where a run of steps is and how long it has: one deadline shared by every step, and the environment each runs with.
 export interface StepRun {
@@ -449,7 +430,7 @@ export const runSteps = async (steps: readonly (readonly string[])[], run: StepR
 
 export const stackAction = async (name: string, op: StackOp, scopes: DeviceScopes, caller: string, docker: Docker = machineDocker): Promise<string> => {
     assertScope(scopes, "shell");
-    return await oneAtATime(name, async () => {
+    return await inStackTurn(name, async () => {
         const { stack } = await findStack(name, caller, docker);
         if (stack.sandbox) {
             throw new Error(`"${name}" belongs to an Intentic sandbox on this device: the Devices view drives sandboxes (manage_sandbox), not stack_action.`);

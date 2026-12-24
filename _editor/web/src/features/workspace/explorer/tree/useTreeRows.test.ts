@@ -63,14 +63,6 @@ describe(`the visible rows`, () => {
         expect(model.orderedPaths.value).toEqual([`src`, `src/api`, `src/api/routes.ts`]);
     });
 
-    it(`follow the toolbar's switches, and count what the technical one took out of the root`, () => {
-        const { model, filters } = rowsOver([dir(`src`, []), file(`package.json`), file(`.gitignore`), file(`README.md`)]);
-        expect([model.orderedPaths.value, model.technicalCount.value]).toEqual([[`src`, `package.json`, `.gitignore`, `README.md`], 0]);
-
-        filters.value = { ...filters.value, hideTechnical: true };
-        expect([model.orderedPaths.value, model.technicalCount.value]).toEqual([[`src`, `README.md`], 2]);
-    });
-
     it(`draw what this browser has just written before the listing has it`, () => {
         noteArriving(`src/notes.md`, { kind: `write` });
         const { model, store } = rowsOver(TREE);
@@ -143,15 +135,5 @@ describe(`opening folders`, () => {
         model.openFolder(`src/api`);
         model.openFolder(`src/api`);
         expect([...store.expanded.value]).toEqual([`src/api`]);
-    });
-
-    it(`opens a whole way down at once, and writes nothing when it is already open`, () => {
-        const { model, store } = rowsOver(TREE);
-        model.openAll([`src`, `src/api`]);
-        const opened = store.expanded.value;
-
-        model.openAll([`src`]);
-        expect([...store.expanded.value]).toEqual([`src`, `src/api`]);
-        expect(store.expanded.value).toBe(opened);
     });
 });

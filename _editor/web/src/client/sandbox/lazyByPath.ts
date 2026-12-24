@@ -164,8 +164,9 @@ export const lazyByPath = <T>(load: (path: string) => Promise<T>, holding?: Hold
     const values = heldValues(holding, (path) => asked.value.delete(path));
     // Every path anything has asked about, whatever came of it; the set a newly resolved address re-tries.
     const asked = sandboxValue(() => new Set<string>());
-    // Paths with an attempt chain running, including backoff sleeps; a path leaves only when its chain ends.
-    const loading = sandboxValue(() => new Set<string>());
+    // The attempt chain running for a path, backoff sleeps included; a path leaves only when its chain ends. A chain whose
+    // path was dropped since, or taken over by another, is nobody's: its answer is the file as it was, so it is let go.
+    const loading = sandboxValue(() => new Map<string, symbol>());
     // The timer of a chain waiting out backoff, so a resolved address can cancel it and retry immediately.
     const sleeping = sandboxValue(
         () => new Map<string, ReturnType<typeof setTimeout>>(),
@@ -174,12 +175,13 @@ export const lazyByPath = <T>(load: (path: string) => Promise<T>, holding?: Hold
     // Paths the daemon refused for good; these stay parked and the caller keeps drawing whatever it has without one.
     const refused = sandboxValue(() => new Set<string>());
 
-    const attempt = (path: string, tries = 0): void => {
+    const attempt = (path: string, tries = 0, chain = Symbol(path)): void => {
         const here = sandboxScopeGuard();
-        loading.value.add(path);
+        const wanted = (): boolean => here() && loading.value.get(path) === chain;
+        loading.value.set(path, chain);
         void load(path).then(
             (value) => {
-                if (!here()) {
+                if (!wanted()) {
                     holding?.release(value);
                     return;
                 }
@@ -187,7 +189,7 @@ export const lazyByPath = <T>(load: (path: string) => Promise<T>, holding?: Hold
                 values.file(path, value, holding?.weigh(value));
             },
             (error: unknown) => {
-                if (!here()) {
+                if (!wanted()) {
                     return;
                 }
                 if (isRefusal(error)) {
@@ -205,7 +207,7 @@ export const lazyByPath = <T>(load: (path: string) => Promise<T>, holding?: Hold
                     path,
                     setTimeout(() => {
                         sleeping.value.delete(path);
-                        attempt(path, tries + 1);
+                        attempt(path, tries + 1, chain);
                     }, delay),
                 );
             },

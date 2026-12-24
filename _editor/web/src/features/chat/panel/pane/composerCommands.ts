@@ -1,6 +1,6 @@
 import { writeClipboard } from "@intentic/ui/clipboard";
 import { t } from "@intentic/ui/i18n";
-import { computed, inject, type InjectionKey, type Ref } from "vue";
+import { computed, type Ref } from "vue";
 import { useRouter } from "vue-router";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { here, page } from "../../../../lib/routes/links";
@@ -12,43 +12,21 @@ import {
     type SlashRow,
     slashRows,
 } from "../../../../models/conversations/commands/slashCommands";
-import { chatPickable, type PickerEntry } from "../../../../models/conversations/accounts/modelPickerState";
-import { pickerSource } from "../../../../models/conversations/accounts/pickerSource";
+import type { PickerEntry } from "../../../../models/conversations/accounts/modelPickerState";
 import type { ConversationView } from "../../../../models/conversations/panel/useChat-view";
-import type { Conversation } from "../../../../models/conversations/session/conversation";
 import { startAgent } from "../../../../models/fleet/agentActions";
 import { useAgents } from "../../../../models/fleet/useAgents";
-import { providerWithheld } from "../../../../models/providers/aiReach";
 import { effortsFor, reasoningOf } from "../../../../models/providers/effortScale";
 import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { InputHistory } from "../../drafts/inputHistory";
 import { modeOptions } from "../../models/catalog";
+import { pickableEntries } from "./composerPopovers";
 
 // THE COMPOSER'S OWN `/` COMMANDS AT WORK (slashCommands.ts says which, and why they never reach the agent). Send runs one
 // before anything else reads the draft: the box empties, the line joins the recall ring as a sent message does, and the
 // answer is a control opening (the model picker), a setting moving, or a card over the composer (commandResult.ts). The
 // send itself is wrapped rather than taught, so Enter, the button and Cmd/Ctrl+Enter all answer the same way.
-
-// What a command reaches beyond the pane, injected so a suite hands its fakes rather than replacing modules by path.
-export interface CommandEffects {
-    // A new chat, the New agent press's own (`/clear`): this one stays on the board, as Claude Code keeps it resumable.
-    readonly startChat: () => void;
-    readonly openSettings: () => void;
-    readonly rename: (conversation: Conversation, title: string) => void;
-    readonly copy: (text: string) => Promise<boolean>;
-}
-export const COMMAND_EFFECTS: InjectionKey<CommandEffects> = Symbol(`commandEffects`);
-
-const realEffects = (): CommandEffects => {
-    const router = useRouter();
-    return {
-        startChat: () => void startAgent(),
-        openSettings: () => void router.push(here(page.sandboxSettings(`agent`))),
-        rename: (conversation, title) => void useAgents().rename(conversation.conversationId, title),
-        copy: (text) => writeClipboard(text),
-    };
-};
 
 export interface CommandsHost {
     readonly view: ConversationView;
@@ -69,10 +47,7 @@ const note = (typed: string, text: string, tone?: `warning`): CommandResult =>
 const modelNamed = (words: string, view: ConversationView): PickerEntry | undefined => {
     const needle = words.toLowerCase();
     const provider = view.provider.value;
-    const pickable = pickerSource.value
-        .entries()
-        .filter((entry) => chatPickable(entry) && !providerWithheld(entry.provider) && (!view.streaming.value || entry.provider === provider))
-        .toSorted((a, b) => Number(b.provider === provider) - Number(a.provider === provider));
+    const pickable = pickableEntries(view).toSorted((a, b) => Number(b.provider === provider) - Number(a.provider === provider));
     const said = (entry: PickerEntry): readonly string[] => [entry.value.toLowerCase(), entry.label.toLowerCase()];
     return pickable.find((entry) => said(entry).includes(needle)) ?? pickable.find((entry) => said(entry).some((text) => text.includes(needle)));
 };
@@ -104,10 +79,9 @@ const noLevelsNote = (provider: AgentProvider, model: string): string => {
 // readouts are named only: the card reads them live from the pane.
 const answersOf = (
     host: CommandsHost,
-    seams: { readonly effects: CommandEffects; readonly send: () => void; readonly rows: () => readonly SlashRow[] },
+    seams: { readonly openSettings: () => void; readonly send: () => void; readonly rows: () => readonly SlashRow[] },
 ) => {
     const { view } = host;
-    const { effects, send } = seams;
     const selection = () => view.conversation.value.selection;
     return {
         help: (_args: string, typed: string): CommandResult => ({ kind: `help`, typed, rows: seams.rows() }),
@@ -159,18 +133,19 @@ const answersOf = (
             }
             // The task goes as this chat's next message, now planned: the CLI's `/plan <task>`.
             view.draft.value = args;
-            send();
+            seams.send();
             return undefined;
         },
+        // The New agent press's own: the chat left stays on the board, as Claude Code keeps a cleared one resumable.
         clear: () => {
-            effects.startChat();
+            startAgent();
             return undefined;
         },
         rename: (args: string, typed: string): CommandResult => {
             if (args === ``) {
                 return note(typed, t(`chat.slashCommands.renameUsage`), `warning`);
             }
-            effects.rename(view.conversation.value, args);
+            void useAgents().rename(view.conversation.value.conversationId, args);
             return note(typed, t(`chat.slashCommands.renamed`, { title: args }));
         },
         copy: (_args: string, typed: string): CommandResult | undefined => {
@@ -179,7 +154,7 @@ const answersOf = (
                 return note(typed, t(`chat.slashCommands.nothingToCopy`), `warning`);
             }
             const result = commandResultOf(view.conversation.value);
-            void effects.copy(reply.text).then((landed) => {
+            void writeClipboard(reply.text).then((landed) => {
                 result.value = landed ? note(typed, t(`chat.slashCommands.copied`)) : note(typed, t(`chat.slashCommands.copyFailed`), `warning`);
             });
             return undefined;
@@ -192,7 +167,7 @@ const answersOf = (
             return undefined;
         },
         config: () => {
-            effects.openSettings();
+            seams.openSettings();
             return undefined;
         },
     } satisfies Record<LocalCommandName, (args: string, typed: string) => CommandResult | undefined>;
@@ -200,7 +175,7 @@ const answersOf = (
 
 export const useComposerCommands = (host: CommandsHost) => {
     const { view } = host;
-    const effects = inject(COMMAND_EFFECTS, realEffects, true);
+    const router = useRouter();
     const { isGuest, canShip } = useTier();
     const offered = computed(() => offeredCommands({ guest: isGuest.value, maintainer: canShip.value }));
     // What the `/` list offers and what Enter runs: ours beside the provider's, a clash settled as Claude Code settles it.
@@ -208,7 +183,11 @@ export const useComposerCommands = (host: CommandsHost) => {
     const result = computed(() => commandResultOf(view.conversation.value));
     // The composer's own send, which `/plan <task>` hands its task to once the mode is set.
     let sendOn: () => void = () => undefined;
-    const answers = answersOf(host, { effects, send: () => sendOn(), rows: () => rows.value });
+    const answers = answersOf(host, {
+        openSettings: () => void router.push(here(page.sandboxSettings(`agent`))),
+        send: () => sendOn(),
+        rows: () => rows.value,
+    });
 
     // True when the draft was one of ours and has been answered; false leaves the send to go on as it would have.
     const runTyped = (): boolean => {

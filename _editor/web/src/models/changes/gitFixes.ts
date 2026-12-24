@@ -18,10 +18,6 @@ export const syncFix = (failure: { readonly repo: string; readonly title: string
     tree: `shared`,
 });
 
-// Whether a refused push was refused by a rule that sends changes through a pull request: read where the daemon's backup
-// status reads it (schemas/git/backup-problem.ts), so the brief and the status never disagree about a protected branch.
-export { needsPullRequest };
-
 /**
  * A push that settled refused: its hook, the remote, or a rule on the branch said no. One stopped bringing in the remote's
  * newer commits asks for what a sync git refused asks for, since that is what is left to do.
@@ -30,6 +26,7 @@ export const pushFix = (title: string, run: PushRun): AgentFix => {
     if (run.stoppedBy !== undefined) {
         return syncFix({ repo: run.repo, title, reason: run.reason ?? run.command, push: true });
     }
+    // Read where the daemon's backup status reads it, so the brief and the status never disagree about a protected branch.
     const viaPullRequest = needsPullRequest(run);
     return {
         title,

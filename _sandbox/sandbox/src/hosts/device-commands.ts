@@ -401,7 +401,7 @@ export const DEVICE_COMMANDS: Readonly<Record<DeviceCommand, DeviceCommandSpec>>
     // this sandbox's own, never the caller's, and the answer usually never arrives — the daemon carrying it is the one
     // being restarted, which the card treats as the expected ending.
     // Named for what it does, and never for the F5 key: to anyone with a browser open that word means the page,
-    // and this restarts their whole sandbox. `_tools/constants/src/vocabulary.mjs` holds the rule.
+    // and this restarts their whole sandbox.
     "dev-restart": {
         done: "Restarted: the sandbox is running the code in that checkout.",
         line: (facts) =>

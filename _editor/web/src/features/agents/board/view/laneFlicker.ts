@@ -3,6 +3,7 @@ import type { FleetLane } from "../../../../models/agent-status/agentStatus-lane
 import { ownReading } from "../../../../models/fleet/board/activePhase";
 import type { Tray } from "../../../../models/fleet/board/childFold";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
+import { LANE_ORDER } from "./laneGroups";
 
 // A BOARD THAT WILL NOT SETTLE, CAUGHT IN THE ACT. Reported 2026-11-26: with a new chat's message box emptied, the cards
 // of Active kept swapping places at frame rate until a word was typed again, and no reading of the code or the demo
@@ -31,9 +32,6 @@ const MOVED_KEPT = 4;
 // How much of each picture's trays a report quotes.
 const TRAYS_KEPT = 400;
 
-const LANES: readonly FleetLane[] = [`attention`, `active`, `finished`];
-
-/** The picture as one comparable string: the layout, then each lane's ids in order. */
 // What a card's tray draws, row ids in drawing order; empty for a card with no tray.
 const trayIds = (picture: BoardPicture, card: FleetAgent): string => {
     const tray = picture.trays?.(card);
@@ -44,18 +42,19 @@ const trayIds = (picture: BoardPicture, card: FleetAgent): string => {
 
 // Every card with a tray, as `card[rows]`: what the trays draw, in the board's order.
 const traysOf = (picture: BoardPicture): string =>
-    LANES.flatMap((lane) =>
+    LANE_ORDER.flatMap((lane) =>
         picture.lanes[lane].flatMap((card) => {
             const rows = trayIds(picture, card);
             return rows === `` ? [] : [`${card.id}[${rows}]`];
         }),
     ).join(` `);
 
+/** The picture as one comparable string: the layout, then each lane's ids in order. */
 const pictureKey = (picture: BoardPicture): string =>
-    `${picture.layout}#ring=${picture.ring ?? `-`}#${LANES.map((lane) => picture.lanes[lane].map((card) => card.id).join(`,`)).join(`|`)}#${traysOf(picture)}`;
+    `${picture.layout}#ring=${picture.ring ?? `-`}#${LANE_ORDER.map((lane) => picture.lanes[lane].map((card) => card.id).join(`,`)).join(`|`)}#${traysOf(picture)}`;
 
 const placeOf = (picture: BoardPicture, id: string): string => {
-    for (const lane of LANES) {
+    for (const lane of LANE_ORDER) {
         const at = picture.lanes[lane].findIndex((card) => card.id === id);
         if (at !== -1) {
             return `${lane}:${at}`;
@@ -65,7 +64,7 @@ const placeOf = (picture: BoardPicture, id: string): string => {
 };
 
 const cardOf = (picture: BoardPicture, id: string): FleetAgent | undefined =>
-    LANES.flatMap((lane) => picture.lanes[lane]).find((card) => card.id === id);
+    LANE_ORDER.flatMap((lane) => picture.lanes[lane]).find((card) => card.id === id);
 
 // Every input a lane's order reads off a card (laneOf, activeLaneOrder, finishedLaneOrder, attentionLaneOrder), as text.
 const sortFacts = (card: FleetAgent | undefined): string => {
@@ -88,8 +87,8 @@ const sortFacts = (card: FleetAgent | undefined): string => {
 };
 
 /** What differs between two pictures that alternate: the layout, and each card standing somewhere else in them. */
-export const flickerFields = (a: BoardPicture, b: BoardPicture, flips: number, spanMs: number) => {
-    const ids = new Set([...LANES.flatMap((lane) => a.lanes[lane]), ...LANES.flatMap((lane) => b.lanes[lane])].map((card) => card.id));
+const flickerFields = (a: BoardPicture, b: BoardPicture, flips: number, spanMs: number) => {
+    const ids = new Set([...LANE_ORDER.flatMap((lane) => a.lanes[lane]), ...LANE_ORDER.flatMap((lane) => b.lanes[lane])].map((card) => card.id));
     const moved = [...ids].filter((id) => placeOf(a, id) !== placeOf(b, id)).slice(0, MOVED_KEPT);
     return Object.fromEntries<string | number>([
         [`flips`, flips],

@@ -179,7 +179,7 @@ export const shownFields = (entry: CapabilityCatalogEntry, values: FormValues): 
 
 // A field's answer before anyone gives one: its declared default, and a switch's "off" rather than empty, so it's
 // always answered.
-export const defaultAnswer = (field: CapabilityField): string => field.default ?? (field.boolean === true ? `off` : ``);
+const defaultAnswer = (field: CapabilityField): string => field.default ?? (field.boolean === true ? `off` : ``);
 
 // Advanced fields default correctly for nearly everyone and fold behind one line. A browser tile's fold is a specific
 // offer (stored sign-in credentials), not generic "Advanced".

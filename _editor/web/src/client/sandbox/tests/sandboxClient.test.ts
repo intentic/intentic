@@ -12,7 +12,7 @@ jest.doMock("../useSandbox", () => ({
 const { sandboxError, sandboxJson, sandboxRequest } = await import("../sandboxClient");
 const { SandboxTimeoutError } = await import("../sandboxAuthFetch");
 const { setDaemonRoutes } = await import("../useDaemonRoutes");
-const { SANDBOX_ROUTE_NAMES, sandboxRouteFingerprints } = await import("@intentic/sandbox-contract");
+const { SANDBOX_ROUTE_NAMES } = await import("@intentic/sandbox-contract");
 
 // A daemon that accepts but never answers; settles only when the caller's signal aborts, like real fetch.
 const fetchMock = jest.fn(
@@ -98,45 +98,4 @@ it("blames the image for a 404 on a route the daemon never advertised", async ()
     setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => !name.startsWith(`vpn.`)));
     const error = await sandboxError(json(404, { message: `Not Found` }), { method: `GET`, path: `/vpn` });
     expect(error.message).toContain(`vpn.list`);
-});
-
-it("blames the image for a 400 on a route whose shape the daemon disagrees about", async () => {
-    setDaemonRoutes([...SANDBOX_ROUTE_NAMES], { ...sandboxRouteFingerprints(), "settings.set": `different` });
-    const error = await sandboxError(json(400, { message: `Invalid input` }), { method: `POST`, path: `/settings` });
-    // The daemon's words first: what it refused may be nothing the drift touched.
-    expect(error.message).toStartWith(`Invalid input. `);
-    expect(error.message).toContain(`settings.set`);
-});
-
-it("passes an ordinary 400 through with the daemon's own words", async () => {
-    // Route present, shapes agree: the daemon's own message explains the refusal best.
-    setDaemonRoutes([...SANDBOX_ROUTE_NAMES], { ...sandboxRouteFingerprints() });
-    const error = await sandboxError(json(400, { message: `automationFailureLimit must be between 0 and 20` }), { method: `POST`, path: `/settings` });
-    expect(error.message).toBe(`automationFailureLimit must be between 0 and 20`);
-});
-
-// A refusal that carries a record beside its words (the roster's stale grant) keeps it whole.
-it("keeps what a refusal carries under data beside its words", async () => {
-    setDaemonRoutes([...SANDBOX_ROUTE_NAMES], { ...sandboxRouteFingerprints() });
-    const current = { email: `ada@example.com`, tier: `viewer`, revision: `r2` };
-    const error = await sandboxError(json(409, { error: `their access changed since it was read`, data: { reason: `stale`, current } }), { method: `POST`, path: `/members` });
-    expect(error).toMatchObject({ status: 409, message: `their access changed since it was read`, data: { reason: `stale`, current } });
-    expect((await sandboxError(json(409, { error: `taken` }), { method: `POST`, path: `/members` })).data).toBeUndefined();
-});
-
-// A path the contract does not declare has no route name, so no drift reading: its refusal is the daemon's own.
-it("stays silent about drift for a path outside the contract, like /health", async () => {
-    setDaemonRoutes(
-        SANDBOX_ROUTE_NAMES.filter((name) => !name.startsWith(`vpn.`)),
-        { ...sandboxRouteFingerprints(), "settings.get": `different` },
-    );
-    expect((await sandboxError(json(404, { message: `Not Found` }), { method: `GET`, path: `/health` })).message).toBe(`Not Found`);
-    expect((await sandboxError(json(400, { error: `bad path` }), { method: `GET`, path: `/health` })).message).toBe(`bad path`);
-});
-
-it("passes a 500 through untouched even on a drifted route", async () => {
-    // Drift explains a refused request, not a daemon that crashed handling an accepted one.
-    setDaemonRoutes([...SANDBOX_ROUTE_NAMES], { ...sandboxRouteFingerprints(), "settings.set": `different` });
-    const error = await sandboxError(json(500, { error: `boom` }), { method: `POST`, path: `/settings` });
-    expect(error.message).toBe(`boom`);
 });

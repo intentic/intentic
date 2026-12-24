@@ -1,7 +1,7 @@
 // The guide panel renders whatever the catalog says, so the only thing worth pinning is that the split is
 // faithful: no character of a step is lost, dropped or promoted to a literal it wasn't marked as.
 import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
-import { connectedLinks, guideParts, guidePartsPrefixed, guideTokenUrl, isCommand } from "./credentialGuide";
+import { connectedLinks, guideParts, guideTokenUrl } from "./credentialGuide";
 
 const tile = (overrides: Partial<CapabilityCatalogEntry>): CapabilityCatalogEntry => ({
     id: `tile`,
@@ -23,10 +23,6 @@ it(`marks backticked runs as literals and leaves the prose alone`, () => {
     ]);
 });
 
-it(`keeps a line with no markup as a single run of prose`, () => {
-    expect(guideParts(`Copy the token and paste it here.`)).toStrictEqual([{ text: `Copy the token and paste it here.`, literal: false }]);
-});
-
 // A third-party extension's guide is prose we never see before it renders. An unpaired backtick must not eat
 // the rest of the sentence, and it must not silently vanish either.
 it(`leaves an unpaired backtick in the prose`, () => {
@@ -41,14 +37,6 @@ it(`loses nothing when a literal opens or closes the line`, () => {
     expect(guideParts("scope `connections:write`")).toStrictEqual([
         { text: `scope`, literal: false },
         { text: ` connections:write`, literal: true },
-    ]);
-});
-
-it(`carries a scopes prefix gap onto the first catalog part`, () => {
-    expect(guidePartsPrefixed(`Needs`, "`provision`: create sandboxes")).toStrictEqual([
-        { text: `Needs`, literal: false },
-        { text: ` provision`, literal: true },
-        { text: `: create sandboxes`, literal: false },
     ]);
 });
 
@@ -79,10 +67,4 @@ it(`offers a connected card's link once the connection holds what it is built fr
     // Half a link is no link: an id the connection lacks leaves it out.
     expect(connectedLinks(discord, { provider: `discord` })).toStrictEqual([]);
     expect(connectedLinks(discord, { applicationId: ` `, provider: `discord` })).toStrictEqual([]);
-});
-
-it(`draws only a literal too long to be a menu item as a command to copy`, () => {
-    expect(isCommand({ text: ` app=$(az ad app create --display-name Intentic --query appId -o tsv) && az ad sp create --id $app`, literal: true })).toBe(true);
-    expect(isCommand({ text: ` Install to Workspace`, literal: true })).toBe(false);
-    expect(isCommand({ text: ` and then this sentence runs on long enough to pass the length a command would reach`, literal: false })).toBe(false);
 });

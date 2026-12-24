@@ -32,7 +32,7 @@ export const reviewTurn = (spec: Pick<TurnSpec, "prompt" | "command" | "reviewSc
     spec.command === REVIEW_COMMAND || spec.reviewScope !== undefined || REVIEW_WORDS.test(splitTurnPreamble(spec.prompt).words.trimStart());
 
 // Read loosely: a CLI that renames an enum's spelling should cost a chip on the card, never the card.
-export const ReportFindingsInputSchema = z.object({
+const ReportFindingsInputSchema = z.object({
     level: z.string().optional(),
     findings: z.array(
         z.object({
@@ -47,7 +47,7 @@ export const ReportFindingsInputSchema = z.object({
         }),
     ),
 });
-export type ReportFindingsInput = z.infer<typeof ReportFindingsInputSchema>;
+type ReportFindingsInput = z.infer<typeof ReportFindingsInputSchema>;
 type Reported = ReportFindingsInput["findings"][number];
 
 const cut = (text: string | undefined): string | undefined =>
@@ -76,7 +76,7 @@ const reviewIdOf = (findings: readonly ReviewFinding[]): string =>
         .slice(0, 16)}`;
 
 // The review a ReportFindings call reports.
-export const reviewOfReport = (report: ReportFindingsInput): ReviewFindings => {
+const reviewOfReport = (report: ReportFindingsInput): ReviewFindings => {
     const findings = report.findings.slice(0, REVIEW_FINDINGS_MAX).map(findingOf);
     const level: ReviewLevel | undefined = oneOf(REVIEW_LEVELS, report.level);
     return { id: reviewIdOf(findings), source: "claude", ...opt("level", level), findings };

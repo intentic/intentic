@@ -8,7 +8,7 @@ import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabiliti
 import { z } from "zod";
 import { agentLogPath, baseDir, runLogPath } from "../../../config.js";
 import { auditPath } from "../../config.js";
-import { assertScope } from "../../policy.js";
+import { assertReadable } from "../../policy.js";
 
 /* THIS DEVICE'S OWN RECORDS, READ FROM THE SANDBOX (2026-10-11). The agent keeps its log (machine.log, rolled to
    machine.log.1), its update log, the audit of every call, and ic leaves one log per connect, recreate or update under
@@ -19,15 +19,15 @@ import { assertScope } from "../../policy.js";
    bounded like app_logs, since the answer crosses the same WebSocket as everything else. */
 
 // How much of a file's end is read, and how many lines go back by default and at most. The schema is built from these.
-export const LOG_TAIL_BYTES = 1024 * 1024;
+const LOG_TAIL_BYTES = 1024 * 1024;
 export const DEFAULT_LOG_LINES = 200;
 export const MAX_LOG_LINES = 2_000;
 // How many of ic's logs the listing names: it leaves one per run, so a machine a year old holds hundreds.
 const IC_LISTED = 40;
 
-export type DeviceLogKind = "agent" | "agent-update" | "audit" | "ic";
+type DeviceLogKind = "agent" | "agent-update" | "audit" | "ic";
 
-export interface DeviceLog {
+interface DeviceLog {
     // What the tool is asked for: the file's own name, or `ic/<name>` for one of ic's.
     readonly name: string;
     readonly path: string;
@@ -37,9 +37,9 @@ export interface DeviceLog {
 }
 
 // Where ic writes its logs, as ic decides it (ic: logfile.blood, log_dir): INTENTIC_LOG_DIR, else ~/.intentic/logs.
-export const icLogDir = (env: NodeJS.ProcessEnv = process.env, home: string = homeDir()): string => {
-    const set = env["INTENTIC_LOG_DIR"];
-    return set !== undefined && set !== "" ? set : join(home, STATE_DIR, "logs");
+const icLogDir = (): string => {
+    const set = process.env["INTENTIC_LOG_DIR"];
+    return set !== undefined && set !== "" ? set : join(homeDir(), STATE_DIR, "logs");
 };
 
 const KIND_PURPOSE = {
@@ -64,15 +64,14 @@ const statOf = async (path: string): Promise<{ size: number; mtimeMs: number } |
     return info?.isFile() === true ? { size: info.size, mtimeMs: info.mtimeMs } : undefined;
 };
 
-// Every record there is now: the agent's own that exist, then ic's, newest first. `dirs` is for the test's own home.
-export const listDeviceLogs = async (dirs: { readonly ic?: string; readonly agent?: readonly { path: string; kind: DeviceLogKind }[] } = {}): Promise<DeviceLog[]> => {
+// Every record there is now: the agent's own that exist, then ic's, newest first.
+const listDeviceLogs = async (icDir: string): Promise<DeviceLog[]> => {
     const own = await Promise.all(
-        (dirs.agent ?? agentFiles()).map(async ({ path, kind }) => {
+        agentFiles().map(async ({ path, kind }) => {
             const info = await statOf(path);
             return info === undefined ? undefined : { name: basename(path), path, kind, ...info };
         }),
     );
-    const icDir = dirs.ic ?? icLogDir();
     // allow(silent-catch): no ic log folder is an ic that has not logged a run on this machine
     const names = await readdir(icDir).catch((): string[] => []);
     const ic = await Promise.all(
@@ -92,7 +91,7 @@ const sizeText = (bytes: number): string =>
     bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} B`;
 
 // The listing as the model reads it. Pure.
-export const listingText = (logs: readonly DeviceLog[], icDir: string): string => {
+const listingText = (logs: readonly DeviceLog[], icDir: string): string => {
     const ic = logs.filter((log) => log.kind === "ic");
     const row = (log: DeviceLog): string => `${log.name}  ${sizeText(log.size)}  modified ${new Date(log.mtimeMs).toISOString()}`;
     const own = logs.filter((log) => log.kind !== "ic");
@@ -132,7 +131,7 @@ const tailOf = async (path: string): Promise<{ readonly lines: string[]; readonl
     }
 };
 
-export interface LogFilter {
+interface LogFilter {
     readonly lines: number;
     readonly grep?: string | undefined;
     // audit.jsonl only: one tool's calls, and only the ones that failed or were refused.
@@ -174,19 +173,13 @@ const filterText = (filter: LogFilter): string =>
     ].join(", ");
 
 // The same switches as a sandbox's own log (sandboxes.ts, readLogs): these are a way of seeing what this device did,
-// which either "Run commands" or "Manage sandboxes on this device" already shows.
-const assertReadable = (scopes: DeviceScopes): void => {
-    if (scopes.shell !== "on") {
-        assertScope(scopes, "sandboxes");
-    }
-};
-
-// The tool: the listing without a name, else the tail of the record so named.
+// which either "Run commands" or "Manage sandboxes on this device" already shows. The tool: the listing without a name, else the tail of the record so named.
 export const deviceLogs = async (name: string | undefined, filter: LogFilter, scopes: DeviceScopes): Promise<string> => {
-    assertReadable(scopes);
-    const logs = await listDeviceLogs();
+    assertReadable(scopes, "sandboxes");
+    const icDir = icLogDir();
+    const logs = await listDeviceLogs(icDir);
     if (name === undefined) {
-        return listingText(logs, icLogDir());
+        return listingText(logs, icDir);
     }
     if ((filter.tool !== undefined || filter.failedOnly === true) && !name.startsWith("audit.jsonl")) {
         throw new Error("`tool` and `failedOnly` filter audit.jsonl's calls; for any other log use `grep`.");

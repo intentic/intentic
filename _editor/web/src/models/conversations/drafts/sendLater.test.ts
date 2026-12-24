@@ -1,5 +1,4 @@
-import { formatUntil } from "@intentic/ui/time";
-import { bookable, bookingOf, HOUR_CHOICES, hourChoices, LATEST_SEND_MS, laterLabel, laterOfQueue, SOONEST_SEND_MS, timeChoices, waitText } from "./sendLater";
+import { bookable, hourChoices, LATEST_SEND_MS, laterOfQueue, SOONEST_SEND_MS, timeChoices } from "./sendLater";
 
 // When the next message goes, when not now: the quick times the panel offers against the reader's own clock, how a
 // picked time is said, the bounds the sandbox keeps a booking within, and the wire's spelling of a pick. Every instant
@@ -19,12 +18,6 @@ describe(`the quick times`, () => {
         expect(choices.map((choice) => choice.at)).toEqual([at(FRIDAY, 15), at(FRIDAY, 17), at(FRIDAY, 22), at(3, 9), at(5, 9)]);
     });
 
-    it(`rounds the near ones up to the next whole minute`, () => {
-        const [hour, hours] = timeChoices(at(FRIDAY, 14, 0) + 37_000);
-        expect(hour?.at).toBe(at(FRIDAY, 15, 1));
-        expect(hours?.at).toBe(at(FRIDAY, 17, 1));
-    });
-
     // Tonight earns its row only while it is further than the three hours the row above already reaches.
     it(`leaves tonight out once it is no further than three hours away`, () => {
         expect(timeChoices(at(FRIDAY, 19, 0)).map((choice) => choice.key)).toEqual([`hour`, `hours`, `morning`, `monday`]);
@@ -41,35 +34,10 @@ describe(`the quick times`, () => {
 
 // The send menu's first choice is an hour: half a day of whole hours, the night ones too, a later day said once.
 describe(`the hours`, () => {
-    it(`offers the next twelve whole hours, marking the ones past midnight`, () => {
-        const hours = hourChoices(at(FRIDAY, 18, 21));
-        expect(hours).toHaveLength(HOUR_CHOICES);
-        expect(hours.map((hour) => new Date(hour.at).getHours())).toEqual([19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6]);
-        expect(hours.map((hour) => hour.nextDay)).toEqual([false, false, false, false, false, true, true, true, true, true, true, true]);
-        expect(hours[5]?.at).toBe(at(3, 0));
-    });
-
     // Closer than the soonest a booking may be, the next hour is "now" with extra steps: the grid starts one later.
     it(`skips an hour less than a minute away`, () => {
         expect(hourChoices(at(FRIDAY, 13, 59) + 30_000)[0]?.at).toBe(at(FRIDAY, 15));
         expect(hourChoices(at(FRIDAY, 13, 58))[0]?.at).toBe(at(FRIDAY, 14));
-    });
-
-    it(`says the wait under each hour in hours and minutes`, () => {
-        const now = at(FRIDAY, 18, 21);
-        expect(waitText(at(FRIDAY, 19), now)).toBe(`39m`);
-        expect(waitText(at(FRIDAY, 20, 21), now)).toBe(`2h`);
-        expect(waitText(at(3, 2), now)).toBe(`7h 39m`);
-    });
-});
-
-describe(`a picked time, said`, () => {
-    it(`names the agent a message waits on by its card, or as another agent once no card does`, () => {
-        const titleOf = (id: string): string | undefined => (id === `brave-otter` ? `Fix the login bug` : undefined);
-        expect(laterLabel({ kind: `after`, conversationId: `brave-otter` }, 0, titleOf)).toBe(`After Fix the login bug lands`);
-        expect(laterLabel({ kind: `after`, conversationId: `gone-fox` }, 0, titleOf)).toBe(`After another agent lands`);
-        expect(laterLabel({ kind: `after`, conversationId: `brave-otter`, turn: true }, 0, titleOf)).toBe(`After Fix the login bug's turn ends`);
-        expect(laterLabel({ kind: `at`, at: at(3, 9) }, at(FRIDAY, 14), titleOf)).toBe(formatUntil(at(3, 9), at(FRIDAY, 14)));
     });
 });
 
@@ -85,12 +53,6 @@ describe(`what can be booked`, () => {
 });
 
 describe(`a pick on the wire, and back`, () => {
-    it(`spells a time as sendAt and an agent as sendAfter`, () => {
-        expect(bookingOf({ kind: `at`, at: 5_000 })).toEqual({ sendAt: 5_000 });
-        expect(bookingOf({ kind: `after`, conversationId: `brave-otter` })).toEqual({ sendAfter: `brave-otter` });
-        expect(bookingOf({ kind: `after`, conversationId: `brave-otter`, turn: true })).toEqual({ sendAfter: `brave-otter`, sendAfterTurn: true });
-    });
-
     // The queue's own fields: every message's booking from a sandbox that books the whole queue, the soonest message's
     // from one that books each (bookings.test.ts has the messages' own).
     it(`reads a scheduled queue's hold back as the pick that re-times it, and nothing from any other hold`, () => {

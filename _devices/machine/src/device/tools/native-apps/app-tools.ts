@@ -3,7 +3,7 @@ import { APP_JOB_LOG_LINES, DeviceAppArgsSchema, DeviceAppJobArgsSchema, Install
 import { type McpTool, textResult } from "@intentic/sandbox-contract/peer-mcp-server";
 import { z } from "zod";
 import { deviceTool } from "../../device-tool.js";
-import { assertScope, ScopeError, SWITCH_LABELS } from "../../policy.js";
+import { assertReadable, assertScope } from "../../policy.js";
 import { assertDesktop } from "../../session.js";
 import { createNativeApps, machinePlatform, type NativeApps } from "./native-apps.js";
 
@@ -12,13 +12,6 @@ import { createNativeApps, machinePlatform, type NativeApps } from "./native-app
    sandbox sends", the switch that already lets the sandbox start programs here; reading what is installed is also
    allowed under "Run commands", which could read it anyway. Opening, installing and removing need someone signed in,
    since each shows something on the screen (an app, a prompt, an uninstaller). */
-
-// Reading needs either switch; one with both off is refused naming the one the Apps view is about.
-const assertReadable = (scopes: DeviceScopes): void => {
-    if (scopes.programs !== "on" && scopes.shell !== "on") {
-        throw new ScopeError(`Refused: "${SWITCH_LABELS.programs}" is switched off for this device. Turn it on in its capability card to allow this.`);
-    }
-};
 
 const assertActing = (scopes: DeviceScopes): void => {
     assertScope(scopes, "programs");
@@ -45,7 +38,7 @@ export const appTools = (here: () => NativeApps = appsHere): McpTool<DeviceScope
             "The programs with a window installed on this computer, as JSON: `os`; `managers`, the package managers install_app can use here, preferred first (winget; flatpak, then debian for apt; brew for Homebrew casks); `apps`, each with its `id` (what launch_app and uninstall_app take), name, version, a small icon, whether it is `running`, the `package` it came from where known, and whether uninstall_app can take it out (`removable`); and `jobs`, the installs and removals under way or ended within the hour. Windows lists its Start menu's programs, Linux its desktop entries, macOS its Applications folders. Changes nothing. Requires 'Run programs this sandbox sends' or 'Run commands'.",
         input: z.object({}),
         run: async (_args, scopes) => {
-            assertReadable(scopes);
+            assertReadable(scopes, "programs");
             return textResult(JSON.stringify(await here().installed()));
         },
     }),
@@ -54,7 +47,7 @@ export const appTools = (here: () => NativeApps = appsHere): McpTool<DeviceScope
         description: `One install or removal by its id from install_app, uninstall_app or installed_apps, as JSON: its phase (queued, download, setup, install, waiting for a prompt on this computer's screen, done, failed, cancelled), progress, error, and the last ${APP_JOB_LOG_LINES} lines its package manager printed. Requires 'Run programs this sandbox sends' or 'Run commands'.`,
         input: DeviceAppJobArgsSchema,
         run: async ({ id }, scopes) => {
-            assertReadable(scopes);
+            assertReadable(scopes, "programs");
             const job = here().job(id);
             if (job === undefined) {
                 throw new Error(`No job "${id}" on this computer: it ended over an hour ago, or the agent has restarted since.`);

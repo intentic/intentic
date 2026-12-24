@@ -51,7 +51,11 @@ export const agentLookups = (services: Services, refuseUnlessHome: RefuseHome) =
         return entry;
     };
     // A card as this caller is shown it, for a route answering with one: a sealed card for anyone who may not read it.
-    const framed = (context: OrpcContext, summary: AgentSummary): AgentSummary => {
+    // Undefined is what the registry answers for a conversation gone since the route looked it up.
+    const framed = (context: OrpcContext, summary: AgentSummary | undefined): AgentSummary => {
+        if (summary === undefined) {
+            throw new ORPCError("NOT_FOUND", { message: "unknown agent" });
+        }
         const shown = framedSummary(context.identity, summary);
         if (shown === undefined) {
             throw new ORPCError("FORBIDDEN", { message: "not one of your conversations" });

@@ -5,7 +5,7 @@ import { freshImport, mocked } from "@intentic/testing/bun";
 import { ref } from "vue";
 import { insidePath, page } from "@intentic/sandbox-contract/app-routes";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
-import { browsersPath, parseTabKey, tabKey, type LiveTab } from "./browsersPaths";
+import { parseTabKey, tabKey, type LiveTab } from "./browsersPaths";
 
 const SANDBOX = `sbx-1`;
 // The active sandbox's row, whose `tier` decides whether the reader may see the view at all. A ref, as the real row is:
@@ -56,12 +56,6 @@ describe(`a tab's key`, () => {
         expect(parseTabKey(`preview:`)).toEqual({ kind: `web`, session: `preview:` });
         expect(parseTabKey(`app:`)).toEqual({ kind: `web`, session: `app:` });
     });
-
-    it(`is the route's own tail`, () => {
-        expect(browsersPath()).toBe(`/s/${SANDBOX}/browsers`);
-        expect(browsersPath({ kind: `desktop` })).toBe(`/s/${SANDBOX}/browsers/desktop`);
-        expect(browsersPath(landing)).toBe(`/s/${SANDBOX}/browsers/preview:app:site/landing`);
-    });
 });
 
 describe(`the strip`, () => {
@@ -107,14 +101,6 @@ describe(`the strip`, () => {
     });
 });
 
-it(`asked for the live app without one named, leaves the pick to the view, which knows the apps`, async () => {
-    const { openPreview, browsersWantPreview } = await load();
-    openPreview(router);
-
-    expect(browsersWantPreview.value).toBe(true);
-    expect(router.push).toHaveBeenCalledWith(tabPath());
-});
-
 // A server a turn left running, a localhost link: what it serves is shown beside the section the reader is in.
 describe(`a running app someone points at, with the side panel in the window`, () => {
     const panel = useSidePanel();
@@ -133,38 +119,6 @@ describe(`a running app someone points at, with the side panel in the window`, (
         expect(browsersOpened.value).toBe(true);
         expect(browsersFront.value).toEqual({ kind: `preview`, id: `port:5173` });
         expect(router.push).not.toHaveBeenCalled();
-    });
-
-    it(`gives each app its own side tab, so the panel's strip is the only one`, async () => {
-        const { openPreviewBeside, browsersFront } = await load();
-        openPreviewBeside(router, `port:5173`);
-        openPreviewBeside(router, `app:site/landing`);
-        openPreviewBeside(router, `port:5173`);
-
-        expect(panel.tabs.value.map((tab) => tab.input)).toEqual([{ tab: `preview:port:5173` }, { tab: `preview:app:site/landing` }]);
-        expect(panel.active.value).toBe(sideTabId(`browsers`, { tab: `preview:port:5173` }));
-        expect(browsersFront.value).toEqual({ kind: `preview`, id: `port:5173` });
-    });
-
-    it(`stands a side tab opened on no tab in particular for the one in front`, async () => {
-        const { openBrowsersBeside, showTab, browsersSideInput, browsersTabOfInput } = await load();
-        showTab({ kind: `desktop` });
-        openBrowsersBeside(router);
-
-        expect(panel.tabs.value.map((tab) => tab.input)).toEqual([{ tab: `desktop` }]);
-        expect(browsersSideInput({ kind: `web`, session: undefined })).toEqual({});
-        expect(browsersTabOfInput({})).toEqual({ kind: `web`, session: undefined });
-        expect(browsersTabOfInput({ tab: `browser-own` })).toEqual({ kind: `web`, session: `browser-own` });
-    });
-
-    it(`comes to front in place while the reader stands on /browsers`, async () => {
-        currentRoute.value = { meta: { page: `browsers` } };
-        const { openPreviewBeside, browsersFront } = await load();
-        openPreviewBeside(router, `port:5173`);
-
-        expect(router.push).toHaveBeenCalledWith(tabPath(`preview:port:5173`));
-        expect(browsersFront.value).toEqual({ kind: `preview`, id: `port:5173` });
-        expect(panel.tabs.value).toEqual([]);
     });
 
     it(`goes to /browsers, as before, for a reader the view is closed to`, async () => {

@@ -8,6 +8,7 @@ import type { Logger } from "pino";
 import { z } from "zod";
 import { type Delivery, type RouteClient, type RouteRequest, routeClientOf, type RouteTarget, tooOld } from "./route-client.js";
 import type { Services } from "../composition.js";
+import { opt } from "../opt.js";
 import { stateRelPath } from "../state-paths.js";
 import { pinDefault } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
@@ -240,19 +241,19 @@ export const createAccountOutbox = (deps: OutboxDeps) => {
             }
             const waiting = await files.read(id);
             const at = now();
-            const next: ReportEntry = { kind: "report", project, report, times: 1, firstAt: at, attempts: 0, nextAt: at };
-            if (waiting?.kind === "report") {
-                const { id: _id, ...kept } = waiting;
-                Object.assign(next, kept, { report, times: kept.times + 1 });
-            }
-            // The latest sender's word on who sent it: a repeat from nobody in particular names nobody.
-            Object.assign(next, { conversationId: from.conversationId, person: from.person });
-            for (const key of ["conversationId", "person"] as const) {
-                if (next[key] === undefined) {
-                    delete next[key];
-                }
-            }
-            return settle(id, next);
+            const kept = waiting?.kind === "report" ? waiting : undefined;
+            return settle(id, {
+                kind: "report",
+                project,
+                report,
+                times: (kept?.times ?? 0) + 1,
+                firstAt: kept?.firstAt ?? at,
+                attempts: kept?.attempts ?? 0,
+                nextAt: at,
+                // The latest sender's word on who sent it: a repeat from nobody in particular names nobody.
+                ...opt("conversationId", from.conversationId),
+                ...opt("person", from.person),
+            });
         });
     };
 
@@ -269,7 +270,12 @@ export const createAccountOutbox = (deps: OutboxDeps) => {
             if (entry.nextAt <= at) {
                 const outcome = await serialize(id, async () => {
                     const current = await files.read(id);
-                    return current === undefined ? undefined : settle(id, entry);
+                    if (current === undefined) {
+                        return undefined;
+                    }
+                    // As it stands now, not as listed: a repeat may have folded into it while this drain waited.
+                    const { id: _id, ...held } = current;
+                    return settle(id, held);
                 });
                 if (outcome?.state === "delivered") {
                     deps.logger.info({ kind: entry.kind, to: outcome.to, times: entry.times }, "account send delivered from the outbox");

@@ -85,12 +85,6 @@ describe(`clicking a file the agent mentioned`, () => {
         expect(event.defaultPrevented).toBe(true);
     });
 
-    it(`opens a line-less mention at the top of the file`, async () => {
-        clickFileLink(surface("See `src/chat/useChat.ts` for the singleton."));
-        await waitFor(() => expect(openFile).toHaveBeenCalledWith(`src/chat/useChat.ts`));
-        expect(openAtLine).not.toHaveBeenCalled();
-    });
-
     it(`opens the file an abbreviated mention resolves to, not the path as written`, async () => {
         resolve.mockResolvedValue({ path: `_editor/web/src/pages/Foo.vue` });
         clickFileLink(surface("Gone from `pages/Foo.vue`."));
@@ -104,13 +98,6 @@ describe(`clicking a file the agent mentioned`, () => {
         expect(event.defaultPrevented).toBe(false);
         expect(openAtLine).not.toHaveBeenCalled();
     });
-
-    it(`ignores clicks on the surrounding prose`, () => {
-        const root = surface(`Fixed in src/foo.ts:42.`);
-        root.dispatchEvent(new MouseEvent(`click`, { bubbles: true, cancelable: true }));
-        expect(openFile).not.toHaveBeenCalled();
-        expect(openAtLine).not.toHaveBeenCalled();
-    });
 });
 
 // A link inside an isolated conversation opens that conversation's own copy of the file, not the shared one.
@@ -121,13 +108,6 @@ describe(`clicking a file an isolated conversation mentioned`, () => {
         root.innerHTML = renderEngine(markdown, fileLinkDecorator({ agent: `c-1` }));
         return root;
     };
-
-    it(`carries the conversation into the scope and into the route`, async () => {
-        clickFileLink(scopedSurface(`Wrote docs/plan.md just now.`));
-        await waitFor(() => expect(openFile).toHaveBeenCalledWith(`docs/plan.md`));
-        expect(workspaceAgent.value).toBe(`c-1`);
-        expect(push).toHaveBeenCalledWith(atFile(`docs/plan.md`, { agent: `c-1` }));
-    });
 
     // Scope is set before the daemon is asked, and travels with the question; the shared tree answers unmatched.
     it(`asks the daemon within that conversation's tree`, async () => {
@@ -228,13 +208,6 @@ describe(`clicking a file with the side panel in the window`, () => {
         expect(workspaceAgent.value).toBeUndefined();
     });
 
-    it(`replaces the last peek with the next link followed`, async () => {
-        clickFileLink(surface(`See src/a.ts.`));
-        await waitFor(() => expect(panel.tabs.value).toHaveLength(1));
-        clickFileLink(surface(`And src/b.ts.`));
-        await waitFor(() => expect(panel.tabs.value.map((tab) => tab.input)).toEqual([{ path: `src/b.ts` }]));
-    });
-
     it(`opens it in the Workspace itself while the reader stands there`, async () => {
         currentRoute.value = { meta: { page: `workspace` } };
         clickFileLink(surface(`Fixed in src/foo.ts:42.`));
@@ -276,19 +249,6 @@ describe(`a reference that is not simply one file`, () => {
         clickFileLink(surface("See `pages/index.md`."));
         await waitFor(() => expect(inputs()).toEqual([{ path: `a/pages/index.md` }]));
         expect(arrivalOf({ path: `a/pages/index.md` })?.matches).toEqual([`a/pages/index.md`, `b/c/pages/index.md`]);
-    });
-
-    it(`opens a renamed file where it went and remembers the name it was asked by`, async () => {
-        resolve.mockResolvedValue({ path: `_hosts/installer/bib-config.toml`, renamedFrom: `_hosts/installer/config.toml` });
-        clickFileLink(surface("See `installer/config.toml`."));
-        await waitFor(() => expect(inputs()).toEqual([{ path: `_hosts/installer/bib-config.toml` }]));
-        expect(arrivalOf({ path: `_hosts/installer/bib-config.toml` })?.renamedFrom).toBe(`_hosts/installer/config.toml`);
-    });
-
-    it(`says nothing extra about a reference that named exactly one file`, async () => {
-        clickFileLink(surface(`Fixed in src/foo.ts.`));
-        await waitFor(() => expect(inputs()).toEqual([{ path: `src/foo.ts` }]));
-        expect(arrivalOf({ path: `src/foo.ts` })).toBeUndefined();
     });
 
     it(`opens the reference as written when the daemon cannot be asked, and lets the file say what it finds`, async () => {

@@ -13,7 +13,7 @@ const FRESH_MS = 60_000;
 const TIMEOUT_MS = 3_000;
 
 // The tokens a `/health` answer declares, those this build knows, in the edge's order.
-export const declaredTransports = (health: unknown): readonly EdgeTransport[] => {
+const declaredTransports = (health: unknown): readonly EdgeTransport[] => {
     const named = typeof health === `object` && health !== null ? (health as { transports?: unknown }).transports : undefined;
     return Array.isArray(named) ? EDGE_TRANSPORTS.filter((transport) => named.includes(transport)) : [];
 };

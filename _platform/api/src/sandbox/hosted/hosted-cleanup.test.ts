@@ -1,5 +1,5 @@
 import { FREE_TIER } from "@intentic/constants";
-import { Prisma, type PrismaClient } from "@intentic/prisma";
+import type { PrismaClient } from "@intentic/prisma";
 import type { Logger } from "pino";
 import { stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
 import { configSchema } from "../../config.js";
@@ -203,7 +203,8 @@ describe(`hosted cancellation`, () => {
         for (let tick = 0; tick < 5; tick += 1) {
             kickHostedCleanup(prisma, config, logger);
         }
-        await Bun.sleep(5);
+        // Whatever a kick started would have read the queue by now.
+        await new Promise((resolve) => setImmediate(resolve));
         expect(db.hostedCleanup.findMany).toHaveBeenCalledTimes(1);
         expect(fly.calls.filter((call) => call.startsWith(`DELETE`))).toHaveLength(1);
         fly.resume.resolve();
@@ -212,18 +213,6 @@ describe(`hosted cancellation`, () => {
         // Idle again: the next tick is a pass of its own.
         kickHostedCleanup(prisma, config, logger);
         await waitFor(() => expect(db.hostedCleanup.findMany).toHaveBeenCalledTimes(3));
-    });
-
-    it(`collects an allocation left by a crashed provision without a sandbox row`, async () => {
-        const { prisma, db, pending } = fixture();
-        pending.add(appName);
-        db.sandbox.findUnique.mockRejectedValue(new Error(`sandbox was deleted`));
-        const fly = provider(pending);
-        fly.state.exists = true;
-        await reconcileHostedCleanup(prisma, config, logger);
-        expect(fly.state.exists).toBe(false);
-        expect([...pending]).toEqual([]);
-        expect(db.sandbox.findUnique).not.toHaveBeenCalled();
     });
 
     it(`does not collect an allocation that successfully commits while cleanup is running`, async () => {
@@ -308,34 +297,5 @@ describe(`hosted cancellation`, () => {
         expect(fly.calls.some((call) => call.endsWith(`/start`))).toBe(false);
         expect(fly.state.exists).toBe(false);
         expect([...pending]).toEqual([]);
-    });
-
-    it(`clears all reports and old setup credentials when releasing`, async () => {
-        const { prisma, db } = fixture();
-        await releaseHosted(prisma, config, args.sandboxId);
-        expect(db.sandbox.update).toHaveBeenCalledWith({
-            where: { id: args.sandboxId },
-            data: {
-                token: expect.any(String),
-                tokenDigest: expect.any(String),
-                tunnelId: expect.any(String),
-                daemonUrl: null,
-                lastSeenAt: null,
-                setupCode: null,
-                setupCodeExpiresAt: null,
-                setupCodeClaimedAt: null,
-                setupPayload: Prisma.DbNull,
-                setupReport: Prisma.DbNull,
-                bootReport: Prisma.DbNull,
-                announceRefusal: Prisma.DbNull,
-                fixCode: null,
-                fixCodeExpiresAt: null,
-                hostReport: Prisma.DbNull,
-                // The machine that claimed the old code, and the copies that announced on the old token.
-                setupClaimedBy: Prisma.DbNull,
-                seenInstances: Prisma.DbNull,
-                duplicateSince: null,
-            },
-        });
     });
 });

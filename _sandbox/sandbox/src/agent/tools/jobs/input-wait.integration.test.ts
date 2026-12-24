@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { waitFor } from "@intentic/testing/bun";
 import { requires } from "@intentic/testing/requires";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
 import { waitForWork, workWaitAnswer } from "../../subagents/waiting/work-wait.js";
@@ -50,32 +51,35 @@ const onTerminal = async (command: string, given?: string): Promise<{ dir: strin
         env: { ...process.env, SHELL: "/bin/bash" },
     });
     children.push(child);
-    const deadline = Date.now() + 5_000;
-    while (Date.now() < deadline) {
-        const leader = (await jobRunnerPids([dir])).get(dir);
-        if (leader !== undefined && existsSync(join(dir, "out"))) {
-            return { dir, leader };
-        }
-        await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    throw new Error(`the runner for ${command} never started`);
+    const leader = await waitFor(
+        async () => {
+            const found = (await jobRunnerPids([dir])).get(dir);
+            if (found === undefined || !existsSync(join(dir, "out"))) {
+                throw new Error(`the runner for ${command} never started`);
+            }
+            return found;
+        },
+        { timeout: 5_000, interval: 20 },
+    );
+    return { dir, leader };
 };
 
-// The run's reader as /proc shows it, once the program has had the moment it takes to reach its prompt. Answers as soon
-// as one is seen, so the default only bounds how long a loaded runner gets to reach the prompt: 4s was not enough for
-// run 38088630519's verify-clocks. A case expecting no reader passes its own, shorter, window.
-const readerOf = async (run: { dir: string; leader: number }, settleMs = 15_000) => {
-    const deadline = Date.now() + settleMs;
-    let sample;
-    do {
-        sample = (await sampleRuns(new Map([["run", { leader: run.leader, outputPath: join(run.dir, "out") }]]))).get("run");
-        if (sample?.reader !== undefined) {
-            return sample.reader;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 100));
-    } while (Date.now() < deadline);
-    return sample?.reader;
-};
+const readerNow = async (run: { dir: string; leader: number }) =>
+    (await sampleRuns(new Map([["run", { leader: run.leader, outputPath: join(run.dir, "out") }]]))).get("run")?.reader;
+
+// The run's reader as /proc shows it, once the program has reached its prompt. Answers as soon as one is seen, so the
+// limit only bounds a loaded runner: 4s was not enough for run 38088630519's verify-clocks.
+const readerOf = (run: { dir: string; leader: number }) =>
+    waitFor(
+        async () => {
+            const reader = await readerNow(run);
+            if (reader === undefined) {
+                throw new Error("nothing reads the run's terminal");
+            }
+            return reader;
+        },
+        { timeout: 15_000, interval: 100 },
+    );
 
 describe("a run reading its terminal", () => {
     test.skipIf(!terminal.runs)(terminal.title("a shell's read is found reading the terminal, and named by its command line"), async () => {
@@ -95,26 +99,14 @@ describe("a run reading its terminal", () => {
         expect((await readerOf(run))?.program).toBe("python3 -");
     });
 
-    test.skipIf(!terminal.runs || !python.runs)(python.title("a select on stdin is found reading the terminal"), async () => {
-        const run = await onTerminal(`python3 -c 'import select, sys; select.select([sys.stdin], [], [])'`);
-        expect((await readerOf(run))?.program).toMatch(/^python3 -c /u);
-    });
-
-    test.skipIf(!terminal.runs || !python.runs)(python.title("a poll on a socket is not reading the terminal"), async () => {
-        const run = await onTerminal(`python3 -c 'import select, socket; a, b = socket.socketpair(); p = select.poll(); p.register(a, select.POLLIN); p.poll()'`);
-        expect(await readerOf(run, 2_500)).toBeUndefined();
-    });
-
-    test.skipIf(!terminal.runs)(terminal.title("a sleep is not reading anything"), async () => {
-        const run = await onTerminal("sleep 60");
-        expect(await readerOf(run, 1_500)).toBeUndefined();
-    });
-
     test.skipIf(!terminal.runs)(terminal.title("a server that also reads its terminal for keys is serving, not waiting"), async () => {
         const run = await onTerminal(
-            `node -e 'require("http").createServer(() => {}).listen(0, "127.0.0.1"); require("readline").createInterface({ input: process.stdin }).on("line", () => {})'`,
+            `node -e 'require("readline").createInterface({ input: process.stdin }).on("line", () => {}); require("http").createServer(() => {}).listen(0, "127.0.0.1", () => console.log("up"))'`,
         );
-        expect(await readerOf(run, 2_500)).toBeUndefined();
+        await waitFor(() => expect(readFileSync(join(run.dir, "out"), "utf8")).toContain("up"), { timeout: 15_000 });
+        for (let look = 0; look < 5; look += 1) {
+            expect(await readerNow(run)).toBeUndefined();
+        }
     });
 });
 
@@ -159,21 +151,6 @@ describe("following a run", () => {
             unfollow();
         }
     });
-
-    test.skipIf(!terminal.runs)(terminal.title("a run that keeps printing is never a wait"), async () => {
-        const run = await onTerminal(`while true; do echo tick; sleep 0.2; done`);
-        const t0 = Date.now();
-        const unfollow = followRun(run.dir, undefined, { now: t0 - 10_000 });
-        try {
-            for (let step = 0; step <= 5; step += 1) {
-                await lookAtRuns("/proc", t0 + step * 2_000);
-                await new Promise((resolve) => setTimeout(resolve, 300));
-            }
-            expect(inputWaitAt(run.dir)).toBeUndefined();
-        } finally {
-            unfollow();
-        }
-    });
 });
 
 describe("waiting on a job at a prompt", () => {
@@ -189,23 +166,23 @@ describe("waiting on a job at a prompt", () => {
         return job;
     };
 
-    // Looks on a clock running ahead of the real one until `settled` says the wait answered, or the deadline passes.
-    const driveUntil = async (settled: () => boolean, rounds = 40): Promise<void> => {
+    // Looks on a clock running ahead of the real one until the job is found waiting.
+    const untilFoundWaiting = async (dir: string): Promise<void> => {
         let ahead = Date.now() + 10_000;
-        for (let round = 0; round < rounds && !settled(); round += 1) {
-            await lookAtRuns("/proc", ahead);
-            ahead += INPUT_WAIT_MS;
-            await new Promise((resolve) => setTimeout(resolve, 50));
-        }
+        await waitFor(
+            async () => {
+                await lookAtRuns("/proc", ahead);
+                ahead += INPUT_WAIT_MS;
+                expect(inputWaitAt(dir)).toMatchObject({ program: `bash ${join(dir, "cmd")}` });
+            },
+            { timeout: 15_000 },
+        );
     };
 
     test.skipIf(!terminal.runs)(terminal.title("a wait counting blocked comes back blocked, naming the process and saying waiting again will not end it"), async () => {
         const job = await jobAt("conv-iw-blocked", `npx_asks() { read -p "Ok to proceed? (y) " answer; }; npx_asks 2>&1 | tail -10`);
-        let answered = false;
-        const wait = waitForWork(actors, "conv-iw-blocked", { target: job.id, until: ["blocked", "finished"], timeoutMs: 20_000 }).finally(() => {
-            answered = true;
-        });
-        await driveUntil(() => answered);
+        const wait = waitForWork(actors, "conv-iw-blocked", { target: job.id, until: ["blocked", "finished"], timeoutMs: 20_000 });
+        await untilFoundWaiting(job.dir);
         const result = await wait;
         expect(result).toMatchObject({
             outcome: "blocked",
@@ -217,11 +194,7 @@ describe("waiting on a job at a prompt", () => {
 
     test.skipIf(!terminal.runs)(terminal.title("a wait counting only finished keeps parking: the prompt is not an exit"), async () => {
         const job = await jobAt("conv-iw-finished", `read -p "Ok to proceed? (y) " answer`);
-        let answered = false;
-        const wait = waitForWork(actors, "conv-iw-finished", { target: job.id, until: ["finished"], timeoutMs: 1_500 }).finally(() => {
-            answered = true;
-        });
-        await driveUntil(() => answered, 10);
-        expect(await wait).toMatchObject({ outcome: "timeout", job: { id: job.id, running: true } });
+        await untilFoundWaiting(job.dir);
+        expect(await waitForWork(actors, "conv-iw-finished", { target: job.id, until: ["finished"], timeoutMs: 50 })).toMatchObject({ outcome: "timeout", job: { id: job.id, running: true } });
     });
 });

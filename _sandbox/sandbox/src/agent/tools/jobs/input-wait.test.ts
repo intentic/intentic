@@ -94,31 +94,14 @@ describe("a run waiting for input", () => {
     });
 });
 
-describe("when a followed run is looked at", () => {
-    // Every look the 2 s clock makes over a stretch of a run's life, each noted as its last.
-    const looks = (from: number, to: number, wait?: { since: number; pid: number; program: string }): number => {
-        let lookedAt: number | undefined;
-        let count = 0;
-        for (let now = from; now < to; now += 2_000) {
-            if (lookDue({ since: 0, lookedAt, wait }, now)) {
-                lookedAt = now;
-                count++;
-            }
-        }
-        return count;
-    };
-
-    it("leaves a run alone while it settles, then looks at every tick of its first minute", () => {
-        expect(lookDue({ since: 0, lookedAt: undefined, wait: undefined }, 2_000)).toBe(false);
-        expect(looks(4_000, 60_000)).toBe(28);
-    });
-
-    it("looks at a long run every ten seconds, a clock running a little early included", () => {
-        expect(looks(3_600_000, 3_660_000)).toBe(6);
-        expect(lookDue({ since: 0, lookedAt: 100_000, wait: undefined }, 109_990)).toBe(true);
-    });
-
-    it("looks at every tick at one that is waiting, so an answer is seen at once", () => {
-        expect(looks(3_600_000, 3_660_000, { since: 0, pid: 5, program: "npm" })).toBe(30);
-    });
+// Looked at every 2 s: a young run or one found waiting at every look, a long one every ten seconds, since a look reads
+// every process on the machine.
+test.each([
+    ["one still settling", 2_000, undefined, undefined, false],
+    ["one in its first minute", 30_000, 28_000, undefined, true],
+    ["a long one looked at 8 s ago", 3_608_000, 3_600_000, undefined, false],
+    ["a long one looked at 10 s ago, by a clock running a little early", 3_609_990, 3_600_000, undefined, true],
+    ["a long one that is waiting", 3_602_000, 3_600_000, { since: 0, pid: 5, program: "npm" }, true],
+])("whether %s is due a look", (_which, now, lookedAt, wait, due) => {
+    expect(lookDue({ since: 0, lookedAt, wait }, now)).toBe(due);
 });

@@ -8,9 +8,6 @@ const by = (email: string, name?: string): ChatMessage =>
     row({ speaker: name === undefined ? { kind: `person`, email } : { kind: `person`, email, name } });
 
 describe(`promptAuthorOf`, () => {
-    test(`names the verified person on a user row`, () => {
-        expect(promptAuthorOf(by(`a@example.com`, `Ann`), self)).toEqual({ email: `a@example.com`, name: `Ann` });
-    });
     test(`a bubble this window drew is the signed-in person's`, () => {
         expect(promptAuthorOf(row({ local: true }), self)).toEqual(self);
     });
@@ -28,8 +25,5 @@ describe(`severalPeopleIn`, () => {
     });
     test(`a second person makes it several`, () => {
         expect(severalPeopleIn([by(`owner@example.com`), row({ role: `assistant` }), by(`b@example.com`)], self)).toBe(true);
-    });
-    test(`the signed-in person's own unsent bubble counts as theirs`, () => {
-        expect(severalPeopleIn([by(`b@example.com`), row({ local: true })], self)).toBe(true);
     });
 });

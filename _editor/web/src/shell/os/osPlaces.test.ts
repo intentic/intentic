@@ -1,4 +1,4 @@
-import { type PlaceCall, placesFit, tilesIn } from "./osPlaces";
+import { type PlaceCall, placesFit } from "./osPlaces";
 
 /* Which sandboxes stand on the bar and which go behind its overflow. */
 
@@ -41,17 +41,5 @@ describe(`placesFit`, () => {
         expect(fit.shown).toContain(`s13`);
         expect(fit.shown).not.toContain(`s10`);
         expect(placesFit(places, 12, 9, undefined).shown).not.toContain(`s13`);
-    });
-
-    it(`keeps nothing on the bar when no tile fits beside the press`, () => {
-        expect(placesFit(roster(3), 0, 0, undefined)).toEqual({ shown: [], hidden: [`s1`, `s2`, `s3`] });
-    });
-});
-
-describe(`tilesIn`, () => {
-    it(`counts whole tiles after what always stands there, never fewer than none`, () => {
-        expect(tilesIn(300, 60, 28)).toBe(8);
-        expect(tilesIn(40, 60, 28)).toBe(0);
-        expect(tilesIn(300, 60, 0)).toBe(0);
     });
 });

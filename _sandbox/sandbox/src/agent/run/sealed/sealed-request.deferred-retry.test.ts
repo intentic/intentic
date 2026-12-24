@@ -3,7 +3,7 @@ import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
 import { privacySliceFake } from "../../../privacy/privacy-slice.testing.js";
-import { armPlan, type TurnArmPlan } from "../../providers/adapter.js";
+import { armPlan } from "../../providers/adapter.js";
 import type { AgentExecutionLease } from "../../../workload/agent-execution.js";
 import { rootExecution } from "../../../workload/agent-execution.testing.js";
 import { runAgent } from "../harness/claude-code-runner.js";
@@ -60,14 +60,12 @@ const build = () => {
         });
         seen.sdkAbortedAt = Date.now();
     };
-    const adapter: Adapter = {
+    const adapter = unstubbed<Adapter>("adapter", {
         runtime: "claude-code",
         sealed: true,
-        preflight: async (_deps, _input, context): Promise<TurnArmPlan> =>
+        preflight: async (_deps, _input, context) =>
             armPlan((request) => runAgent(actors, request, query), { ...context.base, credential: { kind: "container" as const } }),
-        health: unstubbed<Adapter>("adapter", {}).health,
-        holdsSession: unstubbed<Adapter>("adapter", {}).holdsSession,
-    };
+    });
     const privacy = privacySliceFake({});
     const services = unstubbed<Services>("services", {
         privacyShield: privacy.privacyShield,

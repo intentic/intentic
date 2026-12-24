@@ -1,6 +1,6 @@
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import type { Config } from "../../../config.js";
-import { digestIn, forgetHostedImage, parseImageRef, resolveHostedImage } from "./hosted-image.js";
+import { digestIn, forgetHostedImage, resolveHostedImage } from "./hosted-image.js";
 
 // The pool's whole value is that a warm machine already holds the image. A tag stops naming the same bytes the
 // moment it is re-pushed, so these pin the one property the pool depends on: what this returns is a name that
@@ -13,11 +13,11 @@ const DIGEST = `sha256:a2efc11a3e6b517557ad0b46cbae6f2b6270b632d93e09cb8b816c7ad
 const config = (image: string): Config => ({ hosted: { image } }) as unknown as Config;
 
 // A registry that answers the manifest HEAD straight away, with no auth challenge.
-const stubRegistry = (digest: string | null, status = 200) => {
+const stubRegistry = (digest: string | null) => {
     const calls: string[] = [];
     stubGlobal(`fetch`, (url: URL | string) => {
         calls.push(String(url));
-        return Promise.resolve(new Response(null, { status, headers: digest === null ? {} : { "docker-content-digest": digest } }));
+        return Promise.resolve(new Response(null, { headers: digest === null ? {} : { "docker-content-digest": digest } }));
     });
     return calls;
 };
@@ -25,26 +25,6 @@ const stubRegistry = (digest: string | null, status = 200) => {
 afterEach(() => {
     unstubAllGlobals();
     forgetHostedImage();
-});
-
-describe(`parseImageRef`, () => {
-    it(`splits a registry ref into the three parts a manifest lookup needs`, () => {
-        expect(parseImageRef(`ghcr.io/intentic/sandbox:stable`)).toEqual({ registry: `ghcr.io`, repository: `intentic/sandbox`, tag: `stable` });
-    });
-
-    it(`defaults a ref with no tag to latest, the same as a registry would`, () => {
-        expect(parseImageRef(`ghcr.io/intentic/sandbox`)?.tag).toBe(`latest`);
-    });
-
-    // Already the strongest name there is; resolving it again could only weaken it.
-    it(`declines a ref that is already a digest`, () => {
-        expect(parseImageRef(`ghcr.io/intentic/sandbox@${DIGEST}`)).toBeUndefined();
-    });
-
-    // A bare name is docker hub's, whose host this must not invent.
-    it(`declines a ref that names no registry host`, () => {
-        expect(parseImageRef(`sandbox:stable`)).toBeUndefined();
-    });
 });
 
 describe(`digestIn`, () => {
@@ -58,10 +38,13 @@ describe(`digestIn`, () => {
 });
 
 describe(`resolveHostedImage`, () => {
-    it(`pins a tag to the digest the registry reports`, async () => {
+    // Every provision and every reconcile tick asks; the answer only changes on a push.
+    it(`pins a tag to the digest the registry reports, asked once per window rather than once per caller`, async () => {
         const calls = stubRegistry(DIGEST);
-        expect(await resolveHostedImage(config(`ghcr.io/intentic/sandbox:stable`), logger)).toBe(`ghcr.io/intentic/sandbox@${DIGEST}`);
-        expect(calls[0]).toBe(`https://ghcr.io/v2/intentic/sandbox/manifests/stable`);
+        const image = config(`ghcr.io/intentic/sandbox:stable`);
+        expect(await resolveHostedImage(image, logger)).toBe(`ghcr.io/intentic/sandbox@${DIGEST}`);
+        expect(await resolveHostedImage(image, logger)).toBe(`ghcr.io/intentic/sandbox@${DIGEST}`);
+        expect(calls).toEqual([`https://ghcr.io/v2/intentic/sandbox/manifests/stable`]);
     });
 
     // ghcr answers an anonymous manifest HEAD with a challenge; the realm it names is where the token comes from.
@@ -84,9 +67,11 @@ describe(`resolveHostedImage`, () => {
         expect(seen.some((entry) => entry.includes(`scope=repository%3Aintentic%2Fsandbox%3Apull`))).toBe(true);
     });
 
-    /* Image resolution falls back to the configured tag when the registry is unavailable. */
-    it(`falls back to the configured tag when the registry cannot be reached`, async () => {
-        stubGlobal(`fetch`, () => Promise.reject(new Error(`ENOTFOUND`)));
+    it.each([
+        [`cannot be reached`, () => stubGlobal(`fetch`, () => Promise.reject(new Error(`ENOTFOUND`)))],
+        [`answers without a digest header`, () => stubRegistry(null)],
+    ])(`falls back to the configured tag when the registry %s`, async (_, stub) => {
+        stub();
         expect(await resolveHostedImage(config(`ghcr.io/intentic/sandbox:stable`), logger)).toBe(`ghcr.io/intentic/sandbox:stable`);
     });
 
@@ -104,23 +89,9 @@ describe(`resolveHostedImage`, () => {
         expect(await resolveHostedImage(config(`ghcr.io/intentic/sandbox:next`), logger, () => clock)).toBe(`ghcr.io/intentic/sandbox:next`);
     });
 
-    it(`falls back to the tag when the registry answers without a digest header`, async () => {
-        stubRegistry(null);
-        expect(await resolveHostedImage(config(`ghcr.io/intentic/sandbox:stable`), logger)).toBe(`ghcr.io/intentic/sandbox:stable`);
-    });
-
     it(`returns an already-pinned ref untouched, and asks the registry nothing`, async () => {
         const calls = stubRegistry(DIGEST);
         expect(await resolveHostedImage(config(`ghcr.io/intentic/sandbox@${DIGEST}`), logger)).toBe(`ghcr.io/intentic/sandbox@${DIGEST}`);
         expect(calls).toEqual([]);
-    });
-
-    // Every provision and every reconcile tick asks; the answer only changes on a push.
-    it(`asks the registry once per window, not once per caller`, async () => {
-        const calls = stubRegistry(DIGEST);
-        const image = config(`ghcr.io/intentic/sandbox:stable`);
-        await resolveHostedImage(image, logger);
-        await resolveHostedImage(image, logger);
-        expect(calls).toHaveLength(1);
     });
 });

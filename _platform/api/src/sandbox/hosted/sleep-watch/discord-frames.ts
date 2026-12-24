@@ -6,7 +6,7 @@ import { z } from "zod";
 
 const ThreadSchema = z.object({ id: z.string(), owner_id: z.string().optional() });
 const AuthorSchema = z.object({ id: z.string(), bot: z.boolean().optional() });
-export const DiscordMessageSchema = z.object({
+const DiscordMessageSchema = z.object({
     id: z.string(),
     channel_id: z.string(),
     // Absent for a direct message.

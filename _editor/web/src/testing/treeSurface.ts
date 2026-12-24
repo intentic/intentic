@@ -10,7 +10,7 @@ import { fenceWrites, writesSomewhere } from "../models/workspace/tree/editScope
 import { barrenChainOf, barrenChildren, barrenRoots } from "../features/workspace/explorer/emptyDirs";
 import type { RowAction } from "../features/workspace/explorer/rowActions";
 import type { DroppedFile } from "../models/workspace/tree/dropEntries";
-import { indexEntries } from "../features/workspace/explorer/tree/treeRows";
+import { walkIndex } from "../models/workspace/tree/treeIndex";
 import { createFileVerbs, type FileVerbSeams } from "../features/workspace/explorer/tree/fileVerbs";
 import type { TreeMenuHost } from "../features/workspace/explorer/tree/useTreeMenu";
 import { useTreeRows } from "../features/workspace/explorer/tree/useTreeRows";
@@ -44,7 +44,7 @@ const relisted = (nodes: readonly WorkspaceTreeEntry[], entry: WorkspaceTreeEntr
 };
 
 // The settled empty-folder list (useEmptyDirs, minus its settle clock).
-export const emptyDirsOver = (barren: readonly string[]) => {
+const emptyDirsOver = (barren: readonly string[]) => {
     const settled = shallowRef(barren);
     return {
         settled,
@@ -85,7 +85,7 @@ export const fakeTreeStore = (listing: readonly WorkspaceTreeEntry[], { canWrite
         }
     };
     const actionError = ref<NoticeModel | undefined>(undefined);
-    const entriesByPath = computed(() => indexEntries(tree.value, (entry) => entry.children ?? lazyChildren.value.get(entry.path) ?? []));
+    const entriesByPath = computed(() => walkIndex(tree.value, lazyChildren.value));
     const store = {
         tree,
         barren: shallowRef<readonly string[]>([]),

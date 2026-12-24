@@ -12,7 +12,7 @@ import { agentTranscript, type AgentTranscript, freshAgentTranscript, transcript
 import type { RecordCursor } from "../transcript/transcriptState";
 import { storedOutbox, storeOutbox } from "../session/sendOutbox";
 import type { Conversation } from "../session/conversation";
-import { activeId, conversations, scopedSandboxId, setConversations } from "../tabs/useChat-tabs";
+import { activeId, conversations, scopedSandboxId, setConversations, whileOpen } from "../tabs/useChat-tabs";
 import { sealedFrom } from "./sealedReads";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
@@ -194,15 +194,11 @@ const sessionRows = async (conversation: Conversation, current: () => boolean): 
 interface RecordRead {
     readonly answered: boolean;
     readonly told: boolean;
-    readonly live?: string;
+    readonly live?: string | undefined;
 }
 const UNANSWERED: RecordRead = { answered: false, told: false };
-const answeredWith = (transcript: AgentTranscript | undefined): RecordRead => {
-    if (transcript === undefined || transcript === `gone` || transcript.through === undefined) {
-        return { answered: true, told: false };
-    }
-    return transcript.live === undefined ? { answered: true, told: true } : { answered: true, told: true, live: transcript.live };
-};
+const answeredWith = (transcript: Exclude<AgentTranscript, `gone`> | undefined): RecordRead =>
+    transcript?.through === undefined ? { answered: true, told: false } : { answered: true, told: true, live: transcript.live };
 
 // What a registered conversation's record said to one read of it: unanswered; the conversation gone; what the record
 // gained since this window's cursor, already merged in; or a page to redraw the transcript from.
@@ -529,8 +525,7 @@ watch([reachable, conversations], ([isReachable]) => {
 // places, the rewind points on its prompt) and says whatever the conversation does next, one read away; only for a tab
 // reading by cursor, since one reading whole learns it from its roster, as it always did. And the words a tab waits to
 // send are saved as they change, beside its tab, so a reload or an update does not lose them.
-const runEnds = new Map<Conversation, () => void>();
-const watchTab = (conversation: Conversation): (() => void) => {
+whileOpen((conversation) => {
     const ended = watch(
         () => conversation.turn.streaming.value,
         (live, was) => {
@@ -552,24 +547,7 @@ const watchTab = (conversation: Conversation): (() => void) => {
         ended();
         saved();
     };
-};
-watch(
-    conversations,
-    (open) => {
-        for (const conversation of open) {
-            if (!runEnds.has(conversation)) {
-                runEnds.set(conversation, watchTab(conversation));
-            }
-        }
-        for (const [conversation, stop] of runEnds) {
-            if (!open.includes(conversation)) {
-                stop();
-                runEnds.delete(conversation);
-            }
-        }
-    },
-    { immediate: true },
-);
+});
 
 // Attaches a tab to a turn this browser didn't start (e.g. a workflow step whose turn begins before the tab
 // hydrates). Driven by the roster stream, for a tab with nothing painted yet; one a pane shows follows whatever run its

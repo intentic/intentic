@@ -7,7 +7,7 @@ import { createCredentialModels, type KnownLists, meteredModels, REFUSED_FOR_MS,
 const MINUTE = 60_000;
 
 // Lets a read started in the background land.
-const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 const reader = (lists: ReadonlyMap<string, readonly string[] | Error>) => {
     const asked: string[] = [];
@@ -93,23 +93,15 @@ test("a credential whose list could not be read is asked again within seconds, n
     expect(asked).toEqual(["team", "team"]);
 });
 
-// A store of the last lists held in memory, written whole on each update as the file is.
-const listsStore = (initial: KnownLists = {}) => {
+// A store held in memory, written whole on each update as the file is.
+const heldStore = <T>(initial: T) => {
     let value = initial;
-    let writes = 0;
-    const store: JsonFile<KnownLists> = {
+    const store: JsonFile<T> = {
         read: async () => value,
         state: async () => ({ value, unreadable: false }),
-        update: async (change) => {
-            const next = change(value);
-            if (next !== value) {
-                writes += 1;
-            }
-            value = next;
-            return value;
-        },
+        update: async (change) => (value = change(value)),
     };
-    return { store, written: () => value, writes: () => writes };
+    return { store, written: () => value };
 };
 
 test("a boot hands out the lists the translator last gave while it cannot answer, and its first answer replaces them", async () => {
@@ -118,7 +110,7 @@ test("a boot hands out the lists the translator last gave while it cannot answer
         ["free", new Error("translator starting")],
     ]);
     const { read } = reader(lists);
-    const { store, written } = listsStore({ team: ["gpt-6.3-astra", "gpt-6-luna"], free: ["gpt-6-luna"] });
+    const { store, written } = heldStore<KnownLists>({ team: ["gpt-6.3-astra", "gpt-6-luna"], free: ["gpt-6-luna"] });
     const models = createCredentialModels({ read, lists: store, now: () => 0 });
 
     expect(await models.of(["team", "free"])).toEqual(
@@ -137,54 +129,13 @@ test("a boot hands out the lists the translator last gave while it cannot answer
     expect(written()).toEqual({ team: ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"], free: ["gpt-6-luna"] });
 });
 
-test("each list read is kept on disk, and a read that changes nothing writes nothing", async () => {
-    let clock = 0;
-    const { read } = reader(new Map([["team", ["gpt-6.3-astra"]]]));
-    const { store, written, writes } = listsStore();
-    const models = createCredentialModels({ read, lists: store, now: () => clock });
-
-    await models.of(["team"]);
-    expect(written()).toEqual({ team: ["gpt-6.3-astra"] });
-    clock = 11 * MINUTE;
-    await models.of(["team"]);
-    await settled();
-    expect(writes()).toBe(1);
-});
-
-test("a recheck reads the credential again at once", async () => {
-    const lists = new Map<string, readonly string[]>([["free", ["gpt-6-luna"]]]);
-    const { asked, read } = reader(lists);
-    const models = createCredentialModels({ read, now: () => 0 });
-    await models.of(["free"]);
-
-    lists.set("free", ["gpt-6-luna", "gpt-6.2-sol"]);
-    models.recheck("free");
-    await settled();
-    expect(await models.of(["free"])).toEqual(new Map([["free", ["gpt-6-luna", "gpt-6.2-sol"]]]));
-    expect(asked).toEqual(["free", "free"]);
-});
-
-// A store held in memory, written whole on each update as the file is.
-const memoryStore = (initial: RefusedModels = {}) => {
-    let value = initial;
-    const store: JsonFile<RefusedModels> = {
-        read: async () => value,
-        state: async () => ({ value, unreadable: false }),
-        update: async (change) => {
-            value = change(value);
-            return value;
-        },
-    };
-    return { store, written: () => value };
-};
-
 // 2026-11-20: the translator listed GPT-6.1-Terra and GPT-6 Chat Thinking for both ChatGPT Free sign-ins, which ChatGPT
 // refused on every request.
 const FREE = ["gpt-6-chat-thinking", "gpt-6-luna", "gpt-6.1-terra", "gpt-5.6-terra"];
 
 test("a model the provider refused on a credential leaves that credential's list, and only that one's", async () => {
     const { read } = reader(new Map([["free", FREE], ["team", ["gpt-6.2-sol", ...FREE]]]));
-    const { store, written } = memoryStore();
+    const { store, written } = heldStore<RefusedModels>({});
     const models = createCredentialModels({ read, store, now: () => 1_000 });
 
     await models.refused("free", "gpt-6.1-terra");
@@ -204,7 +155,7 @@ test("a model the provider refused on a credential leaves that credential's list
 test("a press lets every refusal go, on disk too, and has each held list read again on its next ask", async () => {
     const { asked, read } = reader(new Map([["free", FREE]]));
     let clock = 1_000;
-    const { store, written } = memoryStore({ gone: { "gpt-6.2-sol": 1_000 - REFUSED_FOR_MS } });
+    const { store, written } = heldStore<RefusedModels>({ gone: { "gpt-6.2-sol": 1_000 - REFUSED_FOR_MS } });
     const models = createCredentialModels({ read, store, now: () => clock });
     await models.refused("free", "gpt-6.1-terra");
     expect((await models.of(["free"])).get("free")).not.toContain("gpt-6.1-terra");
@@ -222,7 +173,7 @@ test("a press lets every refusal go, on disk too, and has each held list read ag
 test("a refusal kept on disk holds across a restart, and is over once REFUSED_FOR_MS has passed", async () => {
     const { read } = reader(new Map([["free", FREE]]));
     let clock = 5_000;
-    const { store } = memoryStore({ free: { "gpt-6.1-terra": 5_000 } });
+    const { store } = heldStore<RefusedModels>({ free: { "gpt-6.1-terra": 5_000 } });
     const models = createCredentialModels({ read, store, now: () => clock });
 
     expect((await models.of(["free"])).get("free")).toEqual(["gpt-6-chat-thinking", "gpt-6-luna", "gpt-5.6-terra"]);

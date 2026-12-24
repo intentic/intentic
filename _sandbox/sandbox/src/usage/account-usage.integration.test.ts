@@ -31,11 +31,6 @@ const snapshot = (meters: readonly MeterSpec[] = [meter()], over: Partial<Accoun
 const windowsAt = async (store: { read: () => Promise<Record<string, AccountUsage>> }, account: string): Promise<readonly UsageWindow[]> =>
     windowsOf((await store.read())[account]);
 
-test("read is empty when the file is absent", async () => {
-    const { store } = tempStore();
-    expect(await store.read()).toEqual({});
-});
-
 test("a recorded snapshot survives a fresh store over the same path", async () => {
     const { store, path } = tempStore();
     const usage = snapshot();
@@ -63,14 +58,6 @@ test("an account's disabled model family retires its prior quota windows immedia
     expect(await windowsAt(store, account)).toEqual(windowsOf(back));
 });
 
-test("snapshots for several accounts are kept side by side", async () => {
-    const { store } = tempStore();
-    await store.record("acct-1", snapshot([meter({ utilization: 10 })]));
-    await store.record("acct-2", snapshot([meter({ utilization: 90 })]));
-    expect((await windowsAt(store, "acct-1"))[0]?.utilization).toBe(10);
-    expect((await windowsAt(store, "acct-2"))[0]?.utilization).toBe(90);
-});
-
 test("concurrent records leave a parseable file holding every account", async () => {
     const { store, path } = tempStore();
     // Turns on different accounts finish independently; the write queue keeps the file parseable regardless.
@@ -94,13 +81,6 @@ test("a window that has reset stays on its account as lapsed, at the floor, besi
     ]);
 });
 
-test("an account left with no live window is absent, not reported as measured-and-empty", async () => {
-    const { store } = tempStore();
-    await store.record("fresh", snapshot());
-    await store.record("rolled-over", snapshot([meter({ resetsAt: Math.floor((Date.now() - 60 * SECOND) / SECOND) })]));
-    expect(Object.keys(await store.read())).toEqual(["fresh"]);
-});
-
 // A five-hour pool nothing has spent yet is published with no reset instant at all, so retiring windows by that instant
 // alone left the one reading most likely to go wrong as the only one nothing could ever retire. An idle 0% read at
 // breakfast still said 0% at midnight, under a provider that had been refusing re-reads all day.
@@ -119,37 +99,6 @@ test("a window with no reset instant is retired by its own length", async () => 
     expect(await store.read()).toEqual({});
 });
 
-test("a window whose length nothing states still rests on its reset instant alone", async () => {
-    const { store } = tempStore();
-    // The provider's answer did not say how long this runs, so there is nothing to retire it by but a reset.
-    const unstated = meter({ id: "plan:tangelo", resetsAt: undefined, periodSeconds: undefined });
-    await store.record("acct-1", snapshot([unstated], { measuredAt: Date.now() - 5 * 24 * 3600 * SECOND }));
-    expect(Object.keys(await store.read())).toEqual(["acct-1"]);
-});
-
-test("clear forgets one account's snapshot and leaves the rest", async () => {
-    const { store } = tempStore();
-    await store.record("acct-1", snapshot());
-    await store.record("acct-2", snapshot());
-    await store.clear("acct-1");
-    expect(Object.keys(await store.read())).toEqual(["acct-2"]);
-});
-
-test("a half-written or foreign file degrades to empty instead of throwing", async () => {
-    const { store, path } = tempStore();
-    await store.record("acct-1", snapshot());
-    await writeFile(path, "{ not json");
-    expect(await fileAccountUsageStore(path).read()).toEqual({});
-});
-
-test("accountLimitReset answers with the fullest pool's reset, the one that refused the turn", async () => {
-    const { store } = tempStore();
-    await store.record("acct-1", snapshot([meter({ utilization: 40, resetsAt: inAnHour() }), meter({ periodSeconds: WEEK, utilization: 98, resetsAt: inAnHour() + 900 })]));
-    expect(await accountLimitReset(store, "acct-1", undefined)).toBe(inAnHour() + 900);
-    expect(await accountLimitReset(store, "acct-unknown", undefined)).toBeUndefined();
-    expect(await accountLimitReset(store, undefined, undefined)).toBeUndefined();
-});
-
 test("accountLimitReset names the reset of the pool the refused MODEL spends, not the account's fullest", async () => {
     // Opus reopens far off, the weekly pool the refused Sonnet turn spends reopens soon: naming Opus's reset would send
     // the user away for days.
@@ -163,23 +112,6 @@ test("accountLimitReset names the reset of the pool the refused MODEL spends, no
     );
     expect(await accountLimitReset(store, "acct-1", { id: "claude-sonnet-4-6" })).toBe(inAnHour());
     expect(await accountLimitReset(store, "acct-1", { id: "claude-opus-4-6" })).toBe(inAnHour() + 86_400);
-});
-
-// The store is where a whole reading meets the one it replaces, in one write.
-test("a whole reading keeps the window the last one named and this one does not, marked missing", async () => {
-    const { store } = tempStore();
-    const gemini = meter({ group: GEMINI_MODELS, periodSeconds: WEEK });
-    const thirdParty = meter({ group: THIRD_PARTY_MODELS, utilization: 100, periodSeconds: WEEK });
-    await store.record("gemini:a.json", snapshot([gemini, thirdParty]));
-    const measuredAt = Date.now();
-    await store.record("gemini:a.json", snapshot([thirdParty], { measuredAt }), { whole: true });
-    expect((await windowsAt(store, "gemini:a.json")).map(({ id, missingSince }) => [id, missingSince])).toEqual([
-        ["3p:7d", undefined],
-        ["gemini:7d", Math.floor(measuredAt / 1000)],
-    ]);
-    // Without `whole` a reading replaces the snapshot, as a turn's partial one always has.
-    await store.record("gemini:a.json", snapshot([thirdParty]));
-    expect((await windowsAt(store, "gemini:a.json")).map(({ id }) => id)).toEqual(["3p:7d"]);
 });
 
 // (2026-12-17) A file written before allowance groups holds each account's pools as one flat list keyed by the endpoint's

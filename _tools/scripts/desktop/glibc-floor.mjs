@@ -8,7 +8,7 @@ import { closeSync, lstatSync, openSync, readdirSync, readFileSync, readSync } f
 import { join, relative } from "node:path";
 import { repoRoot } from "../../constants/src/node.mjs";
 
-export const DEFAULT_CONFIG = join(repoRoot(import.meta.url), "_editor/desktop-app/src-tauri/tauri.conf.json");
+const DEFAULT_CONFIG = join(repoRoot(import.meta.url), "_editor/desktop-app/src-tauri/tauri.conf.json");
 
 const DEB_FLOOR = /^libc6\s*\(>=\s*(\d+(?:\.\d+)+)\)$/;
 

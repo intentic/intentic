@@ -1,3 +1,4 @@
+import type { TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import { diffSequence, type Op } from "@intentic/ui/diff";
 import { t } from "@intentic/ui/i18n";
 
@@ -93,34 +94,31 @@ export const diffRows = (oldText: string | undefined, newText: string): DiffRow[
 // Remembered by the two texts: the same edit's counts are asked for by its card's header, its icon and its group's
 // summary, and again on every patch to any tool in the turn while a reply streams, and each ask ran a line diff.
 const STATS_KEPT = 256;
-const stats = new Map<string, Readonly<DiffStat>>();
+const stats = new Map<string, DiffStat>();
 
 export interface DiffStat {
-    additions: number;
-    deletions: number;
+    readonly additions: number;
+    readonly deletions: number;
 }
 
 export const diffStat = (oldText: string | undefined, newText: string): DiffStat => {
     const key = `${oldText === undefined ? `\u0001` : `\u0002${oldText}`}\u0000${newText}`;
     const kept = stats.get(key);
     if (kept !== undefined) {
-        return { ...kept };
+        return kept;
     }
-    let additions = 0;
-    let deletions = 0;
-    for (const row of rawRows(oldText, newText)) {
-        if (row.type === "add") {
-            additions++;
-        } else if (row.type === "del") {
-            deletions++;
-        }
-    }
-    stats.set(key, { additions, deletions });
+    const rows = rawRows(oldText, newText);
+    const stat = { additions: rows.filter((row) => row.type === "add").length, deletions: rows.filter((row) => row.type === "del").length };
+    stats.set(key, stat);
     if (stats.size > STATS_KEPT) {
-        const oldest = stats.keys().next().value;
-        if (oldest !== undefined) {
-            stats.delete(oldest);
-        }
+        stats.delete(stats.keys().next().value!);
     }
-    return { additions, deletions };
+    return stat;
+};
+
+/** Total +/− across the diffs these calls carry; undefined when they carry none, rather than "+0 −0". */
+export const diffSummary = (tools: readonly TranscriptTool[]): string | undefined => {
+    const each = tools.flatMap((tool) => tool.content ?? []).flatMap((entry) => (entry.type === `diff` ? [diffStat(entry.oldText, entry.newText)] : []));
+    const sum = (side: keyof DiffStat): number => each.reduce((total, stat) => total + stat[side], 0);
+    return each.length === 0 ? undefined : `+${sum(`additions`)} −${sum(`deletions`)}`;
 };

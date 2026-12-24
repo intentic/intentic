@@ -32,7 +32,7 @@ export const staleDistSymptom = (output: string): { readonly target: string | un
     return target === undefined ? undefined : { target };
 };
 
-export const staleDistNotice = (target: string | undefined): string =>
+const staleDistNotice = (target: string | undefined): string =>
     `This error can occur when a package's dist, or the copy of it pnpm installed for its dependents, is older than its ` +
     `source. Its build state is available through \`${STALENESS} --for ${target ?? "<pkg dir>"}\`, and \`${REBUILD}\` ` +
     `rebuilds the declarations and refreshes the copies.`;
@@ -50,7 +50,7 @@ export const placeholderConnection = (command: string, output: string): string |
     return toGitHub ? connection : undefined;
 };
 
-export const placeholderNotice = (connection: string): string =>
+const placeholderNotice = (connection: string): string =>
     `\`$GITHUB_TOKEN_${connection}\` holds a placeholder that only the local credential gateway swaps for the real token, ` +
     `so api.github.com answers 401. The gateway endpoint is \`$GITHUB_API_URL_${connection}\` with requests such as ` +
     `\`curl -s -H "Authorization: Bearer $GITHUB_TOKEN_${connection}" "$GITHUB_API_URL_${connection}/repos/<owner>/<repo>"\`.`;

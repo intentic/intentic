@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { flakeCounts, goneFromCheckout, passedAgain, rerunFailures, testUnitParts } from "./flakes.mjs";
+import { goneFromCheckout, passedAgain, rerunFailures, testUnitParts } from "./flakes.mjs";
 
 const TASK = { taskId: "@s/web#test", name: "@s/web", task: "test", directory: "_editor/web" };
 
@@ -23,38 +23,26 @@ test("a test unit is read back to its file inside the package and its test name"
     assert.equal(testUnitParts("@s/web#typecheck _editor/web/src/a.ts: TS1 m", { ...TASK, task: "typecheck" }), undefined);
 });
 
-test("a re-run clears a unit only when the same case passed, or its whole file ran clean", () => {
-    const cases = [
-        { file: "src/a.test.ts", name: "ok now", failed: false },
-        { file: "src/a.test.ts", name: "still bad", failed: true },
-        { file: "src/b.test.ts", name: "fine", failed: false },
-    ];
-    assert.equal(passedAgain({ file: "src/a.test.ts", name: "ok now", unhandled: false }, cases, []), true);
-    assert.equal(passedAgain({ file: "src/a.test.ts", name: "still bad", unhandled: false }, cases, []), false);
-    assert.equal(passedAgain({ file: "src/a.test.ts", name: "never ran", unhandled: false }, cases, []), false);
-    assert.equal(passedAgain({ file: "src/b.test.ts", unhandled: true }, cases, []), true);
-    assert.equal(passedAgain({ file: "src/a.test.ts", unhandled: true }, cases, []), false);
-    assert.equal(passedAgain({ file: "src/b.test.ts", unhandled: true }, cases, [{ file: "src/b.test.ts", message: "error: x" }]), false);
-    assert.equal(passedAgain({ file: "src/gone.test.ts", unhandled: true }, cases, []), false);
-});
-
-test("flakes rank by how often they recur", () => {
-    assert.deepEqual(flakeCounts([{ unit: "a" }, { unit: "b" }, { unit: "a" }]), [
-        ["a", 2],
-        ["b", 1],
-    ]);
-});
-
-test("a skipped case or an error outside the case cannot clear its earlier failure", () => {
-    const named = { file: "src/a.test.ts", name: "works", unhandled: false };
-    const wholeFile = { file: named.file, unhandled: true };
-    const skipped = [{ file: named.file, name: named.name, failed: false, skipped: true }];
-    assert.equal(passedAgain(named, skipped, []), false);
-    assert.equal(passedAgain(wholeFile, skipped, []), false);
-    const passed = [{ ...skipped[0], skipped: false }];
-    const errors = [{ file: named.file, message: "afterAll threw" }];
-    assert.equal(passedAgain(named, passed, errors), false);
-    assert.equal(passedAgain(wholeFile, passed, errors), false);
+test("a re-run clears a unit only when the same case ran and passed, or its whole file ran clean", () => {
+    const file = "src/a.test.ts";
+    const found = (name, more = {}) => ({ file, name, failed: false, skipped: false, ...more });
+    const error = [{ file, message: "afterAll threw" }];
+    const named = { file, name: "works", unhandled: false };
+    const whole = { file, unhandled: true };
+    for (const [parts, cases, errors, passed] of [
+        [named, [found("works"), found("other", { failed: true })], [], true],
+        [named, [found("works", { failed: true })], [], false],
+        [named, [found("works", { skipped: true })], [], false],
+        [named, [found("other")], [], false],
+        [named, [found("works")], error, false],
+        [whole, [found("works")], [], true],
+        [whole, [found("works"), found("other", { failed: true })], [], false],
+        [whole, [found("works", { skipped: true })], [], false],
+        [whole, [found("works")], error, false],
+        [whole, [], [], false],
+    ]) {
+        assert.equal(passedAgain(parts, cases, errors), passed, JSON.stringify({ parts, cases, errors }));
+    }
 });
 
 test("a test that fails once and passes alone is flaky, and one that keeps failing is not", () => {

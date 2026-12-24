@@ -1,11 +1,11 @@
 import { execBounded } from "@intentic/base/process";
-import { homeDir } from "@intentic/local-agent";
 import { type DeviceSandbox, DeviceSandboxSchema } from "@intentic/sandbox-contract/schemas/devices";
 import { z } from "zod";
-import { ensureCurrentIc, icCandidates, icOutOfDate } from "../ic-binary.js";
+import { ensureCurrentIc, icOutOfDate } from "../ic-binary.js";
 import { askIcServe } from "../ic-serve/ic-serve.js";
 import { sharedReading } from "./ic-readings.js";
-import { withName } from "./listed-name.js";
+import { lastJsonLine } from "../json-lines.js";
+import { onFirstIc } from "../ic-run.js";
 
 // WHAT RUNS ON THIS MACHINE, as `ic sandbox list --json` answers it: one producer of "what runs on me", whoever is asking
 // (the keeper, the rounds, the resident check, the egress and move flows, every linked sandbox's Devices pull), and one
@@ -16,6 +16,16 @@ const LIST_TIMEOUT_MS = 60_000;
 
 // Room for every container's share, well past exec's 1 MB default.
 const MAX_BUFFER = 8 * 1024 * 1024;
+
+// ic calls the owner's name for a sandbox `displayName` (read off its /history/presentation.json, loopback.blood); the
+// contract calls it `name`. Without this the name was dropped and every reader saw only slugs, which is how an agent asked
+// to move "translations" had to query the platform's database to learn which slug that was (2026-11-11).
+const DisplayNameSchema = z.string().trim().min(1);
+
+const withName = (row: ListedRow): ListedRow => {
+    const named = DisplayNameSchema.safeParse(row["displayName"]);
+    return row["name"] === undefined && named.success ? { ...row, name: named.data } : row;
+};
 
 // One row of the listing as it arrived, before it is read as the contract's.
 const ListedRowSchema = z.record(z.string(), z.json());
@@ -46,12 +56,7 @@ const rowFrom = (listed: ListedRow): DeviceSandbox | undefined => {
 // restart, the update staged for it, and (from a newer ic) its version, whether it is parked mid-swap, its probation
 // and what it can roll back to. Parsed, not trusted: a line that is not a list of rows is ic too old or broken.
 export const fleetFrom = (stdout: string): DeviceSandbox[] => {
-    const line = stdout
-        .split(/\r?\n/)
-        .map((text) => text.trim())
-        .findLast((text) => text.startsWith("["));
-    const parsed = line === undefined ? undefined : z.array(ListedRowSchema).safeParse(JSON.parse(line));
-    const rows = parsed?.success === true ? parsed.data.map(rowFrom) : [undefined];
+    const rows = lastJsonLine(stdout, z.array(ListedRowSchema))?.map(rowFrom) ?? [undefined];
     const read = rows.filter((row) => row !== undefined);
     if (read.length !== rows.length) {
         throw new Error("The `ic` on this device did not answer `ic sandbox list --json`. Re-run the sandbox's install command on it to update ic.");
@@ -78,24 +83,22 @@ const readFleet = async (): Promise<DeviceSandbox[]> => {
         }
         return fleetFrom(served.stdout);
     }
-    const candidates = icCandidates(process.platform, homeDir());
-    for (const [index, binary] of candidates.entries()) {
-        // candidates are tried in order; ENOENT means try the next
-        const answer = await execBounded(binary, [...LIST_ARGS], { timeoutMs: LIST_TIMEOUT_MS, maxOutput: MAX_BUFFER }).catch(
-            (error: NodeJS.ErrnoException & { stderr?: string }) => {
-                if (error.code === "ENOENT" && index < candidates.length - 1) {
-                    return undefined;
-                }
-                throw error.code === "ENOENT"
-                    ? new Error("This device has no `ic` command, so its sandboxes can't be listed or managed from here. Re-run the sandbox's install command on it to get one.")
-                    : listRefused(error.stderr ?? error.message);
-            },
-        );
-        if (answer !== undefined) {
-            return fleetFrom(answer.stdout);
-        }
+    const listed = await onFirstIc(
+        async (binary) =>
+            await execBounded(binary, [...LIST_ARGS], { timeoutMs: LIST_TIMEOUT_MS, maxOutput: MAX_BUFFER }).then(
+                ({ stdout }) => fleetFrom(stdout),
+                (error: NodeJS.ErrnoException & { stderr?: string }) => {
+                    if (error.code === "ENOENT") {
+                        return "missing" as const;
+                    }
+                    throw listRefused(error.stderr ?? error.message);
+                },
+            ),
+    );
+    if (listed === "missing") {
+        throw new Error("This device has no `ic` command, so its sandboxes can't be listed or managed from here. Re-run the sandbox's install command on it to get one.");
     }
-    throw new Error("no ic candidate was tried");
+    return listed;
 };
 
 // (2026-11-24) How long one listing answers every caller (ic-readings.ts says why): the time a linked sandbox holds the

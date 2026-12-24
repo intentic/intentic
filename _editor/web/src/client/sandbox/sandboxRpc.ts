@@ -101,7 +101,7 @@ const daemonRefusal = (error: ORPCError<string, unknown>, route: string | undefi
 const refusalOf = (error: unknown, route: string | undefined) => (error instanceof ORPCError ? daemonRefusal(error, route) : error);
 
 /** The same answer, its body reporting each chunk to `heard` on the way through (SandboxCallContext.heard). */
-export const overheard = (response: Response, heard: () => void): Response => {
+const overheard = (response: Response, heard: () => void): Response => {
     if (response.body === null) {
         return response;
     }

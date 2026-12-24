@@ -10,13 +10,13 @@ import { toTop } from "../../../lib/routes/links";
 // for that one file. This module reads the link once, keeps it in this tab's session storage until a chat can take the
 // file, and takes it out of the address; localHandoffArrival.ts brings the file into a new chat.
 
-export const HANDOFF_QUERY = `handoff`;
+const HANDOFF_QUERY = `handoff`;
 export const HANDOFF_KEY = `intentic.localHandoff`;
 
 // THE OTHER `handoff`: the desktop sign-in lands at this path with `?handoff=<row id>&verifier=…` (desktop-app auth.rs
 // `complete_path`), naming the parked sign-in rather than a file. Taking it off the address there left the page with a
 // verifier and nothing to redeem, so every desktop sign-in ended on "This sign-in link is incomplete."
-export const SIGN_IN_COMPLETE_PATH = toTop(`desktopAuthComplete`);
+const SIGN_IN_COMPLETE_PATH = toTop(`desktopAuthComplete`);
 
 // Past this a kept handoff is dropped unread: its token has long expired, and a file nobody has been waiting on for a
 // quarter of an hour is not news.
@@ -51,8 +51,8 @@ export type LocalHandoff = z.infer<typeof HandoffSchema>;
 // As kept: the handoff and when it arrived, which staleness is measured from.
 const KeptSchema = HandoffSchema.extend({ at: z.number() });
 
-// base64url (RFC 4648 §5, padded or not) as UTF-8 text; undefined for anything that isn't.
-const fromBase64Url = (value: string): string | undefined => {
+/** base64url (RFC 4648 §5, padded or not) as UTF-8 text; undefined for anything that isn't. */
+export const fromBase64Url = (value: string): string | undefined => {
     if (!/^[A-Za-z0-9_-]+={0,2}$/u.test(value)) {
         return undefined;
     }

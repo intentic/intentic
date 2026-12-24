@@ -20,7 +20,7 @@ export interface DoorHost {
 }
 
 // Where the ledger keeps the purge: the sandbox's archive, not this board's.
-export const PURGE_ARCHIVE = `agents/archive/purge`;
+const PURGE_ARCHIVE = `agents/archive/purge`;
 
 // Long enough to catch the eye following a card out of its lane, short enough to read as a move, not a new state (ms).
 const PULSE_MS = 1_100;

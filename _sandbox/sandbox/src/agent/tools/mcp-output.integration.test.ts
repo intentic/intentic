@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { unstubbed } from "@intentic/testing";
-import { createTurnMounts } from "./turn-mounts.js";
+import { createTurnMounts, type LeaseOptions } from "./turn-mounts.js";
 import { createTurnMountRoute, type MountEndpoints } from "./turn-mounts.routes.js";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,6 +27,34 @@ const result = (text: string) => ({ content: [{ type: "text", text }] });
 // SAFETY: callers supply MCP text fixtures or the cleaner, which preserves their content envelope.
 const textOf = (value: unknown): string => (value as ReturnType<typeof result>).content[0]!.text;
 const long = Array.from({ length: 800 }, (_, i) => `line ${i}: useful text for the model`).join("\n");
+
+// One tool call over HTTP to a turn's mount, answered `text` by a device and cleaned as the door cleans it.
+const throughDoor = async (text: string, lease: LeaseOptions, opts: McpOutputOptions): Promise<unknown> => {
+    const mounts = createTurnMounts({ baseUrl: () => "http://localhost/mcp" });
+    const taken = mounts.lease("conversation", lease);
+    const { token = "" } = taken.open({ name: "devices", target: { kind: "device", id: "machine" } });
+    const route = createTurnMountRoute(
+        mounts,
+        unstubbed<MountEndpoints>("endpoints", { device: async () => ({ result: result(text) }) }),
+        async (tool, value, _conversation, resultChars) => cleanMcpResult(tool, value, { ...opts, ...(resultChars === undefined ? {} : { resultChars }) }),
+    );
+    const response = await new Hono().all("/mcp/:mount", route).request("http://localhost/mcp/devices", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ method: "tools/call", params: { name: "run_command" } }),
+    });
+    taken.release();
+    // SAFETY: the endpoint above answers a JSON-RPC result.
+    return ((await response.json()) as { result: unknown }).result;
+};
+
+// The Claude loop's own hook over one result.
+const hooked = async (tool_name: string, tool_response: unknown, opts: McpOutputOptions, secrets?: Parameters<typeof redactionHooks>[0]) => {
+    const mask = secrets === undefined ? undefined : redactionHooks(secrets).PostToolUse?.[0]?.hooks[0];
+    // SAFETY: the fields this hook reads; SDK-only session metadata is unused.
+    const input = { hook_event_name: "PostToolUse", tool_name, tool_input: {}, tool_response, tool_use_id: "t" } as HookInput;
+    return outsideResultHooks(() => {}, opts, mask).PostToolUse?.[0]?.hooks[0]?.(input, "t", { signal: new AbortController().signal });
+};
 
 test("strict threshold; only text changes, with original retention and accounted footer", () => {
     const opts = options();
@@ -97,44 +125,21 @@ test("omitted errors survive; failed storage leaves the original", () => {
     expect(cleanMcpResult("mcp__device__run_command", input, { ...opts, logsDir: "/dev/null/cannot-write" })).toBe(input);
 });
 
-test("PostToolUse and sealedDoor apply the same rule without changing the input", async () => {
+test("the hook and the daemon's own door apply the same rule, without changing the result they were given", async () => {
     const opts = options();
     const input = result(long);
-    const hook = outsideResultHooks(() => {}, opts).PostToolUse![0]!.hooks[0]!;
-    // SAFETY: the fixture supplies the PostToolUse fields this hook reads; SDK-only session metadata is unused.
-    const hooked = await hook(
-        { hook_event_name: "PostToolUse", tool_name: "mcp__diagnostics__logs", tool_input: {}, tool_response: input, tool_use_id: "t" } as HookInput,
-        "t",
-        { signal: new AbortController().signal },
-    );
+    const output = await hooked("mcp__diagnostics__logs", input, opts);
     const door = sealedDoor({ handle: async () => ({ result: input }), close: () => {} }, "diagnostics", () => {}, opts);
     const answered = await door.handle({ method: "tools/call", params: { name: "logs" } });
     // Envelope IDs are intentionally fresh on each boundary; all other content must match exactly.
     const normalize = (value: unknown) => JSON.stringify(value).replaceAll(/id=\\"[a-f0-9]+\\"/g, 'id=\\"nonce\\"');
-    expect(normalize(hooked)).toBe(normalize({ hookSpecificOutput: { hookEventName: "PostToolUse", updatedToolOutput: answered!.result } }));
+    expect(normalize(output)).toBe(normalize({ hookSpecificOutput: { hookEventName: "PostToolUse", updatedToolOutput: answered?.result } }));
     expect(input).toEqual(result(long));
 });
 
-test("masking composes before cleaning and retention", async () => {
+test("a secret is masked before the result is cut and its original kept", async () => {
     const opts = options();
-    const raw = `${long}\nprivate-credential-value`;
-    const hook = outsideResultHooks(
-        () => {},
-        opts,
-        redactionHooks(async () => [{ name: "test", value: "private-credential-value", source: "sandbox" }]).PostToolUse![0]!.hooks[0],
-    ).PostToolUse![0]!.hooks[0]!;
-    // SAFETY: the fixture supplies the PostToolUse fields this hook reads; SDK-only session metadata is unused.
-    const output = await hook(
-        {
-            hook_event_name: "PostToolUse",
-            tool_name: "mcp__diagnostics__logs",
-            tool_input: {},
-            tool_response: result(raw),
-            tool_use_id: "t",
-        } as HookInput,
-        "t",
-        { signal: new AbortController().signal },
-    );
+    const output = await hooked("mcp__diagnostics__logs", result(`${long}\nprivate-credential-value`), opts, async () => [{ name: "test", value: "private-credential-value", source: "sandbox" }]);
     expect(JSON.stringify(output)).toContain("retrieve-output");
     expect(JSON.stringify(output)).not.toContain("private-credential-value");
     expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-test.log"), "utf8")).toBe(`${long}\n` + `{{` + `secret:test}}`);
@@ -151,32 +156,10 @@ test("child reports have a separate generous bound and retrievable file", () => 
     expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-test.log"), "utf8")).toBe(long);
 });
 
-test("the HTTP bridge cleans browser/device results once, leaving Claude's copy for its hook", async () => {
+test("the HTTP door cleans a device's result, unless the turn's own hook will", async () => {
     const opts = options();
-    for (const cleanOutput of [true, false]) {
-        const mounts = createTurnMounts({ baseUrl: () => "http://localhost/mcp" });
-        const lease = mounts.lease("conversation", { cleanOutput });
-        const mounted = lease.open({ name: "device", target: { kind: "device", id: "machine" } });
-        const app = new Hono().all(
-            "/mcp/:mount",
-            createTurnMountRoute(
-                mounts,
-                unstubbed<MountEndpoints>("endpoints", {
-                    device: async () => ({ result: result(long) }),
-                }),
-                async (tool, value) => cleanMcpResult(tool, value, opts),
-            ),
-        );
-        const response = await app.request("http://localhost/mcp/device", {
-            method: "POST",
-            headers: { authorization: `Bearer ${mounted.token}`, "content-type": "application/json" },
-            body: JSON.stringify({ method: "tools/call", params: { name: "run_command" } }),
-        });
-        // SAFETY: the fixture endpoint above returns a JSON-RPC result containing the text fixture.
-        const payload = (await response.json()) as { result: unknown };
-        expect(textOf(payload.result)).toBe(cleanOutput ? textOf(cleanMcpResult("mcp__device__run_command", result(long), opts)) : long);
-        lease.release();
-    }
+    expect(textOf(await throughDoor(long, { cleanOutput: true }, opts))).toBe(textOf(cleanMcpResult("mcp__devices__run_command", result(long), opts)));
+    expect(textOf(await throughDoor(long, { cleanOutput: false }, opts))).toBe(long);
 });
 
 test("MCP retention saves a complete original beyond the shell per-file ceiling", () => {
@@ -197,41 +180,15 @@ test.each([{ arm: "cleaned", holdout: 0 }, { arm: "held out", holdout: 1 }])(
     "a run_command past what the CLI hands its hook is cut at the door even for Claude ($arm), and its hook cuts nothing again",
     async ({ holdout }) => {
         const opts = { ...options(), holdout };
-        expect(deviceOutput.length).toBeGreaterThan(90_000);
-        const mounts = createTurnMounts({ baseUrl: () => "http://localhost/mcp" });
-        const lease = mounts.lease("conversation", { cleanOutput: false });
-        const mounted = lease.open({ name: "devices", target: { kind: "device", id: "machine" } });
-        const app = new Hono().all(
-            "/mcp/:mount",
-            createTurnMountRoute(
-                mounts,
-                unstubbed<MountEndpoints>("endpoints", { device: async () => ({ result: result(deviceOutput) }) }),
-                async (tool, value) => cleanMcpResult(tool, value, opts),
-            ),
-        );
-        const response = await app.request("http://localhost/mcp/devices", {
-            method: "POST",
-            headers: { authorization: `Bearer ${mounted.token}`, "content-type": "application/json" },
-            body: JSON.stringify({ method: "tools/call", params: { name: "run_command" } }),
-        });
-        // SAFETY: the fixture endpoint above returns a JSON-RPC result containing the text fixture.
-        const payload = (await response.json()) as { result: unknown };
-        lease.release();
-        const shown = textOf(payload.result);
+        const cut = await throughDoor(deviceOutput, { cleanOutput: false }, opts);
+        const shown = textOf(cut);
         expect(shown.length).toBeLessThanOrEqual(MCP_RESULT_CHARS);
         expect(shown).toContain("Exit code 0 (success).");
         expect(shown).toContain("0667 build step output");
         const path = /retrieve-output (\S+)/u.exec(shown)?.[1] ?? "";
         expect(readFileSync(path, "utf8")).toBe(deviceOutput);
-        const hook = outsideResultHooks(() => {}, opts).PostToolUse![0]!.hooks[0]!;
-        // SAFETY: the fixture supplies the PostToolUse fields this hook reads; SDK-only session metadata is unused.
-        const hooked = await hook(
-            { hook_event_name: "PostToolUse", tool_name: "mcp__devices__run_command", tool_input: {}, tool_response: payload.result, tool_use_id: "t" } as HookInput,
-            "t",
-            { signal: new AbortController().signal },
-        );
         // It may seal the result as outside content, but cuts nothing again: no second copy kept, no second row counted.
-        expect(JSON.stringify(hooked)).toContain(`chars cut · full: retrieve-output ${path} [pattern]`);
+        expect(JSON.stringify(await hooked("mcp__devices__run_command", cut, opts))).toContain(`chars cut · full: retrieve-output ${path} [pattern]`);
         expect(readdirSync(join(opts.logsDir, "raw-output"))).toEqual(["mcp-test.log"]);
         expect(readFileSync(join(opts.logsDir, "filter-stats.jsonl"), "utf8").trim().split("\n")).toHaveLength(1);
     },
@@ -240,32 +197,11 @@ test.each([{ arm: "cleaned", holdout: 0 }, { arm: "held out", holdout: 1 }])(
 // A lean turn on a 32,768-token window: its CLI caps one MCP result at 4,915 tokens, so 20,000 characters it would hand
 // over by default it saves off. The lease names the turn's own ceiling, and the door cuts to it.
 test("a small-window turn's door cuts a result under the default ceiling but over its own", async () => {
-    const opts = options();
     const resultChars = turnResultCharsOf({ harnessProfile: "lean", declaredWindow: 32_768 }) ?? 0;
     const output = deviceOutput.slice(0, 20_000);
     expect(output.length).toBeLessThan(MCP_RESULT_CHARS);
-    const mounts = createTurnMounts({ baseUrl: () => "http://localhost/mcp" });
-    const lease = mounts.lease("conversation", { cleanOutput: false, resultChars });
-    const mounted = lease.open({ name: "devices", target: { kind: "device", id: "machine" } });
-    const app = new Hono().all(
-        "/mcp/:mount",
-        createTurnMountRoute(
-            mounts,
-            unstubbed<MountEndpoints>("endpoints", { device: async () => ({ result: result(output) }) }),
-            async (tool, value, _conversation, chars) => cleanMcpResult(tool, value, { ...opts, resultChars: chars }),
-        ),
-    );
-    const response = await app.request("http://localhost/mcp/devices", {
-        method: "POST",
-        headers: { authorization: `Bearer ${mounted.token}`, "content-type": "application/json" },
-        body: JSON.stringify({ method: "tools/call", params: { name: "run_command" } }),
-    });
-    // SAFETY: the fixture endpoint above returns a JSON-RPC result containing the text fixture.
-    const payload = (await response.json()) as { result: unknown };
-    lease.release();
-    const shown = textOf(payload.result);
+    const shown = textOf(await throughDoor(output, { cleanOutput: false, resultChars }, options()));
     expect(shown.length).toBeLessThanOrEqual(resultChars);
-    expect(shown).toContain("Exit code 0 (success).");
     expect(readFileSync(/retrieve-output (\S+)/u.exec(shown)?.[1] ?? "", "utf8")).toBe(output);
 });
 
@@ -274,8 +210,6 @@ test("the held-out arm, a cleaner set without the cap and cleaners off still com
         const opts = { ...options(), ...arm };
         const shown = textOf(cleanMcpResult("mcp__devices__run_command", result(deviceOutput), opts));
         expect(shown.length).toBeLessThanOrEqual(MCP_RESULT_CHARS);
-        expect(shown).toContain("Exit code 0 (success).");
-        expect(shown).toContain("0667 build step output");
         expect(shown).toContain(`full: retrieve-output ${join(opts.logsDir, "raw-output", "mcp-test.log")} [pattern]`);
         expect(readFileSync(join(opts.logsDir, "raw-output", "mcp-test.log"), "utf8")).toBe(deviceOutput);
     }

@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { isSandboxPath } from "@intentic/sandbox-contract/policy/fence-paths";
-import { Notice, type NoticeModel, SegmentedControl, type Tip } from "@intentic/ui";
-import { noticeFrom } from "@intentic/ui/async";
-import { computed, ref } from "vue";
+import { Notice, SegmentedControl, type Tip } from "@intentic/ui";
+import { computed } from "vue";
 import FolderPicker from "../../../parts/sandbox/FolderPicker.vue";
 import { areaName, useFolderAreas } from "./folders/useFolderAreas";
 import MultiPick from "../../../components/pick/MultiPick.vue";
@@ -23,7 +22,7 @@ const {
 } = defineProps<{ edit: `none` | `all` | readonly string[]; see: readonly string[] | undefined; disabled?: boolean }>();
 const emit = defineEmits<{ change: [edit: `none` | `all` | string[]] }>();
 
-const { areas, foldersOf, areasFor } = useFolderAreas();
+const { areas, foldersOf, pick, busy, failure } = useFolderAreas();
 // The areas an edit may name inside what they see, each by its folders.
 const seen = computed(() => (see === undefined ? [] : areas.value.filter((area) => see.includes(area.id))));
 
@@ -47,20 +46,7 @@ const sections = computed<PickSection[]>(() => [
 ]);
 
 // Seeing everything, any folder may be picked, and is turned into the area admitting it.
-const busy = ref(false);
-const failure = ref<NoticeModel>();
-const pickFolders = async (next: string[]): Promise<void> => {
-    failure.value = undefined;
-    busy.value = true;
-    try {
-        // allow(view-lifetime): the area made here admits one folder and is reused by the next pick of it, so a pick lost to a closing panel leaves nothing half done; the emit only fills the open panel's unsaved draft, which closes with it. The picker is held while it runs, so a press cannot repeat it.
-        emit(`change`, await areasFor(next, held.value));
-    } catch (error) {
-        failure.value = noticeFrom(error, t(`sandbox.sandboxAccess.foldersFailed`));
-    } finally {
-        busy.value = false;
-    }
-};
+const pickFolders = (next: string[]): Promise<void> => pick(next, held.value, (picked) => emit(`change`, picked));
 </script>
 
 <template>

@@ -72,34 +72,22 @@ const waitedOut = computed((): QueuedReopen | undefined =>
 // the reader switched (or the sandbox moved the chat) to one that has, or the one it waited for reopened early. Said
 // under the line with the names, since nothing else on screen ties "sends Wed 00:10" to the account that was spent:
 // left alone the message waited out a day for nothing.
-type Outgrown = { readonly kind: `moved`; readonly waited: string; readonly serving: string | undefined } | { readonly kind: `reopened`; readonly waited: string };
-const outgrown = computed((): Outgrown | undefined => {
+const outgrown = computed((): string | undefined => {
     const waited = waitedOut.value;
     if (waited === undefined || spentReopensAt.value !== undefined || availability.blockedLine.value !== undefined) {
         return undefined;
     }
-    const provider = conversation.value.selection.provider.value;
+    const { provider, servingState } = conversation.value.selection;
     const serving = servingAccount.value;
     const label = providerLabel(waited.agent);
     const waitedName = waited.account === undefined ? label : (accountsOf(waited.agent).find((account) => account.id === waited.account)?.label ?? waited.account);
-    if (waited.agent === provider && (waited.account === undefined || waited.account === serving)) {
+    if (waited.agent === provider.value && (waited.account === undefined || waited.account === serving)) {
         // Room said only on a reading that shows it: no reading at all is no news that the wait is over.
-        return conversation.value.selection.servingState.value?.kind === `ready` ? { kind: `reopened`, waited: waitedName } : undefined;
+        return servingState.value?.kind === `ready` ? t(`chat.chatHeld.bookedForSpentReopened`, { waited: waitedName }) : undefined;
     }
-    const named = (id: string): string => accounts.value.find((account) => account.id === id)?.label ?? id;
-    return { kind: `moved`, waited: waitedName, serving: serving === undefined ? undefined : named(serving) };
-});
-const outgrownWords = computed((): string | undefined => {
-    const said = outgrown.value;
-    if (said === undefined) {
-        return undefined;
-    }
-    if (said.kind === `reopened`) {
-        return t(`chat.chatHeld.bookedForSpentReopened`, { waited: said.waited });
-    }
-    return said.serving === undefined
-        ? t(`chat.chatHeld.bookedForSpentRoomNow`, { waited: said.waited })
-        : t(`chat.chatHeld.bookedForSpentRoomOn`, { waited: said.waited, serving: said.serving });
+    return serving === undefined
+        ? t(`chat.chatHeld.bookedForSpentRoomNow`, { waited: waitedName })
+        : t(`chat.chatHeld.bookedForSpentRoomOn`, { waited: waitedName, serving: accounts.value.find((account) => account.id === serving)?.label ?? serving });
 });
 
 // Re-timing these: the panel that booked them, opened over its own press. Offered by a sandbox that can re-time.
@@ -140,7 +128,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
         <Button tier="accent" size="small" thumb v-tooltip.top="hint" @click="sendNow()">{{ t(`chat.chatQueue.sendNow`) }}</Button>
     </ChatHeldStatus>
     <p v-if="availability.blockedLine.value" class="text-2xs text-muted" role="status">{{ availability.blockedLine.value }}</p>
-    <p v-if="outgrownWords" class="text-2xs text-subtle" :class="compact ? `` : `text-right`" role="note">{{ outgrownWords }}</p>
+    <p v-if="outgrown" class="text-2xs text-subtle" :class="compact ? `` : `text-right`" role="note">{{ outgrown }}</p>
     <ChatHeldRouting :messages="group.messages" :compact="compact" />
     <ResponsiveOverlay v-model="changing" @update:model-value="!$event && laterPanel?.keepSheetPick()" :anchor="changeAnchor" cross="end" :header="t(`chat.sendLater.reschedule`)" panel-class="w-80 p-1">
         <ComposerSendLater ref="laterPanel"

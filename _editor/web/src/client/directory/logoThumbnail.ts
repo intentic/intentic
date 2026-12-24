@@ -7,14 +7,12 @@
 // whose markup SandboxLogo.vue reads) is kept exactly as it is.
 
 /** A logo this small or smaller is remembered untouched. */
-export const LOGO_KEEP_CHARS = 16_384;
+const LOGO_KEEP_CHARS = 16_384;
 /** The longest side of a remembered raster logo, in pixels: twice the largest place it is drawn from memory. */
 const THUMB_PX = 96;
 
-export type RenderThumbnail = (image: string) => Promise<string>;
-
 // Decodes the logo and draws it again at THUMB_PX, WebP where the browser encodes it (PNG where it does not, as Safari).
-const renderThumbnail: RenderThumbnail = async (image) => {
+const renderThumbnail = async (image: string): Promise<string> => {
     const picture = new Image();
     picture.src = image;
     await picture.decode();
@@ -31,16 +29,11 @@ const renderThumbnail: RenderThumbnail = async (image) => {
     return canvas.toDataURL(`image/webp`, 0.85);
 };
 
-/**
- * The logo as the device should remember it: null and small logos as they are, a large one as a thumbnail, or as it is
- * when the thumbnail would not be smaller or cannot be drawn (no canvas, an image the browser cannot decode).
- */
-export const thumbnailOf = async (image: string | null, render: RenderThumbnail = renderThumbnail): Promise<string | null> => {
-    if (image === null || image.length <= LOGO_KEEP_CHARS || !image.startsWith(`data:image/`)) {
-        return image;
-    }
+// The thumbnail, or the logo itself when that would not be smaller or cannot be drawn (no canvas, an image the browser
+// cannot decode).
+const thumbnailOf = async (image: string): Promise<string> => {
     try {
-        const thumbnail = await render(image);
+        const thumbnail = await renderThumbnail(image);
         return thumbnail.startsWith(`data:image/`) && thumbnail.length < image.length ? thumbnail : image;
     } catch (error) {
         console.warn(`[directory] a logo could not be made smaller to remember:`, error);
@@ -49,12 +42,11 @@ export const thumbnailOf = async (image: string | null, render: RenderThumbnail 
 };
 
 // One thumbnail per logo for the page's life: every list the platform answers carries the same logos again.
-// allow(module-state): a cache of pure results, keyed by their whole input
-const made = new Map<string, Promise<string | null>>();
+const made = new Map<string, Promise<string>>();
 
-/** As thumbnailOf, made once per distinct logo. */
+/** The logo as the device should remember it: null and small logos as they are, a large one as its thumbnail. */
 export const rememberedLogoOf = (image: string | null): Promise<string | null> => {
-    if (image === null || image.length <= LOGO_KEEP_CHARS) {
+    if (image === null || image.length <= LOGO_KEEP_CHARS || !image.startsWith(`data:image/`)) {
         return Promise.resolve(image);
     }
     let pending = made.get(image);

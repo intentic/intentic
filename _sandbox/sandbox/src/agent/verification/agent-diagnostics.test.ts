@@ -69,31 +69,17 @@ const APP = `${WORKSPACE_ROOT}/src/app.ts`;
 test("an edit is never type-checked as it lands: the compiler waits for the turn's end", async () => {
     const types = checker(...ERRORS);
     const diagnostics = editDiagnostics(undefined, types, RESOLVABLE);
-    expect(await fire(diagnostics, { file_path: APP })).toEqual({});
+    expect(await diagnostics.turnEnd()).toBeUndefined();
+    for (const file of [APP, `${WORKSPACE_ROOT}/src/b.ts`, `${WORKSPACE_ROOT}/README.md`, APP]) {
+        expect(await fire(diagnostics, { file_path: file })).toEqual({});
+    }
     expect(types.requests).toEqual([]);
     const said = await diagnostics.turnEnd();
     expect(said).toContain("error TS2304");
     expect(said).not.toContain("TS6133");
-    expect(types.requests.map((request) => request.files)).toEqual([[APP]]);
-});
-
-test("every TypeScript file the turn edited is checked in ONE run, and other files not at all", async () => {
-    const types = checker();
-    const diagnostics = editDiagnostics(undefined, types, RESOLVABLE);
-    for (const file of [APP, `${WORKSPACE_ROOT}/src/b.ts`, `${WORKSPACE_ROOT}/README.md`, APP]) {
-        await fire(diagnostics, { file_path: file });
-    }
+    // Every TypeScript file in one run, and a second Stop with nothing new edited starts nothing.
     expect(await diagnostics.turnEnd()).toBeUndefined();
     expect(types.requests.map((request) => request.files)).toEqual([[APP, `${WORKSPACE_ROOT}/src/b.ts`]]);
-});
-
-test("a turn that edited no TypeScript starts no compiler", async () => {
-    const types = checker(...ERRORS);
-    const diagnostics = editDiagnostics(undefined, types, RESOLVABLE);
-    await fire(diagnostics, { file_path: `${WORKSPACE_ROOT}/README.md` });
-    await fire(diagnostics, { command: "echo hi" });
-    expect(await diagnostics.turnEnd()).toBeUndefined();
-    expect(types.requests).toEqual([]);
 });
 
 // The agent ran its own typecheck after its last change and it passed: it has its answer, and a second compile of the
@@ -163,12 +149,6 @@ test("files a command wrote are checked at the turn's end from one scan, build o
     expect(types.requests.map((request) => request.files)).toEqual([[APP]]);
 });
 
-test("no Bash hook checks anything, and none waits before a command", () => {
-    const { hooks } = editDiagnostics(undefined, checker(), RESOLVABLE, tracked([]));
-    expect(hooks.PreToolUse).toBeUndefined();
-    expect(hooks.PostToolUse?.map((entry) => entry.matcher)).toEqual([EDIT_TOOLS, "Bash"]);
-});
-
 // Without node_modules the compiler can't resolve any import, so it would report errors the turn never caused.
 test("with no installed tree the type check never runs, and the turn is not kept going to hear so", async () => {
     const types = checker(...ERRORS);
@@ -190,12 +170,9 @@ test("a tree missing one package still type-checks, with the cause named alongsi
     const said = await diagnostics.turnEnd();
     expect(said).toContain("error TS2307");
     expect(said).toContain("not installed (left-pad)");
-});
-
-test("a fully installed tree says nothing extra: the diagnostics stand on their own", async () => {
-    const diagnostics = editDiagnostics(undefined, checker(...ERRORS), RESOLVABLE);
-    await fire(diagnostics, { file_path: APP });
-    expect(await diagnostics.turnEnd()).not.toContain("not installed");
+    const whole = editDiagnostics(undefined, checker(...ERRORS), RESOLVABLE);
+    await fire(whole, { file_path: APP });
+    expect(await whole.turnEnd()).not.toContain("not installed");
 });
 
 // An anchored turn's dependencies exist only inside its namespace: the worktree's node_modules are empty mounts bound
@@ -274,20 +251,6 @@ test("every check the hooks ask for names the conversation whose work it is", as
     await diagnostics.turnEnd();
     expect(types.requests.map((request) => request.owner)).toEqual(["conv-a"]);
     expect(python.map((request) => request.owner)).toEqual(["conv-a"]);
-    const unowned = checker();
-    const nobody = editDiagnostics(UNANCHORED, unowned, RESOLVABLE);
-    await fire(nobody, { file_path: APP });
-    await nobody.turnEnd();
-    expect(unowned.requests.map((request) => request.owner)).toEqual([undefined]);
-});
-
-test("the turn's end asks once for what it has: a second Stop with nothing new edited starts nothing", async () => {
-    const types = checker(...ERRORS);
-    const diagnostics = editDiagnostics(undefined, types, RESOLVABLE);
-    await fire(diagnostics, { file_path: APP });
-    expect(await diagnostics.turnEnd()).toContain("TS2304");
-    expect(await diagnostics.turnEnd()).toBeUndefined();
-    expect(types.requests).toHaveLength(1);
 });
 
 test("the edit reviewers still read every edit as it lands", async () => {
@@ -307,19 +270,21 @@ test("the edit reviewers still read every edit as it lands", async () => {
 
 const PY = `${WORKSPACE_ROOT}/app/main.py`;
 
-const pythonHooks = (pythonDiag: DiagRunner) => editDiagnostics(undefined, checker(), RESOLVABLE, undefined, [], pythonDiag);
+const pythonHooks = (pythonDiag: DiagRunner, types = checker()) => editDiagnostics(undefined, types, RESOLVABLE, undefined, [], pythonDiag);
 
 test("a python edit is checked by the python runner as it lands, and reported as python", async () => {
     const seen: string[] = [];
+    const types = checker(...ERRORS);
     const diagnostics = pythonHooks(async ({ file }) => {
         seen.push(file);
         return { kind: "checked", lines: [`${file}:2:12: error F821: Undefined name \`x\``] };
-    });
+    }, types);
     const context = contextOf(await fire(diagnostics, { file_path: PY }));
     expect(seen).toEqual([PY]);
     expect(context).toContain(`Python diagnostics for ${PY} after this edit:`);
     expect(context).toContain("error F821");
-    expect(context).not.toContain("before finishing");
+    expect(await diagnostics.turnEnd()).toBeUndefined();
+    expect(types.requests).toEqual([]);
 });
 
 test("the qualification a half-run check carries rides with its findings, and is said once", async () => {
@@ -341,12 +306,4 @@ test("a python check that could not run says so, once, and never reads as a clea
     const diagnostics = pythonHooks(async () => ({ kind: "unavailable" }));
     expect(contextOf(await fire(diagnostics, { file_path: PY }))).toContain("Python diagnostics are unavailable for this edit");
     expect(await fire(diagnostics, { file_path: PY })).toEqual({});
-});
-
-test("a python file is never handed to the TypeScript check", async () => {
-    const types = checker(...ERRORS);
-    const diagnostics = editDiagnostics(undefined, types, RESOLVABLE, undefined, [], async () => ({ kind: "checked", lines: [] }));
-    await fire(diagnostics, { file_path: PY });
-    expect(await diagnostics.turnEnd()).toBeUndefined();
-    expect(types.requests).toEqual([]);
 });

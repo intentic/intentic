@@ -156,17 +156,7 @@ const start = async (context: HostedWakeContext, sandbox: HostedWakeSandbox, cla
     }
 };
 
-const hostedRequestWakeRoutes = ({
-    prisma,
-    config,
-    logger,
-    wake = wakeHostedSandbox,
-}: {
-    readonly prisma: PrismaClient;
-    readonly config: Config;
-    readonly logger: Logger;
-    readonly wake?: typeof wakeHostedSandbox;
-}) => {
+const hostedRequestWakeRoutes = ({ prisma, config, logger }: { readonly prisma: PrismaClient; readonly config: Config; readonly logger: Logger }) => {
     const app = new Hono<{ Variables: { logger: Logger } }>();
     ingressServer(app)("requestWake", async (c, kit) => {
         if (!presentsPlatformToken(config, c.req.header(`authorization`))) {
@@ -179,7 +169,7 @@ const hostedRequestWakeRoutes = ({
         if (!hostedEnabled(config)) {
             return kit.answer(NO_DOORS);
         }
-        return kit.answer((await requestWake({ prisma, config, logger }, body, new Date(), wake)).answer);
+        return kit.answer((await requestWake({ prisma, config, logger }, body)).answer);
     });
     return app;
 };

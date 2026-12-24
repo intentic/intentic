@@ -37,7 +37,7 @@ export type BackupAction =
     | { readonly kind: `back-up` };
 
 // The git host a capability signs in to, from the host the daemon named.
-export const capabilityOfHost = (host: string): `github` | `gitlab` | undefined => {
+const capabilityOfHost = (host: string): `github` | `gitlab` | undefined => {
     if (/(^|\.|\/\/)github\.com\b/iu.test(host)) {
         return `github`;
     }
@@ -202,7 +202,7 @@ const DEVELOPER_STATE = {
 } satisfies Readonly<Record<BackupState, StateSentence>>;
 
 /** One repository's state as one sentence: a problem's own, otherwise where its versions stand. */
-export const repoLine = (repo: RepoBackup, audience: Audience, clean = true): string =>
+const repoLine = (repo: RepoBackup, audience: Audience, clean = true): string =>
     (audience === `maker` ? MAKER_STATE : DEVELOPER_STATE)[repo.state](repo, clean);
 
 /** One line of the Save panel's backup status: one repository's problem, or the state of all of them together. */

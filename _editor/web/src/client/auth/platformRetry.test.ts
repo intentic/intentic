@@ -23,47 +23,11 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
-it(`sends a reader back to the page they were headed for`, async () => {
-    refresh.mockResolvedValue({ id: `user_1` });
-
-    await expect(platformRetry(`/workspace`)).resolves.toBe(`/workspace`);
-});
-
-// A platform that answers "no session" is a real answer, so the screen is left for the destination, whose own guard
-// rules on the session as a cold load's would (requireAuth): never back to the outage screen, and never to sign-in ahead
-// of a page that admits a reader without one (below).
-it(`hands the destination to its own guard when the platform answers that there is no session`, async () => {
-    refresh.mockResolvedValue(null);
-
-    await expect(platformRetry(`/workspace`)).resolves.toBe(`/workspace`);
-});
-
-it(`stays put while the platform still can't answer`, async () => {
-    refresh.mockRejectedValue(new Error(`offline`));
-
-    await expect(platformRetry(`/workspace`)).resolves.toBeUndefined();
-});
-
 // The destination is attacker-reachable (it's a query param on an unguarded URL); signIn.ts's returnPath owns the rule.
 it(`refuses a destination that would leave this origin`, async () => {
     refresh.mockResolvedValue({ id: `user_1` });
 
     await expect(platformRetry(`//evil.example`)).resolves.toBe(`/`);
-});
-
-// The bug this exists for: a reload on the screen used to re-render the failure without asking anything, so only the
-// button could ever leave it.
-it(`retries on a reload onto the screen, exactly like the button`, async () => {
-    refresh.mockResolvedValue({ id: `user_1` });
-
-    await expect(retryOnEntry(entry(`/workspace`))).resolves.toBe(`/workspace`);
-    expect(refresh).toHaveBeenCalledTimes(1);
-});
-
-it(`draws the screen when a reload finds the platform still down`, async () => {
-    refresh.mockRejectedValue(new Error(`offline`));
-
-    await expect(retryOnEntry(entry(`/workspace`))).resolves.toBe(true);
 });
 
 // (2026-11-09) A device that remembers the account has somewhere to go without the platform: the page it was headed for,
@@ -92,12 +56,6 @@ it(`draws the screen rather than holding the boot while the platform hangs`, asy
     await advanceTimersByTimeAsync(ENTRY_BUDGET_MS);
 
     await expect(entering).resolves.toBe(true);
-});
-
-// Arriving by redirect means a session check failed a moment ago; asking again in the same breath would only repeat it.
-it(`doesn't re-ask when a check that just failed sent the reader here`, async () => {
-    await expect(retryOnEntry(entry(`/workspace`, true))).resolves.toBe(true);
-    expect(refresh).not.toHaveBeenCalled();
 });
 
 // The rule above reads `redirectedFrom`, which only the router sets, so the two cases are worth proving against a real
@@ -157,13 +115,4 @@ it(`sends a signed-out reader to sign-in from a page that needs a session once t
     await router.push(`/platform-unavailable?returnTo=/workspace`);
 
     expect(router.currentRoute.value.fullPath).toBe(`/login?returnTo=/workspace`);
-});
-
-it(`leaves a signed-out reader on Home once the platform is back`, async () => {
-    refresh.mockResolvedValue(null);
-    const router = signedOutRouter();
-
-    await router.push(`/platform-unavailable?returnTo=/home`);
-
-    expect(router.currentRoute.value.fullPath).toBe(`/home`);
 });

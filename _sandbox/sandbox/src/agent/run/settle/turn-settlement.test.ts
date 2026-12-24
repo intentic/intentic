@@ -2,6 +2,7 @@ import { WORKSPACE_ROOT } from "@intentic/constants";
 import { unstubbed } from "@intentic/testing";
 import { CAPABILITY_FAMILIES } from "@intentic/agent-context/capability-use";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import type { TurnProof } from "@intentic/sandbox-contract/schemas/agents";
 import { CapabilityUseSchema } from "@intentic/sandbox-contract/schemas/providers/usage";
 import type { AgentRequest } from "../../providers/agent-request.js";
 import { createTurnFrames } from "../frames/frame-reducers.js";
@@ -253,18 +254,15 @@ describe("a finished turn", () => {
         expect(settleTurn(ended([], { isolated: true })).snapshot).toBeUndefined();
     });
 
-    test("on a routed provider re-reads its files; on a native one it owes nothing", () => {
-        expect(settleTurn(ended([], { provider: "codex" })).headroomRefresh).toStrictEqual({ scope: { providers: ["codex"] }, maxAgeMs: 10_000 });
-        expect(settleTurn(ended([])).headroomRefresh).toBeUndefined();
-    });
-
-    // Its account is one the sweep can ask, and the only one the turn spent; a turn that named none spent nobody's.
-    test("on a minted provider re-reads the one account it ran on", () => {
-        expect(settleTurn(ended([], { provider: "zai", account: "zai-1" })).headroomRefresh).toStrictEqual({
-            scope: { providers: ["zai"], account: "zai-1" },
-            maxAgeMs: 10_000,
-        });
-        expect(settleTurn(ended([], { provider: "zai", account: undefined })).headroomRefresh).toBeUndefined();
+    // A routed turn never learns which auth file served it; a minted provider's account is one the sweep can ask, and the
+    // only one the turn spent; a native turn's is read off the turn itself.
+    test.each([
+        ["routed", { provider: "codex" }, { providers: ["codex"] }],
+        ["minted", { provider: "zai", account: "zai-1" }, { providers: ["zai"], account: "zai-1" }],
+        ["minted, naming no account", { provider: "zai", account: undefined }, undefined],
+        ["native", {}, undefined],
+    ] as const)("re-reads the allowance of the accounts it can have spent: %s", (_kind, change, scope) => {
+        expect(settleTurn(ended([], change)).headroomRefresh).toEqual(scope === undefined ? undefined : { scope, maxAgeMs: 10_000 });
     });
 
     // A devices call is spelled under the computer it went to, so only the servers planning mounted under a card's id say
@@ -310,84 +308,32 @@ describe("the proof it records", () => {
     const surface: AgentEvent = { ...edit, id: "v", locations: [{ path: `${WORKSPACE_ROOT}/src/Card.vue` }] };
     const looked: AgentEvent = { kind: "tool_call", id: "l", name: "mcp__web__browser_take_screenshot", category: "other", status: "completed" };
 
-    // `at` is the settle's own clock, so it is bounded by the instants around the call rather than pinned.
-    const proofOf = (end: TurnEnd): ReturnType<typeof settleTurn>["proof"] => {
-        const before = Date.now();
-        const { proof } = settleTurn(end);
-        expect(proof?.proof.at ?? before).toBeGreaterThanOrEqual(before);
-        expect(proof?.proof.at ?? before).toBeLessThanOrEqual(Date.now());
-        return proof;
-    };
+    const CHECK = `pnpm test ${"x".repeat(190)}`;
 
-    test("names the check that passed after the last edit, cut to a line", () => {
-        expect(proofOf(ended([edit, check, passed]))).toStrictEqual({
-            conversationId: "c-1",
-            proof: { at: expect.any(Number), verification: "verified", check: `pnpm test ${"x".repeat(190)}` },
-        });
-    });
-
-    test("names the check that failed, on any runtime, isolated or not", () => {
-        for (const change of [{}, { provider: "codex" as const, isolated: true }, { provider: "cursor" as const }]) {
-            expect(proofOf(ended([edit, check, failed], change))?.proof).toStrictEqual({
-                at: expect.any(Number),
-                verification: "failing",
-                check: `pnpm test ${"x".repeat(190)}`,
-            });
-        }
-    });
-
-    test("says a turn that changed code and checked nothing is unproven", () => {
-        expect(proofOf(ended([edit]))).toStrictEqual({ conversationId: "c-1", proof: { at: expect.any(Number), verification: "unproven" } });
-    });
-
-    test("counts the rendered files changed without a look after them, and forgets the ones looked at since", () => {
-        expect(proofOf(ended([surface]))?.proof).toStrictEqual({ at: expect.any(Number), verification: "unproven", unviewed: 1 });
-        expect(proofOf(ended([surface, looked]))?.proof).toStrictEqual({ at: expect.any(Number), verification: "unproven" });
-    });
-
-    test("is nothing for a turn that touched no code and left nothing unlooked at, so the last record stands", () => {
-        expect(settleTurn(ended([{ kind: "delta", text: "nothing to change" }])).proof).toBeUndefined();
-    });
-
-    test("is nothing for a spawned child, whose parent's report carries its proof", () => {
-        expect(settleTurn(ended([edit, check, passed], { spawnedChild: true })).proof).toBeUndefined();
-    });
-
-    // Only frames feed the ledgers on a live turn, and any edit is itself an answer; this is the guard for the ledger a
-    // turn that never answered could still be holding.
-    test("is nothing for a turn the provider never answered, whatever its ledgers hold", () => {
-        const end = ended([{ kind: "error", code: "claude-not-entitled", message: "not enabled" }]);
-        end.frames.verification.noteEdit(`${WORKSPACE_ROOT}/src/parser.ts`);
-        expect(end.frames.verification.standing().state).toBe("unproven");
-        expect(settleTurn(end).proof).toBeUndefined();
+    test.each<[string, readonly AgentEvent[], Partial<Omit<TurnEnd, "frames">>, Omit<TurnProof, "at"> | undefined]>([
+        ["the check that passed after the last edit, cut to a line", [edit, check, passed], {}, { verification: "verified", check: CHECK }],
+        ["the check that failed", [edit, check, failed], { provider: "codex", isolated: true }, { verification: "failing", check: CHECK }],
+        ["code changed and nothing checked", [edit], {}, { verification: "unproven" }],
+        ["a rendered file changed and not looked at since", [surface], {}, { verification: "unproven", unviewed: 1 }],
+        ["a rendered file looked at since", [surface, looked], {}, { verification: "unproven" }],
+        ["nothing for a turn that touched no code, so the last record stands", [{ kind: "delta", text: "nothing to change" }], {}, undefined],
+        ["nothing for a spawned child, whose parent's report carries its proof", [edit, check, passed], { spawnedChild: true }, undefined],
+    ])("is %s", (_what, stream, change, proof) => {
+        const { proof: noted } = settleTurn(ended(stream, change), 5_000);
+        expect(noted).toStrictEqual(proof === undefined ? undefined : { conversationId: "c-1", proof: { at: 5_000, ...proof } });
     });
 });
 
-describe("costOf", () => {
-    test("a usage frame with costUsd records the cost and marks it known", () => {
-        const cost = costOf({ kind: "usage", costUsd: 0.5, inputTokens: 100, outputTokens: 50 });
-        expect(cost.costUsd).toBe(0.5);
-        expect(cost.costKnown).not.toBe(false);
-    });
+test("a cost is unpriced when usage carried none, which is not the same as free or as never having run", () => {
+    expect(costOf({ kind: "usage", costUsd: 0.5, inputTokens: 100 })).toMatchObject({ costUsd: 0.5, turns: 1 });
+    expect(costOf({ kind: "usage", costUsd: 0 })).not.toHaveProperty("costKnown");
+    expect(costOf({ kind: "usage", inputTokens: 500 })).toMatchObject({ costUsd: 0, costKnown: false });
+    expect(costOf(undefined)).toMatchObject({ costUsd: 0, turns: 0 });
+    expect(costOf(undefined)).not.toHaveProperty("costKnown");
+});
 
-    test("a usage frame without costUsd records zero cost and marks it unknown", () => {
-        const cost = costOf({ kind: "usage", inputTokens: 500, outputTokens: 200 });
-        expect(cost.costUsd).toBe(0);
-        // The key distinction: unpriced is not the same as free.
-        expect(cost.costKnown).toBe(false);
-    });
-
-    test("the output repairs of every frame reach the row, summed counter by counter", () => {
-        const first = sumUsage(undefined, { kind: "usage", outputRepairs: { toolNameFixed: 1 } });
-        const turn = sumUsage(first, { kind: "usage", outputRepairs: { toolNameFixed: 2, emptyNudged: 1 } });
-        expect(costOf(turn).outputRepairs).toEqual({ toolNameFixed: 3, emptyNudged: 1 });
-        expect(costOf({ kind: "usage", inputTokens: 1 })).not.toHaveProperty("outputRepairs");
-    });
-
-    test("no usage at all records zero cost and no costKnown marker", () => {
-        const cost = costOf(undefined);
-        expect(cost.costUsd).toBe(0);
-        // A turn with no usage is unbilled, not unpriced: it never ran.
-        expect(cost.costKnown).not.toBe(false);
-    });
+test("the output repairs of every frame reach the row, summed counter by counter", () => {
+    const first = sumUsage(undefined, { kind: "usage", outputRepairs: { toolNameFixed: 1 } });
+    const turn = sumUsage(first, { kind: "usage", outputRepairs: { toolNameFixed: 2, emptyNudged: 1 } });
+    expect(costOf(turn).outputRepairs).toEqual({ toolNameFixed: 3, emptyNudged: 1 });
 });

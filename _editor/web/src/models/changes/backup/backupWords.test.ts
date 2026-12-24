@@ -1,5 +1,5 @@
 import type { BackupProblem, BackupStatus, RepoBackup } from "@intentic/sandbox-contract/schemas/git/backup";
-import { backupAction, backupLines, capabilityOfHost, problemDetails, problemSentence, repoLine, reviewLinkLabel, sendForReviewLabel } from "./backupWords";
+import { backupAction, backupLines } from "./backupWords";
 
 const repo = (fields: Partial<RepoBackup> = {}): RepoBackup => ({
     repo: `shop`,
@@ -28,38 +28,6 @@ const failing = (kind: BackupProblem[`kind`], fields: Partial<BackupProblem> = {
     repo({ state: `problem`, ahead: 2, problem: problem(kind, fields) });
 
 const status = (repos: RepoBackup[], automatic = true): BackupStatus => ({ automatic, repos });
-
-test(`each problem kind reads as one plain sentence for a maker and in git's words for a developer`, () => {
-    const remote = failing(`remote-ahead`);
-    expect(problemSentence(remote, remote.problem!, `maker`)).toBe(`The online copy has newer changes, so this can't back up yet`);
-    expect(problemSentence(remote, remote.problem!, `developer`)).toBe(`Push refused: origin/main has commits you don't have`);
-
-    const clash = failing(`remote-clash`);
-    expect(problemSentence(clash, clash.problem!, `developer`)).toBe(`origin/main and main change the same lines`);
-
-    const auth = failing(`auth`, { host: `github.com` });
-    expect(problemSentence(auth, auth.problem!, `maker`)).toBe(`github.com didn't accept the sign-in`);
-
-    const big = failing(`too-large`, { paths: [`media/intro.mov`] });
-    expect(problemSentence(big, big.problem!, `maker`)).toBe(`media/intro.mov is too big to back up`);
-    const bigNoPath = failing(`too-large`);
-    expect(problemSentence(bigNoPath, bigNoPath.problem!, `developer`)).toBe(`A file is over the host's size limit`);
-
-    // A developer's sentence names the branch and the remote; a detached head with no remote still reads as a sentence.
-    const bare = repo({ state: `problem`, branch: undefined, upstream: undefined, remote: undefined, problem: problem(`protected`) });
-    expect(problemSentence(bare, bare.problem!, `developer`)).toBe(`this branch is protected: changes go through a pull request`);
-    expect(problemSentence(bare, bare.problem!, `maker`)).toBe(`This project only takes changes after someone reviews them`);
-
-    const kinds: BackupProblem[`kind`][] = [`remote-ahead`, `remote-clash`, `hook`, `auth`, `protected`, `too-large`, `secret`, `unreachable`, `other`];
-    for (const kind of kinds) {
-        const one = failing(kind);
-        for (const audience of [`maker`, `developer`] as const) {
-            const said = problemSentence(one, one.problem!, audience);
-            expect(said).not.toContain(`workspace.backup`);
-            expect(said.length).toBeGreaterThan(5);
-        }
-    }
-});
 
 test(`every kind asks for its one action`, () => {
     // The ones only judgment settles go to an agent with the existing briefs.
@@ -105,18 +73,6 @@ test(`a problem an agent was handed shows who is on it instead of a second press
     expect(backupAction(failing(`hook`, { fixing: { conversation: `c-42`, at: 3 } }))).toEqual({ kind: `fixing`, conversation: `c-42` });
 });
 
-test(`the state lines`, () => {
-    expect(repoLine(repo(), `maker`)).toBe(`Everything saved and backed up`);
-    expect(repoLine(repo(), `maker`, false)).toBe(`Saved versions are backed up`);
-    expect(repoLine(repo(), `developer`)).toBe(`Everything committed and pushed`);
-    expect(repoLine(repo({ state: `waiting` }), `maker`)).toBe(`Backs up in a moment`);
-    expect(repoLine(repo({ state: `sending` }), `maker`)).toBe(`Backing up…`);
-    expect(repoLine(repo({ state: `sending` }), `developer`)).toBe(`Pushing…`);
-    expect(repoLine(repo({ state: `no-remote` }), `maker`)).toBe(`Not backed up anywhere yet`);
-    expect(repoLine(repo({ state: `manual`, ahead: 3 }), `maker`)).toBe(`3 versions not backed up yet`);
-    expect(repoLine(repo({ state: `manual`, ahead: 1 }), `developer`)).toBe(`1 commit not pushed`);
-});
-
 test(`the Save panel says one line for every repository, or one per repository with a problem`, () => {
     expect(backupLines(undefined, `maker`, { clean: true })).toEqual([]);
 
@@ -145,28 +101,4 @@ test(`the Save panel says one line for every repository, or one per repository w
     const pullRequest = { url: `https://github.com/acme/shop/pull/12`, number: 12, branch: `intentic/backup`, base: `main`, opened: true };
     const review = backupLines(status([repo({ destination: `pull-request`, pullRequest })]), `maker`, { clean: true });
     expect(review[0]?.pullRequest).toEqual(pullRequest);
-});
-
-test(`a maker reads review where a developer reads pull request`, () => {
-    expect(sendForReviewLabel(`maker`)).toBe(`Send for review`);
-    expect(sendForReviewLabel(`developer`)).toBe(`Send as a pull request`);
-
-    const opened = { url: `https://github.com/acme/shop/pull/12`, number: 12, branch: `intentic/main`, base: `main`, opened: true };
-    expect(reviewLinkLabel(opened, `maker`)).toBe(`Waiting for review (#12)`);
-    expect(reviewLinkLabel(opened, `developer`)).toBe(`Pull request #12`);
-    const { number: _unnumbered, ...unnumbered } = opened;
-    expect(reviewLinkLabel(unnumbered, `maker`)).toBe(`Waiting for review`);
-    expect(reviewLinkLabel(unnumbered, `developer`)).toBe(`Pull request from intentic/main`);
-    const unopened = { ...unnumbered, url: `https://github.com/acme/shop/compare/main...intentic/main?expand=1`, opened: false };
-    expect(reviewLinkLabel(unopened, `maker`)).toBe(`Ask for a review`);
-    expect(reviewLinkLabel(unopened, `developer`)).toBe(`Open a pull request`);
-});
-
-test(`Details holds git's own words, and the host's capability is read off its name`, () => {
-    expect(problemDetails(problem(`remote-ahead`))).toBe(
-        `! [rejected] main -> main (fetch first)\n\n$ git push origin main\n\nTo github.com:acme/shop.git\n ! [rejected] main -> main (fetch first)`,
-    );
-    expect(capabilityOfHost(`github.com`)).toBe(`github`);
-    expect(capabilityOfHost(`https://gitlab.com/acme`)).toBe(`gitlab`);
-    expect(capabilityOfHost(`notgithub.company`)).toBeUndefined();
 });

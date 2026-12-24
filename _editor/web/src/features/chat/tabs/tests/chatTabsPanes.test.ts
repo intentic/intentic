@@ -1,137 +1,57 @@
-// Pins which click-handler branch resets the split to a plain click, through the real mounted list; `chat
-// panes` in useChat.test.ts already covers the store verb itself.
-import "@intentic/testing/dom";
-import { resetSandboxScope } from "@intentic/extension-api";
-import { VueQueryPlugin } from "@tanstack/vue-query";
-import { type App, createApp, h, nextTick } from "vue";
 import { useChat } from "../../../../models/conversations/run/useChat";
-import { draftConversation, reveal } from "../../../../models/conversations/panel/useChat-reveal";
-// Store half of "New agent" (agentActions.startAgent); this suite's fixture for extra tabs.
-const newChat = () => {
-    const conversation = draftConversation();
-    reveal({ verb: `show`, entries: [conversation], focus: conversation.conversationId, caret: false });
-    return conversation;
-};
-
-import { queryClient } from "../../../../lib/queryPersistence";
 import { chatFullSlot } from "../../../../workbench/window/panelSlots";
-import { router } from "../../../../router/index";
-import ChatTabList from "../ChatTabList.vue";
-import { IconStub } from "@intentic/ui/testing";
+import { chatList, openDrafts, settle } from "../../../../testing/mountedChatList";
 
-// Globals a mounted chat needs that jsdom lacks: matchMedia, window.env, ResizeObserver, scrollIntoView.
-(() => {
-    globalThis.Element.prototype.scrollIntoView = function scrollIntoView(): void {};
-})();
-
-let app: App | undefined;
-
-const settle = async (): Promise<void> => {
-    await nextTick();
-    await nextTick();
-};
-
-// Wired as ChatPanel wires it: the list emits, the host performs.
-const mountList = async (): Promise<HTMLElement> => {
-    const el = document.createElement(`div`);
-    document.body.appendChild(el);
-    app = createApp({
-        render: () =>
-            h(ChatTabList, {
-                onClose: (ids: ReadonlySet<string>) => useChat().closeTabs(ids),
-                onSelect: (id: string) => useChat().setActive(id),
-            }),
-    });
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.use(router);
-    app.use(VueQueryPlugin, { queryClient });
-    app.mount(el);
-    await settle();
-    return el;
-};
-
-// Three chats with content, so none is the untouched draft a focus move would reap.
-const openThree = (): readonly [string, string, string] => {
-    const chat = useChat();
-    const ids: string[] = [];
-    for (let at = 0; at < 3; at++) {
-        const conversation = at === 0 ? chat.active.value : newChat();
-        conversation.draft.value = `tab ${at}`;
-        ids.push(conversation.conversationId);
-    }
-    chat.setActive(ids[0]!);
-    return ids as [string, string, string];
-};
-
-const row = (el: HTMLElement, id: string): HTMLElement => el.querySelector<HTMLElement>(`[data-chat-tab="${id}"]`)!;
-
-beforeEach(async () => {
-    localStorage.clear(); // the tab snapshot persists per sandbox; each test starts from one fresh chat
-    resetSandboxScope();
-    // A published full-window slot is the wide surface (chatSurface.chatWide); panes are offered only there.
-    chatFullSlot.value = document.createElement(`div`);
-    await nextTick();
-});
+// What a press on a row does to the columns on screen, and that a chat focused from anywhere is scrolled into view.
+const mountList = chatList();
 
 afterEach(() => {
-    app?.unmount();
-    app = undefined;
     chatFullSlot.value = null;
-    document.body.replaceChildren();
 });
 
-it(`collapses the split to the row clicked without a modifier`, async () => {
-    const ids = openThree();
-    const el = await mountList();
-
-    row(el, ids[1]!).dispatchEvent(new MouseEvent(`click`, { bubbles: true, ctrlKey: true }));
+it(`gives a row a column of its own on Ctrl, and collapses the split on a plain click, closing nothing`, async () => {
+    // A published full-window slot is the wide surface; columns are offered only there.
+    chatFullSlot.value = document.createElement(`div`);
+    const [a, b, c] = openDrafts(3) as [string, string, string];
+    const chat = useChat();
+    chat.setActive(a);
+    const { row } = await mountList();
+    row(b)!.dispatchEvent(new MouseEvent(`click`, { bubbles: true, ctrlKey: true }));
     await settle();
-    expect(useChat().panes.value).toEqual([ids[0], ids[1]]);
-
-    row(el, ids[2]!).click();
+    expect(chat.panes.value).toEqual([a, b]);
+    row(c)!.click();
     await settle();
-
-    expect(useChat().panes.value).toEqual([ids[2]]);
-    expect(useChat().activeId.value).toBe(ids[2]);
-    // Panes are given back, not closed: every chat is still a row in this list.
-    expect(useChat().conversations.value.map((c) => c.conversationId)).toEqual([...ids]);
+    expect([chat.panes.value, chat.activeId.value]).toEqual([[c], c]);
+    expect(chat.conversations.value.map((held) => held.conversationId)).toEqual([a, b, c]);
 });
 
-it(`marks every chat on screen the same, whichever one holds the keyboard`, async () => {
-    const ids = openThree();
-    const el = await mountList();
-
-    row(el, ids[1]!).dispatchEvent(new MouseEvent(`click`, { bubbles: true, ctrlKey: true }));
-    await settle();
-
-    expect(useChat().panes.value).toEqual([ids[0], ids[1]]);
-    expect(row(el, ids[0]!).className).toContain(`session-card-on`);
-    expect(row(el, ids[1]!).className).toContain(`session-card-on`);
-    expect(row(el, ids[2]!).className).not.toContain(`session-card-on`);
-});
-
-it(`still gives a row a column of its own when Ctrl says so`, async () => {
-    const ids = openThree();
-    const el = await mountList();
-
-    row(el, ids[2]!).dispatchEvent(new MouseEvent(`click`, { bubbles: true, ctrlKey: true }));
-    await settle();
-
-    expect(useChat().panes.value).toEqual([ids[0], ids[2]]);
-});
-
-// Docked, the panel draws only the focused chat and offers no pane gestures, so a click here only moves focus;
-// the split stays as the reader left it.
+// Docked, the panel draws only the focused chat, so the split stays as the reader left it.
 it(`leaves a stored split alone when the panel is docked`, async () => {
-    const ids = openThree();
-    useChat().openBeside(ids[1]!);
-    chatFullSlot.value = null;
-    const el = await mountList();
-
-    row(el, ids[2]!).click();
+    const [a, b, c] = openDrafts(3) as [string, string, string];
+    const chat = useChat();
+    chat.setActive(a);
+    chat.openBeside(b);
+    const { row } = await mountList();
+    row(c)!.click();
     await settle();
+    expect([chat.panes.value, chat.activeId.value]).toEqual([[a, c], c]);
+});
 
-    expect(useChat().panes.value).toEqual([ids[0], ids[2]]);
-    expect(useChat().activeId.value).toBe(ids[2]);
+it(`scrolls the focused chat into view: as the list opens, as focus moves, and when it is picked again`, async () => {
+    const chat = useChat();
+    const [first, second] = openDrafts(6) as [string, string];
+    const revealed: (string | undefined)[] = [];
+    Element.prototype.scrollIntoView = function scrollIntoView(this: HTMLElement): void {
+        revealed.push(this.dataset[`chatTab`]);
+    };
+    const after = async (act: () => unknown): Promise<string | undefined> => {
+        revealed.length = 0;
+        await act();
+        await settle();
+        return revealed.at(-1);
+    };
+    chat.setActive(first);
+    expect(await after(() => mountList())).toBe(first);
+    expect(await after(() => chat.setActive(second))).toBe(second);
+    expect(await after(() => chat.setActive(second))).toBe(second);
 });

@@ -143,7 +143,7 @@ interface StackDockerConfig {
 
 // The stack's docker config (`{"auths": {host: {auth: base64 user:pass}}}`), the folder compose is handed as
 // DOCKER_CONFIG; or, when the deploy declares no registry, none, and any config an earlier deploy left is removed.
-export const writeRegistries = async (dir: string, registries: readonly StackRegistryLogin[], userDir: string = userDockerDir()): Promise<string | undefined> => {
+export const writeRegistries = async (dir: string, registries: readonly StackRegistryLogin[], userDir: string): Promise<string | undefined> => {
     if (registries.length === 0) {
         const state = await stateDir(dir, false);
         if (state !== undefined) {
@@ -181,7 +181,7 @@ export const stackDockerConfig = async (dir: string): Promise<string | undefined
 // ---- image pins --------------------------------------------------------------------------------------------------
 
 // The pins as a compose override. JSON is YAML, so a service name or a reference is never quoted by hand.
-export const pinsOverride = (pins: StackImagePins): string =>
+const pinsOverride = (pins: StackImagePins): string =>
     `${JSON.stringify({ services: Object.fromEntries(Object.entries(pins).map(([service, image]) => [service, { image }])) }, undefined, 2)}\n`;
 
 // The pins file handed to compose after the stack's own (`-f`), or, with no pins, none, and a stale one removed.

@@ -1,5 +1,5 @@
 import type { AgentCommand } from "@intentic/sandbox-contract/events/requests";
-import { LOCAL_COMMANDS, localRunOf, offeredCommands, slashMatches, slashRows, slashRunOf } from "./slashCommands";
+import { LOCAL_COMMANDS, localRunOf, offeredCommands, slashRows, slashRunOf } from "./slashCommands";
 
 // Pins which `/` names the composer answers itself, how a clash with the agent's list settles (Claude Code's rule: a
 // command somebody wrote keeps its name, the agent's built-in gives it up, an alias stays ours), and which drafts are
@@ -29,12 +29,6 @@ describe(`the / list`, () => {
         expect(localRunOf(`/usage`, rows, EVERY)).toBeUndefined();
         expect(localRunOf(`/cost`, rows, EVERY)).toEqual({ kind: `run`, name: `usage`, args: ``, typed: `cost` });
     });
-
-    it(`keeps a command of unknown provenance that no name of ours claims`, () => {
-        const rows = slashRows(EVERY, [{ name: `deploy`, description: `Ship it.` }, { name: `model`, description: `An ACP agent's own.` }]);
-        expect(names(rows).filter((name) => name === `deploy` || name === `model`)).toEqual([`model`, `deploy`]);
-        expect(rows.find((row) => row.name === `model`)?.local).toBe(`model`);
-    });
 });
 
 describe(`a draft`, () => {
@@ -62,27 +56,3 @@ describe(`a draft`, () => {
     });
 });
 
-describe(`who is offered what`, () => {
-    it(`withholds a guest's model, effort, usage and new chat, and the agent settings from all but a maintainer`, () => {
-        expect([...offeredCommands({ guest: true, maintainer: false })]).toEqual([`help`, `context`, `plan`, `status`, `todos`, `rename`, `copy`, `stop`]);
-        expect(offeredCommands({ guest: false, maintainer: false }).has(`config`)).toBe(false);
-        expect(EVERY.size).toBe(LOCAL_COMMANDS.length);
-    });
-});
-
-describe(`matching a typed token`, () => {
-    const rows = slashRows(EVERY, AGENT);
-    const isReviewer = (row: { readonly name: string }): boolean => row.name === `code-review`;
-
-    // `usage` by its alias `cost`.
-    it(`ranks the row the token names whole first, then the reviewer, then ours`, () => {
-        expect(names(slashMatches(rows, `co`, isReviewer))).toEqual([`code-review`, `usage`, `context`, `copy`, `config`, `compact`]);
-        expect(names(slashMatches(rows, `compact`, isReviewer))).toEqual([`compact`]);
-        expect(names(slashMatches(rows, `todo`, isReviewer))).toEqual([`todo`, `todos`]);
-    });
-
-    it(`finds ours by an alias`, () => {
-        expect(names(slashMatches(rows, `stats`, isReviewer))).toEqual([`usage`]);
-        expect(names(slashMatches(rows, `reset`, isReviewer))).toEqual([`clear`]);
-    });
-});

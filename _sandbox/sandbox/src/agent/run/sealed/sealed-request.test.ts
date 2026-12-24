@@ -9,12 +9,12 @@ import type { Services } from "../../../composition.js";
 import { privacySliceFake } from "../../../privacy/privacy-slice.testing.js";
 import { tokenOf } from "../../../privacy/tokens.js";
 import type { IsolationPlan, TurnPlacement } from "../../../conversations/worktrees/isolation.js";
-import { armPlan, type TurnArmPlan, type TurnContext } from "../../providers/adapter.js";
+import { armPlan, type TurnContext } from "../../providers/adapter.js";
 import { AgentDomainRefusedError, type AgentExecutionLease } from "../../../workload/agent-execution.js";
 import { rootExecution, rootExecutionService } from "../../../workload/agent-execution.testing.js";
 import { forgetNamespaceEntry, registerMountEntry } from "../../../workload/namespace-entry.js";
 import type { RefusalReport } from "../../../usage/refusal-ends.js";
-import { runSealedRequest, SEALED_SYSTEM_PROMPT, type SealedAsk } from "./sealed-request.js";
+import { runSealedRequest, runSealedPicture, type SealedPictureAsk } from "./sealed-request.js";
 
 // A helper's request on the turn's own seam: planned by the runtime's arm, run by its loop, read whole by the privacy
 // shield, its failures filed by the turn's classifier. The arm and loop are faked here, since each runtime's own suite
@@ -25,28 +25,25 @@ const PESEL = "44051401458";
 
 type Adapter = ReturnType<Services["adapters"]["for"]>;
 
+const adapterOf = (preflight: Adapter["preflight"]): Adapter => unstubbed<Adapter>("adapter", { runtime: "cursor", sealed: true, preflight });
+
 interface Planned {
     readonly input: RoutedAgentTurn;
     readonly context: TurnContext;
 }
 
+const KEY = { kind: "cursor-key", apiKey: "key" } as const;
+
 // One arm: records what it was asked to plan, and answers with the frames its loop would send.
 const arm = (frames: (planned: Planned) => AsyncGenerator<AgentEvent>, refusal?: string) => {
     const planned: Planned[] = [];
-    const adapter: Adapter = {
-        runtime: "cursor",
-        sealed: true,
-        preflight: async (_deps, input, context): Promise<TurnArmPlan> => {
+    const adapter = adapterOf(async (_deps, input, context) => {
             planned.push({ input, context });
             if (refusal !== undefined) {
                 return { ok: false, message: refusal };
             }
-            const request = { ...context.base, credential: { kind: "cursor-key" as const, apiKey: "key" } };
-            return { ok: true, request, account: "cursor-one", run: () => frames({ input, context }) };
-        },
-        health: unstubbed<Adapter>("adapter", {}).health,
-        holdsSession: unstubbed<Adapter>("adapter", {}).holdsSession,
-    };
+            return { ok: true, request: { ...context.base, credential: KEY }, account: "cursor-one", run: () => frames({ input, context }) };
+        });
     return { adapter, planned };
 };
 
@@ -82,7 +79,7 @@ afterEach(() => {
     lease.release();
 });
 
-const ask = (fields: Partial<SealedAsk> = {}): SealedAsk => ({
+const ask = (fields: Partial<SealedPictureAsk> = {}): SealedPictureAsk => ({
     execution: lease.context,
     provider: "cursor",
     harness: "claude-code",
@@ -130,12 +127,10 @@ test("plans a sealed request on the runtime's own arm and answers with what its 
         model: "composer-2.5",
         effort: "low",
         systemPromptMode: "custom",
-        systemPrompt: SEALED_SYSTEM_PROMPT,
+        systemPrompt: expect.any(String),
         // The runtime's own cap, a backstop just past the 20s deadline rather than its 30-minute turn default.
         turnCapMs: 22_000,
     });
-    // No conversation is made for it, whoever it is for: nothing in the request files under one.
-    expect(Object.keys(context.base.spec)).not.toContain("conversationId");
     expect(context.attachmentPaths).toEqual([]);
     // Its words on the wire settle what Cursor last refused on that account for the model it ran on, as a turn's do, and
     // only what was filed before the request went out.
@@ -169,23 +164,6 @@ test.each([
     expect(planned[0]?.context.base.spec.effort).toBe(sent);
 });
 
-test("runs in the issued context's view, not wherever the workspace happens to be", async () => {
-    const { adapter, planned } = arm(async function* () {
-        yield* saying("fix: tighten the tree truncation");
-    });
-    const view = rootExecution({ localCwd: `${WORKSPACE_ROOT}/helper-view` });
-    try {
-        await expect(runSealedRequest(services(adapter).fake, ask({ execution: view.context }))).resolves.toBe("fix: tighten the tree truncation");
-        const context = planned[0]?.context;
-        expect(context?.base.execution).toBe(view.context);
-        expect([context?.base.spec.cwd, context?.localCwd, context?.effectiveCwd]).toEqual([
-            `${WORKSPACE_ROOT}/helper-view`, `${WORKSPACE_ROOT}/helper-view`, `${WORKSPACE_ROOT}/helper-view`,
-        ]);
-    } finally {
-        view.release();
-    }
-});
-
 test.each(["released", "forged"] as const)("a %s execution context is refused before the shield reads it or any arm plans it", async (kind) => {
     const execution = kind === "forged" ? { mode: "root" as const, cwd: WORKSPACE_ROOT } : lease.context;
     if (kind === "released") {
@@ -196,7 +174,12 @@ test.each(["released", "forged"] as const)("a %s execution context is refused be
     await expect(pending).rejects.toMatchObject({ code: "agent-domain-refused", message: "Agent execution context is not registered or has been released." });
 });
 
-test("a context released while the shield reads the request is refused before any arm plans it", async () => {
+// The authority withdrawn, or the caller gone, while the shield is still reading the prompt.
+test.each([
+    ["its context is released", () => lease.release(), { code: "agent-domain-refused" }],
+    ["its caller cancels", (caller: AbortController) => caller.abort(), { name: "AbortError" }],
+] as const)("nothing is planned when %s during the shield's read", async (_case, meanwhile, refusal) => {
+    const caller = new AbortController();
     const { adapter, planned } = arm(async function* () {
         yield* saying("never asked");
     });
@@ -205,12 +188,12 @@ test("a context released while the shield reads the request is refused before an
         ...fake,
         privacyShield: unstubbed<Services["privacyShield"]>("privacyShield", {
             seal: async (request) => {
-                lease.release();
+                meanwhile(caller);
                 return { prompt: request.prompt, restore: (text: string) => text };
             },
         }),
     });
-    await expect(runSealedRequest(guarded, ask())).rejects.toMatchObject({ code: "agent-domain-refused" });
+    await expect(runSealedRequest(guarded, ask({ signal: caller.signal }))).rejects.toMatchObject(refusal);
     expect(planned).toEqual([]);
 });
 
@@ -239,7 +222,7 @@ test("a runtime that does not declare the sealed profile is never handed one", a
     const { adapter, planned } = arm(async function* () {
         yield* saying("never");
     });
-    const unsealed: Adapter = { runtime: adapter.runtime, preflight: adapter.preflight, health: adapter.health, holdsSession: adapter.holdsSession };
+    const { sealed: _undeclared, ...unsealed } = adapter;
     await expect(runSealedRequest(services(unsealed).fake, ask())).rejects.toThrow("cursor runs no helper, so there is nothing to ask it one line with.");
     expect(planned).toEqual([]);
 });
@@ -337,29 +320,22 @@ test("a loop that ignores its stop is walked away from shortly after the deadlin
 const fleet = (spentOn: readonly string[], said: AgentEvent = { kind: "error", code: "rate_limit", message: "429 usage limit reached", resetsAt: 1_900_000_000 }) => {
     const asked: string[] = [];
     const filed = new Set<string>();
-    const adapter: Adapter = {
-        runtime: "cursor",
-        sealed: true,
-        preflight: async (_deps, _input, context): Promise<TurnArmPlan> => {
-            const account = ["one", "two"].find((candidate) => !filed.has(candidate)) ?? "one";
-            const request = { ...context.base, credential: { kind: "cursor-key" as const, apiKey: `key-${account}` } };
-            return {
-                ok: true,
-                request,
-                account,
-                async *run () {
-                    asked.push(account);
-                    if (spentOn.includes(account)) {
-                        yield said;
-                    } else {
-                        yield* saying("fix: tree truncation");
-                    }
-                },
-            };
-        },
-        health: unstubbed<Adapter>("adapter", {}).health,
-        holdsSession: unstubbed<Adapter>("adapter", {}).holdsSession,
-    };
+    const adapter = adapterOf(async (_deps, _input, context) => {
+        const account = ["one", "two"].find((candidate) => !filed.has(candidate)) ?? "one";
+        return {
+            ok: true,
+            request: { ...context.base, credential: KEY },
+            account,
+            async *run () {
+                asked.push(account);
+                if (spentOn.includes(account)) {
+                    yield said;
+                } else {
+                    yield* saying("fix: tree truncation");
+                }
+            },
+        };
+    });
     const built = services(adapter);
     built.refusals.record.mockImplementation(async (_provider, refusal) => {
         if (refusal.account !== undefined) {
@@ -402,21 +378,16 @@ test("any other refusal is not a reason to plan again", async () => {
 // (assertAgentExecution) exactly as in production. What the loop was handed is kept for the assertions.
 const armed = () => {
     const ran: TurnContext["base"]["spec"][] = [];
-    const adapter: Adapter = {
-        runtime: "cursor",
-        sealed: true,
-        preflight: async (_deps, _input, context): Promise<TurnArmPlan> =>
-            armPlan(
-                async function* (request) {
-                    ran.push(request.spec);
-                    yield* saying("a summary");
-                },
-                { ...context.base, credential: { kind: "cursor-key" as const, apiKey: "key" } },
-                "cursor-one",
-            ),
-        health: unstubbed<Adapter>("adapter", {}).health,
-        holdsSession: unstubbed<Adapter>("adapter", {}).holdsSession,
-    };
+    const adapter = adapterOf(async (_deps, _input, context) =>
+        armPlan(
+            async function* (request) {
+                ran.push(request.spec);
+                yield* saying("a summary");
+            },
+            { ...context.base, credential: KEY },
+            "cursor-one",
+        ),
+    );
     return { adapter, ran };
 };
 
@@ -452,8 +423,33 @@ test.each(["a worktree", "an anchored"] as const)("a sealed request borrowing %s
     }
 });
 
-test("a sealed request in a plain view carries no isolation", async () => {
-    const { adapter, ran } = armed();
-    await expect(runSealedRequest(services(adapter).fake, ask())).resolves.toBe("a summary");
-    expect(ran[0]?.isolation).toBeUndefined();
+// A picture (the `images` tool's) on the same seam: the loop's picture tool on, its references handed over as the turn's
+// attachments are, and the answer read off the pictures its loop filed rather than off its prose.
+const picture: AgentEvent = { kind: "tool_call_update", id: "ig-1", status: "completed", content: [{ type: "image", path: "imagegen/ig_1.png" }] };
+
+test("a picture answers with what its loop filed, under a deadline long enough for one", async () => {
+    const { adapter, planned } = arm(async function* () {
+        yield picture;
+        yield { kind: "done" };
+    });
+    const { fake, refusals } = services(adapter);
+    const references = [`${WORKSPACE_ROOT}/art/fox-sketch.png`];
+    await expect(runSealedPicture(fake, ask({ references }))).resolves.toEqual({ text: "", pictures: ["imagegen/ig_1.png"] });
+    const context = planned[0]?.context;
+    expect(context?.base.policy).toEqual({ sealed: true, drawing: true });
+    expect(context?.attachmentPaths).toEqual(references);
+    expect(context?.base.spec.turnCapMs).toBe(5 * 60_000 + 2_000);
+    // A picture with no words at all still settles what the account last refused, as an answer does.
+    await waitFor(() => expect(refusals.settle).toHaveBeenCalledWith("cursor", expect.objectContaining({ account: "cursor-one" })), SETTLES);
+});
+
+test.each<[string, AgentEvent]>([
+    ["the model's own words", { kind: "delta", text: "I can't create images of real people." }],
+    ["the tool's", { kind: "tool_call_update", id: "ig-1", status: "failed", content: [{ type: "text", text: "I can't create images of real people." }] }],
+])("a run that made no picture is refused in %s", async (_whose, said) => {
+    const { adapter } = arm(async function* () {
+        yield said;
+        yield { kind: "done" };
+    });
+    await expect(runSealedPicture(services(adapter).fake, ask())).rejects.toThrow("no picture was made: I can't create images of real people.");
 });

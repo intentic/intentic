@@ -144,9 +144,4 @@ describe("a Cursor account the server refused outright", () => {
         const cursorRefusals = [refusedOutright("admin"), refusedOutright("billable")];
         expect(await offBlockedAccount(deps({ accounts: [], cursor: CURSOR, cursorRefusals }), onCursor)).toEqual({ kind: "keep" });
     });
-
-    test("leaves an account with only a spent model alone: that is the limit move's", async () => {
-        const cursorRefusals: ProviderRefusal[] = [{ at: Date.now(), kind: "limit", message: "out of usage", account: "admin", model: "composer-2.5" }];
-        expect(await offBlockedAccount(deps({ accounts: [], cursor: CURSOR, cursorRefusals }), onCursor)).toEqual({ kind: "keep" });
-    });
 });

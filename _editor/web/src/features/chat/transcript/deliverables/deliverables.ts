@@ -135,7 +135,7 @@ export const markdownWritesOf = (turn: ChatTurn): readonly string[] => {
 
 // The array a turn had before when its documents are unchanged, so a settled turn's row gets the same prop every paint.
 const sameDeliverables = (before: readonly ChatDeliverable[] | undefined, after: readonly ChatDeliverable[]): readonly ChatDeliverable[] =>
-    before !== undefined && before.length === after.length && before.every((entry, index) => entry.path === after[index]?.path) ? before : after;
+    before !== undefined && before.length === after.length && before.every((entry, index) => entry.path === after[index]?.path && entry.left === after[index]?.left) ? before : after;
 
 // A turn's documents as last read, by the turn object, which turnsOf hands back unchanged for a turn a frame did not
 // touch: a streamed frame reads the one turn it changed (shots.ts keeps the same cache).
@@ -153,9 +153,6 @@ export const deliverablesByTurn = (
             return [turn.id, deliverables];
         }),
     );
-
-// A document's name as the row shows it: the file's own name, extension and all, since the extension says what opens it.
-export const deliverableName = (path: string): string => path.slice(path.lastIndexOf(`/`) + 1);
 
 // Handed over for use rather than reading: what a long list gives up first.
 const MATERIAL: ReadonlySet<ChatDeliverable["kind"]> = new Set([`table`, `audio`, `archive`, `program`]);

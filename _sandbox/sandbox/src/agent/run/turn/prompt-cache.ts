@@ -35,7 +35,7 @@ export const ttlFromCacheCreation = (buckets: CacheCreationBuckets | undefined):
 // over its own vendor's cache, whose lifetime nobody publishes. A spawned child's turn sets that variable to "5m"
 // (harness-credentials.ts SPAWNED_CACHE_TTL_ENV), so its subscription writes 5-minute entries as an API key does; a
 // conversation nobody spawned keeps the hour, which is what keep-warm's budget is priced against (claude-warm.ts).
-export const ttlFromCredential = (provider: string, oauth: boolean, spawned = false): number | undefined =>
+const ttlFromCredential = (provider: string, oauth: boolean, spawned = false): number | undefined =>
     !providerHas(provider, "firstPartyAnthropic") ? undefined : oauth && !spawned ? PROMPT_CACHE_1H_MS : PROMPT_CACHE_5M_MS;
 
 type ContextUsageFrame = Extract<AgentEvent, { kind: "context_usage" }>;

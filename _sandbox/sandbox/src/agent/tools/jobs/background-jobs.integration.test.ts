@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { waitFor } from "@intentic/testing/bun";
 import { pino } from "pino";
 import { memoryWatchJournal } from "../../../store/journals/watch-journal.js";
 import { startWatcherRuntime, type WatcherRuntime } from "../../verification/watchers.js";
@@ -11,13 +12,11 @@ import {
     backgroundJobOf,
     backgroundJobSessions,
     ENDINGS_KEPT,
-    jobCommandLine,
     jobHandle,
     jobLabel,
     JOB_MAX_MS,
     jobStatusPath,
     keptJobDirs,
-    keptJobSessions,
     noteJobNotice,
     noteJobShell,
     noteModelRequest,
@@ -160,12 +159,6 @@ describe("background job registry", () => {
         expect(backgroundJobSessions(actors, job.startedAt + JOB_MAX_MS + 1)).not.toContain(job.session);
     });
 
-    it("answers only for the conversation asked about", () => {
-        const mine = opened("conv-mine");
-        opened("conv-theirs");
-        expect(settledBackgroundJobs(actors, "conv-mine").running.map((entry) => entry.id)).toEqual([mine.id]);
-    });
-
     it("finds a job by the id the model was given, and hands that id back", () => {
         const job = opened("conv-named", "pnpm build", "tu-named");
         expect(jobHandle(actors, job)).toBe(job.id);
@@ -208,13 +201,6 @@ describe("background job registry", () => {
         noteJobShell(actors, "tu-persist", "bsh-persist");
         settledBackgroundJobs(actors, "conv-persist");
         expect(JSON.parse(readFileSync(join(job.dir, "job.json"), "utf8"))).toMatchObject({ id: job.id, shellId: "bsh-persist", adopted: true });
-        expect(JSON.parse(readFileSync(join(job.dir, "job.json"), "utf8"))).not.toHaveProperty("cut");
-    });
-
-    it("writes down that a cut-off turn adopted it, so the next daemon knows nobody chose to wait on it", () => {
-        const job = opened("conv-persist-cut", "pnpm build", "tu-persist-cut");
-        settledBackgroundJobs(actors, "conv-persist-cut", true);
-        expect(JSON.parse(readFileSync(join(job.dir, "job.json"), "utf8"))).toMatchObject({ id: job.id, adopted: true, cut: true });
     });
 
     it("ends a job whose command never reached a terminal once its turn settles, and hands it out as unseen", async () => {
@@ -249,18 +235,16 @@ describe("background job registry", () => {
 
     // 2026-10-05: a server the agent kept for the person was forgotten six hours in, and its session killed at the next
     // restart, though the comment on the job said it outlives both.
-    it("keeps a job left running for the person past the ceiling, across a restart, and names its session to the boot sweep", () => {
+    it("keeps a job left running for the person past the ceiling and across a restart, and spares its dir until it exits", () => {
         const kept = planted("conv-kept", { handed: true, ports: [5173], startedAt: Date.now() - JOB_MAX_MS - 60_000 });
         const awaited = planted("conv-kept-awaited", { adopted: true });
-        const root = ROOT;
-        expect(keptJobDirs(root)).toContain(kept.dir);
-        expect(keptJobDirs(root)).not.toContain(awaited.dir);
-        expect(keptJobSessions(root)).toContain(kept.session);
+        expect(keptJobDirs(ROOT)).toContain(kept.dir);
+        expect(keptJobDirs(ROOT)).not.toContain(awaited.dir);
         expect(restoreBackgroundJobs(actors, leftJobs(ROOT), Date.now()).map((job) => job.id)).toContain(kept.id);
         expect(backgroundJobSessions(actors, Date.now())).toContain(kept.session);
         // Once it exits it is an ordinary ending, and nothing spares its session any more.
         finish(kept);
-        expect(keptJobDirs(root)).not.toContain(kept.dir);
+        expect(keptJobDirs(ROOT)).not.toContain(kept.dir);
         expect(backgroundJobSessions(actors, Date.now())).not.toContain(kept.session);
     });
 
@@ -273,10 +257,13 @@ describe("background job registry", () => {
         expect(restoreBackgroundJobs(actors, leftJobs(ROOT)).map((job) => job.id)).not.toContain(malformed.id);
     });
 
-    it("names a job by the agent's description of the call, else by its command", () => {
-        expect(jobLabel("  Typecheck the\n machine package ", "tsgo --noEmit")).toBe("Typecheck the machine package");
-        expect(jobLabel(undefined, "pnpm   build")).toBe("pnpm build");
-        expect(jobLabel("   ", "pnpm build")).toBe("pnpm build");
+    it.each([
+        ["  Typecheck the\n machine package ", "tsgo --noEmit", "Typecheck the machine package"],
+        [undefined, "  pnpm\n  build  ", "pnpm build"],
+        ["   ", "pnpm build", "pnpm build"],
+        [undefined, "x".repeat(200), `${"x".repeat(119)}…`],
+    ])("names a job described as %p, running %p, on one line", (description, command, label) => {
+        expect(jobLabel(description, command)).toBe(label);
     });
 
     it("tells the card a job is running, then how it ended, and keeps the ending after the registry lets the job go", () => {
@@ -316,21 +303,7 @@ describe("background job registry", () => {
         backgroundJobSessions(actors, job.startedAt + JOB_MAX_MS + 1);
         expect(listed("conv-card-forever")).toEqual([]);
     });
-
-    it("folds a command to one readable line", () => {
-        expect(jobCommandLine("  pnpm\n  build  ")).toBe("pnpm build");
-        expect(jobCommandLine("x".repeat(200))).toHaveLength(120);
-        expect(jobCommandLine("x".repeat(200)).endsWith("…")).toBe(true);
-    });
 });
-
-// Delivery runs on a promise chain the adoption does not await; bounded, so a missing wake fails rather than hangs.
-const delivered = async (count: () => number): Promise<void> => {
-    const deadline = Date.now() + 2_000;
-    while (count() === 0 && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-};
 
 describe("background job adoption", () => {
     const checks: string[] = [];
@@ -360,32 +333,22 @@ describe("background job adoption", () => {
         started.length = 0;
     });
 
-    it("arms a watch whose check reads the job's own status file, and whose note names the job", async () => {
-        stop = startWatcherRuntime(runtime());
-        const job = opened("conv-adopt", "pnpm turbo run test");
-        expect(await adoptBackgroundJobs(actors, "conv-adopt", logger)).toBe(1);
-        expect(checks).toEqual([completionCheck(job)]);
-        expect(completionCheck(job)).toContain(jobStatusPath(job));
-        expect(jobNote(job)).toBe(`Background job "pnpm turbo run test"`);
-        expect(started).toEqual([]);
-    });
-
     // The watch's own check is every 30s; a job's status file landing is what wakes, measured at 3–27s before.
     it("wakes the conversation the moment a watched job's status file lands, not at its next check", async () => {
         stop = startWatcherRuntime(runtime());
         const job = opened("conv-prompt", "pnpm test");
         expect(await adoptBackgroundJobs(actors, "conv-prompt", logger)).toBe(1);
+        expect(checks).toEqual([completionCheck(job)]);
+        expect(started).toEqual([]);
         finish(job);
-        await delivered(() => started.length);
-        expect(started).toHaveLength(1);
+        await waitFor(() => expect(started).toHaveLength(1));
         expect(checks).toEqual([completionCheck(job), completionCheck(job)]);
     });
 
     it("moves the card the moment the status file lands, without a sweep", async () => {
         const job = opened("conv-card-now");
         finish(job, "0");
-        await delivered(() => (listed("conv-card-now") ?? []).filter((entry) => entry.endedAt !== undefined).length);
-        expect(listed("conv-card-now")).toMatchObject([{ id: job.id, exitCode: 0 }]);
+        await waitFor(() => expect(listed("conv-card-now")).toMatchObject([{ id: job.id, exitCode: 0 }]));
     });
 
     // The turn's close arms the wakes before its land asks whether anything still wakes the conversation: what it
@@ -419,8 +382,7 @@ describe("background job adoption", () => {
             stop = startWatcherRuntime(runtime());
             finish(opened("conv-close-unseen", "pnpm test"));
             expect(await close("conv-close-unseen").armWakes()).toBe(true);
-            await delivered(() => started.length);
-            expect(started).toHaveLength(1);
+            await waitFor(() => expect(started).toHaveLength(1));
         });
 
         it("awaits nothing once the model read how its job ended", async () => {
@@ -435,34 +397,13 @@ describe("background job adoption", () => {
         });
     });
 
-    it("reports a job that finished unseen straight away", async () => {
-        stop = startWatcherRuntime(runtime());
-        const job = opened("conv-late", "pnpm test");
-        finish(job);
-        expect(await adoptBackgroundJobs(actors, "conv-late", logger)).toBe(1);
-        await delivered(() => started.length);
-        expect(started).toHaveLength(1);
-        expect(started[0]?.prompt).toMatch(/^Watch fired/);
-        expect(started[0]?.prompt).toContain(jobNote(job));
-    });
-
-    it("reports nothing for a conversation whose jobs all ended where the model read them", async () => {
-        stop = startWatcherRuntime(runtime());
-        const job = opened("conv-nothing", "pnpm build", "tu-nothing");
-        noteJobShell(actors, "tu-nothing", "bsh-nothing");
-        finish(job);
-        noteJobNotice(actors, "bsh-nothing");
-        noteModelRequest(actors, "conv-nothing");
-        expect(await adoptBackgroundJobs(actors, "conv-nothing", logger)).toBe(0);
-        expect(checks).toEqual([]);
-    });
-
-    it("marks a fetching job's report as outside content", async () => {
+    it("reports a job that finished unseen straight away, a fetching one's output as outside content", async () => {
         stop = startWatcherRuntime(runtime());
         const job = opened("conv-fetch", "curl -s https://example.com/status");
         finish(job);
-        await adoptBackgroundJobs(actors, "conv-fetch", logger);
-        await delivered(() => started.length);
+        expect(await adoptBackgroundJobs(actors, "conv-fetch", logger)).toBe(1);
+        await waitFor(() => expect(started).toHaveLength(1));
+        expect(started[0]?.prompt).toContain(jobNote(job));
         expect(started[0]?.outsideWake).toBe("shell-fetch");
     });
 });

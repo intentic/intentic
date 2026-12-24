@@ -94,7 +94,17 @@ export const catalogEntries = (enabled: readonly ExtensionSummary[], capabilitie
 
 // Which tile a live connection came from (instancesOf run backwards): a kind's tiles pin their own id into the
 // instance's config (contributionDiscriminator), so that field is the lookup; a kind with no discriminator has
-// exactly one tile. Returns the tile's face only, since that's all any caller wants.
+// exactly one tile.
+const tileJoin = (capability: CapabilitySummary, extensions: readonly ExtensionSummary[]) => {
+    const key = contributionDiscriminator(capability.kind);
+    const entryId = key === undefined ? undefined : String(capability.config[key] ?? ``);
+    const contribution = extensions
+        .flatMap((extension) => extension.manifest.contributes?.capabilities ?? [])
+        .find((entry) => entry.kind === capability.kind && entry.id === entryId);
+    return { entryId, contribution };
+};
+
+// A connection's tile, as its face only, since that's all any caller wants.
 export interface CapabilityFace {
     /** The tile's id, a connection that never got a name of its own took it (suggestName). */
     readonly id: string;
@@ -105,11 +115,7 @@ export interface CapabilityFace {
 }
 
 export const capabilityTile = (capability: CapabilitySummary, extensions: readonly ExtensionSummary[]): CapabilityFace | undefined => {
-    const key = contributionDiscriminator(capability.kind);
-    const entryId = key === undefined ? undefined : String(capability.config[key] ?? ``);
-    const contribution = extensions
-        .flatMap((extension) => extension.manifest.contributes?.capabilities ?? [])
-        .find((entry) => entry.kind === capability.kind && entry.id === entryId);
+    const { contribution } = tileJoin(capability, extensions);
     if (contribution !== undefined) {
         return { id: contribution.id, ...contribution.catalog };
     }
@@ -121,11 +127,7 @@ export const capabilityTile = (capability: CapabilitySummary, extensions: readon
 // catalog groups the connections themselves (the Skills list). Same join as capabilityTile, plus the core tiles of a
 // kind with a discriminator (one CLI kind holds GitHub and Slack). Undefined when no tile claims it.
 export const capabilityCategory = (capability: CapabilitySummary, extensions: readonly ExtensionSummary[]): CapabilityCategory | undefined => {
-    const key = contributionDiscriminator(capability.kind);
-    const entryId = key === undefined ? undefined : String(capability.config[key] ?? ``);
-    const contribution = extensions
-        .flatMap((extension) => extension.manifest.contributes?.capabilities ?? [])
-        .find((entry) => entry.kind === capability.kind && entry.id === entryId);
+    const { entryId, contribution } = tileJoin(capability, extensions);
     if (contribution !== undefined) {
         return contributionEntry(contribution).category;
     }

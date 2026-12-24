@@ -26,6 +26,12 @@ import { useSandboxSession } from "../../client/session/sandboxSession";
 // daemon's 403 message as a thrown Error. Plain async on purpose (no cache).
 export const reveal = async (key: string): Promise<string> => (await sandboxRpc.secrets.reveal({ key })).value;
 
+// A write the inventory carries back: whatever it changed is on the inventory's rows, read again once it lands.
+const useInventoryWrite = <Input>(mutationFn: (input: Input) => Promise<unknown>) => {
+    const queryClient = useQueryClient();
+    return useMutation({ mutationFn, onSuccess: () => void queryClient.invalidateQueries({ queryKey: rpcKey(`secrets.inventory`) }) });
+};
+
 export function useSecretInventory() {
     const queryClient = useQueryClient();
     const { query, loaded } = useSandboxQuery(rpcQuery(`secrets.inventory`));
@@ -114,24 +120,21 @@ export function useCredentialGates() {
 // Each secret's host guard. The row reads it off the inventory, so an edit writes and refreshes that; the daemon decides
 // whether the caller may make it (whoever runs secrets loosens, anybody tightens).
 export function useSecretHosts() {
-    const queryClient = useQueryClient();
-    const setHosts = useMutation({
-        mutationFn: (input: { subject: string; kind: CredentialGateKind; guard: boolean; hosts: string[] }) => sandboxRpc.secrets.setHosts(input),
-        onSuccess: () => void queryClient.invalidateQueries({ queryKey: rpcKey(`secrets.inventory`) }),
-    });
-    return { setHosts };
+    return {
+        setHosts: useInventoryWrite((input: { subject: string; kind: CredentialGateKind; guard: boolean; hosts: string[] }) =>
+            sandboxRpc.secrets.setHosts(input),
+        ),
+    };
 }
 
 // (2026-12-16) Which group the Secrets page lists one under: a name of the person's, or none to go back to the one the
 // sandbox works out. Display only; the inventory carries it, so an edit writes and refreshes that.
 export function useSecretGroup() {
-    const queryClient = useQueryClient();
-    const setGroup = useMutation({
-        mutationFn: (input: { key: string; group?: string | undefined }) =>
+    return {
+        setGroup: useInventoryWrite((input: { key: string; group?: string | undefined }) =>
             sandboxRpc.secrets.group(input.group === undefined ? { key: input.key } : { key: input.key, group: input.group }),
-        onSuccess: () => void queryClient.invalidateQueries({ queryKey: rpcKey(`secrets.inventory`) }),
-    });
-    return { setGroup };
+        ),
+    };
 }
 
 // Each sandbox-held secret's program guard: which windows on the owner's computers, and which phone apps, it is typed
@@ -158,12 +161,7 @@ export function useSecretPrograms() {
 // How a connection's credential reaches the agent, and the rules the credential gateway enforces on it. Changed by whoever
 // runs secrets; the row reads it off the inventory, so an edit writes and refreshes that.
 export function useCredentialPolicy() {
-    const queryClient = useQueryClient();
-    const setPolicy = useMutation({
-        mutationFn: (input: CredentialPolicySet) => sandboxRpc.secrets.setPolicy(input),
-        onSuccess: () => void queryClient.invalidateQueries({ queryKey: rpcKey(`secrets.inventory`) }),
-    });
-    return { setPolicy };
+    return { setPolicy: useInventoryWrite((input: CredentialPolicySet) => sandboxRpc.secrets.setPolicy(input)) };
 }
 
 export function useSecrets() {

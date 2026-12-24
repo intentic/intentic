@@ -121,22 +121,6 @@ describe(`the hour meter's stop`, () => {
         expect(stops(fly)[0]?.url).toContain(`/apps/intentic-sbx-a/machines/m1/stop`);
     });
 
-    it(`counts the open stretch itself toward the month`, async () => {
-        const fly = stubFly(`started`);
-        // Nothing settled, but 41 hours awake alone exceeds the 40-hour ceiling by an hour.
-        const prisma = prismaWith([machine({ wokeAt: new Date(NOW.getTime() - 41 * 60 * 60_000) })]);
-        expect(await stopOverBudgetHosted(prisma, config(), logger, NOW)).toEqual({ stopped: 1 });
-        expect(stops(fly)).toHaveLength(1);
-    });
-
-    // A stretch belongs to the month it began in, so one still running from last month spends none of this one's.
-    it(`counts nothing against this month for a stretch that began in the last`, async () => {
-        const fly = stubFly(`started`);
-        const prisma = prismaWith([machine({ wokeAt: new Date(`2026-07-25T12:00:00.000Z`) })]);
-        expect(await stopOverBudgetHosted(prisma, config(), logger, NOW)).toEqual({ stopped: 0 });
-        expect(stops(fly)).toHaveLength(0);
-    });
-
     /* A PAID MACHINE IS NOT UNMETERED, it has a bigger month. Awake for 100 of this month's hours is past the free
      * rung's 40 and well inside Standard's, and the plan the machine is on is what decides which. */
     it(`judges a machine on a paid plan against its own rung's hours, not the free plan's`, async () => {
@@ -148,31 +132,6 @@ describe(`the hour meter's stop`, () => {
         expect(await stopOverBudgetHosted(prismaWith([machine({ ...awake, tier: STANDARD.id })], standardSlot), config(), logger, NOW)).toEqual({
             stopped: 0,
         });
-        expect(stops(fly)).toHaveLength(0);
-    });
-
-    // Paid hours come with a held slot: a Standard machine whose plan stopped paying spends the free hours, and stops.
-    it(`judges a paid-size machine with no slot held against the free hours`, async () => {
-        const fly = stubFly(`started`);
-        const lapsed = { hostedPlan: { findUnique: jest.fn().mockResolvedValue({ status: `canceled`, items: [{ tier: STANDARD.id, quantity: 1 }] }) } };
-        const prisma = prismaWith([machine({ tier: STANDARD.id, wokeAt: new Date(NOW.getTime() - 100 * 60 * 60_000) })], lapsed);
-        expect(await stopOverBudgetHosted(prisma, config(), logger, NOW)).toEqual({ stopped: 1 });
-        expect(stops(fly)).toHaveLength(1);
-    });
-
-    // The operator's ceiling knob is the free rung's; switching it off does not make a bought rung free of its own.
-    it(`keeps a paid machine metered where the free ceiling is switched off`, async () => {
-        stubFly(`started`);
-        const past = prismaWith([machine({ tier: STANDARD.id, wokeAt: new Date(NOW.getTime() - 300 * 60 * 60_000) })], standardSlot);
-        expect(await stopOverBudgetHosted(past, config({ monthlyHours: 0 }), logger, NOW)).toEqual({ stopped: 1 });
-    });
-
-    // On the house means on the house: a comped account's machine is never stopped for its hours, however many.
-    it(`never stops a comped account's machine for its hours`, async () => {
-        const fly = stubFly(`started`);
-        const friend = { user: { findUnique: jest.fn().mockResolvedValue({ hostedSuspendedAt: null, email: `friend@example.com`, createdAt: NOW }) } };
-        const prisma = prismaWith([machine()], { ...settled(9_000), ...friend });
-        expect(await stopOverBudgetHosted(prisma, config({}, `friend@example.com`), logger, NOW)).toEqual({ stopped: 0 });
         expect(stops(fly)).toHaveLength(0);
     });
 

@@ -36,10 +36,10 @@ import { canArchive, type FleetAgent } from "../useAgents-fleet";
 // ChatHeldMessages).
 
 // The routes rows are offered by, asked of the daemon and of the reader's access alike (`may`).
-export const AUTO_APPROVE_ROUTE = `agents.autoApprove` as const;
-export const PROCEED_ROUTE = `agents.proceed` as const;
-export const NOTIFY_ROUTE = `agents.notify` as const;
-export const BUNDLE_ROUTE = `GET /fleet/{handle}/bundle` as const;
+const AUTO_APPROVE_ROUTE = `agents.autoApprove` as const;
+const PROCEED_ROUTE = `agents.proceed` as const;
+const NOTIFY_ROUTE = `agents.notify` as const;
+const BUNDLE_ROUTE = `GET /fleet/{handle}/bundle` as const;
 export type MenuRoute =
     | typeof AUTO_APPROVE_ROUTE
     | typeof PROCEED_ROUTE

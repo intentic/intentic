@@ -7,7 +7,8 @@ import { makeOwnedDir } from "@intentic/testing/owned-dir";
 import { requires } from "@intentic/testing/requires";
 import { nsenterArgv } from "../../workload/namespace-entry.js";
 import { hiddenIn, type IsolationAnchor } from "./isolation.js";
-import { type FencedPlan, layerOf, SANDBOX_UID, type SandboxSources, startSandboxAnchor } from "./turn-sandbox.js";
+import { type FencedPlan, SANDBOX_UID, type SandboxSources, startSandboxAnchor } from "./turn-sandbox.js";
+import { layerDirOf } from "./mount-table.js";
 
 // A real fenced sandbox around a small workspace: what a turn inside can see, what it holds, and when it ends. The argv
 // is pinned in turn-sandbox.test.ts; this is the kernel's answer to it.
@@ -119,7 +120,7 @@ const until = async (condition: () => boolean, ms: number): Promise<boolean> => 
     return condition();
 };
 
-test.skipIf(!sandbox.runs)(sandbox.title("a fenced turn sees its own checkout at the workspace root and nothing else of the workspace"), async () => {
+test.skipIf(!sandbox.runs)(sandbox.title("a fenced turn sees its own checkout at the workspace root and nothing else of the workspace, the shelf, the store or git"), async () => {
     const w = await world();
     const anchor = await startSandboxAnchor(w.plan, w.sources);
     try {
@@ -139,36 +140,7 @@ test.skipIf(!sandbox.runs)(sandbox.title("a fenced turn sees its own checkout at
         // What it writes in its checkout is in the conversation's worktree, where the daemon commits it from.
         expect(inside(anchor, "echo edited > support/notes.md").code).toBe(0);
         expect(readFileSync(join(w.plan.worktree, "support", "notes.md"), "utf8")).toBe("edited\n");
-    } finally {
-        anchor.dispose();
-    }
-});
 
-// 2026-11-05: a conversation whose turns had run unfenced, its mirrors mounted volatile over these same layer dirs, moved
-// into the jail, and every turn after failed on "Can't make overlay mount … Invalid argument": the kernel's volatile
-// marker in the work dir refuses the layer however the next mount is made. The anchor clears it as the unfenced turn does.
-test.skipIf(!sandbox.runs)(sandbox.title("a layer an unfenced turn last mounted volatile in this boot mounts again, with what it holds"), async () => {
-    const w = await world();
-    const layer = layerOf(w.plan, "node_modules");
-    await mkdir(join(layer, "work", "work", "incompat", "volatile"), { recursive: true });
-    await mkdir(join(layer, "upper", "dep"), { recursive: true });
-    await writeFile(join(layer, "upper", "dep", "built.js"), "built earlier");
-    await writeFile(join(layer, "volatile-boot"), readFileSync("/proc/sys/kernel/random/boot_id", "utf8"));
-    const anchor = await startSandboxAnchor(w.plan, w.sources);
-    try {
-        expect(inside(anchor, "cat node_modules/dep/built.js")).toEqual({ code: 0, out: "built earlier" });
-        expect(existsSync(join(layer, "work", "work", "incompat"))).toBe(false);
-        // A layer only ever mounted here records no boot, so a restart of the machine does not throw its installs away.
-        expect(existsSync(join(layerOf(w.plan, ".pnpm-store"), "volatile-boot"))).toBe(false);
-    } finally {
-        anchor.dispose();
-    }
-});
-
-test.skipIf(!sandbox.runs)(sandbox.title("the fence, not the checkout, decides what of the shelf, the store and leftovers a fenced turn reaches"), async () => {
-    const w = await world();
-    const anchor = await startSandboxAnchor(w.plan, w.sources);
-    try {
         // The shelf folder the fence names, and not its sibling.
         expect(inside(anchor, `cat ${join(w.plan.root, "refs", "sdk", "README.md")}`)).toEqual({ code: 0, out: "sdk" });
         expect(inside(anchor, `test -e ${join(w.plan.root, "refs", "private", "notes.md")}`).code).toBe(1);
@@ -183,15 +155,7 @@ test.skipIf(!sandbox.runs)(sandbox.title("the fence, not the checkout, decides w
         expect(inside(anchor, `cat .pnpm-store/files/dep-linked && echo tampered > .pnpm-store/files/dep-linked`)).toEqual({ code: 0, out: "stored" });
         expect(await readFile(join(w.plan.root, "node_modules", "dep", "linked.js"), "utf8")).toBe("stored");
         expect(await readFile(join(w.plan.root, ".pnpm-store", "files", "dep-linked"), "utf8")).toBe("stored");
-    } finally {
-        anchor.dispose();
-    }
-});
 
-test.skipIf(!sandbox.runs)(sandbox.title("the repository pointer reads empty, so git finds no history in a fenced checkout"), async () => {
-    const w = await world();
-    const anchor = await startSandboxAnchor(w.plan, w.sources);
-    try {
         expect(inside(anchor, "wc -c < .git").out).toBe("0");
         expect(inside(anchor, "git rev-parse HEAD").code).not.toBe(0);
         // The pointer itself is untouched outside: the daemon's own git still works on the worktree.
@@ -201,7 +165,28 @@ test.skipIf(!sandbox.runs)(sandbox.title("the repository pointer reads empty, so
     }
 });
 
-test.skipIf(!sandbox.runs)(sandbox.title("an entrant holds no capability, cannot gain one, and sees only the sandbox's own processes"), async () => {
+// 2026-11-05: a conversation whose turns had run unfenced, its mirrors mounted volatile over these same layer dirs, moved
+// into the jail, and every turn after failed on "Can't make overlay mount … Invalid argument": the kernel's volatile
+// marker in the work dir refuses the layer however the next mount is made. The anchor clears it as the unfenced turn does.
+test.skipIf(!sandbox.runs)(sandbox.title("a layer an unfenced turn last mounted volatile in this boot mounts again, with what it holds"), async () => {
+    const w = await world();
+    const layer = layerDirOf(w.plan, "node_modules");
+    await mkdir(join(layer, "work", "work", "incompat", "volatile"), { recursive: true });
+    await mkdir(join(layer, "upper", "dep"), { recursive: true });
+    await writeFile(join(layer, "upper", "dep", "built.js"), "built earlier");
+    await writeFile(join(layer, "volatile-boot"), readFileSync("/proc/sys/kernel/random/boot_id", "utf8"));
+    const anchor = await startSandboxAnchor(w.plan, w.sources);
+    try {
+        expect(inside(anchor, "cat node_modules/dep/built.js")).toEqual({ code: 0, out: "built earlier" });
+        expect(existsSync(join(layer, "work", "work", "incompat"))).toBe(false);
+        // A layer only ever mounted here records no boot, so a restart of the machine does not throw its installs away.
+        expect(existsSync(join(layerDirOf(w.plan, ".pnpm-store"), "volatile-boot"))).toBe(false);
+    } finally {
+        anchor.dispose();
+    }
+});
+
+test.skipIf(!sandbox.runs)(sandbox.title("an entrant holds no capability, cannot gain one, and sees neither the daemon's processes nor its credentials"), async () => {
     const w = await world();
     const anchor = await startSandboxAnchor(w.plan, w.sources);
     try {
@@ -213,15 +198,7 @@ test.skipIf(!sandbox.runs)(sandbox.title("an entrant holds no capability, cannot
         // Its own pid namespace: the anchor and this shell, not the daemon's process table.
         const pids = Number(inside(anchor, "ls -d /proc/[0-9]* | wc -l").out);
         expect(pids).toBeLessThan(10);
-    } finally {
-        anchor.dispose();
-    }
-});
 
-test.skipIf(!sandbox.runs)(sandbox.title("the home holds the listed dotfiles and none of the daemon's credentials"), async () => {
-    const w = await world();
-    const anchor = await startSandboxAnchor(w.plan, w.sources);
-    try {
         expect(inside(anchor, `cat ${join(w.sources.home, ".bashrc")}`).out).toBe("# shell");
         expect(inside(anchor, `test -e ${join(w.sources.home, ".ssh")}`).code).toBe(1);
         expect(inside(anchor, "test -s /etc/shadow").code).toBe(1);
@@ -234,13 +211,14 @@ test.skipIf(!sandbox.runs)(sandbox.title("released, the sandbox ends once nothin
     const w = await world();
     const anchor = await startSandboxAnchor(w.plan, w.sources);
     try {
-        // Something the turn left running, like a dev server the person kept.
-        const entry = nsenterArgv(anchor.pid, anchor.cwd, "sh", ["-c", "sleep 6 >/dev/null 2>&1 &"]);
+        // Something the turn left running, like a dev server the person kept, until the test ends it.
+        const entry = nsenterArgv(anchor.pid, anchor.cwd, "sh", ["-c", "(until [ -e stop ]; do sleep 0.2; done) >/dev/null 2>&1 &"]);
         expect(spawnSync(entry.command, entry.args, { timeout: 10_000 }).status).toBe(0);
         anchor.dispose();
-        // Still up while it runs; gone within a few anchor ticks once it has ended.
+        // Still up past an anchor tick (3 s) while it runs; gone once it has ended, however slow the machine.
         expect(await until(() => !alive(anchor.pid), 4_000)).toBe(false);
-        expect(await until(() => !alive(anchor.pid), 15_000)).toBe(true);
+        await writeFile(join(w.plan.worktree, "stop"), "");
+        expect(await until(() => !alive(anchor.pid), 60_000)).toBe(true);
     } finally {
         anchor.dispose();
     }

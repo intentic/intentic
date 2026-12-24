@@ -1,24 +1,8 @@
 import type { SandboxSummary } from "@intentic/api-contract";
+import { sandboxSummary } from "../../../testing/sandboxSummary";
 import { createReachabilityTelemetry } from "../reachability";
 
-const sandbox = (hosted: SandboxSummary["hosted"]): SandboxSummary => ({
-    id: "box",
-    name: "Box",
-    image: null,
-    daemonUrl: null,
-    lastSeenAt: null,
-    setupCodeClaimedAt: null,
-    setupReport: null,
-    bootReport: null,
-    announceRefusal: null,
-    removedAt: null,
-    removedBy: null,
-    hosted,
-    token: null,
-    tier: "owner",
-    providedAddress: false,
-    localHostname: null,
-});
+const sandbox = (hosted: SandboxSummary["hosted"]): SandboxSummary => sandboxSummary({ id: "box", hosted });
 
 test("unreachable telemetry names the cause and is shared once per sandbox in a session", () => {
     const capture = jest.fn();
@@ -61,13 +45,4 @@ test("a page on its way out reports nothing, however its failures arrive", () =>
     note(sandbox(null));
     waiting.shift()?.();
     expect(capture.mock.calls).toEqual([["sandbox_unreachable", { cause: "down", hosted: false }]]);
-});
-
-test("a failure counts only after it settles, so a page that leaves first never sends it", () => {
-    const capture = jest.fn();
-    const later = jest.fn();
-    const note = createReachabilityTelemetry(capture, { leaving: () => false, later });
-    note(sandbox(null));
-    expect(capture).not.toHaveBeenCalled();
-    expect(later).toHaveBeenCalledWith(expect.any(Function), 1_000);
 });

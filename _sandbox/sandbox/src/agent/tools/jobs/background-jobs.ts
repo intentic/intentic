@@ -265,15 +265,21 @@ const publish = (actors: Actors, conversationId: string): void => {
     actors.send(conversationId, { kind: "jobs-shown", jobs: [...running, ...actors.holdings(ENDINGS).of(conversationId)] });
 };
 
-const sweepEnds = (actors: Actors): void => {
+// The card moves on to its end from here: nothing about a job that exited is listened to any more.
+const stopFollowing = (record: JobRecord): void => {
+    record.unwatch?.();
+    record.unwatch = undefined;
+    record.unfollow?.();
+    record.unfollow = undefined;
+};
+
+/** Writes down every job that exited since the last look, and publishes the conversations it moved. */
+export const sweepJobEnds = (actors: Actors): void => {
     const jobs = actors.holdings(JOBS).entries();
     const moved = new Set<string>();
     for (const [, record] of jobs) {
         if (!record.ended && jobFinished(record.job) && noteEnded(actors, record)) {
-            record.unwatch?.();
-            record.unwatch = undefined;
-            record.unfollow?.();
-            record.unfollow = undefined;
+            stopFollowing(record);
             moved.add(record.job.conversationId);
         }
     }
@@ -289,9 +295,6 @@ const sweepEnds = (actors: Actors): void => {
     }
 };
 
-/** Writes down every job that exited since the last look, and publishes the conversations it moved. */
-export const sweepJobEnds = (actors: Actors): void => sweepEnds(actors);
-
 // One timer for every running job, stopped once none is left; unref'd, since a job never holds the daemon up. It sweeps
 // the fleet that armed it, outside the arming turn's log context, since it serves every conversation. Each sweep first
 // writes the end of a job whose runner went with its pane, which nothing else would (job-files.ts): a job ending by itself
@@ -299,7 +302,7 @@ export const sweepJobEnds = (actors: Actors): void => sweepEnds(actors);
 const followEnds = (actors: Actors): void => {
     const poll = actors.holdings(END_POLL);
     if (!poll.has(END_POLL_ID)) {
-        const sweep = (): void => void settleRunnerlessJobs(actors.holdings(JOBS).entries().map(([, record]) => record.job)).then(() => sweepEnds(actors));
+        const sweep = (): void => void settleRunnerlessJobs(actors.holdings(JOBS).entries().map(([, record]) => record.job)).then(() => sweepJobEnds(actors));
         // allow(product-polling): a runner killed with its pane writes no status, and the daemon is not its parent, so no exit event reaches it; /proc is read while any job runs, and stops with the last.
         const timer = outsideLogContext(() => setInterval(sweep, END_POLL_MS));
         timer.unref();
@@ -313,7 +316,7 @@ const followEnds = (actors: Actors): void => {
 };
 
 const followJob = (actors: Actors, record: JobRecord): void => {
-    record.unwatch = whenFileAppears(jobStatusPath(record.job), () => sweepEnds(actors));
+    record.unwatch = whenFileAppears(jobStatusPath(record.job), () => sweepJobEnds(actors));
     // Its card says so the moment it starts or stops waiting for input, and a parked `wait` hears it (work-wait.ts).
     record.unfollow = followRun(
         record.job.dir,
@@ -330,10 +333,7 @@ const followJob = (actors: Actors, record: JobRecord): void => {
 // Every path out of JOBS comes through here, so a job that exited is written down before it is forgotten.
 const forgetJob = (actors: Actors, record: JobRecord): void => {
     actors.holdings(JOBS).drop(record.job.id);
-    record.unwatch?.();
-    record.unwatch = undefined;
-    record.unfollow?.();
-    record.unfollow = undefined;
+    stopFollowing(record);
     if (jobFinished(record.job)) {
         noteEnded(actors, record);
     }
@@ -497,25 +497,21 @@ const jobRecordsIn = (root: string, entries: readonly Dirent[]): readonly JobRec
 // A job left running for the person, and still running.
 const keptRunning = (record: JobRecord): boolean => (record.fate === "handed" || record.kept !== undefined) && !jobFinished(record.job);
 
-// The records of every job left running for the person; none where tmp cannot be listed.
-const keptRecords = (root: string): readonly JobRecord[] => {
-    try {
-        return jobRecordsIn(root, readdirSync(root, { withFileTypes: true })).filter(keptRunning);
-    } catch {
-        // allow(silent-catch): a tmp that cannot be listed holds no job dir the sweeps could spare, and this runs at boot, where it must not throw.
-        return [];
-    }
-};
-
 /**
  * The capture dirs of jobs left running for the person and still running, read from their own files: the boot sweep
  * spares their sessions (bootstrap/boot-chain.ts) and the tmp sweep their dirs (system/boot/reaper.ts), before any
  * daemon has taken them back. Never throws.
  */
-export const keptJobDirs = (root: string = tmpdir()): readonly string[] => keptRecords(root).map((record) => record.job.dir);
-
-/** The tmux sessions holding a job left running for the person, by its own file. */
-export const keptJobSessions = (root: string = tmpdir()): readonly string[] => [...new Set(keptRecords(root).map((record) => record.job.session))];
+export const keptJobDirs = (root: string = tmpdir()): readonly string[] => {
+    try {
+        return leftJobs(root)
+            .filter(keptRunning)
+            .map((record) => record.job.dir);
+    } catch {
+        // allow(silent-catch): a tmp that cannot be listed holds no job dir the sweeps could spare, and this runs at boot, where it must not throw.
+        return [];
+    }
+};
 
 /**
  * Unfinished recorded jobs are adopted after the boot sweep; only sessions with no live record are orphans. Kept jobs
@@ -756,9 +752,6 @@ export const portJobOf = (actors: Holders, port: number): { readonly conversatio
     return job === undefined ? undefined : { conversationId: job.conversationId, jobId: job.id, label: job.label };
 };
 
-// The runner publishes the status once its command is gone; this gives it the moment that takes.
-const untilFinished = (job: BackgroundJob, ms: number): Promise<void> => untilFileAppears(jobStatusPath(job), ms);
-
 /**
  * Ends a job, whoever asks: its watch is disarmed first through `disarm` (the watch engine is not importable from
  * here, and it must not reject), so its exit wakes nothing, and the card says who stopped it the moment the stop is asked. Resolves once the
@@ -785,14 +778,14 @@ export const stopBackgroundJob = async (
     }
     const leader = (await jobRunnerPids([job.dir])).get(job.dir);
     if (leader !== undefined && (await endSession(leader))) {
-        await untilFinished(job, END_WAIT_MS);
+        await untilFileAppears(jobStatusPath(job), END_WAIT_MS);
     }
     // No pane left to run it (a tmux-less run, a pane already closed): its end is written down on its runner's behalf,
     // with the code a SIGTERM leaves.
     if (!jobFinished(job)) {
         endInPlace(job, STOPPED_STATUS);
     }
-    sweepEnds(actors);
+    sweepJobEnds(actors);
     return true;
 };
 

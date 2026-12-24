@@ -52,7 +52,7 @@ import { useBrowserView } from "../../features/browsers/useBrowserView";
 import { usePictureFit } from "../../features/browsers/pictureFit";
 import { agentTitle, agentTurnRunning } from "../../features/browsers/agentTurns";
 import BrowserSelectMenu from "../../features/capabilities/connect/BrowserSelectMenu.vue";
-import { postTurnControl } from "../../client/sandbox/streams/turnStream";
+import { postReply } from "../../client/sandbox/streams/turnStream";
 import { useOperation, useOperations } from "../../workbench/operations/operations";
 import { loopbackPreviewTarget, pickTarget, type PreviewTarget } from "../../models/preview/previewModel";
 import { usePreviewTargets } from "../../features/preview/usePreviewTargets";
@@ -1079,9 +1079,9 @@ const resolveHelp = async (helped: boolean): Promise<void> => {
         // The ask going away is the answer.
         quiet: true,
         // undefined targets this box: a browser session belongs to the machine it runs on, and this view only lists the
-        // active sandbox's (see postTurnControl).
+        // active sandbox's (see postReply).
         task: async () => {
-            await postTurnControl(undefined, `reply`, {
+            await postReply(undefined, {
                 kind: `browser_help`,
                 requestId: help.requestId,
                 helped,

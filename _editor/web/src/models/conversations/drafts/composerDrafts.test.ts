@@ -4,7 +4,7 @@
 import { resetSandboxScope } from "@intentic/extension-api";
 import type { AgentReaction } from "@intentic/sandbox-contract/schemas/agents";
 import type { ComposerDraft, DraftWrite } from "@intentic/sandbox-contract/schemas/composer-drafts";
-import { waitFor } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { ref } from "vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
@@ -100,9 +100,13 @@ const { receiveChatNote } = await import("../run/chatChannel");
 const { discardDraft, draftOf, draftReactions, draftsMoved, heldDrafts, markDraft, ORPHANED_AFTER_MS, sandboxKeepsDrafts, sentFrom, writeDraft } =
     await import("./composerDrafts");
 
+// Past the pause a write waits for, with every answer it leads to taken in.
+const settled = (): Promise<void> => advanceTimersByTimeAsync(500);
+
 const words = (text: string) => ({ text, attachments: [] });
 
 beforeEach(() => {
+    jest.useFakeTimers();
     sandbox = [];
     revision = 0;
     generation = 0;
@@ -116,12 +120,16 @@ beforeEach(() => {
     stored.clear();
     resetSandboxScope();
 });
+afterEach(() => {
+    jest.useRealTimers();
+});
 
 test(`writes what a composer holds to the sandbox once typing pauses, and agrees on the revision it got back`, async () => {
     writeDraft(`c1`, words(`fix the login`), { since: 1_700 });
     expect(draftOf(`c1`)).toMatchObject({ text: `fix the login`, since: 1_700, pending: true });
 
-    await waitFor(() => expect(draftOf(`c1`)?.pending).toBe(false));
+    await settled();
+    expect(draftOf(`c1`)?.pending).toBe(false);
 
     expect(writes).toEqual([expect.objectContaining({ id: `c1`, text: `fix the login`, since: 1_700, base: undefined })]);
     // What a message sent now names, for the sandbox to clear as it takes it.
@@ -132,24 +140,28 @@ test(`shows words written on another device, and drops words sent from one`, asy
     sandbox = [{ conversationId: `c2`, text: `from the phone`, since: 1_000, revision: 4 }];
     revision = 4;
     draftsMoved();
-    await waitFor(() => expect(draftOf(`c2`)?.text).toBe(`from the phone`));
+    await settled();
+    expect(draftOf(`c2`)?.text).toBe(`from the phone`);
 
     sandbox = [];
     revision = 5;
     draftsMoved();
-    await waitFor(() => expect(draftOf(`c2`)).toBeUndefined());
+    await settled();
+    expect(draftOf(`c2`)).toBeUndefined();
 });
 
 test(`keeps both sets of words when another device wrote over the revision this composer edited from`, async () => {
     writeDraft(`c1`, words(`fix the login`));
-    await waitFor(() => expect(sentFrom(`c1`)).toBe(1));
+    await settled();
+    expect(sentFrom(`c1`)).toBe(1);
     // The phone writes in between; this window then types on from what it last agreed with.
     sandbox = [{ conversationId: `c1`, text: `fix the logout`, since: 1, revision: 2 }];
     revision = 2;
 
     writeDraft(`c1`, words(`fix the login page`));
 
-    await waitFor(() => expect(sandbox[0]?.text).toBe(`fix the logout\n\nfix the login page`));
+    await settled();
+    expect(sandbox[0]?.text).toBe(`fix the logout\n\nfix the login page`);
     expect(draftOf(`c1`)).toMatchObject({ text: `fix the logout\n\nfix the login page`, pending: false });
 });
 
@@ -180,13 +192,14 @@ test(`leaves a draft another window is typing to that window, however often the 
     sandbox = [{ conversationId: `c1`, text: `fix the`, since: 1, revision: 1 }];
     revision = 1;
     draftsMoved();
-    await waitFor(() => expect(sentFrom(`c1`)).toBe(1));
+    await settled();
+    expect(sentFrom(`c1`)).toBe(1);
 
     // The window typing writes from revision 1 itself; this one writing too raced it, and the loser's conflict joined
     // both sets of words into the composer.
     typedElsewhere(`c1`, `fix the login`, { revision: 1, text: `fix the` });
     draftsMoved();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settled();
 
     expect(writes).toEqual([]);
     expect(draftOf(`c1`)).toMatchObject({ text: `fix the login`, pending: true });
@@ -196,51 +209,50 @@ test(`writes a draft another window left waiting once nobody has edited it for a
     sandbox = [{ conversationId: `c1`, text: `fix the`, since: 1, revision: 1 }];
     revision = 1;
     draftsMoved();
-    await waitFor(() => expect(sentFrom(`c1`)).toBe(1));
+    await settled();
+    expect(sentFrom(`c1`)).toBe(1);
 
     // The window that typed it closed before it wrote it.
     typedElsewhere(`c1`, `fix the login`, { revision: 1, text: `fix the` });
     jest.setSystemTime(Date.now() + ORPHANED_AFTER_MS);
-    try {
-        draftsMoved();
-        await waitFor(() => expect(sandbox[0]?.text).toBe(`fix the login`));
-    } finally {
-        jest.setSystemTime();
-    }
+    draftsMoved();
+    await settled();
+    expect(sandbox[0]?.text).toBe(`fix the login`);
     expect(writes).toEqual([expect.objectContaining({ id: `c1`, text: `fix the login`, base: 1 })]);
 });
 
 test(`hands the writing to another window once it edits the draft after this one`, async () => {
     writeDraft(`c1`, words(`fix the`));
-    await waitFor(() => expect(sentFrom(`c1`)).toBe(1));
+    await settled();
+    expect(sentFrom(`c1`)).toBe(1);
     writes.length = 0;
 
     typedElsewhere(`c1`, `fix the login`, { revision: 1, text: `fix the` }, draftOf(`c1`)!.editedAt + 1);
     draftsMoved();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settled();
     expect(writes).toEqual([]);
 
     // Typed here again: this window writes it, from the revision it last agreed with.
     writeDraft(`c1`, words(`fix the login page`));
-    await waitFor(() => expect(sandbox[0]?.text).toBe(`fix the login page`));
+    await settled();
+    expect(sandbox[0]?.text).toBe(`fix the login page`);
     expect(writes).toEqual([expect.objectContaining({ text: `fix the login page`, base: 1 })]);
 });
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test(`does not bring words back as a draft when they are sent while their first write is still out`, async () => {
     let release = (): void => undefined;
     gate = new Promise((resolve) => (release = resolve));
     writeDraft(`c1`, words(`fix the login`));
-    await waitFor(() => expect(writes).toHaveLength(1));
+    await settled();
+    expect(writes).toHaveLength(1);
     // Sent now: the send names no revision, since none has come back yet, so it clears nothing in the sandbox.
     expect(sentFrom(`c1`)).toBeUndefined();
     writeDraft(`c1`, words(``));
     expect(draftOf(`c1`)).toBeUndefined();
 
     release();
-    await waitFor(() => expect(sandbox).toEqual([]));
-    await sleep(50);
+    await settled();
+    expect(sandbox).toEqual([]);
     expect(draftOf(`c1`)).toBeUndefined();
 });
 
@@ -248,20 +260,23 @@ test(`lets go of words cleared while their first write is out when that write ne
     let release = (): void => undefined;
     gate = new Promise((resolve) => (release = resolve));
     writeDraft(`c1`, words(`fix the login`));
-    await waitFor(() => expect(writes).toHaveLength(1));
+    await settled();
+    expect(writes).toHaveLength(1);
     writeDraft(`c1`, words(``));
     refuseAll = true;
     release();
 
     expect(heldDrafts.value).toEqual([]);
-    await waitFor(() => expect(JSON.parse(stored.get(composerDraftsKey(`sb1`)) ?? `{}`)).toEqual({ drafts: [] }));
+    await settled();
+    expect(JSON.parse(stored.get(composerDraftsKey(`sb1`)) ?? `{}`)).toEqual({ drafts: [] });
 });
 
 test(`takes over from another window whose write was still out without doubling the words`, async () => {
     sandbox = [{ conversationId: `c1`, text: `fix the login page`, since: 1, revision: 1 }];
     revision = 1;
     draftsMoved();
-    await waitFor(() => expect(sentFrom(`c1`)).toBe(1));
+    await settled();
+    expect(sentFrom(`c1`)).toBe(1);
 
     // The other window typed on and wrote from revision 1; its answer has not reached this window yet.
     typedElsewhere(`c1`, `fix the login page now`, { revision: 1, text: `fix the login page` });
@@ -270,7 +285,8 @@ test(`takes over from another window whose write was still out without doubling 
     // Then the person edits here, mid-sentence.
     writeDraft(`c1`, words(`fix the logout page now`));
 
-    await waitFor(() => expect(draftOf(`c1`)?.pending).toBe(false));
+    await settled();
+    expect(draftOf(`c1`)?.pending).toBe(false);
     expect(sandbox[0]?.text).toBe(`fix the logout page now`);
     expect(draftOf(`c1`)?.text).toBe(`fix the logout page now`);
 });
@@ -281,14 +297,16 @@ test(`reads the drafts of a sandbox switched to while the last one's read was st
     resetSandboxScope();
     draftsMoved();
 
-    await waitFor(() => expect(reads).toBe(2));
+    await settled();
+    expect(reads).toBe(2);
 });
 
 test(`leaves this browser's copy as the only one against a sandbox that keeps no drafts`, async () => {
     refuseAll = true;
     writeDraft(`c1`, words(`fix the login`));
 
-    await waitFor(() => expect(sandboxKeepsDrafts.value).toBe(false));
+    await settled();
+    expect(sandboxKeepsDrafts.value).toBe(false);
 
     expect(draftOf(`c1`)).toMatchObject({ text: `fix the login`, pending: true });
     expect(JSON.parse(stored.get(composerDraftsKey(`sb1`)) ?? `{}`)).toMatchObject({ drafts: [{ conversationId: `c1`, text: `fix the login` }] });
@@ -321,7 +339,8 @@ test(`takes the words chats were closed with before drafts were the sandbox's in
 test(`holds the marks the sandbox lists and a press answers, keeps them through emptied words, and takes them back on a discard`, async () => {
     marks.set(`c1`, [{ emoji: `🎉`, by: [ME] }]);
     draftsMoved();
-    await waitFor(() => expect(draftReactions.value.get(`c1`)?.map((chip) => chip.emoji)).toEqual([`🎉`]));
+    await settled();
+    expect(draftReactions.value.get(`c1`)?.map((chip) => chip.emoji)).toEqual([`🎉`]);
 
     expect((await markDraft(`c1`, `👍`, true)).map((chip) => chip.emoji)).toEqual([`🎉`, `👍`]);
     expect(draftReactions.value.get(`c1`)?.map((chip) => chip.emoji)).toEqual([`🎉`, `👍`]);
@@ -332,24 +351,24 @@ test(`holds the marks the sandbox lists and a press answers, keeps them through 
 
     discardDraft(`c1`);
     expect(draftReactions.value.has(`c1`)).toBe(false);
-    await waitFor(() => expect(presses.filter((press) => !press.on).map((press) => press.emoji)).toEqual([`🎉`, `👍`]));
+    await settled();
+    expect(presses.filter((press) => !press.on).map((press) => press.emoji)).toEqual([`🎉`, `👍`]);
     expect(marks.get(`c1`)).toEqual([]);
 });
-
-// Long enough for a read the code under test had decided on to have been asked for.
-const quiet = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 30));
 
 /* The sandbox tells every window of the typist that their drafts moved, the typist's own included, and that window read
    the whole list back for words it had just written itself: one GET per pause in typing. A push naming no move past the
    ones this window made is their echo; one naming a move made elsewhere is still read. */
 test(`does not read back the push its own write set off, and still reads one for words from another device`, async () => {
     draftsMoved();
-    await waitFor(() => expect(reads).toBe(1));
+    await settled();
+    expect(reads).toBe(1);
     writeDraft(`c1`, words(`fix the login`));
-    await waitFor(() => expect(draftOf(`c1`)?.pending).toBe(false));
+    await settled();
+    expect(draftOf(`c1`)?.pending).toBe(false);
 
     draftsMoved(generation);
-    await quiet();
+    await settled();
     expect(reads).toBe(1);
 
     // The phone writes another conversation's words.
@@ -357,47 +376,55 @@ test(`does not read back the push its own write set off, and still reads one for
     generation += 1;
     sandbox = [{ conversationId: `c2`, text: `from the phone`, since: 1_000, revision }, ...sandbox];
     draftsMoved(generation);
-    await waitFor(() => expect(draftOf(`c2`)?.text).toBe(`from the phone`));
+    await settled();
+    expect(draftOf(`c2`)?.text).toBe(`from the phone`);
     expect(reads).toBe(2);
 });
 
 // The push for a write usually races that write's own answer; heard first, it waits for the answer to say whose it was.
 test(`decides a push heard while its own write is out once the write is answered`, async () => {
     draftsMoved();
-    await waitFor(() => expect(reads).toBe(1));
+    await settled();
+    expect(reads).toBe(1);
     let release = (): void => undefined;
     gate = new Promise((resolve) => (release = resolve));
     writeDraft(`c1`, words(`fix the login`));
-    await waitFor(() => expect(writes).toHaveLength(1));
+    await settled();
+    expect(writes).toHaveLength(1);
 
     draftsMoved(1);
     release();
-    await waitFor(() => expect(draftOf(`c1`)?.pending).toBe(false));
-    await quiet();
+    await settled();
+    expect(draftOf(`c1`)?.pending).toBe(false);
     expect(reads).toBe(1);
 
     // A count past this window's own write, heard while the next one is out: something else moved too, so it reads.
     gate = new Promise((resolve) => (release = resolve));
     writeDraft(`c1`, words(`fix the login and the logout`));
-    await waitFor(() => expect(writes).toHaveLength(2));
+    await settled();
+    expect(writes).toHaveLength(2);
     draftsMoved(3);
     release();
-    await waitFor(() => expect(reads).toBe(2));
+    await settled();
+    expect(reads).toBe(2);
 });
 
 // A restarted daemon counts from zero: the count a window held from before would wave every new move through unread.
 test(`forgets the count on a reconnect, so a restarted sandbox's first moves are read`, async () => {
     generation = 7;
     draftsMoved();
-    await waitFor(() => expect(reads).toBe(1));
+    await settled();
+    expect(reads).toBe(1);
 
     generation = 0;
     draftsMoved();
-    await waitFor(() => expect(reads).toBe(2));
+    await settled();
+    expect(reads).toBe(2);
     revision += 1;
     generation += 1;
     sandbox = [{ conversationId: `c2`, text: `from the phone`, since: 1_000, revision }];
     draftsMoved(generation);
-    await waitFor(() => expect(draftOf(`c2`)?.text).toBe(`from the phone`));
+    await settled();
+    expect(draftOf(`c2`)?.text).toBe(`from the phone`);
     expect(reads).toBe(3);
 });

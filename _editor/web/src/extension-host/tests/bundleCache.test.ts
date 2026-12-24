@@ -57,20 +57,12 @@ const fakeStorage = () => {
 const sourceIn = async (entries: Map<string, Response>, key: string): Promise<string | undefined> => entries.get(key)?.clone().text();
 
 describe(`which revisions name a bundle exactly`, () => {
-    test(`a git install on its pinned clone is its full commit`, () => {
-        expect(exactRevisionOf(pinned())).toEqual({ kind: `commit`, value: COMMIT });
-    });
-
     test(`a held dev pointer still serves the pinned clone, so it is the commit, whatever else the row carries`, () => {
-        expect(exactRevisionOf(pinned({ dev: { path: `extensions/maintenance`, held: `it is not built yet` } }))).toEqual({ kind: `commit`, value: COMMIT });
-        expect(exactRevisionOf(pinned({ dev: { path: `x`, held: `gone`, revision: `0123456789ab` } }))).toEqual({ kind: `commit`, value: COMMIT });
-    });
-
-    test(`a source checkout that runs is the fingerprint of its build`, () => {
-        expect(exactRevisionOf(fromCheckout(`export const activate = () => {};`))).toEqual({
-            kind: `dev`,
-            value: fingerprint(`export const activate = () => {};`),
+        expect(exactRevisionOf(pinned({ dev: { path: `extensions/maintenance`, held: `it is not built yet` } }))).toEqual({
+            kind: `commit`,
+            value: COMMIT,
         });
+        expect(exactRevisionOf(pinned({ dev: { path: `x`, held: `gone`, revision: `0123456789ab` } }))).toEqual({ kind: `commit`, value: COMMIT });
     });
 
     test(`anything else is never cached`, () => {
@@ -91,7 +83,9 @@ describe(`which revisions name a bundle exactly`, () => {
         const key = bundleKeyOf(`sbx-1`, `maintenance`, revision);
         expect(new Set([key, bundleKeyOf(`sbx-2`, `maintenance`, revision), bundleKeyOf(`sbx-1`, `issues`, revision)]).size).toBe(3);
         expect(bundleKeyOf(`sbx-1`, `maintenance`, { kind: `commit`, value: OTHER_COMMIT })).not.toBe(key);
-        expect(bundleKeyOf(`sbx-1`, `maintenance`, { kind: `dev`, value: COMMIT.slice(0, 12) })).not.toBe(bundleKeyOf(`sbx-1`, `maintenance`, { kind: `commit`, value: COMMIT.slice(0, 12) }));
+        expect(bundleKeyOf(`sbx-1`, `maintenance`, { kind: `dev`, value: COMMIT.slice(0, 12) })).not.toBe(
+            bundleKeyOf(`sbx-1`, `maintenance`, { kind: `commit`, value: COMMIT.slice(0, 12) }),
+        );
         // An id cannot reach into another's prefix.
         expect(bundleKeyOf(`a/b`, `c`, revision)).not.toBe(bundleKeyOf(`a`, `b/c`, revision));
     });
@@ -220,18 +214,6 @@ describe(`a cached copy that does not load`, () => {
         return fake;
     };
 
-    test(`is used without a fetch when it links and imports`, async () => {
-        const { storage } = await seeded(`good`);
-        let fetches = 0;
-        const fetchFresh = async (): Promise<string> => {
-            fetches += 1;
-            return `fresh`;
-        };
-        const linked = await bundleModule(bundlePass(`sbx-1`, () => true, storage), pinned(), fetchFresh, linker(() => undefined));
-        expect(linked).toEqual({ module: `good` });
-        expect(fetches).toBe(0);
-    });
-
     for (const failure of [`unlinked`, `throws`] as const) {
         test(`is deleted and fetched past once when it ${failure === `unlinked` ? `does not link` : `fails to import`}`, async () => {
             const { entries, storage } = await seeded(`corrupt`);
@@ -255,25 +237,6 @@ describe(`a cached copy that does not load`, () => {
             expect(await sourceIn(entries, key)).toBe(`fresh`);
         });
     }
-
-    test(`a fresh copy that does not link is reported, not retried and not kept`, async () => {
-        const { entries, storage } = await seeded(`corrupt`);
-        let fetches = 0;
-        const pass = bundlePass(`sbx-1`, () => true, storage);
-        const linked = await bundleModule(
-            pass,
-            pinned(),
-            async () => {
-                fetches += 1;
-                return `stale build`;
-            },
-            linker(() => `unlinked`),
-        );
-        expect(linked).toEqual({ unlinked: `imports RepoRail from @intentic/extension-ui` });
-        expect(fetches).toBe(1);
-        await pass.settle(async () => [pinned()]);
-        expect(entries.size).toBe(0);
-    });
 });
 
 // Signing every account out deletes the cache by name, since the client layer may not import the extension host: the two

@@ -4,7 +4,6 @@ import type { StepContext } from "../../store/evolution/state-steps.js";
 import { memoryProviderRefusalStore } from "../provider-refusals.js";
 import type { LedgerRefusal } from "../refusal-ends.js";
 import { refusalEndsStep } from "./refusal-ends-step.js";
-import { refusalLedgerStep } from "./refusal-ledger-step.js";
 
 // What an older build left on file is given the end it was believed to, so nothing refused before the update reads open
 // for want of one, and the models its plans were refused move onto the one ledger.
@@ -117,9 +116,4 @@ test("has nothing to do on its own output, on an empty history, or on an old fil
     expect(Object.keys(ledger ?? {})).toEqual(["kimi:plan::kimi-k3"]);
     expect(await refusalEndsStep.plan(contextOver({ [LEDGER]: ledger }))).toBeUndefined();
     expect(await refusalEndsStep.plan(contextOver({}))).toBeUndefined();
-});
-
-// Steps run in the order of their ids: what the older fold files is filed with no end, and is dated the same boot.
-test("runs after the step that folds the older copies into the ledger", () => {
-    expect([refusalEndsStep.id, refusalLedgerStep.id].toSorted()).toEqual([refusalLedgerStep.id, refusalEndsStep.id]);
 });

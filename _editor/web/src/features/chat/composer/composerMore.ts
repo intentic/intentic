@@ -18,7 +18,7 @@ export type ComposerControl = `mode` | `placement` | `startFrom` | `seal` | `rol
  * Order the controls read in, row and menu alike, so muscle memory doesn't depend on which half they're on. Whether the
  * work lands by itself comes last, beside the Send it follows.
  */
-export const CONTROL_ORDER: readonly ComposerControl[] = [`mode`, `placement`, `startFrom`, `seal`, `role`, `runThrough`, `voice`, `land`];
+const CONTROL_ORDER: readonly ComposerControl[] = [`mode`, `placement`, `startFrom`, `seal`, `role`, `runThrough`, `voice`, `land`];
 
 export interface ComposerControlSituation {
     /** The posture the next turn starts in, or the running turn's if the agent has moved itself. */
@@ -89,25 +89,24 @@ export interface ComposerMoreRow {
     readonly label: string;
     /** What it is set to right now. Always the default, since a control set to anything else has left the menu. */
     readonly value: string;
-    /** One line, and it has to stay one line: see {@link DESCRIPTION_LIMIT}. */
+    /** One line, and it has to stay one: under 40 characters, since ~45 fit a w-80 panel at text-2xs. */
     readonly description: string;
     /** The value can no longer be changed here: drawn with a lock, and its description says why. */
     readonly locked?: true;
 }
 
-// Kept under the ~45 characters that fit a w-80 panel at text-2xs, so descriptions stay glanceable.
-export const DESCRIPTION_LIMIT = 40;
-
 /** One yes or no per control: whether it is offered, set, or rides the row. */
 export type ControlFlags = Readonly<Record<ComposerControl, boolean>>;
 
+const NOTHING: ControlFlags = { mode: false, placement: false, startFrom: false, seal: false, role: false, runThrough: false, voice: false, land: false };
+
 /** Whether the control exists for this chat at all. A control that isn't offered is in neither place. */
-const offeredIn = (situation: ComposerControlSituation) => {
+const offeredIn = (situation: ComposerControlSituation): ControlFlags => {
     if (situation.guest === true) {
-        return { mode: false, placement: false, startFrom: false, seal: false, role: false, runThrough: false, voice: false, land: false } satisfies ControlFlags;
+        return NOTHING;
     }
     if (situation.computer === true) {
-        return { mode: true, placement: false, startFrom: false, seal: false, role: false, runThrough: false, voice: false, land: false } satisfies ControlFlags;
+        return { ...NOTHING, mode: true };
     }
     // Plain words keep the mode; the rest are a developer's tools and stay out of the menu.
     const developer = situation.plain !== true;
@@ -121,12 +120,12 @@ const offeredIn = (situation: ComposerControlSituation) => {
         runThrough: developer,
         voice: developer && situation.voiceOffered,
         land: developer && situation.landOffered,
-    } satisfies ControlFlags;
+    };
 };
 
 // Whether a control is doing something to the next send; the whole rule turns on this predicate. A
 // running loop counts (its badge is also its stop), and so does a mode the agent moved itself into.
-const setIn = (situation: ComposerControlSituation): Record<ComposerControl, boolean> => ({
+const setIn = (situation: ComposerControlSituation): ControlFlags => ({
     // Always on the row for an agent on this computer: whether it asks before it runs something there is never one of the
     // details More holds, and it is the way back from having said yes to everything.
     mode: situation.computer === true || situation.mode !== situation.startingMode,
@@ -140,7 +139,7 @@ const setIn = (situation: ComposerControlSituation): Record<ComposerControl, boo
 });
 
 /** Controls that ride the row as chips: offered and set to something other than default. */
-export const ridesRow = (situation: ComposerControlSituation): Record<ComposerControl, boolean> => {
+export const ridesRow = (situation: ComposerControlSituation): ControlFlags => {
     const offered = offeredIn(situation);
     const set = setIn(situation);
     return {

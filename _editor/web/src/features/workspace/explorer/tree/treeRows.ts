@@ -36,25 +36,6 @@ export const holdsRows = (entry: WorkspaceTreeEntry): boolean => entry.type === 
 // empty dir. An archive counts: it has no inline children either, and expanding one asks the daemon what is inside it.
 export const isUnlisted = (entry: WorkspaceTreeEntry): boolean => holdsRows(entry) && entry.children === undefined;
 
-// Flattens the tree into a path→entry map, covering lazy subtrees too, so a lazy row is selectable like any other.
-export const indexEntries = (
-    tree: readonly WorkspaceTreeEntry[],
-    childrenOf: (entry: WorkspaceTreeEntry) => readonly WorkspaceTreeEntry[],
-): Map<string, WorkspaceTreeEntry> => {
-    const map = new Map<string, WorkspaceTreeEntry>();
-    const walk = (nodes: readonly WorkspaceTreeEntry[]): void => {
-        for (const node of nodes) {
-            map.set(node.path, node);
-            const kids = childrenOf(node);
-            if (kids.length > 0) {
-                walk(kids);
-            }
-        }
-    };
-    walk(tree);
-    return map;
-};
-
 export interface RowSource {
     readonly tree: readonly WorkspaceTreeEntry[];
     // The folder `tree` is the contents of, "" for the workspace root.

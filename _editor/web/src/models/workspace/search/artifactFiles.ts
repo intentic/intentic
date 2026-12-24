@@ -2,8 +2,8 @@ import { fuzzyScore } from "@intentic/base/fuzzy";
 import { ARTIFACTS_DIR, isFiledArtifact, pathInArtifacts } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { useSettled } from "@intentic/ui/async";
 import { useQuery } from "@tanstack/vue-query";
-import { computed, inject, type InjectionKey, type Ref } from "vue";
-import { type ProcedureInput, type ProcedureOutput, sandboxRpc } from "../../../client/sandbox/sandboxRpc";
+import { computed, type Ref } from "vue";
+import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { keepWithinSandbox, WORKSPACE_SEARCH } from "../../../lib/queryKeys";
 
@@ -50,19 +50,8 @@ export const withArtifacts = (query: string, files: readonly string[], artifacts
     ];
 };
 
-// The daemon's file search and whether it can be asked, handed in by a suite in place of the sandbox's own.
-export interface FileSearchSource {
-    readonly reachable: Readonly<Ref<boolean>>;
-    readonly search: (input: ProcedureInput<`workspace.search`>, signal: AbortSignal) => Promise<ProcedureOutput<`workspace.search`>>;
-}
-export const FILE_SEARCH_SOURCE: InjectionKey<FileSearchSource> = Symbol(`file-search-source`);
-
 export function useArtifactFiles(query: Ref<string>, active: Ref<boolean>) {
-    const { reachable, search } = inject(
-        FILE_SEARCH_SOURCE,
-        () => ({ reachable: useSandbox().reachable, search: (asked, signal) => sandboxRpc.workspace.search(asked, { signal }) }),
-        true,
-    );
+    const { reachable } = useSandbox();
     const typed = computed(() => pathInArtifacts(query.value.trim()));
     const settled = useSettled(typed, DEBOUNCE_MS);
     const enabled = computed(() => reachable.value && active.value && settled.value.length >= MIN_QUERY);
@@ -70,7 +59,7 @@ export function useArtifactFiles(query: Ref<string>, active: Ref<boolean>) {
     const key = computed(() => WORKSPACE_SEARCH.of(input.value));
     const answer = useQuery({
         queryKey: key,
-        queryFn: ({ signal }) => search(input.value, signal),
+        queryFn: ({ signal }) => sandboxRpc.workspace.search(input.value, { signal }),
         enabled,
         // The answer before it stays while the next is on its way; what the longer query no longer matches is left out as it
         // is merged (withArtifacts).

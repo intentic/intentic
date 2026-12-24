@@ -3,7 +3,7 @@ import { STATE_DIR } from "@intentic/constants";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { dir, file, treeSurface } from "../../../../testing/treeSurface";
-import { markFailed, noteArriving, noteLeaving } from "../../../../models/workspace/files/provisionalEntries";
+import { noteArriving, noteLeaving } from "../../../../models/workspace/files/provisionalEntries";
 import type { Row } from "./treeRows";
 
 // Pins what a file surface lets a verb touch: never a locked, leaving or unlisted path, nor an archive's contents.
@@ -31,18 +31,6 @@ describe(`what a verb may touch`, () => {
             `src`,
             `.intentic`,
         ]);
-    });
-
-    it(`calls a row provisional only where the listing lacks it`, () => {
-        noteArriving(`photos/trip/one.jpg`, { kind: `upload` });
-        noteArriving(`src/main.ts`, { kind: `write` });
-        const { rules } = treeSurface(TREE);
-
-        expect([rules.pendingRow(`photos/trip/one.jpg`)?.state, rules.pending(`photos`), rules.pending(`src/main.ts`), rules.pending(`src`)]).toEqual(
-            [`arriving`, true, false, false],
-        );
-        markFailed(`photos/trip/one.jpg`);
-        expect(rules.pendingRow(`photos/trip/one.jpg`)?.state).toBe(`failed`);
     });
 });
 

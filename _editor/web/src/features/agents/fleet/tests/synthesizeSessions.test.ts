@@ -1,5 +1,5 @@
+import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
-import { STATE_DIR } from "@intentic/constants";
 // The guarantee under test is the quality contract of "Synthesize N": every source rides whole (reasoning, tools,
 // diffs, notices, never a summary), the preparation refuses whole synthesis when any source can't be captured
 // completely, and the composed chat opens as a draft with nothing sent until the user decides.
@@ -27,33 +27,14 @@ jest.doMock("../../../../client/sandbox/useSandbox", () => {
     const reachable = ref(false);
     return { useSandbox: () => ({ activeSandboxId, reachable }) };
 });
-// agentActions reaches ui's useDevice, which reads window.matchMedia at module scope; the reveal is what this module
-// takes from it, and this mock is also the assertion hook that the composed chat is shown.
-// Listed by hand rather than spread over the real module: importing it here would load its graph before the mocks
-// below, which is the one thing this file's seams cannot survive.
-jest.doMock("../../../../models/fleet/agentActions", () => ({ revealConversation: jest.fn(), openConversation: jest.fn() }));
-
-// The node test environment has neither storage; conversations persist their tab snapshot on every change.
-const store = (name: "localStorage" | "sessionStorage"): Map<string, string> => {
-    const entries = new Map<string, string>();
-    Object.defineProperty(globalThis, name, {
-        configurable: true,
-        value: {
-            getItem: (key: string) => entries.get(key) ?? null,
-            setItem: (key: string, value: string) => void entries.set(key, value),
-            removeItem: (key: string) => void entries.delete(key),
-            clear: () => entries.clear(),
-        },
-    });
-    return entries;
-};
-const local = store(`localStorage`);
-const session = store(`sessionStorage`);
+// The reveal of the composed chat, which is also how a case reads it. Listed by hand rather than spread over the real
+// module: importing it here would load its graph before the mocks below.
+jest.doMock("../../../../models/fleet/agentActions", () => ({ showComposer: jest.fn() }));
 
 const { sandboxRequest, sandboxUpload } = await import("../../../../client/sandbox/sandboxClient");
 const sandboxRequestMock = mocked(sandboxRequest);
 const sandboxUploadMock = mocked(sandboxUpload);
-const { revealConversation } = await import("../../../../models/fleet/agentActions");
+const { showComposer } = await import("../../../../models/fleet/agentActions");
 const { useChat } = await import("../../../../models/conversations/run/useChat");
 const { draftConversation, reveal } = await import("../../../../models/conversations/panel/useChat-reveal");
 // The store half of "New agent", as the summons applies it: the fixture these suites open extra tabs with.
@@ -63,14 +44,14 @@ const newChat = () => {
     return conversation;
 };
 
-const { renderTranscript, synthesisPrompt, synthesizeSessions, synthesizing } = await import("../synthesizeSessions");
+const { renderTranscript, synthesizeSessions, synthesizing } = await import("../synthesizeSessions");
 const { chatStrip } = await import("../../../../models/conversations/panel/useChat-strip");
 const { receiveFloatingNote } = await import("../../../../workbench/window/floating");
 const { receiveChatNote } = await import("../../../../models/conversations/run/chatChannel");
 
 beforeEach(() => {
-    local.clear();
-    session.clear();
+    localStorage.clear();
+    sessionStorage.clear();
     resetSandboxScope();
     // A daemon with nothing to say unless the test overrides it: an unmocked background call resolving to undefined
     // surfaces as an unhandled rejection on whichever test happens to be running.
@@ -164,25 +145,6 @@ describe(`renderTranscript`, () => {
     });
 });
 
-describe(`synthesisPrompt`, () => {
-    it(`names every source and carries the ground rules`, () => {
-        const sources = [
-            { label: `A`, title: `Approach one`, path: `${STATE_DIR}/records/artifacts/attachments/u1/source-A-approach-one.md` },
-            { label: `B`, title: `Approach two`, path: `${STATE_DIR}/records/artifacts/attachments/u2/source-B-approach-two.md` },
-        ] as const;
-        const prompt = synthesisPrompt([...sources]);
-
-        expect(prompt).toContain(`${sources.length} attached agent`);
-        for (const source of sources) {
-            expect(prompt).toContain(source.label);
-            expect(prompt).toContain(source.title);
-            expect(prompt).toContain(source.path.replace(`${STATE_DIR}/`, `.intentic/`));
-        }
-        expect(prompt).toContain(`Cite turn labels`);
-        expect(prompt).toContain(`Answer here in chat`);
-    });
-});
-
 describe(`synthesizeSessions`, () => {
     it(`uses the floating chat's panes when this board's own tabs show a different selection`, async () => {
         const [first, second] = openTwoPanes();
@@ -202,23 +164,11 @@ describe(`synthesizeSessions`, () => {
         expect(uploads[0]).toContain(`first complete result`);
         expect(uploads[1]).toContain(`second complete result`);
     });
-    it(`refuses with one pane on screen`, async () => {
-        const before = useChat().conversations.value.length;
-
-        const result = await synthesizeSessions();
-
-        expect(result.started).toBe(false);
-        expect(useChat().conversations.value.length).toBe(before);
-        expect(sandboxUploadMock).not.toHaveBeenCalled();
-    });
 
     it(`refuses while any selected agent is still running`, async () => {
         const [first] = openTwoPanes();
         runningTurn(useChat().conversations.value.find((conversation) => conversation.conversationId === first)!.turn);
-
-        const result = await synthesizeSessions();
-
-        expect(result).toMatchObject({ started: false, why: expect.stringContaining(`finish`) });
+        expect(await synthesizeSessions()).toMatchObject({ started: false, why: expect.stringContaining(`finish`) });
         expect(sandboxUploadMock).not.toHaveBeenCalled();
     });
 
@@ -284,12 +234,11 @@ describe(`synthesizeSessions`, () => {
         expect(uploads[1]!.text).toContain(`# Source B: "Approach two"`);
         // The composed chat is the focused draft: prompt in the composer, chips staged and done, nothing enqueued. The
         // user picks the model and presses send.
-        const composed = useChat().active.value;
-        expect(composed.conversationId).not.toBe(first);
-        expect(composed.conversationId).not.toBe(second);
-        expect(composed.draft.value).toContain(`${2} attached agent`);
-        expect(composed.draft.value).toContain(`Approach one`);
-        expect(composed.draft.value).toContain(`Approach two`);
+        expect(showComposer).toHaveBeenCalledTimes(1);
+        const composed = mocked(showComposer).mock.calls[0]![0];
+        for (const attached of composed.attachments.value) {
+            expect(composed.draft.value).toContain(attached.path);
+        }
         // Row by row: a whole-array toMatchObject compares the elements outright instead of matching each partially.
         expect(composed.attachments.value).toHaveLength(2);
         expect(composed.attachments.value[0]).toMatchObject({ name: `source-A-approach-one.md`, status: `done` });
@@ -297,7 +246,6 @@ describe(`synthesizeSessions`, () => {
         expect(composed.selection.modePick.value).toBe(`default`);
         expect(composed.transcript.messages.value).toHaveLength(0);
         expect(composed.turn.streaming.value).toBe(false);
-        expect(revealConversation).toHaveBeenCalledWith(composed);
         // The sources are untouched: a synthesis reads them, it never rewrites them.
         const source = useChat().conversations.value.find((conversation) => conversation.conversationId === first)!;
         expect(source.transcript.messages.value).toHaveLength(2);

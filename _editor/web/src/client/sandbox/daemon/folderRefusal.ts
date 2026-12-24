@@ -18,3 +18,19 @@ export const folderRefusal = (route: string): SandboxHttpError | undefined => {
     const reason = staleDaemonReason(route);
     return reason === undefined ? undefined : new SandboxHttpError(404, reason, { predicted: true });
 };
+
+/**
+ * Refuses a raw route the active daemon does not serve before anything is sent. A daemon that predates it answers 404,
+ * which on its own reads as "the request failed (404)" and sends the reader looking for a fault in their own sandbox:
+ * the hello says which raw routes this one serves, so the gap is named here, in the words a missing procedure gets.
+ */
+export const assertServed = (route: string): void => {
+    const lacking = folderRefusal(route);
+    if (lacking !== undefined) {
+        throw lacking;
+    }
+    const stale = staleDaemonReason(route);
+    if (stale !== undefined) {
+        throw new Error(stale);
+    }
+};

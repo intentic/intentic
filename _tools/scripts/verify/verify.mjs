@@ -14,7 +14,7 @@ import { createSteps } from "../lib/steps.mjs";
 import { runInHeavySlot } from "../lib/heavy-slot.mjs";
 import { checkVerdicts } from "./check-snapshot.mjs";
 import { failedTasks, takeSummary, unitsOf } from "./failure-units.mjs";
-import { recordFlakes, rerunFailures } from "./flakes.mjs";
+import { rerunFailures } from "./flakes.mjs";
 import { testConcurrency, testWorkers, typecheckConcurrency } from "./test-workers.mjs";
 
 // Nothing below runs beside another heavy run: outside the sandbox's heavy slot this waits for it (heavy-slot.mjs).
@@ -25,10 +25,10 @@ const { say, step, skip, fail, finish } = createSteps("verify", root);
 const verdicts = checkVerdicts(root);
 
 // Only a `code` failure fails the gates: a tidy rule failing for an unrelated directory says nothing about whether the tree
-// works (what a tidy failure means: _tools/checks/manifest.mjs), and the push check judges tidiness against its own
-// range (verify-push.mjs).
+// works (what a tidy failure means: _tools/checks/manifest.mjs), and the turn check judges tidiness against the
+// change's own base (verify-turn.mjs).
 if (verdicts === undefined) {
-    fail("checkout gates", "could not be measured", [], { spelling: "node _tools/checks/run.mjs" });
+    fail("checkout gates", "could not be measured", "node _tools/checks/run.mjs");
 } else {
     const broken = verdicts.filter((verdict) => !verdict.ok && verdict.measured && verdict.gate === "code");
     const untidy = verdicts.filter((verdict) => !verdict.ok && verdict.gate === "tidy");
@@ -40,7 +40,7 @@ if (verdicts === undefined) {
     }
     if (broken.length > 0) {
         const ids = broken.map(({ id }) => id);
-        fail("checkout gates", `${ids.length} check(s) the tree fails: ${ids.join(", ")}`, [], { spelling: `node _tools/checks/run.mjs --only ${ids.join(",")}` });
+        fail("checkout gates", `${ids.length} check(s) the tree fails: ${ids.join(", ")}`, `node _tools/checks/run.mjs --only ${ids.join(",")}`);
     } else {
         say(`checkout gates: ${verdicts.filter(({ ok }) => ok).length} passed`);
     }
@@ -57,16 +57,15 @@ const junitDir = mkdtempSync(join(tmpdir(), "verify-junit-"));
 // this script did.
 const suiteEnv = () => ({ TEST_WORKERS: testWorkers(), SUITES_JUNIT_DIR: junitDir });
 
-// A failed task's units are re-run alone first: what passes then is logged as a flake and fails nothing.
+// A failed task's units are re-run alone first: what passes then is a flake and fails nothing.
 const turbo = (label, args, env) => {
     const since = Date.now();
     step(label, "pnpm", ["turbo", "run", ...args, "--continue=dependencies-successful", "--summarize"], {
         env,
-        judge: () => {
+        cleared: () => {
             const tasks = failedTasks(takeSummary(root, since));
             const { flaky, still } = rerunFailures(root, tasks, unitsOf(root, tasks, junitDir));
-            recordFlakes(root, flaky);
-            return still.length === 0 && flaky.length > 0 ? { ok: true, note: `${flaky.length} failure(s) passed when re-run alone: flaky, logged` } : { ok: false };
+            return still.length === 0 && flaky.length > 0 ? `${flaky.length} failure(s) passed when re-run alone: flaky` : undefined;
         },
     });
     takeSummary(root, since);
@@ -86,4 +85,4 @@ if (step("emit declarations", process.execPath, [join(root, "_tools/scripts/buil
 
 rmSync(junitDir, { recursive: true, force: true });
 
-finish(() => "checkout gates, declarations, typecheck and tests");
+finish("checkout gates, declarations, typecheck and tests");

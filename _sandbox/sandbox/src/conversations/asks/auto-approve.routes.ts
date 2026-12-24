@@ -1,5 +1,5 @@
 import type { agentsContract } from "@intentic/sandbox-contract/contracts/agents.contract";
-import { type Implementer, ORPCError } from "@orpc/server";
+import type { Implementer } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
 import type { Services } from "../../composition.js";
 import type { agentLookups } from "../agent-lookups.js";
@@ -22,14 +22,6 @@ export const autoApproveRoutes = (i: AgentsImplementer, services: Pick<Services,
         if (input.on) {
             await services.cards.restand(by);
         }
-        return {
-            agents: entries.map((entry) => {
-                const summary = services.agents.get(entry.id);
-                if (summary === undefined) {
-                    throw new ORPCError("NOT_FOUND", { message: "unknown agent" });
-                }
-                return framed(context, summary);
-            }),
-        };
+        return { agents: entries.map((entry) => framed(context, services.agents.get(entry.id))) };
     }),
 });

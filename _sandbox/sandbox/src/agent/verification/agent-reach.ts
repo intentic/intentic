@@ -56,7 +56,7 @@ export const livePathOf = (raw: string, root: string): string | undefined => {
 // update's staging and previous copies read as the install itself.
 const INSTALLED = new RegExp(`^${LIVE_GROUP.replaceAll(".", "\\.")}/extensions/([^/]+)(?:/|$)`);
 const SIDE_COPY = /^\.(.+)\.(?:cloning|previous)$/;
-export const installOf = (live: string): string | undefined => {
+const installOf = (live: string): string | undefined => {
     const dir = INSTALLED.exec(live)?.[1];
     return dir === undefined ? undefined : (SIDE_COPY.exec(dir)?.[1] ?? dir);
 };

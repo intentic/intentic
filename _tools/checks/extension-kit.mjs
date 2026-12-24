@@ -9,8 +9,8 @@
 // keep says so in place: `allow(kit-check): <reason>`.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { EXTENSION_WIRE } from "../../_shared/extension-api/src/wire.ts";
 import { extensionFindings } from "../../_shared/extension-ui/check/extension.mjs";
-import { WIRE } from "./lib/extension-deps.mjs";
 import { finish } from "./lib/report.mjs";
 import { root, trackedFiles } from "./lib/repo.mjs";
 
@@ -56,7 +56,7 @@ const judged = [
 ];
 
 const findings = judged.flatMap(({ label, dir, files }) =>
-    extensionFindings({ files, manifest: JSON.parse(readFileSync(join(dir, `intentic-extension.json`), `utf8`)), surface, wire: WIRE }).map(
+    extensionFindings({ files, manifest: JSON.parse(readFileSync(join(dir, `intentic-extension.json`), `utf8`)), surface, wire: [...EXTENSION_WIRE].sort() }).map(
         ({ at, why }) => `${label}/${at}  ${why}`,
     ),
 );

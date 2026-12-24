@@ -54,18 +54,11 @@ describe("withProducedDocuments", () => {
         expect(asked).toEqual([{ since: 49_000, named: ["python make_deck.py", "Saved the deck."] }]);
     });
 
-    test("the update keeps what the card already named, and names nothing twice", async () => {
+    test("a failed command is asked too, and the update keeps what the card already named, naming nothing twice", async () => {
         const { scan } = scanning(["notes/report.pdf", "src/page.html"]);
         const opened = bash("b1", "make", [{ path: "src/page.html" }]);
-        const frames = await collect(withProducedDocuments(framesOf([opened, finished("b1", ""), DONE]), scan));
+        const frames = await collect(withProducedDocuments(framesOf([opened, { kind: "tool_call_update", id: "b1", status: "failed" }, DONE]), scan));
         expect(frames.at(-2)).toEqual({ kind: "tool_call_update", id: "b1", locations: [{ path: "src/page.html" }, { path: "notes/report.pdf" }] });
-    });
-
-    test("a failed command is asked about too: the script may have written its file before it fell over", async () => {
-        const { scan } = scanning(["deck.pptx"]);
-        const failed: AgentEvent = { kind: "tool_call_update", id: "b1", status: "failed" };
-        const frames = await collect(withProducedDocuments(framesOf([bash("b1", "python deck.py"), failed, DONE]), scan));
-        expect(frames.map((frame) => frame.kind)).toEqual(["tool_call", "tool_call_update", "tool_call_update", "done"]);
     });
 
     test("a command that wrote nothing adds no frame, and an edit or a read is never asked about", async () => {
@@ -98,11 +91,15 @@ describe("withProducedDocuments", () => {
     });
 
     test("a scan that answers late is still sent before the stream ends when the runtime sends no done", async () => {
-        let answer: (paths: readonly string[]) => void = () => {};
-        const scan: DocumentScan = () => new Promise((resolve) => (answer = resolve));
+        const asked = Promise.withResolvers<void>();
+        const answer = Promise.withResolvers<readonly string[]>();
+        const scan: DocumentScan = () => {
+            asked.resolve();
+            return answer.promise;
+        };
         const run = collect(withProducedDocuments(framesOf([bash("b1", "x"), finished("b1", "")]), scan));
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        answer(["x.docx"]);
+        await asked.promise;
+        answer.resolve(["x.docx"]);
         expect((await run).at(-1)).toEqual({ kind: "tool_call_update", id: "b1", locations: [{ path: "x.docx" }] });
     });
 });

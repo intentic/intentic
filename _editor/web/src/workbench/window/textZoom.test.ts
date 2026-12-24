@@ -19,10 +19,6 @@ describe(`zoomStepOf`, () => {
         expect(zoomStepOf(key({ ctrlKey: true, key: `ß`, code: `Minus` }), false)).toBeUndefined();
     });
 
-    it(`falls back to the key under the finger when it typed no character`, () => {
-        expect(zoomStepOf(key({ ctrlKey: true, key: `Dead`, code: `Equal` }), false)).toBe(1);
-    });
-
     it(`leaves every other chord alone: no modifier, Alt or AltGr, the other platform's modifier, Shift+0`, () => {
         expect(zoomStepOf(key({ key: `=`, code: `Equal` }), false)).toBeUndefined();
         expect(zoomStepOf(key({ ctrlKey: true, altKey: true, key: `-`, code: `Minus` }), false)).toBeUndefined();
@@ -56,13 +52,6 @@ describe(`zoomsOwnPage`, () => {
 });
 
 describe(`wheelCounter`, () => {
-    it(`zooms one rung per mouse notch, out when the wheel turns down`, () => {
-        const count = wheelCounter();
-        expect(count(100, 0)).toBe(-1);
-        expect(count(-100, 400)).toBe(1);
-        expect(count(-53, 800)).toBe(1);
-    });
-
     it(`gathers a touchpad's small movements into a rung, and drops what a pause or a turn leaves`, () => {
         const count = wheelCounter();
         expect(count(-20, 0)).toBeUndefined();

@@ -170,74 +170,49 @@ const twoConversations = async (app: Hono<AppEnv>): Promise<void> => {
     await runAgentTurn(client, { prompt: PUBLISH_PROMPT, conversationId: "clear-marsh-8c46", isolated: true });
 };
 
-test("the roster answers every conversation, newest first, with what a caller needs to choose one", async () => {
+// One pass over the reads: what each query spelling makes of the pure answers (fleet-recall.integration.test.ts).
+test("the two reads answer over HTTP: a page of the roster, a search, one conversation by any handle, its record and one message", async () => {
     const app = fleetApp();
     await twoConversations(app);
-    const agents = await rosterOf(app, "/fleet");
-    expect(agents).toMatchObject([
-        { id: "clear-marsh-8c46", status: "idle", provider: "claude", branch: "agent/clear-marsh-8c46", running: false, archived: false },
-        { id: "fair-sage-ey2r", status: "idle", provider: "claude", branch: "agent/fair-sage-ey2r" },
-    ]);
-    // Title is the derived opening prompt, via the daemon's own `deriveTitle`.
-    expect(agents.map((agent) => agent.title)).toEqual([deriveTitle(PUBLISH_PROMPT), deriveTitle(PIPELINE_PROMPT)]);
-    // Limit pages the newest entries; it is not a filter.
-    expect((await rosterOf(app, "/fleet?limit=1")).map((agent) => agent.id)).toEqual(["clear-marsh-8c46"]);
-    // A page says whether it is the whole answer (the shinobi-society audit, 2026-11-17).
-    const page = await fleet(app, "/fleet?limit=1");
-    expect({ total: page.body.total, truncated: page.body.truncated, maxLimit: page.body.maxLimit }).toEqual({ total: 2, truncated: true, maxLimit: 100 });
-    const whole = await fleet(app, "/fleet");
-    expect({ total: whole.body.total, truncated: whole.body.truncated }).toEqual({ total: 2, truncated: false });
-});
+    const { body } = await fleet(app, "/fleet?limit=1");
+    expect(body).toMatchObject({
+        agents: [{ id: "clear-marsh-8c46", title: deriveTitle(PUBLISH_PROMPT), status: "idle", provider: "claude", branch: "agent/clear-marsh-8c46", running: false, archived: false }],
+        // A page says whether it is the whole answer (the shinobi-society audit, 2026-11-17).
+        total: 2,
+        truncated: true,
+        maxLimit: 100,
+    });
+    expect((await fleet(app, "/fleet")).body).toMatchObject({ total: 2, truncated: false });
 
-// The branch case percent-encodes `agent/...` to one path segment, staying inside the grant's one-segment glob while
-// still reaching the handler as a slash.
-test("a conversation resolves from its id, its branch, an id prefix or its session id", async () => {
-    const app = fleetApp();
-    await twoConversations(app);
-    for (const handle of ["fair-sage-ey2r", encodeURIComponent("agent/fair-sage-ey2r"), "fair-sage", "sess-pipeline"]) {
+    // Said, run, and only in a title, which carries no snippet: the title is already on the row.
+    expect(await rosterOf(app, "/fleet?q=ciStreaks")).toMatchObject([{ id: "fair-sage-ey2r", snippet: { text: "ciStreaks.ts was picking the wrong run", speaker: "agent" } }]);
+    expect(await rosterOf(app, "/fleet?q=front.sock")).toMatchObject([{ id: "fair-sage-ey2r", snippet: { speaker: "agent", via: "ran" } }]);
+    const titled = await rosterOf(app, "/fleet?q=npm%20publish");
+    expect(titled.map((agent) => [agent.id, agent.snippet])).toEqual([["clear-marsh-8c46", undefined]]);
+    expect(await rosterOf(app, "/fleet?q=nothing-said-this")).toEqual([]);
+
+    // A branch is percent-encoded to one path segment, inside the grant's glob, and still reaches the handler as a slash.
+    for (const handle of [encodeURIComponent("agent/fair-sage-ey2r"), "fair-sage", "sess-pipeline"]) {
         expect((await recallOf(app, `/fleet/${handle}?diff=0`)).id, handle).toBe("fair-sage-ey2r");
     }
-});
-
-test("one conversation answers whole: its settings, its branch, its record and what it said", async () => {
-    const app = fleetApp();
-    await twoConversations(app);
-    const agent = await recallOf(app, "/fleet/fair-sage-ey2r?diff=0");
-    expect(agent).toMatchObject({
-        id: "fair-sage-ey2r",
-        title: deriveTitle(PIPELINE_PROMPT),
-        status: "idle",
-        branch: "agent/fair-sage-ey2r",
+    expect(await recallOf(app, "/fleet/fair-sage-ey2r?diff=0")).toMatchObject({
         worktree: "/history/worktrees/fair-sage-ey2r",
-        // Built from `testConfig.historyRoot`, since this suite's sandbox uses a temporary one, not a literal path.
         record: transcriptFile(testConfig.historyRoot, "fair-sage-ey2r"),
         sessionId: "sess-pipeline",
         costUsd: 0.25,
         inputTokens: 4000,
         outputTokens: 120,
+        // Fixture prompt carries a run of spaces; the digest collapses it to one.
+        digest: { messages: 3, asked: [PIPELINE_PROMPT], lastSaid: "ciStreaks.ts was picking the wrong run", lastNotice: "Claude usage limit reached." },
+        repoStates: [{ repo: "root", base: "a".repeat(40), landed: false }],
     });
-    // Fixture prompt carries a run of spaces; the digest collapses it to one.
-    expect(agent.digest).toMatchObject({
-        messages: 3,
-        asked: ["fix the last-commit pipeline autoopen"],
-        lastSaid: "ciStreaks.ts was picking the wrong run",
-        lastNotice: "Claude usage limit reached.",
-    });
-    // `repoStates`'s landed fact is free: it is the registry's own record, not a git read.
-    expect(agent.repoStates).toEqual([{ repo: "root", base: "a".repeat(40), landed: false }]);
-});
 
-test("the record itself is one flag away, bounded by last and narrowed by grep", async () => {
-    const app = fleetApp();
-    await twoConversations(app);
-    const whole = await fleet(app, "/fleet/fair-sage-ey2r?diff=0&transcript=1");
-    expect(whole.body.transcript?.total).toBe(3);
-    expect(whole.body.transcript?.messages?.map((message) => message.role)).toEqual(["user", "assistant", "notice"]);
-    const tail = await fleet(app, "/fleet/fair-sage-ey2r?diff=0&transcript=1&last=1");
-    expect(tail.body.transcript?.messages?.map((message) => message.text)).toEqual(["Claude usage limit reached."]);
-    const grepped = await fleet(app, "/fleet/fair-sage-ey2r?diff=0&transcript=1&grep=ciStreaks");
-    expect(grepped.body.transcript?.total).toBe(1);
-    expect(grepped.body.transcript?.messages?.[0]).toMatchObject({ role: "assistant", at: 1 });
+    const record = async (query: string) => (await fleet(app, `/fleet/fair-sage-ey2r?diff=0&transcript=1&${query}`)).body.transcript;
+    expect((await record("last=1"))?.messages?.map((message) => message.text)).toEqual(["Claude usage limit reached."]);
+    expect(await record("grep=ciStreaks")).toMatchObject({ total: 1, messages: [{ role: "assistant", at: 1 }] });
+    expect((await record("raw=1&last=2"))?.rows?.map((row) => row.at)).toEqual([1, 2]);
+    expect((await fleet(app, "/fleet/fair-sage-ey2r?message=1")).body.detail).toMatchObject({ at: 1, role: "assistant", calls: [{ name: "Bash", status: "completed", output: "[]" }] });
+    expect((await fleet(app, "/fleet/fair-sage-ey2r?message=9")).status).toBe(404);
 });
 
 // What a person diagnosing one conversation reads in place of a file to cat: its rows as the database holds them.
@@ -277,65 +252,6 @@ test("what the daemon keeps is one flag away: every row naming the conversation 
     ]);
     expect(body.stored?.unit).toEqual({ dir: conversationUnit(testConfig.historyRoot, "fair-sage-ey2r"), files: [], total: 0 });
     expect(JSON.stringify(body.stored)).not.toContain("clear-marsh-8c46");
-});
-
-test("a search answers which conversations said a phrase, with the line that proves it", async () => {
-    const app = fleetApp();
-    await twoConversations(app);
-    // Snippet's `speaker` names who said the matched line.
-    expect(await rosterOf(app, "/fleet?q=ciStreaks")).toMatchObject([
-        { id: "fair-sage-ey2r", snippet: { text: "ciStreaks.ts was picking the wrong run", speaker: "agent" } },
-    ]);
-    // A title-only hit carries no snippet, mirroring the `/agents/search` rule; the title is already on the row.
-    const titled = await rosterOf(app, "/fleet?q=npm%20publish");
-    expect(titled.map((agent) => agent.id)).toEqual(["clear-marsh-8c46"]);
-    expect(titled[0]?.snippet).toBeUndefined();
-    // No match returns an empty list, not an error.
-    expect(await rosterOf(app, "/fleet?q=nothing-said-this")).toEqual([]);
-});
-
-// What it did is findable too: the command it ran, not only the sentences it wrote, each hit saying which kind it was.
-test("a search finds a command a conversation ran, marked as something it ran", async () => {
-    const app = fleetApp();
-    await twoConversations(app);
-    expect(await rosterOf(app, "/fleet?q=front.sock")).toMatchObject([
-        { id: "fair-sage-ey2r", snippet: { text: "Bash curl --unix-socket /run/intentic/front.sock http://x/runs", speaker: "agent", via: "ran" } },
-    ]);
-});
-
-test("one message answers whole, the window answers as stored rows on asking, and a number past the end is a 404", async () => {
-    const app = fleetApp();
-    await twoConversations(app);
-    const { status, body } = await fleet(app, "/fleet/fair-sage-ey2r?message=1");
-    expect(status).toBe(200);
-    expect(body.detail).toMatchObject({
-        at: 1,
-        role: "assistant",
-        text: "ciStreaks.ts was picking the wrong run",
-        calls: [{ name: "Bash", status: "completed", target: "curl --unix-socket /run/intentic/front.sock http://x/runs", output: "[]" }],
-    });
-    const raw = await fleet(app, "/fleet/fair-sage-ey2r?diff=0&transcript=1&raw=1&last=2");
-    expect(raw.body.transcript?.rows?.map((row) => row.at)).toEqual([1, 2]);
-    expect(JSON.stringify(raw.body.transcript?.rows?.[0])).toContain('"category":"execute"');
-    const missing = await fleet(app, "/fleet/fair-sage-ey2r?message=9");
-    expect(missing.status).toBe(404);
-    expect(missing.body.message).toContain("numbered from 0");
-});
-
-test("a handle several conversations answer to is refused with the candidates, never resolved to one of them", async () => {
-    const app = fleetApp();
-    const client = clientFor(app);
-    await runAgentTurn(client, { prompt: "fix the pipeline autoopen", conversationId: "fair-sage-ey2r", isolated: true });
-    await runAgentTurn(client, { prompt: "follow up on the autoopen", conversationId: "fair-sage-other", isolated: true });
-    const { status, body } = await fleet(app, "/fleet/fair-sage");
-    expect(status).toBe(409);
-    expect(body.ok).toBe(false);
-    // Both turns can start in the same millisecond, so recency cannot order them here: the claim is the whole set.
-    expect(body.candidates?.map((candidate) => candidate.id).toSorted()).toEqual(["fair-sage-ey2r", "fair-sage-other"]);
-    // An unmatched handle is a 404 naming `agents find`.
-    const missing = await fleet(app, "/fleet/nothing-like-this");
-    expect(missing.status).toBe(404);
-    expect(missing.body.message).toContain("agents find");
 });
 
 // A spawned child waiting for room has no conversation until its first turn begins; looking it up names where it stands.
@@ -453,7 +369,9 @@ test("a message names an unresolvable target instead of guessing, and refuses th
     prompts.length = 0;
     const ambiguous = await sendMessage(app, "clear-marsh-8c46", { to: "fair-sage", message: "which of you is it" });
     expect(ambiguous.status).toBe(409);
-    expect(ambiguous.body.candidates?.map((candidate) => candidate.id)).toEqual(["fair-sage-other", "fair-sage-ey2r"]);
+    // Both turns can start in the same millisecond, so recency cannot order them here: the claim is the whole set.
+    expect(ambiguous.body.candidates?.map((candidate) => candidate.id).toSorted()).toEqual(["fair-sage-ey2r", "fair-sage-other"]);
+    expect((await fleet(app, "/fleet/fair-sage")).status).toBe(409);
     const missing = await sendMessage(app, "fair-sage-ey2r", { to: "nothing-like-this", message: "hello" });
     expect(missing.status).toBe(404);
     expect(missing.body.message).toContain("agents find");

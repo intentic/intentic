@@ -9,7 +9,7 @@ import type { TurnSpec } from "../providers/agent-request.js";
 // to a command it expands (a skill, a prompt command, its forked review agent included) and skips for one it answers
 // itself (`/compact`, `/cost`), where no model reads them.
 
-export interface CommandWire {
+interface CommandWire {
     // What the CLI is sent: the words alone on a command turn, the composed prompt on every other.
     readonly prompt: string;
     // The notes the words were cut from, for the hook to say; absent when nothing was cut.

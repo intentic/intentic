@@ -35,7 +35,7 @@ const emit = defineEmits<{
 const t = useT();
 const layout = useLayout();
 const { maker } = useAudience();
-const { filter, scope, contentMode, textMode, options, clear } = search;
+const { filter, scope, contentMode, options, clear } = search;
 
 const scopes = computed(() => [
     { label: t(`shared.name`), value: `name` as const, title: t(`workspace.workspaceDesktop.scopeNameHint`) },
@@ -96,7 +96,7 @@ defineExpose({
 </script>
 
 <template>
-    <!-- One `filter` across three scopes; the Aa/ab/.* switches apply only to the text scope, which has a pattern. -->
+    <!-- One `filter` across both scopes; the Aa/ab/.* switches apply only to the text scope, which has a pattern. -->
     <div class="flex shrink-0 flex-col gap-1.5 p-1.5">
         <SearchBar
             ref="bar"
@@ -111,7 +111,7 @@ defineExpose({
             @keydown.enter.prevent="emit(`submit`)"
         >
             <!-- Same three switches, same order, as the editor this models. -->
-            <template v-if="textMode" #controls>
+            <template v-if="contentMode" #controls>
                 <button
                     v-for="toggle in matchToggles()"
                     :key="toggle.label"

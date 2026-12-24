@@ -1,19 +1,13 @@
-// THE KIT'S DECIDED LOOKS, read off one template: the rules row-tiers, mark-alignment, kit-substitutes and recipe-tiers
-// judge every view by, in one place so their tests read the same functions the checks run. Each refuses a decision the
+// THE KIT'S DECIDED LOOKS, read off one template: the rules `intentic-kit-check` (extension.mjs) judges an extension by, and
+// the repository's marks and recipes checks (_tools/checks) their part of. Each refuses a decision the
 // owner made once, and had re-made view by view while a view could still state it: a header's count, caption, fill or
 // spacing; a card laid in a card; rows of different heights; an icon nudged onto its line by a pixel that is right for
-// one type size only, or riding a line by its own bottom edge; a section label, a tab strip, a search field or an open
-// row drawn by hand; a chip's own box.
+// one type size only, or riding a line by its own bottom edge; a chip's own box.
 import { extensionUiRetired } from "../names.mjs";
 import { at, classWordsOf, tags, VOID } from "./scan.mjs";
 
 // ── Sections ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-// The look the header owns (`ui.sectionLabel`, drawn only by <SectionHeader>): an uppercase, tracked label, spelled out or
-// called for by the recipe's own name.
-const HEADER_LOOK = (words) =>
-    /\bui\.sectionLabel(?:Sm)?\b/u.test(words) ||
-    (/(?:^|\s)uppercase(?:\s|$)/u.test(words) && /(?:^|\s)tracking-(?:wide|wider|widest)(?:\s|$)/u.test(words));
 const SECTIONS = new Set([`RowGroup`, `Section`]);
 // A parent that spaces what it holds: a gap, a vertical rhythm, or hairlines between them.
 const SPACED = /(?:^|\s)(?:[\w@-]+:)*(?:gap-(?:y-)?[\d.[]|space-y-|divide-y)/u;
@@ -65,8 +59,7 @@ const retiredProps = (name, attrs) => {
         .map((match) => `<${name}> takes no \`${match[1]}\`: ${retired[match[1]]}`);
 };
 
-// ── 8, 10 · a group among another group's rows, a row's own height (a header drawn by hand, once rule 7 here, is
-// `substituteFindings`' first rule, on every element rather than only on `<h1>`–`<h6>`)
+// ── 8, 10 · a group among another group's rows, a row's own height
 const redecidedLooks = (name, words, parent) => [
     ...(name === `RowGroup` && parent?.name === `RowGroup`
         ? [
@@ -97,52 +90,6 @@ const unspaced = (frame) => {
     return frame.name === `#root`
         ? `this template is several <RowGroup>/<Section>s side by side at its root, so whatever mounts it decides whether anything spaces them: wrap them in one box that states the gap (\`flex flex-col gap-6\`)`
         : `<${frame.name}> holds several <RowGroup>/<Section>s and states no gap between them, so their headers touch the section above: give it the stack's gap (\`flex flex-col gap-6\`)`;
-};
-
-// ── 11 · a fixed sentence about a group leading its rows. What a section is for is said once, in its header's (i); a note
-// on the surface is what is true now (a warning, an empty list, a step to take). The two together were the same words
-// twice, one of them dressed as a row, and the owner asked for one place (2026-11-24).
-const STATEFUL = /(?:^|\s)(?:v-if|v-else-if|v-else|v-show)(?:[\s=>]|$)/u;
-// One catalog message, nothing interpolated: what a note says whatever the state.
-const FIXED_TEXT = /^\s*t\(\s*`[\w.-]+`\s*\)\s*$/u;
-
-// A note drawn whatever the state, untoned, a sentence (not empty / action / block), whose words are one fixed message,
-// as its `label` or as its whole slot.
-const fixedNote = (attrs, scan, bodyStart, selfClosing) => {
-    if (STATEFUL.test(attrs) || /(?:^|\s):?tone="/u.test(attrs) || /(?:^|\s)variant="(?!note")/u.test(attrs)) {
-        return false;
-    }
-    const label = /(?:^|\s):label="([^"]*)"/u.exec(attrs)?.[1];
-    if (label !== undefined) {
-        return FIXED_TEXT.test(label);
-    }
-    const close = selfClosing === `` ? scan.indexOf(`</RowNote>`, bodyStart) : -1;
-    const said = close === -1 ? undefined : /^\s*\{\{([\s\S]*)\}\}\s*$/u.exec(scan.slice(bodyStart, close))?.[1];
-    return said !== undefined && FIXED_TEXT.test(said);
-};
-
-/** A blanked template's groups that open on a fixed sentence about themselves (11). */
-export const leadNoteFindings = (path, scan) => {
-    const findings = [];
-    walk(scan, ({ name, attrs, index, end, selfClosing }, stack) => {
-        const transparent = name === `template` && !/(?:^|\s)(?:#|v-slot)/u.test(attrs);
-        const namedSlot = name === `template` && !transparent;
-        const parentAt = stack.findLastIndex((frame) => !frame.transparent);
-        const group = stack[parentAt]?.name === `RowGroup` ? stack[parentAt] : undefined;
-        if (group !== undefined && !namedSlot && !transparent && group.drawn !== true) {
-            group.drawn = true;
-            // A `<template v-if>` between the note and its group makes it as conditional as a `v-if` on the note.
-            const gated = stack.slice(parentAt + 1).some((frame) => frame.gated);
-            if (name === `RowNote` && !gated && fixedNote(attrs, scan, end, selfClosing)) {
-                findings.push({
-                    at: at(path, scan, index),
-                    why: `<RowNote> opens its <RowGroup> with a fixed sentence about the group: what a section is for goes in its header's (i) (\`#info\`, with the sentence as the card's headline), and a list with nothing in it says so in a \`variant="empty"\` note. A note leading the rows is what is true now: conditional (\`v-if\`), toned (\`tone\`), or not one fixed catalog sentence`,
-                });
-            }
-        }
-        return { name, transparent, gated: transparent && STATEFUL.test(attrs) };
-    });
-    return findings;
 };
 
 /**
@@ -280,69 +227,6 @@ const noteChild = (holder, name, led) => {
         holder.read ||= led;
     }
     holder.kids += 1;
-};
-
-// ── Substitutes ──────────────────────────────────────────────────────────────────────────────────────────────────
-
-// Each kit primitive below was drawn by hand in a view before it existed, and was drawn by hand again after, by a view
-// that did not know it did. Where a rule's primitive is defined, the rule does not apply: it is that primitive's own
-// markup. `<th>`/`<tr>` are a table's column heads, which InfoTable draws in the label's type on purpose.
-const OWNERS = {
-    label: /(?:^|\/)_editor\/ui\/src\/components\/rows\/SectionHeader\.vue$/u,
-    tabs: /(?:^|\/)_editor\/ui\/src\/components\/forms\/SegmentedControl\.vue$/u,
-    search: /(?:^|\/)_editor\/ui\/src\/components\/forms\/SearchBar\.vue$/u,
-    open: /(?:^|\/)_editor\/ui\/src\/components\/rows\/DisclosureRow\.vue$/u,
-};
-const TABLE_HEAD = new Set([`th`, `tr`, `thead`]);
-const word = (name) => new RegExp(`(?:^|\\s)${name}(?:\\s|$)`, `u`);
-const SEARCH_DRESS = /(?:^|\s)ui-search(?:-band|-icon)?(?:\s|$)/u;
-const FIELD = new Set([`input`, `InputText`]);
-
-const SAYS = {
-    label: (name) =>
-        `<${name}> wears the section label's look (uppercase, tracked) by hand, so its size, spacing and what sits beside it are this view's to drift: a label over a part is <SectionHeader> (\`density="dense"\` in a menu, a drawer or a card), or <Section :label> around what it heads; words inside a row are not a heading and take no uppercase`,
-    tabs: `a tab strip drawn by hand: <SegmentedControl> owns the roving tab stop, the arrow keys and the selected mark (\`variant="underline"\` for tabs that switch the parts of a page)`,
-    search: `a search field drawn by hand: <SearchBar> (\`variant="panel"\` as a popover's first band, \`field\` above a list) owns the magnifier, the clear, Escape and the busy spin`,
-    open: `the open row's wash put on by hand: an expanding row is <DisclosureRow>, which owns \`ui-row-open\` behind its header and drawer as one surface`,
-};
-
-/**
- * A blanked template's hand-drawn substitutes for a kit primitive, each as `{ index, rule, why }`: the section label's
- * look on any element (`label`), a tab strip (`tabs`), a search field (`search`), and the open row's wash (`open`).
- * The caller turns `index` into a line and reads `allow(substitutes)` there.
- */
-export const substituteFindings = (path, scan) => {
-    const findings = [];
-    const owned = (rule) => OWNERS[rule].test(path);
-    const add = (index, rule, why) => {
-        if (!owned(rule)) {
-            findings.push({ index, rule, why });
-        }
-    };
-    // The open tag before this one, for a field that a magnifier glyph leads.
-    let previous;
-    for (const { closing, name, attrs, index } of tags(scan)) {
-        if (closing !== ``) {
-            previous = undefined;
-            continue;
-        }
-        const words = classWordsOf(attrs);
-        if (HEADER_LOOK(words) && !TABLE_HEAD.has(name)) {
-            add(index, `label`, SAYS.label(name));
-        }
-        if (/(?:^|\s)role="tablist"/u.test(attrs) || /\bui\.tab\(/u.test(attrs)) {
-            add(index, `tabs`, SAYS.tabs);
-        }
-        const ledByMagnifier = previous?.name === `Icon` && /(?:^|\s)name="search"/u.test(previous.attrs);
-        if (SEARCH_DRESS.test(words) || (FIELD.has(name) && (/(?:^|\s)type="search"/u.test(attrs) || ledByMagnifier))) {
-            add(index, `search`, SAYS.search);
-        }
-        if (word(`ui-row-open`).test(words)) {
-            add(index, `open`, SAYS.open);
-        }
-        previous = { name, attrs };
-    }
-    return findings;
 };
 
 // ── Chips and pills ──────────────────────────────────────────────────────────────────────────────────────────────

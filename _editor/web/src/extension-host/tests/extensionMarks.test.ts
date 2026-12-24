@@ -31,36 +31,16 @@ const manifests = readdirSync(EXTENSIONS_DIR, { withFileTypes: true })
         }
     });
 
-describe(`first-party extension marks`, () => {
-    it(`finds the manifests at all: a glob that silently matches nothing asserts nothing`, () => {
-        expect(manifests.length).toBeGreaterThan(15);
+it(`every first-party extension declares a mark this build draws`, () => {
+    // A glob that silently matches nothing asserts nothing.
+    expect(manifests.length).toBeGreaterThan(15);
+    const problems = manifests.flatMap(({ dir, manifest }) => {
+        const icons = [manifest.icon, ...(manifest.contributes?.capabilities ?? []).map((capability) => capability.catalog.icon)];
+        return [
+            ...icons.filter((icon) => icon !== undefined && !isIconName(icon)).map((icon) => `${dir}: no icon is called ${icon}`),
+            ...((manifest.art ?? manifest.logo ?? manifest.icon) === undefined ? [`${dir}: declares no art, logo or icon`] : []),
+            ...(manifest.art !== undefined && artSrc(manifest.art) === undefined ? [`${dir}: its art is not a drawable SVG document`] : []),
+        ];
     });
-
-    for (const { dir, manifest } of manifests) {
-        it(`names an icon this build can draw: ${dir}`, () => {
-            const declared = [
-                ...(manifest.icon === undefined ? [] : [manifest.icon]),
-                ...(manifest.contributes?.capabilities ?? []).flatMap((capability) =>
-                    capability.catalog.icon === undefined ? [] : [capability.catalog.icon],
-                ),
-            ];
-            expect(declared.filter((icon) => !isIconName(icon))).toEqual([]);
-        });
-
-        // An extension declaring no tier still renders on its initials as the floor, but a first-party one arriving
-        // with no mark at all is an oversight, not a choice, and the Extensions tab is where it shows.
-        it(`declares a mark: ${dir}`, () => {
-            expect(manifest.art ?? manifest.logo ?? manifest.icon).toEqual(expect.any(String));
-        });
-
-        // Artwork that would not survive the gate is worse than none, since it falls back silently and the author never
-        // learns the drawing they shipped isn't being drawn. Checked here, calling the same function <BrandMark> calls,
-        // since "is a drawable SVG" is not something zod can say about a string.
-        it(`declares artwork this build will actually paint: ${dir}`, () => {
-            if (manifest.art === undefined) {
-                return;
-            }
-            expect(artSrc(manifest.art), `contributes art that is not a drawable SVG document`).toEqual(expect.any(String));
-        });
-    }
+    expect(problems).toEqual([]);
 });

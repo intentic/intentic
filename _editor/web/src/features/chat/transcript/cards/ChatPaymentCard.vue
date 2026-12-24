@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { RouterLink } from "vue-router";
-import { useSandbox } from "../../../../client/sandbox/useSandbox";
-import { useTier } from "../../../../client/sandbox/useTier";
 import { here, page } from "../../../../lib/routes/links";
-import { approvalRefusal, paymentSubject, useWalletApproval } from "../../../wallet/walletApproval";
+import { paymentSubject } from "../../../wallet/walletApproval";
 import type { CardAnswer } from "../../../../models/conversations/session/cardReplies";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import ChatAgentCase from "../../../../components/card/ChatAgentCase.vue";
@@ -15,6 +13,8 @@ import ChatCardFacts, { type CardFact } from "../../../../components/card/ChatCa
 import ChatCardOutcome from "../../../../components/card/ChatCardOutcome.vue";
 import ChatDecisionButton from "../../../../components/ChatDecisionButton.vue";
 import { offerStatus } from "./cardStatus";
+import { useCardApprover } from "../../../wallet/cards/cardApprover";
+import { useOfferApproval } from "./offerApproval";
 
 const t = useT();
 
@@ -23,41 +23,21 @@ const card = computed(() => props.message.paymentOffer!);
 const pending = computed(() => card.value.status === `pending`);
 // The wallet that pays is the owner's, and the sandbox takes a payment's answer from the owner alone
 // (wallet/payment-offer.ts), so anyone else is told whose click it waits for instead of offered one it refuses.
-const { isOwner } = useTier();
+const isOwner = useCardApprover();
 
 // The yes goes to the platform first where the daemon named the host (walletApproval.ts): the platform signs above the
 // owner's "without your approval" ceiling only against an approval of exactly this payment, made here. A daemon from
-// before that names no host and takes the bare yes, as it always did. Whatever stops the approval leaves the card
-// waiting, with the reason under it; Skip never needs one.
-const { activeSandboxId } = useSandbox();
-const approveOnWallet = useWalletApproval();
-const approving = ref(false);
-const refusal = ref<string | undefined>(undefined);
-const approvalIdFor = async (): Promise<{ approvalId?: string } | undefined> => {
+// before that names no host and takes the bare yes, as it always did. Skip never needs an approval.
+const { approving, refusal, approvalFor } = useOfferApproval();
+const pay = async (): Promise<void> => {
     const { offer, requestId } = card.value;
     if (offer.host === undefined) {
-        return {};
+        await props.reply({ kind: `payment_offer`, approve: true });
+        return;
     }
-    const sandboxId = activeSandboxId.value;
-    if (sandboxId === undefined) {
-        return undefined;
-    }
-    approving.value = true;
-    try {
-        const approval = await approveOnWallet({ sandboxId, item: requestId, subject: paymentSubject({ ...offer, host: offer.host }) });
-        return { approvalId: approval.approvalId };
-    } catch (caught) {
-        refusal.value = approvalRefusal(caught instanceof Error ? caught : new Error(String(caught)));
-        return undefined;
-    } finally {
-        approving.value = false;
-    }
-};
-const pay = async (): Promise<void> => {
-    refusal.value = undefined;
-    const approval = await approvalIdFor();
-    if (approval !== undefined) {
-        await props.reply({ kind: `payment_offer`, approve: true, ...approval });
+    const approvalId = await approvalFor({ item: requestId, subject: paymentSubject({ ...offer, host: offer.host }) });
+    if (approvalId !== undefined) {
+        await props.reply({ kind: `payment_offer`, approve: true, approvalId });
     }
 };
 

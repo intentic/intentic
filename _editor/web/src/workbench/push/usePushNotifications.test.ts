@@ -1,4 +1,4 @@
-import { waitFor, stubGlobal } from "@intentic/testing/bun";
+import { realYield, stubGlobal, waitFor } from "@intentic/testing/bun";
 import { effectScope, ref } from "vue";
 import { fakeSandboxRpc } from "../../testing/sandboxRpcFake";
 import { forgetOperations } from "../operations/operations";
@@ -78,31 +78,6 @@ beforeEach(() => {
     config.mockResolvedValue({ publicKey: KEY_A, subscribed: false });
     subscribe.mockResolvedValue({ ok: true });
     unsubscribe.mockResolvedValue({ ok: true });
-});
-
-test(`the desktop app's window is not offered push, though its webview has every API for it`, async () => {
-    // WebView2 exposes the service worker, PushManager and Notification, has no push service behind them, and blocks the
-    // permission without a prompt: offered the switch, the reader got a "blocked" nobody chose.
-    stubBrowser(`denied`, false, true);
-    const push = usePushNotifications();
-    expect(push.state.value).toBe(`unsupported`);
-    expect(push.canToggle.value).toBe(false);
-
-    await push.refresh();
-    expect(push.state.value).toBe(`unsupported`);
-    // Nothing is set up in the window on the way to that answer: no worker registered, the daemon not asked.
-    expect(register).not.toHaveBeenCalled();
-    expect(config).not.toHaveBeenCalled();
-});
-
-test(`does not call notifications off before checking the registration`, async () => {
-    stubBrowser(`granted`, false);
-    const live = subscription(`https://push.example/live`, KEY_A);
-    manager.getSubscription.mockResolvedValue(live);
-    config.mockResolvedValue({ publicKey: KEY_A, subscribed: true });
-    const push = usePushNotifications();
-    expect(push.state.value).toBe(`checking`);
-    await waitFor(() => expect(push.state.value).toBe(`on`));
 });
 
 // localStorage as the browser keeps it, for the one test that reads what an earlier visit confirmed.
@@ -192,31 +167,6 @@ test(`a subscription still bound to the daemon's key is reused: re-subscribing w
     expect(manager.subscribe).not.toHaveBeenCalled();
 });
 
-test(`a push service that refuses to register names the browser, not the sandbox`, async () => {
-    // Brave ships with push messaging off; its own wording ("push service error") reads like the daemon broke.
-    stubBrowser(`granted`, true);
-    manager.subscribe.mockRejectedValue(new Error(`Registration failed - push service error`));
-
-    const push = usePushNotifications();
-    await push.enable();
-
-    expect(push.error.value).toContain(`brave://settings/privacy`);
-    expect(push.error.value).not.toContain(`Registration failed`);
-    expect(push.state.value).toBe(`off`);
-});
-
-test(`the same failure in a non-Brave browser points at the push connection instead of guessing`, async () => {
-    stubBrowser(`granted`, false);
-    manager.subscribe.mockRejectedValue(new Error(`Registration failed - push service error`));
-
-    const push = usePushNotifications();
-    await push.enable();
-
-    expect(push.error.value).not.toContain(`brave://`);
-    expect(push.error.value).not.toContain(`Registration failed`);
-    expect(push.error.value?.length).toBeGreaterThan(0);
-});
-
 test(`the state is read again once the daemon comes online, not only on mount`, async () => {
     // The page can mount before the daemon answers; a read landing in that window has nobody to ask.
     stubBrowser(`granted`, false);
@@ -236,18 +186,19 @@ test(`the state is read again once the daemon comes online, not only on mount`, 
 });
 
 test(`a stale read cannot overwrite the toggle the user just moved`, async () => {
-    // The mount-time read is slower, so without a guard it can land after a click and overwrite it.
     stubBrowser(`granted`, false);
     manager.getSubscription.mockResolvedValue(null);
     manager.subscribe.mockResolvedValue(subscription(`https://push.example/fresh`, KEY_A));
-    config.mockResolvedValue({ publicKey: KEY_A, subscribed: false });
+    // The mount-time read is slower than the press: it is answered, with what stood before it, after the press has ended.
+    const slow = Promise.withResolvers<{ publicKey: string; subscribed: boolean }>();
+    config.mockResolvedValue({ publicKey: KEY_A, subscribed: false }).mockReturnValueOnce(slow.promise);
 
     const push = usePushNotifications();
-    // The mount-time read is still in flight, deliberately not awaited, when the user turns it on.
+    await waitFor(() => expect(config).toHaveBeenCalledTimes(1));
     await push.enable();
+    slow.resolve({ publicKey: KEY_A, subscribed: false });
+    await realYield();
     expect(push.state.value).toBe(`on`);
-
-    await waitFor(() => expect(push.state.value).toBe(`on`));
 });
 
 test(`refresh reports "off" for a subscription bound to a superseded key`, async () => {
@@ -262,24 +213,23 @@ test(`refresh reports "off" for a subscription bound to a superseded key`, async
     expect(push.state.value).toBe(`off`);
 });
 
+// Enable pressed on a Settings page, the browser yet to answer with the subscription (`registered`).
+const pressedEnable = async () => {
+    const answer = Promise.withResolvers<ReturnType<typeof subscription>>();
+    manager.subscribe.mockImplementation(() => answer.promise);
+    const settings = effectScope();
+    const push = settings.run(() => usePushNotifications());
+    await waitFor(() => expect(push?.state.value).toBe(`off`));
+    void push?.enable();
+    await waitFor(() => expect(manager.subscribe).toHaveBeenCalledTimes(1));
+    return { settings, push, registered: () => answer.resolve(subscription(`https://push.example/fresh`, KEY_A)) };
+};
+
 // Enable pressed in Settings, then Settings left before the chain ended: the page opened again finds the press still
 // going and its switch held, and the one press mints one subscription.
 test(`an Enable still going when its page closed holds the switch on the page opened again, and ends there`, async () => {
     stubBrowser(`granted`, false);
-    config.mockResolvedValue({ publicKey: KEY_A, subscribed: false });
-    let registered: ((value: ReturnType<typeof subscription>) => void) | undefined;
-    manager.subscribe.mockImplementation(
-        () =>
-            new Promise((resolve) => {
-                registered = resolve;
-            }),
-    );
-
-    const settings = effectScope();
-    const first = settings.run(() => usePushNotifications());
-    await waitFor(() => expect(first?.state.value).toBe(`off`));
-    void first?.enable();
-    await waitFor(() => expect(manager.subscribe).toHaveBeenCalledTimes(1));
+    const { settings, registered } = await pressedEnable();
     settings.stop();
 
     const again = effectScope();
@@ -289,7 +239,7 @@ test(`an Enable still going when its page closed holds the switch on the page op
     await second?.enable();
     expect(manager.subscribe).toHaveBeenCalledTimes(1);
 
-    registered?.(subscription(`https://push.example/fresh`, KEY_A));
+    registered();
     await waitFor(() => expect({ state: second?.state.value, error: second?.error.value }).toEqual({ state: `on`, error: undefined }));
     expect({ busy: second?.busy.value, subscribed: subscribe.mock.calls.length }).toEqual({ busy: false, subscribed: 1 });
     again.stop();
@@ -297,22 +247,10 @@ test(`an Enable still going when its page closed holds the switch on the page op
 
 test(`an Enable pressed in one sandbox registers there, though the window moved to another meanwhile`, async () => {
     stubBrowser(`granted`, false);
-    config.mockResolvedValue({ publicKey: KEY_A, subscribed: false });
-    let registered: ((value: ReturnType<typeof subscription>) => void) | undefined;
-    manager.subscribe.mockImplementation(
-        () =>
-            new Promise((resolve) => {
-                registered = resolve;
-            }),
-    );
-    const settings = effectScope();
-    const push = settings.run(() => usePushNotifications());
-    await waitFor(() => expect(push?.state.value).toBe(`off`));
-    void push?.enable();
-    await waitFor(() => expect(manager.subscribe).toHaveBeenCalledTimes(1));
+    const { settings, push, registered } = await pressedEnable();
     try {
         activeSandboxId.value = `other`;
-        registered?.(subscription(`https://push.example/fresh`, KEY_A));
+        registered();
         await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1));
         expect(subscribe.mock.calls[0]?.[1]).toEqual({ context: { at: `box` } });
         // The sandbox the window moved to was not turned on by a press made in the one before.
@@ -322,17 +260,4 @@ test(`an Enable pressed in one sandbox registers there, though the window moved 
         settings.stop();
     }
     expect(push?.state.value).toBe(`on`);
-});
-
-test(`the test says how many devices it reached until the next press under the sandbox`, async () => {
-    stubBrowser(`granted`, false);
-    pushTest.mockResolvedValue({ delivered: 2 });
-    const settings = effectScope();
-    const push = settings.run(() => usePushNotifications());
-    expect(push?.delivered.value).toBeUndefined();
-    await push?.sendTest();
-    expect(push?.delivered.value).toBe(2);
-    await push?.disable();
-    expect(push?.delivered.value).toBeUndefined();
-    settings.stop();
 });

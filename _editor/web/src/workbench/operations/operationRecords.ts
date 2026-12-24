@@ -13,7 +13,7 @@ import {
     UNDERTAKING_LEASE_MIN_MS,
     undertakingWithin,
 } from "@intentic/sandbox-contract/schemas/undertakings";
-import { type OperationFailure, type RunOptions, sentence, type TaskOutcome } from "./operationRun";
+import { noticeOf, type OperationFailure, type RunOptions, sentence, type TaskOutcome } from "./operationRun";
 
 // A RUN THE SANDBOX KEEPS A RECORD OF. A ledger run lives in the windows of one browser: a reload, a window of another
 // browser or another computer never heard of it, and offered to start it again. A run whose starter asks for it
@@ -161,15 +161,15 @@ const jsonOf = <V>(value: V, most: number): Json | undefined => {
         return undefined;
     }
 };
-const noticeOf = (failure: OperationFailure): UndertakingFailure => {
-    const notice = `notice` in failure ? failure.notice : failure;
-    return notice.detail === undefined ? { title: notice.title.slice(0, 500) } : { title: notice.title.slice(0, 500), detail: notice.detail.slice(0, 4000) };
+const sentFailure = (failure: OperationFailure): UndertakingFailure => {
+    const { title, detail } = noticeOf(failure);
+    return detail === undefined ? { title: title.slice(0, 500) } : { title: title.slice(0, 500), detail: detail.slice(0, 4000) };
 };
 
 /** A task's end as the record settles with it. */
 export const outcomeOf = (outcome: TaskOutcome<unknown>): UndertakingOutcome => {
     if (outcome.state === `failed`) {
-        return { state: `failed`, failure: noticeOf(outcome.failure) };
+        return { state: `failed`, failure: sentFailure(outcome.failure) };
     }
     const value = jsonOf(outcome.value, VALUE_MOST);
     return value === undefined ? { state: `done` } : { state: `done`, value };
@@ -362,11 +362,14 @@ class RecordHold {
         clearTimeout(this.timer);
         this.due = at;
         // allow(product-polling): a claim's renewal, armed only while this window's own task runs, and its reports folded to one a second
-        this.timer = setTimeout(() => {
-            this.due = undefined;
-            void this.flush();
-            this.renew();
-        }, Math.max(0, at - Date.now()));
+        this.timer = setTimeout(
+            () => {
+                this.due = undefined;
+                void this.flush();
+                this.renew();
+            },
+            Math.max(0, at - Date.now()),
+        );
     }
 
     private flush(): Promise<void> {
@@ -411,7 +414,12 @@ export class LedgerRecords {
     }
 
     // Claims `key` for a start; undefined where the sandbox could not take the claim, and the run is this window's own.
-    private async claim<T, F extends OperationFailure, P>(sandboxId: string, key: string, options: RunOptions<T, F, P>, join: boolean): Promise<UndertakingClaimAnswer | undefined> {
+    private async claim<T, F extends OperationFailure, P>(
+        sandboxId: string,
+        key: string,
+        options: RunOptions<T, F, P>,
+        join: boolean,
+    ): Promise<UndertakingClaimAnswer | undefined> {
         try {
             return await this.doors.claim(sandboxId, claimOf(key, options, join));
         } catch (cause) {
@@ -441,17 +449,35 @@ export class LedgerRecords {
             if (answer.claim === `claimed`) {
                 retell({ record: undertaking.id });
                 const lease = answer.lease ?? ``;
-                const held = new RecordHold(this.doors, sandboxId, key, lease, options.record?.leaseMs ?? DEFAULT_LEASE_MS, answer.serves === true ? lease : undefined);
+                const held = new RecordHold(
+                    this.doors,
+                    sandboxId,
+                    key,
+                    lease,
+                    options.record?.leaseMs ?? DEFAULT_LEASE_MS,
+                    answer.serves === true ? lease : undefined,
+                );
                 return { kind: `own`, held };
             }
             if (busy !== `queue`) {
                 const follow = this.follow<T, F, P>(sandboxId, undertaking, undertaking.updatedAt);
                 const { what, tag, progress, expectedMs } = follow.options;
-                retell({ what, tag, progress, expectedMs, giveUpMs: undefined, lines: undertaking.lines, startedAt: follow.seed.startedAt ?? Date.now(), record: undertaking.id });
+                retell({
+                    what,
+                    tag,
+                    progress,
+                    expectedMs,
+                    giveUpMs: undefined,
+                    lines: undertaking.lines,
+                    startedAt: follow.seed.startedAt ?? Date.now(),
+                    record: undertaking.id,
+                });
                 return { kind: answer.claim, follow };
             }
             // Its turn comes once the run going elsewhere has settled, however it settles.
-            await this.until(sandboxId, undertaking).catch((cause: Error) => console.warn(`operations: lost sight of ${key} while waiting its turn`, cause));
+            await this.until(sandboxId, undertaking).catch((cause: Error) =>
+                console.warn(`operations: lost sight of ${key} while waiting its turn`, cause),
+            );
         }
     }
 
@@ -459,7 +485,12 @@ export class LedgerRecords {
      * Waits for `record` to settle, telling `heard` each reading of it on the way. Resolves with it settled; rejects with
      * RecordLost once a reading taken after the last one it was seen in holds it no more, or holds another claim.
      */
-    until(sandboxId: string, record: Undertaking, heard: (record: Undertaking) => void = () => undefined, signal?: AbortSignal): Promise<Undertaking> {
+    until(
+        sandboxId: string,
+        record: Undertaking,
+        heard: (record: Undertaking) => void = () => undefined,
+        signal?: AbortSignal,
+    ): Promise<Undertaking> {
         return new Promise((resolve, reject) => {
             let known = record;
             const end = (finish: () => void): void => {
@@ -582,12 +613,12 @@ export class LedgerRecords {
     }
 }
 
-// The lines a record holds that a follower has not been told: those after the last one it was, in the newest window.
+// The lines a record holds that a follower has not been told: what is left of the newest window past its longest start
+// that `told` ends with. A line alone does not say where that is: a build prints the same one twice.
 const newLines = (told: readonly string[], now: readonly string[]): readonly string[] => {
-    const last = told.at(-1);
-    if (last === undefined) {
-        return now;
+    let known = Math.min(told.length, now.length);
+    while (known > 0 && !now.slice(0, known).every((line, at) => line === told[told.length - known + at])) {
+        known -= 1;
     }
-    const at = now.lastIndexOf(last);
-    return at === -1 ? now : now.slice(at + 1);
+    return now.slice(known);
 };

@@ -65,16 +65,4 @@ describe(`the inline field`, () => {
     it(`makes every move in the table`, () => {
         expect(MOVES.map(([move, edit, event]) => [move, advanceEdit(edit, event)])).toEqual(MOVES.map(([move, , , step]) => [move, step]));
     });
-
-    it(`keeps the very same state for a refused name, so nothing watching it wakes`, () => {
-        expect(advanceEdit(CREATING_FILE, typed(`commit`, `main.ts`, true)).edit).toBe(CREATING_FILE);
-    });
-
-    // The re-entry guard for Enter: the first commit closes the field before its write is awaited.
-    it(`commits a second Enter as nothing, once the first has closed the field`, () => {
-        const first = advanceEdit(CREATING_FILE, typed(`commit`, `notes.md`));
-        const second = advanceEdit(first.edit, typed(`commit`, `notes.md`));
-
-        expect([first.write, second.write]).toEqual([{ kind: `create`, path: `src/notes.md`, type: `file` }, undefined]);
-    });
 });

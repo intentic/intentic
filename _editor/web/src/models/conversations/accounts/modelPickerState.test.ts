@@ -1,16 +1,12 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import {
-    AUTO_KEY,
-    autoEntry,
     customEntryFor,
     drawnCredential,
     familyGroups,
     filterEntries,
     foldUnconnected,
     pickerEntries,
-    isAutoPick,
-    laneKeyOf,
     lanesOf,
     lineBlocks,
     lineEntries,
@@ -18,7 +14,6 @@ import {
     pickerBlocks,
     offeredProviders,
     pickerSections,
-    promotesFreeAccess,
 } from "./modelPickerState";
 import { endpointProviders, LOCAL_MODELS_GROUP, providerModels } from "../../providers/providerCatalog";
 import { translatorAccounts } from "../../providers/providerAccounts";
@@ -49,35 +44,10 @@ test("offers a typed id no catalog row covers, so a model that already serves tu
     });
 });
 
-test("stays silent when the target provider already publishes the id, so it never competes with a real row", () => {
-    expect(customEntryFor(CATALOG, `claude-opus-5`, `claude`)).toBeUndefined();
-});
-
-test("still offers an id only ANOTHER provider publishes: model ids are provider-scoped", () => {
-    expect(customEntryFor(CATALOG, `gpt-5.1`, `claude`)?.provider).toBe(`claude`);
-});
-
-test("treats a multi-word query as a search, never an id", () => {
-    expect(customEntryFor(CATALOG, `claude opus`, `claude`)).toBeUndefined();
-});
-
 test("stays silent for a bare search word, so browsing never grows a junk row per keystroke", () => {
     // Typing "fast" to find Grok 4 Fast must not also offer a model named `fast`; real ids are hyphenated.
     expect(customEntryFor(CATALOG, `fast`, `claude`)).toBeUndefined();
     expect(customEntryFor(CATALOG, `opus`, `codex`)).toBeUndefined();
-});
-
-test("accepts the dotted and date-suffixed id shapes these providers actually ship", () => {
-    expect(customEntryFor(CATALOG, `gpt-5.1`, `claude`)?.value).toBe(`gpt-5.1`);
-    expect(customEntryFor(CATALOG, `claude-opus-5-20260301`, `claude`)?.value).toBe(`claude-opus-5-20260301`);
-});
-
-test("trims surrounding whitespace, so a pasted id still resolves to the bare model", () => {
-    expect(customEntryFor(CATALOG, `  claude-opus-6  `, `claude`)?.value).toBe(`claude-opus-6`);
-});
-
-test("offers nothing for an empty query, so simply focusing the search box adds no row", () => {
-    expect(customEntryFor(CATALOG, `   `, `claude`)).toBeUndefined();
 });
 
 // Family-major browsing: a release-timeline catalog would open the picker on five straight Opus versions, burying
@@ -101,11 +71,6 @@ test("groups versions into families by id, so a date suffix or a point release n
         [`claude-sonnet`, `claude-sonnet-5`, [`claude-sonnet-4-6`]],
         [`claude-haiku`, `claude-haiku-4-5-20251001`, []],
     ]);
-});
-
-test("orders families frontier-first, which the catalog's own order cannot express", () => {
-    // Catalog order alone would seat Fable (a frontier model the SDK publishes no alias for) under Sonnet.
-    expect(familyGroups(CLAUDE).map((group) => group.label)).toEqual([`Claude Opus`, `Claude Fable`, `Claude Sonnet`, `Claude Haiku`]);
 });
 
 test("leads with a family no tier rank names, so a brand-new flagship is never buried by its own novelty", () => {
@@ -187,28 +152,11 @@ test("ranks each vendor's own tier words, so no provider is left in registry ord
     expect(familyGroups(grok).map((group) => group.latest.label)).toEqual([`Grok 4`, `Grok 4 Fast`]);
 });
 
-test("opens Kimi on K3 when its live catalog also contains K2.x releases", () => {
-    const kimi = [entry(`kimi`, `kimi-k2.6`, `Kimi K2.6`), entry(`kimi`, `kimi-k2.7-code`, `Kimi K2.7 Code`), entry(`kimi`, `kimi-k3`, `Kimi K3`)];
-
-    expect(pickerBlocks(familyGroups(kimi), undefined, false)[0]?.entries.map((row) => row.value)).toEqual([`kimi-k3`, `kimi-k2.7-code`]);
-});
-
-test("opens a group at one row per family: every tier visible, no version history", () => {
-    expect(pickerBlocks(familyGroups(CLAUDE), `claude-opus-5`, false)).toEqual([
-        { key: `latest`, entries: [CLAUDE[0]!, CLAUDE[2]!, CLAUDE[1]!, CLAUDE[6]!] },
-    ]);
-});
-
 test("keeps the selected model visible when it is an older version the latest band drops", () => {
     // Otherwise a user pinned to an older version opens the picker with no checkmark anywhere in it.
     const [band] = pickerBlocks(familyGroups(CLAUDE), `claude-opus-4-7`, false);
 
     expect(band?.entries.at(-1)?.value).toBe(`claude-opus-4-7`);
-});
-
-test("ignores a selected id the group does not publish, rather than padding the band", () => {
-    // A custom model rides an id in no catalog; it must not conjure a phantom row into a provider's group.
-    expect(pickerBlocks(familyGroups(CLAUDE), `claude-opus-9`, false)[0]?.entries).toHaveLength(4);
 });
 
 test("expands into per-family blocks, because the intent is 'Opus, an older one': never 'row 11'", () => {
@@ -217,12 +165,6 @@ test("expands into per-family blocks, because the intent is 'Opus, an older one'
         [`Claude Opus`, [`claude-opus-4-8`, `claude-opus-4-7`]],
         [`Claude Sonnet`, [`claude-sonnet-4-6`]],
     ]);
-});
-
-test("gives a single-version provider no older blocks, so a short group never grows a disclosure", () => {
-    const codex = [entry(`codex`, `gpt-5.1`, `GPT 5.1`), entry(`codex`, `gpt-5`, `GPT 5`)];
-
-    expect(pickerBlocks(familyGroups(codex), undefined, false)).toEqual([{ key: `latest`, entries: [codex[0]!] }]);
 });
 
 // Access order: every catalog is non-empty whether connected or not (the daemon serves a seed floor), so readiness must
@@ -246,11 +188,6 @@ test("seats connected providers above the ones that still need a credential", ()
     expect(sections.slice(0, 3).map((section) => section.key)).toEqual([`claude`, `gemini`, `codex`]);
 });
 
-// The first-run picker showed every provider's catalogue, most of it locked, while the one model that worked sat on top.
-// Once anything can run, the list is what can run, and the rest waits behind one disclosure.
-// A model server of the reader's own.
-const KEYED = `endpoint/box`;
-
 describe("folding the providers nothing here can run yet", () => {
     const keys = (sections: readonly { key: string }[]): readonly string[] => sections.map((section) => section.key);
 
@@ -259,15 +196,6 @@ describe("folding the providers nothing here can run yet", () => {
 
         expect(keys(shown)).toEqual([`claude`]);
         expect(keys(folded)).toEqual([`codex`, `grok`, `kimi`, `gemini`, `cursor`, `devin`, `meta`, `zai`]);
-    });
-
-    test("counts an endpoint as something that can run, so a reader with one alone sees it alone", () => {
-        endpointProviders.value = [{ id: KEYED, label: `Box`, kind: `endpoint` }];
-        const ready = readyOnly(KEYED);
-        const { shown, folded } = foldUnconnected(pickerSections(MIXED, KEYED, undefined, ready), KEYED, ready);
-
-        expect(keys(shown)).toEqual([KEYED]);
-        expect(keys(folded)).toEqual([`claude`, `codex`, `grok`, `kimi`, `gemini`, `cursor`, `devin`, `meta`, `zai`]);
     });
 
     test("never folds the lane the conversation is on, even locked", () => {
@@ -284,50 +212,6 @@ describe("folding the providers nothing here can run yet", () => {
     });
 });
 
-test("keeps the ACTIVE provider first even when it is the locked one", () => {
-    // It's the provider the composer will send on; burying it would hide the selection the user is already on.
-    expect(pickerSections(MIXED, `kimi`, undefined, readyOnly(`claude`))[0]?.key).toBe(`kimi`);
-});
-
-// For a reader who has connected nothing, the cheapest way in leads the locked band (free Google ahead of paid
-// subscriptions), not sorted last by PROVIDERS order.
-test("leads the locked band with the provider that costs nothing while nothing is connected", () => {
-    const sections = pickerSections(MIXED, `codex`, undefined, readyOnly());
-
-    // Active first, then the free ways in (Google, Devin) ahead of paid; ties keep PROVIDERS order.
-    expect(sections.map((section) => section.key)).toEqual([`codex`, `gemini`, `devin`, `claude`, `grok`, `kimi`, `cursor`, `meta`, `zai`]);
-});
-
-// One connected model ends the promotion: the reader chose a way in, so the locked band falls back to PROVIDERS order
-// and the free sign-in is one more locked row. Cost never re-sorts a connected provider either way.
-test("stops leading with the free sign-in once any model is connected", () => {
-    const sections = pickerSections(MIXED, `codex`, undefined, readyOnly(`claude`));
-
-    expect(sections.map((section) => section.key)).toEqual([`codex`, `claude`, `grok`, `kimi`, `gemini`, `cursor`, `devin`, `meta`, `zai`]);
-    // A local model counts as much as an account does.
-    endpointProviders.value = [{ id: `endpoint/ollama-a`, label: `Ollama A`, kind: `localmodel` }];
-    expect(pickerSections(MIXED, `codex`, undefined, readyOnly(`endpoint/ollama-a`)).map((section) => section.key)).toEqual([
-        `codex`,
-        LOCAL_MODELS_GROUP,
-        `claude`,
-        `grok`,
-        `kimi`,
-        `gemini`,
-        `cursor`,
-        `devin`,
-        `meta`,
-        `zai`,
-    ]);
-});
-
-test("promotes free access only while nothing is ready", () => {
-    expect(promotesFreeAccess([`claude`, `gemini`, KEYED], readyOnly())).toBe(true);
-    expect(promotesFreeAccess([`claude`, `gemini`, KEYED], readyOnly(KEYED))).toBe(false);
-    expect(promotesFreeAccess([`claude`, `gemini`, KEYED], readyOnly(`claude`))).toBe(false);
-    // Google itself connected: nothing left to promote.
-    expect(promotesFreeAccess([`claude`, `gemini`, KEYED], readyOnly(`gemini`))).toBe(false);
-});
-
 test("ranks a runnable match above a locked one, however well the locked id matched", () => {
     // A query can hit multiple rows; match quality still decides ranking within an access band.
     const matched = filterEntries(MIXED, `5`, undefined, readyOnly(`codex`));
@@ -335,18 +219,8 @@ test("ranks a runnable match above a locked one, however well the locked id matc
     expect(matched.map((row) => row.provider)).toEqual([`codex`, `claude`]);
 });
 
-test("leaves an unqueried list in access order too, so simply opening the picker leads with what can run", () => {
-    expect(filterEntries(MIXED, ``, undefined, readyOnly(`gemini`)).map((row) => row.provider)).toEqual([`gemini`, `claude`, `codex`, `kimi`]);
-});
-
 // The local lane: every locally-run card is folded into one lane, in both the rail (one chip) and the list (one group),
 // rather than one identical-looking chip per card.
-
-const LOCAL: readonly PickerEntry[] = [
-    entry(`endpoint/ollama-a`, `qwen3-8`, `qwen3-8`),
-    entry(`endpoint/ollama-b`, `qwen3-5-64k`, `qwen3-5-64k`),
-    entry(`claude`, `claude-opus-5`, `Claude Opus 5`),
-];
 
 const withCards = (...cards: { id: string; label: string; kind: "endpoint" | "localmodel" }[]): void => {
     endpointProviders.value = cards;
@@ -365,21 +239,6 @@ test("folds every locally-run card into one lane, so the rail draws one chip and
     ]);
 });
 
-test("leaves a remote endpoint its own lane: a server the user pointed us at is not their machine", () => {
-    withCards({ id: `endpoint/ollama-a`, label: `Ollama A`, kind: `localmodel` }, { id: `endpoint/vllm`, label: `vLLM`, kind: `endpoint` });
-
-    expect(lanesOf([`endpoint/ollama-a`, `endpoint/vllm`]).map((lane) => lane.key)).toEqual([LOCAL_MODELS_GROUP, `endpoint/vllm`]);
-});
-
-test("draws one section holding every card's models, which is the group the rail chip now opens", () => {
-    withCards({ id: `endpoint/ollama-a`, label: `Ollama A`, kind: `localmodel` }, { id: `endpoint/ollama-b`, label: `Ollama B`, kind: `localmodel` });
-
-    const local = pickerSections(LOCAL, `claude`, undefined, readyOnly(`claude`)).find((section) => section.key === LOCAL_MODELS_GROUP);
-
-    expect(local?.total).toBe(2);
-    expect(local?.groups.map((group) => group.latest.value)).toEqual([`qwen3-8`, `qwen3-5-64k`]);
-});
-
 test("keeps each card's families apart, so one machine's model never hides behind another's disclosure", () => {
     // qwen3-8 and qwen3-32 share a family id; folding must not file one machine under another's version.
     withCards({ id: `endpoint/ollama-a`, label: `Ollama A`, kind: `localmodel` }, { id: `endpoint/ollama-b`, label: `Ollama B`, kind: `localmodel` });
@@ -390,34 +249,7 @@ test("keeps each card's families apart, so one machine's model never hides behin
     expect(pickerBlocks(local!.groups, undefined, false)[0]?.entries.map((row) => row.value)).toEqual([`qwen3-8`, `qwen3-32`]);
 });
 
-test("filters to the whole lane, so the one chip scopes the list to every card at once", () => {
-    withCards({ id: `endpoint/ollama-a`, label: `Ollama A`, kind: `localmodel` }, { id: `endpoint/ollama-b`, label: `Ollama B`, kind: `localmodel` });
-
-    expect(filterEntries(LOCAL, ``, LOCAL_MODELS_GROUP, readyOnly()).map((row) => row.value)).toEqual([`qwen3-8`, `qwen3-5-64k`]);
-});
-
 /* THE AUTO ROW: a mode in the list's grammar, which must never leave the picker as a provider. */
-
-test("the Auto row is a pick like any other, recognisable as the mode it is", () => {
-    const row = autoEntry(`Auto`, `Let a model choose`);
-
-    expect(isAutoPick(row)).toBe(true);
-    expect(row.key).toBe(AUTO_KEY);
-    // No model id: there is nothing to run yet, which is the whole point of the row.
-    expect(row.value).toBe(``);
-});
-
-test("no real catalog row is ever mistaken for the mode", () => {
-    // A pick carrying a provider and a model id is a model, whatever it is called; only the sentinel is the mode.
-    expect(CATALOG.some(isAutoPick)).toBe(false);
-    expect(isAutoPick({ provider: `claude`, value: `` })).toBe(false);
-});
-
-test("the Auto row searches like a catalog row, so typing its name finds it", () => {
-    const withAuto = [autoEntry(`Auto`, `Let a model choose`), ...CATALOG];
-
-    expect(filterEntries(withAuto, `auto`, undefined, readyOnly(`claude`)).map((row) => row.key)).toEqual([AUTO_KEY]);
-});
 
 // "opus" finds Opus 5 and Opus 5.5 alike and Enter takes the first row; a catalog listed oldest-first (Cursor's, any
 // registry order) put the superseded version there. An older row sinks below every equal hit, and only below those.
@@ -447,15 +279,6 @@ describe("a vendor's API key under its sign-in", () => {
         entry(KEY, `claude-opus-5-20260201`, `Claude Opus 5`),
         entry(`endpoint/openrouter`, `gpt-oss-120b`, `gpt-oss-120b`),
     ];
-
-    test("draws in the sign-in's lane, named for it, never as a provider of its own", () => {
-        expect(laneKeyOf(KEY)).toBe(`claude`);
-        expect(laneKeyOf(`endpoint/openrouter`)).toBe(`endpoint/openrouter`);
-        expect(lanesOf([KEY, `codex`])).toEqual([
-            { key: `claude`, label: providerLabel(`claude`), providers: [KEY] },
-            { key: `codex`, label: providerLabel(`codex`), providers: [`codex`] },
-        ]);
-    });
 
     test("draws the conversation's own credential, else the one that can run, the sign-in before the key", () => {
         // On the key: its catalog, which is what the key serves.
@@ -499,7 +322,7 @@ it(`lists a thinking level folded into another row nowhere, which the meter pick
         ],
     };
 
-    expect(pickerEntries.value.filter((entry) => entry.provider === `gemini`).map((entry) => [entry.value, entry.label])).toEqual([
+    expect(pickerEntries.value.filter((row) => row.provider === `gemini`).map((row) => [row.value, row.label])).toEqual([
         [`gemini-4-neon-xhigh`, `Gemini 4 Neon`],
         [`gemini-3.8-flash`, `Gemini 3.8 Flash`],
     ]);

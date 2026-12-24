@@ -38,7 +38,6 @@ export interface FileVerbSeams {
         | "clipboard"
         | "copyEntries"
         | "moveIntoMany"
-        | "removeEntries"
         | "loadChildren"
         | "canWriteAt"
     > &
@@ -202,5 +201,3 @@ export const createFileVerbs = (options: FileVerbsOptions) => {
 
     return { rules, selecting, inline, edits, deleting, transfer, menu };
 };
-
-export type FileVerbs = ReturnType<typeof createFileVerbs>;

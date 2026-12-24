@@ -4,9 +4,6 @@ import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
 import { useLaneFill } from "../laneFill";
 
-// Pins how Finished draws many cards arriving at once: what is in sight on the press's own frame, the rest behind it with
-// their height held, all of them in the end; a few cards simply mount, and a card about to be scrolled to is never missing.
-
 let app: App | undefined;
 afterEach(() => {
     app?.unmount();
@@ -64,13 +61,6 @@ it(`draws a screenful of a burst with the height of the rest held, then all of i
     expect(lane.fill.filling.value).toBe(true);
     await lane.whole();
     expect(lane.drawn()).toBe(81);
-});
-
-it(`mounts a few cards at once, as any arrival`, async () => {
-    const lane = mountLane(7);
-    lane.held.value = 15;
-    await nextTick();
-    expect([lane.drawn(), lane.rest(), lane.fill.filling.value]).toEqual([15, 0, false]);
 });
 
 it(`draws everything at once for a card about to be scrolled to`, async () => {

@@ -8,7 +8,7 @@ import { t } from "@intentic/ui/i18n";
 /** The three things `pnpm rebuild:sandbox` does, in the order it does them. */
 export type DevRebuildStage = "compile" | "image" | "swap";
 
-export const DEV_REBUILD_STAGES = ["compile", "image", "swap"] as const;
+const DEV_REBUILD_STAGES = ["compile", "image", "swap"] as const;
 
 export interface DevRebuildStep {
     readonly key: DevRebuildStage;

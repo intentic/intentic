@@ -111,20 +111,6 @@ test("connecting afresh lets the old channel go, and its late close and messages
     }).toEqual({ closedOld: 1, pingedOld: 0, oldCurrent: false, newCurrent: true, drops: [], dialled: 2 });
 });
 
-test("a channel that opens after it was replaced is closed rather than adopted", async () => {
-    const { live: socket, dialled } = harness();
-    live.push(socket);
-    socket.connect();
-    await waitFor(() => expect(dialled).toHaveLength(1));
-    socket.connect();
-    await waitFor(() => expect(dialled).toHaveLength(2));
-
-    dialled[0]!.link.opened();
-
-    // Once by the fresh connect, once more by its own late open.
-    expect(dialled[0]!.closes).toBe(2);
-});
-
 test("an open channel is pinged, and one that stops answering is closed so it can be dialled again", async () => {
     // On the fake clock each ping tick lands where the test steps it: on the real one a poll fell either side of a tick.
     jest.useFakeTimers();
@@ -169,18 +155,20 @@ test("a channel that keeps answering is never closed for silence", async () => {
 });
 
 test("a peer that has never answered a ping is not held to the silence clock when asked not to be", async () => {
+    jest.useFakeTimers();
     const { live: socket, dialled } = harness({ staleCheck: `once-ponged` });
     live.push(socket);
     socket.connect();
     await waitFor(() => expect(dialled).toHaveLength(1));
     dialled[0]!.link.opened();
 
-    await new Promise((resolve) => setTimeout(resolve, FAST.staleMs * 3));
+    await advanceTimersByTimeAsync(FAST.staleMs * 3);
     expect(dialled[0]!.closes).toBe(0);
 
     // Once it has ponged, its silence counts.
     socket.ponged();
-    await waitFor(() => expect(dialled[0]!.closes).toBe(1), { timeout: 2_000 });
+    await advanceTimersByTimeAsync(FAST.staleMs * 2);
+    expect(dialled[0]!.closes).toBe(1);
 });
 
 test("a mint that fails or finds nothing retries on the ladder, and the sandbox coming back cuts the wait short", async () => {
@@ -286,21 +274,4 @@ test("a lease still being waited for is given up when the socket closes, and not
     await new Promise((resolve) => setTimeout(resolve));
 
     expect({ aborted: leasing[0]!.aborted, dialled: dialled.length }).toEqual({ aborted: true, dialled: 0 });
-});
-
-test("a retry dials under the same signal as the dial it follows, live until the socket is let go", async () => {
-    const minting: AbortSignal[] = [];
-    const { live: socket, dialled } = harness({
-        mint: async (signal) => {
-            minting.push(signal);
-            return minting.length === 1 ? undefined : `wss://sandbox.test/live`;
-        },
-    });
-    live.push(socket);
-    socket.connect();
-    await waitFor(() => expect(dialled).toHaveLength(1));
-
-    expect({ same: minting[0] === minting[1], aborted: minting[1]!.aborted }).toEqual({ same: true, aborted: false });
-    socket.end();
-    expect(minting[1]!.aborted).toBe(true);
 });

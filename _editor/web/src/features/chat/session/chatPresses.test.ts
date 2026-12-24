@@ -1,91 +1,65 @@
 import { effectScope, ref } from "vue";
 import { Conversation } from "../../../models/conversations/session/conversation";
-import { forgetOperations, operationAt } from "../../../workbench/operations/operations";
-import { useNotifications } from "../../../workbench/notifications/notifications";
-import { moveHereKey, useMemoryPress, useMoveHere, useSealPress } from "./chatPresses";
+import { forgetOperations } from "../../../workbench/operations/operations";
+import { useMemoryPress, useMoveHere, useSealPress } from "./chatPresses";
 
-const mount = <T>(setup: () => T) => {
+// Presses on one chat that outlive the menu they were made in: held while they run, refused beside each other, and
+// answered on the chat that was pressed. The ledger they run on is operations.ts's.
+const scopes = [effectScope()];
+const drawn = <T>(setup: () => T): T => {
     const scope = effectScope();
-    return { view: scope.run(setup)!, leave: () => scope.stop() };
+    scopes.push(scope);
+    return scope.run(setup)!;
 };
+const leave = (): void => scopes.splice(0).forEach((scope) => scope.stop());
 
 afterEach(() => {
+    leave();
     forgetOperations();
-    useNotifications().dismissReceipt();
 });
 
-it(`holds Move here across a closed menu and reports a refusal while only the placement pill remains`, async () => {
+it(`moves the chat that was pressed once, though the menu closed, and leaves it where it ran when refused`, async () => {
     const chat = { conversationId: `away`, runner: ref<string | undefined>(`rog`) };
-    const pending = Promise.withResolvers<void>();
-    const move = jest.fn(() => pending.promise);
-    const menu = () => useMoveHere(() => chat, move);
-    const first = mount(menu);
-    const sent = first.view.press();
-    first.leave();
-    expect(operationAt(moveHereKey(chat.conversationId))?.state).toBe(`running`);
-    const back = mount(menu);
-    expect(back.view.busy.value).toBe(true);
-    expect(await back.view.press()).toBeUndefined();
-    back.leave();
-    pending.reject(new Error(`runner is busy`));
-    await sent;
-    expect(move).toHaveBeenCalledTimes(1);
-    expect(useNotifications().receipt.value?.detail).toBe(`runner is busy`);
-    const again = mount(menu);
-    expect(again.view.failure.value?.detail).toBe(`runner is busy`);
-    expect(chat.runner.value).toBe(`rog`);
-    again.leave();
-});
-
-it(`finishes a move on the conversation that was pressed`, async () => {
-    const chat = new Conversation(`first`);
-    chat.runner.value = `rog`;
-    const pending = Promise.withResolvers<void>();
-    const menu = mount(() =>
-        useMoveHere(
-            () => chat,
-            () => pending.promise,
-        ),
-    );
-    const sent = menu.view.press();
-    menu.leave();
-    pending.resolve();
-    await sent;
+    const [refused, moved] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const move = jest.fn().mockReturnValueOnce(refused.promise).mockReturnValueOnce(moved.promise);
+    const menu = () => drawn(() => useMoveHere(() => chat, move));
+    const first = menu().press();
+    leave();
+    const back = menu();
+    expect([back.busy.value, await back.press(), move.mock.calls.length]).toEqual([true, undefined, 1]);
+    refused.reject(new Error(`runner is busy`));
+    await first;
+    expect([back.failure.value?.detail, chat.runner.value]).toEqual([`runner is busy`, `rog`]);
+    const second = back.press();
+    leave();
+    moved.resolve();
+    await second;
     expect(chat.runner.value).toBeUndefined();
 });
 
-it(`locks all seal controls for one chat, keeping a refusal on the requesting row across a remount`, async () => {
+it(`locks every door to one chat's seal, keeping a refusal on the row that asked`, async () => {
     const pending = Promise.withResolvers<void>();
-    const seal = () => useSealPress(() => `private`);
-    const first = mount(seal);
-    const sent = first.view.press({ kind: `reply`, row: `reader`, reply: `day` }, `Failed`, () => pending.promise);
-    first.leave();
-    const back = mount(seal);
-    expect(back.view.busy.value).toBe(true);
-    const competing = jest.fn(async () => {});
-    expect(await back.view.press({ kind: `set` }, `Failed`, competing)).toBeUndefined();
-    expect(competing).not.toHaveBeenCalled();
+    const seal = () => drawn(() => useSealPress(() => `private`));
+    const row = { kind: `reply`, row: `reader`, reply: `day` } as const;
+    const sent = seal().press(row, `Failed`, () => pending.promise);
+    leave();
+    const back = seal();
+    const competing = jest.fn(async () => undefined);
+    await back.press({ kind: `set` }, `Failed`, competing);
+    expect([back.busy.value, competing.mock.calls.length]).toEqual([true, 0]);
     pending.reject(new Error(`not a reader`));
     await sent;
-    expect(back.view.progress.value).toEqual({ kind: `reply`, row: `reader`, reply: `day` });
-    expect(back.view.failure.value).toBe(`not a reader`);
-    back.leave();
+    expect([back.progress.value, back.failure.value]).toEqual([row, `not a reader`]);
 });
 
-it(`holds Start fresh while Clear history runs and keeps its refusal on the home that asked`, async () => {
-    const chat = new Conversation(`home`);
+it(`holds Start fresh while Clear history runs, and says why it was refused`, async () => {
     const pending = Promise.withResolvers<string | undefined>();
     const start = jest.fn(async () => undefined);
-    const memory = () => useMemoryPress(() => chat, { start, clear: () => pending.promise });
-    const first = mount(memory);
-    const sent = first.view.press(`clear`);
-    first.leave();
-    const back = mount(memory);
-    expect(back.view.clearing.value).toBe(true);
-    expect(await back.view.press(`start`)).toBeUndefined();
-    expect(start).not.toHaveBeenCalled();
+    const home = drawn(() => useMemoryPress(() => new Conversation(`home`), { start, clear: () => pending.promise }));
+    const sent = home.press(`clear`);
+    await home.press(`start`);
+    expect([home.clearing.value, start.mock.calls.length]).toEqual([true, 0]);
     pending.resolve(`wait for the turn`);
     await sent;
-    expect(back.view.refusal.value).toBe(`wait for the turn`);
-    back.leave();
+    expect(home.refusal.value).toBe(`wait for the turn`);
 });

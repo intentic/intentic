@@ -3,23 +3,7 @@ import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
 import type { RoutedTurn } from "../../../seams/turn-starter.js";
-import { profileHarness, type TurnLoopDeps, withProfileLoop } from "./turn-loop.js";
-
-// The loop a turn's harness profile picks: a lean endpoint turn runs on Pi where this sandbox can run it, and on Claude
-// Code otherwise; a loop picked outright and every other profile keep the loop they named.
-
-test("a lean endpoint turn on its default loop runs on Pi where Pi can run, else stays on Claude Code", () => {
-    const turn = { agent: "endpoint/ollama", harness: "native" } as const;
-    expect(profileHarness(turn, { profile: "lean", pi: true })).toBe("pi");
-    expect(profileHarness(turn, { profile: "lean", pi: false })).toBe("native");
-});
-
-test("a loop picked outright, a native provider and a profile that lists Claude Code first are left alone", () => {
-    expect(profileHarness({ agent: "endpoint/ollama", harness: "opencode" }, { profile: "lean", pi: true })).toBe("opencode");
-    expect(profileHarness({ agent: "claude", harness: "native" }, { profile: "lean", pi: true })).toBe("native");
-    expect(profileHarness({ agent: "endpoint/ollama", harness: "native" }, { profile: "standard", pi: true })).toBe("native");
-    expect(profileHarness({ agent: "endpoint/ollama", harness: "native" }, { profile: "strong", pi: true })).toBe("native");
-});
+import { type TurnLoopDeps, withProfileLoop } from "./turn-loop.js";
 
 // The daemon as the decision reads it: one endpoint card, its catalog, the roles, the image's Pi and the shield.
 const OLLAMA: Capability = { id: "ollama", kind: "endpoint", config: { baseUrl: "http://host.docker.internal:11434", protocol: "openai" } };

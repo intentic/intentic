@@ -3,8 +3,9 @@
 import "@intentic/testing/dom";
 import type { VpnLink } from "@intentic/sandbox-contract/schemas/vpn";
 import PrimeVue from "primevue/config";
-import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
-import { IconStub } from "@intentic/ui/testing";
+import { type App, nextTick, ref } from "vue";
+import { mounting } from "../../testing/mounting";
+import { RouterLinkStub } from "../../testing/routerLinkStub";
 
 const OFFICE = { id: `office`, provider: `fortinet`, state: `idle`, routes: [], autoConnect: false } as unknown as VpnLink;
 const links = ref<VpnLink[]>([OFFICE]);
@@ -16,29 +17,17 @@ jest.doMock(`../../models/sandbox/devices/useLiveLinks`, () => ({
 const { default: LiveLinkRows } = await import("./LiveLinkRows.vue");
 const { forgetOperations } = await import("../../workbench/operations/operations");
 
+const mountHere = mounting();
 let app: App | undefined;
 const mount = (): HTMLElement => {
-    const el = document.createElement(`div`);
-    document.body.append(el);
     const instance = { id: `office`, kind: `vpn` as const, status: { state: `active` as const }, config: {}, secrets: [] };
-    app = createApp({ render: () => h(LiveLinkRows, { kind: `vpn`, instances: [instance] }) });
-    app.use(PrimeVue);
-    app.component(`Icon`, IconStub);
-    app.component(`RouterLink`, defineComponent({ setup: (_props, { slots }) => () => h(`a`, slots[`default`]?.()) }));
-    app.directive(`tooltip`, {});
-    app.mount(el);
-    return el;
-};
-const unmount = (): void => {
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
+    const plugin = (made: App): void => void (app = made.use(PrimeVue).component(`RouterLink`, RouterLinkStub));
+    return mountHere(LiveLinkRows, { kind: `vpn`, instances: [instance] }, { plugins: [plugin] });
 };
 const buttonNamed = (el: HTMLElement, words: string): HTMLButtonElement | undefined =>
     [...el.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === words);
 
 afterEach(() => {
-    unmount();
     open.mockReset();
     forgetOperations();
 });
@@ -51,14 +40,14 @@ it(`comes back to a dial still running, then to the gateway asking for a code`, 
     });
     buttonNamed(mount(), `Connect`)?.click();
     await nextTick();
-    unmount();
+    app?.unmount();
 
     let el = mount();
     await nextTick();
     expect(el.textContent).toContain(`negotiating with vpn.acme.dev`);
     buttonNamed(el, `Connect`)?.click();
     expect(open).toHaveBeenCalledTimes(1);
-    unmount();
+    app?.unmount();
 
     refuse(new Error(`The gateway wants a one-time code (2FA).`));
     await new Promise((resolve) => setTimeout(resolve, 0));

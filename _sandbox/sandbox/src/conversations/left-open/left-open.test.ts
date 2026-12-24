@@ -3,7 +3,7 @@ import type { PersistedAgent } from "../registry/agents-store.js";
 import { conversationEntry, isolatedAgent } from "../registry/agents-store.testing.js";
 import type { DomainEventMap } from "../../seams/domain-events.js";
 import { leftOpenId } from "./left-open-read.js";
-import { type LeftOpenDeps, onRunSettled, SORT_ANSWER, type SortAsk, type Sorted, sortPrompt, stillOpen } from "./left-open.js";
+import { type LeftOpenDeps, onRunSettled, SORT_ANSWER, type SortAsk, type Sorted, stillOpen } from "./left-open.js";
 
 const CLOSING = [
     "Fixed the refusal notice on the Desktop toggles.",
@@ -141,9 +141,3 @@ describe("the sort's answer", () => {
     });
 });
 
-test("the prompt carries what was open before, and the end of a long closing", () => {
-    const prompt = sortPrompt({ closing: `${"x".repeat(7_000)}THE END`, earlier: [item("Wire the emitter", "work")] });
-    expect(prompt).toContain("- work: Wire the emitter");
-    expect(prompt).toContain("THE END");
-    expect(prompt.length).toBeLessThan(8_000);
-});

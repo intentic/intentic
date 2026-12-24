@@ -25,7 +25,7 @@ export type Filing = { readonly kind: "taken"; readonly id: string } | { readonl
 export type Intake = Filing | { readonly kind: "over-daily" };
 
 /** Hands an admitted report to the backend of the extension that owns the issues inbox, through its fire handler. */
-export const fileWithInbox = async (deps: FireDeps, filed: AccountReportFiled, now: number): Promise<Filing> => {
+const fileWithInbox = async (deps: FireDeps, filed: AccountReportFiled, now: number): Promise<Filing> => {
     const owner = (await listenerOwnership(deps)).owners.get(REPORT_INBOX_PROVIDER);
     const extension = owner === undefined ? undefined : (await cachedEnabledExtensions(deps)).find((each) => each.id === owner);
     if (extension === undefined) {

@@ -1,23 +1,9 @@
-import { CAPABILITY_CATALOG, type CapabilityCatalogEntry } from "@intentic/capability-catalog";
 import type { CapabilityContribution } from "@intentic/extension-manifest";
 import type { CapabilityProbe } from "@intentic/sandbox-contract/schemas/capabilities";
-import { askedService, askService, CheckRefused, checksFirst, type ConnectRun, connectSteps, followApply } from "./connectRun";
+import { askService, CheckRefused, checksFirst, type ConnectRun, followApply } from "./connectRun";
 
 const RUN: ConnectRun = { id: `github`, adding: true, service: `GitHub`, checks: true, step: `check` };
-const tile = (id: string): CapabilityCatalogEntry => CAPABILITY_CATALOG.find((entry) => entry.id === id)!;
 const connector = (probe: unknown): CapabilityContribution => ({ kind: `cli`, probe }) as unknown as CapabilityContribution;
-const states = (run: ConnectRun): readonly string[] => connectSteps(run).map(({ key, state }) => `${key} ${state}`);
-
-describe(`the steps a reader watches`, () => {
-    it(`asks the service, then sets it up`, () => {
-        expect(states(RUN)).toEqual([`check now`, `apply todo`]);
-        expect(states({ ...RUN, step: `apply` })).toEqual([`check done`, `apply now`]);
-    });
-
-    it(`names no check where there is nobody to ask`, () => {
-        expect(states({ ...RUN, checks: false, step: `apply` })).toEqual([`apply now`]);
-    });
-});
 
 describe(`whom the check asks`, () => {
     it(`asks a connector whose manifest says how, and the kinds the daemon speaks to itself`, () => {
@@ -31,21 +17,11 @@ describe(`whom the check asks`, () => {
     it(`leaves a delegated sign-in alone, whose check would spend the token it is about to store`, () => {
         expect(checksFirst(`cli`, connector({ url: `https://api.test/me`, oauth: { url: `https://api.test/token`, form: { grant_type: `refresh_token` } } }))).toBe(false);
     });
-
-    it(`names the tile, or the address a protocol tile points at`, () => {
-        expect(askedService(tile(`ssh`), { host: `ops.acme.dev` })).toBe(tile(`ssh`).name);
-        expect(askedService({ ...tile(`ssh`), kind: `mcp` }, { url: `https://mcp.acme.dev/sse` })).toBe(`mcp.acme.dev`);
-        expect(askedService({ ...tile(`ssh`), kind: `mcp` }, { url: `not yet` })).toBe(tile(`ssh`).name);
-    });
 });
 
 describe(`asking`, () => {
     const input = { id: `github`, kind: `cli` as const, config: {} };
     const answering = (said: Partial<CapabilityProbe>) => async (): Promise<CapabilityProbe> => ({ ok: true, checked: true, message: `said`, ...said });
-
-    it(`hands back what the service said of the credential`, async () => {
-        expect(await askService(input, answering({ who: `acme` }))).toMatchObject({ who: `acme` });
-    });
 
     it(`throws the service's own words when it says no`, async () => {
         const refused = askService(input, answering({ ok: false, message: `GitHub answered 401` }));

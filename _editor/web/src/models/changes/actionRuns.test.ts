@@ -103,13 +103,11 @@ it(`shows a git action's failure on the same row in every window, and puts it aw
     await runBatch([refused(`web`, `could not resolve host`)], nothingToSettle, SHARED_SCOPE);
     expect(actionFailuresIn(SHARED_SCOPE).get(`web`)).toMatchObject({ action: `Fetch failed`, detail: `could not resolve host` });
 
-    await delivered();
-    expect(other.failureOf(`changes/git/shared/web`)).toMatchObject({ action: `Fetch failed`, detail: `could not resolve host` });
+    await waitFor(() => expect(other.failureOf(`changes/git/shared/web`)).toMatchObject({ action: `Fetch failed`, detail: `could not resolve host` }));
 
     dismissFailure(`web`, SHARED_SCOPE);
     expect(actionFailuresIn(SHARED_SCOPE).has(`web`)).toBe(false);
-    await delivered();
-    expect(other.failureOf(`changes/git/shared/web`)).toBeUndefined();
+    await waitFor(() => expect(other.failureOf(`changes/git/shared/web`)).toBeUndefined());
     other.close();
 });
 
@@ -132,13 +130,11 @@ it(`holds this window's presses while another window's runs, and keeps its failu
         {},
         (started) => started,
     );
-    await delivered();
-    expect(actionBusyIn(SHARED_SCOPE)).toBe(true);
+    await waitFor(() => expect(actionBusyIn(SHARED_SCOPE)).toBe(true));
 
     refuse(new Error(`index.lock exists`));
     await going;
-    await delivered();
-    expect(actionBusyIn(SHARED_SCOPE)).toBe(false);
+    await waitFor(() => expect(actionBusyIn(SHARED_SCOPE)).toBe(false));
     expect(actionFailuresIn(SHARED_SCOPE).get(`api`)).toMatchObject({ action: `Discard failed`, detail: `index.lock exists` });
 
     // The window that pressed closes.

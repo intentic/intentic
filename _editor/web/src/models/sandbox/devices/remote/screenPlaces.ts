@@ -36,7 +36,7 @@ export interface ScreenMoves {
 }
 
 // Left out rather than stored empty, so one screen is one tab however it was opened.
-export const screenSideInput = (at: ScreenAt): SideInput => {
+const screenSideInput = (at: ScreenAt): SideInput => {
     const { monitor, ...rest } = at;
     return monitor === undefined ? rest : { ...rest, monitor };
 };
@@ -78,7 +78,7 @@ export interface Size {
  * The size a screen's window opens at, in CSS pixels: the monitor's proportions as large as fit in most of the screen it
  * opens on, with the toolbar over it, so the picture fills it with no bars at its sides. Pure, for the suite.
  */
-export const screenWindowSize = (monitor: Size | undefined, room: Size): Size => {
+const screenWindowSize = (monitor: Size | undefined, room: Size): Size => {
     const most = { width: room.width * ROOM, height: room.height * ROOM };
     const ratio = monitor === undefined || monitor.width <= 0 || monitor.height <= 0 ? FALLBACK.width / FALLBACK.height : monitor.width / monitor.height;
     const width = Math.min(most.width, (most.height - BAR) * ratio);

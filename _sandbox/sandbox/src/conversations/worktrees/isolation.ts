@@ -15,7 +15,7 @@ import { detachedStamp } from "../../seams/workload-stamp.js";
 import { PACKAGE_STORE } from "../../workload/worktree-paths.js";
 import { gitPointersIn, type SandboxLayout, sandboxAvailable, startSandboxAnchor, type WholeJail } from "./turn-sandbox.js";
 import { withLayerRepair } from "./layers/layer-repair.js";
-import { currentBoot, OVERLAY_FS_NAME, overlayOptions, prepareLayer } from "./layers/overlay-layers.js";
+import { currentBoot, OVERLAY_FS_NAME, overlayOptions, prepareLayer, probeOverlay } from "./layers/overlay-layers.js";
 import { fstabOf, layerDirOf, mountPointsOf, mountTable, SHELF } from "./mount-table.js";
 import {
     type CargoWarmRequest,
@@ -49,26 +49,11 @@ const execFileAsync = promisify(execFile);
 // Whether this kernel mounts an overlay `volatile` (Linux 5.10+), asked once a daemon life in a throwaway namespace.
 let volatileProbe: Promise<boolean> | undefined;
 export const overlayVolatileAvailable = (scratchRoot: string): Promise<boolean> => {
-    volatileProbe ??= (async () => {
-        const dir = join(scratchRoot, ".volatile-probe");
-        try {
-            await rm(dir, { recursive: true, force: true });
-            for (const part of ["lower", "upper", "work", "merged"]) {
-                await mkdir(join(dir, part), { recursive: true });
-            }
-            const options = `${overlayOptions(join(dir, "lower"), join(dir, "upper"), join(dir, "work"))},volatile`;
-            await execFileAsync("unshare", ["--mount", "--propagation", "private", "mount", "-t", "overlay", OVERLAY_FS_NAME, "-o", options, join(dir, "merged")], {
-                timeout: 5_000,
-            });
-            return true;
-        } catch {
-            // allow(silent-catch): a kernel without it mounts the layers as before, synced on unmount.
-            return false;
-        } finally {
-            // allow(silent-catch): the probe's scratch is removed again by the next daemon's first probe.
-            await rm(dir, { recursive: true, force: true }).catch(() => undefined);
-        }
-    })();
+    volatileProbe ??= probeOverlay(join(scratchRoot, ".volatile-probe"), ({ lower, upper, work, merged }) =>
+        execFileAsync("unshare", ["--mount", "--propagation", "private", "mount", "-t", "overlay", OVERLAY_FS_NAME, "-o", `${overlayOptions(lower, upper, work)},volatile`, merged], {
+            timeout: 5_000,
+        }),
+    );
     return volatileProbe;
 };
 
@@ -216,29 +201,14 @@ export const daemonMountNs = `/proc/${process.pid}/ns/mnt`;
 
 // Three probes: unshare/mount need CAP_SYS_ADMIN, overlayfs is its own kernel gate needing the history volume, and
 // nsenter --wdns needs util-linux 2.38+. Missing any degrades instead of failing turns one at a time.
-const probeScript = (dir: string): string =>
-    [
-        `set -e`,
-        `mount -t overlay ${OVERLAY_FS_NAME} -o ${shellQuote(overlayOptions(join(dir, "lower"), join(dir, "upper"), join(dir, "work")))} ${shellQuote(join(dir, "merged"))}`,
-    ].join("\n");
-
-const isolationAvailable = async (historyRoot: string): Promise<boolean> => {
-    const dir = join(historyRoot, ".isolation-probe");
-    try {
-        await rm(dir, { recursive: true, force: true });
-        for (const part of ["lower", "upper", "work", "merged"]) {
-            await mkdir(join(dir, part), { recursive: true });
-        }
-        await execFileAsync("unshare", ["--mount", "--propagation", "private", "sh", "-c", probeScript(dir)], { timeout: 5_000 });
+const isolationAvailable = (historyRoot: string): Promise<boolean> =>
+    probeOverlay(join(historyRoot, ".isolation-probe"), async ({ lower, upper, work, merged }) => {
+        await execFileAsync("unshare", ["--mount", "--propagation", "private", "mount", "-t", "overlay", OVERLAY_FS_NAME, "-o", overlayOptions(lower, upper, work), merged], {
+            timeout: 5_000,
+        });
         // Against the daemon's own namespace; `true` just needs `--wdns` to be accepted, which is the whole question.
         await execFileAsync("nsenter", [`--mount=${daemonMountNs}`, `--wdns=/`, "--", "true"], { timeout: 5_000 });
-        return true;
-    } catch {
-        return false;
-    } finally {
-        await rm(dir, { recursive: true, force: true }).catch(() => undefined);
-    }
-};
+    });
 
 // A mirror is only correct where the worktree has nothing of its own; mounting a tracked `dist` over it would hide
 // files the branch exists to change. Empty or absent means nothing of its own; anything else is hands off.

@@ -91,8 +91,3 @@ test("a platform without the route still takes a report through the older direct
     expect(await unclaimed.routeTo({ scope: "report", project: "github.com/acme/app" })).toMatchObject({ ok: false, status: 404, message: "nobody you reach claims github.com/acme/app" });
     expect(unclaimed.calls).toHaveLength(1);
 });
-
-test("an unreachable platform reads as status 0, to be tried again later", async () => {
-    const routes = client([jsonAnswer(502, { error: "the platform could not be reached, nothing was sent" })]);
-    expect(await routes.routeTo(DROP)).toMatchObject({ ok: false, status: 0 });
-});

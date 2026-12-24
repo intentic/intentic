@@ -1,7 +1,7 @@
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { execBounded } from "@intentic/base/process";
-import { parseJsonWith } from "@intentic/base/json";
+import { lastJsonLine } from "../tools/json-lines.js";
 import { type DeviceSwap, DeviceSwapsSchema } from "@intentic/sandbox-contract/schemas/device-swaps";
 import { homeDir } from "@intentic/local-agent";
 import { icCandidates } from "../tools/ic-binary.js";
@@ -22,24 +22,15 @@ import { swapsFromFiles } from "./swaps-fallback.js";
 // Docker-free and fast; a run that takes longer than this is an ic in trouble, and the fallback answers.
 const SWAPS_TIMEOUT_MS = 15_000;
 
-export const swapsArgs = ["sandbox", "swaps", "--json"] as const;
+const swapsArgs = ["sandbox", "swaps", "--json"] as const;
 
 // `ic sandbox swaps --json` prints one line of JSON on stdout, an array with a row per swap. Parsed, not trusted: anything
 // else (an ic that prints its usage for a verb it does not know, a row of a shape this agent cannot read) is undefined,
 // which the caller answers with the fallback.
-export const swapsFrom = (stdout: string): DeviceSwap[] | undefined => {
-    const line = stdout
-        .split(/\r?\n/)
-        .map((text) => text.trim())
-        .findLast((text) => text.startsWith("["));
-    if (line === undefined) {
-        return undefined;
-    }
-    return parseJsonWith(line, DeviceSwapsSchema);
-};
+const swapsFrom = (stdout: string): DeviceSwap[] | undefined => lastJsonLine(stdout, DeviceSwapsSchema);
 
 // What the answer needs of the world, so the choice between ic and the fallback is asserted without a binary.
-export interface SwapsSeams {
+interface SwapsSeams {
     // ic's stdout for `swaps --json`; undefined when ic could not answer it (none installed, too old to know the verb, or
     // it failed).
     readonly ic: () => Promise<string | undefined>;
@@ -64,12 +55,11 @@ const askIc = async (): Promise<string | undefined> => {
     return undefined;
 };
 
-export const DEFAULT_SWAPS_SEAMS: SwapsSeams = { ic: askIc, files: async () => await swapsFromFiles() };
+const DEFAULT_SWAPS_SEAMS: SwapsSeams = { ic: askIc, files: async () => await swapsFromFiles() };
 
 const readSwapsWith = async (seams: SwapsSeams): Promise<DeviceSwap[]> => {
     const stdout = await seams.ic();
-    const answered = stdout === undefined ? undefined : swapsFrom(stdout);
-    return answered ?? (await seams.files());
+    return (stdout === undefined ? undefined : swapsFrom(stdout)) ?? (await seams.files());
 };
 
 /* (2026-11-24) ONE ANSWER FOR EVERY READER. The mirror pass asks every 5 s, the probation watch every minute, the keeper

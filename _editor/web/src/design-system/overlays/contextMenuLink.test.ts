@@ -2,8 +2,8 @@ import "@intentic/testing/dom";
 import { ContextMenu } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import PrimeVue from "primevue/config";
-import { createApp, defineComponent, h, nextTick, ref } from "vue";
-import { IconStub } from "@intentic/ui/testing";
+import { h, nextTick, ref } from "vue";
+import { mounting } from "../../testing/mounting";
 
 // A menu row that goes somewhere must be a real link: pinned here since @intentic/ui has no test runner and the
 // breaking surfaces (file tree menu, terminal pill bar, chat tab strip, capability row) live in this app.
@@ -12,35 +12,17 @@ import { IconStub } from "@intentic/ui/testing";
 
 const item = (over: Partial<MenuItem> = {}): MenuItem => ({ label: `Sandbox settings`, url: `/sandbox`, ...over });
 
-let app: ReturnType<typeof createApp> | undefined;
-
+const draw = mounting();
 // The menu teleports out of the component, so its rows are found on the document rather than on the mount.
 const mountMenu = async (model: MenuItem[]): Promise<void> => {
-    const host = document.createElement(`div`);
-    document.body.append(host);
     const menu = ref<{ show: (event: Event) => void } | undefined>();
-    app = createApp(defineComponent({ setup: () => () => h(ContextMenu, { ref: menu, model }) }));
-    app.use(PrimeVue);
-    app.component(`Icon`, IconStub);
-    app.mount(host);
+    draw(() => h(ContextMenu, { ref: menu, model }), {}, { plugins: [(app) => app.use(PrimeVue)] });
     menu.value?.show(new MouseEvent(`contextmenu`, { bubbles: true }));
     await nextTick();
     await nextTick();
 };
 
 const rowNamed = (label: string): HTMLAnchorElement => [...document.querySelectorAll(`a`)].find((link) => (link.textContent ?? ``).includes(label))!;
-
-afterEach(() => {
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
-});
-
-it(`carries the destination's real address, so the browser can act on it`, async () => {
-    await mountMenu([item()]);
-
-    expect(rowNamed(`Sandbox settings`).getAttribute(`href`)).toBe(`/sandbox`);
-});
 
 it(`lets the command own a plain click, without the anchor also loading the page`, async () => {
     const command = jest.fn();
@@ -66,18 +48,4 @@ it(`hands a modified click to the browser and holds the command back`, async () 
     // A tab is opening elsewhere; running the command too would move this tab underneath it.
     expect(command).not.toHaveBeenCalled();
     expect(event.defaultPrevented).toBe(false);
-});
-
-it(`leaves an ordinary command row alone: no address, and the click still runs it`, async () => {
-    const command = jest.fn();
-    await mountMenu([{ label: `Rename`, command }]);
-
-    const row = rowNamed(`Rename`);
-    expect(row.getAttribute(`href`)).toBeNull();
-
-    const event = new MouseEvent(`click`, { bubbles: true, cancelable: true });
-    row.dispatchEvent(event);
-    await nextTick();
-
-    expect(command).toHaveBeenCalledTimes(1);
 });

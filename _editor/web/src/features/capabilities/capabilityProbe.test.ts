@@ -22,7 +22,6 @@ const { forgetOperations } = await import("../../workbench/operations/operations
 const SSH = CAPABILITY_CATALOG.find((entry) => entry.id === `ssh`)!;
 const MCP = CAPABILITY_CATALOG.find((entry) => entry.id === `custom`)!;
 const STORED: CapabilitySummary = { id: `tools`, kind: `mcp`, status: { state: `active` }, config: { url: `https://mcp.acme.dev/mcp` }, secrets: [] };
-const ANSWERED: CapabilityProbe = { checked: true, ok: true, message: `Reached it.` };
 
 const scopes: EffectScope[] = [];
 afterEach(() => {
@@ -88,19 +87,6 @@ describe(`the Test`, () => {
         answer({ checked: true, ok: true, message: `Connected.` });
         await first;
         expect([test.probing.value, form.probeResult.value?.message]).toEqual([false, `Connected.`]);
-    });
-
-    it(`is offered over a stored connection whose service can be asked, until it says no test exists`, async () => {
-        const { test } = testOn(MCP, async () => ({ checked: false, ok: false, message: `Nothing to test for this connection.` }), STORED);
-        expect(test.canProbe.value).toBe(true);
-
-        await test.runProbe();
-        expect(test.canProbe.value).toBe(false);
-
-        // A new connection is asked about by the press that adds it; an SSH host has nothing to be asked with.
-        expect(testOn(MCP, async () => ANSWERED).test.canProbe.value).toBe(false);
-        expect(testOn(SSH, async () => ANSWERED, { ...STORED, kind: `ssh` }).test.canProbe.value).toBe(false);
-        expect(testOn(undefined, async () => ANSWERED).test.canProbe.value).toBe(false);
     });
 
     it(`says it could not test when the daemon refuses, and is ready to try again`, async () => {

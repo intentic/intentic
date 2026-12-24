@@ -24,7 +24,7 @@ const verbatimHere = (node) =>
 // Attributes whose static value is drawn as words. Everything else static is an enum, an icon name, a size or an id —
 // which is why `name="times"`, `save="explicit"` and `action="Rebuild"` (a union member HostRecreate switches on) are
 // not here, and `title` and `placeholder` are.
-export const VISIBLE_ATTRS = new Set([
+const VISIBLE_ATTRS = new Set([
     "action-label",
     "alt",
     "aria-description",
@@ -126,7 +126,7 @@ const NOT_PROSE = [
  * lowercase word ("stopped", "in this chat") is a word a reader reads. In a bare attribute value the same shape is an
  * enum member (`save="explicit"`, `body="drawer"`), and translating one of those would break the component.
  */
-export const isProse = (raw, drawn = false) => {
+const isProse = (raw, drawn = false) => {
     const text = raw.trim();
     if (!/\p{L}\p{L}/u.test(text) || BRANDS.has(text.toLowerCase())) {
         return false;
@@ -164,7 +164,7 @@ const VISIBLE_DIRECTIVES = new Set(["tooltip"]);
 // control's `[{ label: \`Soft\`, value: \`soft\` }]`, a tooltip's `{ title, note }`: the visible attributes, in both
 // spellings. `value`, `tone` and `kind` stay out: they are what code switches on.
 const camel = (name) => name.replace(/-(\w)/g, (_, letter) => letter.toUpperCase());
-export const VISIBLE_KEYS = new Set([...VISIBLE_ATTRS, ...[...VISIBLE_ATTRS].map(camel)]);
+const VISIBLE_KEYS = new Set([...VISIBLE_ATTRS, ...[...VISIBLE_ATTRS].map(camel)]);
 
 // Bound attributes no word is drawn from, even inside an object: classes, styles, the list key, a ref, and PrimeVue's
 // pass-through `pt`, whose `header` is the classes of a header rather than its words.

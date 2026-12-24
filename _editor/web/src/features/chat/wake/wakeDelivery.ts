@@ -14,7 +14,7 @@ import { askedForNew } from "../../../models/voice/wakeWord";
 /** How long words wait on the card before they go: long enough to read where, short enough not to wait on. */
 export const GLANCE_MS = 2000;
 /** How long the card stays after the words went, saying where. */
-export const SENT_SHOWN_MS = 4000;
+const SENT_SHOWN_MS = 4000;
 
 /** One conversation open in this window, as the delivery reads it. */
 export interface WakeConversation extends WakeTarget {

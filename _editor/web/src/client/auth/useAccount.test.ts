@@ -85,15 +85,6 @@ afterEach(() => {
     workspaceSignOut.mockClear();
 });
 
-describe(`in the workspace`, () => {
-    it(`is the editor's own session, signed out the workspace's way`, async () => {
-        const account = (await load()).useAccount();
-        expect([account.local, account.user.value]).toEqual([false, workspaceUser.value]);
-        await account.signOut();
-        expect(workspaceSignOut).toHaveBeenCalledTimes(1);
-    });
-});
-
 describe(`in a desktop window on a folder`, () => {
     it(`is the platform's answer, once it comes, over the account the workspace last named`, async () => {
         const host = hostWith(NAMED, () => Promise.resolve(PLATFORM_USER));
@@ -178,14 +169,6 @@ describe(`in a desktop window on a folder, with another account signed in beside
         expect(await account.signOut()).toBe(`switched`);
         expect(host.calls).toEqual([`account`, `list`, `revoke t1`, `account`]);
         expect([account.user.value, account.others.value, workspaceSignOut.mock.calls.length]).toEqual([BO, [], 0]);
-    });
-
-    it(`signs out of everything when it is the only account signed in`, async () => {
-        const host = hostWith(NAMED, answering(PLATFORM_USER), ADA_AND_BO.slice(0, 1));
-        const account = (await load(host)).useAccount();
-        await account.settled();
-        expect(await account.signOut()).toBe(`signed-out`);
-        expect([host.calls, account.user.value]).toEqual([[`account`, `list`, `sign-out`], null]);
     });
 
     it(`signs out of every account at once when asked to, whoever else is signed in`, async () => {

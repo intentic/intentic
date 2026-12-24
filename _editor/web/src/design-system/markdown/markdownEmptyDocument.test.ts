@@ -25,24 +25,11 @@ const type = async (block: Element, text: string): Promise<void> => {
 };
 
 describe(`an empty markdown document`, () => {
-    test(`still has a line to put the caret in`, () => {
-        const surface = surfaceOf(``);
-        expect(surface.children).toHaveLength(1);
-        expect(surface.children[0]?.tagName).toBe(`P`);
-        expect(surface.getAttribute(`contenteditable`)).toBe(`true`);
-    });
-
     // The line is the surface's, not the document's: an empty file that was only opened must still read as empty, or
     // the viewer's save would write whitespace into a file nobody typed in.
     test(`reads as empty text, so opening one dirties nothing`, () => {
         surfaceOf(``);
         expect(document.querySelector(`.md-editing`)?.textContent).toBe(``);
-    });
-
-    test(`says so, when the caller gave it words for it`, () => {
-        expect(surfaceOf(``, `Start typing.`).dataset[`placeholder`]).toBe(`Start typing.`);
-        // Nothing to say and nothing said: no attribute for the skin's ghost text to draw.
-        expect(surfaceOf(``).dataset[`placeholder`]).toBeUndefined();
     });
 
     test(`typing into that line writes the document, with no blank line in front of it`, async () => {

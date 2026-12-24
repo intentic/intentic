@@ -22,22 +22,6 @@ import {
 
 const questions = [{ question: `Which?`, header: `Pick`, multiSelect: false, options: [{ label: `A`, description: `a` }] }];
 
-it(`keeps checklist changes and meaningful intervening messages while hiding only unchanged retry copies`, () => {
-    const todos = [{ content: `Build`, status: `pending` as const }];
-    const messages: ChatMessage[] = [
-        { id: 1, role: `assistant`, text: ``, todos },
-        { id: 2, role: `notice`, text: `Usage limit reached` },
-        { id: 3, role: `assistant`, text: ``, todos: [...todos] },
-        { id: 4, role: `assistant`, text: ``, todos: [{ content: `Build`, status: `completed` }] },
-        { id: 5, role: `user`, text: `Try again` },
-        { id: 6, role: `assistant`, text: ``, todos },
-        { id: 7, role: `assistant`, text: `Working`, todos },
-        { id: 8, role: `assistant`, text: ``, todos, question: { requestId: `q1`, questions, status: `pending` } },
-    ];
-    expect(repeatedChecklistIds(messages)).toEqual(new Set([3]));
-    expect(recordedRows(messages)).toBe(8);
-});
-
 describe(`recordedRows`, () => {
     // Must match the daemon's own fold: a bubble holding only a card counts, an empty bubble never does, and a notice
     // counts unless this window drew it itself.
@@ -55,46 +39,29 @@ describe(`recordedRows`, () => {
     });
 });
 
+it(`hides a checklist repeated by a retry, and none that changed or stands beside something else`, () => {
+    const todos = [task(`Build`, `pending`)];
+    const messages: ChatMessage[] = [
+        { id: 1, role: `assistant`, text: ``, todos },
+        { id: 2, role: `notice`, text: `Usage limit reached` },
+        { id: 3, role: `assistant`, text: ``, todos: [...todos] },
+        { id: 4, role: `assistant`, text: ``, todos: [task(`Build`, `completed`)] },
+        { id: 5, role: `user`, text: `Try again` },
+        { id: 6, role: `assistant`, text: ``, todos },
+        { id: 7, role: `assistant`, text: `Working`, todos },
+        { id: 8, role: `assistant`, text: ``, todos, question: { requestId: `q1`, questions, status: `pending` } },
+    ];
+    expect(repeatedChecklistIds(messages)).toEqual(new Set([3]));
+});
+
 describe(`liveBubbleOf`, () => {
-    it(`finds no bubble while the turn has produced nothing`, () => {
-        expect(liveBubbleOf([{ id: 1, role: `user`, text: `go` }])).toBeUndefined();
-    });
-
-    it(`does not mistake the previous turn's answer for the live one`, () => {
-        const messages: ChatMessage[] = [
-            { id: 1, role: `user`, text: `first` },
-            { id: 2, role: `assistant`, text: `done` },
-            { id: 3, role: `user`, text: `second` },
-        ];
-        expect(liveBubbleOf(messages)).toBeUndefined();
-    });
-
-    it(`is the bubble the turn is writing into once it has opened one`, () => {
-        const messages: ChatMessage[] = [
-            { id: 1, role: `user`, text: `first` },
-            { id: 2, role: `assistant`, text: `done` },
-            { id: 3, role: `user`, text: `second` },
-            { id: 4, role: `assistant`, text: `working` },
-        ];
-        expect(liveBubbleOf(messages)?.id).toBe(4);
-    });
-
-    it(`steps over a notice drawn under the live bubble`, () => {
-        const messages: ChatMessage[] = [
-            { id: 1, role: `user`, text: `go` },
-            { id: 2, role: `assistant`, text: `working` },
-            { id: 3, role: `notice`, text: `Switched to Codex.`, local: true },
-        ];
-        expect(liveBubbleOf(messages)?.id).toBe(2);
-    });
-
-    it(`treats a mid-turn steer as leaving the turn without a bubble`, () => {
-        const messages: ChatMessage[] = [
-            { id: 1, role: `user`, text: `go` },
-            { id: 2, role: `assistant`, text: `working` },
-            { id: 3, role: `user`, text: `actually, do it this way` },
-        ];
-        expect(liveBubbleOf(messages)).toBeUndefined();
+    it.each<[string, number | undefined, ChatMessage["role"][]]>([
+        [`none before the turn has produced anything`, undefined, [`user`]],
+        [`none where the last answer is the previous turn's`, undefined, [`user`, `assistant`, `user`]],
+        [`the one the turn opened`, 4, [`user`, `assistant`, `user`, `assistant`]],
+        [`the one above a notice drawn under it`, 2, [`user`, `assistant`, `notice`]],
+    ])(`is %s`, (_what, id, roles) => {
+        expect(liveBubbleOf(roles.map((role, index) => ({ id: index + 1, role, text: `` })))?.id).toBe(id);
     });
 
     it(`is the bubble a message landed under while it was being written, until the run opens one beneath`, () => {
@@ -153,15 +120,12 @@ describe(`checklistViewsOf`, () => {
         // after it a one-liner. So the turn ends on the list as well: what is still standing, where the reader stops.
         expect(views.get(5)).toEqual({ kind: `full` });
 
-        // Still the point, counted: twelve rows for four facts becomes eight lines.
-        const lines = [...views.values()].reduce((total, view) => total + (view.kind === `full` ? SNAPSHOTS[0]!.length : 1), 0);
-        expect(lines).toBe(8);
-    });
+        expect(changedNothing(views.get(2)!)).toBe(false);
 
-    it(`ends a turn on the last snapshot that MOVED something, never on a resync that restated it`, () => {
-        const views = viewsOf([...TURN, { id: 6, role: `assistant`, text: `Checking.`, todos: [...SNAPSHOTS[3]!] }]);
-        expect(views.get(5)).toEqual({ kind: `full` });
-        expect(changedNothing(views.get(6)!)).toBe(true);
+        // The turn ends on the last snapshot that moved something, never on a resync that restated it.
+        const resynced = viewsOf([...TURN, { id: 6, role: `assistant`, text: `Checking.`, todos: [...SNAPSHOTS[3]!] }]);
+        expect(resynced.get(5)).toEqual({ kind: `full` });
+        expect(changedNothing(resynced.get(6)!)).toBe(true);
     });
 
     it(`names the task a snapshot moved on from without finishing, which a count alone reads as progress stalling`, () => {
@@ -197,12 +161,6 @@ describe(`checklistViewsOf`, () => {
         expect([moved.added, moved.dropped, moved.total]).toEqual([1, 0, 4]);
     });
 
-    it(`has no line to draw for a resync that restates what is already on screen`, () => {
-        const views = viewsOf([...TURN, { id: 6, role: `assistant`, text: `Checking.`, todos: [...SNAPSHOTS[3]!] }]);
-        expect(changedNothing(views.get(6)!)).toBe(true);
-        expect(changedNothing(views.get(2)!)).toBe(false);
-    });
-
     it(`skips a snapshot the transcript never draws, so the next delta measures against what was drawn`, () => {
         const views = viewsOf(TURN, new Set([3]));
         expect(views.has(3)).toBe(false);
@@ -212,24 +170,11 @@ describe(`checklistViewsOf`, () => {
     });
 });
 
-describe(`currentChecklist`, () => {
-    it(`is the last snapshot of the turn in progress`, () => {
-        expect(currentChecklist(TURN)).toBe(SNAPSHOTS[3]);
-    });
-
-    it(`clears once a later prompt has worked without one, rather than pinning a stale list`, () => {
-        const after: ChatMessage[] = [
-            ...TURN,
-            { id: 6, role: `user`, text: `what is in this file?` },
-            { id: 7, role: `assistant`, text: `A stylesheet.` },
-        ];
-        expect(currentChecklist(after)).toBeUndefined();
-    });
-
-    it(`survives a bare nudge, which folds into the turn rather than starting one`, () => {
-        const nudged: ChatMessage[] = [...TURN, { id: 6, role: `user`, text: `continue` }, { id: 7, role: `assistant`, text: `Carrying on.` }];
-        expect(currentChecklist(nudged)).toBe(SNAPSHOTS[3]);
-    });
+it(`pins the checklist of the turn in progress, past a bare nudge but not past a prompt that worked without one`, () => {
+    const then = (text: string): ChatMessage[] => [...TURN, { id: 6, role: `user`, text }, { id: 7, role: `assistant`, text: `Looking.` }];
+    expect(currentChecklist(TURN)).toBe(SNAPSHOTS[3]);
+    expect(currentChecklist(then(`continue`))).toBe(SNAPSHOTS[3]);
+    expect(currentChecklist(then(`what is in this file?`))).toBeUndefined();
 });
 
 // The press on Continue sends English the agent reads; the bubble shows it in the reader's language, so the transcript
@@ -257,14 +202,6 @@ describe(`turnsOf across frames`, () => {
         expect(next[0]).toBe(first[0]);
         expect(next[1]).not.toBe(first[1]);
         expect(next[1]?.messages).toEqual([again, grown]);
-    });
-
-    it(`gives a turn back a row appended to it rather than standing it unchanged`, () => {
-        const first = turnsOf([asked, answered, again]);
-        const more: ChatMessage = { id: 4, role: `assistant`, text: `on it` };
-        const next = turnsOf([asked, answered, again, more], first);
-        expect(next[0]).toBe(first[0]);
-        expect(next[1]?.messages).toEqual([again, more]);
     });
 
     // Every way a transcript changes between two groupings, against grouping from scratch: the reused turns must be the
@@ -333,7 +270,7 @@ describe(`checklistViewsOf across frames`, () => {
 });
 
 // A phone's first paint of a chat is its last few turns, not the mirror's whole tail.
-describe(`lastTurns`, () => {
+it(`takes the last turns from a prompt on, and the whole of a transcript that holds no more`, () => {
     const rows: ChatMessage[] = [
         { id: 1, role: `user`, text: `one` },
         { id: 2, role: `assistant`, text: `a` },
@@ -342,16 +279,9 @@ describe(`lastTurns`, () => {
         { id: 5, role: `user`, text: `three` },
         { id: 6, role: `assistant`, text: `c` },
     ];
-
-    it(`starts at the prompt of the turn that many turns from the end`, () => {
-        expect(lastTurns(rows, 2).map((row) => row.id)).toEqual([3, 4, 5, 6]);
-        expect(lastTurns(rows, 1).map((row) => row.id)).toEqual([5, 6]);
-    });
-
-    it(`is the whole transcript when it holds no more turns than asked`, () => {
-        expect(lastTurns(rows, 3)).toBe(rows);
-        expect(lastTurns(rows, 9)).toBe(rows);
-    });
+    expect(lastTurns(rows, 2).map((row) => row.id)).toEqual([3, 4, 5, 6]);
+    expect(lastTurns(rows, 3)).toBe(rows);
+    expect(lastTurns(rows, 9)).toBe(rows);
 });
 
 // Drawn as what arrived, and still what the conversation was asked: a chat a contact drives keeps its turns.

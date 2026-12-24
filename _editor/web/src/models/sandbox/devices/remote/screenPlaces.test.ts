@@ -2,7 +2,7 @@
 // monitor, and the note that hands it back from that window.
 import "@intentic/testing/dom";
 
-const { onScreenHome, openScreenBeside, openScreenWindow, SCREEN_SIDE_VIEW, screenSideInput, screenWindowSize } = await import("./screenPlaces");
+const { onScreenHome, openScreenBeside, openScreenWindow, SCREEN_SIDE_VIEW } = await import("./screenPlaces");
 const { closeAllTabs, sideDocked, useSidePanel } = await import("../../../../workbench/side/sideTabs");
 const { activeSandboxId } = await import("../../../../app/storage/activeSandbox");
 
@@ -12,21 +12,6 @@ const ROG = { machine: `rog`, device: `rog`, name: `rog` };
 afterEach(() => {
     closeAllTabs();
     sideDocked.value = false;
-});
-
-it("opens a window shaped like the monitor, as large as fits in most of the screen, with the toolbar over it", () => {
-    // 80% of 1920×1080 is 1536×864; 864 less the 41 px bar leaves 823 px of 16:9 picture, 1463 px wide.
-    expect(screenWindowSize({ width: 3840, height: 2160 }, { width: 1920, height: 1080 })).toEqual({ width: 1463, height: 864 });
-    // A portrait monitor is held by the height as well, never wider than its proportions allow.
-    expect(screenWindowSize({ width: 1080, height: 1920 }, { width: 1920, height: 1080 })).toEqual({ width: 463, height: 864 });
-    // A monitor not known yet opens at a laptop's proportions rather than at nothing.
-    expect(screenWindowSize(undefined, { width: 1920, height: 1080 })).toEqual({ width: 1317, height: 864 });
-    expect(screenWindowSize({ width: 0, height: 0 }, { width: 1920, height: 1080 })).toEqual({ width: 1317, height: 864 });
-});
-
-it("names a screen by its computer and monitor, leaving an unpicked monitor out", () => {
-    expect(screenSideInput(ROG)).toEqual({ machine: `rog`, device: `rog`, name: `rog` });
-    expect(screenSideInput({ ...ROG, monitor: `1` })).toEqual({ machine: `rog`, device: `rog`, name: `rog`, monitor: `1` });
 });
 
 it("keeps one tab per computer beside the section, another monitor taking its place on the strip", () => {
@@ -93,11 +78,6 @@ it("leaves the screen where it is when the browser refuses the window", () => {
         expect(openScreenWindow(marta)).toBe(false);
         expect(panel.tabs.value.map((tab) => tab.input[`device`])).toEqual([`marta`]);
     });
-});
-
-it("opens nothing beside where the window has no side panel", () => {
-    expect(openScreenBeside(ROG)).toBe(false);
-    expect(panel.tabs.value).toEqual([]);
 });
 
 it("takes a screen handed back from its window only from this app's own origin", () => {

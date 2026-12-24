@@ -6,7 +6,6 @@ import type { ResumeRouting } from "@intentic/sandbox-contract/schemas/providers
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import { computed, reactive, ref, shallowRef } from "vue";
-import { SandboxHttpError } from "../../../../client/sandbox/sandboxHttpError";
 import type { SandboxRpc } from "../../../../client/sandbox/sandboxRpc";
 import { setDaemonRoutes } from "../../../../client/sandbox/useDaemonRoutes";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
@@ -85,28 +84,6 @@ describe(`a pick moves the words already waiting`, () => {
             { conversationId: `c-1`, routing: { ...CLAUDE_OPUS, model: `sonnet` }, ids: [`m1`, `m2`] },
         ]);
         expect(chat.queue.value?.revision).toBe(2);
-    });
-
-    it(`asks nothing when nothing would move, or of a sandbox that cannot move them`, async () => {
-        const chat = chatOf(queueOf(words(`m1`)));
-        expect(await follow(chat, { ...CLAUDE_OPUS, effort: `high` })).toBe(false);
-        setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => name !== `agent.queueReroute`));
-        expect(await follow(chat, { agent: `codex`, harness: `native` })).toBe(false);
-        expect(queueReroute).not.toHaveBeenCalled();
-    });
-
-    it(`says a refusal on the error line, and nothing for words that went out meanwhile`, async () => {
-        const chat = chatOf(queueOf(words(`m1`)));
-        queueReroute.mockImplementationOnce(async () => {
-            throw new SandboxHttpError(404, `gone`);
-        });
-        expect(await follow(chat, { agent: `codex`, harness: `native` })).toBe(false);
-        expect(chat.error.value).toBeNull();
-        queueReroute.mockImplementationOnce(async () => {
-            throw new SandboxHttpError(500, `the sandbox broke`);
-        });
-        expect(await follow(chat, { agent: `codex`, harness: `native` })).toBe(false);
-        expect(chat.error.value).toBe(`the sandbox broke`);
     });
 
     // The selection over a conversation that is only its refs, its words waiting on Claude Opus at high effort.

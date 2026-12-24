@@ -55,9 +55,8 @@ const breakingNote = (removed: readonly string[], written: string, wantsNote: bo
 };
 
 // The trailers the conversation's last word ended with, each a declaration it made on purpose: a `Test-Note:` for a test
-// it weakened (the assertion ratchet reads it), and `Allow: <check> — <reason>` lines for exceptions a check should
-// grant its change (CI's push check reads them: _tools/scripts/verify/verify-push.mjs, which CI's quick job runs on
-// every push). Copied into the landed commit, where those readers look.
+// it weakened, and `Allow: <check> — <reason>` lines for exceptions a check should
+// grant its change (the turn check reads them: _tools/scripts/verify/verify-turn.mjs). Copied into the landed commit, where those readers look.
 export const conversationTrailers = async (
     services: Services,
     entry: PersistedAgent,

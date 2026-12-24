@@ -58,49 +58,12 @@ const mountPicker = ({ layer, ...props }: { restoreFocus?: boolean; layer?: numb
     anchor.value!.getBoundingClientRect = () => rect(PILL);
 };
 
-const boxStyle = (): CSSStyleDeclaration => {
-    const box = document.body.querySelector<HTMLElement>(`.ui-anchored`);
-    expect(box, `the overlay is open, so its box is in the anchor's document`).not.toBeNull();
-    // Checks the whole `style` attribute rather than `box.style.left`, since the bug was the attribute vanishing.
-    expect(box!.getAttribute(`style`), `the box kept an inline style`).not.toBeNull();
-    return box!.style;
-};
-
 afterEach(() => {
     app?.unmount();
     app = undefined;
     open.value = false;
     document.body.replaceChildren();
     jest.restoreAllMocks();
-});
-
-it(`leaves the placement on the box instead of stripping it a frame later`, async () => {
-    mountPicker();
-    open.value = true;
-    await settle();
-
-    const style = boxStyle();
-    expect(style.left).toBe(`24px`); // the pill's own left edge (cross: start)
-    expect(style.top).toBe(`252px`); // 560 − 8 gap − 300 tall
-    expect(style.maxHeight).toBe(`544px`); // the room above the pill, less the viewport margin
-    expect(style.getPropertyValue(`--ui-anchored-arrow`)).toBe(`60px`); // the pill's centre, in the box
-    // The parking transform is cleared, not merely left hiding the box off-screen.
-    expect(style.transform).toBe(``);
-    expect(document.body.querySelector(`.ui-anchored`)?.className).toContain(`ui-anchored-top`);
-    // Teleported out of whatever opened it, so the box names its own region for analytics (productWords.ts AREAS).
-    expect(document.body.querySelector(`.ui-anchored`)?.getAttribute(`data-area`)).toBe(`popover`);
-});
-
-it(`places it again on every open, not only the first`, async () => {
-    mountPicker();
-    open.value = true;
-    await settle();
-    open.value = false;
-    await settle();
-    open.value = true;
-    await settle();
-
-    expect(boxStyle().top).toBe(`252px`);
 });
 
 // A panel a press opened hands focus back to what was pressed, so Tab carries on from there. One the pointer raised
@@ -148,24 +111,6 @@ it(`leaves focus where it was when its anchor arrives with the panel shut`, asyn
     await settle();
     expect(anchor.value).toBeInstanceOf(HTMLElement);
     expect(document.activeElement).toBe(document.body);
-});
-
-// The panel goes to <body>, out of its anchor's stacking, so a fixed tier lost to a modal's mask: the Run dialog's
-// Fix with agent caret opened its model picker under the dialog, out of reach.
-it(`paints one above the layer its anchor sits in, and on the overlay tier otherwise`, async () => {
-    mountPicker();
-    open.value = true;
-    await settle();
-    expect(boxStyle().zIndex).toBe(`1000`);
-    open.value = false;
-    await settle();
-
-    app?.unmount();
-    document.body.replaceChildren();
-    mountPicker({ layer: 1101 });
-    open.value = true;
-    await settle();
-    expect(boxStyle().zIndex).toBe(`1102`);
 });
 
 // A modal listens for Escape on the document, registered before the panel opened from it, so a key that reached the

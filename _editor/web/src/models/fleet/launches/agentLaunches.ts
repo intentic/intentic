@@ -28,7 +28,7 @@ export const launches = sandboxShallowRef<readonly AgentLaunch[]>(() => []);
 
 // How long an answered launch is kept after the answer, for the roster to catch up: its frame lands within a second or
 // two, and one lost to a reconnect must not leave the card standing for good.
-export const HANDOVER_MS = 15_000;
+const HANDOVER_MS = 15_000;
 
 const patch = (key: string, fields: Partial<AgentLaunch>): void => {
     launches.value = launches.value.map((launch) => (launch.key === key ? { ...launch, ...fields } : launch));

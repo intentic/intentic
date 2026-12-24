@@ -4,8 +4,8 @@
 //   node _tools/scripts/verify/fixers.mjs --worktree <dir> --paths a,b,c     (or --paths-file <file>, or --since <rev>)
 //
 // `--only format` runs what ci.yml's `autofix` job runs on main after a push, and commits as `style: apply formatters
-// (CI)`: rustfmt on the crates the change touched, oxlint's own `--fix` on the lintable files it changed, the two derived
-// writers that need nothing but node (the layer tables, the translations), and the baselines of the whole-tree checks the
+// (CI)`: rustfmt on the crates the change touched, oxlint's own `--fix` on the lintable files it changed, the one derived
+// writer that needs nothing but node (the translations), and the baselines of the whole-tree checks the
 // change can move, lowered to what the tree holds (`tightenBaselines`). Only there: a baseline lowered in a conversation's
 // own checkout would carry every other land's shrinkage as its diff.
 //
@@ -29,7 +29,6 @@ import { pathToFileURL } from "node:url";
 import { CHECKS } from "../../checks/manifest.mjs";
 import { LINTABLE, oxlintIn } from "../../oxlint/added.mjs";
 import { changedSince, git } from "../lib/git.mjs";
-import { touchesTables } from "../tools/layer-tables.mjs";
 
 // Directories a crate walk never enters: build output and dependency trees hold no crate of this repository's.
 const CRATE_SKIP = new Set(["node_modules", "target", "dist", "generated", ".cache", ".turbo", "out-tsc", ".git"]);
@@ -56,7 +55,7 @@ export const touchedCrates = (root, changed) =>
 export const rustfmtAvailable = (root) => spawnSync("cargo", ["fmt", "--version"], { cwd: root, encoding: "utf8" }).status === 0;
 
 // Formats `list` in place; answers the crates whose files it changed.
-export const formatCrates = (root, list) =>
+const formatCrates = (root, list) =>
     list.filter((crate) => {
         const before = git(root, "status", "--porcelain", "--", crate);
         spawnSync("cargo", ["fmt", "--manifest-path", join(crate, "Cargo.toml"), "--all"], { cwd: root, stdio: "ignore" });
@@ -83,9 +82,8 @@ const tightenBaselines = async (root, changed) => {
 
 // Each derived file's writer: the changed paths that call for it, and the command that writes it, run from `cwd`. What
 // `writes` names is `merge=derived` in .gitattributes, so no land carries it and a rebase keeps the side it lands on;
-// after a land the sandbox runs these (and only these) in the tree it wrote into instead. The layer tables and the translations are the exception: a
-// generated region inside a hand-written README, and what a machine may decide about a hand-written catalog (dropping
-// what English no longer has), both merged like the rest of the file. A dependency names an earlier writer whose output this writer reads.
+// after a land the sandbox runs these (and only these) in the tree it wrote into instead. The translations are the exception: what a
+// machine may decide about a hand-written catalog (dropping what English no longer has), merged like the rest of the file. A dependency names an earlier writer whose output this writer reads.
 // `fresh`, where a writer has one, exits 0 when running it would write nothing, and spares the run.
 //
 // From source, never from a build: `bun` with the `@intentic/src` condition reads every workspace package's own src/,
@@ -145,7 +143,6 @@ export const DERIVED = [
         argv: [...FROM_SOURCE, "scripts/generate-ext-shims.mjs"],
         writes: EXT_SHIMS.map((file) => `_editor/web/public/ext-shims/${file}`),
     },
-    { id: "layer tables", wants: touchesTables, cwd: ".", argv: [process.execPath, "_tools/checks/layer-tables.mjs", "--fix"], writes: [] },
     // Main's dist, which every worktree overlays, rebuilt where a landed source left it stale. Until 2026-10-27 nothing
     // after a land did, and half a week's conversations found it stale and rebuilt their own (dist-rebuild.mjs says how
     // many). Writes nothing git tracks (`tracked: false`), so it never shows among what a land's fixers wrote, and the
@@ -206,7 +203,7 @@ const contentsOf = (root, paths) => new Map(paths.map((path) => [path, contentOf
 const dirtyContents = (root) => contentsOf(root, dirtyPaths(root));
 
 // What `writers` could move, as it stands: the files they declare, or every dirty path once one of them writes inside
-// hand-written files (the layer tables, the translations), which declares none.
+// hand-written files (the translations), which declares none.
 const contentsFor = (root, writers) =>
     writers.some((writer) => writer.writes.length === 0) ? dirtyContents(root) : contentsOf(root, writers.flatMap((writer) => writer.writes));
 
@@ -252,8 +249,8 @@ export const writeDerived = async (root, changed, ids = undefined) => {
     return [...jobs.keys()].filter((_id, index) => moved[index]);
 };
 
-// The derived writers `--only format` runs: checkout-only node scripts, which a job with an install but no bun can run.
-const FORMAT_DERIVED = new Set(["layer tables", "translations"]);
+// The derived writer `--only format` runs: a checkout-only node script, which a job with an install but no bun can run.
+const FORMAT_DERIVED = new Set(["translations"]);
 
 // oxlint's own fixes (the safe ones `--fix` applies, under the root config `pnpm lint` reads) on the lintable files of
 // `changed` that still exist; answers whether it moved one. False where the tree has no oxlint installed.

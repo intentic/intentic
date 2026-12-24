@@ -1,4 +1,3 @@
-// The Finished lane's fold: a done-with chat goes under "N done", and nothing else does (doneFold.ts).
 import { unstubbed } from "@intentic/testing";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
 import { ref } from "vue";
@@ -7,71 +6,37 @@ import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 import type { OpenChat } from "../cardView";
 import { chatDoneWith, foldFinished, runDoneWith } from "../doneFold";
 
-// What the rule reads: the agent's verdict is the predicate below, so a card is "done" by its id alone.
-const DONE = new Set([`read`, `read-2`, `step-a`, `step-b`]);
-const done = (agent: FleetAgent): boolean => DONE.has(agent.id);
+// The Finished lane's fold: a done-with chat goes under "N done", and nothing else does. The agent's own verdict is the
+// predicate here, so a card is "done" by its id alone.
+const done = ({ id }: Pick<FleetAgent, "id">): boolean => [`read`, `read-2`, `step`].includes(id);
 
-const entry = (id: string, facts: { readonly unsent?: boolean; readonly listed?: boolean } = {}): OpenChat => ({
-    conversation: unstubbed<Conversation>(`conversation`, { conversationId: id, unsent: ref(facts.unsent ?? false) }),
-    agent: facts.listed === false ? undefined : unstubbed<FleetAgent>(`agent`, { id }),
-});
-const nowhere = (): boolean => false;
-
-describe(`chatDoneWith`, () => {
-    test(`folds a chat the roster is done with`, () => {
-        expect(chatDoneWith(entry(`read`), nowhere, done)).toBe(true);
-    });
-
-    test(`keeps one that still owes something (unread, unlanded, a draft): the roster's verdict`, () => {
-        expect(chatDoneWith(entry(`updated`), nowhere, done)).toBe(false);
-    });
-
-    test(`keeps the chat on screen, so it never folds from under the reader`, () => {
-        expect(chatDoneWith(entry(`read`), (id) => id === `read`, done)).toBe(false);
-    });
-
-    test(`keeps one with words typed here that the roster has not heard of yet`, () => {
-        expect(chatDoneWith(entry(`read`, { unsent: true }), nowhere, done)).toBe(false);
-    });
-
-    test(`keeps one the roster has no entry for: no account of whether it is over`, () => {
-        expect(chatDoneWith(entry(`read`, { listed: false }), nowhere, done)).toBe(false);
-    });
+const entry = (id: string, unsent = false, listed = true): OpenChat => ({
+    conversation: unstubbed<Conversation>(`conversation`, { conversationId: id, unsent: ref(unsent) }),
+    agent: listed ? unstubbed<FleetAgent>(`agent`, { id }) : undefined,
 });
 
-describe(`foldFinished`, () => {
-    const lane = [`read`, `updated`, `read-2`, `ready`];
-    const isDone = (id: string): boolean => DONE.has(id);
-
-    test(`splits the lane, each side keeping its order`, () => {
-        expect(foldFinished(lane, isDone, (id) => id, undefined)).toEqual({ shown: [`updated`, `ready`], folded: [`read`, `read-2`] });
-    });
-
-    test(`keeps each chat on the side it was drawn on while the pointer is over the list`, () => {
-        const held = { shown: [`read`, `updated`], folded: [`ready`] };
-        expect(foldFinished(lane, isDone, (id) => id, held)).toEqual({ shown: [`read`, `updated`], folded: [`read-2`, `ready`] });
-    });
+test.each([
+    [`folds one the roster is done with`, entry(`read`), undefined, true],
+    [`keeps one that still owes something`, entry(`updated`), undefined, false],
+    [`keeps the one on screen, never folded from under the reader`, entry(`read`), `read`, false],
+    [`keeps one with words typed here that the roster has not heard of yet`, entry(`read`, true), undefined, false],
+    [`keeps one the roster has no entry for`, entry(`read`, false, false), undefined, false],
+])(`of a chat, %s`, (_name, chat, onScreen, folded) => {
+    expect(chatDoneWith(chat, (id) => id === onScreen, done)).toBe(folded);
 });
 
-describe(`runDoneWith`, () => {
+test(`splits the lane in its order, each chat on the side it was drawn on while the pointer is over the list`, () => {
+    const split = (held: { shown: string[]; folded: string[] } | undefined) =>
+        foldFinished([`read`, `updated`, `read-2`, `ready`], (id) => done({ id }), (id) => id, held);
+    expect(split(undefined)).toEqual({ shown: [`updated`, `ready`], folded: [`read`, `read-2`] });
+    expect(split({ shown: [`read`, `updated`], folded: [`ready`] })).toEqual({ shown: [`read`, `updated`], folded: [`read-2`, `ready`] });
+});
+
+test(`folds a run whose every own step is done with, unless its diagram is on screen`, () => {
     const run = unstubbed<WorkflowRun>(`run`, { runId: `r1` });
-    const step = (id: string, runId = `r1`): FleetAgent =>
-        // SAFETY: runDoneWith reads only the step's runId; the rest of the workflow facts are never touched.
-        unstubbed<FleetAgent>(`step`, { id, workflow: { runId } as FleetAgent["workflow"] });
-
-    test(`folds a run whose every step is done with`, () => {
-        expect(runDoneWith(run, [step(`step-a`), step(`step-b`)], false, done)).toBe(true);
-    });
-
-    test(`keeps a run with a step that still owes something`, () => {
-        expect(runDoneWith(run, [step(`step-a`), step(`unlanded`)], false, done)).toBe(false);
-    });
-
-    test(`keeps the run whose diagram is on screen`, () => {
-        expect(runDoneWith(run, [step(`step-a`)], true, done)).toBe(false);
-    });
-
-    test(`reads only its own steps`, () => {
-        expect(runDoneWith(run, [step(`step-a`), step(`unlanded`, `r2`)], false, done)).toBe(true);
-    });
+    // SAFETY: runDoneWith reads only the step's runId; the rest of the workflow facts are never touched.
+    const step = (id: string, runId = `r1`): FleetAgent => unstubbed<FleetAgent>(`step`, { id, workflow: { runId } as FleetAgent["workflow"] });
+    expect(runDoneWith(run, [step(`step`), step(`unlanded`, `r2`)], false, done)).toBe(true);
+    expect(runDoneWith(run, [step(`step`), step(`unlanded`)], false, done)).toBe(false);
+    expect(runDoneWith(run, [step(`step`)], true, done)).toBe(false);
 });

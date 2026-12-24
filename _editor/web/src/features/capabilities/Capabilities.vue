@@ -374,6 +374,14 @@ const headerExtra = computed(() =>
 );
 const { draftOpen, draftRun, draftName, connecting, removedHere, offersAdd, formOpen, unseenRun, contextOpen, contextWhole, contextEffects, hasContext } =
     useTileDraft({ selected, editing, adding, instances: selectedInstances, making, saving, savedName, effects: liveEffects, gone: news.gone });
+// The form under the new connection's row, and the one inside the open connection's own.
+const draftForm = computed(() => ({
+    ...formProps.value,
+    editing: undefined,
+    running: draftRun.value,
+    cancellable: selectedInstances.value.length > 0,
+}));
+const rowForm = computed(() => ({ ...formProps.value, editing: editing.value, running: unseenRun.value, cancellable: true }));
 const backFromTile = (): void => (installsExtension.value ? void router.push(here(pages.sandboxSettings(`extensions`), route)) : back());
 
 onMounted(() => {
@@ -516,26 +524,11 @@ onBeforeUnmount(() => {
                                 <template v-if="draftOpen || removedHere" #draft>
                                     <CapabilityRemovedNote v-if="removedHere" :name="removedHere" :tile="entryName(selected)" @connect="addNew" />
                                     <CapabilityDraftRow v-else :name="draftName" :connecting="connecting">
-                                        <CapabilitySetupForm
-                                            v-bind="formProps"
-                                            :entry="selected"
-                                            :editing="undefined"
-                                            :running="draftRun"
-                                            :cancellable="selectedInstances.length > 0"
-                                            v-on="formEvents"
-                                        />
+                                        <CapabilitySetupForm v-bind="draftForm" :entry="selected" v-on="formEvents" />
                                     </CapabilityDraftRow>
                                 </template>
                                 <template #settings="{ id }">
-                                    <CapabilitySetupForm
-                                        v-if="editing?.id === id"
-                                        v-bind="formProps"
-                                        :entry="selected"
-                                        :editing="editing"
-                                        :running="unseenRun"
-                                        :cancellable="true"
-                                        v-on="formEvents"
-                                    />
+                                    <CapabilitySetupForm v-if="editing?.id === id" v-bind="rowForm" :entry="selected" v-on="formEvents" />
                                 </template>
                             </LiveLinkRows>
 
@@ -548,14 +541,7 @@ onBeforeUnmount(() => {
                                     </Button>
                                 </template>
                                 <CapabilityDraftRow v-if="draftOpen" :name="draftName" :connecting="connecting">
-                                    <CapabilitySetupForm
-                                        v-bind="formProps"
-                                        :entry="selected"
-                                        :editing="undefined"
-                                        :running="draftRun"
-                                        :cancellable="selectedInstances.length > 0"
-                                        v-on="formEvents"
-                                    />
+                                    <CapabilitySetupForm v-bind="draftForm" :entry="selected" v-on="formEvents" />
                                 </CapabilityDraftRow>
                                 <CapabilityInstanceRow
                                     v-for="instance in selectedInstances"
@@ -580,15 +566,7 @@ onBeforeUnmount(() => {
                                     @remove="confirmRemoveId = instance.id"
                                     @save="saveToHub(instance.id, $event)"
                                 >
-                                    <CapabilitySetupForm
-                                        v-if="editing?.id === instance.id"
-                                        v-bind="formProps"
-                                        :entry="selected"
-                                        :editing="editing"
-                                        :running="unseenRun"
-                                        :cancellable="true"
-                                        v-on="formEvents"
-                                    />
+                                    <CapabilitySetupForm v-if="editing?.id === instance.id" v-bind="rowForm" :entry="selected" v-on="formEvents" />
                                     <!-- The pairing a Connect or a fresh add started, under the row it pairs rather than over the page. -->
                                     <template v-if="pairingDialog?.id === instance.id" #pairing>
                                         <component :is="pairingDialog.is" v-bind="pairingDialog.props" />

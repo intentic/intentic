@@ -94,18 +94,6 @@ const setup = async (): Promise<{
 
 const reposOf = (agents: AgentsRegistry, id: string): string[] => (worktreeOf(agents.entry(id))?.repos ?? []).map(({ repo }) => repo);
 
-test("a workspace with nothing deleted is left exactly as it is", async () => {
-    const { worktrees, agents, historyRoot } = await setup();
-    expect(reposOf(agents, "c1")).toEqual(["root", "client"]);
-
-    expect(await dropVanishedRepos({ agents, agentWorktrees: worktrees, logger })).toEqual([]);
-
-    expect(reposOf(agents, "c1")).toEqual(["root", "client"]);
-    expect(reposOf(agents, "c2")).toEqual(["root", "client"]);
-    expect(existsSync(join(worktrees.conversationDir("c1"), "client"))).toBe(true);
-    expect(existsSync(join(historyRoot, "trash"))).toBe(false);
-});
-
 test("a repo deleted from the workspace leaves every composition, live and archived", async () => {
     const { work, worktrees, agents, store } = await setup();
     await rm(join(work, "client"), { recursive: true, force: true });

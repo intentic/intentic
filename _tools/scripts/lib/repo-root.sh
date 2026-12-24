@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Source this and call repo_root to find pnpm-workspace.yaml by walking upward, rather than counting parent directories.
 # Scripts share ../lib/ as their only layout dependency; a broken source path fails before any release action.
-# _tools/checks/path-literals.mjs prevents depth-counted root paths from returning.
 
 # RESOLVED AT SOURCE TIME, not at call time. `$0` is usually RELATIVE to the directory the script was invoked
 # from, so a script that cd's before calling repo_root would have it resolve against the new location — which

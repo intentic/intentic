@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { plural } from "@intentic/base/format";
 import { stopProcessTree } from "@intentic/base/process";
 import { explain, homeDir } from "@intentic/local-agent";
@@ -12,16 +12,16 @@ import { aroundIcRun } from "./listing/ic-readings.js";
 // One stream's chunks back into its lines. A pipe hands over whatever it has, so a chunk may end mid-line: the tail is
 // held until its newline arrives (or the stream ends), and a blank line is a line like any other, since a log's
 // spacing is part of what it says. Only the empty remainder after a final newline is not a line. Pure, so the
-// boundaries are asserted without a child.
-export interface LineSplitter {
+// boundaries are asserted without a child. `breaks` is for output that redraws a line with a bare CR.
+interface LineSplitter {
     readonly push: (chunk: string) => void;
     readonly end: () => void;
 }
-export const lineSplitter = (onLine: (line: string) => void): LineSplitter => {
+export const lineSplitter = (onLine: (line: string) => void, breaks = /\r?\n/): LineSplitter => {
     let partial = "";
     return {
         push: (chunk) => {
-            const parts = (partial + chunk).split(/\r?\n/);
+            const parts = (partial + chunk).split(breaks);
             partial = parts.pop() ?? "";
             for (const line of parts) {
                 onLine(line);
@@ -54,13 +54,6 @@ export const spanOf = (ms: number): string => (ms >= 60_000 ? plural(Math.round(
 
 // How long a stopped run's process group has to leave after SIGTERM before it is killed outright.
 const STOP_GRACE_MS = 10_000;
-
-// Ends a run that outlived its deadline, with whatever it started: its process group on POSIX (it leads one, below), its
-// process tree on Windows, asked first there too (a Ctrl-Break on its console, @intentic/base windows-stop.ts) and forced
-// after the same grace.
-const stopRun = (child: ChildProcess): void => {
-    void stopProcessTree(child, STOP_GRACE_MS);
-};
 
 interface IcRunOptions {
     readonly deadlineMs?: number | undefined;
@@ -121,7 +114,8 @@ const runStreamed = (
                 ? undefined
                 : setTimeout(() => {
                       timedOut = true;
-                      stopRun(child);
+                      // With whatever it started: its process group on POSIX, its process tree on Windows.
+                      void stopProcessTree(child, STOP_GRACE_MS);
                   }, deadlineMs);
         const answer = (code: number): IcRun => {
             clearTimeout(deadline);
@@ -160,29 +154,25 @@ export const runIc = async (
     options: IcRunOptions = {},
 ): Promise<IcRun> => {
     await ensureCurrentIc();
-    return await aroundIcRun(args, async () => await runFirstIc(args, onLine, env, options));
+    const run = await aroundIcRun(args, async () => await onFirstIc(async (binary) => await runStreamed(binary, args, onLine, env, options)));
+    if (run === "missing") {
+        throw new Error(
+            "This device has no `ic` command, so its sandboxes can't be updated or removed from here. Re-run the sandbox's install command on it to get one.",
+        );
+    }
+    return run;
 };
 
-const runFirstIc = async (
-    args: readonly string[],
-    onLine: LineSink,
-    env: Readonly<Record<string, string>>,
-    options: IcRunOptions,
-): Promise<IcRun> => {
-    const candidates = icCandidates(process.platform, homeDir());
-    for (const [index, binary] of candidates.entries()) {
-        const attempt = await runStreamed(binary, args, onLine, env, options);
-        if (attempt !== "missing") {
-            return attempt;
-        }
-        if (index === candidates.length - 1) {
-            throw new Error(
-                "This device has no `ic` command, so its sandboxes can't be updated or removed from here. Re-run the sandbox's install command on it to get one.",
-            );
+// What `start` makes of the first installed `ic`: "missing" is ENOENT, that candidate is not installed and the next is
+// tried, and the answer when none is.
+export const onFirstIc = async <T>(start: (binary: string) => Promise<T | "missing">): Promise<T | "missing"> => {
+    for (const binary of icCandidates(process.platform, homeDir())) {
+        const answer = await start(binary);
+        if (answer !== "missing") {
+            return answer;
         }
     }
-    // Unreachable: the agent either returns a run or throws on the last candidate.
-    throw new Error("no ic candidate was tried");
+    return "missing";
 };
 
 // The same `ic`, run in a person's own terminal (`intentic-machine sandbox …`): its streams are the terminal's, so its
@@ -190,31 +180,23 @@ const runFirstIc = async (
 // the person watching. Answers ic's exit code.
 export const runIcAttached = async (args: readonly string[]): Promise<number> => {
     await ensureCurrentIc();
-    return await aroundIcRun(args, async () => await runFirstIcAttached(args));
+    const code = await aroundIcRun(args, async () => await onFirstIc(async (binary) => await attachedTo(binary, args)));
+    if (code === "missing") {
+        throw new Error(explain("This device has no ic command.", "no ic was found where this agent installs it.", "run a sandbox's install command on this device again."));
+    }
+    return code;
 };
 
-const runFirstIcAttached = async (args: readonly string[]): Promise<number> => {
-    const candidates = icCandidates(process.platform, homeDir());
-    for (const [index, binary] of candidates.entries()) {
-        // candidates are tried in order; ENOENT means try the next
-        const code = await new Promise<number | "missing">((resolve, reject) => {
-            const child = spawn(binary, [...args], { stdio: "inherit", windowsHide: true });
-            child.once("error", (error: NodeJS.ErrnoException) => {
-                // A binary that is there and will not start is this run's stop (cli-ui.ts), said in its own words.
-                if (error.code === "ENOENT") {
-                    resolve("missing");
-                } else {
-                    reject(error);
-                }
-            });
-            child.once("close", (exit) => resolve(exit ?? 1));
+const attachedTo = async (binary: string, args: readonly string[]): Promise<number | "missing"> =>
+    await new Promise((resolve, reject) => {
+        const child = spawn(binary, [...args], { stdio: "inherit", windowsHide: true });
+        child.once("error", (error: NodeJS.ErrnoException) => {
+            // A binary that is there and will not start is this run's stop (cli-ui.ts), said in its own words.
+            if (error.code === "ENOENT") {
+                resolve("missing");
+            } else {
+                reject(error);
+            }
         });
-        if (code !== "missing") {
-            return code;
-        }
-        if (index === candidates.length - 1) {
-            throw new Error(explain("This device has no ic command.", "no ic was found where this agent installs it.", "run a sandbox's install command on this device again."));
-        }
-    }
-    throw new Error("no ic candidate was tried");
-};
+        child.once("close", (exit) => resolve(exit ?? 1));
+    });

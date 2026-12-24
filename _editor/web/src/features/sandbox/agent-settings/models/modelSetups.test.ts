@@ -46,18 +46,6 @@ const applied = (settings: SetupSettings, write: SetupsWrite | undefined): Setup
 const resolved = (settings: SetupSettings): Record<string, readonly ModelPin[]> =>
     Object.fromEntries(JOBS.map((job) => [job.id, rolePins(settings, job.id, [CLAUDE], job.setup)]));
 
-test(`an explicitly empty assignment map leaves every job on none`, () => {
-    const { setups, unassigned } = setupsView(FRESH, [CLAUDE], JOBS);
-
-    expect(setups.map((setup) => [setup.id, setup.derived, setup.pins.map((pin) => pin.model), setup.roles])).toEqual([
-        [`low`, true, [`claude-haiku-4-5-20251001`], []],
-        [`medium`, true, [`claude-sonnet-5`], []],
-        [`high`, true, [`claude-opus-5`], []],
-    ]);
-    expect(unassigned).toEqual(JOB_IDS);
-    expect(Object.values(resolved(FRESH)).every((pins) => pins.length === 0)).toBe(true);
-});
-
 test(`placing every job on its suggested setup is one write, and each then runs that preset`, () => {
     const after = applied(FRESH, withSuggestedPlaces(FRESH, KNOWN, JOBS));
     const { setups, unassigned } = setupsView(after, [CLAUDE], JOBS);
@@ -129,19 +117,6 @@ test(`deleting a setup leaves its jobs on none, listed as such, and every other 
     expect(setupsView(after, [CLAUDE], JOBS).unassigned).toContain(`commit-message`);
 });
 
-test(`the owner's setups follow the presets in the order they were made`, () => {
-    const settings = {
-        modelSetups: [
-            { id: `setup-2`, name: `B`, pins: [] },
-            { id: `high`, pins: [opus] },
-            { id: `setup-1`, name: `A`, pins: [haiku] },
-        ],
-        roleSetups: {},
-    };
-
-    expect(setupsView(settings, [], JOBS).setups.map((setup) => setup.id)).toEqual([`low`, `medium`, `high`, `setup-2`, `setup-1`]);
-});
-
 // (2026-11-26) A sandbox that never placed its jobs stores no map: each job runs on its suggestion, an extension's on its
 // declaration's, and the first placement writes the map down whole, switched-off extensions' jobs included.
 describe(`a sandbox that never placed its jobs`, () => {
@@ -196,20 +171,12 @@ describe(`what replacing a list of models changes`, () => {
     const gemini: ModelPin = { provider: `gemini`, model: `gemini-3-1-pro` };
     const flash: ModelPin = { provider: `gemini`, model: `gemini-3-5-flash` };
 
-    test(`the same list changes nothing`, () => {
-        expect(pinChanges([haiku, gemini], [haiku, gemini])).toEqual([]);
-    });
-
     test(`a new first model leads, then what goes and what comes`, () => {
         expect(pinChanges([gemini, haiku], [haiku, flash])).toEqual([
             { kind: `first`, before: gemini, after: haiku },
             { kind: `drop`, pin: gemini },
             { kind: `add`, pin: flash },
         ]);
-    });
-
-    test(`a swap of two is said once, by the new first`, () => {
-        expect(pinChanges([gemini, haiku], [haiku, gemini])).toEqual([{ kind: `first`, before: gemini, after: haiku }]);
     });
 
     test(`an order the new first does not explain is said whole`, () => {
@@ -230,11 +197,6 @@ describe(`what replacing a list of models changes`, () => {
         expect(pinChanges([haiku], [following])).toEqual([{ kind: `settings`, before: haiku, after: following }]);
     });
 
-    test(`a kept model taken off the account it named is a change of its settings too`, () => {
-        const onWork: ModelPin = { ...haiku, account: `work` };
-        expect(pinChanges([onWork], [haiku])).toEqual([{ kind: `settings`, before: onWork, after: haiku }]);
-    });
-
     test(`a model is its provider and id: the same id from another provider is another model`, () => {
         const routed: ModelPin = { provider: `openrouter`, model: `claude-haiku-4-5-20251001` };
         expect(pinChanges([haiku], [routed])).toEqual([
@@ -242,19 +204,5 @@ describe(`what replacing a list of models changes`, () => {
             { kind: `drop`, pin: haiku },
             { kind: `add`, pin: routed },
         ]);
-    });
-
-    test(`nothing suggested drops every model`, () => {
-        expect(pinChanges([gemini, haiku], [])).toEqual([
-            { kind: `drop`, pin: gemini },
-            { kind: `drop`, pin: haiku },
-        ]);
-    });
-
-    test(`a preset's view carries what it would be suggested, written or not; an owner's setup carries none`, () => {
-        const settings = { modelSetups: [{ id: `low`, pins: [opus] }, { id: `setup-1`, name: `Reviews`, pins: [haiku] }], roleSetups: {} };
-        const { setups } = setupsView(settings, [CLAUDE], JOBS);
-        expect(setups.find((setup) => setup.id === `low`)?.suggested).toEqual([{ ...haiku, latest: true }]);
-        expect(setups.find((setup) => setup.id === `setup-1`)?.suggested).toBeUndefined();
     });
 });

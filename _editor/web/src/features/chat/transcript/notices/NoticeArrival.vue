@@ -7,7 +7,7 @@ import { computed, ref, useId } from "vue";
 import { useAudience } from "../../../../app/useAudience";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
-import { sharedLead, wakeEntries } from "./noticeCard";
+import { leadName, sharedLead, wakeEntries } from "./noticeCard";
 import NoticeMark from "./NoticeMark.vue";
 import { noticePartsOf } from "./noticeParts";
 import SandboxSenderFacts from "./sandbox/SandboxSenderFacts.vue";
@@ -127,7 +127,7 @@ const lead = computed(() => sharedLead(entries.value));
 const failed = computed(() => props.rows.filter((row) => row.agentWords?.failed === true).length);
 const finished = computed(() => props.rows.length - failed.value);
 const heading = computed(() => {
-    const named = lead.value.replace(/[\s:—–/-]+$/u, ``);
+    const named = leadName(lead.value);
     return named === `` ? t(`chat.noticeArrival.reported`, { count: props.rows.length }, props.rows.length) : named;
 });
 const span = computed(() => {

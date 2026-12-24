@@ -116,6 +116,18 @@ const swapFlowFor =
     (onLine) =>
         swapSandbox(swap, slug, hash, scopes, onLine, to);
 
+const moveFlowFor =
+    (op: Parameters<typeof moveSandbox>[0]): FlowFor =>
+    (flow, scopes) =>
+    (onLine) =>
+        moveSandbox(op, flow, scopes, onLine);
+
+const backupFlowFor =
+    (op: Parameters<typeof backupFlow>[0]): FlowFor =>
+    (flow, scopes) =>
+    (onLine) =>
+        backupFlow(op, flow, scopes, onLine);
+
 // Which function each op is, total over the op enum so a new op cannot be added without one: `logs` is a read, and every
 // other op runs `ic` and narrates itself (start and restart for minutes, when a shape is saved for the next restart).
 const FLOWS: Record<DeviceSandboxOp, FlowFor> = {
@@ -196,70 +208,39 @@ const FLOWS: Record<DeviceSandboxOp, FlowFor> = {
     "runner-up": runnerFlowFor,
     "runner-remove": runnerFlowFor,
     // One sandbox carried to another computer, a step at a time (tools/move/sandbox-move.ts); `move` is daemon-filled.
-    "move-prepare":
-        ({ slug, move }, scopes) =>
-        (onLine) =>
-            moveSandbox("move-prepare", { slug, move }, scopes, onLine),
-    "move-out":
-        ({ slug, move }, scopes) =>
-        (onLine) =>
-            moveSandbox("move-out", { slug, move }, scopes, onLine),
-    "move-in":
-        ({ slug, move }, scopes) =>
-        (onLine) =>
-            moveSandbox("move-in", { slug, move }, scopes, onLine),    // Backups onto a drive and back, and the daily round's switch (tools/backup/sandbox-backup.ts).
-    "backup-to":
-        ({ slug, backup }, scopes) =>
-        (onLine) =>
-            backupFlow("backup-to", { slug, backup }, scopes, onLine),
-    "backups-in":
-        ({ slug, backup }, scopes) =>
-        (onLine) =>
-            backupFlow("backups-in", { slug, backup }, scopes, onLine),
-    "backup-kit":
-        ({ slug, backup }, scopes) =>
-        (onLine) =>
-            backupFlow("backup-kit", { slug, backup }, scopes, onLine),
-    "backup-kit-open":
-        ({ slug, backup }, scopes) =>
-        (onLine) =>
-            backupFlow("backup-kit-open", { slug, backup }, scopes, onLine),
-    "set-daily-backups":
-        ({ slug, backup }, scopes) =>
-        (onLine) =>
-            backupFlow("set-daily-backups", { slug, backup }, scopes, onLine),
-    "restore-create":
-        ({ slug, backup }, scopes) =>
-        (onLine) =>
-            backupFlow("restore-create", { slug, backup }, scopes, onLine),
-    "backup-delete":
-        ({ slug, backup }, scopes) =>
-        (onLine) =>
-            backupFlow("backup-delete", { slug, backup }, scopes, onLine),
+    "move-prepare": moveFlowFor("move-prepare"),
+    "move-out": moveFlowFor("move-out"),
+    "move-in": moveFlowFor("move-in"),
+    // Backups onto a drive and back, and the daily round's switch (tools/backup/sandbox-backup.ts).
+    "backup-to": backupFlowFor("backup-to"),
+    "backups-in": backupFlowFor("backups-in"),
+    "backup-kit": backupFlowFor("backup-kit"),
+    "backup-kit-open": backupFlowFor("backup-kit-open"),
+    "set-daily-backups": backupFlowFor("set-daily-backups"),
+    "restore-create": backupFlowFor("restore-create"),
+    "backup-delete": backupFlowFor("backup-delete"),
 };
+
+const refusedFlow =
+    (message: string): Flow =>
+    () => {
+        throw new ORPCError("BAD_REQUEST", { message });
+    };
 
 // The flow an order asks for. `to` belongs to a rollback alone, and the egress fields to `set-egress`: an order carrying
 // one for anything else is refused rather than carried out without it, like every field this agent does not expect.
 const flowFor: FlowFor = (input, scopes, via) => {
     if (input.to !== undefined && input.op !== "rollback") {
-        return () => {
-            throw new ORPCError("BAD_REQUEST", { message: `"to" names a version to go back to, which only a rollback takes, not ${input.op}.` });
-        };
+        return refusedFlow(`"to" names a version to go back to, which only a rollback takes, not ${input.op}.`);
     }
     if ((input.egress !== undefined || input.egressProof !== undefined || input.egressOwnerKeys !== undefined) && input.op !== "set-egress") {
-        return () => {
-            throw new ORPCError("BAD_REQUEST", { message: `An egress policy, its proof and the owner's passkeys belong to set-egress, not ${input.op}.` });
-        };
+        return refusedFlow(`An egress policy, its proof and the owner's passkeys belong to set-egress, not ${input.op}.`);
     }
     if (input.backup !== undefined && !isBackupOp(input.op)) {
-        return () => {
-            throw new ORPCError("BAD_REQUEST", { message: `"backup" belongs to the backup ops, not ${input.op}.` });
-        };
+        return refusedFlow(`"backup" belongs to the backup ops, not ${input.op}.`);
     }
     if (input.move !== undefined && input.op !== "move-prepare" && input.op !== "move-out" && input.op !== "move-in") {
-        return () => {
-            throw new ORPCError("BAD_REQUEST", { message: `"move" belongs to the steps of a move between computers, not ${input.op}.` });
-        };
+        return refusedFlow(`"move" belongs to the steps of a move between computers, not ${input.op}.`);
     }
     return FLOWS[input.op](input, scopes, via);
 };
@@ -289,6 +270,10 @@ const deliverOverLink = async (runtime: HostRuntime, delivery: ProjectDelivery):
     }
 };
 
+// What a failed call over the link answers: a refusal as FORBIDDEN, anything else as the caller's.
+const linkError = (error: unknown): ORPCError<"FORBIDDEN" | "BAD_REQUEST", unknown> =>
+    new ORPCError(error instanceof ScopeError ? "FORBIDDEN" : "BAD_REQUEST", { message: errorMessage(error) });
+
 // A program the sandbox built, carried in pieces into this sandbox's runs folder (tools/programs/artifacts.ts). Behind
 // "Run programs this sandbox sends", read per piece; only a commit is audited, since a build is fifty pieces.
 const stageOverLink = async (runtime: HostRuntime, input: StageArtifact): Promise<StageArtifactResult> => {
@@ -300,7 +285,7 @@ const stageOverLink = async (runtime: HostRuntime, input: StageArtifact): Promis
         return result;
     } catch (error) {
         void audit({ tool: "stageArtifact", ok: false, detail: `${input.op}: ${error instanceof ScopeError ? "refused" : "failed"}: ${errorMessage(error)}` });
-        throw new ORPCError(error instanceof ScopeError ? "FORBIDDEN" : "BAD_REQUEST", { message: errorMessage(error) });
+        throw linkError(error);
     }
 };
 
@@ -317,7 +302,7 @@ const copyOverLink = async (runtime: HostRuntime, input: CopyFile): Promise<Copy
         return result;
     } catch (error) {
         void audit({ tool: "copyFile", ok: false, detail: `${input.op}: ${error instanceof ScopeError ? "refused" : "failed"}: ${errorMessage(error)}` });
-        throw new ORPCError(error instanceof ScopeError ? "FORBIDDEN" : "BAD_REQUEST", { message: errorMessage(error) });
+        throw linkError(error);
     }
 };
 
@@ -479,7 +464,7 @@ export const createHostRouter = (runtime: HostRuntime) => {
             try {
                 return await dialLoopback(input, runtime.scopes(), runtime.linkBase?.());
             } catch (error) {
-                throw new ORPCError(error instanceof ScopeError ? "FORBIDDEN" : "BAD_REQUEST", { message: errorMessage(error) });
+                throw linkError(error);
             }
         }),
         // The keyring on this computer, relayed (keyringProcedures below).

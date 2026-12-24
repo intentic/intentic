@@ -120,7 +120,7 @@ const textAction = (...classes: ClassArg[]): string => textButtonRecipe({ tone: 
 // - `.field-bare` (a class, not a variant): the field whose frame belongs to a parent wrapper (the chat composer, a
 //   SearchBar); the wrapper answers `:focus-within` for the whole assembly.
 // A call site passes layout and content classes only (width, flex, margin, `resize-y`, `font-mono`), never padding,
-// text size, radius, fill or a focus rule (`_tools/checks/input-tiers.mjs`). A field's focus ring never paints outside
+// text size, radius, fill or a focus rule. A field's focus ring never paints outside
 // its own box: an outward ring gets clipped by any `overflow: hidden`/`auto` ancestor.
 
 export interface InputVariants {

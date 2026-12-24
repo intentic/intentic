@@ -13,7 +13,7 @@ import type { MemoryDeath } from "./memory-death.js";
 // was since replaced. Every request a runtime runs has these; a conversation's own
 // two (its break policy and its stop ladder) are added where there is one (stream-agent.ts). `openedAt` is no later than
 // the request's first call went out: a refusal the gateway filed since is this request's own.
-export type RecordQueries = Omit<FailureQueries, "breakPolicy" | "stopLadder">;
+type RecordQueries = Omit<FailureQueries, "breakPolicy" | "stopLadder">;
 
 export const recordQueries = (services: Services, openedAt?: number): RecordQueries => ({
     reopensAt: (at) => limitReopensAt({ services, ...at }),

@@ -23,7 +23,7 @@ export const ACTIVE_PHASES: readonly ActivePhase[] = [`working`, `next`, `draft`
 
 type PhaseFacts = Pick<FleetAgent, "status" | "attention" | "next" | "awaitingWake" | "watches">;
 
-export const activePhase = (agent: PhaseFacts): ActivePhase => {
+const activePhase = (agent: PhaseFacts): ActivePhase => {
     if (agent.status === `draft`) {
         return `draft`;
     }
@@ -44,7 +44,7 @@ export const ANY_MOMENT = 0;
 
 // The soonest instant the card goes again by itself: a resend or booked message's own time, ANY_MOMENT for a memory
 // hold, or the deadline a watch wakes it by at the latest. Infinity for a land it waits on, which no clock answers.
-export const goesAt = (agent: Pick<FleetAgent, "next" | "watches">): number => {
+const goesAt = (agent: Pick<FleetAgent, "next" | "watches">): number => {
     const next = agent.next;
     const own =
         next?.kind === `room` ? ANY_MOMENT : next !== undefined && (next.kind === `rerun` || next.kind === `send`) ? next.at : Number.POSITIVE_INFINITY;

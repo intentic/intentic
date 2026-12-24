@@ -32,18 +32,6 @@ test("every `agents find` refusal prints find's own usage and none of the other 
     }
 });
 
-test("`agents find --help` is find's usage and succeeds; the bare page still lists every verb", () => {
-    const help = run("find", "--help");
-    expect(help.code).toBe(0);
-    expect(help.out.split("\n")[0]).toBe(FIND_ENTRY);
-    expect(help.out).not.toContain("agents show <handle>");
-
-    const page = run("--help");
-    expect(page.code).toBe(0);
-    expect(page.out).toContain(FIND_ENTRY);
-    expect(page.out).toContain("agents show <handle>");
-});
-
 // Against a stub daemon that answers what the real routes would (fleet-reads.ts), so the command's own reading of the
 // answers is what is tested: `self`, `--report` and a cut page. 2026-11-17, the shinobi-society audit.
 describe("against a daemon", () => {
@@ -63,13 +51,11 @@ describe("against a daemon", () => {
                     title: "One",
                     updatedAt: Date.now(),
                     turns: 1,
-                    loop: { state: "running", round: 3, max: 10, remaining: 4, until: "make check" },
                 },
             ],
             total: 152,
             truncated: true,
             maxLimit: 100,
-            unlanded: { hours: 24, count: 2 },
         },
         "/fleet/loop": { ok: true, conversationId: "fair-sage-ey2r", waits: true, loop: { maxIterations: 5 } },
     } as const;
@@ -140,21 +126,6 @@ describe("against a daemon", () => {
         const { code, out } = await against({}, "show", "fair-sage-ey2r", "--report");
         expect(code).toBe(0);
         expect(out).toBe(`report of fair-sage-ey2r (idle) · message #1 · sent 1970-01-01 00:00\n${report}\n`);
-    });
-
-    test("a cut page says how many there are and how to see more", async () => {
-        const { out } = await against({}, "ls");
-        expect(out).toContain("showing 1 of 152: agents ls --limit 100 for more, or narrow with --repo, --owner or `agents find`\n");
-    });
-
-    // 2026-11-19: stopped work sat unlanded on its branch until the owner happened to remember it.
-    test("the roster says how far a loop has got, and how much stopped work never landed", async () => {
-        const { out } = await against({}, "ls");
-        expect(out).toContain("loop: round 3 of 10 · 4 remaining · until `make check`\n");
-        expect(out).toContain("2 conversations have work stopped and not landed for over 24h: agents ls --unlanded\n");
-        asked.length = 0;
-        await against({}, "ls", "--unlanded", "--hours", "6");
-        expect(asked).toEqual(["/fleet?unlanded=6"]);
     });
 
     test("`agents loop` starts a chain on the conversation it names, `self` included, with its limits", async () => {

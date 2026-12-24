@@ -1,9 +1,8 @@
 import type { RepoBranch } from "@intentic/sandbox-contract/schemas/shared";
 import { agentScope, branchScope, SHARED_SCOPE, type ViewScope } from "../../../app/workspaceScope";
 import { draftConversation } from "../../conversations/panel/useChat-reveal";
-import { summonChat } from "../../conversations/run/summon";
 import type { Conversation } from "../../conversations/session/conversation";
-import { revealConversation } from "../agentActions";
+import { showComposer } from "../agentActions";
 import type { FleetAgent } from "../useAgents-fleet";
 
 // A NEW AGENT ON A BRANCH: a chat whose private copy of one repository is cut from that branch's tip rather than the main
@@ -12,7 +11,7 @@ import type { FleetAgent } from "../useAgents-fleet";
 // a draft's to set and to drop: once the board has the conversation, where it started is the card's to say.
 
 /** Whether a start can still be chosen for this chat: nothing sent yet, a private copy, and here rather than elsewhere. */
-export const startChoosable = (conversation: Conversation): boolean =>
+const startChoosable = (conversation: Conversation): boolean =>
     !conversation.registered.value &&
     conversation.transcript.messages.value.length === 0 &&
     conversation.isolated.value &&
@@ -78,6 +77,5 @@ export const startFromFacts = (conversation: Conversation): StartFromFacts => {
 export const draftFromBranch = (from: RepoBranch): void => {
     const conversation = draftConversation();
     startOnBranch(conversation, from);
-    summonChat({ kind: `reveal`, verb: `show`, entries: [conversation], focus: conversation.conversationId, caret: true });
-    revealConversation(conversation);
+    showComposer(conversation);
 };

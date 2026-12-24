@@ -1,6 +1,6 @@
 import { turnBreaksOf } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
-import { TURN_BREAK_POLICIES, type TurnBreak, type TurnBreakOverrides, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
+import { TURN_BREAK_POLICIES, type TurnBreak, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import { t } from "@intentic/ui/i18n";
 import type { IconName } from "@intentic/ui";
 
@@ -31,7 +31,7 @@ type PolicyHolder = Partial<Record<(typeof FIELD)[TurnBreak], TurnBreakPolicy>>;
 // sends the three fields it stored them in, and does what they say, so they are read where `turnBreaks` is absent.
 type SandboxPolicies = Partial<Pick<SandboxSettings, `mode` | `turnBreaks` | `memoryPolicy` | `memoryKillPolicy`>> & PolicyHolder;
 
-const sandboxAnswer = (ending: TurnBreak, settings: SandboxPolicies | undefined): TurnBreakPolicy => {
+export const sandboxPolicy = (ending: TurnBreak, settings: SandboxPolicies | undefined): TurnBreakPolicy => {
     if (settings === undefined) {
         return DEFAULT_POLICY[ending];
     }
@@ -46,14 +46,7 @@ const sandboxAnswer = (ending: TurnBreak, settings: SandboxPolicies | undefined)
 
 /** An ending's current answer: the conversation's own override where it has one, else the sandbox-wide policy. */
 export const effectivePolicy = (ending: TurnBreak, agent: PolicyHolder | undefined, settings: SandboxPolicies | undefined): TurnBreakPolicy =>
-    agent?.[FIELD[ending]] ?? sandboxAnswer(ending, settings);
-
-/** The sandbox-wide answer alone, for deciding whether a per-conversation write is an override or a clear-to-inherit. */
-export const sandboxPolicy = (ending: TurnBreak, settings: SandboxPolicies | undefined): TurnBreakPolicy => sandboxAnswer(ending, settings);
-
-/** The owner's answer for an ending apart from the mode, or undefined while it follows the mode. */
-export const breakOverride = (ending: keyof TurnBreakOverrides, settings: Pick<SandboxSettings, `turnBreaks`> | undefined): TurnBreakPolicy | undefined =>
-    settings?.turnBreaks?.[ending];
+    agent?.[FIELD[ending]] ?? sandboxPolicy(ending, settings);
 
 export interface BreakAnswer {
     readonly value: TurnBreakPolicy;

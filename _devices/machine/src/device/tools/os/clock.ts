@@ -9,19 +9,18 @@ import { type McpTool, textResult } from "@intentic/sandbox-contract/peer-mcp-se
 import { z } from "zod";
 import { deviceTool } from "../../device-tool.js";
 import { assertScope } from "../../policy.js";
-import { OS_DEPS, type OsDeps, said } from "./os.js";
-import { answerJson, CHANGE_DEADLINE_MS, icOs, MANAGING, readOs, SEEING } from "./verb.js";
+import { answerJson, CHANGE_DEADLINE_MS, icOs, MANAGING, OS_DEPS, type OsDeps, readOs, said, SEEING } from "./verb.js";
 
 // THE CLOCK of a machine on Intentic OS (2026-12-22), beside its other settings (settings.ts): the network sets it, and
 // the time zone it is shown in is the owner's. No listing of the zones: a model knows them by name, and ic refuses one
 // the system does not.
 
-export const clockStatus = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
+const clockStatus = async (scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> =>
     answerJson(
         await readOs(scopes, deps, { args: icOsClockStatusArgs(), failed: "ic could not say this device's time zone." }, IntenticOsClockStatusSchema),
     );
 
-export const timeZoneSet = async (zone: string, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
+const timeZoneSet = async (zone: string, scopes: DeviceScopes, deps: OsDeps = OS_DEPS): Promise<string> => {
     assertScope(scopes, "sandboxes");
     const run = await icOs(deps, {
         args: icOsTimeZoneSetArgs(zone),

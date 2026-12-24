@@ -2,126 +2,92 @@ import type { HookInput } from "@anthropic-ai/claude-agent-sdk";
 import { syncHookOutput } from "../../run/harness/harness-hooks.testing.js";
 import { dependencyDirForCommand, depsNoticeHooks } from "./agent-deps.js";
 
-// Fake tree probe reporting exactly these names missing; `walks` counts calls, since not re-asking is half of what's
-// tested.
-const treeMissing = (names: string[], walks: { count: number } = { count: 0 }) => {
-    const probe = async () => {
-        walks.count += 1;
-        return { dir: "app", state: "stale" as const, names };
+type Issue = Awaited<ReturnType<Parameters<typeof depsNoticeHooks>[0]>>;
+
+// The hooks over a tree probe answering `answer`, and how often the tree was walked: not re-asking is half of this.
+const over = (answer: (command: string) => Issue, canInstall = true) => {
+    const walks: string[] = [];
+    const hooks = depsNoticeHooks(async (command) => {
+        walks.push(command);
+        return answer(command);
+    }, canInstall);
+    const told = async (output: string, command = "pnpm test"): Promise<string | undefined> => {
+        // SAFETY: the fields of the SDK's hook input this hook reads.
+        const input = {
+            hook_event_name: "PostToolUse",
+            tool_name: "Bash",
+            tool_input: { command },
+            tool_response: { stdout: "", stderr: output },
+            tool_use_id: "t1",
+        } as HookInput;
+        const result = syncHookOutput(await hooks.PostToolUse![0]!.hooks[0]!(input, "t1", { signal: new AbortController().signal }));
+        // SAFETY: a PostToolUse hook's own output shape.
+        return (result.hookSpecificOutput as { additionalContext?: string } | undefined)?.additionalContext;
     };
-    return { probe, walks };
+    return { told, walks };
 };
-
-const fire = async (hooks: ReturnType<typeof depsNoticeHooks>, output: string, command = "pnpm test") => {
-    const [matcher] = hooks.PostToolUse!;
-    const input = {
-        hook_event_name: "PostToolUse",
-        tool_name: "Bash",
-        tool_input: { command },
-        tool_response: { stdout: "", stderr: output },
-        tool_use_id: "t1",
-    } as unknown as HookInput;
-    return matcher!.hooks[0]!(input, "t1", { signal: new AbortController().signal });
-};
-
-const context = (result: Awaited<ReturnType<typeof fire>>): string | undefined =>
-    (syncHookOutput(result).hookSpecificOutput as { additionalContext?: string } | undefined)?.additionalContext;
+const missing = (...names: string[]) => over(() => ({ dir: "app", state: "stale", names }));
 
 test.each([
-    `Error: Cannot find module 'vue'`,
-    `Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'vue' imported from /work/app/src/main.ts`,
-    `src/main.ts(1,18): error TS2307: Cannot find module 'vue' or its corresponding type declarations.`,
-    `[vite]: Rollup failed to resolve import "vue/dist/vue.esm-bundler.js" from "src/main.ts"`,
-    `Failed to resolve import "vue" from "src/main.ts". Does the file exist?`,
-])("a command that failed on a package the tree really lacks is told why: %s", async (output) => {
-    const { probe } = treeMissing(["vue"]);
-    expect(context(await fire(depsNoticeHooks(probe, true), output))).toMatch(/declared under .* and not installed/i);
+    ["vue", `Error: Cannot find module 'vue'`],
+    ["vue", `Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'vue' imported from /work/app/src/main.ts`],
+    ["vue", `src/main.ts(1,18): error TS2307: Cannot find module 'vue' or its corresponding type declarations.`],
+    ["vue", `[vite]: Rollup failed to resolve import "vue/dist/vue.esm-bundler.js" from "src/main.ts"`],
+    ["vue", `Failed to resolve import "vue" from "src/main.ts". Does the file exist?`],
+    ["@intentic/sandbox-contract", `Cannot find module '@intentic/sandbox-contract/chores'`],
+])("a command that failed on a package the tree lacks is told so, naming %s: %s", async (name, output) => {
+    expect(await missing(name).told(output)).toStartWith(`\`${name}\` is declared`);
 });
 
-test("a mistyped import stays the agent's own problem, because the tree has that package", async () => {
-    const { probe } = treeMissing(["left-pad"]);
-    expect(await fire(depsNoticeHooks(probe, true), `Error: Cannot find module 'vuee'`)).toEqual({});
+test.each([
+    ["the tree has that package", `Error: Cannot find module 'vuee'`, "pnpm test", 1],
+    ["a relative path is never a dependency", `Error: Cannot find module './helpres.js'`, "pnpm test", 0],
+    ["the command failed for another reason", "3 tests failed: expected 2 to be 3", "pnpm test", 0],
+    ["a search of a build log only quotes it", `Cannot find module 'vue'`, "rg 'Cannot find module' build.log", 0],
+])("nothing is said when %s", async (_why, output, command, walks) => {
+    const tree = missing("vue");
+    expect(await tree.told(output, command)).toBeUndefined();
+    expect(tree.walks).toHaveLength(walks);
 });
 
-test("an unresolved relative path is never excused: it cannot be a declared dependency", async () => {
-    const { probe } = treeMissing(["vue"]);
-    expect(await fire(depsNoticeHooks(probe, true), `Error: Cannot find module './helpres.js'`)).toEqual({});
-});
-
-test("a command that failed for any other reason is left alone", async () => {
-    const { probe, walks } = treeMissing(["vue"]);
-    expect(await fire(depsNoticeHooks(probe, true), "3 tests failed: expected 2 to be 3")).toEqual({});
-    expect(walks.count).toBe(0);
-});
-
-test("searching a build log that quotes an unresolved import does not count as running the build", async () => {
-    const { probe, walks } = treeMissing(["vue"]);
-    expect(await fire(depsNoticeHooks(probe, true), `Cannot find module 'vue'`, "rg 'Cannot find module' build.log")).toEqual({});
-    expect(walks.count).toBe(0);
-});
-
-test("a scoped subpath import is answered for by its package", async () => {
-    const { probe } = treeMissing(["@intentic/sandbox-contract"]);
-    const told = context(await fire(depsNoticeHooks(probe, true), `Cannot find module '@intentic/sandbox-contract/chores'`));
-    expect(told).toContain("@intentic/sandbox-contract");
-});
-
-test("the reason is given once per package, not stapled to every retry", async () => {
-    const { probe } = treeMissing(["vue"]);
-    const hooks = depsNoticeHooks(probe, true);
-    expect(context(await fire(hooks, `Cannot find module 'vue'`))).toEqual(expect.any(String));
-    expect(await fire(hooks, `Cannot find module 'vue'`)).toEqual({});
-});
-
-test("a name the tree has already answered for is not looked up twice", async () => {
-    const { probe, walks } = treeMissing(["vue"]);
-    const hooks = depsNoticeHooks(probe, true);
-    await fire(hooks, `Cannot find module 'vuee'`);
-    await fire(hooks, `Cannot find module 'vuee'`);
-    await fire(hooks, `Cannot find module 'vuee'`);
-    expect(walks.count).toBe(1);
-});
-
-test("a project with no dependency issue is not probed again on every failure", async () => {
-    let reads = 0;
-    const hooks = depsNoticeHooks(async () => {
-        reads += 1;
-        return undefined;
-    }, true);
-    await fire(hooks, `Cannot find module 'vuee'`);
-    await fire(hooks, `Cannot find module 'vuee'`);
-    expect(reads).toBe(1);
-});
-
-test("an explicit cd scopes a root-started turn to the project it actually tested", async () => {
-    expect(dependencyDirForCommand("", "/work", "cd app && pnpm test")).toBe("app");
-    expect(dependencyDirForCommand("app/src", "/work", "cd ../.. && pnpm test")).toBe("");
-    expect(dependencyDirForCommand("app", "/work", "cd /work/other && pnpm test")).toBe("other");
-    expect(dependencyDirForCommand("app", "/work", "cd ../../outside && pnpm test")).toBe("app");
-    expect(dependencyDirForCommand("app", "/work", "cd /tmp && pnpm test")).toBe("app");
+test("a package is told once and the tree walked once per command, whatever the answer", async () => {
+    const lacking = missing("vue");
+    expect(await lacking.told(`Cannot find module 'vue'`)).toContain("not installed");
+    expect(await lacking.told(`Cannot find module 'vue'`)).toBeUndefined();
+    expect(lacking.walks).toHaveLength(1);
+    const healthy = over(() => undefined);
+    await healthy.told(`Cannot find module 'vuee'`);
+    await healthy.told(`Cannot find module 'vuee'`);
+    expect(healthy.walks).toHaveLength(1);
 });
 
 test("a negative answer for one command does not hide a later failure in another project", async () => {
-    const hooks = depsNoticeHooks(async (command) => (command.includes("cd app") ? { dir: "app", state: "stale", names: ["vue"] } : undefined), true);
-    expect(await fire(hooks, `Cannot find module 'vue'`, "pnpm test")).toEqual({});
-    expect(context(await fire(hooks, `Cannot find module 'vue'`, "cd app && pnpm test"))).toMatch(/declared under .* and not installed/i);
+    const tree = over((command) => (command.includes("cd app") ? { dir: "app", state: "stale", names: ["vue"] } : undefined));
+    expect(await tree.told(`Cannot find module 'vue'`)).toBeUndefined();
+    expect(await tree.told(`Cannot find module 'vue'`, "cd app && pnpm test")).toContain("not installed");
 });
 
-test("a tree that cannot be read produces no notice rather than a guessed one", async () => {
-    const hooks = depsNoticeHooks(async () => {
+test("a tree that cannot be read says nothing, and is asked again", async () => {
+    const tree = over(() => {
         throw new Error("EACCES");
-    }, true);
-    expect(await fire(hooks, `Cannot find module 'vue'`)).toEqual({});
+    });
+    expect(await tree.told(`Cannot find module 'vue'`)).toBeUndefined();
+    await tree.told(`Cannot find module 'vue'`);
+    expect(tree.walks).toHaveLength(2);
 });
 
-test("a never-installed project asks for setup rather than promising an automatic repair", async () => {
-    const hooks = depsNoticeHooks(async () => ({ dir: "app", state: "needs-setup", names: ["vue"] }), true);
-    const told = context(await fire(hooks, `Cannot find module 'vue'`));
-    expect(told).toContain("mcp__deps__install");
-    expect(told).not.toContain("queued its repair");
+test("a never-installed project is offered the install only where the role may install", async () => {
+    const setup = { dir: "app", state: "needs-setup", names: ["vue"] } as const;
+    expect(await over(() => setup).told(`Cannot find module 'vue'`)).toContain("mcp__deps__install");
+    expect(await over(() => setup, false).told(`Cannot find module 'vue'`)).not.toContain("mcp__deps__install");
 });
 
-test("a read-only role is told it cannot install dependencies", async () => {
-    const hooks = depsNoticeHooks(async () => ({ dir: "app", state: "needs-setup", names: ["vue"] }), false);
-    expect(context(await fire(hooks, `Cannot find module 'vue'`))).toMatch(/this role cannot install its dependencies/i);
+test.each([
+    ["", "cd app && pnpm test", "app"],
+    ["app/src", "cd ../.. && pnpm test", ""],
+    ["app", "cd /work/other && pnpm test", "other"],
+    ["app", "cd ../../outside && pnpm test", "app"],
+    ["app", "cd /tmp && pnpm test", "app"],
+])("from %p, `%s` is a run of project %p", (start, command, dir) => {
+    expect(dependencyDirForCommand(start, "/work", command)).toBe(dir);
 });

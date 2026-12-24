@@ -109,14 +109,13 @@ const notice = (issue: DependencyIssue, names: readonly string[], canInstall: bo
     return `${shown}${rest} ${names.length === 1 ? "is" : "are"} declared under /work and not installed. ${state} \`mcp__deps__status\` reports project dependency state.`;
 };
 
-// Keyed by command as well as package, so a root `pnpm test` and one behind `cd app` aren't conflated. Looked up once
-// per name and never revisited: an install the turn runs after being told fixes the failure it was told about, and a
+// Keyed by command, so a root `pnpm test` and one behind `cd app` aren't conflated. Looked up once per command and never
+// revisited: an install the turn runs after being told fixes the failure it was told about, and a
 // second telling would only repeat it (it can miss a dependency the turn itself just added).
 export const depsNoticeHooks = (
     issue: (command: string) => Promise<DependencyIssue | undefined>,
     canInstall: boolean,
 ): Partial<Record<HookEvent, HookCallbackMatcher[]>> => {
-    const checked = new Map<string, boolean>();
     const told = new Set<string>();
     const issues = new Map<string, DependencyIssue | undefined>();
     return {
@@ -137,30 +136,19 @@ export const depsNoticeHooks = (
                             return {};
                         }
                         const commandKey = agentCommand(command);
-                        const keyOf = (name: string): string => `${commandKey}\0${name}`;
-                        let projectIssue = issues.get(commandKey);
-                        if (names.some((name) => !checked.has(keyOf(name)))) {
-                            // One walk answers every name here; a failed walk leaves verdicts unrecorded rather than
-                            // guessed.
-                            if (!issues.has(commandKey)) {
-                                try {
-                                    projectIssue = await issue(command);
-                                    issues.set(commandKey, projectIssue);
-                                } catch {
-                                    return {};
-                                }
-                            }
-                            if (projectIssue === undefined) {
+                        if (!issues.has(commandKey)) {
+                            try {
+                                issues.set(commandKey, await issue(command));
+                            } catch {
+                                // A failed walk leaves the verdict unrecorded rather than guessed.
                                 return {};
                             }
-                            for (const name of names) {
-                                checked.set(keyOf(name), projectIssue.names.includes(name));
-                            }
                         }
+                        const projectIssue = issues.get(commandKey);
                         if (projectIssue === undefined) {
                             return {};
                         }
-                        const fresh = names.filter((name) => checked.get(keyOf(name)) === true && !told.has(`${projectIssue.dir}\0${name}`));
+                        const fresh = names.filter((name) => projectIssue.names.includes(name) && !told.has(`${projectIssue.dir}\0${name}`));
                         if (fresh.length === 0) {
                             return {};
                         }

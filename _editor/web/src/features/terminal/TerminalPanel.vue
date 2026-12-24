@@ -6,7 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, wa
 import { registerBuiltin } from "../../workbench/commands/builtinCommands";
 import { formatChord, isApplePlatform } from "../../workbench/commands/keybindings";
 import { commandShortcut, tipWithShortcut, withShortcut } from "../../workbench/commands/useCommands";
-import { postTurnControl } from "../../client/sandbox/streams/turnStream";
+import { postReply } from "../../client/sandbox/streams/turnStream";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import FindBar from "../../components/FindBar.vue";
 import BackgroundProcesses from "./BackgroundProcesses.vue";
@@ -111,7 +111,7 @@ const { help, helpNote, resolveHelp } = useTerminalHelp({
     sessions: listed.sessions,
     activeName,
     helpOf: (name) => runnerTerminalHelp(name, (id) => useChat().conversations.value.find((open) => open.conversationId === id)?.transcript.messages.value),
-    reply: (body) => postTurnControl(undefined, `reply`, body),
+    reply: (body) => postReply(undefined, body),
 });
 const {
     scrollbackName,

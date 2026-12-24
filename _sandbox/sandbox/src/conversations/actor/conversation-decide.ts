@@ -340,7 +340,7 @@ const withParked = (running: RunningPhase, parked: RunningPhase["parked"]): Runn
 type ParkFrame = Extract<AgentEvent, { kind: ParkKind }>;
 
 // The longest a permission's line runs on the card list; the transcript keeps the whole of it.
-export const ASK_MAX_CHARS = 200;
+const ASK_MAX_CHARS = 200;
 
 // What a permission asks, on one line, as the chat card heads it: the runtime's sentence, else its short phrase, else
 // the bare tool name. Nothing for any other card, whose words only the transcript carries.

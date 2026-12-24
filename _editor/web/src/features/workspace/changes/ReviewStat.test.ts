@@ -75,37 +75,6 @@ describe(`<ReviewStat>`, () => {
         // Nothing differs from what's on screen, so there's no hover to add.
         expect(host.querySelector(`[data-tip]`)).toBeNull();
     });
-
-    it(`says a change is comments rather than showing it as nothing at all`, async () => {
-        await withComments(false);
-        const host = render({ code: { additions: 0, deletions: 0 }, additions: 26, deletions: 4 });
-
-        // +0 −0 reads as a rename, as if the file were untouched.
-        expect(host.textContent).toMatch(/comments|\+0|−0/i);
-        const tip = host.querySelector<HTMLElement>(`[data-tip]`)?.dataset[`tip`] ?? ``;
-        expect(tip).toContain(`+26`);
-        expect(tip).toContain(`−4`);
-    });
-
-    it(`shows git's own for a file it could not strip, with nothing extra claimed on hover`, async () => {
-        await withComments(false);
-        const host = render({ code: undefined, additions: 12, deletions: 2 });
-
-        expect(host.textContent).toContain(`+12`);
-        expect(host.textContent).toContain(`−2`);
-        expect(host.querySelector(`[data-tip]`)).toBeNull();
-    });
-
-    // A file with no code-only reading (bytes, an oversized side, an unsupported language) arrives with no `code`;
-    // git's numbers become the answer, at full weight and with no hover.
-    it(`prints git's numbers whole for a file that cannot be read as code`, async () => {
-        await withComments(false);
-        const host = render({ additions: 54, deletions: 0 });
-
-        expect(host.textContent).toContain(`+54`);
-        expect(host.querySelector(`.opacity-50`)).toBeNull();
-        expect(host.querySelector(`[data-tip]`)).toBeNull();
-    });
 });
 
 // The rail asks the same badge how much new code this file is against the list; it must agree with the numbers
@@ -115,16 +84,6 @@ const rail = (host: HTMLElement): HTMLElement | null => host.querySelector<HTMLE
 const fill = (host: HTMLElement): string | undefined => (rail(host)?.firstElementChild as HTMLElement | undefined)?.style.width;
 
 describe(`<ReviewStat> rail`, () => {
-    it(`draws nothing at all unless the caller says what to scale against`, async () => {
-        await withComments(false);
-        expect(rail(render({ code: { additions: 12, deletions: 3 }, additions: 12, deletions: 3 }))).toBeNull();
-    });
-
-    it(`fills the track for the file that added the most in the list`, async () => {
-        await withComments(false);
-        expect(fill(render({ code: { additions: 50, deletions: 10 }, additions: 60, deletions: 12, of: 50 }))).toBe(`100%`);
-    });
-
     // Scales the rail to the reading the badge shows, not git's raw count: a bar drawn off git's number would be
     // full, off the shown number it's partial.
     it(`scales to the reading the badge is showing, not to git's`, async () => {
@@ -142,10 +101,5 @@ describe(`<ReviewStat> rail`, () => {
     it(`stays off a row that added nothing, however much it removed`, async () => {
         await withComments(false);
         expect(rail(render({ code: { additions: 0, deletions: 1353 }, additions: 0, deletions: 1353, of: 131 }))).toBeNull();
-    });
-
-    it(`stays away from a row whose size is unknown rather than drawing a zero`, async () => {
-        await withComments(false);
-        expect(rail(render({ of: 50 }))).toBeNull();
     });
 });

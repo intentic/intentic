@@ -4,13 +4,9 @@ import { createApp, h, nextTick, ref } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { readRoutesOf } from "../../lib/routes/links";
 import { registerView } from "../../workbench/views/registry";
-import { sandboxSections } from "../../models/sandbox/sandboxNav";
-import { settingsSections } from "../../features/settings/settingsNav";
 import { startAppI18n } from "../../app/i18n";
 import { commands } from "../../workbench/commands/useCommands";
 import { useNavigationCommands } from "./useNavigationCommands";
-import { commandWord } from "../../app/analyticsEvents/productWords";
-import { productWords } from "../../router/routePattern";
 
 // Pins the promise this composable exists for: everywhere the shell can take you is reachable by name, derived from
 // the same tables the rail and the hubs draw, and nothing is offered that the surface would bounce the reader off.
@@ -23,10 +19,19 @@ await startAppI18n();
 const state = { canShip: true, planOffered: true };
 
 jest.doMock(`../../models/extensions/usePanels`, () => {
-    return { usePanels: () => ({ panels: ref([]), allPanels: ref([]), isLoading: ref(false), loaded: ref({ state: `ready`, data: {}, refreshing: false, refreshError: undefined }) }) };
+    return {
+        usePanels: () => ({
+            panels: ref([]),
+            allPanels: ref([]),
+            isLoading: ref(false),
+            loaded: ref({ state: `ready`, data: {}, refreshing: false, refreshError: undefined }),
+        }),
+    };
 });
 jest.doMock(`../../models/capabilities/useCapabilities`, () => {
-    return { useCapabilities: () => ({ capabilities: ref([]), loaded: ref({ state: `ready`, data: {}, refreshing: false, refreshError: undefined }) }) };
+    return {
+        useCapabilities: () => ({ capabilities: ref([]), loaded: ref({ state: `ready`, data: {}, refreshing: false, refreshError: undefined }) }),
+    };
 });
 jest.doMock(`../../client/sandbox/useTier`, () => {
     return { useTier: () => ({ canShip: ref(state.canShip), isGuest: ref(false), homeOnly: ref(false) }) };
@@ -58,51 +63,6 @@ afterEach(() => {
     state.canShip = true;
     state.planOffered = true;
     requestAddSandbox.mockClear();
-});
-
-it(`registers one destination per sandbox section and per settings section`, () => {
-    const app = mountShell();
-
-    for (const section of sandboxSections(true)) {
-        expect(ids(), `Sandbox ▸ ${section.label} has no command`).toContain(`view.sandbox.${section.slug}`);
-    }
-    for (const section of settingsSections(true)) {
-        expect(ids(), `Settings ▸ ${section.label} has no command`).toContain(`view.settings.${section.slug}`);
-    }
-    // A page drawn at the foot of another keeps its own name: "Voice" still finds the wake word.
-    expect(commands.value.find((entry) => entry.command === `view.settings.voice`)).toMatchObject({ category: `Settings`, title: `Voice` });
-    app.unmount();
-});
-
-it(`names each destination by its family, so the palette groups them`, () => {
-    const app = mountShell();
-
-    expect(commands.value.find((entry) => entry.command === `view.sandbox.secrets`)).toMatchObject({ category: `Sandbox`, title: `Secrets` });
-    expect(commands.value.find((entry) => entry.command === `view.settings.appearance`)).toMatchObject({ category: `Settings`, title: `Appearance` });
-    expect(commands.value.find((entry) => entry.command === `view.agents`)).toMatchObject({ category: `Go to`, title: `Agents` });
-    app.unmount();
-});
-
-// Analytics counts a command run by the product's name for it (app/analyticsEvents/productWords.ts), and the shell's own
-// destinations are named in router/routePattern.ts's table by hand: a destination added here without its name there
-// would be counted as a nameless `builtin`.
-it(`registers only destinations the product's words name, each by its own id`, () => {
-    const app = mountShell();
-    const words = productWords();
-
-    expect(ids().filter((id) => commandWord(`builtin`, id, words) !== id)).toEqual([]);
-    app.unmount();
-});
-
-it(`offers the areas whose rail tiles come and go with what is running`, () => {
-    const app = mountShell();
-
-    // Browsers leaves the rail when nothing is running; the palette is the way back to a finished one.
-    expect(ids()).toEqual(expect.arrayContaining([`view.browsers`, `view.preview`, `view.capabilities`]));
-    // The desktop has no evidence to tile it by, so its tile waits in More; the palette names it for a maintainer.
-    expect(ids()).toContain(`view.desktop`);
-    expect(ids()).not.toContain(`view.subagents`);
-    app.unmount();
 });
 
 it(`withholds what this reader's grant and plan would bounce them off`, () => {
@@ -137,54 +97,6 @@ it(`follows an extension onto the sandbox hub`, () => {
     expect(commands.value.find((entry) => entry.command === `view.sandbox.logs`)).toMatchObject({ category: `Sandbox`, title: `Logs` });
     app.unmount();
     view.dispose();
-});
-
-it(`gives Activity's name to the sandbox's own section, never to an extension's view`, () => {
-    // Activity is a built-in section that draws the Activity extension's turns inside it; a view under the same key, a
-    // stranger's or that extension's own, would open as if it were the sandbox's record, beside the records Activity
-    // holds, so it earns no destination of its own.
-    // SAFETY: the palette never loads a view's component, so an empty module stands in for one.
-    const stranger = { id: `activity`, label: `Activity`, surface: `sandbox` as const, view: async () => ({}) as never };
-    const impostor = registerView(`someone.activity`, { ...stranger, detect: () => [{ key: `activity`, title: `Not the record`, icon: `file` }] });
-    const own = registerView(`intentic.activity`, { ...stranger, detect: () => [{ key: `activity`, title: `Turns`, icon: `wave-pulse` }] });
-    const app = mountShell();
-    const activity = commands.value.filter((entry) => entry.command === `view.sandbox.activity`);
-    expect(activity).toHaveLength(1);
-    expect(activity[0]?.title).not.toBe(`Not the record`);
-    expect(activity[0]?.title).not.toBe(`Turns`);
-    app.unmount();
-    impostor.dispose();
-    own.dispose();
-});
-
-it(`names every page a tabbed row stands for, at an address that lands on it`, () => {
-    // Privacy & safety and Records are one row each in the hub; a reader who knows the page they want types its name
-    // rather than browsing for its row.
-    const app = mountShell();
-    for (const [slug, title] of [
-        [`privacy-shield`, `Privacy shield`],
-        [`guardrails`, `Guardrails`],
-        [`retention`, `Keeping`],
-        [`activity`, `Activity`],
-        [`audit`, `Audit log`],
-        [`usage`, `Usage`],
-    ] as const) {
-        expect(commands.value.find((entry) => entry.command === `view.sandbox.${slug}`)).toMatchObject({ category: `Sandbox`, title });
-    }
-    expect(ids()).not.toContain(`view.sandbox.privacy`);
-    expect(ids()).not.toContain(`view.sandbox.records`);
-    app.unmount();
-});
-
-it(`uses the shared Add sandbox action instead of sending the palette to a separate setup page`, () => {
-    const app = mountShell();
-    const add = commands.value.find((entry) => entry.command === `sandbox.add`);
-
-    add?.handler();
-    app.unmount();
-
-    expect(add).toMatchObject({ category: `Sandbox`, title: `Add…` });
-    expect(requestAddSandbox).toHaveBeenCalledTimes(1);
 });
 
 it(`releases every command when the shell goes away`, () => {

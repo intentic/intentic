@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
+import { plural } from "@intentic/base/format";
 import { clipText, runBoundedBytes } from "@intentic/base/process";
 import {
     decodePng,
@@ -40,6 +41,7 @@ import {
     isWatchAppList,
     keyEventFor,
     MAX_SHOWN,
+    named,
     NO_DEVICE,
     parseAdbDevices,
     parseUiDump,
@@ -51,7 +53,7 @@ import {
     stateNote,
 } from "./android-parse.js";
 import { assertTypable } from "./device.js";
-import { type CollectedOutput, describeResult, destructiveClasses } from "./shell.js";
+import { describeResult, destructiveClasses } from "./shell.js";
 
 /* An Android phone attached to this computer over adb, USB or wireless debugging, driven like the desktop: a
    screenshot is a frame with an id (the desktop's FrameLog, one per phone, so a phone frame and a desktop frame never
@@ -139,7 +141,7 @@ const MAX_OUTPUT = 100_000;
 // How many identical confirming screenshots in a row are answered in words, as the desktop's confirming look does.
 const MAX_UNCHANGED = 2;
 
-const clip = (text: string): CollectedOutput => clipText(text, MAX_OUTPUT);
+const clip = (text: string): ReturnType<typeof clipText> => clipText(text, MAX_OUTPUT);
 
 // What one phone has shown the agent: its screenshots as frames, the refs of its newest element listing, and what kind
 // of device it said it is. The kind is kept with the model it was read from, since an emulator's serial is handed to
@@ -165,9 +167,7 @@ interface AndroidContext {
 
 // The id a phone frame is shown under. The prefix is what keeps the two namespaces apart in the agent's reading too:
 // a desktop screenshot id handed to android_act is refused by its shape.
-export const phoneFrameId = (frame: Frame): string => `phone-${frame.id}`;
-
-const named = (device: AndroidDevice): string => (device.model === undefined ? device.serial : `${device.serial} (${device.model})`);
+const phoneFrameId = (frame: Frame): string => `phone-${frame.id}`;
 
 const outputText = (output: AdbOutput): string => `${output.stdout.toString("utf8")}\n${output.stderr}`.trim();
 
@@ -390,8 +390,6 @@ const listingFrame = async (phone: Phone, hierarchy: AndroidHierarchy): Promise<
     return { id: "", region: { x: 0, y: 0, ...screen }, ...fitSize(screen.width, screen.height), digest: "" };
 };
 
-const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
-
 const listElements = async (
     context: AndroidContext,
     input: { readonly serial?: string | undefined; readonly query?: string | undefined },
@@ -426,10 +424,10 @@ const listElements = async (
 
 // --- acting on the screen ------------------------------------------------------------------------------------------------
 
-export type AndroidAction = "tap" | "long_press" | "swipe" | "type" | "key" | "back" | "home" | "recents" | "scroll";
-export type ScrollDirection = "up" | "down" | "left" | "right";
+type AndroidAction = "tap" | "long_press" | "swipe" | "type" | "key" | "back" | "home" | "recents" | "scroll";
+type ScrollDirection = "up" | "down" | "left" | "right";
 
-export interface AndroidActInput {
+interface AndroidActInput {
     readonly serial?: string | undefined;
     readonly action: AndroidAction;
     readonly element?: string | undefined;
@@ -727,11 +725,11 @@ const install = async (
     return `Installed ${input.path} on ${named(device)}, replacing the app's earlier version if it had one (its data is kept).`;
 };
 
-export type LogPriority = "V" | "D" | "I" | "W" | "E" | "F";
+type LogPriority = "V" | "D" | "I" | "W" | "E" | "F";
 
 const PRIORITY_WORDS = { V: "verbose", D: "debug", I: "info", W: "warning", E: "error", F: "fatal" } satisfies Record<LogPriority, string>;
 
-export interface LogcatInput {
+interface LogcatInput {
     readonly serial?: string | undefined;
     readonly lines?: number | undefined;
     readonly package?: string | undefined;

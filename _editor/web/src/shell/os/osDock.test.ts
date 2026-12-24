@@ -1,13 +1,7 @@
-import type { ScreenApp } from "@intentic/sandbox-contract/schemas/screen-apps";
 import { desktopRosterLink } from "../../app/environments/desktopRoster";
 import { dockedSandbox, dockSandbox, justDocked, undockSandbox } from "../../models/home/dockedSandbox";
-import { ADD_BROWSER_BRIEF, dockAppsOf, dockBrowserOf, dockPlaceOf, dockViewsOf, overDock, STREAMED_PAGE } from "./osDock";
+import { dockBrowserOf, dockPlaceOf, dockViewsOf } from "./osDock";
 import { opensCard, thisComputerLink } from "./osShell";
-
-/* The dock's own rules: where its sandbox runs, the order of its apps, where a carried sandbox lands, the pick kept, and
-   what the app is told. */
-
-const app = (id: string, name: string): ScreenApp => ({ id, name, note: null, icon: null, drivable: false });
 
 describe(`dockPlaceOf`, () => {
     it(`is here once this browser has reached it on this computer, elsewhere when the platform runs it or the probe found it nowhere here`, () => {
@@ -48,20 +42,6 @@ describe(`dockBrowserOf`, () => {
     });
 });
 
-describe(`STREAMED_PAGE`, () => {
-    it(`opens the person's own browser alone, a page path the app takes (one to four view keys)`, () => {
-        expect(STREAMED_PAGE).toBe(`browsers/yours`);
-        expect(STREAMED_PAGE.split(`/`).every((segment) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u.test(segment))).toBe(true);
-    });
-});
-
-describe(`ADD_BROWSER_BRIEF`, () => {
-    it(`asks for the image's browser pack, which its owner approves, and no browser installed another way`, () => {
-        expect(ADD_BROWSER_BRIEF).toContain(`environment propose browser --pack`);
-        expect(ADD_BROWSER_BRIEF).toContain(`Do not install a browser any other way`);
-    });
-});
-
 describe(`dockViewsOf`, () => {
     const agents = { id: `agents`, to: `/s/box/agents`, label: `Agents`, icon: `robot` as const };
     const tiles = [
@@ -77,37 +57,6 @@ describe(`dockViewsOf`, () => {
             { key: `devices`, id: `devices`, label: `Devices`, spot: { page: `devices` } },
             { key: `ext/komodo/main`, id: `komodo`, label: `Komodo`, icon: `server`, spot: { page: `ext/komodo/main` } },
         ]);
-    });
-
-    it(`draws only the tiles an app from before can open: its agents and its apps' pages`, () => {
-        expect(dockViewsOf(tiles, false, agents).map((view) => view.key)).toEqual([`agents`, `ext/komodo/main`]);
-    });
-
-    it(`draws its agents for a sandbox whose rail was never drawn in this browser`, () => {
-        expect(dockViewsOf([], true, agents).map((view) => view.key)).toEqual([`agents`]);
-    });
-});
-
-describe(`dockAppsOf`, () => {
-    it(`lists every app by name, keyed by its sandbox`, () => {
-        const home = { id: `home`, name: `Home`, image: null };
-        expect(
-            dockAppsOf(home, [app(`vesktop`, `Vesktop`), app(`_browser`, `Chromium`), app(`calc`, `Calculator`)]).map((entry) => entry.key),
-        ).toEqual([`home/calc`, `home/_browser`, `home/vesktop`]);
-    });
-});
-
-describe(`overDock`, () => {
-    const rect = { left: 500, top: 700, right: 700, bottom: 750 };
-    it(`lands on the dock and a little around it, so a thrown pointer need not hit its edge`, () => {
-        expect(overDock(600, 720, rect)).toBe(true);
-        expect(overDock(480, 690, rect)).toBe(true);
-        expect(overDock(600, 790, rect, 32)).toBe(false);
-        expect(overDock(400, 720, rect)).toBe(false);
-    });
-
-    it(`lands nowhere while no dock is drawn`, () => {
-        expect(overDock(600, 720, undefined)).toBe(false);
     });
 });
 

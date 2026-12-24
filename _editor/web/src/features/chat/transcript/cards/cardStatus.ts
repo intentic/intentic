@@ -20,15 +20,30 @@ import type { ChatMessage } from "../../../../models/conversations/transcript/tr
 // live. `done` means the thing happened, `gone` means it didn't: a denied permission and any cancelled card are `gone`,
 // an always-allowed one is `done`.
 
+const done = (label: string): CardStatus => ({ label, tone: "done" });
+const gone = (label: string): CardStatus => ({ label, tone: "gone" });
+
 export const planStatus = (plan: TranscriptPlan): CardStatus | undefined => {
     switch (plan.status) {
         case "approved":
             // Approved for a reader who was away, not by them: said on the card's own word.
-            return { label: plan.night === undefined ? t(`chat.cardStatus.approved`) : t(`chat.cardStatus.approvedForYou`), tone: "done" };
+            return done(plan.night === undefined ? t(`chat.cardStatus.approved`) : t(`chat.cardStatus.approvedForYou`));
         case "rejected":
-            return { label: t(`chat.cardStatus.keptPlanning`), tone: "gone" };
+            return gone(t(`chat.cardStatus.keptPlanning`));
         case "cancelled":
-            return { label: t(`chat.cardStatus.stopped`), tone: "gone" };
+            return gone(t(`chat.cardStatus.stopped`));
+        default:
+            return undefined;
+    }
+};
+
+// A question, or a page asked to be answered on: answered, or set aside.
+export const pageAskStatus = ({ status }: Pick<TranscriptPageAsk, "status">): CardStatus | undefined => {
+    switch (status) {
+        case "answered":
+            return done(t(`chat.cardStatus.answered`));
+        case "cancelled":
+            return gone(t(`chat.cardStatus.dismissed`));
         default:
             return undefined;
     }
@@ -37,49 +52,27 @@ export const planStatus = (plan: TranscriptPlan): CardStatus | undefined => {
 export const questionStatus = (question: TranscriptQuestion): CardStatus | undefined => {
     // What was done with it while the reader was away, in the card's own word: the agent's recommendation picked, or the
     // question set aside for them, which no answer settled.
-    const night = question.night?.outcome;
-    if (question.status === "answered" && night === "picked") {
-        return { label: t(`chat.cardStatus.pickedForYou`), tone: "done" };
+    const night = question.status === "answered" ? question.night?.outcome : undefined;
+    if (night === "picked") {
+        return done(t(`chat.cardStatus.pickedForYou`));
     }
-    if (question.status === "answered" && night === "saved") {
-        return { label: t(`chat.cardStatus.savedForYou`), tone: "gone" };
-    }
-    switch (question.status) {
-        case "answered":
-            return { label: t(`chat.cardStatus.answered`), tone: "done" };
-        case "cancelled":
-            return { label: t(`chat.cardStatus.dismissed`), tone: "gone" };
-        default:
-            return undefined;
-    }
-};
-
-// A page asked to be answered on ends as a question does: answered, or set aside.
-export const pageAskStatus = (card: TranscriptPageAsk): CardStatus | undefined => {
-    switch (card.status) {
-        case "answered":
-            return { label: t(`chat.cardStatus.answered`), tone: "done" };
-        case "cancelled":
-            return { label: t(`chat.cardStatus.dismissed`), tone: "gone" };
-        default:
-            return undefined;
-    }
+    return night === "saved" ? gone(t(`chat.cardStatus.savedForYou`)) : pageAskStatus(question);
 };
 
 export const permissionStatus = (permission: TranscriptPermission): CardStatus | undefined => {
     switch (permission.status) {
         case "allowed":
-            return { label: t(`chat.cardStatus.allowed`), tone: "done" };
+            return done(t(`chat.cardStatus.allowed`));
         // An always-allow still counts as a yes; the grant lasts the rest of the turn without asking again.
         case "always":
-            return { label: t(`chat.cardStatus.alwaysAllowed`), tone: "done" };
+            return done(t(`chat.cardStatus.alwaysAllowed`));
         // Answered by the conversation-wide yes: the one given on this card, or one already standing when it was raised.
         case "everything":
-            return { label: t(`chat.cardStatus.everythingAllowed`), tone: "done" };
+            return done(t(`chat.cardStatus.everythingAllowed`));
         case "denied":
-            return { label: t(`chat.cardStatus.denied`), tone: "gone" };
+            return gone(t(`chat.cardStatus.denied`));
         case "cancelled":
-            return { label: t(`chat.cardStatus.stopped`), tone: "gone" };
+            return gone(t(`chat.cardStatus.stopped`));
         default:
             return undefined;
     }
@@ -90,11 +83,11 @@ export const permissionStatus = (permission: TranscriptPermission): CardStatus |
 export const helpStatus = (help: TranscriptBrowserHelp | TranscriptTerminalHelp): CardStatus | undefined => {
     switch (help.status) {
         case "helped":
-            return { label: t(`chat.cardStatus.helped`), tone: "done" };
+            return done(t(`chat.cardStatus.helped`));
         case "declined":
-            return { label: t(`chat.cardStatus.couldntHelp`), tone: "gone" };
+            return gone(t(`chat.cardStatus.couldntHelp`));
         case "cancelled":
-            return { label: t(`chat.cardStatus.stopped`), tone: "gone" };
+            return gone(t(`chat.cardStatus.stopped`));
         default:
             return undefined;
     }
@@ -105,11 +98,11 @@ export const helpStatus = (help: TranscriptBrowserHelp | TranscriptTerminalHelp)
 export const offerStatus = (offer: TranscriptPaymentOffer | TranscriptCardOffer | TranscriptCredentialOffer): CardStatus | undefined => {
     switch (offer.status) {
         case "approved":
-            return { label: t(`chat.cardStatus.approved`), tone: "done" };
+            return done(t(`chat.cardStatus.approved`));
         case "skipped":
-            return { label: t(`chat.cardStatus.skipped`), tone: "gone" };
+            return gone(t(`chat.cardStatus.skipped`));
         case "cancelled":
-            return { label: t(`chat.cardStatus.notAnswered`), tone: "gone" };
+            return gone(t(`chat.cardStatus.notAnswered`));
         default:
             return undefined;
     }
@@ -118,7 +111,7 @@ export const offerStatus = (offer: TranscriptPaymentOffer | TranscriptCardOffer 
 // A card purchase ends as a payment's decision does, except where its card could not be made: then nothing can be bought
 // with it, which the chip says rather than a bare "Approved". A card made is the receipt's to say (its last four digits).
 export const cardOfferStatus = (offer: TranscriptCardOffer): CardStatus | undefined =>
-    offer.receipt?.outcome === `failed` ? { label: t(`chat.cardStatus.noCard`), tone: "gone" } : offerStatus(offer);
+    offer.receipt?.outcome === `failed` ? gone(t(`chat.cardStatus.noCard`)) : offerStatus(offer);
 
 // Names the destination in the reader's terms, since the risk depends on where the credential is going, not the lane
 // name. Also keys off `kind`: a `session` release of a secret can't happen, secrets are only spent at exits.
@@ -148,14 +141,14 @@ export const credentialLane = (offer: TranscriptCredentialOffer["offer"]): strin
 export const capabilityStatus = (offer: TranscriptCapabilityOffer): CardStatus | undefined => {
     if (offer.outcome) {
         return offer.outcome.outcome === "connected"
-            ? { label: t(`shared.connected`), tone: "done" }
-            : { label: t(`chat.cardStatus.setupDidntFinish`), tone: "gone" };
+            ? done(t(`shared.connected`))
+            : gone(t(`chat.cardStatus.setupDidntFinish`));
     }
     switch (offer.status) {
         case "skipped":
-            return { label: t(`chat.cardStatus.skipped`), tone: "gone" };
+            return gone(t(`chat.cardStatus.skipped`));
         case "cancelled":
-            return { label: t(`chat.cardStatus.notAnswered`), tone: "gone" };
+            return gone(t(`chat.cardStatus.notAnswered`));
         default:
             return undefined;
     }

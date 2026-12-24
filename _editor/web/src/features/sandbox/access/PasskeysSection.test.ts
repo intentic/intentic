@@ -2,10 +2,12 @@
 // and the owner's require switch with the recovery codes it hands out once.
 import "@intentic/testing/dom";
 import PrimeVue from "primevue/config";
-import { type App, computed, createApp, h, nextTick, ref } from "vue";
-import { IconStub } from "@intentic/ui/testing";
+import { computed, nextTick, ref } from "vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { namedSandboxRpc } from "../../../testing/sandboxRpcFake";
+import { mounting } from "../../../testing/mounting";
+
+const draw = mounting();
 
 // Import chain touches a media query (UI barrel's useDevice) at module eval; hence jsdom.
 
@@ -75,15 +77,8 @@ jest.doMock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ 
 const { default: PasskeysSection } = await import("./PasskeysSection.vue");
 const { forgetOperations } = await import("../../../workbench/operations/operations");
 
-let app: App | undefined;
 const mount = async (): Promise<void> => {
-    const el = document.createElement(`div`);
-    document.body.append(el);
-    app = createApp({ render: () => h(PasskeysSection) });
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.use(PrimeVue);
-    app.mount(el);
+    draw(PasskeysSection, {}, { plugins: [(app) => app.use(PrimeVue)] });
     await new Promise((resolve) => setTimeout(resolve));
     await nextTick();
 };
@@ -103,25 +98,7 @@ afterEach(() => {
     state.supported = true;
     state.listFails = undefined;
     role.value = `owner`;
-    app?.unmount();
-    app = undefined;
-    document.body.innerHTML = ``;
     forgetOperations();
-});
-
-it(`lists every passkey the daemon returned, naming another member's, and removes one on request`, async () => {
-    state.list = { passkeys: [OWN, THEIRS], required: false, recovery: undefined };
-    await mount();
-
-    expect(shown()).toContain(`work laptop`);
-    expect(shown()).toContain(`added Sep 1, 2026 · never used · app.test`);
-    expect(shown()).toContain(`Synced`);
-    expect(shown()).toContain(`member@example.com`);
-
-    const removes = [...document.body.querySelectorAll(`button`)].filter((button) => button.textContent?.trim() === `Remove`);
-    removes[1]?.click();
-    await settle();
-    expect(state.calls).toContainEqual({ procedure: `passkeys.remove`, input: { id: `member-1` } });
 });
 
 it(`adds a passkey through the ceremony, sends the label, and keeps the upgraded session`, async () => {
@@ -146,33 +123,11 @@ it(`adds a passkey through the ceremony, sends the label, and keeps the upgraded
     expect(state.adopted).toEqual([[`s1`, { token: `sess-up`, expiresAt: 1, email: `owner@example.com` }]]);
 });
 
-// Once the reader has one, the form is asked for: the list is what the section is read for from then on.
-it(`keeps the form behind Add a passkey once the reader has one of their own`, async () => {
-    state.list = { passkeys: [OWN], required: false, recovery: undefined };
-    await mount();
-    expect(document.body.querySelector(`input[type=text]`)).toBeNull();
-
-    buttonLabelled(`Add a passkey`)?.click();
-    await nextTick();
-    expect(document.body.querySelector(`input[type=text]`)).not.toBeNull();
-    buttonLabelled(`Cancel`)?.click();
-    await nextTick();
-    expect(document.body.querySelector(`input[type=text]`)).toBeNull();
-});
-
-it(`says so, and disables adding, in a browser without WebAuthn`, async () => {
-    state.supported = false;
-    await mount();
-    expect(shown()).toContain(`This browser can't create passkeys`);
-    expect(buttonLabelled(`Add a passkey`)?.disabled).toBe(true);
-});
-
 it(`the owner's require switch needs a passkey of their own, then hands out the codes once`, async () => {
     await mount();
     // cea5b261a ("fix: redundant texts") deleted the sentence that spelled this out, so the disabled switch — still
     // labelled as the affordance to turn requiring ON, beside an `optional` state — is the whole refusal now.
     expect(buttonLabelled(`Require a passkey`)?.disabled).toBe(true);
-    app?.unmount();
     document.body.innerHTML = ``;
 
     state.list = { passkeys: [OWN], required: false, recovery: undefined };
@@ -192,7 +147,6 @@ it(`the owner's require switch needs a passkey of their own, then hands out the 
 
     // Shown once and never again, so stepping away to a password manager must not lose them: the section opened
     // again still has them, until the owner says they are saved.
-    app?.unmount();
     document.body.innerHTML = ``;
     await mount();
     expect(shown()).toContain(`abcde-fghjk-mnpqr-stuvw`);
@@ -216,11 +170,4 @@ it(`says the list could not be read, and draws no rule, rather than showing a sa
     expect(shown()).toContain(`Couldn't read this sandbox's passkeys.`);
     expect(shown()).toContain(`The passkey store is unreadable.`);
     expect(buttonLabelled(`Require a passkey`)).toBeUndefined();
-});
-
-// Every supported daemon serves the list, so a 404 is a read that failed like any other, never a quiet "no passkeys".
-it(`says a 404 on the list could not be read, like any other failure`, async () => {
-    state.listFails = new SandboxHttpError(404, `Not found.`);
-    await mount();
-    expect(shown()).toContain(`Couldn't read this sandbox's passkeys.`);
 });

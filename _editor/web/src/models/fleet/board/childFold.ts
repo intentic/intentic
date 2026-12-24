@@ -212,7 +212,7 @@ export const FINISHED_FOLD = `finished`;
 
 // What a stopped child stopped on, as its tray groups them: a spent allowance by the provider it ran on, since that
 // provider's window reopens for all of them at once, and anything else by its standing.
-export const stopOf = (child: FleetAgent): string => {
+const stopOf = (child: FleetAgent): string => {
     if (limited(child)) {
         return `limit:${child.provider}`;
     }
@@ -297,7 +297,7 @@ export interface Tray {
 
 // The most steps a row goes in under its starter's. A chain deeper still stays at this depth and names its starter,
 // since one more row at the same depth would read as its starter's sibling.
-export const NEST_DEPTH = 2;
+const NEST_DEPTH = 2;
 
 // Where a row another rider started sits in its section of the tray (asks, working, a stop group, the settled tail).
 export interface TrayLine {

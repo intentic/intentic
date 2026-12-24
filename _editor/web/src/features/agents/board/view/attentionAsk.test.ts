@@ -54,37 +54,22 @@ beforeEach(() => {
 it(`scrolls to the Attention lane and marks its first card, not the unit around it`, async () => {
     mount({ cards: [agent, rowOf<FleetAgent>({ id: `a2` })], runs: [], wakes: 0 });
     await press();
-
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
     expect(marked.map((row) => row.id)).toEqual([`first-card`]);
 });
 
-it(`opens the card when it is the only thing that needs the reader`, async () => {
-    const host = mount({ cards: [agent], runs: [], wakes: 0 });
+it.each([
+    [`the only card`, { cards: [agent], runs: [], wakes: 0 }, [[[agent]], []]],
+    [`the only run`, { cards: [], runs: [run], wakes: 0 }, [[], [[run]]]],
+    [`nothing beside a held wake`, { cards: [agent], runs: [], wakes: 1 }, [[], []]],
+])(`opens %s`, async (_what, rows, opened) => {
+    const host = mount(rows);
     await press();
-
-    expect(host.openCard).toHaveBeenCalledWith(agent);
-});
-
-it(`opens the run when that is the only thing`, async () => {
-    const host = mount({ cards: [], runs: [run], wakes: 0 });
-    await press();
-
-    expect(host.openRun).toHaveBeenCalledWith(run);
-});
-
-it(`opens nothing when more than one thing needs the reader`, async () => {
-    const host = mount({ cards: [agent], runs: [], wakes: 1 });
-    await press();
-
-    expect(host.openCard).not.toHaveBeenCalled();
-    expect(host.openRun).not.toHaveBeenCalled();
+    expect([host.openCard.mock.calls, host.openRun.mock.calls]).toEqual(opened);
 });
 
 it(`puts away a filter and the archive, which hide cards the count is of`, async () => {
     const host = mount({ cards: [], runs: [], wakes: 0 }, { filtering: true, archive: true });
     await press();
-
-    expect(host.clearFilter).toHaveBeenCalledTimes(1);
-    expect(host.leaveArchive).toHaveBeenCalledTimes(1);
+    expect([host.clearFilter.mock.calls.length, host.leaveArchive.mock.calls.length]).toEqual([1, 1]);
 });

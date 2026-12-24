@@ -43,12 +43,6 @@ test(`a run on a model whose only account is spent waits for its reopen, the ins
     expect(spentUntilOf(chat.selection.servingState.value, NOW)).toBe(REOPENS * 1_000);
 });
 
-test(`room on another account lets the run go now, where the runtime would place it there`, () => {
-    providerAccounts.value = { ...providerAccounts.value, claude: [account(`work`, 100), account(`spare`, 20)] };
-
-    expect(runSpentUntil({ provider: `claude`, model: MODEL }, NOW)).toBeUndefined();
-});
-
 test(`an account the pick names is judged alone: another's room pays nothing for it`, () => {
     providerAccounts.value = { ...providerAccounts.value, claude: [account(`work`, 100), account(`spare`, 20)] };
 

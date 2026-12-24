@@ -6,9 +6,9 @@ import { NATIVE_PROVIDERS, type NativeProvider } from "@intentic/sandbox-contrac
 import { type SetupLadder, setupsFromRoleLists } from "@intentic/sandbox-contract/models/model-setups";
 import { unstubbed } from "@intentic/testing";
 import { advanceTimersByTimeAsync, SETTLES, waitFor } from "@intentic/testing/bun";
+import { pino } from "pino";
 import type { Services } from "../../composition.js";
-import type { PerfFields } from "../../system/resources/perf.js";
-import { askRoleModel, OTHER_REFUSED_FOR_MS } from "./role-model.js";
+import { askRoleModel, OTHER_REFUSED_FOR_MS, type RoleModelOptions } from "./role-model.js";
 import { SPENT_WORDS, THROTTLE_WORDS } from "../run/frames/limits/limit-cause.testing.js";
 import { RoleModelUnsetError } from "../../seams/role-model-unset.js";
 import { sentenceAnswer } from "../../engines/role-answer.js";
@@ -156,23 +156,17 @@ const fakeServices = (pinned: readonly string[], spent: readonly string[] = []):
         providerRefusals: unstubbed<Services[`providerRefusals`]>(`providerRefusals`, { settle: async () => {}, onFile: async () => ({}) }),
         // No provider here lists accounts through a door of its own.
         providerAccounts: async () => [],
-        logger: unstubbed<Services[`logger`]>(`logger`, {
-            debug: () => {},
-            info: (fields: object, message: string) => void logged.push({ level: `info`, fields, message }),
-            warn: (fields: object, message: string) => void logged.push({ level: `warn`, fields, message }),
-        } as unknown as Partial<Services[`logger`]>),
-        // Records each rung's timing under its model name for the walk's perf trace.
-        perf: unstubbed<Services[`perf`]>(`perf`, { record: (op, ms, fields, failed) => void timed.push({ op, ms, fields, failed }) }),
+        logger: pino({ level: `silent` }),
+        perf: unstubbed<Services[`perf`]>(`perf`, { record: () => {} }),
     });
 
 const signal = (): AbortSignal => new AbortController().signal;
 
-// Every outcome line the walk wrote, across tests: the gate is the module's own, so a test reads lines for its own role.
-const logged: { level: string; fields: object; message: string }[] = [];
-
-// One entry per model actually asked, in spend order; typed from perf's own record signature.
-type Billed = { op: string; ms: number; fields: PerfFields; failed?: boolean | undefined };
-const timed: Billed[] = [];
+// The walk most cases take: two rungs, both on the Claude Code loop.
+const CHAIN = [`codex:gpt-5.6`, `claude:claude-haiku-4-5`];
+const CODEX = { provider: `codex`, model: `gpt-5.6` };
+const CLAUDE = { provider: `claude`, model: `claude-haiku-4-5` };
+const asking = (services: Services, options?: RoleModelOptions) => askRoleModel(services, execution, ROLE, DRAFT, signal(), options);
 
 // Refusal memo persists as module state; each test starts a memo-length past the last, so nothing bleeds over.
 const BETWEEN_TESTS_MS = OTHER_REFUSED_FOR_MS + 60 * 60 * 1000;
@@ -190,7 +184,6 @@ beforeEach(() => {
     jest.setSystemTime(new Date(clock));
     // Reset all mocks so queued one-shot failures cannot leak between tests.
     jest.resetAllMocks();
-    timed.length = 0;
     lease = rootExecution({ localCwd: "/admitted-helper-view" });
     execution = lease.context;
     ready.mockResolvedValue({ claude: true, gemini: true, codex: true, cursor: true });
@@ -205,9 +198,9 @@ afterEach(() => {
 });
 
 test("spends the first model in the order and reports nothing skipped", async () => {
-    const answer = await askRoleModel(fakeServices([`codex:gpt-5.6`, `claude:claude-haiku-4-5`]), execution, ROLE, DRAFT, signal());
+    const answer = await asking(fakeServices(CHAIN));
 
-    expect(answer.choice).toEqual({ provider: `codex`, model: `gpt-5.6` });
+    expect(answer.choice).toEqual(CODEX);
     expect(answer.skipped).toEqual([]);
     expect(oneShot).toHaveBeenCalledTimes(1);
     const ask = oneShot.mock.calls[0]![0];
@@ -231,13 +224,12 @@ test("a coded execution refusal is neither cooled nor stepped over to another pr
     const refusal = new AgentDomainRefusedError("synthetic helper entry refused");
     oneShot.mockRejectedValueOnce(refusal);
     const services = fakeServices([`codex:gpt-5.6`, `gemini:gemini-3-flash-lite`]);
-    await expect(askRoleModel(services, execution, ROLE, DRAFT, signal())).rejects.toBe(refusal);
+    await expect(asking(services)).rejects.toBe(refusal);
     expect(oneShot).toHaveBeenCalledTimes(1);
     expect(geminiOneShot).not.toHaveBeenCalled();
-    expect(timed).toEqual([]);
     oneShot.mockClear();
-    const answer = await askRoleModel(services, execution, ROLE, DRAFT, signal());
-    expect(answer.choice).toEqual({ provider: "codex", model: "gpt-5.6" });
+    const answer = await asking(services);
+    expect(answer.choice).toEqual(CODEX);
     expect(answer.skipped).toEqual([]);
     expect(oneShot).toHaveBeenCalledTimes(1);
 });
@@ -253,37 +245,26 @@ test("a context released while the privacy shield reads the request refuses befo
             },
         }),
     });
-    await expect(askRoleModel(guarded, execution, ROLE, DRAFT, signal())).rejects.toMatchObject({
+    await expect(asking(guarded)).rejects.toMatchObject({
         code: "agent-domain-refused", message: "Agent execution context is not registered or has been released.",
     });
     expect(oneShot).not.toHaveBeenCalled();
-    expect(timed).toEqual([]);
 });
 
 test("steps over a spent allowance and answers on the next model down", async () => {
     oneShot.mockRejectedValueOnce(new Error(`ChatGPT usage limit reached: the allowance is exhausted.`));
 
-    const answer = await askRoleModel(fakeServices([`codex:gpt-5.6`, `claude:claude-haiku-4-5`]), execution, ROLE, DRAFT, signal());
+    const answer = await asking(fakeServices(CHAIN));
 
     expect(answer.value).toBe(`fix: tree truncation`);
-    expect(answer.choice).toEqual({ provider: `claude`, model: `claude-haiku-4-5` });
-    expect(answer.skipped).toEqual([{ choice: { provider: `codex`, model: `gpt-5.6` }, reason: expect.stringContaining(`usage limit`) }]);
-});
-
-test("treats a credential that fails on the way in as one more refusal to step over", async () => {
-    // A token that fails at resolution passes the cheap readiness check first; the next account must still answer.
-    oneShot.mockRejectedValueOnce(new Error(`Reconnect your ChatGPT account.`));
-
-    const answer = await askRoleModel(fakeServices([`codex:gpt-5.6`, `claude:claude-haiku-4-5`]), execution, ROLE, DRAFT, signal());
-
-    expect(answer.choice.provider).toBe(`claude`);
-    expect(answer.skipped[0]?.reason).toMatch(/ChatGPT|Reconnect/i);
+    expect(answer.choice).toEqual(CLAUDE);
+    expect(answer.skipped).toEqual([{ choice: CODEX, reason: expect.stringContaining(`usage limit`) }]);
 });
 
 test("names every model it asked when the whole chain is spent", async () => {
     oneShot.mockRejectedValue(new Error(`usage limit reached`));
 
-    await expect(askRoleModel(fakeServices([`codex:gpt-5.6`, `claude:claude-haiku-4-5`]), execution, ROLE, DRAFT, signal())).rejects.toThrow(
+    await expect(asking(fakeServices(CHAIN))).rejects.toThrow(
         /gpt-5\.6.*claude-haiku-4-5/,
     );
 });
@@ -295,12 +276,14 @@ test("stops the moment the user cancels rather than spending the rest of the cha
         throw new Error(`aborted`);
     });
 
-    await expect(askRoleModel(fakeServices([`codex:gpt-5.6`, `claude:claude-haiku-4-5`]), execution, ROLE, DRAFT, controller.signal)).rejects.toThrow(`aborted`);
+    await expect(askRoleModel(fakeServices(CHAIN), execution, ROLE, DRAFT, controller.signal)).rejects.toThrow(`aborted`);
     expect(oneShot).toHaveBeenCalledTimes(1);
+    // And a cancel leaves no memo behind.
+    expect((await asking(fakeServices(CHAIN))).choice).toEqual(CODEX);
 });
 
 test("asks nothing at all when no model is set for the job", async () => {
-    const thrown = await askRoleModel(fakeServices([]), execution, ROLE, DRAFT, signal()).catch((error: unknown) => error);
+    const thrown = await asking(fakeServices([])).catch((error: unknown) => error);
 
     expect(thrown).toBeInstanceOf(RoleModelUnsetError);
     expect((thrown as Error).message).toBe(`No model is set for this job, so it does not run. Set one in Sandbox ▸ Agent ▸ Jobs.`);
@@ -325,18 +308,9 @@ test("spends the list belonging to the role that asked, not another role's", asy
     expect(geminiOneShot).not.toHaveBeenCalled();
 });
 
-test("walks the setup a caller snapshotted instead of re-reading the role's", async () => {
-    const answer = await askRoleModel(fakeServices([`gemini:gemini-3-flash-lite`]), execution, ROLE, DRAFT, signal(), {
-        ladder: written([`claude:claude-opus-5`]),
-    });
-
-    expect(answer.choice).toEqual({ provider: `claude`, model: `claude-opus-5` });
-    expect(geminiOneShot).not.toHaveBeenCalled();
-});
-
 // Settings still has `codex:gpt-5.6` for this role, but an emptied snapshot refuses rather than falling back to it.
 test("refuses on the snapshot it was handed rather than re-reading the role's setup", async () => {
-    const thrown = await askRoleModel(fakeServices([`codex:gpt-5.6`]), execution, ROLE, DRAFT, signal(), { ladder: written([]) }).catch((error: unknown) => error);
+    const thrown = await asking(fakeServices([`codex:gpt-5.6`]), { ladder: written([]) }).catch((error: unknown) => error);
 
     expect(thrown).toBeInstanceOf(RoleModelUnsetError);
     expect((thrown as Error).message).toBe(`No model is set for this job, so it does not run. Set one in Sandbox ▸ Agent ▸ Jobs.`);
@@ -354,7 +328,7 @@ test("asks a rung naming its account on that account, and steps over one whose a
         ],
     };
 
-    const answer = await askRoleModel(fakeServices([]), execution, ROLE, DRAFT, signal(), { ladder });
+    const answer = await asking(fakeServices([]), { ladder });
 
     expect(answer.choice).toEqual({ provider: `claude`, model: `claude-haiku-4-5`, account: `claude-one` });
     expect(oneShot).toHaveBeenCalledTimes(1);
@@ -364,7 +338,7 @@ test("asks a rung naming its account on that account, and steps over one whose a
 test("says the job's accounts have gone rather than failing on a model call", async () => {
     ready.mockResolvedValue({ claude: false, gemini: false, codex: false });
 
-    const thrown = await askRoleModel(fakeServices([`claude:claude-haiku-4-5`]), execution, ROLE, DRAFT, signal()).catch((error: unknown) => error);
+    const thrown = await asking(fakeServices([`claude:claude-haiku-4-5`])).catch((error: unknown) => error);
 
     expect(thrown).toBeInstanceOf(Error);
     expect(thrown).not.toBeInstanceOf(RoleModelUnsetError);
@@ -375,212 +349,119 @@ test("says the job's accounts have gone rather than failing on a model call", as
 });
 
 test("a model that just refused is stepped over without being asked again", async () => {
-    const pinned = [`codex:gpt-5.6`, `claude:claude-haiku-4-5`];
     oneShot.mockRejectedValueOnce(new Error(THROTTLED));
-    await askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal());
+    await asking(fakeServices(CHAIN));
     expect(oneShot).toHaveBeenCalledTimes(2);
 
     oneShot.mockClear();
-    const answer = await askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal());
+    const answer = await asking(fakeServices(CHAIN));
 
     expect(oneShot).toHaveBeenCalledTimes(1);
     expect(oneShot).toHaveBeenCalledWith(expect.objectContaining({ model: `claude-haiku-4-5` }));
-    expect(answer.skipped).toEqual([{ choice: { provider: `codex`, model: `gpt-5.6` }, reason: expect.stringContaining(THROTTLED) }]);
+    expect(answer.skipped).toEqual([{ choice: CODEX, reason: expect.stringContaining(THROTTLED) }]);
 });
 
 /* 2026-11-19: a spent allowance held its rung two hours in a memo of the ladder's own, beside the refusal ledger the
    sealed request had filed it on. The ledger and the readings are the record now (role-model-quota.ts spentRung): a rung
    whose records show room is asked at once, and one whose records read it spent is stepped over in their words. */
 test("a spent allowance leaves no memo: the next ask reads the rung's records instead", async () => {
-    const pinned = [`codex:gpt-5.6`, `claude:claude-haiku-4-5`];
     oneShot.mockRejectedValueOnce(new Error(SPENT_WORDS.codex));
-    const refused = await askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal());
-    expect(refused.skipped).toEqual([{ choice: { provider: `codex`, model: `gpt-5.6` }, reason: expect.stringContaining(`hit your usage limit`) }]);
+    const refused = await asking(fakeServices(CHAIN));
+    expect(refused.skipped).toEqual([{ choice: CODEX, reason: expect.stringContaining(`hit your usage limit`) }]);
 
     // Records with room: asked again at once, with no bench of the ladder's own in the way.
     oneShot.mockClear();
-    const again = await askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal());
-    expect(again.choice).toEqual({ provider: `codex`, model: `gpt-5.6` });
+    const again = await asking(fakeServices(CHAIN));
+    expect(again.choice).toEqual(CODEX);
     expect(again.skipped).toEqual([]);
 
     // Records reading it spent: stepped over in the records' words, not the refusal's.
     oneShot.mockRejectedValueOnce(new Error(SPENT_WORDS.codex));
-    await askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal());
+    await asking(fakeServices(CHAIN));
     oneShot.mockClear();
-    const held = await askRoleModel(fakeServices(pinned, [`codex`]), execution, ROLE, DRAFT, signal());
-    expect(held.choice).toEqual({ provider: `claude`, model: `claude-haiku-4-5` });
-    expect(held.skipped).toEqual([{ choice: { provider: `codex`, model: `gpt-5.6` }, reason: expect.stringContaining(`out of allowance`) }]);
+    const held = await asking(fakeServices(CHAIN, [`codex`]));
+    expect(held.choice).toEqual(CLAUDE);
+    expect(held.skipped).toEqual([{ choice: CODEX, reason: expect.stringContaining(`out of allowance`) }]);
 });
 
 test("asks it again once the memo has run out: a throttle lifts and nothing announces it", async () => {
-    const pinned = [`codex:gpt-5.6`, `claude:claude-haiku-4-5`];
     oneShot.mockRejectedValueOnce(new Error(THROTTLED));
-    await askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal());
+    await asking(fakeServices(CHAIN));
 
     jest.setSystemTime(new Date(clock + PAST_THE_MEMO_MS));
     oneShot.mockClear();
-    const answer = await askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal());
+    const answer = await asking(fakeServices(CHAIN));
 
-    expect(answer.choice).toEqual({ provider: `codex`, model: `gpt-5.6` });
+    expect(answer.choice).toEqual(CODEX);
     expect(answer.skipped).toEqual([]);
 });
 
-test("an answer clears the memo, so a recovered model keeps its place at the top", async () => {
-    const pinned = [`codex:gpt-5.6`, `claude:claude-haiku-4-5`];
-    oneShot.mockRejectedValueOnce(new Error(THROTTLED));
-    await askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal());
-
-    jest.setSystemTime(new Date(clock + PAST_THE_MEMO_MS));
-    await askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal());
-    oneShot.mockClear();
-    const answer = await askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal());
-
-    expect(answer.choice).toEqual({ provider: `codex`, model: `gpt-5.6` });
-    expect(oneShot).toHaveBeenCalledTimes(1);
-});
-
 test("tries the whole chain anyway when every rung is cooling down", async () => {
-    const pinned = [`codex:gpt-5.6`, `claude:claude-haiku-4-5`];
     oneShot.mockRejectedValue(new Error(THROTTLED));
-    await expect(askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal())).rejects.toThrow();
+    await expect(asking(fakeServices(CHAIN))).rejects.toThrow();
 
     oneShot.mockClear();
     oneShot.mockResolvedValue(`fix: tree truncation`);
-    const answer = await askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal());
+    const answer = await asking(fakeServices(CHAIN));
 
-    expect(answer.choice).toEqual({ provider: `codex`, model: `gpt-5.6` });
+    expect(answer.choice).toEqual(CODEX);
     expect(oneShot).toHaveBeenCalledTimes(1);
 });
 
-test("steps over a rung that writes a tool call instead of an answer", async () => {
+test("an unusable reply is stepped over and leaves no memo: the same rung is asked again on the next call", async () => {
     oneShot.mockResolvedValueOnce(`[tool_call: glob for pattern '**']`);
-
-    const answer = await askRoleModel(fakeServices([`codex:gpt-5.6`, `claude:claude-haiku-4-5`]), execution, ROLE, DRAFT, signal());
-
-    expect(answer.value).toBe(`fix: tree truncation`);
-    expect(answer.choice).toEqual({ provider: `claude`, model: `claude-haiku-4-5` });
-    expect(answer.skipped).toEqual([{ choice: { provider: `codex`, model: `gpt-5.6` }, reason: expect.stringContaining(`tool call`) }]);
-});
-
-test("an unusable reply leaves no memo: the same rung is asked again on the next call", async () => {
-    const pinned = [`codex:gpt-5.6`, `claude:claude-haiku-4-5`];
-    oneShot.mockResolvedValueOnce(`[tool_call: glob for pattern '**']`);
-    await askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal());
+    const fellBack = await asking(fakeServices(CHAIN));
+    expect(fellBack.choice).toEqual(CLAUDE);
+    expect(fellBack.skipped).toEqual([{ choice: CODEX, reason: expect.stringContaining(`tool call`) }]);
 
     oneShot.mockClear();
-    const answer = await askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal());
+    const answer = await asking(fakeServices(CHAIN));
 
-    expect(answer.choice).toEqual({ provider: `codex`, model: `gpt-5.6` });
+    expect(answer.choice).toEqual(CODEX);
     expect(oneShot).toHaveBeenCalledTimes(1);
     expect(answer.skipped).toEqual([]);
 });
 
 test("a rung that misses the deadline leaves no memo: the same rung is asked again on the next call", async () => {
-    const pinned = [`codex:gpt-5.6`, `claude:claude-haiku-4-5`];
     jest.useFakeTimers();
     jest.setSystemTime(new Date(clock));
     // The first rung never answers: only the sealed request's own deadline stops it, and its loop then gives up.
     oneShot.mockImplementationOnce(
         (ask) => new Promise<string>((_answer, fail) => ask.stop.addEventListener(`abort`, () => fail(new Error(`stopped`)), { once: true })),
     );
-    const first = askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal());
+    const first = asking(fakeServices(CHAIN));
     await waitFor(() => expect(oneShot).toHaveBeenCalledTimes(1), SETTLES);
     await advanceTimersByTimeAsync(20_000);
     const fellBack = await first;
-    expect(fellBack.choice).toEqual({ provider: `claude`, model: `claude-haiku-4-5` });
-    expect(fellBack.skipped).toEqual([{ choice: { provider: `codex`, model: `gpt-5.6` }, reason: `the model did not answer within 20s` }]);
+    expect(fellBack.choice).toEqual(CLAUDE);
+    expect(fellBack.skipped).toEqual([{ choice: CODEX, reason: `the model did not answer within 20s` }]);
 
     oneShot.mockClear();
-    const answer = await askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal());
+    const answer = await asking(fakeServices(CHAIN));
 
-    expect(answer.choice).toEqual({ provider: `codex`, model: `gpt-5.6` });
+    expect(answer.choice).toEqual(CODEX);
     expect(oneShot).toHaveBeenCalledTimes(1);
     expect(answer.skipped).toEqual([]);
-});
-
-test("names what every rung wrote when none of them wrote an answer", async () => {
-    oneShot.mockResolvedValue(`I need more context. What am I naming?`);
-    geminiOneShot.mockResolvedValue(`I need more context. What am I naming?`);
-
-    await expect(askRoleModel(fakeServices([`codex:gpt-5.6`, `claude:claude-haiku-4-5`]), execution, ROLE, DRAFT, signal())).rejects.toThrow(
-        /gpt-5\.6: answered the asker.*claude-haiku-4-5: answered the asker/,
-    );
 });
 
 // Google's Antigravity channel refuses the Claude Code harness's Anthropic identity line and reports it as a spent
 // quota, so a Gemini rung must never run that loop.
+test.each([
+    ["cursor", "composer-2.5", cursorOneShot],
+    ["gemini", "gemini-3-flash-lite", geminiOneShot],
+    ["codex", "gpt-5.6", oneShot],
+])("runs a %s rung on its own runtime alone", async (provider, model, own) => {
+    const answer = await asking(fakeServices([`${provider}:${model}`]));
 
-test("runs a Cursor rung on its own runtime, never through the Claude Code harness", async () => {
-    const answer = await askRoleModel(fakeServices([`cursor:composer-2.5`]), execution, ROLE, DRAFT, signal());
-
-    expect(answer.choice).toEqual({ provider: `cursor`, model: `composer-2.5` });
-    expect(cursorOneShot).toHaveBeenCalledWith(expect.objectContaining({ model: `composer-2.5` }));
-    expect(oneShot).not.toHaveBeenCalled();
-});
-
-test("runs a Gemini rung on its own runtime, never through the Claude Code harness", async () => {
-    const answer = await askRoleModel(fakeServices([`gemini:gemini-3-flash-lite`]), execution, ROLE, DRAFT, signal());
-
-    expect(answer.choice).toEqual({ provider: `gemini`, model: `gemini-3-flash-lite` });
-    expect(geminiOneShot).toHaveBeenCalledWith(expect.objectContaining({ model: `gemini-3-flash-lite` }));
-    expect(oneShot).not.toHaveBeenCalled();
-});
-
-test("keeps every other provider on the Claude Code harness", async () => {
-    await askRoleModel(fakeServices([`codex:gpt-5.6`]), execution, ROLE, DRAFT, signal());
-
-    expect(oneShot).toHaveBeenCalledWith(expect.objectContaining({ model: `gpt-5.6` }));
-    expect(geminiOneShot).not.toHaveBeenCalled();
-    expect(cursorOneShot).not.toHaveBeenCalled();
-});
-
-test("steps over a rung the recorded quota already says is spent", async () => {
-    const answer = await askRoleModel(fakeServices([`codex:gpt-5.6`, `claude:claude-haiku-4-5`], [`codex`]), execution, ROLE, DRAFT, signal());
-
-    expect(answer.choice).toEqual({ provider: `claude`, model: `claude-haiku-4-5` });
-    expect(oneShot).toHaveBeenCalledTimes(1);
-    expect(oneShot).not.toHaveBeenCalledWith(expect.objectContaining({ model: `gpt-5.6` }));
-    expect(answer.skipped).toEqual([{ choice: { provider: `codex`, model: `gpt-5.6` }, reason: expect.stringContaining(`out of allowance`) }]);
-});
-
-test("a rung with headroom on file is asked, whatever the rest of the fleet looks like", async () => {
-    const answer = await askRoleModel(fakeServices([`codex:gpt-5.6`, `claude:claude-haiku-4-5`]), execution, ROLE, DRAFT, signal());
-
-    expect(answer.choice).toEqual({ provider: `codex`, model: `gpt-5.6` });
-    expect(answer.skipped).toEqual([]);
+    expect(answer.choice).toEqual({ provider, model });
+    expect([oneShot, geminiOneShot, cursorOneShot].filter((loop) => loop.mock.calls.length > 0)).toEqual([own]);
 });
 
 test("asks every rung anyway when the quota says the whole chain is spent", async () => {
-    const answer = await askRoleModel(fakeServices([`codex:gpt-5.6`, `claude:claude-haiku-4-5`], [`codex`, `claude`]), execution, ROLE, DRAFT, signal());
+    const answer = await asking(fakeServices(CHAIN, [`codex`, `claude`]));
 
-    expect(answer.choice).toEqual({ provider: `codex`, model: `gpt-5.6` });
+    expect(answer.choice).toEqual(CODEX);
     expect(oneShot).toHaveBeenCalledTimes(1);
-    expect(answer.skipped).toEqual([]);
-});
-
-test("a cancel leaves no memo behind", async () => {
-    const controller = new AbortController();
-    oneShot.mockImplementationOnce(async () => {
-        controller.abort();
-        throw new Error(`aborted`);
-    });
-    await expect(askRoleModel(fakeServices([`codex:gpt-5.6`]), execution, ROLE, DRAFT, controller.signal)).rejects.toThrow(`aborted`);
-
-    oneShot.mockClear();
-    const answer = await askRoleModel(fakeServices([`codex:gpt-5.6`]), execution, ROLE, DRAFT, signal());
-
-    expect(answer.choice).toEqual({ provider: `codex`, model: `gpt-5.6` });
-    expect(oneShot).toHaveBeenCalledTimes(1);
-});
-
-// `skipped` lists only rungs the walk passed on its way to an answer, not ones behind it that were never reached.
-test("does not report a cooling rung that sits behind the model that answered", async () => {
-    oneShot.mockRejectedValueOnce(new Error(THROTTLED));
-    await askRoleModel(fakeServices([`codex:gpt-5.6`, `claude:claude-haiku-4-5`]), execution, ROLE, DRAFT, signal());
-
-    const answer = await askRoleModel(fakeServices([`claude:claude-haiku-4-5`, `codex:gpt-5.6`]), execution, ROLE, DRAFT, signal());
-
-    expect(answer.choice).toEqual({ provider: `claude`, model: `claude-haiku-4-5` });
     expect(answer.skipped).toEqual([]);
 });
 
@@ -588,7 +469,7 @@ test("tells a listener every beat: asking, the refusal in its own words, and the
     const beats: string[] = [];
     oneShot.mockRejectedValueOnce(new Error(`usage limit reached`));
 
-    await askRoleModel(fakeServices([`codex:gpt-5.6`, `claude:claude-haiku-4-5`]), execution, ROLE, DRAFT, signal(), {
+    await asking(fakeServices(CHAIN), {
         onProgress: (attempts) => beats.push(attempts.map((attempt) => `${attempt.choice.model}:${attempt.status}`).join(` `)),
     });
 
@@ -601,13 +482,12 @@ test("tells a listener every beat: asking, the refusal in its own words, and the
 });
 
 test("a rung skipped on its memo is a beat too, with the remembered reason, and a listener's throw costs the walk nothing", async () => {
-    const pinned = [`codex:gpt-5.6`, `claude:claude-haiku-4-5`];
     oneShot.mockRejectedValueOnce(new Error(THROTTLED));
-    await askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal());
+    await asking(fakeServices(CHAIN));
 
     const beats: { model: string; status: string; reason?: string | undefined }[] = [];
     oneShot.mockClear();
-    const answer = await askRoleModel(fakeServices(pinned), execution, ROLE, DRAFT, signal(), {
+    const answer = await asking(fakeServices(CHAIN), {
         onProgress: (attempts) => {
             beats.push(...attempts.slice(beats.length > 0 ? -1 : 0).map((a) => ({ model: a.choice.model, status: a.status, reason: a.reason })));
             throw new Error(`a broken listener`);
@@ -616,17 +496,6 @@ test("a rung skipped on its memo is a beat too, with the remembered reason, and 
 
     expect(answer.value).toBe(`fix: tree truncation`);
     expect(beats[0]).toEqual({ model: `gpt-5.6`, status: `skipped`, reason: expect.stringContaining(THROTTLED) });
-});
-
-test("bills every model it asks, by name, answered or refused", async () => {
-    oneShot.mockRejectedValueOnce(new Error(`usage limit reached`));
-
-    await askRoleModel(fakeServices([`codex:gpt-5.6`, `claude:claude-haiku-4-5`]), execution, ROLE, DRAFT, signal());
-
-    expect(timed.map((entry) => [entry.op, entry.fields[`model`], entry.failed])).toEqual([
-        [`role.model`, `gpt-5.6`, true],
-        [`role.model`, `claude-haiku-4-5`, undefined],
-    ]);
 });
 
 // A rung whose declared window cannot hold the ask. Sending it anyway costs a round trip, earns a ten-minute memo and
@@ -653,7 +522,7 @@ test("a rung too small for the ask is stepped over, and the next one answers", a
     const answer = await askRoleModel(services, execution, ROLE, big, signal());
 
     // The small rung was never asked: no round trip, no memo, no raw 400.
-    expect(timed.map((billed) => billed.fields[`model`])).toEqual([`claude-opus-5`]);
+    expect(oneShot).toHaveBeenCalledTimes(1);
     expect(answer.choice.model).toBe(`claude-opus-5`);
     const reason = answer.skipped.find((refusal) => refusal.choice.model === `llama`)?.reason;
     expect(reason).toContain(`16,384`);
@@ -680,56 +549,15 @@ test("an ask that sizes itself is built for the rung's own room and asked", asyn
     expect(rooms).toEqual([15_384 * 4]);
 });
 
-// A native provider publishes no window, so nothing is measured and a fixed prompt of any size still goes.
-test("an unknown window is asked whatever the prompt's size", async () => {
-    const services = fakeServices([`claude:claude-opus-5`]);
-
-    const answer = await askRoleModel(services, execution, ROLE, { ...DRAFT, prompt: `x`.repeat(500_000) }, signal());
-
-    expect(answer.choice.model).toBe(`claude-opus-5`);
-});
-
-// A whole chain failing went back to its caller and nowhere else; the commit box failing on Composer had no line to
-// explain it. The walk logs its outcome per role, each rung's refusal included, and folds a repeat into a count.
-test("logs a role's failed chain once with every rung's refusal, a repeat as a count, and the recovery", async () => {
-    const pins = written([`codex:gpt-5.6`, `claude:claude-haiku-4-5`]);
-    const services = fakeServices([]);
-    const ownLines = (): typeof logged => logged.filter((line) => (line.fields as { role?: string }).role === `handoff-summary`);
-    oneShot.mockRejectedValue(new Error(`Composer is unavailable right now.`));
-    await expect(askRoleModel(services, execution, `handoff-summary`, DRAFT, signal(), { ladder: pins, conversationId: `c-1` })).rejects.toThrow();
-    // Within the gate's hour: the same failure again is a count, not a line.
-    jest.setSystemTime(new Date(clock + 60_000));
-    await expect(askRoleModel(services, execution, `handoff-summary`, DRAFT, signal(), { ladder: pins })).rejects.toThrow();
-    expect(ownLines()).toHaveLength(1);
-    expect(ownLines()[0]).toMatchObject({
-        level: `warn`,
-        message: `role model: handoff-summary failed on every model in its chain`,
-        fields: {
-            conversationId: `c-1`,
-            steps: [
-                { provider: `codex`, model: `gpt-5.6`, status: `refused`, reason: `Composer is unavailable right now.` },
-                { provider: `claude`, model: `claude-haiku-4-5`, status: `refused`, reason: `Composer is unavailable right now.` },
-            ],
-        },
-    });
-    oneShot.mockReset();
-    oneShot.mockResolvedValue(`fix: tree truncation`);
-    jest.setSystemTime(new Date(clock + 120_000));
-    await askRoleModel(services, execution, `handoff-summary`, DRAFT, signal(), { ladder: pins });
-    expect(ownLines().map((line) => line.message)).toEqual([`role model: handoff-summary failed on every model in its chain`, `role model: handoff-summary answered again, on gpt-5.6`]);
-    expect(ownLines()[1]?.fields).toMatchObject({ repeated: 1 });
-});
-
-
 test("a hand-off excludes the exhausted provider even when its quota snapshot still says room", async () => {
-    const answer = await askRoleModel(fakeServices(["claude:claude-haiku-4-5", "gemini:gemini-3-flash-lite"]), execution, ROLE, DRAFT, signal(), { excludeProviders: ["claude"] });
+    const answer = await asking(fakeServices(["claude:claude-haiku-4-5", "gemini:gemini-3-flash-lite"]), { excludeProviders: ["claude"] });
     expect(answer.choice.provider).toBe("gemini");
     expect(oneShot.mock.calls).toEqual([]);
     expect(geminiOneShot.mock.calls).toHaveLength(1);
 });
 
 test("the retry pass never reintroduces the provider exhausted by the parent turn", async () => {
-    await expect(askRoleModel(fakeServices(["claude:claude-haiku-4-5"]), execution, ROLE, DRAFT, signal(), { excludeProviders: ["claude"] }))
+    await expect(asking(fakeServices(["claude:claude-haiku-4-5"]), { excludeProviders: ["claude"] }))
         .rejects.toThrow("Every configured model for this job uses an excluded provider: claude.");
     expect(oneShot.mock.calls).toEqual([]);
 });

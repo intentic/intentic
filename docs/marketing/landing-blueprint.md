@@ -164,10 +164,7 @@ other docs page (agents do the work, the sandbox is where). It was drawn as an o
 that was a second metaphor, allowed on the argument that a docs reader has already bought the claim and can
 afford the switch. The camp stays in the temple photograph's own world of stone and builders. Both directions of
 the old mistake are still regressions: do not promote the camp onto this page, which has no room for four
-definitions, and do not delete it from the docs as a rule violation. Both halves are read by
-`_tools/checks/metaphor-home.mjs`, which finds the picture by its shape rather than its path and refuses a
-home page that reaches it, a docs shelf that does not, and a second module defining the same four nouns —
-this paragraph stood alone for a day and was edited on the first turn that touched the drawing.
+definitions, and do not delete it from the docs as a rule violation.
 
 ## Where the page lives
 

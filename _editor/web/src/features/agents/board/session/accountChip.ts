@@ -20,7 +20,7 @@ const localPart = (label: string): string => {
 };
 
 /** Account name as the card prints it: domain dropped when the local half is unique among `among` (every account connected for that provider). */
-export const shortAccount = (label: string, among: readonly string[]): string => {
+const shortAccount = (label: string, among: readonly string[]): string => {
     const local = localPart(label);
     const ambiguous = among.filter((other) => localPart(other) === local).length > 1;
     return clip(ambiguous ? label : local);
@@ -41,7 +41,7 @@ export interface AccountBadge {
  * `ran` is what the daemon recorded as having actually served the last turn (AgentSummary.account), not the composer's
  * current pick.
  */
-export const accountBadge = (accounts: readonly OauthAccount[], ran: string | undefined): AccountBadge | undefined => {
+const accountBadge = (accounts: readonly OauthAccount[], ran: string | undefined): AccountBadge | undefined => {
     const entry = accounts.find((account) => account.id === ran);
     if (entry === undefined) {
         return undefined;
@@ -78,7 +78,7 @@ export const keyBadge = (name: string | undefined): AccountBadge | undefined =>
  * address): the card then says that person once, as the owner, rather than once as owner and again as the account,
  * which read as two people. Nothing when the login is somebody else's or unnamable, and the account chip stays.
  */
-export const ownersAccount = (accounts: readonly OauthAccount[], ran: string | undefined, ownerEmail: string): string | undefined => {
+const ownersAccount = (accounts: readonly OauthAccount[], ran: string | undefined, ownerEmail: string): string | undefined => {
     const entry = accounts.find((account) => account.id === ran);
     if (entry === undefined || !(sameAddress(ownerEmail, entry.email) || sameAddress(ownerEmail, entry.label))) {
         return undefined;

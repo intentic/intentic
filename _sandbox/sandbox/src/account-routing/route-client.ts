@@ -4,6 +4,7 @@ import type { PassScope } from "@intentic/sandbox-contract/sandbox-pass";
 import { z } from "zod";
 import type { Config } from "../env.config.js";
 import type { CliAnswer } from "../http/cli-answer.js";
+import { opt } from "../opt.js";
 import { callPlatform } from "../system/platform-relay.js";
 
 /* WHERE A ROUTED REQUEST GOES (2026-11-24). The platform's directory is asked
@@ -78,19 +79,12 @@ const ErrorBodySchema = z.object({ error: z.string() });
 const keyOf = (request: RouteRequest): string =>
     [request.scope, request.person?.toLowerCase() ?? "", request.project ?? "", request.sandbox ?? ""].join("\u0000");
 
-const inputOf = (request: RouteRequest): RouteResolveBody => {
-    const input: RouteResolveBody = { scope: request.scope };
-    if (request.person !== undefined) {
-        input.person = request.person;
-    }
-    if (request.project !== undefined) {
-        input.project = request.project;
-    }
-    if (request.sandbox !== undefined) {
-        input.sandbox = request.sandbox;
-    }
-    return input;
-};
+const inputOf = ({ scope, person, project, sandbox }: RouteRequest): RouteResolveBody => ({
+    scope,
+    ...opt("person", person),
+    ...opt("project", project),
+    ...opt("sandbox", sandbox),
+});
 
 // A refusal as the platform worded it; `status` 0 for one it relayed as unreachable (502 from the relay itself).
 const refusalOf = (answer: CliAnswer): RouteAnswer => {
@@ -188,10 +182,7 @@ export type RouteClient = ReturnType<typeof createRouteClient>;
 // The platform's directory, through the relay every connect-token route uses.
 const platformRouteCall =
     (config: Config): RouteClientDeps["call"] =>
-    (call) =>
-        call.route === "routeResolve"
-            ? callPlatform(config, { route: call.route, input: call.input, unreached: "nothing was sent" })
-            : callPlatform(config, { route: call.route, input: call.input, unreached: "nothing was sent" });
+    (call) => callPlatform(config, { ...call, unreached: "nothing was sent" });
 
 // One client per daemon (keyed by its config, the one object every caller holds), so every sender shares its cache of passes.
 // allow(module-state): one route client per daemon's services, shared by the outbox and every routed send.

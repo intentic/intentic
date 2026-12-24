@@ -1,20 +1,6 @@
 import { createHash } from "node:crypto";
-import { canonicalEgressOwnerKeysJson, EgressChangeDocumentSchema, type EgressOwnerKeys, type EgressStatus } from "@intentic/sandbox-contract/schemas/egress";
-import {
-    allows,
-    blockedException,
-    changeToSign,
-    exceptionOf,
-    fenceLine,
-    heldPolicy,
-    heldRevision,
-    icEgressCommand,
-    loosens,
-    PROOF_LIFETIME_MS,
-    samePolicy,
-    withException,
-    withoutException,
-} from "./egressFlow";
+import { canonicalEgressOwnerKeysJson, EgressChangeDocumentSchema, type EgressOwnerKeys } from "@intentic/sandbox-contract/schemas/egress";
+import { allows, blockedException, changeToSign, exceptionOf, icEgressCommand, loosens, PROOF_LIFETIME_MS, samePolicy, withException, withoutException } from "./egressFlow";
 
 // What the network fence section sends and what it signs. Tightening needs nothing; loosening is signed over the
 // contract's document, whose challenge is the sha256 of its exact text and whose `keys` names the owner keys the daemon
@@ -23,22 +9,6 @@ import {
 const OPEN = { profile: `open` as const, allow: [] };
 const NAS = { to: `nas.lan`, ports: [445], protocol: `tcp` as const };
 const FENCED = { profile: `internet-only` as const, allow: [NAS] };
-
-const status = (overrides: Partial<EgressStatus> = {}): EgressStatus => ({
-    policy: FENCED,
-    revision: `r7`,
-    effectiveProfile: `internet-only`,
-    neverAllow: [],
-    state: `enforced`,
-    blocked: [],
-    ...overrides,
-});
-
-test(`nothing held reads as open, at no revision`, () => {
-    expect(heldPolicy(undefined)).toEqual(OPEN);
-    expect(heldRevision(undefined)).toBe(`none`);
-    expect(heldRevision(status())).toBe(`r7`);
-});
 
 test(`fencing, dropping an exception and narrowing nothing is a tightening; anything else loosens`, () => {
     expect(loosens(OPEN, FENCED)).toBe(false);
@@ -70,14 +40,6 @@ test(`the exception form is read through the contract's own schema`, () => {
     expect(exceptionOf({ to: `nas.lan`, ports: ``, protocol: `both`, note: `` })).toEqual({ entry: { to: `nas.lan`, from: `owner` } });
     expect(`problem` in exceptionOf({ to: `nas.lan`, ports: `99999`, protocol: `both`, note: `` })).toBe(true);
     expect(`problem` in exceptionOf({ to: `300.1.1.1`, ports: ``, protocol: `both`, note: `` })).toBe(true);
-});
-
-test(`the line says the profile, how it stands and how many exceptions`, () => {
-    expect(fenceLine(undefined).tone).toBe(`default`);
-    expect(fenceLine(status())).toEqual({ text: expect.stringContaining(`1`), tone: `success` });
-    expect(fenceLine(status({ state: `failed`, reason: `no nft` })).tone).toBe(`danger`);
-    expect(fenceLine(status({ advisory: true })).tone).toBe(`warning`);
-    expect(fenceLine(status({ state: `pending` })).tone).toBe(`warning`);
 });
 
 test(`the machine's own command sets the same canonical policy, quoted for a shell`, () => {

@@ -29,7 +29,7 @@ export const cameraDevice = (ref: string): string => parseCameraRef(ref)?.device
 
 /** A camera named only by its ref in words: `default` as the computer's default camera, an id by the name it was made from
  * (`asus-fhd-webcam-3f2a1c` reads `asus fhd webcam`). */
-export const cameraWords = (ref: string): string => {
+const cameraWords = (ref: string): string => {
     const camera = parseCameraRef(ref)?.camera ?? ref;
     return camera === `default` ? t(`sandbox.watching.defaultCamera`) : camera.replace(/-[0-9a-f]{6}$/u, ``).replaceAll(`-`, ` `);
 };

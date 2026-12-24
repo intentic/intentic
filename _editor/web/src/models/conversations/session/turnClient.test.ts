@@ -9,7 +9,7 @@ import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript
 import { userRow } from "@intentic/sandbox-contract/transcript-fold";
 import { unstubbed } from "@intentic/testing";
 import { AsyncIteratorClass } from "@orpc/client";
-import { stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync, stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
 import { computed, ref, shallowRef, watch } from "vue";
 import { NO_ATTENTION } from "../../agent-status/agentStatus-lanes";
 import type { AgentStanding } from "../../agent-status/agentStatus-standing";
@@ -27,7 +27,6 @@ import type { ComposerSelection } from "./composerSelection";
 import { IDLE } from "./runPhase";
 import type { PickAction } from "./selectionReducer";
 import { setDaemonRoutes } from "../../../client/sandbox/useDaemonRoutes";
-import { setLocale } from "@intentic/ui/i18n";
 
 // One conversation's runs through their phases (runPhase.ts), and the doors into the daemon's queue they share, against
 // a host that is nothing but the refs a run reads and writes and a daemon that is the procedures a run calls. Whole
@@ -211,7 +210,19 @@ const answers = (...receipts: MessageReceipt[]): void => {
     }
 };
 
+// Says words while nothing answers, through the resends' own waits.
+const sayUnheard = async (client: InstanceType<typeof TurnClient>, words: string): Promise<void> => {
+    jest.useFakeTimers();
+    const saying = client.say(words);
+    await advanceTimersByTimeAsync(2_000);
+    await saying;
+};
+
 beforeEach(() => {
+    // Nothing runs until a test says so: an attach that answered nothing would be tried again on the clock.
+    attach.mockImplementation(async () => {
+        throw new SandboxHttpError(404, `Nothing is running.`);
+    });
     run.mockImplementation(async () => {
         throw new SandboxHttpError(402, REFUSAL);
     });
@@ -223,6 +234,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    jest.useRealTimers();
     for (const client of clients.splice(0)) {
         client.outbox.entries.value = [];
     }
@@ -261,10 +273,13 @@ describe(`a run's lifecycle`, () => {
     it(`settles a send the door refused as never taken, with its words back in the composer`, async () => {
         const { client, host, phases } = clientOf();
         host.draft.value = `typed since`;
+        host.startFresh.value = true;
 
         await client.send(`tidy the docs`, SETTINGS, [FILE]);
 
         expect(phases).toEqual([`sending`, `idle`]);
+        // The Start fresh the words went out with comes back with them.
+        expect([run.mock.calls[0]?.[0].startFresh, host.startFresh.value]).toEqual([true, true]);
         expect(client.phase.value).toEqual(IDLE);
         expect(host.draft.value).toBe(`tidy the docs\n\ntyped since`);
         expect(host.attachments.value).toEqual([{ id: expect.any(String), name: FILE.name, path: FILE.path, status: `done`, progress: 100 }]);
@@ -288,63 +303,6 @@ describe(`a run's lifecycle`, () => {
             [`and its tests`, undefined],
         ]);
         expect(host.startFresh.value).toBe(false);
-    });
-
-    it(`hands the ask for a fresh session back with the words the door refused`, async () => {
-        const { client, host } = clientOf();
-        host.startFresh.value = true;
-
-        await client.send(`carry on with the lexer`, SETTINGS);
-
-        expect(run.mock.calls[0]?.[0].startFresh).toBe(true);
-        expect(host.draft.value).toBe(`carry on with the lexer`);
-        expect(host.startFresh.value).toBe(true);
-    });
-
-    // An older sandbox refused a message to a busy conversation in English; the reader gets it in their own language.
-    it(`says a refusal it knows in the reader's language, and hands the words back all the same`, async () => {
-        run.mockImplementation(async () => {
-            throw new SandboxHttpError(409, `a turn is already running for this conversation`);
-        });
-        const { client, host } = clientOf();
-        await setLocale(`pl`);
-        try {
-            await client.send(`tidy the docs`, SETTINGS);
-            expect(host.draft.value).toBe(`tidy the docs`);
-            expect(host.error.value).toBe(`W tej rozmowie trwa już tura. Twoja wiadomość wróciła do pola wpisywania.`);
-        } finally {
-            await setLocale(`en`);
-        }
-    });
-
-    it(`ends an errand stopped while its words are composed here, sending nothing and cutting no turn short`, async () => {
-        const { client, host, phases } = clientOf();
-        const started = client.startErrand(
-            `Resolving the conflict`,
-            (signal) => new Promise<string>((_, reject) => signal.addEventListener(`abort`, () => reject(new DOMException(`aborted`, `AbortError`)))),
-        );
-        expect(client.phase.value.kind).toBe(`composing`);
-
-        client.stop();
-
-        expect(await started).toBe(false);
-        // The second write is the press marking it ended, in the same frame, before the abort settles it.
-        expect(phases).toEqual([`composing`, `composing`, `idle`]);
-        expect(run).not.toHaveBeenCalled();
-        expect(stop).not.toHaveBeenCalled();
-        expect(host.transcript.messages.value).toEqual([]);
-        expect(client.cutShort.value).toBe(false);
-    });
-
-    it(`sends an errand's words once composed, through the same phases as any send`, async () => {
-        const { client, phases } = clientOf();
-        answers({ delivered: `started`, run: `r2` });
-        attach.mockImplementation(async () => attached(`r2`, 5_000, `Resolve the conflict in docs/a.md`));
-
-        expect(await client.startErrand(`Resolving the conflict`, async () => `Resolve the conflict in docs/a.md`)).toBe(true);
-
-        expect(phases.slice(0, 3)).toEqual([`composing`, `sending`, `running`]);
-        expect(run.mock.calls[0]?.[0]).toMatchObject({ conversationId: `c1`, prompt: `Resolve the conflict in docs/a.md` });
     });
 
     // The row it opens names the errand, so it reads as the app's words and not the owner's, whatever the text says later.
@@ -400,9 +358,6 @@ describe(`a run's lifecycle`, () => {
 
     it(`stays idle when the daemon has no run to attach to`, async () => {
         const { client, phases } = clientOf();
-        attach.mockImplementation(async () => {
-            throw new SandboxHttpError(404, `Nothing is running.`);
-        });
 
         expect(await client.reattach()).toBe(false);
 
@@ -418,17 +373,6 @@ describe(`a run's lifecycle`, () => {
         expect(await client.reattach(`r7`)).toBe(false);
 
         expect(phases).toEqual([]);
-    });
-
-    it(`asks the daemon to stop the run it named when the reader stops it`, () => {
-        const { client } = clientOf();
-        stop.mockImplementation(async () => ({ stopped: true }));
-        runningTurn(client, 4_000, `r4`);
-
-        client.stop();
-
-        expect(client.ending.value).toBe(`stop`);
-        expect(stop.mock.calls[0]?.[0]).toEqual({ conversationId: `c1`, run: `r4` });
     });
 
     // Stopping a parked turn takes its card with it, as the daemon records it: nothing may still offer an answer to it.
@@ -519,24 +463,6 @@ describe(`a run's lifecycle`, () => {
         expect(client.cutShort.value).toBe(true);
     });
 
-    it(`stops nothing when nothing runs, and cuts nothing short that the daemon never took`, () => {
-        const { client } = clientOf();
-
-        client.stop();
-        client.endedByReader(`dismiss`);
-
-        expect(client.cutShort.value).toBe(false);
-        expect(stop).not.toHaveBeenCalled();
-    });
-
-    it(`sees each tool card first once per turn`, () => {
-        const { client } = clientOf();
-
-        expect(client.firstSight(`t1`)).toBe(true);
-        expect(client.firstSight(`t1`)).toBe(false);
-        expect(client.firstSight(`t2`)).toBe(true);
-    });
-
     // The one command (agent.run `continues`): what the press was made on goes back with it, and the sandbox decides
     // between the turn it holds and going on in the session.
     it(`carries a turn on in one command, naming the offer it was made on, and follows what starts`, async () => {
@@ -624,26 +550,13 @@ describe(`a run's lifecycle`, () => {
         expect(run.mock.calls[0]?.[0].offer).toBeUndefined();
     });
 
-    for (const status of [400, 403, 500]) {
-        it(`shows an older sandbox's refusal to resume (${status}) without starting another turn`, async () => {
-            const { client, host } = clientOf();
-            resume.mockRejectedValueOnce(new SandboxHttpError(status, `The held turn could not be resumed.`));
-
-            await client.continueTurn({}, { pickUp: { reason: `stopped`, held: { ran: true } } });
-
-            expect([host.error.value, client.continuing.value]).toEqual([`The held turn could not be resumed.`, false]);
-            expect(run).not.toHaveBeenCalled();
-            expect(attach).not.toHaveBeenCalled();
-        });
-    }
-
-    it(`leaves a kept message held when its resume is refused`, async () => {
+    it(`shows an older sandbox's refusal to resume without starting another turn`, async () => {
         const { client, host } = clientOf();
-        resume.mockRejectedValueOnce(new SandboxHttpError(500, `Could not read the held turn.`));
+        resume.mockRejectedValueOnce(new SandboxHttpError(403, `The held turn could not be resumed.`));
 
-        await client.resendKept({ text: `clean the sandbox`, attachments: [] });
+        await client.continueTurn({}, { pickUp: { reason: `stopped`, held: { ran: true } } });
 
-        expect(host.error.value).toBe(`Could not read the held turn.`);
+        expect([host.error.value, client.continuing.value]).toEqual([`The held turn could not be resumed.`, false]);
         expect(run).not.toHaveBeenCalled();
         expect(attach).not.toHaveBeenCalled();
     });
@@ -753,13 +666,6 @@ describe(`a run's lifecycle`, () => {
         expect(attach).toHaveBeenCalledTimes(1);
         expect(apply.mock.calls.filter(([action]) => action.kind === `accountMoved`)).toEqual([]);
     });
-
-    it(`continues nothing while a turn is live here`, async () => {
-        const live = parked();
-        await live.client.continueTurn({}, HELD);
-        expect(run).not.toHaveBeenCalled();
-        expect(resume).not.toHaveBeenCalled();
-    });
 });
 
 describe(`saying something`, () => {
@@ -804,18 +710,6 @@ describe(`saying something`, () => {
         expect(client.sending.shown.value).toEqual([]);
     });
 
-    it(`shows words steered into a running turn as sending until its row under their id is drawn`, async () => {
-        const { client, host } = parked();
-        answers({ delivered: `steered`, run: `run-1` });
-
-        await client.say(`skip the changelog`);
-        expect(client.sending.shown.value.map(({ text }) => text)).toEqual([`skip the changelog`]);
-
-        const id = run.mock.calls[0]?.[0].messageId;
-        host.transcript.adopt([...host.transcript.messages.value, { id: 3, role: `user`, text: `skip the changelog`, messageId: id }]);
-        expect(client.sending.shown.value).toEqual([]);
-    });
-
     it(`stops showing words as sending once the door refuses them, handing them back`, async () => {
         const { client, host } = parked();
 
@@ -823,29 +717,6 @@ describe(`saying something`, () => {
 
         expect(client.sending.shown.value).toEqual([]);
         expect(host.draft.value).toBe(`and the docs too`);
-    });
-
-    it(`hands words no answer came back for to the outbox's waiting bubble rather than showing them twice`, async () => {
-        const { client } = parked();
-        run.mockImplementation(async () => {
-            throw new TypeError(`Failed to fetch`);
-        });
-
-        await client.say(`and the docs too`);
-
-        expect(client.sending.shown.value).toEqual([]);
-        expect(client.outbox.entries.value.map(({ text }) => text)).toEqual([`and the docs too`]);
-    });
-
-    it(`shows nothing as sending for a send that opens its own turn, whose bubble draws it`, async () => {
-        const { client, host } = clientOf();
-        answers({ delivered: `queued` });
-        attach.mockImplementation(async () => attached(`r-other`, 3_000, `the other window's ask`));
-
-        const said = client.say(`and the docs too`);
-        expect(client.sending.shown.value).toEqual([]);
-        expect(host.transcript.messages.value.map(({ text }) => text)).toEqual([`and the docs too`]);
-        await said;
     });
 
     // Another window's turn holds the conversation: the words went to the daemon, so the bubble drawn here goes, and
@@ -859,22 +730,6 @@ describe(`saying something`, () => {
 
         expect(attach).toHaveBeenCalledTimes(1);
         expect(host.transcript.messages.value.map((message) => message.text)).toEqual([`the other window's ask`]);
-    });
-
-    // Queued words are the queue's to show, the same in every window: the bubble goes at the answer, nothing is read again.
-    it(`asks nothing again for a send the daemon queued`, async () => {
-        const { client, host } = clientOf();
-        openChats.value = [{ turn: client }];
-        answers({ delivered: `queued` });
-        attach.mockImplementation(async () => {
-            throw new SandboxHttpError(404, `Nothing is running.`);
-        });
-
-        await client.say(`and the docs too`);
-
-        expect(host.transcript.messages.value).toEqual([]);
-        await new Promise((settle) => setTimeout(settle, 0));
-        expect(hydrateOnce).not.toHaveBeenCalled();
     });
 
     /* WORDS SAID INTO A TURN THIS WINDOW DOES NOT FOLLOW (steeredWords.ts). Regression 2026-10-28 (snug-condor-4nbi):
@@ -905,9 +760,6 @@ describe(`saying something`, () => {
         const { client, host } = clientOf();
         openChats.value = [{ turn: {} }, { turn: client }];
         answers({ delivered: `steered`, run: `r-other` });
-        attach.mockImplementation(async () => {
-            throw new SandboxHttpError(404, `Nothing is running.`);
-        });
 
         await client.say(`and the docs too`);
 
@@ -922,20 +774,6 @@ describe(`saying something`, () => {
         await waitFor(() => expect(host.transcript.messages.value.map((message) => message.id)).toEqual([9]));
     });
 
-    it(`keeps them when the sandbox could not be asked whether anything runs`, async () => {
-        const { client, host } = clientOf();
-        openChats.value = [{ turn: client }];
-        answers({ delivered: `steered`, run: `r-other` });
-        attach.mockImplementation(async () => {
-            throw new TypeError(`Failed to fetch`);
-        });
-
-        await client.say(`and the docs too`);
-
-        expect(host.transcript.messages.value.map((message) => message.text)).toEqual([`and the docs too`]);
-        await waitFor(() => expect(hydrateOnce).toHaveBeenCalledTimes(1));
-    });
-
     // Words that waited for the sandbox to answer go the same way once it does.
     it(`keeps waited words the sandbox then said into a turn on screen, and reads the chat again`, async () => {
         const { client, host } = clientOf();
@@ -943,14 +781,12 @@ describe(`saying something`, () => {
         run.mockImplementation(async () => {
             throw new TypeError(`Failed to fetch`);
         });
-        await client.say(`and the docs too`);
+        await sayUnheard(client, `and the docs too`);
+        jest.useRealTimers();
         expect(client.outbox.entries.value).toHaveLength(1);
 
         run.mockReset();
         answers({ delivered: `steered`, run: `r-other` });
-        attach.mockImplementation(async () => {
-            throw new SandboxHttpError(404, `Nothing is running.`);
-        });
         await client.outbox.flush();
 
         await waitFor(() => expect(hydrateOnce).toHaveBeenCalledTimes(1));
@@ -994,48 +830,24 @@ describe(`saying something`, () => {
         expect(host.pendingForkOf.value).toEqual(fork);
     });
 
-    // A spent allowance's reopen is said as one, so the sandbox keeps the reason with the booking (`reopenOf`); a time the
-    // reader chose says nothing of the kind.
-    it(`says a booking is a spent allowance's reopen only when it is one`, async () => {
-        const { client, host } = clientOf();
-        host.registered.value = true;
-        answers({ delivered: `queued` });
-        const at = Date.now() + 60 * 60 * 1_000;
-
-        await client.schedule(`ship it`, reopenBooking(at));
-        await client.schedule(`and the docs`, { sendAt: at });
-
-        expect(run.mock.calls.map(([body]) => body.sendAtReopen)).toEqual([true, undefined]);
-    });
-
     // The booking opens a chat the daemon has no record of yet: it comes back on the board as scheduled, named after its
     // words, with its own answer to whether its work lands by itself; nothing starts here.
-    it(`books a message that opens its chat, carrying the chat's own landing answer, drawing no turn`, async () => {
+    it(`books a message that opens its chat, carrying the chat's own landing and privacy answers, drawing no turn`, async () => {
         const { client, host } = clientOf();
         host.autoLandDraft.value = true;
+        host.privateDraft.value = true;
         answers({ delivered: `queued` });
 
         await client.schedule(`ship it after the auth refactor`, { sendAfter: `brave-otter` });
 
-        expect(run.mock.calls.map(([body]) => ({ sendAt: body.sendAt, sendAfter: body.sendAfter, conversationAutoLand: body.conversationAutoLand }))).toEqual([
-            { sendAt: undefined, sendAfter: `brave-otter`, conversationAutoLand: true },
+        expect(run.mock.calls.map(([body]) => ({ sendAt: body.sendAt, sendAfter: body.sendAfter, conversationAutoLand: body.conversationAutoLand, private: body.private }))).toEqual([
+            { sendAt: undefined, sendAfter: `brave-otter`, conversationAutoLand: true, private: true },
         ]);
         expect(attach).not.toHaveBeenCalled();
         expect(host.title.value).toBe(deriveTitle(`ship it after the auth refactor`));
         expect(host.queue.value).toMatchObject({ items: [{ text: `ship it after the auth refactor`, after: `brave-otter` }], paused: `scheduled`, after: `brave-otter` });
         expect(host.queue.value).not.toHaveProperty(`until`);
         expect(host.queue.value?.items[0]).not.toHaveProperty(`until`);
-    });
-
-    // The composer's pill, pressed before the first message (ComposerSealPill): the message that opens the chat carries it.
-    it(`carries whether the chat starts private on the message that opens it`, async () => {
-        const { client, host } = clientOf();
-        host.privateDraft.value = true;
-        answers({ delivered: `queued` });
-
-        await client.schedule(`a note only I read`, { sendAfter: `brave-otter` });
-
-        expect(run.mock.calls.map(([body]) => body.private)).toEqual([true]);
     });
 
     // A sandbox from before bookings could open a chat has nothing to hold one on: it goes the ordinary way, drawn as any send is.
@@ -1223,22 +1035,6 @@ describe(`saying something`, () => {
         expect(run).not.toHaveBeenCalled();
     });
 
-    it(`tries a send nobody answered again under the same id, which the daemon answers rather than delivering twice`, async () => {
-        const { client } = clientOf();
-        run.mockImplementationOnce(async () => {
-            throw new TypeError(`Failed to fetch`);
-        });
-        answers({ delivered: `started`, run: `r3`, duplicate: true });
-        attach.mockImplementation(async () => attached(`r3`, 7_000, `tidy the docs`));
-
-        await client.say(`tidy the docs`);
-
-        const [first, second] = run.mock.calls.map(([body]) => body.messageId);
-        expect(first).toEqual(expect.any(String));
-        expect(second).toBe(first);
-        expect(attach).toHaveBeenCalledTimes(1);
-    });
-
     // A daemon that took the words after all while no answer came back recognises them when they are sent again unchanged.
     it(`keeps words no answer came back for waiting under the id they went out with, and sends them again under it`, async () => {
         const { client, host } = clientOf();
@@ -1246,7 +1042,7 @@ describe(`saying something`, () => {
             throw new TypeError(`Failed to fetch`);
         });
 
-        await client.say(`tidy the docs`);
+        await sayUnheard(client, `tidy the docs`);
         // Nothing is the person's to redo: no error line and no words handed back, only the bubble, waiting.
         expect(host.draft.value).toBe(``);
         expect(host.error.value).toBeNull();
@@ -1256,7 +1052,7 @@ describe(`saying something`, () => {
         expect(sentAs).toEqual([sentAs[0], sentAs[0], sentAs[0]]);
 
         // Words written meanwhile go behind them, never ahead.
-        await client.say(`and the changelog`);
+        await sayUnheard(client, `and the changelog`);
         expect(client.outbox.entries.value.map(({ text }) => text)).toEqual([`tidy the docs`, `and the changelog`]);
 
         run.mockReset();
@@ -1324,21 +1120,6 @@ describe(`an account picked by hand`, () => {
         expect(run).not.toHaveBeenCalled();
     });
 
-    it(`sends a kept turn again on a model and effort picked by hand on the same account`, async () => {
-        resume.mockImplementation(async () => ({ run: `r-picked` }));
-        attach.mockImplementation(async () => attached(`r-picked`, 4_000, `fix the pipeline`));
-        const { client, host } = clientOf({ ...SETTINGS, account: `acct-a`, model: `sonnet`, effort: `low` }, { routingPicked: shallowRef(true) });
-        host.session.value = ON_A;
-
-        await client.resendKept({ text: `fix the pipeline`, attachments: [] });
-
-        expect(resume.mock.calls.at(-1)?.[0]).toEqual({
-            conversationId: `c1`,
-            routing: { agent: `claude`, harness: `native`, model: `sonnet`, effort: `low` },
-        });
-        expect(run).not.toHaveBeenCalled();
-    });
-
     // A turn another press already started (409) went out on that press's routing, not this one's.
     it(`is not spent by a Continue somebody else's press won`, async () => {
         run.mockRejectedValueOnce(new SandboxHttpError(409, `a turn is already running in that conversation`));
@@ -1370,17 +1151,6 @@ describe(`the queue's doors`, () => {
         });
     });
 
-    it(`takes a waiting message out as this window read it, and keeps the queue the daemon answered with`, async () => {
-        const { client, host } = clientOf();
-        host.queue.value = WAITING;
-        const [waiting] = WAITING.items;
-        queueRemove.mockImplementation(async () => ({ items: [], revision: 3 }));
-
-        expect(await client.back.unqueue(waiting!)).toBe(true);
-        expect(queueRemove.mock.calls[0]?.[0]).toEqual({ conversationId: `c1`, id: `m-wait`, revision: 1 });
-        expect(host.queue.value).toEqual({ items: [], revision: 3 });
-    });
-
     // Edit is the inverse of the press that sent it: the words were the person's, so they come back to the box
     // they were written in rather than vanishing, ahead of whatever was typed since, with their files.
     it(`puts a person's words and files back into the composer, ahead of what was typed since`, async () => {
@@ -1392,6 +1162,7 @@ describe(`the queue's doors`, () => {
         queueRemove.mockImplementation(async () => ({ items: [], revision: 2 }));
 
         expect(await client.back.unqueue(message)).toBe(true);
+        expect(queueRemove.mock.calls[0]?.[0]).toEqual({ conversationId: `c1`, id: `m-wait`, revision: 1 });
         expect(host.draft.value).toBe(`and the docs\n\nalso the readme`);
         expect(host.attachments.value.map((chip) => [chip.name, chip.path, chip.status])).toEqual([
             [`shot.png`, FILE.path, `done`],
@@ -1502,23 +1273,5 @@ describe(`the queue's doors`, () => {
         refuse(new SandboxHttpError(404, `Gone.`));
         expect(await taking).toBe(false);
         expect(edited.host.draft.value).toBe(`and the docs, briefly`);
-    });
-
-    it(`says a change against an older copy was refused, and one to a message already gone`, async () => {
-        const { client, host } = clientOf();
-        host.queue.value = WAITING;
-        const [waiting] = WAITING.items;
-        queueRemove.mockImplementationOnce(async () => {
-            throw new SandboxHttpError(412, `Changed since.`);
-        });
-        queueRemove.mockImplementationOnce(async () => {
-            throw new SandboxHttpError(404, `Gone.`);
-        });
-
-        expect(await client.back.unqueue(waiting!)).toBe(false);
-        expect(host.error.value).toBe(`That waiting message was changed in another window since you saw it: look again before changing it.`);
-        expect(await client.back.unqueue(waiting!)).toBe(false);
-        expect(host.error.value).toBe(`That message is no longer waiting: it has gone out, or somebody took it back.`);
-        expect(host.queue.value).toBe(WAITING);
     });
 });

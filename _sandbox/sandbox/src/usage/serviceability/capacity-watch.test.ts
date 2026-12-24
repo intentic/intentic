@@ -1,12 +1,19 @@
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { unstubbed } from "@intentic/testing";
-import { waitFor } from "@intentic/testing/bun";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { Services } from "../../composition.js";
 import { recordingLogger } from "../../harness/route-fakes.testing.js";
 import { type CapacityWatchDeps, watchCapacity } from "./capacity-watch.js";
 import { serviceabilities } from "./serviceability.js";
 import { type AccountReopened, onAccountReopened } from "./state-log.js";
+
+beforeEach(() => {
+    jest.useFakeTimers();
+});
+afterEach(() => {
+    jest.useRealTimers();
+});
 
 // A weekly pool read full, then read again with room: the reading is the first place capacity shows back, and the
 // accounts are judged on it at once rather than at the next page load or idle refresh (2026-10-20).
@@ -38,7 +45,8 @@ test("a new usage reading judges its provider's accounts again, and an account r
         expect(await serviceabilities(deps, "claude")).toEqual([{ id: "a", state: { kind: "spent" } }]);
         reading = weekly(30);
         heard?.("claude", "a", reading);
-        await waitFor(() => expect(reopened).toEqual([{ provider: "claude", account: "a", label: "Work", from: "spent" }]), { timeout: 3_000, interval: 20 });
+        await advanceTimersByTimeAsync(1_000);
+        expect(reopened).toEqual([{ provider: "claude", account: "a", label: "Work", from: "spent" }]);
     } finally {
         stop();
         unhear();
@@ -70,7 +78,8 @@ test("a reopen the verdict named re-reads its provider's accounts when it comes 
     try {
         expect(await serviceabilities(deps, "claude")).toEqual([{ id: "a", state: { kind: "spent", reopensAt } }]);
         expect(refreshed).toEqual([]);
-        await waitFor(() => expect(refreshed).toEqual([{ scope: { providers: ["claude"] }, maxAgeMs: 0 }]), { timeout: 6_000, interval: 50 });
+        await advanceTimersByTimeAsync(5_000);
+        expect(refreshed).toEqual([{ scope: { providers: ["claude"] }, maxAgeMs: 0 }]);
     } finally {
         stop();
     }

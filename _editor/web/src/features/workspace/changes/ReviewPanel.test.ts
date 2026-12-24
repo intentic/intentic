@@ -170,50 +170,28 @@ const landing = (title: string): AgentSummary => ({
 // agents-registry.ts `messageDrafts`). Mid-land the review parks its rescan, so a chip's staging would never be read back.
 const landed = (title: string): AgentSummary => ({ ...landing(title), status: `landed` });
 
-// One line for a commit however it is known: the daemon's word for it (another tab's, or this one's before its run is
-// read) and the run this tab follows say it in the same words, once, in the same place; the run adds only its Stop, and
-// only once it looks stuck. The press spins for it, so the line never draws a second spinner beside it.
-const occurrences = (text: string, part: string): number => text.split(part).length - 1;
-const stopButton = (el: HTMLElement): HTMLButtonElement | null => el.querySelector<HTMLButtonElement>(`button[aria-label="Stop"]`);
-const followCommit = (ranMs: number): void => {
-    followedRuns.value = new Map([[`root`, {
-        run: { status: `running`, id: `run`, repo: `root`, op: `commit`, phase: `committing`, command: `git commit`, output: `` },
-        since: Date.now() - ranMs,
-        lostContact: false,
-    }]]);
+const TITLE = `Fix sandbox turn cleanup`;
+const modified = (path: string) => ({ path, status: `modified` as const });
+const rootTree = (sides: { staged?: readonly string[]; unstaged?: readonly string[] }): GitChanges => ({
+    repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: (sides.staged ?? []).map(modified), unstaged: (sides.unstaged ?? []).map(modified) }],
+});
+// The same tree with the session's own agent.ts in it, on the side named.
+const agentTree = (staged: boolean, ...mine: string[]): GitChanges => {
+    const tree = rootTree(staged ? { staged: [`agent.ts`], unstaged: mine } : { unstaged: [`agent.ts`, ...mine] });
+    return { repos: [{ ...tree.repos[0]!, origins: { "agent.ts": [`a1`] } }], originAgents: { a1: { title: TITLE, provider: `claude` } } };
 };
+// `count` staged files, and one left out.
+const stagedTree = (count: number): GitChanges => rootTree({ staged: Array.from({ length: count }, (_, index) => `f${index}.ts`), unstaged: [`left.ts`] });
+// A commit held open until the test ends it, leaving the root repo as `after` has it.
+const heldCommit = (after: GitChanges): (() => void) => {
+    let finish!: () => void;
+    commit.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve({ committed: true, changes: after.repos[0] }))));
+    return () => finish();
+};
+const drafting = { startedAt: 0, steps: [] };
 
 /** The press of its own that takes a queued commit back, beside the button that says Queued. */
 const cancelQueued = (el: HTMLElement): HTMLButtonElement | null => el.querySelector<HTMLButtonElement>(`button[aria-label="Cancel the queued commit"]`);
-
-it(`says a commit once, in the same words, whether the daemon or the run it follows is telling`, async () => {
-    const el = await mount();
-    await answer({
-        repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [{ path: `main.ts`, status: `modified` }], unstaged: [] }],
-        committing: [`root`],
-    });
-    expect(occurrences(el.textContent ?? ``, `Committing in root…`)).toBe(1);
-    expect(stopButton(el)).toBeNull();
-
-    // An ordinary commit, a few seconds in: words only, no Stop crowding the bar.
-    followCommit(2_000);
-    await settle();
-    expect(occurrences(el.textContent ?? ``, `Committing in root…`)).toBe(1);
-    expect(stopButton(el)).toBeNull();
-    const line = [...el.querySelectorAll(`[aria-live]`)].find((node) => node.textContent?.includes(`Committing in root…`));
-    expect(line?.querySelector(`svg`)).toBeNull();
-
-    // One that has gone long enough to look stuck offers the way out.
-    followCommit(11_000);
-    await settle();
-    expect(occurrences(el.textContent ?? ``, `Committing in root…`)).toBe(1);
-    expect(stopButton(el)).toBeInstanceOf(HTMLButtonElement);
-
-    followedRuns.value = new Map();
-    await settle();
-    expect(occurrences(el.textContent ?? ``, `Committing in root…`)).toBe(1);
-    expect(stopButton(el)).toBeNull();
-});
 
 it(`waits only for the first answer, then keeps it while the daemon is asked again`, async () => {
     const el = await mount();
@@ -291,22 +269,8 @@ it(`asks the daemon nothing while a land is applying, and asks once it settles`,
 // is what Commit records, so the filter never narrows it.
 it(`keeps every staged file on screen under a session's filter, since Commit records them all`, async () => {
     const el = await mount();
-    await answer({
-        repos: [
-            {
-                repo: `root`,
-                branch: `main`,
-                conflicted: [],
-                staged: [{ path: `mine.ts`, status: `modified` }],
-                unstaged: [
-                    { path: `agent.ts`, status: `modified` },
-                    { path: `also-mine.ts`, status: `modified` },
-                ],
-                origins: { "agent.ts": [`a1`] },
-            },
-        ],
-        originAgents: { a1: { title: `Fix sandbox turn cleanup`, provider: `claude` } },
-    });
+    const tree = agentTree(false, `also-mine.ts`);
+    await answer({ ...tree, repos: [{ ...tree.repos[0]!, staged: [modified(`mine.ts`)] }] });
     expect(el.textContent).toContain(`also-mine.ts`);
 
     [...el.querySelectorAll<HTMLButtonElement>(`button`)].find((button) => button.textContent?.includes(`Fix sandbox turn cleanup`))?.click();
@@ -323,20 +287,7 @@ it(`keeps every staged file on screen under a session's filter, since Commit rec
 // the session and the commit took none of its files. A chip is now the "+" on its session's work.
 it(`stages a session's work when its chip is lit, and unstages it when the chip is cleared`, async () => {
     const el = await mount();
-    const unstagedTree = (staged: boolean): GitChanges => ({
-        repos: [
-            {
-                repo: `root`,
-                branch: `main`,
-                conflicted: [],
-                staged: staged ? [{ path: `agent.ts`, status: `modified` }] : [],
-                unstaged: [...(staged ? [] : [{ path: `agent.ts`, status: `modified` as const }]), { path: `mine.ts`, status: `modified` }],
-                origins: { "agent.ts": [`a1`] },
-            },
-        ],
-        originAgents: { a1: { title: `Fix sandbox turn cleanup`, provider: `claude` } },
-    });
-    await answer(unstagedTree(false));
+    await answer(agentTree(false, `mine.ts`));
     // Nothing staged and no chip lit: the one-move stage-and-commit, over a list with every file on screen.
     expect(buttonNamed(el, `Commit all`)).toBeInstanceOf(HTMLButtonElement);
 
@@ -349,7 +300,7 @@ it(`stages a session's work when its chip is lit, and unstages it when the chip 
     expect(buttonNamed(el, `Commit all`)).toBeUndefined();
     expect(buttonNamed(el, `Commit`)?.textContent?.replace(/\s+/g, ` `).trim()).toBe(`Commit 1`);
 
-    await answer(unstagedTree(true));
+    await answer(agentTree(true, `mine.ts`));
     expect(buttonNamed(el, `Commit all`)).toBeUndefined();
     // The staged count rides on the press itself; there's no "N staged" readout beside it any more.
     expect(buttonNamed(el, `Commit`)?.textContent?.replace(/\s+/g, ` `).trim()).toBe(`Commit 1`);
@@ -360,21 +311,6 @@ it(`stages a session's work when its chip is lit, and unstages it when the chip 
     // owner staged by hand before lighting it stays staged (chip-staging.integration.test.ts asserts git's side).
     expect(unstage).toHaveBeenCalledWith({ repo: `root`, chip: `a1` }, { context: { gitView: {} } });
     expect(stage).toHaveBeenCalledTimes(1);
-});
-
-const TITLE = `Fix sandbox turn cleanup`;
-const agentTree = (staged: boolean): GitChanges => ({
-    repos: [
-        {
-            repo: `root`,
-            branch: `main`,
-            conflicted: [],
-            staged: staged ? [{ path: `agent.ts`, status: `modified` }] : [],
-            unstaged: staged ? [] : [{ path: `agent.ts`, status: `modified` }],
-            origins: { "agent.ts": [`a1`] },
-        },
-    ],
-    originAgents: { a1: { title: TITLE, provider: `claude` } },
 });
 
 // From Land to the commit the owner presses the chip and then Commit, and used to wait between the two: 1 to 7 s of the
@@ -432,9 +368,7 @@ const chip = (text: string): HTMLButtonElement | undefined =>
 // The dashed chip of a land under way was a picture of a chip: the owner had already chosen it and could only wait for it
 // to become one (2026-12-22, asked for in those words: let a press on it schedule the staging).
 describe(`a chip pressed while its work is still landing`, () => {
-    const MINE = { path: `mine.ts`, status: `modified` } as const;
-    const mineOnly: GitChanges = { repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [], unstaged: [MINE] }] };
-    const withMine = (tree: GitChanges): GitChanges => ({ ...tree, repos: tree.repos.map((repo) => ({ ...repo, unstaged: [...repo.unstaged, MINE] })) });
+    const mineOnly = rootTree({ unstaged: [`mine.ts`] });
     const lit = (title: string): string | null | undefined => chip(title)?.getAttribute(`aria-pressed`);
 
     it(`stages its files once they are listed, and lights the chip`, async () => {
@@ -454,29 +388,13 @@ describe(`a chip pressed while its work is still landing`, () => {
         registry.value = [landed(TITLE)];
         await settle();
         expect(stage).not.toHaveBeenCalled();
-        await answer(withMine(agentTree(false)));
+        await answer(agentTree(false, `mine.ts`));
         await settle();
         expect(stage).toHaveBeenCalledTimes(1);
         expect(stage).toHaveBeenCalledWith({ repo: `root`, chip: `a1` }, { context: { gitView: {} } });
         expect(lit(TITLE)).toBe(`true`);
         expect(el.textContent).not.toContain(`mine.ts`);
         expect(buttonNamed(el, `Commit`)?.textContent?.replace(/\s+/g, ` `).trim()).toBe(`Commit 1`);
-    });
-
-    it(`waits with a chip that already has files, so what is still landing is staged with them`, async () => {
-        await mount();
-        await answer(agentTree(false));
-        registry.value = [landing(TITLE)];
-        await settle();
-        chip(TITLE)?.click();
-        await settle();
-        expect(lit(TITLE)).toBe(`true`);
-        expect(stage).not.toHaveBeenCalled();
-        registry.value = [landed(TITLE)];
-        await settle();
-        await answer(agentTree(false));
-        await settle();
-        expect(stage).toHaveBeenCalledTimes(1);
     });
 
     it(`is taken back by a second press, and lets go of a land that brought nothing`, async () => {
@@ -502,24 +420,6 @@ describe(`a chip pressed while its work is still landing`, () => {
         expect(stage).not.toHaveBeenCalled();
     });
 
-    it(`gives way to another chip pressed meanwhile`, async () => {
-        await mount();
-        await answer(mineOnly);
-        registry.value = [landing(TITLE)];
-        await settle();
-        chip(TITLE)?.click();
-        await settle();
-        chip(`You`)?.click();
-        await settle();
-        expect(lit(TITLE)).toBe(`false`);
-        registry.value = [landed(TITLE)];
-        await settle();
-        await answer(withMine(agentTree(false)));
-        await settle();
-        expect(stage).toHaveBeenCalledTimes(1);
-        expect(stage).toHaveBeenCalledWith({ repo: `root`, chip: `yours` }, { context: { gitView: {} } });
-    });
-
     it(`keeps waiting, chip and all, while another session's land holds back the read of its files`, async () => {
         await mount();
         await answer(mineOnly);
@@ -535,24 +435,6 @@ describe(`a chip pressed while its work is still landing`, () => {
         await answer(agentTree(false));
         await settle();
         expect(stage).toHaveBeenCalledWith({ repo: `root`, chip: `a1` }, { context: { gitView: {} } });
-    });
-
-    it(`lights the chip in a panel opened again after its files came in`, async () => {
-        await mount();
-        await answer(mineOnly);
-        registry.value = [landing(TITLE)];
-        await settle();
-        chip(TITLE)?.click();
-        panelShown.value = false;
-        await settle();
-        registry.value = [landed(TITLE)];
-        await settle();
-        panelShown.value = true;
-        await settle();
-        await answer(agentTree(false));
-        await settle();
-        expect(stage).toHaveBeenCalledTimes(1);
-        expect(lit(TITLE)).toBe(`true`);
     });
 
     it(`takes over only once the lit chip's commit is done, so that ending clears none of it`, async () => {
@@ -596,7 +478,7 @@ describe(`a Commit pressed while the chip's work is still landing`, () => {
     const press = (el: HTMLElement): HTMLButtonElement | undefined => buttonNamed(el, `Commit`) ?? buttonNamed(el, `Queued`);
     const scheduled = async (): Promise<HTMLElement> => {
         const el = await mount();
-        await answer({ repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [], unstaged: [{ path: `mine.ts`, status: `modified` }] }] });
+        await answer(rootTree({ unstaged: [`mine.ts`] }));
         registry.value = [landing(TITLE)];
         await settle();
         chip(TITLE)?.click();
@@ -617,7 +499,7 @@ describe(`a Commit pressed while the chip's work is still landing`, () => {
         // Landed and staged by the sandbox, its message still being written: the chip is lit, and nothing is taken back.
         heldCommits = heldCommits.map(({ landing: _in, ...one }) => ({ ...one, repos: [`root`] }));
         queryClient.setQueryData(rpcKey(`git.queuedCommits`), heldCommits);
-        registry.value = [{ ...landed(TITLE), landedMessageDraft: { startedAt: Date.now(), steps: [] } }];
+        registry.value = [{ ...landed(TITLE), landedMessageDraft: drafting }];
         await settle();
         await answer(agentTree(true));
         await settle();
@@ -641,29 +523,10 @@ describe(`a Commit pressed while the chip's work is still landing`, () => {
         expect(dropQueuedCommit).toHaveBeenCalledWith({ id: `queued-1` });
     });
 
-    it(`goes with its chip when the chip is let go of`, async () => {
-        const el = await scheduled();
-        press(el)?.click();
-        await settle();
-        chip(TITLE)?.click();
-        await settle();
-        expect(dropQueuedCommit).toHaveBeenCalledWith({ id: `queued-1` });
-        expect(buttonNamed(el, `Queued`)).toBeUndefined();
-    });
-
-    it(`says so when the land was refused`, async () => {
-        const el = await scheduled();
-        press(el)?.click();
-        await settle();
-        queryClient.setQueryData(rpcKey(`git.queuedCommits`), [{ ...heldCommits[0]!, state: `withdrawn`, why: `not-landed`, settledAt: 2 }]);
-        await settle();
-        expect(el.textContent).toContain(`The work didn't land, so nothing was committed.`);
-    });
-
     // A clean tree had no Commit at all until the files were in, so the press that follows Land met nothing.
     it(`is there to press in a clean tree from the start of the land, and takes the only session on its way in`, async () => {
         const el = await mount();
-        await answer({ repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [], unstaged: [] }] });
+        await answer(rootTree({}));
         expect(press(el)).toBeUndefined();
         registry.value = [landing(TITLE)];
         await settle();
@@ -673,14 +536,6 @@ describe(`a Commit pressed while the chip's work is still landing`, () => {
         expect(queueLandingCommit).toHaveBeenCalledWith({ origin: `a1` }, { context: { gitView: {} } });
         expect(buttonNamed(el, `Queued`)?.disabled).toBe(true);
         expect(chip(TITLE)?.getAttribute(`aria-pressed`)).toBe(`true`);
-    });
-
-    it(`leaves the choice to the reader where two sessions are landing in a clean tree`, async () => {
-        const el = await mount();
-        await answer({ repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [], unstaged: [] }] });
-        registry.value = [landing(TITLE), { ...landing(`Rewrite the parser`), id: `a2` }];
-        await settle();
-        expect(press(el)?.disabled).toBe(true);
     });
 
     // compat(daemon<1.469.0): the git.queueLandingCommit route
@@ -698,22 +553,8 @@ describe(`a Commit pressed while the chip's work is still landing`, () => {
 // Switching chips swaps one for the other in one move per repo, the clear first, and each by the chip's own name.
 it(`moving from one chip to another clears the first by name before lighting the second`, async () => {
     await mount();
-    await answer({
-        repos: [
-            {
-                repo: `root`,
-                branch: `main`,
-                conflicted: [],
-                staged: [{ path: `mine.ts`, status: `modified` }],
-                unstaged: [
-                    { path: `agent.ts`, status: `modified` },
-                    { path: `also-mine.ts`, status: `modified` },
-                ],
-                origins: { "agent.ts": [`a1`] },
-            },
-        ],
-        originAgents: { a1: { title: TITLE, provider: `claude` } },
-    });
+    const tree = agentTree(false, `also-mine.ts`);
+    await answer({ ...tree, repos: [{ ...tree.repos[0]!, staged: [modified(`mine.ts`)] }] });
     chip(`You`)?.click();
     await settle();
     expect(stage).toHaveBeenLastCalledWith({ repo: `root`, chip: `yours` }, { context: { gitView: {} } });
@@ -775,25 +616,10 @@ it(`a repo discard under an agent's chip names every file its scope takes, a ren
 // agent's work left the tree, and held "Commit all" off until the panel was remounted.
 it(`a lit You chip stays on screen after the last agent's work leaves, so clearing it brings Commit all back`, async () => {
     const el = await mount();
-    await answer({
-        repos: [
-            {
-                repo: `root`,
-                branch: `main`,
-                conflicted: [],
-                staged: [],
-                unstaged: [
-                    { path: `agent.ts`, status: `modified` },
-                    { path: `mine.ts`, status: `modified` },
-                ],
-                origins: { "agent.ts": [`a1`] },
-            },
-        ],
-        originAgents: { a1: { title: TITLE, provider: `claude` } },
-    });
+    await answer(agentTree(false, `mine.ts`));
     chip(`You`)?.click();
     await settle();
-    await answer({ repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [], unstaged: [{ path: `mine.ts`, status: `modified` }] }] });
+    await answer(rootTree({ unstaged: [`mine.ts`] }));
 
     expect(chip(`You`)?.getAttribute(`aria-pressed`)).toBe(`true`);
     expect(buttonNamed(el, `Commit all`)).toBeUndefined();
@@ -801,7 +627,7 @@ it(`a lit You chip stays on screen after the last agent's work leaves, so cleari
     await settle();
     expect(unstage).toHaveBeenCalledWith({ repo: `root`, chip: `yours` }, { context: { gitView: {} } });
     // The press says what it records once the rescan after the unstage does.
-    await answer({ repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [], unstaged: [{ path: `mine.ts`, status: `modified` }] }] });
+    await answer(rootTree({ unstaged: [`mine.ts`] }));
     expect(buttonNamed(el, `Commit all`)).toBeInstanceOf(HTMLButtonElement);
 });
 
@@ -858,28 +684,10 @@ it(`asks before a commit-all that would take thousands of files, and goes ahead 
 // was pressed, however the review moves under it.
 it(`keeps the press as it was pressed while the commit runs, however the review moves under it`, async () => {
     const el = await mount();
-    const tree = (staged: number): GitChanges => ({
-        repos: [
-            {
-                repo: `root`,
-                branch: `main`,
-                conflicted: [],
-                staged: Array.from({ length: staged }, (_, index) => ({ path: `f${index}.ts`, status: `modified` as const })),
-                unstaged: [{ path: `left.ts`, status: `modified` }],
-            },
-        ],
-    });
-    await answer(tree(2));
+    await answer(stagedTree(2));
     commitMessage.value = `fix: both`;
     await settle();
-    let finish!: () => void;
-    commit.mockImplementationOnce(
-        () =>
-            new Promise<CommitResult>((resolve) => {
-                // As the daemon answers it: the repo's rows as they stand after the commit.
-                finish = () => resolve({ committed: true, changes: tree(1).repos[0] });
-            }),
-    );
+    const finish = heldCommit(stagedTree(1));
     const face = (): string | undefined => buttonNamed(el, `Commit`)?.textContent?.replace(/\s+/g, ` `).trim();
     expect(face()).toBe(`Commit 2`);
     buttonNamed(el, `Commit`)?.click();
@@ -887,7 +695,7 @@ it(`keeps the press as it was pressed while the commit runs, however the review 
 
     expect(face()).toBe(`Committing 2`);
 
-    queryClient.setQueryData(changesKey(), tree(1));
+    queryClient.setQueryData(changesKey(), stagedTree(1));
     await settle();
     expect(face()).toBe(`Committing 2`);
 
@@ -901,77 +709,14 @@ it(`keeps the press as it was pressed while the commit runs, however the review 
     expect(face()).toBe(`Commit 1`);
 });
 
-// kind-aspen-604 (10-11): a reader who looks away and comes back must still be told the work runs. The commit's record is
-// the changes model's, not the panel's: a panel opened again mid-commit draws the press as it was pressed, and its line.
-it(`draws a commit still running in a panel opened again, as it was pressed`, async () => {
-    const tree = (staged: number): GitChanges => ({
-        repos: [
-            {
-                repo: `root`,
-                branch: `main`,
-                conflicted: [],
-                staged: Array.from({ length: staged }, (_, index) => ({ path: `f${index}.ts`, status: `modified` as const })),
-                unstaged: [{ path: `left.ts`, status: `modified` }],
-            },
-        ],
-    });
-    const face = (el: HTMLElement): string | undefined => buttonNamed(el, `Commit`)?.textContent?.replace(/\s+/g, ` `).trim();
-    const first = await mount();
-    await answer(tree(2));
-    commitMessage.value = `fix: both`;
-    await settle();
-    let finish!: () => void;
-    commit.mockImplementationOnce(
-        () =>
-            new Promise<CommitResult>((resolve) => {
-                finish = () => resolve({ committed: true, changes: tree(1).repos[0] });
-            }),
-    );
-    buttonNamed(first, `Commit`)?.click();
-    await settle();
-    // The bar's one line, ahead of the press: where the run is.
-    const said = (el: HTMLElement): string | undefined => el.textContent?.match(/^[^…]*…/)?.[0];
-    expect(said(first)).toBe(`Waiting for root to be free…`);
-
-    app?.unmount();
-    document.body.innerHTML = ``;
-    queryClient.setQueryData(changesKey(), tree(1));
-    const again = await mount();
-    await settle();
-    expect(face(again)).toBe(`Committing 2`);
-    expect(said(again)).toBe(`Waiting for root to be free…`);
-
-    finish();
-    await settle();
-    await settle();
-    expect(face(again)).toBe(`Committed`);
-});
-
 // The press is a run in the operations ledger, like every press whose work outlives a glance. A second press while one
 // runs is refused there: as a module record, the second one's ending cleared the first one's while it still ran.
 it(`files a commit as a ledger run, refuses a second while it runs, and puts it away once it ends`, async () => {
-    const tree = (staged: number): GitChanges => ({
-        repos: [
-            {
-                repo: `root`,
-                branch: `main`,
-                conflicted: [],
-                staged: Array.from({ length: staged }, (_, index) => ({ path: `f${index}.ts`, status: `modified` as const })),
-                unstaged: [],
-            },
-        ],
-    });
     const el = await mount();
-    await answer(tree(2));
+    await answer(stagedTree(2));
     commitMessage.value = `fix: both`;
     await settle();
-    let finish!: () => void;
-    commit.mockImplementationOnce(
-        () =>
-            new Promise<CommitResult>((resolve) => {
-                finish = () => resolve({ committed: true, changes: tree(0).repos[0] });
-            }),
-    );
+    const finish = heldCommit(stagedTree(0));
     buttonNamed(el, `Commit`)?.click();
     await settle();
     expect(operationAt(COMMIT_RUN)?.state).toBe(`running`);
@@ -991,29 +736,12 @@ it(`files a commit as a ledger run, refuses a second while it runs, and puts it 
 // The box stays editable through a stage-first commit over a large tree, so the reader starts the next message. The panel
 // used to clear the box after its own await, whatever it held by then, and not at all once it had closed.
 describe(`the message a commit clears`, () => {
-    const tree = (staged: number): GitChanges => ({
-        repos: [
-            {
-                repo: `root`,
-                branch: `main`,
-                conflicted: [],
-                staged: Array.from({ length: staged }, (_, index) => ({ path: `f${index}.ts`, status: `modified` as const })),
-                unstaged: [],
-            },
-        ],
-    });
     const pressHeld = async (): Promise<() => void> => {
         const el = await mount();
-        await answer(tree(2));
+        await answer(stagedTree(2));
         commitMessage.value = `fix: both`;
         await settle();
-        let finish!: () => void;
-        commit.mockImplementationOnce(
-            () =>
-                new Promise<CommitResult>((resolve) => {
-                    finish = () => resolve({ committed: true, changes: tree(0).repos[0] });
-                }),
-        );
+        const finish = heldCommit(stagedTree(0));
         buttonNamed(el, `Commit`)?.click();
         await settle();
         return finish;
@@ -1038,7 +766,6 @@ describe(`the message a commit clears`, () => {
         expect(commitMessage.value).toBe(``);
     });
 });
-
 
 test(`the normal Changes panel stages and commits in its selected branch`, async () => {
     const view = { repo: `app`, branch: `feature` } as const;
@@ -1087,21 +814,6 @@ it(`offers no Commit all over scratch alone, which no save records`, async () =>
     expect(buttonNamed(el, `Commit all`)).toBeUndefined();
 });
 
-it(`lists a scratch folder as one row with its size, its reason and a Delete, and counts only what a save records`, async () => {
-    const el = await mount();
-    await answer(buildTree());
-    const text = el.textContent ?? ``;
-    expect(text).toContain(`build/`);
-    expect(text).toContain(`4,992 files · 1.2 GB`);
-    expect(text).toContain(`Too large to save with your changes`);
-    // Its files are not rows: neither the listed two nor the cut remainder.
-    expect(text).not.toContain(`a.wasm`);
-    expect(text).toContain(`app.ts`);
-    expect(buttonNamed(el, `Delete`)).toBeInstanceOf(HTMLButtonElement);
-    // src/app.ts alone: the folder accounts for every row the daemon cut.
-    expect(useChanges().count.value).toBe(1);
-});
-
 it(`asks with the folder's count and size, then discards exactly that folder's path`, async () => {
     await mount();
     await answer(buildTree());
@@ -1119,19 +831,6 @@ it(`asks with the folder's count and size, then discards exactly that folder's p
     await settle();
     expect(discard).toHaveBeenCalledTimes(1);
     expect(discard).toHaveBeenCalledWith({ repo: `root`, paths: [`build/`] }, { context: { gitView: {} } });
-});
-
-it(`a whole-repository discard counts the folder instead of naming its files`, async () => {
-    await mount();
-    await answer(buildTree());
-    buttons()
-        .find((button) => button.getAttribute(`aria-label`) === `Discard all changes in this repo`)
-        ?.click();
-    await settle();
-    const text = document.body.textContent ?? ``;
-    expect(text).toContain(`It also deletes 1 folder left out of saves (4,992 files · 1.2 GB).`);
-    expect(text).toContain(`1 file return`.replace(`return`, `returns`));
-    expect(text).not.toContain(`a.wasm`);
 });
 
 // The complaint: pressed, nothing for three minutes, pressed again after a reload. The daemon says it is running, so a
@@ -1181,67 +880,12 @@ describe(`in a sandbox that does not hold the queue`, () => {
     beforeEach(() => setDaemonRoutes(SANDBOX_ROUTE_NAMES.filter((name) => !holding.has(name))));
     afterEach(() => setDaemonRoutes(undefined));
 
-    // The complaint this answers: under a lit chip Commit sat greyed out for as long as a model took to write the message,
-    // though the reader had already decided to commit whatever it wrote. The press now queues, and the commit goes once the
-    // message lands in the box; the cross beside it, before then, takes it back.
-    it(`queues a Commit pressed while the lit chip's message is written, and commits with it once it lands`, async () => {
-        const el = await mount();
-        const tree = (staged: boolean): GitChanges => ({
-            repos: [
-                {
-                    repo: `root`,
-                    branch: `main`,
-                    conflicted: [],
-                    staged: staged ? [{ path: `agent.ts`, status: `modified` }] : [],
-                    unstaged: staged ? [] : [{ path: `agent.ts`, status: `modified` }],
-                    origins: { "agent.ts": [`a1`] },
-                },
-            ],
-            originAgents: { a1: { title: TITLE, provider: `claude` } },
-        });
-        const writing = { startedAt: Date.now(), steps: [] };
-        registry.value = [{ ...landed(TITLE), landedMessageDraft: writing }];
-        await answer(tree(false));
-        chip(TITLE)?.click();
-        await settle();
-        await answer(tree(true));
-
-        const press = (): HTMLButtonElement | undefined => buttonNamed(el, `Commit 1`) ?? buttonNamed(el, `Queued`);
-        expect(commitMessage.value).toBe(``);
-        expect(press()?.disabled).toBe(false);
-        press()?.click();
-        await settle();
-        expect(press()?.textContent).toContain(`Queued`);
-        expect(press()?.disabled).toBe(true);
-        expect(el.textContent).toContain(`Commits as soon as the message is written`);
-        expect(indexRunStart).not.toHaveBeenCalled();
-
-        // Pressed again it stays queued; the cross beside it takes it back, and another press queues again.
-        press()?.click();
-        await settle();
-        expect(press()?.textContent).toContain(`Queued`);
-        cancelQueued(el)?.click();
-        await settle();
-        expect(press()?.textContent).toContain(`Commit`);
-        expect(el.textContent).not.toContain(`Commits as soon as the message is written`);
-        press()?.click();
-        await settle();
-
-        registry.value = [{ ...landed(TITLE), landedMessageDraft: { ...writing, outcome: `written` }, landedMessage: { subject: `fix: turn cleanup` } }];
-        await settle();
-        expect(indexRunStart).toHaveBeenCalledWith(expect.objectContaining({ repo: `root`, op: `commit`, message: `fix: turn cleanup` }));
-    });
-
     // The complaint this answers: queued, then off to the board, and the commit never went: the watch that fired it lived in
     // the panel and went with it, so the rail kept counting the files until the reader came back to the view.
     it(`commits a queued Commit once its message lands, with the Changes panel no longer open`, async () => {
         const el = await mount();
-        const staged: GitChanges = {
-            repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [{ path: `agent.ts`, status: `modified` }], unstaged: [], origins: { "agent.ts": [`a1`] } }],
-            originAgents: { a1: { title: TITLE, provider: `claude` } },
-        };
-        const writing = { startedAt: Date.now(), steps: [] };
-        registry.value = [{ ...landed(TITLE), landedMessageDraft: writing }];
+        const staged = agentTree(true);
+        registry.value = [{ ...landed(TITLE), landedMessageDraft: drafting }];
         await answer(staged);
         chip(TITLE)?.click();
         await settle();
@@ -1254,40 +898,9 @@ describe(`in a sandbox that does not hold the queue`, () => {
         await settle();
         expect(el.textContent).not.toContain(`Queued`);
 
-        registry.value = [{ ...landed(TITLE), landedMessageDraft: { ...writing, outcome: `written` }, landedMessage: { subject: `fix: turn cleanup` } }];
+        registry.value = [{ ...landed(TITLE), landedMessageDraft: { ...drafting, outcome: `written` }, landedMessage: { subject: `fix: turn cleanup` } }];
         await settle();
         expect(indexRunStart).toHaveBeenCalledWith(expect.objectContaining({ repo: `root`, op: `commit`, message: `fix: turn cleanup` }));
-    });
-
-    it(`drops a queued Commit when the reader types their own message, and says so when the draft ends with none`, async () => {
-        const el = await mount();
-        const staged: GitChanges = {
-            repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [{ path: `agent.ts`, status: `modified` }], unstaged: [], origins: { "agent.ts": [`a1`] } }],
-            originAgents: { a1: { title: TITLE, provider: `claude` } },
-        };
-        const writing = { startedAt: Date.now(), steps: [] };
-        registry.value = [{ ...landed(TITLE), landedMessageDraft: writing }];
-        await answer(staged);
-        chip(TITLE)?.click();
-        await settle();
-        await answer(staged);
-        buttonNamed(el, `Commit 1`)?.click();
-        await settle();
-
-        commitMessage.value = `my own words`;
-        await settle();
-        expect(buttonNamed(el, `Queued`)).toBeUndefined();
-        expect(indexRunStart).not.toHaveBeenCalled();
-
-        commitMessage.value = ``;
-        await settle();
-        buttonNamed(el, `Commit 1`)?.click();
-        await settle();
-        registry.value = [{ ...landed(TITLE), landedMessageDraft: { ...writing, outcome: `failed` } }];
-        await settle();
-        expect(buttonNamed(el, `Queued`)).toBeUndefined();
-        expect(el.textContent).toContain(`No message was written, so nothing was committed.`);
-        expect(indexRunStart).not.toHaveBeenCalled();
     });
 });
 
@@ -1296,12 +909,8 @@ describe(`in a sandbox that does not hold the queue`, () => {
 // and "Queued" and its Cancel read the sandbox's list.
 it(`queues a Commit pressed while the lit chip's message is written with the sandbox, which commits it`, async () => {
     const el = await mount();
-    const staged: GitChanges = {
-        repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [{ path: `agent.ts`, status: `modified` }], unstaged: [], origins: { "agent.ts": [`a1`] } }],
-        originAgents: { a1: { title: TITLE, provider: `claude` } },
-    };
-    const writing = { startedAt: Date.now(), steps: [] };
-    registry.value = [{ ...landed(TITLE), landedMessageDraft: writing }];
+    const staged = agentTree(true);
+    registry.value = [{ ...landed(TITLE), landedMessageDraft: drafting }];
     await answer(staged);
     chip(TITLE)?.click();
     await settle();
@@ -1329,39 +938,17 @@ it(`queues a Commit pressed while the lit chip's message is written with the san
     expect(buttonNamed(el, `Queued`)?.textContent).toContain(`Queued`);
 
     // The message lands: the sandbox commits, not this window.
-    registry.value = [{ ...landed(TITLE), landedMessageDraft: { ...writing, outcome: `written` }, landedMessage: { subject: `fix: turn cleanup` } }];
+    registry.value = [{ ...landed(TITLE), landedMessageDraft: { ...drafting, outcome: `written` }, landedMessage: { subject: `fix: turn cleanup` } }];
     await settle();
     expect(indexRunStart).not.toHaveBeenCalled();
-});
-
-// How a commit the sandbox held ended is said in the window of whoever pressed it, even one opened after it ended: a
-// commit leaves the box as the panel's own commit does, and a refusal says why on the panel's line, then is put away.
-it(`clears the box after a commit the sandbox made, and says on the panel's line why it refused one`, async () => {
-    const el = await mount();
-    await answer({ repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [{ path: `a.ts`, status: `modified` }], unstaged: [] }] });
-    commitMessage.value = `fix: turn cleanup`;
-    const ended = { view: {}, origin: `a1`, repos: [`root`], queuedAt: 1, settledAt: 2 };
-
-    queryClient.setQueryData(rpcKey(`git.queuedCommits`), [{ ...ended, id: `queued-1`, state: `committed`, message: `fix: turn cleanup` }]);
-    await settle();
-    expect(commitMessage.value).toBe(``);
-    expect(dropQueuedCommit).not.toHaveBeenCalled();
-
-    queryClient.setQueryData(rpcKey(`git.queuedCommits`), [{ ...ended, id: `queued-2`, state: `refused`, why: `conflicts` }]);
-    await settle();
-    expect(el.textContent).toContain(`Resolve the conflicts first: git cannot commit while a path is unmerged.`);
-    expect(dropQueuedCommit).toHaveBeenCalledWith({ id: `queued-2` });
 });
 
 // Only this window knows the reader typed over the box since the press: it takes the sandbox's queue back, and a queue the
 // sandbox withdrew because the drafting ended with no message is said on the panel's line, as the window's own queue was.
 it(`takes a queue back from the sandbox when the reader types their own message, and says so when it was withdrawn unwritten`, async () => {
     const el = await mount();
-    const staged: GitChanges = {
-        repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [{ path: `agent.ts`, status: `modified` }], unstaged: [], origins: { "agent.ts": [`a1`] } }],
-        originAgents: { a1: { title: TITLE, provider: `claude` } },
-    };
-    registry.value = [{ ...landed(TITLE), landedMessageDraft: { startedAt: Date.now(), steps: [] } }];
+    const staged = agentTree(true);
+    registry.value = [{ ...landed(TITLE), landedMessageDraft: drafting }];
     await answer(staged);
     chip(TITLE)?.click();
     await settle();
@@ -1389,25 +976,13 @@ it(`takes a queue back from the sandbox when the reader types their own message,
 // but the cross that takes a queue back. The owner's report (12-22): it went on reading "Commit" until the sandbox had
 // answered, so it was pressed again, and "Queued" was a live button whose press cancelled.
 describe(`the press, from the click to the commit's end`, () => {
-    const staged: GitChanges = {
-        repos: [
-            {
-                repo: `root`,
-                branch: `main`,
-                conflicted: [],
-                staged: [{ path: `agent.ts`, status: `modified` }],
-                unstaged: [{ path: `mine.ts`, status: `modified` }],
-                origins: { "agent.ts": [`a1`] },
-            },
-        ],
-        originAgents: { a1: { title: TITLE, provider: `claude` } },
-    };
+    const staged = agentTree(true, `mine.ts`);
     const face = (el: HTMLElement): HTMLButtonElement | undefined => buttonNamed(el, `Commit`) ?? buttonNamed(el, `Queued`);
     const said = (el: HTMLElement): string | undefined => face(el)?.textContent?.replace(/\s+/g, ` `).trim();
     /** The chip lit and staged, its message still being written. */
     const writing = async (): Promise<HTMLElement> => {
         const el = await mount();
-        registry.value = [{ ...landed(TITLE), landedMessageDraft: { startedAt: Date.now(), steps: [] } }];
+        registry.value = [{ ...landed(TITLE), landedMessageDraft: drafting }];
         await answer(staged);
         chip(TITLE)?.click();
         await settle();

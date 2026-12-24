@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { userDistrosOf } from "@intentic/sandbox-contract/schemas/hosts";
 import { Button, type NoticeModel, Notice, SegmentedControl, noticeFrom } from "@intentic/ui";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useDevices } from "../../../../models/sandbox/devices/useDevices";
-import { HOST_DOOR, usePeerConnect } from "../../../../models/sandbox/devices/usePeerConnect";
+import { HOST_DOOR, pairWhileOpen, usePeerConnect } from "../../../../models/sandbox/devices/usePeerConnect";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
 import { bashCommand, oneLiner, oneLinerHost, psCommand } from "../../../../app/environments/scriptCommand";
 import { openDesktopLink } from "../../../../app/environments/desktop";
@@ -38,7 +38,8 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ (event: "update:visible", value: boolean): void; (event: "connected"): void; (event: "renamed", to: string): void }>();
 
-const { peerFor, pairToken, pairCode, pairExpiresAt, minting, error, rosterNotice, connect, refresh, close } = usePeerConnect(HOST_DOOR);
+const peers = usePeerConnect(HOST_DOOR);
+const { peerFor, pairToken, pairCode, pairExpiresAt, minting, error, rosterNotice, connect } = peers;
 const { daemonUrl } = useSandbox();
 
 // The distros every connected Windows PC lists, read off the fleet already held (no poll): the Linux one-liner can
@@ -156,40 +157,18 @@ const pairHere = (): void => {
 };
 const shell = computed(() => (props.platform === `windows` || fromPowerShell.value ? `PowerShell` : t(`capabilities.hostConnectDialog.aTerminal`)));
 
-// Opening mints; closing forgets. A pairing left live in a closed tab is a credential nobody is watching. Drawn under
-// a row, the panel opens as it mounts and goes when it unmounts, so both ends are watched for.
-watch(
-    () => props.visible,
-    async (visible, was) => {
-        if (!visible) {
-            if (was === true) {
-                close();
-            }
-            return;
-        }
+pairWhileOpen(props, peers, {
+    // Tells the page, so the capability's status refreshes behind the dialog.
+    connected: () => emit(`connected`),
+    opened: async (mint) => {
         if (props.renamed === true) {
             renamedTo.value = props.id;
             return;
         }
         renamedTo.value = undefined;
         renameError.value = undefined;
-        // The roster the pairing is confirmed against is read afresh, not taken from what was cached.
-        void refresh();
-        await connect(props.id);
+        await mint();
     },
-    { immediate: true },
-);
-onBeforeUnmount(() => {
-    if (props.visible) {
-        close();
-    }
-});
-
-// The moment the machine reports in, tell the page so the capability's status refreshes behind the dialog.
-watch(online, (isOnline) => {
-    if (isOnline) {
-        emit(`connected`);
-    }
 });
 </script>
 

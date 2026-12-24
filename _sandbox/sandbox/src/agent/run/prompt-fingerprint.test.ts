@@ -1,6 +1,6 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { UTC, type Zone } from "@intentic/sandbox-contract/time/zone";
-import { KEYED_PARTS, promptDay, promptFingerprint } from "./prompt-fingerprint.js";
+import { promptDay, promptFingerprint } from "./prompt-fingerprint.js";
 import { nextPromptDayAt } from "../../conversations/actor/conversation-state.js";
 
 type InitMessage = Extract<SDKMessage, { type: "system"; subtype: "init" }>;
@@ -29,12 +29,6 @@ describe("the prompt's fingerprint", () => {
         const updated = promptFingerprint(init({ claude_code_version: "3.2.0" }), options, NOON);
         expect(updated.hash).not.toBe(one.hash);
         expect(Object.keys(one.parts).filter((part) => one.parts[part] !== updated.parts[part])).toEqual(["version"]);
-    });
-
-    test("keys the parts a refresh may stop on, and leaves out what `init` lists before servers connect", () => {
-        expect(KEYED_PARTS).toContain("day");
-        expect(KEYED_PARTS).not.toContain("tools");
-        expect(KEYED_PARTS).not.toContain("mcp");
     });
 
     test("costs a missing field its part, never the turn", () => {

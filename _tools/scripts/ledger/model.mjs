@@ -2,7 +2,7 @@
 // where they happen, what each turn is told besides its prompt, and how often turns use what the prompt describes.
 import { longest, summary } from "./spans.mjs";
 
-export const LEDGER_VERSION = 1;
+const LEDGER_VERSION = 1;
 // Characters per token, the rough English-and-code average; the report says it is an estimate.
 const CHARS_PER_TOKEN = 4;
 

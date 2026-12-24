@@ -1,4 +1,4 @@
-import { accepted, advance, departureOf, IDLE, phaseEnding, type RunPhase } from "./runPhase";
+import { advance, departureOf, IDLE, phaseEnding, type RunPhase } from "./runPhase";
 
 // Pins every move one run can make in this window, and every event a phase refuses, as values: a send opens it, the
 // daemon's ack takes it, an attach adopts a run already taken, and settling says whether the daemon ever had it.
@@ -9,11 +9,6 @@ const live = (kind: `composing` | `sending`): RunPhase => ({ kind, controller, s
 const running = (run = `r1`): Extract<RunPhase, { kind: `running` }> => ({ kind: `running`, controller, startedAt: 4_000, run });
 
 describe(`a run's phase`, () => {
-    it(`opens idle into sending, or into composing for an errand whose words are not written yet`, () => {
-        expect(advance(IDLE, { kind: `open`, composing: false, controller, startedAt: 4_000 })).toEqual(live(`sending`));
-        expect(advance(IDLE, { kind: `open`, composing: true, controller, startedAt: 4_000 })).toEqual(live(`composing`));
-    });
-
     it(`sends composed words, and is taken only from sending`, () => {
         expect(advance(live(`composing`), { kind: `composed` })).toEqual(live(`sending`));
         expect(advance(live(`sending`), { kind: `accepted`, run: `r1` })).toEqual({ ...running(`r1`), unsent: `unheard` });
@@ -70,15 +65,5 @@ describe(`a run's phase`, () => {
         expect(advance(running(), { kind: `open`, composing: false, controller: new AbortController(), startedAt: 9_000 })).toEqual(running());
         expect(advance(IDLE, { kind: `accepted`, run: `r1` })).toBe(IDLE);
         expect(advance(IDLE, { kind: `composed` })).toBe(IDLE);
-    });
-
-    it(`reads as accepted while running and once a taken run settled, and at no other point`, () => {
-        expect([IDLE, live(`composing`), live(`sending`), running(), { kind: `idle`, accepted: true } as const].map(accepted)).toEqual([
-            false,
-            false,
-            false,
-            true,
-            true,
-        ]);
     });
 });

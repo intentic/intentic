@@ -1,6 +1,7 @@
 import type { ReviewFinding, ReviewFindings } from "@intentic/sandbox-contract/events/review";
 import type { StatusVariant } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
+import { basename } from "@intentic/ui/path";
 import { toWorkspacePath } from "../../../../lib/files/fileRefs";
 
 // What the review card says of a review and each finding, apart from drawing it: the chips, the place, and the words a
@@ -54,9 +55,8 @@ export interface FindingPlace {
 }
 
 export const findingPlace = (finding: ReviewFinding): FindingPlace => {
-    const name = finding.file.slice(finding.file.lastIndexOf(`/`) + 1);
     const lines = finding.line === undefined ? `` : finding.endLine === undefined ? `:${finding.line}` : `:${finding.line}-${finding.endLine}`;
-    return { short: `${name}${lines}`, full: `${finding.file}${lines}` };
+    return { short: `${basename(finding.file)}${lines}`, full: `${finding.file}${lines}` };
 };
 
 // The findings still to act on: none once a re-report gave each an outcome.

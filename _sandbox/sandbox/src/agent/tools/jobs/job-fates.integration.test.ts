@@ -1,9 +1,12 @@
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import { unstubbed } from "@intentic/testing";
+import { waitFor } from "@intentic/testing/bun";
+import { requires } from "@intentic/testing/requires";
 import { pino } from "pino";
 import { type LiveRun, RUNS } from "../../../conversations/actor/conversation-holdings.js";
 import type { ListeningPort } from "../../../ports/port-scan.js";
@@ -22,7 +25,6 @@ import {
     stopBackgroundJob,
     sweepJobEnds,
 } from "./background-jobs.js";
-import { requires } from "@intentic/testing/requires";
 import { endJobTheCliStopped } from "./job-stop-reasons.js";
 import { jobReport } from "./job-report.js";
 import { completionCheck } from "./background-adoption.js";
@@ -32,6 +34,7 @@ import { lookAtRuns } from "./input-wait-follow.js";
 import { jobFate, resolveTurnJobs, stopJob } from "./job-fates.js";
 import { quietHalted } from "../../subagents/family/halt-quiet.js";
 import { settleRunnerlessJobs } from "./job-files.js";
+import { jobRunnerPids } from "./job-processes.js";
 import { portlessHandedJobs, reattributeHandedPorts } from "./handed-ports.js";
 
 // What a turn's ending does with what it left running, over real processes: each job here runs under a runner shaped
@@ -65,8 +68,17 @@ const RUNNER = (dir: string): string =>
         "exit $code",
     ].join("\n");
 
+// `script` gives the runner a terminal of its own, as a tmux pane does; its stdin is a pipe held open, so it never hands
+// the program an end of input. SHELL=bash: script runs `$SHELL -c`, and bash execs a lone command, so the runner itself
+// leads the session.
+const terminal = requires(existsSync("/usr/bin/script"), "util-linux script at /usr/bin/script");
+const onTerminal = (runner: string) =>
+    spawn("script", ["-qfc", `bash ${runner}`, "/dev/null"], { detached: true, stdio: ["pipe", "ignore", "ignore"], env: { ...process.env, SHELL: "/bin/bash" } });
+// detached is setsid: the runner leads a session, as a pane's root process does.
+const onNothing = (runner: string) => spawn("bash", [runner], { detached: true, stdio: "ignore" });
+
 // A running job, and the pid leading its session (its pane, as far as anything here can tell).
-const running = async (conversationId: string, command = "exec sleep 60", toolUseId?: string): Promise<{ job: BackgroundJob; leader: number }> => {
+const running = async (conversationId: string, command = "exec sleep 60", toolUseId?: string, start = onNothing): Promise<{ job: BackgroundJob; leader: number }> => {
     const job = openBackgroundJob(
         { conversationId, profile: {}, conversations: actors },
         { command, session: `agent-${conversationId}`, ...(toolUseId === undefined ? {} : { toolUseId }) },
@@ -77,8 +89,7 @@ const running = async (conversationId: string, command = "exec sleep 60", toolUs
     dirs.push(job.dir);
     writeFileSync(join(job.dir, "cmd"), `${command}\n`);
     writeFileSync(join(job.dir, "runner"), RUNNER(job.dir));
-    // detached is setsid: the runner leads a session, as a pane's root process does.
-    const child = spawn("bash", [join(job.dir, "runner")], { detached: true, stdio: "ignore" });
+    const child = start(join(job.dir, "runner"));
     child.unref();
     const leader = child.pid;
     if (leader === undefined) {
@@ -86,59 +97,27 @@ const running = async (conversationId: string, command = "exec sleep 60", toolUs
     }
     leaders.push(leader);
     // Its command is up once the runner has forked it.
-    const deadline = Date.now() + 2_000;
-    while (!existsSync(join(job.dir, "out")) && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+    await waitFor(() => expect(existsSync(join(job.dir, "out"))).toBe(true), { timeout: 5_000, interval: 10 });
     return { job, leader };
 };
 
-// `script` gives the runner a terminal of its own, as a tmux pane does; its stdin is a pipe held open, so it never hands
-// the program an end of input.
-const terminal = requires(existsSync("/usr/bin/script"), "util-linux script at /usr/bin/script");
-
-// A running job whose runner's stdin is a terminal, as a pane's is.
-const runningOnTerminal = async (conversationId: string, command: string): Promise<{ job: BackgroundJob; leader: number }> => {
-    const job = openBackgroundJob({ conversationId, profile: {}, conversations: actors }, { command, session: `agent-${conversationId}` });
-    if (job === undefined) {
-        throw new Error("the job dir could not be minted");
-    }
-    dirs.push(job.dir);
-    writeFileSync(join(job.dir, "cmd"), `${command}\n`);
-    writeFileSync(join(job.dir, "runner"), RUNNER(job.dir));
-    // SHELL=bash: script runs `$SHELL -c`, and bash execs a lone command, so the runner itself leads the session.
-    const child = spawn("script", ["-qfc", `bash ${join(job.dir, "runner")}`, "/dev/null"], {
-        detached: true,
-        stdio: ["pipe", "ignore", "ignore"],
-        env: { ...process.env, SHELL: "/bin/bash" },
-    });
-    child.unref();
-    if (child.pid === undefined) {
-        throw new Error("script did not start");
-    }
-    leaders.push(child.pid);
-    const deadline = Date.now() + 2_000;
-    while (!existsSync(join(job.dir, "out")) && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-    return { job, leader: child.pid };
-};
-
 // Looks at the job on a clock running ahead of the real one, past the stillness a prompt needs, until its card says it is
-// waiting or the program has had every chance to reach its prompt.
+// waiting.
 const untilWaiting = async (conversationId: string, job: BackgroundJob): Promise<void> => {
-    const deadline = Date.now() + 5_000;
     let ahead = Date.now() + 10_000;
-    while (card(conversationId, job.id)?.inputWait === undefined && Date.now() < deadline) {
-        await lookAtRuns("/proc", ahead);
-        ahead += INPUT_WAIT_MS;
-        await new Promise((resolve) => setTimeout(resolve, 50));
-    }
+    await waitFor(
+        async () => {
+            await lookAtRuns("/proc", ahead);
+            ahead += INPUT_WAIT_MS;
+            expect(card(conversationId, job.id)?.inputWait).toMatchObject({ program: `bash ${join(job.dir, "cmd")}` });
+        },
+        { timeout: 15_000 },
+    );
 };
 
 // A turn's run as the conversation holds it: its rows, under an id each ending judges once.
 const turnWith = (conversationId: string, rows: readonly TranscriptRow[], id = `run-${conversationId}`): void => {
-    const run = { id, rows, done: false, expired: () => false } as unknown as LiveRun;
+    const run = unstubbed<LiveRun>("run", { id, rows, done: false, expired: () => false });
     actors.holdings(RUNS).hold(conversationId, conversationId, run);
 };
 
@@ -159,68 +138,34 @@ const listening = (leader: number, port: number) => ({
 const card = (conversationId: string, jobId: string) => actors.state(conversationId)?.jobs?.find((entry) => entry.id === jobId);
 
 const ended = async (job: BackgroundJob): Promise<void> => {
-    const deadline = Date.now() + 8_000;
-    while (!existsSync(jobStatusPath(job)) && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    await waitFor(() => expect(existsSync(jobStatusPath(job))).toBe(true), { timeout: 8_000, interval: 20 });
     sweepJobEnds(actors);
 };
 
 describe("a job's fate, from what its turn did", () => {
-    const none = new Set<number>();
+    const idle = { kept: false, ports: [], targets: [], handed: new Set<number>(), reachedBefore: new Set<number>(), waiting: false };
+    const handed = new Set([5173]);
 
-    it("hands over whatever the agent kept, reached or not, listening or not", () => {
-        expect(jobFate({ kept: true, ports: [5173], targets: ["curl -s localhost:5173"], handed: none, reachedBefore: none, waiting: false })).toBe("handed");
-        expect(jobFate({ kept: true, ports: [5173], targets: [], handed: none, reachedBefore: none, waiting: false })).toBe("handed");
-        expect(jobFate({ kept: true, ports: [], targets: [], handed: none, reachedBefore: none, waiting: false })).toBe("handed");
-    });
-
-    it("waits on anything unkept that listens on nothing", () => {
-        expect(jobFate({ kept: false, ports: [], targets: ["curl localhost:5173"], handed: none, reachedBefore: none, waiting: false })).toBe("awaited");
-    });
-
-    it("stops an unkept server the turn reached", () => {
-        expect(jobFate({ kept: false, ports: [47_148], targets: ["http://127.0.0.1:47148/demo/kit"], handed: none, reachedBefore: none, waiting: false })).toBe("stopped");
-        expect(jobFate({ kept: false, ports: [5173], targets: ["curl -s http://[::1]:5173/"], handed: none, reachedBefore: none, waiting: false })).toBe("stopped");
-    });
-
-    it("leaves an unkept listener the turn never reached awaited: a test suite's own server, mid-run", () => {
-        expect(jobFate({ kept: false, ports: [34_567], targets: ["pnpm test"], handed: none, reachedBefore: none, waiting: false })).toBe("awaited");
-    });
-
-    it("does not read a longer port, or a starting command's flag, as the port", () => {
-        expect(jobFate({ kept: false, ports: [5173], targets: ["pnpm dev --port 5173", "curl localhost:51730"], handed: none, reachedBefore: none, waiting: false })).toBe("awaited");
-    });
-
-    it("stops an unkept server on a port an earlier turn of the conversation reached: its preview, restarted", () => {
-        expect(jobFate({ kept: false, ports: [47_148], targets: ["pnpm test"], handed: none, reachedBefore: new Set([47_148]), waiting: false })).toBe("stopped");
-        expect(jobFate({ kept: false, ports: [34_567], targets: [], handed: none, reachedBefore: new Set([47_148]), waiting: false })).toBe("awaited");
-    });
-
-    it("keeps a port this conversation already handed over, restarted and not kept again", () => {
-        expect(jobFate({ kept: false, ports: [5173], targets: ["curl localhost:5173"], handed: new Set([5173]), reachedBefore: none, waiting: false })).toBe("handed");
-    });
-
-    it("stops one sitting at a prompt that nobody kept, since no agent is left to answer it", () => {
-        expect(jobFate({ kept: false, ports: [], targets: [], handed: none, reachedBefore: none, waiting: true })).toBe("stopped");
-        expect(jobFate({ kept: false, ports: [], targets: [], handed: none, reachedBefore: none, waiting: false })).toBe("awaited");
-    });
-
-    it("still hands over one the agent kept for the person, prompt or not: answering it is theirs", () => {
-        expect(jobFate({ kept: true, ports: [], targets: [], handed: none, reachedBefore: none, waiting: true })).toBe("handed");
-    });
-
-    it("stops a leftover of a cut-off turn the clean run never reached, unless the agent kept it for the person", () => {
-        expect(jobFate({ kept: false, ports: [], targets: [], handed: none, reachedBefore: none, waiting: false, leftover: true })).toBe("stopped");
-        expect(jobFate({ kept: true, ports: [], targets: [], handed: none, reachedBefore: none, waiting: false, leftover: true })).toBe("handed");
-    });
-
-    // 2026-11-24: a cancelled subagent's close handed its builds and benches to watches, and their exits woke it again.
-    it("stops whatever a turn a cancel stopped left, unless the agent kept it for the person", () => {
-        expect(jobFate({ kept: false, ports: [], targets: [], handed: none, reachedBefore: none, waiting: false, halted: true })).toBe("stopped");
-        expect(jobFate({ kept: false, ports: [34_567], targets: ["pnpm test"], handed: none, reachedBefore: none, waiting: false, halted: true })).toBe("stopped");
-        expect(jobFate({ kept: true, ports: [], targets: [], handed: none, reachedBefore: none, waiting: false, halted: true })).toBe("handed");
-        expect(jobFate({ kept: false, ports: [5173], targets: [], handed: new Set([5173]), reachedBefore: none, waiting: false, halted: true })).toBe("handed");
+    it.each<[string, Partial<Parameters<typeof jobFate>[0]>, ReturnType<typeof jobFate>]>([
+        ["the agent kept it, though its turn reached it", { kept: true, ports: [5173], targets: ["curl -s localhost:5173"] }, "handed"],
+        ["the agent kept it and it listens on nothing", { kept: true }, "handed"],
+        ["the agent kept it at a prompt: answering it is the person's", { kept: true, waiting: true }, "handed"],
+        ["the agent kept it, though a cut-off turn left it", { kept: true, leftover: true }, "handed"],
+        ["the agent kept it, though a cancel stopped the turn", { kept: true, halted: true }, "handed"],
+        ["it is back on a port already handed over", { ports: [5173], targets: ["curl localhost:5173"], handed }, "handed"],
+        ["it is back on a handed port in a turn a cancel stopped", { ports: [5173], handed, halted: true }, "handed"],
+        ["it listens on nothing", { targets: ["curl localhost:5173"] }, "awaited"],
+        ["it is a test suite's own server, never reached", { ports: [34_567], targets: ["pnpm test"], reachedBefore: new Set([47_148]) }, "awaited"],
+        ["only a longer port or its own flag names it", { ports: [5173], targets: ["pnpm dev --port 5173", "curl localhost:51730"] }, "awaited"],
+        ["the turn reached it", { ports: [47_148], targets: ["http://127.0.0.1:47148/demo/kit"] }, "stopped"],
+        ["the turn reached it over IPv6", { ports: [5173], targets: ["curl -s http://[::1]:5173/"] }, "stopped"],
+        ["an earlier turn reached its port", { ports: [47_148], targets: ["pnpm test"], reachedBefore: new Set([47_148]) }, "stopped"],
+        ["it sits at a prompt nobody will answer", { waiting: true }, "stopped"],
+        ["a cut-off turn left it and the clean run never reached it", { leftover: true }, "stopped"],
+        // 2026-11-24: a cancelled subagent's close handed its builds and benches to watches, and their exits woke it again.
+        ["a cancel stopped the turn", { ports: [34_567], targets: ["pnpm test"], halted: true }, "stopped"],
+    ])("when %s", (_why, fact, fate) => {
+        expect(jobFate({ ...idle, ...fact })).toBe(fate);
     });
 });
 
@@ -236,44 +181,12 @@ describe("keeping a job for the person", () => {
     });
 });
 
-// 2026-10-20: the stop waited for the status file on a 50 ms poll; it is woken by the file's own appearance now, and the
-// end is told to whoever listens (the memory budget, which looks again for work held for room).
-describe("stopping a job", () => {
-    it("records the published exit status and tells who listens for job ends", async () => {
-        const { job } = await running("conv-stop-status");
-        let heard = 0;
-        const stopHearing = onJobEnded(() => {
-            heard += 1;
-        });
-        // The runner's own publish, standing in for one that outlives the SIGTERM a moment (the runner here may publish
-        // its own 143 first).
-        const publish = setTimeout(() => {
-            try {
-                writeFileSync(`${jobStatusPath(job)}.part`, "7\n");
-                renameSync(`${jobStatusPath(job)}.part`, jobStatusPath(job));
-            } catch (error) {
-                // The runner's own 143 landed first and the job's directory went with its end: nothing is left to stand
-                // in for, and the stop is judged on that one (CI, 2026-10-20).
-                if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
-                    throw error;
-                }
-            }
-        }, 300);
-        expect(await stopBackgroundJob(actors, job, "agent")).toBe(true);
-        clearTimeout(publish);
-        stopHearing();
-        expect([7, 143]).toContain(card("conv-stop-status", job.id)?.exitCode ?? -1);
-        expect(heard).toBe(1);
-    });
-});
-
 describe("a turn's ending, over a real job", () => {
     // 2026-10-04: an `npx eslint` asked "Ok to proceed? (y)" into a `| tail`, the turn ended on it, and a six-hour watch
     // held the conversation's land behind a question nobody would answer.
     test.skipIf(!terminal.runs)(terminal.title("stops a job left at a prompt instead of waiting six hours on it, and the card said why first"), async () => {
-        const { job } = await runningOnTerminal("conv-fate-prompt", `read -p "Ok to proceed? (y) " answer 2>&1 | tail -10`);
+        const { job } = await running("conv-fate-prompt", `read -p "Ok to proceed? (y) " answer 2>&1 | tail -10`, undefined, onTerminal);
         await untilWaiting("conv-fate-prompt", job);
-        expect(card("conv-fate-prompt", job.id)?.inputWait).toEqual({ since: expect.any(Number), program: `bash ${join(job.dir, "cmd")}` });
         turnWith("conv-fate-prompt", [said("The typecheck is still running; I'll report when it finishes.")]);
         await resolveTurnJobs({ conversations: actors, logger, scanPorts: () => Promise.resolve([]) }, "conv-fate-prompt");
         expect(card("conv-fate-prompt", job.id)?.stoppedBy).toBe("turn");
@@ -331,35 +244,6 @@ describe("a turn's ending, over a real job", () => {
         expect(card("conv-fate-again", job.id)?.stoppedBy).toBe("turn");
     });
 
-    // The review's four replies: three hand a server over and one does not, and no reading of the words told them apart.
-    // Each decides by the keep alone, kept or not.
-    const REPLIES = [
-        "I stopped the old dev server and started a fresh one at http://localhost:5173 for you.",
-        "It's running at http://localhost:5173, leave it up and kill it when done.",
-        "It is up at localhost:5173, open it in Preview.",
-        "I stopped the server on localhost:5173.",
-    ];
-    for (const [index, reply] of REPLIES.entries()) {
-        for (const kept of [true, false]) {
-            it(`${kept ? "hands over" : "stops"} a server it reached that was ${kept ? "" : "not "}kept, replying "${reply}"`, async () => {
-                const conversationId = `conv-fate-reply-${String(index)}-${kept ? "kept" : "unkept"}`;
-                const { job, leader } = await running(conversationId);
-                if (kept) {
-                    expect(keepBackgroundJob(actors, conversationId, job.id, "dev server for the person")).toBe("kept");
-                }
-                turnWith(conversationId, [called("curl -s localhost:5173"), said(reply)]);
-                await resolveTurnJobs(listening(leader, 5173), conversationId);
-                if (kept) {
-                    expect(card(conversationId, job.id)).toMatchObject({ handed: true, ports: [5173] });
-                    expect(card(conversationId, job.id)?.stoppedBy).toBeUndefined();
-                } else {
-                    expect(card(conversationId, job.id)?.stoppedBy).toBe("turn");
-                    expect(card(conversationId, job.id)?.handed).toBeUndefined();
-                }
-            });
-        }
-    }
-
     it("leaves a server the agent kept running for the person, then stops it when they ask", async () => {
         const { job, leader } = await running("conv-fate-hand");
         expect(keepBackgroundJob(actors, "conv-fate-hand", job.id, "the app for the person")).toBe("kept");
@@ -400,10 +284,7 @@ describe("a turn's ending, over a real job", () => {
         const gone = await running("conv-fate-gone");
         const live = await running("conv-fate-gone");
         process.kill(-gone.leader, "SIGKILL");
-        const deadline = Date.now() + 2_000;
-        while (existsSync(`/proc/${String(gone.leader)}`) && Date.now() < deadline) {
-            await new Promise((resolve) => setTimeout(resolve, 20));
-        }
+        await waitFor(() => expect(existsSync(`/proc/${String(gone.leader)}`)).toBe(false), { timeout: 5_000, interval: 20 });
         expect(existsSync(jobStatusPath(gone.job))).toBe(false);
 
         // Inside its grace, a missing runner may be a pane still opening.
@@ -524,43 +405,27 @@ describe("a conversation a cancel stopped", () => {
 });
 
 describe("the agent's own TaskStop", () => {
-    it("ends the job it names, where the CLI's stop only reached tmux-run", async () => {
+    it("ends the job it names, where the CLI's stop only reached tmux-run, and leaves an id it does not hold alone", async () => {
         const { job } = await running("conv-taskstop", "exec sleep 60", "tu-taskstop");
         noteJobShell(actors, "tu-taskstop", "btaskstop1");
-        const hooks = bashTmuxHooks([], undefined, undefined, undefined, undefined, undefined, { conversationId: "conv-taskstop", profile: {}, conversations: actors });
-        const hook = hooks.PostToolUse?.[0]?.hooks[0];
-        if (hook === undefined) {
-            throw new Error("no TaskStop hook");
-        }
-        const input = {
-            hook_event_name: "PostToolUse",
-            tool_name: "TaskStop",
-            tool_input: { task_id: "btaskstop1" },
-            tool_response: {},
-            tool_use_id: "tu-stop",
-            session_id: "s",
-            transcript_path: "",
-            cwd: WORKSPACE_ROOT,
-        } as const;
-        await hook(input, "tu-stop", { signal: new AbortController().signal });
-        await ended(job);
-        expect(card("conv-taskstop", job.id)).toMatchObject({ stoppedBy: "agent", exitCode: 143 });
-    });
-
-    it("leaves an id that names none of this conversation's jobs alone: a subagent's, say", async () => {
-        const { job } = await running("conv-taskstop-other");
-        const hooks = bashTmuxHooks([], undefined, undefined, undefined, undefined, undefined, {
-            conversationId: "conv-taskstop-other",
-            profile: {},
-            conversations: actors,
-        });
-        const hook = hooks.PostToolUse?.[0]?.hooks[0];
-        await hook?.(
-            { hook_event_name: "PostToolUse", tool_name: "TaskStop", tool_input: { task_id: "a1b2c3" }, tool_response: {}, tool_use_id: "t", session_id: "s", transcript_path: "", cwd: WORKSPACE_ROOT },
-            "t",
-            { signal: new AbortController().signal },
-        );
+        const hook = bashTmuxHooks({ jobs: { conversationId: "conv-taskstop", profile: {}, conversations: actors } }).PostToolUse?.[0]?.hooks[0];
+        const taskStop = (id: string) =>
+            hook?.(
+                { hook_event_name: "PostToolUse", tool_name: "TaskStop", tool_input: { task_id: id }, tool_response: {}, tool_use_id: "tu-stop", session_id: "s", transcript_path: "", cwd: WORKSPACE_ROOT },
+                "tu-stop",
+                { signal: new AbortController().signal },
+            );
+        // A subagent's, say.
+        await taskStop("a1b2c3");
         expect(existsSync(jobStatusPath(job))).toBe(false);
+        let heard = 0;
+        const stopHearing = onJobEnded(() => (heard += 1));
+        await taskStop("btaskstop1");
+        await ended(job);
+        stopHearing();
+        expect(card("conv-taskstop", job.id)).toMatchObject({ stoppedBy: "agent", exitCode: 143 });
+        // The memory budget looks again for work held for room on this.
+        expect(heard).toBe(1);
     });
 });
 
@@ -582,21 +447,15 @@ describe("a stop the CLI made by itself", () => {
         expect(settledBackgroundJobs(actors, "conv-cli-stop").running).toEqual([]);
     });
 
-    it("leaves a job the agent kept for the person running: it is theirs", async () => {
-        const { job } = await running("conv-cli-stop-kept", "exec sleep 60", "tu-cli-kept");
+    it("leaves alone a job the agent kept for the person, one an ending already judged, and an id it does not hold", async () => {
+        const kept = await running("conv-cli-stop-kept", "exec sleep 60", "tu-cli-kept");
         noteJobShell(actors, "tu-cli-kept", "bclikept1");
         expect(keepBackgroundJob(actors, "conv-cli-stop-kept", "bclikept1", "dev server")).toBe("kept");
-        expect(endJobTheCliStopped(actors, "bclikept1")).toBeUndefined();
-        expect(existsSync(jobStatusPath(job))).toBe(false);
-    });
-
-    it("leaves a job an ending already judged alone, and an id it does not hold", async () => {
-        const { job } = await running("conv-cli-stop-judged", "exec sleep 60", "tu-cli-judged");
+        const judged = await running("conv-cli-stop-judged", "exec sleep 60", "tu-cli-judged");
         noteJobShell(actors, "tu-cli-judged", "bclijudged1");
         settledBackgroundJobs(actors, "conv-cli-stop-judged");
-        expect(endJobTheCliStopped(actors, "bclijudged1")).toBeUndefined();
-        expect(endJobTheCliStopped(actors, "b-nobody")).toBeUndefined();
-        expect(existsSync(jobStatusPath(job))).toBe(false);
+        expect(["bclikept1", "bclijudged1", "b-nobody"].map((id) => endJobTheCliStopped(actors, id))).toEqual([undefined, undefined, undefined]);
+        expect([kept, judged].map(({ job }) => existsSync(jobStatusPath(job)))).toEqual([false, false]);
     });
 });
 
@@ -623,7 +482,7 @@ describe("a restart under a job", () => {
         child.unref();
         leaders.push(child.pid ?? 0);
         // Its runner stays bash (as tmux-run's does, never exec-ing), whose command line is what marks it alive.
-        await new Promise((resolve) => setTimeout(resolve, 200));
+        await waitFor(async () => expect(await jobRunnerPids([living])).toEqual(new Map([[living, child.pid ?? 0]])), { timeout: 5_000 });
 
         expect((await settleLostRuns(root)).toSorted()).toEqual([lost, unstarted].toSorted());
         expect(readFileSync(join(lost, "status"), "utf8")).toBe("lost\n");

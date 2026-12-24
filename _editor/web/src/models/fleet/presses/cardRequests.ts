@@ -53,20 +53,6 @@ export const useCardRequests = (agent: () => FleetAgent, title: () => string, re
     // actions and this is neither.
     // Cleared in `finally`, not only on success, since a roster frame is about to replace the card either way.
     const resending = ref(false);
-    const sendAgain = async (): Promise<void> => {
-        if (resending.value) {
-            return;
-        }
-        resending.value = true;
-        try {
-            await useAgents().resumeHeldTurn(agent().id);
-        } catch (caught) {
-            // The card is left as it was and the words are still safe in the composer; the window says why nothing moved.
-            agentsNotice.value = messageOr(caught, t(`agents.agentCard.couldntSendAgain`));
-        } finally {
-            resending.value = false;
-        }
-    };
     // While the allowance is still shut a re-run now is only refused again, so the press books the chat's own answer
     // instead: this conversation's limit policy set to `resend` (TurnBreakQuestion's Send again). The daemon then derives
     // a `next` re-run at the reset, which takes the card out of Attention while its corner says when it goes. Once the
@@ -85,19 +71,20 @@ export const useCardRequests = (agent: () => FleetAgent, title: () => string, re
         }
         return resendRests.value ? { title: t(`chat.chatContinueStrip.resting`) } : { title: t(`agents.agentCard.sameTurn`), note: t(`agents.agentCard.notNewMessage`) };
     });
-    const bookAtReset = async (): Promise<void> => {
+    const resend = async (): Promise<void> => {
         if (resending.value) {
             return;
         }
         resending.value = true;
+        const { id } = agent();
         try {
-            await useAgents().setBreakPolicy(agent().id, `limit`, `resend`);
+            await (atReset.value ? useAgents().setBreakPolicy(id, `limit`, `resend`) : useAgents().resumeHeldTurn(id));
         } catch (caught) {
+            // The card is left as it was and the words are still safe in the composer; the window says why nothing moved.
             agentsNotice.value = messageOr(caught, t(`agents.agentCard.couldntSendAgain`));
         } finally {
             resending.value = false;
         }
     };
-    const resend = (): Promise<void> => (atReset.value ? bookAtReset() : sendAgain());
     return { requesting, requestLand, landAsk, resending, resend, atReset, resendRests, resendTip };
 };

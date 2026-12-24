@@ -17,6 +17,7 @@ const PRESET = [
     "<total_tokens>15000000 tokens left</total_tokens>",
 ].join("\n\n");
 
+// The CLI prefixes its identity line to a string prompt itself, and a cut section ends at the next heading of its own level.
 test("the preset loses exactly what Intentic replaces, and keeps the rest word for word", () => {
     expect(intenticPromptOf(PRESET)).toBe(
         [
@@ -30,17 +31,6 @@ test("the preset loses exactly what Intentic replaces, and keeps the rest word f
     );
 });
 
-// The CLI prefixes its identity line to a string prompt itself, so the base must not carry a second copy.
-test("the identity line is left to the CLI", () => {
-    expect(intenticPromptOf(PRESET)).not.toContain("Claude Agent SDK");
-});
-
-test("a cut section ends at the next heading of its own level, not at a subheading", () => {
-    const text = intenticPromptOf(PRESET);
-    expect(text).not.toContain("Types of memory");
-    expect(text).toContain("# Context management");
-});
-
 test("a preset with nothing for a cut names that cut, and one with everything names none", () => {
     expect(missedCuts(PRESET)).toEqual([]);
     const reworded = PRESET.replace("When you use a pronoun", "Use they/them").replace("# Environment", "# Setting");
@@ -48,19 +38,10 @@ test("a preset with nothing for a cut names that cut, and one with everything na
 });
 
 // A custom prompt forked from a built-in one goes to every runtime as written: the CLI's budget line would ride along.
-test("the copy offered to fork keeps every instruction and loses the CLI's budget line", () => {
-    const forked = forkablePrompt({ text: intenticPromptOf(PRESET), version: "2.1.0" });
-
-    expect(forked).toEqual({
-        text: [
-            "IMPORTANT: You must NEVER generate or guess URLs.",
-            "# Harness\n - Text you output outside of tool use is displayed as markdown.\n - Reference code as `file_path:line_number`.",
-            "For actions that are hard to reverse, confirm first.",
-            "# Context management\nWhen the conversation grows long, the context is summarized.",
-        ].join("\n\n"),
-        version: "2.1.0",
-    });
-    // Wherever it stands, it goes with its gap and nothing else.
-    expect(forkablePrompt({ text: "<total_tokens>1 tokens left</total_tokens>\n\nA\n\nB", version: "" }).text).toBe("A\n\nB");
-    expect(forkablePrompt({ text: "A\n\n<total_tokens>1 tokens left</total_tokens>\n\nB", version: "" }).text).toBe("A\n\nB");
+test.each([
+    ["at the end", "A\n\nB\n\n<total_tokens>1 tokens left</total_tokens>"],
+    ["at the start", "<total_tokens>1 tokens left</total_tokens>\n\nA\n\nB"],
+    ["in between", "A\n\n<total_tokens>1 tokens left</total_tokens>\n\nB"],
+])("the copy offered to fork loses the CLI's budget line %s, and nothing else", (_where, text) => {
+    expect(forkablePrompt({ text, version: "2.1.0" })).toEqual({ text: "A\n\nB", version: "2.1.0" });
 });

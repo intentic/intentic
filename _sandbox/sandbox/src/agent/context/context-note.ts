@@ -62,7 +62,7 @@ export const withBranchNote = (note: TurnNote | undefined, started: readonly { r
 // nothing to branch from, and one git cannot read has nothing to check out. Their folders look like any other in the
 // tree, so a model would write into them and never learn that the work reached no branch. Said with the way out, so a
 // model that needs one stops rather than writing where nothing lands.
-export const OUTSIDE_NOTE_TITLE = "Folders outside this checkout";
+const OUTSIDE_NOTE_TITLE = "Folders outside this checkout";
 
 export const outsideCheckoutNote = (unborn: readonly string[], unreadable: readonly string[]): TurnNote => {
     const lines = [`## ${OUTSIDE_NOTE_TITLE}`, ""];

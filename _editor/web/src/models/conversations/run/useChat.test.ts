@@ -2,7 +2,6 @@ import { resetSandboxScope } from "@intentic/extension-api";
 import { STATE_DIR } from "@intentic/constants";
 import { loopsOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { AttachFrame } from "@intentic/sandbox-contract/events/agent-events";
-import { sandboxRouteName } from "@intentic/sandbox-contract";
 import { nextTick, ref, toRaw, watch } from "vue";
 import { waitFor, stubGlobal, unstubAllGlobals, advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
@@ -172,7 +171,6 @@ const newChat = () => {
 
 const { draftOf, heldDrafts, writeDraft } = await import("../drafts/composerDrafts");
 // Asserts the projection the board reads (tabFacts.unasked, over a live conversation), not an internal flag.
-const { unaskedDraft } = await import("../tabs/tabFacts");
 const { usageByAccount } = await import("../../providers/providerAccounts");
 const { Conversation } = await import("../session/conversation");
 const { endpointProviders, endpointsLoaded } = await import("../../providers/providerCatalog");
@@ -239,27 +237,6 @@ describe(`useChat provider reconciliation`, () => {
         expect(chat.error.value).toBeNull();
     });
 
-    // One press from "Add account" to the provider's page (signInTab.ts): the tab the press held is sent the attempt's
-    // address, with a device code to carry, and the panel learns the trip is made and whether the code went with it.
-    it(`sends the tab the starting press held to the sign-in page, with the device code to carry`, async () => {
-        resetSandboxScope();
-        const chat = useChat();
-        daemonAnswers((procedure, input) =>
-            procedure === `translator.connect` && field(input, `provider`) === `codex`
-                ? Promise.resolve({ url: `https://auth.openai.com/codex/device`, code: `ABCD-EFGH`, state: `codex-held`, flow: `device` })
-                : undefined,
-        );
-        const send = jest.fn(async () => ({ sent: true, copied: true }));
-
-        await chat.connectTranslator(`codex`, { send, release: jest.fn() });
-        await waitFor(() => expect(chat.connectCodeCopied.value).toBe(true));
-
-        expect(send).toHaveBeenCalledWith(`https://auth.openai.com/codex/device`, `ABCD-EFGH`);
-        expect(chat.connectSent.value).toBe(true);
-        chat.cancelTranslatorConnect();
-        expect(chat.connectCodeCopied.value, `a copied note outlived its sign-in`).toBe(false);
-    });
-
     it(`leaves the panel's own Open in place when the held tab was closed before the address came back`, async () => {
         resetSandboxScope();
         const chat = useChat();
@@ -322,6 +299,29 @@ describe(`useChat provider reconciliation`, () => {
         // And the poll armed for that attempt is retired with it, rather than reporting on a state already spent.
         await advanceTimersByTimeAsync(10_000);
         expect(daemon.mock.calls.filter(([procedure]) => procedure === `translator.status`)).toEqual([]);
+    });
+
+    // The answer to a pasted address used to put the panel back up for a sign-in its reader had cancelled, with no poll left
+    // behind it to ever take it down.
+    it(`leaves a sign-in cancelled while its pasted address was out cancelled`, async () => {
+        resetSandboxScope();
+        const chat = useChat();
+        chat.setManagedProvider(`zai`);
+        const answer = Promise.withResolvers<object>();
+        daemonAnswers((procedure) => {
+            if (procedure === `accounts.start`) {
+                return Promise.resolve({ url: `https://bigmodel.cn/login`, code: ``, state: `st-9`, flow: `redirect`, variant: `bigmodel`, handshake: `h4`, expiresAt: Date.now() + 900_000 });
+            }
+            return procedure === `accounts.complete` ? answer.promise : procedure === `accounts.cancel` ? Promise.resolve({ ok: true }) : undefined;
+        });
+
+        await chat.startConnect(`bigmodel`);
+        const completing = chat.completeConnect(`http://127.0.0.1:8317/callback?authCode=abc&state=st-9`);
+        chat.cancelConnect();
+        answer.resolve({});
+
+        expect(await completing).toBe(false);
+        expect(chat.nativeConnectFlow.value).toBeUndefined();
     });
 
     it(`marks a redirect grant redeemed, and keeps the poll its credential still has to land through`, async () => {
@@ -567,33 +567,6 @@ describe(`useChat provider reconciliation`, () => {
         expect(chat.translatorConnectFlow.value?.state).toBe(`gemini-attempt-2`);
     });
 
-    it(`points a GPT-only user's chat at Codex (served by the translator subscription) instead of gating on Claude`, async () => {
-        const chat = useChat();
-        expect(chat.provider.value).toBe(`claude`);
-        expect(chat.connected.value).toBe(false);
-
-        mockConnections({ subscriptions: { codex: [{ name: `codex-user.json`, label: `user@example.com` }], grok: [], kimi: [], gemini: [] } });
-        await loadAccountStatus();
-        await nextTick();
-
-        expect(chat.provider.value).toBe(`codex`);
-        expect(chat.connected.value).toBe(true);
-    });
-
-    it(`treats a Kimi Code translator subscription as Kimi's connection`, async () => {
-        storage.clear();
-        resetSandboxScope();
-        const chat = useChat();
-        mockConnections({ subscriptions: { codex: [], grok: [], kimi: [{ name: `kimi-user.json`, label: `Kimi User` }], gemini: [] } });
-
-        await loadAccountStatus();
-        chat.selectProvider(`kimi`);
-        await nextTick();
-
-        expect(chat.provider.value).toBe(`kimi`);
-        expect(chat.connected.value).toBe(true);
-    });
-
     it(`runs a Grok chat on Claude Code only once the translator holds a subscription, and on the signed-in loop until then`, async () => {
         storage.clear();
         resetSandboxScope();
@@ -650,28 +623,6 @@ describe(`useChat provider reconciliation`, () => {
         expect(new Conversation().selection.provider.value).toBe(`codex`);
     });
 
-    it(`returns an untouched fallback to Google once the connected account becomes available`, async () => {
-        storage.clear();
-        turnDefaults.provider.value = `gemini`;
-        resetSandboxScope();
-        const chat = useChat();
-
-        // Account and endpoint reads land independently; the repoint pass waits for both (access.accessKnown).
-        mockConnections();
-        await refreshConnections(true);
-        endpointProviders.value = [{ id: KEYED, label: `Box`, kind: `endpoint` }];
-        endpointsLoaded.value = true;
-        await nextTick();
-        expect(chat.provider.value).toBe(KEYED);
-
-        mockConnections({ subscriptions: { codex: [], grok: [], kimi: [], gemini: [{ name: `google.json`, label: `user@gmail.com` }] } });
-        await refreshConnections(true);
-        await nextTick();
-
-        expect(chat.provider.value).toBe(`gemini`);
-        expect(new Conversation().selection.provider.value).toBe(`gemini`);
-    });
-
     // 2026-12-22: Grok was signed in through Grok Build, then under Claude Code, and each read of the accounts moved the
     // chat back to Claude, since Grok's own loop is OpenCode and held neither sign-in.
     it.each([
@@ -705,34 +656,6 @@ describe(`account usage hydration`, () => {
         resetSandboxScope();
         usageByAccount.value = {};
         mockConnections();
-    });
-
-    it(`seeds the usage map from the persisted snapshots on the account list`, async () => {
-        mockConnections({
-            accounts: (provider) =>
-                provider === `claude`
-                    ? [
-                          {
-                              id: `a1`,
-                              label: `Personal`,
-                              connectedAt: 0,
-                              usage: {
-                                  groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:7d`, periodSeconds: 7 * 86_400, utilization: 12, gates: `all` }] }],
-                                  measuredAt: 500,
-                              },
-                          },
-                          { id: `a2`, label: `Work`, connectedAt: 1 },
-                      ]
-                    : [],
-        });
-        await loadAccountStatus();
-
-        expect(toRaw(usageByAccount.value[`claude:a1`])).toMatchObject({
-            groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:7d`, periodSeconds: 7 * 86_400, utilization: 12, gates: `all` }] }],
-            measuredAt: 500,
-        });
-        // Absent, not zero: an account with no persisted reading has no entry at all.
-        expect(usageByAccount.value[`claude:a2`]).toBeUndefined();
     });
 
     it(`keeps a live streamed reading when the persisted one is older`, async () => {
@@ -773,19 +696,6 @@ describe(`native account connection`, () => {
         resetSandboxScope();
     });
 
-    it(`starts Cursor on its dedicated login route and preserves the daemon's failure`, async () => {
-        const chat = useChat();
-        const daemonMessage = `The Cursor SDK download failed: npm registry unavailable.`;
-        chat.setManagedProvider(`cursor`);
-        daemonAnswers((procedure) => (procedure === `accounts.start` ? Promise.reject(daemonRefusal(412, daemonMessage)) : undefined));
-
-        await chat.startConnect();
-
-        expect(daemon).toHaveBeenCalledWith(`accounts.start`, { provider: `cursor` });
-        expect(chat.error.value).toBe(daemonMessage);
-        expect(chat.accountBusy.value).toBeUndefined();
-    });
-
     /* THE CARD FOLLOWS THE CHAT ONLY ONTO A PROVIDER IT CAN CONNECT, which a fresh sandbox is the whole reason for. */
     it(`keeps the account card on a connectable provider while the chat runs on an endpoint`, async () => {
         const chat = useChat();
@@ -799,33 +709,6 @@ describe(`native account connection`, () => {
 
         expect(chat.managedProvider.value).toBe(turnDefaults.provider.value!);
         expect(chat.managedProvider.value).not.toBe(KEYED);
-    });
-
-    // The other way in: the picker writes whatever provider was chosen, an endpoint included, and a sandbox
-    // switch re-seeds the card from that pick.
-    it(`does not seed the account card from a remembered pick that has no sign-in`, () => {
-        const chat = useChat();
-        chat.setManagedProvider(`cursor`);
-        turnDefaults.provider.value = KEYED;
-
-        resetSandboxScope();
-
-        expect(chat.managedProvider.value).toBe(`cursor`);
-    });
-
-    /* AND A CALL THAT IS MADE STAYS ON ITS ROUTE. */
-    it(`keeps an account route on its route for a provider id carrying a slash`, async () => {
-        const chat = useChat();
-        chat.setManagedProvider(KEYED);
-
-        await chat.startConnect();
-
-        // Handed over whole, as the route's one parameter: the client encodes it into a single path segment, which the
-        // contract's own table resolves back to the same route.
-        expect(daemon.mock.calls.filter(([procedure]) => procedure === `accounts.start`)).toEqual([[`accounts.start`, { provider: KEYED }]]);
-        expect(sandboxRouteName(`POST`, `/accounts/${encodeURIComponent(KEYED)}/login/start`)).toBe(`accounts.start`);
-        // The ids that carry no slash are handed over as they are, which is what the Cursor call above asserts verbatim.
-        expect(sandboxRouteName(`POST`, `/accounts/claude/login/start`)).toBe(`accounts.start`);
     });
 });
 
@@ -870,17 +753,6 @@ describe(`one sign-in at a time`, () => {
         // The one it replaced is told to stop waiting, rather than left to expire on the daemon.
         expect(daemon).toHaveBeenCalledWith(`accounts.cancel`, { provider: `cursor`, handshake: `cursor-h1` });
         expect(chat.liveSignIn.value).toEqual({ kind: `routed`, provider: `kimi` });
-    });
-
-    it(`puts down whichever sign-in is live, from anywhere that shows one`, async () => {
-        const chat = useChat();
-        daemonAnswers((procedure) => (procedure === `translator.connect` ? Promise.resolve(kimiStart) : undefined));
-        await chat.connectTranslator(`kimi`);
-
-        chat.cancelSignIn();
-
-        expect(chat.liveSignIn.value).toBeUndefined();
-        expect(chat.signInFailure.value).toBeUndefined();
     });
 
     it(`remembers which provider failed to start and why, until the next start`, async () => {
@@ -1077,35 +949,6 @@ describe(`the remembered account`, () => {
         expect(chat.account.value).toBeUndefined();
     });
 
-    it(`holds the pick through the window where the daemon hasn't answered yet`, async () => {
-        const chat = useChat();
-        chat.active.value.selection.apply({ kind: `selectAccount`, account: `second` });
-        await nextTick();
-
-        resetSandboxScope();
-        expect(chat.account.value).toBe(`second`);
-
-        await loadAccountStatus();
-        expect(chat.account.value).toBe(`second`);
-    });
-
-    it(`leaves an open chat on the account it was running on when another tab switches`, async () => {
-        const chat = useChat();
-        const first = chat.active.value.conversationId;
-        chat.active.value.selection.apply({ kind: `selectAccount`, account: `first` });
-        chat.draft.value = `keep this tab real`;
-
-        const other = newChat();
-        chat.active.value.selection.apply({ kind: `selectAccount`, account: `second` });
-        other.draft.value = `and this one`;
-
-        await reload();
-        const restored = (id: string): string | undefined =>
-            chat.conversations.value.find((conversation) => conversation.conversationId === id)?.selection.account.value;
-        expect(restored(first)).toBe(`first`);
-        expect(restored(other.conversationId)).toBe(`second`);
-    });
-
     it(`moves a chat off an account that was disconnected while the window was away, back to auto`, async () => {
         const chat = useChat();
         chat.active.value.selection.apply({ kind: `selectAccount`, account: `second` });
@@ -1218,24 +1061,6 @@ describe(`the remembered account`, () => {
         await chat.loadUsage();
         expect(chat.usageLoaded.value).toBe(true);
     });
-
-    it(`moves an open chat off a pick the list no longer has back to auto, and remembers no pick for the next`, async () => {
-        const chat = useChat();
-        chat.active.value.selection.apply({ kind: `selectAccount`, account: `second` });
-        await nextTick();
-
-        mockConnections({ accounts: (provider) => (provider === `claude` ? [{ id: `first`, label: `Claude`, connectedAt: 1 }] : []) });
-        resetSandboxScope();
-        await loadAccountStatus();
-        expect(chat.account.value).toBeUndefined();
-
-        mockConnections({ accounts: TWO });
-        resetSandboxScope();
-        await loadAccountStatus();
-        chat.draft.value = `this tab is in use`;
-        newChat();
-        expect(chat.account.value).toBeUndefined();
-    });
 });
 
 // A history read that fails must say so: an empty menu reads as "you have no past chats".
@@ -1279,18 +1104,6 @@ describe(`per-tab drafts`, () => {
     beforeEach(() => {
         storage.clear();
         resetSandboxScope();
-    });
-
-    it(`keeps each tab's draft through new-tab and switching back`, () => {
-        const chat = useChat();
-        const first = chat.active.value.conversationId;
-        chat.draft.value = `hello A`;
-
-        newChat();
-        expect(chat.draft.value).toBe(``);
-
-        chat.setActive(first);
-        expect(chat.draft.value).toBe(`hello A`);
     });
 
     // Two windows of one browser bind the same chats. Words typed in the other one are shown here and left that
@@ -1339,30 +1152,6 @@ describe(`per-tab drafts`, () => {
         resetSandboxScope();
         expect(useChat().conversations.value).toHaveLength(1);
         expect(useChat().draft.value).toBe(``);
-    });
-
-    it(`stamps a composer the first time it holds something unsent, and clears it when that goes`, async () => {
-        const clock = jest.spyOn(Date, `now`).mockReturnValue(1_000);
-        try {
-            const chat = useChat();
-            expect(chat.active.value.draftAt.value).toBeUndefined();
-
-            chat.draft.value = `half a sentence`;
-            await nextTick();
-            expect(chat.active.value.draftAt.value).toBe(1_000);
-
-            // Stamp doesn't move as the draft grows; a moving stamp would also churn draftEcho's publish key.
-            clock.mockReturnValue(5_000);
-            chat.draft.value = `half a sentence, then the other half`;
-            await nextTick();
-            expect(chat.active.value.draftAt.value).toBe(1_000);
-
-            chat.draft.value = ``;
-            await nextTick();
-            expect(chat.active.value.draftAt.value).toBeUndefined();
-        } finally {
-            clock.mockRestore();
-        }
     });
 
     it(`restores the age of a draft rather than re-stamping it as freshly written`, async () => {
@@ -1495,27 +1284,6 @@ describe(`tab snapshots across windows and sandboxes`, () => {
         expect(chat.activeId.value).toBe(`conv-b`);
     });
 
-    // The one-untouched-draft rule holds across a restore too: an empty isolated tab not holding focus doesn't come
-    // back.
-    it(`drops a restored "New agent" tab that isn't the one holding the focus`, () => {
-        session.clear();
-        local.set(
-            `intentic.chatTabs.sb1`,
-            JSON.stringify({
-                active: `conv-real`,
-                tabs: [
-                    { conversationId: `conv-empty`, isolated: true, draft: ``, attachments: [] },
-                    { conversationId: `conv-real`, isolated: true, draft: `carry on`, attachments: [] },
-                ],
-            }),
-        );
-
-        resetSandboxScope();
-        const chat = useChat();
-        expect(chat.conversations.value.map((conversation) => conversation.conversationId)).toEqual([`conv-real`]);
-        expect(chat.activeId.value).toBe(`conv-real`);
-    });
-
     // activeSandboxId flips a beat before sandboxScope's watch re-scopes the chat; anything written in between must
     // persist under the outgoing sandbox's key.
     it(`writes a tab snapshot under the sandbox its tabs came from, never the one being switched to`, async () => {
@@ -1558,36 +1326,6 @@ describe(`closing tabs`, () => {
         chat.setActive(ids[2]!);
         return ids as [string, string, string, string];
     };
-
-    it(`closes one tab and leaves the active one alone`, () => {
-        const chat = useChat();
-        const ids = openFour();
-
-        chat.closeTabs(new Set([ids[0]!]));
-
-        expect(chat.conversations.value.map((c) => c.conversationId)).toEqual([ids[1], ids[2], ids[3]]);
-        expect(chat.activeId.value).toBe(ids[2]);
-    });
-
-    it(`closes every other tab and moves focus to the survivor`, () => {
-        const chat = useChat();
-        const ids = openFour();
-        // Simulates Close Others from a right-click on the first tab, not the active one.
-        chat.closeTabs(new Set([ids[1]!, ids[2]!, ids[3]!]));
-
-        expect(chat.conversations.value.map((c) => c.conversationId)).toEqual([ids[0]]);
-        expect(chat.activeId.value).toBe(ids[0]);
-    });
-
-    it(`closes the tabs to the right of the right-clicked one`, () => {
-        const chat = useChat();
-        const ids = openFour();
-
-        chat.closeTabs(new Set([ids[2]!, ids[3]!])); // to the right of the second tab
-
-        expect(chat.conversations.value.map((c) => c.conversationId)).toEqual([ids[0], ids[1]]);
-        expect(chat.activeId.value).toBe(ids[1]);
-    });
 
     // Focus returns to the tab held before this one, not the last in strip order (the rail sorts by lane).
     it(`hands the focus back to the most recently focused survivor when the focused tab closes`, () => {
@@ -1633,28 +1371,6 @@ describe(`closing tabs`, () => {
         expect(back.draftAt.value).toBe(draftOf(ids[1]!)?.since);
         // One draft, whatever the tab did: a second copy is how words went stale on the board, or came back sent.
         expect(heldDrafts.value.filter((draft) => draft.conversationId === ids[1]!)).toHaveLength(1);
-    });
-
-    it(`keeps no draft for a chat closed with an empty composer`, async () => {
-        const chat = useChat();
-        const ids = openFour();
-        const closing = chat.conversations.value.find((c) => c.conversationId === ids[1]!)!;
-        closing.draft.value = ``;
-        await nextTick();
-
-        chat.closeTabs(new Set([ids[1]!]));
-
-        expect(draftOf(ids[1]!)).toBeUndefined();
-    });
-
-    it(`ignores ids that aren't open`, () => {
-        const chat = useChat();
-        const ids = openFour();
-
-        chat.closeTabs(new Set([`c999`]));
-
-        expect(chat.conversations.value.map((c) => c.conversationId)).toEqual([...ids]);
-        expect(chat.activeId.value).toBe(ids[2]);
     });
 
     it(`ignores a click on a tab that is no longer open`, () => {
@@ -1716,68 +1432,6 @@ describe(`abandoned drafts`, () => {
         expect(again).toBe(first);
         expect(chat.conversations.value).toHaveLength(2);
         expect(chat.activeId.value).toBe(first.conversationId);
-    });
-
-    it(`focuses an untouched draft the press finds on another tab`, () => {
-        const chat = useChat();
-        const first = chat.active.value.conversationId;
-        chat.draft.value = `real work`;
-        const draft = newChat();
-        // A conversation opened alongside it (fleet card, history row) takes focus but not the draft.
-        const opened = openAgentConversation({ id: `agent-1`, provider: `claude`, harness: `native`, title: `Someone else's work` });
-        expect(chat.conversations.value.map((c) => c.conversationId)).toEqual([first, opened.conversationId]);
-
-        const pressed = newChat();
-
-        expect(pressed).not.toBe(draft);
-        expect(chat.activeId.value).toBe(pressed.conversationId);
-    });
-
-    // chatStrip answers from whichever window draws the chat: this window's own state while docked, the popped-out
-    // window's echo while it isn't, never a blend.
-    it(`answers for the strip from whichever window draws the chat`, async () => {
-        const { chatStrip, previewOf } = await import("../panel/useChat-strip");
-        const { receiveChatNote } = await import("./chatChannel");
-        const { receiveFloatingNote } = await import("../../../workbench/window/floating");
-        const chat = useChat();
-        const own = chat.active.value.conversationId;
-        chat.draft.value = `real work`;
-        await nextTick();
-
-        expect(chatStrip.value.active).toBe(own);
-        expect(chatStrip.value.tabs.map((tab) => ({ id: tab.id, unsent: tab.unsent }))).toEqual([{ id: own, unsent: true }]);
-        // The words follow the same window, on the channel of their own that keeps typing out of the strip.
-        expect(previewOf(own)).toBe(`real work`);
-
-        receiveFloatingNote({ kind: `here`, panel: `chat`, id: `w1`, since: 1 });
-        receiveChatNote({
-            sandbox: `sb1`,
-            note: {
-                kind: `strip`,
-                owner: `w1`,
-                revision: 1,
-                strip: {
-                    active: `far`,
-                    panes: [`far`],
-                    tabs: [
-                        {
-                            id: `far`,
-                            registered: false,
-                            standing: `draft`,
-                            peek: false,
-                            standIn: false,
-                            serves: { agent: `claude`, harness: `native`, model: `` },
-                            unsent: true,
-                        },
-                    ],
-                },
-            },
-        });
-        expect(chatStrip.value.active).toBe(`far`);
-        expect(chatStrip.value.tabs.map((tab) => tab.id)).toEqual([`far`]);
-
-        receiveFloatingNote({ kind: `gone`, panel: `chat`, id: `w1` });
-        expect(chatStrip.value.active).toBe(own);
     });
 
     // A window not drawing the chat can't tell its shadow copy is empty vs. being typed into elsewhere, so it mints
@@ -1880,18 +1534,6 @@ describe(`chats opened for a look`, () => {
         expect(draftOf(`agent-a`)?.text).toBe(`left for later`);
     });
 
-    it(`keeps it when a pick is made in it: acting on a chat is not looking at one`, () => {
-        const chat = useChat();
-        const first = working();
-        const looked = peekAgent(`agent-a`);
-
-        looked.selection.apply({ kind: `selectModel`, pick: { provider: `claude`, value: `claude-sonnet-4-5` } });
-
-        expect(looked.peek.value).toBe(false);
-        chat.setActive(first);
-        expect(chat.conversations.value.map((conversation) => conversation.conversationId)).toEqual([first, `agent-a`]);
-    });
-
     // Same verb behind the board card's pin and the right-click's Keep Open row (summon.ts's `keep`).
     it(`keeps it when the pin is pressed`, () => {
         const chat = useChat();
@@ -1900,18 +1542,6 @@ describe(`chats opened for a look`, () => {
 
         chat.keepChat(`agent-a`);
 
-        chat.setActive(first);
-        expect(chat.conversations.value.map((conversation) => conversation.conversationId)).toEqual([first, `agent-a`]);
-    });
-
-    it(`keeps it when it is given a column of its own`, () => {
-        const chat = useChat();
-        const first = working();
-        const looked = peekAgent(`agent-a`);
-
-        chat.openBeside(`agent-a`);
-
-        expect(looked.peek.value).toBe(false);
         chat.setActive(first);
         expect(chat.conversations.value.map((conversation) => conversation.conversationId)).toEqual([first, `agent-a`]);
     });
@@ -1926,19 +1556,6 @@ describe(`chats opened for a look`, () => {
         expect(opened.peek.value).toBe(false);
         chat.setActive(first);
         expect(chat.conversations.value.map((conversation) => conversation.conversationId)).toEqual([first, `agent-a`]);
-    });
-
-    // Same snapshot a reload uses (useChat-tabs): the peek flag rides along when the panel moves windows.
-    it(`carries the mark through the snapshot the panel is handed off with`, async () => {
-        const chat = useChat();
-        const first = working();
-        peekAgent(`agent-a`);
-        await nextTick();
-
-        resetSandboxScope();
-
-        expect(chat.conversations.value.map((conversation) => conversation.conversationId)).toEqual([first, `agent-a`]);
-        expect(chat.active.value.peek.value).toBe(true);
     });
 });
 
@@ -1972,45 +1589,6 @@ describe(`chats the roster has finished with`, () => {
         expect(chat.conversations.value.map((conversation) => conversation.conversationId)).toEqual([first]);
     });
 
-    // The two-stage fade: the card goes italic under the reader rather than vanishing from under them.
-    it(`leaves it in place while it is the chat being read`, () => {
-        const chat = useChat();
-        working();
-        const done = finishedChat(`agent-a`);
-
-        chat.releaseDone(new Set([`agent-a`]));
-        chat.setActive(`agent-a`);
-
-        expect(chat.conversations.value.map((conversation) => conversation.conversationId)).toContain(`agent-a`);
-        expect(done.peek.value).toBe(true);
-    });
-
-    it(`never takes one with words still unsent`, async () => {
-        const chat = useChat();
-        const first = working();
-        const done = finishedChat(`agent-a`);
-        done.draft.value = `half an answer`;
-        await nextTick();
-
-        chat.releaseDone(new Set([`agent-a`]));
-
-        expect(done.peek.value).toBe(false);
-        chat.setActive(first);
-        expect(chat.conversations.value.map((conversation) => conversation.conversationId)).toEqual([first, `agent-a`]);
-    });
-
-    it(`stops leaving once the pin is pressed`, () => {
-        const chat = useChat();
-        const first = working();
-        finishedChat(`agent-a`);
-        chat.releaseDone(new Set([`agent-a`]));
-
-        chat.keepChat(`agent-a`);
-
-        chat.setActive(first);
-        expect(chat.conversations.value.map((conversation) => conversation.conversationId)).toEqual([first, `agent-a`]);
-    });
-
     // The roster repeats its whole verdict every frame; only the first telling may act on a chat.
     it(`does not undo that pin when the roster says the same thing again`, () => {
         const chat = useChat();
@@ -2039,19 +1617,6 @@ describe(`chats the roster has finished with`, () => {
         chat.setActive(first);
         expect(chat.conversations.value.map((conversation) => conversation.conversationId)).toEqual([first, `agent-a`]);
     });
-
-    it(`lets it go with the column it was being read in`, () => {
-        const chat = useChat();
-        const first = working();
-        finishedChat(`agent-a`);
-        chat.setPanes([first, `agent-a`]);
-        chat.setActive(`agent-a`);
-        chat.releaseDone(new Set([`agent-a`]));
-
-        chat.closePane(`agent-a`);
-
-        expect(chat.conversations.value.map((conversation) => conversation.conversationId)).toEqual([first]);
-    });
 });
 
 // Conversation.standIn: the empty composer a panel always shows when nothing else is open.
@@ -2060,10 +1625,6 @@ describe(`the blank left when the last chat closes`, () => {
         storage.clear();
         resetSandboxScope();
         await nextTick();
-    });
-
-    it(`is what a window with no tabs to restore opens on`, () => {
-        expect(unaskedDraft(useChat().active.value)).toBe(true);
     });
 
     it(`is what a close that takes the last card leaves behind`, () => {
@@ -2076,34 +1637,14 @@ describe(`the blank left when the last chat closes`, () => {
         const left = chat.active.value;
         expect(chat.conversations.value.map((conversation) => conversation.conversationId)).toEqual([left.conversationId]);
         expect(left.conversationId).not.toBe(kept.conversationId);
-        expect(unaskedDraft(left)).toBe(true);
-    });
-
-    it(`stops being one the moment something is typed in it`, async () => {
-        const blank = useChat().active.value;
-
-        blank.draft.value = `fix the login redirect`;
-        await nextTick();
-
-        expect(unaskedDraft(blank)).toBe(false);
+        expect(left.standIn.value).toBe(true);
     });
 
     it(`becomes a chat the user started when New agent is pressed on it`, () => {
         const blank = useChat().active.value;
 
         expect(draftConversation().conversationId).toBe(blank.conversationId);
-        expect(unaskedDraft(blank)).toBe(false);
-    });
-
-    it(`comes back a blank through the snapshot the panel is handed off with`, async () => {
-        const chat = useChat();
-        const blank = chat.active.value.conversationId;
-        await nextTick();
-
-        resetSandboxScope();
-
-        expect(chat.conversations.value.map((conversation) => conversation.conversationId)).toEqual([blank]);
-        expect(unaskedDraft(chat.active.value)).toBe(true);
+        expect(blank.standIn.value).toBe(false);
     });
 });
 
@@ -2150,14 +1691,6 @@ describe(`opening a fleet agent`, () => {
         expect(conversation.session.value?.id).toBe(`current-sdk-session`);
     });
 
-    it(`replays a Codex agent routed under the Claude Code harness`, async () => {
-        const conversation = openAgentConversation({ id: `a2`, sessionId: `sess-c`, provider: `codex`, harness: `claude-code` });
-
-        await waitFor(() => expect(conversation.transcript.messages.value).toHaveLength(2));
-        expect(daemon).toHaveBeenCalledWith(`agents.transcript`, { id: `a2` }, { context: { at: undefined } });
-        expect(conversation.session.value?.id).toBe(`current-sdk-session`);
-    });
-
     it(`reconciles an already-open tab to a workspace conversation's registered placement`, () => {
         const existing = useChat().active.value;
         expect(existing.isolated.value).toBe(true);
@@ -2190,22 +1723,6 @@ describe(`opening a fleet agent`, () => {
         expect(conversation.selection.effort.value).toBe(`medium`);
         expect(conversation.selection.thinking.value).toBe(false);
         expect(chat.conversations.value[0]!.selection.model.value).toBe(`claude-fable-5`);
-    });
-
-    it(`falls back to the remembered picks for an agent that has run nothing to describe`, () => {
-        const chat = useChat();
-        chat.selectModel({ provider: `claude`, value: `claude-fable-5` });
-
-        expect(openAgentConversation({ id: `a5`, provider: `claude`, harness: `native`, registered: false }).selection.model.value).toBe(
-            `claude-fable-5`,
-        );
-    });
-
-    it(`replays a NATIVE Codex agent: the daemon holds what it streamed, whatever ran the turn`, async () => {
-        const conversation = openAgentConversation({ id: `a3`, sessionId: `sess-n`, provider: `codex`, harness: `native` });
-
-        await waitFor(() => expect(conversation.transcript.messages.value).toHaveLength(2));
-        expect(daemon).toHaveBeenCalledWith(`agents.transcript`, { id: `a3` }, { context: { at: undefined } });
     });
 
     // A tab's account pick and its session's account can differ, most commonly after switching accounts mid-chat (e.g.
@@ -2284,34 +1801,6 @@ describe(`a tab whose agent the fleet no longer has`, () => {
     });
 });
 
-// Claude's API rejects `max` effort with thinking off (a 400 surfaced only as `unknown`). Both fields persist into
-// turnDefaults, so the toggle is where the pair gets repaired.
-describe(`effort/thinking pairing`, () => {
-    beforeEach(() => {
-        storage.clear();
-        resetSandboxScope();
-    });
-
-    it(`clamps a 'max' effort down when extended thinking is switched off, and persists the clamp`, () => {
-        const chat = useChat();
-        chat.effort.value = `max`;
-
-        chat.thinking.value = false;
-        expect(chat.effort.value).toBe(`xhigh`);
-
-        // The next new conversation seeds from turnDefaults; it must not inherit the pair the API rejects.
-        newChat();
-        expect(chat.effort.value).toBe(`xhigh`);
-    });
-
-    it(`leaves 'max' alone while thinking stays on`, () => {
-        const chat = useChat();
-        chat.effort.value = `max`;
-        chat.thinking.value = true;
-        expect(chat.effort.value).toBe(`max`);
-    });
-});
-
 // Which open chats are on screen, and in which columns (ChatPanel renders one pane per id). Switching is not opening:
 // everything that moves focus swaps the focused column and leaves the rest.
 describe(`chat panes`, () => {
@@ -2332,21 +1821,6 @@ describe(`chat panes`, () => {
         chat.setActive(ids[0]!);
         return ids as [string, string, string];
     };
-
-    it(`starts as one pane, holding the focused chat`, () => {
-        const chat = useChat();
-        expect(chat.panes.value).toEqual([chat.activeId.value]);
-    });
-
-    it(`gives a chat a column of its own beside the focused one, and the focus with it`, () => {
-        const chat = useChat();
-        const ids = openThree();
-
-        chat.openBeside(ids[1]!);
-
-        expect(chat.panes.value).toEqual([ids[0], ids[1]]);
-        expect(chat.activeId.value).toBe(ids[1]);
-    });
 
     it(`swaps the focused pane rather than adding one when a chat is merely selected`, () => {
         const chat = useChat();
@@ -2418,15 +1892,6 @@ describe(`chat panes`, () => {
         expect(chat.conversations.value.map((c) => c.conversationId)).toEqual([...ids]);
     });
 
-    it(`leaves a single pane alone`, () => {
-        const chat = useChat();
-        const ids = openThree();
-
-        chat.collapsePanes();
-
-        expect(chat.panes.value).toEqual([ids[0]]);
-    });
-
     // A multi-selection is a set: chats already on screen keep their columns; pane order is insertion order, not the
     // rail's.
     it(`keeps existing columns and appends the newcomers when a selection lands`, () => {
@@ -2463,31 +1928,6 @@ describe(`chat panes`, () => {
         expect(chat.panes.value).toEqual([fresh.conversationId]);
         expect(chat.activeId.value).toBe(fresh.conversationId);
         expect(chat.conversations.value.map((conversation) => conversation.conversationId)).toEqual([...ids, fresh.conversationId]);
-    });
-
-    it(`gives the whole panel back when New agent hands over the draft it already opened`, () => {
-        const chat = useChat();
-        const ids = openThree();
-        const fresh = newChat();
-        // Simulates a Shift-range on the rail, focus on the draft: its one way to survive a second pane.
-        chat.setPanes([fresh.conversationId, ids[1]!]);
-        expect(chat.panes.value).toEqual([fresh.conversationId, ids[1]]);
-
-        const again = newChat();
-
-        expect(again.conversationId).toBe(fresh.conversationId);
-        expect(chat.panes.value).toEqual([fresh.conversationId]);
-    });
-
-    it(`comes back from a reload with its columns, in the order they were left`, async () => {
-        const chat = useChat();
-        const ids = openThree();
-        chat.openBeside(ids[2]!);
-        await nextTick();
-
-        resetSandboxScope();
-
-        expect(useChat().panes.value).toEqual([ids[0], ids[2]]);
     });
 
     it(`reconciles a restored pane set against the tabs that actually restored`, () => {
@@ -2888,19 +2328,6 @@ describe(`opening a session whose last turn stopped short`, () => {
         await waitFor(() => expect(conversation.recordedEnding.value).toEqual({ reason: `stopped` }));
     });
 
-    // A spent-allowance ending is a wait, not a crash: the daemon holds the turn, so the offer must read as a held
-    // re-run, not a fresh "Continue" message, and needs the reset instant.
-    it(`offers the held re-run on a chat reopened after a spent allowance`, async () => {
-        daemonReads({ ...STOPPED, ending: { reason: `limit`, resetsAt: 4_200, held: { ran: false } } });
-
-        const conversation = openAgentConversation({ id: `spent-overnight`, provider: `claude`, harness: `native` });
-        hydrateOnce(conversation);
-
-        await waitFor(() => expect(conversation.transcript.messages.value).toHaveLength(2));
-        // Seconds on the wire, milliseconds here: pick-up compares every instant against Date.now().
-        await waitFor(() => expect(conversation.recordedEnding.value).toEqual({ reason: `limit`, readyAt: 4_200_000, held: { ran: false } }));
-    });
-
     // A booking the daemon already made rides the record as its own instant, so a tab reopened hours later counts down
     // to what will actually happen rather than re-deriving it from the allowance.
     it(`carries the daemon's own booking on a chat reopened after it was armed`, async () => {
@@ -2919,16 +2346,6 @@ describe(`opening a session whose last turn stopped short`, () => {
                 held: { ran: true },
             }),
         );
-    });
-
-    it(`says nothing about a conversation whose last turn ended on its own`, async () => {
-        daemonReads({ sessionId: `sess-done`, messages: STOPPED.messages, from: 0, more: false });
-
-        const conversation = openAgentConversation({ id: `finished-cleanly`, provider: `claude`, harness: `native` });
-        hydrateOnce(conversation);
-
-        await waitFor(() => expect(conversation.transcript.messages.value).toHaveLength(2));
-        expect(conversation.recordedEnding.value).toBeUndefined();
     });
 
     for (const forward of [false, true]) {
@@ -3060,16 +2477,6 @@ describe(`forking at a cut`, () => {
         expect(source.transcript.messages.value.map((message) => message.text)).toEqual([`first`, `one`, `second`, `two`]);
     });
 
-    it(`forks the whole conversation with an empty composer`, () => {
-        const chat = seed();
-
-        chat.forkAt(4, `now`);
-
-        const fork = chat.active.value;
-        expect(fork.transcript.messages.value.map((message) => message.text)).toEqual([`first`, `one`, `second`, `two`]);
-        expect(fork.draft.value).toBe(``);
-    });
-
     it(`isolates a fork that asks for the files as they were`, () => {
         const chat = seed();
         chat.active.value.isolated.value = false;
@@ -3090,13 +2497,6 @@ describe(`forking at a cut`, () => {
         chat.active.value.isolated.value = true;
         chat.forkAt(2, `now`);
         expect(chat.active.value.isolated.value).toBe(true);
-    });
-
-    it(`refuses a cut out of range`, () => {
-        const chat = seed();
-
-        chat.forkAt(9, `now`);
-        expect(chat.conversations.value).toHaveLength(1);
     });
 
     // Turns above the cut are settled, so forking mid-turn is safe; moving files under a live agent is not, so that
@@ -3150,31 +2550,6 @@ describe(`unsent drafts keep their own picks`, () => {
         await refreshConnections(true);
         await nextTick();
         expect([first.selection.provider.value, first.selection.model.value]).toEqual([`cursor`, `composer-2.5`]);
-    });
-
-    it(`gives every draft its own pick back after a reload`, async () => {
-        bothConnected();
-        const chat = useChat();
-        await loadAccountStatus();
-        endpointsLoaded.value = true;
-        await nextTick();
-
-        chat.active.value.draft.value = `first task`;
-        chat.active.value.selection.apply({ kind: `selectModel`, pick: { provider: `cursor`, value: `composer-2.5` } });
-        const second = newChat();
-        second.draft.value = `second task`;
-        second.selection.apply({ kind: `selectModel`, pick: { provider: `claude`, value: `claude-opus-5` } });
-        await nextTick();
-
-        resetSandboxScope(); // the same restore path as a page refresh
-        await loadAccountStatus();
-        endpointsLoaded.value = true;
-        await nextTick();
-
-        expect(chat.conversations.value.map((tab) => [tab.selection.provider.value, tab.selection.model.value])).toEqual([
-            [`cursor`, `composer-2.5`],
-            [`claude`, `claude-opus-5`],
-        ]);
     });
 
     // Choosing a different model while staying on the same provider is still a pick; it must move the

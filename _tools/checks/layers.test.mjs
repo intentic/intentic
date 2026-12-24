@@ -8,7 +8,7 @@ import { DAEMON_LAYERS } from "./lib/daemon-layers.mjs";
 import { daemonGraphs, placeInDaemon } from "./lib/daemon-graph.mjs";
 import { EDITOR_LAYERS } from "./lib/editor-layers.mjs";
 import { editorLayering, placeInEditor } from "./lib/editor-graph.mjs";
-import { directionOf, layering, partOf } from "./lib/layers.mjs";
+import { layering, partOf } from "./lib/layers.mjs";
 
 test("the longest unit wins: a directory, a subdirectory, or a module named without its extension", () => {
     const { placeOf, top } = layering([
@@ -22,12 +22,6 @@ test("the longest unit wins: a directory, a subdirectory, or a module named with
     assert.equal(placeOf("views/registry.ts")?.unit, "views/registry");
     assert.equal(placeOf("views/registryAdmin.ts")?.unit, "views");
     assert.equal(placeOf("other/x.ts"), undefined);
-});
-
-test("an import's direction is read from the two layers alone", () => {
-    assert.equal(directionOf(0, 1), "up");
-    assert.equal(directionOf(1, 1), "same");
-    assert.equal(directionOf(2, 0), "down");
 });
 
 test("no unit is placed twice in either table", () => {
@@ -78,9 +72,10 @@ test("the editor's features and workbench are shelves, one layer each but every 
     assert.equal(placeInEditor("workbench/window/useLayout.ts")?.unit, "workbench/window");
     assert.equal(placeInEditor("shell/window/PoppablePanels.vue")?.unit, "shell");
     assert.equal(placeInEditor("shell/ShellDesktop.vue")?.unit, "shell");
-    assert.ok((placeInEditor("client/sandbox/useSandbox.ts")?.layer ?? 0) < (placeInEditor("components/X.vue")?.layer ?? 0));
-    assert.ok((placeInEditor("workbench/window/useLayout.ts")?.layer ?? 0) < (placeInEditor("features/chat/x.ts")?.layer ?? 0));
-    assert.ok((placeInEditor("features/chat/x.ts")?.layer ?? 0) < (placeInEditor("shell/ShellDesktop.vue")?.layer ?? 0));
+    // Each shelf above the last.
+    const shelves = ["client/sandbox/useSandbox.ts", "components/X.vue", "workbench/window/useLayout.ts", "models/fleet/x.ts", "parts/fleet/x.vue", "features/chat/x.ts", "shell/ShellDesktop.vue"];
+    const layers = shelves.map((path) => placeInEditor(path)?.layer);
+    assert.deepEqual(layers, [...new Set(layers)].toSorted((a, b) => a - b));
 
     const { upward, cycles } = editorLayering(
         new Map([
@@ -93,20 +88,6 @@ test("the editor's features and workbench are shelves, one layer each but every 
     );
     assert.deepEqual(Object.fromEntries(upward), { "lib -> features/auth": 1 });
     assert.deepEqual([...cycles.cycleEdges.keys()].sort(), ["features/auth -> features/billing", "features/billing -> features/auth"]);
-});
-
-test("the editor's models are a shelf between the workbench and the features", () => {
-    const layerOf = (path) => placeInEditor(path)?.layer ?? -1;
-    assert.equal(placeInEditor("models/agent-status/agentStatus-lanes.ts")?.unit, "models/agent-status");
-    assert.ok(layerOf("workbench/window/useLayout.ts") < layerOf("models/agent-status/x.ts"));
-    assert.ok(layerOf("models/agent-status/x.ts") < layerOf("features/chat/x.ts"));
-});
-
-test("the editor's parts are a shelf between the models and the features", () => {
-    const layerOf = (path) => placeInEditor(path)?.layer ?? -1;
-    assert.equal(placeInEditor("parts/fleet/CardSeal.vue")?.unit, "parts/fleet");
-    assert.ok(layerOf("models/fleet/x.ts") < layerOf("parts/fleet/x.vue"));
-    assert.ok(layerOf("parts/fleet/x.vue") < layerOf("features/chat/x.ts"));
 });
 
 test("inside a unit layers.json's subunits lists, a cycle between its subdirectories is found, and the root files are one more subunit", () => {

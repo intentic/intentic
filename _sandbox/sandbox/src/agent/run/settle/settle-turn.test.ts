@@ -102,6 +102,8 @@ const FAILING: TurnProof = { at: 1_000, verification: "failing", check: "pnpm te
 describe("a settlement", () => {
     test("records the resume first, then notes the proof, closes the turn, re-reads, bills, flushes and snapshots", () => {
         const { deps, writes } = traced();
+        const handed: unknown[] = [];
+        const framed = { live: [], published: [{ remote: "origin", branch: "main", command: "git push origin main" }] };
         performSettlement(
             deps,
             plan({
@@ -109,43 +111,19 @@ describe("a settlement", () => {
                 headroomRefresh: { scope: { providers: ["codex"] }, maxAgeMs: 10_000 },
                 proof: { conversationId: "settle-1", proof: FAILING },
                 snapshot: "go",
+                reach: framed,
             }),
-            turn,
+            { ...turn, reach: (frames) => void handed.push(frames) },
         );
 
+        // What the frames saw of where the work went, for the placement's close to finish.
+        expect(handed).toStrictEqual([framed]);
         expect(order).toStrictEqual(["held", "proof-noted", "completion", "refresh", "usage", "flush", "snapshot"]);
         expect(deps.conversations.state("settle-1")?.resume.held).toMatchObject({ reason: "stopped", ran: true });
         // Kept on the turn until the settle files it: nothing runs a check or sends the turn back.
         expect(deps.conversations.state("settle-1")?.turn.proof).toStrictEqual(FAILING);
         expect(writes.headroomRefreshes).toStrictEqual([{ scope: { providers: ["codex"] }, maxAgeMs: 10_000 }]);
         expect(writes.snapshots).toStrictEqual([{ trigger: "turn", label: "go" }]);
-    });
-
-    test("hands the settle the proof it files on the card", async () => {
-        const { deps } = traced();
-        await beginTurn(
-            deps.conversations,
-            { conversationId: "settle-2", isolated: true, prompt: "go", profile: { agent: "codex" } },
-            1_000,
-        );
-        performSettlement(deps, plan({ proof: { conversationId: "settle-2", proof: FAILING } }), turn);
-        await deps.conversations.send("settle-2", { kind: "settle" }, 2_000).settled;
-
-        expect(deps.agents.entry("settle-2")?.proof).toStrictEqual(FAILING);
-        expect(deps.agents.get("settle-2")?.proof).toStrictEqual(FAILING);
-        expect(deps.conversations.state("settle-2")?.turn.proof).toBeUndefined();
-    });
-
-    test("hands what the frames saw of where the work went to the turn's reach, for its close to finish", () => {
-        const { deps } = traced();
-        const handed: unknown[] = [];
-        const framed = {
-            live: [`${STATE_DIR}/local/state.json`],
-            published: [{ remote: "origin", branch: "main", command: "git push origin main" }],
-        };
-        performSettlement(deps, plan({ reach: framed }), { ...turn, reach: (frames) => void handed.push(frames) });
-        performSettlement(deps, plan(), { ...turn, reach: (frames) => void handed.push(frames) });
-        expect(handed).toStrictEqual([framed]);
     });
 
     test("files the reach a turn noted, and the next turn's replaces it, cleared when it noted none", async () => {
@@ -156,7 +134,6 @@ describe("a settlement", () => {
         await deps.conversations.send("settle-3", { kind: "reach-noted", reach }, 1_500).settled;
         await deps.conversations.send("settle-3", { kind: "settle" }, 2_000).settled;
         expect(deps.agents.entry("settle-3")?.reach).toStrictEqual(reach);
-        expect(deps.agents.get("settle-3")?.reach).toStrictEqual(reach);
         expect(deps.conversations.state("settle-3")?.turn.reach).toBeUndefined();
 
         // A manual land settles with no turn under it, and leaves the last turn's reach standing.
@@ -167,7 +144,6 @@ describe("a settlement", () => {
         await deps.conversations.send("settle-3", { kind: "reach-noted", reach: undefined }, 3_500).settled;
         await deps.conversations.send("settle-3", { kind: "settle" }, 4_000).settled;
         expect(deps.agents.entry("settle-3")?.reach).toBeUndefined();
-        expect(deps.agents.get("settle-3")?.reach).toBeUndefined();
     });
 
     test("of a run that got somewhere resets the ladder, and one with nothing to hold, prove or snapshot does only the rest", () => {

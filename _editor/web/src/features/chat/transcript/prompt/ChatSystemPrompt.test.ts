@@ -4,9 +4,10 @@
 import "@intentic/testing/dom";
 import type { ConversationPrompt } from "@intentic/sandbox-contract/schemas/system-prompt";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
-import { IconStub } from "@intentic/ui/testing";
+import { waitFor } from "@intentic/testing/bun";
 import PrimeVue from "primevue/config";
-import { type App, createApp, h, ref, toValue } from "vue";
+import { ref, toValue } from "vue";
+import { mounting } from "../../../../testing/mounting";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 import ChatSystemPrompt from "./ChatSystemPrompt.vue";
 
@@ -44,25 +45,21 @@ jest.doMock(`../../../../client/sandbox/useSandboxQuery`, () => ({
 }));
 jest.doMock(`../../../../client/sandbox/sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc() }));
 
-let app: App | undefined;
-
-const mount = (notes?: readonly TurnNote[], fresh = false): HTMLElement => {
-    const element = document.createElement(`div`);
-    document.body.append(element);
-    app = createApp({ render: () => h(ChatSystemPrompt, { conversationId: `c-1`, notes, fresh }) });
-    app.use(PrimeVue);
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.mount(element);
-    return element;
+const mounted = mounting();
+const mount = (notes?: readonly TurnNote[], fresh = false): HTMLElement =>
+    mounted(ChatSystemPrompt, { conversationId: `c-1`, notes, fresh }, { plugins: [(app) => app.use(PrimeVue)] });
+// The dialog, once a press raised it: its groups, and its rows by title (each carries its size beside it).
+const openOn = async (notes?: readonly TurnNote[], fresh = false) => {
+    mount(notes, fresh).querySelector(`button`)!.click();
+    await waitFor(() => expect(document.querySelector(`[role="dialog"] h3`)).not.toBeNull());
+    const dialog = document.querySelector(`[role="dialog"]`)!;
+    const titles = (expanded = ``): (string | undefined)[] => [...dialog.querySelectorAll(`button[aria-expanded${expanded}] span:first-of-type`)].map((title) => title.textContent?.trim());
+    return { dialog, titles, headings: [...dialog.querySelectorAll(`h3`)].map((heading) => heading.textContent?.trim()) };
 };
 
 afterEach(() => {
-    app?.unmount();
-    app = undefined;
     asked = undefined;
     data.value = undefined;
-    document.body.innerHTML = ``;
 });
 
 test("nothing is read until the figure is pressed", async () => {
@@ -73,49 +70,21 @@ test("nothing is read until the figure is pressed", async () => {
     expect(toValue(asked?.enabled)).toBe(true);
 });
 
-test("the base is the first row and the additions follow in the order they were sent", async () => {
+test("the prompt is listed in the order the model reads it, then the first message's context, each title said once", async () => {
     data.value = PROMPT;
-    const element = mount();
-    element.querySelector(`button`)?.click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    // The title alone: each row carries its size beside it, which is the subject of no assertion here.
-    const rows = [...document.querySelectorAll(`[role="dialog"] button[aria-expanded] span:first-of-type`)].map((title) => title.textContent?.trim());
-    expect(rows).toEqual([`Intentic's own prompt`, ...(PROMPT.prompt?.sections ?? []).map((section) => section.title)]);
-});
-
-test("a section's own heading is dropped from the reading and kept in what is copied", async () => {
-    data.value = PROMPT;
-    mount();
-    document.querySelector<HTMLButtonElement>(`button`)?.click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const role = [...document.querySelectorAll<HTMLButtonElement>(`[role="dialog"] button[aria-expanded]`)].find((row) =>
-        row.textContent?.includes(`Who this turn is acting as`),
-    );
-    role?.click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const opened = document.querySelector(`[role="dialog"]`)?.textContent ?? ``;
-    // The title is drawn once, by the row; the words under it are the section's own.
-    expect(opened).toContain(`You are acting as Studio.`);
-    expect(opened.match(/Who this turn is acting as/g)).toHaveLength(1);
-});
-
-test("the first message's context follows the prompt as its own group, read without waiting on the fetch", async () => {
-    mount([{ title: `Map of this project`, text: `## Map of this project\n\nfive areas` }]);
-    document.querySelector<HTMLButtonElement>(`button`)?.click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const dialog = document.querySelector(`[role="dialog"]`);
-    expect([...(dialog?.querySelectorAll(`h3`) ?? [])].map((heading) => heading.textContent?.trim())).toEqual([
-        `System prompt`,
-        `Sent with your first message`,
-    ]);
-    const row = [...(dialog?.querySelectorAll<HTMLButtonElement>(`button[aria-expanded]`) ?? [])].find((button) =>
-        button.textContent?.includes(`Map of this project`),
-    );
-    row?.click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const opened = document.querySelector(`[role="dialog"]`)?.textContent ?? ``;
-    expect(opened).toContain(`five areas`);
-    expect(opened.match(/Map of this project/g)).toHaveLength(1);
+    const { dialog, titles, headings } = await openOn([{ title: `Map of this project`, text: `## Map of this project\n\nfive areas` }]);
+    expect(headings).toEqual([`System prompt`, `Sent with your first message`]);
+    expect(titles()).toEqual([`Intentic's own prompt`, ...PROMPT.prompt!.sections.map((section) => section.title), `Map of this project`]);
+    // The row draws the title; the reading drops the section's own copy of it.
+    for (const [title, words] of [
+        [`Who this turn is acting as`, `You are acting as Studio.`],
+        [`Map of this project`, `five areas`],
+    ] as const) {
+        const row = [...dialog.querySelectorAll<HTMLButtonElement>(`button[aria-expanded]`)].find((button) => button.textContent?.includes(title))!;
+        row.click();
+        await waitFor(() => expect(dialog.textContent).toContain(words));
+        expect(dialog.textContent?.split(title)).toHaveLength(2);
+    }
 });
 
 // On a fresh start's divider the question is what the agent still knows, so its answer leads and stands open.
@@ -124,28 +93,15 @@ describe("where a conversation started fresh", () => {
     const SUMMARY: TurnNote = { title: `Summary of the conversation so far`, text: `## Requests\n\nMake the parser faster.`, carries: `summary` };
     const MESSAGES: TurnNote = { title: `Latest messages`, text: `User: And the lexer?`, carries: `messages` };
 
-    const openOn = async (notes: readonly TurnNote[]) => {
-        mount(notes, true);
-        document.querySelector<HTMLButtonElement>(`button`)?.click();
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        const dialog = document.querySelector(`[role="dialog"]`);
-        return {
-            headings: [...(dialog?.querySelectorAll(`h3`) ?? [])].map((heading) => heading.textContent?.trim()),
-            open: [...(dialog?.querySelectorAll(`button[aria-expanded="true"] span:first-of-type`) ?? [])].map((title) => title.textContent?.trim()),
-            text: dialog?.textContent ?? ``,
-        };
-    };
-
     it("leads with what was carried over, the summary open and whole", async () => {
-        const { headings, open, text } = await openOn([MAP, SUMMARY, MESSAGES]);
+        const { dialog, headings, titles } = await openOn([MAP, SUMMARY, MESSAGES], true);
         expect(headings).toEqual([`Carried over`, `Added by your sandbox`, `System prompt`]);
-        expect(open).toEqual([SUMMARY.title]);
+        expect(titles(`="true"`)).toEqual([SUMMARY.title]);
         // The summary's first heading is its own section, not a repeat of the row's title.
-        expect(text).toContain(`Requests`);
-        expect(text).toContain(`Make the parser faster.`);
+        await waitFor(() => expect(dialog.textContent).toContain(`Requests`));
     });
 
     it("opens the latest messages where no model wrote a summary", async () => {
-        expect((await openOn([MAP, MESSAGES])).open).toEqual([MESSAGES.title]);
+        expect((await openOn([MAP, MESSAGES], true)).titles(`="true"`)).toEqual([MESSAGES.title]);
     });
 });

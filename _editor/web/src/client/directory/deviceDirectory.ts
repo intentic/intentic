@@ -186,9 +186,6 @@ export const rememberedLocalId = (id: string): string | undefined => {
     return accounts.flatMap((account) => account?.sandboxes ?? []).find((entry) => entry.id === id)?.localId;
 };
 
-// Every account this device remembers, by its normalized address (client/auth/appAccounts.ts).
-export const rememberedEmails = (): readonly string[] => Object.keys(directory.value.accounts);
-
 // The sandboxes an account remembers that its list lacks, owned and shared alike; the recovery screen sorts them.
 export const missingSandboxes = (email: string): readonly RememberedSandbox[] =>
     rememberedAccount(email)?.sandboxes.filter((entry) => entry.missingSince !== undefined) ?? [];

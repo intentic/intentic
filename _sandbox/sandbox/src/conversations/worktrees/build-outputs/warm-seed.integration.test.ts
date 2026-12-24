@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
@@ -119,30 +120,23 @@ const request = async (source: string, overrides: Partial<SeedTargetRequest> = {
 test("a seed links the compiled libraries, copies the rest, and lands as the checkout's target in one move", async () => {
     const source = join(await scratch(), "target");
     await newLayout(source);
+    const stdout = join("debug", "build", "serde", "bbbbbbbbbbbbbbbb", "run", "stdout");
+    const then = new Date("2026-01-02T03:04:05Z");
+    await utimes(join(source, stdout), then, then);
     const ask = await request(source);
     const outcome = await seedTarget(ask);
     expect(outcome).toMatchObject({ state: "seeded", profiles: ["debug"], from: source });
     const rlib = join("debug", "build", "serde", "aaaaaaaaaaaaaaaa", "out", "libserde-aaaaaaaaaaaaaaaa.rlib");
-    const stdout = join("debug", "build", "serde", "bbbbbbbbbbbbbbbb", "run", "stdout");
     expect((await stat(join(ask.dest, rlib))).ino).toBe((await stat(join(source, rlib))).ino);
     expect((await stat(join(ask.dest, stdout))).ino).not.toBe((await stat(join(source, stdout))).ino);
+    // The time is what Cargo compares.
+    expect((await stat(join(ask.dest, stdout))).mtime).toEqual(then);
     expect(await readFile(join(ask.dest, stdout), "utf8")).toBe("cargo:rustc-cfg=x\n");
     expect(await readFile(join(ask.dest, "CACHEDIR.TAG"), "utf8")).toBe(TAG);
     expect((await readdir(join(ask.dest, "debug", "build"))).toSorted()).toEqual(["serde"]);
     expect(await readdir(join(ask.dest, "debug"))).toEqual(["build"]);
     // Nothing is left in staging.
     expect(await readdir(ask.stagingRoot)).toEqual([]);
-});
-
-test("a copy keeps each file's time, which is what Cargo compares", async () => {
-    const source = join(await scratch(), "target");
-    await newLayout(source);
-    const stdout = join("debug", "build", "serde", "bbbbbbbbbbbbbbbb", "run", "stdout");
-    const then = new Date("2026-01-02T03:04:05Z");
-    await utimes(join(source, stdout), then, then);
-    const ask = await request(source);
-    await seedTarget(ask);
-    expect((await stat(join(ask.dest, stdout))).mtime).toEqual(then);
 });
 
 test("a target the checkout built first is never replaced", async () => {
@@ -167,15 +161,15 @@ test("a profile past the copy budget or the disk's room is left out, and says so
 test("a profile a build holds is left out rather than copied half-written", async () => {
     const source = join(await scratch(), "target");
     await newLayout(source);
-    // A build's hold on the profile, as cargo takes it.
-    const holder = spawn("flock", [join(source, "debug", ".cargo-lock"), "sleep", "30"], { stdio: "ignore" });
+    // A build's hold on the profile, as cargo takes it, ended by closing its stdin.
+    const holder = spawn("flock", [join(source, "debug", ".cargo-lock"), "sh", "-c", "echo held; cat"], { stdio: ["pipe", "pipe", "ignore"] });
     try {
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        await once(holder.stdout, "data");
         const outcome = await seedTarget(await request(source, { limits: { copyBytes: 1_000_000, deadline: Date.now() + 1_500 } }));
         expect(outcome.state).toBe("skipped");
         expect(outcome.reason).toMatch(/left out: debug \((a build was running there|out of time)\)/u);
     } finally {
-        holder.kill("SIGKILL");
+        holder.stdin.end();
     }
 });
 
@@ -266,7 +260,8 @@ test.skipIf(!machine.runs)(
         // The child's files are written, then the lender edits without committing and builds again: every record of
         // `util` in the lender's target is newer than the child's copy of util's source.
         git(lender, "worktree", "add", "-q", child, "HEAD");
-        await new Promise((resolve) => setTimeout(resolve, 1_100));
+        const cut = new Date(Date.now() - 60_000);
+        await utimes(join(child, "util", "src", "lib.rs"), cut, cut);
         await writeFile(join(lender, "util", "src", "lib.rs"), "pub const VALUE: u32 = 2;\n");
         build(lender);
 

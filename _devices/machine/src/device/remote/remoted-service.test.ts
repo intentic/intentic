@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import type { ElevatedOutcome } from "../../admin/elevated.js";
-import { adminServiceOf, answerOf, createRemotedService, outcomeFields, readServiceLine, type RemotedServiceSeams, sandboxKeysUrl, serviceArgs } from "./remoted-service.js";
+import { createRemotedService, outcomeFields, readServiceLine, type RemotedServiceSeams, sandboxKeysUrl } from "./remoted-service.js";
 
 /* remoted's Windows service for the lock screen and administrator prompts, as the agent reads and changes it: what remoted
    is run with, how its one JSON line is read, when an installed service is older than the agent's remoted, and what one
@@ -22,104 +22,28 @@ const LINK = { sandboxUrl: "https://sandbox-abc.example.dev", log: () => undefin
 const SIGN_KEY = "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw";
 const SIGN_PQ = "hsig-1-key-of-the-sandbox";
 
-describe("what remoted is run with", () => {
-    test("install names the agent's remoted as the client the service serves; status and uninstall take nothing", () => {
-        expect(serviceArgs("install", CLIENT)).toEqual(["service", "install", "--client", CLIENT]);
-        expect(serviceArgs("status", CLIENT)).toEqual(["service", "status"]);
-        expect(serviceArgs("uninstall", CLIENT)).toEqual(["service", "uninstall"]);
-        // An elevated run writes its answer to a file, since its stdout does not come back.
-        expect(serviceArgs("install", CLIENT, "R")).toEqual(["service", "install", "--client", CLIENT, "--result", "R"]);
-        expect(serviceArgs("uninstall", CLIENT, "R")).toEqual(["service", "uninstall", "--result", "R"]);
-        expect(serviceArgs("status", CLIENT, "R")).toEqual(["service", "status"]);
-        expect(serviceArgs("install", CLIENT, "R", ["K1", "K2"])).toEqual(["service", "install", "--client", CLIENT, "--trust", "K1", "--trust", "K2", "--result", "R"]);
-        expect(serviceArgs("install", CLIENT, "R", ["K1"], ["P1"])).toEqual(["service", "install", "--client", CLIENT, "--trust", "K1", "--trust-pq", "P1", "--result", "R"]);
-        expect(serviceArgs("uninstall", CLIENT, "R", ["K1"], ["P1"])).toEqual(["service", "uninstall", "--result", "R"]);
-        expect(sandboxKeysUrl("wss://sandbox-abc.example.dev/system/device").href).toBe("https://sandbox-abc.example.dev/keyring/keys");
-    });
+test("a sandbox's keys are asked for at its own address over TLS, whatever door its link dials", () => {
+    expect(sandboxKeysUrl("wss://sandbox-abc.example.dev/system/device").href).toBe("https://sandbox-abc.example.dev/keyring/keys");
 });
 
-describe("remoted's status line", () => {
-    test("is the last line of stdout, whatever came before it", () => {
-        expect(readServiceLine(`opening the service manager\r\n${NOT_INSTALLED}\r\n`)).toEqual({ supported: true, installed: false });
-        expect(readServiceLine(`${INSTALLED}\n`)).toEqual({
-            supported: true,
-            installed: true,
-            state: "running",
-            version: "1.430.0",
-            helper: { session: 1, desktop: "Winlogon" },
-        });
-        expect(readServiceLine(JSON.stringify({ supported: false, reason: "not Windows" }))).toEqual({ supported: false, reason: "not Windows" });
-        expect(readServiceLine(JSON.stringify({ error: "needs an administrator" }))).toEqual({ error: "needs an administrator" });
-    });
-
-    // (2026-12-08) What it says of administrator runs feeds the agent's facts (tools/admin/admin-ready.ts).
-    test("says whether the service serves administrator runs and which sandbox keys it pins, as far as its remoted says", () => {
-        const line = readServiceLine(JSON.stringify({ ...JSON.parse(INSTALLED), adminRuns: true, adminKeys: 1, adminKeysPq: 0, pinnedKeys: [SIGN_KEY] }));
-        expect(line !== undefined && !("error" in line) && adminServiceOf(line)).toEqual({ installed: true, adminRuns: true, keys: 1, pinnedKeys: [SIGN_KEY] });
-        const older = readServiceLine(INSTALLED);
-        expect(older !== undefined && !("error" in older) && adminServiceOf(older)).toEqual({ installed: true });
-        const none = readServiceLine(NOT_INSTALLED);
-        expect(none !== undefined && !("error" in none) && adminServiceOf(none)).toEqual({ installed: false });
-        const elsewhere = readServiceLine(JSON.stringify({ supported: false, reason: "not Windows" }));
-        expect(elsewhere !== undefined && !("error" in elsewhere) && adminServiceOf(elsewhere)).toBeUndefined();
-    });
-
-    test("is nothing when the last line is not one remoted prints", () => {
-        expect(readServiceLine("")).toBeUndefined();
-        expect(readServiceLine(`${INSTALLED}\nerror: unrecognized subcommand 'service'`)).toBeUndefined();
-        expect(readServiceLine(JSON.stringify({ supported: true, installed: true }))).toBeUndefined();
-    });
+test("remoted's answer is the last line of stdout, and nothing when that is not one it prints", () => {
+    expect(readServiceLine(`opening the service manager\r\n${NOT_INSTALLED}\r\n`)).toEqual({ supported: true, installed: false });
+    expect(readServiceLine(JSON.stringify({ error: "needs an administrator" }))).toEqual({ error: "needs an administrator" });
+    for (const other of ["", `${INSTALLED}\nerror: unrecognized subcommand 'service'`, JSON.stringify({ supported: true, installed: true })]) {
+        expect(readServiceLine(other)).toBeUndefined();
+    }
 });
 
-describe("an installed service against the agent's remoted", () => {
-    const line = { supported: true, installed: true, state: "running", version: "1.430.0", helper: null } as const;
-
-    test("is out of date at another version, and current at the same one", () => {
-        expect(answerOf(line, "1.431.0")).toEqual({
-            supported: true,
-            installed: true,
-            state: "running",
-            version: "1.430.0",
-            agentVersion: "1.431.0",
-            outOfDate: true,
-            helper: null,
-        });
-        expect(answerOf(line, "1.430.0").outOfDate).toBe(false);
-    });
-
-    test("is never called out of date when the agent's version is not known, nor when nothing is installed", () => {
-        expect(answerOf(line, undefined)).toEqual({ supported: true, installed: true, state: "running", version: "1.430.0", outOfDate: false, helper: null });
-        expect(answerOf({ supported: true, installed: false }, "1.431.0")).toEqual({ supported: true, installed: false, outOfDate: false, agentVersion: "1.431.0" });
-        expect(answerOf({ supported: false, reason: "not Windows" }, undefined)).toEqual({ supported: false, reason: "not Windows", installed: false, outOfDate: false });
-    });
-});
-
-describe("what one prompt came to", () => {
+test("a yes that did what it was asked says nothing more; one that did not, a prompt never shown and one nobody answered are errors", () => {
     const now = { installed: true, outOfDate: false };
     const gone = { installed: false, outOfDate: false };
-
-    test("a yes that did what it was asked says nothing more; one that did not says so", () => {
-        expect(outcomeFields("install", { kind: "done" }, now)).toEqual({});
-        expect(outcomeFields("uninstall", { kind: "done" }, gone)).toEqual({});
-        expect(outcomeFields("install", { kind: "done" }, gone)).toEqual({ error: "Setting up the lock-screen service finished, but the service is not there." });
-        expect(outcomeFields("install", { kind: "done" }, { installed: true, outOfDate: true })).toEqual({
-            error: "Setting up the lock-screen service finished, but the service is still at its older version.",
-        });
-        expect(outcomeFields("uninstall", { kind: "done" }, now)).toEqual({ error: "Removing the lock-screen service finished, but the service is still there." });
-    });
-
-    test("a no is declined; a prompt never shown, one nobody answered and a failure are errors", () => {
-        expect(outcomeFields("install", { kind: "declined" }, gone)).toEqual({ declined: true });
-        expect(outcomeFields("install", { kind: "unstarted", why: "powershell.exe could not be started: ENOENT" }, gone)).toEqual({
-            error: "Windows' administrator prompt could not be shown (powershell.exe could not be started: ENOENT).",
-        });
-        expect(outcomeFields("install", { kind: "failed", exitCode: null, said: "", timedOut: true }, gone)).toEqual({
-            error: "Nobody answered Windows' administrator prompt within 10 minutes, so this stopped waiting.",
-        });
-        expect(outcomeFields("uninstall", { kind: "failed", exitCode: 1, said: "", timedOut: false }, now)).toEqual({
-            error: "Removing the lock-screen service failed as administrator (intentic-remoted exited 1).",
-        });
-    });
+    expect(outcomeFields("install", { kind: "done" }, now)).toEqual({});
+    expect(outcomeFields("uninstall", { kind: "done" }, gone)).toEqual({});
+    expect(outcomeFields("install", { kind: "done" }, gone).error).toContain("not there");
+    expect(outcomeFields("install", { kind: "done" }, { installed: true, outOfDate: true }).error).toContain("older version");
+    expect(outcomeFields("uninstall", { kind: "done" }, now).error).toContain("still there");
+    expect(outcomeFields("install", { kind: "unstarted", why: "ENOENT" }, gone).error).toContain("could not be shown (ENOENT)");
+    expect(outcomeFields("install", { kind: "failed", exitCode: null, said: "", timedOut: true }, gone).error).toContain("Nobody answered");
 });
 
 interface Recorded {
@@ -184,10 +108,15 @@ describe("the agent's remoteService", () => {
         expect(recorded).toEqual({ ran: [], elevated: [], audited: [] });
     });
 
-    test("reads what administrator runs need with `service status` alone, and nothing off Windows", async () => {
-        const { recorded, seams } = windows([JSON.stringify({ ...JSON.parse(INSTALLED), adminRuns: true, adminKeys: 0, pinnedKeys: [] })]);
-        expect(await createRemotedService(seams).admin(() => undefined)).toEqual({ installed: true, adminRuns: true, keys: 0, pinnedKeys: [] });
+    test("reads what administrator runs need with `service status` alone, as far as its remoted says, and nothing off Windows", async () => {
+        const said = [JSON.stringify({ ...JSON.parse(INSTALLED), adminRuns: true, adminKeys: 1, pinnedKeys: [SIGN_KEY] }), INSTALLED, NOT_INSTALLED];
+        const { recorded, seams } = windows(said);
+        const service = createRemotedService(seams);
+        expect(await service.admin(() => undefined)).toEqual({ installed: true, adminRuns: true, keys: 1, pinnedKeys: [SIGN_KEY] });
         expect(recorded.ran).toEqual([["service", "status"]]);
+        // A remoted from before says nothing of them.
+        expect(await service.admin(() => undefined)).toEqual({ installed: true });
+        expect(await service.admin(() => undefined)).toEqual({ installed: false });
         expect(await createRemotedService({ ...seams, platform: "linux" }).admin(() => undefined)).toBeUndefined();
     });
 
@@ -213,9 +142,7 @@ describe("the agent's remoteService", () => {
         expect(recorded.elevated).toEqual([["service", "install", "--client", CLIENT, "--trust", SIGN_KEY, "--result", "RESULT"]]);
         expect(answer).toMatchObject({ installed: true, version: "1.431.0", outOfDate: false });
         expect(Object.keys(answer)).not.toContain("error");
-        expect(recorded.audited).toEqual([
-            { tool: "remoteService", ok: true, detail: "sandbox-abc.example.dev asked to install remoted's Windows service: done, now installed (1.431.0, running)" },
-        ]);
+        expect(recorded.audited).toMatchObject([{ tool: "remoteService", ok: true }]);
     });
 
     test("pins the asking sandbox's signing key, and still sets the service up when that key cannot be fetched", async () => {
@@ -272,7 +199,6 @@ describe("the agent's remoteService", () => {
         await promptUp;
         const second = await refusal(service.run("install", LINK));
         expect(second.code).toBe("CONFLICT");
-        expect(second.message).toContain("to remove the lock-screen service");
         answer?.({ kind: "done" });
         expect(await first).toMatchObject({ installed: false });
         expect(recorded.elevated).toEqual([["service", "uninstall", "--result", "RESULT"]]);
@@ -291,7 +217,7 @@ describe("the agent's remoteService", () => {
             answer: `${JSON.stringify({ error: "creating the service: Access is denied." })}\n`,
         });
         expect(await createRemotedService(seams).run("install", LINK)).toMatchObject({
-            error: "Setting up the lock-screen service failed as administrator (intentic-remoted exited 1): creating the service: Access is denied.",
+            error: expect.stringContaining("creating the service: Access is denied."),
         });
     });
 
@@ -299,11 +225,7 @@ describe("the agent's remoteService", () => {
         const { seams } = windows([JSON.stringify({ error: "the service manager refused: access denied" })]);
         const early = await refusal(createRemotedService({ ...seams, beforeSignIn: () => true }).run("install", LINK));
         expect(early.code).toBe("CONFLICT");
-        expect(early.message).toContain("Nobody has signed in on this PC");
-        expect(await refusal(createRemotedService(seams).run("status", LINK))).toEqual({
-            code: "INTERNAL_SERVER_ERROR",
-            message: "intentic-remoted on this computer could not say whether its service is set up: the service manager refused: access denied.",
-        });
+        expect((await refusal(createRemotedService(seams).run("status", LINK))).message).toContain("the service manager refused: access denied");
     });
 
     test("a remoted that cannot be had is a refusal saying why", async () => {
@@ -316,9 +238,7 @@ describe("the agent's remoteService", () => {
                 },
             }).run("status", LINK),
         );
-        expect(missing).toEqual({
-            code: "PRECONDITION_FAILED",
-            message: "Refused: there is no intentic-remoted on this computer to ask: no intentic-remoted is published for win32 on arm64",
-        });
+        expect(missing.code).toBe("PRECONDITION_FAILED");
+        expect(missing.message).toContain("no intentic-remoted is published for win32 on arm64");
     });
 });

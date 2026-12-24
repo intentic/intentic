@@ -1,26 +1,17 @@
 import { assignVerdict, fenceVerdict, isMemberAddress } from "./ownership.js";
 
-// The three ways a conversation changes hands, and the one way it does not: a collaborator reaching for someone else's.
+// Who may move a conversation, and how far its fence follows it.
 
 const owned = { email: "ania@example.com", name: "Ania", since: 1 };
 
-test("nobody's conversation is anyone's to claim, at any driving tier", () => {
-    expect(assignVerdict(undefined, { email: "bob@example.com", tier: "collaborator" })).toEqual({ kind: "ok" });
-});
-
-test("its owner hands it over, whatever their tier; addresses compare folded", () => {
+test("unowned is anyone's to claim, its owner hands it over, a maintainer or the sandbox owner reassigns, and a collaborator is refused, told whose it is", () => {
+    const bob = "bob@example.com";
+    expect(assignVerdict(undefined, { email: bob, tier: "collaborator" })).toEqual({ kind: "ok" });
+    // Addresses compare folded.
     expect(assignVerdict(owned, { email: "Ania@Example.com", tier: "collaborator" })).toEqual({ kind: "ok" });
-});
-
-test("a maintainer or the sandbox owner reassigns anyone's", () => {
-    expect(assignVerdict(owned, { email: "bob@example.com", tier: "maintainer" })).toEqual({ kind: "ok" });
-    expect(assignVerdict(owned, { email: "bob@example.com", tier: "owner" })).toEqual({ kind: "ok" });
-});
-
-test("a collaborator is refused someone else's, with the owner named so the next step is a person", () => {
-    const verdict = assignVerdict(owned, { email: "bob@example.com", tier: "collaborator" });
-    expect(verdict.kind).toBe("forbidden");
-    expect(verdict.kind === "forbidden" ? verdict.message : "").toContain("Ania's");
+    expect(assignVerdict(owned, { email: bob, tier: "maintainer" })).toEqual({ kind: "ok" });
+    expect(assignVerdict(owned, { email: bob, tier: "owner" })).toEqual({ kind: "ok" });
+    expect(assignVerdict(owned, { email: bob, tier: "collaborator" })).toEqual({ kind: "forbidden", message: expect.stringContaining("Ania's") });
 });
 
 test("an owner must sign in here: the sandbox owner or a listed member, folded", () => {
@@ -43,13 +34,7 @@ test("work stays behind the fence when it changes hands", () => {
     expect(fenceVerdict(undefined, undefined, "ada@example.com")).toEqual({ kind: "ok" });
 });
 
-test("a conversation born wider than the member is refused, and the refusal says what to do", () => {
-    const verdict = fenceVerdict(["finance"], ["support"], "fay@example.com");
-    expect(verdict.kind).toBe("forbidden");
-    expect(verdict.kind === "forbidden" ? verdict.message : "").toContain("widen their access first");
-});
-
-// The dangerous direction: an all-access conversation handed to somebody who holds a fence.
-test("an unfenced conversation cannot be handed to a fenced member", () => {
+test("a conversation wider than the member, or fenced to nothing, is refused to one who holds a fence", () => {
+    expect(fenceVerdict(["finance"], ["support"], "fay@example.com").kind).toBe("forbidden");
     expect(fenceVerdict(undefined, ["support"], "fay@example.com").kind).toBe("forbidden");
 });

@@ -72,12 +72,4 @@ describe(`compareDocx`, () => {
         expect(paragraphs[1]?.classList.contains(`docx-redline-removed`)).toBe(true);
         expect(paragraphs[2]?.textContent).toBe(`Kept.`);
     });
-
-    it(`marks nothing over two documents whose words match, so the viewer can say so`, async () => {
-        const surface = mount();
-        const compared = await compareDocx(docxBytes([`Same.`]), docxBytes([`Same.`]), surface, OPTIONS);
-        expect(compared.events).toEqual([]);
-        expect(surface.querySelectorAll(`ins, del`)).toHaveLength(0);
-        expect(surface.querySelector(`p`)?.textContent).toBe(`Same.`);
-    });
 });

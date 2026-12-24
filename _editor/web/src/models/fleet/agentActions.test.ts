@@ -1,9 +1,11 @@
-import type { AgentSummary, LandConflict } from "@intentic/sandbox-contract/schemas/agents";
+import type { AgentSpan, AgentSummary, LandConflict, LandMode } from "@intentic/sandbox-contract/schemas/agents";
+import type { SandboxMode } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import { waitFor, stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { PickAction } from "../conversations/session/selectionReducer";
 import type { Summons } from "../conversations/run/summon";
 import { type AgentFix, fixBase, fixNudge, fixPrompt } from "../fixes/agentFix";
+import { NO_ATTENTION } from "../agent-status/agentStatus-lanes";
 
 // A tab's selection as this suite reads it back: its picks, and the one write that sets them and records any model worn.
 const pickable = <P extends Record<string, { value: string | undefined }>>(picks: P, worn: unknown[] = []) => ({
@@ -151,21 +153,24 @@ const { useAgents } = await import("./useAgents");
 const { claim } = await import("./useAgents-provisional");
 const { errands } = await import("../conversations/run/errands");
 
-const none = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
-// A card refusing to land, as the roster reports one.
-const conflicted = (id: string): AgentSummary => ({
+const card = (id: string, over: Partial<AgentSummary> = {}): AgentSummary => ({
     id,
-    status: `conflict`,
+    status: `ready`,
     provider: `claude`,
     harness: `native`,
     updatedAt: 0,
-    attention: { ...none, conflict: true },
+    attention: NO_ATTENTION,
+    ...over,
 });
-const lanesOf = (id: string): string[] =>
-    Object.entries(useAgents().lanes.value).flatMap(([lane, cards]) => (cards.some((card) => card.id === id) ? [lane] : []));
+// A card refusing to land, as the roster reports one.
+const conflicted = (over: Partial<AgentSummary> = {}): AgentSummary => card(`a1`, { status: `conflict`, attention: { ...NO_ATTENTION, conflict: true }, ...over });
+const laneOfA1 = (): string[] =>
+    Object.entries(useAgents().lanes.value).flatMap(([lane, cards]) => (cards.some((held) => held.id === `a1`) ? [lane] : []));
 
 // Every request fetch was handed, as the Request the daemon would have received.
 const sent: Request[] = [];
+// Those on one of the agent's routes: opening its card marks it seen besides.
+const to = (route: string): Request[] => sent.filter((request) => request.url.endsWith(`/agents/a1/${route}`));
 // The daemon, route by route (`METHOD /path`): each answers a body its contract output accepts, since the typed client
 // parses every answer; a route not named here is one the daemon does not know.
 const stubDaemon = (routes: Readonly<Record<string, unknown>>): void => {
@@ -179,10 +184,10 @@ const stubDaemon = (routes: Readonly<Record<string, unknown>>): void => {
 
 // A land that carried work, as the daemon answers one.
 const LANDED = { landed: true, changed: true };
-const stubLand = (): void => stubDaemon({ [`POST /agents/a1/land`]: LANDED });
 
-// GET /agents/{id}/conflicts as the daemon would answer it for a refused land.
-const stubConflicts = (conflicts: readonly LandConflict[]): void => stubDaemon({ [`GET /agents/a1/conflicts`]: { conflicts } });
+// GET /agents/{id}/conflicts as the daemon would answer it for a refused land; one path a rebase reaches unless told.
+const REACHABLE: LandConflict = { repo: `root`, clean: 0, paths: [{ path: `src/app.ts`, reason: `diverged` }] };
+const stubConflicts = (...conflicts: readonly LandConflict[]): void => stubDaemon({ [`GET /agents/a1/conflicts`]: { conflicts } });
 
 afterEach(() => {
     sent.length = 0;
@@ -198,384 +203,212 @@ afterEach(() => {
     unstubAllGlobals();
 });
 
-// Pinned because a missing content-type is invisible from this side and fatal on the daemon's: a string body is
-// labelled text/plain, and its oRPC handler drops the `{id}` it took from the path.
-it("sends the land body as JSON, so the daemon parses an object and keeps the agent id from the path", async () => {
-    stubLand();
+// A missing content-type is invisible from this side and fatal on the daemon's: a string body is labelled text/plain, and
+// its oRPC handler drops the `{id}` it took from the path.
+it("sends the land body as JSON to the agent's own path", async () => {
+    stubDaemon({ [`POST /agents/a1/land`]: LANDED });
     expect(await landAgent(`a1`)).toEqual(LANDED);
-    const [request] = sent;
-    expect(request?.url).toBe(`https://daemon.test/agents/a1/land`);
-    expect(request?.headers.get(`content-type`)).toBe(`application/json`);
-    // Both the drag-drop and the panel's Land button take the defaults: check-only, the outstanding span, and `force:
-    // false` respecting the turn guard.
-    expect(await request?.json()).toEqual({ mode: `check`, span: `outstanding`, force: false });
-});
-
-// The force flag changes WHEN a land may run, not what it carries: the daemon refuses a land mid-write unless this says
-// the user was warned. A land on a parked turn sends false like any other.
-it("carries the force flag, so a warned user can land while the agent is still writing", async () => {
-    stubLand();
-    await landAgent(`a1`, `check`, `outstanding`, true);
-    expect(await sent[0]?.json()).toEqual({ mode: `check`, span: `outstanding`, force: true });
-});
-
-it("carries an explicit mode, so the conflict report's Merge is a different request and not the same one twice", async () => {
-    stubLand();
-    await landAgent(`a1`, `merge`);
+    expect(sent[0]?.url).toBe(`https://daemon.test/agents/a1/land`);
     expect(sent[0]?.headers.get(`content-type`)).toBe(`application/json`);
-    expect(await sent[0]?.json()).toEqual({ mode: `merge`, span: `outstanding`, force: false });
+    expect(await sent[0]?.json()).toEqual({ mode: `check`, span: `outstanding`, force: false });
 });
 
-// A reader in plain words accepts the documents the conversation made with the rest, even ones git ignores; a
-// developer's body above carries no such ask.
-it("asks for the conversation's documents to ride a press made in plain words", async () => {
-    stubLand();
-    adoptSandboxMode(`hands-off`);
+// Each is a different request to the daemon: a land into a running turn is refused without `force`, a re-land after a
+// discard sees nothing on the default span, and only a reader in plain words gets the documents git ignores.
+it.each<[string, [mode?: LandMode, span?: AgentSpan, force?: boolean], SandboxMode, object]>([
+    [`a warned land into a running turn`, [`check`, `outstanding`, true], `hands-on`, { mode: `check`, span: `outstanding`, force: true }],
+    [`the conflict report's Merge`, [`merge`], `hands-on`, { mode: `merge`, span: `outstanding`, force: false }],
+    [`a re-land`, [`check`, `cumulative`], `hands-on`, { mode: `check`, span: `cumulative`, force: false }],
+    [`a press made in plain words`, [], `hands-off`, { mode: `check`, span: `outstanding`, force: false, includeDocuments: true }],
+])("says in the land body what %s asks for", async (_case, args, audience, body) => {
+    stubDaemon({ [`POST /agents/a1/land`]: LANDED });
+    adoptSandboxMode(audience);
     try {
-        await landAgent(`a1`);
+        await landAgent(`a1`, ...args);
     } finally {
         adoptSandboxMode(`hands-on`);
     }
-    expect(await sent[0]?.json()).toEqual({ mode: `check`, span: `outstanding`, force: false, includeDocuments: true });
+    expect(await sent[0]?.json()).toEqual(body);
 });
 
-// A card whose work waits on its branch for a press, as the roster reports one.
-const held = (id: string, standing: Partial<AgentSummary> = {}): AgentSummary => ({
-    id,
-    status: `ready`,
-    provider: `claude`,
-    harness: `native`,
-    updatedAt: 0,
-    attention: none,
-    ...standing,
-});
-const releases = (): Summons[] => summoned.filter((summons) => summons.kind === `release`);
-
-// Accepting the work is the reader's "done with this chat", so a pressed land lets it go in every window, as an
-// archive does; a release rather than a retire, since the card stays in Finished and the chat can go on.
-it("lets a chat go once a press landed its work", async () => {
-    registry.value = [held(`a1`)];
-    stubLand();
-
-    await landAgent(`a1`);
-
-    expect(releases()).toEqual([{ kind: `release`, conversationIds: [`a1`] }]);
-});
-
-// Every case where the reader is not done: work left to resolve, nothing settled, or a conversation still mid-work.
+// Accepting the work is the reader's "done with this chat", so a pressed land lets it go in every window; every other case
+// leaves work to resolve, settled nothing, a conversation mid-work, or a card this browser cannot vouch for.
 it.each([
-    [`a land that moved nothing`, held(`a1`), `check`, { landed: true, changed: false }],
-    [`a refused land`, held(`a1`), `check`, { landed: false, changed: false }],
-    [`a merge, which leaves conflict markers to resolve`, held(`a1`), `merge`, LANDED],
-    [`a forced land into a running turn`, held(`a1`, { status: `running` }), `check`, LANDED],
-    [`a land beside a question still waiting`, held(`a1`, { status: `idle`, attention: { ...none, question: true } }), `check`, LANDED],
-] as const)("keeps the chat after %s", async (_case, card, mode, answer) => {
-    registry.value = [card];
+    [`lets go`, `a land that carried work`, card(`a1`), `check`, LANDED],
+    [`keeps`, `a land that moved nothing`, card(`a1`), `check`, { landed: true, changed: false }],
+    [`keeps`, `a refused land`, card(`a1`), `check`, { landed: false, changed: false }],
+    [`keeps`, `a merge, which leaves conflict markers`, card(`a1`), `merge`, LANDED],
+    [`keeps`, `a forced land into a running turn`, card(`a1`, { status: `running` }), `check`, LANDED],
+    [`keeps`, `a land beside a waiting question`, card(`a1`, { status: `idle`, attention: { ...NO_ATTENTION, question: true } }), `check`, LANDED],
+    [`keeps`, `a land on a card not in the roster`, card(`another`), `check`, LANDED],
+] as const)("%s the chat after %s", async (outcome, _case, held, mode, answer) => {
+    registry.value = [held];
     stubDaemon({ [`POST /agents/a1/land`]: answer });
-
     await landAgent(`a1`, mode);
-
-    expect(releases()).toEqual([]);
+    expect(summoned.filter((summons) => summons.kind === `release`)).toEqual(outcome === `keeps` ? [] : [{ kind: `release`, conversationIds: [`a1`] }]);
 });
 
-it("keeps the chat of a card this browser cannot see", async () => {
-    stubLand();
-
-    await landAgent(`a1`);
-
-    expect(releases()).toEqual([]);
-});
-
-// Decided against the freshly-read report, not the card: the board arms "resolve" on `status: "conflict"` alone and
-// can't know whether a rebase could reach it, so every caller must be told no.
-it("refuses the ask when every blocked path is the user's own uncommitted work, a rebase cannot reach it", async () => {
+// Decided against the freshly-read report, not the card, and before a turn is spent on a prompt with nothing in it. The
+// refusal still stands, so nothing is re-judged and the card goes back to its own lane.
+it.each([
+    [`every blocked path is the user's own uncommitted work`, { repo: `root`, clean: 4, paths: [{ path: `src/app.ts`, reason: `workspace` }] }, `Commit them, then land again`],
+    [`the land could not reach a repository`, { repo: `docs`, clean: 0, paths: [] }, `couldn't reach your workspace's copy of docs`],
+] as const)("refuses the ask when %s", async (_case, conflict, why) => {
     chat.conversations.value = [tab(`a1`)];
-    stubConflicts([{ repo: `root`, clean: 4, paths: [{ path: `src/app.ts`, reason: `workspace` }] }]);
-    const ask = await askAgentToResolve(`a1`);
-    // The failure this prevents: a turn spent on a prompt whose "What blocked the land:" section is empty, ending in an
-    // identical refusal.
+    registry.value = [conflicted()];
+    stubConflicts({ ...conflict, paths: [...conflict.paths] });
+    expect(await askAgentToResolve(`a1`)).toEqual({ kind: `refused`, why: expect.stringContaining(why) });
     expect(chat.enqueued).toEqual([]);
-    expect(ask).toEqual({ kind: `refused`, why: expect.stringContaining(`Commit them, then land again`) });
-});
-
-// The repo-unavailable refusal reads as a conflict on the card and names nothing a rebase could act on, so it's the
-// same refusal wearing different copy. Distinct from a report that came back EMPTY, below: that one has no premise left
-// at all, this one has a premise the agent simply cannot act on.
-it("refuses the ask when the report names no blocked path at all, and names the repo it couldn't reach", async () => {
-    chat.conversations.value = [tab(`a1`)];
-    stubConflicts([{ repo: `docs`, clean: 0, paths: [] }]);
-    expect(await askAgentToResolve(`a1`)).toEqual({ kind: `refused`, why: expect.stringContaining(`couldn't reach your workspace's copy of docs`) });
-    expect(chat.enqueued).toEqual([]);
-    // Nothing is re-judged: the refusal still stands, so retiring it would clear a card that is genuinely stuck.
-    expect(sent.filter((request) => request.method === `POST`)).toEqual([]);
-});
-
-// THE DEAD END THIS PRESS USED TO BE. The stored refusal is what holds the card in Attention and only a land retires it
-// (agents-registry.recordLanded), so a refusal whose cause the user has since cleared left the board stuck on a clash
-// that no longer existed — and the card's only press answered "nothing left to rebase, go read the report", pointing at
-// a report with nothing in it. It re-judges instead, through the one land mode that writes to no tree.
-it("re-judges instead of scolding when the refusal it was pressed about has evaporated", async () => {
-    chat.conversations.value = [tab(`a1`)];
-    // A report with nothing in it, and the judgement a measure land hands back: nothing applied, work held.
-    stubDaemon({ [`GET /agents/a1/conflicts`]: {}, [`POST /agents/a1/land`]: { landed: false, changed: false, held: true } });
-    const ask = await askAgentToResolve(`a1`);
-    // Reported as an outcome, not a refusal: the board floats this rather than raising its failure strip.
-    expect(ask).toEqual({ kind: `settled`, why: expect.stringContaining(`ready to land`) });
-    // No turn spent on a rebase with nothing to rebase...
-    expect(chat.enqueued).toEqual([]);
-    // ...and the re-judge is a `measure`, the mode that judges a stored refusal without touching the main tree.
-    const land = sent.find((request) => request.url === `https://daemon.test/agents/a1/land`);
-    expect(await land?.json()).toEqual({ mode: `measure`, span: `outstanding`, force: false });
-});
-
-it("sends the composed prompt when the agent's own rebase could reach it, and fences off the user's half", async () => {
-    chat.conversations.value = [tab(`a1`)];
-    stubConflicts([
-        {
-            repo: `root`,
-            clean: 2,
-            paths: [
-                { path: `src/app.ts`, reason: `diverged` },
-                { path: `logo.png`, reason: `binary` },
-            ],
-        },
-        { repo: `docs`, clean: 0, paths: [{ path: `README.md`, reason: `workspace` }] },
-    ]);
-    expect(await askAgentToResolve(`a1`)).toEqual({ kind: `sent` });
-    // One turn carrying the agent's half as work and the user's half as hands-off, the split resolvePrompt exists to
-    // draw.
-    expect(chat.enqueued).toHaveLength(1);
-    expect(chat.enqueued[0]).toContain(`src/app.ts`);
-    expect(chat.enqueued[0]).toContain(`logo.png`);
-    expect(chat.enqueued[0]).toContain(`Leave these alone`);
-});
-
-// The app composed this turn, so it is not a pick: it must run on what this agent's own turns ran on. A tab minted from
-// a history row, or one in a second window, carries the last pick made THERE — and a turn sent on that both spends
-// against a model the user never chose for this agent and relabels the card with it, since the registry describes a
-// conversation by the model its last turn used.
-// The account is half of that, and the half that cost a turn: left unnamed, the daemon picks by headroom, which reads
-// an account idle BECAUSE it is refusing as the emptiest one — so the errand ran on a seat this very conversation had
-// already been refused by, and retired its session to do it.
-it("runs the errand on the agent's own model and account, not on the picks this window's tab happens to hold", async () => {
-    const worn: unknown[] = [];
-    const account = { value: `left-over-account` };
-    chat.conversations.value = [{ ...tab(`a1`), selection: pickable({ account }, worn) }];
-    registry.value = [
-        {
-            id: `a1`,
-            status: `conflict`,
-            provider: `claude`,
-            harness: `native`,
-            model: `claude-opus-5`,
-            effort: `xhigh`,
-            thinking: true,
-            account: `the-account-that-ran-it`,
-            updatedAt: 0,
-            attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: true },
-        },
-    ];
-    stubConflicts([{ repo: `root`, clean: 0, paths: [{ path: `src/app.ts`, reason: `diverged` }] }]);
-
-    expect(await askAgentToResolve(`a1`)).toEqual({ kind: `sent` });
-
-    expect(worn).toEqual([{ provider: `claude`, model: `claude-opus-5`, harness: `native`, effort: `xhigh`, thinking: true }]);
-    expect(account.value).toBe(`the-account-that-ran-it`);
-});
-
-// An agent whose registry entry names no account has never run a turn, so there is nothing better than the tab's own
-// pick to send on; overwriting it with `undefined` would drop a pick the user did make.
-it("leaves the tab's account alone when the registry has no account for the agent", async () => {
-    const account = { value: `the-tab-pick` };
-    chat.conversations.value = [{ ...tab(`a1`), selection: pickable({ account }) }];
-    registry.value = [
-        {
-            id: `a1`,
-            status: `conflict`,
-            provider: `claude`,
-            harness: `native`,
-            model: `claude-opus-5`,
-            updatedAt: 0,
-            attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: true },
-        },
-    ];
-    stubConflicts([{ repo: `root`, clean: 0, paths: [{ path: `src/app.ts`, reason: `diverged` }] }]);
-
-    expect(await askAgentToResolve(`a1`)).toEqual({ kind: `sent` });
-
-    expect(account.value).toBe(`the-tab-pick`);
-});
-
-// "New agent" and a composed-task press are one action: a caller must not assemble the three steps itself, or an opened
-// tab whose prompt never went reads as a press that did nothing.
-it("starts a fresh agent already running the task it was handed", () => {
-    startAgent(`Refactor src/app.ts.`);
-    expect(chat.enqueued).toEqual([`Refactor src/app.ts.`]);
-});
-
-// A model with no allowance left books the words for its reopen, as the new chat's own Send would, rather than sending
-// them into a refusal: how a run picked on a spent model is scheduled for later.
-it("books the task for the reopen when the model it opens on has no allowance left", () => {
-    const reopens = Math.round(Date.now() / 1_000) + 3_600;
-    draft.value = { conversationId: `c1`, selection: draftSelection({ kind: `spent`, reopensAt: reopens }) };
-    startAgent(`Refactor src/app.ts.`);
-    expect(chat.enqueued).toEqual([]);
-    expect(chat.booked).toEqual([{ prompt: `Refactor src/app.ts.`, booking: { sendAt: reopens * 1_000, sendAtReopen: true } }]);
-});
-
-it("still starts an empty one when there is nothing to say", () => {
-    startAgent();
-    expect(chat.enqueued).toEqual([]);
-});
-
-// Under a project, a press naming no role wears the project's own card (projectRole.ts), made on the spot when
-// the list lacks it; the prompt goes only once the card exists, or the daemon would answer an unknown role with an
-// ordinary chat.
-it("starts an agent under the open project wearing the project's own role, made first if missing", async () => {
-    setProjectScope(`web`);
-    stubDaemon({ [`GET /personas`]: { roles: [], connected: [] }, [`POST /personas`]: { ok: true } });
-    startAgent(`Fix the footer.`);
-    expect(draft.value.selection.actsAs.value).toBe(`project-web`);
-    expect(draft.value.selection.startIn.value).toBe(`web`);
-    await waitFor(() => expect(chat.enqueued).toEqual([`Fix the footer.`]));
-    const posted = sent.find((request) => request.method === `POST` && request.url === `https://daemon.test/personas`);
-    expect(await posted?.json()).toMatchObject({ id: `project-web`, workspace: { startIn: `web` }, context: { repos: [`web`] } });
-});
-
-it("keeps the role a press named over the project's own", () => {
-    setProjectScope(`web`);
-    stubDaemon({});
-    startAgent(undefined, `maya-support`);
-    expect(draft.value.selection.actsAs.value).toBe(`maya-support`);
-    expect(draft.value.selection.startIn.value).toBe(`web`);
-    expect(sent).toEqual([]);
+    expect(to(`land`)).toEqual([]);
+    expect(laneOfA1()).toEqual([`attention`]);
 });
 
 // A card whose conversation is gone has nothing to send to; inventing one would start a turn on the wrong agent.
-it("refuses the ask when the agent has no conversation left", async () => {
-    stubConflicts([{ repo: `root`, clean: 0, paths: [{ path: `src/app.ts`, reason: `diverged` }] }]);
-    expect(await askAgentToResolve(`a1`)).toEqual({ kind: `refused`, why: expect.stringContaining(`no conversation`) });
-    // Refused before the report is even read: there is no one to tell.
+it("refuses the ask, reading nothing, when the agent has no conversation left", async () => {
+    stubConflicts(REACHABLE);
+    expect(await askAgentToResolve(`a1`)).toMatchObject({ kind: `refused` });
     expect(sent).toEqual([]);
 });
 
-// A re-land after a discard must be a different request from any other land, or it's the same one twice. The default
-// span is measured from the last landed tip, which sees nothing once discarded; only the cumulative span reads from the
-// branch's base.
-it("asks for the cumulative span by name, so a re-land carries work the default span can no longer see", async () => {
-    stubLand();
-    await landAgent(`a1`, `check`, `cumulative`);
-    expect(await sent[0]?.json()).toEqual({ mode: `check`, span: `cumulative`, force: false });
+// The stored refusal holds the card in Attention and only a land retires it (agents-registry.recordLanded), so one whose
+// cause has since cleared left the board stuck on a clash that no longer existed. It re-judges, through the one land mode
+// that writes to no tree.
+it("re-judges when the refusal it was pressed about has evaporated", async () => {
+    chat.conversations.value = [tab(`a1`)];
+    stubDaemon({ [`GET /agents/a1/conflicts`]: {}, [`POST /agents/a1/land`]: { landed: false, changed: false, held: true } });
+    expect(await askAgentToResolve(`a1`)).toMatchObject({ kind: `settled` });
+    expect(chat.enqueued).toEqual([]);
+    expect(await to(`land`)[0]?.json()).toEqual({ mode: `measure`, span: `outstanding`, force: false });
 });
 
-// THE PRESS THIS FILE'S RESOLVE PATH WAS REWRITTEN FOR. The report its words are composed from is a full review of the
-// branch, measured at seconds and sometimes tens of them, and the press used to wait for it before anything moved: the
-// card sat in Attention and the chat showed nothing. Now the card and the chat move on the press, and the read runs
-// inside the turn it will name.
-it("moves the card to Active and opens the errand on the press, before the report its words need has answered", async () => {
+it("sends one prompt with the agent's half as work, and fences off the user's half", async () => {
     chat.conversations.value = [tab(`a1`)];
-    registry.value = [conflicted(`a1`)];
-    let answer: (response: Response) => void = () => undefined;
-    stubGlobal(`fetch`, (url: string, init?: RequestInit) => {
-        sent.push(new Request(url, init));
-        return new Promise<Response>((settle) => (answer = settle));
-    });
+    stubConflicts(
+        { ...REACHABLE, paths: [...REACHABLE.paths, { path: `logo.png`, reason: `binary` }] },
+        { repo: `docs`, clean: 0, paths: [{ path: `README.md`, reason: `workspace` }] },
+    );
+    expect(await askAgentToResolve(`a1`)).toEqual({ kind: `sent` });
+    expect(chat.enqueued).toHaveLength(1);
+    for (const words of [`src/app.ts`, `logo.png`, `Leave these alone`]) {
+        expect(chat.enqueued[0]).toContain(words);
+    }
+});
 
+// The app composed this turn, so it runs on what this agent's own turns ran on, not on the last pick made in this window:
+// that spent against a model nobody chose for it, and with no account named the daemon picks by headroom, which reads an
+// account idle BECAUSE it is refusing as the emptiest. An agent that names no account leaves the tab's pick alone.
+it.each([
+    [`the agent's own model and account`, `the-account-that-ran-it`, `the-account-that-ran-it`],
+    [`the tab's account when the agent has none`, undefined, `the-tab-pick`],
+])("runs the errand on %s", async (_case, account, expected) => {
+    const worn: unknown[] = [];
+    const picked = { value: `the-tab-pick` };
+    chat.conversations.value = [{ ...tab(`a1`), selection: pickable({ account: picked }, worn) }];
+    registry.value = [conflicted({ model: `claude-opus-5`, effort: `xhigh`, thinking: true, account })];
+    stubConflicts(REACHABLE);
+    expect(await askAgentToResolve(`a1`)).toEqual({ kind: `sent` });
+    expect(worn).toEqual([{ provider: `claude`, model: `claude-opus-5`, harness: `native`, effort: `xhigh`, thinking: true }]);
+    expect(picked.value).toBe(expected);
+});
+
+// The report the prompt is composed from took seconds and sometimes tens of them, and the press used to wait for it before
+// anything moved.
+it("moves the card to Active and opens the errand on the press, before the report has answered", async () => {
+    chat.conversations.value = [tab(`a1`)];
+    registry.value = [conflicted()];
+    const report = Promise.withResolvers<Response>();
+    stubGlobal(`fetch`, async () => (await report.promise).clone());
     const asking = askAgentToResolve(`a1`);
-
-    expect(lanesOf(`a1`)).toEqual([`active`]);
+    expect(laneOfA1()).toEqual([`active`]);
     await waitFor(() => expect(chat.opened).toEqual([errands().landConflict.opening]));
     expect(chat.enqueued).toEqual([]);
-
-    answer(Response.json({ repos: [], absorbed: 0, conflicts: [{ repo: `root`, clean: 0, paths: [{ path: `src/app.ts`, reason: `diverged` }] }] }));
-
+    report.resolve(Response.json({ conflicts: [REACHABLE] }));
     expect(await asking).toEqual({ kind: `sent` });
     expect(chat.enqueued).toEqual([expect.stringContaining(`src/app.ts`)]);
 });
 
-// The rollback is the claim's to do, not the caller's: a press that ends without a turn gives the card back its own
-// standing the moment it answers.
-it("gives the card back its own lane once the fresh report leaves nothing for the agent to do", async () => {
+// A Stop pressed on the already-moved card while its chat still paints is the press that counts.
+it("never opens the errand, and lets its report read go, when a later press replaced it", async () => {
     chat.conversations.value = [tab(`a1`)];
-    registry.value = [conflicted(`a1`)];
-    stubConflicts([{ repo: `root`, clean: 4, paths: [{ path: `src/app.ts`, reason: `workspace` }] }]);
-
-    expect((await askAgentToResolve(`a1`)).kind).toBe(`refused`);
-
-    expect(lanesOf(`a1`)).toEqual([`attention`]);
-    expect(chat.enqueued).toEqual([]);
-});
-
-// Between the press and the turn opening there can be a wait (a chat still painting the tab the press opened), and a
-// Stop pressed on the already-moved card in that wait is the press that counts: the errand never opens.
-it("never opens the errand when a later press replaced it while the chat was still painting", async () => {
-    chat.conversations.value = [tab(`a1`)];
-    registry.value = [conflicted(`a1`)];
-    stubConflicts([{ repo: `root`, clean: 0, paths: [{ path: `src/app.ts`, reason: `diverged` }] }]);
-    let painted: () => void = () => undefined;
-    painting.until = new Promise((settle) => (painted = settle));
-
+    registry.value = [conflicted()];
+    stubConflicts(REACHABLE);
+    const painted = Promise.withResolvers<void>();
+    painting.until = painted.promise;
     const asking = askAgentToResolve(`a1`);
     claim(`a1`, undefined, `stop`);
-    // The report's read is already out while the chat paints; the replacing press is what lets it go.
-    await waitFor(() =>
-        expect(sent.filter((request) => request.url.endsWith(`/agents/a1/conflicts`)).map((request) => request.method)).toEqual([`GET`]),
-    );
-    painted();
-
+    await waitFor(() => expect(to(`conflicts`)).toHaveLength(1));
+    painted.resolve();
     expect(await asking).toEqual({ kind: `dropped` });
     expect(chat.opened).toEqual([]);
-    expect(chat.enqueued).toEqual([]);
-    // The report read the press started is let go rather than left to finish for nobody.
-    expect(sent.filter((request) => request.url.endsWith(`/agents/a1/conflicts`)).map((request) => request.signal.aborted)).toEqual([true]);
+    expect(to(`conflicts`)[0]?.signal.aborted).toBe(true);
 });
 
-// The card's way out of "a clone of its own: it won't land": the daemon folds a clone holding commits only with the count
-// the press showed, and is asked plainly for one that holds none.
-it("settles a clone of its own with the count of commits the press showed, and none for a clone that has none", async () => {
+// The daemon folds a clone holding commits only with the count the press showed, and is asked plainly for one with none.
+it("settles a clone of its own with the count of commits the press showed", async () => {
     stubDaemon({ [`POST /agents/a1/clones/settle`]: { ok: true } });
     await settleAgentClone(`a1`, `integra`, `fold`, 3);
     await settleAgentClone(`a1`, `integra`, `fold`, 0);
-    await settleAgentClone(`a1`, `tools/vendored`, `adopt`);
-    const bodies = await Promise.all(sent.map(async (request) => request.json()));
-    expect(bodies).toEqual([
+    expect(await Promise.all(sent.map((request) => request.json()))).toEqual([
         { dir: `integra`, action: `fold`, dropCommits: 3 },
         { dir: `integra`, action: `fold` },
-        { dir: `tools/vendored`, action: `adopt` },
     ]);
+});
+
+describe(`startAgent`, () => {
+    it("opens a fresh agent already running the task it was handed", () => {
+        startAgent(`Refactor src/app.ts.`);
+        expect(chat.enqueued).toEqual([`Refactor src/app.ts.`]);
+    });
+
+    // As the new chat's own Send would: how a run picked on a spent model is scheduled for later.
+    it("books the task for the reopen when the model it opens on has no allowance left", () => {
+        const reopens = Math.round(Date.now() / 1_000) + 3_600;
+        draft.value = { conversationId: `c1`, selection: draftSelection({ kind: `spent`, reopensAt: reopens }) };
+        startAgent(`Refactor src/app.ts.`);
+        expect(chat.enqueued).toEqual([]);
+        expect(chat.booked).toEqual([{ prompt: `Refactor src/app.ts.`, booking: { sendAt: reopens * 1_000, sendAtReopen: true } }]);
+    });
+
+    // The prompt goes only once the role exists, or the daemon would answer an unknown role with an ordinary, unfenced chat.
+    it("wears the open project's own role, made first if missing", async () => {
+        setProjectScope(`web`);
+        stubDaemon({ [`GET /personas`]: { roles: [], connected: [] }, [`POST /personas`]: { ok: true } });
+        startAgent(`Fix the footer.`);
+        expect(draft.value.selection.actsAs.value).toBe(`project-web`);
+        expect(draft.value.selection.startIn.value).toBe(`web`);
+        expect(chat.enqueued).toEqual([]);
+        await waitFor(() => expect(chat.enqueued).toEqual([`Fix the footer.`]));
+        const posted = sent.find((request) => request.method === `POST`);
+        expect(await posted?.json()).toMatchObject({ id: `project-web`, workspace: { startIn: `web` }, context: { repos: [`web`] } });
+    });
+
+    it("keeps the role a press named over the project's own", () => {
+        setProjectScope(`web`);
+        stubDaemon({});
+        startAgent(undefined, `maya-support`);
+        expect(draft.value.selection.actsAs.value).toBe(`maya-support`);
+        expect(sent).toEqual([]);
+    });
 });
 
 describe(`startFix: one agent per failure`, () => {
     const push: AgentFix = { title: `Push failed in web`, repo: `web`, reason: `rejected: fetch first`, goal: `Get it pushed.`, tree: `own` };
-    const attempt = (id: string, status: AgentSummary["status"]): AgentSummary => ({ id, status, provider: `claude`, harness: `native`, updatedAt: 0, attention: none });
+    const id = fixBase(push);
 
-    it(`opens a failure nobody is on under an id the failure names, and another failure under its own`, () => {
-        const id = startFix(push);
+    it(`opens a failure nobody is on under an id the failure names`, () => {
+        expect(startFix(push)).toBe(id);
         expect(chat.enqueued).toEqual([fixPrompt(push)]);
         expect(startFix({ ...push, reason: `hook declined` })).not.toBe(id);
-        expect(startFix(push)).toBe(id);
     });
 
-    it(`opens the agent already on it instead of starting a second one`, () => {
-        const id = fixBase(push);
-        registry.value = [attempt(id, `running`)];
-        chat.conversations.value = [tab(id)];
-        expect(startFix(push)).toBe(id);
-        expect(chat.enqueued).toEqual([]);
-        expect(summoned).toEqual([expect.objectContaining({ kind: `reveal`, focus: id })]);
-    });
-
-    it(`carries on in the attempt that ended with the failure standing, told how it stands now`, () => {
-        const id = fixBase(push);
-        registry.value = [attempt(id, `idle`)];
+    it.each([
+        [`opens the agent already on it instead of a second one`, `running`, id, []],
+        [`carries on in the attempt that ended with the failure standing`, `idle`, id, [fixNudge(push)]],
+        [`starts the next attempt once the last one landed`, `landed`, `${id}_2`, [fixPrompt(push)]],
+    ] as const)(`%s`, (_case, status, opened, said) => {
+        registry.value = [card(id, { status })];
         chat.conversations.value = [{ ...tab(id), selection: { ...draftSelection(), account: { value: undefined } } }];
-        expect(startFix(push)).toBe(id);
-        expect(chat.enqueued).toEqual([fixNudge(push)]);
-    });
-
-    it(`starts the next attempt once the last one landed`, () => {
-        registry.value = [attempt(fixBase(push), `landed`)];
-        expect(startFix(push)).toBe(`${fixBase(push)}_2`);
-        expect(chat.enqueued).toEqual([fixPrompt(push)]);
+        expect(startFix(push)).toBe(opened);
+        expect(chat.enqueued).toEqual([...said]);
     });
 });

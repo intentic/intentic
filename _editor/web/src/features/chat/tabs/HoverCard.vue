@@ -10,16 +10,10 @@ import ChatFileChip from "../transcript/attachments/ChatFileChip.vue";
 // Floating card for a truncated session name on hover (the chat tab strip, the Changes panel's origin chips): the
 // derived title (sandbox-contract's deriveTitle) is truncated a second time by its column, so this reveals the
 // full title and, where the transcript is in hand, the messages it came from. A native title= or v-tooltip won't
-// do, both clip long text to one line; this teleports to the overlay target (the pop-out body while popped out,
-// else <body>) to escape the trigger's clipping and sizes itself against that window's room. Opens beside the
+// do, both clip long text to one line; this teleports to <body> to escape the trigger's clipping and sizes itself against that window's room. Opens beside the
 // anchor, never over/under it, since every surface raising it is a narrow column of stacked rows that a vertical
 // card would cover. One card per surface, driven by every anchor via show()/hide(), so a strip of forty tabs
 // costs one node.
-
-const { to = `body` } = defineProps<{
-    // Where the card mounts, escaping the trigger's clipping: the pop-out body while popped out, else <body>.
-    to?: HTMLElement | "body";
-}>();
 
 // One user message as the card draws it: words, pictures, an optional eyebrow saying which message this is. A
 // list, not one body string, since a hover answers both "what did I ask for" and "what did I ask for last".
@@ -175,7 +169,7 @@ defineExpose({ show, hide });
 
 <template>
     <!-- pointer-events-none so the card never eats the hover that summons it. -->
-    <Teleport :to="to">
+    <Teleport to="body">
 <!-- `overflow-hidden` both caps the content to the placement's height and lets full-bleed pictures sit flush against the rounded corners. -->
         <div
             v-if="placement"

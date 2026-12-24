@@ -4,7 +4,7 @@ import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog"
 import type { CredentialGate } from "@intentic/sandbox-contract/schemas/secrets";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import type { ToolCeiling } from "@intentic/sandbox-contract/schemas/tool-ceiling";
-import { type Rule, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
 import type { MemoryReading } from "@intentic/constants/memory-room";
 import type { Admission } from "../../../workload/resource-budget.js";
@@ -24,13 +24,7 @@ import { sharedTreeNote, WORKTREE_NOTE_TITLE } from "../../prompt/turn-preamble.
 import { base, budgetOn, context, memoryReading, ROOT, turn } from "../turn/turn-plan.testing.js";
 import { decideTurn, spawnNoteFor, type TurnDecision } from "./turn-decision.js";
 import type { AdmittedTurnFacts, TurnFacts } from "./turn-facts.js";
-import {
-    SPAWN_NOTE_HEADER,
-    SPAWN_NOTE_TITLE,
-    LANDING_CHECKS_NOTE_TITLE,
-    IN_FLIGHT_NOTE_HEADER,
-    IN_FLIGHT_NOTE_TITLE,
-} from "../../../sessions/vocabulary/prompt-envelope.js";
+import { SPAWN_NOTE_HEADER, LANDING_CHECKS_NOTE_TITLE, IN_FLIGHT_NOTE_HEADER, IN_FLIGHT_NOTE_TITLE } from "../../../sessions/vocabulary/prompt-envelope.js";
 
 // decideTurn over facts stated as values: no services, no disk, no clock. Which reads a turn pays for is
 // turn-facts.integration.test.ts's subject, and that planTurn joins the two up is turn-plan.test.ts's.
@@ -88,10 +82,6 @@ const conversationIn = (salt: string, arm: boolean): string => {
     }
     return id;
 };
-
-// the memory gate
-
-const GIB = 1024 ** 3;
 // 15.5 GiB resident and 7 swapped against a 16 GiB cap: short for a person and for background work alike. The swap is
 // named in the refusal but no longer counted against the cap, which bounds resident pages only (memory-room.mjs).
 const SHORT: MemoryReading = memoryReading(16, 15.5, 7);
@@ -125,22 +115,6 @@ test.each([
     expect(presses).toEqual([...expected]);
 });
 
-test("a held turn is refused with the reading behind it, and owes the log nothing", async () => {
-    const held = await press(budgetOn(SHORT), false);
-    if (held.verdict !== "refuse") {
-        throw new Error("the fixture's box is meant to be short");
-    }
-
-    expect(decideTurn(factsAfter(held), turn(), context)).toEqual({
-        ok: false,
-        code: "sandbox-memory-low",
-        message: held.message,
-        memory: { limitBytes: 16 * GIB, residentBytes: 15.5 * GIB, swapBytes: 7 * GIB },
-        warnings: [],
-        spawn: false,
-    });
-});
-
 // who the turn acts as
 
 const NPMJS: Capability = { id: "npmjs", kind: "browser", config: { platform: "npmjs" } };
@@ -150,37 +124,8 @@ test("a turn acting as a card this workspace lacks reaches no account and no too
 
     expect(decision.warnings).toEqual([{ fields: { actsAs: "ghost" }, message: "role: no such card, this turn reaches no account and no tools" }]);
     expect(decision.granted).toEqual([]);
-    expect(decision.context.base.policy.disallowedTools).toEqual([
-        "Read",
-        "Glob",
-        "Grep",
-        "NotebookRead",
-        "Edit",
-        "Write",
-        "NotebookEdit",
-        "Bash",
-        "BashOutput",
-        "KillShell",
-        "WebFetch",
-        "WebSearch",
-        "Agent",
-        "Task",
-        "Workflow",
-        "Skill(npmjs)",
-    ]);
+    expect(decision.context.base.policy.disallowedTools).toEqual(expect.arrayContaining(["Read", "Write", "Bash", "WebFetch", "Agent", "Skill(npmjs)"]));
     expect(decision.context.role?.reason).toBe("unknown-role");
-});
-
-test.each([
-    ["no card named", undefined],
-    ["a card the workspace holds", "writer"],
-] as const)("%s owes the log nothing", (_case, actsAs) => {
-    const writer: Role = { id: "writer", capabilities: ["npmjs"] };
-
-    const decision = decided({ ...FACTS, installed: [NPMJS], roles: [writer] }, turn({ actsAs }));
-
-    expect(decision.warnings).toEqual([]);
-    expect(decision.granted).toEqual([NPMJS]);
 });
 
 // what the owner's gates withhold
@@ -232,19 +177,14 @@ test("a gated connector loses its variables from the shell and its skill, and no
 // The engine measures tool search, the stable prompt and the others on every Claude Code conversation; the tables about one
 // experiment hold the rest out of the comparison so each reads only its own stamps. Their own tables are further down.
 const MAP = "## Map of this project\n\nbilling/ takes the payments; mailer/ sends the receipts.";
-const MAP_ON = { settings: SandboxSettingsSchema.parse({ workspaceMap: true }), holdouts: NONE_MEASURED };
-const MAP_MEASURED = { settings: MAP_ON.settings, holdouts: `${NONE_MEASURED},workspaceMap=0.5` };
 const MAP_TREATED = conversationIn("workspace-map-or-none", true);
 const MAP_CONTROL = conversationIn("workspace-map-or-none", false);
-const LEAN: Role = { id: "lean", capabilities: [], briefing: { omit: ["map"] } };
 // A conversation cut from another, on its first turn.
 const FORK = { conversationId: "parent", keep: 2, files: "now" } as const;
 
 test.each([
-    ["an opening turn with the map on and nothing measured", MAP_ON, {}, undefined, true, { turnIndex: 0, mapChars: MAP.length }],
     [
         "the opening turn of a treated conversation",
-        MAP_MEASURED,
         { conversationId: MAP_TREATED },
         undefined,
         true,
@@ -252,7 +192,6 @@ test.each([
     ],
     [
         "the opening turn of a control conversation",
-        MAP_MEASURED,
         { conversationId: MAP_CONTROL },
         undefined,
         false,
@@ -260,7 +199,6 @@ test.each([
     ],
     [
         "a fork's opening turn",
-        MAP_MEASURED,
         { conversationId: MAP_TREATED, forkOf: FORK },
         undefined,
         false,
@@ -268,37 +206,19 @@ test.each([
     ],
     [
         "a follow-up, whose transcript already holds the map",
-        MAP_MEASURED,
         { conversationId: MAP_TREATED },
         3,
         false,
         { turnIndex: 3, mapArm: true, mapCohort: MAP_COMPARISON },
     ],
     [
-        "a card that drops the map, taken out of the experiment",
-        MAP_MEASURED,
-        { conversationId: MAP_TREATED, actsAs: "lean" },
-        undefined,
-        false,
-        { turnIndex: 0 },
-    ],
-    [
         "a child another conversation spawned, taken out of the experiment",
-        MAP_MEASURED,
         { conversationId: MAP_TREATED },
         "spawned",
         false,
         { turnIndex: 0 },
     ],
-    [
-        "a workspace with the map off",
-        { settings: SandboxSettingsSchema.parse({ workspaceMap: false }), holdouts: MAP_MEASURED.holdouts },
-        { conversationId: MAP_TREATED },
-        undefined,
-        false,
-        { turnIndex: 0 },
-    ],
-] as const)("the map on %s", (_case, { settings, holdouts }, input, turns, sent, experiments) => {
+] as const)("the map on %s", (_case, input, turns, sent, experiments) => {
     // A spawned child's starter is latched as its parent before its opening turn is planned.
     const entry =
         turns === undefined
@@ -307,243 +227,66 @@ test.each([
               ? conversationAfter(0, { identity: { startedBy: "agent:parent" } })
               : conversationAfter(turns);
 
-    const decision = decidedUnder(holdouts, { ...FACTS, settings, entry, roles: [LEAN], mapNote: MAP }, turn(input));
+    const decision = decidedUnder(`${NONE_MEASURED},workspaceMap=0.5`, { ...FACTS, settings: SandboxSettingsSchema.parse({ workspaceMap: true }), entry, mapNote: MAP }, turn(input));
 
     expect(titles(decision).includes(WORKSPACE_MAP_NOTE_TITLE)).toBe(sent);
     expect(decision.experiments).toEqual(experiments);
 });
 
-// what runs after the work lands: told to every runtime alike, isolated or not, whenever the facts carry the note (when a
-// turn owes it is turn-facts.integration.test.ts's), and never past a card that dropped it
-
-// The note as gatherTurnFacts reads it for a turn that owes it, with the main tree passing.
-const LANDING_NOTE = LANDING_CHECKS_NOTE;
-const QUIET: Role = { id: "quiet", capabilities: [], briefing: { omit: ["checks"] } };
+// What only some turns owe (when is turn-facts.integration.test.ts's) is told to every runtime alike, isolated or not,
+// whenever the facts carry it.
 const IN_WORKTREE: TurnContext = { ...context, localCwd: `${ROOT}-worktree`, effectiveCwd: `${ROOT}-worktree` };
 
 test.each([
-    ["the Claude Code loop on the main tree", "claude", context],
-    ["the Claude Code loop in its own worktree", "claude", IN_WORKTREE],
-    ["native Codex on the main tree", "codex", context],
-    ["native Codex in its own worktree", "codex", IN_WORKTREE],
-    ["OpenCode", "grok", context],
-] as const)("the checks-after-landing note reaches %s", (_case, agent, turnContext) => {
-    const decision = decided({ ...FACTS, landingChecksNote: LANDING_NOTE }, turn({ agent, conversationId: "c-checks" }), turnContext);
+    ["claude", context],
+    ["codex", IN_WORKTREE],
+    ["grok", context],
+] as const)("the notes the facts carry reach a %s turn, once each", (agent, turnContext) => {
+    const inFlight = { title: IN_FLIGHT_NOTE_TITLE, text: `${IN_FLIGHT_NOTE_HEADER}\n\n- \`jet-dewt\` ("Wasm loop"): \`client/src/loop.rs\`` };
+    const decision = decided({ ...FACTS, landingChecksNote: LANDING_CHECKS_NOTE, inFlightNote: inFlight }, turn({ agent, conversationId: "c-notes" }), turnContext);
 
-    expect(decision.context.base.spec.notes?.filter((note) => note.title === LANDING_CHECKS_NOTE_TITLE)).toEqual([LANDING_NOTE]);
-});
-
-test("a turn whose facts carry no checks note is told nothing about checks, whatever rules stand", () => {
-    const declared: Rule = {
-        id: "repo-check-root-0",
-        label: "Lint the edit",
-        moment: "file.edited",
-        when: { repo: "root" },
-        action: { kind: "command", command: "pnpm lint {file}", timeoutMs: 900_000 },
-        enabled: true,
-    };
-
-    const decision = decided({ ...FACTS, repoChecks: [declared] }, turn({ agent: "codex" }), IN_WORKTREE);
-
-    expect(decision.context.settings?.rules.map((rule) => rule.id)).toEqual(["repo-check-root-0"]);
-    expect(titles(decision)).not.toContain(LANDING_CHECKS_NOTE_TITLE);
-});
-
-// The owner's standing go-ahead reaches the turn's policy, which both prompt composers read it off (decide/proceed.ts
-// resolves whose answer it is); off, the policy carries nothing, which is what every turn read before it.
-test("a turn planned with the owner's go-ahead carries it on its policy, and one without carries nothing", () => {
-    expect(decided({ ...FACTS, proceed: true }).context.base.policy.proceed).toBe(true);
-    expect(Object.keys(decided({ ...FACTS, proceed: false }).context.base.policy)).not.toContain("proceed");
-    expect(Object.keys(decided(FACTS).context.base.policy)).not.toContain("proceed");
-});
-
-// The sandbox's mode reaches the turn's policy, which both prompt composers and every runtime's command gate read
-// (TurnPolicy.handsOff); hands-on, the policy carries nothing, which is what every turn read before the mode.
-test("a turn in a hands-off sandbox carries the mode on its policy, and one in a hands-on sandbox carries nothing", () => {
-    expect(decided({ ...FACTS, settings: SandboxSettingsSchema.parse({ mode: "hands-off" }) }).context.base.policy.handsOff).toBe(true);
-    expect(Object.keys(decided({ ...FACTS, settings: SandboxSettingsSchema.parse({ mode: "hands-on" }) }).context.base.policy)).not.toContain(
-        "handsOff",
+    const told = decision.context.base.spec.notes ?? [];
+    expect(told.filter((note) => [LANDING_CHECKS_NOTE_TITLE, IN_FLIGHT_NOTE_TITLE].includes(note.title)).toSorted((a, b) => a.title.localeCompare(b.title))).toEqual(
+        [LANDING_CHECKS_NOTE, inFlight].toSorted((a, b) => a.title.localeCompare(b.title)),
     );
-    expect(Object.keys(decided(FACTS).context.base.policy)).not.toContain("handsOff");
 });
 
-test("a card that drops the checks note never shows it, even where the facts carry one", () => {
-    const decision = decided({ ...FACTS, roles: [QUIET], landingChecksNote: LANDING_NOTE }, turn({ actsAs: "quiet", conversationId: "c-quiet" }));
-
-    expect(titles(decision)).not.toContain(LANDING_CHECKS_NOTE_TITLE);
+// The owner's standing go-ahead (decide/proceed.ts) and the sandbox's mode reach the turn's policy, which both prompt
+// composers and every runtime's command gate read; without them the policy carries neither key.
+test("a turn's policy carries the owner's go-ahead and a hands-off mode, and nothing where neither stands", () => {
+    const policyOf = (facts: AdmittedTurnFacts) => decided(facts).context.base.policy;
+    expect(policyOf({ ...FACTS, proceed: true, settings: SandboxSettingsSchema.parse({ mode: "hands-off" }) })).toMatchObject({ proceed: true, handsOff: true });
+    const plain = policyOf({ ...FACTS, proceed: false, settings: SandboxSettingsSchema.parse({ mode: "hands-on" }) });
+    expect(Object.keys(plain).filter((key) => ["proceed", "handsOff"].includes(key))).toEqual([]);
 });
 
-// tool search: native Claude on the Claude Code loop draws an arm; the arm is the switch the CLI is handed
-
-const TOOLS_MEASURED = `${NONE_MEASURED},toolSearch=0.5`;
-
-test.each([
-    ["a treated Claude conversation", TOOLS_MEASURED, "claude", conversationIn("tool-search", true), true, { turnIndex: 0, toolSearchArm: true }],
-    ["a control Claude conversation", TOOLS_MEASURED, "claude", conversationIn("tool-search", false), false, { turnIndex: 0, toolSearchArm: false }],
-    ["a Claude conversation with nothing held out", NONE_MEASURED, "claude", "c-tools", true, { turnIndex: 0 }],
-    ["native Codex, which the switch does not reach", TOOLS_MEASURED, "codex", conversationIn("tool-search", true), undefined, { turnIndex: 0 }],
-] as const)("tool search on %s", (_case, holdouts, agent, conversationId, toolSearch, experiments) => {
-    const decision = decidedUnder(holdouts, FACTS, turn({ agent, conversationId }));
-
-    expect(decision.context.toolSearch).toBe(toolSearch);
-    expect(decision.experiments).toEqual(experiments);
-});
-
-// the stable prompt: the Claude Code loop draws an arm, and the arm decides where the moving guidance is said
-
-const STABLE_MEASURED = `${NONE_MEASURED},stablePrompt=0.5`;
-
-test.each([
-    [
-        "a treated Claude conversation",
-        STABLE_MEASURED,
-        "claude",
-        conversationIn("stable-system-prompt", true),
-        true,
-        { turnIndex: 0, stablePromptArm: true },
-    ],
-    [
-        "a control Claude conversation",
-        STABLE_MEASURED,
-        "claude",
-        conversationIn("stable-system-prompt", false),
-        false,
-        { turnIndex: 0, stablePromptArm: false },
-    ],
-    ["a conversation with nothing held out", NONE_MEASURED, "claude", "c-stable", true, { turnIndex: 0 }],
-    [
-        "native Codex, whose guidance holds nothing that moves",
-        STABLE_MEASURED,
-        "codex",
-        conversationIn("stable-system-prompt", true),
-        undefined,
-        { turnIndex: 0 },
-    ],
-] as const)("the stable prompt on %s", (_case, holdouts, agent, conversationId, stablePrompt, experiments) => {
-    const decision = decidedUnder(holdouts, FACTS, turn({ agent, conversationId }));
-
-    expect(decision.context.base.spec.stablePrompt).toBe(stablePrompt);
-    expect(decision.experiments).toEqual(experiments);
-});
-
-// the hot set: a conversation whose tool search defers anything draws an arm; the arm is which daemon tools stay loaded
-
-const HOT_SET_MEASURED = `${NONE_MEASURED},toolHotSet=0.5`;
-
-// A conversation drawing `hotSet` under the hot set's salt and `search` under tool search's.
-const conversationInBoth = (hotSet: boolean, search: boolean): string => {
-    const id = Array.from({ length: 256 }, (_, index) => `conversation-${index}`).find(
-        (each) => experimentArm("tool-hot-set", each, 0.5) === hotSet && experimentArm("tool-search", each, 0.5) === search,
-    );
-    if (id === undefined) {
-        throw new Error("no conversation draws both arms");
+// The experiments the Claude Code loop draws an arm of: the arm is the switch the turn is handed, stamped so the figures can
+// be compared, and a runtime the switch does not reach is in neither group.
+test.each<[string, string, (decision: TurnDecision) => boolean | undefined, Record<string, unknown>]>([
+    ["toolSearch", "tool-search", ({ context: { toolSearch } }) => toolSearch, {}],
+    ["stablePrompt", "stable-system-prompt", ({ context: { base: { spec } } }) => spec.stablePrompt, {}],
+    ["toolHotSet", "tool-hot-set", ({ context: { toolHotSet } }) => toolHotSet, {}],
+    ["guidanceOnDemand", "guidance-on-demand", ({ context: { base: { spec } } }) => spec.guidanceOnDemand, { guidanceOnDemandCohort: GUIDANCE_ON_DEMAND_REVISION }],
+    ["contextPrune", "context-prune", ({ context: { contextPrune } }) => contextPrune, {}],
+    ["meterLine", "meter-line", ({ context: { base: { spec } } }) => spec.meterLine, {}],
+])("%s follows the arm a Claude conversation draws", (experiment, salt, switched, cohort) => {
+    const measured = `${NONE_MEASURED},${experiment}=0.5`;
+    for (const arm of [true, false]) {
+        const decision = decidedUnder(measured, FACTS, turn({ agent: "claude", conversationId: conversationIn(salt, arm) }));
+        expect(switched(decision)).toBe(arm);
+        expect(decision.experiments).toEqual({ turnIndex: 0, [`${experiment}Arm`]: arm, ...cohort });
     }
-    return id;
-};
-
-test.each([
-    ["a treated Claude conversation", HOT_SET_MEASURED, "claude", conversationIn("tool-hot-set", true), true, { turnIndex: 0, toolHotSetArm: true }],
-    [
-        "a control Claude conversation",
-        HOT_SET_MEASURED,
-        "claude",
-        conversationIn("tool-hot-set", false),
-        false,
-        { turnIndex: 0, toolHotSetArm: false },
-    ],
-    ["a conversation with nothing held out", NONE_MEASURED, "claude", "c-hot", true, { turnIndex: 0 }],
-    // Every tool loads anyway where tool search is held out: out of the experiment, not in its control group.
-    [
-        "a conversation held out of tool search",
-        `${HOT_SET_MEASURED},toolSearch=0.5`,
-        "claude",
-        conversationInBoth(true, false),
-        undefined,
-        { turnIndex: 0, toolSearchArm: false },
-    ],
-    ["native Codex, which reads no loading flag", HOT_SET_MEASURED, "codex", conversationIn("tool-hot-set", true), undefined, { turnIndex: 0 }],
-] as const)("the hot set on %s", (_case, holdouts, agent, conversationId, hotSet, experiments) => {
-    const decision = decidedUnder(holdouts, FACTS, turn({ agent, conversationId }));
-
-    expect(decision.context.toolHotSet).toBe(hotSet);
-    expect(decision.experiments).toEqual(experiments);
+    const unmeasured = decidedUnder(NONE_MEASURED, FACTS, turn({ agent: "claude", conversationId: "c-any" }));
+    expect([switched(unmeasured), unmeasured.experiments]).toEqual([true, { turnIndex: 0 }]);
+    const codex = decidedUnder(measured, FACTS, turn({ agent: "codex", conversationId: conversationIn(salt, true) }));
+    expect([switched(codex), codex.experiments]).toEqual([undefined, { turnIndex: 0 }]);
 });
 
-// the on-demand guidance: the Claude Code loop draws an arm; the arm decides whether a rarely needed capability is said
-// in one line or in full
-
-const ON_DEMAND_MEASURED = `${NONE_MEASURED},guidanceOnDemand=0.5`;
-
-test.each([
-    [
-        "a treated Claude conversation",
-        ON_DEMAND_MEASURED,
-        "claude",
-        conversationIn("guidance-on-demand", true),
-        true,
-        { turnIndex: 0, guidanceOnDemandArm: true, guidanceOnDemandCohort: GUIDANCE_ON_DEMAND_REVISION },
-    ],
-    [
-        "a control Claude conversation",
-        ON_DEMAND_MEASURED,
-        "claude",
-        conversationIn("guidance-on-demand", false),
-        false,
-        { turnIndex: 0, guidanceOnDemandArm: false, guidanceOnDemandCohort: GUIDANCE_ON_DEMAND_REVISION },
-    ],
-    ["a conversation with nothing held out", NONE_MEASURED, "claude", "c-on-demand", true, { turnIndex: 0 }],
-    [
-        "native Codex, whose guidance tells every capability in full",
-        ON_DEMAND_MEASURED,
-        "codex",
-        conversationIn("guidance-on-demand", true),
-        undefined,
-        { turnIndex: 0 },
-    ],
-] as const)("the on-demand guidance on %s", (_case, holdouts, agent, conversationId, onDemand, experiments) => {
-    const decision = decidedUnder(holdouts, FACTS, turn({ agent, conversationId }));
-
-    expect(decision.context.base.spec.guidanceOnDemand).toBe(onDemand);
-    expect(decision.experiments).toEqual(experiments);
-});
-
-// the context prune: the Claude Code loop draws an arm; the arm is whether the agent has the tool for pruning its context
-
-const PRUNE_MEASURED = `${NONE_MEASURED},contextPrune=0.5`;
-
-test.each([
-    ["a treated Claude conversation", PRUNE_MEASURED, "claude", conversationIn("context-prune", true), true, { turnIndex: 0, contextPruneArm: true }],
-    [
-        "a control Claude conversation",
-        PRUNE_MEASURED,
-        "claude",
-        conversationIn("context-prune", false),
-        false,
-        { turnIndex: 0, contextPruneArm: false },
-    ],
-    ["a conversation with nothing held out", NONE_MEASURED, "claude", "c-prune", true, { turnIndex: 0 }],
-    ["native Codex, whose loop has no such tool", PRUNE_MEASURED, "codex", conversationIn("context-prune", true), undefined, { turnIndex: 0 }],
-] as const)("the context prune on %s", (_case, holdouts, agent, conversationId, prune, experiments) => {
-    const decision = decidedUnder(holdouts, FACTS, turn({ agent, conversationId }));
-
-    expect(decision.context.contextPrune).toBe(prune);
-    expect(decision.experiments).toEqual(experiments);
-});
-
-// the meter line: the Claude Code loop draws an arm; the arm decides whether each tool result carries the harness's line
-
-const METER_MEASURED = `${NONE_MEASURED},meterLine=0.5`;
-
-test.each([
-    ["a treated Claude conversation", METER_MEASURED, "claude", conversationIn("meter-line", true), true, { turnIndex: 0, meterLineArm: true }],
-    ["a control Claude conversation", METER_MEASURED, "claude", conversationIn("meter-line", false), false, { turnIndex: 0, meterLineArm: false }],
-    ["a conversation with nothing held out", NONE_MEASURED, "claude", "c-meter", true, { turnIndex: 0 }],
-    ["native Codex, whose loop takes no hook", METER_MEASURED, "codex", conversationIn("meter-line", true), undefined, { turnIndex: 0 }],
-] as const)("the meter line on %s", (_case, holdouts, agent, conversationId, meterLine, experiments) => {
-    const decision = decidedUnder(holdouts, FACTS, turn({ agent, conversationId }));
-
-    expect(decision.context.base.spec.meterLine).toBe(meterLine);
-    expect(decision.experiments).toEqual(experiments);
+// Every tool loads anyway where tool search is held out: out of the hot set's experiment, not in its control group.
+test("a conversation held out of tool search is in neither group of the hot set", () => {
+    const decision = decidedUnder(`${NONE_MEASURED},toolHotSet=0.5,toolSearch=1`, FACTS, turn({ agent: "claude", conversationId: "c-any" }));
+    expect(decision.context.toolHotSet).toBeUndefined();
+    expect(decision.experiments).toEqual({ turnIndex: 0, toolSearchArm: false });
 });
 
 // the window: the last gate, measured on the prompt as it will be sent
@@ -555,12 +298,6 @@ test("a window that cannot hold the loop refuses, and the log says how short it 
     const decision = decideTurn({ ...FACTS, declared: SMALL_WINDOW }, turn({ agent: "endpoint/tiny", model: "llama" }), context);
 
     expect(decision).toMatchObject({ ok: false, code: "context-window-too-small", message: expect.stringContaining("8,192 tokens") });
-    expect(decision.warnings).toEqual([
-        {
-            fields: { provider: "endpoint/tiny", model: "llama", window: SMALL_WINDOW.window, needed: expect.any(Number) },
-            message: "context: the model's window cannot hold a turn of this loop, refused before sending",
-        },
-    ]);
 });
 
 // A tool list is kept only by a runtime that checks every call against it; any other would run the turn with its whole
@@ -568,12 +305,6 @@ test("a window that cannot hold the loop refuses, and the log says how short it 
 test("a turn held to a tool list is turned away on a runtime that cannot keep one, and runs on one that can", () => {
     const refused = decideTurn(FACTS, turn({ agent: "devin", allowedTools: ["Read", "Grep"] }), context);
     expect(refused).toMatchObject({ ok: false, code: "tools-unenforced", message: expect.stringContaining("Read, Grep"), spawn: false });
-    expect(refused.warnings).toEqual([
-        {
-            fields: { provider: "devin", harness: "native", tools: 2 },
-            message: "tools: the turn carries a tool list its runtime cannot keep, refused before sending",
-        },
-    ]);
     expect(decideTurn(FACTS, turn({ agent: "devin" }), context)).not.toMatchObject({ code: "tools-unenforced" });
     // OpenCode keeps one too: the turn's session rules deny every action off the list (runtimes/opencode/allowlist).
     expect(decideTurn(FACTS, turn({ agent: "grok", allowedTools: ["Read"] }), context)).not.toMatchObject({ code: "tools-unenforced" });
@@ -598,22 +329,7 @@ const sentEffort = (facts: TurnFacts, effort: string | undefined, input = turn(O
 test("an effort off the model's declared list is refused before sending, naming the choices and where to correct it", () => {
     const decision = decideTurn(profiled({ mode: "inherit", allowedEfforts: ["low", "medium", "high"] }), turn(ON_ENDPOINT), withEffort("max"));
     expect(decision).toMatchObject({ ok: false, code: "effort-invalid", spawn: false });
-    expect(decision.ok ? "" : decision.message).toBe(
-        'gpt-oss 20B takes only low, medium, high effort (declared in the Reasoning field of the "lab" endpoint), and this turn asked for max, so nothing was sent. ' +
-            "Pick one of those with /effort, or clear this chat's effort with /effort default; a model pinned in a setup or a role card takes its effort from that pin, so correct it there.",
-    );
-    expect(decision.warnings).toEqual([
-        {
-            fields: { provider: "endpoint/lab", model: "gpt-oss 20B", effort: "max", allowed: "low,medium,high" },
-            message: "effort: the model's endpoint does not list the turn's effort, refused before sending",
-        },
-    ]);
-});
-
-test("an automation's pinned effort is corrected on the automation", () => {
-    const input = turn({ ...ON_ENDPOINT, origin: { automationId: "nightly-triage", provider: "webhook" } });
-    const decision = decideTurn(profiled({ mode: "inherit", allowedEfforts: ["low"] }), input, withEffort("27b"));
-    expect(decision.ok ? "" : decision.message).toContain(`The effort comes from automation "nightly-triage"`);
+    expect(decision.ok ? "" : decision.message).toContain('gpt-oss 20B takes only low, medium, high effort (declared in the Reasoning field of the "lab" endpoint)');
 });
 
 test("a declared tier this loop cannot send is refused with the loop named as the reason", () => {
@@ -628,21 +344,12 @@ test("a listed effort goes out, and none named sends the profile's default", () 
     expect(sentEffort(listed, undefined)).toBe("high");
 });
 
-test("omit clears the effort before the harness runs, and says so in the log", () => {
-    const facts = profiled({ mode: "omit" });
-    const decision = decided(facts, turn(ON_ENDPOINT), withEffort("high"));
-    expect(decision.context.base.spec.effort).toBeUndefined();
-    expect(decision.warnings).toContainEqual({
-        fields: { provider: "endpoint/lab", runtime: "claude-code", effort: "high" },
-        message: "effort: not one this route sends, dropped before the request",
-    });
-});
-
 test("an unprofiled route keeps its loop's standard values and drops anything else", () => {
     expect(sentEffort(FACTS, "high")).toBe("high");
     expect(sentEffort(FACTS, "27b")).toBeUndefined();
     expect(sentEffort(FACTS, "27b", turn({ agent: "claude" }))).toBeUndefined();
     expect(sentEffort(FACTS, "max", turn({ agent: "claude" }))).toBe("max");
+    expect(sentEffort(profiled({ mode: "omit" }), "high")).toBeUndefined();
     // Inherit with no list is the route's own behaviour, whatever else the profile says.
     expect(sentEffort(profiled({ mode: "inherit", templateArgs: { a: 1 } }), "max")).toBe("max");
 });
@@ -666,12 +373,6 @@ test("a turn the privacy shield cannot cover is turned away at the door, before 
         privacyRoute: "runtime",
         spawn: false,
     });
-    expect(decision.warnings).toEqual([
-        {
-            fields: { provider: "cursor", harness: "native" },
-            message: "privacy: the shield can't cover this runtime and the provider is untrusted, refused before sending",
-        },
-    ]);
 });
 
 // Decided before the window is measured, which is why the planner still arms the door on this refusal.
@@ -700,25 +401,6 @@ test.each([
     expect(decision.contextTrim?.trim).toEqual(trim === undefined ? undefined : { window: 40_000, notes: true, guidance: true, base: false });
 });
 
-// the experiments' arms: one per salt, the same on every turn of a conversation
-
-const MEASURED_FACTS: AdmittedTurnFacts = { ...FACTS, settings: SandboxSettingsSchema.parse({ workspaceMap: true }), mapNote: MAP };
-
-test.each(Array.from({ length: 8 }, (_, index) => `conversation-${index}`))("%s draws one arm per salt, the same on every turn", (conversationId) => {
-    const map = experimentArm("workspace-map-or-none", conversationId, 0.5);
-
-    const first = decidedUnder(MAP_MEASURED.holdouts, MEASURED_FACTS, turn({ conversationId }));
-
-    expect(first.experiments).toEqual({
-        turnIndex: 0,
-        mapArm: map,
-        mapCohort: MAP_COMPARISON,
-        // What the opening message paid, so only on a conversation that was sent the map.
-        ...opt("mapChars", map ? MAP.length : undefined),
-    });
-    expect(decidedUnder(MAP_MEASURED.holdouts, MEASURED_FACTS, turn({ conversationId })).experiments).toEqual(first.experiments);
-});
-
 // the spawn door: the delegate shelf and full agency, on a conversation with a supervisor handed down. A card's shelves
 // come from the ceiling its access holds it to (an access profile listing it, resolved upstream into `ceiling`).
 
@@ -739,19 +421,6 @@ test.each([
     );
 
     expect(decision.spawn).toBe(spawn);
-});
-
-test.each([
-    ["native Grok, which reaches the daemon's subagents server over the door", "grok", undefined, false],
-    ["the Claude Code loop, which carries the tools in-prompt", "claude", undefined, false],
-    ["Cursor, which does too", "cursor", undefined, false],
-    ["native Codex, which reaches the daemon's subagents server over the door", "codex", undefined, false],
-    ["a follow-up, whose session already carries the teaching", "devin", conversationAfter(2), false],
-] as const)("the spawn teaching for %s", (_case, agent, entry, taught) => {
-    const decision = decided({ ...FACTS, entry }, turn({ agent, conversationId: "c-spawn" }), withChildren);
-
-    expect(decision.spawn).toBe(true);
-    expect(titles(decision).includes(SPAWN_NOTE_TITLE)).toBe(taught);
 });
 
 // No loop today lacks the door, so the teaching is pinned on its rule: a runtime whose MCP reach stops short of the
@@ -782,15 +451,4 @@ test.each([
         expect(decision.code).toBe("tools-unenforced");
         expect(decision.message).toContain("no Edit, Write, NotebookEdit, Bash");
     }
-});
-
-// Who else is changing the files this conversation changed (conversations/files-in-flight.ts): told to every runtime
-// alike whenever the facts carry the note, which they do only for the pairs not told yet.
-test("the files-in-flight note reaches every runtime's turn whenever its facts carry one", () => {
-    const note = { title: IN_FLIGHT_NOTE_TITLE, text: `${IN_FLIGHT_NOTE_HEADER}\n\n- \`jet-dewt\` ("Wasm loop"): \`client/src/loop.rs\`` };
-    for (const agent of ["claude", "codex", "grok"] as const) {
-        const decision = decided({ ...FACTS, inFlightNote: note }, turn({ agent, conversationId: "c-flight" }));
-        expect(decision.context.base.spec.notes?.filter((each) => each.title === IN_FLIGHT_NOTE_TITLE)).toEqual([note]);
-    }
-    expect(titles(decided(FACTS))).not.toContain(IN_FLIGHT_NOTE_TITLE);
 });

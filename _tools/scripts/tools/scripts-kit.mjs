@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { repoRoot } from "../../constants/src/node.mjs";
 
 export const root = repoRoot(import.meta.url);
-export const KIT_DIR = "_site/site/scripts-kit";
+const KIT_DIR = "_site/site/scripts-kit";
 export const SCRIPTS_DIR = "_site/site/public/scripts";
 
 const OPEN = /^# >>> generated from _site\/site\/scripts-kit\/([A-Za-z0-9.-]+): edit it there, then run node _tools\/checks\/scripts-kit\.mjs --fix$/;
@@ -19,20 +19,20 @@ const REQUIRED = { sh: "kit.sh", ps1: "kit.ps1" };
 
 const dialect = (file) => file.slice(file.lastIndexOf(".") + 1);
 
-export const kitSources = () =>
+const kitSources = () =>
     Object.fromEntries(
         readdirSync(join(root, KIT_DIR))
             .filter((name) => name.endsWith(".sh") || name.endsWith(".ps1"))
             .map((name) => [name, readFileSync(join(root, KIT_DIR, name), "utf8").replace(/\n*$/, "\n")]),
     );
 
-export const scriptFiles = () =>
+const scriptFiles = () =>
     readdirSync(join(root, SCRIPTS_DIR))
         .filter((name) => name.endsWith(".sh") || name.endsWith(".ps1"))
         .sort();
 
 // The script as it should be: every region filled from its source. Problems are what --fix cannot mend.
-export const render = (file, text, sources) => {
+const render = (file, text, sources) => {
     const problems = [];
     const lines = text.split("\n");
     const out = [];

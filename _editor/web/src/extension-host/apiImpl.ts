@@ -87,12 +87,13 @@ const named = (selection: {
     readonly provider: AgentProvider;
     readonly model: string;
     readonly account?: string | undefined;
-    readonly harness?: AgentHarness | undefined;
+    readonly harness?: string | undefined;
     readonly effort?: string | undefined;
     readonly thinking?: boolean | undefined;
     readonly fast?: boolean | undefined;
 }): PickedModel => {
-    const { provider, model, account, harness, effort, thinking, fast } = selection;
+    const { provider, model, account, effort, thinking, fast } = selection;
+    const harness = selection.harness as AgentHarness | undefined;
     const effortLabel = effortLabelOf(effort, provider, model, thinking, harness);
     const ladder = effortRungOf(effort, provider, model, thinking, harness);
     return {
@@ -132,6 +133,20 @@ export const deactivateAllExtensions = (): void => {
     for (const extensionId of activations.keys()) {
         deactivateExtension(extensionId);
     }
+};
+
+// Opens a fleet agent's docked chat and says whether there was one, loading the archive when the live roster lacks it
+// (between a start and the first roster frame, or already archived).
+const openFleetAgent = async (id: string): Promise<boolean> => {
+    const agents = useAgents();
+    if (agents.agentById(id) === undefined) {
+        await agents.loadArchived();
+    }
+    const agent = agents.agentById(id);
+    if (agent !== undefined) {
+        agents.open(agent);
+    }
+    return agent !== undefined;
 };
 
 // api.sideViews, gated like documents: a registration only for an id the manifest declares, an open only of this
@@ -278,7 +293,9 @@ export const createExtensionApi = (
                         fetch: declared.fetch,
                         edit: declared.edit === true,
                         component: viewer.component,
-                        ...(declared.compare === true && declared.fetch === `blob` && viewer.compare !== undefined ? { compare: viewer.compare } : {}),
+                        ...(declared.compare === true && declared.fetch === `blob` && viewer.compare !== undefined
+                            ? { compare: viewer.compare }
+                            : {}),
                     }),
                 );
             },
@@ -372,16 +389,10 @@ export const createExtensionApi = (
         workspace: {
             repos: () => host.repos(),
             capabilities: () => host.capabilities(),
-            onDidChange: (listener) => {
-                const stop = watch([() => host.repos(), () => host.capabilities()], () => listener());
-                return track({ dispose: () => stop() });
-            },
+            onDidChange: (listener) => track({ dispose: watch([host.repos, host.capabilities], () => listener()) }),
             project: () => projectScope.value,
             setProject: (project) => setProjectScope(project),
-            onDidChangeProject: (listener) => {
-                const stop = watch(projectScope, (value) => listener(value));
-                return track({ dispose: () => stop() });
-            },
+            onDidChangeProject: (listener) => track({ dispose: watch(projectScope, (value) => listener(value)) }),
             inProject: (path) => withinScope(path),
             onDidChangeRefs: (listener) => track(onRefsChanged(listener)),
             onDidChangeRepos: (listener) => track(onReposChanged(listener)),
@@ -459,14 +470,7 @@ export const createExtensionApi = (
             // own way.
             openSession: (id) =>
                 void (async () => {
-                    const agents = useAgents();
-                    if (agents.agentById(id) === undefined) {
-                        await agents.loadArchived();
-                    }
-                    const agent = agents.agentById(id);
-                    if (agent !== undefined) {
-                        agents.open(agent);
-                    } else {
+                    if (!(await openFleetAgent(id))) {
                         const conversationId = uuid();
                         summonChat({
                             kind: `reveal`,
@@ -479,19 +483,8 @@ export const createExtensionApi = (
                 })(),
             // Open (or focus) the docked chat for a fleet agent by its id, the same thing a card press on
             // the agents board does. The agent's conversation appears in the chat panel rather than
-            // navigating away from the current view. Loads the archive if the agent is not in the live
-            // roster yet (between a start and the first roster frame, or already archived).
-            openAgent: (agentId) =>
-                void (async () => {
-                    const agents = useAgents();
-                    if (agents.agentById(agentId) === undefined) {
-                        await agents.loadArchived();
-                    }
-                    const agent = agents.agentById(agentId);
-                    if (agent !== undefined) {
-                        agents.open(agent);
-                    }
-                })(),
+            // navigating away from the current view.
+            openAgent: (agentId) => void openFleetAgent(agentId),
             /* A new chat with the workflow badge already set, `startAgent` is the same call "New agent" makes. */
             composeWorkflow: (workflowId) => {
                 startAgent();
@@ -513,28 +506,11 @@ export const createExtensionApi = (
             // shell's own button always agree on what a click spends. `named` adds `accountLabel`, the field
             // PickedModel carries that AgentRunChoice does not.
             agentRun: (role) => {
-                const choice = agentRunChoice(role);
-                return named({
-                    provider: choice.provider as AgentProvider,
-                    model: choice.model,
-                    harness: choice.harness as AgentHarness | undefined,
-                    effort: choice.effort,
-                    thinking: choice.thinking,
-                    fast: choice.fast,
-                });
+                return named(agentRunChoice(role));
             },
             // The shell's own reading (runServing.ts), the one the composer's Send books by.
             allowance: runAllowance,
-            describe: (selection) =>
-                named({
-                    provider: selection.provider as AgentProvider,
-                    model: selection.model,
-                    account: selection.account,
-                    harness: selection.harness as AgentHarness | undefined,
-                    effort: selection.effort,
-                    thinking: selection.thinking,
-                    fast: selection.fast,
-                }),
+            describe: named,
             // The Jobs page's own reading of the ladder (modelRungs.ts), each rung's models named as every other is here.
             rungs: () => modelRungs(named),
             pick: async (options) => {
@@ -543,15 +519,7 @@ export const createExtensionApi = (
                     return undefined;
                 }
                 return {
-                    ...named({
-                        provider: choice.provider as AgentProvider,
-                        model: choice.model,
-                        account: choice.account,
-                        harness: choice.harness as AgentHarness | undefined,
-                        effort: choice.effort,
-                        thinking: choice.thinking,
-                        fast: choice.fast,
-                    }),
+                    ...named(choice),
                     // The verb the panel ended with, for a picker opened over an attempt; `named` knows nothing of it.
                     ...(choice.resume !== undefined ? { resume: choice.resume } : {}),
                 };
@@ -576,17 +544,11 @@ export const createExtensionApi = (
         },
         theme: {
             mode: () => scheme.value,
-            onDidChange: (listener) => {
-                const stop = watch(scheme, (value) => listener(value));
-                return track({ dispose: () => stop() });
-            },
+            onDidChange: (listener) => track({ dispose: watch(scheme, (value) => listener(value)) }),
         },
         audience: {
             current: () => audience.value,
-            onDidChange: (listener) => {
-                const stop = watch(audience, (value) => listener(value));
-                return track({ dispose: () => stop() });
-            },
+            onDidChange: (listener) => track({ dispose: watch(audience, (value) => listener(value)) }),
         },
     };
 

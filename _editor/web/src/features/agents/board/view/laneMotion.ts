@@ -3,22 +3,23 @@ import type { FleetLane } from "../../../../models/agent-status/agentStatus-lane
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 import { lessMotion, slideFrom, stopSlide } from "@intentic/ui/motion";
 import { type BoardPicture, flickerReporter } from "./laneFlicker";
+import { LANE_ORDER } from "./laneGroups";
 
 // Where the cards stand on screen and how they move between renders: a card changing lanes flies from where it stood,
 // with elevation and a landing pulse, and the cards it left close ranks, as do the cards below a tray that opened or
 // shut (@intentic/ui/motion, fold.ts). Measured across the render that moved them (FLIP), the only moment that knows both places.
 
 // Where a card stands: its box on screen and the lane it is in.
-export interface CardPlace {
+interface CardPlace {
     readonly rect: Pick<DOMRect, `left` | `top`>;
     readonly lane: FleetLane;
 }
 
-export type CardMove = { readonly kind: `flight`; readonly dx: number; readonly dy: number } | { readonly kind: `reflow`; readonly dy: number };
+type CardMove = { readonly kind: `flight`; readonly dx: number; readonly dy: number } | { readonly kind: `reflow`; readonly dy: number };
 
 // How a card moved across one render: a flight when it changed lanes, a reflow within one while no filter is on, and
 // nothing when it stayed put. Offsets run from where it is now back to where it was (px).
-export const cardMove = (before: CardPlace, after: CardPlace, filtering: boolean): CardMove | undefined => {
+const cardMove = (before: CardPlace, after: CardPlace, filtering: boolean): CardMove | undefined => {
     const dx = before.rect.left - after.rect.left;
     const dy = before.rect.top - after.rect.top;
     if (dx === 0 && dy === 0) {
@@ -32,27 +33,17 @@ export const cardMove = (before: CardPlace, after: CardPlace, filtering: boolean
 
 // Whether a card `height` tall is on the screen anywhere on its way between two tops. A running slide holds a compositor
 // layer per card, and a landing at the head of an unfolded Finished lane moves every card in it, nearly all out of sight.
-export const slidesInSight = (from: number, to: number, height: number, screen: number): boolean =>
+const slidesInSight = (from: number, to: number, height: number, screen: number): boolean =>
     Math.min(from, to) < screen && Math.max(from, to) + height > 0;
 
-export const laneHolding = (lanes: Record<FleetLane, readonly FleetAgent[]>, id: string): FleetLane | undefined => {
-    if (lanes.attention.some((agent) => agent.id === id)) {
-        return `attention`;
-    }
-    if (lanes.active.some((agent) => agent.id === id)) {
-        return `active`;
-    }
-    if (lanes.finished.some((agent) => agent.id === id)) {
-        return `finished`;
-    }
-    return undefined;
-};
+const laneHolding = (lanes: Record<FleetLane, readonly FleetAgent[]>, id: string): FleetLane | undefined =>
+    LANE_ORDER.find((lane) => lanes[lane].some((agent) => agent.id === id));
 
 // Which cards stand in which lane, in order: the only thing a render can change that moves a card between places. The
 // board re-renders about once a second per running turn (a clock, a status line), and measuring every card twice around
 // each of those renders forced two full-board layouts for motion that could not exist.
 export const laneOrder = (lanes: Record<FleetLane, readonly FleetAgent[]>): string =>
-    [lanes.attention, lanes.active, lanes.finished].map((lane) => lane.map((agent) => agent.id).join(`,`)).join(`|`);
+    LANE_ORDER.map((lane) => lanes[lane].map((agent) => agent.id).join(`,`)).join(`|`);
 
 const laneOfEl = (el: HTMLElement): FleetLane | undefined => el.closest<HTMLElement>(`section[data-lane]`)?.dataset[`lane`] as FleetLane | undefined;
 

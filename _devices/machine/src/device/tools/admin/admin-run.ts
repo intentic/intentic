@@ -27,17 +27,17 @@ import { realRemotedIo, resolveRemoted } from "../../remote/remoted-binary.js";
    somebody at the computer and hands no output back. */
 
 /** What `intentic-remoted service admin-run` writes to its `--status` file. */
-export const AdminRunStatusSchema = z.union([
+const AdminRunStatusSchema = z.union([
     z.object({ ran: z.literal(true), exitCode: z.number() }),
     z.object({ ran: z.literal(false), reason: z.string(), error: z.string() }),
 ]);
-export type AdminRunStatus = z.infer<typeof AdminRunStatusSchema>;
+type AdminRunStatus = z.infer<typeof AdminRunStatusSchema>;
 
 /**
  * The remoted arguments that run `program args` as administrator from `cwd` on the sandbox's `grant`, the answer written
  * to `status`. Pure. Without a grant the service refuses, and says so.
  */
-export const adminRunArgs = (status: string, cwd: string, program: string, args: readonly string[], grant?: string): string[] => [
+const adminRunArgs = (status: string, cwd: string, program: string, args: readonly string[], grant?: string): string[] => [
     "service",
     "admin-run",
     "--status",
@@ -79,7 +79,7 @@ const notRunBecause = (reason: AdminOwnerStepReason): string => {
 };
 
 /** What the agent reads when the command did not run as administrator, by the reason remoted gave. Pure. */
-export const adminRunFailure = (status: Extract<AdminRunStatus, { ran: false }>): string => {
+const adminRunFailure = (status: Extract<AdminRunStatus, { ran: false }>): string => {
     switch (status.reason) {
         case "not-installed":
         case "outdated":

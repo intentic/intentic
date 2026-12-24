@@ -270,7 +270,7 @@ const notices = computed(() => [startError.value, deriveError.value, diffError.v
                 </i18n-t>
             </template>
         </Row>
-        <!-- Its group is <ExportCard>'s, one component up, which row-tiers.mjs cannot see from here: the tier said once. -->
+        <!-- Its group is <ExportCard>'s, one component up: the tier said once. -->
         <SyncCopyRow :status="syncStatus" density="compact" />
     </template>
 

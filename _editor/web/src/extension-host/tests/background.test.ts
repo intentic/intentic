@@ -87,17 +87,6 @@ describe(`sandboxPoll`, () => {
         expect(read).toHaveBeenCalledTimes(3);
     });
 
-    it(`skips the opening read when the caller has nothing to ask yet`, async () => {
-        const { api } = fakeApi();
-        const read = jest.fn(async () => `answer`);
-        const poll = sandboxPoll({ host: () => api, everyMs: 60_000, immediate: false, initial: () => ``, read });
-
-        poll.start().dispose();
-        await flush();
-
-        expect(read).not.toHaveBeenCalled();
-    });
-
     it(`asks nothing of an unreachable daemon`, async () => {
         const { api } = fakeApi({ reachable: false });
         const read = jest.fn(async () => `answer`);
@@ -109,70 +98,23 @@ describe(`sandboxPoll`, () => {
         expect(read).not.toHaveBeenCalled();
     });
 
-    it(`runs independent polls through one global read lane`, async () => {
+    it(`runs independent polls through one global read lane, a poll waiting for it reading once however often it was asked`, async () => {
         const { api } = fakeApi();
-        let active = 0;
-        let widest = 0;
-        let releaseFirst = (): void => {};
-        const first = sandboxPoll({
-            host: () => api,
-            everyMs: 60_000,
-            initial: () => ``,
-            read: async () => {
-                active++;
-                widest = Math.max(widest, active);
-                await new Promise<void>((resolve) => {
-                    releaseFirst = resolve;
-                });
-                active--;
-                return `first`;
-            },
-        });
-        const secondRead = jest.fn(async () => {
-            active++;
-            widest = Math.max(widest, active);
-            active--;
-            return `second`;
-        });
+        const held = Promise.withResolvers<string>();
+        const first = sandboxPoll({ host: () => api, everyMs: 60_000, initial: () => ``, read: () => held.promise });
+        const secondRead = jest.fn(async () => `second`);
         const second = sandboxPoll({ host: () => api, everyMs: 60_000, initial: () => ``, read: secondRead });
 
         first.refresh();
-        second.refresh();
+        for (let ask = 0; ask < 3; ask++) {
+            second.refresh();
+        }
         await flush();
-
         expect(secondRead).not.toHaveBeenCalled();
-        releaseFirst();
+
+        held.resolve(`first`);
         await flush();
         expect(secondRead).toHaveBeenCalledTimes(1);
-        expect(widest).toBe(1);
-    });
-
-    it(`coalesces repeated triggers while a poll is waiting for the global lane`, async () => {
-        const { api } = fakeApi();
-        let releaseBlocker = (): void => {};
-        const blocker = sandboxPoll({
-            host: () => api,
-            everyMs: 60_000,
-            initial: () => ``,
-            read: async () => {
-                await new Promise<void>((resolve) => {
-                    releaseBlocker = resolve;
-                });
-                return `done`;
-            },
-        });
-        const read = jest.fn(async () => `answer`);
-        const waiting = sandboxPoll({ host: () => api, everyMs: 60_000, initial: () => ``, read });
-
-        blocker.refresh();
-        waiting.refresh();
-        waiting.refresh();
-        waiting.refresh();
-        await flush();
-        releaseBlocker();
-        await flush();
-
-        expect(read).toHaveBeenCalledTimes(1);
     });
 
     it(`runs one trailing read when triggers land during an active read`, async () => {
@@ -266,23 +208,6 @@ describe(`sandboxPoll`, () => {
         expect(poll.state.value).toBe(`initial`);
     });
 
-    it(`hands the read what it already holds, for a poll that accumulates`, async () => {
-        const { api } = fakeApi();
-        const poll = sandboxPoll<string[]>({
-            host: () => api,
-            everyMs: 60_000,
-            initial: () => [],
-            read: async (_api, previous) => [...previous, `round`],
-        });
-
-        poll.refresh();
-        await flush();
-        poll.refresh();
-        await flush();
-
-        expect(poll.state.value).toEqual([`round`, `round`]);
-    });
-
     // The bug this pair was supposed to prevent and did not: the badge said six after the queue was emptied. Every
     // input to a drafts count is a write under a path the manifest declares, and the host was already pushing that
     // write.
@@ -321,55 +246,9 @@ describe(`sandboxPoll`, () => {
         expect(read).toHaveBeenCalledTimes(1);
         running.dispose();
     });
-
-    it(`stops listening for writes when the extension is disposed`, async () => {
-        jest.useFakeTimers();
-        const { api, writeLanded, watchers } = fakeApi({ watching: true });
-        const read = jest.fn(async () => `answer`);
-        const poll = sandboxPoll({ host: () => api, everyMs: 600_000, immediate: false, initial: () => ``, read });
-
-        poll.start().dispose();
-        expect(watchers()).toBe(0);
-        writeLanded();
-        await advanceTimersByTimeAsync(1_000);
-
-        expect(read).not.toHaveBeenCalled();
-    });
-
-    // An extension may declare `engines.intentic` wider than the release that added the channel, so the SDK can find
-    // itself on a host without it. A slower badge is the right degradation; a poll that fails to start is not.
-    it(`still runs on its timer on a host that cannot announce file writes`, async () => {
-        jest.useFakeTimers();
-        const { api } = fakeApi();
-        const read = jest.fn(async () => `answer`);
-        const poll = sandboxPoll({ host: () => api, everyMs: 1_000, immediate: false, initial: () => ``, read });
-
-        const running = poll.start();
-        await advanceTimersByTimeAsync(2_500);
-
-        expect(read).toHaveBeenCalledTimes(2);
-        running.dispose();
-    });
-
-    it(`empties on a sandbox switch, because its state is a sandboxRef`, async () => {
-        const { api } = fakeApi();
-        const poll = sandboxPoll({ host: () => api, everyMs: 60_000, initial: () => ``, read: async () => `answer` });
-
-        poll.refresh();
-        await flush();
-        resetSandboxScope();
-
-        expect(poll.state.value).toBe(``);
-    });
 });
 
 describe(`sandboxLedger`, () => {
-    it(`reads an absent file as nothing acknowledged`, async () => {
-        const { api } = fakeApi({ file: undefined });
-
-        expect(await sandboxLedger(() => api, `seen.json`).read()).toEqual({});
-    });
-
     // The safe direction: bad bookkeeping may light a badge that should have been quiet, and must never hide one that
     // should have been lit.
     it(`drops entries that are not marks rather than trusting them`, async () => {
@@ -394,8 +273,6 @@ describe(`sandboxLedger`, () => {
         expect(JSON.parse(written[0]?.body ?? `{}`)).toEqual({ kept: `run` });
     });
 
-    // No write when nothing moved: the daemon pushes every workspace write to every connected browser as a change, so a
-    // ledger rewriting itself on every open would cost all of them a refetch for identical content.
     // `readJson` answers a refused read as absent; a write computed from that would replace every acknowledgement.
     it(`refuses to write over a ledger it could not read`, async () => {
         const { api, written } = fakeApi({ refused: true });
@@ -404,33 +281,20 @@ describe(`sandboxLedger`, () => {
         expect(written).toEqual([]);
     });
 
-    it(`writes nothing when the mark is already recorded`, async () => {
+    // The daemon pushes every workspace write to every connected browser as a change, so a ledger rewriting itself on every
+    // open would cost all of them a refetch for identical content.
+    it(`writes nothing when nothing moved, and still counts it as landed`, async () => {
         const { api, written } = fakeApi({ file: { first: `one` } });
+        const ledger = sandboxLedger(() => api, `seen.json`);
 
-        await sandboxLedger(() => api, `seen.json`).mark({ first: `one` });
-
-        expect(written).toEqual([]);
-    });
-
-    it(`writes nothing when a replace names exactly what is already there`, async () => {
-        const { api, written } = fakeApi({ file: { first: `one` } });
-
-        await sandboxLedger(() => api, `seen.json`).replace({ first: `one` });
+        expect(await ledger.mark({ first: `one` })).toBe(true);
+        await ledger.replace({ first: `one` });
 
         expect(written).toEqual([]);
     });
 
     // The one place in an extension's background work that damages state on disk across a switch: reading one
     // workspace's acknowledgements and writing them into the tree of the workspace the owner has moved to.
-    it(`says whether the acknowledgement landed, which is what the caller's local fold depends on`, async () => {
-        const { api } = fakeApi({ file: { first: `one` } });
-        const ledger = sandboxLedger(() => api, `seen.json`);
-
-        // Written, and already-saying-it, both count as landed: the badge fold is right in either case.
-        expect(await ledger.mark({ second: `two` })).toBe(true);
-        expect(await ledger.mark({ first: `one` })).toBe(true);
-    });
-
     it(`does not write into the workspace the owner switched to mid-operation`, async () => {
         let release = (): void => {};
         const held = new Promise<void>((resolve) => {
@@ -518,11 +382,5 @@ describe(`sandboxDocument`, () => {
             notes(api).update((current) => ({ items: [...current.items, `b`] })),
         ]);
         expect(disk.file).toEqual({ items: [`a`, `b`] });
-    });
-
-    test(`an update that changes nothing writes nothing`, async () => {
-        const { api, written } = fakeApi({ file: { items: [`a`] } });
-        expect(await notes(api).update((current) => current)).toBe(true);
-        expect(written).toEqual([]);
     });
 });

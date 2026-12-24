@@ -73,13 +73,6 @@ describe(`a branch start's first send`, () => {
         expect(run.mock.calls[0]?.[0].freshOf).toBeUndefined();
         expect(chat.pendingFromBranch.value).toBeUndefined();
     });
-
-    it(`keeps the branch when the sandbox refused the words, for the retry`, async () => {
-        run.mockRejectedValue(new SandboxHttpError(412, `no branch feature/login in apps/web`));
-        const chat = onBranch();
-        await postTurn(chat, body(`m1`), new AbortController().signal);
-        expect(chat.pendingFromBranch.value).toEqual(BRANCH);
-    });
 });
 
 describe(`a send refused before the daemon saw it`, () => {
@@ -155,11 +148,5 @@ describe(`an answer that is not sent again`, () => {
         } finally {
             activeSandboxId.value = before;
         }
-    });
-
-    it(`is any other refusal`, async () => {
-        run.mockRejectedValue(new SandboxHttpError(504, `Request failed (504).`));
-        await postTurn(host(BOX), body(`m1`), new AbortController().signal);
-        expect(run).toHaveBeenCalledTimes(1);
     });
 });

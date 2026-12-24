@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { chmod, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { SingleFlight } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { renameOver } from "@intentic/base/fs";
 import { repoRoot } from "@intentic/constants/node";
@@ -24,7 +25,7 @@ const remotedPath = join(binDir, `intentic-remoted${exe}`);
 const PUBLISHED: ReadonlySet<string> = new Set(["windows-amd64", "linux-amd64", "linux-arm64"]);
 
 // Whether a release carries a remoted for this platform and CPU, from Node's own names for them. Pure.
-export const remotedPublishedFor = (platform: NodeJS.Platform, arch: string): boolean => {
+const remotedPublishedFor = (platform: NodeJS.Platform, arch: string): boolean => {
     const os = platform === "win32" ? "windows" : platform;
     const cpu = arch === "x64" ? "amd64" : arch;
     return PUBLISHED.has(`${os}-${cpu}`);
@@ -40,7 +41,7 @@ export const remotedCanExist = (env: NodeJS.ProcessEnv, inBin: boolean, platform
 export const remotedAdvertised = (): boolean => remotedCanExist(process.env, existsSync(remotedPath), process.platform, process.arch);
 
 // A remoted that cannot be had, and why, in a sentence the sandbox shows the person who asked.
-export class RemotedUnavailable extends Error {}
+class RemotedUnavailable extends Error {}
 
 // The remoted built in this agent's own checkout, for a from-source agent; never one on PATH.
 const localRemotedBuild = (from: string = import.meta.url): string | undefined => {
@@ -70,18 +71,7 @@ export interface RemotedBinaryIo {
 
 // The fetches under way, by what they put where: after an update the screen's start, the service's status and an
 // administrator run all find the old remoted within the same second, and two downloads into one file end each other.
-const fetching = new Map<string, Promise<void>>();
-
-const fetchOnce = async (version: string, target: string, io: RemotedBinaryIo): Promise<void> => {
-    const key = `${version} ${target}`;
-    const under = fetching.get(key);
-    if (under !== undefined) {
-        return await under;
-    }
-    const fetch = io.fetch(version, target).finally(() => fetching.delete(key));
-    fetching.set(key, fetch);
-    await fetch;
-};
+const fetching = new SingleFlight<string, void>();
 
 /**
  * The remoted to start for an agent of `version`: the override, else (from source) the checkout's own build, else the
@@ -117,7 +107,7 @@ export const resolveRemoted = async (version: string, io: RemotedBinaryIo, targe
         `remoted: ${had === undefined ? "none in bin/" : `the one in bin/ is ${had}`}; fetching intentic-remoted ${version} from this agent's release`,
     );
     try {
-        await fetchOnce(version, target, io);
+        await fetching.run(`${version} ${target}`, async () => await io.fetch(version, target));
     } catch (error) {
         throw new RemotedUnavailable(`intentic-remoted ${version} could not be fetched (${errorMessage(error)}).`, { cause: error });
     }

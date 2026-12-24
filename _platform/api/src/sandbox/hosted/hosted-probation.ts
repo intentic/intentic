@@ -21,7 +21,7 @@ import { hostedBudgetOf, openHostedStretch, settleHostedStretch } from "./hosted
 
 // How often a machine on probation is looked at. ic's agent looks once a minute; Fly's exec is a heavier question than a
 // `docker exec`, and three strikes in a row at this pace are about six minutes of an image that is plainly down.
-export const PROBATION_LOOK_MS = 2 * MINUTE_MS;
+const PROBATION_LOOK_MS = 2 * MINUTE_MS;
 
 // A started machine younger than this is a boot (a wake, the owner's visit), whatever its daemon answers yet.
 const BOOTING_MS = READY_BUDGET_MS;

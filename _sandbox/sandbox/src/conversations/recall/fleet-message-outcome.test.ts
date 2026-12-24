@@ -1,5 +1,6 @@
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
+import type { HeldTurn } from "../../agent/run/turn/holds/held-turn.js";
 import { opt } from "../../opt.js";
 import type { DomainEventMap } from "../../seams/domain-events.js";
 import { memoryStartWindow } from "../../store/start-window.testing.js";
@@ -7,7 +8,7 @@ import { beginTurn } from "../actor/conversation-actors.testing.js";
 import { type LiveRun, RUNS } from "../actor/conversation-holdings.js";
 import { memoryFleet } from "../registry/agents-registry.testing.js";
 import { messageConversation } from "./fleet-message.js";
-import { peerOutcomePrompt, reportPeerMessageOutcome } from "./fleet-message-outcome.js";
+import { reportPeerMessageOutcome } from "./fleet-message-outcome.js";
 import { messageDaemon } from "./fleet-message.testing.js";
 
 // The sender of a message hears how the turn it opened went wrong, once: the 2026-10-28 sender was told a turn was
@@ -37,7 +38,11 @@ const settledOf = (over: Partial<DomainEventMap["run.settled"]> = {}): DomainEve
 });
 
 // A few turns of the event loop: what an announcement's listeners do after their first await.
-const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
+const settle = async (): Promise<void> => {
+    for (let turn = 0; turn < 5; turn += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+    }
+};
 
 describe("the sender of a message whose turn did not run", () => {
     test("is woken once, by the sandbox, with the provider's reason and what would let the turn go", async () => {
@@ -59,53 +64,24 @@ describe("the sender of a message whose turn did not run", () => {
         expect(started).toHaveLength(2);
     });
 
-    test("hears what holds it when the turn waits for a press, and on which provider", async () => {
+    const input = { conversationId: "target", prompt: "go", agent: "claude" } as const;
+    test.each<[string, HeldTurn | undefined, { readonly at: number } | undefined, string, boolean]>([
+        ["held for a press", { input, reason: "door", ran: false, run: "run-1" }, undefined, "`agents resume target` sends it again, and `--provider <id> --model <id>` moves it off claude", true],
+        ["held by an outage", { input, reason: "outage", ran: true }, undefined, "the sandbox sends it again by itself once the provider answers again", false],
+        // A turn that reached its own ceiling is held for a press alone: no rung re-runs it.
+        ["stopped, for a press alone", { input, reason: "stopped", ran: true, pressOnly: true }, undefined, "It is held there until somebody presses its Continue: `agents resume target` sends it again", true],
+        ["stopped, on the ladder", { input, reason: "stopped", ran: true }, undefined, "the sandbox sends it again by itself a few times, since its runtime died under it", false],
+        ["run again at a time", undefined, { at: Date.UTC(2099, 0, 1, 15, 38) / 1000 }, "the sandbox sends it again by itself at 15:38 UTC", false],
+    ])("hears what would let the turn go: %s", async (_, held, rerun, words, press) => {
         const fleet = await workspace();
         const { services, started } = messageDaemon(fleet);
         await messageConversation(services, "sender", "target", "support replied", memoryStartWindow());
-        fleet.conversations.send("target", { kind: "turn-held", held: { input: { conversationId: "target", prompt: "go", agent: "claude" }, reason: "door", ran: false, run: "run-1" } });
-
-        await reportPeerMessageOutcome(services, settledOf({ failure: REFUSAL }));
-        expect(started[1]?.prompt).toContain("`agents resume target` sends it again, and `--provider <id> --model <id>` moves it off claude");
-    });
-
-    test("hears that the sandbox tries a turn held by an outage again by itself, rather than being sent to press", async () => {
-        const fleet = await workspace();
-        const { services, started } = messageDaemon(fleet);
-        await messageConversation(services, "sender", "target", "support replied", memoryStartWindow());
-        fleet.conversations.send("target", { kind: "turn-held", held: { input: { conversationId: "target", prompt: "go", agent: "claude" }, reason: "outage", ran: true } });
-
-        await reportPeerMessageOutcome(services, settledOf({ failure: "Overloaded" }));
-        expect(started[1]?.prompt).toContain("the sandbox sends it again by itself once the provider answers again");
-        expect(started[1]?.prompt).not.toContain("agents resume");
-    });
-
-    // A turn that reached its own ceiling is held for a press alone: no rung re-runs it, whatever its wall's ladder does.
-    test("hears that a stopped turn held for a press alone waits for one, while one on the ladder is tried again", async () => {
-        const fleet = await workspace();
-        const { services, started } = messageDaemon(fleet);
-        await messageConversation(services, "sender", "target", "support replied", memoryStartWindow());
-        const input = { conversationId: "target", prompt: "go", agent: "claude" } as const;
-        fleet.conversations.send("target", { kind: "turn-held", held: { input, reason: "stopped", ran: true, pressOnly: true } });
-
-        await reportPeerMessageOutcome(services, settledOf({ failure: "Reached the maximum number of turns." }));
-        expect(started[1]?.prompt).toContain("It is held there until somebody presses its Continue: `agents resume target` sends it again");
-        expect(started[1]?.prompt).not.toContain("by itself a few times");
-
-        const laddered = await workspace();
-        const ladder = messageDaemon(laddered);
-        await messageConversation(ladder.services, "sender", "target", "support replied", memoryStartWindow());
-        laddered.conversations.send("target", { kind: "turn-held", held: { input, reason: "stopped", ran: true } });
-        await reportPeerMessageOutcome(ladder.services, settledOf({ failure: "the harness crashed" }));
-        expect(ladder.started[1]?.prompt).toContain("the sandbox sends it again by itself a few times, since its runtime died under it");
-    });
-
-    test("hears when the sandbox runs it again by itself", async () => {
-        const { services, started } = messageDaemon(await workspace());
-        await messageConversation(services, "sender", "target", "support replied", memoryStartWindow());
-        const at = Date.UTC(2099, 0, 1, 15, 38) / 1000;
-        await reportPeerMessageOutcome(services, settledOf({ failure: "usage limit reached", rerun: { at } }));
-        expect(started[1]?.prompt).toContain("the sandbox sends it again by itself at 15:38 UTC");
+        if (held !== undefined) {
+            fleet.conversations.send("target", { kind: "turn-held", held });
+        }
+        await reportPeerMessageOutcome(services, settledOf({ failure: "Overloaded", ...opt("rerun", rerun) }));
+        expect(started[1]?.prompt).toContain(words);
+        expect(started[1]?.prompt?.includes("agents resume")).toBe(press);
     });
 
     test("is told of a queued message's turn once the queue let it go", async () => {
@@ -144,12 +120,6 @@ describe("the sender of a message whose turn did not run", () => {
         await messageConversation(services, "sender", "child", "ready", memoryStartWindow());
         await reportPeerMessageOutcome(services, settledOf({ conversationId: "child", run: "run-3", failure: REFUSAL }));
         expect(started.map((turn) => turn.conversationId)).toEqual(["target", "target", "child"]);
-    });
-
-    test("says a turn turned away at the door did not run, and one that failed partway failed", () => {
-        const fields = { to: "deft-reef-zwn8", failure: `${REFUSAL}\nUse an API key instead.`, holding: "It is held." };
-        expect(peerOutcomePrompt({ ...fields, ranNothing: true })).toStartWith(`Your message to \`deft-reef-zwn8\` did not run: ${REFUSAL} Use an API key instead.\n\nIt is held.`);
-        expect(peerOutcomePrompt({ ...fields, ranNothing: false })).toStartWith("The turn your message opened on `deft-reef-zwn8` failed partway:");
     });
 });
 

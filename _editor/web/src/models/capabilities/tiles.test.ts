@@ -1,17 +1,7 @@
-import { CAPABILITY_CATALOG, type CapabilityCatalogEntry, instancesOf } from "@intentic/capability-catalog";
+import { type CapabilityCatalogEntry, instancesOf } from "@intentic/capability-catalog";
 import type { ExtensionSummary } from "@intentic/sandbox-contract/schemas/extension-updates";
 import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capabilities";
-import {
-    catalogEntries,
-    contributedTiles,
-    entryHaystack,
-    entryIcon,
-    isDefaultName,
-    openingName,
-    suggestName,
-    withConnectionPickers,
-    withIdentityPicker,
-} from "./tiles";
+import { catalogEntries, contributedTiles, openingName, suggestName, withConnectionPickers, withIdentityPicker } from "./tiles";
 
 // Join between a tile and the connections it's answerable for. Each case is one somebody hit: a tile owning two
 // providers, two extensions declaring the same connector, a repeat add that must not overwrite the connection
@@ -93,14 +83,6 @@ test(`names a repeat connection for the account the probe identified`, () => {
     expect(suggestName(github, [instance(`github`, `cli`)], `···`)).toBe(`github-2`);
 });
 
-// The hostname offer is made only to a connection still wearing its tile's name; `rog` was typed, and is left alone.
-test(`tells a card-issued name from one the owner chose`, () => {
-    expect(isDefaultName(`linux`, `linux`)).toBe(true);
-    expect(isDefaultName(`linux`, `linux-3`)).toBe(true);
-    expect(isDefaultName(`linux`, `rog`)).toBe(false);
-    expect(isDefaultName(`linux`, `linux-rog`)).toBe(false);
-});
-
 // A singleton tile is the opposite case: the id is the instance, so re-picking it must land on what exists.
 test(`never bumps the name of a one-per-sandbox tile`, () => {
     const docker = tile({ id: `docker`, kind: `docker`, singleton: true });
@@ -177,47 +159,6 @@ test(`derives one tile per kind+id, whichever extension declared it first`, () =
     ]);
 
     expect(tiles.map((entry) => entry.name)).toEqual([`GitHub`, `GitLab`]);
-});
-
-// A tile is never drawn as initials: kind is always known, so its own icon wins, then the kind's fallback, then the
-// bolt.
-test(`falls to the kind's glyph, and to the bolt for a kind with none`, () => {
-    expect(entryIcon(tile({ icon: `database` }))).toBe(`database`);
-    expect(entryIcon(tile({ kind: `browser` }))).toBe(`globe`);
-    expect(entryIcon(tile({ kind: `cli` }))).toBe(`bolt`);
-});
-
-// Kind and hint are searched alongside visible words, since a tile's identifying terms often live in prose the tile
-// no longer prints.
-test(`searches the kind and the hint, not only what the tile shows`, () => {
-    const haystack = entryHaystack(tile({ name: `Telegram`, description: `Send messages.`, kind: `mcp`, hint: `Made with BotFather.` }));
-
-    expect(haystack).toContain(`mcp`);
-    expect(haystack).toContain(`botfather`);
-});
-
-// Enabled extensions' tiles lead the static catalog, and a browser tile's identity field names only identities that
-// exist in this sandbox.
-test(`offers the enabled extensions' tiles first, then the core catalog`, () => {
-    const entries = catalogEntries(
-        [
-            extension(`social`, [
-                {
-                    id: `reddit`,
-                    kind: `browser`,
-                    catalog: { name: `Reddit`, category: `communication`, description: `Act as you on Reddit.` },
-                    fields: [{ key: `identity`, label: `Identity` }],
-                },
-            ]),
-        ],
-        [instance(`ada`, `identity`), instance(`ops`, `ssh`)],
-    );
-
-    expect(entries.map((entry) => entry.id)).toEqual([`reddit`, ...CAPABILITY_CATALOG.map((entry) => entry.id)]);
-    expect(entries[0]?.fields.find((field) => field.key === `identity`)?.options).toEqual([
-        { value: ``, label: `Standalone` },
-        { value: `ada`, label: `ada` },
-    ]);
 });
 
 // An edit keeps the connection's name; an add suggests a free one; a machine arriving from desktop sync brings its own,

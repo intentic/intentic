@@ -73,25 +73,14 @@ export const hold = (id: string, at: string | undefined, layer: Layer): (() => v
 export const pendingOn = (id: string, at?: string): PendingAction | undefined =>
     layers.value.get(keyOf(id, at))?.find((layer) => layer.action !== undefined)?.action;
 
-// Draws `patch` over the card until the write answers; the answer is the daemon's entry and replaces the roster's.
-export const optimistic = async (id: string, patch: Partial<AgentSummary>, write: () => Promise<AgentSummary>): Promise<void> => {
-    const lift = hold(id, undefined, { patch });
-    try {
-        const summary = await write();
-        registry.value = registry.value.map((agent) => (agent.id === id ? summary : agent));
-    } finally {
-        lift();
-    }
-};
-
-// `optimistic` for one write that answers several cards: each is drawn from `patchOf` until the write answers, and each
-// card the answer names replaces its roster entry.
+// Draws `patch` over the cards until the write answers; each card the answer names is the daemon's entry and replaces the
+// roster's.
 export const optimisticMany = async (
     ids: readonly string[],
-    patchOf: (id: string) => Partial<AgentSummary>,
+    patch: Partial<AgentSummary>,
     write: () => Promise<readonly AgentSummary[]>,
 ): Promise<void> => {
-    const lifts = ids.map((id) => hold(id, undefined, { patch: patchOf(id) }));
+    const lifts = ids.map((id) => hold(id, undefined, { patch }));
     try {
         const answered = new Map((await write()).map((summary) => [summary.id, summary]));
         registry.value = registry.value.map((agent) => answered.get(agent.id) ?? agent);
@@ -101,6 +90,10 @@ export const optimisticMany = async (
         }
     }
 };
+
+/** `optimisticMany` for the usual write on one card. */
+export const optimistic = (id: string, patch: Partial<AgentSummary>, write: () => Promise<AgentSummary>): Promise<void> =>
+    optimisticMany([id], patch, async () => [await write()]);
 
 // The daemon's own entry for a card, never the drawn one: a claim is measured against what the daemon said.
 const rosterEntry = (id: string, at: string | undefined): AgentSummary | undefined =>
@@ -190,6 +183,16 @@ export const underClaim = async <T>(
 // while messages booked for later keep their own time (conversation-next.ts).
 const keptSends = (next: FleetAgent["next"]): FleetAgent["next"] => (next?.kind === `send` || next?.kind === `land` ? next : undefined);
 
+// The conflict and failure a settled status carried, which go with that status.
+const NO_ENDING = {
+    conflictCauses: undefined,
+    failure: undefined,
+    failureCode: undefined,
+    failureOwn: undefined,
+    limitResetsAt: undefined,
+    limitHeld: undefined,
+} satisfies Partial<FleetAgent>;
+
 // A turn this browser knows went, as the daemon publishes one that began (agents-registry summaryOf): nothing parked,
 // and no conflict, causes, failure or unfinished check, all of which it derives from the status the turn replaces.
 export const asStarted = <T extends FleetAgent>(card: T, startedAt: number): T => ({
@@ -197,12 +200,7 @@ export const asStarted = <T extends FleetAgent>(card: T, startedAt: number): T =
     status: `running`,
     startedAt,
     attention: NO_ATTENTION,
-    conflictCauses: undefined,
-    failure: undefined,
-    failureCode: undefined,
-    failureOwn: undefined,
-    limitResetsAt: undefined,
-    limitHeld: undefined,
+    ...NO_ENDING,
     next: keptSends(card.next),
     // The turn this press answered is over and the one it started has no run to stop yet, and the lane is this browser's to
     // read, until the daemon's next card says all three.
@@ -217,7 +215,7 @@ export const asStarted = <T extends FleetAgent>(card: T, startedAt: number): T =
 // A turn a person has ended that the daemon hasn't reported yet, as it will report it (liveStatus): the chosen ending,
 // which outranks every park, and nothing parked any more, since ending the turn takes every card it waited on with it.
 // Drawn for a board press (a claim) and for one made in a chat (TabFacts.ending) alike.
-export const asEnded = <T extends FleetAgent>(card: T, ending: EndingByHand): T => ({
+const asEnded = <T extends FleetAgent>(card: T, ending: EndingByHand): T => ({
     ...card,
     status: ending,
     chat: chatStateOf({ status: ending }),
@@ -239,12 +237,7 @@ const asLanding = <T extends FleetAgent>(card: T): T => ({
     ...card,
     status: `landing`,
     attention: { ...card.attention, conflict: false },
-    conflictCauses: undefined,
-    failure: undefined,
-    failureCode: undefined,
-    failureOwn: undefined,
-    limitResetsAt: undefined,
-    limitHeld: undefined,
+    ...NO_ENDING,
     next: keptSends(card.next),
     board: undefined,
     unread: false,

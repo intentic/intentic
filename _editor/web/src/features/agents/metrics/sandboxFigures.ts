@@ -39,29 +39,15 @@ export interface Gauge {
     readonly warn: boolean;
 }
 
-// One reading inside a figure, as the board's header draws it: a glyph where one names it, the figure, and its label for a
-// screen reader and the hover only.
-export interface FigurePart {
-    readonly key: string;
-    readonly glyph?: IconName;
-    readonly label: string;
-    readonly value: string;
-    readonly warn: boolean;
-}
-
 export interface Figure {
     readonly key: string;
     readonly label: string;
     readonly value: string;
     readonly hint: Tip;
     readonly warn: boolean;
-    // How the header draws it when it is raised there (an alert): a glyph in place of its label, and only the readings
-    // that matter, each behind the glyph of what it measures. Without them the header falls back to label and value.
-    readonly glyph?: IconName;
-    readonly parts?: readonly FigurePart[];
 }
 
-// The glyph of each thing that runs out, the same in the gauges and wherever a figure is about one of them (pressure).
+// The glyph of each thing that runs out.
 export const GAUGE_GLYPH = { cpu: `cpu`, memory: `memory`, disk: `database` } as const satisfies Record<Gauge[`key`], IconName>;
 
 // ONE RESOURCE RUNNING SHORT, with every warning about it folded in: memory near its limit, a full swap and work stalled
@@ -144,7 +130,7 @@ export interface SandboxReadout {
 }
 
 // "9.3 / 16 GiB" when both halves share a unit, which is the common case; both units kept when they differ.
-export const usedOf = (used: number, total: number): string => {
+const usedOf = (used: number, total: number): string => {
     const [usedText, totalText] = [formatBinaryBytes(used), formatBinaryBytes(total)];
     const unit = totalText.slice(totalText.lastIndexOf(` `));
     return usedText.endsWith(unit) ? `${usedText.slice(0, -unit.length)} / ${totalText}` : `${usedText} / ${totalText}`;
@@ -243,7 +229,7 @@ const totalRow = (t: TypedT, total: Held): SumRow => ({
 
 // Warned exactly when the daemon would hold a person's turn: the same figures and the same thresholds, read off one
 // reading.
-export const memoryShort = (sandbox: SandboxMetrics[`sandbox`]): boolean => {
+const memoryShort = (sandbox: SandboxMetrics[`sandbox`]): boolean => {
     const room = sandbox.memoryRoom;
     return (
         (room.freeBytes !== undefined && room.freeBytes < room.personNeedBytes) ||
@@ -255,7 +241,7 @@ export const memoryShort = (sandbox: SandboxMetrics[`sandbox`]): boolean => {
 };
 
 // Optional measured categories keep unknown distinct from zero. Neither RSS nor the headline is used to guess a row.
-export const memoryRowsOf = (t: TypedT, sandbox: SandboxMetrics[`sandbox`]): MemoryRow[] => {
+const memoryRowsOf = (t: TypedT, sandbox: SandboxMetrics[`sandbox`]): MemoryRow[] => {
     const breakdown = sandbox.memoryBreakdown;
     const fields = [
         { key: `anonymousBytes`, label: t(`agents.liveMetrics.anonymousLabel`), excluded: false },
@@ -276,11 +262,6 @@ const pressureOf = (t: TypedT, pressure: SandboxMetrics[`sandbox`][`pressure`]):
     if (pressure === undefined || worst < PRESSURE_WORTH_SHOWING) {
         return [];
     }
-    const resources: { key: string; glyph: IconName; label: string; share: number }[] = [
-        { key: `cpu`, glyph: GAUGE_GLYPH.cpu, label: t(`agents.liveMetrics.cpuLabel`), share: pressure.cpu },
-        { key: `memory`, glyph: GAUGE_GLYPH.memory, label: t(`agents.liveMetrics.memoryLabel`), share: pressure.memory },
-        { key: `io`, glyph: GAUGE_GLYPH.disk, label: t(`agents.liveMetrics.ioLabel`), share: pressure.io },
-    ];
     return [
         {
             key: `pressure`,
@@ -292,12 +273,6 @@ const pressureOf = (t: TypedT, pressure: SandboxMetrics[`sandbox`][`pressure`]):
             }),
             hint: { title: t(`agents.liveMetrics.pressureLabel`), note: t(`agents.liveMetrics.pressureNote`) },
             warn: worst >= PRESSURE_STALLING,
-            // Waiting, then only what is waited on, each behind its gauge's glyph: a zero says nothing, and the
-            // resource stalling is tinted against those merely queuing.
-            glyph: `clock`,
-            parts: resources
-                .filter(({ share }) => share >= PRESSURE_WORTH_SHOWING)
-                .map(({ share, ...part }) => ({ ...part, value: formatPercent(share), warn: share >= PRESSURE_STALLING })),
         },
     ];
 };
@@ -321,12 +296,6 @@ const daemonOf = (t: TypedT, daemon: SandboxMetrics[`daemon`]): Figure => ({
         note: t(`agents.liveMetrics.daemonNote`),
     },
     warn: (daemon.eventLoopPercent ?? 0) >= NEAR_LIMIT * 100,
-    // Raised only for its event loop, so that is the one figure the header gives it.
-    glyph: `cog`,
-    parts:
-        daemon.eventLoopPercent === undefined
-            ? []
-            : [{ key: `loop`, label: t(`agents.liveMetrics.eventLoop`), value: formatPercent(daemon.eventLoopPercent), warn: true }],
 });
 
 // `cards` is the reading folded into the board's cards (CARD_METRICS_KEY); without it every conversation is its own row.
@@ -399,9 +368,6 @@ export function useSandboxReadout(metrics: () => SandboxMetrics, cards?: () => C
     };
 
     const figuresOf = ({ sandbox, daemon }: SandboxMetrics): Figure[] => {
-        // Against what swap can hold where the daemon says, since a full swap is what makes it count.
-        const swapValue =
-            sandbox.swapLimitBytes === undefined ? formatBinaryBytes(sandbox.swapBytes ?? 0) : usedOf(sandbox.swapBytes ?? 0, sandbox.swapLimitBytes);
         return [
             ...(sandbox.swapBytes === undefined || sandbox.swapBytes === 0
                 ? []
@@ -409,14 +375,13 @@ export function useSandboxReadout(metrics: () => SandboxMetrics, cards?: () => C
                       {
                           key: `swap`,
                           label: t(`agents.liveMetrics.swapLabel`),
-                          value: swapValue,
+                          // Against what swap can hold where the daemon says, since a full swap is what makes it count.
+                          value: sandbox.swapLimitBytes === undefined ? formatBinaryBytes(sandbox.swapBytes) : usedOf(sandbox.swapBytes, sandbox.swapLimitBytes),
                           hint: {
                               title: t(`agents.liveMetrics.swapLabel`),
                               note: sandbox.swapFull === true ? t(`agents.liveMetrics.swapFullNote`) : t(`agents.liveMetrics.swapNote`),
                           },
                           warn: sandbox.swapFull === true,
-                          glyph: `arrows-h`,
-                          parts: [{ key: `swap`, label: t(`agents.liveMetrics.swapLabel`), value: swapValue, warn: true }],
                       } satisfies Figure,
                   ]),
             loadOf(sandbox),

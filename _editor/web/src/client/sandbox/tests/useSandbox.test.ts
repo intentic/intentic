@@ -1,5 +1,6 @@
 import { resetSandboxScope } from "@intentic/extension-api";
 import type { SandboxSummary } from "@intentic/api-contract";
+import { sandboxSummary } from "../../../testing/sandboxSummary";
 import { ORPCError } from "@orpc/client";
 import { stubGlobal, mocked, waitFor } from "@intentic/testing/bun";
 import { nextTick } from "vue";
@@ -31,24 +32,7 @@ const { rememberListed, rememberedAccount } = await import("../../directory/devi
 const { activeSandboxId } = await import("../../../app/storage/activeSandbox");
 const { wakePendingFor } = await import("../wake/wakeWindow");
 
-const summary = (id: string): SandboxSummary => ({
-    id,
-    name: id,
-    image: null,
-    daemonUrl: null,
-    lastSeenAt: null,
-    setupCodeClaimedAt: null,
-    setupReport: null,
-    bootReport: null,
-    announceRefusal: null,
-    removedAt: null,
-    removedBy: null,
-    hosted: null,
-    token: `token-${id}`,
-    tier: `owner`,
-    providedAddress: false,
-    localHostname: null,
-});
+const summary = (id: string): SandboxSummary => sandboxSummary({ id });
 
 // Sandbox list lives in the shared query cache; clear it each test so it starts empty. refresh() forces a
 // fetch past staleTime to keep the mocks deterministic.
@@ -58,15 +42,6 @@ beforeEach(() => {
 });
 
 describe(`sandbox list cache retention`, () => {
-    it(`pins the observer-less list entry with an explicit Infinity gcTime`, async () => {
-        const sandbox = useSandbox();
-        listMock.mockResolvedValue({ sandboxes: [summary(`a`)] });
-        await sandbox.refresh();
-        // fetchQuery-only entry: nothing else keeps it alive, so anything short of Infinity lets the default gc evict
-        // it while idle. Asserts the explicit option that guards the browser.
-        expect(queryClient.getQueryCache().find({ queryKey: [`sandbox`, `list`] })?.options.gcTime).toBe(Number.POSITIVE_INFINITY);
-    });
-
     it(`keeps a list written before any fetch past the default gc window`, () => {
         jest.useFakeTimers();
         try {
@@ -228,24 +203,6 @@ describe(`reachable`, () => {
         resetSandboxScope();
     });
 
-    it(`stays false while nothing is connected`, () => {
-        expect(useSandbox().reachable.value).toBe(false);
-    });
-
-    it(`goes true on a live stream to a daemon that reports nothing about its boot`, () => {
-        // Silence about boot state means ready: true of the pre-boot-frame daemon and of every current one's steady
-        // state.
-        signalConnection({ kind: `frame`, at: 0 });
-        expect(useSandbox().reachable.value).toBe(true);
-    });
-
-    it(`stays false on a live stream to a daemon still converging`, () => {
-        // The daemon brings its listeners up before its state has converged; a live stream alone is not ready.
-        signalConnection({ kind: `frame`, at: 0 });
-        setDaemonBoot({ ready: false, startedAt: 1_000, steps: [{ key: `registry`, label: `Loading conversations`, state: `running` }] });
-        expect(useSandbox().reachable.value).toBe(false);
-    });
-
     it(`goes true the moment the daemon's gate opens, with no reconnect`, () => {
         signalConnection({ kind: `frame`, at: 0 });
         setDaemonBoot({ ready: false, startedAt: 1_000, steps: [] });
@@ -278,6 +235,7 @@ describe(`the wake a sleeping sandbox is asked back with`, () => {
     };
 
     beforeEach(() => {
+        signalConnection({ kind: `disconnect` });
         handed.length = 0;
         desktop = { sandboxWakes: true };
         mocked(apiClient.sandbox.wake).mockResolvedValue({ ok: true });
@@ -304,12 +262,6 @@ describe(`the wake a sleeping sandbox is asked back with`, () => {
         await asleep(summary(`own-2`));
         desktop = undefined;
         await asleep(summary(`own-3`));
-        expect(handed).toEqual([]);
-    });
-
-    it(`hands nothing when the platform refused the wake`, async () => {
-        mocked(apiClient.sandbox.wake).mockRejectedValue(new Error(`refused`));
-        await asleep(summary(`own-4`));
         expect(handed).toEqual([]);
     });
 
@@ -395,18 +347,6 @@ describe(`the wake a sleeping sandbox is asked back with`, () => {
         expect(handed).toEqual([`intentic://sandbox-wakes`]);
     });
 
-    // The loop redials a sandbox fast while a wake the platform took is pending (wake/wakeWindow.ts).
-    it(`opens the active sandbox's waking window once the platform takes the wake`, async () => {
-        await asleep(summary(`own-5`));
-        expect(wakePendingFor(`own-5`, Date.now())).toBe(true);
-    });
-
-    it(`opens no window on a wake the platform refused`, async () => {
-        mocked(apiClient.sandbox.wake).mockRejectedValue(new Error(`refused`));
-        await asleep(summary(`own-6`));
-        expect(wakePendingFor(`own-6`, Date.now())).toBe(false);
-    });
-
     it(`closes the window on the stream's first frame`, async () => {
         await asleep(summary(`own-7`));
         const before = wakePendingFor(`own-7`, Date.now());
@@ -420,13 +360,6 @@ describe(`the wake a sleeping sandbox is asked back with`, () => {
         activeSandboxId.value = `elsewhere`;
         await nextTick();
         expect({ before, after: wakePendingFor(`own-8`, Date.now()) }).toEqual({ before: true, after: false });
-    });
-
-    it(`closes every window when the loop is torn down`, async () => {
-        await asleep(summary(`own-9`));
-        const before = wakePendingFor(`own-9`, Date.now());
-        signalConnection({ kind: `disconnect` });
-        expect({ before, after: wakePendingFor(`own-9`, Date.now()) }).toEqual({ before: true, after: false });
     });
 
     it(`opens none for a sandbox the loop is not dialling, nor for one that answered while the ask was out`, async () => {

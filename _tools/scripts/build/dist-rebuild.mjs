@@ -16,17 +16,17 @@ const REBUILD_TIMEOUT_MS = 5 * 60_000;
 
 /** The commands that rebuild `stale` (staleDist entries): one scoped emit-declarations for every package it builds, then
  *  each package's own build where it has one. */
-export const rebuildCommands = (stale) => {
+const rebuildCommands = (stale) => {
     const emitted = stale.filter(({ rebuild }) => rebuild === REBUILD).map(({ dir }) => dir);
     const own = [...new Set(stale.filter(({ rebuild }) => rebuild !== REBUILD).map(({ rebuild }) => rebuild))];
     return [...(emitted.length === 0 ? [] : [`${REBUILD} ${emitted.join(" ")}`]), ...own];
 };
 
-/** Runs them from the repository root; `{ ok, seconds, failed? }`, never throws. `run` is swapped in tests. */
-export const rebuildStale = (stale, { run = (command) => spawnSync("sh", ["-c", command], { cwd: root, stdio: ["ignore", "pipe", "pipe"], timeout: REBUILD_TIMEOUT_MS }) } = {}) => {
+/** Runs them from the repository root; `{ ok, seconds, failed? }`, never throws. */
+export const rebuildStale = (stale) => {
     const started = Date.now();
     for (const command of rebuildCommands(stale)) {
-        const result = run(command);
+        const result = spawnSync("sh", ["-c", command], { cwd: root, stdio: ["ignore", "pipe", "pipe"], timeout: REBUILD_TIMEOUT_MS });
         if (result.status !== 0) {
             const said = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim().split("\n").slice(-3).join(" | ");
             return { ok: false, seconds: Math.round((Date.now() - started) / 1000), failed: `${command}${said === "" ? "" : `: ${said}`}` };

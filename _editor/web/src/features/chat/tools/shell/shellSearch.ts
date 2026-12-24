@@ -112,16 +112,16 @@ const markOf = (pattern: string | undefined, program: string, flags: ReadonlySet
     }
 };
 
-const HIT = /^([^\s:]+?):(\d+)([:-])(.*)$/s;
+const HIT = /^([^\s:]+?):(\d+):(.*)$/s;
 const CONTEXT = /^([^\s:]+?)-(\d+)-(.*)$/s;
 const BARE_HIT = /^(\d+)([:-])(.*)$/s;
 
 // One output line of a search as file, line and text; `single` is the one file searched, whose lines carry no name.
 const parseHit = (line: string, single: string | undefined): { path: string; hit: MatchHit } | undefined => {
-    const named = HIT.exec(line) ?? CONTEXT.exec(line);
+    const hit = HIT.exec(line);
+    const named = hit ?? CONTEXT.exec(line);
     if (named !== null && pathLike(named[1]!)) {
-        const context = named === CONTEXT.exec(line) || named[3] === `-`;
-        return { path: named[1]!, hit: { line: Number(named[2]), text: named[4] ?? named[3]!, context } };
+        return { path: named[1]!, hit: { line: Number(named[2]), text: named[3]!, context: hit === null } };
     }
     if (single === undefined) {
         const loose = /^([^\s:]+):(.*)$/s.exec(line);
@@ -134,11 +134,8 @@ const parseHit = (line: string, single: string | undefined): { path: string; hit
 };
 
 const groupHits = (parsed: readonly { path: string; hit: MatchHit }[], cwd: string | undefined): MatchFile[] => {
-    const files = new Map<string, MatchHit[]>();
-    for (const { path, hit } of parsed.slice(0, ROW_CAP)) {
-        files.set(path, [...(files.get(path) ?? []), hit]);
-    }
-    return [...files].map(([path, hits]) => ({ ...pathRef(path, cwd), hits }));
+    const files = Map.groupBy(parsed.slice(0, ROW_CAP), ({ path }) => path);
+    return [...files].map(([path, found]) => ({ ...pathRef(path, cwd), hits: found.map(({ hit }) => hit) }));
 };
 
 const pathsSection = (text: string, cwd: string | undefined): PathsSection | undefined => {

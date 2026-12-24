@@ -58,7 +58,7 @@ export const adbMissing = (platform: NodeJS.Platform): string => {
 
 // --- adb devices -l --------------------------------------------------------------------------------------------------
 
-export type AndroidTransport = "usb" | "wireless" | "emulator";
+type AndroidTransport = "usb" | "wireless" | "emulator";
 
 export interface AndroidDevice {
     readonly serial: string;
@@ -113,7 +113,7 @@ export const stateNote = (state: string): string | undefined => {
     }
 };
 
-const named = (device: AndroidDevice): string => (device.model === undefined ? device.serial : `${device.serial} (${device.model})`);
+export const named = (device: AndroidDevice): string => (device.model === undefined ? device.serial : `${device.serial} (${device.model})`);
 
 export const NO_DEVICE =
     "No Android phone or watch is attached to this computer. Plug a phone in by USB with USB debugging on (Settings > Developer options), " +
@@ -192,7 +192,7 @@ export const isWatchAppList = (focused: string | undefined): boolean =>
 
 // --- uiautomator dump --------------------------------------------------------------------------------------------------
 
-export interface AndroidNode {
+interface AndroidNode {
     readonly parent: number | undefined;
     readonly text: string;
     readonly desc: string;
@@ -334,7 +334,7 @@ const centre = (bounds: Rect): Point => ({ x: Math.floor(bounds.x + bounds.width
    its own (a list row, a card) is named by the first words inside it, and those words are then not listed again on
    their own lines. Nodes with no place on the screen are left out. With a query, every node whose text, description,
    id or class contains it, operable or not. */
-export interface PhoneListing {
+interface PhoneListing {
     // The elements shown, at most MAX_SHOWN, refs counting from e1.
     readonly elements: PhoneElement[];
     // How many there were before the cap.
@@ -347,7 +347,9 @@ export const phoneElements = (hierarchy: AndroidHierarchy, query: string | undef
     const children = new Map<number, number[]>();
     nodes.forEach((node, index) => {
         if (node.parent !== undefined) {
-            children.set(node.parent, [...(children.get(node.parent) ?? []), index]);
+            const siblings = children.get(node.parent) ?? [];
+            siblings.push(index);
+            children.set(node.parent, siblings);
         }
     });
     const wordsInside = (index: number): number[] =>
@@ -436,7 +438,7 @@ export const describeElement = (element: PhoneElement, at: Point): string => {
 // --- input ---------------------------------------------------------------------------------------------------------------
 
 // The phone's sh reads the command adb hands it: one argument, single-quoted, means exactly its characters.
-export const shellQuote = (text: string): string => `'${text.replace(/'/g, `'\\''`)}'`;
+const shellQuote = (text: string): string => `'${text.replace(/'/g, `'\\''`)}'`;
 
 // The control characters a keyboard has a key for: Enter for a line break, Tab for a tab.
 const KEY_FOR_CONTROL = new Map([

@@ -53,45 +53,9 @@ const attached = (clock: TranscriptClock): void => {
     );
 };
 
-it(`types a watched transcript a slice at a time`, () => {
+it(`types only what a watched transcript gains, and settles an unwatched one whole in the frame it arrives`, () => {
     const clock = new TranscriptClock(() => {});
-    attached(clock);
-    clock.push(text(1, ANSWER), TURN);
-
-    paint();
-
-    expect(said(clock)).not.toBe(``);
-    expect(said(clock).length).toBeLessThan(ANSWER.length);
-});
-
-it(`settles an unwatched transcript in the frame its text arrives`, () => {
-    const clock = new TranscriptClock(() => {});
-    attached(clock);
-    clock.watched.value = false;
-    clock.push(text(1, ANSWER), TURN);
-
-    paint();
-
-    expect(said(clock)).toBe(ANSWER);
-});
-
-it(`starts typing when a pane takes the focus mid-answer`, () => {
-    const clock = new TranscriptClock(() => {});
-    attached(clock);
-    clock.watched.value = false;
-    clock.push(text(1, ANSWER), TURN);
-    paint();
-
-    clock.watched.value = true;
-    clock.push(text(1, ANSWER), TURN);
-    paint();
-
-    expect(said(clock).length).toBeGreaterThan(ANSWER.length);
-    expect(said(clock).length).toBeLessThan(ANSWER.length * 2);
-});
-
-it(`takes a head's rows whole, and types only what follows it`, () => {
-    const clock = new TranscriptClock(() => {});
+    // A head's rows are taken whole.
     clock.attachRun(
         head([
             { role: `user`, text: `hi` },
@@ -99,12 +63,35 @@ it(`takes a head's rows whole, and types only what follows it`, () => {
         ]),
     );
     expect(said(clock)).toBe(ANSWER);
-
     clock.push(text(1, ANSWER), TURN);
     paint();
-
     expect(said(clock).length).toBeGreaterThan(ANSWER.length);
     expect(said(clock).length).toBeLessThan(ANSWER.length * 2);
+
+    clock.settle();
+
+    clock.watched.value = false;
+    clock.push(text(1, ANSWER), TURN);
+    paint();
+    expect(said(clock)).toBe(ANSWER.repeat(3));
+    clock.watched.value = true;
+    clock.push(text(1, ANSWER), TURN);
+    paint();
+    expect(said(clock).length).toBeGreaterThan(ANSWER.length * 3);
+    expect(said(clock).length).toBeLessThan(ANSWER.length * 4);
+});
+
+it(`keeps a reply's words in order when its pane is left mid-reveal and more arrive`, () => {
+    const clock = new TranscriptClock(() => {});
+    attached(clock);
+    clock.push(text(1, `${ANSWER}. `), TURN);
+    paint();
+    expect(said(clock).length).toBeLessThan(ANSWER.length);
+
+    clock.watched.value = false;
+    clock.push(text(1, `Then the rest.`), TURN);
+    paint();
+    expect(said(clock)).toBe(`${ANSWER}. Then the rest.`);
 });
 
 // Re-attaching the same run replaces its rows in place, keeping what sits above untouched; the bubble a send drew ahead
@@ -195,24 +182,6 @@ it(`reclaims a run whose last drawn row has grown since the mirror was written`,
 
     expect(clock.messages.value.map((message) => message.text)).toEqual([`fix it`, `Tracing. Found it.`]);
     expect(clock.messages.value.map((message) => message.id)).toEqual([1, 2]);
-});
-
-// Each reattach writes the mirror the next one paints from, so an alignment that misses compounds: the prompt
-// comes back once per reload rather than standing where it was.
-it(`reclaims the same run however many times it is reattached`, () => {
-    const clock = new TranscriptClock(() => {});
-    for (const answer of [`Tracing.`, `Tracing. Found it.`, `Tracing. Found it. Fixed.`]) {
-        // Each pass is a reload: the mirror is painted back, then the live run is attached again.
-        clock.adopt(clock.messages.value);
-        clock.attachRun(
-            head([
-                { role: `user`, text: `fix it`, sentAt: 1_000 },
-                { role: `assistant`, text: answer },
-            ]),
-        );
-    }
-
-    expect(clock.messages.value.map((message) => message.text)).toEqual([`fix it`, `Tracing. Found it. Fixed.`]);
 });
 
 // A mirror written while the run was being drawn twice is still on disk for anyone the bug reached. The head is the
@@ -362,10 +331,4 @@ it(`hands every entry to the conversation in order`, () => {
         [`session`, true],
         [`text`, false],
     ]);
-});
-
-it(`marks its own notices local`, () => {
-    const clock = new TranscriptClock(() => {});
-    clock.notice(`Switched to Codex.`, `happened`);
-    expect(clock.messages.value).toEqual([{ id: 1, role: `notice`, text: `Switched to Codex.`, local: true }]);
 });

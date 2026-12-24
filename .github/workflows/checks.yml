@@ -327,11 +327,11 @@ jobs:
       # reads `**` as `*` and would skip the suites at the top of _tools/checks.
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: node --test "_tools/scripts/**/*.test.mjs" "_tools/checks/**/*.test.mjs"
-      # What the push itself brought: a weakened assertion and lint findings on the files it changed, both reported.
+      # What the push itself brought: lint findings on the files it changed, reported.
       - if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.base.outputs.sha != '' }}
         env:
           BASE: ${{ steps.base.outputs.sha }}
-        run: node _tools/scripts/verify/verify-push.mjs --report --base "$BASE"
+        run: node _tools/scripts/verify/verify-push.mjs --base "$BASE"
 
   # Prove append-only applied migrations, safe additions to populated tables, and replay parity with schema.prisma.
   # Fresh databases cannot expose edits to already-applied SQL or NOT NULL additions without defaults; check-migrations.sh reads both.

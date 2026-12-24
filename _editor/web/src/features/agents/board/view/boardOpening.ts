@@ -108,13 +108,11 @@ export const useBoardOpening = ({ groupsFor, waiting }: BoardOpeningHost) => {
         /** The lane's groups with the cards dealt so far. */
         groupsFor: (lane: FleetLane): readonly LaneGroup[] => {
             const groups = groupsFor(lane);
-            const { lead, finished } = dealt.value;
+            const { lead } = dealt.value;
             if (isWhole(lane)) {
                 return groups;
             }
-            return lane === `finished`
-                ? firstOf(groups, finished ? Number.POSITIVE_INFINITY : 0)
-                : firstOf(groups, lane === `attention` ? lead : lead - sizeOf(groupsFor(`attention`)));
+            return lane === `finished` ? [] : firstOf(groups, lane === `attention` ? lead : lead - sizeOf(groupsFor(`attention`)));
         },
         isWhole,
         /** Cards are still to come: a row drawn now is part of the opening. */

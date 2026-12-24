@@ -1,4 +1,4 @@
-import { artQueueState, noteScroll, queueArt, SETTLE_MS } from "./artQueue";
+import { noteScroll, queueArt, SETTLE_MS } from "./artQueue";
 
 // Pins how the home's pictures are fetched: nothing while a scroll is in flight, the newest asks first once it rests, a
 // bounded number at once, and an ask taken back before its turn never fetched.
@@ -45,13 +45,12 @@ it(`holds every ask while a scroll is in flight, drops one taken back, and start
 });
 
 it(`keeps a bounded number out at once and starts the next as one lands`, async () => {
-    const names = Array.from({ length: 20 }, (_, index) => `tile ${index}`);
-    for (const name of names) {
-        queueArt(ask(name));
+    for (let index = 0; index < 20; index++) {
+        queueArt(ask(`tile ${index}`));
     }
-    const { running, waiting } = artQueueState();
+    const atOnce = started.length;
+    expect([atOnce > 0, atOnce < 20]).toEqual([true, true]);
     finishers.shift()?.();
     await settle();
-
-    expect([running + waiting, running < names.length, artQueueState().running, started.length]).toEqual([names.length, true, running, running + 1]);
+    expect(started).toHaveLength(atOnce + 1);
 });

@@ -8,9 +8,9 @@ import { turnRunOf } from "../../../conversations/actor/conversation-holdings.js
 import { NeedRefusal } from "../../../seams/gates/need-refusal.js";
 import { opt } from "../../../opt.js";
 import type { Steer } from "../../../seams/turn-starter.js";
-import { resolveExistingWithin, resolveWithin } from "../../../workspace/files/workspace-files-paths.js";
 import { noteSteered, steerTurn } from "../../checkpoints/agent-steering.js";
 import { runnerOfConversation, steerOnRunner } from "./runner-steer.js";
+import { attachmentsOf } from "./turn-preflight-input.js";
 import { withAttachmentNote } from "../../../sessions/vocabulary/attachment-note.js";
 
 // applyReply and composeSteerText are functions rather than route bodies: a parent sandbox forwards a remote card's answer
@@ -87,7 +87,7 @@ export const applyReply = async (
     return "settled";
 };
 
-export interface SteerInput {
+interface SteerInput {
     readonly text: string;
     // Whose words these are, a line ahead of them where more than one person writes (context/speaker-note.ts steeredBy).
     readonly by?: string | undefined;
@@ -99,22 +99,14 @@ export interface SteerInput {
 // Composed where the steer is delivered, not pre-composed: attachments resolve against the delivering daemon's own
 // workspace, since a remote turn's paths differ. An escaping attachment is a refusal (BAD_REQUEST), not a
 // sanitisation; a mention read out of the words is dropped instead, since nobody chose it.
-export type SteerText = { readonly text: string; readonly invalid?: undefined } | { readonly invalid: string; readonly text?: undefined };
+type SteerText = { readonly text: string; readonly invalid?: undefined } | { readonly invalid: string; readonly text?: undefined };
 
 export const composeSteerText = async (root: string, input: SteerInput): Promise<SteerText> => {
-    const paths: string[] = [];
-    for (const rel of input.attachments ?? []) {
-        const abs = resolveWithin(root, rel);
-        if (abs === undefined) {
-            return { invalid: `invalid attachment path: ${rel}` };
-        }
-        paths.push(abs);
+    const attached = await attachmentsOf(root, input);
+    if ("refused" in attached) {
+        return { invalid: attached.refused };
     }
-    const mentioned = await resolveExistingWithin(root, input.mentions);
-    paths.push(...mentioned.filter((abs) => !paths.includes(abs)));
-    if (input.editorContext !== undefined && resolveWithin(root, input.editorContext.file) === undefined) {
-        return { invalid: `invalid editor context path: ${input.editorContext.file}` };
-    }
+    const { paths } = attached;
     const withEditor = [input.by, input.text, ...(input.editorContext !== undefined ? [editorContextNote(input.editorContext)] : [])]
         .filter((part) => part !== undefined && part !== "")
         .join("\n\n");

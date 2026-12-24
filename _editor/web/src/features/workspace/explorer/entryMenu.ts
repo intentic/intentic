@@ -117,7 +117,7 @@ export const VERB_ROUTES = {
 
 // A folder or a selection downloads as one ZIP the backend writes, by a download ticket. One file is always on offer: it
 // comes by a media ticket, or from its bytes where the backend mints none (downloadEntries.ts).
-export const ZIP_ROUTE = `workspace.downloadTicket`;
+const ZIP_ROUTE = `workspace.downloadTicket`;
 
 const offers = (input: Pick<EntryMenuInput, "serves">, route: string): boolean => input.serves?.(route) ?? true;
 

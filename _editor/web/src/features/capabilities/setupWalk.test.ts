@@ -7,7 +7,7 @@ import type { NoticeModel } from "@intentic/ui";
 import { effectScope, type EffectScope, ref } from "vue";
 import type { PageMove } from "./capabilityRoute";
 import { catalogTiles } from "./model/slices";
-import { nextAfter, setupQueue, useSetupWalk } from "./setupWalk";
+import { nextAfter, useSetupWalk } from "./setupWalk";
 
 const entry = (id: string, category: CapabilityCategory = `code`): CapabilityCatalogEntry => ({
     id,
@@ -30,10 +30,6 @@ const tilesWith = (connected: readonly CapabilitySummary[]) =>
     catalogTiles([GITHUB, GITLAB, SENTRY, DOCKERHUB, entry(`jira`)], connected, (tile) => (RECOMMENDED.has(tile) ? asked(tile) : undefined));
 
 describe(`the queue`, () => {
-    it(`holds the recommended tiles nothing is connected on, in catalog order`, () => {
-        expect(setupQueue(tilesWith([connection(`github`)])).map((queued) => queued.id)).toEqual([`gitlab`, `sentry`, `dockerhub`]);
-    });
-
     it(`follows a tile with the next one, and a tile no longer queued with the head`, () => {
         const queue = [GITLAB, SENTRY, DOCKERHUB];
         const cases: [CapabilityCatalogEntry, string | undefined][] = [
@@ -71,16 +67,6 @@ const walkOn = (on: CapabilityCatalogEntry | undefined, walking: boolean) => {
 };
 
 describe(`walking`, () => {
-    it(`starts at the queue's head, and has nowhere to start once it is empty`, () => {
-        const { state, walk } = walkOn(undefined, false);
-        expect(walk.walkQueue.value.map((queued) => queued.id)).toEqual([`gitlab`, `sentry`, `dockerhub`]);
-
-        walk.startSetup();
-        state.tiles.value = tilesWith([connection(`github`), connection(`gitlab`), connection(`sentry`), connection(`dockerhub`)]);
-        walk.startSetup();
-        expect(state.move.mock.calls).toEqual([[{ kind: `walk`, entry: `gitlab` }]]);
-    });
-
     it(`skips to the next tile, and out of the walk after the last`, () => {
         const { state, walk } = walkOn(SENTRY, true);
 

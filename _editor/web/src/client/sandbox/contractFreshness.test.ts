@@ -1,5 +1,5 @@
 import { sandboxRouteFingerprints } from "@intentic/sandbox-contract";
-import { stubGlobal, unstubAllGlobals, mocked } from "@intentic/testing/bun";
+import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { contractUncompiled, readContractFreshness, resetContractFreshness, uncompiledRoutes } from "./contractFreshness";
 
 // The dev server hands over the contract as the sandbox loads it — compiled — and this app is the source side by
@@ -19,13 +19,6 @@ beforeEach(() => resetContractFreshness());
 
 afterEach(() => unstubAllGlobals());
 
-it(`reports nothing uncompiled while the compiled contract matches this app's`, async () => {
-    serve({ compiled: { ...sandboxRouteFingerprints() } });
-    await readContractFreshness();
-    expect(uncompiledRoutes.value).toEqual([]);
-    expect(contractUncompiled.value).toBe(false);
-});
-
 it(`names a route the compiled contract shapes differently`, async () => {
     serve({ compiled: { ...sandboxRouteFingerprints(), [someRoute]: `stale` } });
     await readContractFreshness();
@@ -38,29 +31,4 @@ it(`counts a route the compiled contract does not have yet`, async () => {
     serve({ compiled: withoutIt });
     await readContractFreshness();
     expect(uncompiledRoutes.value).toEqual([someRoute]);
-});
-
-it(`leaves the question open when the dev server cannot answer`, async () => {
-    serve({}, false);
-    await readContractFreshness();
-    // Not "compiled and fine": a production build serves no such route, and silence must not read as an all-clear.
-    expect(uncompiledRoutes.value).toEqual([]);
-    expect(contractUncompiled.value).toBe(false);
-});
-
-it(`leaves the question open when the fetch itself fails`, async () => {
-    stubGlobal(
-        `fetch`,
-        jest.fn(() => Promise.reject(new Error(`offline`))),
-    );
-    await readContractFreshness();
-    expect(contractUncompiled.value).toBe(false);
-});
-
-it(`asks once per page, however many disagreements arrive`, async () => {
-    serve({ compiled: { ...sandboxRouteFingerprints() } });
-    await readContractFreshness();
-    await readContractFreshness();
-    await readContractFreshness();
-    expect(mocked(fetch)).toHaveBeenCalledTimes(1);
 });

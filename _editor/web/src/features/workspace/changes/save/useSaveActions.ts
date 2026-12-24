@@ -5,7 +5,7 @@ import type { TooltipValue } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useVocabulary } from "../../../../workbench/views/vocabulary";
-import { ahead, behind, syncable, unpublished } from "../../../../models/workspace/push/outgoingWork";
+import { ahead, outOfStep, syncTarget } from "../../../../models/workspace/push/outgoingWork";
 import { usePushFlow } from "../../../../models/changes/usePushFlow";
 import { discardedRepos, discardTargets, fileRows, folderRows, folderTarget, savedRepos, type ChangedFile, type ScratchFolderRow } from "./changedFiles";
 import { truncatedRecordable } from "../../../../models/workspace/changes/scratchFolders";
@@ -127,9 +127,7 @@ export function useSaveActions() {
     // BACKING UP, for the maker who cloned their project from somewhere. One button for git's four verbs, since the
     // difference between push, publish and sync is not a distinction a maker has been offered.
 
-    const backupRepos = computed(() =>
-        scannable.value.filter((repo) => syncable(repo) && (ahead(repo) > 0 || behind(repo) > 0 || unpublished(repo))),
-    );
+    const backupRepos = computed(() => scannable.value.filter(outOfStep));
     const backupCommits = computed(() => backupRepos.value.reduce((total, repo) => total + ahead(repo), 0));
     /** What the backup press is for, on the hover that stands in for the label an icon hasn't got: how much is waiting. */
     const backupTip = computed<TooltipValue>(() => {
@@ -150,7 +148,7 @@ export function useSaveActions() {
             backupCommits.value > 0
                 ? t(`workspace.savePanel.versionCount`, { count: backupCommits.value }, backupCommits.value)
                 : words.value.thisRepo,
-            backupRepos.value.map((repo) => ({ repo: repo.repo, pull: behind(repo) > 0, push: ahead(repo) > 0 || unpublished(repo) })),
+            backupRepos.value.map(syncTarget),
         );
 
     return {

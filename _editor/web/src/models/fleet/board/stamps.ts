@@ -1,6 +1,6 @@
+import type { TurnProof } from "@intentic/sandbox-contract/schemas/agents";
 import { CHECK_KINDS, type CheckKind } from "../freshKinds";
 import type { CheckMarker } from "../freshSession";
-import type { ProofMark } from "./proofSeal";
 
 // WHAT VOUCHES FOR A CARD'S WORK, as stamps: one per check that actually ran on it, side by side in the card's corner
 // (CardStamps.vue). Each stamp is a badge whose cut-out symbol says its kind (StampBadge.vue) and whose ink says how
@@ -24,55 +24,39 @@ const STAMP_KINDS: readonly StampKind[] = [`self`, ...CHECK_KINDS];
 //   done      a check answered in prose: it ran, and its verdict is in its chat
 export type StampOutcome = `passed` | `findings` | `failed` | `running` | `done`;
 
-// Built field by field, so an absent fact is a missing key rather than an `undefined` one; read as `Stamp`.
-interface StampFields {
-    kind: StampKind;
-    outcome: StampOutcome;
+export interface Stamp {
+    readonly kind: StampKind;
+    readonly outcome: StampOutcome;
     // Findings reported and how many are still open, for a review.
-    findings?: number;
-    open?: number;
+    readonly findings?: number | undefined;
+    readonly open?: number | undefined;
     // The work changed after the check began, so the stamp is about an older version of it.
-    stale: boolean;
+    readonly stale: boolean;
     // The conversation a check ran in, and whether that was the card's own chat (a typed /code-review). Absent on the
     // agent's own check, which is the card's own turn.
-    by?: string;
-    own?: boolean;
-    // The agent's own check: the command that spoke, and the rendered files it changed without looking at them.
-    check?: string;
-    unviewed?: number;
+    readonly by?: string | undefined;
+    readonly own?: boolean | undefined;
+    // The agent's own check: the command that spoke, so a targeted test is never read as the whole suite, and the
+    // rendered files it changed without looking at them.
+    readonly check?: string | undefined;
+    readonly unviewed?: number | undefined;
 }
-export type Stamp = Readonly<StampFields>;
 
-// The agent's own check is stamped only when its outcome is known. A turn that changed code and ran nothing leaves
-// no stamp: a dashed variant of a passing glyph was a difference nobody could read.
-const selfStamp = (proof: ProofMark | undefined): Stamp | undefined => {
-    if (proof?.verification !== `verified` && proof?.verification !== `failing`) {
-        return undefined;
-    }
-    const stamp: StampFields = { kind: `self`, outcome: proof.verification === `verified` ? `passed` : `failed`, stale: false };
-    if (proof.check !== undefined) {
-        stamp.check = proof.check;
-    }
-    if (proof.unviewed !== undefined) {
-        stamp.unviewed = proof.unviewed;
-    }
-    return stamp;
-};
+// The agent's own check (AgentSummary.proof, read off the checks the last turn chose to run after its last edit) is
+// stamped only when its outcome is known. A turn that changed code and ran nothing leaves no stamp: a dashed variant of a
+// passing glyph was a difference nobody could read.
+const selfStamp = (proof: TurnProof | undefined): Stamp | undefined =>
+    proof?.verification !== `verified` && proof?.verification !== `failing`
+        ? undefined
+        : { kind: `self`, outcome: proof.verification === `verified` ? `passed` : `failed`, stale: false, check: proof.check, unviewed: proof.unviewed || undefined };
 
 const checkStamp = (check: CheckMarker): Stamp => {
-    const outcome: StampOutcome =
-        check.state === `clean` ? `passed` : check.state === `findings` ? ((check.open ?? check.findings ?? 0) > 0 ? `findings` : `passed`) : check.state;
-    const stamp: StampFields = { kind: check.kind, outcome, stale: check.stale, by: check.by, own: check.own };
-    if (check.findings !== undefined) {
-        stamp.findings = check.findings;
-    }
-    if (check.state === `findings`) {
-        stamp.open = check.open ?? check.findings ?? 0;
-    }
-    return stamp;
+    const open = check.state === `findings` ? (check.open ?? check.findings ?? 0) : undefined;
+    const outcome: StampOutcome = check.state === `clean` || open === 0 ? `passed` : check.state;
+    return { kind: check.kind, outcome, stale: check.stale, by: check.by, own: check.own, findings: check.findings, open };
 };
 
-export const stampsOf = (proof: ProofMark | undefined, checks: readonly CheckMarker[]): Stamp[] => {
+export const stampsOf = (proof: TurnProof | undefined, checks: readonly CheckMarker[]): Stamp[] => {
     const self = selfStamp(proof);
     return [...(self === undefined ? [] : [self]), ...checks.map(checkStamp)].toSorted(
         (a, b) => STAMP_KINDS.indexOf(a.kind) - STAMP_KINDS.indexOf(b.kind),

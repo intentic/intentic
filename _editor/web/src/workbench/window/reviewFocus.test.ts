@@ -1,4 +1,4 @@
-import { enterReviewFocus, exitReviewFocus, reviewFocused, toggleReviewFocus } from "./reviewFocus";
+import { enterReviewFocus, exitReviewFocus, reviewFocused } from "./reviewFocus";
 import { useLayout } from "./useLayout";
 
 // Pins that Focus review closes only what it can put back, and that its exit restores exactly the arrangement it
@@ -18,12 +18,6 @@ describe(`focus review`, () => {
         expect([reviewFocused.value, layout.terminalOpen.value]).toEqual([true, false]);
         exitReviewFocus();
         expect([reviewFocused.value, layout.terminalOpen.value]).toEqual([false, true]);
-    });
-
-    it(`leaves a closed terminal closed on exit`, () => {
-        toggleReviewFocus();
-        toggleReviewFocus();
-        expect([reviewFocused.value, layout.terminalOpen.value]).toEqual([false, false]);
     });
 
     it(`keeps a terminal the reader opened during focus`, () => {

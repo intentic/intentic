@@ -5,6 +5,7 @@ import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-spe
 import { setupsFromRoleLists } from "@intentic/sandbox-contract/models/model-setups";
 import type { ModelRole } from "@intentic/sandbox-contract/models/model-roles";
 import { unstubbed } from "@intentic/testing";
+import { advanceTimersByTimeAsync, SETTLES, waitFor } from "@intentic/testing/bun";
 import type { Services } from "../../composition.js";
 import type { DecisionAnswers, DecisionRequest } from "../../engines/decision.js";
 import { type RoleAsk, UnusableAnswerError } from "../../engines/role-answer.js";
@@ -120,19 +121,26 @@ test("the only model of the job is waited for while it loads", async () => {
 });
 
 test("a slow one is given its share of the time where another model is left, and all of it where none is", async () => {
-    const slowly = (_model: string, _request: DecisionRequest, signal: AbortSignal): Promise<DecisionAnswers> =>
-        new Promise((resolve, reject) => {
-            const timer = setTimeout(() => resolve(sure("heavy")), 120);
-            signal.addEventListener("abort", () => {
-                clearTimeout(timer);
-                reject(signal.reason as Error);
-            });
-        });
-    decide.mockImplementation(slowly);
-    const answer = await asking(services("subagent-sizing", [LLAMA]));
-    expect(answer.value).toBe("light");
-    expect(answer.skipped[0]?.reason).toBe("the model did not answer within 0.04s");
-    expect((await asking(services("subagent-sizing", [DECIDER]))).value).toBe("heavy");
+    jest.useFakeTimers();
+    try {
+        decide.mockImplementation(
+            (_model, _request, signal) =>
+                new Promise((resolve, reject) => {
+                    setTimeout(() => resolve(sure("heavy")), 10 * ASK.decision!.patienceMs!);
+                    signal.addEventListener("abort", () => reject(signal.reason as Error));
+                }),
+        );
+        const shared = asking(services("subagent-sizing", [LLAMA]));
+        await waitFor(() => expect(decide).toHaveBeenCalledTimes(1), SETTLES);
+        await advanceTimersByTimeAsync(ASK.decision!.patienceMs!);
+        expect(await shared).toMatchObject({ value: "light", skipped: [{ reason: "the model did not answer within 0.04s" }] });
+        const alone = asking(services("subagent-sizing", [DECIDER]));
+        await waitFor(() => expect(decide).toHaveBeenCalledTimes(2), SETTLES);
+        await advanceTimersByTimeAsync(10 * ASK.decision!.patienceMs!);
+        expect((await alone).value).toBe("heavy");
+    } finally {
+        jest.useRealTimers();
+    }
 });
 
 test("a job that writes something is never put to it, and a setup holding nothing else says so", async () => {

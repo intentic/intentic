@@ -72,10 +72,12 @@ export const imageBackendsOf = (
     if (pinned.length > 0) {
         return pinned;
     }
-    const fallback = DRAWING_PROVIDERS.find((provider) => ready(provider) && defaults[provider] !== undefined);
-    const loop = fallback === undefined ? undefined : drawingLoop(fallback);
-    const model = fallback === undefined ? undefined : defaults[fallback];
-    return fallback === undefined || loop === undefined || model === undefined ? [] : [{ provider: fallback, loop, model }];
+    const fallbacks = DRAWING_PROVIDERS.flatMap((provider): ImageBackend[] => {
+        const loop = drawingLoop(provider);
+        const model = defaults[provider];
+        return loop === undefined || model === undefined || !ready(provider) ? [] : [{ provider, loop, model }];
+    });
+    return fallbacks.slice(0, 1);
 };
 
 // What the runtimes' health sweep last said of a provider's drawing loop (adapter-health.ts), the pair's own answer

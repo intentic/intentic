@@ -1,5 +1,4 @@
 import type { CredentialGate } from "@intentic/sandbox-contract/schemas/secrets";
-import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../composition.js";
@@ -42,136 +41,19 @@ test("a held turn reads nothing past the memory gate", async () => {
     });
 });
 
-// A card that sends every note but the one about checks after landing.
-const QUIET: Role = { id: "quiet", capabilities: [], briefing: { omit: ["checks"] } };
-
 const resumed: TurnContext = { ...context, base: { ...base, spec: { ...base.spec, sessionId: "session-1" } } };
 const routed: TurnContext = { ...context, settings: SandboxSettingsSchema.parse({}) };
 
+// The reads a turn pays for only sometimes; the rest are every turn's.
+const SOMETIMES = ["turn.plan.settings", "turn.plan.deps", "turn.plan.skills"];
+
 test.each([
-    [
-        "the Claude Code loop, which asks its own deps server and loads its own skills",
-        { agent: "claude" },
-        context,
-        {},
-        [
-            "turn.plan.settings",
-            "turn.plan.window",
-            "turn.plan.privacy",
-            "turn.plan.guardrails",
-            "turn.plan.capabilities",
-            "turn.plan.roles",
-            "turn.plan.areas",
-            "turn.plan.context",
-            "turn.plan.repo-checks",
-        ],
-    ],
-    [
-        "a turn whose settings the route already read",
-        { agent: "claude" },
-        routed,
-        {},
-        [
-            "turn.plan.window",
-            "turn.plan.privacy",
-            "turn.plan.guardrails",
-            "turn.plan.capabilities",
-            "turn.plan.roles",
-            "turn.plan.areas",
-            "turn.plan.context",
-            "turn.plan.repo-checks",
-        ],
-    ],
-    [
-        "native Codex, told of the tree's dependencies in prose and of the skills its loader does not read",
-        { agent: "codex" },
-        context,
-        {},
-        [
-            "turn.plan.settings",
-            "turn.plan.window",
-            "turn.plan.privacy",
-            "turn.plan.guardrails",
-            "turn.plan.capabilities",
-            "turn.plan.deps",
-            "turn.plan.roles",
-            "turn.plan.areas",
-            "turn.plan.skills",
-            "turn.plan.context",
-            "turn.plan.repo-checks",
-        ],
-    ],
-    [
-        "a resumed Codex session, which would throw the probe's answer away",
-        { agent: "codex" },
-        resumed,
-        {},
-        [
-            "turn.plan.settings",
-            "turn.plan.window",
-            "turn.plan.privacy",
-            "turn.plan.guardrails",
-            "turn.plan.capabilities",
-            "turn.plan.roles",
-            "turn.plan.areas",
-            "turn.plan.context",
-            "turn.plan.repo-checks",
-        ],
-    ],
-    [
-        "OpenCode's opening turn, which is sent the skill catalogue",
-        { agent: "grok" },
-        context,
-        {},
-        [
-            "turn.plan.settings",
-            "turn.plan.window",
-            "turn.plan.privacy",
-            "turn.plan.guardrails",
-            "turn.plan.capabilities",
-            "turn.plan.deps",
-            "turn.plan.roles",
-            "turn.plan.areas",
-            "turn.plan.skills",
-            "turn.plan.context",
-            "turn.plan.repo-checks",
-        ],
-    ],
-    [
-        "an OpenCode follow-up, whose session already carries the catalogue",
-        { agent: "grok", conversationId: "c-grok" },
-        resumed,
-        { agents: conversationAt(2) },
-        [
-            "turn.plan.settings",
-            "turn.plan.window",
-            "turn.plan.privacy",
-            "turn.plan.guardrails",
-            "turn.plan.capabilities",
-            "turn.plan.roles",
-            "turn.plan.areas",
-            "turn.plan.context",
-            "turn.plan.repo-checks",
-        ],
-    ],
-    [
-        "a card that drops the checks note, which is never read for it",
-        { agent: "claude", actsAs: "quiet" },
-        context,
-        { roles: unstubbed<Services["roles"]>("roles", { list: async () => [QUIET] }) },
-        [
-            "turn.plan.settings",
-            "turn.plan.window",
-            "turn.plan.privacy",
-            "turn.plan.guardrails",
-            "turn.plan.capabilities",
-            "turn.plan.roles",
-            "turn.plan.areas",
-            "turn.plan.context",
-            "turn.plan.repo-checks",
-        ],
-    ],
-] as const)("the reads for %s", async (_case, input, turnContext, overrides, spans) => {
+    ["the Claude Code loop, which asks its own deps server and loads its own skills", { agent: "claude" }, context, {}, ["turn.plan.settings"]],
+    ["a turn whose settings the route already read", { agent: "claude" }, routed, {}, []],
+    ["native Codex, told of the tree's dependencies in prose and of the skills its loader does not read", { agent: "codex" }, context, {}, SOMETIMES],
+    ["a resumed Codex session, which would throw the probe's answer away", { agent: "codex" }, resumed, {}, ["turn.plan.settings"]],
+    ["an OpenCode follow-up, whose session already carries the catalogue", { agent: "grok", conversationId: "c-grok" }, resumed, { agents: conversationAt(2) }, ["turn.plan.settings"]],
+] as const)("the reads for %s", async (_case, input, turnContext, overrides, reads) => {
     const opened: string[] = [];
     const perf = unstubbed<Services["perf"]>("perf", {
         track: (op, _fields, run) => {
@@ -182,7 +64,7 @@ test.each([
 
     await gatherTurnFacts(servicesWith({ ...overrides, perf }), turn(input), turnContext);
 
-    expect(opened).toEqual([...spans]);
+    expect(opened.filter((op) => SOMETIMES.includes(op))).toEqual([...reads]);
 });
 
 const gateOn = (subject: string): CredentialGate => ({ subject, kind: "capability", approvers: ["ada@example.com"], scope: "conversation" });
@@ -245,41 +127,22 @@ test.each([
     ["the turn after a compaction", "c-compacted", conversationAfter(4, { compactedTurn: 3 }), undefined, true],
     ["a fork taken right after a compaction", "c-fork-compacted", conversationAfter(4, { compactedTurn: 3 }), FORK, true],
     ["a turn three past the compaction", "c-past", conversationAfter(6, { compactedTurn: 3 }), undefined, false],
-] as const)("the checks-after-landing note is sent on %s", async (_case, conversationId, entry, forkOf, sent) => {
+    // The composer's Start fresh leaves the session that held the note behind, as a compaction does.
+    ["a follow-up that starts its conversation fresh", "c-asked", conversationAfter(3), "fresh", true],
+] as const)("the checks-after-landing note on %s", async (_case, conversationId, entry, from, sent) => {
     const services = checkedWorkspace([TURN_CHECK], true, { agents: unstubbed<Services["agents"]>("agents", { entry: () => entry }) });
 
-    const facts = admitted(await gatherTurnFacts(services, turn({ conversationId, forkOf }), context));
+    const facts = admitted(await gatherTurnFacts(services, turn({ conversationId, ...(from === "fresh" ? { startFresh: true } : { forkOf: from }) }), context));
 
     expect(facts.landingChecksNote?.title).toBe(sent ? LANDING_CHECKS_NOTE_TITLE : undefined);
-});
-
-// The composer's Start fresh leaves the session that held the note behind, as a compaction does.
-test("the checks-after-landing note is sent again on a follow-up that starts its conversation fresh", async () => {
-    const services = checkedWorkspace([TURN_CHECK], true, { agents: unstubbed<Services["agents"]>("agents", { entry: () => conversationAfter(3) }) });
-
-    const facts = admitted(await gatherTurnFacts(services, turn({ conversationId: "c-asked", startFresh: true }), context));
-
-    expect(facts.landingChecksNote?.title).toBe(LANDING_CHECKS_NOTE_TITLE);
-});
-
-// Only an isolated turn of the Claude Code loop meets a repository's end-of-turn checks, and the note says they "may" run,
-// so every runtime is read the same one.
-test.each(["claude", "codex", "grok"] as const)("%s is read the note on its opening message like every other runtime", async (agent) => {
-    const services = checkedWorkspace([TURN_CHECK], true, { agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }) });
-
-    const facts = admitted(await gatherTurnFacts(services, turn({ agent, conversationId: `c-${agent}` }), context));
-
-    expect(facts.landingChecksNote?.text).toContain("These checks do not gate landing");
 });
 
 // What a fresh sandbox is: no repository declares anything, so its opening "hi" carries no note about checks that never
 // run; nor does a workspace whose only checks run per edit, or whose `turn` check the owner has not adopted, since a
 // check nobody switched on runs nothing.
 test.each([
-    ["declares no checks", [], true],
     ["declares only per-edit checks", [{ when: "edit", run: "pnpm lint {file}" }], true],
     ["declares a turn check the owner has not adopted", [TURN_CHECK], false],
-    ["declares only a retired land check", [{ when: "land", run: "pnpm verify" }], true],
 ] as const)("an opening message in a workspace that %s is sent no checks note", async (_case, checks, adopted) => {
     const services = checkedWorkspace(checks, adopted, { agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }) });
 

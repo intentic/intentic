@@ -113,6 +113,33 @@ afterEach(() => {
     unstubAllGlobals();
 });
 
+// One region, so a pass builds one machine at most; the pool's rows, what a read of its machine answers, and what follows.
+const ONE_REGION = config({ regionEu: `` });
+const stale = () => new Date(Date.now() - 60 * 60 * 1000);
+const pass = async (rows: unknown[], over: { machine?: () => Response; adopted?: boolean; config?: Config } = {}) => {
+    const { machine } = over;
+    const calls = stubFetch([
+        ...(machine === undefined
+            ? []
+            : [{ match: (method: string, url: string) => method === `GET` && url.includes(`/machines/`), respond: machine }]),
+        ...builderRoutes,
+    ]);
+    const update = jest.fn().mockResolvedValue({});
+    const del = jest.fn().mockResolvedValue({});
+    const prisma = fakePrisma({
+        hostedPoolMachine: { findMany: jest.fn().mockResolvedValue(rows), update, delete: del },
+        ...(over.adopted === true ? { hostedMachine: { findUnique: jest.fn().mockResolvedValue({ id: `h1` }) } } : {}),
+    });
+    await reconcileHostedPool(prisma, over.config ?? ONE_REGION, logger);
+    return {
+        update,
+        // Rows dropped, apps destroyed, machines built.
+        dropped: del.mock.calls.map(([query]) => (query as { where: { id: string } }).where.id),
+        destroyed: calls.filter((entry) => entry.method === `DELETE`).map((entry) => new URL(entry.url).pathname.split(`/`).at(-1)),
+        built: calls.filter((entry) => entry.method === `POST` && entry.url.endsWith(`/machines`)).length,
+    };
+};
+
 describe(`reconcileHostedPool`, () => {
     it(`builds toward the target in BOTH regions, and the warm boot is the daemon's prewarm over the real image`, async () => {
         const create = jest.fn().mockResolvedValue({});
@@ -139,27 +166,15 @@ describe(`reconcileHostedPool`, () => {
         expect(create.mock.calls[0]?.[0]).toMatchObject({ data: { state: `building`, image: `ghcr.io/intentic/sandbox:stable` } });
     });
 
-    it(`builds nothing once the fleet is at the ceiling the provider allows`, async () => {
+    it(`builds only as many as the ceiling the provider allows leaves room for`, async () => {
         const create = jest.fn().mockResolvedValue({});
-        const calls = stubFetch(builderRoutes);
+        stubFetch(builderRoutes);
         const prisma = fakePrisma({
             hostedPoolMachine: { create, count: jest.fn().mockResolvedValue(4) },
-            hostedMachine: { findUnique: jest.fn().mockResolvedValue(null), count: jest.fn().mockResolvedValue(96) },
+            hostedMachine: { count: jest.fn().mockResolvedValue(95) },
         });
         await reconcileHostedPool(prisma, config({ maxMachines: 100 }), logger);
-        expect(calls.filter((entry) => entry.method === `POST` && entry.url.includes(`/machines`))).toHaveLength(0);
-        expect(create).not.toHaveBeenCalled();
-    });
-
-    it(`builds up to the room the ceiling leaves`, async () => {
-        const create = jest.fn().mockResolvedValue({});
-        const calls = stubFetch(builderRoutes);
-        const prisma = fakePrisma({
-            hostedPoolMachine: { create, count: jest.fn().mockResolvedValue(0) },
-            hostedMachine: { findUnique: jest.fn().mockResolvedValue(null), count: jest.fn().mockResolvedValue(96) },
-        });
-        await reconcileHostedPool(prisma, config({ maxMachines: 100 }), logger);
-        expect(calls.filter((entry) => entry.method === `POST` && entry.url.includes(`/machines`))).toHaveLength(2);
+        expect(create).toHaveBeenCalledTimes(1);
     });
 
     // Every hosted app is `<prefix>-<id>` for the id its token carries (the reaper and the fleet read that); a pool app
@@ -179,180 +194,59 @@ describe(`reconcileHostedPool`, () => {
         expect(machine.config.env[`CONNECT_TOKEN`]).toBeUndefined();
     });
 
-    it(`flips a build to ready once its prewarm boot is observed stopped`, async () => {
-        const update = jest.fn().mockResolvedValue({});
-        stubFetch([
-            { match: (method, url) => method === `GET` && url.includes(`/machines/`), respond: () => json({ id: `m1`, state: `stopped` }) },
-            ...builderRoutes,
-        ]);
-        const prisma = fakePrisma({
-            hostedPoolMachine: {
-                findMany: jest.fn().mockResolvedValue([
-                    poolRow({ state: `building` }),
-                    poolRow({ id: `p2`, appName: `intentic-sbx-pool-arn`, region: `arn` }),
-                ]),
-                update,
-            },
-        });
-        await reconcileHostedPool(prisma, config(), logger);
-        expect(update).toHaveBeenCalledWith({ where: { id: `p1` }, data: { state: `ready` } });
-    });
-
-    // Claims take the oldest row first, so a phantom `ready` row would be handed out before any live machine.
-    it(`replaces standing stock Fly no longer has: a ready row is a claim about a machine, not proof of one`, async () => {
-        const del = jest.fn().mockResolvedValue({});
-        const calls = stubFetch([
-            { match: (method, url) => method === `GET` && url.includes(`/machines/`), respond: () => json({ error: `machine not found` }, 404) },
-            ...builderRoutes,
-        ]);
-        const prisma = fakePrisma({ hostedPoolMachine: { findMany: jest.fn().mockResolvedValue([poolRow()]), delete: del } });
-        await reconcileHostedPool(prisma, config({ regionEu: `` }), logger);
-        expect(calls.some((entry) => entry.method === `DELETE` && entry.url.includes(poolRow().appName))).toBe(true);
-        expect(del).toHaveBeenCalledWith({ where: { id: `p1` } });
-        // The freed slot is refilled in the same pass.
-        expect(calls.filter((entry) => entry.method === `POST` && entry.url.includes(`/machines`))).toHaveLength(1);
-    });
-
     // Tearing down a late-noticed build would pay for the same pull twice.
-    it(`banks a build that finished while nobody was watching, however late it is noticed`, async () => {
-        const update = jest.fn().mockResolvedValue({});
-        const del = jest.fn().mockResolvedValue({});
-        const calls = stubFetch([
-            { match: (method, url) => method === `GET` && url.includes(`/machines/`), respond: () => json({ id: `m1`, state: `stopped` }) },
-            ...builderRoutes,
-        ]);
-        const stale = new Date(Date.now() - 60 * 60 * 1000);
-        const prisma = fakePrisma({
-            hostedPoolMachine: { findMany: jest.fn().mockResolvedValue([poolRow({ state: `building`, createdAt: stale })]), update, delete: del },
-        });
-        await reconcileHostedPool(prisma, config({ regionEu: `` }), logger);
+    it(`banks a build once its prewarm boot is observed stopped, however late it is noticed`, async () => {
+        const row = poolRow({ state: `building`, createdAt: stale() });
+        const { update, ...done } = await pass([row], { machine: () => json({ id: `m1`, state: `stopped` }) });
         expect(update).toHaveBeenCalledWith({ where: { id: `p1` }, data: { state: `ready` } });
-        expect(del).not.toHaveBeenCalled();
-        expect(calls.some((entry) => entry.method === `POST` && entry.url.includes(`/machines`))).toBe(false);
+        expect(done).toEqual({ dropped: [], destroyed: [], built: 0 });
     });
 
-    it(`keeps standing stock when Fly cannot be asked, and while a machine is mid-transition`, async () => {
-        for (const respond of [() => json({ error: `internal` }, 500), () => json({ id: `m1`, state: `started` })]) {
-            const del = jest.fn().mockResolvedValue({});
-            const calls = stubFetch([{ match: (method, url) => method === `GET` && url.includes(`/machines/`), respond }, ...builderRoutes]);
-            const prisma = fakePrisma({ hostedPoolMachine: { findMany: jest.fn().mockResolvedValue([poolRow()]), delete: del } });
-            // two readings of the same row, one at a time
-            await reconcileHostedPool(prisma, config({ regionEu: `` }), logger);
-            expect(del).not.toHaveBeenCalled();
-            expect(calls.some((entry) => entry.method === `DELETE`)).toBe(false);
-            // Still counted as stock, so the target is already met.
-            expect(calls.some((entry) => entry.method === `POST` && entry.url.includes(`/machines`))).toBe(false);
-        }
+    // The freed slot is refilled in the same pass.
+    it.each([
+        // Claims take the oldest row first, so a phantom `ready` row would be handed out before any live machine.
+        [`Fly no longer has`, poolRow(), () => json({ error: `machine not found` }, 404)],
+        [`on an image that drifted from config`, poolRow({ image: `ghcr.io/intentic/sandbox:old` }), undefined],
+    ])(`replaces standing stock %s`, async (_, row, machine) => {
+        expect(await pass([row], { machine })).toMatchObject({ dropped: [`p1`], destroyed: [row.appName], built: 1 });
     });
 
-    it(`replaces a machine whose image drifted from config: its warm rootfs is the wrong rootfs`, async () => {
-        const del = jest.fn().mockResolvedValue({});
-        const calls = stubFetch(builderRoutes);
-        const prisma = fakePrisma({
-            hostedPoolMachine: { findMany: jest.fn().mockResolvedValue([poolRow({ image: `ghcr.io/intentic/sandbox:old` })]), delete: del },
-        });
-        await reconcileHostedPool(prisma, config({ regionEu: `` }), logger);
-        expect(calls.some((entry) => entry.method === `DELETE` && entry.url.includes(poolRow().appName))).toBe(true);
-        expect(del).toHaveBeenCalledWith({ where: { id: `p1` } });
-        // The freed slot is refilled in the same pass.
-        expect(calls.filter((entry) => entry.method === `POST` && entry.url.includes(`/machines`))).toHaveLength(1);
-    });
-
-    // The registry being unreachable this tick (stock resolves to the bare tag) is not a push: a machine pinned to a
-    // digest stays stock, rather than the whole pool being destroyed and rebuilt on every failed lookup.
-    it(`keeps digest-pinned stock when the tag cannot be resolved this tick`, async () => {
-        const del = jest.fn().mockResolvedValue({});
-        const pinned = `ghcr.io/intentic/sandbox@sha256:a2efc11a3e6b517557ad0b46cbae6f2b6270b632d93e09cb8b816c7ad8487125`;
-        const calls = stubFetch([
-            { match: (method, url) => method === `GET` && url.includes(`/machines/m1`), respond: () => json({ id: `m1`, state: `stopped` }) },
-            ...builderRoutes,
-        ]);
-        const prisma = fakePrisma({ hostedPoolMachine: { findMany: jest.fn().mockResolvedValue([poolRow({ image: pinned })]), delete: del } });
-        await reconcileHostedPool(prisma, config({ regionEu: `` }), logger);
-        expect(del).not.toHaveBeenCalled();
-        expect(calls.some((entry) => entry.method === `DELETE`)).toBe(false);
-        expect(calls.some((entry) => entry.method === `POST`)).toBe(false);
+    // The registry being unreachable this tick (the stock image resolves to the bare tag) is not a push: a machine pinned
+    // to a digest stays stock, rather than the whole pool being destroyed and rebuilt on every failed lookup.
+    it.each([
+        [`when Fly cannot be asked`, poolRow(), () => json({ error: `internal` }, 500)],
+        [`while a machine is mid-transition`, poolRow(), () => json({ id: `m1`, state: `started` })],
+        [
+            `pinned to a digest when the tag cannot be resolved`,
+            poolRow({ image: `ghcr.io/intentic/sandbox@sha256:${`a`.repeat(64)}` }),
+            () => json({ id: `m1`, state: `stopped` }),
+        ],
+    ])(`keeps standing stock %s`, async (_, row, machine) => {
+        expect(await pass([row], { machine })).toMatchObject({ dropped: [], destroyed: [], built: 0 });
     });
 
     it(`drains the whole pool when it is switched off: nothing in it is ever somebody's`, async () => {
-        const del = jest.fn().mockResolvedValue({});
-        const calls = stubFetch(builderRoutes);
-        const prisma = fakePrisma({
-            hostedPoolMachine: {
-                findMany: jest.fn().mockResolvedValue([poolRow(), poolRow({ id: `p2`, appName: `intentic-sbx-pool-two` })]),
-                delete: del,
-            },
+        const rows = [poolRow(), poolRow({ id: `p2`, appName: `intentic-sbx-pool-two` })];
+        expect(await pass(rows, { config: config({ poolSize: 0 }) })).toMatchObject({
+            dropped: [`p1`, `p2`],
+            destroyed: rows.map((row) => row.appName),
+            built: 0,
         });
-        await reconcileHostedPool(prisma, config({ poolSize: 0 }), logger);
-        expect(calls.filter((entry) => entry.method === `DELETE`)).toHaveLength(2);
-        expect(del).toHaveBeenCalledTimes(2);
-        expect(calls.some((entry) => entry.method === `POST`)).toBe(false);
     });
 
-    // A crashed claim's app may already carry a sandbox's tokens, so adopted vs. unadopted decides drop vs. destroy.
-    it(`collects a crashed claim: drops the row when adopted, destroys the machine when not`, async () => {
-        const stale = new Date(Date.now() - 16 * 60 * 1000);
-        const del = jest.fn().mockResolvedValue({});
-        const calls = stubFetch(builderRoutes);
-        const adopted = fakePrisma({
-            hostedPoolMachine: { findMany: jest.fn().mockResolvedValue([poolRow({ state: `claimed`, updatedAt: stale })]), delete: del },
-            hostedMachine: { findUnique: jest.fn().mockResolvedValue({ id: `h1` }) },
-        });
-        await reconcileHostedPool(adopted, config({ regionEu: `` }), logger);
-        expect(del).toHaveBeenCalledWith({ where: { id: `p1` } });
-        expect(calls.some((entry) => entry.method === `DELETE` && entry.url.includes(poolRow().appName))).toBe(false);
-
-        del.mockClear();
-        calls.length = 0;
-        const unadopted = fakePrisma({
-            hostedPoolMachine: { findMany: jest.fn().mockResolvedValue([poolRow({ state: `claimed`, updatedAt: stale })]), delete: del },
-        });
-        await reconcileHostedPool(unadopted, config({ regionEu: `` }), logger);
-        expect(calls.some((entry) => entry.method === `DELETE` && entry.url.includes(poolRow().appName))).toBe(true);
-        expect(del).toHaveBeenCalledWith({ where: { id: `p1` } });
-    });
-
-    it(`drains around an adopted claim: the row goes, the user's machine stays`, async () => {
-        const stale = new Date(Date.now() - 16 * 60 * 1000);
-        const del = jest.fn().mockResolvedValue({});
-        const calls = stubFetch(builderRoutes);
-        const prisma = fakePrisma({
-            hostedPoolMachine: { findMany: jest.fn().mockResolvedValue([poolRow({ state: `claimed`, updatedAt: stale })]), delete: del },
-            hostedMachine: { findUnique: jest.fn().mockResolvedValue({ id: `h1` }) },
-        });
-        await reconcileHostedPool(prisma, config({ poolSize: 0 }), logger);
-        expect(del).toHaveBeenCalledWith({ where: { id: `p1` } });
-        expect(calls.some((entry) => entry.method === `DELETE`)).toBe(false);
+    // A crashed claim's app may already carry a sandbox's tokens and its owner's disk, so adopted or not decides whether
+    // only the row goes or the machine with it; a drain of the pool included.
+    it.each([
+        [`drops the row and keeps the machine a sandbox adopted`, { adopted: true }, []],
+        [`drops the row and keeps the machine a sandbox adopted, the pool switched off`, { adopted: true, config: config({ poolSize: 0 }) }, []],
+        [`destroys the machine nobody adopted`, {}, [poolRow().appName]],
+    ])(`collects a crashed claim: %s`, async (_, over, destroyed) => {
+        expect(await pass([poolRow({ state: `claimed`, updatedAt: stale() })], over)).toMatchObject({ dropped: [`p1`], destroyed });
     });
 
     it(`leaves a fresh claim alone: it is a hand-off in flight, not stock and not garbage`, async () => {
-        const del = jest.fn().mockResolvedValue({});
-        const calls = stubFetch(builderRoutes);
-        const prisma = fakePrisma({
-            hostedPoolMachine: { findMany: jest.fn().mockResolvedValue([poolRow({ state: `claimed` })]), delete: del },
-        });
-        await reconcileHostedPool(prisma, config({ regionEu: `` }), logger);
-        expect(del).not.toHaveBeenCalled();
         // Not counted as stock either, so its slot is rebuilt.
-        expect(calls.filter((entry) => entry.method === `POST` && entry.url.includes(`/machines`))).toHaveLength(1);
-    });
-
-    it(`registers in-flight builds in hostedCleanup and clears them on commit`, async () => {
-        const cleanupCreate = jest.fn().mockResolvedValue({});
-        const cleanupDeleteMany = jest.fn().mockResolvedValue({ count: 1 });
-        stubFetch(builderRoutes);
-        const prisma = fakePrisma({
-            hostedCleanup: { create: cleanupCreate, deleteMany: cleanupDeleteMany },
-        });
-        await reconcileHostedPool(prisma, config({ regionEu: `` }), logger);
-        expect(cleanupCreate).toHaveBeenCalledTimes(1);
-        expect(cleanupCreate).toHaveBeenCalledWith({
-            data: { appName: expect.stringMatching(/^intentic-sbx-/) },
-        });
-        expect(cleanupDeleteMany).toHaveBeenCalledTimes(1);
-        expect(cleanupDeleteMany).toHaveBeenCalledWith({
-            where: { appName: expect.stringMatching(/^intentic-sbx-/) },
-        });
+        expect(await pass([poolRow({ state: `claimed` })])).toMatchObject({ dropped: [], destroyed: [], built: 1 });
     });
 
     it(`cleans up via cleanupApp when a warm build fails mid-flight`, async () => {

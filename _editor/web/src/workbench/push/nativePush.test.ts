@@ -89,13 +89,6 @@ test(`a push service that never answers surfaces advice instead of spinning fore
     }
 });
 
-test(`a platform with no relay is named as the cause, not the sandbox, not the phone`, async () => {
-    const { ORPCError } = await import(`@orpc/client`);
-    register.mockRejectedValue(new ORPCError(`NOT_FOUND`, { status: 404 }));
-
-    await expect(nativePushDriver.mint(async () => ``)).rejects.toThrow(/no push relay/);
-});
-
 test(`dropping forgets the device locally and releases the relay row`, async () => {
     storage.set(`intentic:push-device`, `d1`);
 

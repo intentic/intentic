@@ -1,5 +1,6 @@
 import { sandboxShallowRef } from "@intentic/extension-api";
 import { basename, joinPath, parentDir } from "@intentic/ui/path";
+import { unusedName } from "./explorerPaste";
 
 // A move into a folder that already holds an entry of the same name. The daemon refuses to move over it (rename(2)
 // would replace a file silently, with nothing in the trash to take back), so the surface asks first, once for the whole
@@ -16,25 +17,8 @@ export interface MovePlan {
     readonly clashes: readonly string[];
 }
 
-// Splits at the last dot, never a leading one, as a paste does: `.env` keeps its whole name as the stem.
-const splitExtension = (name: string): readonly [string, string] => {
-    const dot = name.lastIndexOf(`.`);
-    return dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ``];
-};
-
 /** The name a moved entry keeps beside one already there: Finder's Keep Both, `notes 2.md`, `notes 3.md`… */
-export const keptName = (name: string, taken: ReadonlySet<string>): string => {
-    if (!taken.has(name)) {
-        return name;
-    }
-    const [stem, extension] = splitExtension(name);
-    for (let copy = 2; ; copy++) {
-        const candidate = `${stem} ${copy}${extension}`;
-        if (!taken.has(candidate)) {
-            return candidate;
-        }
-    }
-};
+export const keptName = (name: string, taken: ReadonlySet<string>): string => unusedName(name, taken, (copy) => ` ${copy + 1}`);
 
 /** Which sources would land on an entry already in `dir` (named in `taken`); one already in that folder is not moving. */
 export const planMoves = (sources: readonly string[], dir: string, taken: ReadonlySet<string>): MovePlan => {

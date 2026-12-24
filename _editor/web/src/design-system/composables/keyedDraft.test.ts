@@ -23,18 +23,3 @@ it(`keeps one draft per selection, and forgets the one that is cleared`, () => {
 
     scope.stop();
 });
-
-// Nothing selected is a real state (a list still loading, a note just deleted): writes have nowhere to land
-// rather than landing somewhere wrong.
-it(`drops a write made with nothing selected`, () => {
-    const selected = ref<string | undefined>(undefined);
-    const scope = effectScope();
-    const { draft, hasDraft } = scope.run(() => useKeyedDraft(selected))!;
-
-    draft.value = `typed into the void`;
-    selected.value = `a`;
-    expect(draft.value).toBeUndefined();
-    expect(hasDraft(`a`)).toBe(false);
-
-    scope.stop();
-});

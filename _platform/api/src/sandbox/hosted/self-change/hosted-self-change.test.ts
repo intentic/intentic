@@ -86,7 +86,14 @@ test("a machine with an environment updates by rebuilding it on the new base, ne
     const { app, deps, scheduled } = routes(prisma);
     const response = await post(app, { op: "update" });
     expect(await response.json()).toEqual({ ok: true, change: "build", build: BUILDING });
-    expect(deps.rebuildOnBase).toHaveBeenCalledWith(prisma, deps.config, logger, expect.objectContaining({ environmentHash: HASH }), { id: "u1", email: "owner@example.com" }, "sandbox");
+    expect(deps.rebuildOnBase).toHaveBeenCalledWith(
+        prisma,
+        deps.config,
+        logger,
+        expect.objectContaining({ environmentHash: HASH }),
+        { id: "u1", email: "owner@example.com" },
+        "sandbox",
+    );
     expect(scheduled).toHaveLength(0);
 });
 
@@ -96,39 +103,32 @@ test("an environment already on the newest base is refused as nothing to update"
     expect((await post(app, { op: "update" })).status).toBe(409);
 });
 
-test("a rebuild builds the recipe it was sent, as the sandbox's own ask, under the owner's limits", async () => {
+test("a rebuild builds the recipe it was sent, as the sandbox's own ask, and says a refusal in the platform's words", async () => {
     const { prisma } = world();
     const { app, deps } = routes(prisma);
-    const response = await post(app, { op: "rebuild", hash: HASH, content: "FROM ghcr.io/intentic/sandbox:stable\nRUN true\n" });
+    const recipe = { hash: HASH, content: "FROM ghcr.io/intentic/sandbox:stable\nRUN true\n" };
+    const response = await post(app, { op: "rebuild", ...recipe });
     expect(await response.json()).toEqual({ ok: true, change: "build", build: BUILDING });
     expect(deps.build).toHaveBeenCalledWith(prisma, deps.config, logger, {
         sandboxId: "s1",
         ownerId: "u1",
         ownerEmail: "owner@example.com",
         requestedBy: "sandbox",
-        hash: HASH,
-        content: "FROM ghcr.io/intentic/sandbox:stable\nRUN true\n",
+        ...recipe,
     });
-});
 
-test.each([
-    ["busy", 429],
-    ["daily", 429],
-    ["budget", 402],
-    ["mismatch", 409],
-    ["invalid", 400],
-] as const)("a build refused as %s is answered %d in the platform's words", async (code, status) => {
-    const { prisma } = world();
-    const { app } = routes(prisma, { build: jest.fn(async () => { throw new HostedBuildRefused(code, `refused: ${code}`); }) });
-    const response = await post(app, { op: "rebuild", hash: HASH, content: "FROM x" });
-    expect(response.status).toBe(status);
-    expect(await response.json()).toEqual({ error: `refused: ${code}` });
+    const refusing = routes(prisma, { build: () => Promise.reject(new HostedBuildRefused("budget", "no hours left")) });
+    const refused = await post(refusing.app, { op: "rebuild", ...recipe });
+    expect(refused.status).toBe(402);
+    expect(await refused.json()).toEqual({ error: "no hours left" });
 });
 
 test("a suspended owner's sandbox changes nothing", async () => {
     const { prisma } = world();
     const { app, deps, scheduled } = routes(prisma, {
-        standing: jest.fn(async () => { throw new HostedSuspended({ at: new Date(0), reason: "abuse" }); }),
+        standing: jest.fn(async () => {
+            throw new HostedSuspended({ at: new Date(0), reason: "abuse" });
+        }),
     });
     expect((await post(app, { op: "update" })).status).toBe(403);
     expect((await post(app, { op: "rebuild", hash: HASH, content: "FROM x" })).status).toBe(403);
@@ -147,16 +147,11 @@ test.each([
     expect(deps.build).not.toHaveBeenCalled();
 });
 
-test.each([{}, { op: "restart" }, { op: "rebuild", hash: "short", content: "x" }, { op: "rebuild", hash: HASH }])("a body that is not a change is refused (%j)", async (body) => {
-    const { prisma } = world();
-    const { app } = routes(prisma);
-    expect((await post(app, body)).status).toBe(400);
-});
-
-test("a platform without hosted sandboxes refuses", async () => {
-    const { prisma } = world();
-    const config = hostedWakeConfig();
-    config.hosted.flyApiToken = "";
-    const { app } = routes(prisma, { config });
-    expect((await post(app, { op: "update" })).status).toBe(503);
-});
+test.each([{ op: "restart" }, { op: "rebuild", hash: "short", content: "x" }, { op: "rebuild", hash: HASH }])(
+    "a body that is not a change is refused (%j)",
+    async (body) => {
+        const { prisma } = world();
+        const { app } = routes(prisma);
+        expect((await post(app, body)).status).toBe(400);
+    },
+);

@@ -3,7 +3,7 @@ import type { AgentJob } from "@intentic/sandbox-contract/schemas/agents";
 // A job the card no longer carries (a daemon restart forgets them) is `untracked`: nothing is claimed about how it went.
 
 // Who ended a job that did not exit by itself.
-export type JobStopper = NonNullable<AgentJob["stoppedBy"]>;
+type JobStopper = NonNullable<AgentJob["stoppedBy"]>;
 
 // A running job carries what its turn's ending decided (`handed`: left running for the person, on `ports`), or that a
 // stop is under way (`stopping`); each only when it holds.

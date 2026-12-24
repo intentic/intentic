@@ -69,34 +69,27 @@ describe(`sweepHostedAppShapes`, () => {
         expect(report).toMatchObject({ apps: 1, destroyed: [`intentic-sbx-a/m-stray`], strayVolumes: [`intentic-sbx-a/vol-old`], waiting: 0 });
     });
 
-    it(`reports a machine another deployment or nobody stamped, and touches it not`, async () => {
-        const deleted = stubApps({
-            "intentic-sbx-a": { machines: [machine(`m-row`, INSTANCE), machine(`m-theirs`, `deadbeefcafe`), machine(`m-nobody`, undefined)] },
-        });
-        const report = await sweepHostedAppShapes(prismaWith([row(`intentic-sbx-a`)]), config, logger);
+    it.each<[string, unknown[], Record<string, unknown>, object]>([
+        [
+            `machines another deployment or nobody stamped`,
+            [machine(`m-row`, INSTANCE), machine(`m-theirs`, `deadbeefcafe`), machine(`m-nobody`, undefined)],
+            {},
+            { foreignMachines: [`intentic-sbx-a/m-theirs`, `intentic-sbx-a/m-nobody`] },
+        ],
+        // A provision or an adoption may be making it right now.
+        [`a machine made minutes ago`, [machine(`m-row`, INSTANCE), machine(`m-new`, INSTANCE, 2)], {}, {}],
+        // The row may be the stale half: the health sweep's machine read settles that before anything here acts.
+        [
+            `an app whose row names a machine the provider does not list`,
+            [machine(`m-other`, INSTANCE)],
+            {},
+            { rowMachineMissing: [`intentic-sbx-a`] },
+        ],
+        [`an app a move is changing`, [machine(`m-row`, INSTANCE), machine(`m-next`, INSTANCE)], { migratingId: `mig1` }, { waiting: 1 }],
+    ])(`destroys nothing of %s`, async (_, machines, over, report) => {
+        const deleted = stubApps({ "intentic-sbx-a": { machines } });
+        expect(await sweepHostedAppShapes(prismaWith([row(`intentic-sbx-a`, over)]), config, logger)).toMatchObject({ destroyed: [], ...report });
         expect(deleted).toEqual([]);
-        expect(report.foreignMachines).toEqual([`intentic-sbx-a/m-theirs`, `intentic-sbx-a/m-nobody`]);
-    });
-
-    it(`leaves a machine made minutes ago: a provision or an adoption may be making it right now`, async () => {
-        const deleted = stubApps({ "intentic-sbx-a": { machines: [machine(`m-row`, INSTANCE), machine(`m-new`, INSTANCE, 2)] } });
-        await sweepHostedAppShapes(prismaWith([row(`intentic-sbx-a`)]), config, logger);
-        expect(deleted).toEqual([]);
-    });
-
-    // The row may be the stale half: the health sweep's machine read settles that before anything here acts.
-    it(`destroys nothing in an app whose row names a machine the provider does not list`, async () => {
-        const deleted = stubApps({ "intentic-sbx-a": { machines: [machine(`m-other`, INSTANCE)] } });
-        const report = await sweepHostedAppShapes(prismaWith([row(`intentic-sbx-a`)]), config, logger);
-        expect(deleted).toEqual([]);
-        expect(report.rowMachineMissing).toEqual([`intentic-sbx-a`]);
-    });
-
-    it(`does not read an app mid-change: a build or a move may be making its next machine`, async () => {
-        const deleted = stubApps({ "intentic-sbx-a": { machines: [machine(`m-row`, INSTANCE), machine(`m-next`, INSTANCE)] } });
-        const report = await sweepHostedAppShapes(prismaWith([row(`intentic-sbx-a`, { migratingId: `mig1` })]), config, logger);
-        expect(deleted).toEqual([]);
-        expect(report.waiting).toBe(1);
     });
 
     it(`destroys no more than its cap in one pass, and defers the rest`, async () => {

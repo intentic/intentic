@@ -21,6 +21,9 @@ const byConversation = sandboxRef<Record<string, TurnWrites>>(() => ({}));
 
 const NONE: ReadonlySet<string> = new Set();
 
+// Strips a leading `./`: some adapters still emit it, and it would read as a repo literally named ".".
+const tidy = (path: string): string => (path.startsWith(`./`) ? path.slice(2) : path);
+
 // Folds one tool call's locations into the conversation's set. Caller must ensure it's a main-tree conversation: only
 // it knows where the turn runs.
 export const recordTurnWrite = (
@@ -35,8 +38,7 @@ export const recordTurnWrite = (
     const paths = new Set(current?.startedAt === startedAt ? current.paths : []);
     const before = paths.size;
     for (const location of call.locations) {
-        // Strips a leading `./`: some adapters still emit it, and it would read as a repo literally named ".".
-        paths.add(location.path.startsWith(`./`) ? location.path.slice(2) : location.path);
+        paths.add(tidy(location.path));
     }
     if (current?.startedAt === startedAt && paths.size === before) {
         return; // a re-edit of a file already recorded: no reactive churn for the panel
@@ -68,16 +70,13 @@ export const repoOfPath = (path: string, repos: ReadonlySet<string>): string => 
     return best;
 };
 
-// Strips a leading `./`: some adapters still emit it, and it would read as a repo literally named ".".
-const tidy = (path: string): string => (path.startsWith(`./`) ? path.slice(2) : path);
-
 // What a call wrote once it settled: an edit's locations and diffs, a delete's locations, and a command's locations,
 // which are only what the daemon found it wrote (agent/tools/produced-documents.ts), so a failed command still counts.
 // Empty for a call still running or one that wrote nothing; the same rule the turn's document chips follow
 // (deliverables.ts), here for every file rather than documents alone.
 export const settledWritesOf = (tool: Pick<TranscriptTool, `category` | `status` | `locations` | `content`>): readonly string[] => {
     const settled = tool.status === `completed` || (tool.category === `execute` && tool.status === `failed`);
-    if (!settled || (tool.category !== `edit` && tool.category !== `execute` && tool.category !== `delete` && tool.category !== `move`)) {
+    if (!settled || (tool.category !== `execute` && !WRITING_TOOLS.has(tool.category))) {
         return [];
     }
     const located = (tool.locations ?? []).map((location) => location.path);

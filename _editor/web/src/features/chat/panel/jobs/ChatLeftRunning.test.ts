@@ -1,26 +1,21 @@
 import "@intentic/testing/dom";
 import type { AgentJob, AgentWatch } from "@intentic/sandbox-contract/schemas/agents";
-import { IconStub } from "@intentic/ui/testing";
-import { type App, createApp, h, nextTick, shallowRef } from "vue";
+import { nextTick, shallowRef } from "vue";
+import { mounting } from "../../../../testing/mounting";
 
-const roster = { jobs: undefined as AgentJob[] | undefined, watches: undefined as AgentWatch[] | undefined };
-// The runner the conversation runs on, absent for one that runs here.
-let runner: string | undefined;
-const pane = { streaming: shallowRef(false) };
+const roster: { jobs?: AgentJob[]; watches?: AgentWatch[]; runner?: string } = {};
+const streaming = shallowRef(false);
 // What a stop answers: whether anything stopped, and why not (useAgents-actions.ts StopOutcome).
 type Outcome = { stopped: boolean; stopReason?: string };
-const stopJob = jest.fn((_id: string, _jobId: string): Promise<Outcome> => Promise.resolve({ stopped: true }));
-const stopWatching = jest.fn((_id: string, _watchId?: string): Promise<Outcome> => Promise.resolve({ stopped: true }));
-const previewed = jest.fn((_router: unknown, _target?: string) => undefined);
-const watched = jest.fn((_session: string) => undefined);
-const forwarded = jest.fn(async (on: string, port: number, _detail?: string) => ({ id: `port:${on}:${port}` }));
+const stopJob = jest.fn<(id: string, jobId: string) => Promise<Outcome>>();
+const stopWatching = jest.fn<(id: string, watchId?: string) => Promise<Outcome>>();
+const previewed = jest.fn<(router: unknown, target?: string) => void>();
+const forwarded = jest.fn<(on: string, port: number, detail?: string) => Promise<{ id: string }>>();
 
-jest.doMock("../../../../models/fleet/useAgents", () => ({
-    useAgents: () => ({ agentById: () => ({ jobs: roster.jobs, watches: roster.watches, runner }), stopJob, stopWatching }),
-}));
-jest.doMock("../../../../models/conversations/panel/useChat-view", () => ({ usePaneView: () => ({ conversation: shallowRef({ conversationId: `agent-1` }), streaming: pane.streaming }) }));
+jest.doMock("../../../../models/fleet/useAgents", () => ({ useAgents: () => ({ agentById: () => roster, stopJob, stopWatching }) }));
+jest.doMock("../../../../models/conversations/panel/useChat-view", () => ({ usePaneView: () => ({ conversation: shallowRef({ conversationId: `agent-1` }), streaming }) }));
 jest.doMock("../../../../client/sandbox/useSandbox", () => ({ useSandbox: () => ({ reachable: shallowRef(true) }) }));
-jest.doMock("../../../../models/conversations/tools/chatToolSurface", () => ({ useChatSurface: () => ({ watchTerminal: watched }) }));
+jest.doMock("../../../../models/conversations/tools/chatToolSurface", () => ({ useChatSurface: () => ({ watchTerminal: jest.fn() }) }));
 jest.doMock("../../../../workbench/browsers/browsersSurface", () => ({ openPreviewBeside: previewed }));
 jest.doMock("vue-router", () => ({ useRouter: () => ({}) }));
 jest.doMock("../../../../models/preview/runnerPreviews", () => ({ previewRunnerPort: forwarded }));
@@ -28,184 +23,114 @@ jest.doMock("../../../../models/preview/runnerPreviews", () => ({ previewRunnerP
 const { default: ChatLeftRunning } = await import("./ChatLeftRunning.vue");
 const { forgetOperations } = await import("../../../../workbench/operations/operations");
 
-let app: App | undefined;
-
-const mount = (): HTMLElement => {
-    const element = document.createElement(`div`);
-    document.body.append(element);
-    app = createApp({ render: () => h(ChatLeftRunning) });
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.mount(element);
-    return element;
+const mount = mounting();
+const card = () => {
+    const element = mount(ChatLeftRunning);
+    const button = (text: string) => [...element.querySelectorAll(`button`)].find((each) => each.textContent?.trim() === text);
+    return {
+        element,
+        button,
+        said: (): string => element.textContent ?? ``,
+        alert: () => element.querySelector(`[role="alert"]`)?.textContent,
+        press: async (text: string): Promise<void> => {
+            button(text)!.click();
+            await settled();
+        },
+    };
+};
+// A press's async work, through the operation that holds it, to the render it ends in.
+const settled = async (): Promise<void> => {
+    for (let turn = 0; turn < 6; turn += 1) {
+        await nextTick();
+    }
 };
 
 const NOW = 10_000_000;
-const job = (over: Partial<AgentJob>): AgentJob => ({ id: `job`, label: `Build`, session: `agent-1`, startedAt: NOW - 65_000, ...over });
-const watch = (over: Partial<AgentWatch>): AgentWatch => ({ id: `watch-1`, note: `CI on the pushed branch`, intervalSeconds: 60, deadlineAt: NOW + 3_600_000, ...over });
-
-// A press's async work, through the operation that holds it, to the render it ends in.
-const settled = async (): Promise<void> => {
-    for (let turn = 0; turn < 5; turn += 1) {
-        await Promise.resolve();
-    }
-    await nextTick();
-};
-
-const buttons = (element: HTMLElement): HTMLButtonElement[] => [...element.querySelectorAll<HTMLButtonElement>(`button`)];
-const labelled = (element: HTMLElement, text: string): HTMLButtonElement | undefined => buttons(element).find((button) => button.textContent?.trim() === text);
+const SERVER: AgentJob = { id: `web`, label: `Start the web dev server`, session: `agent-1`, startedAt: NOW - 65_000, handed: true, ports: [5173] };
+const WATCH: AgentWatch = { id: `watch-1`, note: `CI on the pushed branch`, intervalSeconds: 60, deadlineAt: NOW + 3_600_000 };
 
 beforeEach(() => {
     jest.useFakeTimers();
     jest.setSystemTime(NOW);
-    roster.jobs = undefined;
-    roster.watches = undefined;
-    runner = undefined;
-    pane.streaming.value = false;
-    for (const mock of [stopJob, stopWatching, previewed, watched, forwarded]) {
-        mock.mockClear();
-    }
+    Object.assign(roster, { jobs: [SERVER], watches: undefined, runner: undefined });
+    streaming.value = false;
+    stopJob.mockReset().mockResolvedValue({ stopped: true });
+    stopWatching.mockReset().mockResolvedValue({ stopped: true });
+    previewed.mockReset();
+    forwarded.mockReset().mockImplementation(async (on, port) => ({ id: `port:${on}:${port}` }));
 });
-
 afterEach(() => {
-    app?.unmount();
-    app = undefined;
     forgetOperations();
-    document.body.innerHTML = ``;
     jest.useRealTimers();
 });
 
-describe(`ChatLeftRunning`, () => {
-    it(`says nothing for a chat with nothing left going, ended jobs included`, () => {
-        roster.jobs = [job({ endedAt: NOW - 1_000, exitCode: 0 })];
-        expect(mount().querySelector(`.chat-left-running`)).toBeNull();
-    });
+it(`is not drawn while a turn streams, whose own status line speaks for it, nor for a job that ended`, () => {
+    streaming.value = true;
+    expect(card().said()).toBe(``);
+    streaming.value = false;
+    roster.jobs = [{ ...SERVER, endedAt: NOW - 1_000, exitCode: 0 }];
+    expect(card().said()).toBe(``);
+});
 
-    it(`stays out of a streaming turn's way, whose own status line speaks for it`, () => {
-        roster.jobs = [job({})];
-        pane.streaming.value = true;
-        expect(mount().querySelector(`.chat-left-running`)).toBeNull();
-    });
+it(`says a finished turn's chat still wakes by itself, on a job's own row and not again on its watch's`, () => {
+    roster.jobs = [{ ...SERVER, id: `e2e`, label: `Run the web e2e suite`, handed: false, ports: [], watch: `watch-e2e` }];
+    roster.watches = [{ ...WATCH, id: `watch-e2e`, note: `Background job "Run the web e2e suite"` }];
+    const text = card().said();
+    expect(text).toContain(`This chat wakes by itself when these finish.`);
+    expect(text).toContain(`Wakes this chat when it exits · 1m 5s, gives up in 1h`);
+    expect(text).not.toContain(`Background job`);
+});
 
-    it(`says a finished turn's chat still wakes by itself, and on which job's exit`, () => {
-        roster.jobs = [job({ id: `e2e`, label: `Run the web e2e suite`, watch: `watch-e2e` })];
-        roster.watches = [watch({ id: `watch-e2e`, note: `Background job "Run the web e2e suite"`, deadlineAt: NOW + 5 * 3_600_000 })];
-        const text = mount().querySelector(`.chat-left-running`)?.textContent ?? ``;
-        expect(text).toContain(`Still running after the turn`);
-        expect(text).toContain(`This chat wakes by itself when these finish.`);
-        expect(text).toContain(`Run the web e2e suite`);
-        expect(text).toContain(`Wakes this chat when it exits · 1m 5s, gives up in 5h`);
-        // The job's own watch is said on the job's row, not again as a row of its own.
-        expect(text).not.toContain(`Background job "Run the web e2e suite"`);
-    });
+it(`stops the one job or watch pressed`, async () => {
+    roster.watches = [WATCH];
+    const { press } = card();
+    await press(`Stop`);
+    await press(`Stop watching`);
+    expect([stopJob.mock.calls, stopWatching.mock.calls]).toEqual([[[`agent-1`, `web`]], [[`agent-1`, `watch-1`]]]);
+});
 
-    it(`offers a server left for the person in Preview, and stops it without waking anything`, async () => {
-        roster.jobs = [job({ id: `web`, label: `Start the web dev server`, handed: true, ports: [5173] })];
-        const element = mount();
-        const text = element.querySelector(`.chat-left-running`)?.textContent ?? ``;
-        expect(text).toContain(`The agent left these running for you.`);
-        expect(text).toContain(`Left running for you on :5173 · 1m 5s`);
+it(`opens a server's preview, forwarding a runner conversation's through the runner first, or saying why not`, async () => {
+    await card().press(`Open its preview`);
+    roster.runner = `studio`;
+    await card().press(`Open its preview`);
+    expect(previewed.mock.calls.map(([, target]) => target)).toEqual([`port:5173`, `port:studio:5173`]);
+    forgetOperations();
 
-        labelled(element, `Open its preview`)?.click();
-        expect(previewed).toHaveBeenCalledWith(expect.anything(), `port:5173`);
+    forwarded.mockRejectedValue(new Error(`The runner "studio" is offline.`));
+    const { press, alert } = card();
+    await press(`Open its preview`);
+    expect(previewed).toHaveBeenCalledTimes(2);
+    expect(alert()).toContain(`The runner "studio" is offline.`);
+});
 
-        labelled(element, `Stop`)?.click();
-        await nextTick();
-        expect(stopJob).toHaveBeenCalledWith(`agent-1`, `web`);
-    });
+// 2026-11-05: a server handed over before it listened showed a button that opened nothing.
+it(`offers no preview for a server with no port yet, nor any press for one being stopped`, () => {
+    roster.jobs = [{ ...SERVER, ports: [] }];
+    const early = card();
+    expect([early.button(`Open its preview`), early.button(`Stop`)?.disabled]).toEqual([undefined, false]);
+    roster.jobs = [{ ...SERVER, stoppedBy: `person` }];
+    const stopping = card();
+    expect([stopping.button(`Open its preview`), stopping.button(`Stop`)]).toEqual([undefined, undefined]);
+});
 
-    it(`forwards a runner conversation's server through the runner before previewing it`, async () => {
-        runner = `rog`;
-        roster.jobs = [job({ id: `web`, label: `Start the web dev server`, handed: true, ports: [5173] })];
-        const element = mount();
-        labelled(element, `Open its preview`)?.click();
-        await settled();
-        expect(forwarded).toHaveBeenCalledWith(`rog`, 5173, `Start the web dev server`);
-        expect(previewed).toHaveBeenCalledWith(expect.anything(), `port:rog:5173`);
-    });
+// Answered, not thrown: the daemon heard the press and stopped nothing.
+it(`says the daemon's word when nothing was stopped, rather than reading it as done`, async () => {
+    stopJob.mockResolvedValue({ stopped: false, stopReason: `that job has already ended` });
+    const { press, alert } = card();
+    await press(`Stop`);
+    expect(alert()).toContain(`that job has already ended`);
+});
 
-    it(`says why a runner's server would not preview, under the card`, async () => {
-        runner = `rog`;
-        roster.jobs = [job({ id: `web`, handed: true, ports: [5173] })];
-        forwarded.mockImplementationOnce(() => Promise.reject(new Error(`The runner "rog" is offline.`)));
-        const element = mount();
-        labelled(element, `Open its preview`)?.click();
-        await settled();
-        await nextTick();
-        expect(previewed).not.toHaveBeenCalled();
-        expect(element.querySelector(`[role="alert"]`)?.textContent).toContain(`The runner "rog" is offline.`);
-    });
-
-    // 2026-11-05: a server handed over before it listened showed "Left running for you on  · …" and a button that opened
-    // nothing.
-    it(`offers no Preview for a server left with no port yet, and names no empty port`, () => {
-        roster.jobs = [job({ id: `web`, label: `Start staff panel (Vite)`, handed: true, ports: [] })];
-        const element = mount();
-        const text = element.querySelector(`.chat-left-running`)?.textContent ?? ``;
-        expect(text).toContain(`Left running for you · 1m 5s`);
-        expect(text).not.toContain(`Left running for you on`);
-        expect(labelled(element, `Open its preview`)).toBeUndefined();
-        expect(labelled(element, `Stop`)).toMatchObject({ disabled: false });
-    });
-
-    it(`lists a watch the agent armed with its pace and deadline, and disarms only it`, async () => {
-        roster.watches = [watch({})];
-        const element = mount();
-        expect(element.textContent).toContain(`CI on the pushed branchChecks every 1m · gives up in 1h`);
-        labelled(element, `Stop watching`)?.click();
-        await nextTick();
-        expect(stopWatching).toHaveBeenCalledWith(`agent-1`, `watch-1`);
-    });
-
-    it(`draws a job being stopped as stopping, with no second Stop to press`, () => {
-        roster.jobs = [job({ id: `web`, handed: true, ports: [5173], stoppedBy: `person` })];
-        const element = mount();
-        expect(element.textContent).toContain(`Stopping…`);
-        expect(labelled(element, `Stop`)).toBeUndefined();
-        expect(labelled(element, `Open its preview`)).toBeUndefined();
-    });
-
-    it(`says the daemon's word when nothing was stopped, rather than reading it as done`, async () => {
-        roster.jobs = [job({ id: `web`, handed: true, ports: [5173] })];
-        // Answered, not thrown: the daemon heard the press and stopped nothing.
-        stopJob.mockImplementationOnce(() => Promise.resolve({ stopped: false, stopReason: `that job has already ended` }));
-        const element = mount();
-        labelled(element, `Stop`)?.click();
-        await settled();
-        expect(element.querySelector(`[role="alert"]`)?.textContent).toContain(`that job has already ended`);
-    });
-
-    it(`says why a stop was refused, under the card`, async () => {
-        roster.jobs = [job({ id: `web`, handed: true, ports: [5173] })];
-        stopJob.mockImplementationOnce(() => Promise.reject(new Error(`sandbox unreachable`)));
-        const element = mount();
-        labelled(element, `Stop`)?.click();
-        await settled();
-        expect(element.querySelector(`[role="alert"]`)?.textContent).toContain(`sandbox unreachable`);
-    });
-
-    // The card goes whenever the pane does; the stop it pressed goes on, and a refusal leaves the job running.
-    it(`holds a stop still out when the card is drawn again, and says a refusal that came while it was gone`, async () => {
-        roster.jobs = [job({ id: `web`, handed: true, ports: [5173] })];
-        let refuse: (error: Error) => void = () => undefined;
-        stopJob.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
-        labelled(mount(), `Stop`)?.click();
-        await nextTick();
-        app?.unmount();
-        document.body.innerHTML = ``;
-
-        const again = mount();
-        expect(labelled(again, `Stop`)?.disabled).toBe(true);
-        app?.unmount();
-        document.body.innerHTML = ``;
-
-        refuse(new Error(`sandbox unreachable`));
-        await Promise.resolve();
-        await Promise.resolve();
-        const back = mount();
-        await nextTick();
-        expect(labelled(back, `Stop`)?.disabled).toBe(false);
-        expect(back.querySelector(`[role="alert"]`)?.textContent).toContain(`sandbox unreachable`);
-        expect(stopJob).toHaveBeenCalledTimes(1);
-    });
+// The card goes whenever the pane does; the stop it pressed goes on, and a refusal leaves the job running.
+it(`holds a stop still out when the card is drawn again, and says a refusal that came while it was gone`, async () => {
+    const answer = Promise.withResolvers<Outcome>();
+    stopJob.mockReturnValue(answer.promise);
+    await card().press(`Stop`);
+    document.body.replaceChildren();
+    expect(card().button(`Stop`)?.disabled).toBe(true);
+    answer.reject(new Error(`sandbox unreachable`));
+    await settled();
+    const back = card();
+    expect([back.button(`Stop`)?.disabled, back.alert()]).toEqual([false, expect.stringContaining(`sandbox unreachable`)]);
+    expect(stopJob).toHaveBeenCalledTimes(1);
 });

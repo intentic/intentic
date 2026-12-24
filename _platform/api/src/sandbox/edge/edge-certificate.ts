@@ -83,7 +83,7 @@ export const startEdgeCertificate = (prisma: PrismaClient, config: Config, logge
 };
 
 // Compared as digests, so neither the token's length nor its bytes leak through timing.
-export const sameToken = (presented: string, expected: string): boolean =>
+const sameToken = (presented: string, expected: string): boolean =>
     timingSafeEqual(createHash(`sha256`).update(presented).digest(), createHash(`sha256`).update(expected).digest());
 
 // Whether the caller presented the edge's platform token; none configured admits nobody.

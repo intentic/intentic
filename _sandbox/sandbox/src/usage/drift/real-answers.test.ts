@@ -24,59 +24,29 @@ const perModelView = (): AccountUsage | undefined => {
     const parsed = GoogleModelsSchema.safeParse(answer("gemini.fetchAvailableModels.2026-10-19.json"));
     return parsed.success ? googleModelsUsage(parsed.data, READ_AT) : undefined;
 };
-// Each window as its id, where it sits, and how used it is.
-const placed = (usage: AccountUsage | undefined) => windowsOf(usage).map((window) => [window.id, window.within, Math.round(window.utilization)]);
+// Each window as its id, where it sits, how used it is, and its length where the answer (or a reset too far off for any
+// shorter one) says it: a length is never guessed (UsageWindow.periodSeconds, 2026-11-19, 2026-12-17).
+const placed = (usage: AccountUsage | undefined) => windowsOf(usage).map((window) => [window.id, window.within, Math.round(window.utilization), window.periodSeconds]);
+const WEEK = 604_800;
+const FIVE_HOURS = 18_000;
 
-test("Google's quota summary on 2026-10-19 names the Claude and GPT week alone, spent", () => {
+test("Google's quota summary names the Claude and GPT week alone, spent, gating both families", () => {
     const usage = geminiUsageFromPayload(answer("gemini.retrieveUserQuotaSummary.2026-10-19.json"));
     expect(usage?.groups.map((group) => [group.id, group.label, group.gates])).toEqual([["3p", "Claude and GPT models", { models: ["claude", "gpt"] }]]);
-    expect(placed(usage)).toEqual([["3p:7d", undefined, 100]]);
+    expect(placed(usage)).toEqual([["3p:7d", undefined, 100, WEEK]]);
 });
 
-// The view names both families' weeks by the ids the summary gives them, so the two endpoints read one window as one.
-test("Google's per-model view on 2026-10-19 reads a Gemini week with room left and a spent Claude and GPT one", () => {
-    expect(placed(perModelView())).toEqual([
-        ["gemini:7d", undefined, 78],
-        ["3p:7d", undefined, 100],
-    ]);
-});
-
-test("a ChatGPT team plan on 2026-10-19 reads its spent session inside its week, and a model it has no credits for", () => {
-    const usage = codexUsageFromPayload(answer("codex.wham.usage.2026-10-19.json"));
-    expect(placed(usage)).toEqual([
-        ["plan:7d", undefined, 73],
-        ["plan:5h", "plan:7d", 100],
-        ["entitlement:gpt-6-astra", undefined, 100],
-    ]);
-});
-
-test("Kimi Code on 2026-10-19 reads its spent week and the 5-hour throttle inside it", () => {
-    expect(placed(kimiUsageFromPayload(answer("kimi.usages.2026-10-19.json")))).toEqual([
-        ["plan:7d", undefined, 100],
-        ["plan:5h", "plan:7d", 34],
-    ]);
-});
-
-// 2026-11-19: each reader states a window's length where the answer says it (UsageWindow.periodSeconds), which the rule
-// then reads instead of the window's words: ChatGPT's `limit_window_seconds`, Kimi's throttle window, Google's `window`.
-// 2026-12-17: the per-model view states none; a reset further off than five hours can only be a week's, and one nearer
-// stays unknown (model-pools.ts), where it had been stated a week whatever it was.
-test("each answer on 2026-10-19 states the length of every window it names one for, and none it does not", () => {
-    const period = (usage: AccountUsage | undefined) => windowsOf(usage).map((window) => [window.id, window.periodSeconds]);
-    expect(period(codexUsageFromPayload(answer("codex.wham.usage.2026-10-19.json")))).toEqual([
-        ["plan:7d", 604_800],
-        ["plan:5h", 18_000],
-        ["entitlement:gpt-6-astra", undefined],
-    ]);
-    expect(period(kimiUsageFromPayload(answer("kimi.usages.2026-10-19.json")))).toEqual([
-        ["plan:7d", 604_800],
-        ["plan:5h", 18_000],
-    ]);
-    expect(period(geminiUsageFromPayload(answer("gemini.retrieveUserQuotaSummary.2026-10-19.json")))).toEqual([["3p:7d", 604_800]]);
-    expect(period(perModelView())).toEqual([
-        ["gemini:7d", 604_800],
-        ["3p:7d", 604_800],
-    ]);
+test.each<[string, () => AccountUsage | undefined, ReturnType<typeof placed>]>([
+    // Both families' weeks by the ids the summary gives them, so the two endpoints read one window as one.
+    ["Google's per-model view", perModelView, [["gemini:7d", undefined, 78, WEEK], ["3p:7d", undefined, 100, WEEK]]],
+    [
+        "a ChatGPT team plan, with a model it has no credits for",
+        () => codexUsageFromPayload(answer("codex.wham.usage.2026-10-19.json")),
+        [["plan:7d", undefined, 73, WEEK], ["plan:5h", "plan:7d", 100, FIVE_HOURS], ["entitlement:gpt-6-astra", undefined, 100, undefined]],
+    ],
+    ["Kimi Code", () => kimiUsageFromPayload(answer("kimi.usages.2026-10-19.json")), [["plan:7d", undefined, 100, WEEK], ["plan:5h", "plan:7d", 34, FIVE_HOURS]]],
+])("%s reads as its windows were on 2026-10-19", (_name, read, windows) => {
+    expect(placed(read())).toEqual(windows);
 });
 
 // A file that is not an endpoint's answer, or that holds something an account could be identified by, never lands here.

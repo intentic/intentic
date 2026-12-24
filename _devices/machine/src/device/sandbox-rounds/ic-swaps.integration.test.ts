@@ -29,7 +29,3 @@ test("the stamp moves when a channel record is written, added or removed, and on
     rmSync(join(home, "sandbox-other.channel"));
     expect(await channelStamp(home)).toBe(beaten);
 });
-
-test("a home ic never wrote has a stamp, and it is the empty one", async () => {
-    expect(await channelStamp(join(tmpdir(), "ic-home-that-was-never-made"))).toBe("");
-});

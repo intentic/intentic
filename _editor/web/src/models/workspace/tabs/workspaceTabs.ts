@@ -53,12 +53,11 @@ export interface PaneState {
 export type EditorStrip = Record<EditorPane, PaneState>;
 
 export const emptyPane = (): PaneState => ({ tabs: [], active: null, preview: null });
-export const emptyStrip = (): EditorStrip => ({ main: emptyPane(), side: emptyPane() });
 
 // The split has no empty half. Applied after every close and every move, so no caller has to remember either rule:
 // side empties → the split is over; focus returns to the remaining pane.
 // main empties → the side takes its place (VSCode collapses the group the same way).
-export const normalizeStrip = (strip: EditorStrip, focused: EditorPane): { strip: EditorStrip; focused: EditorPane } => {
+const normalizeStrip = (strip: EditorStrip, focused: EditorPane): { strip: EditorStrip; focused: EditorPane } => {
     if (strip.side.tabs.length === 0) {
         return { strip: { main: strip.main, side: emptyPane() }, focused: `main` };
     }

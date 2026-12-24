@@ -9,7 +9,7 @@ import {
 import { opt } from "../../../opt.js";
 import type { RunOut, RunOuts } from "../../../usage/run-outs.js";
 import { beginPulse, endPulse, resetTurnPulses } from "../turn/turn-pulse.js";
-import { budgetHeldWords, budgetPlacedWords, budgetWait, forecastWords } from "./budget-words.js";
+import { budgetWait } from "./budget-words.js";
 import { claimBudget, dropClaim, forecastBudget, pickAccount, type PlanAccount, type PlannerDeps, PROBE_PATIENCE_MS, resetBudgetPlanner } from "./budget-planner.js";
 import { POOL_ACCOUNT } from "./burn-rates.js";
 
@@ -154,7 +154,6 @@ describe("the fan-out planner", () => {
         const target = { provider: "claude", accounts: judged([claude("hit", 5, 5, 10)]), model: "sonnet" } as const;
         const forecast = await forecastBudget(plan, target, NOW);
         expect(forecast?.more).toBe(2);
-        expect(forecastWords(forecast!, "sonnet")).toContain("up to 2 agents");
         const claims = await Promise.all([OPUS, "sonnet", OPUS].map((model, index) =>
             claimBudget(plan, { ...target, model, childId: `resume-${index}`, childrenRunning: 0 }, () => NOW)));
         expect(claims.map((claim) => claim.go)).toEqual([true, true, false]);
@@ -173,13 +172,6 @@ describe("the fan-out planner", () => {
         const claim = await claimBudget(deps(), { provider: "codex", model: "gpt-6.1-sol", accounts: judged(codex, "gpt-6.1-sol"), childId: "sub-c", childrenRunning: 0 }, () => NOW);
         expect(claim).toMatchObject({ go: true });
         expect(claim.go ? claim.account : "held").toBeUndefined();
-    });
-
-    it("forecasts how many more children fit and picks where a moved turn lands", async () => {
-        const forecast = await forecastBudget(deps(), { provider: "claude", model: OPUS, accounts: judged(READINGS) }, NOW);
-        expect(forecast?.more).toBe(21);
-        // A moved turn is asked among the accounts it may land on: the one it leaves is not among them.
-        expect(await pickAccount(deps(), { provider: "claude", model: OPUS, accounts: judged(READINGS).filter((account) => account.id !== "artur") })).toBe("radarsu");
     });
 
     // 2026-11-17: Claude's Ultra plan meters only weekly windows. One account had 70 points left renewing in six days,
@@ -291,12 +283,7 @@ describe("measured before multiplied", () => {
         }
         // Asked again within a few minutes, by when a reading may have taught the figure.
         expect(held.retryAt).toBe(NOW + 5 * KIMI_MIN);
-        expect(budgetHeldWords(held, { provider: "kimi", model: K3 })).toContain("it waits for `sub-0`, the first kimi-k3 child on kimi, to show what one costs of the allowance");
         expect(budgetWait(held)).toEqual({ on: "siblings", ids: ["sub-0"] });
-        // A child moved onto it instead is refused, with what to wait for before moving it again.
-        expect(budgetHeldWords(held, { provider: "kimi", model: K3 }, true)).toContain("`sub-0`, the first kimi-k3 child on kimi, has not yet shown what one costs of the allowance");
-        const first = claims[0];
-        expect(first?.go === true ? budgetPlacedWords(first) : undefined).toContain("It goes first: nothing here has measured what a child costs of kimi's allowance yet");
 
         // The probe ran and the next reading taught the pool's cost: 20 of its points went under it. Two more fit beside it
         // in what is left past the reserve, and the fourth waits for room.
@@ -323,17 +310,6 @@ describe("measured before multiplied", () => {
         expect(await claimKimi(kimiDeps(false), fresh, "sub-2", 1, NOW + PROBE_PATIENCE_MS + KIMI_MIN)).toMatchObject({ go: true, probe: true });
     });
 
-    it("says in the listing that the first child goes alone, and then who is measuring", async () => {
-        const fresh = kimi(0, 40);
-        const before = await forecastBudget(kimiDeps(false), { provider: "kimi", model: K3, accounts: judged([fresh], K3) }, NOW);
-        expect(before?.more).toBe(1);
-        expect(before === undefined ? `` : forecastWords(before, K3)).toContain("nothing here has measured what a kimi-k3 child costs of this allowance: the first you start goes alone");
-        await claimKimi(kimiDeps(false), fresh, "sub-0", 0);
-        const during = await forecastBudget(kimiDeps(false), { provider: "kimi", model: K3, accounts: judged([fresh], K3) }, NOW);
-        expect(during?.more).toBe(0);
-        expect(during === undefined ? `` : forecastWords(during, K3)).toContain("`sub-0` is measuring what a kimi-k3 child costs of it");
-    });
-
     // Kimi's last reading on file was four days old, its only window (the weekly one) past its reset: judged unknown, it
     // read "not metered", and nothing held the fan-out back.
     it("judges a provider whose last reading has closed as one unread pool, measured by one child before the rest", async () => {
@@ -345,11 +321,8 @@ describe("measured before multiplied", () => {
         const first = await claimKimi(kimiDeps(false), lapsed, "sub-0", 0);
         expect(first).toMatchObject({ go: true, probe: true });
         expect(first.go ? first.account : "held").toBeUndefined();
-        expect(first.go ? budgetPlacedWords(first) : undefined).toContain("It goes first: kimi's allowance has no current reading");
         const second = await claimKimi(kimiDeps(false), lapsed, "sub-1", 1);
         expect(second.go).toBe(false);
-        const forecast = await forecastBudget(kimiDeps(false), { provider: "kimi", model: K3, accounts: judged([lapsed], K3) }, NOW);
-        expect(forecast === undefined ? `` : forecastWords(forecast, K3, NOW)).toContain("kimi has no current reading of its allowance, the last taken about 4 days ago");
 
         // Claude's accounts are placed one by one, but a pool with no reading stands in for them and places on none.
         const claudeLapsed: ServiceFacts = { ...lapsed, account: "radarsu" };

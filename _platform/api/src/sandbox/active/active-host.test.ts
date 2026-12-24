@@ -1,5 +1,5 @@
 import type { ActiveHost } from "@intentic/api-contract";
-import { activeHostOf, decideActive, isActiveCopy } from "./active-host.js";
+import { decideActive } from "./active-host.js";
 
 const at = (minute: number): Date => new Date(Date.UTC(2026, 10, 11, 12, minute));
 const rog: ActiveHost = { host: `RADARSU-ROG`, os: `archlinux`, env: `intentic`, manager: `ic`, since: at(0).toISOString() };
@@ -43,6 +43,11 @@ describe(`decideActive`, () => {
         });
         expect(decideActive(held, { instance: `i3`, host: `z440`, os: `linux` }, {}, at(30))).toEqual({ ...held, changed: false, active: false });
         expect(decideActive(held, { instance: `i4`, host: `RADARSU-ROG`, os: `windows` }, {}, at(30)).active).toBe(false);
+        // The side counts only where both name one.
+        expect(
+            decideActive({ ...held, activeHost: { ...rog, os: undefined } }, { instance: `i4`, host: `rog`, os: `windows` }, {}, at(30)).active,
+        ).toBe(false);
+        expect(decideActive(held, { instance: `i4`, host: `RADARSU-ROG` }, {}, at(30)).active).toBe(true);
     });
 
     // A copy that names no machine cannot be placed: it is told nothing, which a daemon reads as it always has.
@@ -50,22 +55,5 @@ describe(`decideActive`, () => {
         const takeover = { v: 1 as const, at: at(40).getTime(), by: `claim` as const };
         expect(decideActive(held, { instance: `i5` }, { takeover }, at(41))).toEqual({ ...held, changed: false, active: undefined });
         expect(decideActive(none, undefined, {}, at(41))).toEqual({ ...none, changed: false, active: undefined });
-    });
-});
-
-describe(`isActiveCopy`, () => {
-    it(`matches the machine name case-insensitively and the side only where both name one`, () => {
-        expect(isActiveCopy(rog, { host: `radarsu-rog` })).toBe(true);
-        expect(isActiveCopy({ ...rog, os: undefined }, { host: `RADARSU-ROG`, os: `windows` })).toBe(true);
-        expect(isActiveCopy(rog, { host: `z440`, os: `archlinux` })).toBe(false);
-        expect(isActiveCopy(rog, {})).toBe(false);
-    });
-});
-
-describe(`activeHostOf`, () => {
-    it(`reads the column, and nothing from one that does not parse`, () => {
-        expect(activeHostOf(rog)).toEqual(rog);
-        expect(activeHostOf(null)).toBeNull();
-        expect(activeHostOf({ host: 7 })).toBeNull();
     });
 });

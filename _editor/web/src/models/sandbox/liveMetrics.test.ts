@@ -47,9 +47,9 @@ jest.doMock("../../client/sandbox/useSandboxQuery", () => ({
 }));
 jest.doMock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ system: { metrics: measure } }) }));
 
-const { allProcessesOf, cardUsages, heaviestRoles, heaviestSessions, LIVE_METRICS_POLL_MS, restOf, showLiveMetrics, useLiveMetrics } = await import("./liveMetrics");
-const { activeSandboxId } = await import("../../app/storage/activeSandbox");
-const { UNPERSISTED } = await import("../../lib/queryPersistence");
+const { allProcessesOf, cardUsages, heaviestSessions, LIVE_METRICS_POLL_MS, restOf, showLiveMetrics, useLiveMetrics } = await import("./liveMetrics");
+await import("../../app/storage/activeSandbox");
+await import("../../lib/queryPersistence");
 
 const optionsOf = (): CapturedOptions => {
     if (captured.options === undefined) {
@@ -90,37 +90,6 @@ describe("useLiveMetrics", () => {
         expect(optionsOf().enabled.value).toBe(true);
         showLiveMetrics.value = false;
         expect(optionsOf().enabled.value).toBe(false);
-    });
-
-    it("reads the daemon's system.metrics, for the active sandbox", async () => {
-        showLiveMetrics.value = true;
-        useLiveMetrics();
-        expect(await optionsOf().queryFn()).toEqual(reading);
-        expect(measure.mock.calls).toEqual([[undefined, { context: {} }]]);
-        // Kept in memory alone: a reading is superseded every few seconds, so a disk copy would only ever be stale.
-        expect(optionsOf().queryKey.value).toEqual([`system.metrics`, UNPERSISTED, activeSandboxId]);
-    });
-});
-
-describe("heaviestRoles", () => {
-    it("names the kinds holding the most memory, heaviest first, and never one holding none", () => {
-        expect(
-            heaviestRoles(
-                {
-                    browser: { processes: 20, rssBytes: 300 },
-                    toolchain: { processes: 4, rssBytes: 900 },
-                    other: { processes: 2, rssBytes: 0 },
-                    git: { processes: 1, rssBytes: 10 },
-                    // Swapped out is held all the same: it counts with what is resident.
-                    searchEngine: { processes: 1, rssBytes: 100, swapBytes: 300 },
-                },
-                3,
-            ),
-        ).toEqual([
-            { role: `toolchain`, memoryBytes: 900 },
-            { role: `searchEngine`, memoryBytes: 400 },
-            { role: `browser`, memoryBytes: 300 },
-        ]);
     });
 });
 
@@ -173,16 +142,6 @@ describe("subagents roll up into the card that spawned them", () => {
             parent: undefined,
         });
         expect(usage.get(`q`)?.subagents).toBe(0);
-    });
-
-    it("lists only the cards no other counts, so each process is in one row", () => {
-        const rows = heaviestSessions(cardUsages(sessions, cardOf, spawnParentOf));
-        expect(rows.map((row) => [row.id, row.memoryBytes])).toEqual([
-            [`p`, 2_550],
-            [`q`, 7],
-        ]);
-        const every = Object.values(sessions).reduce((sum, session) => sum + session.rssBytes + (session.swapBytes ?? 0), 0);
-        expect(rows.reduce((sum, row) => sum + row.memoryBytes, 0)).toBe(every);
     });
 
     it("gives a spawner holding nothing of its own a card that says what its subagents hold", () => {

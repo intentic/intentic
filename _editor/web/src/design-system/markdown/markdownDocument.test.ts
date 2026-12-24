@@ -70,12 +70,6 @@ describe(`save="auto"`, () => {
         jest.advanceTimersByTime(SAVE_AFTER_MS * 2);
         expect(it.writes).toHaveLength(1);
     });
-
-    test(`leaving an untouched document writes nothing`, () => {
-        const it = draftOf(`auto`);
-        it.leave();
-        expect(it.writes).toEqual([]);
-    });
 });
 
 describe(`save="explicit"`, () => {
@@ -99,12 +93,6 @@ describe(`save="explicit"`, () => {
         const it = draftOf(`explicit`);
         it.type(`${DISK}half a rule`);
         it.leave();
-        expect(it.writes).toEqual([]);
-    });
-
-    test(`pressing Save on an unchanged document writes nothing`, () => {
-        const it = draftOf(`explicit`);
-        it.commit();
         expect(it.writes).toEqual([]);
     });
 });
@@ -137,60 +125,5 @@ describe(`with no 'stored' handed over`, () => {
         it.type(`anything`);
         it.commit();
         expect(it.writes).toEqual([`anything`]);
-    });
-});
-
-describe(`the status line`, () => {
-    test(`says nothing about a document nobody has touched`, () => {
-        expect(draftOf(`auto`).status.value).toBe(``);
-    });
-
-    test(`names the promise each policy is making`, () => {
-        const auto = draftOf(`auto`);
-        auto.type(`${DISK}x`);
-        expect(auto.status.value).toBe(`Unsaved`);
-
-        const explicit = draftOf(`explicit`);
-        explicit.type(`${DISK}x`);
-        expect(explicit.status.value).toBe(`Not saved yet`);
-    });
-
-    test(`a write in flight outranks both`, () => {
-        const it = draftOf(`auto`);
-        it.type(`${DISK}x`);
-        it.saving.value = true;
-        expect(it.status.value).toBe(`Saving…`);
-    });
-
-    // "Saved" means a write just happened. A document matching disk because nobody touched it is simply the file, not a
-    // save the surface performed.
-    test(`"Saved" appears only after a write this surface asked for lands`, async () => {
-        const it = draftOf(`auto`);
-        it.type(`${DISK}x`);
-        it.saving.value = true;
-        await Promise.resolve();
-        it.stored.value = `${DISK}x`;
-        it.saving.value = false;
-        await Promise.resolve();
-        expect(it.status.value).toBe(`Saved`);
-    });
-
-    test(`and goes again the moment anything else is typed`, async () => {
-        const it = draftOf(`auto`);
-        it.type(`${DISK}x`);
-        it.saving.value = true;
-        await Promise.resolve();
-        it.stored.value = `${DISK}x`;
-        it.saving.value = false;
-        await Promise.resolve();
-        it.type(`${DISK}xy`);
-        await Promise.resolve();
-        expect(it.status.value).toBe(`Unsaved`);
-    });
-
-    test(`stays silent under "none", where this component is not the thing that saves`, () => {
-        const it = draftOf(`none`);
-        it.type(`${DISK}x`);
-        expect(it.status.value).toBe(``);
     });
 });

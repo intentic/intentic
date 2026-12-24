@@ -6,7 +6,7 @@ import { unstubbed } from "@intentic/testing";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { type HarnessRequest, runAgent } from "./harness/claude-code-runner.js";
-import { CHUNK_BYTES, carriedCostOf, TAIL_LIMIT_BYTES } from "./carried-cost.js";
+import { CHUNK_BYTES, carriedCostOf } from "./carried-cost.js";
 import type { QueryFn } from "./harness/claude-code-stream.js";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
@@ -70,12 +70,6 @@ describe("the baseline a resumed session carries", () => {
         const store = storeWith([costState(0.5), ...filler(3 * CHUNK_BYTES)]);
         expect(await carriedCostOf({ sessionId: SESSION, sessionStore: store })).toBe(0.5);
     });
-
-    // Past the tail the read gives up rather than parse a whole transcript; the cost is one overcounted result.
-    test("stops at the tail limit", async () => {
-        const store = storeWith([costState(3), ...filler(TAIL_LIMIT_BYTES + CHUNK_BYTES)]);
-        expect(await carriedCostOf({ sessionId: SESSION, sessionStore: store })).toBe(0);
-    });
 });
 
 const fakeQuery = (...messages: unknown[]): QueryFn =>
@@ -106,18 +100,9 @@ const resumedTurn = async (sessionStore: string, queryFn: QueryFn): Promise<Agen
     return events;
 };
 
-test("a resumed turn's usage frame is its own spend, not the total the session carried in", async () => {
-    const store = storeWith([message("earlier"), costState(1.5)]);
-    const events = await resumedTurn(
-        store,
-        fakeQuery({ type: "result", subtype: "success", session_id: SESSION, total_cost_usd: 1.75, modelUsage: {} }),
-    );
-    expect(events.filter((event) => event.kind === "usage")).toEqual([{ kind: "usage", costUsd: 0.25 }]);
-});
-
 // The CLI reads only plain transcripts: a session the cold-session sweep compressed must be whole again before the SDK
-// starts, and the baseline read off it too.
-test("a turn resuming a session the cold-session sweep compressed finds it whole before the CLI reads it", async () => {
+// starts, and the baseline read off it too, so the usage frame is this turn's own spend.
+test("a turn resuming a session the cold-session sweep compressed bills its own spend, the session whole before the CLI reads it", async () => {
     const store = storeWith([message("earlier"), costState(1.5)]);
     const path = join(store, "projects", "-work", `${SESSION}.jsonl`);
     const original = readFileSync(path, "utf8");

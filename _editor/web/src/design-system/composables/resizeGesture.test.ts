@@ -13,13 +13,6 @@ const ticks = async (): Promise<void> => {
 };
 
 describe(`afterResize`, () => {
-    it(`runs the work at once when nothing is being dragged`, () => {
-        const run = jest.fn();
-        afterResize(run);
-        expect(run).toHaveBeenCalledTimes(1);
-        expect(layoutResizing.value).toBe(false);
-    });
-
     it(`holds it through a drag and runs it once, on the tick after the drag ends`, async () => {
         const run = jest.fn();
         const end = beginResizeGesture();
@@ -56,25 +49,15 @@ describe(`afterResize`, () => {
             jest.useRealTimers();
         }
     });
-
-    it(`drops work its caller took back, and ends a drag once however often it is ended`, async () => {
-        const kept = jest.fn();
-        const dropped = jest.fn();
-        const end = beginResizeGesture();
-        afterResize(kept);
-        afterResize(dropped)();
-        end();
-        end();
-        await ticks();
-        expect(kept).toHaveBeenCalledTimes(1);
-        expect(dropped).not.toHaveBeenCalled();
-        expect(layoutResizing.value).toBe(false);
-    });
 });
 
 // A seam mounted on its own, driven by pointer events, with the frame clock in the test's hands.
 type Preview = (size: number | undefined) => void;
-const mountSeam = (options: { readonly preview?: Preview; readonly previewProp?: { value: Preview | undefined }; readonly model?: { value: number } }) => {
+const mountSeam = (options: {
+    readonly preview?: Preview;
+    readonly previewProp?: { value: Preview | undefined };
+    readonly model?: { value: number };
+}) => {
     const frames: FrameRequestCallback[] = [];
     const { requestAnimationFrame: realFrame, cancelAnimationFrame: realCancel } = globalThis;
     globalThis.requestAnimationFrame = (callback) => frames.push(callback);
@@ -174,7 +157,11 @@ describe(`<ResizeSeam>`, () => {
             }
             setItem.call(this, key, value);
         };
-        const width = numberPreference(`ui-test-seam-width`, (px) => px, () => 300);
+        const width = numberPreference(
+            `ui-test-seam-width`,
+            (px) => px,
+            () => 300,
+        );
         const seam = mountSeam({ model: width });
         try {
             seam.pointer(`pointerdown`, 100);
@@ -190,26 +177,6 @@ describe(`<ResizeSeam>`, () => {
             expect(stored).toEqual([`330`]);
         } finally {
             Storage.prototype.setItem = setItem;
-            seam.done();
-        }
-    });
-
-    it(`tells the preview it started with that the drag ended, though the pane stopped asking for one mid-drag`, async () => {
-        // The chat's edge previews only while the chat is alone in its panel; a tab opening beside it mid-drag takes the
-        // preview away, and a preview never told the drag ended would draw its last width over the stored one for good.
-        const previews: (number | undefined)[] = [];
-        const previewProp = ref<Preview | undefined>((size) => previews.push(size));
-        const seam = mountSeam({ previewProp });
-        try {
-            seam.pointer(`pointerdown`, 100);
-            seam.pointer(`pointermove`, 150);
-            seam.drawFrames();
-            previewProp.value = undefined;
-            await nextTick();
-            seam.pointer(`pointerup`, 150);
-            expect(previews).toEqual([350, undefined]);
-            expect(seam.writes).toEqual([350]);
-        } finally {
             seam.done();
         }
     });

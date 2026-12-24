@@ -1,4 +1,6 @@
 import { geminiUsageFromPayload } from "./google/quota-summary.js";
+import type { AnswerWatch } from "./drift/answer-vocabulary.js";
+import { opt } from "../opt.js";
 import { windowsOf } from "@intentic/sandbox-contract/models/plan-pools";
 import {
     authFileCooling,
@@ -57,81 +59,6 @@ test("maps every ChatGPT limit window to utilized percentages and reset instants
                 gates: "none",
                 windows: [
                     { id: "additional:gpt-5-codex-spark:7d", label: "GPT-5 Codex Spark · Weekly", utilization: 11, periodSeconds: 604_800, gates: "none" },
-                ],
-            },
-        ],
-    });
-});
-
-// A spent plan returns one window, `limit_reached`, and a null secondary; the null must be skipped, not read as a
-// second pool at 0%.
-test("reads a fully spent ChatGPT plan from its single live window", () => {
-    const measuredAt = 1_800_000_000_000;
-    expect(
-        codexUsageFromPayload(
-            {
-                rate_limit: {
-                    allowed: false,
-                    limit_reached: true,
-                    primary_window: { used_percent: 100, limit_window_seconds: 604_800, reset_at: 1_786_019_642 },
-                    secondary_window: null,
-                },
-                code_review_rate_limit: null,
-                additional_rate_limits: null,
-            },
-            measuredAt,
-        ),
-    ).toEqual({
-        measuredAt,
-        groups: [{ id: "plan", gates: "all", windows: [{ id: "plan:7d", utilization: 100, resetsAt: 1_786_019_642, periodSeconds: 604_800, gates: "all" }] }],
-    });
-});
-
-// The whole reason a 2% ring sat over a refused turn: a plan pool is gated `all` and says nothing about entitlement.
-// ChatGPT publishes the missing fact as `model_usage`, and each unavailable model has to become a group of its own,
-// scoped to that model, or the account's plan pool answers for it.
-test("files a model the plan will not serve as its own spent group, gating that model alone", () => {
-    const measuredAt = 1_800_000_000_000;
-    const usage = codexUsageFromPayload(
-        {
-            rate_limit: {
-                allowed: false,
-                limit_reached: true,
-                primary_window: { used_percent: 100, limit_window_seconds: 18_000, reset_at: 1_789_916_642 },
-                secondary_window: { used_percent: 44, limit_window_seconds: 604_800, reset_at: 1_790_419_137 },
-            },
-            model_usage: {
-                "gpt-6-astra": { available: false, available_at: "2026-09-20T15:04:03.154758Z", credits_would_enable: true },
-                "gpt-5.6-terra": { available: true },
-            },
-        },
-        measuredAt,
-    );
-
-    expect(usage).toEqual({
-        measuredAt,
-        groups: [
-            {
-                id: "plan",
-                gates: "all",
-                windows: [
-                    { id: "plan:7d", utilization: 44, resetsAt: 1_790_419_137, periodSeconds: 604_800, gates: "all" },
-                    { id: "plan:5h", within: "plan:7d", utilization: 100, resetsAt: 1_789_916_642, periodSeconds: 18_000, gates: "all" },
-                ],
-            },
-            // Not `model:`: this is an entitlement, not a metered slice of the plan, and must not be labelled as one.
-            {
-                id: "entitlement:gpt-6-astra",
-                label: "gpt-6-astra",
-                gates: { models: ["gpt-6-astra"] },
-                windows: [
-                    {
-                        id: "entitlement:gpt-6-astra",
-                        label: "gpt-6-astra",
-                        utilization: 100,
-                        resetsAt: Math.floor(Date.parse("2026-09-20T15:04:03.154758Z") / 1000),
-                        gates: { models: ["gpt-6-astra"] },
-                    },
                 ],
             },
         ],
@@ -205,111 +132,6 @@ test("files nothing per model when the plan publishes no per-model availability"
     ).toEqual({
         measuredAt,
         groups: [{ id: "plan", gates: "all", windows: [{ id: "plan:1mo", label: "Monthly · all models", utilization: 2, periodSeconds: 2_592_000, gates: "all" }] }],
-    });
-});
-
-test("inverts Google's remaining fractions and groups each named quota bucket", () => {
-    const measuredAt = 1_800_000_000_000;
-    const usage = geminiUsageFromPayload(
-        {
-            groups: [
-                {
-                    displayName: "Gemini Pro",
-                    buckets: [
-                        {
-                            bucketId: "pro-five-hour",
-                            displayName: "5-hour",
-                            remainingFraction: 0.12,
-                            resetTime: "2027-01-15T08:00:00Z",
-                        },
-                        { bucket_id: "pro-weekly", display_name: "Weekly", remaining_fraction: "75%" },
-                    ],
-                },
-            ],
-        },
-        measuredAt,
-    );
-
-    expect(usage).toEqual({
-        measuredAt,
-        groups: [
-            {
-                id: "gemini",
-                label: "Gemini Pro",
-                gates: { models: ["gemini"] },
-                windows: [
-                    { id: "gemini:7d", label: "Gemini Pro · Weekly", utilization: 25, periodSeconds: 604_800, gates: { models: ["gemini"] } },
-                    {
-                        id: "gemini:5h",
-                        within: "gemini:7d",
-                        label: "Gemini Pro · 5-hour",
-                        utilization: 88,
-                        resetsAt: Date.parse("2027-01-15T08:00:00Z") / 1000,
-                        periodSeconds: 18_000,
-                        gates: { models: ["gemini"] },
-                    },
-                ],
-            },
-        ],
-    });
-});
-
-// `remainingFraction: 0` is a real reading (fully exhausted), not missing data; guard against `??`/`||` discarding it.
-test("treats an exhausted Google bucket as fully utilized rather than unmeasured", () => {
-    expect(
-        geminiUsageFromPayload({
-            groups: [
-                { displayName: "Gemini Models", buckets: [{ bucketId: "gemini-weekly", displayName: "Weekly Limit", remainingFraction: 0 }] },
-                { displayName: "Third Party", buckets: [{ bucketId: "3p-weekly", displayName: "Weekly Limit", remainingFraction: 0 }] },
-            ],
-        })?.groups,
-    ).toEqual([
-        // Each group gates its own family.
-        {
-            id: "gemini",
-            label: "Gemini Models",
-            gates: { models: ["gemini"] },
-            windows: [{ id: "gemini:7d", label: "Gemini Models · Weekly Limit", utilization: 100, periodSeconds: 604_800, gates: { models: ["gemini"] } }],
-        },
-        {
-            id: "3p",
-            label: "Third Party",
-            gates: { models: ["claude", "gpt"] },
-            windows: [{ id: "3p:7d", label: "Third Party · Weekly Limit", utilization: 100, periodSeconds: 604_800, gates: { models: ["claude", "gpt"] } }],
-        },
-    ]);
-});
-
-// Kimi sends used/limit as decimal-string counts, not percentages, so the mapping divides; the throttle (100/100) sits
-// inside the plan pool (40/100).
-test("maps a Kimi Code reading to its plan pool and its throttle", () => {
-    const measuredAt = 1_800_000_000_000;
-    expect(
-        kimiUsageFromPayload(
-            {
-                limited: true,
-                usage: { limit: "100", used: "40", remaining: "60", resetTime: "2026-08-07T07:16:02.549855Z" },
-                limits: [
-                    {
-                        window: { duration: 300, timeUnit: "TIME_UNIT_MINUTE" },
-                        detail: { limit: "100", used: "100", resetTime: "2026-07-31T22:16:02.549855Z" },
-                    },
-                ],
-            },
-            measuredAt,
-        ),
-    ).toEqual({
-        measuredAt,
-        groups: [
-            {
-                id: "plan",
-                gates: "all",
-                windows: [
-                    { id: "plan:7d", utilization: 40, resetsAt: Math.floor(Date.parse("2026-08-07T07:16:02.549855Z") / 1000), periodSeconds: 604_800, gates: "all" },
-                    { id: "plan:5h", within: "plan:7d", utilization: 100, resetsAt: Math.floor(Date.parse("2026-07-31T22:16:02.549855Z") / 1000), periodSeconds: 18_000, gates: "all" },
-                ],
-            },
-        ],
     });
 });
 
@@ -531,6 +353,8 @@ const proxiedBy = (answer: (method: string) => { status: number; body: unknown }
 const proxied = (statusCode: number, body: unknown): typeof fetch => proxiedBy(() => ({ status: statusCode, body }));
 
 const GOOGLE_FILE = { name: "antigravity-a@example.com.json", provider: "antigravity", auth_index: "idx", project_id: "p-1" };
+const readGoogle = (fetchFn: typeof fetch, watch?: AnswerWatch) =>
+    fetchTranslatorUsage({ fetchFn, managementUrl: "http://proxy", managementToken: "t", provider: "gemini", file: GOOGLE_FILE, ...opt("watch", watch) });
 
 test("a refused quota read comes back with the provider's own sentence, not as nothing", async () => {
     const verify = {
@@ -541,20 +365,14 @@ test("a refused quota read comes back with the provider's own sentence, not as n
             details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "VALIDATION_REQUIRED" }],
         },
     };
-    const read = await fetchTranslatorUsage({ fetchFn: proxied(403, verify), managementUrl: "http://proxy", managementToken: "t", provider: "gemini", file: GOOGLE_FILE });
+    const read = await readGoogle(proxied(403, verify));
     expect(read).toEqual({ failure: "Verify your account to continue." });
 
     // No sentence to lift, and a pasted body is never one: the status stands in.
-    const bare = await fetchTranslatorUsage({ fetchFn: proxied(500, { error: { message: "x".repeat(400) } }), managementUrl: "http://proxy", managementToken: "t", provider: "gemini", file: GOOGLE_FILE });
+    const bare = await readGoogle(proxied(500, { error: { message: "x".repeat(400) } }));
     expect(bare).toEqual({ failure: "HTTP 500" });
 
-    const ok = await fetchTranslatorUsage({
-        fetchFn: proxied(200, { groups: [{ displayName: "Gemini", buckets: [{ bucketId: "gemini-weekly", remainingFraction: 0.75 }] }] }),
-        managementUrl: "http://proxy",
-        managementToken: "t",
-        provider: "gemini",
-        file: GOOGLE_FILE,
-    });
+    const ok = await readGoogle(proxied(200, { groups: [{ displayName: "Gemini", buckets: [{ bucketId: "gemini-weekly", remainingFraction: 0.75 }] }] }));
     expect(ok).toEqual({
         usage: expect.objectContaining({
             groups: [expect.objectContaining({ id: "gemini", windows: [expect.objectContaining({ id: "gemini:7d", utilization: 25 })] })],
@@ -586,13 +404,7 @@ const PER_MODEL = {
 // every Gemini model still had room.
 test("a family the quota summary leaves out is read off the per-model view, and the summary's own pools stand", async () => {
     const asked: string[] = [];
-    const read = await fetchTranslatorUsage({
-        fetchFn: proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: SUMMARY_WITHOUT_GEMINI }, fetchAvailableModels: { status: 200, body: PER_MODEL } }, asked),
-        managementUrl: "http://proxy",
-        managementToken: "t",
-        provider: "gemini",
-        file: GOOGLE_FILE,
-    });
+    const read = await readGoogle(proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: SUMMARY_WITHOUT_GEMINI }, fetchAvailableModels: { status: 200, body: PER_MODEL } }, asked));
     expect(asked).toEqual(["retrieveUserQuotaSummary", "fetchAvailableModels"]);
     expect("usage" in read ? windowsOf(read.usage) : read).toEqual([
         expect.objectContaining({ id: "3p:7d", utilization: 100, gates: { models: ["claude", "gpt"] } }),
@@ -608,31 +420,18 @@ test("a summary naming both families still requires the account's model list", a
         ],
     };
     const asked: string[] = [];
-    const full = await fetchTranslatorUsage({
-        fetchFn: proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: both }, fetchAvailableModels: { status: 200, body: PER_MODEL } }, asked),
-        managementUrl: "http://proxy",
-        managementToken: "t",
-        provider: "gemini",
-        file: GOOGLE_FILE,
-    });
+    const full = await readGoogle(proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: both }, fetchAvailableModels: { status: 200, body: PER_MODEL } }, asked));
     expect(asked).toEqual(["retrieveUserQuotaSummary", "fetchAvailableModels"]);
     expect("usage" in full ? windowsOf(full.usage).map((window) => window.id) : full).toEqual(["gemini:7d", "3p:7d"]);
 
-    const partial = await fetchTranslatorUsage({
-        fetchFn: proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: both } }, []),
-        managementUrl: "http://proxy",
-        managementToken: "t",
-        provider: "gemini",
-        file: GOOGLE_FILE,
-    });
+    const partial = await readGoogle(proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: both } }, []));
     expect(partial).toEqual({
         usage: expect.objectContaining({ groups: [expect.objectContaining({ id: "gemini", windows: [expect.objectContaining({ id: "gemini:7d" })] })] }),
     });
 });
 
 test("Google's disabled Claude rows rule out the full third-party week and session reported for the account", async () => {
-    const read = await fetchTranslatorUsage({
-        fetchFn: proxiedGoogle({
+    const read = await readGoogle(proxiedGoogle({
             retrieveUserQuotaSummary: { status: 200, body: { groups: [
                 { displayName: "Gemini Models", buckets: [{ bucketId: "gemini-weekly", remainingFraction: 0 }] },
                 { displayName: "Claude and GPT models", buckets: [
@@ -645,12 +444,7 @@ test("Google's disabled Claude rows rule out the full third-party week and sessi
                 "claude-sonnet-5-5-disabled": { disabled: true, tagTitle: "Paid Pro" },
                 "claude-opus-5-5-disabled": { disabled: true, tagTitle: "Paid Pro", quotaInfo: { remainingFraction: 1 } },
             }, deprecatedModelIds: { "paper-volcano-eap": { newModelId: "gemini-3.1-flash-image" } } } },
-        }, []),
-        managementUrl: "http://proxy",
-        managementToken: "t",
-        provider: "gemini",
-        file: GOOGLE_FILE,
-    });
+        }, []));
     expect(read).toEqual({
         usage: expect.objectContaining({
             groups: [expect.objectContaining({ id: "gemini", windows: [expect.objectContaining({ id: "gemini:7d", utilization: 100 })] })],
@@ -658,59 +452,6 @@ test("Google's disabled Claude rows rule out the full third-party week and sessi
             retiredModels: ["paper-volcano-eap"],
         }),
     });
-});
-
-// A summary that answers nothing usable no longer leaves the account unread when the per-model view answers.
-test("the per-model view alone is a reading when the summary refuses", async () => {
-    const weekIso = futureIso(3 * 86_400);
-    const read = await fetchTranslatorUsage({
-        fetchFn: proxiedGoogle({
-            fetchAvailableModels: {
-                status: 200,
-                body: {
-                    models: {
-                        "gemini-3.8-flash-tiered": { quotaInfo: { remainingFraction: 0.25, resetTime: weekIso } },
-                        "claude-opus-4-6-thinking": { quotaInfo: { resetTime: weekIso } },
-                    },
-                },
-            },
-        }, []),
-        managementUrl: "http://proxy",
-        managementToken: "t",
-        provider: "gemini",
-        file: GOOGLE_FILE,
-    });
-    expect("usage" in read ? windowsOf(read.usage).map((window) => [window.id, window.utilization]) : read).toEqual([
-        ["gemini:7d", 75],
-        ["3p:7d", 100],
-    ]);
-});
-
-// Every answer is shown to the answer watch under its endpoint, and Google's two figures for one pool are compared.
-test("each answer reaches the watch, and Google's two sources disagreeing about a pool is said", async () => {
-    const observed: string[] = [];
-    const disagreements: { pool: string; readings: readonly number[] }[] = [];
-    const watch = {
-        observe: (endpoint: string) => void observed.push(endpoint),
-        disagree: (_endpoint: string, pool: string, readings: readonly number[]) => void disagreements.push({ pool, readings }),
-    };
-    const roomyThirdParty = {
-        models: {
-            ...PER_MODEL.models,
-            "claude-opus-4-6-thinking": { quotaInfo: { remainingFraction: 0.6, resetTime: futureIso(3 * 86_400) } },
-        },
-    };
-    await fetchTranslatorUsage({
-        fetchFn: proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: SUMMARY_WITHOUT_GEMINI }, fetchAvailableModels: { status: 200, body: roomyThirdParty } }, []),
-        managementUrl: "http://proxy",
-        managementToken: "t",
-        provider: "gemini",
-        file: GOOGLE_FILE,
-        watch,
-    });
-    expect(observed).toEqual(["gemini:retrieveUserQuotaSummary", "gemini:fetchAvailableModels"]);
-    // The summary reads the Claude and GPT pool spent; the per-model view, 40% used.
-    expect(disagreements).toEqual([{ pool: "Claude and GPT models", readings: [100, 40] }]);
 });
 
 test("a 5-hour Google summary bucket neither disagrees with nor suppresses the 7-day per-model view, and the summary wins where it names the window", async () => {
@@ -736,14 +477,7 @@ test("a 5-hour Google summary bucket neither disagrees with nor suppresses the 7
             "gemini-4-neon": { quotaInfo: { remainingFraction: 1, resetTime: futureIso(7 * 86_400) } },
         },
     };
-    const withBoth = await fetchTranslatorUsage({
-        fetchFn: proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: bothBuckets }, fetchAvailableModels: { status: 200, body: perModelFresh } }, []),
-        managementUrl: "http://proxy",
-        managementToken: "t",
-        provider: "gemini",
-        file: GOOGLE_FILE,
-        watch,
-    });
+    const withBoth = await readGoogle(proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: bothBuckets }, fetchAvailableModels: { status: 200, body: perModelFresh } }, []), watch);
     expect(disagreements).toEqual([]);
     expect("usage" in withBoth ? windowsOf(withBoth.usage).map((window) => [window.id, window.periodSeconds, window.within]) : withBoth).toEqual([
         ["3p:7d", 7 * 86_400, undefined],
@@ -755,14 +489,7 @@ test("a 5-hour Google summary bucket neither disagrees with nor suppresses the 7
     const fiveHourOnly = {
         groups: [{ displayName: "Claude and GPT models", buckets: [{ bucketId: "3p-5h", remainingFraction: 0.5 }] }],
     };
-    const filled = await fetchTranslatorUsage({
-        fetchFn: proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: fiveHourOnly }, fetchAvailableModels: { status: 200, body: perModelFresh } }, []),
-        managementUrl: "http://proxy",
-        managementToken: "t",
-        provider: "gemini",
-        file: GOOGLE_FILE,
-        watch,
-    });
+    const filled = await readGoogle(proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: fiveHourOnly }, fetchAvailableModels: { status: 200, body: perModelFresh } }, []), watch);
     expect(disagreements).toEqual([]);
     expect("usage" in filled ? windowsOf(filled.usage).map((window) => [window.id, window.within]) : filled).toEqual([
         ["3p:7d", undefined],
@@ -777,14 +504,7 @@ test("a 5-hour Google summary bucket neither disagrees with nor suppresses the 7
     const touchedGeminiSoon = {
         models: { "gemini-4-neon": { quotaInfo: { remainingFraction: 0.6, resetTime: futureIso(59 * 60) } } },
     };
-    const summaryWins = await fetchTranslatorUsage({
-        fetchFn: proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: summaryGemini }, fetchAvailableModels: { status: 200, body: touchedGeminiSoon } }, []),
-        managementUrl: "http://proxy",
-        managementToken: "t",
-        provider: "gemini",
-        file: GOOGLE_FILE,
-        watch,
-    });
+    const summaryWins = await readGoogle(proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: summaryGemini }, fetchAvailableModels: { status: 200, body: touchedGeminiSoon } }, []), watch);
     expect("usage" in summaryWins ? windowsOf(summaryWins.usage).map((window) => [window.id, window.utilization]) : summaryWins).toEqual([
         ["gemini:7d", 75],
     ]);

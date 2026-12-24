@@ -17,7 +17,8 @@ const scratch = mkdtempSync(join(tmpdir(), "file-rules-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
 // Rules as small as the cases need: `smell` finds BAD, main holds findings of `standing`, `listed` finds the words
-// list.txt names, which a change to list.txt asks about word.txt, `lone` is the whole tree's, and `broken` throws.
+// list.txt names, which a change to list.txt asks about word.txt, `lone` is the whole tree's, `blind` reads
+// less than it should here, and `broken` throws.
 writeFileSync(
     join(scratch, "rules.mjs"),
     `const bad = { subjects: (path) => path.endsWith(".js"), patterns: [{ reach: /BAD/g, why: () => "smells" }], heading: "a smell" };
@@ -40,6 +41,7 @@ export const rules = [
         whole: (tree) => words(tree).filter((word) => !(tree.read("word.txt") ?? "").includes(word)).map((word) => ({ path: "list.txt", why: word + " is said nowhere" })),
         heading: "a word nothing says",
     },
+    { ...bad, id: "blind", partial: () => "not parsed: no install" },
     { id: "broken", subjects: () => true, find: () => { throw new Error("no parser here"); }, heading: "" },
 ];
 `,
@@ -125,6 +127,11 @@ test("a rule that throws could not measure, and stops no other", async () => {
     assert.match(broken.stderr, /no parser here/);
     assert.match(missing.stderr, /exports no rule named nameless/);
     assert.equal(smell.stderr, "a smell:\n  - a.js:1  smells\n");
+});
+
+test("a rule that read less than it should here says so on its pass line", async () => {
+    const { root } = repo({ "a.js": LINES });
+    assert.match((await judge(root, "blind")).stdout, /not parsed: no install/u);
 });
 
 test("a base git does not hold is refused, never read as a tree that held no finding", async () => {

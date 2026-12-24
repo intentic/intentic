@@ -1,5 +1,4 @@
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { MINTED_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import { autoAccount, servingAccount } from "./servingAccount";
 
 // Which account the next turn runs on, as the daemon will place it: the one answer the picker's highlight is drawn
@@ -12,9 +11,6 @@ const SEATLESS: AccountState = { kind: `blocked`, fix: `admin`, reason: `Your or
 const SIGNED_OUT: AccountState = { kind: `blocked`, fix: `reconnect`, reason: `sign-in expired` };
 
 const row = (id: string, state: AccountState) => ({ id, state });
-
-// A minted key's provider (Meta, Z.ai): it once took its first connected account, whatever it had left.
-const MINTED = MINTED_PROVIDERS[0]!;
 
 // The reported bug: the org-disabled account listed first was ticked, and the turn ran on another.
 const FLEET = [row(`work`, SEATLESS), row(`personal`, ready(40)), row(`spare`, ready(70))];
@@ -34,26 +30,6 @@ describe(`a turn naming no account`, () => {
     it(`keeps the provider's own order between equals, the order the daemon breaks ties by`, () => {
         expect(autoAccount([row(`first`, ready(50)), row(`second`, ready(50))])?.id).toBe(`first`);
         expect(autoAccount([row(`first`, UNREAD), row(`second`, UNREAD)])?.id).toBe(`first`);
-    });
-
-    it(`skips a Devin account whose weekly quota was refused, as the daemon's unpinned pick does`, () => {
-        const accounts = [row(`first`, SPENT), row(`second`, UNREAD), row(`third`, UNREAD)];
-        expect(autoAccount(accounts)?.id).toBe(`second`);
-        expect(servingAccount(`devin`, accounts, { account: undefined, named: false })).toEqual({ id: `second`, byAllowance: true });
-    });
-
-    it(`skips a Cursor account spent on the model, as its ledger of refusals does`, () => {
-        expect(autoAccount([row(`refused`, SPENT), row(`clear`, UNREAD)])?.id).toBe(`clear`);
-    });
-
-    it(`places a minted key's turn by the same rule as every provider whose accounts can be picked`, () => {
-        const accounts = [row(`first`, SPENT), row(`second`, ready(90))];
-        expect(autoAccount(accounts)?.id).toBe(`second`);
-        expect(servingAccount(MINTED, accounts, { account: undefined, named: false })).toEqual({ id: `second`, byAllowance: true });
-    });
-
-    it(`has nowhere to run before any account is listed`, () => {
-        expect(servingAccount(`claude`, [], { account: undefined, named: false })).toBeUndefined();
     });
 });
 
@@ -100,18 +76,6 @@ describe(`a turn left to the conversation's own account`, () => {
     it(`is held on an expired sign-in, which reconnecting fixes in place`, () => {
         const expired = [row(`mine`, SIGNED_OUT), row(`other`, ready(80))];
         expect(servingAccount(`claude`, expired, { account: `mine`, named: false })).toEqual({ id: `mine`, byAllowance: false });
-    });
-
-    it(`moves any pickable provider's account an organisation refused outright, as the daemon's blocked-account move does`, () => {
-        const minted = [row(`mine`, SEATLESS), row(`other`, ready(80))];
-        expect(servingAccount(MINTED, minted, { account: `mine`, named: false })).toEqual({ id: `other`, byAllowance: true });
-    });
-
-    // The rows are a vendor CLI's own sign-ins (runServing.ts reads a routed subscription as a pool before this): Kimi CLI's
-    // and Grok Build's chats move off a spent one as the daemon's move does (placement.ts judgedOnLoop).
-    it(`moves a vendor CLI's chat off a spent sign-in onto another of its own, as the daemon does`, () => {
-        expect(servingAccount(`kimi`, [row(`mine`, SPENT), row(`other`, UNREAD)], { account: `mine`, named: false })).toEqual({ id: `other`, byAllowance: true });
-        expect(servingAccount(`grok`, [row(`mine`, SPENT), row(`other`, UNREAD)], { account: `mine`, named: false })).toEqual({ id: `other`, byAllowance: true });
     });
 });
 

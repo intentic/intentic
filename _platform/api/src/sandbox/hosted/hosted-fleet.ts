@@ -104,7 +104,7 @@ export const stampHostedOwners = async (
 
 // awake/asleep reflects the hour meter's stretch, not a live probe: an idled-out machine still reads `awake` until the
 // usage sweep closes it. `capacity` adds headroom against the ceiling, omitted when none is configured.
-export const renderHostedFleet = (entries: HostedFleetEntry[], capacity?: { used: number | undefined; cap: number; full: boolean }): string => {
+const renderHostedFleet = (entries: HostedFleetEntry[], capacity?: { used: number | undefined; cap: number; full: boolean }): string => {
     const rows = entries.map((entry) => [
         entry.role.toUpperCase(),
         entry.region,

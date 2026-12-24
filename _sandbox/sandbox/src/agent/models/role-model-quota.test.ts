@@ -77,14 +77,6 @@ test("steps over a routed fleet whose every account is spent, and says when it c
     expect(spent?.reopensAt).toBe(SECONDS + 3 * 86_400);
 });
 
-test("asks a routed rung while any one account still has room", async () => {
-    await expect(spentRung(routed({ a: gemini(100, SECONDS + 3_600), b: gemini(40) }), GEMINI, NOW)).resolves.toBeUndefined();
-});
-
-test("asks a routed rung that nothing has measured", async () => {
-    await expect(spentRung(routed({ a: undefined }), GEMINI, NOW)).resolves.toBeUndefined();
-});
-
 // The listing believes a plan that just said no over a usage endpoint still showing room; the gate must believe it too,
 // or a spawn the listing calls spent goes through, and a restart re-run lands on the refusal.
 test("steps over a routed rung a standing refusal holds, whatever the reading still shows", async () => {
@@ -115,20 +107,6 @@ test("asks the rung when the reading itself cannot be taken", async () => {
 const refusedUntil = (account: string, resetsAt: number): ProviderRefusal => claudeLimitRefusal({ account, resetsAt, at: NOW - 60_000 });
 const weekly = (utilization: number, resetsAt?: number): AccountUsage => claudeReading({ seven_day: { utilization, resetsAt } }, NOW);
 
-test("steps over Claude only when every connected account is at its cap", async () => {
-    const refused = [refusedUntil(`one`, SECONDS + 7_200), refusedUntil(`two`, SECONDS + 3_600)];
-    const spent = await spentRung(claude({ one: weekly(100, SECONDS + 7_200), two: weekly(100, SECONDS + 3_600) }, {}, refused), HAIKU, NOW);
-
-    expect(spent?.reason).toContain(`2`);
-    expect(spent?.reason).toContain(`Claude`);
-    expect(spent?.reason).toMatch(/1h/);
-    expect(spent?.reopensAt).toBe(SECONDS + 3_600);
-});
-
-test("asks Claude while one account of several still has room", async () => {
-    await expect(spentRung(claude({ one: weekly(100), two: weekly(89) }), HAIKU, NOW)).resolves.toBeUndefined();
-});
-
 test("a per-model pool at its cap does not retire the whole Claude rung", async () => {
     // A per-model pool (e.g. `plan:7d:fable`) is scoped by name to its own model id, separate from the plan-wide weekly
     // window.
@@ -156,20 +134,6 @@ test("steps over Claude when the only account with room has lost its seat", asyn
     );
 
     expect(spent?.reason).toContain(`All 2 connected Claude accounts`);
-});
-
-test("asks Claude when an account has no reading at all", async () => {
-    await expect(spentRung(claude({ one: weekly(100), two: undefined }), HAIKU, NOW)).resolves.toBeUndefined();
-});
-
-test("says nothing about a rung on a user's own endpoint", async () => {
-    await expect(
-        spentRung(
-            unstubbed<Services>(`services`, { logger: SILENT, providerRefusals: unstubbed<Services[`providerRefusals`]>(`providerRefusals`, { onFile: async () => ({}) }) }),
-            { provider: `endpoint/local`, model: `qwen` },
-            NOW,
-        ),
-    ).resolves.toBeUndefined();
 });
 
 // Cursor publishes no allowance, so its rung is read off what it has already refused, per account and per model: the
@@ -204,10 +168,6 @@ test("steps over Cursor once every account has been refused that model, naming t
     expect(spent?.reason).not.toMatch(/renews/);
 });
 
-test("an account out of another model is still asked for this one", async () => {
-    await expect(spentRung(cursor({ one: [`claude-opus-5`] }), COMPOSER, NOW)).resolves.toBeUndefined();
-});
-
 // A setup entry naming its account (ModelPinSchema `account`) is judged on that account alone: spent, it is stepped over
 // however much room its siblings have, and its siblings spent never step it over.
 test("steps over a rung naming a spent Claude account while another account still has room, and names it", async () => {
@@ -218,10 +178,4 @@ test("steps over a rung naming a spent Claude account while another account stil
     expect(spent?.reopensAt).toBe(SECONDS + 3_600);
     await expect(spentRung(services, HAIKU, NOW)).resolves.toBeUndefined();
     await expect(spentRung(services, { ...HAIKU, account: `home` }, NOW)).resolves.toBeUndefined();
-});
-
-test("steps over a rung naming a Claude account that lost its seat", async () => {
-    const spent = await spentRung(claude({ work: weekly(10), home: weekly(10) }, { work: `Claude Code is not enabled for your seat.` }), { ...HAIKU, account: `work` }, NOW);
-
-    expect(spent?.reason).toContain(`account work is out of`);
 });

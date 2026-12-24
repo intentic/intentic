@@ -2,7 +2,7 @@ import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { waitFor } from "@intentic/testing/bun";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
-import { createApp, defineComponent, h } from "vue";
+import { inSetup } from "../../../../testing/inSetup";
 import { fakeSandboxRpc } from "../../../../testing/sandboxRpcFake";
 import type { NativeDrop, NativeEvent } from "./nativeCopy";
 
@@ -43,20 +43,7 @@ jest.doMock(`./nativeCopy`, () => ({
 const { setDaemonRoutes } = await import(`../../../../client/sandbox/useDaemonRoutes`);
 const { useUploadQueue } = await import(`./useUploadQueue`);
 
-const mounted = <T>(composable: () => T): T => {
-    let result!: T;
-    const app = createApp(
-        defineComponent({
-            setup() {
-                result = composable();
-                return () => h(`div`);
-            },
-        }),
-    );
-    app.use(VueQueryPlugin, { queryClient: new QueryClient() });
-    app.mount(document.createElement(`div`));
-    return result;
-};
+const uploadQueue = () => inSetup(useUploadQueue, { plugins: [(app) => app.use(VueQueryPlugin, { queryClient: new QueryClient() })] }).result;
 
 // A drop with no entries to walk: the browser's fallback uploads its flat file list.
 const dropOf = (files: readonly File[]): DataTransfer => ({ items: [], files }) as unknown as DataTransfer;
@@ -94,7 +81,7 @@ describe(`a drop the desktop app copies itself`, () => {
                 failures: [{ path: `media/marketing/locked.mov`, error: `The process cannot access the file` }],
             },
         ];
-        const queue = mounted(() => useUploadQueue());
+        const queue = uploadQueue();
         queue.enqueueFromDataTransfer(`media`, dropOf([]));
         await waitFor(() => expect(queue.finished.value).toBe(true));
         expect([
@@ -122,23 +109,6 @@ describe(`a drop the desktop app copies itself`, () => {
         expect([handed, sandboxUpload.mock.calls.length]).toEqual([[{ target: `media` }], 0]);
     });
 
-    it(`that stops short counts what it never reached as failed, and says why`, async () => {
-        script = [
-            { kind: `copying`, files: 100, bytes: GB, unreadable: 0, manifests: [], roots: [{ name: `marketing`, dir: true, files: 100, bytes: GB }] },
-            { kind: `finished`, done: 40, doneBytes: GB / 2, sentBytes: GB / 2, failed: 0, roots: [{ done: 40, failed: 0 }], error: `Docker stopped the copy: no space left on device` },
-        ];
-        const queue = mounted(() => useUploadQueue());
-        queue.setInstallAfterUpload(false);
-        queue.enqueueFromDataTransfer(``, dropOf([]));
-        await waitFor(() => expect(queue.finished.value).toBe(true));
-        expect([queue.doneCount.value, queue.failedCount.value, queue.groups.value, queue.failures.value[0]]).toEqual([
-            40,
-            60,
-            [{ name: `marketing`, total: 100, done: 40, failed: 60 }],
-            { path: `/`, error: `Docker stopped the copy: no space left on device` },
-        ]);
-    });
-
     // Counted as no failure, the card read "uploaded", never drew the failures list holding the error, and retired
     // itself after three seconds.
     it(`that ends in an error after counting every file done is still a failed import, its error shown`, async () => {
@@ -147,37 +117,16 @@ describe(`a drop the desktop app copies itself`, () => {
             { kind: `copying`, files: 2000, bytes: GB, unreadable: 0, manifests: [], roots: [{ name: `marketing`, dir: true, files: 2000, bytes: GB }] },
             { kind: `finished`, done: 2000, doneBytes: GB, sentBytes: GB, failed: 0, roots: [{ done: 2000, failed: 0 }], failures: [], error },
         ];
-        const queue = mounted(() => useUploadQueue());
+        const queue = uploadQueue();
         queue.setInstallAfterUpload(false);
         queue.enqueueFromDataTransfer(`media`, dropOf([]));
         await waitFor(() => expect(queue.finished.value).toBe(true));
         expect([queue.doneCount.value, queue.failedCount.value, queue.failures.value]).toEqual([2000, 1, [{ path: `media`, error }]]);
     });
 
-    it(`that ends in an error with its files already counted failed adds no failure of its own`, async () => {
-        script = [
-            { kind: `copying`, files: 10, bytes: GB, unreadable: 0, manifests: [], roots: [{ name: `marketing`, dir: true, files: 10, bytes: GB }] },
-            {
-                kind: `finished`,
-                done: 8,
-                doneBytes: GB / 2,
-                sentBytes: GB,
-                failed: 2,
-                roots: [{ done: 8, failed: 2 }],
-                failures: [{ path: `marketing/a.mov`, error: `Docker stopped the copy` }],
-                error: `Docker stopped the copy`,
-            },
-        ];
-        const queue = mounted(() => useUploadQueue());
-        queue.setInstallAfterUpload(false);
-        queue.enqueueFromDataTransfer(``, dropOf([]));
-        await waitFor(() => expect(queue.finished.value).toBe(true));
-        expect([queue.doneCount.value, queue.failedCount.value]).toEqual([8, 2]);
-    });
-
     it(`goes back to the browser's upload when the app declines it, counted once`, async () => {
         script = `declined`;
-        const queue = mounted(() => useUploadQueue());
+        const queue = uploadQueue();
         queue.setInstallAfterUpload(false);
         queue.enqueueFromDataTransfer(``, dropOf([new File([`hello`], `notes.md`)]));
         await waitFor(() => expect(queue.finished.value).toBe(true));

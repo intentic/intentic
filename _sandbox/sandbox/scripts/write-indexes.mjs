@@ -22,7 +22,7 @@ const importsOf = (definitions, from) => {
 };
 
 // The documents in path order, in even runs of at most DOCUMENT_CHUNK: one list per run, so no function of the
-// registry outgrows the function-length cap (_tools/checks code-shape) as definitions are added.
+// registry outgrows the linter's function-length cap as definitions are added.
 const DOCUMENT_CHUNK = 64;
 const documentChunks = (documents) => {
     const size = Math.ceil(documents.length / Math.max(1, Math.ceil(documents.length / DOCUMENT_CHUNK)));

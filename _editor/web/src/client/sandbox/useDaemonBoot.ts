@@ -19,6 +19,3 @@ export const daemonReady = computed(() => progress.value?.ready !== false);
 
 // Steps for the warm-up gate to render; empty when there's nothing to show.
 export const bootSteps = computed(() => progress.value?.steps ?? []);
-
-// When the daemon started converging, so the gate's total survives a reconnect mid-boot.
-export const bootStartedAt = computed(() => progress.value?.startedAt);

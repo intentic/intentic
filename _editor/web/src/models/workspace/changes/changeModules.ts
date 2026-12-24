@@ -15,7 +15,7 @@ export interface ModuleGroup<T> {
 }
 
 // Groups rows by module in first-appearance order, so a git-sorted list keeps its path order.
-export const moduleGroups = <T>(
+const moduleGroups = <T>(
     rows: readonly T[],
     pathOf: (row: T) => string,
     modules: readonly WorkspaceModule[],

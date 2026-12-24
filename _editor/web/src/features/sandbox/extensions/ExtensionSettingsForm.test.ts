@@ -1,12 +1,14 @@
 import "@intentic/testing/dom";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import type { SettingContribution } from "@intentic/extension-manifest";
-import { IconStub } from "@intentic/ui/testing";
 import PrimeVue from "primevue/config";
-import { type App, createApp, h } from "vue";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 import { EXTENSION_SETTINGS, openExtensionSettings } from "../../extensions/useExtensionSettings";
 import ExtensionSettingsForm from "./ExtensionSettingsForm.vue";
+import { mounting } from "../../../testing/mounting";
+import { provided } from "../../../testing/inSetup";
+
+const draw = mounting();
 
 /* One extension's settings: a change saves that setting alone, and one the sandbox refused stays typed beside its reason. */
 
@@ -34,29 +36,15 @@ const SETTINGS: SettingContribution[] = [
     { key: `relays`, type: `string`, title: `Relays`, default: `wss://a`, multiline: true },
 ];
 
-let app: App | undefined;
 const mount = (extensionId: string): HTMLElement => {
-    const el = document.createElement(`div`);
-    document.body.append(el);
-    app = createApp({ render: () => h(ExtensionSettingsForm, { extensionId, settings: SETTINGS }) });
     const store = openExtensionSettings(extensionId, extensions);
-    app.provide(EXTENSION_SETTINGS, () => store);
-    app.use(PrimeVue);
-    app.component(`Icon`, IconStub);
-    app.directive(`tooltip`, {});
-    app.mount(el);
-    return el;
+    return draw(ExtensionSettingsForm, { extensionId, settings: SETTINGS }, { plugins: [(app) => app.use(PrimeVue)], provides: [provided(EXTENSION_SETTINGS, () => store)] });
 };
 const boxOf = (el: HTMLElement, tag: `input` | `textarea`): HTMLInputElement | HTMLTextAreaElement => el.querySelector<HTMLInputElement | HTMLTextAreaElement>(tag)!;
 const give = (box: HTMLInputElement | HTMLTextAreaElement, value: string): void => {
     box.value = value;
     box.dispatchEvent(new Event(`change`));
 };
-
-afterEach(() => {
-    app?.unmount();
-    document.body.innerHTML = ``;
-});
 
 beforeEach(() => {
     for (const key of Object.keys(stored)) {

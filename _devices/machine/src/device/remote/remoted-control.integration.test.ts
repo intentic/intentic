@@ -87,9 +87,9 @@ test("uninstall asks the remoted to stop and waits for it to go; with none answe
         asked.push(line);
         socket.end();
     });
-    let gone = false;
-    const stopped = await stopRemotedAt(endpoint, join(dir, "remoted.pid"), { alive: () => !gone && asked.length === 0, waitMs: 2_000 });
-    gone = true;
+    // Its connection closes a moment before its process is gone.
+    let looks = 0;
+    const stopped = await stopRemotedAt(endpoint, join(dir, "remoted.pid"), { alive: () => (looks += 1) < 3 });
     expect(asked).toEqual([JSON.stringify({ type: "stop" })]);
     expect(stopped).toEqual({ kind: "stopped", pid: process.pid });
 
@@ -98,4 +98,3 @@ test("uninstall asks the remoted to stop and waits for it to go; with none answe
     await writeFile(join(dir, "remoted.pid"), JSON.stringify({ pid: 4321 }));
     expect(await stopRemotedAt(elsewhere, join(dir, "remoted.pid"), { alive: (pid) => pid === 4321 })).toEqual({ kind: "still-running", pid: 4321 });
 });
-

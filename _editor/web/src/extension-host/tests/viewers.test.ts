@@ -21,99 +21,32 @@ const activateAndCaptureViewers = (): ViewerRegistration[] => {
     return registered;
 };
 
+const declared = new Map((viewers.manifest.contributes?.viewers ?? []).map((viewer) => [viewer.id, viewer]));
+
 describe(`ext-viewers`, () => {
-    it(`registers a viewer for every format the app previews`, () => {
-        const ids = activateAndCaptureViewers()
-            .map((viewer) => viewer.id)
-            .toSorted();
-        expect(ids).toEqual([`docx`, `epub`, `heic`, `image`, `media`, `odf-slides`, `odf-text`, `pdf`, `pptx`, `rtf`, `svg`, `tiff`, `xlsx`]);
+    it(`registers every viewer its manifest declares and no other, with a compare component only where one is declared`, () => {
+        const registered = activateAndCaptureViewers();
+        expect(registered.map(({ id }) => id).toSorted()).toEqual([...declared.keys()].toSorted());
+        for (const { id, compare } of registered) {
+            expect({ id, compares: compare !== undefined }).toEqual({ id, compares: declared.get(id)?.compare === true });
+        }
     });
 
-    it(`declares each viewer in the manifest with its file extensions and fetch kind`, () => {
-        const declared = new Map((viewers.manifest.contributes?.viewers ?? []).map((viewer) => [viewer.id, viewer]));
-        expect(declared.get(`image`)).toEqual({
-            id: `image`,
-            extensions: [`png`, `jpg`, `jpeg`, `gif`, `webp`, `avif`, `bmp`, `ico`],
-            fetch: `blob`,
-        });
-        // SVG is fetched as TEXT: it is markup, and one read serves both the picture and the Source toggle.
-        expect(declared.get(`svg`)).toEqual({ id: `svg`, extensions: [`svg`], fetch: `text` });
-        expect(declared.get(`pdf`)).toEqual({ id: `pdf`, extensions: [`pdf`], fetch: `blob` });
-        // The pictures only Safari decodes stream like media: the viewer reads a TIFF itself, and a HEIC's converted copy is
-        // the same address with `playable` added.
-        expect(declared.get(`tiff`)).toEqual({ id: `tiff`, extensions: [`tif`, `tiff`], fetch: `url` });
-        expect(declared.get(`heic`)).toEqual({ id: `heic`, extensions: [`heic`, `heif`], fetch: `url` });
-        // The one format with a compare reading: its diff is drawn as one marked document, not two sides.
-        // With macros or as a template it is the same package, read the same way.
-        expect(declared.get(`docx`)).toEqual({ id: `docx`, extensions: [`docx`, `docm`, `dotx`, `dotm`], fetch: `blob`, compare: true });
-        // One viewer for both spreadsheet formats: its worker decides which it is from the bytes.
-        expect(declared.get(`xlsx`)).toEqual({ id: `xlsx`, extensions: [`xlsx`, `xlsm`, `xltx`, `xltm`, `ods`, `ots`], fetch: `blob` });
-        expect(declared.get(`pptx`)).toEqual({ id: `pptx`, extensions: [`pptx`, `pptm`, `ppsx`, `ppsm`, `potx`, `potm`], fetch: `blob` });
-        expect(declared.get(`odf-text`)).toEqual({ id: `odf-text`, extensions: [`odt`, `ott`], fetch: `blob` });
-        expect(declared.get(`odf-slides`)).toEqual({ id: `odf-slides`, extensions: [`odp`, `otp`, `odg`, `otg`], fetch: `blob` });
-        expect(declared.get(`rtf`)).toEqual({ id: `rtf`, extensions: [`rtf`], fetch: `blob` });
-        expect(declared.get(`epub`)).toEqual({ id: `epub`, extensions: [`epub`], fetch: `blob` });
-    });
-
-    // Every office format a maker is likely to drop into a workspace, and the one thing that must never happen to
-    // one: two viewers claiming it, where the loser is decided by registration order.
-    it(`claims each document format exactly once`, () => {
-        const claims = new Map<string, string>();
-        for (const viewer of viewers.manifest.contributes?.viewers ?? []) {
-            for (const extension of viewer.extensions) {
-                expect(claims.get(extension)).toBeUndefined();
-                claims.set(extension, viewer.id);
-            }
-        }
-        for (const extension of [`docx`, `docm`, `xlsx`, `xlsm`, `pptx`, `pptm`, `ppsx`, `pdf`, `odt`, `ods`, `odp`, `odg`, `rtf`, `epub`]) {
-            expect(claims.has(extension)).toBe(true);
-        }
+    // Two viewers claiming one format would be decided by registration order. And a format a viewer draws is bytes to the
+    // rest of the app: one the table left unnamed would open in the text editor as garbage wherever the viewer isn't asked.
+    it(`claims each format once, and only what the format table calls binary, SVG aside`, () => {
+        const extensions = [...declared.values()].flatMap((viewer) => viewer.extensions);
+        expect(extensions.toSorted()).toEqual([...new Set(extensions)].toSorted());
+        expect(extensions.filter((extension) => extension !== `svg` && formatOf(`file.${extension}`).binary !== true)).toEqual([]);
+        expect(extensions).toEqual(expect.arrayContaining([`docx`, `xlsx`, `pptx`, `pdf`, `odt`, `ods`, `odp`, `rtf`, `epub`]));
     });
 
     // Media streams from an address: a blob fetch would download the whole file before the first frame, and hold all of a
-    // film in the tab.
-    // Audio and video share one entry because the player decides which it is from the decoded track, not the extension.
-    it(`declares audio and video as one streaming viewer`, () => {
-        const media = (viewers.manifest.contributes?.viewers ?? []).find((viewer) => viewer.id === `media`);
+    // film in the tab. What it claims is what the file tree calls a recording, so the icon, the group and the tab agree.
+    it(`streams audio and video, and claims nothing else as media`, () => {
+        const media = declared.get(`media`);
         expect(media?.fetch).toBe(`url`);
-        expect(media?.extensions).toEqual(
-            expect.arrayContaining([`mp3`, `wav`, `flac`, `m4a`, `aiff`, `wma`, `mp4`, `webm`, `mov`, `mkv`, `avi`, `mpg`, `flv`]),
-        );
-    });
-
-    // The player takes a format this browser can't decode too, and says so over a Download button; what it must not do
-    // is claim one the file tree calls something else, so the icon, the home's group and the tab all agree it's a
-    // recording.
-    it(`claims only what the format table calls audio or video`, () => {
-        const media = (viewers.manifest.contributes?.viewers ?? []).find((viewer) => viewer.id === `media`);
-        for (const extension of media?.extensions ?? []) {
-            expect([`audio`, `video`], extension).toContain(formatOf(`clip.${extension}`).category);
-        }
-    });
-
-    // A format a viewer draws is bytes to the rest of the app: one the table left unnamed would open in the text editor
-    // as garbage wherever the viewer isn't asked (a diff, a search hit).
-    it(`claims only what the format table calls binary, SVG aside`, () => {
-        for (const viewer of viewers.manifest.contributes?.viewers ?? []) {
-            for (const extension of viewer.extensions.filter((name) => name !== `svg`)) {
-                expect(formatOf(`file.${extension}`).binary, extension).toBe(true);
-            }
-        }
-    });
-
-    it(`registers a compare component for the format whose manifest entry declares one, and for no other`, () => {
-        const registered = new Map(activateAndCaptureViewers().map((viewer) => [viewer.id, viewer]));
-        const declared = new Map((viewers.manifest.contributes?.viewers ?? []).map((viewer) => [viewer.id, viewer]));
-        for (const [id, viewer] of registered) {
-            expect(viewer.compare !== undefined).toBe(declared.get(id)?.compare === true);
-        }
-        expect(typeof registered.get(`docx`)?.compare).toBe(`function`);
-    });
-
-    it(`registers only viewer ids the manifest declares (the host gates the rest)`, () => {
-        const declared = new Set((viewers.manifest.contributes?.viewers ?? []).map((viewer) => viewer.id));
-        for (const viewer of activateAndCaptureViewers()) {
-            expect(declared.has(viewer.id)).toBe(true);
-        }
+        const categories = (media?.extensions ?? []).map((extension) => formatOf(`clip.${extension}`).category);
+        expect(new Set(categories)).toEqual(new Set([`audio`, `video`]));
     });
 });

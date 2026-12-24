@@ -10,7 +10,7 @@ import type { Steer, Unsteered } from "../../../seams/turn-starter.js";
    into that queue (2026-11-23). Every steer for a conversation placed on a runner now goes through its `steer` door, the
    files it names carried as bytes, and says whose words they are. */
 
-const NOT_STEERABLE: Unsteered = { why: "no steerable turn running for that conversation" };
+export const NOT_STEERABLE: Unsteered = { why: "no steerable turn running for that conversation" };
 
 /** The runner a conversation's turns run on, when it is placed on one. */
 export const runnerOfConversation = (services: Partial<Pick<Services, "agents">>, conversationId: string): string | undefined =>

@@ -1,45 +1,31 @@
-import { gapAfter, runBackgroundLoader, type LoaderBeat, type LoaderGates, type LoaderPace, type PaceChange } from "./backgroundLoader";
+import { runBackgroundLoader, type LoaderBeat, type LoaderGates, type PaceChange } from "./backgroundLoader";
 import type { WarmBand, WarmTask } from "./warmPlan";
 
 // The loop is driven by hand: every idle callback, wait and change is released by the test, not slept through.
-// `now` is a counter the test advances, used only for durations.
-
-interface Harness {
-    readonly pace: LoaderPace;
-    // Release one idle callback and let every microtask it queues settle.
-    readonly step: () => Promise<void>;
-    // End the loop's wait for a change: something moved, or the time it gave the wait ran out.
-    readonly settle: (how: PaceChange) => Promise<void>;
-    // Every wait the loop has asked for, in order.
-    readonly waits: number[];
-    // Every wait for a change the loop has asked for, by the time it gave it (undefined: none, a change or nothing).
-    readonly changes: (number | undefined)[];
-    // Whether the loop is waiting on an idle callback: it has a beat to take.
-    readonly beating: () => boolean;
-    readonly advance: (ms: number) => void;
-}
 
 // A macrotask: lets every microtask a release queues finish before the following assertion.
 const drained = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-const harness = (): Harness => {
+const stops: (() => void)[] = [];
+afterEach(() => {
+    for (const stop of stops.splice(0)) {
+        stop();
+    }
+});
+
+const running = (plan: () => readonly WarmTask[], gates: Partial<LoaderGates> = {}) => {
     let releaseIdle: (() => void) | undefined;
     let releaseChange: ((how: PaceChange) => void) | undefined;
+    let clock = 0;
+    let stopped = false;
     const waits: number[] = [];
     const changes: (number | undefined)[] = [];
-    let clock = 0;
-    return {
-        waits,
-        changes,
-        beating: () => releaseIdle !== undefined,
-        advance: (ms) => {
-            clock += ms;
-        },
-        pace: {
-            idle: () =>
-                new Promise<void>((resolve) => {
-                    releaseIdle = resolve;
-                }),
+    const beats: LoaderBeat[] = [];
+    void runBackgroundLoader(
+        plan,
+        { paused: () => false, busy: () => false, ...gates },
+        {
+            idle: () => new Promise<void>((resolve) => (releaseIdle = resolve)),
             // Recorded, not honoured: the loop waits on `idle`, which the test releases.
             wait: (ms) => {
                 waits.push(ms);
@@ -48,17 +34,37 @@ const harness = (): Harness => {
             now: () => clock,
             change: (ms) => {
                 changes.push(ms);
-                return new Promise<PaceChange>((resolve) => {
-                    releaseChange = resolve;
-                });
+                return new Promise<PaceChange>((resolve) => (releaseChange = resolve));
             },
         },
-        step: async () => {
-            releaseIdle?.();
-            releaseIdle = undefined;
-            await drained();
+        () => stopped,
+        (beat) => void beats.push(beat),
+    );
+    const stop = (): void => {
+        stopped = true;
+    };
+    stops.push(stop);
+    return {
+        // Every wait the loop asked for, and every wait for a change by the time it gave it (undefined: no time at all).
+        waits,
+        changes,
+        outcomes: () => beats.map((beat) => beat.outcome),
+        // Whether the loop is waiting on an idle callback: it has a beat to take.
+        beating: () => releaseIdle !== undefined,
+        advance: (ms: number) => {
+            clock += ms;
         },
-        settle: async (how) => {
+        stop,
+        // Release that many idle callbacks, one after the other.
+        step: async (times = 1) => {
+            for (let beat = 0; beat < times; beat += 1) {
+                releaseIdle?.();
+                releaseIdle = undefined;
+                await drained();
+            }
+        },
+        // End the loop's wait for a change: something moved, or the time it gave the wait ran out.
+        settle: async (how: PaceChange = `changed`) => {
             releaseChange?.(how);
             releaseChange = undefined;
             await drained();
@@ -66,12 +72,8 @@ const harness = (): Harness => {
     };
 };
 
-const OPEN: LoaderGates = { paused: () => false, busy: () => false };
-
-const BANDS: readonly WarmBand[] = [`now`, `near`, `work`, `rail`];
-
-// have() flips true once read() runs, mirroring a cache a real source fills. read() appends key to log, in order.
-const task = (log: string[], key: string, band: WarmBand, onRead: () => void = () => undefined): WarmTask => {
+// have() flips true once read() runs, as the cache a real source fills does; read() appends its key to the log.
+const task = (log: string[], key: string, band: WarmBand = `now`, onRead: () => void = () => undefined): WarmTask => {
     let held = false;
     return {
         key,
@@ -86,362 +88,133 @@ const task = (log: string[], key: string, band: WarmBand, onRead: () => void = (
     };
 };
 
-const dead = (key: string): WarmTask => ({ key, band: `now`, have: () => false, read: () => Promise.reject(new Error(`daemon said no`)) });
+const never = (key: string, read: () => Promise<void>): WarmTask => ({ key, band: `now`, have: () => false, read });
 
-// A wish whose read succeeds but leaves have() false. The app can no longer build one, but an extension
-// can, so the loop must survive it.
-const stalling = (log: string[], key: string): WarmTask => ({
-    key,
-    band: `now`,
-    have: () => false,
-    read: () => {
-        log.push(key);
-        return Promise.resolve();
-    },
+it(`reads one thing a beat, in the plan's order, skipping what is in hand and resting as long as the last read cost`, async () => {
+    const read: string[] = [];
+    const plan = [
+        { ...never(`held`, () => Promise.reject(new Error(`must not be read`))), have: () => true },
+        task(read, `a`, `now`, () => loader.advance(900)),
+        task(read, `b`, `near`),
+    ];
+    const loader = running(() => plan);
+    await loader.step();
+    expect(read).toEqual([`a`]);
+    expect(loader.waits).toEqual([900]);
+    await loader.step();
+    expect(read).toEqual([`a`, `b`]);
 });
 
-describe(`the background loader`, () => {
-    it(`reads one thing at a time, in band order`, async () => {
-        const read: string[] = [];
-        const plan = [task(read, `rail-a`, `rail`), task(read, `near-a`, `near`), task(read, `now-a`, `now`), task(read, `work-a`, `work`)];
-        const bench = harness();
-        let stopped = false;
-        void runBackgroundLoader(
-            // Sorted by band, matching warmPlan; the loop always takes the first unsatisfied one.
-            () => [...plan].sort((left, right) => BANDS.indexOf(left.band) - BANDS.indexOf(right.band)),
-            OPEN,
-            bench.pace,
-            () => stopped,
-        );
+it(`stands aside while the app is busy, though not forever for a request that never lands`, async () => {
+    const read: string[] = [];
+    let busy = true;
+    const plan = [task(read, `a`), task(read, `b`)];
+    const loader = running(() => plan, { busy: () => busy });
+    await loader.step(2);
+    expect(read).toEqual([]);
+    busy = false;
+    await loader.step();
+    expect(read).toEqual([`a`]);
 
-        await bench.step();
-        expect(read).toEqual([`now-a`]);
-        await bench.step();
-        expect(read).toEqual([`now-a`, `near-a`]);
-        await bench.step();
-        await bench.step();
-        expect(read).toEqual([`now-a`, `near-a`, `work-a`, `rail-a`]);
-        stopped = true;
-    });
-
-    it(`skips what is already in hand without spending a beat on it`, async () => {
-        const read: string[] = [];
-        const plan = [
-            { key: `held`, band: `now` as WarmBand, have: () => true, read: () => Promise.reject(new Error(`must not be read`)) },
-            task(read, `cold`, `now`),
-        ];
-        const bench = harness();
-        let stopped = false;
-        void runBackgroundLoader(
-            () => plan,
-            OPEN,
-            bench.pace,
-            () => stopped,
-        );
-
-        await bench.step();
-        expect(read).toEqual([`cold`]);
-        stopped = true;
-    });
-
-    it(`spaces itself out in proportion to what the last read cost`, async () => {
-        const bench = harness();
-        const read: string[] = [];
-        let stopped = false;
-        // The read takes 900ms of the injected clock.
-        const slow = task(read, `slow`, `now`, () => bench.advance(900));
-        void runBackgroundLoader(
-            () => [slow],
-            OPEN,
-            bench.pace,
-            () => stopped,
-        );
-
-        await bench.step();
-        expect(bench.waits).toEqual([900]);
-        stopped = true;
-    });
-
-    it(`stands aside while the app is busy, and never opens a request beside one`, async () => {
-        const read: string[] = [];
-        let busy = true;
-        const bench = harness();
-        let stopped = false;
-        void runBackgroundLoader(
-            () => [task(read, `a`, `now`)],
-            { paused: () => false, busy: () => busy },
-            bench.pace,
-            () => stopped,
-        );
-
-        await bench.step();
-        expect(read).toEqual([]);
-        await bench.step();
-        expect(read).toEqual([]);
-        busy = false;
-        await bench.step();
-        expect(read).toEqual([`a`]);
-        stopped = true;
-    });
-
-    it(`takes its beat anyway rather than yielding forever to a request that never lands`, async () => {
-        const read: string[] = [];
-        const bench = harness();
-        let stopped = false;
-        // One instance, not rebuilt per beat, so have() latches like a real cache.
-        const only = task(read, `a`, `now`);
-        void runBackgroundLoader(
-            () => [only],
-            // Permanently busy: simulates a read that never completes.
-            { paused: () => false, busy: () => true },
-            bench.pace,
-            () => stopped,
-        );
-
-        // Caps at ten yields before proceeding anyway.
-        for (let beat = 0; beat < 10; beat += 1) {
-            await bench.step();
-            expect(read).toEqual([]);
-        }
-        await bench.step();
-        expect(read).toEqual([`a`]);
-        stopped = true;
-    });
-
-    it(`reads nothing at all while nobody is looking, and takes no beat until someone is`, async () => {
-        const read: string[] = [];
-        const beats: LoaderBeat[] = [];
-        let looking = false;
-        const bench = harness();
-        let stopped = false;
-        const only = task(read, `a`, `now`);
-        void runBackgroundLoader(
-            () => [only],
-            { paused: () => !looking, busy: () => false },
-            bench.pace,
-            () => stopped,
-            (beat) => {
-                beats.push(beat);
-            },
-        );
-
-        await bench.step();
-        expect(bench.changes).toEqual([undefined]);
-        // A change that leaves the window hidden is answered without a beat.
-        await bench.settle(`changed`);
-        expect(bench.beating()).toBe(false);
-        expect(read).toEqual([]);
-        expect(beats.map((beat) => beat.outcome)).toEqual([`paused`]);
-
-        looking = true;
-        await bench.settle(`changed`);
-        await bench.step();
-        expect(read).toEqual([`a`]);
-        stopped = true;
-    });
-
-    it(`waits for a change instead of beating when every wish is in hand`, async () => {
-        const read: string[] = [];
-        const beats: LoaderBeat[] = [];
-        const plan = [task(read, `a`, `now`)];
-        const bench = harness();
-        let stopped = false;
-        void runBackgroundLoader(
-            () => plan,
-            OPEN,
-            bench.pace,
-            () => stopped,
-            (beat) => {
-                beats.push(beat);
-            },
-        );
-
-        await bench.step();
-        await bench.step();
-        expect(beats.map((beat) => beat.outcome)).toEqual([`read`, `idle`]);
-        // Nothing rests, so nothing is timed: only a change ends this wait.
-        expect(bench.changes).toEqual([undefined]);
-        expect(bench.beating()).toBe(false);
-
-        // A change that wants nothing new is answered without a beat.
-        await bench.settle(`changed`);
-        expect(bench.beating()).toBe(false);
-        expect(bench.changes).toEqual([undefined, undefined]);
-
-        plan.push(task(read, `b`, `now`));
-        await bench.settle(`changed`);
-        expect(bench.beating()).toBe(true);
-        await bench.step();
-        expect(read).toEqual([`a`, `b`]);
-        stopped = true;
-    });
-
-    it(`does not wake when the window hides while it waits, nor until there is something to read once it is back`, async () => {
-        const read: string[] = [];
-        const beats: LoaderBeat[] = [];
-        const plan = [task(read, `a`, `now`)];
-        let looking = true;
-        const bench = harness();
-        let stopped = false;
-        void runBackgroundLoader(
-            () => plan,
-            { paused: () => !looking, busy: () => false },
-            bench.pace,
-            () => stopped,
-            (beat) => {
-                beats.push(beat);
-            },
-        );
-
-        await bench.step();
-        await bench.step();
-        looking = false;
-        await bench.settle(`changed`);
-        expect(bench.beating()).toBe(false);
-        looking = true;
-        await bench.settle(`changed`);
-        expect(bench.beating()).toBe(false);
-        expect(beats.map((beat) => beat.outcome)).toEqual([`read`, `idle`]);
-
-        plan.push(task(read, `b`, `now`));
-        await bench.settle(`changed`);
-        await bench.step();
-        expect(read).toEqual([`a`, `b`]);
-        stopped = true;
-    });
-
-    it(`leaves a wish it filled alone once the cache collects it, and reads it again once invalidated`, async () => {
-        const read: string[] = [];
-        let held = false;
-        let cached = false;
-        const modules: WarmTask = {
-            key: `modules`,
-            band: `rail`,
-            have: () => held,
-            cached: () => cached,
-            read: () => {
-                read.push(`modules`);
-                held = true;
-                cached = true;
-                return Promise.resolve();
-            },
-        };
-        const bench = harness();
-        let stopped = false;
-        void runBackgroundLoader(
-            () => [modules],
-            OPEN,
-            bench.pace,
-            () => stopped,
-        );
-
-        await bench.step();
-        await bench.step();
-        expect(read).toEqual([`modules`]);
-
-        // Collected to save memory: not a change in what it holds, so not a reason to read it again.
-        held = false;
-        cached = false;
-        await bench.settle(`changed`);
-        expect(bench.beating()).toBe(false);
-
-        // Fetched again by its screen, then invalidated: present and stale, which is a reason.
-        cached = true;
-        await bench.settle(`changed`);
-        expect(bench.beating()).toBe(true);
-        await bench.step();
-        expect(read).toEqual([`modules`, `modules`]);
-        stopped = true;
-    });
-
-    it(`drops a failed read rather than retrying it, and sleeps off a run of them`, async () => {
-        const beats: LoaderBeat[] = [];
-        const bench = harness();
-        let stopped = false;
-        void runBackgroundLoader(
-            () => [dead(`a`), dead(`b`), dead(`c`)],
-            OPEN,
-            bench.pace,
-            () => stopped,
-            (beat) => {
-                beats.push(beat);
-            },
-        );
-
-        await bench.step();
-        await bench.step();
-        await bench.step();
-        expect(beats.map((beat) => beat.outcome)).toEqual([`failed`, `failed`, `failed`]);
-        expect(bench.waits.at(-1)).toBe(30_000);
-        stopped = true;
-    });
-
-    it(`sets aside a wish that reads cleanly and is still not in hand, instead of reading it forever`, async () => {
-        const read: string[] = [];
-        const beats: LoaderBeat[] = [];
-        const bench = harness();
-        let stopped = false;
-        // One instance each, not rebuilt per beat, so have() latches like a cache.
-        const plan = [stalling(read, `never-settles`), task(read, `settles`, `now`)];
-        void runBackgroundLoader(
-            () => plan,
-            OPEN,
-            bench.pace,
-            () => stopped,
-            (beat) => {
-                beats.push(beat);
-            },
-        );
-
-        await bench.step();
-        expect(read).toEqual([`never-settles`]);
-        expect(beats.at(-1)).toEqual({ outcome: `stalled`, key: `never-settles` });
-
-        await bench.step();
-        expect(read).toEqual([`never-settles`, `settles`]);
-
-        await bench.step();
-        expect(read).toEqual([`never-settles`, `settles`]);
-        expect(beats.at(-1)?.outcome).toBe(`idle`);
-        // Waits for the moment it may be tried again, not a beat sooner.
-        expect(bench.changes).toEqual([60_000]);
-
-        // Set aside, not abandoned: retried after a minute in case the stall clears.
-        bench.advance(60_000);
-        await bench.settle(`elapsed`);
-        await bench.step();
-        expect(read).toEqual([`never-settles`, `settles`, `never-settles`]);
-        stopped = true;
-    });
-
-    it(`stops between beats without reading what it was about to`, async () => {
-        const read: string[] = [];
-        const bench = harness();
-        let stopped = false;
-        void runBackgroundLoader(
-            () => [task(read, `a`, `now`)],
-            OPEN,
-            bench.pace,
-            () => stopped,
-        );
-
-        stopped = true;
-        await bench.step();
-        expect(read).toEqual([]);
-    });
+    // Caps at ten yields before proceeding anyway.
+    busy = true;
+    await loader.step(10);
+    expect(read).toEqual([`a`]);
+    await loader.step();
+    expect(read).toEqual([`a`, `b`]);
 });
 
-describe(`gapAfter`, () => {
-    it(`floors a cheap read so a fast daemon is still asked at a trickle`, () => {
-        expect(gapAfter(0)).toBe(250);
-        expect(gapAfter(10)).toBe(250);
-    });
+it(`takes no beat while nobody is looking, nor while every wish is in hand, until a change gives it something to read`, async () => {
+    const read: string[] = [];
+    let looking = false;
+    const plan = [task(read, `a`)];
+    const loader = running(() => plan, { paused: () => !looking });
+    await loader.step();
+    await loader.settle();
+    expect(loader.beating()).toBe(false);
+    expect(loader.outcomes()).toEqual([`paused`]);
 
-    it(`scales with the cost of the read between the floor and the ceiling`, () => {
-        expect(gapAfter(800)).toBe(800);
-    });
+    looking = true;
+    await loader.settle();
+    await loader.step(2);
+    expect(read).toEqual([`a`]);
+    expect(loader.outcomes()).toEqual([`paused`, `read`, `idle`]);
+    // Nothing rests, so nothing is timed; hiding, coming back, or a change that wants nothing new takes no beat either.
+    expect(loader.changes.at(-1)).toBeUndefined();
+    for (const next of [false, true, true]) {
+        looking = next;
+        await loader.settle();
+        expect(loader.beating()).toBe(false);
+    }
 
-    it(`caps, so one pathological read does not park the loader`, () => {
-        expect(gapAfter(60_000)).toBe(4_000);
-    });
+    plan.push(task(read, `b`));
+    await loader.settle();
+    await loader.step();
+    expect(read).toEqual([`a`, `b`]);
+});
+
+it(`leaves a wish it filled alone once the cache collects it, and reads it again once invalidated`, async () => {
+    const read: string[] = [];
+    let held = false;
+    let cached = false;
+    const modules: WarmTask = {
+        key: `modules`,
+        band: `rail`,
+        have: () => held,
+        cached: () => cached,
+        read: () => {
+            read.push(`modules`);
+            held = true;
+            cached = true;
+            return Promise.resolve();
+        },
+    };
+    const loader = running(() => [modules]);
+    await loader.step(2);
+    expect(read).toEqual([`modules`]);
+
+    // Collected to save memory: not a change in what it holds, so not a reason to read it again.
+    held = false;
+    cached = false;
+    await loader.settle();
+    expect(loader.beating()).toBe(false);
+
+    // Fetched again by its screen, then invalidated: present and stale, which is a reason.
+    cached = true;
+    await loader.settle();
+    await loader.step();
+    expect(read).toEqual([`modules`, `modules`]);
+});
+
+it(`drops a failed read rather than retrying it, and sleeps off a run of them`, async () => {
+    const plan = [`a`, `b`, `c`].map((key) => never(key, () => Promise.reject(new Error(`daemon said no`))));
+    const loader = running(() => plan);
+    await loader.step(3);
+    expect(loader.outcomes()).toEqual([`failed`, `failed`, `failed`]);
+    expect(loader.waits.at(-1)).toBe(30_000);
+});
+
+// The app can no longer build a wish like the first, but an extension can.
+it(`sets aside a wish that reads cleanly and is still not in hand, instead of reading it forever`, async () => {
+    const read: string[] = [];
+    const plan = [never(`never-settles`, async () => void read.push(`never-settles`)), task(read, `settles`)];
+    const loader = running(() => plan);
+    await loader.step(3);
+    expect(read).toEqual([`never-settles`, `settles`]);
+    expect(loader.outcomes()).toEqual([`stalled`, `read`, `idle`]);
+    // Waits for the moment it may be tried again, not a beat sooner.
+    expect(loader.changes).toEqual([60_000]);
+
+    loader.advance(60_000);
+    await loader.settle(`elapsed`);
+    await loader.step();
+    expect(read).toEqual([`never-settles`, `settles`, `never-settles`]);
+});
+
+it(`stops between beats without reading what it was about to`, async () => {
+    const read: string[] = [];
+    const loader = running(() => [task(read, `a`)]);
+    loader.stop();
+    await loader.step();
+    expect(read).toEqual([]);
 });

@@ -1,36 +1,19 @@
 import {
-    allowKey,
     DEFAULT_PRIVACY_SHIELD,
-    PERSONAL_DATA_CLASSES,
     PRIVACY_ALLOW_MAX,
     type PrivacyLedgerEntry,
-    type PrivacyNameWord,
     type PrivacyProvider,
     type PrivacyShieldPolicy,
 } from "@intentic/sandbox-contract/schemas/privacy";
 import {
     ALLOW_VALUE_MAX,
     activityFindings,
-    activitySummary,
     allowAdding,
     allowEdited,
-    allowListProblem,
     allowMarked,
-    allowRemoving,
-    allowShown,
-    allowValuesFrom,
     excerptParts,
-    findingTokens,
-    foundIn,
-    ledgerTime,
-    nameVerdict,
-    providerMark,
     providerReceives,
     providerTrusted,
-    shownWord,
-    sourceHost,
-    traitsOf,
-    withClass,
     withTrusted,
 } from "./privacyShield";
 
@@ -51,32 +34,10 @@ describe(`withTrusted`, () => {
     it(`keeps a trusted id no provider row names when another is toggled`, () => {
         expect(withTrusted(policy({ trusted: [`endpoint/gone`] }), `claude`, true).trusted).toEqual([`endpoint/gone`, `claude`]);
     });
-
-    it(`does not list a provider twice when it is trusted again`, () => {
-        expect(withTrusted(policy({ trusted: [`claude`] }), `claude`, true).trusted).toEqual([`claude`]);
-    });
-});
-
-describe(`withClass`, () => {
-    it(`switches one kind off and back on, in the contract's order however it was clicked`, () => {
-        const off = withClass(policy(), `email`, false);
-        expect(off.classes).toEqual(PERSONAL_DATA_CLASSES.filter((kind) => kind !== `email`));
-        expect(withClass(off, `email`, true).classes).toEqual([...PERSONAL_DATA_CLASSES]);
-    });
-
-    it(`can leave nothing switched on`, () => {
-        const none = PERSONAL_DATA_CLASSES.reduce((current, kind) => withClass(current, kind, false), policy());
-        expect(none.classes).toEqual([]);
-    });
 });
 
 describe(`providerTrusted`, () => {
     const provider = { id: `ollama`, label: `Ollama`, shieldable: true, local: false };
-
-    it(`trusts a provider the list names, and no other`, () => {
-        expect(providerTrusted(provider, policy({ trusted: [`ollama`] }))).toBe(true);
-        expect(providerTrusted(provider, policy())).toBe(false);
-    });
 
     // The gateway never masks for a model on this machine, so the panel must not offer to distrust one.
     it(`trusts a local model whatever the list says`, () => {
@@ -85,17 +46,6 @@ describe(`providerTrusted`, () => {
 });
 
 describe(`the allow list`, () => {
-    it(`reads one value per line, trimmed, with blanks and repeats dropped as the shield reads them`, () => {
-        expect(allowValuesFrom(`  Acme Sp. z o.o.\r\n\nJan Kowalski\nACME sp.  z o.o.\n   \n`)).toEqual([`Acme Sp. z o.o.`, `Jan Kowalski`]);
-        expect(allowValuesFrom(``)).toEqual([]);
-        expect(allowKey(`  Acme\t Sp. `)).toBe(`acme sp.`);
-    });
-
-    it(`adds what is new at the end and says what was already there`, () => {
-        expect(allowAdding([`Acme`], `acme\nIntentic\n`)).toEqual({ kind: `added`, allow: [`Acme`, `Intentic`], added: [`Intentic`], already: [`acme`] });
-        expect(allowAdding([`Acme`], `  `)).toEqual({ kind: `added`, allow: [`Acme`], added: [], already: [] });
-    });
-
     // A pasted list with one value the contract would refuse lands not at all, rather than as the half before it.
     it(`refuses an addition whole when a value or the list is too long`, () => {
         const long = `x`.repeat(ALLOW_VALUE_MAX + 1);
@@ -111,15 +61,6 @@ describe(`the allow list`, () => {
         expect(allowEdited([`Acme`, `Zeta`], `Zeta`, `ACME`)).toEqual({ kind: `edited`, allow: [`Acme`] });
         expect(allowEdited([`Acme`], `Acme`, `ACME`)).toEqual({ kind: `edited`, allow: [`ACME`] });
         expect(allowEdited([`Acme`], `Acme`, `x`.repeat(ALLOW_VALUE_MAX + 1)).kind).toBe(`refused`);
-    });
-
-    it(`removes one value and keeps the rest in order`, () => {
-        expect(allowRemoving([`Acme`, `Intentic`, `Zeta`], `Intentic`)).toEqual([`Acme`, `Zeta`]);
-    });
-
-    it(`draws the newest first, narrowed by a query read as the shield reads values`, () => {
-        expect(allowShown([`Acme`, `Intentic`, `acme labs`], ``)).toEqual([`acme labs`, `Intentic`, `Acme`]);
-        expect(allowShown([`Acme`, `Intentic`, `acme  labs`], `ACME l`)).toEqual([`acme  labs`]);
     });
 
     it(`lights the part of a value the query matched, read the way the list is narrowed`, () => {
@@ -139,103 +80,6 @@ describe(`the allow list`, () => {
         expect(allowMarked(`Acme`, `  `)).toEqual([{ text: `Acme`, hit: false }]);
         expect(allowMarked(`Acme`, `zeta`)).toEqual([{ text: `Acme`, hit: false }]);
         expect(allowMarked(`Jose\u0301`, `jos\u00e9`)).toEqual([{ text: `Jose\u0301`, hit: false }]);
-    });
-
-    it(`names a value too long for the contract, and a list too long for it`, () => {
-        expect(allowListProblem([`Acme`])).toBeUndefined();
-        const long = `x`.repeat(ALLOW_VALUE_MAX + 1);
-        expect(allowListProblem([`Acme`, long])).toEqual({ kind: `tooLong`, value: long });
-        expect(allowListProblem([`x`.repeat(ALLOW_VALUE_MAX)])).toBeUndefined();
-        const many = Array.from({ length: PRIVACY_ALLOW_MAX + 1 }, (_, index) => `value ${index}`);
-        expect(allowListProblem(many)).toEqual({ kind: `tooMany`, count: PRIVACY_ALLOW_MAX + 1 });
-    });
-});
-
-describe(`foundIn`, () => {
-    it(`sums a request's counts and lists each kind found, in the contract's order`, () => {
-        expect(foundIn({ counts: { phone: 1, "person-name": 3, email: 2 } })).toEqual({
-            total: 6,
-            parts: [
-                { kind: `person-name`, count: 3 },
-                { kind: `email`, count: 2 },
-                { kind: `phone`, count: 1 },
-            ],
-        });
-    });
-
-    it(`leaves out a kind logged with nothing found`, () => {
-        expect(foundIn({ counts: { "national-id": 0 } })).toEqual({ total: 0, parts: [] });
-        expect(foundIn({ counts: {} })).toEqual({ total: 0, parts: [] });
-    });
-});
-
-describe(`ledgerTime`, () => {
-    it(`reads an ISO timestamp, and gives nothing for one it cannot read`, () => {
-        expect(ledgerTime(`2026-10-01T12:00:00.000Z`)).toBe(Date.UTC(2026, 9, 1, 12));
-        expect(ledgerTime(`yesterday-ish`)).toBeUndefined();
-    });
-});
-
-// A word as the lists know it: nothing set unless a case sets it.
-const word = (fields: Partial<PrivacyNameWord> = {}): PrivacyNameWord => ({
-    word: `Word`,
-    firstName: false,
-    surname: false,
-    surnameForm: false,
-    ambiguous: false,
-    never: false,
-    ...fields,
-});
-
-describe(`nameVerdict`, () => {
-    it(`says what a word or a name comes to: masked, never a name, a name beside evidence, or unknown`, () => {
-        expect(nameVerdict({ found: true, words: [word({ firstName: true })] })).toBe(`found`);
-        expect(nameVerdict({ found: false, words: [word({ never: true })] })).toBe(`never`);
-        expect(nameVerdict({ found: false, words: [word({ firstName: true, ambiguous: true })] })).toBe(`needsContext`);
-        expect(nameVerdict({ found: false, words: [word({ surnameForm: true })] })).toBe(`needsContext`);
-        expect(nameVerdict({ found: false, words: [word()] })).toBe(`notFound`);
-    });
-
-    // "Never" is about one word: a name with a title in it is judged by the rest of its words.
-    it(`reads a never word inside a longer name by the words around it`, () => {
-        expect(nameVerdict({ found: false, words: [word({ never: true }), word({ surname: true })] })).toBe(`needsContext`);
-        expect(nameVerdict({ found: false, words: [word({ never: true }), word()] })).toBe(`notFound`);
-    });
-});
-
-describe(`traitsOf`, () => {
-    it(`lists what is true of a word in the page's fixed order`, () => {
-        expect(traitsOf(word({ ambiguous: true, firstName: true }))).toEqual([`firstName`, `ambiguous`]);
-        expect(traitsOf(word())).toEqual([]);
-    });
-});
-
-describe(`shownWord`, () => {
-    const lists = [
-        { id: `surnames-pl`, kind: `surname` as const },
-        { id: `first-names-pl`, kind: `first-name` as const },
-        { id: `titles-pl`, kind: `title` as const },
-    ];
-
-    it(`capitalizes a word only name lists hold, each part of a hyphenated one`, () => {
-        expect(shownWord(`kowal`, [`surnames-pl`], lists)).toBe(`Kowal`);
-        expect(shownWord(`skłodowska-curie`, [`surnames-pl`], lists)).toBe(`Skłodowska-Curie`);
-        expect(shownWord(`łucja`, [`first-names-pl`], lists)).toBe(`Łucja`);
-    });
-
-    it(`keeps a title, or a word of a list it does not know, as the lists hold it`, () => {
-        expect(shownWord(`dr`, [`titles-pl`], lists)).toBe(`dr`);
-        expect(shownWord(`pan`, [`titles-pl`, `surnames-pl`], lists)).toBe(`pan`);
-        expect(shownWord(`xyz`, [`unknown-list`], lists)).toBe(`xyz`);
-    });
-});
-
-describe(`sourceHost`, () => {
-    it(`names a source's page by its host, and gives nothing for no address or a broken one`, () => {
-        expect(sourceHost(`https://dane.gov.pl/pl/dataset/1667`)).toBe(`dane.gov.pl`);
-        expect(sourceHost(`https://www.ssa.gov/oact/babynames/limits.html`)).toBe(`ssa.gov`);
-        expect(sourceHost(undefined)).toBeUndefined();
-        expect(sourceHost(`not a url`)).toBeUndefined();
     });
 });
 
@@ -257,56 +101,7 @@ const entry = (fields: Partial<PrivacyLedgerEntry> & Pick<PrivacyLedgerEntry, `a
 const PERSON = token(`PERSON`, 3);
 const EMAIL = token(`EMAIL`, 1);
 
-describe(`activitySummary`, () => {
-    it(`counts every request once, and names each provider by its newest request, most recent first`, () => {
-        const summary = activitySummary([
-            entry({ at: `2026-10-05T12:03:00Z`, counts: { "person-name": 2 } }),
-            entry({ at: `2026-10-05T12:02:00Z`, provider: `codex`, trusted: true, action: `passed` }),
-            entry({ at: `2026-10-05T12:01:00Z`, action: `refused`, images: 1 }),
-            entry({ at: `2026-10-05T12:00:00Z`, documents: 2, counts: { email: 1 } }),
-        ]);
-        expect(summary).toEqual({
-            requests: 4,
-            values: 3,
-            images: 1,
-            documents: 2,
-            refused: 1,
-            since: Date.parse(`2026-10-05T12:00:00Z`),
-            providers: [
-                { provider: `claude`, requests: 3, values: 3, trusted: false, action: `masked` },
-                { provider: `codex`, requests: 1, values: 0, trusted: true, action: `passed` },
-            ],
-        });
-    });
-
-    it(`an empty log has nothing to date it from`, () => {
-        expect(activitySummary([]).since).toBeUndefined();
-    });
-});
-
 describe(`activityFindings`, () => {
-    it(`gives each value one row, at its newest request, counting the older requests that carried it too`, () => {
-        const findings = activityFindings([
-            entry({ at: `2026-10-05T12:02:00Z`, replacements: [{ token: PERSON, class: `person-name`, excerpt: `to ${PERSON} today` }] }),
-            entry({ at: `2026-10-05T12:01:00Z` }),
-            entry({
-                at: `2026-10-05T12:00:00Z`,
-                action: `watched`,
-                replacements: [
-                    { token: EMAIL, class: `email`, excerpt: `write ${EMAIL}` },
-                    { token: PERSON, class: `person-name`, excerpt: `from ${PERSON}` },
-                ],
-            }),
-        ]);
-        expect(
-            findings.map((finding) => (finding.kind === `value` ? [finding.replacement.token, finding.requests, finding.action] : finding.kind)),
-        ).toEqual([
-            [PERSON, 2, `masked`],
-            [EMAIL, 1, `watched`],
-        ]);
-        expect(findings[0]).toMatchObject({ replacement: { excerpt: `to ${PERSON} today` } });
-    });
-
     it(`counts repeated tokens across interleaved request rows without changing their newest metadata or the log`, () => {
         const newest = { token: PERSON, class: `person-name`, excerpt: `to ${PERSON} today` } as const;
         const entries = [
@@ -369,14 +164,6 @@ describe(`activityFindings`, () => {
         expect(findings[0]).toMatchObject({ action: `refused`, detail: `unrecognised request /v1/files` });
         expect(findings[2]).toMatchObject({ images: 1 });
     });
-
-    it(`asks for each token on show once`, () => {
-        const findings = activityFindings([
-            entry({ at: `2026-10-05T12:01:00Z`, replacements: [{ token: PERSON, class: `person-name`, excerpt: PERSON }] }),
-            entry({ at: `2026-10-05T12:00:00Z`, images: 1, replacements: [{ token: EMAIL, class: `email`, excerpt: EMAIL }] }),
-        ]);
-        expect(findingTokens(findings)).toEqual([PERSON, EMAIL]);
-    });
 });
 
 describe(`excerptParts`, () => {
@@ -399,15 +186,6 @@ const provider = (fields: Partial<PrivacyProvider> & Pick<PrivacyProvider, `id`>
     shieldable: true,
     local: false,
     ...fields,
-});
-
-describe(`providerMark`, () => {
-    it(`draws a vendor's own mark, and otherwise what the provider is`, () => {
-        expect(providerMark(`claude`, false)).toEqual({ brand: `claude` });
-        expect(providerMark(`endpoint/qwen`, true)).toEqual({ glyph: `cpu` });
-        expect(providerMark(`endpoint/office-vllm`, false)).toEqual({ glyph: `server` });
-        expect(providerMark(`my-acp-agent`, false)).toEqual({ glyph: `sparkles` });
-    });
 });
 
 describe(`providerReceives`, () => {

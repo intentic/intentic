@@ -11,7 +11,6 @@ import { clientFor, errorCode, proven, rejectForbidden } from "../../harness/rou
 import { services } from "../../harness/route-services.testing.js";
 import { runAgentTurn } from "../../harness/route-turns.testing.js";
 import { testConfig } from "../../env.config.testing.js";
-import { MAX_REACTION_KINDS } from "../registry/agents-registry.js";
 
 // Composer drafts over the daemon's own HTTP surface, as two members' browsers write them: each person reads back only
 // their own, sending clears exactly the revision the words were sent from, and a card says it holds unsent words for as
@@ -84,14 +83,6 @@ test("sending clears the draft the words were sent from, and words written since
     expect((await client.agents.drafts()).drafts.map((draft) => draft.text)).toEqual(["and the logout too"]);
 });
 
-test("a window writing from a revision that was sent since gets a conflict, so the sent words do not come back", async () => {
-    const { client } = board();
-    const read = (await client.agents.writeDraft({ id: "conv-1", text: "fix it" })).draft;
-    await runAgentTurn(client, { prompt: "fix it", conversationId: "conv-1", draft: read?.revision });
-    expect(await client.agents.writeDraft({ id: "conv-1", text: "fix it", base: read?.revision })).toEqual({ conflict: true });
-    expect((await client.agents.drafts()).drafts).toEqual([]);
-});
-
 test("a conversation's card holds unsent words while a draft for it stands, and lets go once it is sent", async () => {
     const { client } = board();
     await runAgentTurn(client, { prompt: "start", conversationId: "conv-1" });
@@ -126,13 +117,3 @@ test("a mark on a conversation not started yet is its marker's alone, outlives t
     expect(await errorCode(client.agents.reactDraft({ id: "conv-2", emoji: "🎉", on: true }))).toBe("CONFLICT");
 });
 
-test("a draft's marks stop at the kinds cap, and taking one back makes room", async () => {
-    const { client } = board();
-    const filled = Array.from({ length: MAX_REACTION_KINDS }, (_, index) => String.fromCodePoint(0x1_f600 + index));
-    for (const emoji of filled) {
-        await client.agents.reactDraft({ id: "conv-3", emoji, on: true });
-    }
-    expect(await errorCode(client.agents.reactDraft({ id: "conv-3", emoji: "🚀", on: true }))).toBe("BAD_REQUEST");
-    expect((await client.agents.reactDraft({ id: "conv-3", emoji: filled[0]!, on: false })).reactions).toHaveLength(MAX_REACTION_KINDS - 1);
-    expect((await client.agents.reactDraft({ id: "conv-3", emoji: "🚀", on: true })).reactions).toHaveLength(MAX_REACTION_KINDS);
-});

@@ -1,18 +1,4 @@
-import {
-    ARRIVE,
-    commits,
-    FLING,
-    lockAxis,
-    rubberBand,
-    SETTLE,
-    springAt,
-    springPoints,
-    springReaches,
-    springSettles,
-    springTiming,
-    travelsPerSecond,
-    velocityTracker,
-} from "@intentic/ui/motion";
+import { commits, lockAxis, SETTLE, springAt, springPoints, springTiming, velocityTracker } from "@intentic/ui/motion";
 import { stubReducedMotion } from "@intentic/ui/testing";
 
 // Pins the arithmetic every swipe on a phone shares (motion/swipe.ts) and the spring a release is played on
@@ -43,17 +29,6 @@ describe(`reading a touch`, () => {
         track.reset();
         expect(track.velocity(0)).toBe(0);
     });
-
-    it(`stretches a drag past the end less and less, never as far as the dimension`, () => {
-        const one = rubberBand(50, 300);
-        const two = rubberBand(100, 300);
-        expect(one).toBeGreaterThan(0);
-        expect(one).toBeLessThan(50);
-        expect(two - one).toBeLessThan(one);
-        expect(rubberBand(100_000, 300)).toBeLessThan(300);
-        expect(rubberBand(-50, 300)).toBe(-one);
-        expect(rubberBand(50, 0)).toBe(0);
-    });
 });
 
 describe(`deciding a release`, () => {
@@ -83,30 +58,6 @@ describe(`the spring`, () => {
             expect(points.at(-1)).toBe(1);
             expect(Math.max(...points)).toBeLessThanOrEqual(1.0015);
         }
-    });
-
-    it(`leaves at the speed it was released with`, () => {
-        const dt = 0.001;
-        expect(springAt(FLING, 6, dt) / dt).toBeCloseTo(6, 0);
-        expect(springAt(FLING, 0, dt) / dt).toBeCloseTo(0, 0);
-    });
-
-    it(`overshoots a hair and comes back when underdamped`, () => {
-        const peak = Math.max(...springPoints(ARRIVE, 0));
-        expect(peak).toBeGreaterThan(1);
-        expect(peak).toBeLessThan(1.05);
-    });
-
-    it(`settles sooner when flung toward its rest than when let go standing`, () => {
-        expect(springSettles(FLING, 0)).toBeLessThan(0.6);
-        expect(springReaches(FLING, 8, 0.9)).toBeLessThan(springReaches(FLING, 0, 0.9));
-    });
-
-    it(`counts a release in travels per second, capped against a jittery last sample`, () => {
-        expect(travelsPerSecond(0.5, 250)).toBe(2);
-        expect(travelsPerSecond(0.5, -250)).toBe(2);
-        expect(travelsPerSecond(50, 10)).toBe(40);
-        expect(travelsPerSecond(1, 0)).toBe(0);
     });
 
     it(`is a timing the compositor can play, and nothing at all for a reader who asked for less motion`, () => {

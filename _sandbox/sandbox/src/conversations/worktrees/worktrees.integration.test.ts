@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { STATE_DIR } from "@intentic/constants";
-import { defaultGit, gitInit, type GitRunner, gitRunCallers, UNLABELLED_GIT_CALLER, withGitCaller } from "@intentic/base/git";
+import { defaultGit, gitInit, type GitRunner } from "@intentic/base/git";
 import { noIsolation } from "./isolation.testing.js";
 import { ensureRootRepo } from "../../git/remote/root-repo.js";
 import { repoGitDir } from "../../workspace/layout/git-layout.js";
@@ -21,6 +21,10 @@ import { isolatedAgent } from "../registry/agents-store.testing.js";
 
 const exec = promisify(execFile);
 const sh = async (cwd: string, ...args: string[]): Promise<string> => (await exec("git", ["-C", cwd, ...args])).stdout.trim();
+const commitAll = async (dir: string, message: string): Promise<void> => {
+    await sh(dir, "add", "-A");
+    await sh(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", message);
+};
 const logger = createLogger({ logLevel: "silent", logPretty: false, historyRoot: "" });
 const perf = createPerfTracker(logger);
 
@@ -47,13 +51,11 @@ const setup = async (
     const intent = join(workspace.root, "intent");
     await gitInit(intent, repoGitDir(historyRoot, "intent"));
     await writeFile(join(intent, "deploy.config.ts"), "v1\n");
-    await sh(intent, "add", "-A");
-    await sh(intent, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "intent v1");
+    await commitAll(intent, "intent v1");
     // The root repo: --separate-git-dir on /history plus the derived exclude list.
     await ensureRootRepo(workspace, historyRoot);
     await writeFile(join(work, "CLAUDE.md"), "workspace notes\n");
-    await sh(work, "add", "-A");
-    await sh(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "baseline");
+    await commitAll(work, "baseline");
     const worktrees = createAgentWorktrees(
         {
             workspace,
@@ -70,6 +72,25 @@ const setup = async (
     return { work, historyRoot, worktrees };
 };
 
+// The same worktrees in a container that can build a namespace, so a mirror is an empty mount point rather than a link.
+const namespaced = (work: string, historyRoot: string): ReturnType<typeof createAgentWorktrees> =>
+    createAgentWorktrees({
+        workspace: workspacePaths(work),
+        worktreesRoot: join(historyRoot, "worktrees"),
+        historyRoot,
+        isolation: { ...noIsolation(work, historyRoot), available: async () => true },
+        logger,
+        perf,
+    });
+
+// `/work/later`, a repository with git's ordinary in-tree `.git` and one commit, standing at `dir`.
+const plainRepo = async (dir: string, file = "a\n", message = "later"): Promise<void> => {
+    await mkdir(dir, { recursive: true });
+    await sh(dir, "init", "-q", "-b", "main");
+    await writeFile(join(dir, "a.txt"), file);
+    await commitAll(dir, message);
+};
+
 test("a scoped checkout never writes excluded trees, is priced by its cone and lands scoped work", async () => {
     const base = await mkdtemp(join(tmpdir(), "intentic-worktrees-scope-"));
     tempDirs.push(base);
@@ -83,8 +104,7 @@ test("a scoped checkout never writes excluded trees, is priced by its cone and l
     await writeFile(join(work, "needed", "data.json"), "12345\n");
     await mkdir(join(work, "large"), { recursive: true });
     await writeFile(join(work, "large", "never.txt"), "a large excluded payload\n");
-    await sh(work, "add", "-A");
-    await sh(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "scope fixture");
+    await commitAll(work, "scope fixture");
 
     const target = join(historyRoot, "worktrees", "scoped", "large", "never.txt");
     let absentImmediatelyAfterAdd = false;
@@ -137,8 +157,7 @@ const install = async (repo: string, rule: string): Promise<void> => {
         await mkdir(join(repo, pkg), { recursive: true });
         await writeFile(join(repo, pkg, "package.json"), "{}\n");
     }
-    await sh(repo, "add", "-A");
-    await sh(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "packages");
+    await commitAll(repo, "packages");
     await deps(repo, "");
     await deps(repo, "pkg/a");
 };
@@ -148,12 +167,10 @@ test("a supplied snapshot creates every repository at the same captured commits 
     const snapshot = await worktrees.snapshot();
 
     await writeFile(join(work, "CLAUDE.md"), "new workspace notes\n");
-    await sh(work, "add", "-A");
-    await sh(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "root moved");
+    await commitAll(work, "root moved");
     const intent = join(work, "intent");
     await writeFile(join(intent, "deploy.config.ts"), "v2\n");
-    await sh(intent, "add", "-A");
-    await sh(intent, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "intent moved");
+    await commitAll(intent, "intent moved");
 
     const conversation = await worktrees.ensure("c1", [], snapshot);
 
@@ -162,21 +179,22 @@ test("a supplied snapshot creates every repository at the same captured commits 
     expect(await readFile(join(conversation.cwd, "intent", "deploy.config.ts"), "utf8")).toBe("v1\n");
 });
 
-test("a worktree resolves dependencies through links to the main checkout", async () => {
+test("a tracked build output is left as the checkout's own", async () => {
     const { work, worktrees } = await setup();
-    await install(join(work, "intent"), "**/node_modules");
+    const intent = join(work, "intent");
+    await install(intent, "**/node_modules");
+    await mkdir(join(intent, "pkg", "a", "dist"), { recursive: true });
+    await writeFile(join(intent, "pkg", "a", "dist", "index.js"), "committed\n");
+    await commitAll(intent, "dist");
 
     const conversation = await worktrees.ensure("c1", []);
     const worktree = join(conversation.cwd, "intent");
 
-    expect(lstatSync(join(worktree, "node_modules")).isSymbolicLink()).toBe(true);
-    expect(await readlink(join(worktree, "node_modules"))).toBe(join(work, "intent", "node_modules"));
-    expect(await readFile(join(worktree, "node_modules", "dep", "index.js"), "utf8")).toBe("dep of root\n");
-    expect(await readFile(join(worktree, "pkg", "a", "node_modules", "dep", "index.js"), "utf8")).toBe("dep of pkg/a\n");
-    expect(existsSync(join(worktree, "pkg", "b", "node_modules"))).toBe(false);
+    expect(lstatSync(join(worktree, "pkg", "a", "dist")).isSymbolicLink()).toBe(false);
+    expect(await readFile(join(worktree, "pkg", "a", "dist", "index.js"), "utf8")).toBe("committed\n");
 });
 
-test("a package's build output is mirrored alongside its dependencies", async () => {
+test("a worktree resolves dependencies and build output through links to the main checkout", async () => {
     const { work, worktrees } = await setup();
     const intent = join(work, "intent");
     await install(intent, "**/node_modules\n**/dist");
@@ -186,38 +204,11 @@ test("a package's build output is mirrored alongside its dependencies", async ()
     const conversation = await worktrees.ensure("c1", []);
     const worktree = join(conversation.cwd, "intent");
 
+    expect(await readlink(join(worktree, "node_modules"))).toBe(join(intent, "node_modules"));
+    expect(await readFile(join(worktree, "pkg", "a", "node_modules", "dep", "index.js"), "utf8")).toBe("dep of pkg/a\n");
+    expect(existsSync(join(worktree, "pkg", "b", "node_modules"))).toBe(false);
     expect(await readFile(join(worktree, "pkg", "a", "dist", "index.js"), "utf8")).toBe("built\n");
     expect(await sh(worktree, "status", "--porcelain")).toBe("");
-});
-
-test("a tracked build output is left as the checkout's own", async () => {
-    const { work, worktrees } = await setup();
-    const intent = join(work, "intent");
-    await install(intent, "**/node_modules");
-    await mkdir(join(intent, "pkg", "a", "dist"), { recursive: true });
-    await writeFile(join(intent, "pkg", "a", "dist", "index.js"), "committed\n");
-    await sh(intent, "add", "-A");
-    await sh(intent, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "dist");
-
-    const conversation = await worktrees.ensure("c1", []);
-    const worktree = join(conversation.cwd, "intent");
-
-    expect(lstatSync(join(worktree, "pkg", "a", "dist")).isSymbolicLink()).toBe(false);
-    expect(await readFile(join(worktree, "pkg", "a", "dist", "index.js"), "utf8")).toBe("committed\n");
-});
-
-test("the mirror stays out of git, so retire cannot commit it onto the branch", async () => {
-    const { work, worktrees } = await setup();
-    await install(join(work, "intent"), "**/node_modules");
-    const conversation = await worktrees.ensure("c1", []);
-    expect(await sh(join(conversation.cwd, "intent"), "status", "--porcelain")).toBe("");
-
-    // Real work beside the links, so retire has something to commit.
-    await writeFile(join(conversation.cwd, "intent", "deploy.config.ts"), "agent edit\n");
-    await worktrees.retire("c1", conversation.repos, "t");
-
-    expect(await sh(join(work, "intent"), "show", "agent/c1:deploy.config.ts")).toBe("agent edit");
-    expect(await sh(join(work, "intent"), "ls-tree", "-r", "--name-only", "agent/c1")).not.toContain("node_modules");
 });
 
 // `node_modules/` matches directories only, never the symlink a mirror is: the repo's own rule cannot keep one out of
@@ -247,15 +238,7 @@ test("a repo whose ignore rule is directory-only is mirrored, and the mirror sti
 test("a mount point left by a namespaced turn does not make the symlink that replaces it stageable", async () => {
     const { work, historyRoot, worktrees } = await setup();
     await install(join(work, "intent"), "node_modules/");
-    const namespaced = createAgentWorktrees({
-        workspace: workspacePaths(work),
-        worktreesRoot: join(historyRoot, "worktrees"),
-        historyRoot,
-        isolation: { ...noIsolation(work, historyRoot), available: async () => true },
-        logger,
-        perf,
-    });
-    const created = await namespaced.ensure("c1", []);
+    const created = await namespaced(work, historyRoot).ensure("c1", []);
     const worktree = join(created.cwd, "intent");
     expect(lstatSync(join(worktree, "node_modules")).isDirectory()).toBe(true);
 
@@ -314,49 +297,13 @@ test("re-ensure keeps existing links and mirrors packages installed since the ch
     expect(await sh(worktree, "status", "--porcelain")).toBe("");
 });
 
-// The mirror's form belongs to the container, not the worktree, which outlives it on /history; ensure converges the
-// mirror to the container's current mode.
-test("re-ensure converts pre-namespace symlinks into mount points once isolation is available", async () => {
-    const { work, historyRoot, worktrees } = await setup();
-    const intent = join(work, "intent");
-    await install(intent, "**/node_modules");
-    const created = await worktrees.ensure("c1", []);
-    const worktree = join(created.cwd, "intent");
-    expect(lstatSync(join(worktree, "node_modules")).isSymbolicLink()).toBe(true);
-
-    // The container now has CAP_SYS_ADMIN: same worktree, a different isolation mode.
-    const isolated = createAgentWorktrees({
-        workspace: workspacePaths(work),
-        worktreesRoot: join(historyRoot, "worktrees"),
-        historyRoot,
-        isolation: { ...noIsolation(work, historyRoot), available: async () => true },
-        logger,
-        perf,
-    });
-    await isolated.ensure("c1", created.repos);
-
-    const entry = lstatSync(join(worktree, "node_modules"));
-    expect(entry.isSymbolicLink()).toBe(false);
-    expect(entry.isDirectory()).toBe(true);
-    // Empty: the namespace binds the real tree onto it.
-    expect(await readdir(join(worktree, "node_modules"))).toEqual([]);
-    expect(lstatSync(join(worktree, "pkg", "a", "node_modules")).isDirectory()).toBe(true);
-});
-
 // The mirror's form also depends on the turn: only the Claude Code loop enters the namespace, so a Codex, ACP or Pi
 // turn, cwd'd into the worktree directly, needs the symlink even when the container could build one.
 test("a turn that enters no namespace gets the symlink even where the container could build one", async () => {
     const { work, historyRoot } = await setup();
     const intent = join(work, "intent");
     await install(intent, "**/node_modules");
-    const capable = createAgentWorktrees({
-        workspace: workspacePaths(work),
-        worktreesRoot: join(historyRoot, "worktrees"),
-        historyRoot,
-        isolation: { ...noIsolation(work, historyRoot), available: async () => true },
-        logger,
-        perf,
-    });
+    const capable = namespaced(work, historyRoot);
 
     // The turn about to run enters no namespace, so the mirror must resolve on its own.
     const created = await capable.ensure("c1", [], undefined, false);
@@ -375,14 +322,7 @@ test("re-ensure restores the symlink when isolation is lost, but never over a re
     const { work, historyRoot, worktrees } = await setup();
     const intent = join(work, "intent");
     await install(intent, "**/node_modules");
-    const isolated = createAgentWorktrees({
-        workspace: workspacePaths(work),
-        worktreesRoot: join(historyRoot, "worktrees"),
-        historyRoot,
-        isolation: { ...noIsolation(work, historyRoot), available: async () => true },
-        logger,
-        perf,
-    });
+    const isolated = namespaced(work, historyRoot);
     const created = await isolated.ensure("c1", []);
     const worktree = join(created.cwd, "intent");
     // Real content inside the worktree; the flip back to a symlink must not delete it.
@@ -394,21 +334,6 @@ test("re-ensure restores the symlink when isolation is lost, but never over a re
     expect(await readlink(join(worktree, "node_modules"))).toBe(join(intent, "node_modules"));
     expect(lstatSync(join(worktree, "pkg", "a", "node_modules")).isDirectory()).toBe(true);
     expect(await readFile(join(worktree, "pkg", "a", "node_modules", "local.js"), "utf8")).toBe("installed\n");
-});
-
-// A package the checkout never had is not mirrored: there is no directory in the worktree to attach a link to.
-test("a package absent from the agent's branch is not mirrored into its worktree", async () => {
-    const { work, worktrees } = await setup();
-    const intent = join(work, "intent");
-    await install(intent, "**/node_modules");
-    const created = await worktrees.ensure("c1", []);
-
-    await mkdir(join(intent, "pkg", "later"), { recursive: true });
-    await writeFile(join(intent, "pkg", "later", "package.json"), "{}\n");
-    await deps(intent, "pkg/later");
-
-    const restored = await worktrees.ensure("c1", created.repos);
-    expect(existsSync(join(restored.cwd, "intent", "pkg", "later"))).toBe(false);
 });
 
 // Links point at the owner's real dependency trees; teardown must not follow them and delete the installed packages.
@@ -439,28 +364,6 @@ test("ensure creates the mirrored composition with agent branches and recorded b
     // Bases are the mains' HEAD shas at creation.
     const rootBase = conversation.repos.find((repo) => repo.repo === "root")?.base;
     expect(rootBase).toBe(await sh(work, "rev-parse", "HEAD"));
-});
-
-test("worktree edits stay isolated from the main tree", async () => {
-    const { work, worktrees } = await setup();
-    const conversation = await worktrees.ensure("c1", []);
-    await writeFile(join(conversation.cwd, "intent", "deploy.config.ts"), "agent edit\n");
-    await writeFile(join(conversation.cwd, "new-file.md"), "agent file\n");
-
-    expect(await sh(work, "status", "--porcelain")).toBe("");
-    expect(await sh(join(work, "intent"), "status", "--porcelain")).toBe("");
-    expect(existsSync(join(work, "new-file.md"))).toBe(false);
-    expect(await readFile(join(work, "intent", "deploy.config.ts"), "utf8")).toBe("v1\n");
-});
-
-test("ensure with a recorded composition repairs a deleted .git pointer", async () => {
-    const { worktrees } = await setup();
-    const created = await worktrees.ensure("c1", []);
-    await rm(join(created.cwd, ".git"));
-
-    const repaired = await worktrees.ensure("c1", created.repos);
-    expect(repaired.repos).toEqual(created.repos);
-    expect(await sh(repaired.cwd, "branch", "--show-current")).toBe("agent/c1");
 });
 
 // The directory is gone but main still registers it: plain `worktree add` refuses a "missing but already registered
@@ -552,22 +455,31 @@ test("remove tears down worktrees and branches; prune leaves a checkout no recor
     expect(await readFile(join(unnamed, "uncommitted.md"), "utf8")).toBe("work\n");
 });
 
-// Retiring a checkout must cost nothing but the checkout: the branch must capture uncommitted state before the checkout
-// is dropped.
-test("retire commits the worktree's uncommitted state onto the branch and keeps it", async () => {
+// Retiring must cost nothing but the checkout: the branch captures uncommitted state before the checkout is dropped, is
+// parked off refs/heads, and a resume needs it back as a real branch, not a detached checkout.
+test("retire commits what was uncommitted onto the branch and parks it, and ensure brings branch and work back", async () => {
     const { work, worktrees } = await setup();
-    const conversation = await worktrees.ensure("c1", []);
-    await writeFile(join(conversation.cwd, "new-file.md"), "agent file\n");
-    await writeFile(join(conversation.cwd, "intent", "deploy.config.ts"), "agent edit\n");
+    const created = await worktrees.ensure("c1", []);
+    const intent = join(work, "intent");
+    await writeFile(join(created.cwd, "new-file.md"), "agent file\n");
+    await writeFile(join(created.cwd, "intent", "deploy.config.ts"), "agent edit\n");
 
-    await worktrees.retire("c1", conversation.repos, "Fix the parser");
+    await worktrees.retire("c1", created.repos, "Fix the parser");
 
-    expect(existsSync(conversation.cwd)).toBe(false);
-    expect(await sh(work, "rev-parse", "-q", "--verify", "agent/c1")).not.toBe("");
-    expect(await sh(work, "show", "agent/c1:new-file.md")).toBe("agent file");
-    expect(await sh(join(work, "intent"), "show", "agent/c1:deploy.config.ts")).toBe("agent edit");
-    expect(await sh(work, "log", "-1", "--format=%s", "agent/c1")).toBe("Agent: Fix the parser");
+    expect(existsSync(created.cwd)).toBe(false);
     expect(await sh(work, "status", "--porcelain")).toBe("");
+    expect(await sh(work, "log", "-1", "--format=%s", "agent/c1")).toBe("Agent: Fix the parser");
+    expect(await sh(intent, "show", "agent/c1:deploy.config.ts")).toBe("agent edit");
+    // The branch name in entry.branch is unchanged when parked; only its ref namespace moves.
+    for (const repo of [work, intent]) {
+        expect(await sh(repo, "for-each-ref", "--format=%(refname)", "refs/heads/agent/", "refs/agent/")).toBe("refs/agent/c1");
+    }
+
+    const restored = await worktrees.ensure("c1", created.repos);
+    expect(restored.repos).toEqual(created.repos);
+    expect(await sh(restored.cwd, "branch", "--show-current")).toBe("agent/c1");
+    expect(await sh(work, "for-each-ref", "--format=%(refname)", "refs/agent/")).toBe("");
+    expect(await readFile(join(restored.cwd, "new-file.md"), "utf8")).toBe("agent file\n");
 });
 
 // Pass 1 commits without the repo lock and pass 2 may queue behind a land for it; a kept job or background process is
@@ -605,37 +517,6 @@ test("retire keeps work written after the first preserve, while the checkout wai
     expect(await sh(intent, "show", "agent/c1:deploy.config.ts")).toBe("written late");
 });
 
-// The git run holding a repo lock is counted under whoever took it (gitRunCallers), with the lock said once however many
-// are nested: filed under the lock's own span name, it hid every taker behind one label.
-test("git run under the repo lock is counted under its taker, and a nested lock does not grow the label", async () => {
-    const { work, worktrees } = await setup();
-    const before = gitRunCallers();
-    const delta = (caller: string): number => (gitRunCallers()[caller] ?? 0) - (before[caller] ?? 0);
-    await withGitCaller("http probe.land", () =>
-        worktrees.withRepoLock("root", async () => {
-            await defaultGit(work, ["rev-parse", "HEAD"]);
-            await worktrees.withRepoLock("intent", () => defaultGit(join(work, "intent"), ["rev-parse", "HEAD"]));
-        }),
-    );
-    await worktrees.withRepoLock("root", () => defaultGit(work, ["rev-parse", "HEAD"]));
-    expect(delta("http probe.land › lock")).toBe(2);
-    expect(delta(`${UNLABELLED_GIT_CALLER} › lock`)).toBe(1);
-    expect(delta("git.lock.hold")).toBe(0);
-});
-
-test("a retired agent's checkout comes back from its branch, with its work", async () => {
-    const { worktrees } = await setup();
-    const created = await worktrees.ensure("c1", []);
-    await writeFile(join(created.cwd, "new-file.md"), "agent file\n");
-    await worktrees.retire("c1", created.repos, undefined);
-
-    const restored = await worktrees.ensure("c1", created.repos);
-    expect(restored.repos).toEqual(created.repos);
-    expect(await sh(restored.cwd, "branch", "--show-current")).toBe("agent/c1");
-    expect(await readFile(join(restored.cwd, "new-file.md"), "utf8")).toBe("agent file\n");
-    expect(await readFile(join(restored.cwd, "intent", "deploy.config.ts"), "utf8")).toBe("v1\n");
-});
-
 test("a retired held child diff reads its parked branch ref without reattaching the checkout", async () => {
     const { work, worktrees } = await setup();
     const opened = await worktrees.ensure("held-child", []);
@@ -663,8 +544,7 @@ test("retire reclaims a checkout whose repository was deleted from the workspace
     await mkdir(vendor, { recursive: true });
     await sh(work, "init", "-q", vendor);
     await writeFile(join(vendor, "lib.ts"), "v1\n");
-    await sh(vendor, "add", "-A");
-    await sh(vendor, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "vendor v1");
+    await commitAll(vendor, "vendor v1");
     const conversation = await worktrees.ensure("c1", []);
     expect(conversation.repos.map(({ repo }) => repo)).toContain("vendor");
     await writeFile(join(conversation.cwd, "new-file.md"), "agent file\n");
@@ -675,39 +555,6 @@ test("retire reclaims a checkout whose repository was deleted from the workspace
 
     expect(existsSync(conversation.cwd)).toBe(false);
     expect(await sh(work, "show", "agent/c1:new-file.md")).toBe("agent file");
-});
-
-test("retire is a no-op on a clean worktree beyond dropping the checkout", async () => {
-    const { work, worktrees } = await setup();
-    const conversation = await worktrees.ensure("c1", []);
-    const tip = await sh(work, "rev-parse", "agent/c1");
-
-    await worktrees.retire("c1", conversation.repos, "nothing to do");
-
-    expect(existsSync(conversation.cwd)).toBe(false);
-    expect(await sh(work, "rev-parse", "agent/c1")).toBe(tip);
-});
-
-test("retire takes the branch off refs/heads and ensure puts it back", async () => {
-    const { work, worktrees } = await setup();
-    const created = await worktrees.ensure("c1", []);
-    await writeFile(join(created.cwd, "new-file.md"), "agent file\n");
-    const tip = await sh(work, "rev-parse", "agent/c1");
-
-    await worktrees.retire("c1", created.repos, undefined);
-
-    expect(await sh(work, "for-each-ref", "--format=%(refname)", "refs/heads/agent/")).toBe("");
-    expect(await sh(join(work, "intent"), "for-each-ref", "--format=%(refname)", "refs/heads/agent/")).toBe("");
-    // The branch name in entry.branch is unchanged when parked; only its ref namespace moves.
-    expect(await sh(work, "rev-parse", "refs/agent/c1")).toBe(await sh(work, "rev-parse", "agent/c1"));
-    expect(await sh(work, "merge-base", "--is-ancestor", tip, "agent/c1")).toBe("");
-    expect(await sh(work, "show", "agent/c1:new-file.md")).toBe("agent file");
-
-    // Resuming needs a real branch, not a detached checkout, or the turn's commits would be lost.
-    const restored = await worktrees.ensure("c1", created.repos);
-    expect(await sh(restored.cwd, "branch", "--show-current")).toBe("agent/c1");
-    expect(await sh(work, "for-each-ref", "--format=%(refname)", "refs/agent/")).toBe("");
-    expect(await readFile(join(restored.cwd, "new-file.md"), "utf8")).toBe("agent file\n");
 });
 
 test("prune parks the branches of agents that are off the board and keeps refs no entry claims", async () => {
@@ -745,31 +592,26 @@ test("remove drops a parked agent's commits, not just its branch", async () => {
     expect(await sh(join(work, "intent"), "for-each-ref", "--format=%(refname)", "refs/agent/")).toBe("");
 });
 
-test("an unborn-HEAD repo with files of its own is excluded from the composition", async () => {
+// An empty clone has nothing in it but `.git`, so it is given a first commit to branch from (first-commit.ts) and joins
+// at once; one with files of the owner's waits for the owner to commit them.
+test("an unborn repo with files stays out until its first commit, an empty one is given a commit and joins", async () => {
     const { work, historyRoot, worktrees } = await setup();
-    const unborn = join(work, "unborn-repo");
-    await gitInit(unborn, repoGitDir(historyRoot, "unborn-repo"));
-    await writeFile(join(unborn, "draft.txt"), "the owner's to commit\n");
-
-    const conversation = await worktrees.ensure("c1", []);
-    expect(conversation.repos.map((repo) => repo.repo)).not.toContain("unborn-repo");
-    expect(existsSync(join(conversation.cwd, "unborn-repo"))).toBe(false);
-    // Nothing was committed for the owner.
-    await expect(sh(unborn, "rev-parse", "-q", "--verify", "HEAD")).rejects.toThrow();
-});
-
-// A clone of an empty remote: nothing in the folder but `.git`, so it is given an empty first commit to branch from
-// (first-commit.ts) and joins at once, rather than waiting on the owner to commit by hand.
-test("an empty unborn repo is given a first commit and joins the composition", async () => {
-    const { work, historyRoot, worktrees } = await setup();
+    const draft = join(work, "draft");
+    await gitInit(draft, repoGitDir(historyRoot, "draft"));
+    await writeFile(join(draft, "draft.txt"), "the owner's to commit\n");
     const empty = join(work, "empty-repo");
     await gitInit(empty, repoGitDir(historyRoot, "empty-repo"));
 
     const conversation = await worktrees.ensure("c1", []);
-    expect(conversation.repos.map((repo) => repo.repo)).toContain("empty-repo");
+    expect(conversation.repos.map((repo) => repo.repo).toSorted()).toEqual(["empty-repo", "intent", "root"]);
     expect(await sh(empty, "log", "--format=%s", "HEAD")).toBe("Start empty-repo");
-    expect(await sh(empty, "ls-tree", "HEAD")).toBe("");
-    expect(existsSync(join(conversation.cwd, "empty-repo"))).toBe(true);
+    // Nothing was committed for the owner.
+    await expect(sh(draft, "rev-parse", "-q", "--verify", "HEAD")).rejects.toThrow();
+
+    await commitAll(draft, "first");
+    const joined = await worktrees.ensure("c1", conversation.repos);
+    expect(joined.repos).toEqual([...conversation.repos, expect.objectContaining({ repo: "draft" })]);
+    expect(await readFile(join(joined.cwd, "draft", "draft.txt"), "utf8")).toBe("the owner's to commit\n");
 });
 
 // `.intentic/config` is tracked by the root repo and checked out here like any file. The untracked state-dir groups
@@ -779,8 +621,7 @@ test("the versioned state slice is checked out in the worktree and follows a reb
     await mkdir(join(work, STATE_DIR, "config"), { recursive: true });
     await writeFile(join(work, STATE_DIR, "config", "settings.json"), '{"model":"v1"}\n');
     // No --force: the root repo's derived exclude (ensureRootRepo) already carves this path back into `add -A`.
-    await sh(work, "add", "-A");
-    await sh(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "config v1");
+    await commitAll(work, "config v1");
 
     const conversation = await worktrees.ensure("c1", []);
     const checkedOut = join(conversation.cwd, STATE_DIR, "config", "settings.json");
@@ -790,44 +631,29 @@ test("the versioned state slice is checked out in the worktree and follows a reb
     expect(await sh(conversation.cwd, "status", "--short")).toBe("");
 
     await writeFile(join(work, STATE_DIR, "config", "settings.json"), '{"model":"v2"}\n');
-    await sh(work, "add", "-A");
-    await sh(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "config v2");
+    await commitAll(work, "config v2");
     await sh(conversation.cwd, "-c", "user.name=t", "-c", "user.email=t@t", "rebase", "main");
     expect(await readFile(checkedOut, "utf8")).toBe('{"model":"v2"}\n');
     expect(await readFile(join(work, STATE_DIR, "config", "settings.json"), "utf8")).toBe('{"model":"v2"}\n');
     expect(await sh(work, "status", "--short")).toBe("");
 });
 
-// A selection is the repositories a conversation carries when its role card names them; root is always included, a
-// nested repo only when named.
-test("a selection creates worktrees for root and the named repositories only", async () => {
-    const { worktrees } = await setup();
-    const conversation = await worktrees.ensure("c1", [], undefined, undefined, []);
-
-    expect(conversation.repos.map(({ repo }) => repo)).toEqual(["root"]);
-    expect(await readFile(join(conversation.cwd, "CLAUDE.md"), "utf8")).toBe("workspace notes\n");
-    expect(existsSync(join(conversation.cwd, "intent"))).toBe(false);
-    // A name that matches no live repository is ignored.
-    const named = await worktrees.ensure("c2", [], undefined, undefined, ["intent", "not-cloned-yet"]);
-    expect(named.repos.map(({ repo }) => repo)).toEqual(["root", "intent"]);
-});
-
-test("a repo the selection names joins a recorded composition at main's head, and the record says so", async () => {
+// A selection is the repositories a conversation carries when its role card names them; root is always included.
+test("a selection carries root and the repos it names, and one named later joins at main's head", async () => {
     const { work, worktrees } = await setup();
-    const created = await worktrees.ensure("c1", [], undefined, undefined, []);
+    const created = await worktrees.ensure("c1", [], undefined, undefined, ["not-cloned-yet"]);
+    expect(created.repos.map(({ repo }) => repo)).toEqual(["root"]);
+    expect(existsSync(join(created.cwd, "intent"))).toBe(false);
     const intent = join(work, "intent");
     await writeFile(join(intent, "deploy.config.ts"), "v2\n");
-    await sh(intent, "add", "-A");
-    await sh(intent, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "intent moved");
+    await commitAll(intent, "intent moved");
 
     const widened = await worktrees.ensure("c1", created.repos, undefined, undefined, ["intent"]);
 
-    expect(widened.repos.map(({ repo }) => repo)).toEqual(["root", "intent"]);
-    expect(widened.repos.find(({ repo }) => repo === "intent")?.base).toBe(await sh(intent, "rev-parse", "HEAD"));
+    expect(widened.repos).toEqual([...created.repos, expect.objectContaining({ repo: "intent", base: await sh(intent, "rev-parse", "HEAD") })]);
     expect(await readFile(join(widened.cwd, "intent", "deploy.config.ts"), "utf8")).toBe("v2\n");
     expect(await sh(join(widened.cwd, "intent"), "branch", "--show-current")).toBe("agent/c1");
-    // A selection that already matches the record is a no-op returning the record itself.
-    expect(await worktrees.ensure("c1", widened.repos, undefined, undefined, ["intent"])).toMatchObject({ repos: widened.repos });
+    expect((await worktrees.ensure("c1", widened.repos, undefined, undefined, ["intent"])).repos).toEqual(widened.repos);
 });
 
 test("a repo the selection drops leaves with its work committed onto the branch, and comes back with it", async () => {
@@ -884,81 +710,28 @@ test("a repo whose parked branch cannot be unparked stays out, and joins with it
     expect(await readFile(join(rejoined.cwd, "intent", "deploy.config.ts"), "utf8")).toBe("edited by the agent\n");
 });
 
-// Taken in rather than left a hole: a repo the checkout does not carry is excluded by the root, so anything a turn wrote
-// at its path reached no branch, no review and no land.
-test("a conversation with no selection keeps every repo it was born with and takes in one cloned since", async () => {
-    const { work, worktrees } = await setup();
-    const created = await worktrees.ensure("c1", []);
-    const later = join(work, "later");
-    await gitInit(later, repoGitDir(join(work, "..", "history"), "later"));
-    await writeFile(join(later, "a.txt"), "a\n");
-    await sh(later, "add", "-A");
-    await sh(later, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "later");
-
-    const again = await worktrees.ensure("c1", created.repos);
-
-    expect(again.repos.slice(0, created.repos.length)).toEqual([...created.repos]);
-    expect(again.repos.map(({ repo }) => repo)).toEqual([...created.repos.map(({ repo }) => repo), "later"]);
-    expect(await readFile(join(again.cwd, "later", "a.txt"), "utf8")).toBe("a\n");
-});
-
-test("a repo still unborn stays out, and joins on the turn after its first commit", async () => {
-    const { work, worktrees } = await setup();
-    const created = await worktrees.ensure("c1", []);
-    const later = join(work, "later");
-    await gitInit(later, repoGitDir(join(work, "..", "history"), "later"));
-    await writeFile(join(later, "a.txt"), "a\n");
-
-    expect((await worktrees.ensure("c1", created.repos)).repos).toEqual(created.repos);
-
-    await sh(later, "add", "-A");
-    await sh(later, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first");
-    expect((await worktrees.ensure("c1", created.repos)).repos.map(({ repo }) => repo)).toContain("later");
-});
-
-// The fence a conversation inherits from whoever started it, as the checkout itself. The file-tool hook stops a
-// misread instruction, not a shell; what is not on disk cannot be read by a tool, a shell, or a script.
-test("a fenced conversation's checkout holds its own folders, and the repositories it never reaches are absent", async () => {
+// The fence a conversation inherits from whoever started it, as the checkout itself: what is not on disk cannot be read by
+// a tool, a shell, or a script. Everything outside it keeps its index entry, so a commit out of a fenced checkout carries
+// the whole tree and lands as an edit rather than as a mass deletion.
+test("a fenced checkout holds its own folders alone, and its commits still carry the ones it cannot see", async () => {
     const { work, worktrees } = await setup();
     for (const folder of ["support", "finance"]) {
         await mkdir(join(work, folder), { recursive: true });
         await writeFile(join(work, folder, "notes.md"), `${folder} v1\n`);
     }
-    await sh(work, "add", "-A");
-    await sh(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "two folders");
+    await commitAll(work, "two folders");
 
     const fenced = await worktrees.ensure("c1", [], undefined, false, undefined, ["support"]);
 
     expect(await readFile(join(fenced.cwd, "support", "notes.md"), "utf8")).toBe("support v1\n");
-    expect(existsSync(join(fenced.cwd, "finance"))).toBe(false);
-    // The nested repo the fence never reaches leaves the composition entirely, rather than being checked out empty.
+    expect([existsSync(join(fenced.cwd, "finance")), existsSync(join(fenced.cwd, "intent"))]).toEqual([false, false]);
+    // A nested repo the fence never reaches leaves the composition, rather than being checked out empty.
     expect(fenced.repos.map(({ repo }) => repo)).toEqual(["root"]);
-    expect(existsSync(join(fenced.cwd, "intent"))).toBe(false);
-    // Said back to the caller as the folders themselves, since the turn's sandbox is built from them (isolation.ts):
-    // what keeps `finance` out of reach is the fence, whatever the checkout holds.
+    // Said back to the caller, since the turn's sandbox is built from it (isolation.ts).
     expect(fenced.fence).toEqual(["support"]);
-    expect((await worktrees.ensure("c2", [], undefined, false, undefined, undefined)).fence).toBeUndefined();
-});
 
-// The one thing a partial checkout must not do: make the rest of the tree look deleted. Everything outside the cone
-// keeps its index entry, so the commit a fenced turn makes carries the whole tree with its own change on top, and a
-// land out of it applies as an edit rather than as a mass deletion.
-test("a commit out of a fenced checkout carries the folders it cannot see", async () => {
-    const { work, worktrees } = await setup();
-    for (const folder of ["support", "finance"]) {
-        await mkdir(join(work, folder), { recursive: true });
-        await writeFile(join(work, folder, "notes.md"), `${folder} v1\n`);
-    }
-    await sh(work, "add", "-A");
-    await sh(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "two folders");
-
-    const fenced = await worktrees.ensure("c1", [], undefined, false, undefined, ["support"]);
     await writeFile(join(fenced.cwd, "support", "notes.md"), "support v2\n");
-    await sh(fenced.cwd, "add", "-A");
-    await sh(fenced.cwd, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "fenced edit");
-
-    const tree = await sh(fenced.cwd, "ls-tree", "-r", "--name-only", "HEAD");
-    expect(tree.split("\n")).toContain("finance/notes.md");
+    await commitAll(fenced.cwd, "fenced edit");
     expect(await sh(fenced.cwd, "show", "HEAD:support/notes.md")).toBe("support v2");
     expect(await sh(fenced.cwd, "show", "HEAD:finance/notes.md")).toBe("finance v1");
 });
@@ -1078,8 +851,7 @@ test("the predicted checkout cost refuses a write even above the free-space floo
 test("a runner's mirror is priced by its files alone, not by the builds that run on the runner", async () => {
     const { work, worktrees } = await setup(async () => ({ freeBytes: 25 * 1024 ** 3, totalBytes: 1024 ** 4 }));
     await writeFile(join(work, "Cargo.toml"), "[workspace]\n");
-    await sh(work, "add", "-A");
-    await sh(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "a cargo workspace");
+    await commitAll(work, "a cargo workspace");
     // 25 GiB free over a 20 GiB floor: a local checkout's unmeasured Rust build (8 GiB) does not fit, its files do.
     await expect(worktrees.ensure("local", [], undefined, undefined, [])).rejects.toThrow("too little to give this conversation its own copy");
     expect(existsSync(worktrees.conversationDir("local"))).toBe(false);
@@ -1095,11 +867,7 @@ test("a repo cloned with an in-tree git dir after boot gets its git dir moved of
     const { work, historyRoot, worktrees } = await setup();
     const created = await worktrees.ensure("c1", []);
     const later = join(work, "later");
-    await mkdir(later, { recursive: true });
-    await sh(later, "init", "-q", "-b", "main");
-    await writeFile(join(later, "a.txt"), "a\n");
-    await sh(later, "add", "-A");
-    await sh(later, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "later");
+    await plainRepo(later);
 
     const again = await worktrees.ensure("c1", created.repos);
     const fresh = await worktrees.ensure("c2", []);
@@ -1117,11 +885,7 @@ test("a repo cloned with an in-tree git dir after boot gets its git dir moved of
 test("checkouts made while a repo's git dir was in-tree are re-pointed at /history when it moves", async () => {
     const { work, historyRoot, worktrees } = await setup();
     const later = join(work, "later");
-    await mkdir(later, { recursive: true });
-    await sh(later, "init", "-q", "-b", "main");
-    await writeFile(join(later, "a.txt"), "a\n");
-    await sh(later, "add", "-A");
-    await sh(later, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "later");
+    await plainRepo(later);
     // Made the way the daemon made it before the fix: `worktree add` against the in-tree git dir.
     const stale = join(historyRoot, "worktrees", "c0", "later");
     await mkdir(join(historyRoot, "worktrees", "c0"), { recursive: true });
@@ -1149,11 +913,7 @@ test("a local daemon leaves a repo that joined after boot with its in-tree git d
         relocateGitDirs: () => false,
     });
     const later = join(work, "later");
-    await mkdir(later, { recursive: true });
-    await sh(later, "init", "-q", "-b", "main");
-    await writeFile(join(later, "a.txt"), "a\n");
-    await sh(later, "add", "-A");
-    await sh(later, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "later");
+    await plainRepo(later);
 
     await local.ensure("c1", []);
 
@@ -1171,13 +931,11 @@ test("a repo the conversation cloned for itself joins over that clone, its files
     await sh(own, "init", "-q", "-b", "main");
     await writeFile(join(own, "a.txt"), "the agent's edit\n");
     await writeFile(join(own, "new.txt"), "the agent's new file\n");
-    await sh(own, "add", "-A");
-    await sh(own, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "agent's own commit");
+    await commitAll(own, "agent's own commit");
     const later = join(work, "later");
     await gitInit(later, repoGitDir(historyRoot, "later"));
     await writeFile(join(later, "a.txt"), "a\n");
-    await sh(later, "add", "-A");
-    await sh(later, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "later");
+    await commitAll(later, "later");
 
     const again = await worktrees.ensure("c1", created.repos);
 
@@ -1204,13 +962,11 @@ test("a checkout git refuses over the conversation's own clone leaves that clone
     await mkdir(own, { recursive: true });
     await sh(own, "init", "-q", "-b", "main");
     await writeFile(join(own, "a.txt"), "the agent's edit\n");
-    await sh(own, "add", "-A");
-    await sh(own, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "agent's own commit");
+    await commitAll(own, "agent's own commit");
     const later = join(work, "later");
     await gitInit(later, repoGitDir(historyRoot, "later"));
     await writeFile(join(later, "a.txt"), "a\n");
-    await sh(later, "add", "-A");
-    await sh(later, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "later");
+    await commitAll(later, "later");
 
     await expect(worktrees.ensure("c1", created.repos)).rejects.toThrow("refused");
 

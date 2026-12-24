@@ -391,7 +391,10 @@ export const useComposerSend = (host: SendHost) => {
         // Speaking as the agent is a deliberate act each time.
         voiceAgent.value = false;
         host.pin();
-        settleComposer();
+        // Words typed while it was out stay.
+        if (draft.value.trim() === text) {
+            settleComposer();
+        }
     };
 
     const { approvePlan, keepPlanning } = planAnswers(host, planMessage, { settle: settleComposer, sendDraft });

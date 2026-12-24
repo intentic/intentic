@@ -59,61 +59,14 @@ describe("what a tab remembers of the renderings it has read", () => {
     });
 });
 
-describe("which files are worth offering a derived reading of", () => {
-    test("formats that need rendering are, whichever surface they opened on", () => {
-        expect(mayHaveDerivedText(`docs/spec.pdf`, `viewer`)).toBe(true);
-        expect(mayHaveDerivedText(`bundle.zip`, `binary`)).toBe(true);
-        expect(mayHaveDerivedText(`scan.tiff`, `too-large`)).toBe(true);
-    });
-
-    test("source and prose are not: their own bytes are already the reading", () => {
-        expect(mayHaveDerivedText(`src/index.ts`, `code`)).toBe(false);
-        expect(mayHaveDerivedText(`README.md`, `markdown`)).toBe(false);
-        expect(mayHaveDerivedText(`build.log`, `big-text`)).toBe(false);
-    });
-
-    test("a notebook is, since it is JSON to the viewer and unreadable to a person", () => {
-        expect(mayHaveDerivedText(`analysis.ipynb`, `code`)).toBe(true);
-    });
-
-    test("states with nothing behind them are not", () => {
-        expect(mayHaveDerivedText(`empty.pdf`, `empty`)).toBe(false);
-        expect(mayHaveDerivedText(`.intentic/secrets/auth/claude.json`, `locked`)).toBe(false);
-    });
-});
-
-// The desktop app's sidecar renders the same shadow a sandbox keeps, so a window on a folder of this computer is offered
-// the same readings, by the same rules.
-describe("a folder on this computer", () => {
-    test("is offered a file's text exactly where a sandbox is", () => {
-        window.__INTENTIC_LOCAL__ = {
-            daemonUrl: `http://127.0.0.1:47201`,
-            token: `t`.repeat(64),
-            id: `w1`,
-            name: `project`,
-            path: `/home/me/project`,
-        };
-        try {
-            expect([
-                mayHaveDerivedText(`docs/spec.pdf`, `viewer`),
-                derivedIsOnlyView(`release.tar.gz`, `binary`),
-                mayHaveDerivedText(`src/index.ts`, `code`),
-                mayHaveDerivedText(`empty.pdf`, `empty`),
-            ]).toEqual([true, true, false, false]);
-        } finally {
-            delete window.__INTENTIC_LOCAL__;
-        }
-    });
-});
-
-describe("which files open on their text rather than offering it", () => {
-    test("the ones with no other surface at all", () => {
-        expect(derivedIsOnlyView(`release.tar.gz`, `binary`)).toBe(true);
-        expect(derivedIsOnlyView(`huge.pdf`, `too-large`)).toBe(true);
-    });
-
-    test("never one that has a viewer or reads as text, which would replace a view that works", () => {
-        expect(derivedIsOnlyView(`docs/spec.pdf`, `viewer`)).toBe(false);
-        expect(derivedIsOnlyView(`analysis.ipynb`, `code`)).toBe(false);
-    });
+// A notebook is JSON to the viewer, unreadable to a person.
+test("text is offered for what a reader cannot read as it is, and opened on where there is no other view", () => {
+    const reading = (path: string, kind: Parameters<typeof mayHaveDerivedText>[1]) => [mayHaveDerivedText(path, kind), derivedIsOnlyView(path, kind)];
+    expect(reading(`docs/spec.pdf`, `viewer`)).toEqual([true, false]);
+    expect(reading(`release.tar.gz`, `binary`)).toEqual([true, true]);
+    expect(reading(`huge.pdf`, `too-large`)).toEqual([true, true]);
+    expect(reading(`analysis.ipynb`, `code`)).toEqual([true, false]);
+    expect(reading(`src/index.ts`, `code`)).toEqual([false, false]);
+    expect(reading(`empty.pdf`, `empty`)).toEqual([false, false]);
+    expect(reading(`.intentic/secrets/auth/claude.json`, `locked`)).toEqual([false, false]);
 });

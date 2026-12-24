@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { basename, isAbsolute } from "node:path";
 import { sleep } from "@intentic/base/async";
 import { errnoCode } from "@intentic/base/errors";
+import { plural } from "@intentic/base/format";
 import {
     type Browser,
     BrowserError,
@@ -31,9 +32,6 @@ const withScheme = (url: string): string => (/^[a-z][a-z0-9+.-]*:/i.test(url) ? 
 export const openPage = async (web: Browser, url: string, scopes: DeviceScopes): Promise<string> => {
     // Opening may start a browser process, which is what the shell switch governs.
     assertScope(scopes, "shell");
-    if (url === "") {
-        throw new BrowserError(`"url" is required: the page to open.`);
-    }
     return renderPage(await web.open(withScheme(url)));
 };
 
@@ -115,9 +113,8 @@ export const fillElement = async (web: Browser, target: string, text: string, su
     return await pageAfter(web, `Typed ${text.length} characters into ${named(target, element)}${submit ? " and submitted" : ""}${note === undefined ? "" : ` (${note})`}.`);
 };
 
-export const pressKey = async (web: Browser, combo: string, scopes: DeviceScopes): Promise<string> => {
+export const pressKey = async (web: Browser, key: string, scopes: DeviceScopes): Promise<string> => {
     assertScope(scopes, "control");
-    const key = combo === "" ? "Enter" : combo;
     await web.press(key);
     return await pageAfter(web, `Pressed ${key}.`);
 };
@@ -179,7 +176,7 @@ export const uploadFiles = async (web: Browser, target: string | undefined, path
         into,
         files.map((file) => file.real),
     );
-    return await pageAfter(web, `Gave ${into === undefined ? "the page's file chooser" : named(into, element)} ${files.length === 1 ? "1 file" : `${files.length} files`}: ${files.map((file) => file.said).join(", ")}.`);
+    return await pageAfter(web, `Gave ${into === undefined ? "the page's file chooser" : named(into, element)} ${plural(files.length, "file")}: ${files.map((file) => file.said).join(", ")}.`);
 };
 
 // Going back is navigating the agent's own tab, an action on the page like a click.
@@ -194,9 +191,6 @@ export const goBack = async (web: Browser, scopes: DeviceScopes): Promise<string
 // Navigating may start a browser process when none runs, like opening one: the shell switch.
 export const navigatePage = async (web: Browser, url: string, scopes: DeviceScopes): Promise<string> => {
     assertScope(scopes, "shell");
-    if (url === "") {
-        throw new BrowserError(`"url" is required: the page to go to.`);
-    }
     await web.navigate(withScheme(url));
     return await pageAfter(web, `Went to ${withScheme(url)}.`);
 };
@@ -205,23 +199,21 @@ export const navigatePage = async (web: Browser, url: string, scopes: DeviceScop
 // given (its backend's action timeout).
 export const MAX_WAIT_S = 30;
 
-export interface WaitAsked {
+interface WaitAsked {
     readonly text: string | undefined;
     readonly textGone: string | undefined;
     readonly time: number | undefined;
 }
 
-const quoted = (text: string): string => `"${text}"`;
-
 const waitOutcome = (asked: WaitAsked, found: Awaited<ReturnType<Browser["waitForText"]>>, limitS: number): string => {
     const took = `${(found.waitedMs / 1000).toFixed(1)} s`;
-    const conditions = [...(asked.text === undefined ? [] : [`${quoted(asked.text)} to appear`]), ...(asked.textGone === undefined ? [] : [`${quoted(asked.textGone)} to go`])].join(" and ");
+    const conditions = [...(asked.text === undefined ? [] : [`"${asked.text}" to appear`]), ...(asked.textGone === undefined ? [] : [`"${asked.textGone}" to go`])].join(" and ");
     if (found.met) {
         return `Waited ${took} for ${conditions}: it did.`;
     }
     const still = [
-        ...(found.textShown === false && asked.text !== undefined ? [`${quoted(asked.text)} is not on the page`] : []),
-        ...(found.textGoneShown === true && asked.textGone !== undefined ? [`${quoted(asked.textGone)} is still on the page`] : []),
+        ...(found.textShown === false && asked.text !== undefined ? [`"${asked.text}" is not on the page`] : []),
+        ...(found.textGoneShown === true && asked.textGone !== undefined ? [`"${asked.textGone}" is still on the page`] : []),
     ].join(", and ");
     return `Waited ${limitS} s for ${conditions}, and it did not happen: ${still}.`;
 };
@@ -261,16 +253,13 @@ export const listTabs = async (web: Browser, scopes: DeviceScopes): Promise<stri
         return "The browser has no open tabs.";
     }
     return [
-        `${tabs.length} tab${tabs.length === 1 ? "" : "s"} (* = the one these tools are acting on). Pass an id to switch.`,
+        `${plural(tabs.length, "tab")} (* = the one these tools are acting on). Pass an id to switch.`,
         ...tabs.map((tab) => `${tab.active ? "* " : "  "}[${tab.id}] ${tab.title}, ${tab.url}`),
     ].join("\n");
 };
 
 export const selectTab = async (web: Browser, id: string, scopes: DeviceScopes): Promise<string> => {
     assertScope(scopes, "control");
-    if (id === "") {
-        throw new BrowserError(`"id" is required: list the tabs and pass one of the ids in brackets.`);
-    }
     return renderPage(await web.selectTab(id));
 };
 
@@ -284,7 +273,7 @@ export const selectTab = async (web: Browser, id: string, scopes: DeviceScopes):
 // agent's own tab, captured from the browser's compositor, whatever else is on the owner's desktop.
 export const screenshotPage = async (web: Browser, selector: string | undefined, scopes: DeviceScopes): Promise<{ readonly said: string; readonly png: Buffer }> => {
     assertScope(scopes, "screen");
-    const shot = await web.screenshot(selector === "" ? undefined : selector);
+    const shot = await web.screenshot(selector);
     const shrunk = shot.width < Math.round(shot.cssWidth * shot.devicePixelRatio);
     return {
         said:
@@ -314,8 +303,8 @@ export const readConsole = async (web: Browser, limit: number, errorsOnly: boole
     }
     const shown = chosen.slice(-limit);
     return [
-        `${entries.length} console message${entries.length === 1 ? "" : "s"} since these tools attached to this tab (${errors} error${errors === 1 ? "" : "s"}, ` +
-            `${warnings} warning${warnings === 1 ? "" : "s"}); ${shown.length < chosen.length ? `the newest ${shown.length}` : "all"}${errorsOnly ? " errors and warnings" : ""} below, ` +
+        `${plural(entries.length, "console message")} since these tools attached to this tab (${plural(errors, "error")}, ` +
+            `${plural(warnings, "warning")}); ${shown.length < chosen.length ? `the newest ${shown.length}` : "all"}${errorsOnly ? " errors and warnings" : ""} below, ` +
             `oldest first, times in UTC.${dropped > 0 ? ` ${dropped} older ones were let go.` : ""}`,
         ...shown.map(consoleLine),
     ].join("\n");
@@ -355,7 +344,7 @@ const statsLine = (raw: RawFrames): string => {
     }
     return (
         `${stats.frames} frames: median ${stats.p50Ms} ms (${fps(stats.p50Ms)} fps) · p95 ${stats.p95Ms} ms (${fps(stats.p95Ms)} fps) · ` +
-        `worst ${stats.maxMs} ms (${fps(stats.maxMs)} fps) · mean ${stats.meanFps} fps · ${stats.hitches} hitch${stats.hitches === 1 ? "" : "es"} (frames over twice the median)`
+        `worst ${stats.maxMs} ms (${fps(stats.maxMs)} fps) · mean ${stats.meanFps} fps · ${plural(stats.hitches, "hitch")} (frames over twice the median)`
     );
 };
 

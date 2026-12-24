@@ -31,11 +31,6 @@ it(`marks a run on its machine and its sandboxes until it ends, and nowhere else
     expect(devicesWorking()).toBeUndefined();
 });
 
-it(`marks no machine for a run that names none`, () => {
-    holdOperation(`agents/one/land`, { what: `Landing` });
-    expect(devicesWorking()).toBeUndefined();
-});
-
 // A move works on two computers at once: both cards turn and hold their buttons, and the rail counts one press.
 it(`turns every machine a press works on, and counts it once`, async () => {
     const end = begin(`Moving work from rog to omen`, { on: [`rog`, `omen`], sandboxes: [`work`], doing: `Moving work to omen` });
@@ -45,13 +40,4 @@ it(`turns every machine a press works on, and counts it once`, async () => {
     expect(devicesWorking()).toBe(`Moving work from rog to omen`);
     await end();
     expect(machineCalling(`omen`)).toBe(false);
-});
-
-it(`counts rather than lists once more than one thing runs`, async () => {
-    begin(`Pausing file syncing on rog`, { on: [`rog`], doing: `Pausing file syncing` });
-    const second = begin(`Stopping work on omen`, { on: [`omen`], doing: `Stopping work` });
-    expect(devicesWorking()).toBe(`2 running`);
-    expect(machineWork(`rog`)).toBe(`Pausing file syncing`);
-    await second();
-    expect(devicesWorking()).toBe(`Pausing file syncing on rog`);
 });

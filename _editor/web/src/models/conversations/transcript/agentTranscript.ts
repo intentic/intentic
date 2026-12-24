@@ -27,8 +27,8 @@ export type AgentTranscript =
           readonly from: number;
           readonly more: boolean;
           readonly through?: number;
-          readonly continuous?: boolean;
-          readonly live?: string;
+          readonly continuous?: boolean | undefined;
+          readonly live?: string | undefined;
       }
     | "gone";
 
@@ -90,16 +90,7 @@ const read = async (conversationId: string, at: string | undefined, ask?: Ask): 
     };
     // What a sandbox that reads forward adds; one from before says none of it, and is read as it always was.
     const { through, continuous, live } = page;
-    return through === undefined ? answer : { ...answer, through, ...forwardFacts(continuous, live) };
-};
-
-// Whether a forward read carried on, and what runs now, each only where the sandbox said it.
-type ForwardFacts = Pick<Exclude<AgentTranscript, `gone`>, `continuous` | `live`>;
-const forwardFacts = (continuous: boolean | undefined, live: string | undefined): ForwardFacts => {
-    if (continuous === undefined) {
-        return live === undefined ? {} : { live };
-    }
-    return live === undefined ? { continuous } : { continuous, live };
+    return through === undefined ? answer : { ...answer, through, continuous, live };
 };
 
 // Long enough to keep a left-open board's warmed cards; short enough to free memory when unviewed.

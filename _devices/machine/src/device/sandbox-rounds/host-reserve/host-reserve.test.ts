@@ -3,10 +3,6 @@ import type { MachineConfig } from "../../../environments/machine.js";
 import { ACT_AGAIN_MS, LIFT_AFTER_MS, SETTLE_MS } from "./host-reserve-plan.js";
 import {
     CONSUMERS_STALE_MS,
-    diskActArgs,
-    diskKeptArgs,
-    diskMeasureArgs,
-    diskReadArgs,
     type HostReserveDeps,
     hostReserveRound,
     MEASURE_RETRY_MS,
@@ -107,29 +103,14 @@ const keeper = (answers: Record<string, IcRun>, { config = {}, at = 10 * HOUR, p
     return { state, deps, lines, calls: ic.calls, clock, answers, files, round: async (): Promise<number> => await hostReserveRound(state, deps) };
 };
 
-const READ = diskReadArgs().join(" ");
-const KEPT = diskKeptArgs().join(" ");
-const RESERVE_ACT = diskActArgs({ relieve: true, relieveLevel: "critical", trim: true }).join(" ");
-const RELIEVE = diskActArgs({ relieve: true, relieveLevel: undefined, trim: false }).join(" ");
-const MEASURE = diskMeasureArgs().join(" ");
-
-test("the command lines: the cheap read, the first read with the kept measurement, one act, and the background measurement", () => {
-    expect(diskReadArgs()).toEqual(["engine", "disk", "--json"]);
-    expect(diskKeptArgs()).toEqual(["engine", "disk", "--json", "--consumers", "--kept"]);
-    expect(diskActArgs({ relieve: true, relieveLevel: "critical", trim: true })).toEqual([
-        "engine",
-        "disk",
-        "--json",
-        "--relieve",
-        "--relieve-level",
-        "critical",
-        "--trim",
-        "--consumers",
-        "--kept",
-    ]);
-    expect(diskActArgs({ relieve: false, relieveLevel: "critical", trim: true }, true)).toEqual(["engine", "disk", "--json", "--consumers", "--kept"]);
-    expect(diskMeasureArgs()).toEqual(["engine", "disk", "--json", "--consumers", "--max-age", "360"]);
-});
+// ic's command lines: the cheap read, the first read with the kept measurement, the acts, and the background measurement.
+const READ = "engine disk --json";
+const KEPT = `${READ} --consumers --kept`;
+const RESERVE_ACT = `${READ} --relieve --relieve-level critical --trim --consumers --kept`;
+const TRIM_ONLY = `${READ} --trim --consumers --kept`;
+// What an ic from before the reserve's flags takes for an act, and the clearing of the engine's own disk.
+const RELIEVE = `${READ} --relieve --consumers --kept`;
+const MEASURE = `${READ} --consumers --max-age 360`;
 
 describe("the reserve", () => {
     test("every round writes the reserve and the room, and names the runners by the kept measurement", async () => {
@@ -208,10 +189,9 @@ describe("the reserve", () => {
 
     test("where the CI fleet service keeps the drive, under the reserve it only trims, and still rejects", async () => {
         const short = measured("ok", 600, { owners: OWNERS, consumers: CONSUMERS, consumersAt: 9 * HOUR }, 50 * GB);
-        const trimOnly = diskActArgs({ relieve: false, relieveLevel: "critical", trim: true }).join(" ");
-        const run = keeper({ [KEPT]: short, [trimOnly]: short }, { fleetKeeps: true });
+        const run = keeper({ [KEPT]: short, [TRIM_ONLY]: short }, { fleetKeeps: true });
         await run.round();
-        expect(run.calls).toEqual([KEPT, trimOnly]);
+        expect(run.calls).toEqual([KEPT, TRIM_ONLY]);
         expect(run.files.reserve.at(-1)?.rejected.map((rejection) => rejection.slug)).toEqual(["runner-omen"]);
     });
 
@@ -242,17 +222,6 @@ describe("the reserve", () => {
         expect(run.lines.at(-1)).toContain("host reserve: lifted runner omen's rejection: C:\\ has had at least 110.9 GB free (the reserve and a margin) for 30 min");
     });
 
-    test("a dip under the reserve says so once and is said back once", async () => {
-        const run = keeper({ [KEPT]: measured("ok", 600, { consumersAt: 1, owners: [] }, 80 * GB), [RESERVE_ACT]: measured("ok", 600, { consumersAt: 1, owners: [] }, 80 * GB) });
-        await run.round();
-        expect(run.lines).toHaveLength(1);
-        expect(run.lines[0]).toContain("No runner is left to reject");
-        run.answers[READ] = measured("ok", 600, {}, 150 * GB);
-        run.clock.now += MIN;
-        await run.round();
-        expect(run.lines.at(-1)).toBe("host reserve: C:\\ back over its reserve: 139.7 GB free, 88.7 GB kept.");
-    });
-
     test("nothing measured yet: measured in the background, said once, and the heaviest rejected once it lands", async () => {
         const short = measured("ok", 600, {}, 50 * GB);
         const run = keeper({ [KEPT]: short, [READ]: short, [RESERVE_ACT]: short, [MEASURE]: measured("ok", 600, { owners: OWNERS, consumersAt: 10 * HOUR }, 50 * GB) });
@@ -279,21 +248,19 @@ describe("the reserve", () => {
 
     test("an ic from before the reserve's flags is asked again without them, and so for an hour", async () => {
         const short = measured("ok", 600, { consumersAt: 10 * HOUR, owners: [] }, 50 * GB);
-        const plain = diskActArgs({ relieve: true, relieveLevel: "critical", trim: true }, true).join(" ");
-        const run = keeper({ [KEPT]: short, [READ]: short, [RESERVE_ACT]: { code: 2, output: "error: unexpected argument '--relieve-level' found" }, [plain]: short });
+        const run = keeper({ [KEPT]: short, [READ]: short, [RESERVE_ACT]: { code: 2, output: "error: unexpected argument '--relieve-level' found" }, [RELIEVE]: short });
         await run.round();
-        expect(run.calls).toEqual([KEPT, RESERVE_ACT, plain]);
+        expect(run.calls).toEqual([KEPT, RESERVE_ACT, RELIEVE]);
         run.clock.now += ACT_AGAIN_MS;
         await run.round();
-        expect(run.calls.at(-1)).toBe(plain);
+        expect(run.calls.at(-1)).toBe(RELIEVE);
     });
 
     test("with clearing off, the reserve still trims, rejects and writes", async () => {
         const short = measured("ok", 600, { owners: OWNERS, consumersAt: 10 * HOUR }, 50 * GB);
-        const trimOnly = diskActArgs({ relieve: false, relieveLevel: "critical", trim: true }).join(" ");
-        const run = keeper({ [KEPT]: short, [trimOnly]: short }, { config: { engineDiskRelief: false } });
+        const run = keeper({ [KEPT]: short, [TRIM_ONLY]: short }, { config: { engineDiskRelief: false } });
         await run.round();
-        expect(run.calls).toEqual([KEPT, trimOnly]);
+        expect(run.calls).toEqual([KEPT, TRIM_ONLY]);
         expect(run.files.reserve.at(-1)?.rejected).toHaveLength(1);
     });
 

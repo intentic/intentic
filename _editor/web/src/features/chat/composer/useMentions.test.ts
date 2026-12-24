@@ -1,57 +1,43 @@
 import { drillMention, fileMention, mentionQueryAt, parseMentionToken, replaceMention } from "./useMentions";
 
-describe(`mentionQueryAt`, () => {
-    it(`detects the token between a fresh @ and the caret`, () => {
-        expect(mentionQueryAt(`fix @src/ap`, 11)).toEqual({ start: 4, query: `src/ap` });
-        expect(mentionQueryAt(`@re`, 3)).toEqual({ start: 0, query: `re` });
-        expect(mentionQueryAt(`fix @`, 5)).toEqual({ start: 4, query: `` });
-    });
+// The caret stands at `|`.
+const at = (marked: string): [string, number] => [marked.replace(`|`, ``), marked.indexOf(`|`)];
 
-    it(`ignores mid-word @ (emails) and tokens the caret has left`, () => {
-        expect(mentionQueryAt(`mail me@example.com`, 19)).toBeUndefined();
-        expect(mentionQueryAt(`fix @src/app.ts now`, 19)).toBeUndefined();
-        expect(mentionQueryAt(`no mention here`, 15)).toBeUndefined();
-    });
-
-    it(`keeps a drill token live through its colon`, () => {
-        expect(mentionQueryAt(`run @model:son`, 14)).toEqual({ start: 4, query: `model:son` });
-    });
+it.each([
+    [`fix @src/ap|`, { start: 4, query: `src/ap` }],
+    [`@re|`, { start: 0, query: `re` }],
+    [`fix @|`, { start: 4, query: `` }],
+    [`run @model:son|`, { start: 4, query: `model:son` }],
+    // Mid-word, or a token the caret has left.
+    [`mail me@example.com|`, undefined],
+    [`fix @src/app.ts now|`, undefined],
+    [`no mention here|`, undefined],
+])(`finds the token at the caret of %s`, (marked, mention) => {
+    expect(mentionQueryAt(...at(marked))).toEqual(mention);
 });
 
-describe(`parseMentionToken`, () => {
-    it(`reads an exact kind keyword before the colon as a drill`, () => {
-        expect(parseMentionToken(`role:`)).toEqual({ kind: `role`, query: `` });
-        expect(parseMentionToken(`model:son`)).toEqual({ kind: `model`, query: `son` });
-        expect(parseMentionToken(`sandbox:om`)).toEqual({ kind: `sandbox`, query: `om` });
-        expect(parseMentionToken(`effort:hi`)).toEqual({ kind: `effort`, query: `hi` });
-    });
-
-    it(`treats anything else as a plain search, colon or not`, () => {
-        expect(parseMentionToken(`roles`)).toEqual({ kind: undefined, query: `roles` });
-        expect(parseMentionToken(`role`)).toEqual({ kind: undefined, query: `role` });
-        expect(parseMentionToken(`Model:x`)).toEqual({ kind: undefined, query: `Model:x` });
-        expect(parseMentionToken(`src/app.ts`)).toEqual({ kind: undefined, query: `src/app.ts` });
-        expect(parseMentionToken(`scope/pkg:test:`)).toEqual({ kind: undefined, query: `scope/pkg:test:` });
-    });
+// Only an exact keyword before a colon drills; `persona:` is what fingers remember for a role.
+it.each([
+    [`role:`, `role`, ``],
+    [`model:son`, `model`, `son`],
+    [`persona:in`, `role`, `in`],
+    [`roles`, undefined, `roles`],
+    [`Model:x`, undefined, `Model:x`],
+    [`scope/pkg:test:`, undefined, `scope/pkg:test:`],
+] as const)(`reads %s as kind %s, searching "%s"`, (token, kind, query) => {
+    expect(parseMentionToken(token)).toEqual({ kind, query });
 });
 
-describe(`replaceMention`, () => {
-    it(`puts a picked file in the wire form and moves the caret past its space`, () => {
-        const result = replaceMention(`fix @ap please`, { start: 4, query: `ap` }, 7, fileMention(`src/app.ts`));
-        expect(result.text).toBe(`fix @src/app.ts  please`);
-        expect(result.caret).toBe(16);
-    });
-
-    it(`drills by rewriting the token and leaving the caret inside it`, () => {
-        const result = replaceMention(`@`, { start: 0, query: `` }, 1, drillMention(`model`));
-        expect(result.text).toBe(`@model:`);
-        expect(result.caret).toBe(7);
-    });
-
-    it(`removes a picked setting and the space it would double`, () => {
-        expect(replaceMention(`fix @int please`, { start: 4, query: `int` }, 8, ``)).toEqual({ text: `fix please`, caret: 4 });
-        expect(replaceMention(`@int`, { start: 0, query: `int` }, 4, ``)).toEqual({ text: ``, caret: 0 });
-        expect(replaceMention(`fix @int`, { start: 4, query: `int` }, 8, ``)).toEqual({ text: `fix `, caret: 4 });
-        expect(replaceMention(`@int please`, { start: 0, query: `int` }, 4, ``)).toEqual({ text: `please`, caret: 0 });
-    });
+it.each([
+    [`fix @ap| please`, fileMention(`src/app.ts`), `fix @src/app.ts | please`],
+    [`@|`, drillMention(`model`), `@model:|`],
+    // A picked setting leaves no text, nor the space it would double.
+    [`fix @int| please`, ``, `fix |please`],
+    [`@int|`, ``, `|`],
+    [`fix @int|`, ``, `fix |`],
+    [`@int| please`, ``, `|please`],
+])(`rewrites %s with "%s"`, (marked, replacement, result) => {
+    const [text, caret] = at(marked);
+    const [after, moved] = at(result);
+    expect(replaceMention(text, mentionQueryAt(text, caret)!, caret, replacement)).toEqual({ text: after, caret: moved });
 });

@@ -17,7 +17,7 @@ const INSTALLED = /(?:^|\/)\.intentic\/local\/extensions\/([^/]+)\//;
 // An update's staging clone and the version it keeps one step back are copies of the same install.
 const SIDE_COPY = /^\.(.+)\.(?:cloning|previous)$/;
 
-export type CopyHit = { readonly kind: "installed"; readonly dir: string } | { readonly kind: "baked"; readonly name: string };
+type CopyHit = { readonly kind: "installed"; readonly dir: string } | { readonly kind: "baked"; readonly name: string };
 
 // Which running copy a written path is in, by the path alone: relative or absolute, in a worktree or the main tree.
 export const installedCopyOf = (file: string, bakedRoot: string | undefined): CopyHit | undefined => {
@@ -36,7 +36,7 @@ export const installedCopyOf = (file: string, bakedRoot: string | undefined): Co
 };
 
 // What the note says about the copy; every field but the id is best-effort.
-export interface CopyFacts {
+interface CopyFacts {
     // The manifest id, e.g. intentic.maintenance; the directory name when the manifest can't be read.
     readonly id: string;
     // What `extension dev` takes: the manifest's own name, e.g. maintenance.
@@ -50,7 +50,7 @@ export interface CopyFacts {
 const code = (text: string): string => `\`${text}\``;
 const capitalized = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
-export const installedCopyNote = (display: string, how: string, hit: CopyHit, facts: CopyFacts, bakedRoot?: string): string => {
+const installedCopyNote = (display: string, how: string, hit: CopyHit, facts: CopyFacts, bakedRoot?: string): string => {
     if (hit.kind === "baked") {
         const where = `${(bakedRoot ?? "").replace(/\/+$/, "")}/${hit.name}`;
         return [
@@ -76,14 +76,13 @@ export const installedCopyNote = (display: string, how: string, hit: CopyHit, fa
     ].join("\n");
 };
 
-export interface InstalledCopyDeps {
+interface InstalledCopyDeps {
     // The workspace root as the daemon sees it, where installs live and source checkouts are looked for.
     readonly root: string;
     readonly bakedRoot: () => string | undefined;
     readonly capabilities: () => Promise<readonly Capability[]>;
     // The name the model is told, relative to the tree; undefined for a file outside it.
     readonly relative: (file: string) => string | undefined;
-    readonly git?: GitRunner;
 }
 
 const exists = (path: string): Promise<boolean> =>
@@ -99,10 +98,10 @@ const sameProject = (left: string, right: string): boolean => {
 };
 
 // The workspace repo whose remote is the install's own, `extensions/` first since that is where they are kept.
-const checkoutOf = async (root: string, url: string, git: GitRunner): Promise<string | undefined> => {
+const checkoutOf = async (root: string, url: string): Promise<string | undefined> => {
     const repos = (await discoverRepos(root)).toSorted((a, b) => Number(!a.startsWith("extensions/")) - Number(!b.startsWith("extensions/")));
     for (const repo of repos) {
-        if ((await remoteUrlsOf(join(root, repo), git)).some((remote) => sameProject(remote, url))) {
+        if ((await remoteUrlsOf(join(root, repo), defaultGit)).some((remote) => sameProject(remote, url))) {
             return repo;
         }
     }
@@ -112,7 +111,7 @@ const checkoutOf = async (root: string, url: string, git: GitRunner): Promise<st
 const named = (manifest: ExtensionManifest | undefined, fallback: string): Pick<CopyFacts, "id" | "short"> =>
     manifest === undefined ? { id: fallback, short: fallback.replace(/^intentic-/, "") } : { id: extensionIdOf(manifest), short: manifest.name };
 
-const factsOf = async (deps: InstalledCopyDeps, hit: CopyHit, git: GitRunner): Promise<CopyFacts> => {
+const factsOf = async (deps: InstalledCopyDeps, hit: CopyHit): Promise<CopyFacts> => {
     if (hit.kind === "baked") {
         // allow(silent-catch): a copy whose manifest cannot be read is named by its folder (named), and the note still goes out
         const manifest = await readExtensionManifest(join(deps.bakedRoot() ?? "", hit.name)).catch(() => undefined);
@@ -132,7 +131,7 @@ const factsOf = async (deps: InstalledCopyDeps, hit: CopyHit, git: GitRunner): P
     // allow(silent-catch): a copy whose manifest cannot be read is named by its folder (named), and the note still goes out
     const manifest = await readExtensionManifest(extensionRootOf(extensionDir(deps.root, hit.dir), config?.path)).catch(() => undefined);
     // allow(silent-catch): a source no repo here can be asked about is a source this workspace has no checkout of, which the note says
-    const source = config === undefined ? undefined : await checkoutOf(deps.root, config.url, git).catch(() => undefined);
+    const source = config === undefined ? undefined : await checkoutOf(deps.root, config.url).catch(() => undefined);
     return {
         ...named(manifest, hit.dir),
         url: config?.url,
@@ -145,7 +144,6 @@ const factsOf = async (deps: InstalledCopyDeps, hit: CopyHit, git: GitRunner): P
 // first note in context, and repeating it on every save would bury the edits' own diagnostics.
 export const installedCopyReviewer = (deps: InstalledCopyDeps) => {
     const said = new Set<string>();
-    const git = deps.git ?? defaultGit;
     return async (file: string, how: string): Promise<string | undefined> => {
         const bakedRoot = deps.bakedRoot();
         const hit = installedCopyOf(file, bakedRoot);
@@ -158,7 +156,7 @@ export const installedCopyReviewer = (deps: InstalledCopyDeps) => {
         }
         said.add(key);
         const fallback = hit.kind === "installed" ? hit.dir : hit.name;
-        const facts = await factsOf(deps, hit, git).catch((): CopyFacts => ({ id: fallback, short: fallback.replace(/^intentic-/, "") }));
+        const facts = await factsOf(deps, hit).catch((): CopyFacts => ({ id: fallback, short: fallback.replace(/^intentic-/, "") }));
         return installedCopyNote(deps.relative(file) ?? file, how, hit, facts, bakedRoot);
     };
 };
@@ -167,30 +165,26 @@ export const installedCopyReviewer = (deps: InstalledCopyDeps) => {
 // ignores, so a tracked file under one (an install that commits a `dist/` its .gitignore names) changes unseen, and a
 // rebuild there would be answered from a stale reading. Asked once per generation, and only where it is no: a
 // .gitignore edit moves the count and netd walks again from the root, so the answer holds as long as the count does.
-const feedSeesAll = (dir: string, git: GitRunner): Promise<boolean> =>
+const feedSeesAll = (dir: string): Promise<boolean> =>
     readOnFeed(
         "tracked-ignored",
         dir,
-        git,
-        async () => (await git(dir, ["ls-files", "-z", "--cached", "--ignored", "--exclude-standard"])).stdout === "",
+        defaultGit,
+        async () => (await defaultGit(dir, ["ls-files", "-z", "--cached", "--ignored", "--exclude-standard"])).stdout === "",
     );
 
 // The install's dirty paths: on the feed where it sees every file a status reads, from git directly where it does not.
 // 2026-11-24 audit: read uncached after every shell command of every turn, these were 40% of the daemon's git.
-const installStatusPaths = async (dir: string, git: GitRunner): Promise<string[]> =>
-    (await feedSeesAll(dir, git)) ? statusPaths(dir, git) : statusPaths(dir, uncached(git));
+const installStatusPaths = async (dir: string): Promise<string[]> => statusPaths(dir, (await feedSeesAll(dir)) ? defaultGit : uncachedGit);
 
 // The same runner under another name, so readOnFeed never keeps what it reads.
-const uncached =
-    (git: GitRunner): GitRunner =>
-    (dir, args, env) =>
-        git(dir, args, env);
+const uncachedGit: GitRunner = (dir, args, env) => defaultGit(dir, args, env);
 
 // Every dirty file in the installs' checkouts, workspace-relative (.intentic/local/extensions/<id>/<path>), for the
 // shell edit tracker: a build or a `sed -i` inside an install shows up as a change the command made, so the note above
 // answers it too. Installs are git clones, so their own status is the honest reading.
 export const installedCopyDirtyPaths =
-    (root: string, git: GitRunner = defaultGit) =>
+    (root: string) =>
     async (): Promise<string[]> => {
         const base = extensionsRoot(root);
         // No installs folder is no install; any other refusal reaches the caller.
@@ -204,7 +198,7 @@ export const installedCopyDirtyPaths =
             dirs
                 .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
                 .map(async (entry) =>
-                    (await installStatusPaths(join(base, entry.name), git).catch((): string[] => [])).map(
+                    (await installStatusPaths(join(base, entry.name)).catch((): string[] => [])).map(
                         (path) => `.intentic/local/extensions/${entry.name}/${path}`,
                     ),
                 ),

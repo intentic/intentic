@@ -42,8 +42,8 @@ const cardOf = async (client: ReturnType<typeof clientFor>, conversationId: stri
     (await client.agents.list()).agents.find((agent) => agent.id === conversationId);
 
 // Lets the held turn go only once the press has marked it, as one that lands mid-setup does.
-const pressed = async <T>(press: Promise<T>, letGo: () => void): Promise<T> => {
-    await new Promise((resolve) => setTimeout(resolve, 50));
+const pressed = async <T>(daemon: ReturnType<typeof services>, id: string, press: Promise<T>, letGo: () => void): Promise<T> => {
+    await waitFor(() => expect(turnRunOf(daemon.conversations, id)?.departure?.calledBack).toBe(true), SETTLES);
     letGo();
     return press;
 };
@@ -60,11 +60,11 @@ const only = ({ items }: ConversationQueue) => {
 // whole turn out, and answer that it had stopped it, with every token spent (2026-12-23).
 // In the main checkout: what goes with a checkout of its own is unopened.integration.test.ts, on real git.
 test("a stop before anything was sent hands the words back, and taking them leaves no conversation behind", async () => {
-    const { asked, reached, letGo, client } = heldTurns();
+    const { asked, reached, letGo, daemon, client } = heldTurns();
     await startedRun(client, { prompt: "on the wrong account", conversationId: "conv-early", messageId: "m-early" });
     await reached;
 
-    const { stopped, unsent } = await pressed(client.agent.stop({ conversationId: "conv-early", messageId: "m-early" }), letGo);
+    const { stopped, unsent } = await pressed(daemon, "conv-early", client.agent.stop({ conversationId: "conv-early", messageId: "m-early" }), letGo);
     expect(stopped).toBe(true);
     expect(unsent).toMatchObject({ messages: ["m-early"], queue: { items: [{ id: "m-early", text: "on the wrong account" }], paused: "stopped" } });
     expect(asked).toEqual([]);
@@ -79,31 +79,22 @@ test("a stop before anything was sent hands the words back, and taking them leav
     expect(asked).toHaveLength(1);
 });
 
-test("in a conversation with turns behind it, a turn called back leaves the card as it stood", async () => {
-    const { asked, reached, letGo, client } = heldTurns(1);
+// The pick a person made for the next turn is spent as that turn begins, which one called back never did.
+test("in a conversation with turns behind it, a turn called back leaves the card as it stood, its pick with it", async () => {
+    const { asked, reached, letGo, daemon, client } = heldTurns(1);
     await runAgentTurn(client, { prompt: "fix the login bug", conversationId: "conv-back", isolated: true, messageId: "m-1" });
+    const pick = { agent: "claude", harness: "native", model: "claude-haiku-4-5" } as const;
+    await client.agent.pick({ conversationId: "conv-back", ...pick });
     const before = await cardOf(client, "conv-back");
     await startedRun(client, { prompt: "and the docs", conversationId: "conv-back", isolated: true, messageId: "m-2" });
     await reached;
 
-    const { unsent } = await pressed(client.agent.stop({ conversationId: "conv-back", messageId: "m-2" }), letGo);
+    const { unsent } = await pressed(daemon, "conv-back", client.agent.stop({ conversationId: "conv-back", messageId: "m-2" }), letGo);
     const { id, revision } = only(unsent!.queue);
     expect(await client.agent.queueRemove({ conversationId: "conv-back", id, revision })).not.toHaveProperty("unopened");
     const after = await cardOf(client, "conv-back");
-    expect({ status: after?.status, turns: after?.turns }).toEqual({ status: before?.status, turns: before?.turns });
+    expect(after).toMatchObject({ status: before?.status, turns: before?.turns, picked: pick });
     expect(asked).toHaveLength(1);
-});
-
-// The pick a person made for the next turn is spent as that turn begins, which one called back never did.
-test("a turn called back gives back the pick it went out on", async () => {
-    const { reached, letGo, client } = heldTurns(1);
-    await runAgentTurn(client, { prompt: "fix the login bug", conversationId: "conv-pick", isolated: true, messageId: "m-1" });
-    const pick = { agent: "claude", harness: "native", model: "claude-haiku-4-5" } as const;
-    await client.agent.pick({ conversationId: "conv-pick", ...pick });
-    await startedRun(client, { prompt: "and the docs", conversationId: "conv-pick", isolated: true, messageId: "m-2" });
-    await reached;
-    await pressed(client.agent.stop({ conversationId: "conv-pick", messageId: "m-2" }), letGo);
-    expect(await cardOf(client, "conv-pick")).toMatchObject({ picked: pick });
 });
 
 test("a window attached while nothing was sent is told so, and told when the request leaves", async () => {
@@ -138,11 +129,16 @@ test("a turn called back leaves every window at once, before it has unwound", as
 });
 
 test("a turn still being prepared moves to the account picked for it, its message sent there and nowhere else", async () => {
-    const { asked, reached, letGo, client } = heldTurns();
+    const { asked, reached, letGo, daemon, client } = heldTurns();
     const run = await startedRun(client, { prompt: "on the wrong account", conversationId: "conv-move", isolated: true, messageId: "m-move" });
     await reached;
 
-    const moved = await pressed(client.agent.rerouteTurn({ conversationId: "conv-move", run, routing: { agent: "claude", harness: "native", model: "claude-haiku-4-5" } }), letGo);
+    const moved = await pressed(
+        daemon,
+        "conv-move",
+        client.agent.rerouteTurn({ conversationId: "conv-move", run, routing: { agent: "claude", harness: "native", model: "claude-haiku-4-5" } }),
+        letGo,
+    );
     expect(moved.run).not.toBe(run);
     const rows = attachedRows(await collect(await client.agent.attach({ conversationId: "conv-move" })));
     expect(rows.filter((row) => row.role === "user")).toMatchObject([{ text: "on the wrong account", messageId: "m-move", run: moved.run }]);
@@ -158,7 +154,9 @@ test("once the request has left, a move is refused, the turn goes on where it is
     letGo();
     const run = await startedRun(client, { prompt: "fix the login bug", conversationId: "conv-gone", isolated: true, messageId: "m-gone" });
     await waitFor(() => expect(turnRunOf(daemon.conversations, "conv-gone")?.departure?.here).toBe(false), SETTLES);
-    expect(await errorCode(client.agent.rerouteTurn({ conversationId: "conv-gone", run, routing: { agent: "grok", harness: "native" } }))).toBe("CONFLICT");
+    expect(await errorCode(client.agent.rerouteTurn({ conversationId: "conv-gone", run, routing: { agent: "grok", harness: "native" } }))).toBe(
+        "CONFLICT",
+    );
     await collect(await client.agent.attach({ conversationId: "conv-gone" }));
     expect(asked).toHaveLength(1);
     // The pick is the next turn's then, as any made under a running one.

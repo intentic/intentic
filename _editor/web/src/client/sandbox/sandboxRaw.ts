@@ -7,17 +7,16 @@ import {
 } from "@intentic/sandbox-contract/protocol/raw/raw-json-routes";
 import { type RawRouteParams, rawRoutePath } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import { answerParseOptions } from "./daemon/answerParse";
-import { folderRefusal } from "./daemon/folderRefusal";
+import { assertServed } from "./daemon/folderRefusal";
 import { jsonBody } from "./jsonBody";
 import { sandboxJson } from "./sandboxClient";
-import { staleDaemonReason } from "./useDaemonRoutes";
 
 // One of the daemon's plain-JSON raw routes, called by its contract key: the path from the route table (its `{param}`
 // segments filled and encoded), the body from the route's input (JSON, the document a `text` route takes, or the
 // bytes a `bytes` route takes), and the answer parsed with the route's own output schema, so a hand-written route reads
 // as typed as a procedure. What is left here takes or answers bytes, or is addressed whole by another sandbox too; a
 // new JSON route is a procedure (sandboxRpc.ts). The only door to these routes: nothing outside this client spells a
-// daemon path to `sandboxJson` or `sandboxRequest` (_tools/checks/daemon-doors.mjs). Its own module, not sandboxClient,
+// daemon path to `sandboxJson` or `sandboxRequest`. Its own module, not sandboxClient,
 // since tests stub that module whole: this goes through its `sandboxJson`, so a stubbed one still sees every call.
 interface SandboxRawOptions<Key extends RawJsonRouteKey> {
     // The body: JSON, a document, or bytes, as the route's entry in RAW_JSON_ROUTES says. A Blob, an ArrayBuffer and a
@@ -79,18 +78,7 @@ const requestInit = (call: Resolved): RequestInit | undefined => {
 export function sandboxRaw<Key extends Fixed>(key: Key, call?: SandboxRawCall<Key>): Promise<RawJsonOutput<Key>>;
 export function sandboxRaw<Key extends Parameterised>(key: Key, call: SandboxRawCall<Key> & { readonly params: RawRouteParams<Key> }): Promise<RawJsonOutput<Key>>;
 export async function sandboxRaw<Key extends RawJsonRouteKey>(key: Key, call?: SandboxRawCall<Key>): Promise<RawJsonOutput<Key>> {
-    // A daemon that predates this route answers 404, which on its own reaches the reader as "the request failed (404)"
-    // and sends them looking for a fault in their own sandbox. The hello says which raw routes this one serves, so the
-    // gap is named here instead, in the same words a missing procedure gets.
-    // A folder window's sidecar never has it, which the editor knows before asking (daemon/folderRefusal.ts).
-    const lacking = folderRefusal(key);
-    if (lacking !== undefined) {
-        throw lacking;
-    }
-    const stale = staleDaemonReason(key);
-    if (stale !== undefined) {
-        throw new Error(stale);
-    }
+    assertServed(key);
     const route: { readonly text?: true; readonly bytes?: true; readonly output: (typeof RAW_JSON_ROUTES)[RawJsonRouteKey][`output`] } = RAW_JSON_ROUTES[key];
     const query = call?.query === undefined ? `` : `?${new URLSearchParams(call.query).toString()}`;
     const path = fillRoutePath(rawRoutePath(key), call?.params);

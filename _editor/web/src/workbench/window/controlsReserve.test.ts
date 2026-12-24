@@ -1,5 +1,5 @@
 import "@intentic/testing/dom";
-import { barsChanged, cornerBar, cornerHolders } from "./controlsReserve";
+import { cameOrWent, cornerBar, cornerHolders, OCCUPANT } from "./controlsReserve";
 
 /* The bar that gives up its right end to the window's own buttons, and what that bar is re-measured on. */
 
@@ -32,12 +32,6 @@ describe(`cornerBar`, () => {
         expect(cornerBar([{ name: `page title`, top: 36, bottom: 72, right: 1416 }], edgesOf, CORNER)).toBeUndefined();
     });
 
-    /* A `content` page is centred well short of the corner, and a title row scrolled away is not in it either. */
-    it(`leaves a title row that stops short of the corner, or has scrolled out of view`, () => {
-        expect(cornerBar([{ name: `page title`, top: 24, bottom: 60, right: 1168 }], edgesOf, CORNER)).toBeUndefined();
-        expect(cornerBar([{ name: `page title`, top: -80, bottom: -44, right: 1416 }], edgesOf, CORNER)).toBeUndefined();
-    });
-
     /* Two rows can run into the corner at once; the one whose controls end there is the one reaching furthest. */
     it(`prefers the bar reaching furthest into the corner`, () => {
         const both = [
@@ -46,11 +40,6 @@ describe(`cornerBar`, () => {
         ];
 
         expect(cornerBar(both, edgesOf, CORNER)?.name).toBe(`chat`);
-    });
-
-    it(`reserves nothing on a screen whose top right corner has no bar`, () => {
-        expect(cornerBar([{ name: `login`, top: 96, bottom: 132, right: 1440 }], edgesOf, CORNER)).toBeUndefined();
-        expect(cornerBar([], edgesOf, CORNER)).toBeUndefined();
     });
 });
 
@@ -72,12 +61,6 @@ describe(`cornerHolders`, () => {
         expect(cornerHolders([tabs], [chat], edgesOf, CORNER)).toEqual([{ box: tabs, gives: `width` }]);
     });
 
-    /* Docked under the shell's own bar, or beside a side panel that holds the corner, the panel is nowhere near it. */
-    it(`leaves a surface that starts under the band or stops short of the corner`, () => {
-        expect(cornerHolders([], [{ ...chat, top: 36 }], edgesOf, CORNER)).toEqual([]);
-        expect(cornerHolders([], [{ ...chat, right: 1100 }], edgesOf, CORNER)).toEqual([]);
-    });
-
     /* TWO 32px STRIPS AT THE WINDOW'S EDGE, and the pane to their left whose bar meets the corner: the ✕ floats over the
        strips, which are not under that bar. The tucked chat and tabs stood so until 2026-12-03 (now SideBookmark.vue). */
     it(`hands the band to every strip reaching past the bar, as the bar gives up width`, () => {
@@ -96,7 +79,7 @@ describe(`cornerHolders`, () => {
 /* WHAT THE CORNER IS RE-MEASURED ON. Every view arrives through a dynamic import, so its bars land after the click and
    the route change that asked for them; a bar that paints before it is measured paints its own right-end controls
    under the window's buttons. */
-describe(`barsChanged`, () => {
+describe(`cameOrWent`, () => {
     // Real records off a real observer: a hand-built MutationRecord would only prove the shape this file invented.
     const recordsOf = (mutate: (view: HTMLElement) => void): MutationRecord[] => {
         const view = document.createElement(`section`);
@@ -115,7 +98,7 @@ describe(`barsChanged`, () => {
             view.innerHTML = `<div class="ws"><div class="view-header">file tabs</div><div class="pane"></div></div>`;
         });
 
-        expect(barsChanged(records)).toBe(true);
+        expect(cameOrWent(records, OCCUPANT)).toBe(true);
     });
 
     it(`sees a bar that left with the view it belonged to`, () => {
@@ -124,15 +107,7 @@ describe(`barsChanged`, () => {
             view.replaceChildren();
         });
 
-        expect(barsChanged(records)).toBe(true);
-    });
-
-    it(`sees a surface that clears the band itself arrive`, () => {
-        const records = recordsOf((view) => {
-            view.innerHTML = `<div class="chat-panel" data-window-band><div class="pane"></div></div>`;
-        });
-
-        expect(barsChanged(records)).toBe(true);
+        expect(cameOrWent(records, OCCUPANT)).toBe(true);
     });
 
     /* THE CHEAP ANSWER IS THE COMMON ONE: a chat streaming tokens mutates the document constantly, and none of it moves a bar. */
@@ -143,6 +118,6 @@ describe(`barsChanged`, () => {
         });
 
         expect(records.length).toBeGreaterThan(0);
-        expect(barsChanged(records)).toBe(false);
+        expect(cameOrWent(records, OCCUPANT)).toBe(false);
     });
 });

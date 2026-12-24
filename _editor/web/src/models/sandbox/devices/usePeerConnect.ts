@@ -5,7 +5,7 @@ import type { PhoneSummary } from "@intentic/sandbox-contract/schemas/phone";
 import type { WebExtSummary } from "@intentic/sandbox-contract/schemas/webext";
 import { messageOr } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
@@ -61,6 +61,9 @@ export function usePeerConnect<Summary extends PeerSummary>(door: PeerDoor<Summa
     const pairExpiresAt = ref<number | undefined>(undefined);
     const minting = ref(false);
     const error = ref<string | undefined>(undefined);
+    // Counts what was asked for, each Connect and each close: an answer to anything but the newest is dropped, so a mint
+    // the reader closed on is not held after all, nor shown as the next machine's.
+    let asked = 0;
 
     // Reads it again now. A dialog that is about to show a single-use token calls this on open, so what it confirms the
     // pairing against is the roster of this moment and not whatever was cached when the page loaded.
@@ -71,15 +74,23 @@ export function usePeerConnect<Summary extends PeerSummary>(door: PeerDoor<Summa
     // Maintainer and up server-side (the daemon's operating gate, `ownerDenied`); a click from below that comes back 403
     // and says so rather than silently doing nothing.
     const connect = async (id: string): Promise<void> => {
+        asked += 1;
+        const mine = asked;
         minting.value = true;
         error.value = undefined;
         try {
             const answer = await door.pair(id);
+            if (mine !== asked) {
+                return;
+            }
             pairToken.value = answer.token;
             pairCode.value = answer.code;
             pairExpiresAt.value = answer.expiresIn === undefined ? undefined : Date.now() + answer.expiresIn * 1000;
             pairId.value = id;
         } catch (caught) {
+            if (mine !== asked) {
+                return;
+            }
             error.value =
                 caught instanceof SandboxHttpError
                     ? caught.status === 403
@@ -87,11 +98,15 @@ export function usePeerConnect<Summary extends PeerSummary>(door: PeerDoor<Summa
                         : t(`sandbox.usePeerConnect.startFailed`, { status: String(caught.status) })
                     : messageOr(caught, ``);
         } finally {
-            minting.value = false;
+            if (mine === asked) {
+                minting.value = false;
+            }
         }
     };
 
     const close = (): void => {
+        asked += 1;
+        minting.value = false;
         pairToken.value = undefined;
         pairCode.value = undefined;
         pairExpiresAt.value = undefined;
@@ -113,6 +128,56 @@ export function usePeerConnect<Summary extends PeerSummary>(door: PeerDoor<Summa
 
     return { peers, peerFor, rosterNotice, pairId, pairToken, pairCode, pairExpiresAt, minting, error, connect, revoke, refresh, close };
 }
+
+/**
+ * A panel's pairing: opening mints, closing forgets. A pairing left live in a closed tab is a credential nobody is
+ * watching. Drawn under a row, the panel opens as it mounts and goes when it unmounts, so both ends are watched for.
+ */
+export const pairWhileOpen = (
+    panel: { readonly visible: boolean; readonly id: string },
+    { peerFor, refresh, connect, close }: Pick<ReturnType<typeof usePeerConnect>, `peerFor` | `refresh` | `connect` | `close`>,
+    on: {
+        /** The machine reported in. */
+        readonly connected: () => void;
+        /** Runs as it opens, `mint` being the pairing itself; left out, opening only mints. */
+        readonly opened?: (mint: () => Promise<void>) => Promise<void>;
+        /** Runs as it closes, or goes while open. */
+        readonly closed?: () => void;
+    },
+): void => {
+    const mint = async (): Promise<void> => {
+        // The roster the pairing is confirmed against is read afresh, not taken from what was cached.
+        void refresh();
+        await connect(panel.id);
+    };
+    const shut = (): void => {
+        on.closed?.();
+        close();
+    };
+    watch(
+        () => panel.visible,
+        (visible, was) => {
+            if (visible) {
+                return on.opened === undefined ? mint() : on.opened(mint);
+            }
+            return was === true ? shut() : undefined;
+        },
+        { immediate: true },
+    );
+    onBeforeUnmount(() => {
+        if (panel.visible) {
+            shut();
+        }
+    });
+    watch(
+        () => peerFor(panel.id)?.online === true,
+        (online) => {
+            if (online) {
+                on.connected();
+            }
+        },
+    );
+};
 
 export const HOST_DOOR: PeerDoor<HostSummary> = {
     noun: `device`,

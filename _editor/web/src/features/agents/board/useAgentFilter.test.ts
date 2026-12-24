@@ -2,6 +2,7 @@ import { resetSandboxScope } from "@intentic/extension-api";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { receivePreferenceChange } from "@intentic/ui/preference";
 import * as actualVueQuery from "@tanstack/vue-query";
+import { fleetAgent, idsOf } from "../../../testing/fleetAgent";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
 // Same module-eval cuts useAgents.test.ts makes: importing the fleet store pulls in the router, analytics and sandbox
@@ -52,24 +53,23 @@ import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { computed, effectScope, type EffectScope, nextTick, ref, type Ref, unref } from "vue";
 import { Conversation } from "../../../models/conversations/session/conversation";
 import { useChat } from "../../../models/conversations/run/useChat";
+import { NO_ATTENTION } from "../../../models/agent-status/agentStatus-lanes";
 import { useAgentFilter } from "./useAgentFilter";
 import { useAgents } from "../../../models/fleet/useAgents";
 import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
 import { setAgents } from "../../../models/fleet/useAgents-registry";
 
-const none = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
 const agent = (id: string, extra: Partial<AgentSummary> = {}): AgentSummary => ({
     id,
     status: `idle`,
     provider: `claude`,
     harness: `native`,
     updatedAt: 1,
-    attention: none,
+    attention: NO_ATTENTION,
     ...extra,
 });
 
-// The composable debounces its daemon tier by 150ms; the local tier answers on the tick. Waits out the timer so the
-// stubbed answer is considered current.
+// The composable debounces its daemon tier by 150ms; the local tier answers on the tick.
 const settle = async (): Promise<void> => {
     await advanceTimersByTimeAsync(200);
     await nextTick();
@@ -83,27 +83,24 @@ const placeholder = (): Conversation => {
     blank.registered.value = true;
     return blank;
 };
+const openTab = (id: string, ...messages: Parameters<Conversation[`transcript`][`restoreMessages`]>[0]): Conversation => {
+    const conversation = new Conversation(id);
+    conversation.transcript.restoreMessages(messages);
+    useChat().conversations.value = [placeholder(), conversation];
+    return conversation;
+};
+const cardOf = (id: string): FleetAgent => useAgents().agentById(id) as FleetAgent;
 
 // The composable runs inside an effect scope, as a component's setup would: it registers a debounce watcher and
 // onScopeDispose, which a bare call would warn about and leak.
-let scope: EffectScope | undefined;
-let current: ReturnType<typeof useAgentFilter> | undefined;
-const filterIn = (): ReturnType<typeof useAgentFilter> => {
-    scope = effectScope();
-    current = scope.run(() => useAgentFilter((job) => (job === `docs` ? `Documentation runs` : undefined))) as ReturnType<typeof useAgentFilter>;
-    return current;
+let scope: EffectScope;
+let filter: ReturnType<typeof useAgentFilter>;
+// Types a query and waits for the tiers this browser answers itself; `settle` waits for the daemon's too.
+const type = async (query: string): Promise<void> => {
+    filter.query.value = query;
+    await nextTick();
 };
-
-afterEach(() => {
-    // `matchCase` is one preference behind every field, written through to storage, so a case left on leaks into the
-    // next test.
-    if (current !== undefined) {
-        current.matchCase.value = false;
-    }
-    current = undefined;
-    scope?.stop();
-    scope = undefined;
-});
+const matching = (): string[] => useAgents().fleet.value.filter((card) => filter.matches(card)).map((card) => card.id);
 
 beforeEach(() => {
     jest.useFakeTimers();
@@ -113,355 +110,185 @@ beforeEach(() => {
     answers.sessions = undefined;
     useChat().conversations.value = [placeholder()];
     useAgents().archived.value = [];
+    scope = effectScope();
+    filter = scope.run(() => useAgentFilter((job) => (job === `docs` ? `Documentation runs` : undefined)))!;
 });
 
-describe(`useAgentFilter`, () => {
-    it(`leaves the board alone below the two-character floor`, async () => {
-        setAgents([agent(`a1`, { title: `fix the login bug` })], 1);
-        const filter = filterIn();
-        filter.query.value = `f`;
-        await settle();
-        expect(filter.active.value).toBe(false);
-        // Everything matches while inactive, so a single typed character can't empty the lanes.
-        expect(filter.matches(useAgents().fleet.value[0] as FleetAgent)).toBe(true);
-    });
+afterEach(() => {
+    // One preference behind every field, written through to storage, so a case left on leaks into the next test.
+    filter.matchCase.value = false;
+    scope.stop();
+});
 
-    it(`matches the title locally and reports no snippet for it`, async () => {
-        setAgents([agent(`a1`, { title: `fix the login bug` }), agent(`a2`, { title: `tidy the readme` })], 1);
-        const filter = filterIn();
-        filter.query.value = `login`;
-        await nextTick();
-        const [first, second] = useAgents().fleet.value as FleetAgent[];
-        expect(filter.matches(first as FleetAgent)).toBe(true);
-        expect(filter.matches(second as FleetAgent)).toBe(false);
-        // The card already shows the title it matched on; repeating it as a snippet would be noise.
-        expect(filter.snippetOf(first as FleetAgent)).toBeUndefined();
-    });
+it(`matches titles once two characters are typed, keeping the spaces at the ends so " ui " is the word and not "build"`, async () => {
+    setAgents([agent(`a1`, { title: `rebuild the panel` }), agent(`a2`, { title: `ui polish` }), agent(`a3`, { title: `make the ui calmer` })], 1);
+    // Everything matches while inactive, so a single typed character can't empty the lanes; spaces never count.
+    for (const short of [`u`, ` u `]) {
+        await type(short);
+        expect([filter.active.value, matching()]).toEqual([false, [`a1`, `a2`, `a3`]]);
+    }
+    await type(`ui`);
+    expect(matching()).toEqual([`a1`, `a2`, `a3`]);
+    // The card already shows the title it matched on; repeating it as a snippet would be noise.
+    expect(filter.snippetOf(cardOf(`a2`))).toBeUndefined();
+    await type(` ui `);
+    expect(matching()).toEqual([`a2`, `a3`]);
 
-    it(`keeps the spaces typed at the ends, so " ui " finds the word and not "build"`, async () => {
-        setAgents([agent(`a1`, { title: `rebuild the panel` }), agent(`a2`, { title: `ui polish` }), agent(`a3`, { title: `make the ui calmer` })], 1);
-        const filter = filterIn();
-        const cards = (): boolean[] => useAgents().fleet.value.map((card) => filter.matches(card));
-        filter.query.value = `ui`;
-        await nextTick();
-        expect(cards()).toEqual([true, true, true]);
-        filter.query.value = ` ui `;
-        await nextTick();
-        expect(filter.needle.value).toBe(` ui `);
-        expect(cards()).toEqual([false, true, true]);
-        // Spaces alone never reach the floor.
-        filter.query.value = ` u `;
-        await nextTick();
-        expect(filter.active.value).toBe(false);
-    });
+    // A rename is a real change of input: nothing keeps answering for the old name.
+    setAgents([agent(`a2`, { title: `polish` }), agent(`a3`, { title: `make the ui calmer` })], 2);
+    await nextTick();
+    expect(matching()).toEqual([`a3`]);
+});
 
-    // An id is how agents, the CLI and every link name a conversation, and nothing it says contains it.
-    it(`finds a card by its pasted id on the keystroke and names it whole, and only it, among cards that mention it`, async () => {
-        setAgents(
-            [
-                agent(`crisp-basin-z86j`, { title: `fix the login bug`, branch: `agent/crisp-basin-z86j` }),
-                agent(`crisp-otter-a1b2`, { title: `tidy the readme` }),
-                agent(`swift-reef-q0w9`, { title: `wait for crisp-basin-z86j` }),
-            ],
-            1,
-        );
-        const filter = filterIn();
-        filter.query.value = `crisp-basin-z86j`;
-        await nextTick();
-        const cards = (): readonly FleetAgent[] => useAgents().fleet.value;
-        expect(cards().map((card) => [filter.matches(card), filter.exact(card)])).toEqual([
-            [true, true],
-            [false, false],
-            [true, false],
-        ]);
-        const named = cards().map((card) => filter.idMatchOf(card));
-        expect(named).toEqual([{ text: `crisp-basin-z86j`, mark: `crisp-basin-z86j`, exact: true }, undefined, undefined]);
-        // A roster frame that changed nothing hands back the same evidence, which the card's v-memo compares by identity.
-        setAgents(
-            cards().map((card) => agent(card.id, { title: card.title, branch: card.branch })),
-            2,
-        );
-        await nextTick();
-        expect(cards().map((card) => filter.idMatchOf(card))[0]).toBe(named[0]);
-    });
+// An id is how agents, the CLI and every link name a conversation, and nothing it says contains it.
+it(`finds a card by its pasted id and names it whole, and only it, among cards that mention it`, async () => {
+    const roster = [
+        agent(`crisp-basin-z86j`, { title: `fix the login bug`, branch: `agent/crisp-basin-z86j` }),
+        agent(`crisp-otter-a1b2`, { title: `tidy the readme` }),
+        agent(`swift-reef-q0w9`, { title: `wait for crisp-basin-z86j` }),
+    ];
+    setAgents(roster, 1);
+    await type(`crisp-basin-z86j`);
+    const read = () => useAgents().fleet.value.map((card) => [filter.matches(card), filter.exact(card)]);
+    expect(read()).toEqual([
+        [true, true],
+        [false, false],
+        [true, false],
+    ]);
+    const named = filter.idMatchOf(cardOf(`crisp-basin-z86j`));
+    expect(named).toEqual({ text: `crisp-basin-z86j`, mark: `crisp-basin-z86j`, exact: true });
+    // A roster frame that changed nothing hands back the same evidence, which the card's v-memo compares by identity.
+    setAgents(roster.map((entry) => ({ ...entry })), 2);
+    await nextTick();
+    expect(filter.idMatchOf(cardOf(`crisp-basin-z86j`))).toBe(named);
 
-    it(`finds every card holding a hyphenated piece of an id without naming any, and never reads a bare word as one`, async () => {
-        setAgents([agent(`crisp-basin-z86j`, { title: `fix the login bug` }), agent(`crisp-otter-a1b2`, { title: `tidy the readme` })], 1);
-        const filter = filterIn();
-        filter.query.value = `crisp-`;
-        await nextTick();
-        const cards = useAgents().fleet.value;
-        expect(cards.map((card) => [filter.matches(card), filter.exact(card)])).toEqual([
-            [true, false],
-            [true, false],
-        ]);
-        filter.query.value = `basin`;
-        await nextTick();
-        expect(cards.map((card) => filter.matches(card))).toEqual([false, false]);
-    });
+    // A hyphenated piece finds every card holding it without naming any; a bare word is never read as an id.
+    await type(`crisp-`);
+    expect(read()).toEqual([
+        [true, false],
+        [true, false],
+        [true, false],
+    ]);
+    await type(`otter`);
+    expect(matching()).toEqual([]);
+});
 
-    // The point of the local tier: an open tab needs no round trip and answers on the keystroke.
-    it(`matches a later prompt of an OPEN tab without the daemon, and quotes the line`, async () => {
-        setAgents([agent(`a1`, { title: `fix the login bug` })], 1);
-        const conversation = new Conversation(`a1`);
-        conversation.transcript.restoreMessages([
-            { role: `user`, text: `fix the login bug` },
-            { role: `assistant`, text: `landAgent is defined in laneDrop.ts` },
-            { role: `user`, text: `actually make it use landAgent instead` },
-        ]);
-        useChat().conversations.value = [placeholder(), conversation];
+// The point of the local tier: an open tab needs no round trip and answers on the keystroke.
+it(`matches what an open tab says without the daemon, and quotes the line under its speaker`, async () => {
+    setAgents([agent(`a1`, { title: `fix the login bug` })], 1);
+    const conversation = openTab(`a1`, { role: `assistant`, text: `landAgent is defined in laneDrop.ts` }, { role: `notice`, text: `the branch was rebased` });
+    await type(`landagent`);
+    expect(filter.snippetOf(cardOf(`a1`))).toEqual({ text: `landAgent is defined in laneDrop.ts`, speaker: `agent`, messages: 1 });
 
-        const filter = filterIn();
-        filter.query.value = `landagent`;
-        await nextTick();
-        const target = useAgents().fleet.value[0] as FleetAgent;
-        expect(filter.matches(target)).toBe(true);
-        // Both sides said "landAgent" here, and the line shown is the user's own, since a query is typed from memory of
-        // one's own phrasing.
-        expect(filter.snippetOf(target)).toEqual({ text: `actually make it use landAgent instead`, speaker: `user`, messages: 2 });
-    });
+    // Both sides said it, and the line shown is the user's own: a query is typed from memory of one's own phrasing.
+    const said = [
+        { role: `assistant`, text: `landAgent is defined in laneDrop.ts` },
+        { role: `user`, text: `actually make it use landAgent instead` },
+    ] as const;
+    conversation.transcript.restoreMessages(said);
+    await nextTick();
+    const quoted = filter.snippetOf(cardOf(`a1`));
+    expect(quoted).toEqual({ text: `actually make it use landAgent instead`, speaker: `user`, messages: 2 });
+    // The board memoises a card on this snippet (`v-memo`): a streaming frame that leaves the line alone hands back the
+    // same object, or every matched card would redraw on every frame.
+    conversation.transcript.restoreMessages([...said, { role: `assistant`, text: `looking at it now` }]);
+    await nextTick();
+    expect(filter.snippetOf(cardOf(`a1`))).toBe(quoted);
 
-    // A reply quoted under a card reads as the user's unless the row says whose words they were.
-    it(`matches the agent's own reply in an open tab and names the speaker`, async () => {
-        setAgents([agent(`a1`, { title: `fix the login bug` })], 1);
-        const conversation = new Conversation(`a1`);
-        conversation.transcript.restoreMessages([
-            { role: `user`, text: `fix the login bug` },
-            { role: `assistant`, text: `landAgent is defined in laneDrop.ts` },
-        ]);
-        useChat().conversations.value = [placeholder(), conversation];
+    // A notice is neither side speaking: something happened to the turn.
+    await type(`rebased`);
+    expect(matching()).toEqual([]);
+});
 
-        const filter = filterIn();
-        filter.query.value = `landagent`;
-        await nextTick();
-        const target = useAgents().fleet.value[0] as FleetAgent;
-        expect(filter.matches(target)).toBe(true);
-        expect(filter.snippetOf(target)).toEqual({ text: `landAgent is defined in laneDrop.ts`, speaker: `agent`, messages: 1 });
-    });
+it(`falls through to the daemon for an agent this browser never opened, and prefers its own answer for one it has`, async () => {
+    setAgents([agent(`a1`, { title: `fix the login bug` }), agent(`a2`, { title: `whatever` })], 1);
+    openTab(`a2`, { role: `user`, text: `the landAgent bug` });
+    const snippet = { text: `…use landAgent instead`, speaker: `user` };
+    answers.agents = { matches: [`a1`, `a2`].map((id) => ({ id, snippet })), scanned: 2 };
+    await type(`landagent`);
+    await settle();
+    expect(matching()).toEqual([`a1`, `a2`]);
+    expect(filter.snippetOf(cardOf(`a1`))).toEqual(snippet as never);
+    expect(filter.snippetOf(cardOf(`a2`))).toEqual({ text: `the landAgent bug`, speaker: `user`, messages: 1 });
+});
 
-    // A notice is neither side speaking: something happened to the turn, so it's not searchable.
-    it(`never matches a notice line`, async () => {
-        setAgents([agent(`a1`, { title: `fix the login bug` })], 1);
-        const conversation = new Conversation(`a1`);
-        conversation.transcript.restoreMessages([
-            { role: `user`, text: `fix the login bug` },
-            { role: `notice`, text: `landAgent branch was rebased` },
-        ]);
-        useChat().conversations.value = [placeholder(), conversation];
+it(`separates casings under match case, and re-asks the daemon under the same rule the moment it is flipped`, async () => {
+    setAgents([agent(`a1`, { title: `FROM the top` }), agent(`a2`, { title: `from the top` })], 1);
+    await type(`FROM`);
+    await settle();
+    expect(matching()).toEqual([`a1`, `a2`]);
+    expect(keys.map((key) => unref(key)[1])).toEqual([{ query: `from` }, { query: `from` }]);
 
-        const filter = filterIn();
-        filter.query.value = `landagent`;
-        await nextTick();
-        expect(filter.matches(useAgents().fleet.value[0] as FleetAgent)).toBe(false);
-    });
+    // Flipped in another window: written straight to storage, a window popped out before it kept the old rule.
+    receivePreferenceChange({ key: `ui-fleet-filter-case`, raw: `1` });
+    await settle();
+    expect(matching()).toEqual([`a1`]);
+    // Both tiers' keys, the fleet's and the never-carded sessions', or rows found under the old rule would still be listed.
+    expect(keys.map((key) => unref(key))).toEqual([
+        [`agents.search`, { query: `FROM`, caseSensitive: `true` }],
+        [`sessions.list`, { query: `FROM`, caseSensitive: `true` }],
+    ].map((key) => expect.arrayContaining(key)));
+});
 
-    it(`falls through to the daemon for an agent this browser never opened`, async () => {
-        setAgents([agent(`a1`, { title: `fix the login bug` })], 1);
-        answers.agents = { matches: [{ id: `a1`, snippet: { text: `…use landAgent instead`, speaker: `user` } }], scanned: 1 };
-        const filter = filterIn();
-        filter.query.value = `landagent`;
-        await settle();
-        const target = useAgents().fleet.value[0] as FleetAgent;
-        expect(filter.matches(target)).toBe(true);
-        expect(filter.snippetOf(target)).toEqual({ text: `…use landAgent instead`, speaker: `user` });
-    });
+it(`matches the model a card runs on, by its id or the name the card shows, and says which`, async () => {
+    setAgents(
+        [
+            agent(`a1`, { title: `fix the login bug`, model: `claude-opus-4-5` }),
+            agent(`a2`, { title: `tidy the readme`, model: `claude-sonnet-4-5` }),
+            agent(`a3`, { title: `port the parser`, provider: `codex` }),
+        ],
+        1,
+    );
+    await type(`opus`);
+    expect(matching()).toEqual([`a1`]);
+    expect(filter.idMatchOf(cardOf(`a1`))).toMatchObject({ mark: `opus`, exact: false });
+    // No model recorded: the card names its provider, so that's what matches.
+    await type(`codex`);
+    expect(matching()).toEqual([`a3`]);
+});
 
-    // The tiers are a union over one agent, never two rows or two snippets: the local answer, being provable, wins.
-    it(`prefers the local answer when both tiers hit the same agent`, async () => {
-        setAgents([agent(`a1`, { title: `whatever` })], 1);
-        const conversation = new Conversation(`a1`);
-        conversation.transcript.restoreMessages([{ role: `user`, text: `the landAgent bug` }]);
-        useChat().conversations.value = [placeholder(), conversation];
-        answers.agents = { matches: [{ id: `a1`, snippet: { text: `stale daemon line`, speaker: `user` } }], scanned: 1 };
+it(`knows a stack's card by the name it wears, which no run's title says, and tells a title's hit from a mention`, async () => {
+    setAgents([agent(`a1`, { title: `Execute the job`, extension: { id: `acme.docs`, job: `docs` } }), agent(`a2`, { title: `Documentation for the parser` })], 1);
+    const [run, own] = [cardOf(`a1`), cardOf(`a2`)];
+    expect(filter.wears(run)).toBe(false);
+    await type(`Documentation`);
+    expect([filter.matches(run), filter.wears(run), filter.titled(run)]).toEqual([false, true, false]);
+    expect([filter.matches(own), filter.wears(own), filter.titled(own)]).toEqual([true, false, true]);
+});
 
-        const filter = filterIn();
-        filter.query.value = `landagent`;
-        await settle();
-        expect(filter.snippetOf(useAgents().fleet.value[0] as FleetAgent)).toEqual({ text: `the landAgent bug`, speaker: `user`, messages: 1 });
-    });
+it(`lists what matched off the board: archived cards, and history rows no fleet agent already carries`, async () => {
+    setAgents([agent(`a1`, { title: `tidy the readme`, sessionId: `sess-1` })], 1);
+    useAgents().archived.value = [fleetAgent(`old`, { title: `the landAgent rewrite`, archivedAt: 2 }), fleetAgent(`else`, { title: `other`, archivedAt: 2 })];
+    answers.sessions = {
+        sessions: [
+            { id: `sess-1`, title: `tidy the readme`, updatedAt: 1 },
+            { id: `sess-9`, title: `an old plain chat`, updatedAt: 1, snippet: { text: `about landAgent`, speaker: `agent` } },
+        ],
+    };
+    await type(`landagent`);
+    await settle();
+    expect([idsOf(filter.archivedMatches.value), idsOf(filter.sessionMatches.value)]).toEqual([[`old`], [`sess-9`]]);
+});
 
-    // The Aa switch, on the tier that answers first: off, letters don't matter and both cards stay; on, the query
-    // stands as typed.
-    it(`keeps both casings by default and separates them under match case`, async () => {
-        setAgents([agent(`a1`, { title: `FROM the top` }), agent(`a2`, { title: `from the top` })], 1);
-        const filter = filterIn();
-        filter.query.value = `FROM`;
-        await nextTick();
-        const [upper, lower] = useAgents().fleet.value as FleetAgent[];
-        expect(filter.matches(upper as FleetAgent)).toBe(true);
-        expect(filter.matches(lower as FleetAgent)).toBe(true);
+it(`counts a review of a conversation once, under the name it repeats, and by what it said for itself`, async () => {
+    const review = agent(`r1`, { title: `Code review: Draft the release notes`, fresh: { of: `a1`, kind: `review`, at: 1 } });
+    setAgents([agent(`a1`, { title: `Draft the release notes` }), review], 1);
+    await type(`release`);
+    expect(matching()).toEqual([`a1`]);
 
-        filter.matchCase.value = true;
-        await nextTick();
-        expect(filter.matches(upper as FleetAgent)).toBe(true);
-        expect(filter.matches(lower as FleetAgent)).toBe(false);
-    });
+    // The kind is what its row is named by, so asking for reviews finds it.
+    await type(`code review`);
+    expect([matching(), filter.titled(cardOf(`r1`))]).toEqual([[`r1`], true]);
 
-    // The daemon tier is asked under the same case rule, or the half of the fleet this browser never opened would be
-    // matched under the other one.
-    // It was written straight to storage, so a window popped out before the switch was flipped kept the old rule.
-    it(`follows the case rule flipped in another window`, async () => {
-        const filter = filterIn();
-        receivePreferenceChange({ key: `ui-fleet-filter-case`, raw: `1` });
-        await nextTick();
-        expect(filter.matchCase.value).toBe(true);
-    });
+    answers.agents = { matches: [{ id: `r1`, snippet: { text: `The release date is wrong.`, speaker: `agent`, messages: 1 } }], indexing: false };
+    await type(`release `);
+    await settle();
+    expect([filter.matches(cardOf(`r1`)), filter.snippetOf(cardOf(`r1`))?.text]).toEqual([true, `The release date is wrong.`]);
 
-    it(`carries the case rule to the daemon, and re-asks the moment it is flipped`, async () => {
-        setAgents([agent(`a1`, { title: `tidy the readme` })], 1);
-        const filter = filterIn();
-        filter.query.value = `FROM`;
-        await settle();
-        // Each key carries the read's own input: the term as folded, and no switch while the rule is off.
-        expect(keys.map((key) => unref(key)[1])).toEqual([{ query: `from` }, { query: `from` }]);
-
-        // Flipping the switch re-folds the term and re-asks; until it settles, the composable's own guard holds back
-        // the daemon's older answer.
-        filter.matchCase.value = true;
-        await settle();
-        // Both tiers' keys, the fleet's and the never-carded sessions', or rows found under the old rule would still be
-        // listed.
-        expect(keys.map((key) => unref(key)[0])).toEqual([`agents.search`, `sessions.list`]);
-        expect(keys.map((key) => unref(key)[1])).toEqual([
-            { query: `FROM`, caseSensitive: `true` },
-            { query: `FROM`, caseSensitive: `true` },
-        ]);
-    });
-
-    // The board memoises a card on this snippet (`v-memo`); an equal-but-new object every call would read as a change
-    // and redraw every matched card on every roster frame.
-    it(`reports one unchanged hit as the same object every time it is asked`, async () => {
-        setAgents([agent(`a1`, { title: `whatever` })], 1);
-        const conversation = new Conversation(`a1`);
-        conversation.transcript.restoreMessages([{ role: `user`, text: `the landAgent bug` }]);
-        useChat().conversations.value = [placeholder(), conversation];
-
-        const filter = filterIn();
-        filter.query.value = `landagent`;
-        await nextTick();
-        const target = useAgents().fleet.value[0] as FleetAgent;
-        const first = filter.snippetOf(target);
-        expect(first).toEqual({ text: `the landAgent bug`, speaker: `user`, messages: 1 });
-
-        // The board asks about seven times per render; every one has to get the same answer, not a new object.
-        expect(filter.snippetOf(target)).toBe(first);
-
-        // ...and across a rebuild of the local index, which every streaming frame causes: the quoted line is untouched,
-        // so the hit is the same hit.
-        conversation.transcript.restoreMessages([
-            { role: `user`, text: `the landAgent bug` },
-            { role: `assistant`, text: `looking at it now` },
-        ]);
-        await nextTick();
-        expect(filter.snippetOf(target)).toBe(first);
-    });
-
-    // ...but a rename is a real change of input, and the memo must not keep answering for the name it cached under.
-    it(`matches the model a card runs on, by its id or the name the card shows, and says which`, async () => {
-        setAgents(
-            [
-                agent(`a1`, { title: `fix the login bug`, model: `claude-opus-4-5` }),
-                agent(`a2`, { title: `tidy the readme`, model: `claude-sonnet-4-5` }),
-                agent(`a3`, { title: `port the parser`, provider: `codex` }),
-            ],
-            1,
-        );
-        const filter = filterIn();
-        const matching = (): string[] => useAgents().fleet.value.filter((card) => filter.matches(card)).map((card) => card.id);
-        filter.query.value = `opus`;
-        await nextTick();
-        expect(matching()).toEqual([`a1`]);
-        expect(useAgents().fleet.value.map((card) => filter.snippetOf(card))).toEqual([undefined, undefined, undefined]);
-        expect(filter.idMatchOf(useAgents().fleet.value[0] as FleetAgent)).toMatchObject({ mark: `opus`, exact: false });
-
-        // No model recorded: the card names its provider, so that's what matches.
-        filter.query.value = `codex`;
-        await nextTick();
-        expect(matching()).toEqual([`a3`]);
-    });
-
-    it(`knows a stack's card by the name it wears, which no run's title says, and tells a title's hit from a mention`, async () => {
-        setAgents(
-            [
-                agent(`a1`, { title: `Execute the job`, extension: { id: `acme.docs`, job: `docs` } }),
-                agent(`a2`, { title: `Documentation for the parser` }),
-            ],
-            1,
-        );
-        const filter = filterIn();
-        const [run, own] = [useAgents().agentById(`a1`) as FleetAgent, useAgents().agentById(`a2`) as FleetAgent];
-        expect(filter.wears(run)).toBe(false);
-        filter.query.value = `Documentation`;
-        await nextTick();
-        expect([filter.matches(run), filter.wears(run), filter.titled(run)]).toEqual([false, true, false]);
-        expect([filter.matches(own), filter.wears(own), filter.titled(own)]).toEqual([true, false, true]);
-    });
-
-    it(`stops matching a title the user has renamed away from the query`, async () => {
-        setAgents([agent(`a1`, { title: `the landAgent rewrite` })], 1);
-        const filter = filterIn();
-        filter.query.value = `landagent`;
-        await nextTick();
-        const target = useAgents().fleet.value[0] as FleetAgent;
-        expect(filter.matches(target)).toBe(true);
-
-        setAgents([agent(`a1`, { title: `something else entirely` })], 2);
-        await nextTick();
-        expect(filter.matches(useAgents().fleet.value[0] as FleetAgent)).toBe(false);
-    });
-
-    it(`surfaces archived matches, which are off the roster entirely`, async () => {
-        setAgents([agent(`a1`, { title: `tidy the readme` })], 1);
-        useAgents().archived.value = [
-            { ...agent(`old`, { title: `the landAgent rewrite`, archivedAt: 2 }), open: false, unread: false, unsent: false },
-        ];
-        const filter = filterIn();
-        filter.query.value = `landagent`;
-        await settle();
-        expect(filter.archivedMatches.value.map((match) => match.id)).toEqual([`old`]);
-    });
-
-    // A conversation a fleet agent already carries must not be reported twice, once as its card and once as an
-    // anonymous history row.
-    it(`drops session matches that a fleet agent already carries`, async () => {
-        setAgents([agent(`a1`, { title: `tidy the readme`, sessionId: `sess-1` })], 1);
-        answers.sessions = {
-            sessions: [
-                { id: `sess-1`, title: `tidy the readme`, updatedAt: 1 },
-                { id: `sess-9`, title: `an old plain chat`, updatedAt: 1, snippet: { text: `about landAgent`, speaker: `agent` } },
-            ],
-        };
-        const filter = filterIn();
-        filter.query.value = `landagent`;
-        await settle();
-        expect(filter.sessionMatches.value.map((session) => session.id)).toEqual([`sess-9`]);
-    });
-
-    it(`counts a review of a conversation once, under the name it repeats, and by what it said for itself`, async () => {
-        const fresh = { of: `a1`, kind: `review` as const, at: 1 };
-        setAgents([agent(`a1`, { title: `Draft the release notes` }), agent(`r1`, { title: `Code review: Draft the release notes`, fresh })], 1);
-        const filter = filterIn();
-        const [origin, review] = [`a1`, `r1`].map((id) => useAgents().agentById(id) as FleetAgent) as [FleetAgent, FleetAgent];
-
-        filter.query.value = `release`;
-        await settle();
-        expect([filter.matches(origin), filter.matches(review)]).toEqual([true, false]);
-
-        // The kind is what its row is named by, so asking for reviews finds it.
-        filter.query.value = `code review`;
-        await settle();
-        expect([filter.matches(origin), filter.matches(review), filter.titled(review)]).toEqual([false, true, true]);
-
-        answers.agents = { matches: [{ id: `r1`, snippet: { text: `The release date is wrong.`, speaker: `agent`, messages: 1 } }], indexing: false };
-        filter.query.value = `release `;
-        await settle();
-        expect([filter.matches(review), filter.snippetOf(review)?.text]).toEqual([true, `The release date is wrong.`]);
-
-        // Its origin renamed: the review is the one place the old name still stands.
-        answers.agents = undefined;
-        setAgents([agent(`a1`, { title: `Ship 2.4` }), agent(`r1`, { title: `Code review: Draft the release notes`, fresh })], 2);
-        filter.query.value = `release`;
-        await settle();
-        expect(filter.matches(useAgents().agentById(`r1`) as FleetAgent)).toBe(true);
-    });
+    // Its origin renamed: the review is the one place the old name still stands.
+    answers.agents = undefined;
+    setAgents([agent(`a1`, { title: `Ship 2.4` }), review], 2);
+    await type(`release`);
+    await settle();
+    expect(matching()).toEqual([`r1`]);
 });

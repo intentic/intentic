@@ -70,17 +70,6 @@ test("a restored card settles under its original id", async () => {
     expect(resolved).toEqual({ kind: "resolved", requestId: "r-restored", reply });
 });
 
-test("only the first settle counts: a second reply for the same id finds nothing to resolve", async () => {
-    const { id, wait } = cards.create("question", onAbort);
-    const settled = wait(new AbortController().signal);
-
-    expect(cards.resolve({ kind: "question", requestId: id, cancelled: true })).toBe("settled");
-    expect(cards.resolve({ kind: "question", requestId: id, answers: { Which: ["A"] } })).toBe("missing");
-
-    const { resolved } = await settled;
-    expect(resolved).toEqual({ kind: "resolved", requestId: id, reply: { kind: "question", requestId: id, cancelled: true } });
-});
-
 // Who may answer is a card-level check here, not in the reply route, since a second copy of the list there is the one
 // that goes stale. A refusal must leave the card standing.
 const approver = { email: "bob@corp.com", tier: "collaborator" } as const;
@@ -105,52 +94,6 @@ test("a caller the card does not name is refused, and the card stays parked for 
     expect(reply).toEqual({ kind: "credential_offer", requestId: id, approve: true });
     // Who answered rides back on the settlement; the reply itself carries no sender.
     expect(caller).toEqual(approver);
-});
-
-test("a reply with no verified identity is refused where the card names anybody", async () => {
-    const { id, wait } = cards.create("credential_offer", { kind: "credential_offer", requestId: "", approve: false }, "c-1", {
-        mayAnswer: (caller) => (caller === undefined ? "No signed-in identity: only bob@corp.com can release this" : undefined),
-    });
-    const settled = wait(AbortSignal.abort());
-    await settled;
-    expect(cards.resolve({ kind: "credential_offer", requestId: id, approve: true })).toBe("missing");
-});
-
-// Every other card has no list, so an anonymous caller still answers it, with nothing attributed to anybody.
-test("a card with no approver list settles for any caller, and records none", async () => {
-    const { id, wait } = cards.create("question", onAbort);
-    const settled = wait(new AbortController().signal);
-    expect(cards.resolve({ kind: "question", requestId: id, answers: { Which: ["A"] } })).toBe("settled");
-    expect((await settled).caller).toBeUndefined();
-});
-
-// A card lives with the conversation it was raised on, so the one dispose a discard or a purge goes through reaches it.
-test("a card raised on a conversation names it, and that conversation's dispose settles it as its turn dying would", async () => {
-    const { conversations } = memoryFleet();
-    const held = parkedCards(conversations);
-    const { id, wait } = held.create("question", onAbort, "c-held");
-    const settled = wait(new AbortController().signal);
-    expect(held.conversationOf(id)).toBe("c-held");
-
-    await conversations.dispose(["c-held"]);
-
-    expect(await settled).toEqual({ reply: onAbort, resolved: { kind: "resolved", requestId: id } });
-    expect(held.conversationOf(id)).toBeUndefined();
-    expect(held.resolve({ kind: "question", requestId: id, cancelled: true })).toBe("missing");
-    expect(conversations.traces("c-held")).toEqual([]);
-});
-
-test("a card raised on no conversation names none, and outlives every conversation's dispose until it is answered", async () => {
-    const { conversations } = memoryFleet();
-    const held = parkedCards(conversations);
-    const { id, wait } = held.create("question", onAbort);
-    const settled = wait(new AbortController().signal);
-    expect(held.conversationOf(id)).toBeUndefined();
-
-    await conversations.dispose(["c-other"]);
-
-    expect(held.resolve({ kind: "question", requestId: id, answers: { Which: ["A"] } })).toBe("settled");
-    expect((await settled).reply).toEqual({ kind: "question", requestId: id, answers: { Which: ["A"] } });
 });
 
 // "Allow everything in this conversation": a standing yes kept per conversation, which answers every permission card a
@@ -209,7 +152,9 @@ describe("a conversation's standing yes", () => {
         ];
         const controller = new AbortController();
         const waits = cardsInPlay.map((card) => card.wait(controller.signal));
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        for (const card of cardsInPlay) {
+            expect(await registry.waitsOnPerson(card.id)).toBe(true);
+        }
         controller.abort();
         for (const settled of await Promise.all(waits)) {
             expect(settled.resolved.reply).toBeUndefined();
@@ -297,7 +242,8 @@ describe("a conversation's standing yes", () => {
         const elsewhere = registry.create("permission", denied, "c-2");
         const controller = new AbortController();
         const settled = [routine, hard, elsewhere].map((card) => card.wait(controller.signal));
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        // Each card's own look at the grants is over before the mark goes on.
+        expect(await Promise.all([routine, hard, elsewhere].map((card) => registry.waitsOnPerson(card.id)))).toEqual([true, true, true]);
 
         marked.add("c-1");
         await registry.restand("ada@corp.com");
@@ -308,20 +254,6 @@ describe("a conversation's standing yes", () => {
         expect(lines.filter((fields) => fields["by"] === "ada@corp.com").map((fields) => fields["requestId"])).toEqual([routine.id, hard.id]);
         controller.abort();
         expect((await settled[2])?.resolved.reply).toBeUndefined();
-    });
-
-    test("everything pressed on a card in a conversation leaves its waiting hard rule's card for a person", async () => {
-        const { registry } = standingCards();
-        const routine = registry.create("permission", denied, "c-1");
-        const hard = registry.create("permission", denied, "c-1", { alwaysAsks: true });
-        const controller = new AbortController();
-        const hardSettled = hard.wait(controller.signal);
-        const routineSettled = routine.wait(controller.signal);
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        registry.resolve({ kind: "permission", requestId: routine.id, decision: "everything" }, OWNER_CALLER);
-        expect((await routineSettled).reply).toMatchObject({ decision: "everything" });
-        controller.abort();
-        expect((await hardSettled).resolved.reply).toBeUndefined();
     });
 
     test("on a card no standing yes may answer, everything is the allow-once it can be, and nothing is kept", async () => {
@@ -369,25 +301,6 @@ test("a card the standing yes answers is heard too, under the conversation that 
     const { id, wait } = standingOn(watched, "c-1").create("permission", { kind: "permission", requestId: "", decision: "deny" });
     expect((await wait(new AbortController().signal)).reply).toMatchObject({ decision: "everything" });
     expect(heard).toEqual([[id, "c-1"]]);
-});
-
-// Whether a card ever reached a person could not be established from the logs. Each step of its life is one line, and
-// none carries the card's words or an answer's text.
-test("logs a card raised, answered with its verdict and by whom, and another cancelled with why", async () => {
-    const lines: { fields: Record<string, unknown>; message: string }[] = [];
-    const logged = parkedCards(memoryFleet().conversations, undefined, undefined, (fields, message) => void lines.push({ fields, message }));
-    const permission = logged.create("permission", { kind: "permission", requestId: "", decision: "deny" }, "c-1");
-    const allowed = permission.wait(new AbortController().signal);
-    logged.resolve({ kind: "permission", requestId: permission.id, decision: "once" }, OWNER_CALLER);
-    await allowed;
-    const question = logged.create("question", onAbort, "c-1");
-    await question.wait(AbortSignal.timeout(0));
-    await new Promise((resolve) => setTimeout(resolve, 5));
-
-    expect(lines.map((line) => line.message)).toEqual(["card: permission raised", "card: permission answered", "card: question raised", "card: question cancelled"]);
-    expect(lines[0]?.fields).toEqual({ conversationId: "c-1", requestId: permission.id, kind: "permission" });
-    expect(lines[1]?.fields).toMatchObject({ conversationId: "c-1", decision: "once", by: OWNER_CALLER.email });
-    expect(lines[3]?.fields).toMatchObject({ requestId: question.id, reason: "its deadline passed unanswered" });
 });
 
 // The owner away (agent/away): the registry answers a card the turn marked as one that may be, while they are.

@@ -1,7 +1,6 @@
 import { declaredAllows, declaredTestNote, landedCommitMessage } from "./landed-commit.js";
 
-// The push gate reads a weakening's declaration off the commit (assertion-ratchet.mjs), so the trailer must survive
-// the trip from the conversation's last word into the message a land commits under.
+// A weakened test is declared on the commit, so the trailer must survive the trip from the conversation's last word into the message a land commits under.
 
 test("a landed message commits as its subject and one trailer paragraph, the test note included", () => {
     expect(landedCommitMessage({ subject: "fix: tabs" })).toBe("fix: tabs");

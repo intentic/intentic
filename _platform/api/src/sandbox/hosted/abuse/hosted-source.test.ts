@@ -1,6 +1,6 @@
 import type { PrismaClient } from "@intentic/prisma";
 import type { Config } from "../../../config.js";
-import { assertHostedSource, emailDomain, HostedSourceCapped, recordHostedProvision } from "./hosted-source.js";
+import { assertHostedSource, HostedSourceCapped, recordHostedProvision } from "./hosted-source.js";
 
 // The caps count OTHER accounts handed a machine from the same address or domain in a day; the caller's own rows,
 // gmail's domain, an unknown address and a cap at 0 all count nothing.
@@ -48,10 +48,6 @@ const capped = async (promise: Promise<unknown>): Promise<string | undefined> =>
     );
 
 describe(`the same-source caps`, () => {
-    it(`reads the domain off the address, case-folded`, () => {
-        expect(emailDomain(`Dev@Acme.Example`)).toBe(`acme.example`);
-    });
-
     it(`refuses the fourth account from one address in a day, naming the way through`, async () => {
         const { prisma } = prismaWith([row(`a`), row(`b`), row(`c`)]);
         const refusal = await capped(assertHostedSource(prisma, config(), { userId: `d`, email: `d@gmail.com`, ip: `203.0.113.7` }, NOW));

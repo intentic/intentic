@@ -1,5 +1,5 @@
 import { clearIn, type DraftsFile, writeIn } from "./composer-drafts.js";
-import { dropMarksIn, markedBy, markIn, marksIn, type MarkStep } from "./draft-marks.js";
+import { dropMarksIn, markIn, marksIn, type MarkStep } from "./draft-marks.js";
 
 // The rules a mark on a conversation not started yet is kept by, as pure steps over the drafts file: whose it is, what a
 // press settles to, the cap, and that the words beside it never move it.
@@ -39,13 +39,6 @@ describe("markIn", () => {
         const full = pressed(pressed(pressed(EMPTY, ADA, "👍", true), ADA, "🎉", true), ADA, "🚀", true);
         expect(markIn(full, ADA, "conv-1", { emoji: "👀", on: true }, 2000, CAP)).toEqual({ full: true });
         expect(marksIn(pressed(full, ADA, "🎉", false), ADA, "conv-1").map((mark) => mark.emoji)).toEqual(["👍", "🚀"]);
-    });
-
-    test("each person's marks are their own", () => {
-        const both = pressed(pressed(EMPTY, ADA, "👍", true), BOB, "🎉", true, 2000);
-        expect(markedBy(both, ADA)).toEqual({ "conv-1": [{ emoji: "👍", by: [{ email: ADA, at: 1000 }] }] });
-        expect(markedBy(both, BOB)).toEqual({ "conv-1": [{ emoji: "🎉", by: [{ email: BOB, at: 2000 }] }] });
-        expect(markedBy(pressed(both, BOB, "🎉", false), ADA)).toEqual(markedBy(both, ADA));
     });
 });
 

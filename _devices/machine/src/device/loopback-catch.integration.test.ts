@@ -15,23 +15,7 @@ const specFor = (port: number, overrides: Partial<LoopbackCatch> = {}): Loopback
 
 const next = async (stream: AsyncGenerator<LoopbackCatchEvent>): Promise<LoopbackCatchEvent | undefined> => (await stream.next()).value ?? undefined;
 
-test("hands back the whole landing address and thanks the tab, then stops listening when aborted", async () => {
-    const port = await freePort();
-    const abort = new AbortController();
-    const stream = catchLoopback(specFor(port), abort.signal, () => {});
-    expect(await next(stream)).toEqual({ type: "listening" });
-    const landing = fetch(`http://127.0.0.1:${port}/callback?code=abc&state=xyz`);
-    expect(await next(stream)).toEqual({ type: "landed", url: `http://localhost:${port}/callback?code=abc&state=xyz` });
-    const page = await landing;
-    expect(page.status).toBe(200);
-    expect(page.headers.get("referrer-policy")).toBe("no-referrer");
-    expect(await page.text()).toContain("Signed in to Claude");
-    abort.abort();
-    expect(await stream.next()).toEqual({ done: true, value: undefined });
-    await expect(fetch(`http://127.0.0.1:${port}/callback`)).rejects.toThrow();
-});
-
-test("a catch ended the moment its landing arrives still delivers the thank-you page", async () => {
+test("hands back the whole landing address, and still thanks the tab when the catch is ended the moment it arrives", async () => {
     const port = await freePort();
     const abort = new AbortController();
     const stream = catchLoopback(specFor(port), abort.signal, () => {});
@@ -42,7 +26,8 @@ test("a catch ended the moment its landing arrives still delivers the thank-you 
     abort.abort();
     const ended = stream.next();
     const page = await landing;
-    expect(page.headers.get("connection")).toBe("close");
+    // The address carries the grant.
+    expect(page.headers.get("referrer-policy")).toBe("no-referrer");
     expect(await page.text()).toContain("Signed in to Claude");
     expect(await ended).toEqual({ done: true, value: undefined });
     await expect(fetch(`http://127.0.0.1:${port}/callback`)).rejects.toThrow();

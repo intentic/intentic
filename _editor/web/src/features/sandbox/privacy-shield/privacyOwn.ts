@@ -4,12 +4,16 @@ import {
     PRIVACY_RULE_TERMS_MAX,
     PRIVACY_TERM_MAX,
     PRIVACY_WORD_MAX,
+    type PersonalDataClass,
     type PrivacyDictionaryPolicy,
+    type PrivacyNameListKind,
     type PrivacyOwnNameList,
     type PrivacyPatternProblem,
     type PrivacyRule,
     type PrivacyShieldPolicy,
 } from "@intentic/sandbox-contract/schemas/privacy";
+import { formatFixed } from "@intentic/ui/format";
+import { t } from "@intentic/ui/i18n";
 import type { ValueLimits } from "./privacyShield";
 
 // The owner's own name lists and rules as the privacy page edits them, kept free of Vue so they can be tested on their
@@ -118,3 +122,36 @@ export const ruleProblem = (rule: PrivacyRule, saved?: PrivacyRule): RuleProblem
 
 // Only the kinds of list where Polish inflection means anything offer it: first names and surnames.
 export const inflects = (list: Pick<PrivacyOwnNameList, `kind`>): boolean => list.kind === `first-name` || list.kind === `surname`;
+
+/** Each kind of personal data, in the short word a chip beside a value says it with. */
+export const kindWords = () =>
+    ({
+        "person-name": t(`sandbox.agentPrivacyShield.short.personName`),
+        "national-id": t(`sandbox.agentPrivacyShield.short.nationalId`),
+        "tax-id": t(`sandbox.agentPrivacyShield.short.taxId`),
+        "identity-document": t(`sandbox.agentPrivacyShield.short.identityDocument`),
+        "bank-account": t(`sandbox.agentPrivacyShield.short.bankAccount`),
+        "payment-card": t(`sandbox.agentPrivacyShield.short.paymentCard`),
+        email: t(`sandbox.agentPrivacyShield.short.email`),
+        phone: t(`sandbox.agentPrivacyShield.short.phone`),
+        address: t(`sandbox.agentPrivacyShield.short.address`),
+    }) satisfies Record<PersonalDataClass, string>;
+
+/** What a name list of the owner's holds, in the words the kind switch uses. */
+export const listKindWords = () =>
+    ({
+        "first-name": t(`sandbox.agentPrivacyShield.ownList.kinds.firstName`),
+        surname: t(`sandbox.agentPrivacyShield.ownList.kinds.surname`),
+        ambiguous: t(`sandbox.agentPrivacyShield.ownList.kinds.ambiguous`),
+        title: t(`sandbox.agentPrivacyShield.ownList.kinds.title`),
+        never: t(`sandbox.agentPrivacyShield.ownList.kinds.never`),
+    }) satisfies Record<PrivacyNameListKind, string>;
+
+/** A rule's line: what it matches, and the kind it masks as. */
+export const ruleWords = (rule: Pick<PrivacyRule, `match` | `pattern` | `terms` | `class`>, kinds: Readonly<Record<PersonalDataClass, string>>) => ({
+    summary:
+        rule.match === `pattern`
+            ? rule.pattern
+            : t(`sandbox.agentPrivacyShield.rule.termsCount`, { count: formatFixed(rule.terms.length, 0) }, rule.terms.length),
+    masksAs: t(`sandbox.agentPrivacyShield.rule.masksAs`, { kind: kinds[rule.class] }),
+});

@@ -33,7 +33,7 @@ const profileChooses = (turn: { readonly agent: AgentProvider; readonly harness:
     turn.harness === "native" && endpointIdOf(turn.agent) !== undefined;
 
 /** The harness the turn runs on once its profile is read. Pure. */
-export const profileHarness = (turn: { readonly agent: AgentProvider; readonly harness: AgentHarness }, facts: ProfileLoopFacts): AgentHarness => {
+const profileHarness = (turn: { readonly agent: AgentProvider; readonly harness: AgentHarness }, facts: ProfileLoopFacts): AgentHarness => {
     if (!profileChooses(turn)) {
         return turn.harness;
     }

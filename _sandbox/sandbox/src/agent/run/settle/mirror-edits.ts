@@ -1,7 +1,7 @@
 import { isAbsolute, join, normalize } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { within } from "@intentic/base/async";
-import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { defaultGit } from "@intentic/base/git";
 import { type ShellEdits, trackedCall } from "../../verification/agent-verification.js";
 
 /* WHAT A RUNNER TURN WROTE BY SHELL, read off this sandbox's mirror once the runner delivered its branch. A local turn's
@@ -23,7 +23,7 @@ import { type ShellEdits, trackedCall } from "../../verification/agent-verificat
 const READ_BUDGET_MS = 10_000;
 
 // One repo of the mirror: its folder in the workspace ("" for the root) and the checkout the daemon keeps for it.
-export interface MirrorRepo {
+interface MirrorRepo {
     readonly dir: string;
     readonly checkout: string;
 }
@@ -40,14 +40,14 @@ export interface MirrorEdits {
     readonly close: () => Promise<void>;
 }
 
-const headOf = async (git: GitRunner, checkout: string): Promise<string | undefined> => {
+const headOf = async (checkout: string): Promise<string | undefined> => {
     // allow(silent-catch): a repo with no head (not cloned, not a checkout) delivers nothing to read.
-    const sha = await git(checkout, ["rev-parse", "--verify", "--quiet", "HEAD"]).then(({ stdout }) => stdout.trim(), () => "");
+    const sha = await defaultGit(checkout, ["rev-parse", "--verify", "--quiet", "HEAD"]).then(({ stdout }) => stdout.trim(), () => "");
     return sha === "" ? undefined : sha;
 };
 
 // `root` is the tree as the runner's agent named it, which the delivered paths are joined to, as a local scan's are.
-export const mirrorEdits = (repos: readonly MirrorRepo[], root: string, git: GitRunner = defaultGit): MirrorEdits => {
+export const mirrorEdits = (repos: readonly MirrorRepo[], root: string): MirrorEdits => {
     const named = (path: string): string => normalize(isAbsolute(path) ? path : join(root, path));
     let opened: readonly (string | undefined)[] = [];
     // The ledger asks for each command's scan in the order its commands settled, each only once the one before it was
@@ -75,11 +75,11 @@ export const mirrorEdits = (repos: readonly MirrorRepo[], root: string, git: Git
         const changed = await Promise.all(
             repos.map(async (repo, index) => {
                 const from = opened[index];
-                const to = await headOf(git, repo.checkout);
+                const to = await headOf(repo.checkout);
                 if (from === undefined || to === undefined || from === to) {
                     return [];
                 }
-                const { stdout } = await git(repo.checkout, ["diff", "--name-only", "-z", from, to]);
+                const { stdout } = await defaultGit(repo.checkout, ["diff", "--name-only", "-z", from, to]);
                 return stdout.split("\0").flatMap((path) => (path === "" ? [] : [named(join(repo.dir, path))]));
             }),
         );
@@ -103,7 +103,7 @@ export const mirrorEdits = (repos: readonly MirrorRepo[], root: string, git: Git
             }
         },
         open: async () => {
-            opened = await Promise.all(repos.map((repo) => headOf(git, repo.checkout)));
+            opened = await Promise.all(repos.map((repo) => headOf(repo.checkout)));
         },
         close: async () => {
             let paths: readonly string[] = [];

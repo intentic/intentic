@@ -45,8 +45,13 @@ export function useAuditLog(filters: MaybeRefOrGetter<AuditFilters>) {
             return;
         }
         loadingOlder.value = true;
+        const asked = input.value;
         try {
-            const page = await sandboxRpc.audit.list({ ...input.value, before });
+            const page = await sandboxRpc.audit.list({ ...asked, before });
+            // The filter changed while this page was on its way: it belongs to a list no longer drawn.
+            if (input.value !== asked) {
+                return;
+            }
             older.value = [...older.value, ...page.records];
             olderNext.value = page.next;
         } finally {

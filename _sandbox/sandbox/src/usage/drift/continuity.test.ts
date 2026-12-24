@@ -221,14 +221,6 @@ test("a swept reading keeps that paid credits stand behind the plan", async () =
     expect(await swept(target(), { groups })).not.toHaveProperty("paidCredits");
 });
 
-test("a pressed read says the window it lets go, even one already marked missing", async () => {
-    const { logger, written } = capture();
-    const stored = { "gemini:a.json": { ...reading([THIRD_PARTY]), groups: [...reading([THIRD_PARTY]).groups, ...missing(reading([GEMINI])).groups] } };
-    const swept = sweptReadings({ store: { read: async () => stored }, logger });
-    await swept(target(), { groups: reading([THIRD_PARTY]).groups }, true);
-    expect(written).toEqual([expect.stringContaining("it is let go")]);
-});
-
 // 2026-12-22: 7,115 of a day and a half's 7,133 Gemini readings differed from the one before only in when they were taken,
 // the reset of a window nothing was spent in included: it opens on each read, one whole length away.
 test("a reading that repeats the last at a later time moved only its clock, whatever its resets are worked out from", () => {

@@ -29,7 +29,7 @@ export const siteToAdd = (current: ScreenBrowserAccess, typed: string): { readon
 };
 
 /** The whole write a change makes of the list as it stands. */
-export const writeOf = (current: ScreenBrowserAccess, change: ScreenBrowserChange) => {
+const writeOf = (current: ScreenBrowserAccess, change: ScreenBrowserChange) => {
     const sites = current.sites.map((entry) => entry.site);
     if (change.kind === `pause`) {
         return { paused: change.paused, sites };

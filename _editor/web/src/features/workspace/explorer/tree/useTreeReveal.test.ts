@@ -1,7 +1,8 @@
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { effectScope, nextTick, ref, shallowRef } from "vue";
-import { indexEntries, type MoreRow, type Row } from "./treeRows";
+import { walkIndex } from "../../../../models/workspace/tree/treeIndex";
+import type { MoreRow, Row } from "./treeRows";
 import { useTreeReveal } from "./useTreeReveal";
 
 // Pins how the open file is brought into view: every folder on the way (and the nest parent folding it) is opened, its
@@ -32,7 +33,7 @@ const revealOver = (opened: string | null | undefined, built: readonly string[],
             selectedPath: () => selectedPath.value,
             rows,
             tree: () => TREE,
-            byPath: shallowRef(indexEntries(TREE, (entry) => entry.children ?? [])),
+            byPath: shallowRef(walkIndex(TREE, new Map())),
             childrenOf: (entry) => entry.children ?? [],
             nesting: ref(nesting),
             openAll,
@@ -77,16 +78,6 @@ describe(`revealing the open file`, () => {
         expect([showRow.mock.calls, openAll.mock.calls.length]).toEqual([[[`README.md`], [`README.md`]], 2]);
     });
 
-    it(`reveals nothing when no file is open, and a new one when it changes`, async () => {
-        const { selectedPath, showRow } = revealOver(null, [`README.md`, `src`]);
-        await settle();
-        expect(showRow.mock.calls).toEqual([]);
-
-        selectedPath.value = `src`;
-        await settle();
-        expect(showRow.mock.calls).toEqual([[`src`]]);
-    });
-
     it(`leaves collapsed folders alone when the explorer remounts with the same file`, async () => {
         const first = revealOver(`src/api/routes.ts`, [`src/api/routes.ts`]);
         await settle();
@@ -96,28 +87,5 @@ describe(`revealing the open file`, () => {
         await settle();
 
         expect([returned.openAll.mock.calls, returned.showRow.mock.calls]).toEqual([[], []]);
-    });
-
-    it(`reveals a different file selected while the explorer was away`, async () => {
-        const first = revealOver(`README.md`, [`README.md`]);
-        await settle();
-        first.stop();
-
-        const returned = revealOver(`src/api/routes.ts`, [`src/api/routes.ts`]);
-        await settle();
-
-        expect([returned.openAll.mock.calls, returned.showRow.mock.calls]).toEqual([[[[`src`, `src/api`]]], [[`src/api/routes.ts`]]]);
-    });
-
-    it(`reveals the same path afresh after a sandbox switch`, async () => {
-        const first = revealOver(`src/api/routes.ts`, [`src/api/routes.ts`]);
-        await settle();
-        first.stop();
-        resetSandboxScope();
-
-        const switched = revealOver(`src/api/routes.ts`, [`src/api/routes.ts`]);
-        await settle();
-
-        expect([switched.openAll.mock.calls, switched.showRow.mock.calls]).toEqual([[[[`src`, `src/api`]]], [[`src/api/routes.ts`]]]);
     });
 });

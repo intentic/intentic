@@ -97,7 +97,11 @@ const toggleReveal = async (): Promise<void> => {
     }
     open();
     try {
-        revealedValue.value = await reveal(entry.value.key);
+        const value = await reveal(entry.value.key);
+        // Closed while it was being read: the row must not open again onto a value nobody asked for then.
+        if (expanded) {
+            revealedValue.value = value;
+        }
     } catch (err) {
         revealError.value = noticeFrom(err, t(`capabilities.secretEntryRow.couldNotReveal`));
     }

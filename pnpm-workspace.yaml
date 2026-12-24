@@ -87,7 +87,7 @@ overrides:
   # @cursor/sdk is NOT carved out of it any more. Up to 1.0.37 the SDK depended on zod ^3.25 and was scoped back to
   # 3.25.76 here, since its zod-3 .d.ts collapsed to `unknown` against zod 4's generics. From 1.0.40 zod is a peer
   # (`^3.25.0 || ^4.0.0`), which pnpm resolves from the importer's own zod: a `@cursor/sdk>zod` override could only
-  # rewrite that range to one nothing satisfies, an unmet peer the tidy gate's peer-deps check fails on (2026-10-21).
+  # rewrite that range to one nothing satisfies, an unmet peer (2026-10-21).
   # cursor-events.test.ts still pins that the SDK's discriminated unions are visible, so a regression stays loud.
   # prisma and better-auth both carry mysql2 as an optional driver dependency, and both resolved 3.15.3, which
   # leaks plaintext credentials on an auth-plugin downgrade to mysql_clear_password (GHSA-3f6p-5ww8-9rcr,
@@ -143,8 +143,7 @@ overrides:
   "miniflare>ws": 8.23.1
   # Oxlint's JS plugin ABI is explicitly NOT semver-stable — the docs say so — so every copy of
   # @oxlint/plugins in the tree has to be the one `oxlint` itself was built against, or the config fails to
-  # load before a single file is linted. oxlint-plugin-complexity asks for ^1.73.0, which floats to 1.80 on its
-  # own; this holds it at the catalog pin instead.
+  # load before a single file is linted.
   # ponytail: bump together with oxlint.
   "@oxlint/plugins": 1.99.0
   # Exact pins and closed major lines that a lockfile refresh cannot move past an advisory.
@@ -406,11 +405,6 @@ catalog:
     # @huggingface/transformers' own, so the daemon carries one runtime, not two.
     onnxruntime-node: 1.30.0
     oxlint: 1.99.0
-    # Cyclomatic AND cognitive complexity as one rule. Cognitive is the metric worth having: it charges nothing
-    # for flat dispatch, compounds for nesting, and names the lines that cost the most, which is what makes the
-    # diagnostic actionable rather than a number to argue with. Its own peers (oxc-parser, estree-walker, diff)
-    # are auto-installed.
-    oxlint-plugin-complexity: 4.2.1
     # webq's HTML parser. parse5 rather than jsdom for the sandbox-image path: webq is baked into the daemon's
     # deployed tree, and parse5 is the spec-compliant parser alone (one dependency, no DOM emulation layer) —
     # the traversal webq needs is fifty lines of its own helpers.

@@ -1,18 +1,15 @@
-// Pins what row-tiers, mark-alignment, kit-substitutes and recipe-tiers refuse as a view re-deciding one of the kit's
-// looks: a header's count, caption, fill or spacing, a card laid in a card, a row's own height, an icon nudged onto its
-// line by hand, a kit primitive drawn by hand, and a chip's or a pill's box restated; and what the kit's published
-// checker tells an extension built outside this repository (check/extension.mjs).
+// Pins what the kit's published checker tells an extension built outside this repository (check/extension.mjs), and the
+// kit's decided looks it shares with the marks and recipes checks: a header's count, caption, fill or spacing, a card
+// laid in a card, a row's own height, an icon nudged onto its line by hand, and a chip's or a pill's box restated.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { extensionFindings } from "../../_shared/extension-ui/check/extension.mjs";
-import { boxOverrides, glyphFindings, leadNoteFindings, sectionFindings, substituteFindings } from "../../_shared/extension-ui/check/kit-decisions.mjs";
+import { boxOverrides, glyphFindings, sectionFindings } from "../../_shared/extension-ui/check/kit-decisions.mjs";
 import { blank } from "./lib/templates.mjs";
 
 const sfc = (template) => blank(`<script setup lang="ts">\nconst a = 1;\n</script>\n\n<template>\n${template}\n</template>\n`);
 const sections = (template) => sectionFindings(`View.vue`, sfc(template)).map(({ why }) => why);
-const leadNotes = (template) => leadNoteFindings(`View.vue`, sfc(template)).length;
 const glyphs = (template) => glyphFindings(`View.vue`, sfc(template)).map(({ why }) => why);
-const substitutes = (template, path = `View.vue`) => substituteFindings(path, sfc(template)).map(({ rule }) => rule);
 
 test(`a header decision taken at the call site is refused, whatever the binding`, () => {
     assert.equal(sections(`<div class="flex flex-col gap-6"><RowGroup label="A" :count="3" /></div>`).length, 1);
@@ -21,49 +18,6 @@ test(`a header decision taken at the call site is refused, whatever the binding`
     assert.match(sections(`<RowGroup label="A" :flat="true" />`)[0], /takes no `flat`/u);
     assert.match(sections(`<NavRail :groups="g" sticky-headings />`)[0], /takes no `sticky-headings`/u);
     assert.deepEqual(sections(`<RowGroup label="A" undivided equal-rows tone="danger" />`), []);
-});
-
-test(`the section label's look is refused on any element, a heading or not; the kit's header and a table's head are not`, () => {
-    assert.deepEqual(substitutes(`<h3 class="mb-2 text-2xs font-semibold uppercase tracking-wide text-subtle">Apps</h3>`), [`label`]);
-    assert.deepEqual(substitutes(`<div class="px-2 py-1.5 text-2xs font-semibold uppercase tracking-wide text-subtle">Recent</div>`), [`label`]);
-    assert.deepEqual(substitutes(`<span :class="['uppercase', 'tracking-wider']">Hosted</span>`), [`label`]);
-    assert.deepEqual(substitutes(`<SectionHeader label="Apps" :heading="3" />`), []);
-    assert.deepEqual(substitutes(`<h3 class="text-sm font-semibold">Apps</h3>`), []);
-    assert.deepEqual(substitutes(`<span class="uppercase">A</span>`), []);
-    assert.deepEqual(substitutes(`<th class="uppercase tracking-wide">Name</th>`), []);
-    const header = `<span class="uppercase tracking-wide">{{ label }}</span>`;
-    assert.deepEqual(substitutes(header, `_editor/ui/src/components/rows/SectionHeader.vue`), []);
-});
-
-test(`a tab strip, a search field and an open row drawn by hand are refused outside the primitive that owns each`, () => {
-    assert.deepEqual(substitutes(`<div role="tablist"><button role="tab">A</button></div>`), [`tabs`]);
-    assert.deepEqual(substitutes(`<button :class="ui.tab(open === 'a')">A</button>`), [`tabs`]);
-    assert.deepEqual(substitutes(`<div role="tablist" />`, `_editor/ui/src/components/forms/SegmentedControl.vue`), []);
-    assert.deepEqual(substitutes(`<div class="ui-search-band relative"><input v-model="q" /></div>`), [`search`]);
-    assert.deepEqual(substitutes(`<form class="flex"><Icon name="search" /><input v-model="q" type="text" /></form>`), [`search`]);
-    assert.deepEqual(substitutes(`<input type="search" v-model="q" />`), [`search`]);
-    assert.deepEqual(substitutes(`<span class="flex"><Icon name="search" /><span>a match</span></span>`), []);
-    assert.deepEqual(substitutes(`<label class="flex"><Icon name="search" /></label><input v-model="name" />`), []);
-    assert.deepEqual(substitutes(`<div :class="{ 'ui-row-open': open }"><button>row</button></div>`), [`open`]);
-    assert.deepEqual(substitutes(`<div class="ui-row-open-later">x</div>`), []);
-    assert.deepEqual(substitutes(`<div :class="ui-row-open" />`, `_editor/ui/src/components/rows/DisclosureRow.vue`), []);
-});
-
-test(`a group opening on a fixed sentence about itself is refused; its (i), a state, an empty list or a later note are not`, () => {
-    // The sentence beside an (i) that says it again, as a slot or as a label, with or without a glyph.
-    assert.equal(leadNotes(`<RowGroup label="A"><template #info><InfoHint label="About A">More</InfoHint></template><RowNote icon="send">{{ t(\`a.whatFor\`) }}</RowNote><Row title="r" /></RowGroup>`), 1);
-    assert.equal(leadNotes(`<RowGroup label="A"><RowNote :label="t(\`a.intro\`)" /><Row title="r" /></RowGroup>`), 1);
-    assert.equal(leadNotes(`<RowGroup label="A"><RowNote variant="note">\n    {{ t(\`a.intro\`) }}\n</RowNote></RowGroup>`), 1);
-    // What is true now: conditional on the note or on a template around it, toned, empty, or not one fixed message.
-    assert.equal(leadNotes(`<RowGroup label="A"><RowNote v-if="stale">{{ t(\`a.stale\`) }}</RowNote></RowGroup>`), 0);
-    assert.equal(leadNotes(`<RowGroup label="A"><template v-if="stale"><RowNote>{{ t(\`a.stale\`) }}</RowNote></template></RowGroup>`), 0);
-    assert.equal(leadNotes(`<RowGroup label="A"><RowNote tone="warning" :label="t(\`a.warn\`)" /></RowGroup>`), 0);
-    assert.equal(leadNotes(`<RowGroup label="A"><RowNote variant="empty">{{ t(\`a.none\`) }}</RowNote></RowGroup>`), 0);
-    assert.equal(leadNotes(`<RowGroup label="A"><RowNote>{{ t(\`a.count\`, { n }) }}</RowNote></RowGroup>`), 0);
-    assert.equal(leadNotes(`<RowGroup label="A"><RowNote :label="units.join(' · ')" /></RowGroup>`), 0);
-    // Only the group's first line is judged: a note under its rows, or in a <Section>, is something else.
-    assert.equal(leadNotes(`<RowGroup label="A"><Row title="r" /><RowNote>{{ t(\`a.foot\`) }}</RowNote></RowGroup>`), 0);
-    assert.equal(leadNotes(`<Section label="A"><RowNote>{{ t(\`a.intro\`) }}</RowNote></Section>`), 0);
 });
 
 test(`a group among another group's rows nests a card in a card; on the group's surface through a note it does not`, () => {

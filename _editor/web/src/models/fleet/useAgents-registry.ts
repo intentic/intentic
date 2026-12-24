@@ -140,19 +140,16 @@ export const snapshotFingerprint = (value: unknown): string => JSON.stringify(va
 
 // Each entry's fingerprint, taken once per object: a roster frame carries the whole roster, so comparing every held
 // entry against its incoming one stringified both, for every agent, on every frame. An entry markSeen stamps in place
-// has its fingerprint dropped with the stamp (forgetFingerprint), so the next frame reads the entry as it now is.
-const fingerprints = new WeakMap<AgentSummary, string>();
-const fingerprintOf = (agent: AgentSummary): string => {
-    const known = fingerprints.get(agent);
+// has its fingerprint dropped with the stamp (markSeen, markAllSeen), so the next frame reads the entry as it now is.
+const fingerprints = new WeakMap<object, string>();
+export const fingerprintOf = (entry: object): string => {
+    const known = fingerprints.get(entry);
     if (known !== undefined) {
         return known;
     }
-    const taken = snapshotFingerprint(agent);
-    fingerprints.set(agent, taken);
+    const taken = snapshotFingerprint(entry);
+    fingerprints.set(entry, taken);
     return taken;
-};
-const forgetFingerprint = (agent: AgentSummary): void => {
-    fingerprints.delete(agent);
 };
 
 const registryStable = sandboxValue(() => new Map<string, AgentSummary>());
@@ -378,7 +375,7 @@ export const markSeen = (id: string): void => {
         return;
     }
     entry.seenAt = Date.now();
-    forgetFingerprint(entry);
+    fingerprints.delete(entry);
     void sandboxRpc.agents.seen({ id }).catch((cause: unknown) => {
         console.warn("Could not mark the agent seen", cause);
         return undefined;
@@ -390,7 +387,7 @@ export const markAllSeen = (): void => {
     const now = Date.now();
     for (const agent of registry.value) {
         agent.seenAt = now;
-        forgetFingerprint(agent);
+        fingerprints.delete(agent);
     }
     void sandboxRpc.agents.seenAll().catch((cause: unknown) => {
         console.warn("Could not mark all agents seen", cause);
@@ -463,10 +460,8 @@ export const auditRoster = (rev: number): void => {
     });
 };
 
-// Explicit registry pull for the hello and pull-to-refresh; steady state rides /events. Exported separately since the
-// hello (systemEvents) calls it, mainly to refill held wakes, which the stream never populates.
-export const refreshAgents = async (): Promise<void> => refresh();
-
+// Explicit registry pull for the hello (systemEvents, mainly to refill held wakes, which the stream never populates) and
+// pull-to-refresh; steady state rides /events.
 export const refresh = async (): Promise<void> => {
     const issuedAt = epoch;
     const current = sandboxScopeGuard();

@@ -69,7 +69,7 @@ export const setAsideLeftOpen = (id: string, held: LeftOpen, items: readonly str
 export const setAutoApprove = (ids: readonly string[], on: boolean): Promise<void> =>
     optimisticMany(
         ids,
-        () => ({ autoApprove: on ? `own` : undefined }),
+        { autoApprove: on ? `own` : undefined },
         async () => (await sandboxRpc.agents.autoApprove({ ids: [...ids], on })).agents,
     );
 
@@ -102,8 +102,6 @@ export const resumeHeldTurn = (id: string): Promise<void> =>
         await sandboxRpc.agent.resume({ conversationId: id });
     });
 
-// Disarms outside conditions this conversation is parked on: all of them, or the one named. Drawn from the press, since
-// dropping the watches is what moves the card out of Active.
 // What a stop answered (2026-11-23): whether anything stopped, and why not when nothing did (it had already ended, or the
 // runner it runs on is out of reach). Never an error: a caller stopping several things goes on to the next.
 export interface StopOutcome {
@@ -123,6 +121,8 @@ const stopWrite = async (id: string, patch: Partial<AgentSummary>, write: () => 
     return outcome;
 };
 
+// Disarms outside conditions this conversation is parked on: all of them, or the one named. Drawn from the press, since
+// dropping the watches is what moves the card out of Active.
 export const stopWatching = (id: string, watchId?: string): Promise<StopOutcome> => {
     const held = agentById(id)?.watches ?? [];
     const kept = watchId === undefined ? [] : held.filter((watch) => watch.id !== watchId);
@@ -181,22 +181,22 @@ export const agentSeed = (
     standing: standingFrom(agent),
     // The box the card came from, so a tab for an agent in another sandbox is addressed there rather than asked of this
     // daemon.
-    ...(agent.sandboxId !== undefined ? { sandboxId: agent.sandboxId } : {}),
-    ...(agent.branch !== undefined ? { branch: agent.branch } : {}),
+    sandboxId: agent.sandboxId,
+    branch: agent.branch,
     // A client-only card (a draft, a refused send, an unfiled turn) is not a registered conversation; claiming so here
     // erases the card under the click and pins the empty tab open past the focus-leave sweep.
     registered: !unregistered(agent.status),
-    ...(agent.sessionId !== undefined ? { sessionId: agent.sessionId } : {}),
+    sessionId: agent.sessionId,
     // Never the title of a conversation sealed from the reader, which its tab calls what it is (sealView.ts).
-    ...(isSealed(agent) ? { title: sealedTitle() } : agent.title !== undefined ? { title: agent.title } : {}),
-    ...(agent.account !== undefined ? { account: agent.account } : {}),
+    title: isSealed(agent) ? sealedTitle() : agent.title,
+    account: agent.account,
     // The settings this agent's turns ran under, so the composer describes this agent, not the last pick made
     // elsewhere.
-    ...(agent.model !== undefined ? { model: agent.model } : {}),
-    ...(agent.effort !== undefined ? { effort: agent.effort } : {}),
-    ...(agent.thinking !== undefined ? { thinking: agent.thinking } : {}),
-    ...(agent.fast !== undefined ? { fast: agent.fast } : {}),
-    ...(agent.actsAs !== undefined ? { actsAs: agent.actsAs } : {}),
+    model: agent.model,
+    effort: agent.effort,
+    thinking: agent.thinking,
+    fast: agent.fast,
+    actsAs: agent.actsAs,
 });
 
 // Opening a card is a summons, not a store call, since the chat panel showing it may be another window's. A plain click

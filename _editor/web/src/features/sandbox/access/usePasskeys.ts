@@ -37,11 +37,20 @@ export function usePasskeys() {
 
     // A list that cannot be read, or one in a shape this page does not know, reads as no passkeys rather than a broken
     // tab, and says so (`unread`): the rule's state is then unknown, never drawn as off.
+    // One answered after a switch of sandbox is dropped: the new one's own read is on its way.
     const refresh = async (): Promise<void> => {
+        const sandboxId = active.value?.id;
+        const current = (): boolean => active.value?.id === sandboxId;
         try {
-            list.value = await sandboxRpc.passkeys.list();
-            unread.value = undefined;
+            const read = await sandboxRpc.passkeys.list();
+            if (current()) {
+                list.value = read;
+                unread.value = undefined;
+            }
         } catch (caught) {
+            if (!current()) {
+                return;
+            }
             list.value = EMPTY;
             unread.value = noticeFrom(new Error(readFailure(caught)), t(`sandbox.passkeysSection.couldntReadPasskeys`));
         }
@@ -128,5 +137,5 @@ export function usePasskeys() {
         });
     };
 
-    return { list, unread, codes, forgetCodes, busy, notice, supported, add, remove, setRequired, regenerateCodes, refresh };
+    return { list, unread, codes, forgetCodes, busy, notice, supported, add, remove, setRequired, regenerateCodes };
 }

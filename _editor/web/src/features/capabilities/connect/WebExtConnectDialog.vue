@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { WEBEXT_PAIR_MESSAGE, WEBEXT_PAIRED_MESSAGE, webextPairingCode } from "@intentic/sandbox-contract/protocol/doors/webext-links";
 import { Button, Code, Icon, Notice } from "@intentic/ui";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { openDesktopLink } from "../../../app/environments/desktop";
 import { desktopBrowserPairLink, desktopPairsBrowser } from "../../../app/environments/pairing/desktopPairing";
-import { usePeerConnect, WEBEXT_DOOR } from "../../../models/sandbox/devices/usePeerConnect";
+import { pairWhileOpen, usePeerConnect, WEBEXT_DOOR } from "../../../models/sandbox/devices/usePeerConnect";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useT } from "@intentic/ui/i18n";
 import PairingFrame from "./PairingFrame.vue";
@@ -21,7 +21,8 @@ const t = useT();
 const props = defineProps<{ visible: boolean; id: string; install: string; permissions: string; inline?: boolean }>();
 const emit = defineEmits<{ (event: "update:visible", value: boolean): void; (event: "connected"): void }>();
 
-const { peerFor, pairToken, minting, error, rosterNotice, connect, refresh, close } = usePeerConnect(WEBEXT_DOOR);
+const peers = usePeerConnect(WEBEXT_DOOR);
+const { peerFor, pairToken, minting, error, rosterNotice } = peers;
 const { daemonUrl, active } = useSandbox();
 
 const browser = computed(() => peerFor(props.id));
@@ -48,8 +49,10 @@ const extensionHere = ref<boolean | undefined>(undefined);
 // Extension answers on this window; one listener per offer, removed on close so a stale one can't mark a later
 // attempt.
 let listener: ((event: MessageEvent) => void) | undefined;
+let unanswered: ReturnType<typeof setTimeout> | undefined;
 const forgetOffer = (): void => {
     extensionHere.value = undefined;
+    clearTimeout(unanswered);
     if (listener !== undefined) {
         window.removeEventListener(`message`, listener);
         listener = undefined;
@@ -68,43 +71,19 @@ const offer = (): void => {
     window.addEventListener(`message`, listener);
     window.postMessage({ type: WEBEXT_PAIR_MESSAGE, code: code.value }, window.location.origin);
     // No answer within a moment means no extension here, the ordinary case when connecting a different browser.
-    setTimeout(() => {
+    unanswered = setTimeout(() => {
         extensionHere.value ??= false;
     }, 1200);
 };
 
-// Opening mints, then offers; closing forgets. A pairing left live in a closed tab is a credential nobody is watching.
-// Drawn under a row, the panel opens as it mounts and goes when it unmounts, so both ends are watched for.
-watch(
-    () => props.visible,
-    async (visible, was) => {
-        if (!visible) {
-            forgetOffer();
-            if (was === true) {
-                close();
-            }
-            return;
-        }
-        // The roster the pairing is confirmed against is read afresh, not taken from what was cached.
-        void refresh();
-        await connect(props.id);
+pairWhileOpen(props, peers, {
+    // Tells the page, so the capability's status refreshes behind the dialog.
+    connected: () => emit(`connected`),
+    opened: async (mint) => {
+        await mint();
         offer();
     },
-    { immediate: true },
-);
-
-// The moment the extension reports in, tell the page so the capability's status refreshes behind the dialog.
-watch(online, (isOnline) => {
-    if (isOnline) {
-        emit(`connected`);
-    }
-});
-
-onBeforeUnmount(() => {
-    forgetOffer();
-    if (props.visible) {
-        close();
-    }
+    closed: forgetOffer,
 });
 </script>
 

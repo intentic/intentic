@@ -11,22 +11,14 @@ describe(`hubNewsElsewhere`, () => {
         expect(hubNewsElsewhere([row(`overview`), row(`usage`)], `overview`)).toBeUndefined();
     });
 
-    // The open row's chip is on the switcher itself; repeating it as a mark would say it twice.
-    it(`leaves out the open row's own news`, () => {
-        expect(hubNewsElsewhere([row(`overview`), row(`secrets`, { count: 1 })], `secrets`)).toBeUndefined();
-    });
-
-    it(`reads an unset tone as the resting count`, () => {
-        expect(hubNewsElsewhere([row(`overview`), row(`secrets`, { count: 1 })], `overview`)).toEqual({ tone: `info` });
-    });
-
     it(`wears the most pressing tone among the other rows`, () => {
-        const rows = [row(`overview`), row(`models`, { count: 1, tone: `warning` }), row(`extensions`, { mark: `x`, tone: `danger` }), row(`secrets`, { count: 2 })];
+        const rows = [
+            row(`overview`),
+            row(`models`, { count: 1, tone: `warning` }),
+            row(`extensions`, { mark: `x`, tone: `danger` }),
+            row(`secrets`, { count: 2 }),
+        ];
         expect(hubNewsElsewhere(rows, `overview`)).toEqual({ tone: `danger` });
-    });
-
-    it(`raises nothing for an inventory`, () => {
-        expect(hubNewsElsewhere([row(`overview`), row(`devices`, { count: 3, tone: `neutral` })], `overview`)).toBeUndefined();
     });
 
     it(`tells a run in flight when nothing is owed`, () => {

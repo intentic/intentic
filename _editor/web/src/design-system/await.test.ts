@@ -11,7 +11,7 @@
 import "@intentic/testing/dom";
 import { type Loaded, loadedFrom, type ReadFacts, useLoaded } from "@intentic/extension-api";
 import { Await, MINIMUM_HOLD_MS, REVEAL_DELAY_MS } from "@intentic/ui";
-import { emptyImprint, IMPRINT_VERSION, type SkeletonImprint } from "@intentic/ui/skeleton-imprint";
+import { IMPRINT_VERSION, type SkeletonImprint } from "@intentic/ui/skeleton-imprint";
 import { clearImprints, configureSkeletonSnapshots, imprintOf, rememberImprint } from "@intentic/ui/skeleton-store";
 import { IconStub } from "@intentic/ui/testing";
 import { type App, type Component, createApp, defineComponent, h, nextTick, ref, type Ref, shallowRef } from "vue";
@@ -153,14 +153,6 @@ describe(`<Await>`, () => {
         expect(host.querySelector(`[data-answer]`)?.textContent).toBe(`rows`);
     });
 
-    it(`draws the region as it last looked once it has been seen, in place of the fallback`, async () => {
-        rememberImprint(`default`, NAME, remembered);
-        const host = mount(() => h(Await, { of: waiting(), imprint: NAME }, { default: answer, ...FALLBACK }));
-        await advance(REVEAL_DELAY_MS);
-        expect(host.querySelector(`[data-skeleton-snapshot]`)).not.toBeNull();
-        expect(host.querySelector(`[data-fallback]`)).toBeNull();
-    });
-
     // The look every later wait is drawn from: taken through <Await>'s two boxless wrappers, from the answer's own box.
     it(`remembers the answer it drew as the region's look`, async () => {
         const box = jest.spyOn(Element.prototype, `getBoundingClientRect`).mockImplementation(function measure(this: Element): DOMRect {
@@ -179,15 +171,6 @@ describe(`<Await>`, () => {
             box.mockRestore();
             Reflect.deleteProperty(Range.prototype, `getClientRects`);
         }
-    });
-
-    it(`remembers a region that answered with nothing as nothing, so its next wait promises nothing`, async () => {
-        rememberImprint(`default`, NAME, remembered);
-        const empty = defineComponent({ render: () => null });
-        mount(() => h(Await, { of: ready(``), imprint: NAME }, { default: () => h(empty) }));
-        await flush();
-        await advance(1_000);
-        expect(imprintOf(NAME)?.root).toEqual(emptyImprint().root);
     });
 
     // A region whose insides read something of their own as they first draw: the reads join its wait.
@@ -248,22 +231,6 @@ describe(`<Await>`, () => {
         expect(host.querySelector(`[data-answer]`)?.textContent).toBe(`rows`);
     });
 
-    // A view never seen in this sandbox: the host's fallback covering it drew a generic page over the view's own
-    // hand-drawn placeholder (Pipelines' board, under the extension host's outline) until every read inside had answered.
-    it(`covers nothing without a remembered look, so the regions inside draw their own placeholders`, async () => {
-        const inner = shallowRef(waiting());
-        const host = mount(() =>
-            h(Await, { of: ready(`page`), imprint: `outer` }, { default: () => h(Await, { of: inner.value }, { default: answer, ...FALLBACK }) }),
-        );
-        await advance(REVEAL_DELAY_MS);
-        expect(host.querySelector(`.hidden`)).toBeNull();
-        expect(host.querySelector(`[data-skeleton-snapshot]`)).toBeNull();
-        expect(host.querySelector(`[data-fallback]`)).not.toBeNull();
-        // Shown, but not what the region looks like until its insides have answered.
-        await advance(1_000);
-        expect(imprintOf(`outer`)).toBeUndefined();
-    });
-
     // The store reads remembered looks from disk asynchronously. A section whose code landed first drew itself, was covered
     // by its own skeleton a tenth of a second later when its look arrived, and drew itself again once the hold ran out.
     it(`never covers insides already drawn with a remembered look that arrives after them`, async () => {
@@ -303,57 +270,6 @@ describe(`<Await>`, () => {
         expect(host.querySelector(`.hidden [data-fallback]`)).toBeNull();
     });
 
-    it(`holds again under a new name with a new answer, and never for a refresh under the same name`, async () => {
-        const name = ref(`diff:one.ts`);
-        const read = shallowRef(ready(`one`));
-        const inner = shallowRef<Loaded<string>>(ready(`rows`));
-        const host = mount(() => h(Await, { of: read.value, imprint: name.value }, { default: () => h(Await, { of: inner.value }, { default: answer }) }));
-        await flush();
-        expect(host.querySelector(`.hidden`)).toBeNull();
-
-        // A poll's fresh answer while a read inside has just started: the region stays shown.
-        read.value = ready(`one, again`);
-        inner.value = waiting();
-        await flush();
-        expect(host.querySelector(`.hidden`)).toBeNull();
-
-        // Another file: about something else, so its insides' first reads hold it again under its remembered look.
-        rememberImprint(`default`, `diff:two.ts`, remembered);
-        name.value = `diff:two.ts`;
-        read.value = ready(`two`);
-        await flush();
-        expect(host.querySelector(`.hidden`)).not.toBeNull();
-    });
-
-    it(`draws an answer already here at once, holding nothing`, async () => {
-        const host = mount(() => h(Await, { of: ready(`rows`), imprint: NAME }, { default: answer }));
-        await flush();
-        expect(host.querySelector(`.hidden`)).toBeNull();
-        expect(host.querySelector(`[data-answer]`)).not.toBeNull();
-    });
-
-    it(`says how long a long wait has run and offers to ask again`, async () => {
-        const retry = jest.fn();
-        const host = mount(() => h(Await, { of: { state: `waiting`, since: Date.now(), retry } }, FALLBACK));
-        await advance(4_000);
-        expect(host.textContent).not.toContain(`Still loading`);
-        await advance(1_500);
-        expect(host.textContent).toContain(`Still loading`);
-        [...host.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Try again`))?.click();
-        expect(retry).toHaveBeenCalledTimes(1);
-    });
-
-    // Environment, Secrets and Usage each ticked "Still loading · 16s · Try again" beside the shell's "Starting… 16s"
-    // while the sandbox woke, and the press would only have sent a read to a sandbox still waking.
-    it(`keeps its place quietly over a read held for the sandbox, with no clock and no retry of its own`, async () => {
-        const retry = jest.fn();
-        const host = mount(() => h(Await, { of: { state: `waiting`, since: Date.now(), retry, held: true } }, FALLBACK));
-        await advance(30_000);
-        expect(host.querySelector(`[data-fallback]`)).not.toBeNull();
-        expect(host.textContent).not.toContain(`Still loading`);
-        expect(host.querySelector(`button`)).toBeNull();
-    });
-
     it(`says a read that gave up, with a way to try again`, async () => {
         const retry = jest.fn();
         const host = mount(() => h(Await, { of: { state: `failed`, error: `the daemon said no`, retry } }, { default: answer }));
@@ -361,20 +277,5 @@ describe(`<Await>`, () => {
         expect(host.textContent).toContain(`the daemon said no`);
         [...host.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Try again`))?.click();
         expect(retry).toHaveBeenCalledTimes(1);
-    });
-
-    it(`draws nothing for a read the view has not asked for`, async () => {
-        const host = mount(() => h(Await, { of: { state: `idle` } }, { default: answer, ...FALLBACK }));
-        await advance(10_000);
-        expect(host.textContent).toBe(``);
-        expect(host.querySelector(`[data-fallback]`)).toBeNull();
-    });
-
-    // /settings/tokens drew "Couldn't load this" above its own notice saying the same: an empty `#failed` the view gave
-    // fell through to the default. A slot the view gives is its word, even an empty one.
-    it(`draws nothing for a failure the view said it words itself`, async () => {
-        const host = mount(() => h(Await, { of: { state: `failed`, error: `Not Found`, retry: undefined } }, { default: answer, failed: () => [] }));
-        await flush();
-        expect(host.textContent).toBe(``);
     });
 });

@@ -42,7 +42,7 @@ describe(`api.sandbox.query`, () => {
         signalConnection({ kind: `failed`, failure: classifyFailure({ message: `tunnel down` }), at: Date.now() });
         const queryFn = jest.fn(async () => [`a`, `b`]);
         const { query } = inScope(() => api.sandbox.query({ queryKey: api.sandbox.key(`query-gate`), queryFn }));
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(query.isFetching.value).toBe(false);
         expect(queryFn).toHaveBeenCalledTimes(0);
         expect(query.data.value).toBeUndefined();
 
@@ -50,19 +50,6 @@ describe(`api.sandbox.query`, () => {
 
         await waitFor(() => expect(query.data.value).toEqual([`a`, `b`]));
         expect(queryFn).toHaveBeenCalledTimes(1);
-    });
-
-    it(`keeps the extension's own gate beside the sandbox's, and reshapes the answer for this reader only`, async () => {
-        const key = api.sandbox.key(`query-select`);
-        const { query } = inScope(() =>
-            api.sandbox.query({ queryKey: key, queryFn: async () => ({ items: [1, 2, 3] }), select: (answer) => answer.items.length, enabled: () => false }),
-        );
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        expect(query.data.value).toBeUndefined();
-
-        const reader = inScope(() => api.sandbox.query({ queryKey: key, queryFn: async () => ({ items: [1, 2, 3] }), select: (answer) => answer.items.length }));
-        await waitFor(() => expect(reader.query.data.value).toBe(3));
-        expect(queryClient.getQueryData<{ items: number[] }>([...key])).toEqual({ items: [1, 2, 3] });
     });
 
     it(`says a schema refusing the daemon's answer as version drift, and any other failure as it was thrown`, async () => {

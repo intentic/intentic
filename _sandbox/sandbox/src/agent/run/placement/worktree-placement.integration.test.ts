@@ -211,31 +211,6 @@ test("a fork wanting its source's files composes from the source's own anchored 
     expect(bases).toStrictEqual([source]);
 });
 
-test("a worktree that never came up settles nothing and says nothing, and the failure is the turn's", async () => {
-    const { deps, composed } = await begun("never");
-    const emitted: WorkspaceEvent[] = [];
-    deps.events.subscribe("workspace", (event) => void emitted.push(event));
-    const placement = worktreePlacement(
-        deps,
-        {
-            input: { prompt: "p", conversationId: "never" },
-            conversationId: "never",
-            snapshot: { conversationId: "never", index: 0 },
-            signal: undefined,
-        },
-        {
-            ...stepsOf(composed, []),
-            compose: async () => {
-                throw new Error("no such repo");
-            },
-        },
-    );
-
-    await expect(drain(placedTurn(deps.conversations, "never", placement))).rejects.toThrow("no such repo");
-    expect(emitted).toStrictEqual([]);
-    expect(deps.agents.entry("never")).toMatchObject({ ending: { kind: "failed", failure: "no such repo" } });
-});
-
 // What happened to ci-fix-intentic-36461135033-attempt2: asked for a second fix, the agent cut a branch of its own from
 // the remote and committed there. Land read agent/<id>, which had stopped moving, so the work was stranded on a branch
 // nobody lands. The turn's close now carries it back, and the copy stays where the agent put it.

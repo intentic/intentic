@@ -10,13 +10,8 @@ import { BrandMark, Button, ui } from "@intentic/ui";
 import { useCopied } from "@intentic/ui/clipboard";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { type ProcedureInput, sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { buildConfig } from "../../../models/capabilities/form";
-import {
-    type DeviceSignInCalls,
-    grantedLine,
-    MICROSOFT_MARK,
-} from "../../../models/capabilities/signIn/microsoftSignIn";
+import { grantedLine, MICROSOFT_MARK } from "../../../models/capabilities/signIn/microsoftSignIn";
 
 const t = useT();
 
@@ -30,12 +25,6 @@ const {
     stored = false,
     alarm,
     lead = false,
-    calls = {
-        // SAFETY: the form fills config by field, as strings; the daemon's schema coerces and refuses what does not fit,
-        // in its own words, as the probe's input does (useCapabilities.ts, asDeclared).
-        start: (input) => sandboxRpc.capabilities.deviceSignIn(input as ProcedureInput<`capabilities.deviceSignIn`>),
-        wait: (flow) => sandboxRpc.capabilities.deviceSignInWait({ flow }),
-    },
 } = defineProps<{
     /** The tile: its fields build the config the sandbox signs in with, exactly as the probe's and the add's. */
     tile: CapabilityCatalogEntry;
@@ -51,8 +40,6 @@ const {
     stored?: boolean;
     /** The red treatment, for a submit refused while nobody has signed in. */
     alarm?: string | undefined;
-    /** Where the sign-in is asked: the sandbox, unless a test hands in its own. */
-    calls?: DeviceSignInCalls;
     /** The press the card is open for (a need's card, where the sign-in is the whole setup): the bright tier, and no label over it. */
     lead?: boolean;
 }>();
@@ -61,7 +48,7 @@ const emit = defineEmits<{ left: [] }>();
 
 // A token typed under a different provider is never a device sign-in.
 values[field.key] = ``;
-const { phase, problem, fresh, answers, begin, cancel } = microsoftField.use(subject, values, () => emit(`left`), calls);
+const { phase, problem, fresh, answers, begin, cancel } = microsoftField.use(subject, values, () => emit(`left`));
 const { copied, copy } = useCopied();
 
 // A field the sign-in is bound to (tenant, client, access) changed since: Save would be refused, so it says so now.
@@ -77,11 +64,6 @@ const signIn = () => {
 
 // The page is Microsoft's own, opened beside this one; the code goes onto the clipboard on the way, since that page asks
 // for it first.
-const openPage = (event: MouseEvent): void => {
-    if (phase.value.kind === `waiting`) {
-        void copy(phase.value.code, event.currentTarget instanceof Element ? event.currentTarget : undefined);
-    }
-};
 const copyCode = (event: MouseEvent): void => {
     if (phase.value.kind === `waiting`) {
         void copy(phase.value.code, event.currentTarget instanceof Element ? event.currentTarget : undefined);
@@ -134,7 +116,7 @@ const status = computed(() => {
                     target="_blank"
                     rel="noreferrer"
                     class="inline-flex items-center gap-1 text-xs text-link hover:underline"
-                    @click="openPage"
+                    @click="copyCode"
                 >
                     {{ t(`capabilities.microsoftSignInField.openPage`) }} <Icon name="external-link" />
                 </a>

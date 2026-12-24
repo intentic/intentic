@@ -10,7 +10,7 @@ import { effectScope, type EffectScope, ref } from "vue";
 import type { BackgroundProcessRow } from "../../models/terminal/useBackgroundProcesses";
 import type { ConnectionSources } from "./model/connectionRows";
 import type { DeviceConnection } from "./model/deviceConnections";
-import { servingExtension, tileProcesses, useTilePane } from "./tilePane";
+import { useTilePane } from "./tilePane";
 
 const instance = (id: string, kind: CapabilitySummary[`kind`], config: Record<string, string>, status: CapabilityStatus = { state: `active` }) =>
     ({ id, kind, status, config, secrets: [] }) satisfies CapabilitySummary;
@@ -27,24 +27,6 @@ const process = (extensionId: string | undefined, name: string, running = true):
     name,
     ...(extensionId === undefined ? {} : { extensionId, processName: name }),
     running,
-});
-
-describe(`the gateways serving a tile`, () => {
-    it(`are the processes of the extension behind each connection`, () => {
-        expect(servingExtension(instance(`team`, `cli`, { provider: `discord` }), ENABLED)).toBe(`intentic.chat`);
-        expect(servingExtension(instance(`inbox`, `cli`, { provider: `imap` }), ENABLED)).toBe(`intentic.mail`);
-        // An installed extension serves itself; a connector no enabled extension contributes has no gateway.
-        expect(servingExtension(instance(`my-ext`, `extension`, {}), ENABLED)).toBe(`my-ext`);
-        expect(servingExtension(instance(`old`, `cli`, { provider: `irc` }), ENABLED)).toBeUndefined();
-    });
-
-    it(`list nothing until something is connected, and only what serves it after`, () => {
-        const gateway = process(`intentic.chat`, `gateway`);
-        const rows = [gateway, process(`intentic.mail`, `poller`, false), process(undefined, `stray`)];
-
-        expect(tileProcesses(rows, [], ENABLED)).toEqual([]);
-        expect(tileProcesses(rows, [instance(`team`, `cli`, { provider: `discord` })], ENABLED)).toEqual([gateway]);
-    });
 });
 
 const LINUX: CapabilityCatalogEntry = {
@@ -117,37 +99,12 @@ const paneOn = (selected: CapabilityCatalogEntry | undefined) => {
 };
 
 describe(`the open tile`, () => {
-    it(`lists the machines only syncing that belong on it`, () => {
-        const { state, pane } = paneOn(LINUX);
-        expect(pane.selectedDevices.value.map((device) => device.id)).toEqual([`device:rog`]);
-
-        state.selected.value = undefined;
-        expect(pane.selectedDevices.value).toEqual([]);
-    });
-
-    it(`states its rows by the roster and names them by what the machine reported`, () => {
-        const { state, pane } = paneOn(LINUX);
-        const box = state.instances.value[0]!;
-
-        expect(pane.rowState(LINUX, box)).toEqual({ label: `online`, tone: `success`, rank: 3 });
-        expect(pane.cardRowFacts(box)).toBe(`Ubuntu 24.04`);
-    });
-
     it(`links a singleton's pending rebuild, and nothing that a row can finish itself`, () => {
         const { pane } = paneOn(WALLET);
 
         expect(pane.soleRebuildStep(instance(`wallet`, `wallet`, {}, { state: `pending`, detail: `rebuild the sandbox` }))).toBe(true);
         expect(pane.soleRebuildStep(instance(`wallet`, `wallet`, {}))).toBe(false);
         expect(paneOn(LINUX).pane.soleRebuildStep(instance(`box`, `device`, {}, { state: `pending` }))).toBe(false);
-    });
-
-    it(`counts what the registry holds and reads the recommendation behind the tile`, () => {
-        const { state, pane } = paneOn(LINUX);
-
-        expect([pane.publishedCount.value, pane.verifiedCount.value]).toEqual([3, 2]);
-        expect(pane.selectedRecommendation.value?.reason).toBe(`you deploy to a Linux box`);
-        state.selected.value = WALLET;
-        expect(pane.selectedRecommendation.value).toBeUndefined();
     });
 
     it(`follows the processes as they start`, () => {

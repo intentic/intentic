@@ -20,7 +20,7 @@ import { checkpointSteeredMessage } from "../../checkpoints/steer-checkpoints.js
 import { keepReceipts, receiptOf } from "./message-receipts.js";
 import { steeredBy } from "../../context/speaker-note.js";
 import { steerComposed } from "./turn-interactions.js";
-import { runnerOfConversation, steerOnRunner } from "./runner-steer.js";
+import { NOT_STEERABLE, runnerOfConversation, steerOnRunner } from "./runner-steer.js";
 import { bookingFor, bookingOfAsk, unbookable } from "./booking-ask.js";
 import { bookContinuation, continueQueued } from "./continuation.js";
 import { checkBookedPower } from "../../../hosts/power/host-power.js";
@@ -39,8 +39,6 @@ type Turn = TurnInput & { readonly conversationId: string };
 
 // A person's words for the live turn, and the id that names them.
 type PersonSteer = Omit<Steer, "voice" | "outside">;
-
-const NOT_STEERABLE: Unsteered = { why: "no steerable turn running for that conversation" };
 
 // A local steer's answer as admission gives it: a turn that took no words is said why.
 const steeredOr = (steered: boolean | { readonly invalid: string }): true | Unsteered => (steered === false ? NOT_STEERABLE : steered);

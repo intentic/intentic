@@ -6,7 +6,7 @@ type HostedState = "awake" | "asleep" | "starting" | "down" | "unknown";
 
 // Fly's stopped machine keeps its disk and wakes on selection, and a suspended one its memory too; destroyed machines need
 // recovery. One still being suspended is asleep already: it answers nothing, and a start wakes it.
-export const hostedStateOf = (state: string): HostedState => {
+const hostedStateOf = (state: string): HostedState => {
     switch (state) {
         case "started":
             return "awake";

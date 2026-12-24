@@ -46,6 +46,11 @@ interface PutAsk {
     readonly executable?: boolean;
 }
 
+const open = async (copy: string, path: string, size: number): Promise<unknown> =>
+    await copyFile({ op: "put-open", copy, path, name: "x", kind: "file", size, overwrite: false, executable: false }, grant);
+const chunk = async (copy: string, offset: number, bytes: Buffer, scopes: DeviceScopes = grant): Promise<unknown> =>
+    await copyFile({ op: "put-chunk", copy, offset, data: bytes.toString("base64") }, scopes);
+
 // One copy onto the machine, as the daemon drives it: open, every chunk in order, commit.
 const put = async (ask: PutAsk, scopes: DeviceScopes = grant): Promise<string | undefined> => {
     const copy = id();
@@ -55,7 +60,7 @@ const put = async (ask: PutAsk, scopes: DeviceScopes = grant): Promise<string | 
         scopes,
     );
     for (let offset = 0; offset < bytes.byteLength; offset += FILE_COPY_CHUNK_BYTES) {
-        await copyFile({ op: "put-chunk", copy, offset, data: bytes.subarray(offset, offset + FILE_COPY_CHUNK_BYTES).toString("base64") }, scopes);
+        await chunk(copy, offset, bytes.subarray(offset, offset + FILE_COPY_CHUNK_BYTES), scopes);
     }
     return (await copyFile({ op: "put-commit", copy, sha256: sha(bytes) }, scopes)).path;
 };
@@ -75,11 +80,11 @@ const get = async (path: string, scopes: DeviceScopes = grant): Promise<Got> => 
     let offset = 0;
     let last: string | undefined;
     do {
-        const chunk = await copyFile({ op: "get-chunk", copy, offset }, scopes);
-        const piece = Buffer.from(chunk.data ?? "", "base64");
+        const served = await copyFile({ op: "get-chunk", copy, offset }, scopes);
+        const piece = Buffer.from(served.data ?? "", "base64");
         pieces.push(piece);
         offset += piece.byteLength;
-        last = chunk.sha256;
+        last = served.sha256;
     } while (offset < (opened.size ?? 0));
     await copyFile({ op: "close", copy }, scopes);
     const bytes = Buffer.concat(pieces);
@@ -90,21 +95,14 @@ const get = async (path: string, scopes: DeviceScopes = grant): Promise<Got> => 
 // Bytes no text tool would carry: NULs and every other value, over more than two chunks.
 const binary = randomBytes(FILE_COPY_CHUNK_BYTES * 2 + 4321);
 
-test("a binary of several chunks lands at the path whole, and nothing half-written is left beside it", async () => {
+test("a binary of several chunks lands whole with nothing half-written beside it, or under its own name in a folder that exists", async () => {
     const dir = fresh();
     const target = join(dir, "sub", "tool.bin");
     expect(await put({ path: target, bytes: binary })).toBe(target);
     expect(readFileSync(target).equals(binary)).toBe(true);
-    expect(readdirSync(join(dir, "sub"))).toEqual(["tool.bin"]);
-});
-
-test("a copy into a folder that exists lands under the source's own name, executable when it was in the sandbox", async () => {
-    const dir = fresh();
-    const landed = await put({ path: dir, name: "server", bytes: Buffer.from("#!/bin/sh\necho hi\n"), executable: true });
-    expect(landed).toBe(join(dir, "server"));
-    if (process.platform !== "win32") {
-        expect(statSync(join(dir, "server")).mode & 0o100).toBe(0o100);
-    }
+    expect(await put({ path: join(dir, "sub"), name: "server", bytes: Buffer.from("#!/bin/sh\n"), executable: true })).toBe(join(dir, "sub", "server"));
+    expect(statSync(join(dir, "sub", "server")).mode & 0o100).toBe(0o100);
+    expect(readdirSync(join(dir, "sub")).toSorted()).toEqual(["server", "tool.bin"]);
 });
 
 test("a path that is taken is refused without overwrite, and replaced with it, keeping the old file's mode", async () => {
@@ -116,9 +114,7 @@ test("a path that is taken is refused without overwrite, and replaced with it, k
     expect(readFileSync(target, "utf8")).toBe("old");
     await put({ path: target, bytes: Buffer.from("new"), overwrite: true });
     expect(readFileSync(target, "utf8")).toBe("new");
-    if (process.platform !== "win32") {
-        expect(statSync(target).mode & 0o777).toBe(0o640);
-    }
+    expect(statSync(target).mode & 0o777).toBe(0o640);
 });
 
 test("with Create and change files off a copy onto the machine is refused, and a copy off it still reads", async () => {
@@ -133,11 +129,9 @@ test("with Create and change files off a copy onto the machine is refused, and a
 test("a switch turned off mid-copy stops it at the next chunk, and its part file goes with it", async () => {
     const dir = fresh();
     const copy = id();
-    await copyFile({ op: "put-open", copy, path: join(dir, "big.bin"), name: "big.bin", kind: "file", size: binary.byteLength, overwrite: false, executable: false }, grant);
-    await copyFile({ op: "put-chunk", copy, offset: 0, data: binary.subarray(0, FILE_COPY_CHUNK_BYTES).toString("base64") }, grant);
-    await expect(
-        copyFile({ op: "put-chunk", copy, offset: FILE_COPY_CHUNK_BYTES, data: binary.subarray(FILE_COPY_CHUNK_BYTES, FILE_COPY_CHUNK_BYTES * 2).toString("base64") }, readOnly),
-    ).rejects.toBeInstanceOf(ScopeError);
+    await open(copy, join(dir, "big.bin"), binary.byteLength);
+    await chunk(copy, 0, binary.subarray(0, FILE_COPY_CHUNK_BYTES));
+    await expect(chunk(copy, FILE_COPY_CHUNK_BYTES, binary.subarray(FILE_COPY_CHUNK_BYTES, FILE_COPY_CHUNK_BYTES * 2), readOnly)).rejects.toBeInstanceOf(ScopeError);
     expect(readdirSync(dir)).toEqual([]);
     await expect(copyFile({ op: "put-commit", copy, sha256: sha(binary) }, grant)).rejects.toThrow("is not open here");
 });
@@ -153,12 +147,12 @@ test("bytes that are not what was announced are thrown away, and a gap is refuse
     const dir = fresh();
     const copy = id();
     const bytes = Buffer.from("abc");
-    await copyFile({ op: "put-open", copy, path: join(dir, "bad.bin"), name: "bad.bin", kind: "file", size: 3, overwrite: false, executable: false }, grant);
-    await copyFile({ op: "put-chunk", copy, offset: 0, data: bytes.toString("base64") }, grant);
+    await open(copy, join(dir, "bad.bin"), 3);
+    await chunk(copy, 0, bytes);
     await expect(copyFile({ op: "put-commit", copy, sha256: "f".repeat(64) }, grant)).rejects.toThrow("is not what was sent");
     const gapped = id();
-    await copyFile({ op: "put-open", copy: gapped, path: join(dir, "gap.bin"), name: "gap.bin", kind: "file", size: 10, overwrite: false, executable: false }, grant);
-    await expect(copyFile({ op: "put-chunk", copy: gapped, offset: 5, data: bytes.toString("base64") }, grant)).rejects.toThrow("copy again");
+    await open(gapped, join(dir, "gap.bin"), 10);
+    await expect(chunk(gapped, 5, bytes)).rejects.toThrow("copy again");
     expect(readdirSync(dir)).toEqual([]);
 });
 
@@ -204,7 +198,7 @@ test("a copy that ended either way leaves nothing to clean up after it", async (
     const dir = fresh();
     await put({ path: join(dir, "whole.bin"), bytes: Buffer.from("abc") });
     const given = id();
-    await copyFile({ op: "put-open", copy: given, path: join(dir, "given-up.bin"), name: "x", kind: "file", size: 3, overwrite: false, executable: false }, grant);
+    await open(given, join(dir, "given-up.bin"), 3);
     await copyFile({ op: "close", copy: given }, grant);
     mkdirSync(join(dir, "folder"));
     await get(join(dir, "folder"));
@@ -214,8 +208,8 @@ test("a copy that ended either way leaves nothing to clean up after it", async (
 test("the part and the packed folder of copies nobody finished are found a day later, and only they are deleted", async () => {
     const dir = fresh();
     const onto = id();
-    await copyFile({ op: "put-open", copy: onto, path: join(dir, "big.bin"), name: "x", kind: "file", size: 9, overwrite: false, executable: false }, grant);
-    await copyFile({ op: "put-chunk", copy: onto, offset: 0, data: Buffer.from("abc").toString("base64") }, grant);
+    await open(onto, join(dir, "big.bin"), 9);
+    await chunk(onto, 0, Buffer.from("abc"));
     mkdirSync(join(dir, "folder"));
     const off = id();
     await copyFile({ op: "get-open", copy: off, path: join(dir, "folder") }, grant);

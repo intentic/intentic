@@ -5,7 +5,7 @@ import { createFailureTracker } from "../retry/failure-backoff.js";
 
 // Runtime checks for promises the daemon makes to itself that otherwise fail silently. A check must observe live state
 // (not wiring or a pure function), must be able to call `fail`, and must never itself throw at the daemon: a violation
-// is reported, not thrown. One invariant.ts per subsystem, enforced exhaustively by invariant-registry.mjs.
+// is reported, not thrown. A subsystem with such a promise keeps it in its own invariant.ts.
 
 // When a check runs, named rather than timed: `boot` asks what the previous life left behind, `turn-settled` asks if a
 // turn cleaned up, `sweep` is the standing patrol for relationships nothing else disturbs.

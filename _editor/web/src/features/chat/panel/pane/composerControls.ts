@@ -51,32 +51,6 @@ export const placeConversation = (
 // Somewhere other than this sandbox: the one placement that rides the row, since it is not the default.
 const placedElsewhere = (conversation: Conversation): boolean => conversation.runner.value !== undefined || conversation.box.value !== undefined;
 
-// What each overflow row opens: the flag of the panel that owns the choice, or, for the three with nothing to pick, the
-// press itself (writing as the agent arms; landing and who reads it turn the other way).
-const openersOf = (flags: Record<Exclude<ComposerControl, `land` | `seal`>, Ref<boolean>>, toggleLanding: () => void, toggleSeal: () => void) =>
-    ({
-        mode: () => {
-            flags.mode.value = true;
-        },
-        placement: () => {
-            flags.placement.value = true;
-        },
-        startFrom: () => {
-            flags.startFrom.value = true;
-        },
-        seal: toggleSeal,
-        role: () => {
-            flags.role.value = true;
-        },
-        runThrough: () => {
-            flags.runThrough.value = true;
-        },
-        voice: () => {
-            flags.voice.value = true;
-        },
-        land: toggleLanding,
-    }) satisfies Record<ComposerControl, () => void>;
-
 export interface ControlsHost {
     readonly conversation: () => Conversation;
     // The posture the mode pill names: the live turn's own when it moved itself, else the pick.
@@ -207,9 +181,6 @@ export const useComposerControls = (host: ControlsHost) => {
         computed(() => (inRow.value[control] ? own.value : host.pills.more.value));
 
     const flags = { mode: modeOpen, placement: placementOpen, startFrom: host.startFrom.open, role: roleOpen, runThrough: runThrough.open, voice: voiceAgent };
-    const OPENERS = openersOf(flags, landing.toggle, () => {
-        conversation().privateDraft.value = !startsPrivate.value;
-    });
 
     // Only one answer to "what does send do" can hold, and an armed edit wins as the most specific act; cleared visibly
     // rather than disabled, so the precedence is seen rather than discovered by pressing Send.
@@ -273,7 +244,13 @@ export const useComposerControls = (host: ControlsHost) => {
         // are the press.
         openFromMore: (control: ComposerControl): void => {
             moreOpen.value = false;
-            OPENERS[control]();
+            if (control === `land`) {
+                landing.toggle();
+            } else if (control === `seal`) {
+                conversation().privateDraft.value = !startsPrivate.value;
+            } else {
+                flags[control].value = true;
+            }
         },
     };
 };

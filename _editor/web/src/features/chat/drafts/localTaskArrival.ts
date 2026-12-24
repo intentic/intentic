@@ -1,5 +1,5 @@
 import { t } from "@intentic/ui/i18n";
-import { computed, watch } from "vue";
+import { computed, effectScope, watch } from "vue";
 import { useAuth } from "../../../client/auth/useAuth";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { openDesktopLink } from "../../../app/environments/desktop";
@@ -32,24 +32,28 @@ const waitForTurnStarted = (conversationId: string): Promise<boolean> =>
             resolve(false);
             return;
         }
-        const deadline = window.setTimeout(() => {
-            stop();
-            resolve(false);
-        }, SENT_DEADLINE_MS);
-        const stop = watch(
-            () =>
-                conversation.turn.streaming.value ||
-                conversation.status.value === `error` ||
-                conversation.transcript.messages.value.some((message) => message.role === `user`),
-            (started) => {
-                if (!started) {
-                    return;
-                }
-                window.clearTimeout(deadline);
-                stop();
-                resolve(conversation.status.value !== `error`);
-            },
-            { immediate: true },
+        // A scope, not the watch's own stop: the message is usually drawn before startAgent returns, so the watch settles
+        // this while it is still being made.
+        const waiting = effectScope(true);
+        const settle = (started: boolean): void => {
+            window.clearTimeout(deadline);
+            waiting.stop();
+            resolve(started);
+        };
+        const deadline = window.setTimeout(() => settle(false), SENT_DEADLINE_MS);
+        waiting.run(() =>
+            watch(
+                () =>
+                    conversation.turn.streaming.value ||
+                    conversation.status.value === `error` ||
+                    conversation.transcript.messages.value.some((message) => message.role === `user`),
+                (started) => {
+                    if (started) {
+                        settle(conversation.status.value !== `error`);
+                    }
+                },
+                { immediate: true },
+            ),
         );
     });
 

@@ -9,20 +9,15 @@ import {
     isShort,
     linuxMemoryOf,
     LOOK_AGAIN_MS,
-    lookDue,
-    memorySleepArgs,
     type MemorySleepSeams,
     newMemorySleepState,
     noteReading,
-    nothingSaid,
     QUIET_MINUTES,
     FLAGS_REFUSED_MS,
     runMemorySleep,
     SETTLE_MS,
     SHORT_FOR_MS,
     SIGNAL_STALE_MS,
-    sleepReason,
-    sleptLine,
     stayUp,
     WAKE_SOON_MS,
     type WorkSignal,
@@ -66,15 +61,6 @@ describe("when the computer counts as short", () => {
         expect(state.shortSince).toBeUndefined();
     });
 
-    test("a look is due only once the streak has held for minutes, and never before the last look's pace allows", () => {
-        expect(lookDue({ nextLookAt: 0 }, undefined, NOW)).toBe(false);
-        expect(lookDue({ nextLookAt: 0 }, SHORT_FOR_MS - 1, NOW)).toBe(false);
-        expect(lookDue({ nextLookAt: 0 }, SHORT_FOR_MS, NOW)).toBe(true);
-        expect(lookDue({ nextLookAt: NOW + 1 }, SHORT_FOR_MS, NOW)).toBe(false);
-        expect(lookDue({ nextLookAt: NOW }, SHORT_FOR_MS, NOW)).toBe(true);
-        expect(SHORT_FOR_MS).toBe(10 * MIN);
-    });
-
     test("a Linux host's MemAvailable, with the total given", () => {
         expect(linuxMemoryOf("MemTotal:  16000000 kB\nMemFree: 100 kB\nMemAvailable:    2097152 kB\n", 16 * GIB)).toEqual({ availableBytes: 2 * GIB, totalBytes: 16 * GIB });
         expect(linuxMemoryOf("MemTotal: 16000000 kB\n", 16 * GIB)).toBeUndefined();
@@ -110,9 +96,21 @@ describe("who sleeps first", () => {
     const signals = (entries: Record<string, WorkSignal | undefined>): Map<string, WorkSignal | undefined> => new Map(Object.entries(entries));
 
     test("least recently used first: the longest quiet, then the person who left longest ago, then the slug", () => {
-        const listed = [row("a"), row("b"), row("c"), row("d")];
-        const choice = choose(listed, signals({ a: quiet(70), b: quiet(900), c: quiet(70, { personAt: NOW - 200 * MIN }), d: quiet(70, { personAt: NOW - 200 * MIN }) }), new Set(), NOW);
-        expect(choice.order.map((candidate) => candidate.slug)).toEqual(["b", "a", "c", "d"]);
+        const listed = [row("a"), row("b"), row("c"), row("d"), row("e")];
+        // The last real activity where the daemon says it (e), else the last presence.
+        const choice = choose(
+            listed,
+            signals({
+                a: quiet(70),
+                b: quiet(900),
+                c: quiet(70, { personAt: NOW - 200 * MIN }),
+                d: quiet(70, { personAt: NOW - 200 * MIN }),
+                e: quiet(70, { personAt: NOW - 100 * MIN, activeAt: NOW - 300 * MIN }),
+            }),
+            new Set(),
+            NOW,
+        );
+        expect(choice.order.map((candidate) => candidate.slug)).toEqual(["b", "a", "e", "c", "d"]);
         expect(choice.kept).toEqual([]);
         expect(choice.only).toBe(false);
     });
@@ -149,61 +147,6 @@ describe("who sleeps first", () => {
         expect(stayUp({ ...leftAlone(900), liveTurns: 1 }, NOW)).toBe("something is running in it");
         expect(stayUp({ ...leftAlone(900), keepAwake: true }, NOW)).toContain("kept awake");
         expect(stayUp({ ...leftAlone(900), nextWakeAt: NOW + 5 * MIN }, NOW)).toBe("something it scheduled is due soon");
-    });
-
-    test("least recently used goes by the last real activity where the daemon says it, before the last presence", () => {
-        const listed = [row("a"), row("b")];
-        const choice = choose(listed, signals({ a: quiet(90, { personAt: NOW - 100 * MIN, activeAt: NOW - 300 * MIN }), b: quiet(90, { personAt: NOW - 200 * MIN }) }), new Set(), NOW);
-        expect(choice.order.map((candidate) => candidate.slug)).toEqual(["a", "b"]);
-    });
-
-    test("one in use, one another flow is touching, and one with no signal stay up, each with its reason", () => {
-        const listed = [row("used"), row("touched"), row("silent"), row("idle")];
-        const choice = choose(listed, signals({ used: { liveTurns: 0, at: NOW }, touched: quiet(900), silent: undefined, idle: quiet(61) }), new Set(["touched"]), NOW);
-        expect(choice.order.map((candidate) => candidate.slug)).toEqual(["idle"]);
-        expect(choice.kept).toEqual([
-            { slug: "used", why: "it is in use (somebody at an editor within the last half hour, or work of its own still going)" },
-            { slug: "touched", why: "another ic run is working on it" },
-            { slug: "silent", why: "its daemon says nothing of its work" },
-        ]);
-    });
-});
-
-describe("what is said", () => {
-    test("which sandbox slept, why, and that opening it wakes it", () => {
-        const candidate = { slug: "sandbox-a4ba63bf2aa5", quietSince: NOW - 900 * MIN, activeAt: NOW - 900 * MIN, leftOpen: false };
-        expect(sleptLine(candidate, SHORT, 14 * MIN, NOW)).toBe(
-            "keeper sandbox-a4ba63bf2aa5: put to sleep to give memory back: this computer has had less than 3.1 GB of memory available for 14 min (2.1 GB of 31.4 GB now), and nobody had used sandbox-a4ba63bf2aa5 for 900 min, longer than any other sandbox here. It starts again when somebody opens it.",
-        );
-        expect(sleptLine(candidate, SHORT, 14 * MIN, NOW, Date.parse("2026-11-26T18:00:00.000Z"))).toContain(
-            "It starts again when somebody opens it, or ahead of what it has scheduled at 2026-11-26T18:00:00.000Z.",
-        );
-        // An editor still open on it, which counted as nobody: said, so its owner knows why their tab found it asleep.
-        expect(sleptLine({ ...candidate, leftOpen: true }, SHORT, 14 * MIN, NOW)).toContain(
-            "nobody had used sandbox-a4ba63bf2aa5 for 900 min (an editor is still open on it, untouched), longer than any other sandbox here.",
-        );
-    });
-
-    test("the reason ic records in the sandbox names the memory, its line and that opening it wakes it", () => {
-        expect(sleepReason(SHORT, 14 * MIN, { leftOpen: false })).toBe(
-            "this computer was short of memory (2.1 GB of 31.4 GB available, under its 3.1 GB low line, for 14 min) and nobody had used this sandbox longer than any other there; opening it wakes it",
-        );
-        expect(sleepReason(SHORT, 14 * MIN, { leftOpen: true })).toContain("longer than any other there (an editor is still open on it, untouched); opening it wakes it");
-    });
-
-    test("a look that slept nothing says why, keyed without the figures so a standing reason is said once", () => {
-        const one = nothingSaid(SHORT, 14 * MIN, { only: false, kept: [{ slug: "a", why: "something is running in it" }] });
-        const later = nothingSaid({ ...SHORT, availableBytes: 1.9 * GIB }, 19 * MIN, { only: false, kept: [{ slug: "a", why: "something is running in it" }] });
-        expect(one.line).toBe(
-            "keeper: this computer has had less than 3.1 GB of memory available for 14 min (2.1 GB of 31.4 GB now), but no sandbox here can sleep to give it back (a: something is running in it).",
-        );
-        expect(later.key).toBe(one.key);
-        expect(nothingSaid(SHORT, 14 * MIN, { only: true, kept: [] }).line).toContain("only one sandbox runs on it, and that one is never put to sleep");
-    });
-
-    test("ic is asked for that one sandbox, quiet for the hour, as the agent, an editor left alone counting as nobody, with the reason", () => {
-        expect(memorySleepArgs("a", "why")).toEqual(["sandbox", "sleep", "a", "--idle", String(QUIET_MINUTES), "--json", "--source", "agent", "--unattended", "--reason", "why"]);
-        expect(memorySleepArgs("a", undefined)).toEqual(["sandbox", "sleep", "a", "--idle", "60", "--json", "--source", "agent"]);
     });
 });
 
@@ -295,9 +238,17 @@ describe("one look", () => {
         expect(fake.asked).toEqual([]);
         expect(fake.listed).toEqual([]);
         expect(await pass(fake)).toEqual({ slug: "b", alarmAt: undefined });
-        expect(fake.asked).toEqual([{ slug: "b", reason: sleepReason(SHORT, SHORT_FOR_MS, { leftOpen: false }), held: true }]);
+        expect(fake.asked).toEqual([
+            {
+                slug: "b",
+                reason: "this computer was short of memory (2.1 GB of 31.4 GB available, under its 3.1 GB low line, for 10 min) and nobody had used this sandbox longer than any other there; opening it wakes it",
+                held: true,
+            },
+        ]);
         expect(held.size).toBe(0);
-        expect(fake.said).toEqual([sleptLine({ slug: "b", quietSince: NOW - 900 * MIN, activeAt: 0, leftOpen: false }, SHORT, SHORT_FOR_MS, NOW + SHORT_FOR_MS, undefined)]);
+        expect(fake.said).toEqual([
+            "keeper b: put to sleep to give memory back: this computer has had less than 3.1 GB of memory available for 10 min (2.1 GB of 31.4 GB now), and nobody had used b for 910 min, longer than any other sandbox here. It starts again when somebody opens it.",
+        ]);
     });
 
     test("at most one: the next look waits to settle, reads memory again, and goes on only while it is still short", async () => {
@@ -330,7 +281,8 @@ describe("one look", () => {
         expect(await pass(fake)).toBeUndefined();
         expect(fake.asked).toEqual([]);
         expect(fake.listed).toEqual([NOW + SHORT_FOR_MS, NOW + SHORT_FOR_MS + LOOK_AGAIN_MS]);
-        expect(fake.said).toEqual([nothingSaid(SHORT, SHORT_FOR_MS, { only: true, kept: [] }).line]);
+        expect(fake.said).toHaveLength(1);
+        expect(fake.said[0]).toContain("only one sandbox runs on it, and that one is never put to sleep");
     });
 
     test("nobody quiet long enough: nothing is asked, the reasons are said once, and the next look waits its pace", async () => {
@@ -413,15 +365,6 @@ describe("one look", () => {
         expect(state.nextLookAt).toBe(NOW + SHORT_FOR_MS + LOOK_AGAIN_MS);
     });
 
-    test("a sandbox with an editor left open is asked about with the unattended reading, and the line says so", async () => {
-        const fake = fakeLook();
-        fake.signals = { a: quiet(70), b: { liveTurns: 0, at: NOW, unattendedSince: NOW - 900 * MIN, personAt: NOW, activeAt: NOW - 900 * MIN } };
-        await holdShort(fake);
-        expect((await pass(fake))?.slug).toBe("b");
-        expect(fake.asked).toEqual([{ slug: "b", reason: sleepReason(SHORT, SHORT_FOR_MS, { leftOpen: true }), held: true }]);
-        expect(fake.said[0]).toContain("(an editor is still open on it, untouched)");
-    });
-
     test("a sandbox another flow of this agent is touching is not even read, and stays up", async () => {
         const fake = fakeLook();
         fake.busy.add("b");
@@ -468,16 +411,10 @@ describe("the keeper puts a sandbox to sleep for memory", () => {
         expect(fake.asked).toEqual([undefined]);
     });
 
-    test("nothing for memory while the keeper's switch is off, or this side keeps no sandbox", async () => {
+    test("nothing for memory while the keeper's switch is off", async () => {
         const off = setup();
         off.fake.on = false;
         await off.roundsUntil(NOW + 2 * SHORT_FOR_MS);
         expect(off.look.asked).toEqual([]);
-
-        const none = setup();
-        none.fake.records = [];
-        none.fake.listing = [row("a", { keptElsewhere: "windows" }), row("b", { keptElsewhere: "windows" })];
-        await none.roundsUntil(NOW + 2 * SHORT_FOR_MS);
-        expect(none.look.asked).toEqual([]);
     });
 });

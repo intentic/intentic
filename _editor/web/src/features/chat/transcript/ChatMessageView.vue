@@ -224,11 +224,6 @@ const defers = computed(() => foldsIntoTurn(props.message));
 // typed still has to appear as a turn, with the words it actually sent out on the mark beside it.
 const errand = computed(() => errandOf(props.message));
 const errandSays = computed(() => (errand.value === undefined ? undefined : errandLine(errand.value, props.message)));
-const errandMarks = computed(() =>
-    errand.value === undefined
-        ? []
-        : [{ key: `errand`, icon: errand.value.icon, label: errand.value.label, tip: t(`chat.chatMessageView.showPrompt`), findable: true }],
-);
 
 // What an errand is about, when its prompt names something a side view can show (a ci-fix errand's failing run): one
 // press on its line opens it beside the chat, so the conversation fixing it and the thing it fixes share a screen.
@@ -407,7 +402,7 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
     >
         <!-- One line on the mark's own bar, worded as the trailer a FOLDED errand leaves on the prompt above it, so a
              turn nobody typed reads the same whichever way it landed. -->
-        <ChatAsideLane v-if="errand" :marks="errandMarks">
+        <ChatAsideLane v-if="errand" :icon="errand.icon" :label="errand.label" :tip="t(`chat.chatMessageView.showPrompt`)">
             <span class="min-w-0 truncate text-2xs text-subtle">↳ {{ errandSays?.label }} · {{ errandSays?.detail }}</span>
             <button
                 v-if="errandSubject !== undefined"
@@ -419,7 +414,7 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
                 <Icon name="layout-right" class="text-2xs" />
                 {{ errandSubject.label }}
             </button>
-            <template #errand>
+            <template #material>
                 <!-- Uncapped: the lane's material around it is the capped scroll box. -->
                 <pre class="chat-inset px-2.5 py-1.5 text-2xs leading-relaxed whitespace-pre-wrap">{{ message.text }}</pre>
             </template>

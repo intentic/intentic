@@ -128,7 +128,7 @@ const servable = async (services: HeldReadDeps, route: Route, now: number): Prom
 };
 
 // Where a child goes past a reset (its id, for childRerunAt), with its horizon; neither for a conversation nobody spawned.
-const childTerms = async (services: HeldReadDeps, conversationId: string): Promise<{ readonly horizon?: number; readonly spreadFor?: string }> => {
+const childTerms = (services: HeldReadDeps, conversationId: string): { readonly horizon?: number; readonly spreadFor?: string } => {
     const horizon = childRerunHorizonMs(services.conversations, conversationId);
     return horizon === undefined ? {} : { horizon, spreadFor: conversationId };
 };
@@ -150,7 +150,7 @@ const learnedRoute = async (services: HeldReadDeps, conversationId: string, rout
     if (known === undefined || known * 1000 <= now) {
         return {};
     }
-    const child = await childTerms(services, conversationId);
+    const child = childTerms(services, conversationId);
     if (child.horizon !== undefined && known * 1000 - now > child.horizon) {
         return {};
     }
@@ -173,7 +173,7 @@ const ownRoute = async (services: HeldReadDeps, conversationId: string, held: Li
         return { reopensAt: held.reopensAt };
     }
     if (refused > now && wall === undefined && (await servable(services, route, now))) {
-        return openRoute(held.reading?.openSince ?? now, (await childTerms(services, conversationId)).spreadFor);
+        return openRoute(held.reading?.openSince ?? now, childTerms(services, conversationId).spreadFor);
     }
     return withGrace(timedRoute(held.reopensAt, wall), held.reading, now);
 };

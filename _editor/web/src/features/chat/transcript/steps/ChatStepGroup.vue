@@ -6,7 +6,7 @@ import type { AgentJob } from "@intentic/sandbox-contract/schemas/agents";
 import { computed, inject, useTemplateRef } from "vue";
 import { useAudience } from "../../../../app/useAudience";
 import { useToolCalls } from "../../../../models/conversations/tools/useToolCalls";
-import { summarizeRun, type RunKind } from "../../tools/toolRun";
+import { kindRows, summarizeRun, WASH_CAP } from "../../tools/toolRun";
 import ChatSpineNode from "../asides/ChatSpineNode.vue";
 import { jobPhase } from "../jobPhase";
 import { TRANSCRIPT_HOLD } from "../useStickToBottom";
@@ -59,16 +59,6 @@ const setShowToolCalls = (): void => hold(spine.value, () => {
     emit(`update:open`, false);
 });
 
-const KIND_LABELS = {
-    subagents: () => (maker.value ? t(`chat.chatTurnAsides.kindSubagentsMaker`) : t(`chat.chatTurnAsides.kindSubagents`)),
-    edits: () => t(`chat.chatTurnAsides.kindEdits`),
-    commands: () => t(`chat.chatTurnAsides.kindCommands`),
-    web: () => t(`chat.chatTurnAsides.kindWeb`),
-    searches: () => t(`chat.chatTurnAsides.kindSearches`),
-    reads: () => t(`chat.chatTurnAsides.kindReads`),
-    other: () => t(`chat.chatTurnAsides.kindOther`),
-} satisfies Record<RunKind, () => string>;
-
 const failureLine = computed(() => (failures.value > 0 ? t(`chat.chatJobRow.failures`, { count: failures.value }) : undefined));
 const label = computed(() =>
     [
@@ -86,7 +76,7 @@ const tip = computed((): TooltipValue => {
     if (jobsOnly.value) {
         return { title: t(`chat.chatJobRow.jobs`, { count: jobs.value.length }), note: failureLine.value };
     }
-    const rows: TipRow[] = (run.value?.kinds ?? []).map(({ kind, count }) => ({ label: KIND_LABELS[kind](), value: count }));
+    const rows: TipRow[] = run.value === undefined ? [] : kindRows(run.value, maker.value);
     if (jobs.value.length > 0) {
         rows.push({ label: t(`chat.chatTurnAsides.kindJobs`), value: jobs.value.length });
     }
@@ -106,7 +96,7 @@ const tip = computed((): TooltipValue => {
             ref="spine"
             class="flex w-full min-w-0 flex-col gap-1"
             :class="folds ? [`chat-spine`, open ? `chat-spine-open` : `chat-spine-shut`] : undefined"
-            :style="folds ? { '--wash-calls': Math.min(steps, 16) } : undefined"
+            :style="folds ? { '--wash-calls': Math.min(steps, WASH_CAP) } : undefined"
         >
             <div v-if="folds" class="chat-spine-bar">
                 <ChatSpineNode v-if="open" icon="chevron-up" :open="true" :label="foldLabel" :tip="tip" :failed="failures > 0" @toggle="toggle" />

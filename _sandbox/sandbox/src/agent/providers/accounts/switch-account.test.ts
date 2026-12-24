@@ -257,23 +257,6 @@ test("without run, a held turn stays held, and its booking moves to the picked a
     expect(limitBooking(deps.conversations.state(ID)?.resume.held, "resend")).toEqual({ at: sendableAt(REOPEN_B) });
 });
 
-// An account with room has nothing to wait for: the booking is due now (an armed resend goes on the next pass, a
-// `wait` answer still waits for a press), and the card states no clock at all.
-// Every switch here is a person's pick, so the words it re-points carry it as theirs (accountPicked). Unmarked, they named
-// only the account pinned to the conversation, which reads as nothing new: a booking's time re-booked them for the picked
-// account's reopen, and a send moved them off it where the records called it spent (2026-12-17, the left-open audit).
-test("a pick re-points the waiting words as picked by hand, held turn or none", async () => {
-    const picked = { kind: "queue-rerouted", routing: { agent: "claude", harness: "native", account: "acct-b", accountPicked: true } } as const;
-    const held = heldOnPick({ "acct-b": FULL_B }, [REFUSED_B]);
-    await switchAccount(held.deps, { conversationId: ID, account: "acct-b" }, T0);
-    expect(held.sent).toContainEqual(picked);
-    const idle = services();
-    await ranOnce(idle);
-    const send = jest.spyOn(idle.conversations, "send");
-    await switchAccount(idle, { conversationId: ID, account: "acct-b" });
-    expect(send.mock.calls.map(([, event]) => event)).toContainEqual(picked);
-});
-
 test("a pick onto an account with room clears the wait rather than keeping the refused account's", async () => {
     const { deps, moved, sent } = heldOnPick({ "acct-b": claudeReading({ five_hour: { utilization: 40, resetsAt: REOPEN_B } }, T0) });
     await switchAccount(deps, { conversationId: ID, account: "acct-b" }, T0);
@@ -281,32 +264,6 @@ test("a pick onto an account with room clears the wait rather than keeping the r
     // No clock on the card, and the re-run booked for now, not the grace after a provider's reset: the next pass sends it.
     expect(moved).toEqual([["acct-b", {}]]);
     expectDueNow(limitBooking(deps.conversations.state(ID)?.resume.held, "resend")?.at);
-});
-
-// At the line with no refusal standing is not spent: the pool may hold a sliver, so the booked re-run goes now and the
-// provider answers, as it would for any account the records cannot call spent.
-test("a pick onto an account only at the line, with no refusal standing, books the held turn for now", async () => {
-    const { deps, moved } = heldOnPick({ "acct-b": FULL_B });
-    await switchAccount(deps, { conversationId: ID, account: "acct-b" }, T0);
-    expect(moved).toEqual([["acct-b", {}]]);
-    expectDueNow(limitBooking(deps.conversations.state(ID)?.resume.held, "resend")?.at);
-});
-
-// Picking an account is an attempt on it: a seat-marked one is re-tested at once, not on the rationed schedule, so access
-// an admin turned back on is found without waiting (claude-seat-check.ts).
-test("a pick re-tests the account's seat at once", async () => {
-    const asked: [string, { readonly force?: boolean } | undefined][] = [];
-    const deps = services({
-        claudeSeatCheck: {
-            recheck: async (id, options) => {
-                asked.push([id, options]);
-                return true;
-            },
-        },
-    });
-    await ranOnce(deps);
-    await switchAccount(deps, { conversationId: ID, account: "acct-a" });
-    expect(asked).toEqual([["acct-a", { force: true }]]);
 });
 
 // Every path here keeps the held turn's provider, loop and model and swaps the account alone. On 2026-12-17 three

@@ -194,18 +194,44 @@ const superseded = (err: unknown): boolean => err instanceof DOMException && err
 // The contract's `lossy` (WorkspaceFilePresentSchema), set by a file server that checks the decode and absent where the
 // bytes decoded cleanly.
 const decodedLossily = (window: WorkspaceFileWindow): boolean => window.lossy === true;
-// A same-path refire is either an external change or the user's own save echo; reconciled by content, not a
-// reset (no flicker), against the last known disk baseline. A save sets baseline = disk, so the echo no-ops.
-const reconcileOpenFile = (currentPath: string): void => {
+// Reads a file already on screen again. An answer whose tab has moved on, or that a later read replaced, says nothing.
+const reread = (target: string, landed: (window: WorkspaceFileWindow) => void, missing: () => void, failed = t(`workspace.fileViewer.loadFailed`)): void => {
     const isLatest = latest();
-    readText(currentPath).then(
+    readText(target).then(
         (window) => {
-            const { content } = window;
-            if (!isLatest()) {
+            if (isLatest()) {
+                // A read that came back clears what an earlier failed one said, or that failure would cover the editor for good.
+                clearFailure();
+                landed(window);
+            }
+        },
+        (err) => {
+            if (!isLatest() || superseded(err)) {
                 return;
             }
-            // A read that came back clears what an earlier failed one said, or that failure would cover the editor for good.
-            clearFailure();
+            if (gone(err)) {
+                missing();
+            } else {
+                failWith(err, failed);
+            }
+        },
+    );
+};
+// Shows the text just read, in place where the surface follows its seed, else by remounting it.
+const adopt = (window: WorkspaceFileWindow): void => {
+    lossy.value = decodedLossily(window);
+    text.value = window.content;
+    if (!followsSeed()) {
+        reloadNonce.value++;
+    }
+};
+// A same-path refire is either an external change or the user's own save echo; reconciled by content, not a
+// reset (no flicker), against the last known disk baseline. A save sets baseline = disk, so the echo no-ops.
+const reconcileOpenFile = (currentPath: string): void =>
+    reread(
+        currentPath,
+        (window) => {
+            const { content } = window;
             // Equal to the last known disk baseline: a save echo or no-op touch, leave the view alone.
             if (content === edit.baselineOf(currentPath)) {
                 return;
@@ -225,30 +251,18 @@ const reconcileOpenFile = (currentPath: string): void => {
                 open.value = { kind: `binary` };
                 return;
             }
-            lossy.value = decodedLossily(window);
-            text.value = content;
             edit.markSaved(currentPath, content);
-            if (!followsSeed()) {
-                reloadNonce.value++;
-            }
+            adopt(window);
         },
-        (err) => {
-            if (!isLatest() || superseded(err)) {
-                return;
+        () => {
+            // Deleted on disk: close the tab when clean; keep a dirty buffer behind the stale-on-disk banner.
+            if (edit.isDirty(currentPath)) {
+                staleOnDisk.value = true;
+            } else {
+                emit(`gone`, currentPath);
             }
-            if (gone(err)) {
-                // Deleted on disk: close the tab when clean; keep a dirty buffer behind the stale-on-disk banner.
-                if (edit.isDirty(currentPath)) {
-                    staleOnDisk.value = true;
-                } else {
-                    emit(`gone`, currentPath);
-                }
-                return;
-            }
-            failWith(err, t(`workspace.fileViewer.loadFailed`));
         },
     );
-};
 
 // Whether the surface showing the text takes a new text in place: one nobody types into follows its seed (CodeView,
 // MarkdownViewer), keeping the reader's place and marking what changed, where remounting it would put them back at the
@@ -257,35 +271,16 @@ const followsSeed = (): boolean =>
     (open.value.kind === `code` && !editingThis.value) || (open.value.kind === `markdown` && !markdownEditable.value);
 
 // A look's answer to the file changing on disk: the new text, in place or remounted, and nothing written to any buffer.
-const refreshLook = (currentPath: string): void => {
-    const isLatest = latest();
-    readText(currentPath).then(
+const refreshLook = (currentPath: string): void =>
+    reread(
+        currentPath,
         (window) => {
-            if (!isLatest()) {
-                return;
-            }
-            clearFailure();
-            if (window.content === text.value) {
-                return;
-            }
-            lossy.value = decodedLossily(window);
-            text.value = window.content;
-            if (!followsSeed()) {
-                reloadNonce.value++;
+            if (window.content !== text.value) {
+                adopt(window);
             }
         },
-        (err) => {
-            if (!isLatest() || superseded(err)) {
-                return;
-            }
-            if (gone(err)) {
-                emit(`gone`, currentPath);
-                return;
-            }
-            failWith(err, t(`workspace.fileViewer.loadFailed`));
-        },
+        () => emit(`gone`, currentPath),
     );
-};
 
 // A drawn viewer redrawing over its last rendering as the file changes, then once more when the writes settle.
 const refreshViewer = viewerRefresh({
@@ -495,16 +490,18 @@ watch(
 // nonce so the editor remounts. Discards unsaved edits, an explicit choice via Reload.
 const reloadFromDisk = (): void => {
     staleOnDisk.value = false;
-    readText(path).then(
+    const target = path;
+    const failed = t(`workspace.fileViewer.reloadFailed`);
+    reread(
+        target,
         (window) => {
             lossy.value = decodedLossily(window);
             text.value = window.content;
-            edit.markSaved(path, window.content);
+            edit.markSaved(target, window.content);
             reloadNonce.value++;
         },
-        (err) => {
-            failWith(err, t(`workspace.fileViewer.reloadFailed`));
-        },
+        () => failWith(undefined, failed),
+        failed,
     );
 };
 
@@ -557,7 +554,7 @@ const derivedDownloadable = computed(() => open.value.kind !== `code` && open.va
 
 // Inline editing (text only): direct editing in Monaco or Markdown, seeded from the live
 // buffer or disk text. Ctrl+S/Save persists via upload; the tree refetch then refreshes size and the read view.
-const { hideFileComments, toggleHideFileComments } = useLayout();
+const { hideFileComments } = useLayout();
 // Inside an archive: what is open is a member of a copy the daemon keeps out of sight, and nothing repacks a zip.
 const inArchive = computed(() => isArchiveContent(path, entryAt));
 // Editable CodeView instance; toolbar Save calls its exposed save(), so toolbar and Ctrl+S share one path.
@@ -649,23 +646,33 @@ const shownSeed = computed(() => draft.text.value ?? editorSeed.value);
 const onEditorChange = (value: string): void => edit.setBuffer(path, value);
 // markSaved runs only after a successful write. Guarded by the baseline's hash: the daemon 409s on a
 // since-changed file instead of clobbering it, raising the same stale-on-disk banner.
+// `path` moves with the tab, so what the save was of is held: a write that ends after the reader turned to another file
+// settles its own file, never the one now on screen.
 const onEditorSave = (value: string): void =>
     void run(async () => {
+        const target = path;
         const view = viewScope.value;
         const savedEdit = useEditBuffers(view);
-        const base = savedEdit.baselineOf(path);
+        const base = savedEdit.baselineOf(target);
+        const typed = savedEdit.bufferOf(target);
+        const stillShown = (): boolean => path === target && scopeKey(viewScope.value) === scopeKey(view);
         try {
-            await saveText(path, value, base === undefined ? undefined : await sha256Hex(base), view);
+            await saveText(target, value, base === undefined ? undefined : await sha256Hex(base), view);
         } catch (err) {
-            if (err instanceof SandboxHttpError && err.status === 409 && scopeKey(viewScope.value) === scopeKey(view)) {
+            if (err instanceof SandboxHttpError && err.status === 409 && stillShown()) {
                 staleOnDisk.value = true;
                 return;
             }
             throw err;
         }
-        savedEdit.markSaved(path, value);
+        // What was typed while the write was out is not on disk: only the baseline moves, and the file stays unsaved.
+        if (savedEdit.bufferOf(target) === typed) {
+            savedEdit.markSaved(target, value);
+        } else {
+            savedEdit.setBaseline(target, value);
+        }
         // Read view shows `text`, not the buffer: adopt it too.
-        if (scopeKey(viewScope.value) === scopeKey(view)) {
+        if (stillShown()) {
             text.value = value;
         }
     }, t(`workspace.fileViewer.saveFailed`));

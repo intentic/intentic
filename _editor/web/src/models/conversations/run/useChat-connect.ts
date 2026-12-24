@@ -539,6 +539,7 @@ export const completeConnect = async (pasted: string): Promise<boolean> => {
         return false;
     }
     accountBusy.value = flow.provider;
+    const current = sandboxScopeGuard();
     try {
         const body =
             flow.flow === `redirect`
@@ -556,18 +557,28 @@ export const completeConnect = async (pasted: string): Promise<boolean> => {
             error.value = completed.message;
             return false;
         }
+        // Another sandbox is in view now: neither its accounts nor its sign-in are this answer's to write.
+        if (!current()) {
+            return false;
+        }
         const { account } = completed;
         error.value = null;
+        // Cancelled or started over while this was out: the panel is no longer this attempt's.
+        const still = nativeConnectFlow.value?.handshake === flow.handshake;
         // Accepted, with the credential still to be minted (every native redirect: the account lands through the
         // poll, not this response). Marked on the attempt so the panel waits instead of asking for the address again.
         if (account === undefined) {
-            nativeConnectFlow.value = { ...flow, redeemed: true };
-            return true;
+            if (still) {
+                nativeConnectFlow.value = { ...flow, redeemed: true };
+            }
+            return still;
         }
         const arrival = arrivalOf(account);
         addAccount(flow.provider, account);
-        settleConnect();
-        landSignIn(flow.provider, arrival);
+        if (still) {
+            settleConnect();
+            landSignIn(flow.provider, arrival);
+        }
         // Catalog may only now be discoverable, since some providers need a credential to list models.
         void loadProviderModels(flow.provider);
         return true;

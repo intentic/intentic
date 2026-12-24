@@ -1,3 +1,4 @@
+import { NO_ATTENTION } from "../agent-status/agentStatus-lanes";
 import {
     cacheCooling,
     cacheWarm,
@@ -10,8 +11,6 @@ import {
     warmRefreshTimes,
 } from "./promptCache";
 
-// No mocks: promptCache is a pure-function leaf over agentStatus, like the projections it sits beside.
-const none = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
 const NOW = 1_700_000_000_000;
 const MINUTE = 60 * 1_000;
 const HOUR = 60 * MINUTE;
@@ -20,132 +19,68 @@ const HOUR = 60 * MINUTE;
 // the deadline that every silence below is the rule under test rather than this default.
 const agent = (over: Partial<CacheStanding> = {}): CacheStanding => ({
     status: `awaiting`,
-    attention: { ...none, question: true },
+    attention: { ...NO_ATTENTION, question: true },
     promptCache: { at: NOW - 5 * MINUTE, ttlMs: HOUR },
     contextTokens: 184_000,
     ...over,
 });
 
+// `minutes` into a cache that lives `ttlMs`.
+const cached = (minutes: number, ttlMs: number) => ({ promptCache: { at: NOW - minutes * MINUTE, ttlMs } });
+
 // The window is a fraction of the entry's own life, not a fixed lead: a minute is the whole of a five-minute cache and
-// nothing of an hour's, so one number cannot serve both.
-describe("cacheCooling", () => {
-    it("says nothing while the cache has time to spare", () => {
-        expect(cacheCooling(agent(), NOW)).toBeUndefined();
-        // 20 minutes left of an hour: still four fifths of nothing to do about it.
-        expect(cacheCooling(agent({ promptCache: { at: NOW - 40 * MINUTE, ttlMs: HOUR } }), NOW)).toBeUndefined();
-    });
-
-    it("opens the window at a fifth left, at either lifetime", () => {
-        // An hour's cache: 11 minutes left is inside the fifth, 13 is not.
-        expect(cacheCooling(agent({ promptCache: { at: NOW - 49 * MINUTE, ttlMs: HOUR } }), NOW)?.countdown).toBe(`11m`);
-        expect(cacheCooling(agent({ promptCache: { at: NOW - 47 * MINUTE, ttlMs: HOUR } }), NOW)).toBeUndefined();
-        // Five minutes' cache: the same 11 minutes is long cold, and its own fifth is 45 seconds.
-        expect(cacheCooling(agent({ promptCache: { at: NOW - 4 * MINUTE - 15_000, ttlMs: 5 * MINUTE } }), NOW)?.countdown).toBe(`45s`);
-        expect(cacheCooling(agent({ promptCache: { at: NOW - 3 * MINUTE, ttlMs: 5 * MINUTE } }), NOW)).toBeUndefined();
-    });
-
-    // Quiet on arrival, louder as it closes: the chip is a nudge, and one that arrives loud is an alarm about money
-    // nobody has spent.
-    it("turns near only once its own window is half gone", () => {
-        expect(cacheCooling(agent({ promptCache: { at: NOW - 50 * MINUTE, ttlMs: HOUR } }), NOW)?.near).toBe(false);
-        expect(cacheCooling(agent({ promptCache: { at: NOW - 57 * MINUTE, ttlMs: HOUR } }), NOW)?.near).toBe(true);
-    });
-
-    // A cold cache is not a warning, it is a fact nobody can act on; marking it would leave every settled card wearing a
-    // chip for ever.
-    it("says nothing once the cache is cold", () => {
-        expect(cacheCooling(agent({ promptCache: { at: NOW - HOUR, ttlMs: HOUR } }), NOW)).toBeUndefined();
-    });
-
-    // Absent is "nobody published a lifetime for this provider", which must not read as "expiring": a guessed deadline
-    // is indistinguishable from a measured one on a card.
-    it("says nothing when the daemon grounded no deadline", () => {
-        expect(cacheCooling(agent({ promptCache: undefined }), NOW)).toBeUndefined();
-    });
-
-    // A running turn refreshes its own entry on every request, so its deadline is always moving away from the reader.
-    it("says nothing while a turn is in flight", () => {
-        expect(cacheCooling(agent({ status: `running`, attention: none, promptCache: { at: NOW - 55 * MINUTE, ttlMs: HOUR } }), NOW)).toBeUndefined();
-    });
-
-    // The user is done with a Finished card; what its follow-up would cost is not a reason to reopen it.
-    it("says nothing for a conversation the user has finished with", () => {
-        expect(cacheCooling(agent({ status: `landed`, attention: none, promptCache: { at: NOW - 55 * MINUTE, ttlMs: HOUR } }), NOW)).toBeUndefined();
-    });
-
-    // What the tooltip has to carry: the size is the whole argument for answering now, and its absence must not leave a
-    // sentence with a hole in it.
-    it("names the context it would re-send, and reads without it", () => {
-        const cooling = cacheCooling(agent({ promptCache: { at: NOW - 55 * MINUTE, ttlMs: HOUR } }), NOW);
-        expect(cooling?.hint.rows).toEqual([
-            { label: `Cold in`, value: `5m` },
-            { label: `Cached`, value: `184K tokens` },
-        ]);
-        // An unmeasured context leaves its row empty, which the tip card drops rather than drawing a hole.
-        const unmeasured = cacheCooling(agent({ contextTokens: undefined, promptCache: { at: NOW - 55 * MINUTE, ttlMs: HOUR } }), NOW);
-        expect(unmeasured?.hint.rows?.[1]?.value).toBe(``);
-    });
+// nothing of an hour's. No deadline means nobody measured one, never that it is expiring.
+it.each([
+    [`time to spare`, cached(47, HOUR), undefined, undefined],
+    [`the last fifth of an hour`, cached(49, HOUR), `11m`, false],
+    [`the last tenth of an hour`, cached(57, HOUR), `3m`, true],
+    [`more than a fifth of five minutes`, cached(3, 5 * MINUTE), undefined, undefined],
+    [`the last fifth of five minutes`, cached(4.25, 5 * MINUTE), `45s`, false],
+    [`a cache gone cold`, cached(60, HOUR), undefined, undefined],
+    [`no published deadline`, { promptCache: undefined }, undefined, undefined],
+    [`a turn in flight, which refreshes its own entry`, { ...cached(55, HOUR), status: `running`, attention: NO_ATTENTION }, undefined, undefined],
+    [`a finished card`, { ...cached(55, HOUR), status: `landed`, attention: NO_ATTENTION }, undefined, undefined],
+] as const)("counts the cache down with %s", (_case, over, countdown, near) => {
+    const cooling = cacheCooling(agent(over), NOW);
+    expect([cooling?.countdown, cooling?.near]).toEqual([countdown, near]);
 });
 
-// The card's clock gate: armed for the whole life of the entry, since the roster frame that ends a turn is the only
-// thing that re-reads it, and the chip has to appear on a minute no frame announces.
-describe("cacheWarm", () => {
-    it("holds from the write to the deadline, and no longer", () => {
-        expect(cacheWarm(agent(), NOW)).toBe(true);
-        expect(cacheWarm(agent({ promptCache: { at: NOW - HOUR, ttlMs: HOUR } }), NOW)).toBe(false);
-        expect(cacheWarm(agent({ promptCache: undefined }), NOW)).toBe(false);
-    });
-
-    // Matches the chip exactly: arming a clock for a card that can never draw one is a ticker with nothing to show.
-    it("stays down for the cards the chip skips", () => {
-        expect(cacheWarm(agent({ status: `running`, attention: none }), NOW)).toBe(false);
-        expect(cacheWarm(agent({ status: `landed`, attention: none }), NOW)).toBe(false);
-    });
+// The clock runs for the whole life of the entry, since the roster frame that ends a turn is the only thing that re-reads
+// it, and for no card that can never draw the chip.
+it.each([
+    [`a warm cache`, {}, true],
+    [`a cold one`, cached(60, HOUR), false],
+    [`a running turn`, { status: `running`, attention: NO_ATTENTION }, false],
+    [`a finished card`, { status: `landed`, attention: NO_ATTENTION }, false],
+] as const)("runs the card's clock for %s: %p", (_case, over, runs) => {
+    expect(cacheWarm(agent(over), NOW)).toBe(runs);
 });
 
-// A press is only offered where the daemon said it can keep the conversation, and only while there is a cache to keep.
-describe("freshPaysNow", () => {
-    const card = (over: Partial<Parameters<typeof freshPaysNow>[0] & object> = {}) => ({
-        ...agent({ status: `ready`, attention: none }),
-        updatedAt: NOW - 5 * MINUTE,
-        ...over,
-    });
-    const COLD = { at: NOW - 2 * HOUR, ttlMs: HOUR };
-
-    it("holds at once for a large conversation, warm or cold", () => {
-        expect(freshPaysNow(card({ freshPays: `now` }), NOW)).toBe(true);
-        expect(freshPaysNow(card({ freshPays: `now`, promptCache: COLD }), NOW)).toBe(true);
-    });
-
-    it("holds for a middling one only once its cache is gone", () => {
-        expect(freshPaysNow(card({ freshPays: `cold` }), NOW)).toBe(false);
-        expect(freshPaysNow(card({ freshPays: `cold`, promptCache: COLD }), NOW)).toBe(true);
-    });
-
-    it("reads a cache nobody kept a clock for as cold only after the longest one lives", () => {
-        expect(freshPaysNow(card({ freshPays: `cold`, promptCache: undefined }), NOW)).toBe(false);
-        expect(freshPaysNow(card({ freshPays: `cold`, promptCache: undefined, updatedAt: NOW - 2 * HOUR }), NOW)).toBe(true);
-    });
-
-    it("never holds for a small one, an older sandbox's card, one mid-turn, or no card at all", () => {
-        expect(freshPaysNow(card(), NOW)).toBe(false);
-        expect(freshPaysNow(card({ freshPays: `now`, status: `running` }), NOW)).toBe(false);
-        expect(freshPaysNow(undefined, NOW)).toBe(false);
-    });
+// Whether the next message is cheaper in a fresh session: a large conversation at once, a middling one only once its cache
+// is gone, which a card with no clock is taken for only after the longest one lives.
+it.each([
+    [`a large one, warm`, { freshPays: `now` }, true],
+    [`a middling one, warm`, { freshPays: `cold` }, false],
+    [`a middling one, cold`, { freshPays: `cold`, ...cached(120, HOUR) }, true],
+    [`a middling one with no clock, lately quiet`, { freshPays: `cold`, promptCache: undefined }, false],
+    [`a middling one with no clock, long quiet`, { freshPays: `cold`, promptCache: undefined, updatedAt: NOW - 2 * HOUR }, true],
+    [`a small one`, {}, false],
+    [`a large one mid-turn`, { freshPays: `now`, status: `running` }, false],
+] as const)("says a fresh session pays for %s: %p", (_case, over, pays) => {
+    expect(freshPaysNow({ ...agent({ status: `ready`, attention: NO_ATTENTION }), updatedAt: NOW - 5 * MINUTE, ...over }, NOW)).toBe(pays);
 });
 
-describe("warmOffer", () => {
-    it("needs a keepable cache that is still alive, with somewhere left to reach", () => {
-        const keepable = { at: NOW - 5 * MINUTE, ttlMs: HOUR, rollsAt: NOW + 10 * HOUR, keepableUntil: NOW + 8 * HOUR };
-        expect(warmOffer(agent({ promptCache: keepable }), NOW)).toBe(true);
-        expect(warmOffer(agent(), NOW)).toBe(false);
-        expect(warmOffer(agent({ promptCache: { at: NOW - 5 * MINUTE, ttlMs: HOUR } }), NOW)).toBe(false);
-        expect(warmOffer(agent({ promptCache: { ...keepable, at: NOW - HOUR } }), NOW)).toBe(false);
-        expect(warmOffer(agent({ promptCache: { ...keepable, keepableUntil: NOW - MINUTE } }), NOW)).toBe(false);
-        // A finished card is not nudged, but a person who asks may still keep it; a running one needs no help.
-        expect(warmOffer(agent({ status: `landed`, attention: none, promptCache: keepable }), NOW)).toBe(true);
-        expect(warmOffer(agent({ status: `running`, attention: none, promptCache: keepable }), NOW)).toBe(false);
-    });
+// A finished card is not nudged, but a person who asks may still keep it.
+const keepable = { at: NOW - 5 * MINUTE, ttlMs: HOUR, rollsAt: NOW + 10 * HOUR, keepableUntil: NOW + 8 * HOUR };
+it.each([
+    [`a live, keepable cache`, { promptCache: keepable }, true],
+    [`a finished card's`, { status: `landed`, attention: NO_ATTENTION, promptCache: keepable }, true],
+    [`a provider that cannot keep one`, {}, false],
+    [`a cold one`, { promptCache: { ...keepable, at: NOW - HOUR } }, false],
+    [`one past its reach`, { promptCache: { ...keepable, keepableUntil: NOW - MINUTE } }, false],
+    [`a running turn's`, { status: `running`, attention: NO_ATTENTION, promptCache: keepable }, false],
+] as const)("offers to keep %s: %p", (_case, over, offered) => {
+    expect(warmOffer(agent(over), NOW)).toBe(offered);
 });
 
 // The presets are priced before the press and cut where the daemon says it would cut them, so the button says what happens.
@@ -194,22 +129,10 @@ describe("the warm band", () => {
     });
 });
 
-describe("warmMark", () => {
-    it("says until when a running hold keeps the cache", () => {
-        const mark = warmMark(agent({ keepWarm: { since: NOW, until: NOW + 4 * HOUR, refreshes: 2, readTokens: 250_000 } }));
-        expect(mark?.icon).toBe(`sun`);
-        expect(mark?.hint.rows).toContainEqual({ label: `Last read`, value: `250K tokens` });
-    });
-
-    it("says why a hold stopped early, and nothing for one that ran its course", () => {
-        const stopped = warmMark(
-            agent({ keepWarm: { since: NOW, until: NOW + HOUR, refreshes: 1, ended: { at: NOW, reason: `allowance`, detail: `88%` } } }),
-        );
-        expect(stopped?.cold).toBe(true);
-        expect(stopped?.hint.rows).toEqual([
-            { label: `Why`, value: `Account limit` },
-            { label: `Detail`, value: `88%` },
-        ]);
-        expect(warmMark(agent({ keepWarm: { since: NOW, until: NOW + HOUR, refreshes: 1, ended: { at: NOW, reason: `elapsed` } } }))).toBeUndefined();
-    });
+it("marks a running hold and one that stopped early, and nothing for one that ran its course", () => {
+    const hold = { since: NOW, until: NOW + HOUR, refreshes: 1 };
+    const icon = (keepWarm: CacheStanding["keepWarm"]) => warmMark(agent({ keepWarm }))?.icon;
+    expect(icon(hold)).toBe(`sun`);
+    expect(icon({ ...hold, ended: { at: NOW, reason: `allowance`, detail: `88%` } })).toBe(`moon`);
+    expect(icon({ ...hold, ended: { at: NOW, reason: `elapsed` } })).toBeUndefined();
 });

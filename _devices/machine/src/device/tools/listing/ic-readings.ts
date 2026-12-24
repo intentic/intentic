@@ -31,16 +31,11 @@ const READ_ARGVS: ReadonlySet<string> = new Set([["engine", "disk", "--json"].jo
 export const icRunChanges = (args: readonly string[]): boolean =>
     !READ_ARGVS.has(args.join("\0")) && !READ_VERBS.some((verb) => verb.every((word, at) => args[at] === word));
 
+// What each reading does whenever this agent runs an `ic` that changes something, before it starts and once it ends.
 const listeners = new Set<() => void>();
 
-/** Called with nothing whenever this agent runs an `ic` that changes something, before it starts and once it ends. */
-const onIcChange = (listener: () => void): (() => void) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-};
-
 /** Says an `ic` run is starting or has ended; readers drop what they hold when it can change their answer. */
-export const noteIcRun = (args: readonly string[]): void => {
+const noteIcRun = (args: readonly string[]): void => {
     if (!icRunChanges(args)) {
         return;
     }
@@ -62,34 +57,30 @@ export const aroundIcRun = async <T>(args: readonly string[], run: () => Promise
     }
 };
 
-export interface SharedReading<V> {
+interface SharedReading<V> {
     /** The held answer while it stands, else the read in flight, else a new read. `fresh` always reads again. */
     readonly get: (options?: { readonly fresh?: boolean }) => Promise<V>;
-    /** Forgets the held answer and any read in flight: their callers still get it, the next asker reads again. */
-    readonly drop: () => void;
 }
 
-export interface SharedReadingOptions {
+interface SharedReadingOptions {
     readonly heldMs: number;
     /** A change stamp read before each ask (a file's mtime): a different stamp is a different reading. */
     readonly stamp?: () => Promise<string>;
-    /** Drop on every changing `ic` run of this agent (onIcChange). On unless a test says otherwise. */
+    /** Forget the held answer on every changing `ic` run of this agent, and any read in flight: its callers still get it,
+     *  the next asker reads again. On unless `ic` cannot change what the reading says. */
     readonly dropOnIcChange?: boolean;
-    readonly now?: () => number;
 }
 
 /** One reading shared by every caller, held `heldMs` (and while its stamp stays the same), never holding a failure. */
-export const sharedReading = <V>(read: () => Promise<V>, { heldMs, stamp, dropOnIcChange = true, now = Date.now }: SharedReadingOptions): SharedReading<V> => {
-    const cache = cachedAsync<string, V>({ ttlMs: heldMs, maxEntries: 4, now });
-    const drop = (): void => cache.clear();
+export const sharedReading = <V>(read: () => Promise<V>, { heldMs, stamp, dropOnIcChange = true }: SharedReadingOptions): SharedReading<V> => {
+    const cache = cachedAsync<string, V>({ ttlMs: heldMs, maxEntries: 4 });
     if (dropOnIcChange) {
-        onIcChange(drop);
+        listeners.add(() => cache.clear());
     }
     return {
         get: async (options) => {
             const key = stamp === undefined ? "" : await stamp();
             return await cache.get(key, read, options);
         },
-        drop,
     };
 };

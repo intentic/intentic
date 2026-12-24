@@ -6,7 +6,7 @@ import type { FileDiff } from "@intentic/sandbox-contract/schemas/history";
 import { reviewFileVersion, reviewPassOf } from "../../../models/fleet/board/reviewMarks";
 import type { NoticeModel } from "@intentic/ui/async";
 import { computed, onScopeDispose, type Ref } from "vue";
-import { queryClient, UNPERSISTED } from "../../../lib/queryPersistence";
+import { UNPERSISTED } from "../../../lib/queryPersistence";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { rpcKey, rpcKeyAt } from "../../../lib/queryKeys";
@@ -35,7 +35,7 @@ import { landsOnto } from "../../../models/fleet/branches/branchLanding";
 // Per-agent review of what a worktree has that main does not (agents.diff): one flat set per repo, no
 // staged/unstaged split. `landed` is read off the tree; committed files drop into `absorbed`. Land/discard replace
 // commit/discard; this composable also reads the presses' busy/error state from the ledger, the last land's conflicts,
-// and viewed progress.
+// and the reader's marks.
 
 // One row of the review, flattened from per-repo groups so selection, keyboard nav, and viewed-state can address a
 // file by a single key. Key is JSON, not a delimiter, since repo id and path could collide on any separator.
@@ -96,72 +96,10 @@ export const agentFileDiffQuery = (agentId: string, repo: string, path: string, 
     ...AGENT_FILE_DIFF_OPTIONS,
 });
 
-// Module-local; wraps the query above so the panel below is its only caller.
-const agentFileDiff = (agentId: string, repo: string, path: string, at?: string): Promise<FileDiff> =>
-    queryClient.fetchQuery(agentFileDiffQuery(agentId, repo, path, at));
-
-// Totals files and +/- lines for a subset of rows; feeds the header's code/test split chips.
-const statOf = (subset: readonly AgentReviewFile[]): { files: number; additions: number; deletions: number } => ({
-    files: subset.length,
-    additions: subset.reduce((total, file) => total + (file.change.additions ?? 0), 0),
-    deletions: subset.reduce((total, file) => total + (file.change.deletions ?? 0), 0),
-});
-
-// The two presses that end a review's work and tell the reader how, wherever they are: what each says, and the sandbox
-// call it makes. Discard takes the branch and worktree away; settle records work somebody already brought in by hand as
-// landed, writing nothing.
-const FINISHES = {
-    discard: {
-        press: discardAgent,
-        what: (name: string) => t(`agents.useAgentChanges.discarding`, { name }),
-        done: (name: string) => () => t(`agents.useAgentChanges.discarded`, { name }),
-        failed: () => t(`agents.useAgentChanges.discardFailed`),
-    },
-    settle: {
-        press: settleAgent,
-        what: (name: string) => t(`agents.useAgentChanges.settling`, { name }),
-        done: (name: string) => () => t(`agents.useAgentChanges.settled`, { name }),
-        failed: () => t(`agents.useAgentChanges.settleFailed`),
-    },
-} as const;
-
-// What one of them needs of the review it is pressed in: the agent and its box, read at the press; its name; and the
-// review's own ledger, which holds one press at a time.
-interface Finishing {
-    readonly agentId: Ref<string>;
-    readonly reach: Ref<string | undefined>;
-    readonly name: () => string;
-    readonly act: (
-        tag: string,
-        options: { readonly what: string; readonly done: () => string; readonly failed: string; readonly quiet: boolean; readonly task: () => Promise<void> },
-    ) => Promise<unknown>;
-}
-
-// Each press, not quiet, like a land: a reader who left should hear how it ended.
-const finisherOf =
-    (review: Finishing) =>
-    (how: keyof typeof FINISHES) =>
-    async (): Promise<void> => {
-        const id = review.agentId.value;
-        const box = review.reach.value;
-        const called = review.name();
-        const words = FINISHES[how];
-        await review.act(how, {
-            what: words.what(called),
-            done: words.done(called),
-            failed: words.failed(),
-            quiet: false,
-            task: async () => {
-                await words.press(id, box);
-                await invalidateAgentAction(id, box);
-            },
-        });
-    };
-
 // Empty agentId means no review yet (draft agent, or one the roster hasn't resolved); the query below stays
 // disabled until it does.
 // `at` is this agent's sandbox (undefined = active). Reads, land and discard cross sandboxes by id;
-// askResolve/setAutoLand/archive use the local fleet store, active sandbox only. `agent` is the caller's resolved
+// fixConflicts/archive use the local fleet store, active sandbox only. `agent` is the caller's resolved
 // roster entry: `land` measures its rung from it, the presses name it, and its `landing` holds them.
 // What a land that moved something says: a branch start's commits onto its branch rather than reaching the workspace.
 const landedLine = (called: string, branches: AgentSummary[`branches`]): string => {
@@ -233,17 +171,8 @@ export function useAgentChanges(
     const blocked = computed(() => files.value.filter((file) => file.blocked !== undefined));
     // How many of the refused paths a rebase in the agent's own copy can clear: what "Fix conflicts" offers to.
     const fixable = computed(() => agentBlockers(blockersOf(conflicts.value)).length);
-    const additions = computed(() => files.value.reduce((total, file) => total + (file.change.additions ?? 0), 0));
-    const deletions = computed(() => files.value.reduce((total, file) => total + (file.change.deletions ?? 0), 0));
-    // Splits rows via the contract's isTestPath, so the header can show code vs. test proof separately.
-    const codeStat = computed(() => statOf(files.value.filter((file) => !isTestPath(file.change.path))));
-    const testStat = computed(() => statOf(files.value.filter((file) => isTestPath(file.change.path))));
-
-    // One file's diff via the shared cached read above, so a row the loader already warmed opens without a round trip.
-    const fileDiff = (repo: string, path: string): Promise<FileDiff> => agentFileDiff(agentId.value, repo, path);
-
-    // The reader's marks, each held against the version of the diff it was given to (reviewMarks).
-    const pass = reviewPassOf(agentId, files, reach);
+    // How many rows are tests, by the contract's isTestPath, so the list can offer code and tests apart.
+    const testCount = computed(() => files.value.filter((file) => isTestPath(file.change.path)).length);
 
     // The presses on this agent's work, kept in the ledger under the card rather than in this view: a land runs to
     // the end of the daemon's apply (minutes on a large branch) with no deadline, and the reader who opens another
@@ -319,28 +248,12 @@ export function useAgentChanges(
             },
         });
         // A land that carried nothing is an outcome, not a declined mutation: it takes the same floating receipt
-        // askResolve gives a press that found nothing left, rather than this panel's error line. Said out loud because
+        // a fix press that found nothing left gives, rather than this panel's error line. Said out loud because
         // the rows below are read off the branch and don't move, so silence here reads as "it worked". A reader who
         // left this review meanwhile has heard it already, as the land's receipt (`done` above).
         if (present && agentId.value === id && outcome?.value?.landed === true && !outcome.value.changed) {
             useNotifications().say(nothingLanded());
         }
-    };
-
-    // This agent's auto-land override (null = inherit the sandbox setting); a press like the others, so a refusal
-    // surfaces in the panel's error line.
-    const setAutoLand = async (autoLand: boolean | null): Promise<void> => {
-        const id = agentId.value;
-        await act(`auto-land`, {
-            what: t(`agents.useAgentChanges.changingAutoLand`, { name: name() }),
-            failed: t(`agents.useAgentChanges.autoLandFailed`),
-            task: () => useAgents().setAutoLand(id, autoLand),
-        });
-    };
-
-    // Hands the conflict to the agent (queuedFix's resolvePress); a refusal surfaces through actionError like any other.
-    const askResolve = async (): Promise<void> => {
-        await act(`resolve`, resolvePress(agentId.value, name()));
     };
 
     // The two answers to a land held by the owner's own deletion (ownerHoldActions), as the board card offers them.
@@ -360,61 +273,81 @@ export function useAgentChanges(
         });
     };
 
-    // The header's fix press: asks now, or, while a turn runs, once it has ended. The queued ask is sent by the sandbox
-    // (or queuedFix's runner, for one that does not hold it), not by this review, which the reader may have left by the
-    // time the turn ends; a refusal of the queue itself shows on the error line like any press.
+    // The header's fix press: hands the conflict to the agent now, or, while a turn runs, once it has ended. The queued
+    // ask is sent by the sandbox (or queuedFix's runner, for one that does not hold it), not by this review, which the
+    // reader may have left by the time the turn ends; a refusal of either shows on the error line like any press.
     const fixConflicts = async (): Promise<void> => {
-        if (!inTurnOf(agentId.value)) {
-            return askResolve();
-        }
-        await act(`resolve`, queuePress(reach.value, agentId.value, name()));
+        const id = agentId.value;
+        await act(`resolve`, inTurnOf(id) ? queuePress(reach.value, id, name()) : resolvePress(id, name()));
     };
     const cancelFix = (): void => cancelQueuedFix(reach.value, agentId.value, fixStanding.fix.value);
 
-    const finish = finisherOf({ agentId, reach, name, act });
+    // A press on the branch itself: made on the agent and box open as it is pressed, whose reads are stale once it is done.
+    const onBranch = async (
+        tag: string,
+        { press, ...words }: { readonly what: string; readonly failed: string; readonly done?: () => string; readonly quiet?: boolean; readonly press: (id: string, box: string | undefined) => Promise<unknown> },
+    ): Promise<void> => {
+        const id = agentId.value;
+        const box = reach.value;
+        await act(tag, {
+            ...words,
+            task: async () => {
+                await press(id, box);
+                await invalidateAgentAction(id, box);
+            },
+        });
+    };
+
+    // The two presses that end a review's work, not quiet, like a land: a reader who left should hear how it ended.
+    // Discard takes the branch and worktree away; settle records work somebody already brought in by hand as landed,
+    // writing nothing.
+    const discard = (): Promise<void> => {
+        const called = name();
+        return onBranch(`discard`, {
+            what: t(`agents.useAgentChanges.discarding`, { name: called }),
+            done: () => t(`agents.useAgentChanges.discarded`, { name: called }),
+            failed: t(`agents.useAgentChanges.discardFailed`),
+            quiet: false,
+            press: discardAgent,
+        });
+    };
+    const settle = (): Promise<void> => {
+        const called = name();
+        return onBranch(`settle`, {
+            what: t(`agents.useAgentChanges.settling`, { name: called }),
+            done: () => t(`agents.useAgentChanges.settled`, { name: called }),
+            failed: t(`agents.useAgentChanges.settleFailed`),
+            quiet: false,
+            press: settleAgent,
+        });
+    };
 
     // Scratch the review named: carried with the work from the next land on, or deleted from the copy.
-    const includeScratch = async (repo: string, paths: readonly string[]): Promise<void> => {
-        const id = agentId.value;
-        const box = reach.value;
-        await act(`scratch`, {
+    const includeScratch = (repo: string, paths: readonly string[]): Promise<void> =>
+        onBranch(`scratch`, {
             what: t(`agents.useAgentChanges.includingScratch`, { name: name() }),
             failed: t(`agents.useAgentChanges.includeScratchFailed`),
-            task: async () => {
-                await includeAgentScratch(id, repo, paths, box);
-                await invalidateAgentAction(id, box);
-            },
+            press: (id, box) => includeAgentScratch(id, repo, paths, box),
         });
-    };
-    const deleteScratch = async (repo: string, paths: readonly string[]): Promise<void> => {
-        const id = agentId.value;
-        const box = reach.value;
-        await act(`scratch`, {
+    const deleteScratch = (repo: string, paths: readonly string[]): Promise<void> =>
+        onBranch(`scratch`, {
             what: t(`agents.useAgentChanges.deletingScratch`, { name: name() }),
             failed: t(`agents.useAgentChanges.deleteScratchFailed`),
-            task: async () => {
-                await deleteAgentScratch(id, repo, paths, box);
-                await invalidateAgentAction(id, box);
-            },
+            press: (id, box) => deleteAgentScratch(id, repo, paths, box),
         });
-    };
 
-    // Ignored outputs the review named, copied into the main tree one repository at a time; nothing is staged.
-    const copyIgnored = async (groups: readonly { readonly repo: string; readonly paths: readonly string[] }[]): Promise<void> => {
-        const id = agentId.value;
-        const box = reach.value;
-        await act(`ignored`, {
+    // Ignored outputs the review named, copied into the main tree one repository at a time, as the daemon copies;
+    // nothing is staged.
+    const copyIgnored = (groups: readonly { readonly repo: string; readonly paths: readonly string[] }[]): Promise<void> =>
+        onBranch(`ignored`, {
             what: t(`agents.useAgentChanges.copyingIgnored`, { name: name() }),
             failed: t(`agents.useAgentChanges.copyIgnoredFailed`),
-            task: async () => {
+            press: async (id, box) => {
                 for (const group of groups) {
-                    // one repository at a time, as the daemon copies
                     await copyAgentIgnored(id, group.repo, group.paths, box);
                 }
-                await invalidateAgentAction(id, box);
             },
         });
-    };
 
     // Finishing with an agent rather than its work, the panel's counterpart to the board's archive action; the diff
     // still renders after archiving (re-read from the branch).
@@ -442,10 +375,7 @@ export function useAgentChanges(
         pending,
         blocked,
         fixable,
-        additions,
-        deletions,
-        codeStat,
-        testStat,
+        testCount,
         // A read is in flight: what a spinner rides on. True for background refreshes too, so nothing deciding what the
         // panel SAYS may read it — see `loaded`.
         fetching: query.isFetching,
@@ -454,21 +384,16 @@ export function useAgentChanges(
         // agent diff beside it (systemEvents), about once a second while files land.
         loaded,
         error,
-        refresh: query.refetch,
-        fileDiff,
-        // marks, viewed, changed, viewedCount, setViewed. History rows are keyed alike but are not in `files`: the panel
-        // reads them against `marks` itself.
-        ...pass,
+        // The reader's marks, each held against the version of the diff it was given to (reviewMarks).
+        ...reviewPassOf(agentId, reach),
         land,
-        setAutoLand,
-        askResolve,
         keepDeletedFiles,
         restoreDeletedFiles,
         fixConflicts,
         cancelFix,
         fixQueued,
-        discard: finish(`discard`),
-        settle: finish(`settle`),
+        discard,
+        settle,
         includeScratch,
         deleteScratch,
         copyIgnored,

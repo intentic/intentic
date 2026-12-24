@@ -104,7 +104,8 @@ const pushedTimer = sandboxValue<ReturnType<typeof setTimeout> | undefined>(
 // The copy whose git actions the flow reads: the one the push in hand was sent from, else the one the Changes panel reads.
 const pushView = (): ViewScope => pending.value?.view ?? workspaceView.value;
 const failuresNow = (): ReadonlyMap<string, ActionFailure> => actionFailuresIn(pushView());
-const failuresOf = (push: PendingPush): ReadonlyMap<string, ActionFailure> => actionFailuresIn(push.view ?? workspaceView.value);
+// The runs behind the refusal on the card, or behind the verdict a closed card left standing.
+const refusalRuns = (): readonly PushRun[] => (refusedRuns.value.length > 0 ? refusedRuns.value : (standing.value?.runs ?? []));
 
 // Pushes the ledger holds going (this window's own, one another window sent, one a reload found), by repository.
 const pushesGoing = () => operationsUnder<PushRun, PushFailure, PushProgress>(PUSH_RUNS).filter((run) => run.state === `running`);
@@ -212,16 +213,19 @@ const send = async (push: PendingPush): Promise<void> => {
     if (pending.value !== push) {
         return;
     }
-    const refused = push.targets.map((target) => target.repo).filter((repo) => failuresNow().has(repo));
+    const failures = failuresNow();
+    const refused = push.targets.flatMap(({ repo }) => {
+        const failure = failures.get(repo);
+        return failure === undefined ? [] : [{ repo, detail: failure.detail, run: failure.run }];
+    });
     if (refused.length === 0) {
         done(push);
         return;
     }
     sending.value = false;
-    const runs = refused.map((repo) => failuresNow().get(repo)?.run).filter((run) => run !== undefined);
-    const left = leftOf(push, refused);
+    const left = leftOf(push, refused.map(({ repo }) => repo));
     pending.value = left;
-    raise(left, refusalQuestion(left, refused), { runs, at: Date.now() });
+    raise(left, refusalQuestion(left, refused), { runs: refused.flatMap(({ run }) => run ?? []), at: Date.now() });
 };
 
 // What is left of a push some repositories refused: those alone, so a retry sends nothing that already went, and the
@@ -232,10 +236,15 @@ const leftOf = (push: PendingPush, refused: readonly string[]): PendingPush =>
         ? push
         : { ...push, what: refused.join(`, `), targets: push.targets.filter((target) => refused.includes(target.repo)) };
 
-// The question a refused send raises, from the failures useChanges filed against the repos that refused.
-const refusalQuestion = (push: PendingPush, refused: readonly string[]): PushQuestion => {
-    const only = refused.length === 1 ? failuresOf(push).get(refused[0]!) : undefined;
-    if (only === undefined) {
+// The question a refusal raises, from what each repository that refused said.
+interface RepoRefusal {
+    readonly repo: string;
+    readonly detail: string;
+    readonly run?: PushRun | undefined;
+}
+const refusalQuestion = (push: PendingPush, refused: readonly RepoRefusal[]): PushQuestion => {
+    const [only, ...others] = refused;
+    if (only === undefined || others.length > 0) {
         // Several can't share a line; each row in the panel already carries its own reason.
         return {
             title: t(`workspace.usePushFlow.failed`, { verb: push.verb }),
@@ -244,7 +253,7 @@ const refusalQuestion = (push: PendingPush, refused: readonly string[]): PushQue
     }
     if (only.run === undefined) {
         // No run: a pull that failed ahead of the push, so the line names the repo itself.
-        return { title: t(`workspace.usePushFlow.failed`, { verb: push.verb }), detail: `${refused[0]}: ${only.detail}` };
+        return { title: t(`workspace.usePushFlow.failed`, { verb: push.verb }), detail: `${only.repo}: ${only.detail}` };
     }
     // The run's own outcome names it; its command sits above the line, the predicate that follows.
     return { title: commandRunOutcome(only.run, push.verb), command: only.run.command, detail: only.detail };
@@ -255,8 +264,7 @@ const runsInQuestion = (): readonly ReturnType<typeof usePushRun>[] => {
     if (sending.value) {
         return (pending.value?.targets ?? []).filter((target) => target.push).map((target) => usePushRun(target.repo, pending.value?.view));
     }
-    const refused = refusedRuns.value.length > 0 ? refusedRuns.value : (standing.value?.runs ?? []);
-    return refused.map((run) => usePushRun(run.repo, (pending.value ?? standing.value?.push)?.view));
+    return refusalRuns().map((run) => usePushRun(run.repo, (pending.value ?? standing.value?.push)?.view));
 };
 
 // The runs of the pushes in question no watcher here follows: one going that this window did not send (its progress is
@@ -266,7 +274,7 @@ const foundRuns = (): readonly PushRun[] => {
         return [];
     }
     const going = pushesGoing().flatMap((run) => (run.progress?.run === undefined ? [] : [run.progress.run]));
-    return [...going, ...(refusedRuns.value.length > 0 ? refusedRuns.value : (standing.value?.runs ?? []))];
+    return [...going, ...refusalRuns()];
 };
 
 // The terminal of the push in question, while it runs and for as long as its refusal stands: its watcher's, or for a
@@ -337,18 +345,9 @@ export const settleStandingVerdict = (read: ReadRepos): void => {
 };
 
 // The question a refusal heard or brought back raises, from its runs (each filed against its repository as it is raised,
-// the same run, which is how `settle` knows its own refusal among a repository's): the words a send's own refusal is
-// asked in (refusalQuestion).
-const runsQuestion = (push: PendingPush, runs: readonly PushRun[]): PushQuestion => {
-    const only = runs.length === 1 ? runs[0] : undefined;
-    if (only === undefined) {
-        return {
-            title: t(`workspace.usePushFlow.failed`, { verb: push.verb }),
-            detail: t(`workspace.usePushFlow.reposRefusedEachRow`, { count: runs.length }),
-        };
-    }
-    return { title: commandRunOutcome(only, push.verb), command: only.command, detail: refusalSummary(only) };
-};
+// the same run, which is how `settle` knows its own refusal among a repository's).
+const runsQuestion = (push: PendingPush, runs: readonly PushRun[]): PushQuestion =>
+    refusalQuestion(push, runs.map((run) => ({ repo: run.repo, detail: refusalSummary(run), run })));
 
 /**
  * A push the flow did not send from this window was refused (one found going after a reload, or one another window or
@@ -462,10 +461,7 @@ export function usePushFlow() {
         // would only open an empty panel.
         terminal: computed(() => currentTerminal()?.session),
         // The git host whose sign-in refused the push, when connecting that account is what fixes it.
-        connectHost: computed(() => {
-            const refused = refusedRuns.value.length > 0 ? refusedRuns.value : (standing.value?.runs ?? []);
-            return refused.map(credentialHostOf).find((host) => host !== undefined);
-        }),
+        connectHost: computed(() => refusalRuns().map(credentialHostOf).find((host) => host !== undefined)),
         failureDetails: computed(() => {
             const asked = question.value;
             if (asked === undefined) {
@@ -485,8 +481,7 @@ export function usePushFlow() {
             if (asked === undefined || push === undefined) {
                 return undefined;
             }
-            const refused = refusedRuns.value.length > 0 ? refusedRuns.value : (standing.value?.runs ?? []);
-            if (refused.some((run) => credentialHostOf(run) !== undefined)) {
+            if (refusalRuns().some((run) => credentialHostOf(run) !== undefined)) {
                 return undefined;
             }
             const fixes = push.targets.map((target) => failuresNow().get(target.repo)?.fix).filter((fix) => fix !== undefined);
@@ -499,8 +494,6 @@ export function usePushFlow() {
         retry,
         // The standing verdict back on screen, whole; what the panel's own press does.
         reopen,
-        // A surface's live read of the repos in `view`, offered so a verdict the world already answered retires.
-        settle,
         dismiss,
     };
 }

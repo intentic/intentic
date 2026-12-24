@@ -10,7 +10,7 @@ import { emitFilesChanged } from "../../../workbench/workspace-events/fileEvents
 import { emitRefsChanged, emitReposChanged } from "../../../workbench/workspace-events/repoEvents";
 import { dropCleanBuffers } from "../../../models/workspace/files/useEditBuffers";
 import { desyncAgents } from "../../../models/fleet/useAgents";
-import { agentReviewKeys, auditRoster, refreshAgents, registry } from "../../../models/fleet/useAgents-registry";
+import { agentReviewKeys, auditRoster, refresh, registry } from "../../../models/fleet/useAgents-registry";
 import { parentOf } from "../../../models/agent-status/ownership";
 import { capacityReconnected, setAccountUsage, setProviderCapacity, setProviderRefusals } from "../../../models/providers/providerAccounts";
 import { placementsStale } from "../../../models/providers/capacity/daemonPlacement";
@@ -154,7 +154,7 @@ const applyHello = (event: Extract<SystemEvent, { kind: `hello` }>, sandboxId: s
     // A new connection may restart the daemon's revision counter; reset here so a lower revision isn't dropped as stale.
     desyncAgents();
     // Wakes held for approval arrive only via GET /agents, never the stream, so refetch them explicitly on every hello.
-    void refreshAgents();
+    void refresh();
     // Route surface gates features for the rest of this connection; shapes ride the same frame.
     setDaemonRoutesFor(sandboxId, event.routes, event.shapes, event.surface, { rawRoutes: event.rawRoutes, rawFingerprints: event.rawFingerprints, prints: event.prints });
     // Whether an upload may go gzipped: only to a daemon that names the coding.

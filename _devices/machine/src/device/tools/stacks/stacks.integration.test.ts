@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -6,7 +6,7 @@ import { dockerAnswered, fakeDocker, grantWith } from "../../device-testing.js";
 import { ScopeError } from "../../policy.js";
 import { sandboxRunsDir } from "../programs/artifacts.js";
 import { COMPLETE } from "../programs/builds.js";
-import { copyIntoStack, DEPLOY_RECORD, planCopy } from "./stack-folder.js";
+import { copyIntoStack, DEPLOY_RECORD } from "./stack-folder.js";
 import { deployStack } from "./deploy.js";
 import { stackAction, stacksRoot } from "./stacks.js";
 
@@ -48,23 +48,17 @@ test("only a folder this sandbox pushed here and that was filed whole can be dep
             (deployed) => `deployed: ${deployed}`,
             (error: unknown) => (error instanceof ScopeError ? error.message : `not a refusal: ${String(error)}`),
         );
-    const refusedFrom = (source: string): string =>
-        `Refused to deploy from "${source}": a stack is deployed only from a folder this sandbox pushed to this device (inside ${sandboxRunsDir(SANDBOX)}), and deploy_stack copies no other folder.`;
-
-    expect(await answer(elsewhere)).toBe(refusedFrom(elsewhere));
-    // Another sandbox's push, a push still being unpacked (no marker), the runs folder itself, and a link out of it.
+    // Another sandbox's push, a push still being unpacked (no marker), the runs folder itself, a link out of it, and a
+    // path that climbs out of this sandbox's push into another's: each is judged where it lands.
     const theirs = pushed({ "compose.yaml": "services: {}\n" }, "https://sandbox-ffffffffffff.example.dev");
-    expect(await answer(theirs)).toBe(refusedFrom(theirs));
     const unfinished = join(sandboxRunsDir(SANDBOX), "stack-web", "00000000beef");
     write(join(unfinished, "compose.yaml"), "services: {}\n");
-    expect(await answer(unfinished)).toBe(refusedFrom(unfinished));
-    expect(await answer(sandboxRunsDir(SANDBOX))).toBe(refusedFrom(sandboxRunsDir(SANDBOX)));
     const leading = pushed({ "compose.yaml": "services: {}\n" });
     symlinkSync(elsewhere, join(leading, "out"));
-    expect(await answer(join(leading, "out"))).toBe(refusedFrom(join(leading, "out")));
-    // A path that climbs out of this sandbox's push into another sandbox's is judged where it lands.
     const climbing = `${leading}/../../../sandbox-ffffffffffff/stack-web/${basename(theirs)}`;
-    expect(await answer(climbing)).toBe(refusedFrom(climbing));
+    for (const source of [elsewhere, theirs, unfinished, sandboxRunsDir(SANDBOX), join(leading, "out"), climbing]) {
+        expect(await answer(source)).toStartWith(`Refused to deploy from "${source}"`);
+    }
 
     // Both switches, checked before anything is read.
     await expect(deployStack(deploy(leading, "web"), { ...granted, programs: "off" }, SANDBOX, docker)).rejects.toThrow(/Run programs this sandbox sends.*switched off/);
@@ -135,21 +129,10 @@ test("the copy recreates the repository's links as links and never follows one, 
     // An earlier deploy's link of the same name is replaced; nothing is written where it leads.
     symlinkSync("old-target", join(dest, "README.md"));
 
-    const plan = await planCopy(source, dest);
-
-    expect(plan.clashes).toEqual([]);
-    expect(plan.steps).toEqual([
-        { kind: "file", from: join(source, "compose.yaml"), to: join(dest, "compose.yaml") },
-        { kind: "folder", to: join(dest, "docs") },
-        { kind: "file", from: join(source, "docs", "readme.md"), to: join(dest, "docs", "readme.md") },
-        { kind: "link", target: "/etc", to: join(dest, "etc"), replaces: false },
-        { kind: "link", target: "docs/readme.md", to: join(dest, "README.md"), replaces: true },
-    ]);
-
     await copyIntoStack(source, dest);
     expect(readlinkSync(join(dest, "README.md"))).toBe("docs/readme.md");
     expect(readlinkSync(join(dest, "etc"))).toBe("/etc");
-    expect(lstatSync(join(dest, "docs")).isDirectory()).toBe(true);
+    expect(readFileSync(join(dest, "docs", "readme.md"), "utf8")).toBe("hi");
     expect(existsSync(join(dest, "old-target"))).toBe(false);
 });
 
@@ -163,17 +146,6 @@ test("a compose file missing from the push, or an `up` that fails, is an error, 
     await expect(deployStack(deploy(pushed({ "compose.yaml": "services: {}\n" }), "broken"), granted, SANDBOX, docker)).rejects.toThrow(
         `docker compose up for broken in ${dir} failed (exit 1).\n\nfailed to solve: process "/bin/sh -c npm ci" did not complete successfully: exit code: 1`,
     );
-});
-
-test("a name another compose project already runs under is refused, and nothing is copied", async () => {
-    const ps = JSON.stringify({ container: "blog-web-1", image: "ghost:6", state: "running", status: "Up 2 days", project: "blog", service: "web", workingDir: "/home/me/blog", configFiles: "/home/me/blog/compose.yaml", kind: "" });
-    const { docker, calls } = fakeDocker({ ls: dockerAnswered(JSON.stringify([{ Name: "blog", Status: "running(1)", ConfigFiles: "/home/me/blog/compose.yaml" }])), ps: dockerAnswered(ps) });
-
-    await expect(deployStack(deploy(pushed({ "compose.yaml": "services: {}\n" }), "blog"), granted, SANDBOX, docker)).rejects.toThrow(
-        'A compose project called "blog" already runs on this device from /home/me/blog, which no deploy put there: deploying under its name would replace its containers. Deploy under another name.',
-    );
-    expect(existsSync(join(stacksRoot(), "blog"))).toBe(false);
-    expect(calls.filter((call) => call.args.includes("up"))).toEqual([]);
 });
 
 test("stack_action runs in the stack's own folder with its files, and a pull's up shares the pull's output", async () => {

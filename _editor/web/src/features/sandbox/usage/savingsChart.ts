@@ -42,7 +42,7 @@ const fixedStageLabels = (): Record<string, string> => ({
     guard: t(`sandbox.savingsChart.refusedOutputGrew`),
 });
 
-export const stageLabel = (id: string): string => cleanerOptions().find((cleaner) => cleaner.id === id)?.label ?? fixedStageLabels()[id] ?? id;
+const stageLabel = (id: string): string => cleanerOptions().find((cleaner) => cleaner.id === id)?.label ?? fixedStageLabels()[id] ?? id;
 
 // the composition bar
 

@@ -19,7 +19,7 @@ import { icSwapsInFlight } from "./sandboxes.js";
 
 // `intentic-machine <verb…>`; the op is a closed enum in the contract and this is the whole mapping. Every one is a TASK:
 // it does its work and exits, often within spawnDetached's settle window, which must not read that as a crash.
-export const AGENT_VERB: Record<DeviceAgentOp, readonly string[]> = {
+const AGENT_VERB: Record<DeviceAgentOp, readonly string[]> = {
     upgrade: ["upgrade"],
     restart: ["run"],
     "forget-unreachable": ["device", "forget-unreachable"],

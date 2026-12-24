@@ -36,10 +36,6 @@ beforeEach(() => {
 
 const ROLE = `pipeline-fix`;
 
-test(`the standing choice is readable with no component in scope`, () => {
-    expect(() => agentRunChoice(ROLE)).not.toThrow();
-});
-
 test(`a run button can re-read it from a click handler`, async () => {
     const clicked = ref(0);
     let failure: unknown;

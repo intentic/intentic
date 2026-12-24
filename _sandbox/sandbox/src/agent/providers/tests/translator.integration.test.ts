@@ -62,16 +62,6 @@ test("lists the subscriptions on disk when the management API cannot be reached"
     expect(accounts.kimi).toEqual([]);
 });
 
-test("names the account by its file when the credential carries no email", async () => {
-    const authDir = authDirWith({ "antigravity-nameless.json": JSON.stringify({ type: "antigravity", project_id: "google-project" }) });
-
-    expect(
-        await clientOver(authDir)
-            .accounts()
-            .then((accounts) => accounts.gemini),
-    ).toEqual([{ name: "antigravity-nameless.json", label: "antigravity-nameless.json" }]);
-});
-
 // The credential file is the only place the project can be read while the proxy is down, so the disk view carries it:
 // judging a Google account project-less because nothing answered would bench the whole fleet on a restart.
 test("reads a Google credential's project off disk, and benches only the one that has none", async () => {

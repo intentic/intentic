@@ -1,9 +1,10 @@
 import type { Desktop } from "@intentic/desktop-automation";
 import { errorMessage } from "@intentic/base/errors";
+import { assertReadable } from "../../policy.js";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { DEVICE_TOOLS } from "@intentic/sandbox-contract/policy/devices/device-tools";
 import { LOG_FALLBACK_MS, waitForEnd, waitForLogMatch } from "./app-wait.js";
-import { type AppRun, appLogs, appStatus, assertEither, findRun, MAX_LOG_LINES, readRuns, refreshIsolated, runOutput, runState, waitGone } from "./programs.js";
+import { type AppRun, appLogs, appStatus, findRun, MAX_LOG_LINES, readRuns, refreshIsolated, runOutput, runState, waitGone } from "./programs.js";
 
 // app_status and app_logs with a wait asked for (2026-10-20): waitFor answers once the program prints a matching line,
 // untilExit once it ends, each within timeoutMs, so an agent asks once instead of calling in a loop. The waits
@@ -71,14 +72,14 @@ const applyAppWait = async (run: AppRun, options: AppWaitOptions | undefined, sa
 
 // The answer comes once the wait is over, read afresh then, with the wait's note above it when there is one.
 export const appStatusAfterWait = async (id: string | undefined, scopes: DeviceScopes, sandboxUrl: string, screen: () => Desktop, wait?: AppWaitOptions): Promise<string> => {
-    assertEither(scopes);
+    assertReadable(scopes, "programs");
     const note = id === undefined ? undefined : await applyAppWait(await findRun(id, sandboxUrl), wait, sandboxUrl);
     const answer = await appStatus(id, scopes, sandboxUrl, screen);
     return note === undefined ? answer : `${note}\n${answer}`;
 };
 
 export const appLogsAfterWait = async (id: string, lines: number, grep: string | undefined, scopes: DeviceScopes, sandboxUrl: string, wait?: AppWaitOptions): Promise<string> => {
-    assertEither(scopes);
+    assertReadable(scopes, "programs");
     const note = await applyAppWait(await findRun(id, sandboxUrl), wait, sandboxUrl);
     const answer = await appLogs(id, lines, grep, scopes, sandboxUrl);
     return note === undefined ? answer : `${note}\n${answer}`;

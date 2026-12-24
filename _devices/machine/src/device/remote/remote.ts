@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import { serialLock } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { Log } from "@intentic/local-agent";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -9,7 +10,7 @@ import { type DaemonBase, resolveDaemonBase } from "../../daemon-base.js";
 import { MACHINE_VERSION } from "../../version.js";
 import { audit } from "../audit.js";
 import { type HostLink, readLinks } from "../config.js";
-import { type Listener, machineIndicator, onPauseChanged, type PersonKind, type PersonOnScreen, readPausedAt, type Watcher } from "../indicator.js";
+import { hostOf, type Listener, machineIndicator, onPauseChanged, type PersonKind, type PersonOnScreen, readPausedAt, type Watcher } from "../indicator.js";
 import { SWITCH_LABELS } from "../policy.js";
 import { runningBeforeSignIn } from "../session.js";
 import { realRemotedIo, REMOTED_BIN_ENV, resolveRemoted } from "./remoted-binary.js";
@@ -20,7 +21,6 @@ import {
     allowsAnything,
     readRemotedConfig,
     type RemotedConfig,
-    type RemotedListening,
     type RemotedPerson,
     type RemotedStatus,
     remotedConfigPath,
@@ -33,9 +33,7 @@ import {
 } from "./remoted-files.js";
 import { createRemotedProcess, type RemotedControlSeams, type RemotedProcess, type SpawnRemoted } from "./remoted.js";
 import { detachRemoted, spawnRemoted } from "./remoted-spawn.js";
-import { durationWords, watchSeeing } from "./watching.js";
-
-export { durationWords } from "./watching.js";
+import { movedBetween, watchTaking } from "./watching.js";
 
 /* PEOPLE'S REMOTE ACCESS ON THIS COMPUTER, AS THE AGENT KEEPS IT (2026-11-20). The daemon calls `remoteStart` on a link
    when a person in its editor opens this computer's screen or a terminal, and `remoteStop` when nobody there needs it
@@ -51,7 +49,7 @@ export { durationWords } from "./watching.js";
    frame. */
 
 const { remoteView, remoteControl, remoteTerminal, hearOutput, hearMic, seeCamera } = SWITCH_LABELS;
-export const NOTHING_ALLOWED = `Refused: "${remoteView}", "${remoteControl}", "${remoteTerminal}", "${hearOutput}", "${hearMic}" and "${seeCamera}" are all switched off for this device. Turn one on in its capability card to let people reach it or the sandbox hear it or see through its cameras.`;
+const NOTHING_ALLOWED = `Refused: "${remoteView}", "${remoteControl}", "${remoteTerminal}", "${hearOutput}", "${hearMic}" and "${seeCamera}" are all switched off for this device. Turn one on in its capability card to let people reach it or the sandbox hear it or see through its cameras.`;
 
 // How long remoteStart waits for remoted's uplink to this sandbox to come up before it answers with why not.
 const UP_TIMEOUT_MS = 10_000;
@@ -99,8 +97,6 @@ export interface Remote {
     readonly status: () => RemotedStatus | undefined;
 }
 
-const hostOf = (sandboxUrl: string): string => URL.parse(sandboxUrl)?.host ?? sandboxUrl;
-
 const onOff = (on: boolean | undefined): string => (on === true ? "on" : "off");
 const allowWords = (allow: RemoteAllow): string =>
     `view ${onOff(allow.view)}, control ${onOff(allow.control)}, terminals ${onOff(allow.terminal)}, hearing output ${onOff(allow.hearOutput)}, hearing the microphone ${onOff(allow.hearMic)}, seeing through its cameras ${onOff(allow.seeCamera)}`;
@@ -115,61 +111,6 @@ export const onScreen = (person: RemotedPerson): PersonOnScreen => ({
 });
 
 const personKey = (person: RemotedPerson): string => `${person.uplink}\u0000${person.kind}\u0000${person.session}`;
-
-// Who came and who went between two statuses.
-export interface PeopleMoved {
-    readonly came: readonly RemotedPerson[];
-    readonly went: readonly RemotedPerson[];
-}
-
-// Pure.
-export const peopleMoved = (before: readonly RemotedPerson[], after: readonly RemotedPerson[]): PeopleMoved => {
-    const had = new Set(before.map(personKey));
-    const has = new Set(after.map(personKey));
-    return { came: after.filter((person) => !had.has(personKey(person))), went: before.filter((person) => !has.has(personKey(person))) };
-};
-
-// One sandbox hearing one source: its key, while any stream of that sandbox reads the source.
-const hearingKey = (uplink: string, source: string): string => `${uplink}\u0000${source}`;
-
-// One sandbox hearing one source, as the notice and the audit name it, from the earliest of its streams.
-export interface Heard {
-    readonly sandboxUrl: string;
-    readonly source: string;
-    readonly label: string;
-    readonly since: number;
-}
-
-// Every sandbox hearing every source in a status, one entry per sandbox and source however many streams it reads. Pure.
-export const heardIn = (listening: readonly RemotedListening[]): Heard[] => {
-    const heard = new Map<string, Heard>();
-    for (const capture of listening) {
-        for (const reader of capture.readers) {
-            const key = hearingKey(reader.uplink, capture.source);
-            const held = heard.get(key);
-            if (held === undefined || reader.since < held.since) {
-                heard.set(key, { sandboxUrl: reader.uplink, source: capture.source, label: capture.label, since: reader.since });
-            }
-        }
-    }
-    return [...heard.values()];
-};
-
-// Who started and who stopped hearing what between two statuses.
-export interface HearingMoved {
-    readonly started: readonly Heard[];
-    readonly stopped: readonly Heard[];
-}
-
-// Pure.
-export const hearingMoved = (before: readonly Heard[], after: readonly Heard[]): HearingMoved => {
-    const had = new Set(before.map((one) => hearingKey(one.sandboxUrl, one.source)));
-    const has = new Set(after.map((one) => hearingKey(one.sandboxUrl, one.source)));
-    return {
-        started: after.filter((one) => !had.has(hearingKey(one.sandboxUrl, one.source))),
-        stopped: before.filter((one) => !has.has(hearingKey(one.sandboxUrl, one.source))),
-    };
-};
 
 // The monitors as the contract has them, whole pixels, whatever else a newer remoted says of them. Pure.
 const monitorsOf = (status: RemotedStatus): RemoteMonitor[] =>
@@ -226,41 +167,21 @@ const loadConfig = async (state: RemoteState): Promise<void> => {
     }
 };
 
-// Which sandbox started and stopped hearing what, said in the log and the audit (the source, its label, how long, never
-// the sound), and the notice told whenever it changed.
-const watchHearing = (seams: RemoteSeams, log: Log) => {
-    let heard: readonly Heard[] = [];
-    return (status: RemotedStatus | undefined): void => {
-        const now = heardIn(status?.listening ?? []);
-        const { started, stopped } = hearingMoved(heard, now);
-        heard = now;
-        for (const one of started) {
-            const detail = `${hostOf(one.sandboxUrl)} started hearing ${one.source} (${one.label})`;
-            log(`remoted: ${detail}`);
-            void seams.audit({ tool: "remote-hearing", ok: true, detail });
-        }
-        for (const one of stopped) {
-            const detail = `${hostOf(one.sandboxUrl)} stopped hearing ${one.source} (${one.label}) after ${durationWords(seams.now() - one.since)}`;
-            log(`remoted: ${detail}`);
-            void seams.audit({ tool: "remote-hearing", ok: true, detail });
-        }
-        if (started.length > 0 || stopped.length > 0) {
-            seams.listening(
-                now.map((one) => ({ sandboxUrl: one.sandboxUrl, label: one.label })),
-                log,
-            );
-        }
-    };
-};
-
 // Who came and who went, said in the log and the audit, and the notice told whenever it changed.
 const watchPeople = (seams: RemoteSeams, log: Log) => {
     let people: readonly RemotedPerson[] = [];
-    const hearing = watchHearing(seams, log);
-    const seeing = watchSeeing(seams, log);
+    const { audit: record, now: clock } = seams;
+    const hearing = watchTaking(
+        { tool: "remote-hearing", doing: (one) => `hearing ${one.id} (${one.label})`, show: seams.listening, audit: record, now: clock },
+        log,
+    );
+    const seeing = watchTaking(
+        { tool: "remote-camera", doing: (one) => `watching ${one.label} (${one.id})`, show: seams.watching, audit: record, now: clock },
+        log,
+    );
     return (status: RemotedStatus | undefined): void => {
-        hearing(status);
-        seeing(status);
+        hearing((status?.listening ?? []).map((capture) => ({ ...capture, id: capture.source })));
+        seeing((status?.watching ?? []).map((capture) => ({ ...capture, id: capture.camera })));
         if (status === undefined) {
             // allow(silent-catch): a status file left behind names a pid that is gone, which `remote status` reads as not running
             void rm(seams.statusPath, { force: true }).catch(() => undefined);
@@ -268,7 +189,7 @@ const watchPeople = (seams: RemoteSeams, log: Log) => {
             void writeRemotedStatus(status, seams.statusPath);
         }
         const now = status?.people ?? [];
-        const { came, went } = peopleMoved(people, now);
+        const { came, went } = movedBetween(people, now, personKey);
         people = now;
         const moves = [...came.map((one) => [one, "opened"] as const), ...went.map((one) => [one, "ended"] as const)];
         for (const [one, verb] of moves) {
@@ -429,14 +350,20 @@ const stopRemote = async (state: RemoteState, link: Pick<RemoteLink, "sandboxUrl
 };
 
 const changeScopes = async (state: RemoteState, sandboxUrl: string, scopes: DeviceScopes): Promise<void> => {
-    if (state.held?.has(sandboxUrl) !== true) {
-        return;
-    }
     const allow = allowFrom(scopes);
-    await state.serial(async () => {
+    // Whether it holds an uplink is asked in turn: a remoteStart still fetching remoted writes the uplink it was allowed
+    // when it was asked for, and a switch turned off meanwhile must come after it.
+    const applied = await state.serial(async () => {
+        if (state.held?.has(sandboxUrl) !== true) {
+            return false;
+        }
         await writeConfig(state, (config) => withAllow(config, sandboxUrl, allow));
         await settleRemoted(state);
+        return true;
     });
+    if (!applied) {
+        return;
+    }
     const said = allowsAnything(allow) ? `now ${allowWords(allow)}` : "dropped, every one of its switches is off";
     state.log(`remoted: ${hostOf(sandboxUrl)}'s uplink ${said}`);
     void state.seams.audit({ tool: "remoteScopes", ok: true, detail: `${hostOf(sandboxUrl)}: uplink ${said}` });
@@ -462,7 +389,6 @@ const keepLinks = async (state: RemoteState, links: readonly HostLink[]): Promis
 };
 
 export const createRemote = (seams: RemoteSeams, log: Log): Remote => {
-    let queue: Promise<unknown> = Promise.resolve();
     const people = watchPeople(seams, log);
     const resolvedAt = new Map<string, number>();
     // Each status line arms the resolve again; the state and the process it reads are made below, before any line comes.
@@ -482,12 +408,7 @@ export const createRemote = (seams: RemoteSeams, log: Log): Remote => {
         seams,
         log,
         process,
-        serial: <T>(work: () => Promise<T>): Promise<T> => {
-            const turn = queue.then(work);
-            // allow(silent-catch): the turn's own caller hears its failure; the queue only waits for it
-            queue = turn.catch(() => undefined);
-            return turn;
-        },
+        serial: serialLock(),
         held: undefined,
         generations: new Map(),
         resolvedAt,

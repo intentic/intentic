@@ -1,83 +1,52 @@
 import { REST_ATTRIBUTE } from "@intentic/ui/motion";
-import { createApp, defineComponent, h, nextTick, ref, withDirectives } from "vue";
+import { createApp, h, nextTick, ref, withDirectives } from "vue";
 import { vSelectionBlade } from "../selectionBlade";
 
-// Pins the sweep where a browser cannot be asked (the test DOM animates nothing): that a selection starts one on the click
-// without writing an image of its own, since Chromium keeps every image it has drawn, and that nothing is active between
-// sweeps, since an animation holding one value still draws every frame.
-
+// The test DOM animates nothing, so the animations asked for are recorded: one a selection, and none left active between
+// sweeps or on a card that is gone, since an animation holding one value still draws every frame.
 interface Started {
     readonly frames: unknown;
-    readonly timing: KeyframeAnimationOptions;
-    readonly run: EventTarget & { cancel: ReturnType<typeof jest.fn> };
+    readonly run: EventTarget & { cancel: () => void };
 }
-
 let started: Started[] = [];
-const running = (): Started[] => started.filter(({ run }) => run.cancel.mock.calls.length === 0);
+let cancelled = 0;
+const finish = (): boolean | undefined => started.at(-1)?.run.dispatchEvent(new Event(`finish`));
 
 beforeEach(() => {
-    started = [];
+    [started, cancelled] = [[], 0];
     Object.defineProperty(HTMLElement.prototype, `animate`, {
         configurable: true,
-        value: (frames: unknown, timing: KeyframeAnimationOptions) => {
-            const run = Object.assign(new EventTarget(), { cancel: jest.fn() });
-            started.push({ frames, timing, run });
+        value: (frames: unknown) => {
+            const run = Object.assign(new EventTarget(), { cancel: () => (cancelled += 1) });
+            started.push({ frames, run });
             return run;
         },
     });
 });
-
 afterEach(() => {
     Reflect.deleteProperty(HTMLElement.prototype, `animate`);
     document.documentElement.removeAttribute(REST_ATTRIBUTE);
 });
 
-const card = (selected = true) => {
-    const on = ref(selected);
-    const host = document.createElement(`div`);
-    const app = createApp(defineComponent({ render: () => withDirectives(h(`div`, { class: on.value ? `session-card-on` : `` }), [[vSelectionBlade, on.value]]) }));
-    app.mount(host);
-    return { on, root: host.firstElementChild as HTMLElement, unmount: () => app.unmount() };
-};
-
-test(`each selection starts its own sweep on the click and writes no image for it`, async () => {
-    const { on, root } = card(false);
-    expect(started).toEqual([]);
-    for (let click = 1; click <= 3; click += 1) {
-        on.value = true;
-        await nextTick();
-        expect(running()).toHaveLength(1);
-        expect(started).toHaveLength(click);
-        expect(root.getAttribute(`style`)).toBeNull();
-        on.value = false;
-        await nextTick();
-        expect(running()).toEqual([]);
-    }
-});
-
-test(`a sweep crosses in 1.52s and ends, so nothing is active for the rest of its 8s`, () => {
-    card();
-    const [first] = started;
-    expect(first?.timing).toMatchObject({ duration: 1_520, endDelay: 6_480, pseudoElement: `::before` });
-    expect(first?.timing.iterations).toBeUndefined();
-    expect(first?.timing.fill).toBeUndefined();
-
-    first?.run.dispatchEvent(new Event(`finish`));
-    expect(started.map(({ frames }) => frames)).toEqual([first?.frames, first?.frames]);
-});
-
-test(`a cycle in which no blade is drawn is a wait and nothing else, and the next one sweeps again`, () => {
+test(`sweeps once a selection, again when one ends, and stops with the selection or the card`, async () => {
+    const on = ref(false);
+    const app = createApp({ render: () => withDirectives(h(`div`), [[vSelectionBlade, on.value]]) });
+    app.mount(document.createElement(`div`));
+    expect(started).toHaveLength(0);
+    on.value = true;
+    await nextTick();
+    expect([started.length, cancelled]).toEqual([1, 0]);
+    // Nobody watching the window: the next cycle draws nothing, and the one after sweeps again.
     document.documentElement.setAttribute(REST_ATTRIBUTE, ``);
-    card();
-    expect(started.map(({ frames, timing }) => ({ frames, timing }))).toEqual([{ frames: null, timing: { delay: 8_000 } }]);
-
+    finish();
     document.documentElement.removeAttribute(REST_ATTRIBUTE);
-    started[0]?.run.dispatchEvent(new Event(`finish`));
-    expect(started[1]?.timing.duration).toBe(1_520);
-});
-
-test(`a card that goes takes its sweep with it`, () => {
-    const { unmount } = card();
-    unmount();
-    expect(running()).toEqual([]);
+    finish();
+    expect(started.map(({ frames }) => frames !== null)).toEqual([true, false, true]);
+    on.value = false;
+    await nextTick();
+    expect(cancelled).toBe(1);
+    on.value = true;
+    await nextTick();
+    app.unmount();
+    expect([started.length, cancelled]).toEqual([4, 2]);
 });

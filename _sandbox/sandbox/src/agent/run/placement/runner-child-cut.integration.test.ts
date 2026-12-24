@@ -129,6 +129,7 @@ const runner = async (identity: RunnerIdentity) => {
     const pulls: string[] = [];
     let reads: readonly string[] = [];
     let writes: Readonly<Record<string, string>> = {};
+    let fails = false;
     const os = implement(runnerContract);
     const router = os.router({
         heldTurn: os.heldTurn.handler(() => ({ state: "none" as const, events: 0, acked: 0 })),
@@ -154,7 +155,7 @@ const runner = async (identity: RunnerIdentity) => {
                 for (const [path, text] of Object.entries(writes)) {
                     await writeFile(join(checkout, path), text);
                 }
-                yield { kind: "delta", text: "done here" };
+                yield fails ? { kind: "error", message: "the runner's turn failed" } : { kind: "delta", text: "done here" };
                 yield { kind: "done" };
             })(),
         ),
@@ -193,10 +194,11 @@ const runner = async (identity: RunnerIdentity) => {
         client,
         seen,
         pulls,
-        // What the next turn reads and writes in its checkout.
-        next: (read: readonly string[], write: Readonly<Record<string, string>> = {}): void => {
+        // What the next turn reads and writes in its checkout, and whether it then fails.
+        next: (read: readonly string[], write: Readonly<Record<string, string>> = {}, failing = false): void => {
             reads = read;
             writes = write;
+            fails = failing;
         },
     };
 };
@@ -232,40 +234,15 @@ const parentWithCheckout = async (s: Services, worktrees: AgentWorktrees): Promi
 const childTurn = (s: Services, prompt: string): Promise<AgentEvent[]> =>
     collect(streamAgent(s, { prompt, conversationId: CHILD, isolated: true, actor: childActor(PARENT), placement: { kind: "runner", id: "r-1" } }, undefined));
 
+// Where the child's conversation stands on this sandbox.
+const placementOf = (s: Services) => {
+    const entry = s.agents.entry(CHILD);
+    return entry !== undefined && isIsolated(entry) ? entry.placement : undefined;
+};
+
 const errors = (frames: readonly AgentEvent[]): string[] => frames.flatMap((frame) => (frame.kind === "error" ? [frame.message] : []));
 
-test("a child placed on a runner opens on its parent's uncommitted work, is pinned there, and its own work goes back into the parent's checkout", async () => {
-    const made = await sandbox();
-    const remote = await runner(made.identity);
-    const s = parentServices(made, remote.client);
-    const parent = await parentWithCheckout(s, made.worktrees);
-    // The parent's work as it spawns the child: a new file and an edit, neither committed.
-    await mkdir(join(parent, "docs"), { recursive: true });
-    await writeFile(join(parent, "docs", "launch.md"), "# launch\n");
-    await writeFile(join(parent, "app.ts"), "line one\nline two PARENT\n");
-    remote.next(["docs/launch.md", "app.ts"], { "child.ts": "export const child = 1;\n" });
-
-    const frames = await childTurn(s, "build on the launch doc");
-
-    expect(errors(frames)).toEqual([]);
-    expect(remote.seen.map(({ files }) => files)).toEqual([{ "docs/launch.md": "# launch\n", "app.ts": "line one\nline two PARENT\n" }]);
-    // Cut from the parent's checkout, as a local child is, and pinned there on the runner.
-    const entry = s.agents.entry(CHILD);
-    const placement = entry !== undefined && isIsolated(entry) ? entry.placement : undefined;
-    expect(placement?.parent).toBe(PARENT);
-    const cut = placement?.repos.find(({ repo }) => repo === "root")?.base ?? "no cut";
-    expect(await git(made.work, "log", "-1", "--format=%s", cut)).toBe(`Agent: before starting ${CHILD}`);
-    expect(remote.seen[0]?.turn.worktreeBase).toEqual([{ repo: "root", base: cut }]);
-    // Its own work, and only it, landed into the parent's checkout: the parent's files as the parent wrote them, nothing
-    // into the main tree.
-    expect(await readFile(join(parent, "child.ts"), "utf8")).toBe("export const child = 1;\n");
-    expect(await readFile(join(parent, "docs", "launch.md"), "utf8")).toBe("# launch\n");
-    expect(await readFile(join(parent, "app.ts"), "utf8")).toBe("line one\nline two PARENT\n");
-    expect(existsSync(join(made.work, "child.ts"))).toBe(false);
-    expect(await readFile(join(made.work, "app.ts"), "utf8")).toBe("line one\nline two\n");
-});
-
-test("a sibling's work landed into the parent after the spawn reaches the runner child's next turn, and only the child's new work comes back", async () => {
+test("a child placed on a runner works on its parent's uncommitted work and on what lands there later, and only its own work goes back", async () => {
     const made = await sandbox();
     const remote = await runner(made.identity);
     const s = parentServices(made, remote.client);
@@ -273,6 +250,11 @@ test("a sibling's work landed into the parent after the spawn reaches the runner
     await writeFile(join(parent, "app.ts"), "line one\nline two PARENT\n");
     remote.next(["app.ts"], { "child.ts": "export const child = 1;\n" });
     expect(errors(await childTurn(s, "first slice"))).toEqual([]);
+    // Cut from the parent's checkout, as a local child is, and pinned there on the runner.
+    expect(remote.seen[0]?.files).toEqual({ "app.ts": "line one\nline two PARENT\n" });
+    const opened = placementOf(s);
+    expect(opened?.parent).toBe(PARENT);
+    expect(remote.seen[0]?.turn.worktreeBase).toEqual([{ repo: "root", base: opened?.repos[0]?.base ?? "no cut" }]);
     // Meanwhile a sibling's work lands into the parent's checkout, uncommitted, and the parent edits on.
     await writeFile(join(parent, "sibling.ts"), "export const sibling = true;\n");
     await writeFile(join(parent, "app.ts"), "line one\nline two PARENT\nline three PARENT\n");
@@ -288,14 +270,21 @@ test("a sibling's work landed into the parent after the spawn reaches the runner
     });
     // Said where the branch moved, as a local child's caught-up turn says it.
     expect(frames.some((frame) => frame.kind === "worktree" && frame.remote === "r-1" && frame.sync !== undefined && frame.sync.commits > 0)).toBe(true);
-    const entry = s.agents.entry(CHILD);
-    const base = (entry !== undefined && isIsolated(entry) ? entry.placement.repos[0]?.base : undefined) ?? "no base";
-    expect(remote.seen[1]?.turn.worktreeBase).toEqual([{ repo: "root", base }]);
+    expect(remote.seen[1]?.turn.worktreeBase).toEqual([{ repo: "root", base: placementOf(s)?.repos[0]?.base ?? "no base" }]);
     // The child's second piece of work lands beside everything the parent holds, none of it undone or doubled.
     expect(await readFile(join(parent, "child2.ts"), "utf8")).toBe("export const child2 = 2;\n");
     expect(await readFile(join(parent, "child.ts"), "utf8")).toBe("export const child = 1;\n");
     expect(await readFile(join(parent, "sibling.ts"), "utf8")).toBe("export const sibling = true;\n");
     expect(await readFile(join(parent, "app.ts"), "utf8")).toBe("line one\nline two PARENT\nline three PARENT\n");
+    // Nothing of it in the main tree.
+    expect(existsSync(join(made.work, "child.ts"))).toBe(false);
+    expect(await readFile(join(made.work, "app.ts"), "utf8")).toBe("line one\nline two\n");
+
+    // What a turn that failed left half done stays on the child's own branch.
+    remote.next([], { "half.ts": "export const half =\n" }, true);
+    expect(errors(await childTurn(s, "third slice"))).toEqual(["the runner's turn failed"]);
+    expect(existsSync(join(made.worktrees.worktreeDir(CHILD, "root"), "half.ts"))).toBe(true);
+    expect(existsSync(join(parent, "half.ts"))).toBe(false);
 });
 
 test("a runner without pinned turns gets a child cut from the main line, as before, and no pin", async () => {
@@ -311,8 +300,8 @@ test("a runner without pinned turns gets a child cut from the main line, as befo
     // It would rebase the branch onto its own main line, so the child is not cut from the parent there.
     expect(remote.seen[0]?.files).toEqual({ "app.ts": "line one\nline two\n" });
     expect(remote.seen[0]?.turn.worktreeBase).toBeUndefined();
-    const entry = s.agents.entry(CHILD);
-    expect(entry !== undefined && isIsolated(entry) ? entry.placement.parent : "not isolated").toBeUndefined();
+    expect(placementOf(s)).toMatchObject({ repos: [{ repo: "root" }] });
+    expect(placementOf(s)?.parent).toBeUndefined();
 });
 
 test("a child cut from its parent is refused by a runner that would rebase it, before anything is pulled there", async () => {

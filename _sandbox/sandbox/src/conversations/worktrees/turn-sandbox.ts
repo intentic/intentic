@@ -23,7 +23,8 @@ import { SHARED_STATE } from "../../workload/worktree-paths.js";
 import { walkDirs } from "../../workspace/layout/dir-walk.js";
 import { type GitGuard, gitGuardOf, guardArgs, NO_GIT_GUARD } from "../../git/jail-guard.js";
 import type { FencedPlacement, IsolationAnchor, IsolationPlan } from "./isolation.js";
-import { currentBoot, prepareLayer } from "./layers/overlay-layers.js";
+import { currentBoot, prepareLayer, probeOverlay } from "./layers/overlay-layers.js";
+import { layerDirOf } from "./mount-table.js";
 
 // Fence turns with unprivileged bubblewrap (no capabilities/user namespaces), private PID/proc and an allowlisted filesystem.
 // System paths are read-only with sensitive files masked; /work is writable but .git and excluded areas are hidden.
@@ -201,9 +202,6 @@ export const gitPointersIn = async (worktree: string): Promise<string[]> => {
     return found.toSorted();
 };
 
-// Where a layer over a main-checkout directory keeps this conversation's writes; the mirrors' convention, shared.
-export const layerOf = (plan: Pick<IsolationPlan, "overlays">, rel: string): string => join(plan.overlays, encodeURIComponent(rel));
-
 /** The workspace paths a fenced or jailed sandbox reads through layers of the conversation's own. A main-tree jail reads
  * the package store in place, as part of the main checkout, so it needs no layer for it. */
 export const sandboxLayers = (plan: FencedPlan): readonly string[] =>
@@ -269,7 +267,7 @@ const homeArgs = (host: HostView, sources: SandboxSources): string[] => [
 
 // A main-checkout directory read through a layer of the conversation's own, which takes every write.
 const overlayArgs = (plan: FencedPlan, rel: string): string[] => {
-    const layer = layerOf(plan, rel);
+    const layer = layerDirOf(plan, rel);
     return ["--overlay-src", join(plan.root, rel), "--overlay", join(layer, "upper"), join(layer, "work"), join(plan.root, rel)];
 };
 
@@ -484,48 +482,14 @@ const execFileAsync = promisify(execFile);
 
 // Whether this container can build a fenced turn's sandbox at all: bubblewrap with user and pid namespaces, and overlays
 // inside one. Without it a fenced turn is refused rather than run with a fence it lacks.
-export const sandboxAvailable = async (scratch: string): Promise<boolean> => {
-    const dir = join(scratch, ".sandbox-probe");
-    try {
-        await rm(dir, { recursive: true, force: true });
-        for (const part of ["lower", "upper", "work"]) {
-            await mkdir(join(dir, part), { recursive: true });
-        }
-        await execFileAsync(
+export const sandboxAvailable = (scratch: string): Promise<boolean> =>
+    probeOverlay(join(scratch, ".sandbox-probe"), ({ lower, upper, work }) =>
+        execFileAsync(
             "bwrap",
-            [
-                "--unshare-user",
-                "--uid",
-                String(SANDBOX_UID),
-                "--unshare-pid",
-                "--disable-userns",
-                "--cap-drop",
-                "ALL",
-                "--ro-bind",
-                "/",
-                "/",
-                "--tmpfs",
-                "/tmp",
-                "--overlay-src",
-                join(dir, "lower"),
-                "--overlay",
-                join(dir, "upper"),
-                join(dir, "work"),
-                "/tmp/merged",
-                "--",
-                "true",
-            ],
+            ['--unshare-user', '--uid', String(SANDBOX_UID), '--unshare-pid', '--disable-userns', '--cap-drop', 'ALL', '--ro-bind', '/', '/', '--tmpfs', '/tmp', '--overlay-src', lower, '--overlay', upper, work, '/tmp/merged', '--', 'true'],
             { timeout: 10_000 },
-        );
-        return true;
-    } catch {
-        // allow(silent-catch): any failure means this container cannot build the fence, and a fenced turn is refused.
-        return false;
-    } finally {
-        // allow(silent-catch): the probe's scratch dir is removed again by the next probe's first step.
-        await rm(dir, { recursive: true, force: true }).catch(() => undefined);
-    }
-};
+        ),
+    );
 
 // Starts a fenced turn's sandbox and answers once it is up. Rejects on any failure with the sandbox torn down: a
 // fenced turn never runs in half of one.
@@ -552,7 +516,7 @@ export const startSandboxAnchor = async (plan: FencedPlan, sources: SandboxSourc
     // them: a work dir an earlier volatile mount marked is refused by the kernel however this one mounts it.
     const boot = await currentBoot();
     for (const rel of layered) {
-        await prepareLayer(layerOf(plan, rel), boot, "durable");
+        await prepareLayer(layerDirOf(plan, rel), boot, "durable");
     }
     const host = await hostViewOf(plan, sources);
     const args = [...sandboxArgs(plan, layout, host, sources), "--", "sh", "-c", ANCHOR_SCRIPT, "anchor", layout.held, layout.tmuxSocket];

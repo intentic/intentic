@@ -1,5 +1,4 @@
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
-import { indexEntries } from "../../../features/workspace/explorer/tree/treeRows";
 import { storeIndex, walkIndex } from "./treeIndex";
 
 const file = (path: string): WorkspaceTreeEntry => ({ path, name: path.split(`/`).at(-1) ?? path, type: `file` });
@@ -32,15 +31,11 @@ const asked = [
 ];
 
 // The whole walk each delta used to make, kept as the reference: the store laid every lazy listing over the eager walk.
-const spanned = (): Map<string, WorkspaceTreeEntry> => {
-    const map = indexEntries(tree, (entry) => entry.children ?? []);
-    for (const listing of lazy.values()) {
-        for (const child of listing) {
-            map.set(child.path, child);
-        }
-    }
-    return map;
-};
+type Entries = readonly WorkspaceTreeEntry[];
+const flat = (entries: Entries, childrenOf: (entry: WorkspaceTreeEntry) => Entries | undefined): WorkspaceTreeEntry[] =>
+    entries.flatMap((entry) => [entry, ...flat(childrenOf(entry) ?? [], childrenOf)]);
+const byPath = (entries: Entries): Map<string, WorkspaceTreeEntry> => new Map(entries.map((entry) => [entry.path, entry]));
+const spanned = (): Map<string, WorkspaceTreeEntry> => byPath([...flat(tree, (entry) => entry.children), ...[...lazy.values()].flat()]);
 
 // 2026-11-21: every delta walked the whole tree and every lazy listing into a fresh map, twice. The index now finds a
 // path folder by folder, and must answer exactly what the whole map did.
@@ -54,7 +49,7 @@ it(`answers every path as the store's whole map did, and walks in its order`, ()
 
 it(`answers every path as the explorer's walk did, reaching a lazy listing only through the folder that holds it`, () => {
     const index = walkIndex(tree, lazy);
-    const whole = indexEntries(tree, (entry) => entry.children ?? lazy.get(entry.path) ?? []);
+    const whole = byPath(flat(tree, (entry) => entry.children ?? lazy.get(entry.path)));
     expect(asked.map((path) => index.get(path))).toEqual(asked.map((path) => whole.get(path)));
     expect([...index.values()]).toEqual([...whole.values()]);
     expect(index.has(`gone/c.ts`)).toBe(false);

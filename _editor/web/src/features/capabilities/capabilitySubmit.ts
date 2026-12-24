@@ -27,7 +27,7 @@ export type SubmitOutcome =
     | { readonly kind: `close-edit` }
     | { readonly kind: `leave` };
 
-export const submitOutcome = (added: CapabilitySummary | undefined, wasEditing: boolean): SubmitOutcome => {
+const submitOutcome = (added: CapabilitySummary | undefined, wasEditing: boolean): SubmitOutcome => {
     if (added?.status.state === `pending`) {
         return { kind: `hand-off`, added, closeRow: !wasEditing };
     }

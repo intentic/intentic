@@ -22,7 +22,6 @@ const STOPS = new Map<string, AbortController>();
    space on a volume changes with no event, and at once when the disk watch reaps or its level moves (`disk`,
    system/resources/storage/disk-pressure.ts) or a child ahead leaves the line. */
 const WAKES = new Set<() => void>();
-// Each wake takes itself out of the set as it runs, which a Set's own iteration allows.
 const wakeLine = (): void => {
     for (const wake of WAKES) {
         wake();
@@ -84,34 +83,29 @@ const leave = (services: Pick<Services, "conversations">, childId: string): void
     }
 };
 
-const firstInLine = (childId: string): boolean => LINE[0]?.childId === childId;
-
 /** Stops a child waiting for checkout space, so cancellation does not wait for another retry. */
 export const stopChildDiskRoomWait = (childId: string): void => STOPS.get(childId)?.abort();
 
+const cancelled = (): DOMException => new DOMException("The child start was cancelled.", "AbortError");
+
 // Resolves when the line moves or room may have freed (wakeLine), after `ms` where given, and rejects on the abort.
-const pause = (signal: AbortSignal, ms: number | undefined): Promise<void> =>
-    new Promise((resolve, reject) => {
-        if (signal.aborted) {
-            reject(new DOMException("The child start was cancelled.", "AbortError"));
-            return;
-        }
-        const timer = ms === undefined ? undefined : setTimeout(done, ms);
-        const abort = (): void => {
-            clearTimeout(timer);
-            WAKES.delete(done);
-            signal.removeEventListener("abort", abort);
-            reject(new DOMException("The child start was cancelled.", "AbortError"));
-        };
-        function done(): void {
-            clearTimeout(timer);
-            WAKES.delete(done);
-            signal.removeEventListener("abort", abort);
-            resolve();
-        }
-        WAKES.add(done);
-        signal.addEventListener("abort", abort, { once: true });
-    });
+const pause = async (signal: AbortSignal, ms: number | undefined): Promise<void> => {
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    const abort = (): void => reject(cancelled());
+    const timer = ms === undefined ? undefined : setTimeout(resolve, ms);
+    WAKES.add(resolve);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) {
+        abort();
+    }
+    try {
+        await promise;
+    } finally {
+        clearTimeout(timer);
+        WAKES.delete(resolve);
+        signal.removeEventListener("abort", abort);
+    }
+};
 
 const attemptCompose = async <T>(compose: () => Promise<T>): Promise<{ readonly value: T } | { readonly refusal: CheckoutSpaceRefused }> => {
     try {
@@ -169,9 +163,9 @@ export const composeWithChildDiskRoom = async <T>(
         // allow(product-polling): the first in line retries on `retryMs`, since free space on a volume changes with no event; the disk watch's moves and the line's own wake it sooner, and the rest of the line waits on the line alone.
         for (;;) {
             if (stop.signal.aborted) {
-                throw new DOMException("The child start was cancelled.", "AbortError");
+                throw cancelled();
             }
-            if (waiting && !firstInLine(childId)) {
+            if (waiting && LINE[0]?.childId !== childId) {
                 await pause(stop.signal, undefined);
                 continue;
             }

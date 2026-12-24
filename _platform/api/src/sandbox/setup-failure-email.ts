@@ -12,18 +12,18 @@ import { setupLink } from "./setup-email.js";
  * Suppress if the owner signed in or made/first-started another sandbox afterward; open-page polling is not evidence of presence.
  * Sweep under jobs-lock.ts's advisory lock and persist setupFailureEmailedFor, so restarts/replicas neither duplicate nor lose the decision. */
 
-export const SETUP_FAILURE_QUIET_MS = 10 * MINUTE_MS;
-export const SETUP_FAILURE_MAX_AGE_MS = DAY_MS;
+const SETUP_FAILURE_QUIET_MS = 10 * MINUTE_MS;
+const SETUP_FAILURE_MAX_AGE_MS = DAY_MS;
 // Puts the mail within two minutes of the quiet period ending, at one small query a pass.
 const SWEEP_EVERY_MS = 2 * MINUTE_MS;
 // A failure's problem can carry a Docker log tail of up to 2000 characters; the mail stays short.
-export const PROBLEM_CHARS = 600;
+const PROBLEM_CHARS = 600;
 // The others, each a line of its own under the first: said here because nowhere else does. The page the mail opens mints a
 // fresh code, which clears the report (setup-code.ts), so "the setup page lists more" sent its reader to nothing.
-export const OTHER_PROBLEM_CHARS = 200;
+const OTHER_PROBLEM_CHARS = 200;
 // The fix for a failure whose report carried none: retrying is the remedy for most of them, and Docker keeps the layers
 // it already pulled, so a retry does not start the download over.
-export const FALLBACK_REMEDY = `Open setup below and run it again. What already downloaded is kept, so it carries on from where it stopped.`;
+const FALLBACK_REMEDY = `Open setup below and run it again. What already downloaded is kept, so it carries on from where it stopped.`;
 
 // Where the run stopped, said as the subject finishes "Your intentic setup stopped at …".
 const STOPPED_AT = {
@@ -96,7 +96,7 @@ export const setupFailureVerdict = (row: SetupFailureRow, now: Date): SetupFailu
 };
 
 /** Whether the owner has evidently come back since `since`: signed in again, or made or brought up another sandbox. */
-export const ownerBackSince = async (prisma: PrismaClient, row: Pick<SetupFailureRow, `id` | `ownerId`>, since: Date): Promise<boolean> => {
+const ownerBackSince = async (prisma: PrismaClient, row: Pick<SetupFailureRow, `id` | `ownerId`>, since: Date): Promise<boolean> => {
     const [signIns, sandboxes] = await Promise.all([
         prisma.session.count({ where: { userId: row.ownerId, createdAt: { gt: since } } }),
         // firstAnnouncedAt, not lastSeenAt: a sandbox already running elsewhere announces every hour, which says nothing

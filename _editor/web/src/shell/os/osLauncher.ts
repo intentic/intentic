@@ -44,7 +44,7 @@ export const mayLaunch = (tier: SandboxSummary[`tier`]): boolean => MAY_LAUNCH.h
 
 /** Where the screen goes after a start: the app's sandbox's Space, where its window opens, unless it is there already.
  *  Pure. */
-export const spaceAfterLaunch = (sandbox: string, current: string | undefined): string | undefined => (sandbox === current ? undefined : sandbox);
+const spaceAfterLaunch = (sandbox: string, current: string | undefined): string | undefined => (sandbox === current ? undefined : sandbox);
 
 /** The two calls, to a sandbox's own daemon. A preview or a test hands in its own. `url` is a web page a browser opens as
  *  a new tab (osLinks.ts). */

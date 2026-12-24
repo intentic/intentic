@@ -5,6 +5,7 @@ import { computed } from "vue";
 import { stopAgent } from "../../../../models/fleet/agentActions";
 // Where the user's own conflict half is resolved: the Changes panel, the same deep-link the card and the badges use.
 import { openChanges } from "../../../../models/changes/openChanges";
+import { NOTE_LINE } from "./noteLine";
 import AgentConflictReport from "./AgentConflictReport.vue";
 import AgentIgnoredReport from "./AgentIgnoredReport.vue";
 import AgentScratchReport from "./AgentScratchReport.vue";
@@ -37,9 +38,6 @@ const { agentId, at, changes } = defineProps<{
 // The conflict report's moves that belong to the panel: watch the turn (phone), cross to the agent's sandbox, and
 // narrow the list to the conflicts.
 const emit = defineEmits<{ chat: []; cross: []; show: [] }>();
-
-// A notice that needs no decision: one line under the bar, no box, so only the bar reads as something to act on.
-const NOTE_LINE = `mx-2 mt-1.5 flex shrink-0 items-center gap-1.5 px-2 text-2xs text-muted`;
 
 // What a refused land left behind; causes and the action ladder are AgentConflictReport's to own.
 const resolvingPaths = computed(() => (changes.resolving.value ?? []).flatMap((entry) => entry.paths));

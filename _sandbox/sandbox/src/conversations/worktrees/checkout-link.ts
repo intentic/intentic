@@ -14,7 +14,7 @@ export class UnlinkedCheckoutError extends Error {
 const nameOf = (repo: string): string => (repo === "root" ? "the workspace" : repo);
 
 // Said to the owner as the turn's failure: what broke, that Continue alone will not get past it, and what will.
-export const unlinkedMessage = (repos: readonly string[]): string =>
+const unlinkedMessage = (repos: readonly string[]): string =>
     `This agent's copy of ${repos.map(nameOf).join(", ")} lost its link to your workspace, and it could not be reconnected ` +
     `by itself, so none of its work was brought over. Pressing Continue will stop here again. Its files are still in its ` +
     `own copy: start a new agent and ask it to carry over what you need, then archive this one.`;

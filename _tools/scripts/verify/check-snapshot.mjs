@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// ASKING THE CHECKS WHAT THEY SAID BEFORE. A run that holds an actor to its OWN findings (verify-push, against the commit
-// the push is built on) needs two things: a check's verdicts as data rather than output, and a throwaway worktree at
+// ASKING THE CHECKS WHAT THEY SAID BEFORE. A run that holds an actor to its OWN findings (verify-turn, against the commit
+// the change is built on) needs two things: a check's verdicts as data rather than output, and a throwaway worktree at
 // that earlier commit to run them in again. This is that pair.
 // turn-findings.mjs reads the two answers against each other; nothing here interprets them.
 import { spawnSync } from "node:child_process";
@@ -91,7 +91,7 @@ const installedModules = (at) => {
 };
 
 // Lend installed node_modules per package (pnpm does not hoist) so snapshot checks load the same parsers and measure comparable coverage.
-// Link rather than install; lockfile changes still use current parser dependencies, while lockfile/peer-deps checks judge versions separately.
+// Link rather than install; lockfile changes still use current parser dependencies, while the lockfile check judges versions separately.
 // Return links for removal before snapshot cleanup, keeping recursive deletion away from live dependency directories.
 const lendModules = (from, to) => {
     const links = [];
@@ -203,7 +203,7 @@ const guardSnapshots = () => {
    (one main already fails counts) checked the whole base commit out under the temp dir and deleted it again, and the
    reach typecheck could take a second: 14,107 files and 202 MB for this repository, about 237 MB written per run as
    measured on rog, and as much again trimmed when it went, for a base that is main's tip and moves a few files at a
-   time. So each repository keeps POOL_SLOTS checkouts under POOL_ROOT, one per run at once, each held by a lock file
+   time. So each repository keeps POOL_SLOTS checkouts under poolRoot(), one per run at once, each held by a lock file
    while a run uses it; a run moves its slot to its base with a forced detached checkout, which writes only the files
    that differ, and `clean -ffdx` takes away whatever the last run's checks left. The neighbours and node_modules lent to
    it are taken back as before. With every slot held, or a slot git cannot move or make, the run takes a throwaway
@@ -211,7 +211,7 @@ const guardSnapshots = () => {
 // In this user's own cache, not the shared temp dir: a pool another account made first at its fixed name there would
 // hand a run a checkout of that account's choosing, and the checks run its code (CodeQL js/insecure-temporary-file,
 // 2026-11-25). The throwaway snapshots stay in the temp dir: mkdtemp names them past guessing.
-const POOL_ROOT = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "intentic-verify");
+const poolRoot = () => join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "intentic-verify");
 const POOL_PREFIX = "verify-base-";
 const POOL_SLOTS = 3;
 const LOCK_SUFFIX = ".lock";
@@ -224,7 +224,7 @@ export const snapshotPoolOf = (root) => {
     if (common === undefined || common === "" || !existsSync(common)) {
         return undefined;
     }
-    return join(POOL_ROOT, `${POOL_PREFIX}${createHash("sha256").update(realpathSync(common)).digest("hex").slice(0, 12)}`);
+    return join(poolRoot(), `${POOL_PREFIX}${createHash("sha256").update(realpathSync(common)).digest("hex").slice(0, 12)}`);
 };
 
 // A free slot's lock, made exclusively so two runs never share a checkout; `undefined` when every slot is held. A lock

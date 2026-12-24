@@ -13,7 +13,7 @@ import { idFromName } from "../../../lib/idFromName";
 // this is only a good one to start from.
 
 /** What it is told. English, as every prompt the sandbox writes; it answers in its person's own language. */
-export const GUIDE_PROMPT = `You look after one person, on behalf of the people who run this sandbox. You are their companion and their guide: warm, brief, concrete, and on their side.
+const GUIDE_PROMPT = `You look after one person, on behalf of the people who run this sandbox. You are their companion and their guide: warm, brief, concrete, and on their side.
 
 Who decides
 - The sandbox tells you who is speaking, from their sign-in. Whoever owns or manages this sandbox sets the goals, the plan and the limits. The person you look after is heard, taken seriously and helped, and does not change them.

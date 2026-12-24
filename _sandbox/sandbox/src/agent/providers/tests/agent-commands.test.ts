@@ -22,39 +22,26 @@ const publish = (): void => {
     ]);
 };
 
-test("a published name runs as a command: with arguments, and with a colon in the name", () => {
+// The failure this exists for: prose whose first word is one of this product's own slash-prefixed nouns. The harness
+// would answer "Unknown command" and drop everything after the name. The CLI's own parse forgives leading whitespace, so
+// the guard has to as well.
+test.each<[string, string | undefined, boolean]>([
+    ["/compact", "compact", false],
+    ["  /review 4821 please", "review", false],
+    ["/webq:webq read the parser docs", "webq:webq", false],
+    ["/workspace view does not remember the file tree", undefined, true],
+    ["  /workspace view forgets the tree", undefined, true],
+    ["/agents/{id} shows the wrong branch", undefined, true],
+    ["/etc/hosts is stale", undefined, true],
+    ["/compct", undefined, true],
+    ["/compact, but only the tool results", undefined, true],
+    ["/", undefined, false],
+    ["run /compact later", undefined, false],
+    ["", undefined, false],
+])("%p names the published command %p, and reads as an unknown one: %p", (prompt, command, unknown) => {
     publish();
-    expect(isUnknownSlashCommand("claude", "/compact")).toBe(false);
-    expect(isUnknownSlashCommand("claude", "/review 4821 please")).toBe(false);
-    expect(isUnknownSlashCommand("claude", "/webq:webq read the parser docs")).toBe(false);
-});
-
-// The failure this exists for: prose whose first word is one of this product's own slash-prefixed nouns. The
-// harness would answer "Unknown command" and drop everything after the name.
-test("prose that opens with a route, a path or a typo is not a command", () => {
-    publish();
-    expect(isUnknownSlashCommand("claude", "/workspace view does not remember the file tree")).toBe(true);
-    expect(isUnknownSlashCommand("claude", "/agents/{id} shows the wrong branch")).toBe(true);
-    expect(isUnknownSlashCommand("claude", "/etc/hosts is stale")).toBe(true);
-    expect(isUnknownSlashCommand("claude", "/compct")).toBe(true);
-});
-
-test("punctuation after the name is part of the word, so it reads as prose", () => {
-    publish();
-    expect(isUnknownSlashCommand("claude", "/compact, but only the tool results")).toBe(true);
-});
-
-test("a message that does not open with a slash is never touched", () => {
-    publish();
-    expect(isUnknownSlashCommand("claude", "the /workspace view forgets the tree")).toBe(false);
-    expect(isUnknownSlashCommand("claude", "")).toBe(false);
-});
-
-// The CLI's own parse is at least this forgiving, so the guard has to be too: reading " /workspace …" as
-// prose while the CLI still claims it is exactly the case that loses the message.
-test("leading whitespace does not hide the slash", () => {
-    publish();
-    expect(isUnknownSlashCommand("claude", "  /workspace view forgets the tree")).toBe(true);
+    expect(publishedCommandOf("claude", prompt)).toBe(command);
+    expect(isUnknownSlashCommand("claude", prompt)).toBe(unknown);
 });
 
 /* An empty list means "no turn has run since this daemon started", never "this provider has no commands". */
@@ -62,20 +49,6 @@ test("an unlearned command list stands the guard down rather than guessing", () 
     expect(isUnknownSlashCommand("claude", "/workspace view forgets the tree")).toBe(false);
     publish();
     expect(isUnknownSlashCommand("codex", "/workspace view forgets the tree")).toBe(false);
-});
-
-// The mark the harness sends a command's words ahead of the notes by: only a name the provider published, never a
-// guess, so prose and an unlearned list go on exactly as before.
-test("a published command is named by the prompt it opens; prose, a typo and an unlearned list name none", () => {
-    expect(publishedCommandOf("claude", "/compact")).toBeUndefined();
-    publish();
-    expect(publishedCommandOf("claude", "/compact")).toBe("compact");
-    expect(publishedCommandOf("claude", "  /review 4821 please")).toBe("review");
-    expect(publishedCommandOf("claude", "/webq:webq read the parser docs")).toBe("webq:webq");
-    expect(publishedCommandOf("claude", "/compct")).toBeUndefined();
-    expect(publishedCommandOf("claude", "/etc/hosts is stale")).toBeUndefined();
-    expect(publishedCommandOf("claude", "/")).toBeUndefined();
-    expect(publishedCommandOf("claude", "run /compact later")).toBeUndefined();
     expect(publishedCommandOf("codex", "/compact")).toBeUndefined();
 });
 

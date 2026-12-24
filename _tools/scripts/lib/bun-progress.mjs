@@ -21,9 +21,9 @@ const HOOK_TIMED_OUT = /hook timed out/u;
 const ANSI = /\u001b\[[0-9;]*m/gu;
 
 // Silence past the per-test timeout, with room for a slow teardown to print its last line.
-export const GRACE_PAD_MS = 30_000;
+const GRACE_PAD_MS = 30_000;
 // Silence that ends a run whatever it has reported: ten minutes, or three per-test timeouts if that is longer.
-export const STALL_FLOOR_MS = 10 * 60_000;
+const STALL_FLOOR_MS = 10 * 60_000;
 // A live e2e job can have a cold image build longer than the normal silence limit. Its caller names that bound;
 // per-test/hook timeouts still apply. Reject a typo rather than silently disabling the watchdog with NaN.
 export const stallFloorMs = (value = process.env.SUITES_SILENCE_MS) => {
@@ -38,8 +38,8 @@ export const stallFloorMs = (value = process.env.SUITES_SILENCE_MS) => {
 };
 // How often the watch looks, and the CPU a tree may burn in that time and still read as idle (in clock ticks, 100 a
 // second on Linux: 50 is half a second of one core in ten).
-export const CHECK_MS = 10_000;
-export const IDLE_TICKS = 50;
+const CHECK_MS = 10_000;
+const IDLE_TICKS = 50;
 
 const normal = (file) => file.replace(/^\.\//u, "");
 

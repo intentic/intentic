@@ -54,10 +54,11 @@ const browserSwipesBack = (): boolean =>
         inNativeShell(),
     );
 
-const touchOf = (list: TouchList, id: number): Touch | undefined => {
+/** The finger `id` among an event's touches. */
+export const touchOf = (list: TouchList, id: number | undefined): Touch | undefined => {
     for (let i = 0; i < list.length; i += 1) {
         const touch = list.item(i);
-        if (touch?.identifier === id) {
+        if (id !== undefined && touch?.identifier === id) {
             return touch;
         }
     }

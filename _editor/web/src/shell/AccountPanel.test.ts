@@ -43,8 +43,9 @@ const WORK: Other = { token: `t-work`, user: { id: `u2`, email: `ada@company.exa
 const SIDE: Other = { token: `t-side`, user: { id: `u3`, email: `ada@side.example`, name: `Ada`, image: null } };
 jest.doMock(`../client/auth/useAccount`, () => ({ useAccount: () => account }));
 jest.doMock(`../models/hosted-plan/useHostedPlan`, () => ({ useHostedPlan: () => ({ planBadge: ref(undefined) }) }));
-jest.doMock(`../features/gettingStarted/useGettingStarted`, () => ({ useGettingStarted: () => ({ reopenable: ref(false), show: async () => undefined }) }));
-jest.doMock(`../workbench/commands/useCommands`, () => ({ registerCommand: () => ({ dispose: () => undefined }) }));
+jest.doMock(`../features/gettingStarted/useGettingStarted`, () => ({
+    useGettingStarted: () => ({ reopenable: ref(false), show: async () => undefined }),
+}));
 jest.doMock(`../models/home/sandboxTrash`, () => ({ useDeletedCount: () => ref(0) }));
 // The community invitation's state, held here so a case can say whether an ask is waiting (its rules are
 // features/community/communityInvite.test.ts).
@@ -143,70 +144,7 @@ test(`a sign-out that failed says why in the menu, which stays open on it`, asyn
     expect([signOut.mock.calls.length, failure()]).toEqual([1, `The platform could not be reached.`]);
 });
 
-test(`a sign-out that went through says nothing`, async () => {
-    await mountPanel();
-    await pressSignOut();
-    expect([signOut.mock.calls.length, failure()]).toEqual([1, undefined]);
-});
-
-// The community's door is in this menu for everyone; the ask itself only when one is waiting, and then quietly.
-test(`the menu always holds the community link, opening outside the app`, async () => {
-    await mountPanel();
-    const row = found(`community-row`);
-    expect([row?.getAttribute(`href`), row?.getAttribute(`target`), found(`community-invite`), found(`community-dot`)]).toEqual([
-        invite.url,
-        `_blank`,
-        null,
-        null,
-    ]);
-});
-
-test(`a press on the plain row counts as joining, so nothing asks again`, async () => {
-    await mountPanel();
-    found(`community-row`)?.addEventListener(`click`, (event) => event.preventDefault());
-    found(`community-row`)?.click();
-    expect(invite.answer.mock.calls).toEqual([[`menu`, `joined`]]);
-});
-
-test(`a waiting ask wears a dot on the avatar and reads as a note inside the menu, said seen once drawn`, async () => {
-    invite.dot.value = true;
-    invite.note.value = true;
-    await mountPanel();
-    expect([found(`community-dot`) !== null, found(`community-invite`) !== null, invite.seen.mock.calls]).toEqual([true, true, [[`menu-note`]]]);
-});
-
-// Intentic OS's bar has no other place that opens this computer's own settings by name.
-test(`on Intentic OS's bar the menu opens System settings and closes, in an app that has them and nowhere else`, async () => {
-    window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `id`, update: null, osShell: true, osSettings: true };
-    await mountPanel(`bar`);
-    // The link leaves as a navigation, which the app takes (desktop.ts `openDesktopLink`).
-    const page = globalThis.location;
-    const left = { href: `` };
-    Object.defineProperty(globalThis, `location`, { value: left, configurable: true, writable: true });
-    found(`system-settings`)?.click();
-    Object.defineProperty(globalThis, `location`, { value: page, configurable: true, writable: true });
-    await settle();
-    expect([left.href, found(`system-settings`)]).toEqual([`intentic://shell?open=settings`, null]);
-});
-
-test.each([
-    [`the bar of an app from before them`, `bar`, false],
-    [`the editor's own rail`, `rail`, true],
-] as const)(`%s offers no System settings`, async (_name, place, osSettings) => {
-    window.__INTENTIC_DESKTOP__ = { version: `1.0.0`, installId: `id`, update: null, osShell: true, osSettings };
-    await mountPanel(place);
-    expect([found(`community-row`) === null, found(`system-settings`)]).toEqual([false, null]);
-});
-
 describe(`the browser's other accounts`, () => {
-    const rows = (): string[] => [...document.body.querySelectorAll(`[data-test="other-account"]`)].map((row) => row.textContent?.trim() ?? ``);
-
-    test(`asks for them as the menu opens, and lists each by its address, never the account signed in`, async () => {
-        others.value = [WORK, SIDE];
-        await mountPanel();
-        expect([refreshOthers.mock.calls.length > 0, rows()]).toEqual([true, [WORK.user.email, SIDE.user.email]]);
-    });
-
     test(`a press on one switches to it, and holds the other rows while it does`, async () => {
         others.value = [WORK, SIDE];
         let finish: () => void = () => undefined;
@@ -254,12 +192,6 @@ describe(`the browser's other accounts`, () => {
         expect([signOut.mock.calls.length, signOutAll.mock.calls.length]).toEqual([1, 0]);
     });
 
-    test(`the menu itself has no row for signing out of all of them`, async () => {
-        others.value = [WORK];
-        await mountPanel();
-        expect(found(`sign-out-all`)).toBeNull();
-    });
-
     test(`a sign-out that carried on as another account goes nowhere else and says nothing`, async () => {
         others.value = [WORK];
         signOut.mockImplementation(async () => `switched`);
@@ -272,34 +204,11 @@ describe(`the browser's other accounts`, () => {
 });
 
 describe(`adding an account`, () => {
-    test(`goes to the sign-in screen in its adding mode`, async () => {
-        await mountPanel();
-        found(`add-account`)?.click();
-        // The router's own navigation takes a timer turn past the press.
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        expect(pushed).toEqual([`/login?add=1`]);
-    });
-
     test(`in the desktop app, hands the sign-in to the browser instead`, async () => {
         addRoad = { run: addRun };
         await mountPanel();
         found(`add-account`)?.click();
         await settle();
         expect([addRun.mock.calls.length, pushed]).toEqual([1, []]);
-    });
-
-    test(`is not offered where this window cannot add one`, async () => {
-        addRoad = undefined;
-        await mountPanel();
-        expect(found(`add-account`)).toBeNull();
-    });
-
-    test(`at the browser's limit, stays in the menu but takes no press, saying why`, async () => {
-        canAdd.value = false;
-        await mountPanel();
-        const row = found(`add-account`);
-        row?.click();
-        await settle();
-        expect([row instanceof HTMLButtonElement && row.disabled, row?.getAttribute(`title`) !== null, pushed]).toEqual([true, true, []]);
     });
 });

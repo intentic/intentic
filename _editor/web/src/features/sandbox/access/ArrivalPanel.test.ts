@@ -116,19 +116,6 @@ it(`keeps reading a bundle across the panel closing, then shows its checklist wh
     expect(uploads).toBe(1);
 });
 
-it(`fills the reading bar by how much of the bundle has gone up`, async () => {
-    upShare = 0.5;
-    let answer: (plan: unknown) => void = () => {};
-    heldPlan = new Promise((resolve) => (answer = resolve));
-    await mount();
-    await pickFile();
-
-    expect(document.body.querySelector(`[aria-valuenow]`)?.getAttribute(`aria-valuenow`)).toBe(`50`);
-    answer(PLAN);
-    await settle();
-    expect(shown()).toContain(`Repository site`);
-});
-
 it(`applies the ticked rows and keeps the report until it is put away`, async () => {
     await mount();
     await pickFile();

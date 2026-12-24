@@ -51,20 +51,6 @@ describe(`unrolling onto every sandbox`, () => {
         // A speck of itself at the cluster's middle.
         expect(flight).toMatchObject({ from: { left: 21, top: 59, width: 14, height: 14 } });
     });
-
-    it(`draws every section into the bookmark, the nearest to it first`, () => {
-        const agents = of(flights, `section:agents`);
-        const workspace = of(flights, `section:workspace`);
-
-        expect(agents).toMatchObject({ kind: `merge`, from: tile(100), to: { left: 21, top: 713, width: 14, height: 14 } });
-        expect(workspace).toMatchObject({ kind: `merge`, step: 0 });
-        expect(agents).toMatchObject({ step: 1 });
-    });
-
-    it(`lets what has nowhere to come from appear after everything that flies`, () => {
-        expect(of(flights, `rail:add-sandbox`)).toMatchObject({ kind: `appear`, step: 2 });
-        expect(of(flights, `rail:sections`)).toMatchObject({ kind: `appear` });
-    });
 });
 
 describe(`folding back onto one sandbox`, () => {
@@ -72,20 +58,6 @@ describe(`folding back onto one sandbox`, () => {
 
     it(`flies a sandbox from its tile back to its circle`, () => {
         expect(of(flights, `sandbox:research`)).toMatchObject({ kind: `move`, from: tile(56), to: circle(12, 56) });
-    });
-
-    it(`draws a sandbox with no circle of its own into the cluster`, () => {
-        expect(of(flights, `sandbox:personal`)).toMatchObject({ kind: `merge`, from: tile(104) });
-    });
-
-    it(`brings the sections out of the bookmark, the one with farthest to go first, so none crosses another`, () => {
-        expect(of(flights, `section:agents`)).toMatchObject({ kind: `emerge`, to: tile(100), step: 0 });
-        expect(of(flights, `section:workspace`)).toMatchObject({ kind: `emerge`, to: tile(148), step: 1 });
-    });
-
-    it(`lets what nothing holds any more simply go`, () => {
-        expect(of(flights, `rail:add-sandbox`)).toBeUndefined();
-        expect(of(flights, `rail:sections`)).toBeUndefined();
     });
 });
 

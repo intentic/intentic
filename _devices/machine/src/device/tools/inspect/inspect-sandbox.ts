@@ -1,10 +1,10 @@
 import { clipText } from "@intentic/base/process";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { z } from "zod";
-import { assertScope } from "../../policy.js";
+import { assertReadable } from "../../policy.js";
 import { icOutOfDate } from "../ic-binary.js";
 import { runIc } from "../ic-run.js";
-import { ADDRESSABLE_SLUG } from "../sandboxes.js";
+import { assertSlug } from "../sandboxes.js";
 
 // `inspect_sandbox`: another sandbox's conversations, transcripts and diagnostics, read through `ic sandbox inspect` and
 // that sandbox's own `agents` and `diagnostics` commands, in place of an agent's own `docker exec` through run_command
@@ -14,9 +14,9 @@ import { ADDRESSABLE_SLUG } from "../sandboxes.js";
 // both are refused wherever they stand. The names and numbers are exported for the MCP tool's schema.
 
 export const InspectCommandSchema = z.enum(["agents", "diagnostics"]);
-export type InspectCommand = z.infer<typeof InspectCommandSchema>;
+type InspectCommand = z.infer<typeof InspectCommandSchema>;
 
-export const INSPECT_READS = {
+const INSPECT_READS = {
     agents: ["ls", "show", "find", "bundle"],
     diagnostics: ["errors", "slow", "turns", "resources", "restarts", "timeline", "failures"],
 } as const satisfies Record<InspectCommand, readonly string[]>;
@@ -33,23 +33,10 @@ const ALLOWED = `Allowed: agents ${either(INSPECT_READS.agents)}; diagnostics ${
 const refusedFlag = (arg: string): "--on" | "--out" | undefined =>
     (["--on", "--out"] as const).find((flag) => arg === flag || arg.startsWith(`${flag}=`));
 
-const isCommand = (command: string): command is InspectCommand => InspectCommandSchema.safeParse(command).success;
-
 // The argv `ic sandbox inspect` runs for one read, or the sentence refusing it. `--` goes before the command's words:
 // ic would otherwise take a leading `--help` for its own, and everything after it is the command's. Pure.
-export const icInspectArgs = (slug: string, command: string, args: readonly string[]): string[] => {
-    if (!ADDRESSABLE_SLUG.test(slug)) {
-        throw new Error(`"${slug}" is not a sandbox slug; list_sandboxes names them.`);
-    }
-    if (!isCommand(command)) {
-        throw new Error(`inspect_sandbox runs agents or diagnostics, not "${command}". ${ALLOWED}`);
-    }
-    if (args.length > MAX_INSPECT_ARGS) {
-        throw new Error(`A read takes at most ${MAX_INSPECT_ARGS} arguments; this one has ${args.length}.`);
-    }
-    if (args.some((arg) => arg.length > MAX_INSPECT_ARG_LENGTH)) {
-        throw new Error(`Each argument is at most ${MAX_INSPECT_ARG_LENGTH} characters; narrow the search instead.`);
-    }
+export const icInspectArgs = (slug: string, command: InspectCommand, args: readonly string[]): string[] => {
+    assertSlug(slug);
     const flag = args.map(refusedFlag).find((found) => found !== undefined);
     if (flag === "--on") {
         throw new Error(
@@ -81,15 +68,13 @@ const DEADLINE_MS = 90_000;
 const MAX_INSPECT_OUTPUT = 100_000;
 
 // An ic from before `inspect` refuses the verb in clap's words: "error: unrecognized subcommand 'inspect'". Pure.
-export const icLacksInspect = (output: string): boolean => /unrecognized subcommand '?inspect'?/.test(output);
+const icLacksInspect = (output: string): boolean => /unrecognized subcommand '?inspect'?/.test(output);
 
 // One read, gated like the logs: either switch opens it. No `find` first, like the doctor: ic refuses a slug it does not
 // have, and says when the sandbox is stopped or asleep. Both streams arrive as one text, as every ic answer here does; a
 // read that failed is the command's own words, as an error.
 export const inspectSandbox = async (slug: string, command: InspectCommand, args: readonly string[], scopes: DeviceScopes): Promise<string> => {
-    if (scopes.shell !== "on") {
-        assertScope(scopes, "sandboxes");
-    }
+    assertReadable(scopes, "sandboxes");
     const run = await runIc(icInspectArgs(slug, command, args), () => {}, {}, { deadlineMs: DEADLINE_MS });
     if (run.code !== 0 && icLacksInspect(run.output)) {
         const stale = icOutOfDate();

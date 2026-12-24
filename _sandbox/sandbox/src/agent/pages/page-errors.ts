@@ -26,7 +26,7 @@ export interface PageErrorsDeps {
 
 // The notice as the agent reads it: which page, what it threw, and the call that redraws it. The errors are the page's
 // own text, quoted as such.
-export const pageErrorsNotice = (pageId: string, revision: number, errors: readonly string[]): string =>
+const pageErrorsNotice = (pageId: string, revision: number, errors: readonly string[]): string =>
     [
         `The page "${pageId}" you showed${revision === 0 ? "" : ` (redraw ${revision})`} threw in the reader's chat as it drew. Its uncaught errors, as its own scripts reported them:`,
         errors.map((error) => `- ${error.replace(/\s+/g, " ")}`).join("\n"),

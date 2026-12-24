@@ -64,6 +64,13 @@ test(`takes a database connection string apart so nobody has to`, () => {
     // The password lands in its box and is never echoed in the account of what was read.
     expect(expansion?.summary).toContain(`password set`);
     expect(expansion?.summary).not.toContain(`s3cret`);
+    // A password whose own percent sign was never encoded is kept as it stands.
+    expect(expandPaste(postgres, { key: `host`, label: `Host` }, {}, `mysql://ada:100%sure@db/orders`)?.values).toEqual({
+        host: `db`,
+        user: `ada`,
+        password: `100%sure`,
+        database: `orders`,
+    });
     // A tile without the fields to answer is not offered somebody else's parsing.
     expect(expandPaste(tile(`cli`, [{ key: `host`, label: `Host` }]), { key: `host`, label: `Host` }, {}, `postgres://a@b/c`)).toBeUndefined();
 });

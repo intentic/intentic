@@ -60,7 +60,7 @@ test("a loop that sleeps between looks is a polling loop, anchored to the loop o
     assert.deepEqual(rules("src/a.test.ts", "for (const item of items) {\n    await check(item);\n}"), []);
 });
 
-test("the real module loaded inside a unit test's body counts, and not at module scope, in a hook or in an integration test", () => {
+test("a module loaded inside a unit test's body counts, and not at module scope, in a hook or in an integration test", () => {
     const text = [
         "const top = await vi.importActual(\"./a.js\");",
         "beforeAll(async () => {",
@@ -68,15 +68,11 @@ test("the real module loaded inside a unit test's body counts, and not at module
         "});",
         "it(\"loads\", async () => {",
         "    const { c } = jest.requireActual(\"./c.js\");",
+        "    const { d } = await import(\"./d.js\");",
         "});",
     ].join("\n");
-    assert.deepEqual(rules("src/a.test.ts", text), ["in-test-import@6"]);
+    assert.deepEqual(rules("src/a.test.ts", text), ["in-test-import@6", "in-test-import@7"]);
     assert.deepEqual(rules("src/a.integration.test.ts", text), []);
-});
-
-test("a plain await import inside a test is left to the test-dynamic-import check, so it is reported once", () => {
-    const text = ["it(\"loads\", async () => {", "    const { c } = await import(\"./c.js\");", "});"].join("\n");
-    assert.deepEqual(rules("src/a.test.ts", text), []);
 });
 
 test("a per-test timeout counts unless a comment on its line or the one above says why", () => {

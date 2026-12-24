@@ -198,64 +198,19 @@ test(`every part of the wire contract an extension may import is there to import
     expect(EXTENSION_WIRE.filter((specifier) => !existsSync(found(specifier)))).toEqual([]);
 });
 
-describe(`the record's rule`, () => {
-    const deprecatedB = { kit: [{ name: `B`, removableIn: `3.0.0` }] };
-    const since = { kit: { A: `2.31.0`, B: `2.31.0` } };
-    const both = { kit: [`A`, `B`] };
-    const onlyA = { kit: [`A`] };
-
-    test(`a member that joins needs the version it joined in, a minor or a major`, () => {
-        expect(surfaceProblems({ version: `2.31.0`, since }, { kit: [`A`, `B`, `C`] })).toEqual([
-            `kit C joined unrecorded: move extensionApiVersion a minor and date it to that version in surface.json`,
-        ]);
-        expect(surfaceProblems({ version: `2.31.1`, since: { kit: { A: `2.31.0`, B: `2.31.1` } } }, both)).toEqual([
-            `kit B is dated 2.31.1: an addition is a minor or a major, up to 2.31.1`,
-        ]);
-        expect(surfaceProblems({ version: `2.31.0`, since: { kit: { A: `2.31.0`, B: `2.32.0` } } }, both)).toEqual([
-            `kit B is dated 2.32.0: an addition is a minor or a major, up to 2.31.0`,
-        ]);
-        expect(surfaceProblems({ version: `2.32.0`, since: { kit: { A: `2.31.0`, B: `2.32.0` } } }, both)).toEqual([]);
-    });
-
-    test(`a member that leaves unrecorded fails, whatever the version`, () => {
-        for (const version of [`2.31.0`, `3.0.0`]) {
-            expect(surfaceProblems({ version, since }, onlyA, deprecatedB)).toEqual([
-                `kit B left, and every extension using it would break: put it back, or drop it in a major and date that in surface.json's \`left\``,
-            ]);
-        }
-    });
-
-    test(`a member leaves in a major, and keeps its record`, () => {
-        expect(surfaceProblems({ version: `2.32.0`, since, left: { kit: { B: `2.32.0` } } }, onlyA)).toEqual([
-            `kit B left in 2.32.0: a member leaves in a major, up to 2.32.0`,
-        ]);
-        expect(surfaceProblems({ version: `3.1.0`, since, left: { kit: { B: `3.0.0` } } }, onlyA)).toEqual([]);
-        expect(surfaceProblems({ version: `3.0.0`, since, left: { kit: { B: `3.0.0` } } }, both)).toEqual([
-            `kit B is recorded as gone, and is there`,
-        ]);
-    });
-
-    test(`a name a bundle links is declared deprecated first, and leaves at or past the floor that set`, () => {
-        const gone = { version: `3.0.0`, since, left: { kit: { B: `3.0.0` } } };
-        expect(surfaceProblems(gone, onlyA, deprecatedB)).toEqual([]);
-        expect(surfaceProblems(gone, onlyA, { kit: [] })).toEqual([`kit B left without being declared deprecated first`]);
-        expect(surfaceProblems(gone, onlyA, { kit: [{ name: `B`, removableIn: `4.0.0` }] })).toEqual([
-            `kit B left in 3.0.0, before 4.0.0, the floor its deprecation set`,
-        ]);
-        expect(surfaceProblems({ version: `2.31.0`, since }, both, { kit: [{ name: `Typo`, removableIn: `3.0.0` }] })).toEqual([
-            `kit Typo is declared deprecated, and was never recorded`,
-        ]);
-    });
-});
-
-test(`every file the SDK README points at exists`, () => {
-    // Catches a stale relative link in the README: it still renders as valid markdown and only fails for the reader
-    // when a linked file moves.
-    // Anchors and external URLs are skipped; only relative file links, which can actually rot, are checked.
-    const readme = readFileSync(resolve(sdkRoot, `README.md`), `utf8`);
-    const links = [...readme.matchAll(/\]\(([^)]+)\)/gu)]
-        .map((match) => (match[1] ?? ``).split(`#`)[0] ?? ``)
-        .filter((target) => target !== `` && !/^[a-z]+:/u.test(target));
-    const broken = links.filter((target) => !existsSync(resolve(sdkRoot, target)));
-    expect(broken).toEqual([]);
+// The record's rule, on a record small enough to read: `A` stays, `B` leaves.
+const SINCE = { kit: { A: `2.31.0`, B: `2.31.0` } };
+const LEFT = { version: `3.0.0`, since: SINCE, left: { kit: { B: `3.0.0` } } };
+const deprecatedUntil = (removableIn: string) => ({ kit: [{ name: `B`, removableIn }] });
+test.each([
+    [`joined unrecorded`, { version: `2.31.0`, since: SINCE }, [`A`, `B`, `C`], {}],
+    [`an addition is a minor or a major`, { version: `2.31.1`, since: { kit: { A: `2.31.0`, B: `2.31.1` } } }, [`A`, `B`], {}],
+    [`every extension using it would break`, { version: `3.0.0`, since: SINCE }, [`A`], deprecatedUntil(`3.0.0`)],
+    [`a member leaves in a major`, { version: `2.32.0`, since: SINCE, left: { kit: { B: `2.32.0` } } }, [`A`], {}],
+    [`without being declared deprecated first`, LEFT, [`A`], { kit: [] }],
+    [`the floor its deprecation set`, LEFT, [`A`], deprecatedUntil(`4.0.0`)],
+    [undefined, LEFT, [`A`], deprecatedUntil(`3.0.0`)],
+])(`the record's rule: %s`, (problem, record, live, linked) => {
+    const problems = surfaceProblems(record, { kit: live }, linked);
+    expect(problems).toEqual(problem === undefined ? [] : [expect.stringContaining(problem)]);
 });

@@ -11,7 +11,7 @@ import type { McpAuthCheck } from "@intentic/sandbox-contract/schemas/mcp-sign-i
 import { BrandMark, Button, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import { grantedScopes, type McpSignInCalls, SANDBOX_MCP_CALLS, storedSignIn } from "../../../models/capabilities/signIn/mcpSignIn";
+import { grantedScopes, storedSignIn } from "../../../models/capabilities/signIn/mcpSignIn";
 
 const t = useT();
 
@@ -24,7 +24,6 @@ const {
     stored = false,
     alarm,
     lead = false,
-    calls = SANDBOX_MCP_CALLS,
 } = defineProps<{
     subject: SignInSubject;
     field: CapabilityField;
@@ -38,8 +37,6 @@ const {
     stored?: boolean;
     /** The red treatment, for a submit refused while nobody has signed in. */
     alarm?: string | undefined;
-    /** Where the sign-in is asked: the sandbox, unless a test hands in its own. */
-    calls?: McpSignInCalls;
     /** The press the card is open for (a need's card, where the sign-in is the whole setup): the bright tier, and no label over it. */
     lead?: boolean;
 }>();
@@ -49,7 +46,7 @@ const emit = defineEmits<{ left: []; paste: [] }>();
 if (stashedToken(values[field.key]) === undefined) {
     values[field.key] = ``;
 }
-const { phase, problem, fresh, begin, cancel } = mcpField.use(subject, values, () => emit(`left`), calls);
+const { phase, problem, fresh, begin, cancel } = mcpField.use(subject, values, () => emit(`left`));
 
 // The connection's own sign-in, while the form keeps it (a blank answer).
 const kept = computed(() => (stored && (values[field.key] ?? ``) === `` ? storedSignIn(instance) : undefined));

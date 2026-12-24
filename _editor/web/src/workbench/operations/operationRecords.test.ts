@@ -91,7 +91,10 @@ const fakeSandbox = () => {
             return value;
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            ended({ state: `failed`, failure: message === `` || message === held.failed ? { title: held.failed } : { title: held.failed, detail: message } });
+            ended({
+                state: `failed`,
+                failure: message === `` || message === held.failed ? { title: held.failed } : { title: held.failed, detail: message },
+            });
             throw error;
         }
     };
@@ -110,7 +113,17 @@ const fakeSandbox = () => {
                 lease: `lease-${made}`,
                 failed: input.failed ?? input.what,
                 until: now + (input.leaseMs ?? 30_000),
-                record: { key: input.key, id: `record-${made}`, what: input.what, tag: input.tag, state: `running`, progress: input.progress, lines: [], startedAt: now, updatedAt: now },
+                record: {
+                    key: input.key,
+                    id: `record-${made}`,
+                    what: input.what,
+                    tag: input.tag,
+                    state: `running`,
+                    progress: input.progress,
+                    lines: [],
+                    startedAt: now,
+                    updatedAt: now,
+                },
             };
             kept.set(input.key, held);
             moved();
@@ -143,7 +156,10 @@ const fakeSandbox = () => {
             if (held === undefined) {
                 return page.alive ? `gone` : `unanswered`;
             }
-            const outcome = input.outcome.state === `done` ? { state: `done` as const, value: input.outcome.value } : { state: `failed` as const, failure: input.outcome.failure };
+            const outcome =
+                input.outcome.state === `done`
+                    ? { state: `done` as const, value: input.outcome.value }
+                    : { state: `failed` as const, failure: input.outcome.failure };
             change(held, { ...outcome, endedAt: Date.now() });
             return `held`;
         },
@@ -167,19 +183,31 @@ const ledgerOn = (window: string, doors: RecordDoors): OperationLedger => {
     return ledger;
 };
 
-const asStarted = <T, F extends OperationFailure, P>(started: OperationStart<T, F, P>): OperationStart<T, F, P> => started;
-
 const RUNNER = placeOf(`runners/omen/add`, `alpha`);
 interface Step {
     readonly step: string;
 }
-const adding = (task: RunOptions<string, OperationFailure, Step>[`task`], more: Partial<RunOptions<string, OperationFailure, Step>> = {}): RunOptions<string, OperationFailure, Step> => ({
-    what: `Adding omen`,
-    failed: `Could not add omen`,
-    record: { leaseMs: 60_000 },
-    task,
-    ...more,
-});
+// Adding the runner, started in one window's ledger.
+const start = (
+    ledger: OperationLedger,
+    task: RunOptions<string, OperationFailure, Step>[`task`],
+    more: Partial<RunOptions<string, OperationFailure, Step>> = {},
+): Promise<OperationStart<string, OperationFailure, Step>> =>
+    ledger.start(
+        RUNNER,
+        { what: `Adding omen`, failed: `Could not add omen`, record: { leaseMs: 60_000 }, task, ...more },
+        {},
+        (started: OperationStart<string, OperationFailure, Step>) => started,
+    );
+// A start in this window is refused, its task never run.
+const refuses = async (ledger: OperationLedger): Promise<void> => {
+    let again = false;
+    const second = await start(ledger, async () => {
+        again = true;
+        return `again`;
+    });
+    expect([second.kind, again]).toEqual([`refused`, false]);
+};
 
 let undo: () => void = () => undefined;
 beforeEach(() => {
@@ -196,16 +224,11 @@ it(`finds a run backed by a record again after a reload, with its progress and o
     const page: Page = { alive: true };
     const before = ledgerOn(`before`, sandbox.doors(`ann`, page));
     const added = deferred<string>();
-    void before.start(
-        RUNNER,
-        adding(async (report) => {
-            report.progress({ step: `downloading` });
-            report.line(`fetching the runner`);
-            return added.promise;
-        }),
-        {},
-        asStarted,
-    );
+    void start(before, async (report) => {
+        report.progress({ step: `downloading` });
+        report.line(`fetching the runner`);
+        return added.promise;
+    });
     await advanceTimersByTimeAsync(1_000);
     expect(sandbox.record(RUNNER.key)).toMatchObject({ state: `running`, progress: { step: `downloading` }, lines: [`fetching the runner`] });
 
@@ -215,20 +238,15 @@ it(`finds a run backed by a record again after a reload, with its progress and o
     const look = new AbortController();
     await after.reattach(`alpha`, look.signal);
     const found = after.entries.get(RUNNER.address);
-    expect(found).toMatchObject({ state: `running`, what: `Adding omen`, progress: { step: `downloading` }, lines: [`fetching the runner`], record: `record-1` });
+    expect(found).toMatchObject({
+        state: `running`,
+        what: `Adding omen`,
+        progress: { step: `downloading` },
+        lines: [`fetching the runner`],
+        record: `record-1`,
+    });
 
-    let again = false;
-    const second = await after.start(
-        RUNNER,
-        adding(async () => {
-            again = true;
-            return `again`;
-        }),
-        {},
-        asStarted,
-    );
-    expect(second.kind).toBe(`refused`);
-    expect(again).toBe(false);
+    await refuses(after);
 
     // Nobody renews the claim: once its lease runs out the sandbox lets it go, and the run found again ends with it.
     await advanceTimersByTimeAsync(60_000);
@@ -248,37 +266,32 @@ it(`refuses a second computer's start of work going on the first, which follows 
     const second = ledgerOn(`second`, sandbox.doors(`bob`));
     const added = deferred<string>();
     const progressed = deferred<void>();
-    const ran = first.start(
-        RUNNER,
-        adding(async (report) => {
-            report.progress({ step: `downloading` });
-            await progressed.promise;
-            report.progress({ step: `registering` });
-            report.line(`registered with the forge`);
-            return added.promise;
-        }),
-        {},
-        asStarted,
-    );
+    const ran = start(first, async (report) => {
+        report.progress({ step: `downloading` });
+        report.line(`fetched a layer`);
+        await progressed.promise;
+        report.progress({ step: `registering` });
+        report.line(`fetched a layer`);
+        report.line(`registered with the forge`);
+        return added.promise;
+    });
     await advanceTimersByTimeAsync(1_000);
 
-    let twice = false;
-    const refused = await second.start(
-        RUNNER,
-        adding(async () => {
-            twice = true;
-            return `twice`;
-        }),
-        {},
-        asStarted,
-    );
-    expect(refused.kind).toBe(`refused`);
-    expect(twice).toBe(false);
-    expect(second.entries.get(RUNNER.address)).toMatchObject({ state: `running`, what: `Adding omen`, progress: { step: `downloading` }, record: `record-1` });
+    await refuses(second);
+    expect(second.entries.get(RUNNER.address)).toMatchObject({
+        state: `running`,
+        what: `Adding omen`,
+        progress: { step: `downloading` },
+        record: `record-1`,
+    });
 
     progressed.resolve();
     await advanceTimersByTimeAsync(1_000);
-    expect(second.entries.get(RUNNER.address)).toMatchObject({ state: `running`, progress: { step: `registering` }, lines: [`registered with the forge`] });
+    expect(second.entries.get(RUNNER.address)).toMatchObject({
+        state: `running`,
+        progress: { step: `registering` },
+        lines: [`fetched a layer`, `fetched a layer`, `registered with the forge`],
+    });
 
     added.resolve(`added`);
     expect((await ran).kind).toBe(`ran`);
@@ -299,27 +312,26 @@ it(`shows work as another computer claims it, carries its failure, and lets a qu
     const shown: string[] = [];
     const stop = watch(
         () => second.entries.get(RUNNER.address),
-        (entry) => shown.push(`${entry?.record}: ${entry?.state}${entry?.failure !== undefined && `title` in entry.failure ? `, ${entry.failure.title}` : ``}`),
+        (entry) =>
+            shown.push(
+                `${entry?.record}: ${entry?.state}${entry?.failure !== undefined && `title` in entry.failure ? `, ${entry.failure.title}` : ``}`,
+            ),
         { flush: `sync` },
     );
 
     const offline = deferred<string>();
-    void first.start(RUNNER, adding(() => offline.promise, { failed: () => ({ tone: `danger`, title: `Omen is offline` }) }), {}, asStarted);
+    void start(first, () => offline.promise, { failed: () => ({ tone: `danger`, title: `Omen is offline` }) });
     await advanceTimersByTimeAsync(0);
     expect(second.entries.get(RUNNER.address)).toMatchObject({ state: `running`, what: `Adding omen`, owner: `second`, record: `record-1` });
 
     let mine = false;
-    const queued = third.start(
-        RUNNER,
-        adding(
-            async () => {
-                mine = true;
-                return `added here`;
-            },
-            { busy: `queue` },
-        ),
-        {},
-        asStarted,
+    const queued = start(
+        third,
+        async () => {
+            mine = true;
+            return `added here`;
+        },
+        { busy: `queue` },
     );
     await advanceTimersByTimeAsync(0);
     expect(mine).toBe(false);
@@ -353,7 +365,7 @@ it(`reads nothing while no scope is declared, and finds the work going under one
     const second = ledgerOn(`second`, counted);
     const watching = new AbortController();
     void second.followRecords(`alpha`, watching.signal);
-    void first.start(RUNNER, adding(() => new Promise(() => undefined)), {}, asStarted);
+    void start(first, () => new Promise(() => undefined));
     await advanceTimersByTimeAsync(0);
     expect(reads).toBe(0);
     expect(second.entries.get(RUNNER.address)).toBeUndefined();
@@ -374,17 +386,13 @@ it(`shows a reloaded window the real end of work whose request the sandbox serve
     const device = deferred<string>();
     let named: string | undefined;
     // The work is one request to the sandbox, which names the run's record; the default lease, since the request holds it.
-    void before.start(
-        RUNNER,
-        adding(
-            async (report) => {
-                named = report.undertaking;
-                return sandbox.serve(report.undertaking, () => device.promise);
-            },
-            { record: {} },
-        ),
-        {},
-        asStarted,
+    void start(
+        before,
+        async (report) => {
+            named = report.undertaking;
+            return sandbox.serve(report.undertaking, () => device.promise);
+        },
+        { record: {} },
     );
     await advanceTimersByTimeAsync(1_000);
     expect(named).toBe(`lease-1`);
@@ -412,7 +420,7 @@ it(`words a served request's refusal as the run's own failure, and names no reco
     const page: Page = { alive: true };
     const before = ledgerOn(`before`, sandbox.doors(`ann`, page));
     const device = deferred<string>();
-    void before.start(RUNNER, adding(async (report) => sandbox.serve(report.undertaking, () => device.promise), { record: {} }), {}, asStarted);
+    void start(before, async (report) => sandbox.serve(report.undertaking, () => device.promise), { record: {} });
     await advanceTimersByTimeAsync(1_000);
     page.alive = false;
     const after = ledgerOn(`after`, sandbox.doors(`ann`));
@@ -428,14 +436,9 @@ it(`words a served request's refusal as the run's own failure, and names no reco
     // A sandbox from before served records: the task is handed none to name, so no request carries the header.
     const older = ledgerOn(`older`, fakeSandbox().doors(`ann`, { alive: true }, false));
     let named: string | undefined = `unset`;
-    await older.start(
-        RUNNER,
-        adding(async (report) => {
-            named = report.undertaking;
-            return `added`;
-        }),
-        {},
-        asStarted,
-    );
+    await start(older, async (report) => {
+        named = report.undertaking;
+        return `added`;
+    });
     expect(named).toBeUndefined();
 });

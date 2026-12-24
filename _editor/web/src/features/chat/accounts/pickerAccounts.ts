@@ -133,6 +133,16 @@ const namedAfterOwner = (entry: OauthAccount): boolean => {
     return org !== undefined && [entry.email, entry.label].some((name) => name?.includes(`@`) === true && org !== name && org.includes(name));
 };
 
+// Names shared by more than one account, the rows a name alone cannot tell apart.
+export const sharedLabels = (rows: readonly { readonly label: string }[]): ReadonlySet<string> => {
+    const seen = new Set<string>();
+    const shared = new Set<string>();
+    for (const { label } of rows) {
+        (seen.has(label) ? shared : seen).add(label);
+    }
+    return shared;
+};
+
 // What a row says of who it is, beside its name: the parts of its identity the name doesn't already carry, or, for a name
 // two accounts share and nothing else tells apart, when it was connected.
 const subtitleOf = (entry: OauthAccount, ambiguous: boolean): string | undefined => {
@@ -275,23 +285,15 @@ export const usePickerAccounts = (provider: Ref<AgentProvider>, harness: Ref<Age
         return onARow ? undefined : note;
     });
 
-    // Names shared by more than one connected account, the rows a name alone cannot tell apart.
-    const ambiguousLabels = computed(() => {
-        const seen = new Map<string, number>();
-        for (const entry of accounts.value) {
-            seen.set(entry.label, (seen.get(entry.label) ?? 0) + 1);
-        }
-        return new Set([...seen].filter(([, count]) => count > 1).map(([label]) => label));
-    });
-
     // Rows decorated with a subtitle (identity or connect date), ring headroom, and any refusal on that account. In the
     // provider's own order, which is what a turn's placement breaks ties by; the list draws them in pickerOrder.
     const accountRows = computed(() => {
         const refusal = lastRefusalOf(family.value, modelRef.value);
         const note = refusalFor(family.value, undefined, modelRef.value);
         const readable = reportsPlanLimits(family.value);
+        const ambiguous = sharedLabels(accounts.value);
         return accounts.value.map((entry) => {
-            const subtitle = subtitleOf(entry, ambiguousLabels.value.has(entry.label));
+            const subtitle = subtitleOf(entry, ambiguous.has(entry.label));
             const state = accountState(family.value, accountFacts(entry), modelRef.value);
             const standing = rowStanding(state, readable);
             return Object.assign({}, entry, standing, {

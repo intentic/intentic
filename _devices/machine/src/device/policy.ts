@@ -168,3 +168,10 @@ export const assertScope = (scopes: DeviceScopes, scope: SwitchName): void => {
     }
     throw new ScopeError(`Refused: "${SWITCH_LABELS[scope]}" is switched off for this device. Turn it on in its capability card to allow this.`);
 };
+// For a way of SEEING what "Run commands" could read anyway: either switch opens it, and with both off the refusal names
+// the one given, which the tool is about.
+export const assertReadable = (scopes: DeviceScopes, scope: SwitchName): void => {
+    if (scopes.shell !== "on") {
+        assertScope(scopes, scope);
+    }
+};

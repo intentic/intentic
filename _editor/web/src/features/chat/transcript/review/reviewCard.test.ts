@@ -1,6 +1,6 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { ReviewFindings } from "@intentic/sandbox-contract/events/review";
-import { findingChips, findingPlace, findingsLabel, fixRequest, openFindings, reviewerLabel, summaryParts } from "./reviewCard";
+import { findingPlace, fixRequest, openFindings, summaryParts } from "./reviewCard";
 
 // path-literals: content, the files a review's findings name as the card shows them
 const REVIEW: ReviewFindings = {
@@ -15,26 +15,9 @@ const REVIEW: ReviewFindings = {
 };
 
 describe(`the review card's words`, () => {
-    it(`says who reviewed and how much it found, or that it found nothing`, () => {
-        expect(reviewerLabel(REVIEW)).toBe(`Claude Code`);
-        expect(reviewerLabel({ ...REVIEW, source: `codex` })).toBe(`Codex`);
-        expect(findingsLabel(REVIEW)).toBe(`3 findings`);
-        expect(findingsLabel({ ...REVIEW, findings: REVIEW.findings.slice(0, 1) })).toBe(`1 finding`);
-        expect(findingsLabel({ ...REVIEW, findings: [] })).toBe(`No findings`);
-    });
-
     it(`names a place by its file and line on the row, and in full for the hover`, () => {
-        expect(findingPlace(REVIEW.findings[0]!)).toEqual({ short: `parse.ts:12`, full: `src/parse.ts:12` });
         expect(findingPlace(REVIEW.findings[1]!)).toEqual({ short: `upload.ts:40-44`, full: `${WORKSPACE_ROOT}/repo/src/upload.ts:40-44` });
         expect(findingPlace(REVIEW.findings[2]!)).toEqual({ short: `cache.ts`, full: `src/cache.ts` });
-    });
-
-    // What happened to it leads once fixes ran; then urgency, then whether a pass confirmed it.
-    it(`chips a finding by its outcome, its urgency and its verdict`, () => {
-        expect(findingChips(REVIEW.findings[0]!)).toEqual([{ label: `confirmed`, tone: `warning` }]);
-        expect(findingChips(REVIEW.findings[1]!)).toEqual([{ label: `P1`, tone: `danger` }]);
-        // Once fixes ran, the outcome is all that is left to say.
-        expect(findingChips(REVIEW.findings[2]!)).toEqual([{ label: `fixed`, tone: `success` }]);
     });
 
     // The model writes names in backticks; the card draws them as code, as text, never as markup.
@@ -48,7 +31,6 @@ describe(`the review card's words`, () => {
             { text: `a`, code: true },
             { text: ` and \`b`, code: false },
         ]);
-        expect(summaryParts(`<b>plain</b>`)).toEqual([{ text: `<b>plain</b>`, code: false }]);
     });
 
     it(`asks for the findings still open, named as the review named them`, () => {

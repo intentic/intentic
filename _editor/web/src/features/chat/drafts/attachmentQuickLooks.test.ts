@@ -1,113 +1,52 @@
-// The two reads behind a file chip, focused on what they must never do: quote the same bytes twice, spend a second
-// request on a file the first one already finished, or decode something that isn't text and draw it as lines.
-import { nextTick, ref } from "vue";
 import type { WorkspaceFile } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
+import { ref } from "vue";
+import { SandboxHttpError } from "../../../client/sandbox/sandboxHttpError";
 
 const readWindow = jest.fn<(path: string, opts?: { offset?: number; limit?: number }) => Promise<WorkspaceFile>>();
-const daemonBase = ref<string | undefined>(`https://sandbox-1.example`);
-
-jest.doMock("../../../models/workspace/files/fileWindow", () => ({ readFileWindow: (path: string, opts?: object) => readWindow(path, opts) }));
-jest.doMock("../../../client/endpoint/useEndpoint", () => ({ useEndpoint: () => ({ daemonBase }) }));
+jest.doMock("../../../models/workspace/files/fileWindow", () => ({ readFileWindow: readWindow }));
+jest.doMock("../../../client/endpoint/useEndpoint", () => ({ useEndpoint: () => ({ daemonBase: ref(`https://sandbox-1.example`) }) }));
 
 const { attachmentQuickLook } = await import("./attachmentQuickLooks");
 
-// The module caches per path for the life of the page, so each case needs a path of its own.
+// The two reads behind a file chip: never the same bytes twice, never a second request for a file the first finished,
+// never lines drawn from bytes that are not text.
+
 let counter = 0;
-const freshPath = (extension = `log`): string => `.intentic/records/artifacts/attachments/u${++counter}/run.${extension}`;
-
-// Both awaits in the loader, plus the ref write the chip re-renders from.
-const settle = async (): Promise<void> => {
-    await nextTick();
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-    await nextTick();
-};
-
-const served = (content: string, size: number, offset = 0): WorkspaceFile => ({
-    present: true,
-    path: `x`,
-    content,
-    size,
-    offset,
-    bytes: content.length,
-    shared: true,
-});
-
-beforeEach(() => {
+/** The chip's look at a file these windows serve, head first, and the windows asked for. */
+const look = async (windows: readonly WorkspaceFile[], extension = `log`) => {
     readWindow.mockReset();
-});
-
-it("reads the head and the tail of a file too big to read whole", async () => {
-    const path = freshPath();
-    const size = 12_000;
-    const head = `${`head line\n`.repeat(819)}part`; // The 8KB head window, ending mid-line as a byte-cut window does.
-    readWindow.mockResolvedValueOnce(served(head, size)).mockResolvedValueOnce(served(`f a line\n21:41 ERROR gave up`, size, size - 27));
-
+    windows.forEach((window) => readWindow.mockResolvedValueOnce(window));
+    readWindow.mockRejectedValue(new SandboxHttpError(400, `no more windows here`));
+    const path = `attachments/u${++counter}/run.${extension}`;
     expect(attachmentQuickLook(path)).toBeUndefined();
-    await settle();
+    await new Promise((resolve) => setTimeout(resolve));
+    return { look: attachmentQuickLook(path), asked: readWindow.mock.calls.map(([, window]) => window) };
+};
+const served = (content: string, size = content.length): WorkspaceFile => ({ present: true, path: `x`, content, size, offset: 0, bytes: content.length, shared: true });
 
-    const look = attachmentQuickLook(path);
-    expect(look?.size).toBe(size);
-    // Neither end shows the fragment its window cut.
-    expect(look?.head.endsWith(`head line`)).toBe(true);
-    expect(look?.tail).toBe(`21:41 ERROR gave up`);
-    // Disjoint by construction: the tail asks for what the head didn't reach, never for bytes it already has.
-    const rest = size - head.length;
-    expect(readWindow.mock.calls[1]?.[1]).toEqual({ offset: -rest, limit: rest });
+it.each([
+    [`only what the head missed`, 8_200, 8],
+    [`no more than a window of a big file`, 4_000_000, 8_192],
+])(`reads the head, then %s, showing neither end's cut line`, async (_name, size, tail) => {
+    const head = `${`head line\n`.repeat(819)}pa`;
+    expect(await look([served(head, size), served(`t\ngave up`, size)])).toEqual({
+        look: expect.objectContaining({ present: true, size, head: head.slice(0, -3), tail: `gave up`, binary: false }),
+        asked: [{ limit: 8_192 }, { offset: -tail, limit: tail }],
+    });
 });
 
-it("caps the tail rather than asking for every byte the head missed", async () => {
-    const path = freshPath();
-    readWindow.mockResolvedValueOnce(served(`x`.repeat(8_192), 4_000_000)).mockResolvedValueOnce(served(`\nlast`, 4_000_000));
-
-    attachmentQuickLook(path);
-    await settle();
-
-    expect(readWindow.mock.calls[1]?.[1]).toEqual({ offset: -8_192, limit: 8_192 });
+it.each([
+    [`a file the head finished`, served(`one\ntwo`), { head: `one\ntwo`, binary: false }],
+    [`bytes that aren't text`, served(`PK\u0000\u0000`, 900_000), { head: ``, binary: true }],
+    [`an attachment that is gone`, { present: false, path: `x` } as const, { present: false }],
+])(`spends one read on %s`, async (_name, window, expected) => {
+    const { look: seen, asked } = await look([window]);
+    expect(seen).toMatchObject(expected);
+    expect(seen?.tail).toBeUndefined();
+    expect(asked).toHaveLength(1);
 });
 
-// A file the first window finished has no second half to fetch, and a "not shown" rule over it would be a lie.
-it("spends one read on a file the head window already finished", async () => {
-    const path = freshPath();
-    readWindow.mockResolvedValue(served(`one\ntwo`, 7));
-
-    attachmentQuickLook(path);
-    await settle();
-
-    expect(readWindow).toHaveBeenCalledTimes(1);
-    const look = attachmentQuickLook(path);
-    expect(look?.head).toBe(`one\ntwo`);
-    expect(look?.tail).toBeUndefined();
-});
-
-it("draws no lines from bytes that aren't text", async () => {
-    const path = freshPath(`zip`);
-    readWindow.mockResolvedValue(served(`PK${String.fromCharCode(0)}${String.fromCharCode(0)}`, 900_000));
-
-    attachmentQuickLook(path);
-    await settle();
-
-    const look = attachmentQuickLook(path);
-    expect(look?.binary).toBe(true);
-    expect(look?.head).toBe(``);
-    // Nothing to gain from a second window of the same non-text.
-    expect(readWindow).toHaveBeenCalledTimes(1);
-});
-
-it("answers that an attachment is gone rather than leaving the chip reading forever", async () => {
-    const path = freshPath();
-    readWindow.mockResolvedValue({ present: false, path });
-
-    attachmentQuickLook(path);
-    await settle();
-
-    expect(attachmentQuickLook(path)?.present).toBe(false);
-    expect(readWindow).toHaveBeenCalledTimes(1);
-});
-
-// A picture already has a thumbnail; reading its bytes as text would cost a request to draw mojibake.
-it("never reads an image", () => {
-    expect(attachmentQuickLook(freshPath(`png`))).toBeUndefined();
-    expect(readWindow).not.toHaveBeenCalled();
+it(`reads nothing of a picture or a sound, which draw themselves`, async () => {
+    expect((await look([], `png`)).asked).toEqual([]);
+    expect((await look([], `m4a`)).asked).toEqual([]);
 });

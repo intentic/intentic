@@ -59,55 +59,30 @@ const collect = async (queryFn: QueryFn): Promise<AgentEvent[]> => {
     return events;
 };
 
-test("under the tmux gate, the first Bash tool_use emits ONE `terminal` frame naming the agent session", async () => {
-    stubEnv("INTENTIC_AGENT_TMUX", "1");
-    const events = await collect(
-        fakeQuery(
-            {
-                type: "assistant",
-                session_id: "3f2a9b1c-0000",
-                message: { content: [{ type: "tool_use", id: "b1", name: "Bash", input: { command: "ls -la" } }] },
-            },
-            {
-                type: "assistant",
-                session_id: "3f2a9b1c-0000",
-                message: { content: [{ type: "tool_use", id: "b2", name: "Bash", input: { command: "pwd" } }] },
-            },
-            { type: "result", subtype: "success" },
-        ),
-    );
-    // Emitted immediately before the FIRST Bash tool frame, and not repeated for the second command.
-    expect(events).toEqual([
-        { kind: "session", sessionId: "3f2a9b1c-0000" },
-        { kind: "terminal", session: "agent-3f2a9b1c" },
-        { kind: "tool_call", id: "b1", name: "Bash", category: "execute", status: "in_progress", target: "ls -la" },
-        { kind: "tool_call", id: "b2", name: "Bash", category: "execute", status: "in_progress", target: "pwd" },
-        { kind: "done" },
-    ]);
+const SESSION = "3f2a9b1c-0000";
+const bash = (id: string, command: string) => ({
+    type: "assistant",
+    session_id: SESSION,
+    message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] },
 });
+const call = (id: string, target: string) => ({ kind: "tool_call", id, name: "Bash", category: "execute", status: "in_progress", target }) as const;
 
-test("re-emits the terminal frame at the first Bash tool_result (session guaranteed to exist by then)", async () => {
+test("under the tmux gate, the terminal is named ahead of the first Bash call, and once more ahead of the first result", async () => {
     stubEnv("INTENTIC_AGENT_TMUX", "1");
     const events = await collect(
         fakeQuery(
-            {
-                type: "assistant",
-                session_id: "3f2a9b1c-0000",
-                message: { content: [{ type: "tool_use", id: "b1", name: "Bash", input: { command: "la" } }] },
-            },
-            {
-                type: "user",
-                session_id: "3f2a9b1c-0000",
-                message: { content: [{ type: "tool_result", tool_use_id: "b1", content: "not found", is_error: true }] },
-            },
+            bash("b1", "la"),
+            bash("b2", "pwd"),
+            { type: "user", session_id: SESSION, message: { content: [{ type: "tool_result", tool_use_id: "b1", content: "not found", is_error: true }] } },
             { type: "result", subtype: "success" },
         ),
     );
-    // Backstop for the cold-start race: a second `terminal` frame lands just before the Bash result update.
     expect(events).toEqual([
-        { kind: "session", sessionId: "3f2a9b1c-0000" },
+        { kind: "session", sessionId: SESSION },
         { kind: "terminal", session: "agent-3f2a9b1c" },
-        { kind: "tool_call", id: "b1", name: "Bash", category: "execute", status: "in_progress", target: "la" },
+        call("b1", "la"),
+        call("b2", "pwd"),
+        // The session is sure to exist by now, which at the first call on a cold start it may not.
         { kind: "terminal", session: "agent-3f2a9b1c" },
         { kind: "tool_call_update", id: "b1", status: "failed", content: [{ type: "text", text: "not found" }] },
         { kind: "done" },

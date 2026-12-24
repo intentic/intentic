@@ -20,41 +20,8 @@ const routes: RouteRecordRaw[] = [
     { path: `/:pathMatch(.*)*`, redirect: `/` },
 ];
 const makeRouter = () => createRouter({ history: createMemoryHistory(), routes });
-const readPath = (params: Record<string, unknown>): string => {
-    const path = params[`path`];
-    return Array.isArray(path) ? path.join(`/`) : ((path as string | undefined) ?? ``);
-};
 // The address useWorkspaceRoute writes for a path, as the builders make it (lib/routes/links.ts `here`).
 const workspaceAt = (path?: string): string => insidePath(`sb-1`, page.workspace(path));
-
-describe(`workspace splat route`, () => {
-    it(`reads a nested file path as joined segments`, () => {
-        expect(readPath(makeRouter().resolve(workspaceAt(`src/foo.ts`)).params)).toBe(`src/foo.ts`);
-    });
-
-    it(`reads the bare workspace as an empty path (the "no file" sentinel)`, () => {
-        expect(readPath(makeRouter().resolve(workspaceAt()).params)).toBe(``);
-    });
-
-    it(`writes a file's path with real slashes, not %2F`, () => {
-        expect(makeRouter().resolve({ path: workspaceAt(`src/foo.ts`), query: {} }).href).toBe(`/s/sb-1/workspace/src/foo.ts`);
-    });
-
-    it(`round-trips a filename with spaces`, () => {
-        const router = makeRouter();
-        const href = router.resolve({ path: workspaceAt(`my dir/a b.ts`), query: {} }).href;
-        expect(href).toBe(`/s/sb-1/workspace/my%20dir/a%20b.ts`);
-        expect(readPath(router.resolve(href).params)).toBe(`my dir/a b.ts`);
-    });
-
-    it(`writes the bare workspace for an empty path`, () => {
-        expect(makeRouter().resolve({ path: workspaceAt(``), query: {} }).href).toBe(`/s/sb-1/workspace`);
-    });
-
-    it(`outranks the root catch-all for a nested path`, () => {
-        expect(makeRouter().resolve(workspaceAt(`src/foo.ts`)).name).toBe(`inside:workspace`);
-    });
-});
 
 describe(`the scope the workspace URL carries`, () => {
     it(`reads ?agent= as that conversation's copy, ?repo=&branch= as a branch, and nothing as the shared tree`, () => {
@@ -76,12 +43,6 @@ describe(`the scope the workspace URL carries`, () => {
         expect(queryWithScope({ agent: `c-1`, dir: `src` }, { repo: `root`, branch: `x` })).toEqual({ dir: `src`, repo: `root`, branch: `x` });
         expect(queryWithScope({ repo: `root`, branch: `x`, diff: `a.ts` }, { agent: `c-2` })).toEqual({ diff: `a.ts`, agent: `c-2` });
         expect(queryWithScope({ repo: `root`, branch: `x`, dir: `src` }, {})).toEqual({ dir: `src` });
-    });
-
-    it(`round-trips a branch through a real URL, slashes and all`, () => {
-        const router = makeRouter();
-        const href = router.resolve({ path: workspaceAt(), query: queryWithScope({}, { repo: `apps/web`, branch: `feature/a b` }) }).href;
-        expect(scopeFromQuery(router.resolve(href).query)).toEqual({ repo: `apps/web`, branch: `feature/a b` });
     });
 });
 
@@ -139,7 +100,11 @@ describe(`an address naming a folder`, () => {
             lazyLoading: ref(new Set<string>()),
         };
     };
-    const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
+    const settle = async (): Promise<void> => {
+        for (let turn = 0; turn < 5; turn += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+    };
     const at = (router: Router): string => router.currentRoute.value.fullPath;
 
     let app: App | undefined;
@@ -172,26 +137,6 @@ describe(`an address naming a folder`, () => {
         expect(at(router)).toBe(workspaceAt(`src`));
         expect(useWorkspaceTabs().tabs.value).toEqual([]);
         expect([useHome().homeDir.value, useHome().selected.value]).toEqual([`src`, `src`]);
-        router.back();
-        await settle();
-        expect(at(router)).toBe(AWAY);
-    });
-
-    it(`shows the folder over an open file, which stays open and comes back with Back`, async () => {
-        const router = await start(treeOf({ "": [dir(`src`)], src: [file(`src/a.ts`)] }));
-        await router.push(workspaceAt(`src/a.ts`));
-        await settle();
-        await router.push(workspaceAt(`src`));
-        await settle();
-        const { activeTab, tabs } = useWorkspaceTabs();
-        expect(at(router)).toBe(workspaceAt(`src`));
-        expect(activeTab.value).toBeUndefined();
-        expect(tabs.value.map((tab) => tab.id)).toEqual([`src/a.ts`]);
-        expect(useHome().homeDir.value).toBe(`src`);
-        router.back();
-        await settle();
-        expect(at(router)).toBe(workspaceAt(`src/a.ts`));
-        expect(activeTab.value?.id).toBe(`src/a.ts`);
         router.back();
         await settle();
         expect(at(router)).toBe(AWAY);

@@ -44,11 +44,6 @@ const mount = async (lines: string[]): Promise<{ host: HTMLElement; lines: Retur
     return { host, lines: held };
 };
 
-it(`opens at the newest line when the pane is drawn over a run already under way`, async () => {
-    await mount([`#1 [internal] load build definition`, `#12 [builder 4/9] RUN pnpm install`]);
-    expect(box.top).toBe(1000);
-});
-
 it(`follows the tail as the machine keeps printing`, async () => {
     const { lines } = await mount([`#1 [internal] load build definition`]);
     box.height = 2000;

@@ -261,7 +261,7 @@ const SESSION_ID = /^[\w-]+$/u;
 // cold-session sweep compressed it (sessions/session-freeze.ts). Spelled under the store's real path, and only a file
 // that is itself no link: a fenced or jailed turn writes its own store, and a link there could name another
 // conversation's session, which a copy would hand to this one's next turn.
-export const sessionFileOf = async (store: string, sessionId: string): Promise<string | undefined> => {
+const sessionFileOf = async (store: string, sessionId: string): Promise<string | undefined> => {
     if (!SESSION_ID.test(sessionId)) {
         return undefined;
     }

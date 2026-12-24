@@ -5,8 +5,7 @@ import { computed, ref, watch } from "vue";
 import StagedProgress from "../../../../components/progress/StagedProgress.vue";
 import type { Progress } from "../../../../components/progress/progress";
 import type { ProgressStatus } from "../../../../components/progress/stagedSteps";
-import { type DevRebuildStage, reweigh } from "./devRebuildStages";
-import type { TimedStep } from "./rebuildHistory";
+import { type DevRebuildStage, type DevRebuildStep, reweigh } from "./devRebuildStages";
 import type { HoldLine } from "../../../../models/sandbox/quiet/holdLines";
 import HoldLines from "../../../../parts/sandbox/HoldLines.vue";
 import type { SwapPolicy as RestartTiming } from "./devRebuildRun";
@@ -40,7 +39,7 @@ const props = defineProps<{
     /** The sandbox's name as `ic` knows it on that machine, for the lines that read the outcome there. */
     slug: string;
     /** The three steps, sized and timed by the last run this browser watched (rebuildHistory.ts). */
-    steps: readonly TimedStep[];
+    steps: readonly DevRebuildStep[];
     /** Turbo's task count last time, for "23 of ~48" before this compile has said its own total. */
     pastTasks: number | undefined;
     /** When the restart happens; undefined where the machine has no swap gate to hold it at (an older daemon). */

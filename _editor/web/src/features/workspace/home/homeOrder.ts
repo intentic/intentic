@@ -56,7 +56,7 @@ const BY_CATEGORY: Record<FileCategory, HomeGroupKey> = {
     generic: `other`,
 };
 
-export const groupOf = (entry: WorkspaceTreeEntry): HomeGroupKey => (entry.type === `dir` ? `folders` : BY_CATEGORY[formatOf(entry.name).category]);
+const groupOf = (entry: WorkspaceTreeEntry): HomeGroupKey => (entry.type === `dir` ? `folders` : BY_CATEGORY[formatOf(entry.name).category]);
 
 /**
  * How the home draws an entry, by what it can show rather than what it is called. A large tile earns its room only by

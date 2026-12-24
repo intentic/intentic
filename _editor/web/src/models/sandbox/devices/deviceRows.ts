@@ -12,7 +12,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/devices";
 import { HOST_NATIVE_ENVIRONMENT, machinePresence } from "@intentic/sandbox-contract/schemas/hosts";
 import { slugOfDaemonUrl } from "@intentic/sandbox-run/slug";
-import type { IconName, StatusVariant, Tip } from "@intentic/ui";
+import type { IconName, StatusVariant } from "@intentic/ui";
 import {
     type DeviceFolderRow,
     type DeviceSandboxGroup,
@@ -46,19 +46,6 @@ import { t } from "@intentic/ui/i18n";
 
 // `readAt` is when the reading landed here, not the clock: see deviceFacts.ts.
 
-export const deviceTone = (device: Device, readAt: number): StatusVariant => {
-    if (device.gap !== undefined) {
-        return device.gap === `offline` ? `neutral` : `warning`;
-    }
-    // A stalled agent is the same errand as a stopped one: nothing is reaching that device's ports or clones.
-    if (deviceQuiet(device, readAt) || device.report?.agent.running === false || agentHalted(device)) {
-        return `warning`;
-    }
-    return `success`;
-};
-
-// The badge's word must agree with its colour: a dead sync agent is amber, so it reads "needs attention"
-// rather than "live".
 type DeviceStateCode = `live` | `attention` | `quiet` | `reconnecting` | `offline`;
 
 const stateCode = (device: Device, readAt: number): DeviceStateCode => {
@@ -73,8 +60,14 @@ const stateCode = (device: Device, readAt: number): DeviceStateCode => {
     if (deviceQuiet(device, readAt)) {
         return `quiet`;
     }
+    // A stalled agent is the same errand as a stopped one: nothing is reaching that device's ports or clones.
     return device.report?.agent.running === false || agentHalted(device) ? `attention` : `live`;
 };
+
+// The badge's colour is read off its word, so the two agree: a dead sync agent is amber and "needs attention".
+const STATE_TONE: Record<DeviceStateCode, StatusVariant> = { live: `success`, attention: `warning`, quiet: `warning`, reconnecting: `neutral`, offline: `neutral` };
+
+export const deviceTone = (device: Device, readAt: number): StatusVariant => STATE_TONE[stateCode(device, readAt)];
 
 // The badge's word, built when read so it follows the language on screen.
 const stateWord = (code: DeviceStateCode): string =>
@@ -96,13 +89,9 @@ const RANK: Record<DeviceStateCode, number> = { live: 0, attention: 1, quiet: 2,
 // One word for the whole PC, so the masthead carries a verdict instead of restating the environment names that
 // are the section under it; worst side wins, since each row below carries its own state.
 export const machineState = (machine: MachineRow, readAt: number): { word: string; variant: StatusVariant } => {
-    const states = machine.environments.map((environment) => ({
-        word: deviceState(environment.device, readAt),
-        variant: deviceTone(environment.device, readAt),
-        rank: RANK[stateCode(environment.device, readAt)],
-    }));
-    const worst = states.toSorted((a, b) => b.rank - a.rank)[0];
-    return worst === undefined ? { word: stateWord(`offline`), variant: `neutral` } : { word: worst.word, variant: worst.variant };
+    const codes = machine.environments.map((environment) => stateCode(environment.device, readAt));
+    const worst = codes.toSorted((a, b) => RANK[b] - RANK[a])[0] ?? `offline`;
+    return { word: stateWord(worst), variant: STATE_TONE[worst] };
 };
 
 // What the machine IS, in the quietest ink the masthead has: read once, mostly to tell two identically-named PCs
@@ -119,7 +108,7 @@ export const machineHardware = (machine: MachineRow): string => {
 const machineRank = (machine: MachineRow, readAt: number): number =>
     Math.min(...machine.environments.map((environment) => RANK[stateCode(environment.device, readAt)]));
 
-export const sortMachines = (machines: readonly MachineRow[], readAt: number): MachineRow[] =>
+const sortMachines = (machines: readonly MachineRow[], readAt: number): MachineRow[] =>
     machines.toSorted((a, b) => machineRank(a, readAt) - machineRank(b, readAt) || a.label.localeCompare(b.label));
 
 // THE BOARD'S ONE WORD FOR A WHOLE COMPUTER, of three, for its tile's badge and the board's status pills. Not the
@@ -253,6 +242,17 @@ export const managerOf = (machine: MachineRow): DeviceRow | undefined =>
     machine.environments.find((environment) => environment.device.hostId !== undefined && environment.device.online === true) ??
     machine.environments.find((environment) => environment.device.hostId !== undefined);
 
+/** One entry per slug, the first said: two sides of a PC read the same engine. */
+export const firstBySlug = <T extends { readonly slug: string }>(items: readonly T[]): T[] => {
+    const seen = new Map<string, T>();
+    for (const item of items) {
+        if (!seen.has(item.slug)) {
+            seen.set(item.slug, item);
+        }
+    }
+    return [...seen.values()];
+};
+
 // The machine's three lists as one. Two environments of one PC list the same containers, so a slug is kept once
 // (Windows leads, and both sides read the same engine); folders and ports are each environment's own and are all
 // kept, sync pairings first so a folder that holds files outranks one that only mirrors ports when both name a
@@ -263,18 +263,15 @@ export interface MachineLists {
     readonly sandboxes: readonly DeviceSandbox[];
 }
 
+/** The containers of the one engine a PC's sides share, each once. */
+export const machineContainers = (environments: readonly DeviceRow[]): DeviceSandbox[] => firstBySlug(environments.flatMap((environment) => environment.device.sandboxes ?? []));
+
 export const machineLists = (environments: readonly DeviceRow[]): MachineLists => {
     const pairings = environments.flatMap((environment) => environment.device.report?.pairings ?? []);
-    const sandboxes = new Map<string, DeviceSandbox>();
-    for (const sandbox of environments.flatMap((environment) => environment.device.sandboxes ?? [])) {
-        if (!sandboxes.has(sandbox.slug)) {
-            sandboxes.set(sandbox.slug, sandbox);
-        }
-    }
     return {
         pairings: environments.length > 1 ? pairings.toSorted((a, b) => Number(a.mode !== `sync`) - Number(b.mode !== `sync`)) : pairings,
         ports: environments.flatMap((environment) => environment.device.report?.ports ?? []),
-        sandboxes: [...sandboxes.values()],
+        sandboxes: machineContainers(environments),
     };
 };
 
@@ -299,8 +296,13 @@ const accountNames = (account: readonly { name: string; daemonUrl: string | null
     return names;
 };
 
-// Whether the account's name differs from the one a row carries now, so a device with nothing to rename is kept as is.
-const renames = (current: string | undefined, wanted: string | undefined): boolean => wanted !== undefined && wanted !== current;
+// The thing under the name the account gives it; itself where that changes nothing.
+const named = <T extends { readonly name?: string | null | undefined }>(thing: T, name: string | undefined): T => (name === undefined || name === thing.name ? thing : { ...thing, name });
+// The list with each entry put through `change`; itself where that changes none.
+const changed = <T>(list: readonly T[], change: (entry: T) => T): readonly T[] => {
+    const next = list.map(change);
+    return next.some((entry, index) => entry !== list[index]) ? next : list;
+};
 
 // The account's own name for every sandbox a machine lists, matched by slug: each container, and each folder pairing.
 // Docker knows only the container and the sync agent only the folder, so without this a row is titled by its synced
@@ -311,50 +313,24 @@ const renames = (current: string | undefined, wanted: string | undefined): boole
 // runner card says "runner of <the name this account knows>". Devices with nothing to rename are returned as they came.
 export const withSandboxNames = (devices: readonly Device[], account: readonly { name: string; daemonUrl: string | null }[]): Device[] => {
     const names = accountNames(account);
-    const parentOf = (sandbox: DeviceSandbox): string | undefined => {
-        const slug = slugOfDaemonUrl(sandbox.runnerOf?.url);
-        return slug === undefined ? undefined : names.get(slug);
+    const containerNamed = (sandbox: DeviceSandbox): DeviceSandbox => {
+        const { runnerOf } = sandbox;
+        const slug = slugOfDaemonUrl(runnerOf?.url);
+        const parent = runnerOf === undefined || runnerOf === null || slug === undefined ? runnerOf : named(runnerOf, names.get(slug));
+        return named(parent === runnerOf ? sandbox : { ...sandbox, runnerOf: parent }, names.get(sandbox.slug));
     };
-    const renamed = (sandbox: DeviceSandbox): boolean => renames(sandbox.name, names.get(sandbox.slug)) || renames(sandbox.runnerOf?.name ?? undefined, parentOf(sandbox));
-    const nameOf = (sandboxId: string): string | undefined => {
-        for (const [slug, name] of names) {
-            if (isSameSandbox(sandboxId, slug)) {
-                return name;
-            }
-        }
-        return undefined;
-    };
+    const pairingNamed = (pairing: DevicePairing): DevicePairing => named(pairing, [...names].find(([slug]) => isSameSandbox(pairing.sandboxId, slug))?.[1]);
     return devices.map((device) => {
-        const sandboxes = device.sandboxes?.some(renamed) === true;
-        const pairings = device.report?.pairings.some((pairing) => renames(pairing.name, nameOf(pairing.sandboxId))) === true;
-        if (!sandboxes && !pairings) {
+        const { sandboxes, report } = device;
+        const listed = sandboxes === undefined ? undefined : changed(sandboxes, containerNamed);
+        const pairings = report === undefined ? undefined : changed(report.pairings, pairingNamed);
+        if (listed === sandboxes && pairings === report?.pairings) {
             return device;
         }
         return {
             ...device,
-            ...(sandboxes && device.sandboxes !== undefined
-                ? {
-                      sandboxes: device.sandboxes.map((sandbox) => {
-                          const name = names.get(sandbox.slug);
-                          const parent = parentOf(sandbox);
-                          const named = name === undefined ? sandbox : { ...sandbox, name };
-                          return parent === undefined || named.runnerOf === undefined || named.runnerOf === null
-                              ? named
-                              : { ...named, runnerOf: { ...named.runnerOf, name: parent } };
-                      }),
-                  }
-                : {}),
-            ...(pairings && device.report !== undefined
-                ? {
-                      report: {
-                          ...device.report,
-                          pairings: device.report.pairings.map((pairing) => {
-                              const name = nameOf(pairing.sandboxId);
-                              return name === undefined ? pairing : { ...pairing, name };
-                          }),
-                      },
-                  }
-                : {}),
+            ...(listed === undefined ? {} : { sandboxes: [...listed] }),
+            ...(report === undefined || pairings === undefined ? {} : { report: { ...report, pairings: [...pairings] } }),
         };
     });
 };
@@ -389,7 +365,7 @@ export const manySided = (machine: MachineRow): boolean => machine.environments.
 // The sandbox you're looking at, matched by its container slug on the machine. Both sides must be known:
 // comparing two optionals let a pairing with no container on an unknown-URL sandbox match
 // `undefined === undefined` and falsely claim to be the one in use.
-export const isSelf = (device: Device, group: DeviceSandboxGroup, ownSlug: string | undefined): boolean =>
+const isSelf = (device: Device, group: DeviceSandboxGroup, ownSlug: string | undefined): boolean =>
     device.hostId !== undefined && ownSlug !== undefined && group.sandbox?.slug === ownSlug;
 
 // Any environment's door onto the container serving this page names the machine as the one in use.
@@ -473,10 +449,10 @@ export const removableHere = (machine: MachineRow, group: DeviceSandboxGroup): b
 // three rows of which one is running stops that one, and says so, rather than refusing the other two one by one.
 // The same floors as each row's own menu: a container verb needs a reachable door onto a real container, and Remove
 // needs something this machine holds (rowRemoval).
-export const BATCH_VERBS = [`start`, `stop`, `restart`, `update`, `remove`] as const;
+const BATCH_VERBS = [`start`, `stop`, `restart`, `update`, `remove`] as const;
 export type BatchVerb = (typeof BATCH_VERBS)[number];
 
-export const batchEligible = (machine: MachineRow, group: DeviceSandboxGroup, verb: BatchVerb): boolean => {
+const batchEligible = (machine: MachineRow, group: DeviceSandboxGroup, verb: BatchVerb): boolean => {
     if (verb === `remove`) {
         return removableHere(machine, group);
     }
@@ -523,7 +499,7 @@ const has = (needle: string, ...fields: (string | undefined)[]): boolean =>
     fields.some((field) => field !== undefined && field.toLowerCase().includes(needle));
 
 // Port numbers are matched too: "which machine has 8788" is the single most common reason to open this tab.
-export const groupMatches = (group: DeviceSandboxGroup, needle: string): boolean =>
+const groupMatches = (group: DeviceSandboxGroup, needle: string): boolean =>
     has(needle, group.title, group.subtitle, group.sandboxId, group.sandbox?.slug, group.sandbox?.image, group.folder?.localDir) ||
     group.ports.some((port) => String(port.port).includes(needle));
 
@@ -613,144 +589,89 @@ export const boardBody = (machine: MachineRow, needle: string, ownSlug: string |
     };
 };
 
-// The same two commands the pairing rows carry, run bare (no `--sandbox`), acting on every sandbox the
-// device pairs — the answer to "I'm working on something else on this laptop".
-type HalfState = `on` | `off` | `mixed`;
-
-export interface DeviceHalf {
-    readonly state: HalfState;
-    /** How many of this machine's pairings are in the minority, for the sentence that explains a mixed row. */
-    readonly off: number;
-    readonly total: number;
-}
-
-// Absent `mirroring` reads as on, matching every agent older than the switch.
-const halfOf = (pairings: readonly (DeviceFolderRow | undefined)[], isOff: (folder: DeviceFolderRow) => boolean): DeviceHalf => {
-    const held = pairings.filter((folder): folder is DeviceFolderRow => folder !== undefined);
-    const off = held.filter((folder) => isOff(folder)).length;
-    const position: HalfState = off === 0 ? `on` : off === held.length ? `off` : `mixed`;
-    return { state: position, off, total: held.length };
-};
-
-// Counted only over sync pairings; a machine holding only mirrors draws no file-sync switch at all.
-export const syncHalf = (row: DeviceRow): DeviceHalf =>
-    halfOf(
-        row.groups.map((group) => group.folder).filter((folder) => folder?.mode === `sync`),
-        (folder) => folder.paused === true,
-    );
-
-export const mirrorHalf = (row: DeviceRow): DeviceHalf =>
-    halfOf(
-        row.groups.map((group) => group.folder),
-        mirroringOff,
-    );
-
-// Offered under the same three conditions as the per-pairing buttons, plus more than one pairing for that
-// half: over a single pairing this would be that row's own button wearing a wider, scarier label.
-const switchable = (row: DeviceRow, half: DeviceHalf): boolean =>
-    row.device.hostId !== undefined && row.device.online === true && row.device.gap === undefined && half.total > 1;
-
-// Both halves are the same shape (a glyph, a state, one sentence, one or two commands), so one table serves both. A
-// mixed state offers both directions rather than guessing which the reader meant.
+// The same two commands the pairing rows carry, run bare (no `--sandbox`), acting on every sandbox the device pairs — the
+// answer to "I'm working on something else on this laptop".
 export interface HalfAction {
     readonly command: DeviceSyncSwitch;
     readonly label: string;
-    /** Absent where the label already says it all. */
-    readonly hint?: Tip | string;
     /** What the button leads with, so a pause reads as a pause before its word does. */
     readonly icon: IconName;
 }
 
 export interface DeviceSwitch {
     readonly kind: `sync` | `mirror`;
-    readonly label: string;
-    /** The half's own mark, the lead of its row. */
+    /** The half's own mark. */
     readonly icon: IconName;
-    readonly state: HalfState;
-    // The position and how much of the machine it covers, as ONE sentence ("Paused for 6 of 8 sandboxes"). The row
-    // used to say it in three loose pieces — a word, a tinted "6 of 8 paused" and "all 8 sandboxes" — that each read
-    // as a label of its own, with the paused count tinted like a healthy one.
+    /** Where the half stands and how much of the machine it covers, as one sentence ("Paused for 6 of 8 sandboxes"). */
     readonly summary: string;
     readonly actions: readonly HalfAction[];
-    /** The counts the summary is made of, for a caller that adds several sides of one machine together. */
+    /** How many of the machine's pairings have this half off, of how many hold it. */
     readonly off: number;
     readonly total: number;
 }
 
-const pause = (): HalfAction => ({
-    command: `sync-pause`,
-    label: t(`sandbox.deviceRows.pauseAll`),
-    hint: { title: t(`sandbox.words.filesOnly`), note: t(`sandbox.words.portsStayMirrored`) },
-    icon: `pause`,
-});
-const resume = (): HalfAction => ({
-    command: `sync-resume`,
-    label: t(`sandbox.deviceRows.resumeAll`),
-    icon: `play`,
-});
-// "Turn … off", never "Stop all": on a list whose rows carry a container's own Stop, a bare Stop reads as stopping
-// the sandboxes, when all this does is take their ports off this machine's localhost.
-const mirrorOff = (): HalfAction => ({
-    command: `mirror-off`,
-    label: t(`sandbox.deviceRows.turnAllOff`),
-    hint: { title: t(`sandbox.words.offLocalhost`), note: t(`sandbox.words.filesKeepSyncing`) },
-    icon: `eye-slash`,
-});
-const mirrorOn = (): HalfAction => ({
-    command: `mirror-on`,
-    label: t(`sandbox.deviceRows.turnAllOn`),
-    hint: t(`sandbox.words.ontoLocalhost`),
-    icon: `eye`,
-});
+// The words are built when read, so they follow the language on screen.
+interface Half {
+    readonly icon: IconName;
+    readonly holds: (folder: DeviceFolderRow) => boolean;
+    readonly isOff: (folder: DeviceFolderRow) => boolean;
+    readonly offForAll: (total: number) => string;
+    readonly offForSome: (off: number, total: number) => string;
+    readonly toOff: () => HalfAction;
+    readonly toOn: () => HalfAction;
+}
 
-// A settled switch offers the way out; a mixed one offers both, rather than choosing for the reader.
-const actionsFor = (position: HalfState, toOff: HalfAction, toOn: HalfAction): HalfAction[] =>
-    position === `on` ? [toOff] : position === `off` ? [toOn] : [toOn, toOff];
+const HALVES: Record<DeviceSwitch[`kind`], Half> = {
+    sync: {
+        icon: `sync`,
+        // A pairing that only mirrors ports has no files to pause.
+        holds: (folder) => folder.mode === `sync`,
+        isOff: (folder) => folder.paused === true,
+        offForAll: (total) => t(`sandbox.deviceRows.pausedForAll`, { total }),
+        offForSome: (off, total) => t(`sandbox.deviceRows.pausedForSome`, { off, total }),
+        toOff: () => ({ command: `sync-pause`, label: t(`sandbox.deviceRows.pauseAll`), icon: `pause` }),
+        toOn: () => ({ command: `sync-resume`, label: t(`sandbox.deviceRows.resumeAll`), icon: `play` }),
+    },
+    mirror: {
+        icon: `ports`,
+        holds: () => true,
+        // Absent `mirroring` reads as on, matching every agent older than the switch.
+        isOff: mirroringOff,
+        offForAll: (total) => t(`sandbox.deviceRows.offForAll`, { total }),
+        offForSome: (off, total) => t(`sandbox.deviceRows.offForSome`, { off, total }),
+        // "Turn … off", never "Stop all": on a list whose rows carry a container's own Stop, a bare Stop reads as stopping
+        // the sandboxes, when all this does is take their ports off this machine's localhost.
+        toOff: () => ({ command: `mirror-off`, label: t(`sandbox.deviceRows.turnAllOff`), icon: `eye-slash` }),
+        toOn: () => ({ command: `mirror-on`, label: t(`sandbox.deviceRows.turnAllOn`), icon: `eye` }),
+    },
+};
 
-// Counted in the machine's own units. Never over one pairing (see `switchable`), so the noun is always plural.
-const syncSummary = ({ state, off, total }: DeviceHalf): string =>
-    state === `on`
-        ? t(`sandbox.deviceRows.onForAll`, { total })
-        : state === `off`
-          ? t(`sandbox.deviceRows.pausedForAll`, { total })
-          : t(`sandbox.deviceRows.pausedForSome`, { off, total });
-
-const mirrorSummary = ({ state, off, total }: DeviceHalf): string =>
-    state === `on`
-        ? t(`sandbox.deviceRows.onForAll`, { total })
-        : state === `off`
-          ? t(`sandbox.deviceRows.offForAll`, { total })
-          : t(`sandbox.deviceRows.offForSome`, { off, total });
-
-export const deviceSwitches = (row: DeviceRow): DeviceSwitch[] => {
-    const switches: DeviceSwitch[] = [];
-    const sync = syncHalf(row);
-    if (switchable(row, sync)) {
-        switches.push({
-            kind: `sync`,
-            label: t(`sandbox.deviceRows.fileSyncing`),
-            icon: `sync`,
-            state: sync.state,
-            summary: syncSummary(sync),
-            actions: actionsFor(sync.state, pause(), resume()),
-            off: sync.off,
-            total: sync.total,
-        });
+const switchOf = (kind: DeviceSwitch[`kind`], folders: readonly DeviceFolderRow[]): DeviceSwitch | undefined => {
+    const half = HALVES[kind];
+    const held = folders.filter(half.holds);
+    const total = held.length;
+    // Over a single pairing this would be that row's own button wearing a wider, scarier label.
+    if (total < 2) {
+        return undefined;
     }
-    const mirror = mirrorHalf(row);
-    if (switchable(row, mirror)) {
-        switches.push({
-            kind: `mirror`,
-            label: t(`sandbox.deviceRows.portMirroring`),
-            icon: `ports`,
-            state: mirror.state,
-            summary: mirrorSummary(mirror),
-            actions: actionsFor(mirror.state, mirrorOff(), mirrorOn()),
-            off: mirror.off,
-            total: mirror.total,
-        });
+    const off = held.filter(half.isOff).length;
+    const settled = { kind, icon: half.icon, off, total };
+    if (off === 0) {
+        return { ...settled, summary: t(`sandbox.deviceRows.onForAll`, { total }), actions: [half.toOff()] };
     }
-    return switches;
+    // A settled switch offers the way out; a mixed one offers both, rather than choosing for the reader.
+    return off === total
+        ? { ...settled, summary: half.offForAll(total), actions: [half.toOn()] }
+        : { ...settled, summary: half.offForSome(off, total), actions: [half.toOn(), half.toOff()] };
+};
+
+// Offered where the per-pairing buttons are: on a machine that answers and describes itself.
+export const deviceSwitches = ({ device, groups }: DeviceRow): DeviceSwitch[] => {
+    if (device.hostId === undefined || device.online !== true || device.gap !== undefined) {
+        return [];
+    }
+    const folders = groups.map((group) => group.folder).filter((folder) => folder !== undefined);
+    return [switchOf(`sync`, folders), switchOf(`mirror`, folders)].filter((half) => half !== undefined);
 };
 
 // THE MACHINE-WIDE SWITCHES AS TWO BUTTONS IN THE SANDBOX LIST'S HEADER, one per half, whatever number of sides the PC

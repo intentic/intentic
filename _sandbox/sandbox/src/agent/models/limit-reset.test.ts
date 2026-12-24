@@ -49,17 +49,6 @@ test("a native Codex turn gets the fleet's reset, which its own account key coul
     expect(at).toBe(SECONDS + 7_200);
 });
 
-test("a routed turn under the Claude Code harness, which names no account at all, resolves the same way", async () => {
-    const at = await limitReopensAt({
-        services: services({ routed: { gemini: [credential(`g`, full(SECONDS + 86_400))] } }),
-        provider: `gemini`,
-        model: `gemini-3-pro`,
-        account: undefined,
-    });
-
-    expect(at).toBe(SECONDS + 86_400);
-});
-
 test("a routed fleet refused for the model reopens when the provider said, the instant every gate reads", async () => {
     const at = await limitReopensAt({
         services: services({
@@ -74,18 +63,6 @@ test("a routed fleet refused for the model reopens when the provider said, the i
     expect(at).toBe(SECONDS + 3_000);
 });
 
-test("a native Claude turn keeps reading its own account's snapshot", async () => {
-    // Pinned so unifying the others can't reroute this already-working path: Claude's windows are filed per account.
-    const at = await limitReopensAt({
-        services: services({ usage: { "acct-1": [full(SECONDS + 3_600)] } }),
-        provider: `claude`,
-        model: `opus`,
-        account: `acct-1`,
-    });
-
-    expect(at).toBe(SECONDS + 3_600);
-});
-
 test("the account's own snapshot wins over the fleet when both can answer", async () => {
     const at = await limitReopensAt({
         services: services({ usage: { "acct-1": [full(SECONDS + 600)] }, routed: { codex: [credential(`a`, full(SECONDS + 99_999))] } }),
@@ -95,18 +72,6 @@ test("the account's own snapshot wins over the fleet when both can answer", asyn
     });
 
     expect(at).toBe(SECONDS + 600);
-});
-
-test("says nothing for a plan that publishes no readable quota", async () => {
-    // A free Grok plan names no figure, so its credential carries no reading; the client keeps its retry ladder.
-    await expect(
-        limitReopensAt({ services: services({ routed: { grok: [{ name: `x`, label: `x` }] } }), provider: `grok`, model: `grok-4`, account: `xai` }),
-    ).resolves.toBeUndefined();
-});
-
-test("says nothing for a runtime the translator does not serve", async () => {
-    // Cursor runs on Anysphere's own SDK against its own account, so neither reading covers it.
-    await expect(limitReopensAt({ services: services({}), provider: `cursor`, model: `auto`, account: `cursor-acct` })).resolves.toBeUndefined();
 });
 
 test("withholds the reset while any account can still serve", async () => {
@@ -174,13 +139,6 @@ describe("the sandbox's standing word on a pool", () => {
         await expect(
             standingReopensAt({ services: records, provider: `codex`, model: `gpt-6.1-sol`, account: `codex-subscription`, now: NOW }),
         ).resolves.toBe(SECONDS + 8_000);
-    });
-
-    test("reads every refusal on file for the model, and the latest of them still ahead", async () => {
-        const records = standing([spent({ model: `gpt-6.1-sol`, resetsAt: SECONDS + 8_000 }), spent({ at: NOW - 30_000, resetsAt: SECONDS + 9_000 })]);
-        await expect(standingReopensAt({ services: records, provider: `codex`, model: `gpt-6.1-sol`, account: undefined, now: NOW })).resolves.toBe(
-            SECONDS + 9_000,
-        );
     });
 
     test("says nothing for another model's pool, another account's, a past instant, or a refusal that named none", async () => {

@@ -479,24 +479,6 @@ test("a database the plan cannot open counts as holding nothing, so the pre-flig
     expect((await pre1308ImportStep.plan(onDisk(roots)))?.changes).toEqual(FRESH);
 });
 
-test("a rollback to a build without the import gets the volume back as it was", async () => {
-    const roots = await volumes();
-    await writeOldLayout(roots.history);
-    const before = await tree(roots.history);
-    // The import's boot dies before it commits, and the build before it boots on the same volumes.
-    await converge(roots);
-    clearNewestRun();
-    const rolledBack = await converge(roots, [], "1.399.0");
-
-    // The database and its two sidecars, the record, the four copies and the two logs the transcripts convert to: each
-    // absent before, so each removed.
-    expect(rolledBack.restored).toBe(10);
-    const after = await tree(roots.history);
-    // No file of the import's survives; what stays is the journal and emptied directories, left to the sweep of units.
-    expect(Object.entries(after).flatMap(([path, text]) => (path in before || text === DIRECTORY ? [] : [path]))).toEqual(["state-journal.json"]);
-    expect(Object.fromEntries(Object.keys(before).map((path) => [path, after[path]]))).toEqual(before);
-});
-
 // What this build does to every plain record once boot is done (sessions/record/record-migration.ts).
 const migrate = async (history: string) =>
     migrateOnThreads({

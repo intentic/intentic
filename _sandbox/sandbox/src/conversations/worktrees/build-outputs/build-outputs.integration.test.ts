@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isBuildOutputPath, pruneBuildOutputs, removeQuietly } from "./build-outputs.js";
+import { isBuildOutputPath, pruneBuildOutputs } from "./build-outputs.js";
 
 let root: string;
 
@@ -84,8 +84,3 @@ test("a pass told to stop leaves the rest for later, and a scan's one-folder que
     expect(await isBuildOutputPath(join(root, "tmp/cargo-out"))).toBe(true);
 });
 
-test("removes at low priority through rm, and a folder already gone is no error", async () => {
-    await removeQuietly(join(root, "apps/android/build"));
-    expect(existsSync(join(root, "apps/android/build"))).toBe(false);
-    await removeQuietly(join(root, "never-there"));
-});

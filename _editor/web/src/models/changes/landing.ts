@@ -20,11 +20,8 @@ export const landingAgents = computed<readonly LandingAgent[]>(() =>
     registry.value.filter((agent) => agent.status === `landing`).map((agent) => ({ id: agent.id, title: agent.title ?? UNTITLED })),
 );
 
-/** Titles of what is mid-land, roster order. */
-export const landingNames = computed<readonly string[]>(() => landingAgents.value.map((agent) => agent.title));
-
 /** A land is writing this tree: what parks the rescan, and what the review says instead of a claim about the tree. */
-export const landingNow = computed<boolean>(() => landingNames.value.length > 0);
+export const landingNow = computed<boolean>(() => landingAgents.value.length > 0);
 
 /** The line a strip or a tile shows for these titles, already phrased; undefined for none. */
 export const landingLineOf = (names: readonly string[]): string | undefined => {
@@ -34,6 +31,3 @@ export const landingLineOf = (names: readonly string[]): string | undefined => {
     }
     return rest.length === 0 ? `Landing ${first}` : `Landing ${first} and ${rest.length} more`;
 };
-
-/** The line for what is mid-land right now; undefined when nothing is landing. */
-export const landingLine = computed<string | undefined>(() => landingLineOf(landingNames.value));

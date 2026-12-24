@@ -7,7 +7,6 @@ import {
     LEFTOVER_PRESS_MIN_AGE_MS,
     LeftoverRefused,
     leftoverRefusal,
-    orphanCheckoutsChore,
     type OrphanCheckoutsDeps,
     sweepOrphanCheckouts,
     trashLeftover,
@@ -100,14 +99,6 @@ test("a registry that throws when asked leaves that directory in place", async (
         failed: [],
     });
     expect(await readdir(join(root, "worktrees"))).toEqual(["gone-one"]);
-});
-
-test("the chore is the daily orphan-checkouts one, and an empty volume is no failure", async () => {
-    const root = await historyRoot();
-    const chore = orphanCheckoutsChore(depsFor(root, [], database([]), Date.now()));
-    expect(chore.name).toBe("orphan-checkouts");
-    expect(chore.everyMs).toBe(DAY_MS);
-    await chore.run();
 });
 
 describe("a leftover moved to the trash on a person's press", () => {

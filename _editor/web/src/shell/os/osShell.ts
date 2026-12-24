@@ -10,6 +10,7 @@ import {
 import type { IconName } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { type ComputedRef, onScopeDispose, shallowRef, type ShallowRef } from "vue";
+import type { z } from "zod";
 import { desktopApp, openDesktopLink } from "../../app/environments/desktop";
 
 // INTENTIC OS'S OWN SCREEN, DRAWN BY THE EDITOR. On a machine running Intentic OS
@@ -29,14 +30,28 @@ const OS_STATUS_EVENT = `intentic-os-status`;
 
 export type OsStatus = IntenticOsBarStatus;
 
-/** The state an `intentic-os-status` event carries; nothing for a detail of any other shape. Pure. */
-export const osStatusOf = (event: Event): OsStatus | undefined => {
-    if (!(event instanceof CustomEvent)) {
-        return undefined;
+/** What one of the app's events carries, read by its schema; nothing for an event of any other shape. Pure. */
+export const detailOf = <Detail>(schema: z.ZodType<Detail>, event: Event): Detail | undefined =>
+    event instanceof CustomEvent ? schema.safeParse(event.detail).data : undefined;
+
+// What the app last said in `name`, for as long as the calling scope lives; `initial` until it says anything.
+const useAppSaid = <Said>(name: string, initial: Said, read: (event: Event) => Said | undefined): Readonly<ShallowRef<Said>> => {
+    const said = shallowRef(initial) as ShallowRef<Said>;
+    if (osShell()) {
+        const heard = (event: Event): void => {
+            const next = read(event);
+            if (next !== undefined) {
+                said.value = next;
+            }
+        };
+        window.addEventListener(name, heard);
+        onScopeDispose(() => window.removeEventListener(name, heard));
     }
-    const read = IntenticOsBarStatusSchema.safeParse(event.detail);
-    return read.success ? read.data : undefined;
+    return said;
 };
+
+/** The state an `intentic-os-status` event carries. Pure. */
+export const osStatusOf = (event: Event): OsStatus | undefined => detailOf(IntenticOsBarStatusSchema, event);
 
 /** One thing the bar's corner says about this computer: a glyph, and the words a reader hears and sees on hover. */
 export interface OsSign {
@@ -109,19 +124,10 @@ export const osSignsOf = (status: OsStatus | undefined, words: OsSignWords): OsS
  * mount (`status=hello`), since the page may load after the app's last push.
  */
 export function useOsStatus(): Readonly<ShallowRef<OsStatus | undefined>> {
-    const status = shallowRef<OsStatus | undefined>(undefined);
-    if (!osShell()) {
-        return status;
+    const status = useAppSaid<OsStatus | undefined>(OS_STATUS_EVENT, undefined, osStatusOf);
+    if (osShell()) {
+        openDesktopLink(`intentic://shell?status=hello`);
     }
-    const heard = (event: Event): void => {
-        const next = osStatusOf(event);
-        if (next !== undefined) {
-            status.value = next;
-        }
-    };
-    window.addEventListener(OS_STATUS_EVENT, heard);
-    onScopeDispose(() => window.removeEventListener(OS_STATUS_EVENT, heard));
-    openDesktopLink(`intentic://shell?status=hello`);
     return status;
 }
 
@@ -207,31 +213,9 @@ export const openOsPanel = (panel: IntenticOsPanel, anchor: PanelAnchor): void =
 // The DOM event the app tells the page by which panel is up (windows/os_panel.rs), so the bar lights its sign.
 const OS_PANEL_EVENT = `intentic-os-panel`;
 
-/** The panel an `intentic-os-panel` event says is up, null for none; undefined for an event of any other shape. Pure. */
-export const panelShownOf = (event: Event): IntenticOsPanel | null | undefined => {
-    if (!(event instanceof CustomEvent)) {
-        return undefined;
-    }
-    const read = IntenticOsPanelShownSchema.safeParse(event.detail);
-    return read.success ? read.data.panel : undefined;
-};
-
-/** The sign whose panel is up, as the app last said, for as long as the calling scope lives. */
-export function useShownPanel(): Readonly<ShallowRef<IntenticOsPanel | null>> {
-    const shown = shallowRef<IntenticOsPanel | null>(null);
-    if (!osShell()) {
-        return shown;
-    }
-    const heard = (event: Event): void => {
-        const next = panelShownOf(event);
-        if (next !== undefined) {
-            shown.value = next;
-        }
-    };
-    window.addEventListener(OS_PANEL_EVENT, heard);
-    onScopeDispose(() => window.removeEventListener(OS_PANEL_EVENT, heard));
-    return shown;
-}
+/** The sign whose panel is up, as the app last said, null for none, for as long as the calling scope lives. */
+export const useShownPanel = (): Readonly<ShallowRef<IntenticOsPanel | null>> =>
+    useAppSaid<IntenticOsPanel | null>(OS_PANEL_EVENT, null, (event) => detailOf(IntenticOsPanelShownSchema, event)?.panel);
 
 /* SYSTEM SETTINGS (the app's windows/system_settings.rs, 2026-12-22): this computer's own settings, in a window of the
    app's over whatever is on screen, since this page can run none of them. */
@@ -239,11 +223,11 @@ export function useShownPanel(): Readonly<ShallowRef<IntenticOsPanel | null>> {
 /** Whether the app has them (`osSettings`): one from before refuses the link, so nothing here offers it. */
 export const hasSystemSettings = (): boolean => desktopApp()?.osSettings === true;
 
-/** The link to them, at `section` when given, else wherever they are open or at their first. Pure. */
-export const systemSettingsLink = (section?: IntenticOsSettingsSection): string =>
-    `intentic://shell?${new URLSearchParams(section === undefined ? { open: `settings` } : { open: `settings`, at: section }).toString()}`;
-
-export const openSystemSettings = (section?: IntenticOsSettingsSection): void => openDesktopLink(systemSettingsLink(section));
+/** Opens them at `section` when given, else wherever they are open or at their first. */
+export const openSystemSettings = (section?: IntenticOsSettingsSection): void =>
+    openDesktopLink(
+        `intentic://shell?${new URLSearchParams(section === undefined ? { open: `settings` } : { open: `settings`, at: section }).toString()}`,
+    );
 
 /** One of the system's settings a sign or the dock opens, by the word the app's link names it with (setup_link.rs
  *  `DeviceCard`): `screen` is Sandbox windows, where the dock's sandbox is let draw and trusted. A card on This device
@@ -285,13 +269,7 @@ const OS_FOCUS_EVENT = `intentic-os-focus`;
 export type OsFocusedSandbox = NonNullable<IntenticOsFocus[`sandbox`]>;
 
 /** The owner an `intentic-os-focus` event names, null for none; undefined for an event of any other shape. Pure. */
-export const focusOf = (event: Event): OsFocusedSandbox | null | undefined => {
-    if (!(event instanceof CustomEvent)) {
-        return undefined;
-    }
-    const read = IntenticOsFocusSchema.safeParse(event.detail);
-    return read.success ? read.data.sandbox : undefined;
-};
+export const focusOf = (event: Event): OsFocusedSandbox | null | undefined => detailOf(IntenticOsFocusSchema, event)?.sandbox;
 
 /** What the bar draws for the focused window's owner: the account's own name and logo for it where the account lists it,
  *  else its slug on this machine, and whether it is one the owner trusts. Pure. */
@@ -322,18 +300,5 @@ export const whereOf = (
 };
 
 /** The sandbox whose window has the keyboard, as the app last said, for as long as the calling scope lives. */
-export function useFocusedSandbox(): Readonly<ShallowRef<OsFocusedSandbox | null>> {
-    const focused = shallowRef<OsFocusedSandbox | null>(null);
-    if (!osShell()) {
-        return focused;
-    }
-    const heard = (event: Event): void => {
-        const next = focusOf(event);
-        if (next !== undefined) {
-            focused.value = next;
-        }
-    };
-    window.addEventListener(OS_FOCUS_EVENT, heard);
-    onScopeDispose(() => window.removeEventListener(OS_FOCUS_EVENT, heard));
-    return focused;
-}
+export const useFocusedSandbox = (): Readonly<ShallowRef<OsFocusedSandbox | null>> =>
+    useAppSaid<OsFocusedSandbox | null>(OS_FOCUS_EVENT, null, focusOf);

@@ -151,7 +151,7 @@ const runAction = async (id: string, chosen: PendingAction, at?: string): Promis
 };
 
 // Which of the board's presses decide what becomes of the work, and so ask first on somebody else's card.
-export const foreignPressOf = (chosen: PendingAction): ForeignPress | undefined =>
+const foreignPressOf = (chosen: PendingAction): ForeignPress | undefined =>
     chosen === `land` || chosen === `reland` || chosen === `restoreDeleted` ? `land` : chosen === `discard` ? `discard` : undefined;
 
 // The card doesn't move lane here; the action's claim does, on the press, and the roster frame the action provokes
@@ -224,17 +224,10 @@ const restoreDeletedNow = (id: string, owner: OwnerHold, at?: string): Promise<v
         }
     });
 
-// The ready card's "Land now": shares the same runner as resolveNow, with no confirm dialog since landing is reversible
-// in the git sense (the branch keeps everything).
-const landNow = (id: string, at?: string): Promise<void> => perform(id, `land`, at);
-
-// The way back for a card whose landed work was discarded: same runner, no dialog, since this only restores work
-// already reviewed once.
-const relandNow = (id: string, at?: string): Promise<void> => perform(id, `reland`, at);
-
 // A land pressed on a phone asks first, naming what it puts where: there a card's press sits under the thumb that
 // scrolls the board, and "Land again" was pressed on work another agent had taken out on purpose, by a reader who could
-// not tell what it would do. A desktop press states itself, as landNow says.
+// not tell what it would do. A desktop press states itself: landing keeps the branch, and landing again restores work
+// already reviewed once.
 // What the confirm names is read off the card as it was pressed: its title and how many files its work touches.
 export interface LandAsk {
     readonly id: string;
@@ -343,7 +336,6 @@ export function useAgentDrag() {
         dragged,
         dragging,
         draggedId,
-        draggedBox,
         over,
         action,
         accepts,
@@ -356,8 +348,6 @@ export function useAgentDrag() {
         resolveNow,
         keepDeletedNow,
         restoreDeletedNow,
-        landNow,
-        relandNow,
         pendingLand,
         pressLand,
         confirmLand,

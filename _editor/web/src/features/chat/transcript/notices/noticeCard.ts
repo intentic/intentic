@@ -56,7 +56,7 @@ export const wakeEntries = (wakes: readonly ChatMessage[]): WakeEntry[] => {
     for (const wake of wakes) {
         const sender = senderOf(wake);
         const was = entries.get(sender.key);
-        entries.set(sender.key, { ...sender, icon: noticeIconOf(wake, false), state: stateOf(wake), count: (was?.count ?? 0) + 1 });
+        entries.set(sender.key, { ...sender, icon: noticeIconOf(wake), state: stateOf(wake), count: (was?.count ?? 0) + 1 });
     }
     return [...entries.values()];
 };
@@ -80,6 +80,9 @@ export const sharedLead = (entries: readonly WakeEntry[]): string => {
     }
     return lead;
 };
+
+/** A shared lead as a heading: "Optimizations slice", its punctuation left off. */
+export const leadName = (lead: string): string => lead.replace(/[\s:—–/-]+$/u, ``);
 
 /** The glyph a run of wakes is counted under on the row: theirs where they are all one kind, else another agent's. */
 export const wakesIcon = (entries: readonly WakeEntry[]): IconName => {

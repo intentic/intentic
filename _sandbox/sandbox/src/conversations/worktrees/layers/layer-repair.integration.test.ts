@@ -6,7 +6,7 @@ import { unstubbed } from "@intentic/testing";
 import { NamespaceSetupError } from "../../../workload/namespace-holder.js";
 import type { IsolationAnchor, IsolationPlan } from "../isolation.js";
 import { withLayerRepair } from "./layer-repair.js";
-import { layerOf } from "../turn-sandbox.js";
+import { layerDirOf } from "../mount-table.js";
 
 // The anchor's one repair, over real layer dirs and a stand-in holder: what it sets aside, when it tries again, and
 // what it leaves alone. The holder itself is the kernel's (turn-sandbox.integration.test.ts); this is the decision.
@@ -26,7 +26,7 @@ const planWithLayer = async (): Promise<IsolationPlan> => {
     const base = await mkdtemp(join(tmpdir(), "layer-repair-"));
     bases.push(base);
     const plan: IsolationPlan = { worktree: join(base, "worktree"), root: join(base, "work"), mirrors: ["node_modules"], overlays: join(base, "overlays"), fence: undefined };
-    const layer = layerOf(plan, "node_modules");
+    const layer = layerDirOf(plan, "node_modules");
     await mkdir(join(layer, "upper", "dep"), { recursive: true });
     await mkdir(join(layer, "work", "work"), { recursive: true });
     await writeFile(join(layer, "upper", "dep", "built.js"), "the conversation's own install");
@@ -50,7 +50,7 @@ const holder = (refusals: number, error: () => Error = refusal) => {
 
 test("a refused overlay is tried once more over fresh layers, the old ones kept aside, and the repair is told", async () => {
     const plan = await planWithLayer();
-    const layer = layerOf(plan, "node_modules");
+    const layer = layerDirOf(plan, "node_modules");
     const told: number[] = [];
     const once = holder(1);
     await expect(withLayerRepair(plan, once.start, (layers) => told.push(layers))).resolves.toBe(ANCHOR);
@@ -71,7 +71,7 @@ test("a second refusal goes up as it came, for the turn to be refused as workspa
 
 test("nothing is set aside for a refusal no layer caused, a stall, or a plan with no layers of its own", async () => {
     const plan = await planWithLayer();
-    const layer = layerOf(plan, "node_modules");
+    const layer = layerDirOf(plan, "node_modules");
     const notOverlay = holder(1, () => refusal("namespace setup exited 1: bwrap: execvp sh: No such file or directory"));
     await expect(withLayerRepair(plan, notOverlay.start)).rejects.toBeInstanceOf(NamespaceSetupError);
     const stalled = holder(1, () => new NamespaceSetupError("stalled", "namespace setup stalled: overlay", { steps: 0, awakeMs: 10_000, frozenMs: 0 }));

@@ -3,9 +3,9 @@ import type { agentsContract } from "@intentic/sandbox-contract/contracts/agents
 import { type Implementer, ORPCError } from "@orpc/server";
 import type { z } from "zod";
 import type { OrpcContext } from "../../app-env.js";
-import { framedSummary, provenanceOf, refuseUnlessVisible } from "../../auth/fleet-scope.js";
 import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
+import type { agentLookups } from "../agent-lookups.js";
 import { MAX_REACTION_KINDS } from "../registry/agents-registry.js";
 import { adoptDraftMarks, type ComposerDrafts, draftOwnerOf } from "./composer-drafts.js";
 
@@ -15,29 +15,22 @@ import { adoptDraftMarks, type ComposerDrafts, draftOwnerOf } from "./composer-d
 
 type AgentsImplementer = Implementer<typeof agentsContract, OrpcContext, OrpcContext>;
 
-export const draftRoutes = (i: AgentsImplementer, services: Pick<Services, "agents" | "conversations" | "drafts" | "logger">) => {
+export const draftRoutes = (
+    i: AgentsImplementer,
+    services: Pick<Services, "agents" | "conversations" | "drafts" | "logger">,
+    { entryFor, framed }: Pick<ReturnType<typeof agentLookups>, "entryFor" | "framed">,
+) => {
     const visibleIfKnown = (id: string, context: OrpcContext): void => {
-        const entry = services.agents.entry(id);
-        if (entry !== undefined) {
-            refuseUnlessVisible(context.identity, provenanceOf(entry));
+        if (services.agents.entry(id) !== undefined) {
+            entryFor(id, context);
         }
     };
     return {
         // A client's report of unsent words, for the card. Not activity and legal mid-turn: a message typed while the agent
         // works is exactly the one waiting to go.
         unsent: i.unsent.handler(async ({ input, context }) => {
-            const entry = services.agents.entry(input.id);
-            if (entry === undefined) {
-                throw new ORPCError("NOT_FOUND", { message: "unknown agent" });
-            }
-            refuseUnlessVisible(context.identity, provenanceOf(entry));
-            const summary = await services.agents.setUnsent(input.id, await reportedUnsent(services.drafts, input));
-            // Framed like every other door's card: the caller's own read marker and notify answer, nobody else's.
-            const shown = summary === undefined ? undefined : framedSummary(context.identity, summary);
-            if (shown === undefined) {
-                throw new ORPCError("NOT_FOUND", { message: "unknown agent" });
-            }
-            return shown;
+            entryFor(input.id, context);
+            return framed(context, await services.agents.setUnsent(input.id, await reportedUnsent(services.drafts, input)));
         }),
         drafts: i.drafts.handler(async ({ context }) => {
             const { drafts, revision, generation, reactions } = await services.drafts.list(draftOwnerOf(context));
