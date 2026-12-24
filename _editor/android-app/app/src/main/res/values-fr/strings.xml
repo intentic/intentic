@@ -39,7 +39,7 @@
     </plurals>
     <string name="shared_menu">Menu</string>
     <string name="shell_words_sign_out">Se déconnecter</string>
-    <string name="sandbox_connection_notice_connecting_to">Connexion à « %1$s »…</string>
+    <string name="sandbox_wait_opening">Ouverture de %1$s</string>
     <string name="desktop_desktop_reconnecting">Reconnexion…</string>
     <string name="sandbox_diagnosis_asleep_title">Réveil de %1$s</string>
     <string name="chat_chat_turn_status_retrying_in">nouvelle tentative dans %1$s</string>
@@ -643,7 +643,7 @@
     <string name="settings_access_map_state_asleep">En veille</string>
     <string name="agents_session_kind_home">Votre assistant</string>
     <string name="chat_chat_pane_plain_start_conversation">Commencez une conversation avec votre assistant.</string>
-    <string name="home_loading">Ouverture de votre assistant…</string>
+    <string name="chat_chat_transcript_skeleton_loading_conversation">Chargement de la conversation…</string>
     <string name="phone_rules_page_yours">Votre téléphone</string>
     <string name="phone_rules_signed_in_title">Ce téléphone reste connecté</string>
     <string name="phone_rules_signed_in_note">%1$s le gère et le joint par cette application. Il peut être libéré depuis sa sandbox, ou ici par toute personne qui a son code de récupération.</string>

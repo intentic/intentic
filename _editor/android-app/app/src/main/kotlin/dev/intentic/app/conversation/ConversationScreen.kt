@@ -213,7 +213,7 @@ class ConversationScreen(
         val said = when {
             unspoken -> activity.getString(R.string.chat_chat_pane_plain_start_conversation)
             rowsCame -> null
-            frame != null -> activity.getString(R.string.home_loading)
+            frame != null -> activity.getString(R.string.chat_chat_transcript_skeleton_loading_conversation)
             else -> bannerOf(snapshot.link, snapshot.openSandbox?.name, activity, ages)?.text ?: activity.getString(R.string.ui_status_loading)
         }
         loading.visibility = if (said == null) View.GONE else View.VISIBLE

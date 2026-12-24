@@ -39,7 +39,7 @@ sandbox.sandboxSwitcher.awake
 sandbox.sandboxSwitcher.agentsWorking
 shared.menu
 shell.words.signOut
-sandbox.connectionNotice.connectingTo
+sandbox.wait.opening
 desktop.desktop.reconnecting
 sandbox.diagnosis.asleepTitle
 chat.chatTurnStatus.retryingIn
@@ -590,7 +590,7 @@ settings.accessMap.state.asleep
 # Assistant only: the one conversation, its greeting, its menu and the channel its messages come on.
 agents.sessionKind.home
 chat.chatPane.plain.startConversation
-home.loading
+chat.chatTranscriptSkeleton.loadingConversation
 phoneRules.page.yours
 
 # Signing out on a phone somebody else manages (shell/SignOut.kt).

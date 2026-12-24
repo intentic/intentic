@@ -40,7 +40,7 @@
     </plurals>
     <string name="shared_menu">Menu</string>
     <string name="shell_words_sign_out">Wyloguj się</string>
-    <string name="sandbox_connection_notice_connecting_to">Łączenie z „%1$s”…</string>
+    <string name="sandbox_wait_opening">Otwieranie %1$s</string>
     <string name="desktop_desktop_reconnecting">Ponowne łączenie…</string>
     <string name="sandbox_diagnosis_asleep_title">Wybudzamy %1$s</string>
     <string name="chat_chat_turn_status_retrying_in">ponawia za %1$s</string>
@@ -666,7 +666,7 @@
     <string name="settings_access_map_state_asleep">Uśpiony</string>
     <string name="agents_session_kind_home">Twój asystent</string>
     <string name="chat_chat_pane_plain_start_conversation">Zacznij rozmowę z asystentem.</string>
-    <string name="home_loading">Otwieranie twojego asystenta…</string>
+    <string name="chat_chat_transcript_skeleton_loading_conversation">Wczytywanie rozmowy…</string>
     <string name="phone_rules_page_yours">Twój telefon</string>
     <string name="phone_rules_signed_in_title">Ten telefon pozostaje zalogowany</string>
     <string name="phone_rules_signed_in_note">%1$s nim zarządza i łączy się z nim przez tę aplikację. Może go zwolnić ze swojego sandboxa, a tutaj każdy, kto ma kod odzyskiwania.</string>

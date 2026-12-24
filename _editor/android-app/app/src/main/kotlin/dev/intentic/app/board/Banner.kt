@@ -13,7 +13,7 @@ data class Passkey(val register: Boolean)
 fun bannerOf(link: LinkState?, sandbox: String?, context: Context, ages: AgeText): Banner? =
     when (link) {
         null, LinkState.Live -> null
-        LinkState.Connecting -> Banner(context.getString(R.string.sandbox_connection_notice_connecting_to, sandbox.orEmpty()), trouble = false)
+        LinkState.Connecting -> Banner(context.getString(R.string.sandbox_wait_opening, sandbox.orEmpty()), trouble = false)
         is LinkState.Reconnecting -> {
             val wait = ages.seconds(((link.content.retryInMs.toLong() + 999) / 1000).toInt())
             Banner("${context.getString(R.string.desktop_desktop_reconnecting)} ${context.getString(R.string.chat_chat_turn_status_retrying_in, wait)}", trouble = true)

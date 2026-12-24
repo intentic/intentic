@@ -38,7 +38,7 @@
     </plurals>
     <string name="shared_menu">Menü</string>
     <string name="shell_words_sign_out">Abmelden</string>
-    <string name="sandbox_connection_notice_connecting_to">Verbindung zu „%1$s“…</string>
+    <string name="sandbox_wait_opening">%1$s wird geöffnet</string>
     <string name="desktop_desktop_reconnecting">Verbinde erneut…</string>
     <string name="sandbox_diagnosis_asleep_title">%1$s wird geweckt</string>
     <string name="chat_chat_turn_status_retrying_in">versucht es erneut in %1$s</string>
@@ -620,7 +620,7 @@
     <string name="settings_access_map_state_asleep">Schläft</string>
     <string name="agents_session_kind_home">Ihr Assistent</string>
     <string name="chat_chat_pane_plain_start_conversation">Beginne ein Gespräch mit deinem Assistenten.</string>
-    <string name="home_loading">Ihr Assistent wird geöffnet…</string>
+    <string name="chat_chat_transcript_skeleton_loading_conversation">Unterhaltung wird geladen…</string>
     <string name="phone_rules_page_yours">Ihr Telefon</string>
     <string name="phone_rules_signed_in_title">Dieses Telefon bleibt angemeldet</string>
     <string name="phone_rules_signed_in_note">%1$s verwaltet es und erreicht es über diese App. Freigeben kann es %1$s in der eigenen Sandbox, und hier jeder, der den Wiederherstellungscode hat.</string>
