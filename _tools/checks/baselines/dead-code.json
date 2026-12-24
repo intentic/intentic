@@ -55,25 +55,9 @@
     "_devices/machine/src/cli-ui.ts": "standing when the check arrived (2026-10-16)",
     "_devices/machine/src/daemon-base.ts": "standing when the check arrived (2026-10-16)",
     "_devices/machine/src/device/policy.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/device/sandbox-cli.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/device/sandbox-rounds/ic-swaps.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/device/sandbox-rounds/keeper.ts": {
-        "count": 7,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_devices/machine/src/device/sandbox-rounds/sleep.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/device/tools/android-parse.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/device/tools/android.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/device/tools/ic-binary.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_devices/machine/src/device/tools/logs/logs.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/device/tools/programs/isolated.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/device/tools/sandboxes.ts": "standing when the check arrived (2026-10-16)",
     "_devices/machine/src/environments/crossing.ts": "standing when the check arrived (2026-10-16)",
     "_devices/machine/src/environments/machine-upgrade.ts": "standing when the check arrived (2026-10-16)",
-    "_devices/machine/src/environments/machine.ts": "standing when the check arrived (2026-10-16)",
     "_devices/machine/src/environments/wsl.ts": "standing when the check arrived (2026-10-16)",
     "_devices/machine/src/install.ts": "standing when the check arrived (2026-10-16)",
     "_devices/machine/src/keyring/askpass.ts": {
@@ -147,67 +131,28 @@
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_editor/web/src/client/sandbox/pageWake.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/client/session/liveSocket.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/agents/board/view/archiveDoor.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/agents/fleet/sessionSuggestion.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/agents/review/pager/swipeYields.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/capabilities/capabilitySubmit.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/capabilities/model/deviceConnections.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/chat/composer/later/laterCalendar.ts": {
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_editor/web/src/features/chat/drafts/localHandoff.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_editor/web/src/features/chat/drafts/localTaskHandoff.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/chat/panel/fleet/fleetWords.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/chat/panel/pane/paneWindow.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_editor/web/src/features/chat/transcript/pages/pageBridge.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/chat/transcript/pages/pageDocument.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/chat/transcript/pages/pageTheme.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/chat/wake/wakeDelivery.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/chat/wake/wakeDesktop.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_editor/web/src/features/chat/wake/wakeRoute.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/sandbox/access/accessGrant.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/sandbox/access/useStandingGrants.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/sandbox/agent-settings/behaviour/agentVoice.ts": {
-        "count": 8,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_editor/web/src/features/sandbox/audit/auditRows.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_editor/web/src/features/sandbox/diagnosis/probes.ts": {
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_editor/web/src/features/sandbox/environment/rebuild/devRebuildStages.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/sandbox/environment/useEngines.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/sandbox/overview/offerTimezone.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/sandbox/overview/version/driftReport.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/setup/desktopRun.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/setup/flow/useHostedLane.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/setup/flow/useRunStep.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/workspace/explorer/transfer/useEntryDrag.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/workspace/explorer/tree/fileVerbs.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/features/workspace/explorer/tree/useTreeDelete.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/workspace/viewers/proseDiff.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/lib/markdown/renderMarkdown.ts": {
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_editor/web/src/local/foundProjects.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/models/agent-status/sandboxClock.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/models/changes/landing.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/conversations/endings/handoffChoice.ts": {
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
@@ -217,16 +162,10 @@
     "_editor/web/src/models/conversations/run/turnRequest.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/conversations/run/useChat-connect.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/conversations/tabs/tabFacts.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/models/fleet/promptCache.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/fleet/useAgents-fleet.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/models/fleet/useAgents-provisional.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/hosted-plan/hostedHours.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/providers/pickerRunSettings.ts": {
         "count": 3,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_editor/web/src/models/sandbox/devices/deviceRows.ts": {
-        "count": 4,
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_editor/web/src/models/sandbox/devices/useRunners.ts": "standing when the check arrived (2026-10-16)",
@@ -236,21 +175,9 @@
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_editor/web/src/models/voice/wakeWord.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/models/workspace/files/fileRefQuickLook.ts": {
-        "count": 5,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_editor/web/src/models/workspace/tabs/workspaceTabs.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/models/workspace/viewers/htmlDocument.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/shell/browser-tab/tabSignal.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/shell/prefetch/warmPlan.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/workbench/operations/operations.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/workbench/side/sideFileInput.ts": "standing when the check arrived (2026-10-16)",
-    "_editor/web/src/workbench/views/registry.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_editor/web/src/workbench/window/controlsReserve.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/vite.shared.ts": "standing when the check arrived (2026-10-16)",
     "_extensions/approvals/src/extension.ts": "standing when the check arrived (2026-10-16)",
     "_extensions/discord/src/card.ts": {
@@ -305,70 +232,29 @@
     "_platform/api/src/repair/repair-tools.ts": "standing when the check arrived (2026-10-16)",
     "_platform/api/src/repair/repair-turn-schema.ts": "standing when the check arrived (2026-10-16)",
     "_platform/api/src/repair/repair.routes.ts": "standing when the check arrived (2026-10-16)",
-    "_platform/api/src/sandbox/announce/announce-copies.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_platform/api/src/sandbox/cloudflare.ts": "standing when the check arrived (2026-10-16)",
-    "_platform/api/src/sandbox/edge/edge-certificate.ts": "standing when the check arrived (2026-10-16)",
-    "_platform/api/src/sandbox/hosted/abuse/hosted-standing.ts": "standing when the check arrived (2026-10-16)",
-    "_platform/api/src/sandbox/hosted/hosted-canary.ts": "standing when the check arrived (2026-10-16)",
-    "_platform/api/src/sandbox/hosted/hosted-capacity.ts": "standing when the check arrived (2026-10-16)",
-    "_platform/api/src/sandbox/hosted/hosted-health.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_platform/api/src/sandbox/hosted/hosted-pool.ts": "standing when the check arrived (2026-10-16)",
-    "_platform/api/src/sandbox/hosted/hosted-probation.ts": "standing when the check arrived (2026-10-16)",
-    "_platform/api/src/sandbox/hosted/hosted.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_platform/api/src/sandbox/hosted/migrate/hosted-migrate.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_platform/api/src/sandbox/hosted/plan/hosted-plan.ts": "standing when the check arrived (2026-10-16)",
-    "_platform/api/src/sandbox/setup-code.ts": "standing when the check arrived (2026-10-16)",
-    "_platform/api/src/sandbox/setup-failure-email.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_sandbox/ocr/src/text-detection.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/bench/handoff-arms.ts": {
         "count": 5,
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/bench/map-corpus.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/agent/context/context-note.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/agent/context/conversation-context.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/agent/pages/mcp-apps.ts": {
-        "count": 3,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_sandbox/sandbox/src/agent/pages/page-errors.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/agent/pages/ui-server.ts": {
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_sandbox/sandbox/src/agent/prompt/system-prompt.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/agent/providers/claude/claude-session-copy.ts": {
-        "count": 3,
+        "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/src/agent/providers/limit-handoff.ts": {
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_sandbox/sandbox/src/agent/providers/project-installs.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/agent/providers/routes/model-routes.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/agent/providers/translator.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/agent/routes/accounts.routes.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/agent/run/frames/stop-grace.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/agent/run/turn/cache-keepwarm.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
     "_sandbox/sandbox/src/agent/run/turn/message-receipts.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/agent/run/turn/recovery/interrupted-ledger.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/agent/run/turn/turn-admission.ts": "standing when the check arrived (2026-10-16)",
@@ -378,18 +264,10 @@
         "count": 2,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_sandbox/sandbox/src/agent/tools/notices/agent-output-notices.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
-    "_sandbox/sandbox/src/agent/verification/agent-reach.ts": {
-        "count": 2,
-        "why": "standing when the check arrived (2026-10-16)"
-    },
+    "_sandbox/sandbox/src/agent/verification/agent-reach.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/areas/area-scope.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/audit/audit-store.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/auth/grants.ts": "standing when the check arrived (2026-10-16)",
-    "_sandbox/sandbox/src/auth/principal.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/automations/automations-slice.testing.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/automations/automations-store.ts": "standing when the check arrived (2026-10-16)",
     "_sandbox/sandbox/src/automations/listeners.ts": "standing when the check arrived (2026-10-16)",
