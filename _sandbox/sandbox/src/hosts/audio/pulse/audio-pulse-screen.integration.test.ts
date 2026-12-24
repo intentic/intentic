@@ -20,6 +20,8 @@ test("the screen's folder is heard for its pipe alone, not for what else is writ
         await writeFile(join(dir, "sound.new"), "");
         await rename(join(dir, "sound.new"), join(dir, "sound"));
         await waitFor(() => expect(heard).toBeGreaterThan(0));
+        // Bun's watch drops a second event of one name within a millisecond of the first, and no real pipe goes that soon.
+        await sleep(50);
         const made = heard;
         await rm(join(dir, "sound"));
         await waitFor(() => expect(heard).toBeGreaterThan(made));

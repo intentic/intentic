@@ -1380,6 +1380,8 @@ test("a stopped turn settles as stopped, with no error frame reaching the client
             services({
                 async *agent(request) {
                     request.signal.addEventListener("abort", () => abort?.(), { once: true });
+                    // An answer begun: a stop before one calls the turn back unsent instead (unsent-stop.integration.test.ts).
+                    yield { kind: "delta", text: "On it." };
                     started?.();
                     await aborted;
                     yield { kind: "error", message: "Claude Code process exited with code 143" };
@@ -1390,8 +1392,7 @@ test("a stopped turn settles as stopped, with no error frame reaching the client
     );
     const run = await startedRun(client, { prompt: "long task", conversationId: "conv1", isolated: true });
     // The run is detached: the route acks the id, and the generator chain walks after it.
-    // The adapter's first yield is the barrier proving the abort handle is registered; stopping before that would find
-    // nothing to cancel.
+    // The adapter resuming past its first yield is the barrier: the abort handle is registered and the answer has begun.
     await running;
     // Resolves only once the run has unwound, which is the same barrier the browser's Stop waits on.
     expect(await client.agent.stop({ conversationId: "conv1", run })).toEqual({ stopped: true });
@@ -1425,6 +1426,8 @@ test("revoking a control token cuts the run it is attached to, not only its next
             },
             async *agent(request) {
                 request.signal.addEventListener("abort", () => abort?.(), { once: true });
+                // An answer begun, so the stop below ends a turn that was sent.
+                yield { kind: "delta", text: "On it." };
                 started?.();
                 await aborted;
                 yield { kind: "done" };

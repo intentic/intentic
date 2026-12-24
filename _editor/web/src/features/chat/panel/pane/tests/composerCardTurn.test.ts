@@ -7,6 +7,7 @@ import type { AgentStanding } from "../../../../../models/agent-status/agentStat
 import { providerAccounts } from "../../../../../models/providers/providerAccounts";
 import { inputHistoryFor } from "../../../drafts/inputHistory";
 import { Conversation } from "../../../../../models/conversations/session/conversation";
+import type { OpeningRead } from "../../../../../models/conversations/session/unsent/takeBack";
 import { conversationView } from "../../../../../models/conversations/panel/useChat-view";
 import { useComposerSend } from "../composerSend";
 import { runningTurn } from "../../../../../testing/runningTurn";
@@ -43,7 +44,7 @@ const composerOf = (initial?: Card) => {
         staging: { snapshot: () => [] },
         editorContext: { include: ref(false), forSend: () => undefined },
         runThrough: { clearFailures: jest.fn(), claimSend: jest.fn(() => false) },
-        route: { beforeSend: jest.fn<(text: string, editorContext: boolean) => Promise<void> | undefined>(() => undefined) },
+        route: { beforeSend: jest.fn<(text: string, editorContext: boolean) => OpeningRead | undefined>(() => undefined) },
         history: shallowRef(inputHistoryFor(`sb-card-turn`)),
         reachable: ref(true),
         canDrive: ref(true),
