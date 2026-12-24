@@ -20,6 +20,9 @@ export interface KeyProvider {
     // Where the vendor hands out keys, and where it says what they cost: both said before a key is asked for.
     readonly keysUrl?: string;
     readonly pricingUrl?: string;
+    // The model a chat on this key opens on, where the head of the vendor's own list is the wrong one to open on. Left out,
+    // the head is it.
+    readonly startsOn?: string;
 }
 
 export const KEY_PROVIDERS: readonly KeyProvider[] = [
@@ -56,6 +59,10 @@ export const KEY_PROVIDERS: readonly KeyProvider[] = [
         beside: "gemini",
         keysUrl: "https://aistudio.google.com/apikey",
         pricingUrl: "https://ai.google.dev/gemini-api/docs/pricing",
+        // Google lists its agents (antigravity-preview, deep-research) beside its models, which no chat runs on and which
+        // sort first. A new key is on the free tier until its owner sets up billing: it is refused on Carbon and Neon, and
+        // gets 20 requests a day of Helium, about four agent turns, against 500 of Flash Lite (AI Studio, 2026-12-24).
+        startsOn: "gemini-3.5-flash-lite",
     },
     {
         id: "xai",

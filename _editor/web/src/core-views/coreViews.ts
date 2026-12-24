@@ -1,5 +1,6 @@
 import type { ViewRegistration } from "@intentic/extension-api";
 import { t } from "@intentic/ui/i18n";
+import { embedded } from "../app/environments/nativeApp";
 import { askSources } from "../features/asks/askSources";
 import { inboxBadgeOf, inboxRowsOf, inboxSources } from "../features/inbox/inboxSources";
 import { ASKS_VIEW_ID, INBOX_VIEW_ID, RUN_VIEW_ID, viewDetects } from "../workbench/views/registry";
@@ -13,7 +14,7 @@ import { ASKS_VIEW_ID, INBOX_VIEW_ID, RUN_VIEW_ID, viewDetects } from "../workbe
 //   each extension's (api.asks), answered with the chat's own cards.
 // Everything else separable has moved to a package, via extension-host/builtins.ts.
 
-export const coreViews = (): readonly ViewRegistration[] => [
+export const coreViews = (inApp: () => boolean = embedded): readonly ViewRegistration[] => [
     {
         id: RUN_VIEW_ID,
         label: t(`run.view.title`),
@@ -21,7 +22,9 @@ export const coreViews = (): readonly ViewRegistration[] => [
         // A workspace with software in it: at least one repository (a git repository, or a workspace root Start can run).
         // There it says what apps there are and where each runs, or, before any repository declares one, how to make one
         // runnable. A workspace of documents alone has nothing to run and nothing to make runnable, so it gets no Apps tile.
-        detect: (repos) => (repos.length === 0 ? [] : [{ key: RUN_VIEW_ID, title: t(`run.view.title`), icon: `play` }]),
+        // The Android app draws its own dock, whose Apps tab always stands (Dock.kt), so there the view always answers:
+        // without it the tab put a new sandbox's reader back on the board, saying nothing.
+        detect: (repos) => (repos.length === 0 && !inApp() ? [] : [{ key: RUN_VIEW_ID, title: t(`run.view.title`), icon: `play` }]),
         view: async () => (await import(`../features/run/RunView.vue`)).default,
     },
     {

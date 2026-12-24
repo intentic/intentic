@@ -166,10 +166,17 @@ object Graph {
     /** The application context, for what is built outside an activity. */
     fun appContext(): Context = app
 
-    /** Starts the connection from somewhere Android allows it: the app open, a push, boot. */
+    /**
+     * Starts the connection from somewhere Android allows it: the app open, a push, boot. The link is built here, on the
+     * caller's thread: left to the service it was built on the main one, and its TLS setup held the app's first screen.
+     */
     fun connect(context: Context) {
-        if (pairings.get() != null && !ConnectionService.start(context)) {
-            link.wake()
+        if (pairings.get() == null) {
+            return
+        }
+        val built = link
+        if (!ConnectionService.start(context)) {
+            built.wake()
         }
     }
 

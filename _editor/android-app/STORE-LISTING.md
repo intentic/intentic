@@ -101,9 +101,19 @@ one address has a code that never changes and is never mailed (`_platform/api/sr
 There is no password. On the sign-in screen enter the email address, tap "Email me a sign-in code", then type the six digits given as the password. The code is always the same and no email is sent. It can be asked for ten times an hour.
 ```
 
-**Still to do**: the account has to be signed in to once, given a sandbox that is awake or wakes when opened, and an AI
-model its agent can answer with. The form has a required box saying these details open every feature, so do not send the
-app for review before that is true. The switch that lets Google and its partners use the account for other testing is off.
+Since 2026-12-23 the account has Full access to a free cloud sandbox, Demo, and signing in to the app lands in it. The
+sandbox belongs to a spare Google account of ours, since a free one needs a Google sign-in and the review address has
+none; mail to the review address is forwarded to that account. Its agents run on a free Gemini API key, which Google's
+terms allow for nobody in the EEA, so it is for the reviewers only. **Open Demo at least every 14 days until the review
+ends**: a free sandbox's disk is deleted after 14 days unopened (`HOSTED_IDLE_DAYS`).
+
+**Still to do**: an agent has to finish a task there. On v1.469.0 a Gemini key still fails at an agent's second step
+("missing a thought_signature"), and a new chat opens on a model that cannot run one. Both are fixed after v1.469.0: a chat
+then opens on Gemini 3.5 Flash Lite, which the free key serves 500 times a day. Its stronger models (Helium, Hydrogen, 3.8 Flash) stop at 20,
+about four agent turns, so a reviewer who picks one can run out (AI Studio, Rate Limit, read 2026-12-24). Fixed as well is
+the Apps tab, which drops back to the board in a sandbox without repositories. Update Demo to the release that has the
+fixes and run one task there. The form has a required box saying these details open every feature, so do not send the app
+for review before that is true. The switch that lets Google and its partners use the account for other testing is off.
 After the review, empty `SIGN_IN_REVIEW_EMAIL` and `SIGN_IN_REVIEW_CODE` to end it.
 
 ### Ads, news, health, government, finance
@@ -151,7 +161,7 @@ intentic address the traffic passes through our relay, which decrypts it to rout
 | --- | --- |
 | Encrypted in transit | Yes |
 | Accounts can be created in the app | Yes: OAuth, and an emailed code |
-| Deletion link | <https://app.intentic.dev/settings/data> today. Change it to <https://intentic.dev/delete-account/> once that page is live: Google wants the steps and what is kept, readable without signing in |
+| Deletion link | <https://intentic.dev/delete-account/>: Google wants the steps and what is kept, readable without signing in |
 | Shared with third parties | No. Processors work for us, and a model provider receives data under the person's own agreement |
 
 | Data type | Why it leaves the phone | Optional |
@@ -173,7 +183,11 @@ can read them, and Play leaves end-to-end encrypted data out of this form.
 
 ### Foreground services
 
-Play asks for each type's purpose and a link to a video of it in use. **No video exists yet.**
+Play asks for each type's purpose and a link to a video of it in use. The one of the connection was recorded on 2026-12-24
+(not kept in the repository). **Still to record: the screen share**, on the first release after v1.469.0, where an agent on
+Demo can finish its task. Both then need a link Google can open. An emulator needs a current WebView: Android 16's
+`google_apis` image has 133, while Android 12's has 91, which cannot run the web app. On a machine that is busy building,
+the app stops responding in it.
 
 **Special use** (`ConnectionService`)
 
@@ -189,23 +203,31 @@ Lets the user's own AI agent look at the screen when the user agrees to it. The 
 
 ## Before production review
 
-1. **A build with Report in it.** Play requires apps that show AI output to let people report it without leaving the
-   app. Every message's menu does, an agent's or a person's, since 2026-12-23, so bundles built before then (1.0.0, version code 2, included) lack it.
-   The platform must be deployed first: a report is mailed to `ADMIN_EMAILS`, and refused where there are none.
-2. **The web editor deployed.** Play requires its own billing for digital services. The app's web screens sell no hosted
-   plan since 2026-12-23 (`nativeApp.ts`, `sellsPlans`). `app.intentic.dev` moves only with a release (`ship-web.sh`), so
-   this needs the first release after v1.468.0, not a new bundle.
-3. **Privacy policy deployed.** Since 2026-12-23 it has a section on the Android app: what an agent can read on the
-   phone, and that a reported message is mailed to us and kept at most 12 months. Google reads the live page, which has
-   the section.
-4. **Certificates.** Play signs this app with three keys: one for Android 16 and older, and for Android 17 an RSA and a
-   post-quantum (ML-DSA) one. All three SHA-256 are in the infra repository's `ANDROID_APP_FINGERPRINTS`, and each key has
-   an Android OAuth client in the Google Cloud project (2026-12-23). Passkeys and App Links work once the
-   `intentic-platform` stacks are deployed with them.
-5. **The deletion page deployed**, then its address put into the data safety form (above).
-6. **Twelve testers, or an organization account.** The account is a personal one, so Play opens production only after a
-   closed test with at least 12 testers opted in for 14 days in a row
-   (<https://support.google.com/googleplay/android-developer/answer/14151465>). Google's page asks that of personal
-   accounts only, and tells anyone publishing for a business to use an organization account, which needs a D-U-N-S number
-   (free, up to 30 days: <https://support.google.com/googleplay/android-developer/answer/13628312>). A personal account
-   can be converted. Google does not say whether a converted one skips the test.
+1. **A new bundle.** The one on the internal track (1.0.0, version code 3) lacks what was fixed after it: a new chat opens
+   on a provider the sandbox can run, a paired phone connects when the app opens, and a web screen whose first load lost
+   its connection loads again. Play also requires apps that show AI output to let people report it without leaving the app;
+   every message's menu does since 2026-12-23, so version code 2 and older lack it.
+2. **The platform and the web editor.** Done 2026-12-24: v1.469.0 is live on `app.intentic.dev`, sells no hosted plan inside
+   the app (`nativeApp.ts`, `sellsPlans`; Play requires its own billing for digital services) and has the page that pairs a
+   phone. `intentic-platform` and its standby take message reports, mailed to `ADMIN_EMAILS` and refused where there are none.
+3. **Privacy policy.** Done: the live page says what an agent can read on the phone, and that a reported message is mailed to
+   us and kept at most 12 months.
+4. **Certificates.** Done 2026-12-24. Play signs this app with three keys: one for Android 16 and older, and for Android 17 an
+   RSA and a post-quantum (ML-DSA) one. All three SHA-256 are in the infra repository's `ANDROID_APP_FINGERPRINTS`, are
+   served in `assetlinks.json`, and each key has an Android OAuth client in the Google Cloud project.
+5. **An organization account** (the owner's choice, 2026-12-23, over a closed test with 12 testers for 14 days, which Play
+   asks of personal accounts: <https://support.google.com/googleplay/android-developer/answer/14151465>). The steps are
+   Google's: <https://support.google.com/googleplay/android-developer/answer/16260648>.
+   - Done: the website is verified, which unlocks "Change account type" under Account details, About you.
+   - Done: the D-U-N-S number (Dun & Bradstreet Poland, free, came the same day).
+   - Blocked on the firm's address (2026-12-23): Google refuses the number because Dun & Bradstreet's record has no street
+     or city. They copy a sole trader's address from CEIDG's permanent place of business, which was empty; the address for
+     deliveries does not count. Their page says to fill it in CEIDG first, then send their update form, and to allow one
+     to two weeks (<https://www.dnb.com/pl-pl/smb/duns/dnb-numer-duns.html>). Google sees the change up to five working
+     days later. Check the record at <https://www.dnb.com/de-de/upik.html> before trying again: Google limits the tries.
+   - Then: a new payments profile of the organization kind, whose name and address match Dun & Bradstreet's exactly; the
+     CEIDG certificate as the company document; the codes sent to two phone numbers and email addresses; and the link of
+     that profile to the account. It cannot be undone. Google shows the name, address, phone number and D-U-N-S number on
+     the listing, and asks for 72 hours before an app is sent for review.
+   - Not known: whether Play drops the closed test for a converted account. Its page names personal accounts only. Look at
+     the Dashboard's production section once the account is converted.

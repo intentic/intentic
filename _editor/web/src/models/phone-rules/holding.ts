@@ -101,10 +101,16 @@ export const holdingWords = (state: HoldingState): string =>
         held: t(`phoneRules.holding.held`),
     })[state];
 
-/** What to do about it, or what it means, where the words alone leave that open. `store`: the app came from Google Play. */
-export const holdingDetail = (state: HoldingState, store: boolean): string | undefined => {
+/**
+ * What to do about it, or what it means, where the words alone leave that open. `store`: the app on the phone came from
+ * Google Play. `inApp`: this page is in the Android app, which may not send its reader to an app Google Play does not carry.
+ */
+export const holdingDetail = (state: HoldingState, store: boolean, inApp: boolean): string | undefined => {
     switch (state) {
         case `unsupported`:
+            if (inApp) {
+                return undefined;
+            }
             return store ? t(`phoneRules.holding.unsupportedStore`) : t(`phoneRules.holding.unsupportedOld`);
         case `unheard`:
             return t(`phoneRules.holding.unheardDetail`);

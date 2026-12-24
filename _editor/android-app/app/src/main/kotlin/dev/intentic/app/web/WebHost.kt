@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.ContextThemeWrapper
 import android.view.View
@@ -72,6 +73,7 @@ object WebHost {
     private var themed: Context? = null
     private var loaded = false
     private var ready = false
+    private var loadedAt = 0L
     private val whenReady = ArrayList<() -> Unit>()
     private val adopted = HashSet<String>()
 
@@ -150,7 +152,10 @@ object WebHost {
 
     /** Shows [path]: the first load, or a move inside the page once it is up. */
     fun show(path: String) {
-        if (!loaded) {
+        if (!loaded || stalled(ready, SystemClock.elapsedRealtime() - loadedAt)) {
+            // What waited for the load that never came up asks for the screens before this one.
+            whenReady.clear()
+            adopted.clear()
             load(path)
             return
         }
@@ -235,6 +240,7 @@ object WebHost {
         coverFor(path)
         loaded = true
         ready = false
+        loadedAt = SystemClock.elapsedRealtime()
         session(null) {
             val joiner = if ('?' in path) '&' else '?'
             // `phone=pair`: this app pairs the phone itself (device/IntenticPhone.kt), so a phone card's Connect offers that
@@ -285,6 +291,12 @@ object WebHost {
         }
     }
 
+    /**
+     * Whether a load begun [age] ms ago is given up on: the connection dropped under it, so its router never came up, and
+     * every web screen stayed blank until the app was closed. The next one opened loads again, from the cache what arrived.
+     */
+    internal fun stalled(ready: Boolean, age: Long): Boolean = !ready && age > LOAD_MS
+
     private fun whenUp(work: () -> Unit) {
         if (ready) work() else whenReady.add(work)
     }
@@ -301,6 +313,7 @@ object WebHost {
     /** A main-frame load began again (a reload): the page is not up until it routes. */
     internal fun reloading() {
         ready = false
+        loadedAt = SystemClock.elapsedRealtime()
     }
 
     internal fun gone() {
@@ -388,4 +401,7 @@ object WebHost {
     }
 
     private const val COVER_MS = 1500L
+
+    // Past a slow phone's first load on a slow network, short of a reader giving up on the app.
+    private const val LOAD_MS = 20_000L
 }

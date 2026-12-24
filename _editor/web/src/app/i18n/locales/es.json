@@ -3119,7 +3119,7 @@
                     }
                 },
                 "control": {
-                    "hint": "Funciona en las apps que permitas en el teléfono, a través del servicio de accesibilidad de la app. Solo la versión de intentic.dev puede hacerlo.",
+                    "hint": "Funciona en las apps que permitas en el teléfono, a través del servicio de accesibilidad de la app. La app de Google Play no puede hacerlo.",
                     "label": "Tocar, deslizar y escribir"
                 },
                 "destructive": {

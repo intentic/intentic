@@ -64,8 +64,10 @@ test(`a change the phone has not taken is said while it can still take one`, () 
 });
 
 test(`an app that cannot hold rules says where the one that can comes from`, () => {
-    expect(holdingDetail(`unsupported`, true)).toContain(`Google Play`);
-    expect(holdingDetail(`unsupported`, false)).toContain(`Update the Intentic app`);
+    expect(holdingDetail(`unsupported`, true, false)).toContain(`Google Play`);
+    expect(holdingDetail(`unsupported`, false, false)).toContain(`Update the Intentic app`);
+    // Google Play's app may not name the app it does not carry.
+    expect(holdingDetail(`unsupported`, true, true)).toBeUndefined();
 });
 
 it(`holds apps closed for a while with no rule written`, () => {

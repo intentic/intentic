@@ -252,11 +252,14 @@ describe(`ext-forge-inbox`, () => {
 });
 
 describe(`core Run view`, () => {
-    const run = () => coreViews().find((view) => view.id === `run`)!;
+    const run = (inApp = false) => coreViews(() => inApp).find((view) => view.id === `run`)!;
     it(`activates once the workspace holds a repository`, () => {
         expect(run().detect([richRepo], []).map((activation) => activation.key)).toEqual([`run`]);
     });
     it(`stays off the rail in a workspace of documents alone`, () => {
         expect(run().detect(noRepos, richCapabilities)).toEqual([]);
+    });
+    it(`answers with no repository in the Android app, whose dock always has an Apps tab`, () => {
+        expect(run(true).detect(noRepos, []).map((activation) => activation.key)).toEqual([`run`]);
     });
 });

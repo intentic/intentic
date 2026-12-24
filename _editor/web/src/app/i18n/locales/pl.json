@@ -3119,7 +3119,7 @@
                     }
                 },
                 "control": {
-                    "hint": "Działa w aplikacjach, na które pozwolisz na telefonie, przez usługę ułatwień dostępu aplikacji. Potrafi to tylko wersja z intentic.dev.",
+                    "hint": "Działa w aplikacjach, na które pozwolisz na telefonie, przez usługę ułatwień dostępu aplikacji. Aplikacja z Google Play tego nie potrafi.",
                     "label": "Stukanie, przesuwanie i pisanie"
                 },
                 "destructive": {

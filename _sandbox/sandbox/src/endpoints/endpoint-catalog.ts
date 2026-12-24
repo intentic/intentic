@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { cachedAsync } from "@intentic/base/held";
 import { withReasoning } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import { byKind, kindsByName, makes } from "@intentic/sandbox-contract/models/endpoints/model-kinds";
+import { keyProviderFor } from "@intentic/sandbox-contract/models/key-providers";
 import { compareUnrankedModelIds } from "@intentic/sandbox-contract/models/model-order";
 import { LOCAL_DECISION_MODELS } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
 import { type EndpointConfig, LOCAL_MODELS } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -273,6 +274,13 @@ const ordered = (rows: readonly Model[]): EndpointModels => {
     return { models, ...(others.length === 0 ? {} : { others }), default: (models.find((model) => model.helperOnly === undefined) ?? models[0])?.id ?? "" };
 };
 
+// What a chat on this server opens on: the model its vendor's key is said to start on (key-providers.ts), while the
+// server lists it and it can run a turn, else the list's own default. An id may arrive under a path (`models/…`).
+const opensOn = ({ models, default: head }: EndpointModels, config: EndpointConfig): string => {
+    const startsOn = keyProviderFor(config.baseUrl)?.startsOn;
+    return models.find((model) => model.helperOnly === undefined && model.id.split("/").at(-1) === startsOn)?.id ?? head;
+};
+
 export interface EndpointCatalogOptions {
     // Called when a read finds a different list of chat models from the one last persisted: a model pulled on the server after its card
     // was added, or a server that was down when it was. The translator renders its entries from these lists, so it has
@@ -323,7 +331,7 @@ export const createEndpointCatalog = (
             });
             // Stamped on the way out, never into the held or persisted list: an edit to the field reaches the next read,
             // however recently the server was asked what it serves.
-            return { ...read.value, models: withReasoning(read.value.models, config.reasoning) };
+            return { ...read.value, default: opensOn(read.value, config), models: withReasoning(read.value.models, config.reasoning) };
         },
         forget: async (id) => {
             cache.drop(id);

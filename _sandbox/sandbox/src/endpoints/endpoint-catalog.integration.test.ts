@@ -18,7 +18,7 @@ interface Row {
     readonly owned_by?: string;
     readonly architecture?: { readonly output_modalities: readonly string[] };
 }
-const catalogOf = async (data: readonly Row[], props?: unknown) => {
+const catalogOf = async (data: readonly Row[], props?: unknown, baseUrl = "http://127.0.0.1:40100/v1") => {
     const dir = await mkdtemp(join(tmpdir(), "endpoint-catalog-"));
     const fetchImpl = (async (url: string) => {
         if (String(url).endsWith("/props")) {
@@ -28,7 +28,7 @@ const catalogOf = async (data: readonly Row[], props?: unknown) => {
         }
         return new Response(JSON.stringify({ data }), { headers: { "content-type": "application/json" } });
     }) as unknown as typeof fetch;
-    return createEndpointCatalog(dir, fetchImpl).models("local", { baseUrl: "http://127.0.0.1:40100/v1", protocol: "openai" });
+    return createEndpointCatalog(dir, fetchImpl).models("local", { baseUrl, protocol: "openai" });
 };
 
 test("a weights path is labelled by the model, not by where the file sits", async () => {
@@ -60,6 +60,20 @@ test("a vendor's image, video, music and grounded-answer models stand beside its
         "models/lyria-realtime-exp": ["audio"],
         "models/veo-3.0-generate-001": ["video"],
     });
+});
+
+test("a Gemini key opens on the model a free key may use, not on the agents Google lists first", async () => {
+    const listed = [
+        { id: "models/antigravity-preview-09-2026" },
+        { id: "models/deep-research-max-preview-04-2026" },
+        { id: "models/gemini-4-neon" },
+        { id: "models/gemini-3.5-flash-lite" },
+    ];
+    const google = "https://generativelanguage.googleapis.com/v1beta/openai";
+    expect((await catalogOf(listed, undefined, google)).default).toBe("models/gemini-3.5-flash-lite");
+    // Not listed (retired, or renamed again): the head of the list, as for any other server.
+    expect((await catalogOf(listed.slice(2, 3), undefined, google)).default).toBe("models/gemini-4-neon");
+    expect((await catalogOf(listed)).default).not.toBe("models/gemini-3.5-flash-lite");
 });
 
 // Refuse turns that exceed the server's advertised capacity.

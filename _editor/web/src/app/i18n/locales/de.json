@@ -3119,7 +3119,7 @@
                     }
                 },
                 "control": {
-                    "hint": "Funktioniert in den Apps, die Sie auf dem Telefon erlauben, über den Bedienungshilfendienst der App. Nur der Build von intentic.dev kann das.",
+                    "hint": "Funktioniert in den Apps, die Sie auf dem Telefon erlauben, über den Bedienungshilfendienst der App. Die App von Google Play kann das nicht.",
                     "label": "Tippen, wischen und schreiben"
                 },
                 "destructive": {

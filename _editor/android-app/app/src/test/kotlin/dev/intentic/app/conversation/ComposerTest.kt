@@ -2,6 +2,7 @@ package dev.intentic.app.conversation
 
 import dev.intentic.app.boardCard
 import dev.intentic.app.core.AgentMode
+import dev.intentic.app.core.ModelProvider
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestSendInner
 import dev.intentic.app.core.StartBranch
@@ -84,6 +85,32 @@ class ComposerTest {
         assertNull(later.lands)
         assertNull(later.fromBranch)
         assertEquals("high", later.effort)
+    }
+
+    @Test
+    fun aNewConversationStartsOnAProviderThatCanRunHere() {
+        fun offer(id: String, runnable: Boolean, mark: String = id) =
+            ModelProvider(id = id, label = id, runnable = runnable, models = emptyList(), accounts = emptyList(), mark = mark)
+        try {
+            // Not read yet: Claude, as the daemon takes a message that names none.
+            assertEquals("claude", Catalog.starting())
+            Catalog.providers = listOf(
+                offer("claude", runnable = false),
+                offer("codex", runnable = false),
+                offer("endpoint/qwen", runnable = true, mark = "cpu"),
+                offer("endpoint/gemini", runnable = true, mark = "gemini"),
+            )
+            assertEquals("endpoint/gemini", Catalog.starting())
+            assertEquals("endpoint/gemini", Picks().options(emptyList(), opening = true).provider)
+            // A pick stands, Auto reads its own, and a later message goes on what the conversation runs on.
+            assertEquals("codex", Picks().apply { provider = "codex" }.options(emptyList(), opening = true).provider)
+            assertNull(Picks().apply { auto = true }.options(emptyList(), opening = true).provider)
+            assertNull(Picks().options(emptyList(), opening = false).provider)
+            Catalog.providers = listOf(offer("codex", runnable = true), offer("claude", runnable = true))
+            assertEquals("claude", Catalog.starting())
+        } finally {
+            Catalog.providers = emptyList()
+        }
     }
 
     @Test

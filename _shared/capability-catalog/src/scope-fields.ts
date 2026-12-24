@@ -125,7 +125,7 @@ export const PHONE_SCOPE_FIELDS: readonly CapabilityField[] = [
         label: "Tap, swipe and type",
         default: "off",
         boolean: true,
-        hint: "Works in the apps you allow on the phone, through the app's accessibility service. Only the build from intentic.dev can do this.",
+        hint: "Works in the apps you allow on the phone, through the app's accessibility service. The app from Google Play cannot do this.",
     },
     {
         key: "files",

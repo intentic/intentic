@@ -20,6 +20,18 @@ object IntenticDevice {
     /** Hands over the app and what it says about itself. Builds nothing: each part is made when first needed. */
     fun install(app: Application, host: DeviceHost) = Graph.install(app, host)
 
+    /**
+     * The app came to the front, whichever of its screens: a paired phone dials in and lets go after five quiet minutes, as
+     * "On demand" promises. Nothing is built on a phone that was never paired, and the token is opened off the main thread,
+     * where the Keystore's first unwrap would hold the app's first frame.
+     */
+    fun opened(context: Context) {
+        if (Graph.pairings.held()) {
+            val app = context.applicationContext
+            Thread({ Graph.connect(app) }, "phone-opened").start()
+        }
+    }
+
     /** A `kind: "wake"` push from the sandbox: dial in, a call waits. Nothing shows and nothing happens when unpaired. */
     fun woken(context: Context) {
         if (Graph.pairings.get() == null) {

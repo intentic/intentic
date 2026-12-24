@@ -71,7 +71,7 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     /** The provider and model the next message goes on: those picked, else what the conversation runs, else the default. */
     fun current(): Pair<String, String?> {
         val model = picks.model ?: running
-        val provider = picks.provider ?: Catalog.providerOf(model)?.id ?: DEFAULT_PROVIDER
+        val provider = picks.provider ?: Catalog.providerOf(model)?.id ?: Catalog.starting()
         return provider to (model ?: Catalog.provider(provider)?.defaultModel)
     }
 
@@ -624,8 +624,6 @@ class ComposerMenus(private val activity: ComponentActivity, private val ui: Ui,
     private fun words(id: Int, vararg args: Any): String = activity.getString(id, *args)
 
     private companion object {
-        /** What a message names when nothing else is picked: the core sends it on Claude, as the daemon does. */
-        const val DEFAULT_PROVIDER = "claude"
         const val ROOT = "root"
         val MODES = listOf(
             AgentMode.Default to R.string.chat_catalog_ask_before_each_edit,

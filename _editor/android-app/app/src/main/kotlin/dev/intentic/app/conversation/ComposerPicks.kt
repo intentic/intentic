@@ -43,7 +43,8 @@ class Picks {
         val auto = auto && opening
         return SendOptions(
             mentions = mentions,
-            provider = provider,
+            // A first message names the provider the composer shows; the daemon would take Claude for one naming none.
+            provider = provider ?: if (opening && !auto) Catalog.starting() else null,
             model = model,
             auto = auto,
             effort = effort.takeUnless { auto },
@@ -111,6 +112,22 @@ object Catalog {
     @Volatile var providers: List<ModelProvider> = emptyList()
 
     fun provider(id: String?): ModelProvider? = providers.firstOrNull { it.id == id }
+
+    /**
+     * The provider a new conversation starts on with none picked: Claude while it can run here, else the first that can, as
+     * the web falls back (`firstReadyProvider`, access.ts). A model this sandbox runs itself and an installed agent run only
+     * when picked. Claude too before the list has been read, and with nothing to run on.
+     */
+    fun starting(): String =
+        DEFAULT_PROVIDER.takeIf { provider(it)?.runnable == true }
+            ?: providers.firstOrNull { it.runnable && it.mark !in ONLY_PICKED }?.id
+            ?: DEFAULT_PROVIDER
+
+    /** What a message names when nothing else is picked: the core sends it on Claude, as the daemon does. */
+    private const val DEFAULT_PROVIDER = "claude"
+
+    /** The marks (`ModelProvider.mark`) of a local model and of an installed agent. */
+    private val ONLY_PICKED = setOf("cpu", "sparkles")
 
     /** The provider that lists [model], [preferred] first, since one id can be offered by two. */
     fun providerOf(model: String?, preferred: String? = null): ModelProvider? =

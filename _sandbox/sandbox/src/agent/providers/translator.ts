@@ -13,7 +13,15 @@ import type { Model, TranslatorStatus } from "@intentic/sandbox-contract/schemas
 import { providerLabel, reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Config } from "../../env.config.js";
 import type { Services } from "../../composition.js";
-import { type CompatEntry, compatYaml, endpointCompatEntries, translatedEndpoints } from "../../endpoints/endpoint-translator.js";
+import {
+    type EndpointEntries,
+    endpointEntries,
+    type EndpointsAnswer,
+    endpointsPut,
+    endpointsYaml,
+    NO_ENDPOINTS,
+    translatedEndpoints,
+} from "../../endpoints/endpoint-translator.js";
 import { DAEMON_OWNER, workloadStamp } from "../../seams/workload-stamp.js";
 import { onRuntimeChange } from "../../seams/runtime-feed.js";
 import { engineBinary, engineReady, engineServing, onEngineCarryOver, resolveEngine } from "../../engines/engine-resolve.js";
@@ -141,10 +149,10 @@ export const startTranslator = (services: Services): void => {
             await mkdir(authDir, { recursive: true });
             await mkdir(dirname(configPath), { recursive: true });
             // Resolved before spawn so the proxy serves these at once; a down server keeps its persisted entry.
-            const compat = compatYaml(
-                await endpointCompatEntries(services).catch((error: unknown) => {
+            const compat = endpointsYaml(
+                await endpointEntries(services).catch((error: unknown) => {
                     logger.warn({ err: error }, "translator: endpoint list unavailable, starting without the owner's own endpoints");
-                    return [];
+                    return NO_ENDPOINTS;
                 }),
             );
             const rendered = renderConfig({ port, authDir, apiKey: config.translator.token, managementKey: cliProxyManagementKey(), compat });
@@ -251,7 +259,7 @@ export interface CliProxyClient {
     readonly verificationWanted: (name: string, refusal: string) => Promise<boolean>;
     // Replaces the running proxy's whole endpoint list, since the daemon owns every entry; rejects when the proxy can't
     // be reached, and answers how it took the list otherwise, with the proxy's own words for a refusal.
-    readonly putCompat: (entries: readonly CompatEntry[]) => Promise<CompatAnswer>;
+    readonly putEndpoints: (entries: EndpointEntries) => Promise<EndpointsAnswer>;
 }
 
 // Namespaced by provider since the store is shared with native accounts and a file name is unique only within one.
@@ -281,33 +289,6 @@ const credentialModels = async (fetchFn: typeof fetch, managementUrl: string, he
     const body = (await response.json().catch(() => ({}))) as { models?: { id?: unknown }[] };
     return (body.models ?? []).flatMap((model) => (typeof model.id === "string" && model.id !== "" ? [model.id] : []));
 };
-
-export interface CompatAnswer {
-    readonly ok: boolean;
-    readonly status: number;
-    // The body of a refusal (CLIProxyAPI's `{"error": …}`): it never carries a key, and it is the only place the cause
-    // is named.
-    readonly reason?: string;
-}
-
-// Enough for the proxy's one-line error; a stray HTML page is cut short of the log.
-const REASON_CHARS = 500;
-
-const compatPut =
-    (fetchFn: typeof fetch, managementUrl: string, auth: Record<string, string>) =>
-    async (entries: readonly CompatEntry[]): Promise<CompatAnswer> => {
-        const response = await fetchFn(`${managementUrl}/openai-compatibility`, {
-            method: "PUT",
-            headers: { ...auth, "content-type": "application/json" },
-            body: JSON.stringify(entries),
-        });
-        if (response.ok) {
-            return { ok: true, status: response.status };
-        }
-        // allow(silent-catch): a refusal whose body cannot be read is still answered, by its status alone.
-        const reason = (await response.text().catch(() => "")).trim().slice(0, REASON_CHARS);
-        return reason === "" ? { ok: false, status: response.status } : { ok: false, status: response.status, reason };
-    };
 
 // Clears the proxy's routing state for one credential (by its `auth_index`) and nothing upstream. Best effort: a lift
 // that fails leaves the bench standing, and the next reading tries again.
@@ -751,6 +732,6 @@ export const createCliProxyClient = (params: {
         refusedModels: async (provider) => credentialLists.withdrawn(enabledNames(await listFiles(), provider)),
         forgetRefusedModels: () => credentialLists.forgetRefused(),
         verificationWanted: verification.wanted,
-        putCompat: compatPut(fetchFn, managementUrl, auth),
+        putEndpoints: endpointsPut(fetchFn, managementUrl, auth),
     };
 };

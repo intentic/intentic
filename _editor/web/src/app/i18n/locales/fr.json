@@ -3119,7 +3119,7 @@
                     }
                 },
                 "control": {
-                    "hint": "Fonctionne dans les applications que vous autorisez sur le téléphone, via le service d'accessibilité de l'application. Seul le build d'intentic.dev peut le faire.",
+                    "hint": "Fonctionne dans les applications que vous autorisez sur le téléphone, via le service d'accessibilité de l'application. L'application de Google Play ne peut pas le faire.",
                     "label": "Toucher, balayer et saisir"
                 },
                 "destructive": {

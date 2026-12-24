@@ -1,11 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import {
-    type AccountUsage,
-    type TranslatorAccounts,
-    TranslatorAccountsSchema,
-} from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { type AccountUsage, type TranslatorAccounts, TranslatorAccountsSchema } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import {
     allowanceGroups,
     type FleetCapacity,
@@ -105,14 +101,17 @@ test("replaces the running proxy's endpoint list with the entries it is handed",
         authDir: "/tmp/does-not-exist-authdir",
         usageStore: memoryStore().store,
     });
-    const entries = [{ name: "ollama", prefix: "ollama", "base-url": "http://127.0.0.1:11434/v1", headers: {}, "api-key-entries": [], models: [] }];
+    const compat = [{ name: "ollama", prefix: "ollama", "base-url": "http://127.0.0.1:11434/v1", headers: {}, "api-key-entries": [], models: [] }];
+    const gemini = [{ "api-key": "k", prefix: "gemini-2", "base-url": "https://generativelanguage.googleapis.com", headers: {}, models: [] }];
 
-    await expect(client.putCompat(entries)).resolves.toEqual({ ok: false, status: 500, reason: refusal });
-    expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:8789/v0/management/openai-compatibility", {
+    await expect(client.putEndpoints({ compat, gemini })).resolves.toEqual({ ok: false, status: 500, reason: refusal });
+    const put = (body: unknown) => ({
         method: "PUT",
         headers: { authorization: "Bearer local", "content-type": "application/json" },
-        body: JSON.stringify(entries),
+        body: JSON.stringify(body),
     });
+    expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:8789/v0/management/openai-compatibility", put(compat));
+    expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:8789/v0/management/gemini-api-key", put(gemini));
 });
 
 test("reads a managed device login's own status instead of inferring it from account count", async () => {
@@ -437,7 +436,10 @@ describe("translator subscription usage", () => {
             }
             if (String(body?.[`url`]).startsWith("https://cli-chat-proxy.grok.com/")) {
                 const currentPeriod = { type: "USAGE_PERIOD_TYPE_WEEKLY", start: "2026-12-20T00:00:00Z", end: "2026-12-27T00:00:00Z" };
-                return Response.json({ status_code: 200, body: JSON.stringify({ config: { creditUsagePercent: 64, currentPeriod, prepaidBalance: { val: 500 } } }) });
+                return Response.json({
+                    status_code: 200,
+                    body: JSON.stringify({ config: { creditUsagePercent: 64, currentPeriod, prepaidBalance: { val: 500 } } }),
+                });
             }
             return Response.json({
                 status_code: 200,
@@ -509,7 +511,10 @@ describe("translator subscription usage", () => {
         // The proxy substitutes the token server-side; ours must never appear in the request.
         expect(JSON.stringify(proxied)).not.toContain("management-secret");
         expect(proxied.find((call) => call[`auth_index`] === "grok-index")?.[`header`]).toMatchObject({ Authorization: "Bearer $TOKEN$" });
-        expect(accounts.grok[0]).toMatchObject({ name: "grok-a.json", usage: { groups: [{ id: "plan", windows: [{ id: "plan:7d", utilization: 64 }] }] } });
+        expect(accounts.grok[0]).toMatchObject({
+            name: "grok-a.json",
+            usage: { groups: [{ id: "plan", windows: [{ id: "plan:7d", utilization: 64 }] }] },
+        });
     });
 
     // An idle sandbox whose proxy is not running sent it a listing every quarter hour, for nothing.
@@ -662,12 +667,16 @@ describe("translator subscription usage", () => {
         const { store } = memoryStore();
         for (const name of ["spent-1.json", "spent-2.json"]) {
             await store.record(`gemini:${name}`, {
-                groups: allowanceGroups([{ group: THIRD_PARTY, label: THIRD_PARTY.label, periodSeconds: 604_800, utilization: 100, resetsAt: TS + 2_000 }]),
+                groups: allowanceGroups([
+                    { group: THIRD_PARTY, label: THIRD_PARTY.label, periodSeconds: 604_800, utilization: 100, resetsAt: TS + 2_000 },
+                ]),
                 measuredAt: T,
             });
         }
         await store.record("gemini:has-room.json", {
-            groups: allowanceGroups([{ group: THIRD_PARTY, label: THIRD_PARTY.label, periodSeconds: 604_800, utilization: 73, resetsAt: TS + 9_000 }]),
+            groups: allowanceGroups([
+                { group: THIRD_PARTY, label: THIRD_PARTY.label, periodSeconds: 604_800, utilization: 73, resetsAt: TS + 9_000 },
+            ]),
             measuredAt: T,
         });
         const client = clientOver(store, "antigravity", ["spent-1.json", "spent-2.json", "has-room.json"]);
@@ -946,10 +955,15 @@ describe("an account Google wants its owner to verify", () => {
             // SAFETY: every body this client posts is a JSON object; `api-call`'s names the upstream URL it asks.
             const upstream = (body as { url?: string } | undefined)?.url ?? "";
             if (upstream.endsWith(":loadCodeAssist")) {
-                return state.load === undefined ? Response.json({ status_code: 503, body: "{}" }) : Response.json({ status_code: 200, body: JSON.stringify(state.load) });
+                return state.load === undefined
+                    ? Response.json({ status_code: 503, body: "{}" })
+                    : Response.json({ status_code: 200, body: JSON.stringify(state.load) });
             }
             // Every quota pool full, as Google answers it for an account it refuses every turn.
-            return Response.json({ status_code: 200, body: JSON.stringify({ groups: [{ displayName: "Google", buckets: [{ bucketId: "weekly", remainingFraction: 1 }] }] }) });
+            return Response.json({
+                status_code: 200,
+                body: JSON.stringify({ groups: [{ displayName: "Google", buckets: [{ bucketId: "weekly", remainingFraction: 1 }] }] }),
+            });
         }) as typeof fetch;
         const client = createCliProxyClient({
             managementUrl: "http://cliproxy.test",
@@ -1023,7 +1037,9 @@ describe("an account Google wants its owner to verify", () => {
     test("a refusal the gateway was handed keeps the ask; one naming no page is no such refusal", async () => {
         const google = world({ file: googleFile(), load: undefined });
 
-        expect(await google.client.verificationWanted("google-verify.json", JSON.stringify({ error: { code: 403, message: "Forbidden" } }))).toBe(false);
+        expect(await google.client.verificationWanted("google-verify.json", JSON.stringify({ error: { code: 403, message: "Forbidden" } }))).toBe(
+            false,
+        );
         expect((await google.row())?.cooling).toBeUndefined();
         expect(await google.client.verificationWanted("google-verify.json", JSON.stringify(refusal(PAGE)))).toBe(true);
 
@@ -1136,7 +1152,9 @@ test("answers no plan models when the proxy cannot say, rather than throwing", a
     stubGlobal(
         "fetch",
         jest.fn(async (url: string) =>
-            url.endsWith("/auth-files") ? Response.json({ files: [{ name: "codex-team.json", provider: "codex" }] }) : new Response("", { status: 500 }),
+            url.endsWith("/auth-files")
+                ? Response.json({ files: [{ name: "codex-team.json", provider: "codex" }] })
+                : new Response("", { status: 500 }),
         ),
     );
     const client = createCliProxyClient({

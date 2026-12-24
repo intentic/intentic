@@ -85,6 +85,8 @@ class IntenticApp : Application() {
     private inner class Visibility : ActivityLifecycleCallbacks {
         override fun onActivityStarted(activity: Activity) {
             shown++
+            // The first screen on: the app was opened, which is when a phone on demand connects (its own screen says so).
+            if (shown == 1) IntenticDevice.opened(activity)
             tell()
         }
 
