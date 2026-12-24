@@ -58,14 +58,16 @@ export const useComposerLanding = (conversation: () => Conversation) => {
     // The conversation's own answer, undefined while it follows the sandbox's.
     const own = computed<boolean | undefined>(() => (registered.value ? card.value?.autoLand : conversation().autoLandDraft.value));
     const lands = computed(() => effectiveAutoLand({ autoLand: own.value }, sandboxLands.value));
-    // Choosing the sandbox's own answer clears the conversation's rather than freezing a copy of it, as the board does.
+    // Choosing the sandbox's own answer clears the conversation's rather than freezing a copy of it, as the board does. A
+    // fork not sent yet always says which: with no answer it takes its source's hold (the daemon's kept-separate.ts).
     const set = (on: boolean): void => {
-        const answer = on === sandboxLands.value ? undefined : on;
+        const forking = !registered.value && conversation().pendingForkOf.value !== undefined;
+        const answer = on === sandboxLands.value && !forking ? undefined : on;
+        // Held on the chat either way: a message that opened it and is taken back leaves it a draft again.
+        conversation().autoLandDraft.value = answer;
         if (registered.value) {
             void pressAutoLand(conversation().conversationId, answer ?? null, on);
-            return;
         }
-        conversation().autoLandDraft.value = answer;
     };
     return {
         offered,

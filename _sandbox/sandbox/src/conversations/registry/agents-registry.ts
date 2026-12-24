@@ -42,6 +42,7 @@ import { activityLive, NO_USAGE } from "../actor/conversation-state.js";
 import { conversationStatus, needsUndrawn, parkedKinds, permissionAskOf } from "../actor/conversation-status.js";
 import { type AgentsStore, type AgentTitleSource, type Composition, type Ending, endingStatus, isIsolated, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social } from "./agents-store.js";
 import type { LandOutcome } from "../land/land.js";
+import { openingPostures } from "../land/kept-separate.js";
 import { countsOf, rankedModules } from "../land/change-modules.js";
 import { landFailureOnCard } from "../land/land-failure.js";
 import type { LandedPresence, LandedPresences } from "../land/landed-presence.js";
@@ -132,8 +133,9 @@ const offRunner = (entry: PersistedAgent): PersistedAgent | undefined => {
 // What a conversation's first turn starts from. Placement latches with identity from here on: a later turn keeps its
 // workspace or worktree, and its runner, whatever a stale request says; a runner implies a worktree, since a remote
 // conversation is isolated by construction. So do the answers to the sandbox-wide defaults it opens with (a spawned
-// child's to a spent allowance): a later turn's are never read, so an answer its owner gives or clears since stands.
-const freshEntry = (turn: BeginTurn, now: number): PersistedAgent => ({
+// child's to a spent allowance, a fork's hold from what it was cut from): a later turn's are never read, so an answer its
+// owner gives or clears since stands.
+const freshEntry = (turn: BeginTurn, entryOf: (id: string) => PersistedAgent | undefined, now: number): PersistedAgent => ({
     id: turn.conversationId,
     placement:
         turn.isolated || turn.runner !== undefined
@@ -142,7 +144,7 @@ const freshEntry = (turn: BeginTurn, now: number): PersistedAgent => ({
     identity: {},
     profile: { provider: "claude", harness: "native" },
     ending: { kind: "interrupted" },
-    postures: { ...turn.postures },
+    postures: openingPostures(turn, entryOf),
     landing: {},
     social: { reactions: [] },
     totals: { costUsd: 0, inputTokens: 0, outputTokens: 0, turns: 0, toolUses: 0, subagents: 0 },
@@ -161,7 +163,7 @@ const openedEntry = (
     now: number,
 ): PersistedAgent => {
     // A person's pick is spent by the turn that was routed past it; one made since is the next turn's (pick-entries.ts).
-    const { pick: standing, ...stored } = existing ?? freshEntry(turn, now);
+    const { pick: standing, ...stored } = existing ?? freshEntry(turn, entryOf, now);
     const { profile: before, pick } = openedOnPick({ profile: stored.profile, ...opt("pick", standing) }, turn);
     const held: PersistedAgent = { ...stored, profile: before, ...opt("pick", pick) };
     return {

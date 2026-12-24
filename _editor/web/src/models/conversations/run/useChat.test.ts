@@ -2499,6 +2499,19 @@ describe(`forking at a cut`, () => {
         expect(chat.active.value.isolated.value).toBe(true);
     });
 
+    // Its files may be the source's unlanded ones, and its opening message is what tells the sandbox to hold them.
+    it(`keeps a fork separate where its source is, and says nothing for one whose source lands`, () => {
+        const chat = seed();
+        const source = chat.active.value;
+        const answerOf = (own: boolean | undefined): boolean | undefined => {
+            chat.setActive(source.conversationId);
+            source.autoLandDraft.value = own;
+            chat.forkAt(2, `now`);
+            return chat.active.value.autoLandDraft.value;
+        };
+        expect([answerOf(false), answerOf(true), answerOf(undefined)]).toEqual([false, undefined, undefined]);
+    });
+
     // Turns above the cut are settled, so forking mid-turn is safe; moving files under a live agent is not, so that
     // combination is refused until the turn ends.
     it(`forks the chat while a turn runs, and refuses to move files under it`, () => {

@@ -50,8 +50,9 @@ it.each<[string, Partial<ComposerControlSituation>, string, string]>([
         `mode runThrough`,
         ``,
     ],
-    [`plain words`, { plain: true }, ``, `mode`],
-    [`a plain-words draft`, { ...DRAFT, plain: true }, ``, `mode seal`],
+    [`plain words`, { plain: true }, ``, `mode land`],
+    [`plain words, kept separate`, { plain: true, landOwn: true }, `land`, `mode`],
+    [`a plain-words draft`, { ...DRAFT, plain: true }, ``, `mode seal land`],
     [`a guest`, { ...DRAFT, ...SET, guest: true }, ``, ``],
     // An agent on this computer has no sandbox to place it in, start it from, land its work or give it a role.
     [`an agent on this computer`, { ...DRAFT, computer: true }, `mode`, ``],
@@ -64,6 +65,18 @@ it.each<[string, Partial<ComposerControlSituation>, string, string]>([
             .map(({ key }) => key)
             .join(` `),
     ).toBe(overflow);
+});
+
+// Hands-off, the reader asks for the hold rather than for the landing they already have.
+it(`words the landing answer as keeping a chat separate where the words are plain`, () => {
+    const land = (state: Partial<ComposerControlSituation>) => {
+        const row = overflowRows({ ...PLAIN, plain: true, ...state }).find(({ key }) => key === `land`);
+        return [row?.label, row?.value];
+    };
+    expect([land({ lands: true }), land({ lands: false })]).toEqual([
+        [`Keep separate`, `Off`],
+        [`Keep separate`, `On`],
+    ]);
 });
 
 // Nobody presses through every place hunting for one that takes.

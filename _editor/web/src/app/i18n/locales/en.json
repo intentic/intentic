@@ -442,6 +442,7 @@
             "proceedApart": "Set for this conversation alone"
         },
         "agentStatus": {
+            "keptSeparate": "Kept separate",
             "landDetails": "Error details",
             "landWorkKept": "Your changes are still on {branch}. Review the error details or open chat before landing again.",
             "approvalNeeded": "Approval needed",
@@ -3987,7 +3988,7 @@
             },
             "maker": {
                 "landed": "Accepted into your files.",
-                "landHeld": "Finished: the draft is ready to accept once you've looked.",
+                "landHeld": "Finished: its changes are in its draft, not in your files.",
                 "landConflict": "{count} file couldn't be accepted in {repos}: see the assistant's changes. | {count} files couldn't be accepted in {repos}: see the assistant's changes.",
                 "intoParent": "Changes went into the parent assistant's draft; they arrive with it.",
                 "intoParentClash": "{count} file clashes with the parent assistant's edits; it was told. | {count} files clash with the parent assistant's edits; it was told.",
@@ -4859,6 +4860,8 @@
             "landWhenDoneNote": "Its finished work lands by itself.",
             "holdOnBranchNote": "Hold its finished work on the branch.",
             "plain": {
+                "keepSeparate": "Keep separate",
+                "keepSeparateNote": "Its changes stay out of your files.",
                 "mode": "How much it does on its own",
                 "modeNote": "When it stops to ask you first."
             },
@@ -4869,6 +4872,11 @@
             "startFromNamed": "Start from {name}"
         },
         "composerQuickPick": {
+            "plain": {
+                "keepSeparate": "Keep separate",
+                "goesInItself": "Goes in by itself",
+                "badgeSeparate": "Separate"
+            },
             "anotherSandbox": "Another sandbox",
             "effort": "Effort",
             "everyConnectedAccount": "Every connected account",
@@ -5780,6 +5788,8 @@
             "nobodyPressesLand": "Nobody presses Land",
             "maintainerLands": "A maintainer lands it",
             "plain": {
+                "letIn": "Press to let its changes in",
+                "keepOut": "Press to keep its changes separate",
                 "savesItself": "Saves by itself",
                 "replyEnds": "Each reply ends",
                 "version": "Version",
@@ -5952,7 +5962,7 @@
                 "maker": {
                     "landed": "Accepted",
                     "homeLanded": "Accepted and saved",
-                    "landHeld": "Ready to accept",
+                    "landHeld": "Kept in its draft",
                     "landConflict": "{count} file wasn't accepted | {count} files weren't accepted",
                     "intoParent": "In the parent's draft",
                     "intoParentClash": "Clashes with the parent"

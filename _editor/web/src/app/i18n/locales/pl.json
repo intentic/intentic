@@ -442,6 +442,7 @@
             "proceedApart": "Ustawione tylko dla tej rozmowy"
         },
         "agentStatus": {
+            "keptSeparate": "Trzymane osobno",
             "landDetails": "Szczegóły błędu",
             "landWorkKept": "Twoje zmiany nadal są na gałęzi {branch}. Sprawdź szczegóły błędu lub otwórz czat przed ponownym scaleniem.",
             "approvalNeeded": "Potrzebna zgoda",
@@ -3987,7 +3988,7 @@
             },
             "maker": {
                 "landed": "Przyjęto do Twoich plików.",
-                "landHeld": "Gotowe: szkic czeka na przyjęcie, gdy go obejrzysz.",
+                "landHeld": "Gotowe: zmiany są w szkicu, nie w Twoich plikach.",
                 "landConflict": "Nie udało się przyjąć {count} pliku w {repos}: zobacz zmiany asystenta. | Nie udało się przyjąć {count} plików w {repos}: zobacz zmiany asystenta. | Nie udało się przyjąć {count} plików w {repos}: zobacz zmiany asystenta.",
                 "intoParent": "Zmiany trafiły do szkicu asystenta nadrzędnego; dotrą razem z nim.",
                 "intoParentClash": "{count} plik koliduje ze zmianami asystenta nadrzędnego; on o tym wie. | {count} pliki kolidują ze zmianami asystenta nadrzędnego; on o tym wie. | {count} plików koliduje ze zmianami asystenta nadrzędnego; on o tym wie.",
@@ -4859,6 +4860,8 @@
             "landWhenDoneNote": "Gotowa praca scali się sama.",
             "holdOnBranchNote": "Zatrzymaj gotową pracę na gałęzi.",
             "plain": {
+                "keepSeparate": "Trzymaj osobno",
+                "keepSeparateNote": "Zmiany nie trafią do Twoich plików.",
                 "mode": "Ile robi sam",
                 "modeNote": "Kiedy najpierw Cię zapyta."
             },
@@ -4869,6 +4872,11 @@
             "startFromNamed": "Zacznij od {name}"
         },
         "composerQuickPick": {
+            "plain": {
+                "keepSeparate": "Trzymaj osobno",
+                "goesInItself": "Trafia samo do plików",
+                "badgeSeparate": "Osobno"
+            },
             "anotherSandbox": "Inny sandbox",
             "effort": "Wysiłek",
             "everyConnectedAccount": "Każde podłączone konto",
@@ -5780,6 +5788,8 @@
             "nobodyPressesLand": "Nikt nie musi naciskać Scal",
             "maintainerLands": "Opiekun ją scala",
             "plain": {
+                "letIn": "Naciśnij, by wpuścić zmiany",
+                "keepOut": "Naciśnij, by trzymać zmiany osobno",
                 "savesItself": "Zapisuje się sam",
                 "replyEnds": "Po każdej odpowiedzi",
                 "version": "Wersja",
@@ -5952,7 +5962,7 @@
                 "maker": {
                     "landed": "Przyjęto",
                     "homeLanded": "Przyjęto i zapisano",
-                    "landHeld": "Gotowe do przyjęcia",
+                    "landHeld": "Zostaje w szkicu",
                     "landConflict": "Nie przyjęto {count} pliku | Nie przyjęto {count} plików | Nie przyjęto {count} plików",
                     "intoParent": "W szkicu asystenta nadrzędnego",
                     "intoParentClash": "Kolizja z asystentem nadrzędnym"

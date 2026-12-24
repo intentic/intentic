@@ -136,6 +136,25 @@ test(`writes what a composer holds to the sandbox once typing pauses, and agrees
     expect(sentFrom(`c1`)).toBe(1);
 });
 
+// The sandbox's copy has no place for them, and a chat kept separate must not open on the message as one that lands.
+test(`keeps how a chat was to open beside its words, through the sandbox's answer, newer words from elsewhere and a reload`, async () => {
+    const opening = { autoLand: false, private: true };
+    writeDraft(`c1`, words(`try the small model`));
+    writeDraft(`c1`, { ...words(`try the small model`), ...opening });
+    await settled();
+    expect(draftOf(`c1`)).toMatchObject({ ...opening, pending: false });
+
+    revision += 1;
+    generation += 1;
+    sandbox = [{ conversationId: `c1`, text: `try the small model again`, since: 1_000, revision }];
+    draftsMoved(generation);
+    await settled();
+    expect(draftOf(`c1`)).toMatchObject({ ...opening, text: `try the small model again` });
+
+    resetSandboxScope();
+    expect(draftOf(`c1`)).toMatchObject(opening);
+});
+
 test(`shows words written on another device, and drops words sent from one`, async () => {
     sandbox = [{ conversationId: `c2`, text: `from the phone`, since: 1_000, revision: 4 }];
     revision = 4;

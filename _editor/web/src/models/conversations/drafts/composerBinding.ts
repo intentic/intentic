@@ -18,6 +18,8 @@ const composerWords = (conversation: Conversation): DraftWords => ({
     forkOf: conversation.pendingForkOf.value,
     freshOf: conversation.pendingFreshOf.value,
     fromBranch: conversation.pendingFromBranch.value,
+    autoLand: conversation.autoLandDraft.value,
+    private: conversation.privateDraft.value,
 });
 
 const composerHolds = (conversation: Conversation): Pick<SyncedDraft, "text" | "paths"> => {
@@ -26,7 +28,7 @@ const composerHolds = (conversation: Conversation): Pick<SyncedDraft, "text" | "
 };
 
 // The draft's words into the composer, leaving a file still uploading where it is. A conversation nothing has opened yet
-// takes where it was cut from too, the one thing about it only the draft remembers.
+// takes where it was cut from and how it was to open too, which only the draft remembers.
 const showDraft = (conversation: Conversation, draft: HeldDraft): void => {
     if (!sameWords(draft, composerHolds(conversation))) {
         conversation.draft.value = draft.text;
@@ -37,6 +39,8 @@ const showDraft = (conversation: Conversation, draft: HeldDraft): void => {
         conversation.pendingForkOf.value ??= draft.forkOf;
         conversation.pendingFreshOf.value ??= draft.freshOf;
         conversation.pendingFromBranch.value ??= draft.fromBranch;
+        conversation.autoLandDraft.value ??= draft.autoLand;
+        conversation.privateDraft.value ??= draft.private;
     }
 };
 

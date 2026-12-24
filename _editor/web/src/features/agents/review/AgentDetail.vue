@@ -20,7 +20,7 @@ import { computed, onMounted, onUnmounted, provide, ref, useTemplateRef, watch }
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import ChatPanel from "../../chat/panel/ChatPanel.vue";
 import AgentLandFailure from "./landing/AgentLandFailure.vue";
-import { agentDisplayTitle, agentStatusMeta } from "../../../models/agent-status/agentStatus-meta";
+import { agentDisplayTitle, agentStandingMeta, keptSeparate } from "../../../models/agent-status/agentStatus-meta";
 import { unregistered, writingNow } from "../../../models/agent-status/agentStatus-standing";
 import { agentWork, assignAgent, startAgent } from "../../../models/fleet/agentActions";
 import { useLandRequest } from "./landing/useLandRequest";
@@ -222,7 +222,7 @@ const edit = createInlineRename(
 );
 
 // Fleet's status glyph: what the review can't state (still writing), and the page's only "landed" signal.
-const status = computed(() => (fleetAgent.value === undefined ? undefined : agentStatusMeta(fleetAgent.value.status)));
+const status = computed(() => (fleetAgent.value === undefined ? undefined : agentStandingMeta(fleetAgent.value)));
 
 // Shared useAgentChanges instance: this row and the panel act on one busy/error state and one fetch.
 // Empty until the agent is reviewable; the roster entry lets a land measure from the correct rung.
@@ -289,8 +289,9 @@ const fixPress = computed(() =>
 );
 // `ready` says "ready to land", which the button beside it says in a stronger voice: the press IS the status, and two
 // controls 60px apart stating one fact is what makes a header read as clutter. Every other status keeps its words —
-// running, failed, conflict are things no button here says.
-const statusShown = computed(() => status.value !== undefined && !(landOffered.value && fleetAgent.value?.status === `ready`));
+// running, failed, conflict are things no button here says; nor is that it was kept separate, whose press is then the quiet one.
+const separate = computed(() => fleetAgent.value !== undefined && keptSeparate(fleetAgent.value));
+const statusShown = computed(() => status.value !== undefined && !(landOffered.value && fleetAgent.value?.status === `ready` && !separate.value));
 const words = useVocabulary();
 // Kept in the ledger under the card, shared with the card's own press: its refusal is said under this header (or as a
 // receipt to a reader who already left), where it used to be thrown at nobody.
@@ -308,6 +309,7 @@ const landPress = computed(() => ({
     landHint: landHint.value,
     requestHint: requestLandHint.value,
     fix: fixPress.value,
+    lit: !separate.value,
     onLand: pressLand,
     onRequest: requestLand,
     onFix: changes.fixConflicts,

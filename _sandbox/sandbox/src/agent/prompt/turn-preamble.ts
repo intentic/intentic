@@ -80,6 +80,18 @@ export const ownCheckoutReminder = (root: string): TurnNote => ({
     text: `${WORKTREE_NOTE_HEADER}\n\n\`${root}\` is this conversation's own checkout, not the shared workspace; worktree records and the main line belong to the sandbox.`,
 });
 
+// A conversation kept separate (its own answer to landing is no): the shared paragraphs say every clean turn's work goes in
+// by itself, which is not true of this one, and they are cached across conversations, so the exception is said here. Said
+// of the turn, on every turn the hold stands, so nothing has to take it back once the hold is lifted.
+const KEPT_SEPARATE = "This conversation is kept separate: what this turn leaves stays on its own branch, not landed, saved as a version or backed up, until a person lands it.";
+
+export const withKeptSeparate = (notes: readonly TurnNote[]): TurnNote[] => {
+    const [where, ...rest] = notes;
+    return where === undefined
+        ? [{ title: WORKTREE_NOTE_TITLE, text: `${WORKTREE_NOTE_HEADER}\n\n${KEPT_SEPARATE}` }]
+        : [{ ...where, text: `${where.text}\n\n${KEPT_SEPARATE}` }, ...rest];
+};
+
 // A conversation started with isolation off works in the shared checkout itself; the system block's "lands in the
 // owner's tree" is not true of it, and nothing else says where it is.
 export const sharedTreeNote = (root: string): TurnNote => ({

@@ -60,7 +60,23 @@ const homeHint = computed((): Tip => {
         note: plain ? t(`chat.composerLandPill.plain.nothingToAccept`) : t(`chat.composerLandPill.nobodyPressesLand`),
     };
 });
-const ownLabel = computed(() => (landing.lands.value ? t(`chat.chatPane.landsWhenDone`) : t(`chat.chatPane.holdsOnBranch`)));
+const ownLabel = computed(() => {
+    if (plain) {
+        return landing.lands.value ? t(`chat.composerQuickPick.plain.goesInItself`) : t(`agents.agentStatus.keptSeparate`);
+    }
+    return landing.lands.value ? t(`chat.chatPane.landsWhenDone`) : t(`chat.chatPane.holdsOnBranch`);
+});
+// What the press does, which is the other answer; mid-turn, when it counts from.
+const ownNote = computed(() => {
+    if (landing.midTurn.value) {
+        return t(`chat.chatPane.appliesAfterTurn`);
+    }
+    if (plain) {
+        return landing.lands.value ? t(`chat.composerLandPill.plain.keepOut`) : t(`chat.composerLandPill.plain.letIn`);
+    }
+    return landing.lands.value ? t(`chat.chatPane.landsWhenDoneNote`) : t(`chat.chatPane.holdsOnBranchNote`);
+});
+const ownIcon = computed(() => (landing.lands.value ? `download` : plain ? `git-branch` : `pause`));
 </script>
 
 <template>
@@ -72,18 +88,11 @@ const ownLabel = computed(() => (landing.lands.value ? t(`chat.chatPane.landsWhe
         :class="{ 'composer-active': !steered, 'composer-steered': steered, 'composer-flash': flashed }"
         :disabled="steered"
         @click="landing.toggle()"
-        v-tooltip.top="{
-            title: ownLabel,
-            note: landing.midTurn.value
-                ? t(`chat.chatPane.appliesAfterTurn`)
-                : landing.lands.value
-                  ? t(`chat.chatPane.landsWhenDoneNote`)
-                  : t(`chat.chatPane.holdsOnBranchNote`),
-        }"
+        v-tooltip.top="{ title: ownLabel, note: ownNote }"
         :aria-pressed="landing.lands.value"
         :aria-label="ownLabel"
     >
-        <Icon :name="landing.lands.value ? `download` : `pause`" class="text-2xs text-link" />
+        <Icon :name="ownIcon" class="text-2xs text-link" />
         <span class="@max-md:hidden">{{ ownLabel }}</span>
     </button>
     <!-- A home's: the pill's shape without its press (no wash, no pointer), focusable so a keyboard reaches its card. Not

@@ -34,6 +34,8 @@ const StoredDraftSchema: z.ZodType<HeldDraft> = z.object({
     forkOf: ForkOfSchema.optional().catch(undefined),
     freshOf: FreshOfSchema.optional().catch(undefined),
     fromBranch: RepoBranchSchema.optional().catch(undefined),
+    autoLand: z.boolean().optional().catch(undefined),
+    private: z.boolean().optional().catch(undefined),
     since: z.number(),
     editedAt: z.number(),
     synced: z.object({ revision: z.number(), text: z.string(), paths: z.array(z.string()) }).optional().catch(undefined),
@@ -55,6 +57,8 @@ const fromClosedTab = (tab: StoredTab, now: number): HeldDraft => ({
     forkOf: tab.forkOf,
     freshOf: tab.freshOf,
     fromBranch: tab.fromBranch,
+    autoLand: tab.autoLand,
+    private: tab.private,
     since: tab.draftAt ?? now,
     editedAt: now,
     pending: true,
@@ -484,7 +488,8 @@ export const draftsMoved = (generation?: number): void => {
 /* ---- what a composer writes ---- */
 
 const sameServes = (left: DraftWords, right: DraftWords): boolean =>
-    JSON.stringify([left.serves, left.forkOf, left.freshOf, left.fromBranch]) === JSON.stringify([right.serves, right.forkOf, right.freshOf, right.fromBranch]);
+    JSON.stringify([left.serves, left.forkOf, left.freshOf, left.fromBranch, left.autoLand, left.private]) ===
+    JSON.stringify([right.serves, right.forkOf, right.freshOf, right.fromBranch, right.autoLand, right.private]);
 
 const unchanged = (draft: HeldDraft, words: DraftWords, box: string | undefined): boolean =>
     draft.text === words.text &&

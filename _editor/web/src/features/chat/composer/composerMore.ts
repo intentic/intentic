@@ -69,7 +69,8 @@ export interface ComposerControlSituation {
     /** Whether that answer is the chat's own rather than the sandbox's. */
     readonly landOwn: boolean;
     /**
-     * Plain words keep how much it does before asking in the overflow, worded without the developer's terms.
+     * Plain words keep how much it does before asking and whether its work stays out of the files, worded without the
+     * developer's terms.
      * Model and effort have their own controls in either audience. Absent reads as the developer's menu.
      */
     readonly plain?: boolean;
@@ -108,7 +109,8 @@ const offeredIn = (situation: ComposerControlSituation): ControlFlags => {
     if (situation.computer === true) {
         return { ...NOTHING, mode: true };
     }
-    // Plain words keep the mode; the rest are a developer's tools and stay out of the menu.
+    // Plain words keep the mode, and whether the work stays out of the files: a hands-off sandbox lands everything else, so
+    // this is the one way to ask something of an agent without its edits going in. The rest are a developer's tools.
     const developer = situation.plain !== true;
     return {
         mode: true,
@@ -119,7 +121,7 @@ const offeredIn = (situation: ComposerControlSituation): ControlFlags => {
         role: developer && situation.roleOffered,
         runThrough: developer,
         voice: developer && situation.voiceOffered,
-        land: developer && situation.landOffered,
+        land: situation.landOffered,
     };
 };
 
@@ -232,6 +234,15 @@ const rowFor = (control: ComposerControl, situation: ComposerControlSituation): 
             };
         // The press itself, as voice's is: it turns the answer the other way, and the pill it leaves turns it back.
         case `land`:
+            if (situation.plain === true) {
+                return {
+                    key: control,
+                    icon: `git-branch`,
+                    label: t(`chat.composerMore.plain.keepSeparate`),
+                    value: situation.lands ? t(`chat.composerMore.off`) : t(`chat.composerMore.on`),
+                    description: t(`chat.composerMore.plain.keepSeparateNote`),
+                };
+            }
             return {
                 key: control,
                 icon: `download`,

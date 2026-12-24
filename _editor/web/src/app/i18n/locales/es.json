@@ -442,6 +442,7 @@
             "proceedApart": "Fijado solo para esta conversación"
         },
         "agentStatus": {
+            "keptSeparate": "Se mantiene aparte",
             "landDetails": "Detalles del error",
             "landWorkKept": "Tus cambios siguen en {branch}. Revisa los detalles del error o abre el chat antes de volver a integrarlos.",
             "approvalNeeded": "Hace falta aprobación",
@@ -3987,7 +3988,7 @@
             },
             "maker": {
                 "landed": "Aceptado en tus archivos.",
-                "landHeld": "Terminado: el borrador está listo para aceptarlo cuando lo mires.",
+                "landHeld": "Terminado: sus cambios están en su borrador, no en tus archivos.",
                 "landConflict": "{count} archivo no se pudo aceptar en {repos}: mira los cambios del asistente. | {count} archivos no se pudieron aceptar en {repos}: mira los cambios del asistente.",
                 "intoParent": "Los cambios fueron al borrador del asistente principal; llegan con él.",
                 "intoParentClash": "{count} archivo choca con las ediciones del asistente principal; se le avisó. | {count} archivos chocan con las ediciones del asistente principal; se le avisó.",
@@ -4859,6 +4860,8 @@
             "landWhenDoneNote": "Su trabajo terminado se integra solo.",
             "holdOnBranchNote": "Deja su trabajo terminado en la rama.",
             "plain": {
+                "keepSeparate": "Mantener aparte",
+                "keepSeparateNote": "Sus cambios no entran en tus archivos.",
                 "mode": "Cuánto hace por su cuenta",
                 "modeNote": "Cuándo te pregunta antes."
             },
@@ -4869,6 +4872,11 @@
             "startFromNamed": "Empezar desde {name}"
         },
         "composerQuickPick": {
+            "plain": {
+                "keepSeparate": "Mantener aparte",
+                "goesInItself": "Entra solo",
+                "badgeSeparate": "Aparte"
+            },
             "anotherSandbox": "Otro sandbox",
             "effort": "Esfuerzo",
             "everyConnectedAccount": "Todas las cuentas conectadas",
@@ -5780,6 +5788,8 @@
             "nobodyPressesLand": "Nadie tiene que pulsar Integrar",
             "maintainerLands": "Un mantenedor lo integra",
             "plain": {
+                "letIn": "Pulsa para dejar entrar sus cambios",
+                "keepOut": "Pulsa para mantener aparte sus cambios",
                 "savesItself": "Se guarda solo",
                 "replyEnds": "Al terminar cada respuesta",
                 "version": "Versión",
@@ -5952,7 +5962,7 @@
                 "maker": {
                     "landed": "Aceptado",
                     "homeLanded": "Aceptado y guardado",
-                    "landHeld": "Listo para aceptar",
+                    "landHeld": "Se queda en su borrador",
                     "landConflict": "{count} archivo no se aceptó | {count} archivos no se aceptaron",
                     "intoParent": "En el borrador del asistente padre",
                     "intoParentClash": "Choca con el asistente padre"

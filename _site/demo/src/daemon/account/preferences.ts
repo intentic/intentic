@@ -2,9 +2,9 @@ import type { SetupSettings } from "@intentic/sandbox-contract/models/model-setu
 import type { SafetyLogEntry, SafetyPolicy } from "@intentic/sandbox-contract/policy/safety-policy";
 import type { SandboxHandlerInput, SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { AI_LITERACY_TEXT } from "@intentic/sandbox-contract/schemas/ai-literacy";
-import type { GitPerson, RepoChecksList } from "@intentic/sandbox-contract/schemas/settings";
+import { type GitPerson, type RepoChecksList, RuleSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { refuse } from "@intentic/contract-serve";
-import { audienceOfMode, DEFAULT_SANDBOX_MODE } from "@intentic/sandbox-contract/schemas/sandbox-mode";
+import { audienceOfMode, DEFAULT_SANDBOX_MODE, followsOrigin, handsOffRules } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import { deskEdition, demoQuiet } from "../../mode";
 import { DEMO_USER } from "../../platform";
 import { DEMO_REPO_CHECKS, DEMO_SAFETY_POLICY, DEMO_SETTINGS, DEMO_SYSTEM_PROMPT } from "./settings";
@@ -22,7 +22,11 @@ type Settings = SandboxHandlerOutput<`settings`, `get`>;
 // what it asks for. A switch made on the Overview lasts until a reload, like every other write here.
 const handsOffBefore = !deskEdition && window.localStorage.getItem(`ui-audience`) === `maker`;
 let settingsNow: Settings = deskEdition || handsOffBefore ? { ...DEMO_SETTINGS, mode: `hands-off` } : DEMO_SETTINGS;
-export const currentSettings = (): Settings => settingsNow;
+// Read as the daemon's settings store reads them (settings-store.ts asRun): hands-off, the rules that land and save stand.
+export const currentSettings = (): Settings =>
+    settingsNow.mode === `hands-off`
+        ? { ...settingsNow, rules: handsOffRules((settingsNow.rules ?? []).map((rule) => RuleSchema.parse(rule))), followOrigin: followsOrigin(`hands-off`, settingsNow.followOrigin ?? false) }
+        : settingsNow;
 export const writeSettings = (settings: Settings): void => {
     settingsNow = settings;
 };

@@ -45,7 +45,7 @@ test("a spawned child is not sent the map, a fresh session on another conversati
     const mapFor = (identity: ConversationEntry["identity"]): boolean =>
         premiseOf(
             {
-                entry: { id: "conversation-0", totals: { costUsd: 0, inputTokens: 0, outputTokens: 0, turns: 0, toolUses: 0, subagents: 0 }, profile: { provider: "claude", harness: "claude-code" }, identity },
+                entry: { id: "conversation-0", totals: { costUsd: 0, inputTokens: 0, outputTokens: 0, turns: 0, toolUses: 0, subagents: 0 }, profile: { provider: "claude", harness: "claude-code" }, postures: {}, identity },
                 settings: SandboxSettingsSchema.parse({ workspaceMap: true }),
                 roles: [],
                 areas: [],

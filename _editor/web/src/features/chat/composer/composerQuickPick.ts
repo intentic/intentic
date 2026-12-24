@@ -7,6 +7,7 @@ import { entryMatch, filterEntries, type PickerEntry } from "../../../models/con
 import { MATCH, MEANT, bestMatch } from "../../../models/conversations/accounts/matchLevel";
 import type { SendLater, TimeChoice } from "../../../models/conversations/drafts/sendLater";
 import { QUICK_KINDS, type QuickKind } from "./useMentions";
+import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { t } from "@intentic/ui/i18n";
 import { formatUntil } from "@intentic/ui/time";
 
@@ -20,7 +21,7 @@ export const kindMeta = (): Record<QuickKind, { readonly label: string; readonly
     model: { label: t(`shared.model`), badge: t(`chat.composerQuickPick.badgeModel`), icon: `cpu` },
     effort: { label: t(`chat.composerQuickPick.effort`), badge: t(`chat.composerQuickPick.badgeEffort`), icon: `bolt` },
     send: { label: t(`chat.composerQuickPick.sendLater`), badge: t(`chat.composerQuickPick.badgeSend`), icon: `clock` },
-    land: { label: t(`chat.composerQuickPick.landWhenDone`), badge: t(`chat.composerQuickPick.badgeLand`), icon: `download` },
+    land: { label: useVocabulary().value.landSetting, badge: useVocabulary().value.landBadge, icon: `download` },
 });
 
 export interface QuickPickSources {
@@ -247,7 +248,7 @@ const landRows = (source: NonNullable<QuickPickSources[`land`]>, query: string):
                 kind: `land`,
                 key: `land:${on ? `on` : `off`}`,
                 on,
-                label: on ? t(`chat.composerQuickPick.landOn`) : t(`chat.composerQuickPick.landOff`),
+                label: on ? useVocabulary().value.landsItself : useVocabulary().value.holdsWork,
                 detail: undefined,
                 current: source.lands === on,
             }),
@@ -308,7 +309,7 @@ const currentValue = (sources: QuickPickSources, kind: QuickKind): string | unde
         case `send`:
             return sources.send === undefined ? undefined : sendValue(sources.send);
         case `land`:
-            return sources.land === undefined ? undefined : sources.land.lands ? t(`chat.composerQuickPick.landOn`) : t(`chat.composerQuickPick.landOff`);
+            return sources.land === undefined ? undefined : sources.land.lands ? useVocabulary().value.landsItself : useVocabulary().value.holdsWork;
     }
 };
 

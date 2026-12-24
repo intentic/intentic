@@ -5,7 +5,7 @@ import { cardFailure, cardLine, standingChip } from "../../../../models/agent-st
 import { unfinishedMark } from "../../../../models/changes/unfinishedMark";
 import { cardServingAccount } from "../../board/cards/cardServingAccount";
 import { laneOf, type RimAgent, tileRim } from "../../../../models/agent-status/agentStatus-lanes";
-import { activityLine, currentAction } from "../../../../models/agent-status/agentStatus-meta";
+import { activityLine, agentStandingMeta, currentAction, keptSeparate } from "../../../../models/agent-status/agentStatus-meta";
 import { type AgentStanding, type ClientAgentStatus, conflictIsYours, standingFrom, turnInFlight, unregistered } from "../../../../models/agent-status/agentStatus-standing";
 import { limitCountdown, promptLine, selfStart, selfStartTicks, watchLine } from "../../../../models/agent-status/agentStatus-clock";
 import { landedAway, landedDelivery } from "../agentStatus-land";
@@ -269,6 +269,26 @@ describe(`where the drill-in leads`, () => {
         expect([reads(card(`ready`), { diff: { files: 2 } }), reads(parked(`conflict`, `conflict`)), reads(card(`running`), { diff: { files: 0 } })]).toEqual([true, true, true]);
         expect([reads(card(`landed`), { diff: { files: 0 } }), reads(card(`error`)), changesToRead(card(`running`))]).toEqual([false, false, false]);
         expect(reviewAction({ ...card(`landed`), ...branch, diff: { files: 0 } })).toBeUndefined();
+    });
+});
+
+// Work a hands-off reader told a chat to keep asks nothing of them; hands-on, held work is how every land works.
+describe(`work kept separate`, () => {
+    afterEach(() => adoptSandboxMode(`hands-on`));
+    const held = { ...card(`ready`), autoLand: false, branch: `agent/x`, diff: { files: 2 } };
+
+    it(`says so instead of asking to be accepted, in a hands-off sandbox alone`, () => {
+        const said = () => [keptSeparate(held), agentStandingMeta(held).label, reviewAction(held)];
+        expect(said()).toEqual([false, `Ready to land`, `View & land`]);
+        adoptSandboxMode(`hands-off`);
+        expect(said()).toEqual([true, `Kept separate`, `View changes`]);
+    });
+
+    it(`is only work that ended ready on this chat's own hold, with nobody asking for it`, () => {
+        adoptSandboxMode(`hands-off`);
+        const asked = { email: `ana@example.com`, at: 1 };
+        const others = [{ ...held, autoLand: undefined }, { ...held, autoLand: true }, { ...held, landRequested: asked }, { ...held, status: `running` as const }, { ...held, status: `conflict` as const }];
+        expect(others.map(keptSeparate)).toEqual(others.map(() => false));
     });
 });
 

@@ -442,6 +442,7 @@
             "proceedApart": "Nur für diese Unterhaltung gesetzt"
         },
         "agentStatus": {
+            "keptSeparate": "Separat gehalten",
             "landDetails": "Fehlerdetails",
             "landWorkKept": "Deine Änderungen liegen weiterhin auf {branch}. Prüfe die Fehlerdetails oder öffne den Chat, bevor du sie erneut übernimmst.",
             "approvalNeeded": "Genehmigung nötig",
@@ -3987,7 +3988,7 @@
             },
             "maker": {
                 "landed": "In Ihre Dateien übernommen.",
-                "landHeld": "Fertig: der Entwurf ist bereit zur Übernahme, sobald Sie ihn angesehen haben.",
+                "landHeld": "Fertig: die Änderungen liegen im Entwurf, nicht in Ihren Dateien.",
                 "landConflict": "{count} Datei konnte in {repos} nicht übernommen werden: siehe Änderungen des Assistenten. | {count} Dateien konnten in {repos} nicht übernommen werden: siehe Änderungen des Assistenten.",
                 "intoParent": "Änderungen gingen in den Entwurf des übergeordneten Assistenten; sie kommen mit ihm.",
                 "intoParentClash": "{count} Datei kollidiert mit Änderungen des übergeordneten Assistenten; er weiß es. | {count} Dateien kollidieren mit Änderungen des übergeordneten Assistenten; er weiß es.",
@@ -4859,6 +4860,8 @@
             "landWhenDoneNote": "Die fertige Arbeit landet von selbst.",
             "holdOnBranchNote": "Die fertige Arbeit auf dem Branch halten.",
             "plain": {
+                "keepSeparate": "Separat halten",
+                "keepSeparateNote": "Nichts davon kommt in deine Dateien.",
                 "mode": "Wie viel es selbst tut",
                 "modeNote": "Wann es dich zuerst fragt."
             },
@@ -4869,6 +4872,11 @@
             "startFromNamed": "Starten von {name}"
         },
         "composerQuickPick": {
+            "plain": {
+                "keepSeparate": "Separat halten",
+                "goesInItself": "Kommt von selbst hinein",
+                "badgeSeparate": "Separat"
+            },
             "anotherSandbox": "Eine andere Sandbox",
             "effort": "Aufwand",
             "everyConnectedAccount": "Jedes verbundene Konto",
@@ -5780,6 +5788,8 @@
             "nobodyPressesLand": "Niemand muss „Landen“ drücken",
             "maintainerLands": "Ein Maintainer landet sie",
             "plain": {
+                "letIn": "Drücken, um die Änderungen hineinzulassen",
+                "keepOut": "Drücken, um die Änderungen separat zu halten",
                 "savesItself": "Sichert von selbst",
                 "replyEnds": "Nach jeder Antwort",
                 "version": "Version",
@@ -5952,7 +5962,7 @@
                 "maker": {
                     "landed": "Übernommen",
                     "homeLanded": "Übernommen und gespeichert",
-                    "landHeld": "Bereit zur Übernahme",
+                    "landHeld": "Bleibt im Entwurf",
                     "landConflict": "{count} Datei nicht übernommen | {count} Dateien nicht übernommen",
                     "intoParent": "Im Entwurf des übergeordneten Assistenten",
                     "intoParentClash": "Kollidiert mit dem übergeordneten Assistenten"

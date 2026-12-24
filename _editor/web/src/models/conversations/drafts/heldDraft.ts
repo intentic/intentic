@@ -23,6 +23,9 @@ export interface DraftWords {
     readonly freshOf?: FreshLink | undefined;
     // This browser's alone: the sandbox's copy of a draft has no place for it yet, so another device opens on the main line.
     readonly fromBranch?: BranchLink | undefined;
+    // Its answers to landing by itself and to starting private (OpeningAnswers), this browser's alone for the same reason.
+    readonly autoLand?: boolean | undefined;
+    readonly private?: boolean | undefined;
 }
 
 /** The sandbox's copy this one last agreed with. */
@@ -72,6 +75,8 @@ const fromSandbox = (draft: ComposerDraft, previous: HeldDraft | undefined, now:
         forkOf: draft.forkOf,
         freshOf: draft.freshOf,
         fromBranch: previous?.fromBranch,
+        autoLand: previous?.autoLand,
+        private: previous?.private,
         since: draft.since,
         editedAt: previous?.editedAt ?? now,
         synced: syncedOf(draft),
@@ -93,6 +98,8 @@ export const joinedWords = (theirs: DraftWords, mine: DraftWords): DraftWords =>
         forkOf: mine.forkOf ?? theirs.forkOf,
         freshOf: mine.freshOf ?? theirs.freshOf,
         fromBranch: mine.fromBranch ?? theirs.fromBranch,
+        autoLand: mine.autoLand ?? theirs.autoLand,
+        private: mine.private ?? theirs.private,
     };
 };
 

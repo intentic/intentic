@@ -21,7 +21,7 @@ import { profileRole, profileSettings } from "./harness-profile.js";
 // starts and which say-once notes it owes. Pure; the facts choose their later reads by it and the decision re-derives it.
 
 // The conversation as the registry holds it, narrowed to the fields a turn is decided on.
-export type ConversationEntry = Pick<PersistedAgent, "id" | "totals" | "compactedTurn" | "profile" | "identity">;
+export type ConversationEntry = Pick<PersistedAgent, "id" | "totals" | "compactedTurn" | "profile" | "identity" | "postures">;
 
 // Which runtime serves a turn and how far into its conversation it is: all that the first reads are skipped by.
 export interface TurnRuntime {

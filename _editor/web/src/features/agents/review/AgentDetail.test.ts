@@ -52,7 +52,8 @@ jest.doMock("../board/session/SessionIdentity.vue", () => ({ default: { render: 
 jest.doMock("../../chat/tabs/ChatSwitcherSheet.vue", () => ({ default: { render: () => null } }));
 
 jest.doMock("../../../models/agent-status/agentStatus-meta", () => ({
-    agentStatusMeta: () => ({ icon: `spinner`, spin: true, label: `Running`, class: `text-link` }),
+    agentStandingMeta: () => ({ icon: `spinner`, spin: true, label: `Running`, class: `text-link` }),
+    keptSeparate: () => false,
 }));
 jest.doMock("../../../models/agent-status/agentStatus-standing", () => ({
     unregistered: () => false,

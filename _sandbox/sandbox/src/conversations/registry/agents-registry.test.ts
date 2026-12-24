@@ -550,6 +550,20 @@ describe("agents registry", () => {
         expect(registry.get("c1")?.limitPolicy).toBeUndefined();
     });
 
+    // A fork carries its source's unlanded files: one cut from a chat kept separate must not land them by itself.
+    it("opens a fork held where its source is, which its owner can still answer", async () => {
+        const { registry, conversations } = await emptyFleet();
+        await beginTurn(conversations, turn(), 1_000);
+        await registry.setAutoLand("c1", false);
+        const fork = turn({ conversationId: "c2", forkedFrom: { conversationId: "c1", index: 0, files: "now" } });
+        await beginTurn(conversations, fork, 2_000);
+        expect(registry.get("c2")?.autoLand).toBe(false);
+        await conversations.send("c2", { kind: "settle" }, 3_000).settled;
+        await registry.setAutoLand("c2", null);
+        await beginTurn(conversations, fork, 4_000);
+        expect(registry.get("c2")?.autoLand).toBeUndefined();
+    });
+
     it("leaves updatedAt on a settled card alone: observe must not steal recency from a fresher finish", async () => {
         const { registry, conversations } = await begunFleet();
         await settle(conversations, 2_000);

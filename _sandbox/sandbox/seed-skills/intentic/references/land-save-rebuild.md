@@ -66,7 +66,11 @@ where the sandbox is made, and a maintainer changes it on Overview. While hands-
 and Back up stand on whatever a setting says. Switching back changes no rule.
 
 1. **An agent's clean turn is accepted, saved under the subject written for it, and backed up.** A failed or stopped
-   turn waits.
+   turn waits. So does a conversation the owner keeps separate (**Keep separate** in the composer's More options, for
+   questions, trials or a weaker model): its work stays on its branch, its card reads **Kept separate** and asks for
+   nothing, and **Accept** on it still applies the work. A fork of it opens separate too, and its subagents' work is
+   held with it. The switch can change mid-conversation and counts when the turn ends. It covers the conversation's own
+   copy only, not what a turn does elsewhere (accounts, devices, messages).
 2. **A conversation working in the shared workspace** has its turn's changes saved as the turn ends, under its title.
 3. **The owner's own edits** (editor, upload, desktop sync, terminal) are saved once the workspace has had no change
    for about 90 seconds ("Edit index.html", "Your edits: 7 files"), never while a conversation works in the shared
@@ -106,7 +110,7 @@ Retries back off from 2 minutes to an hour. A problem handed to an agent goes, o
 conversation of its own working in the shared workspace, which sends with `backup now --repo <repo> --wait`. Met again,
 it waits for a person in Changes, which offers its fix.
 
-A turn on a hands-off sandbox is told its work ships as the turn ends, so it never commits or pushes the workspace's
+A turn on a hands-off sandbox is told its work ships as the turn ends (one kept separate is told it stays), so it never commits or pushes the workspace's
 repositories, even when asked. `git push` from a conversation's checkout is refused by the command gate and the git
 wrapper (`INTENTIC_SANDBOX_MODE=hands-off`). A repository outside the workspace (a clone in `/tmp`) is not backed up, and
 pushes as in a hands-on sandbox. From any shell:

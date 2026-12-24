@@ -9,7 +9,7 @@ import { useRouter } from "vue-router";
 import { here, page } from "../../../../lib/routes/links";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { attentionReason, reviewAction } from "../../../../models/agent-status/agentStatus-attention";
-import { agentDisplayTitle } from "../../../../models/agent-status/agentStatus-meta";
+import { agentDisplayTitle, keptSeparate } from "../../../../models/agent-status/agentStatus-meta";
 import { landFromMenu } from "../../../../models/fleet/presses/landPress";
 import { pendingOn } from "../../../../models/fleet/useAgents-provisional";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
@@ -50,6 +50,8 @@ const landDisabled = computed(() => pendingOn(props.agent.id, props.agent.sandbo
 const landHint = computed((): Tip => ({ title: t(`agents.agentDetail.toWorkspace`) }));
 const requestHint = computed((): Tip => ({ title: t(`agents.agentDetail.needsMaintainer`), note: t(`agents.agentDetail.asksOnTheirBoard`) }));
 
+// Work the reader told this chat to keep out of the files: the line says so and its land stays within reach, unlit.
+const separate = computed(() => keptSeparate(props.agent));
 const diff = computed(() => (props.strip.kind === `ready` ? props.strip.diff : undefined));
 // A refused land, in the board card's own words: its corner's chip ("Land conflict", or "Your edits" when the reader's
 // own uncommitted files refused it) and its drill-in's verb.
@@ -61,7 +63,14 @@ const conflict = computed(() => ({
 
 <template>
     <!-- The work waiting to land, its land under way, or its land refused: one line of the dock, as the board card says it. -->
-    <ChatDockRow v-if="strip.kind === `ready`" icon="git-branch" tone="done" :title="words.readyToLand" role="status" data-land-strip>
+    <ChatDockRow
+        v-if="strip.kind === `ready`"
+        icon="git-branch"
+        :tone="separate ? `quiet` : `done`"
+        :title="separate ? t(`agents.agentStatus.keptSeparate`) : words.readyToLand"
+        role="status"
+        data-land-strip
+    >
         <template v-if="diff !== undefined" #meta>
             <span>{{ t(`chat.chatLandStrip.files`, { count: diff.files }, diff.files) }}</span>
             <span class="text-success">+{{ diff.insertions }}</span>
@@ -76,7 +85,7 @@ const conflict = computed(() => ({
                 :requesting="requesting"
                 :land-hint="landHint"
                 :request-hint="requestHint"
-                :lit="lit"
+                :lit="lit && !separate"
                 @land="land"
                 @request="requestLand"
             />

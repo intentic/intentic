@@ -21,7 +21,7 @@ import { effectiveKeybinding } from "../../workbench/commands/useKeymap";
 import { categoryLabel, SANDBOX, SETTINGS } from "../../workbench/commands/categories";
 import { useHubSearch } from "../../workbench/hub/useHubSearch";
 import { arriveAt } from "../../workbench/hub/useHubSearchPanel";
-import { agentDisplayTitle, agentStatusMeta } from "../../models/agent-status/agentStatus-meta";
+import { agentDisplayTitle, agentStandingMeta } from "../../models/agent-status/agentStatus-meta";
 import { previewOf } from "../../models/conversations/panel/useChat-strip";
 import { sessionIdFrom } from "../../features/agents/fleet/sessionRef";
 import { useAgents } from "../../models/fleet/useAgents";
@@ -194,7 +194,7 @@ export function useJumpRows(query: Ref<string>, isOpen: Ref<boolean>) {
                     if (score === undefined) {
                         return [];
                     }
-                    const meta = agentStatusMeta(agent.status);
+                    const meta = agentStandingMeta(agent);
                     return [
                         {
                             kind: `agent`,

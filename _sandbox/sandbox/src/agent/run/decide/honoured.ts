@@ -21,6 +21,7 @@ import {
     ownCheckoutNote,
     ownCheckoutReminder,
     sharedTreeNote,
+    withKeptSeparate,
     worktreeNote,
     worktreeReminder,
 } from "../../prompt/turn-preamble.js";
@@ -134,10 +135,13 @@ const treeNotes = (facts: AdmittedTurnFacts, context: TurnContext, capabilities:
     const first = notesDue(facts.entry?.totals.turns ?? 0, context.base.spec.sessionId, facts.entry);
     const kind = rootKindOf(context.base.spec.isolation, capabilities, isolated);
     const said = kind === undefined ? undefined : rootNote(kind, facts.root, first);
-    return [
+    const notes = [
         ...(isolated && capabilities.isolation === "cwd" ? [first ? worktreeNote(context.localCwd, facts.root) : worktreeReminder(facts.root)] : []),
         ...(said === undefined ? [] : [said]),
     ];
+    // A home's own answer is not read at its land (turn-landing.ts homeOverride), so none is said of it.
+    const kept = isolated && facts.entry?.identity.home !== true && facts.entry?.postures.autoLand === false;
+    return kept ? withKeptSeparate(notes) : notes;
 };
 
 // What the turn is told about its tree and what the workspace holds, in the order it reads them.

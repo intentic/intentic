@@ -10,6 +10,7 @@ import { afterLand } from "./rederive.js";
 import { landFailureOf } from "./land-failure.js";
 import { holdsChildren, intoOf, type LandTarget, landTargetOf, type Upstream, upstreamOf, underLeases } from "./land-target.js";
 import { landingPaths } from "./landing-paths.js";
+import { keptSeparate } from "./kept-separate.js";
 import { noteLandHeldForWake } from "./wake-held.js";
 import { versionCommitsSettled, versionProjectFolders } from "./version-landed.js";
 import { branchLinesOf } from "./branch/branch-land.js";
@@ -298,9 +299,9 @@ const HELD_FOR_PARENT: LandingDecision = { mode: "measure", writes: [] };
 
 /**
  * Whether a finished turn's work lands by itself, going where `target` says: what the sandbox's landing rules say of work
- * reaching the owner's tree, `autoLand` being the turn's own answer (the conversation's posture where it gave none); a
- * child's work into its parent's checkout asks no rule. The one decision a turn's close and a land its wake held
- * (wake-held-land.ts) both make.
+ * reaching the owner's tree, `autoLand` being the turn's own answer (the conversation's posture where it gave none, then
+ * a hold on the conversation that started it, kept-separate.ts); a child's work into its parent's checkout asks no rule.
+ * The one decision a turn's close and a land its wake held (wake-held-land.ts) both make.
  */
 export const decideLanding = async (
     deps: Pick<Services, "sandboxSettings" | "agentWorktrees" | "logger" | "auth" | "members" | "ownerEmail"> & {
@@ -319,7 +320,10 @@ export const decideLanding = async (
     }
     const { rules } = await deps.sandboxSettings.get();
     const facts = await landingFacts(deps, rules, finished, span);
-    return landingDecision(rules, facts, await homeOverride(deps, finished, autoLand ?? finished.postures.autoLand));
+    const own = autoLand ?? finished.postures.autoLand;
+    // One that gave no answer of its own is held where the conversation that started it is kept separate.
+    const answer = own === undefined && keptSeparate(finished, (id) => deps.agents.entry(id)) ? false : own;
+    return landingDecision(rules, facts, await homeOverride(deps, finished, answer));
 };
 
 // A home's own answer to landing is its owner's authority now (auth/operator.ts homeOwnerLands), whatever its opening

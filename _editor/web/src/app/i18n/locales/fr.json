@@ -442,6 +442,7 @@
             "proceedApart": "Réglé pour cette conversation seulement"
         },
         "agentStatus": {
+            "keptSeparate": "Gardé à part",
             "landDetails": "Détails de l’erreur",
             "landWorkKept": "Vos modifications sont toujours sur {branch}. Consultez les détails de l’erreur ou ouvrez le chat avant de réessayer l’intégration.",
             "approvalNeeded": "Approbation nécessaire",
@@ -3987,7 +3988,7 @@
             },
             "maker": {
                 "landed": "Accepté dans vos fichiers.",
-                "landHeld": "Terminé : le brouillon est prêt à être accepté après relecture.",
+                "landHeld": "Terminé : ses changements sont dans son brouillon, pas dans vos fichiers.",
                 "landConflict": "{count} fichier n'a pas pu être accepté dans {repos} : voyez les modifications de l'assistant. | {count} fichiers n'ont pas pu être acceptés dans {repos} : voyez les modifications de l'assistant.",
                 "intoParent": "Modifications envoyées dans le brouillon de l'assistant parent ; elles arrivent avec lui.",
                 "intoParentClash": "{count} fichier entre en conflit avec l'assistant parent ; il a été informé. | {count} fichiers entrent en conflit avec l'assistant parent ; il a été informé.",
@@ -4859,6 +4860,8 @@
             "landWhenDoneNote": "Son travail terminé s'intègre automatiquement.",
             "holdOnBranchNote": "Garder son travail terminé sur la branche.",
             "plain": {
+                "keepSeparate": "Garder à part",
+                "keepSeparateNote": "Rien n'entre dans vos fichiers.",
                 "mode": "Ce qu'il fait seul",
                 "modeNote": "Quand il vous demande d'abord."
             },
@@ -4869,6 +4872,11 @@
             "startFromNamed": "Partir de {name}"
         },
         "composerQuickPick": {
+            "plain": {
+                "keepSeparate": "Garder à part",
+                "goesInItself": "Entre tout seul",
+                "badgeSeparate": "À part"
+            },
             "anotherSandbox": "Un autre sandbox",
             "effort": "Effort",
             "everyConnectedAccount": "Tous les comptes connectés",
@@ -5780,6 +5788,8 @@
             "nobodyPressesLand": "Personne n'appuie sur Intégrer",
             "maintainerLands": "Un mainteneur l'intègre",
             "plain": {
+                "letIn": "Appuyez pour laisser entrer ses changements",
+                "keepOut": "Appuyez pour garder ses changements à part",
                 "savesItself": "S'enregistre tout seul",
                 "replyEnds": "À la fin de chaque réponse",
                 "version": "Version",
@@ -5952,7 +5962,7 @@
                 "maker": {
                     "landed": "Accepté",
                     "homeLanded": "Accepté et enregistré",
-                    "landHeld": "Prêt à accepter",
+                    "landHeld": "Reste dans son brouillon",
                     "landConflict": "{count} fichier non accepté | {count} fichiers non acceptés",
                     "intoParent": "Dans le brouillon de l'assistant parent",
                     "intoParentClash": "En conflit avec l'assistant parent"

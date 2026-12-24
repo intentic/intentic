@@ -5,6 +5,7 @@ import AutoApproveMark from "../../../parts/fleet/AutoApproveMark.vue";
 import ChildCount from "../../../parts/fleet/ChildCount.vue";
 import { boxNameOf } from "../../../models/fleet/fleetScope";
 import { editsRefusal } from "../../../models/agent-status/agentStatus-attention";
+import { keptSeparate } from "../../../models/agent-status/agentStatus-meta";
 import { turnInFlight } from "../../../models/agent-status/agentStatus-standing";
 import { answeredAt } from "../../../models/agent-status/answeredAt";
 import { settingsChip, useSettingsRefusal } from "../../../models/conversations/review/settingsRefusal";
@@ -89,6 +90,7 @@ const landable = computed(
         canShip.value &&
         props.agent !== undefined &&
         props.agent.status === `ready` &&
+        !keptSeparate(props.agent) &&
         props.agent.archivedAt === undefined &&
         props.conversation.box.value === undefined,
 );

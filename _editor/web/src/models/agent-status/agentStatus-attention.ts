@@ -1,9 +1,10 @@
 import { leadingPark, whyOf } from "@intentic/sandbox-contract/models/board/why";
-import type { AgentAttention, AgentStatus, LandFailure } from "@intentic/sandbox-contract/schemas/agents";
+import type { AgentAttention, AgentStatus, AgentSummary, LandFailure } from "@intentic/sandbox-contract/schemas/agents";
 import { formatCount } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { useVocabulary } from "../../workbench/views/vocabulary";
 import { failureKind, failureOpensChat, failureWord } from "./agentStatus-failure";
+import { keptSeparate } from "./agentStatus-meta";
 import {
     type AgentStanding,
     type ClientAgentStatus,
@@ -165,7 +166,9 @@ export const verbNamesReason = (agent: AgentStanding): boolean => {
 // used to be a "Details" here, and it led to a diff page that said only that nothing had changed (2026-11-04). Nothing
 // that opens the diff says "review": that word belongs to the fresh Code review session (freshSession.ts), and the two
 // sat side by side in one menu reading as the same press.
-export const reviewAction = (agent: AgentStanding & { readonly branch?: string; readonly diff?: { files: number } }): string | undefined => {
+export const reviewAction = (
+    agent: AgentStanding & Pick<AgentSummary, "autoLand" | "landRequested"> & { readonly branch?: string; readonly diff?: { files: number } },
+): string | undefined => {
     if (unregistered(agent.status) || agent.branch === undefined) {
         return undefined;
     }
@@ -174,7 +177,7 @@ export const reviewAction = (agent: AgentStanding & { readonly branch?: string; 
     if (park !== undefined) {
         return attentionWords()[park].verb;
     }
-    if (retryLand(agent)) { return t(`agents.agentStatus.viewChanges`); }
+    if (retryLand(agent) || keptSeparate(agent)) { return t(`agents.agentStatus.viewChanges`); }
     // A spent allowance is not an error to view: there's nothing to diagnose in the transcript, and the destination is
     // the conversation itself. Checked before the `error` branch below, which it would otherwise fall into.
     // Neither is a held message: the press that sends it is in the conversation. Nor a bare park on a browser or a

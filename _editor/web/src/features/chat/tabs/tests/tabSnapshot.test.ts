@@ -86,6 +86,8 @@ const WHOLE = {
         conversationId: `origin`,
         kind: `review`,
     },
+    autoLand: false,
+    private: true,
     peek: true,
     standIn: true,
     leftAt: 1700,
@@ -118,6 +120,8 @@ it.each<[string, unknown, unknown]>([
     [`forkOf`, { conversationId: `source`, keep: -1, files: `then` }, undefined],
     [`forkOf`, { conversationId: ``, keep: 2, files: `now` }, undefined],
     [`freshOf`, { conversationId: `origin`, kind: `audit` }, undefined],
+    [`autoLand`, `no`, undefined],
+    [`private`, 1, undefined],
     [`attachments`, [...WHOLE.attachments, { name: 42 }], WHOLE.attachments],
     // A loop a newer build stored reads as the provider's own.
     [`harness`, `hermes`, `native`],

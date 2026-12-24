@@ -69,12 +69,26 @@ export const agentStatusMeta = (status: AgentStatus | ClientAgentStatus): { icon
 // unsent pencil (UnsentMark) it said "draft" a second time. Its corner stays empty until there is something to say.
 export const cornerStandingShown = (status: AgentStatus | ClientAgentStatus): boolean => status !== `draft`;
 
+/**
+ * Whether finished work waits on its branch because this conversation was told to keep it there, in a sandbox that lands
+ * everything else. It asks for nothing: no surface offers its land as the next step, and the menu, the chat and the review
+ * keep the press. Only in a hands-off sandbox: hands-on, holding work is how every land works, so `ready` waits on the
+ * reader there. Nor once somebody asked for it to land, which a maintainer has to see.
+ */
+export const keptSeparate = (agent: Pick<AgentSummary, "autoLand" | "landRequested"> & Pick<AgentStanding, "status">): boolean =>
+    agent.status === `ready` && agent.autoLand === false && agent.landRequested === undefined && useAudience().maker.value;
+
 // A card's glyph, read off its standing rather than its status alone: the one `error` that is not one (a message held for
-// memory) wears a hold's glyph and says why, in the reader's language, where the daemon's sentence is English.
+// memory) wears a hold's glyph and says why, in the reader's language, where the daemon's sentence is English; and work
+// kept separate says so rather than reading as ready to accept.
 export const agentStandingMeta = (
-    agent: Pick<AgentStanding, "status" | "failureCode">,
-): { icon: IconName; spin?: boolean; label: string; class: string } =>
-    memoryHeld(agent) ? { icon: `pause`, label: t(`agents.agentStatus.heldMemory`), class: `text-warning` } : agentStatusMeta(agent.status);
+    agent: Pick<AgentStanding, "status" | "failureCode"> & Pick<AgentSummary, "autoLand" | "landRequested">,
+): { icon: IconName; spin?: boolean; label: string; class: string } => {
+    if (memoryHeld(agent)) {
+        return { icon: `pause`, label: t(`agents.agentStatus.heldMemory`), class: `text-warning` };
+    }
+    return keptSeparate(agent) ? { icon: `git-branch`, label: t(`agents.agentStatus.keptSeparate`), class: `text-subtle` } : agentStatusMeta(agent.status);
+};
 
 // THE CORNER'S QUIET INK. A session card's corner glyph is a solid mark beside the title, not a word: drawn in a type
 // ink (`subtle`, `muted`) an idle dot or a stopped square read as the darkest thing on a light card. Wherever a status

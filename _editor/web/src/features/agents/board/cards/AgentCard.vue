@@ -52,7 +52,7 @@ import { useAccess } from "../../../../client/sandbox/access/useAccess";
 import { supportsRoute } from "../../../../client/sandbox/useDaemonRoutes";
 import { cardLine, type FamilyChip, type StandingChip, standingChip } from "../../../../models/agent-status/agentStatus-chips";
 import { type FleetLane, laneOf, tileRim } from "../../../../models/agent-status/agentStatus-lanes";
-import { activityLine, agentDisplayTitle, agentStandingMeta, agentStatusMeta, contextPct, cornerInk, cornerStandingShown, loopMeta } from "../../../../models/agent-status/agentStatus-meta";
+import { activityLine, agentDisplayTitle, agentStandingMeta, agentStatusMeta, contextPct, cornerInk, cornerStandingShown, keptSeparate, loopMeta } from "../../../../models/agent-status/agentStatus-meta";
 import { conflictIsYours, goesBySelf, limited, turnWorking, unregistered } from "../../../../models/agent-status/agentStatus-standing";
 import { landedAway } from "../../fleet/agentStatus-land";
 import CardStamps from "../../../../parts/fleet/CardStamps.vue";
@@ -244,8 +244,9 @@ const away = computed(() => (props.agent.archivedAt === undefined ? landedAway(p
 const relandOffered = computed(() => away.value?.offerReland === true);
 // The Ready card's press, offered because auto-land is off; same wording and mechanics as the review panel's own
 // button.
-// Excluded in the archive, like `resolvable`: restore first.
-const landable = computed(() => props.agent.archivedAt === undefined && props.agent.status === `ready` && !relandOffered.value);
+// Excluded in the archive, like `resolvable`: restore first. Nor on work kept separate, which asks nothing: its menu lands it.
+const separate = computed(() => keptSeparate(props.agent));
+const landable = computed(() => props.agent.archivedAt === undefined && props.agent.status === `ready` && !separate.value && !relandOffered.value);
 // The same block held open while the land it started runs: `ready` flips to `landing` on the press, and a button that
 // vanishes under the click takes the card's only account of the land with it and shortens the card mid-press.
 const shipping = computed(() => props.agent.archivedAt === undefined && props.agent.status === `landing` && !relandOffered.value);
@@ -262,7 +263,9 @@ const shipping = computed(() => props.agent.archivedAt === undefined && props.ag
 const receipt = computed(
     () =>
         lane.value === `finished` &&
-        (props.agent.archivedAt !== undefined || (props.agent.status !== `ready` && props.agent.status !== `landing` && !relandOffered.value)),
+        (props.agent.archivedAt !== undefined ||
+            separate.value ||
+            (props.agent.status !== `ready` && props.agent.status !== `landing` && !relandOffered.value)),
 );
 // A receipt's corner is history, so whatever its standing it says it in the corner's quiet ink, as a quiet standing on a
 // live card does (cornerInk): one ink for every mark that is only telling, never the type ink a filled glyph went dark in.

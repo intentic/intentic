@@ -44,6 +44,8 @@ type PaneCard = ChatCard & {
     readonly updatedAt?: number | undefined;
     // How many turns in a row ended on the same failure before the model answered (AgentSummary.failureRepeats).
     readonly failureRepeats?: number | undefined;
+    // Its own answer to whether its finished work lands by itself, which a fork of it starts with when it is a no.
+    readonly autoLand?: boolean | undefined;
 };
 type CardOf = (conversationId: string) => PaneCard | undefined;
 
@@ -396,7 +398,8 @@ export const conversationView = (conversation: ComputedRef<Conversation>, cardOf
             return undefined;
         }
         const fork = new Conversation();
-        seedFork(fork, source, cut, files);
+        const kept = source.registered.value ? cardOf?.(source.conversationId)?.autoLand : source.autoLandDraft.value;
+        seedFork(fork, source, cut, files, kept === false);
         // Reopens the cut prompt in the fork's composer when it was the user's, so editing it is one gesture.
         const below = source.transcript.messages.value[cut];
         if (below?.role === `user`) {

@@ -61,6 +61,10 @@ export interface StoredTab {
     readonly freshOf?: FreshLink;
     // The branch a new conversation starts from, client-only until acked like the two above: lost, it opens on the main line.
     readonly fromBranch?: BranchLink;
+    // What the reader answered for the message that opens it (Conversation.autoLandDraft, privateDraft), client-only until
+    // that message goes: lost on a reload, a chat kept separate landed by itself, and one started private opened shared.
+    readonly autoLand?: boolean;
+    readonly private?: boolean;
     // Only being looked at (Conversation.peek); also read by the docked/popped-window handoff, not just reload.
     readonly peek?: boolean;
     // When focus last left the chat, so the tidy clock survives a reload (Conversation.leftAt).
@@ -104,6 +108,8 @@ export const snapshotTab = (conversation: Conversation): StoredTab => ({
     forkOf: conversation.pendingForkOf.value,
     freshOf: conversation.pendingFreshOf.value,
     fromBranch: conversation.pendingFromBranch.value,
+    autoLand: conversation.autoLandDraft.value,
+    private: conversation.privateDraft.value,
     peek: conversation.peek.value,
     leftAt: conversation.leftAt.value,
     standIn: conversation.standIn.value,
@@ -170,6 +176,8 @@ const StoredTabSchema: z.ZodType<StoredTab> = z.object({
     forkOf: maybe(z.object({ conversationId: z.string().min(1), keep: z.number().int().nonnegative(), files: z.enum([`then`, `now`]) })),
     freshOf: maybe(z.object({ conversationId: z.string().min(1), kind: z.enum(FRESH_KINDS) })),
     fromBranch: maybe(RepoBranchSchema),
+    autoLand: flag,
+    private: flag,
     peek: flag,
     leftAt: maybe(z.number()),
     standIn: flag,

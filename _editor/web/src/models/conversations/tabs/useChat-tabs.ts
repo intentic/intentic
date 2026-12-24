@@ -242,6 +242,8 @@ export const restoreTab = (tab: StoredTab): Conversation => {
     if (tab.fromBranch !== undefined) {
         conversation.pendingFromBranch.value = tab.fromBranch;
     }
+    conversation.autoLandDraft.value = tab.autoLand;
+    conversation.privateDraft.value = tab.private;
     // Its words are its draft's, in the composer before anything asks whether the tab is an untouched blank.
     seedComposer(conversation, tab);
     return conversation;

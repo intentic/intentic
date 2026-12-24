@@ -205,6 +205,27 @@ describe("a land that breaks", () => {
     });
 });
 
+// A subagent's work goes to the main tree by itself once its parent is archived (land-target.ts), which is not where work
+// under a chat kept separate goes (kept-separate.ts).
+test("a subagent's own land is held by the chat it hangs under, unless it or its turn was told to land", async () => {
+    const held = conversationEntry({ id: "held", postures: { autoLand: false } });
+    const deps = {
+        sandboxSettings: unstubbed<LandingDeps["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({ rules: [allow] }) }),
+        agentWorktrees: unstubbed<LandingDeps["agentWorktrees"]>("agentWorktrees", {}),
+        logger: unstubbed<LandingDeps["logger"]>("logger", {}),
+        auth: undefined,
+        members: unstubbed<LandingDeps["members"]>("members", {}),
+        ownerEmail: async () => undefined,
+        agents: { entry: (id: string) => (id === "held" ? held : conversationEntry({ id })) },
+    };
+    const under = (parent: string, autoLand?: boolean) =>
+        isolatedAgent([{ repo: "root", base: "cut" }], { id: "sub", identity: { startedBy: `agent:${parent}` }, postures: autoLand === undefined ? {} : { autoLand } });
+    const modeOf = async (finished: ReturnType<typeof under>, turnAnswer?: boolean): Promise<string> =>
+        (await decideLanding(deps, { kind: "main", ruled: true }, finished, turnAnswer, [])).mode;
+    expect(await Promise.all([modeOf(under("held")), modeOf(under("other"))])).toEqual(["measure", "check"]);
+    expect(await Promise.all([modeOf(under("held", true)), modeOf(under("held"), true)])).toEqual(["check", "check"]);
+});
+
 // A home conversation judges its children's work before it takes any (land-target.ts holdsChildren), and asks a
 // maintainer for its own land where it may not land by itself.
 describe("a home's family", () => {

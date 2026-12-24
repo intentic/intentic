@@ -251,6 +251,18 @@ test.each([
     );
 });
 
+// The shared paragraphs say a clean turn's work goes in by itself, which is not true of a chat kept separate; said of each
+// turn while the hold stands, whichever runtime reads it, and never of work that has no copy of its own to stay in.
+test("a chat kept separate is told its work stays on its branch, on every turn the hold stands", () => {
+    const KEPT = "This conversation is kept separate";
+    const toldOf = (entry: AdmittedTurnFacts["entry"], turnContext: TurnContext = IN_WORKTREE, agent: "claude" | "codex" = "claude"): number =>
+        (decided({ ...FACTS, entry }, turn({ agent, conversationId: "c-kept" }), turnContext).context.base.spec.notes ?? []).filter((note) => note.text.includes(KEPT)).length;
+    const held = { postures: { autoLand: false } };
+    expect([toldOf(conversationAfter(0, held)), toldOf(conversationAfter(3, held)), toldOf(conversationAfter(3, held), IN_WORKTREE, "codex")]).toEqual([1, 1, 1]);
+    expect([toldOf(conversationAfter(3)), toldOf(conversationAfter(3, { postures: { autoLand: true } })), toldOf(conversationAfter(3, held), context)]).toEqual([0, 0, 0]);
+    expect(toldOf(conversationAfter(3, { ...held, identity: { home: true } }))).toBe(0);
+});
+
 // The owner's standing go-ahead (decide/proceed.ts) and the sandbox's mode reach the turn's policy, which both prompt
 // composers and every runtime's command gate read; without them the policy carries neither key.
 test("a turn's policy carries the owner's go-ahead and a hands-off mode, and nothing where neither stands", () => {
