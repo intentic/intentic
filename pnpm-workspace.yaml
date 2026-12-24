@@ -94,7 +94,7 @@ overrides:
   # fixed in 3.22.0). The platform's datasource (_platform/prisma/schema.prisma) is postgresql; what does connect
   # to MySQL is the daemon's pre-save test of a MySQL card (2026-11-11), on the catalog's copy, which this keeps
   # every other importer on too.
-  mysql2: 3.24.6
+  mysql2: 3.27.0
   # Better Auth's React bindings bring react-dom into the frontend dependency graph. Pin the pair together:
   # react-dom's peer range requires the corresponding React patch, including in share-viewer's resolved tree.
   react: 19.3.1
@@ -108,7 +108,16 @@ overrides:
   # monaco-editor-core pins its own dompurify exactly (3.4.15 in 0.57), and unlike the entries above this one is
   # reachable: it is the sanitiser the editor runs over rendered markdown. An exact pin never follows a sanitiser
   # fix, so this holds it on the catalog's copy; same major, so the tree dedupes onto one copy rather than two.
-  "monaco-editor-core>dompurify": 3.4.17
+  "monaco-editor-core>dompurify": 3.5.2
+  # svgo 4.1.0, the newest, asks for css-select 6 and css-what 7, whose parser and whose domutils 3 overflow or stall
+  # on deeply nested input (GHSA-2xp8-p559-r942, GHSA-qx47-vpjg-465w and others), fixed only in css-what 8.1 and
+  # domutils 4.1. The new majors are ESM-only and drop old Node versions; what svgo calls is unchanged. Drop both
+  # once svgo's own ranges reach them.
+  "svgo>css-select": 7.0.0
+  "svgo>css-what": 8.1.0
+  # html-to-text 10.0.1, the newest, reads mail (mailparser) with htmlparser2 10, whose domutils 3 has the same
+  # deep-nesting advisories. It calls only `parseDocument`, unchanged in 12, the catalog's copy.
+  "html-to-text>htmlparser2": 12.0.0
   # @connectrpc/connect-node asks for undici ^5.28.4, and the 5.x line is EOL:
   # all twelve of its open advisories — three of them high — are fixed only in 6.x, so no in-range bump exists.
   # What connect-node imports is one thing, `Headers`, and it installs it as a global only when the Node major
@@ -281,7 +290,7 @@ catalog:
     "@noble/hashes": 2.4.0
     "@noble/post-quantum": 0.6.1
     # The Network extension's feed parser (RSS, Atom) and the canonical JSON Atlas Protocol hashes envelopes over.
-    htmlparser2: 10.1.0
+    htmlparser2: 12.0.0
     safe-stable-stringify: 2.5.0
     "@openai/codex-sdk": 0.180.0
     "@opencode/client": 2.6.7
@@ -349,13 +358,13 @@ catalog:
     # The WhatsApp gateway's protocol library. Its `latest` tag is a release candidate — 7.0.0 has been in rc for
     # the whole of the 7.x line — so the pin looks provisional but is in fact the newest published build.
     baileys: 7.0.0-rc14
-    better-auth: 1.7.12
+    better-auth: 1.7.31
     bun: 1.5.0
     chokidar: 6.0.0
     croner: 10.0.1
     discord.js: 14.27.0
     docx-preview: 0.4.1
-    dompurify: 3.4.17
+    dompurify: 3.5.2
     esbuild: 0.28.2
     # fileq's image deriver: EXIF facts off a photo without decoding pixels.
     exifr: 7.1.3
@@ -363,7 +372,7 @@ catalog:
     # fileq's zip surgeon: pptx slide parts out, binary test fixtures built in code.
     fflate: 0.8.3
     file-type: 22.2.0
-    hono: 4.13.20
+    hono: 4.13.28
     idb-keyval: 6.3.0
     # fileq's image dimensions, header-only (no pixel decode, no native code).
     image-size: 2.0.4
@@ -392,7 +401,7 @@ catalog:
     monaco-editor-core: 0.57.0
     # The daemon's pre-save test of a MySQL card signs in with it (capabilities/probe-databases.ts); the same version the
     # override below holds the tree on.
-    mysql2: 3.24.6
+    mysql2: 3.27.0
     # The privacy shield's text reader (_sandbox/ocr) runs PP-OCRv6 with it directly. The same pin as
     # @huggingface/transformers' own, so the daemon carries one runtime, not two.
     onnxruntime-node: 1.30.0
@@ -405,7 +414,7 @@ catalog:
     # webq's HTML parser. parse5 rather than jsdom for the sandbox-image path: webq is baked into the daemon's
     # deployed tree, and parse5 is the spec-compliant parser alone (one dependency, no DOM emulation layer) —
     # the traversal webq needs is fifty lines of its own helpers.
-    parse5: 8.0.1
+    parse5: 8.1.1
     # The viewers' PDF reader: pdf.js and its viewer layer (pages drawn only near the screen, text and link layers,
     # find), so a PDF reads the same in every webview instead of depending on a browser plugin WebKitGTK and Android lack.
     pdfjs-dist: 6.5.438
@@ -422,7 +431,7 @@ catalog:
     # The OpenGraph cards' layout (@intentic/astro-integrations og-images.mjs); resvg above draws them.
     satori: 0.33.5
     semantic-release: 25.0.9
-    semver: 7.8.5
+    semver: 7.8.6
     # astro:assets' default image service loads `sharp` from the PROJECT, not from astro's own tree — so the
     # site has to declare it even though astro carries the same optional dependency. astro 7.4 asks for ^0.35.4,
     # so the two share one copy without an override.
@@ -460,7 +469,7 @@ catalog:
     uqr: 0.1.3
     vite: 8.4.5
     vue: 3.5.44
-    vue-i18n: 11.4.16
+    vue-i18n: 11.4.29
     vue-router: 5.4.0
     vue-tsc: 3.3.13
     web-push: 3.6.7

@@ -37,7 +37,7 @@ tauri-plugin-updater = { version = "2.14.0", default-features = false, features 
 serde = { version = "1.0.229", features = ["derive"] }
 # PostHog takes an RFC3339 timestamp: a queued crash must keep its own time across launches.
 time = { version = "0.3.55", features = ["formatting"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 # What a failed setup's error is scrubbed and classified with before it is counted (src/failure_facts.rs). Already in the
 # graph at this version, so this names what is compiled rather than adding a download.
 regex = "1.13.1"

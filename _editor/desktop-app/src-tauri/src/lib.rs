@@ -589,7 +589,7 @@ pub fn run() {
         }
         RunEvent::Exit => {
             // Quitting is not stalling: a launch that ends here is not reported, wherever it got to.
-            // tao 0.37.1 calls process::exit after WM_ENDSESSION's LoopDestroyed callback, so
+            // tao 0.37.3 calls process::exit after WM_ENDSESSION's LoopDestroyed callback, so
             // cleanup finishes here and no later message can enter a Destroyed runner (tao #1157).
             launch::exited();
             // A folder's setup under way is stopped with all it started, and run again next launch.

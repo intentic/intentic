@@ -14,3 +14,9 @@ test("a call's one detail is where it went or what it was about, and none of wha
     expect(detailOf("type_ticket", { ticket: "tkt" })).toBe("");
     expect(detailOf("nothing_known", { anything: 1 })).toBe("");
 });
+
+// Over these blanks a pattern that backtracks takes longer than the test's own timeout.
+test("long runs of blanks in a script do not stall reading its name", () => {
+    expect(detailOf("script_install", { source: `//@name a${"\t".repeat(200_000)}b` })).toStartWith("a");
+    expect(detailOf("script_install", { source: "\n".repeat(200_000) })).toBe("");
+});

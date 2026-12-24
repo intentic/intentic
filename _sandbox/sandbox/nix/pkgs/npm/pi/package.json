@@ -1,8 +1,12 @@
 {
     "name": "intentic-nix-pi",
     "private": true,
-    "description": "Pi's coding agent for the Intentic Nix flake, at the version the pi image pack installs. The bumper moves the version and re-resolves package-lock.json (_tools/scripts/engines/nix-pins.mjs).",
+    "description": "Pi's coding agent for the Intentic Nix flake, at the version the pi image pack installs. The bumper moves the version and re-resolves package-lock.json (_tools/scripts/engines/nix-pins.mjs). Pi pins minimatch and semver exactly, at releases with advisories (GHSA-3924-r96c-gp9w, GHSA-rfgr-cjwv-66j6): the overrides move them, and go once Pi's own pins have.",
     "dependencies": {
         "@earendil-works/pi-coding-agent": "1.10.0"
+    },
+    "overrides": {
+        "minimatch": "^11.0.10",
+        "semver": "^7.8.6"
     }
 }

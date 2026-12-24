@@ -71,7 +71,7 @@ const header = (source: string): { readonly entries: readonly (readonly [key: st
     }
     const entries: (readonly [string, string])[] = [];
     for (const line of lines.slice(start + 1, end)) {
-        const entry = /^\s*\/\/\s*@([\w:-]+)(?:\s+(.*?))?\s*$/.exec(line);
+        const entry = /^\/\/\s*@([\w:-]+)(?:\s+(\S.*))?$/.exec(line.trim());
         if (entry !== null) {
             entries.push([entry[1]!.toLowerCase(), entry[2] ?? ""]);
         }

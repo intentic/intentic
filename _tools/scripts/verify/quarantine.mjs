@@ -24,7 +24,7 @@
 //
 // Usage: quarantine.mjs gate --graph <success|failure>   (verify.yml, after the turbo graph)
 //        quarantine.mjs nightly                           (nightly.yml)
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -302,8 +302,9 @@ export const withStore = (path, change) => {
     }
     try {
         const result = change(readStore(path));
-        const temporary = `${path}.${process.pid}.tmp`;
-        writeFileSync(temporary, `${JSON.stringify(result.store, null, 1)}\n`);
+        // Outside CI the list is in the shared temp dir: a name nobody can guess, and `wx` never writes through a link.
+        const temporary = `${path}.${randomUUID()}.tmp`;
+        writeFileSync(temporary, `${JSON.stringify(result.store, null, 1)}\n`, { flag: "wx", mode: 0o600 });
         renameSync(temporary, path);
         return result;
     } finally {

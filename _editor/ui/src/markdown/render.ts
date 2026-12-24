@@ -125,6 +125,10 @@ const parseParts = (text: string, decorate: MarkdownDecorator | undefined, leadi
         // Prepended before sanitizing, not after: the header is built from escaped text and still answers to DOMPurify.
         const source = (matter === undefined ? `` : frontmatterHtml(matter.matter)) + marked.parse(body, { async: false });
         const fragment = DOMPurify.sanitize(source, { RETURN_DOM_FRAGMENT: true });
+        // DOMPurify answers null where it left no document at all: nothing visible came out.
+        if (fragment === null) {
+            return { html: escapeHtml(text), blocks: [] };
+        }
         refineTables(fragment);
         decorate?.(fragment);
         const holder = document.createElement(`div`);

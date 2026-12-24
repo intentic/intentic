@@ -27,7 +27,7 @@ export const madeByPage = (url: string): boolean => /^(?:blob|data):/iu.test(url
 export const fileNameOf = (path: unknown): string => oneLine(textOf(path).split("/").pop() ?? "", 60);
 
 /** A script's @name, read as the header is (user-scripts/header.ts), and nothing more of the source. */
-export const scriptNameOf = (source: unknown): string => oneLine(/^\s*\/\/\s*@name\s+(.+?)\s*$/m.exec(textOf(source))?.[1] ?? "", 60);
+export const scriptNameOf = (source: unknown): string => oneLine(/^[ \t]*\/\/[ \t]*@name[ \t]+(\S.*)$/m.exec(textOf(source))?.[1] ?? "", 60);
 
 const listOf = (values: unknown): string => oneLine(Array.isArray(values) ? values.map(String).join(", ") : "", 40);
 
