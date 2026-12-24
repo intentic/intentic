@@ -125,8 +125,13 @@ jobs:
           path: ~/.blood
           key: mobile-blood-${{ runner.os }}-${{ hashFiles('_tools/blood/*', '_shared/awslc/build.sh', '_editor/mobile-core/native.sh') }}
           restore-keys: mobile-blood-${{ runner.os }}-
+      # A hosted runner starts with neither the C libraries the core links nor the packages package.lock names, and
+      # `blood test` gets neither for itself.
       - name: The phone's core, in Blood
-        run: _tools/blood/blood.sh test _editor/mobile-core
+        run: |
+          _tools/blood/libs.sh linux-x64 _editor/mobile-core
+          _tools/blood/blood.sh pkg fetch
+          _tools/blood/blood.sh test _editor/mobile-core
       # Reported, not failed, as ci.yml's desktop-check comment says: rustfmt's diff and clippy's warn-by-default lints
       # become annotations, and clippy still fails on a compile error or a lint it denies by default. The hosted image's
       # own node runs the wrapper; it needs nothing installed.

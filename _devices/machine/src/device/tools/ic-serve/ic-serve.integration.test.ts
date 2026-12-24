@@ -11,7 +11,9 @@ import { createIcServe, startIcServe } from "./ic-serve.js";
 
 const BUILT_IC = join(repoRoot(import.meta.url), "_hosts/ic/dist-bin/ic-linux-amd64");
 const posix = requires(process.platform !== "win32", "POSIX shell scripts");
-const built = requires(existsSync(BUILT_IC), "an ic built by _tools/scripts/build/build-ic.sh linux-x64", {
+// Never on CI: its runners keep ignored files between jobs, so an ic found there is another job's (a release's, downloaded
+// without its executable bit), not this checkout's.
+const built = requires(!process.env["CI"] && existsSync(BUILT_IC), "an ic built by _tools/scripts/build/build-ic.sh linux-x64", {
     absentOnCi: "the TypeScript jobs do not build ic; ic's own serve_tests.blood checks the same answers from its side",
 });
 
