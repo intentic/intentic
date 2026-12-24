@@ -4,7 +4,7 @@
 import "@intentic/testing/dom";
 import { coreModelRoleEntries, type ModelRoleEntry, type WornRole } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
-import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { type ServedSettings, ServedSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { installI18n } from "@intentic/ui/i18n";
 import { IconStub } from "@intentic/ui/testing";
 import * as uiOriginal from "@intentic/ui";
@@ -29,8 +29,8 @@ const MAYA: WornRole = { id: `role-maya`, role: `maya`, label: `Maya`, brief: `A
 const HAIKU: ModelPin = { provider: `claude`, model: `claude-haiku-4-5` };
 
 const worn = ref<readonly WornRole[] | undefined>([MAYA]);
-const settings = ref<SandboxSettings>(SandboxSettingsSchema.parse({}));
-const patch = jest.fn((fields: Partial<SandboxSettings>) => {
+const settings = ref<ServedSettings>(ServedSettingsSchema.parse({}));
+const patch = jest.fn((fields: Partial<ServedSettings>) => {
     settings.value = { ...settings.value, ...fields };
 });
 const readCatalogs = jest.fn();
@@ -105,7 +105,7 @@ afterEach(() => {
     app = undefined;
     document.body.innerHTML = ``;
     worn.value = [MAYA];
-    settings.value = SandboxSettingsSchema.parse({});
+    settings.value = ServedSettingsSchema.parse({});
     patch.mockClear();
     placed.mockClear();
     readCatalogs.mockClear();
@@ -121,7 +121,7 @@ const choose = async (label: string): Promise<void> => {
 };
 
 test("lists its chats, then each automation that starts agents wearing it, on the setup each runs on", async () => {
-    settings.value = SandboxSettingsSchema.parse({ modelSetups: [{ id: `medium`, pins: [HAIKU] }], roleSetups: { "automation-nightly": `medium` } });
+    settings.value = ServedSettingsSchema.parse({ modelSetups: [{ id: `medium`, pins: [HAIKU] }], roleSetups: { "automation-nightly": `medium` } });
     const host = await mount();
     expect(said(host)).toEqual([`Its chats: The chat's model`, `nightly: Medium`, `inbox: Not assigned`]);
     expect(row(host, `nightly`).textContent).toContain(`Haiku 4.5`);
@@ -129,7 +129,7 @@ test("lists its chats, then each automation that starts agents wearing it, on th
 });
 
 test("puts its chats on a setup, and back on the chat's model, writing the placement the Jobs page reads", async () => {
-    settings.value = SandboxSettingsSchema.parse({ roleSetups: { "commit-message": `low` } });
+    settings.value = ServedSettingsSchema.parse({ roleSetups: { "commit-message": `low` } });
     const host = await mount();
     row(host, `Its chats`).click();
     await flush();
@@ -148,7 +148,7 @@ test("puts its chats on a setup, and back on the chat's model, writing the place
 });
 
 test("moves an automation wearing it by that automation's own job, leaving the role where it is", async () => {
-    settings.value = SandboxSettingsSchema.parse({ roleSetups: { "role-maya": `high`, "automation-nightly": `medium` } });
+    settings.value = ServedSettingsSchema.parse({ roleSetups: { "role-maya": `high`, "automation-nightly": `medium` } });
     const host = await mount();
     row(host, `nightly`).click();
     await flush();
@@ -158,7 +158,7 @@ test("moves an automation wearing it by that automation's own job, leaving the r
 });
 
 test("a list the card still holds is said as its own, over any setup, and is spent once a setup is picked", async () => {
-    settings.value = SandboxSettingsSchema.parse({ roleSetups: { "role-maya": `high` } });
+    settings.value = ServedSettingsSchema.parse({ roleSetups: { "role-maya": `high` } });
     const host = await mount([HAIKU]);
     expect(said(host)[0]).toBe(`Its chats: Its own models`);
     expect(row(host, `Its chats`).textContent).toContain(`Haiku 4.5`);

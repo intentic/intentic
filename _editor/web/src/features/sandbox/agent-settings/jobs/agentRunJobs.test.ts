@@ -5,7 +5,7 @@
 import "@intentic/testing/dom";
 import type { ModelRoleContribution } from "@intentic/extension-manifest";
 import { coreModelRoleEntries, type ModelRoleEntry } from "@intentic/sandbox-contract/models/model-roles";
-import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { type ServedSettings, ServedSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { installI18n } from "@intentic/ui/i18n";
 import { IconStub } from "@intentic/ui/testing";
 import * as uiOriginal from "@intentic/ui";
@@ -16,8 +16,8 @@ import { JOB_PLACEMENT_KEY, type JobPlacementSeam } from "./jobPlacement";
 // The seam the list places jobs through: the served jobs, the settings `roleSetups` is written into, and no connected
 // models, so every preset still lists, worked out to none, which is all the panel needs here.
 const served = ref<readonly ModelRoleEntry[] | undefined>(coreModelRoleEntries());
-const settings = ref<SandboxSettings>(SandboxSettingsSchema.parse({}));
-const patch = jest.fn((fields: Partial<SandboxSettings>) => {
+const settings = ref<ServedSettings>(ServedSettingsSchema.parse({}));
+const patch = jest.fn((fields: Partial<ServedSettings>) => {
     settings.value = { ...settings.value, ...fields };
 });
 const seam: JobPlacementSeam = {
@@ -70,7 +70,7 @@ afterEach(() => {
     app?.unmount();
     app = undefined;
     document.body.innerHTML = ``;
-    settings.value = SandboxSettingsSchema.parse({});
+    settings.value = ServedSettingsSchema.parse({});
     served.value = coreModelRoleEntries();
     patch.mockClear();
 });
@@ -89,13 +89,13 @@ test("each job reads with the setup it will run on: its suggestion in a sandbox 
 });
 
 test("a job the owner's placed map leaves out opens on the default models", async () => {
-    settings.value = SandboxSettingsSchema.parse({ roleSetups: { "commit-message": `low` } });
+    settings.value = ServedSettingsSchema.parse({ roleSetups: { "commit-message": `low` } });
     const host = await mount({ jobs: [REFUNDS] });
     expect(lines(host)).toEqual([`Refund reviews · on the default models`]);
 });
 
 test("picking another setup in the Jobs page's panel writes it under the job's id, and leaves every other job where it was", async () => {
-    settings.value = SandboxSettingsSchema.parse({ roleSetups: { "commit-message": `low` } });
+    settings.value = ServedSettingsSchema.parse({ roleSetups: { "commit-message": `low` } });
     const host = await mount({ jobs: [REFUNDS, CLAIMS] });
     setupOf(host, `Refund reviews`).click();
     await flush();

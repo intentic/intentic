@@ -2,7 +2,7 @@
 // is in place.
 import "@intentic/testing/dom";
 import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
-import { SandboxSettingsSchema, type ServedSettings } from "@intentic/sandbox-contract/schemas/settings";
+import { type ServedSettings, ServedSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import { waitFor, stubGlobal } from "@intentic/testing/bun";
 import { createApp, defineComponent, h, ref } from "vue";
@@ -24,7 +24,7 @@ const { queryClient } = await import("../../lib/queryPersistence");
 const { useSandboxSettings } = await import("./useSandboxSettings");
 const { setDaemonRoutes } = await import("../../client/sandbox/useDaemonRoutes");
 
-const DEFAULTS: ServedSettings = SandboxSettingsSchema.parse({});
+const DEFAULTS: ServedSettings = ServedSettingsSchema.parse({});
 const NEVER = new Promise<never>(() => {});
 
 // One read answers with stored settings; every later read hangs, so a failed save's rollback isn't masked by a refetch
@@ -78,7 +78,7 @@ test("a field the daemon strips is NAMED, not just snapped back", async () => {
     let reads = 0;
     get.mockImplementation(async () => {
         reads += 1;
-        return reads === 1 ? DEFAULTS : SandboxSettingsSchema.parse({ ...DEFAULTS, automationFailureLimit: undefined });
+        return reads === 1 ? DEFAULTS : ServedSettingsSchema.parse({ ...DEFAULTS, automationFailureLimit: undefined });
     });
     send.mockResolvedValue({ ok: true });
     const { save, settings, dropped } = mounted(() => useSandboxSettings());

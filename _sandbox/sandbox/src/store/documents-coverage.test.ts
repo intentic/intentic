@@ -75,6 +75,10 @@ const CACHES_OUTSIDE_RUNTIMES = [
     "exit/exit-catalog.ts",
     // The artifacts each conversation's messages name, read off the records again when it is lost or no longer reads.
     "sessions/record/named-artifacts.ts",
+    // What this build's hello says of its routes, worked out from the contract again by any start that finds none of its own.
+    "system/hello/route-surface.ts",
+    // Which build started last and whether its loop stalled; lost, the next start is sampled as a first one is.
+    "system/resources/loop/boot-profile.ts",
     // The last finished disk scan, shown until the next scan replaces it; one this build cannot read is no scan yet.
     "system/resources/storage/disk-storage.ts",
 ];

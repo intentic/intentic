@@ -3,7 +3,7 @@ import { REQUEST_ID_HEADER, UNDERTAKING_HEADER } from "@intentic/sandbox-contrac
 import { SANDBOX_ROUTE_NAMES, sandboxRouteFingerprints } from "@intentic/sandbox-contract";
 import { RoleConflictSchema } from "@intentic/sandbox-contract/schemas/roles";
 import { staleRefusal } from "@intentic/sandbox-contract/schemas/revisions";
-import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { ServedSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { SystemEvent } from "@intentic/sandbox-contract/events/system-events";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { readFailure, setDaemonRoutes } from "../useDaemonRoutes";
@@ -172,7 +172,7 @@ it(`hands an answer back as its output schema reads it, defaults filled in`, asy
         `fetch`,
         jest.fn(async () => json(200, {})),
     );
-    expect(await sandboxRpc.settings.get()).toEqual(SandboxSettingsSchema.parse({}));
+    expect(await sandboxRpc.settings.get()).toEqual(ServedSettingsSchema.parse({}));
 });
 
 it(`refuses an answer its output schema cannot read, as the version drift it is`, async () => {
@@ -220,7 +220,7 @@ it(`gives an extension's gated client the app's reading of an answer and a refus
             .mockResolvedValueOnce(json(409, { message: `This agent is running a turn.` })),
     );
     const gated = gatedSandboxRpc(() => undefined);
-    expect(await gated.settings.get()).toEqual(SandboxSettingsSchema.parse({}));
+    expect(await gated.settings.get()).toEqual(ServedSettingsSchema.parse({}));
     const failure = await gated.settings.get().catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(SandboxHttpError);
     expect(failure).toMatchObject({ status: 409, message: `This agent is running a turn.` });

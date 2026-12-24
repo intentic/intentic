@@ -2,7 +2,7 @@
 // why. The daemon refused each write, and the page rolled it back while keeping the reason to itself. jsdom: mounts the
 // group over the real settings composable, against a daemon that refuses.
 import "@intentic/testing/dom";
-import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { type ServedSettings, ServedSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { stubGlobal, waitFor } from "@intentic/testing/bun";
 import { IconStub } from "@intentic/ui/testing";
 import { VueQueryPlugin } from "@tanstack/vue-query";
@@ -23,7 +23,7 @@ jest.doMock(`../../usage/useSavings`, () => ({ useSavings: () => ({ savings: ref
 const { queryClient } = await import(`../../../../lib/queryPersistence`);
 const { default: AgentCodeSearch } = await import(`./AgentCodeSearch.vue`);
 
-const DEFAULTS: SandboxSettings = SandboxSettingsSchema.parse({});
+const DEFAULTS: ServedSettings = ServedSettingsSchema.parse({});
 // A sandbox from before the map turned on for new ones (2026-11-04): it starts off, so a click turns it on.
 const OLDER = { ...DEFAULTS, workspaceMap: false };
 
@@ -81,7 +81,7 @@ test(`a save that lands keeps the switch on and says nothing`, async () => {
     get.mockImplementation(async () => stored);
     // Kept as the daemon keeps it: read through the schema.
     set.mockImplementation(async (written) => {
-        stored = SandboxSettingsSchema.parse(written);
+        stored = ServedSettingsSchema.parse(written);
         return { ok: true };
     });
     const el = mount();

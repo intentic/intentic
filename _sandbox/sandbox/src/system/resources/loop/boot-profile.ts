@@ -1,10 +1,11 @@
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { Session } from "node:inspector/promises";
 import { join } from "node:path";
 import { monitorEventLoopDelay } from "node:perf_hooks";
-import { writeFileAtomic } from "@intentic/base/fs";
 import type { Logger } from "pino";
 import { z } from "zod";
+import type { JsonFile } from "../../../store/json-file.js";
+import { cacheFile } from "../../../store/open-document.js";
 
 // The daemon's first two minutes, sampled from the start: a boot stall (the editor's whole reconnect burst waits on it)
 // is over before anyone could attach a profiler, so this one is already running, and its profile is kept only when the
@@ -29,7 +30,13 @@ const SUFFIX = ".cpuprofile";
 // What the last start to pass its window left, beside the profiles: which build ran, and whether its loop stalled. A
 // start that ended sooner leaves it as it was, so the next is decided the same way.
 const LAST_FILE = "boot-profile.json";
-const LastStart = z.object({ build: z.string(), stalled: z.boolean() });
+const LastStartSchema = z.object({ build: z.string(), stalled: z.boolean() });
+type LastStart = z.infer<typeof LastStartSchema>;
+const lastStartFile = (dir: string): JsonFile<LastStart | undefined> =>
+    cacheFile<LastStart | undefined>(join(dir, LAST_FILE), {
+        parse: (raw) => LastStartSchema.safeParse(raw).data,
+        fallback: () => undefined,
+    });
 
 export interface BootProfile {
     readonly stop: () => void;
@@ -50,13 +57,8 @@ export interface BootProfileOptions {
 // Whether this start is sampled: the last one on file ran another build, or stalled. Nothing on file, or nothing that
 // reads, is a first start.
 const isDue = async (dir: string, build: string): Promise<boolean> => {
-    try {
-        const last = LastStart.parse(JSON.parse(await readFile(join(dir, LAST_FILE), "utf8")));
-        return last.stalled || last.build !== build;
-    } catch {
-        // allow(silent-catch): as said above, a record that cannot be read costs one more sampled start.
-        return true;
-    }
+    const last = await lastStartFile(dir).read();
+    return last === undefined || last.stalled || last.build !== build;
 };
 
 const prune = async (dir: string): Promise<void> => {
@@ -108,7 +110,7 @@ export const startBootProfile = (logger: Logger, dir: string, options: BootProfi
         const worstStallMs = Math.round(delay.max / 1e6);
         const stalled = worstStallMs >= stallMs;
         await mkdir(dir, { recursive: true });
-        await writeFileAtomic(join(dir, LAST_FILE), JSON.stringify({ build, stalled }));
+        await lastStartFile(dir).update(() => ({ build, stalled }));
         if (!stalled) {
             return;
         }

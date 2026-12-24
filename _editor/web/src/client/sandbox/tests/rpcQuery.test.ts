@@ -1,4 +1,4 @@
-import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { ServedSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { QueryClient } from "@tanstack/vue-query";
 import { ref } from "vue";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
@@ -14,7 +14,7 @@ const readFile = jest.fn(async (input: { readonly repo: string; readonly path: s
     path: input.path,
     content: input.repo,
 }));
-const settings = jest.fn(async () => SandboxSettingsSchema.parse({}));
+const settings = jest.fn(async () => ServedSettingsSchema.parse({}));
 jest.doMock(`../sandboxRpc`, () => ({ sandboxRpc: fakeSandboxRpc({ git: { readFile }, settings: { get: settings } }) }));
 
 const { rpcQuery } = await import(`../rpcQuery`);
@@ -38,7 +38,7 @@ describe(`rpcQuery`, () => {
 
     it(`files a read that takes no input under its route name alone`, async () => {
         await client.fetchQuery(rpcQuery(`settings.get`));
-        expect(client.getQueryData<unknown>([`settings.get`, `sbx-here`])).toEqual(SandboxSettingsSchema.parse({}));
+        expect(client.getQueryData<unknown>([`settings.get`, `sbx-here`])).toEqual(ServedSettingsSchema.parse({}));
     });
 
     it(`aims a read at another sandbox, and names that box in its key`, async () => {

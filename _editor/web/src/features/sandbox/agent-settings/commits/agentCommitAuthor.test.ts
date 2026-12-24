@@ -7,8 +7,8 @@ import {
     type CommitAttribution,
     type CommitIdentityState,
     type GitPerson,
-    type SandboxSettings,
-    SandboxSettingsSchema,
+    type ServedSettings,
+    ServedSettingsSchema,
 } from "@intentic/sandbox-contract/schemas/settings";
 import { waitFor } from "@intentic/testing/bun";
 import type { NoticeModel } from "@intentic/ui";
@@ -20,14 +20,14 @@ import { COMMIT_IDENTITY_KEY, type CommitIdentityModel } from "../../../../model
 import { SANDBOX_SETTINGS_KEY, type SandboxSettingsSeam } from "../../../../models/sandbox/useSandboxSettings";
 import AgentCommitAuthor from "./AgentCommitAuthor.vue";
 
-const DEFAULTS: SandboxSettings = SandboxSettingsSchema.parse({});
+const DEFAULTS: ServedSettings = ServedSettingsSchema.parse({});
 const ADA: GitPerson = { name: `Ada Lovelace`, email: `81234+ada@users.noreply.github.com` };
 const COULDNT_SAVE = `Couldn't save your commit name and address.`;
 
 // The sandbox's settings as the group reads them, and every patch it was handed, each kept at once.
 const settingsHolding = (attribution: CommitAttribution) => {
-    const stored = ref<SandboxSettings>({ ...DEFAULTS, commitAttribution: attribution });
-    const patches: Partial<SandboxSettings>[] = [];
+    const stored = ref<ServedSettings>({ ...DEFAULTS, commitAttribution: attribution });
+    const patches: Partial<ServedSettings>[] = [];
     const seam: SandboxSettingsSeam = {
         settings: computed(() => stored.value),
         patch: (fields) => {
