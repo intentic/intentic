@@ -2,6 +2,7 @@
 # Restore Fly's wildcard certificate/DNS validation and wait for issuance before deployment; README.md gives the ordered rollback runbook.
 # QUIC/WebTransport are unavailable here. Hosted sandboxes still need outbound tunnels; this config cannot restore the removed replay lane.
 # Place regions with fly scale count, not this machine-shape file.
+# Set INGRESS_TRUSTED_IP_HEADER=fly-client-ip while it serves, or no visitor is told from another and the limits per visitor are off.
 
 app = "intentic-ingress"
 primary_region = "iad"

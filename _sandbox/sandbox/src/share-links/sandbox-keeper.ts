@@ -26,6 +26,7 @@ import {
     type ViewerRequest,
     viewerStatusOf,
 } from "@intentic/api-contract/share-host";
+import { clientNetwork } from "@intentic/base/client-network";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { webStream } from "@intentic/base/web-stream";
 import { ishareManifestBlobId } from "@intentic/sandbox-contract/crypto";
@@ -237,7 +238,13 @@ const visitorsOf = ({ now, find, dirOf, patch }: Kept): ShareKeeper => {
         return shareStateAt(row, new Date(now())) === "live" ? { ok: row } : refuse(410, "gone");
     };
     const tooMany = (id: string, request: ViewerRequest): number | undefined => {
-        if (byClient.limited(`${id}:${clientKeyOf(request.ip)}`, SHARE_UNLOCK_LIMITS.perClient.max, now())) {
+        if (
+            byClient.limited(
+                `${id}:${clientKeyOf(request.ip === undefined ? undefined : clientNetwork(request.ip))}`,
+                SHARE_UNLOCK_LIMITS.perClient.max,
+                now(),
+            )
+        ) {
             return SHARE_UNLOCK_LIMITS.perClient.windowMs;
         }
         return byShare.limited(id, SHARE_UNLOCK_LIMITS.perShare.max, now()) ? SHARE_UNLOCK_LIMITS.perShare.windowMs : undefined;

@@ -259,3 +259,25 @@ describe("servedFromHere", () => {
         expect(servedFromHere("null", loopback)).toBe(false);
     });
 });
+
+test("a socket whose calls keep being refused for want of a sign-in is closed, and one that is signed in never is", async () => {
+    let refusals = 3;
+    const mayBeRefused = (): boolean => {
+        refusals -= 1;
+        return refusals >= 0;
+    };
+    const ask = new Request("http://sandbox-test.local/workspace/children");
+    const signedIn = muxHarness(async () => new Response("ok"), { mayBeRefused });
+    for (let call = 0; call < 20; call += 1) {
+        await signedIn.fetch(ask);
+    }
+    expect(signedIn.closedWith).toBeUndefined();
+    const stranger = muxHarness(async () => new Response("no", { status: 401 }), { mayBeRefused });
+    for (let call = 0; call < 3; call += 1) {
+        expect((await stranger.fetch(ask)).status).toBe(401);
+    }
+    expect(stranger.closedWith).toBeUndefined();
+    void stranger.fetch(ask).catch(() => undefined);
+    await settle();
+    expect(stranger.closedWith?.code).toBe(1013);
+});

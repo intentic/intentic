@@ -320,8 +320,8 @@ const hostWakes =
     };
 
 /* `POST /host-report/claim` and `POST /host-report`, mounted by app.ts beside the other routes machines call. Neither
- * is rate-limited: no route of this app is (the setup claim included), and a fix code carries the setup code's 65 bits
- * for half an hour. */
+ * has a limit of its own, nor has the setup claim: a caller's pace over the whole app (http/client-pace.ts) is slow
+ * against a fix code's 65 bits, the setup code's, in the half hour it lives. */
 export const hostReportHttpRoutes = ({ config, prisma, wakeSignals }: HostReportDeps) => {
     const app = new Hono<HostReportEnv>();
     const ingress = ingressServer(app, `/host-report`);

@@ -385,6 +385,12 @@ services:
             # name so the question never leaves this network. Unset ⇒ the check is off and every validly-signed
             # grant registers.
             PLATFORM_URL: ${INGRESS_PLATFORM_URL:-http://api:6480}
+            # The header the proxy in front writes the visitor's address into, over whatever the visitor sent there:
+            # `cf-connecting-ip` when only Cloudflare reaches this port. Set, one visitor may take only so much of the
+            # edge, so a flood from one address does not reach everybody. Unset ⇒ nobody is told apart, or limited. Never
+            # name a header a visitor can write. INGRESS_CLIENT_LIMITS=off lifts the limits.
+            INGRESS_TRUSTED_IP_HEADER: ${INGRESS_TRUSTED_IP_HEADER:-}
+            INGRESS_CLIENT_LIMITS: ${INGRESS_CLIENT_LIMITS:-}
             # Hosted sandboxes need nothing more here: each one dials this edge's tunnel like any other sandbox.
             LOG_LEVEL: ${LOG_LEVEL:-info}
             # ONE MACHINE, as written. To run the edge on several hosts behind one address, give each the

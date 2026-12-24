@@ -8,7 +8,7 @@
 ///
 /// What is decided is decided in `rules/`, which knows no sockets. Here its answers are carried out:
 /// `routes.blood` for a request, `tunnels.blood` for the tunnels, `exchanges.blood` for what crosses one or goes to a peer,
-/// `lookups.blood` for what the platform is asked, `internal.blood` for the cluster.
+/// `lookups.blood` for what the platform is asked, `internal.blood` for the cluster, `admission.blood` for who has to wait.
 namespace ingress.edge
 
 /// What the edge needs of the machine.
@@ -37,6 +37,11 @@ pub struct Options {
     pub transports: Vec<tunnel.Transport> = []
     /// What an answer over TCP says of HTTP/3.
     pub alt_svc: str = ""
+    /// The header in which the proxy in front of the `Public` door says who asks, when it overwrites whatever a client wrote
+    /// there. Empty where there is none: then nobody is told apart there, and no client is held to a share.
+    pub trusted_ip_header: str = ""
+    /// Whether a client is held to a share of the edge at all.
+    pub has_client_limits: bool = true
     pub times: Times = Times {}
 }
 
@@ -157,6 +162,16 @@ pub linear struct Edge {
     priv ends: std.Map<reactor.Stream, OtherEnd>
     priv sessions: std.Map<quic.h3.Exchange, str>
     priv pins: std.Map<reactor.Stream, Pin>
+    /// What each client has, and whose each connection to the `Secure` door is.
+    priv clients: ingress.clients.Clients
+    priv visitors: std.Map<reactor.Stream, str>
+    /// Requests that wait, by the number each got and by their streams, and those whose turn has come.
+    priv parked: std.Map<u64, Parked>
+    priv parked_as: std.Map<reactor.Stream, u64>
+    priv called: Vec<u64>
+    /// When idle connections may be ended again.
+    priv thinned_at: u64 = 0
+    priv trusted_ip_header: str
     priv is_proxied: bool = false
     priv listeners: Vec<reactor.Listener>
     /// The number the last tunnel or exchange got.
@@ -186,7 +201,7 @@ pub fn Edge.open(move options: Options) -> Edge needs { World } fails { Unopened
     let seed: std.Result<std.crypto.SipKey, Unopened> = try random_key()
     let key: std.crypto.SipKey = seed?
     let certificates: awslc.tls.Certificates = awslc.tls.Certificates.new()
-    let Options { key: grants, instance, build, platform_url, platform_token, this, discovery, transports, alt_svc, times } = move options
+    let Options { key: grants, instance, build, platform_url, platform_token, this, discovery, transports, alt_svc, trusted_ip_header, has_client_limits, times } = move options
     let e: Edge = Edge {
         sync: l.timer(.Sync),
         discovery: l.timer(.Discovery),
@@ -224,6 +239,12 @@ pub fn Edge.open(move options: Options) -> Edge needs { World } fails { Unopened
         ends: std.Map.new(),
         sessions: std.Map.new(),
         pins: std.Map.new(),
+        clients: ingress.clients.Clients.new(has_client_limits, key),
+        visitors: std.Map.new(),
+        parked: std.Map.new(),
+        parked_as: std.Map.new(),
+        called: [],
+        trusted_ip_header,
         listeners: [],
         jobs: [],
     }
@@ -319,6 +340,7 @@ pub fn Edge.take_jobs(mut e: Edge) -> Vec<Job> { std.mem.take(mut e.jobs) }
 priv fn Edge.carry_on(mut e: Edge) needs { World } {
     loop {
         e.hear_udp()
+        e.call_up()
         for due in e.cluster.due() { e.send_holds(due) }
         let .Some((call, outcome)) = e.calls.next_outcome() else { break }
         if e.asked_for.remove(call) is .Some(purpose) { e.on_outcome(purpose, outcome) }
@@ -346,7 +368,7 @@ pub fn Edge.on(mut e: Edge, move event: reactor.Event<ingress.Who, ingress.Told>
         .Closed { who: .Far { exchange }, cause, .. } => e.on_far_closed(exchange, cause),
         .Farewell { who: .Carrier { tunnel }, code, reason, .. } => e.on_farewell(tunnel, code, reason),
         .Closed { who: .Carrier { tunnel }, cause, .. } => e.on_carrier_closed(tunnel, cause),
-        .Closed { who: .Client { .. }, stream, .. } | .Closed { who: .Proxied, stream, .. } => e.on_client_closed(stream),
+        .Closed { who: .Client { .. }, stream, .. } | .Closed { who: .Proxied, stream, .. } | .Closed { who: .Queued, stream, .. } => e.on_client_closed(stream),
         .Closed { who: .Spare, stream, .. } => e.spares.retain { kept => kept.stream != stream },
         .Closed { who: .CallSpare, stream, .. } => e.calls.lost(stream),
         .Rang { who, timer } => match who {
@@ -394,16 +416,17 @@ priv fn Edge.on_connection(mut e: Edge, door: ingress.Door, stream: reactor.Stre
             let timer: reactor.Timer = e.l.timer(.HeaderDue { stream })
             e.l.arm(timer, HANDSHAKE_PATIENCE)
         } else {
-            e.serve_secure(stream)
+            e.take_in(stream)
         },
     }
 }
 
 /// TLS and then HTTP, on a connection whose next byte is the handshake's first.
-priv fn Edge.serve_secure(mut e: Edge, stream: reactor.Stream) needs { World } {
+fn Edge.serve_secure(mut e: Edge, stream: reactor.Stream) needs { World } {
     e.l.rename(stream, .Client { door: .Secure })
     if e.terminating.len() == 0 {
         e.l.close(stream)
+        e.on_client_closed(stream)
         return
     }
     e.l.serve_tls(stream, e.terminating[0].config, HANDSHAKE_PATIENCE)
@@ -418,7 +441,7 @@ priv fn Edge.read_proxy_header(mut e: Edge, stream: reactor.Stream) needs { Worl
             if e.l.input(stream).len() < bytes { return }
             e.l.skip(stream, bytes)
             if source is .Some(named) { e.sources.insert(stream, named) }
-            e.serve_secure(stream)
+            e.take_in(stream)
         },
         .Invalid(why) => {
             let remote: str = e.remote_text(stream)
@@ -450,11 +473,14 @@ fn Edge.remote_text(e: Edge, stream: reactor.Stream) -> str needs { reactor.Syst
     if e.remote_of(stream) is .Some(at) { at.text() } else { "an unknown address" }
 }
 
-/// Whoever asked is gone, and what waits for an answer finds nobody to give it to.
+/// Whoever asked is gone, and what waits for an answer finds nobody to give it to. The loop does not say so of a stream that
+/// was closed from here.
 fn Edge.on_client_closed(mut e: Edge, stream: reactor.Stream) {
     let _ = e.sources.remove(stream)
     let _ = e.hearing.remove(stream)
     let _ = e.pins.remove(stream)
+    if e.visitors.remove(stream) is .Some(client) { e.clients.left(client) }
+    if e.parked_as.lookup(stream) is .Some(number) { let _ = e.unpark(number) }
 }
 
 /// Gives an answer of the edge's own. Nothing happens when the client has left.
@@ -477,6 +503,7 @@ priv fn Edge.on_time(mut e: Edge, who: ingress.Who, timer: reactor.Timer) needs 
         },
         .Sync => {
             e.cluster.sync(e.registry, e.l.now())
+            e.review_clients()
             e.l.arm(e.sync, e.times.sync_every)
         },
         .Discovery => if e.fly is .Some(fly) { e.jobs.push(.Name { host: fly.name() }) },
@@ -486,6 +513,11 @@ priv fn Edge.on_time(mut e: Edge, who: ingress.Who, timer: reactor.Timer) needs 
         .Domains => e.ask_for_domains(),
         .NetdDue { conn } => e.on_netd_due(conn),
         .FirstByte { exchange } => e.on_overdue(exchange),
+        .Turn { stream } => {
+            e.l.forget(timer)
+            if e.l.name_of(stream) == .Some(.Queued) { e.serve_secure(stream) }
+        },
+        .Held { request } => e.on_held_due(request),
         .Wire => e.udp[0].wire.hear(e.l),
         .Grace => {
             if e.udp.len() > 0 { e.udp[0].leave(mut e.l) }

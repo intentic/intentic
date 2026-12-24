@@ -3,7 +3,9 @@ import type { Context } from "hono";
 import type { AppEnv } from "../../app-env.js";
 import { noteAudit } from "../../audit/audit-http.js";
 import type { Services } from "../../composition.js";
+import { readBoundedJson } from "../../http/bounded-body.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
+import { callerOf } from "../../http/remote-ip.js";
 import { ForbiddenError, OWNER_UNREADABLE, OwnerUnreadableError, type Proof } from "../auth.js";
 import { createSignInCodes, type SignInCodes } from "./sign-in-code.js";
 
@@ -12,6 +14,9 @@ import { createSignInCodes, type SignInCodes } from "./sign-in-code.js";
 export type SignInCodeDeps = Pick<Services, "auth">;
 
 const NO_SIGN_IN = "this daemon has no sign-in";
+
+// A code is ten characters, and whoever sends one is nobody yet.
+const REQUEST_BYTES = 4096;
 
 export const signInCodeRawRoutes = defineRawRoutes((services: SignInCodeDeps, codes: SignInCodes = createSignInCodes()) => ({
     // Only a session the machine itself proved (`host`, which stands on its loopback port alone) has one made: a code is
@@ -30,12 +35,13 @@ export const signInCodeRawRoutes = defineRawRoutes((services: SignInCodeDeps, co
         if (services.auth === undefined) {
             return c.json({ error: NO_SIGN_IN }, 404);
         }
-        // allow(silent-catch): a body that is not JSON is no code, answered as a missing one below
-        const request = SignInCodeRequestSchema.safeParse(await c.req.json().catch(() => undefined)).data;
+        // A body that is not JSON, or too long to be one, is no code, answered as a missing one below.
+        const sent = await readBoundedJson(c.req.raw, REQUEST_BYTES);
+        const request = SignInCodeRequestSchema.safeParse(sent.kind === "ok" ? sent.value : undefined).data;
         if (request === undefined) {
             return c.json({ error: "a sign-in code is required" }, 400);
         }
-        const redeemed = codes.redeem(request.code);
+        const redeemed = codes.redeem(request.code, callerOf(c));
         if (redeemed.kind === "throttled") {
             return c.json({ error: "too many codes were tried just now: wait a minute and try again" }, 429);
         }

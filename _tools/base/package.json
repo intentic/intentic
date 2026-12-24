@@ -315,6 +315,28 @@
                 "default": "./dist/web/capped-read.js"
             }
         },
+        "./allowance": {
+            "types": "./dist/web/allowance.d.ts",
+            "import": {
+                "@intentic/src": "./src/web/allowance.ts",
+                "default": "./dist/web/allowance.js"
+            },
+            "require": {
+                "@intentic/src": "./src/web/allowance.ts",
+                "default": "./dist/web/allowance.js"
+            }
+        },
+        "./client-network": {
+            "types": "./dist/web/client-network.d.ts",
+            "import": {
+                "@intentic/src": "./src/web/client-network.ts",
+                "default": "./dist/web/client-network.js"
+            },
+            "require": {
+                "@intentic/src": "./src/web/client-network.ts",
+                "default": "./dist/web/client-network.js"
+            }
+        },
         "./plain-words": {
             "types": "./dist/text/plain-words.d.ts",
             "import": {

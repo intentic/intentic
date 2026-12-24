@@ -72,6 +72,9 @@ pub struct ServerOptions {
     pub ask_after: u64 = 120_000_000_000
     /// How long it may take to answer that.
     pub answer_within: u64 = 30_000_000_000
+    /// How long a connection may go without a request under way before it is told to go, though it answers whoever asks:
+    /// a client that wants one later opens another. 0: for ever.
+    pub idle_after: u64 = 0
 }
 
 @derive(Copy)
@@ -174,6 +177,7 @@ priv struct Options {
     head_patience: u64
     ask_after: u64
     answer_within: u64
+    idle_after: u64
     /// What a stream of the loop holds at most, each way.
     stream_bytes: u64
 }
@@ -228,6 +232,8 @@ pub struct Session {
     /// The peer goes, with this for a reason.
     priv leaving: Option<u32>
     priv began_at: u64
+    /// Since when there has been no exchange, as far as `tick` has seen.
+    priv idle_since: Option<u64>
     priv heard_at: u64
     priv asked_at: Option<u64>
     priv resets: Allowance
@@ -250,6 +256,7 @@ pub fn Session.serve(options: ServerOptions, stream_bytes: u64, now: u64) -> Ses
         head_patience: options.head_patience,
         ask_after: options.ask_after,
         answer_within: options.answer_within,
+        idle_after: options.idle_after,
         stream_bytes,
     }, now)
 }
@@ -264,6 +271,7 @@ pub fn Session.speak(options: ClientOptions, stream_bytes: u64, now: u64) -> Ses
         head_patience: options.head_patience,
         ask_after: options.ask_after,
         answer_within: options.answer_within,
+        idle_after: 0,
         stream_bytes,
     }, now)
 }
@@ -304,6 +312,7 @@ priv fn Session.new(role: Role, options: Options, now: u64) -> Session {
         parting: .No,
         leaving: .None,
         began_at: now,
+        idle_since: .Some(now),
         heard_at: now,
         asked_at: .None,
         resets: Allowance.new(RESETS, RESETS_PER_SECOND, now),
@@ -328,6 +337,11 @@ pub fn Session.is_server(s: Session) -> bool { s.role is .Server }
 
 /// How many exchanges there are.
 pub fn Session.len(s: Session) -> u64 { s.flows.len() - s.free.len() }
+
+/// Since when no request has been under way, while neither side has said that it wants to go.
+pub fn Session.idle_since(s: Session) -> Option<u64> {
+    if s.over || s.len() > 0 || !(s.parting is .No) || s.leaving is .Some(_) { .None } else { s.idle_since }
+}
 
 pub fn Session.name_of(s: Session, flow: u32) -> reactor.Stream { s.flows[flow.to_u64()].name }
 
@@ -531,6 +545,7 @@ pub fn Session.deadline(s: Session) -> Option<u64> {
     if !s.settled { due = s.began_at.saturating_add(s.options.head_patience) }
     if s.part is .Some(part) { due = least(due, part.since.saturating_add(s.options.head_patience)) }
     if s.parting is .Warned { until } { due = least(due, until) }
+    if s.options.idle_after > 0 && s.idle_since() is .Some(since) { due = least(due, since.saturating_add(s.options.idle_after)) }
     if s.asked_at is .Some(at) {
         due = least(due, at.saturating_add(s.options.answer_within))
     } else if s.options.ask_after > 0 {
@@ -545,6 +560,9 @@ pub fn Session.tick(mut s: Session, mut out: reactor.Buffer, now: u64) -> bool {
     if !s.settled && now >= s.began_at.saturating_add(s.options.head_patience) { return false }
     if s.part is .Some(part) && now >= part.since.saturating_add(s.options.head_patience) { return false }
     if s.parting is .Warned { until } && now >= until { s.name_last(mut out) }
+    // A request that was taken back before anybody looked is none, so that taking them back keeps no connection.
+    if s.len() > 0 { s.idle_since = .None } else if s.idle_since is .None { s.idle_since = .Some(now) }
+    if s.options.idle_after > 0 && s.idle_since() is .Some(since) && now >= since.saturating_add(s.options.idle_after) { s.retire(mut out, now) }
     if s.asked_at is .Some(at) { return now < at.saturating_add(s.options.answer_within) }
     if s.options.ask_after > 0 && now >= s.heard_at.saturating_add(s.options.ask_after) {
         s.asked_at = .Some(now)

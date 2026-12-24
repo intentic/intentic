@@ -25,6 +25,8 @@ priv struct Exchange {
     /// The sandbox, and the host that was asked for.
     id: str
     host: str
+    /// The client it counts for, unless it is nobody's in particular.
+    client: Option<str>
     is_upgrade: bool
     route: Route
     is_reached: bool = false
@@ -62,7 +64,7 @@ fn for_far(mut request: reactor.http1.Request, host: str) {
 fn Edge.send_down(mut e: Edge, near: reactor.Stream, held: ingress.registry.Tunnel, id: str, host: str, move request: reactor.http1.Request) needs { World } {
     let number: u64 = e.next_number()
     let asked: Exchange = Exchange {
-        near, far: reactor.Stream.none(), id: id.clone(), host: host.clone(), is_upgrade: request.is_upgrade(), route: .Tunnel { tunnel: held },
+        near, far: reactor.Stream.none(), id: id.clone(), host: host.clone(), client: e.client_of(request), is_upgrade: request.is_upgrade(), route: .Tunnel { tunnel: held },
     }
     let carrier: Option<Carrier> = if e.tunnels.get_view(held.id) is .Some(known) { .Some(known.carrier) } else { .None }
     let far: Option<reactor.Stream> = match carrier {
@@ -91,13 +93,14 @@ fn Edge.send_down(mut e: Edge, near: reactor.Stream, held: ingress.registry.Tunn
         return
     }
     asked.far = stream
+    request.headers.remove(VISITOR_HEADER)
     for_far(mut request, host)
     let is_legacy: bool = carrier is .Some(.Legacy { .. })
     let is_wrapped: bool = is_legacy && asked.is_upgrade
     if is_wrapped { asked.wrapped = .Some(std.bytes.Bytes.new()) }
     // The streams of a legacy tunnel are requests already.
     if !is_legacy { e.l.speak_http(stream, reactor.http1.Limits {}) }
-    e.exchanges.insert(number, move asked)
+    e.keep_exchange(number, move asked)
     let sent: bool = if is_wrapped { ingress.legacy.ask_upgrade(mut e.l, near, stream, request, host) } else { relay.ask(mut e.l, near, stream, request) }
     if !sent { e.give_up_on(number, "the tunnel would not take the request") }
 }
@@ -112,18 +115,20 @@ priv fn Edge.give_up_on(mut e: Edge, number: u64, why: str) needs { World } {
 /// Hands a request to the peer holding its sandbox's tunnel, over the private network as plain HTTP/1.1 with its host intact and
 /// the hop marked, so the peer routes it as it would one from the internet and never hands it on again.
 fn Edge.forward(mut e: Edge, near: reactor.Stream, peer: ingress.peers.Peer, id: str, host: str, move request: reactor.http1.Request) needs { World } {
-    let earlier: Vec<str> = []
-    for i in 0..request.headers.len() {
-        if request.headers.name_at(i).eq(b"x-forwarded-for") { earlier.push(std.text.from_utf8_lossy(request.headers.value_at(i))) }
+    // Where it is not known whose request it is, a proxy brought it, whose address goes behind the ones it named.
+    if !request.headers.has(VISITOR_HEADER) {
+        let earlier: Vec<str> = []
+        for i in 0..request.headers.len() {
+            if request.headers.name_at(i).eq(b"x-forwarded-for") { earlier.push(std.text.from_utf8_lossy(request.headers.value_at(i))) }
+        }
+        if e.remote_of(near) is .Some(proxy) { earlier.push(proxy.ip().text()) }
+        let _ = try request.headers.set("x-forwarded-for", std.text.join(earlier, ", "))
     }
-    // The browser's address goes behind the earlier ones, so the holder's logs show a browser.
-    if e.remote_of(near) is .Some(browser) { earlier.push(browser.ip().text()) }
     for_far(mut request, host)
     let _ = try request.headers.set(ingress.cluster.HOP_HEADER, "1")
-    let _ = try request.headers.set("x-forwarded-for", std.text.join(earlier, ", "))
     let again: Option<reactor.http1.Request> = replayable(request)
     let asked: Exchange = Exchange {
-        near, far: reactor.Stream.none(), id: id.clone(), host: host.clone(), is_upgrade: request.is_upgrade(), route: .Peer { peer: peer.clone(), is_reused: false }, again,
+        near, far: reactor.Stream.none(), id: id.clone(), host: host.clone(), client: e.client_of(request), is_upgrade: request.is_upgrade(), route: .Peer { peer: peer.clone(), is_reused: false }, again,
     }
     e.send_to_peer(move asked, request)
 }
@@ -144,7 +149,7 @@ priv fn Edge.send_to_peer(mut e: Edge, move asked: Exchange, request: reactor.ht
             asked.is_reached = true
             asked.route = .Peer { peer: peer.clone(), is_reused: true }
             let near: reactor.Stream = asked.near
-            e.exchanges.insert(number, move asked)
+            e.keep_exchange(number, move asked)
             let _ = relay.ask(mut e.l, near, kept, request)
             return
         }
@@ -155,7 +160,7 @@ priv fn Edge.send_to_peer(mut e: Edge, move asked: Exchange, request: reactor.ht
     asked.is_reached = false
     asked.again = .None
     let near: reactor.Stream = asked.near
-    e.exchanges.insert(number, move asked)
+    e.keep_exchange(number, move asked)
     let _ = relay.ask(mut e.l, near, far, request)
 }
 
@@ -189,7 +194,7 @@ fn Edge.on_answer(mut e: Edge, number: u64, stream: reactor.Stream, move respons
     if e.l.name_of(near) is .Some(.Client { door }) { e.advertise(door, mut response) }
     if !relay.answer(mut e.l, near, stream, move response) {
         // The client has left, and the far side was told.
-        let _ = e.exchanges.remove(number)
+        let _ = e.take_exchange(number)
     }
 }
 
@@ -239,8 +244,15 @@ fn Edge.on_far_closed(mut e: Edge, number: u64, cause: Option<reactor.Cause>) ne
     e.fail(asked, if cause is .Some(known) { cause_text(known) } else { "it ended without an answer" })
 }
 
+priv fn Edge.keep_exchange(mut e: Edge, number: u64, move asked: Exchange) {
+    if asked.client is .Some(client) { e.clients.begin(client, asked.id, e.l.now()) }
+    e.exchanges.insert(number, move asked)
+}
+
+/// Every exchange ends here, and whoever waited for its place is called next.
 fn Edge.take_exchange(mut e: Edge, number: u64) -> Option<Exchange> needs { World } {
     let .Some(asked) = e.exchanges.remove(number) else { return .None }
+    if asked.client is .Some(client) { for number in e.clients.end(client, asked.id) { e.called.push(number) } }
     let timer: Option<reactor.Timer> = std.mem.replace(mut asked.timer, .None)
     let beside: Option<tunnel.quic.Probe> = std.mem.replace(mut asked.beside, .None)
     e.calm(timer, beside)

@@ -21,6 +21,11 @@ priv const BROWSER_CONNECTION_WINDOW: u64 = 2097152
 priv const BROWSER_ASKED_AFTER: u64 = 120_000_000_000
 priv const BROWSER_ANSWERS_WITHIN: u64 = 30_000_000_000
 
+/// One without a request under way is told to go after this long, however well it answers: a page that is open has its event
+/// stream, a browser that asks again opens another connection by itself, and without an end to it a stranger holds as many as
+/// the machine has for the price of a ping.
+priv const BROWSER_IDLE_AFTER: u64 = 300_000_000_000
+
 /// Serves HTTP on a connection, plain or inside TLS.
 pub fn serve_browser(mut l: reactor.Loop<ingress.Who, ingress.Told>, stream: reactor.Stream) {
     l.serve_any_http(stream, reactor.http1.ServerOptions { head_patience: HEAD_PATIENCE }, reactor.http2.ServerOptions {
@@ -30,6 +35,7 @@ pub fn serve_browser(mut l: reactor.Loop<ingress.Who, ingress.Told>, stream: rea
         head_patience: HEAD_PATIENCE,
         ask_after: BROWSER_ASKED_AFTER,
         answer_within: BROWSER_ANSWERS_WITHIN,
+        idle_after: BROWSER_IDLE_AFTER,
     })
 }
 

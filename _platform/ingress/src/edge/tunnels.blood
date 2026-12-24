@@ -58,8 +58,11 @@ fn Edge.held_elsewhere(e: Edge, id: str, identity: Option<tunnel.Identity>) -> O
 fn Edge.on_knock(mut e: Edge, stream: reactor.Stream, move request: reactor.http1.Request, move knock: Knock) needs { World } {
     let grant: str = request.headers.text(tunnel.GRANT_HEADER) ?? ""
     let .Some(claim) = e.key.verify(grant) else {
-        let remote: str = e.remote_text(stream)
-        ingress.log.info("tunnel refused: no valid reachability grant", [ingress.log.bare("remote", remote)])
+        // Whoever likes can bring this line about.
+        if e.clients.may_tell(e.l.now()) {
+            let remote: str = e.remote_text(stream)
+            ingress.log.info("tunnel refused: no valid reachability grant", [ingress.log.bare("remote", remote)])
+        }
         e.answer(stream, ingress.answers.refused(401, "a tunnel presents a reachability grant"))
         return
     }
@@ -102,6 +105,7 @@ fn Edge.on_known(mut e: Edge, stream: reactor.Stream, id: str, request: reactor.
     }
     if !carries {
         e.l.close(stream)
+        e.on_client_closed(stream)
         return
     }
     e.l.rename(stream, .Carrier { tunnel: number })

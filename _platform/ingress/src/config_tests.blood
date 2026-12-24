@@ -19,6 +19,7 @@ test "an environment that names nothing is the default edge" {
         assert c.tls_port == .None && c.quic_port == .None && c.quic_host == "::"
         assert c.tls_cache_file == DEFAULT_CACHE_FILE
         assert c.transports().len() == 0
+        assert c.client_limits && c.trusted_ip_header == ""
     }
 }
 
@@ -29,10 +30,13 @@ test "values are trimmed, and a port that is none names its variable" {
         std.sys.Env.Test.set("INGRESS_QUIC_PORT", "443")
         std.sys.Env.Test.set("LOG_PRETTY", "yes")
         std.sys.Env.Test.set("INGRESS_PROXY_PROTOCOL", "TRUE")
+        std.sys.Env.Test.set("INGRESS_TRUSTED_IP_HEADER", "CF-Connecting-IP")
+        std.sys.Env.Test.set("INGRESS_CLIENT_LIMITS", "off")
         let c: Config = Config.from_env()?
         assert c.host == "127.0.0.1" && c.quic_host == "127.0.0.1"
         assert c.tls_port == .Some(8443) && c.quic_port == .Some(443)
         assert c.log_pretty && !c.proxy_protocol
+        assert c.trusted_ip_header == "cf-connecting-ip" && !c.client_limits
         assert tunnel.declare(c.transports()) == "quic, h3, webtransport"
         std.sys.Env.Test.set("INGRESS_QUIC_PORT", "x")
         assert (try Config.from_env()).err() == .Some(NotPort { name: "INGRESS_QUIC_PORT", value: "x", why: "invalid digit found in string" })

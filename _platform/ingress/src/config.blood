@@ -43,6 +43,12 @@ pub struct Config {
     /// The TLS port sits behind a TCP passthrough that opens each connection with a PROXY header
     /// (`INGRESS_PROXY_PROTOCOL`).
     pub proxy_protocol: bool
+    /// The header in which the proxy in front of the plain port says who asks, on whatever a client wrote there itself
+    /// (`INGRESS_TRUSTED_IP_HEADER`, e.g. `cf-connecting-ip`). Unset, nobody is told apart there; behind PROXY headers and
+    /// on a TLS port of its own the edge knows by itself.
+    pub trusted_ip_header: str
+    /// Whether one client's share of the edge is limited (`INGRESS_CLIENT_LIMITS`, `off` for no limits).
+    pub client_limits: bool
     /// Where the QUIC door listens on UDP (`INGRESS_QUIC_PORT`), with the TLS listener's certificate; `None` is off.
     pub quic_port: Option<u16>
     /// The UDP address it binds (`INGRESS_QUIC_HOST`, else `INGRESS_HOST`); Fly carries UDP only to `fly-global-services`.
@@ -84,6 +90,8 @@ pub fn Config.from_env() -> Config needs { std.sys.Env } fails { NotPort } {
         tls_cache_file: text_or("INGRESS_TLS_CACHE_FILE", DEFAULT_CACHE_FILE),
         platform_token: text("INGRESS_PLATFORM_TOKEN"),
         proxy_protocol: flag("INGRESS_PROXY_PROTOCOL"),
+        trusted_ip_header: std.text.ascii_lower_str(text("INGRESS_TRUSTED_IP_HEADER")),
+        client_limits: text("INGRESS_CLIENT_LIMITS") != "off",
         quic_port: maybe_port("INGRESS_QUIC_PORT")?,
         quic_host: text_or("INGRESS_QUIC_HOST", text_or("INGRESS_HOST", "::")),
         alt_svc: text("INGRESS_ALT_SVC"),

@@ -32,7 +32,7 @@ import type { InstalledExtension } from "../../capabilities/extension-inventory/
 import type { Services } from "../../composition.js";
 import { readBoundedBytes } from "../../http/bounded-body.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
-import { remoteIpOf } from "../../http/remote-ip.js";
+import { callerOf, remoteIpOf } from "../../http/remote-ip.js";
 import { opt } from "../../opt.js";
 import { listenerOwnership } from "../listener/listener-state.js";
 import { BACKEND_HOST_HEADER } from "./backend-host-config.js";
@@ -291,7 +291,7 @@ const admittedBeforeBody = async (
     // Each door counts for itself: an automation's route per automation, every other route on its own.
     const door = `door:${extensionIdOf(extension.manifest)}/${route.path}${automationId === undefined ? "" : `/${automationId}`}` as const;
     const ip = remoteIpOf(c);
-    if (overMinute(`${door}:${ip ?? "?"}`, route.rate ?? PUBLIC_ROUTE_RATE_DEFAULT, now)) {
+    if (overMinute(`${door}:${callerOf(c) ?? "?"}`, route.rate ?? PUBLIC_ROUTE_RATE_DEFAULT, now)) {
         return json(c, { error: "rate limited" }, 429);
     }
     return { door, ...opt("scoped", scoped), ...opt("ip", ip) };

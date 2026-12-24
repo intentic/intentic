@@ -113,36 +113,50 @@ test("failed redemptions are limited per caller, and a caller over the limit can
     expect((await redeem(code, "203.0.113.9")).status).toBe(200);
 });
 
-test("failed redemptions are limited over everyone, so a walk from many addresses stops too", async () => {
-    const { codes, redeem } = redeemer();
-    for (let index = 0; index < REDEEM_FAILURES_OVERALL; index++) {
-        await redeem("ZZZZZZZZ", `10.0.${Math.floor(index / 250)}.${index % 250}`);
-    }
-    expect((await redeem(codes.mint(DEVICE, 600), "192.0.2.1")).status).toBe(429);
-});
-
-test("the failure table forgets callers once their minute has passed, however many rotate through it", async () => {
-    let now = 1_000_000;
+test("failed redemptions are limited over everyone, so a walk from many addresses stops too", () => {
     const limits = redeemLimits();
-    const app = new Hono<AppEnv>().post("/system/redeem/:code", createRedeemRoute({ codes: redeemCodes(() => now), sandboxUrl: () => URL, now: () => now, limits }));
-    // A walk that rotates its forwarded address on every guess, each one padded long, for twenty minutes.
-    const padding = "x".repeat(4000);
-    for (let minute = 0; minute < 20; minute++) {
-        for (let index = 0; index < REDEEM_FAILURES_OVERALL; index++) {
-            await app.request("/system/redeem/ZZZZZZZZ", { method: "POST", headers: { "cf-connecting-ip": `${padding}-${minute}-${index}` } });
-        }
-        now += 61_000;
+    let tried = 0;
+    while (!limits.exhausted(`10.0.${Math.floor(tried / 250)}.${tried % 250}`, 0)) {
+        limits.fail(`10.0.${Math.floor(tried / 250)}.${tried % 250}`, 0);
+        tried += 1;
     }
-    expect(limits.size()).toBeLessThanOrEqual(REDEEM_FAILURES_OVERALL + 1);
+    expect(tried).toBe(REDEEM_FAILURES_OVERALL);
+    expect(limits.exhausted("192.0.2.1", 0)).toBe(true);
+    expect(limits.exhausted("192.0.2.1", 1000)).toBe(false);
 });
 
-test("callers whose forwarded address is too long to be one still keep a bucket each", async () => {
+// Before 2026-12-24 everybody without an address shared twenty failures a minute, and everybody at all three hundred.
+test("a stranger who guesses holds back nobody's install, whether his address is known or not", async () => {
     const { codes, redeem } = redeemer();
-    const padding = "y".repeat(200);
-    for (let index = 0; index < REDEEM_FAILURES_PER_IP; index++) {
-        expect((await redeem("ZZZZZZZZ", `${padding}-a`)).status).toBe(404);
+    const nowhere = "not an address";
+    for (let index = 0; index < 5 * REDEEM_FAILURES_PER_IP; index++) {
+        expect((await redeem("ZZZZZZZZ", nowhere)).status).toBe(404);
     }
-    const code = codes.mint(DEVICE, 600);
-    expect((await redeem(code, `${padding}-a`)).status).toBe(429);
-    expect((await redeem(code, `${padding}-b`)).status).toBe(200);
+    for (let stranger = 0; stranger < 40; stranger++) {
+        for (let index = 0; index <= REDEEM_FAILURES_PER_IP; index++) {
+            await redeem("ZZZZZZZZ", `203.0.113.${stranger}`);
+        }
+        expect((await redeem("ZZZZZZZZ", `203.0.113.${stranger}`)).status).toBe(429);
+    }
+    expect((await redeem(codes.mint(DEVICE, 600), nowhere)).status).toBe(200);
+    expect((await redeem(codes.mint(DEVICE, 600))).status).toBe(200);
+});
+
+test("one network is one caller, whichever of its addresses it uses", async () => {
+    const { redeem } = redeemer();
+    for (let index = 0; index < REDEEM_FAILURES_PER_IP; index++) {
+        expect((await redeem("ZZZZZZZZ", `2001:db8:1:2::${index.toString(16)}`)).status).toBe(404);
+    }
+    expect((await redeem("ZZZZZZZZ", "2001:db8:1:2:ffff::1")).status).toBe(429);
+    expect((await redeem("ZZZZZZZZ", "2001:db8:1:3::1")).status).toBe(404);
+});
+
+test("the failure table forgets callers once their minute has passed, however many rotate through it", () => {
+    const limits = redeemLimits();
+    for (let minute = 0; minute < 20; minute++) {
+        for (let index = 0; index < 1000; index++) {
+            limits.fail(`10.${minute}.${Math.floor(index / 250)}.${index % 250}`, minute * 61_000);
+        }
+    }
+    expect(limits.size()).toBeLessThanOrEqual(1000);
 });

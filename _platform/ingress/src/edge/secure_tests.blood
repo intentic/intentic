@@ -2,9 +2,11 @@
 namespace ingress.edge
 
 /// Connects to the `Secure` door as a browser does, `proxied` before the handshake.
-priv fn Scene.secured(mut s: Scene, proxied: str) -> reactor.Stream needs { Theatre } fails { awslc.tls.Misconfigured } {
+fn Scene.secured(mut s: Scene, proxied: str) -> reactor.Stream needs { Theatre } fails { awslc.tls.Misconfigured } { s.secured_for("http/1.1", proxied)? }
+
+fn Scene.secured_for(mut s: Scene, alpn: str, proxied: str) -> reactor.Stream needs { Theatre } fails { awslc.tls.Misconfigured } {
     let roots: Vec<Vec<u8>> = [std.bytes.of_str(s.issued[0].certificate_pem)]
-    let trusts: awslc.tls.Config = awslc.tls.Config.client(awslc.tls.ClientOptions { alpn: ["http/1.1"], bundled_roots: false, extra_roots: move roots })?
+    let trusts: awslc.tls.Config = awslc.tls.Config.client(awslc.tls.ClientOptions { alpn: [alpn.clone()], bundled_roots: false, extra_roots: move roots })?
     defer trusts.release()
     let stream: reactor.Stream = s.l.connect(here(s.secure), .Caller { at: s.callers.len() }, 5 * SECOND)
     let _ = s.l.write(stream, proxied)
@@ -12,10 +14,10 @@ priv fn Scene.secured(mut s: Scene, proxied: str) -> reactor.Stream needs { Thea
     stream
 }
 
-priv const PROXIED: str = "PROXY TCP4 203.0.113.7 127.0.0.1 51234 443\r\n"
+const PROXIED: str = "PROXY TCP4 203.0.113.7 127.0.0.1 51234 443\r\n"
 
 /// An edge that forwards to a neighbour holding the sandbox, with TLS of its own.
-priv fn ending_tls(is_proxied: bool) -> Scene needs { Theatre } fails { reactor.Failed, Unopened, awslc.Refused } {
+fn ending_tls(is_proxied: bool) -> Scene needs { Theatre } fails { reactor.Failed, Unopened, awslc.Refused } {
     let around: Around = among_others([([ID], true)])?
     let options: Options = alone()
     options.discovery = around.discovery()

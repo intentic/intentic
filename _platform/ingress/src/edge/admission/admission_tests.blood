@@ -1,0 +1,199 @@
+/// Whose request it is, whatever it says of itself, and what becomes of a client that asks for more than its share.
+namespace ingress.edge
+
+/// Who the browsers here say they are, to an edge that believes the proxy in front of it.
+priv const SAYS: str = "cf-connecting-ip"
+priv const ONE: str = "203.0.113.7"
+priv const TWO: str = "198.51.100.9"
+
+/// One machine behind a proxy that names the browser.
+priv fn behind_a_proxy() -> Options needs { awslc.Native, std.test.Asserts } {
+    let options: Options = alone()
+    options.trusted_ip_header = SAYS
+    options
+}
+
+priv const LIES: [(str, str); 6] = [
+    ("x-forwarded-for", "192.0.2.1"), ("cf-connecting-ip", "192.0.2.2"), ("x-real-ip", "192.0.2.3"), ("forwarded", "for=192.0.2.4"), ("true-client-ip", "192.0.2.5"), ("x-intentic-visitor", "192.0.2.6"),
+]
+
+test "a sandbox reads the browser's own address, whatever the browser wrote" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = ending_tls(true)?
+        defer s.shut()
+        let _ = s.dial(ID, "served")?
+        let stream: reactor.Stream = s.secured(PROXIED)?
+        let at: u64 = s.call_on(stream, asking("GET", host_of(ID), "/", LIES), [])
+        assert s.answer_within(at, 0)?.status == 200
+        let seen: reactor.http1.Headers = s.last_seen(0)
+        assert seen.text("x-forwarded-for") == .Some(ONE)
+        for (name, _) in LIES { assert name == "x-forwarded-for" || !seen.has(name) }
+        // Where only a proxy is seen and nobody said which header is its word, all of them pass as they came, but for the edge's own.
+        assert s.send("GET", host_of(ID), "/", LIES, [])?.status == 200
+        for (name, value) in LIES { assert s.last_seen(0).text(name) == (if name == "x-intentic-visitor" { .None } else { .Some(value.clone()) }) }
+    } }
+}
+
+test "a proxy's word is the last in its header, and it is taken across machines" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let Two { a, b } = two()?
+        defer a.shut()
+        defer b.shut()
+        b.e.trusted_ip_header = SAYS
+        let _ = a.dial(ID, "on a")?
+        until_both(mut a, mut b, "the news") { _, b => b.e.cluster.remote_count() == 1 }?
+        for (said, seen) in [("192.0.2.1, $ONE", ONE), ("2001:DB8::7", "2001:db8::7"), ("nonsense", "192.0.2.6, 127.0.0.1")] {
+            let at: u64 = b.call_at(b.port, asking("GET", host_of(ID), "/", [(SAYS, said.clone()), ("x-forwarded-for", "192.0.2.6"), ("x-intentic-visitor", "192.0.2.7")]), [])
+            until_both(mut a, mut b, "an answer across") { _, b => b.callers[at].is_over }?
+            assert a.last_seen(0).text("x-forwarded-for") == .Some(seen.clone()) && !a.last_seen(0).has("x-intentic-visitor")
+        }
+        // A hop is marked by whoever likes, and that alone makes nobody a peer.
+        b.e.cluster.this = ingress.peers.Peer { host: "", port: 1, internal_port: 1 }
+        a.e.meet([ingress.peers.Peer { host: "192.0.2.99", port: 1, internal_port: 1 }])
+        let _ = a.send("GET", host_of(ID), "/", [(ingress.cluster.HOP_HEADER, "1"), ("x-intentic-visitor", "192.0.2.7")], [])?
+        assert a.last_seen(0).text("x-forwarded-for") is .None
+    } }
+}
+
+// One browser on one address could hold every stream of a sandbox's tunnel, and its owner met `not connected`.
+test "one client leaves room in a tunnel, waits for its own, and is told when it waited long enough" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = scene(behind_a_proxy())?
+        defer s.shut()
+        let _ = s.dial_with("holds", .Endless, tunnel.PATH, [(tunnel.GRANT_HEADER, grant(ID))])?
+        let greedy: u64 = s.join(s.port)
+        s.settle()?
+        let asked: Vec<u64> = []
+        for i in 0..520 {
+            asked.push(s.ask_beside(greedy, asking("GET", host_of(ID), "/events/$i", [(SAYS, ONE)]), []))
+            if i % 50 == 0 { s.turn()? }
+        }
+        s.until("its share to be taken") { s => s.e.exchanges.len() == 512 && s.e.parked.len() == 8 }?
+        // Somebody else is served as if nothing were the matter.
+        let owner: u64 = s.join(s.port)
+        let theirs: u64 = s.ask_beside(owner, asking("GET", host_of(ID), "/", [(SAYS, TWO)]), [])
+        s.until("the other's answer") { s => s.callers[theirs].status == 200 }?
+        // One that ends makes room for the next.
+        s.l.reset(s.callers[asked[0]].stream)
+        s.until("the next one") { s => s.callers[asked[512]].status == 200 }?
+        assert s.e.exchanges.len() == 513 && s.e.parked.len() == 7
+        // One that leaves waits no longer, and the others are told.
+        s.l.reset(s.callers[asked[513]].stream)
+        s.until("it to be gone") { s => s.e.parked.len() == 6 }?
+        s.pass(11 * SECOND)?
+        let refused: Answer = s.answer_within(asked[519], 0)?
+        assert refused.status == 429 && refused.field("retry-after") == "5" && refused.field("access-control-allow-origin") == "*" && refused.field("x-intentic-edge") == ""
+        assert s.e.parked.len() == 0 && s.e.parked_as.len() == 0
+        s.l.reset(s.callers[greedy].stream)
+        s.l.reset(s.callers[owner].stream)
+        s.until("nothing to be left") { s => s.e.exchanges.len() == 0 && s.e.called.len() == 0 }?
+        assert s.e.clients.place(ONE, ID) == .Free
+    } }
+}
+
+test "a request that came too soon is served in its turn with its whole body, and a flood is refused" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let around: Around = among_others([([ID], true)])?
+        let options: Options = behind_a_proxy()
+        options.discovery = around.discovery()
+        let s: Scene = around.open(move options)?
+        defer s.shut()
+        s.until("the neighbour's holds") { s => s.e.cluster.remote_count() == 1 }?
+        while s.e.clients.ask(ONE, s.e.l.now()) == .Now {}
+        for _ in 0..2000 { let _ = s.e.clients.ask(ONE, s.e.l.now()) }
+        let body: str = std.text.repeat("0123456789", 20_000)
+        let late: u64 = s.call_at(s.port, asking("POST", host_of(ID), "/late", [(SAYS, ONE)]), body)
+        s.until("it to wait") { s => s.e.parked.len() == 1 }?
+        assert s.send("GET", host_of(ID), "/", [(SAYS, TWO)], [])?.status == 200
+        assert s.callers[late].status == 0
+        s.pass(3 * SECOND)?
+        let answer: Answer = s.answer_within(late, 0)?
+        assert answer.status == 200 && answer.body == "served ${host_of(ID)}/late body=$body"
+        // As if it had gone on for two seconds more.
+        while s.e.clients.ask(ONE, s.e.l.now() + 2 * SECOND) != .Never {}
+        assert s.send("GET", host_of(ID), "/", [(SAYS, ONE)], [])?.status == 429
+        let upgrade: u64 = s.call_at(s.port, asking("GET", host_of(ID), "/ws", [(SAYS, ONE), ("connection", "Upgrade"), ("upgrade", "echo")]), [])
+        assert s.answer_within(upgrade, 0)?.status == 429
+        assert s.send("GET", host_of(ID), "/", [(SAYS, TWO)], [])?.status == 200
+    } }
+}
+
+test "a connection that came too soon is served in its turn, and none is kept of a flood" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = ending_tls(true)?
+        defer s.shut()
+        for _ in 0..2200 {
+            let _ = s.e.clients.arrive(ONE, 0, s.e.l.now())
+            s.e.clients.left(ONE)
+        }
+        let stream: reactor.Stream = s.secured(PROXIED)?
+        let late: u64 = s.call_on(stream, asking("GET", host_of(ID), "/", []), [])
+        s.until("it to wait") { s => s.e.visitors.len() == 1 }?
+        assert s.e.l.name_of(s.e.visitors.keys()[0]) == .Some(.Queued)
+        let other: reactor.Stream = s.secured("PROXY TCP4 $TWO 127.0.0.1 51234 443\r\n")?
+        let at: u64 = s.call_on(other, asking("GET", host_of(ID), "/", []), [])
+        assert s.answer_within(at, 0)?.status == 200 && s.callers[late].status == 0
+        s.pass(3 * SECOND)?
+        assert s.answer_within(late, 0)?.field("x-seen-from") == ONE
+        loop {
+            let turn: ingress.clients.Turn = s.e.clients.arrive(ONE, 0, s.e.l.now() + 2 * SECOND)
+            if turn == .Never { break }
+            s.e.clients.left(ONE)
+        }
+        let refused: reactor.Stream = s.secured(PROXIED)?
+        let none: u64 = s.call_on(refused, asking("GET", host_of(ID), "/", []), [])
+        assert s.answer_within(none, 0)?.status == 0
+        s.until("nothing to be left") { s => s.e.visitors.len() == 0 && s.e.sources.len() == 0 }?
+    } }
+}
+
+test "where the edge is crowded, a connection nobody uses is told to go, and one in use is not" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let s: Scene = ending_tls(true)?
+        defer s.shut()
+        let _ = s.dial_with("holds", .Endless, tunnel.PATH, [(tunnel.GRANT_HEADER, grant(ID))])?
+        let joined: Vec<u64> = []
+        for _ in 0..2 {
+            let stream: reactor.Stream = s.secured_for("h2", PROXIED)?
+            s.l.speak_http2(stream, reactor.http2.ClientOptions { ask_after: 0 })
+            joined.push(s.callers.len())
+            s.callers.push(Caller { stream, owed: [], headers: reactor.http1.Headers.new() })
+        }
+        let events: u64 = s.ask_beside(joined[0], asking("GET", host_of(ID), "/events", []), [])
+        let passing: u64 = s.ask_beside(joined[1], asking("GET", "ingress.$ZONE", "/health", []), [])
+        assert s.answer_within(passing, 0)?.status == 200
+        s.until("the first event") { s => s.callers[events].body.len() > 0 }?
+        s.pass(20 * SECOND)?
+        s.e.thin_out()
+        s.settle()?
+        assert !s.callers[joined[1]].is_over
+        s.pass(12 * SECOND)?
+        s.e.thin_out()
+        s.pass(2 * SECOND)?
+        s.until("the idle one to be gone") { s => s.callers[joined[1]].is_over }?
+        assert !s.callers[joined[0]].is_over && !s.callers[events].is_over && s.e.visitors.len() == 1
+    } }
+}
+
+// Whoever named ids nobody holds had all of the edge's questions to the platform for himself, and a sandbox that dialled waited
+// behind him.
+test "a stranger who guesses keeps nobody from the platform, and is not asked for without end" {
+    provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
+        let around: Around = among_others([])?
+        around.platform.answers.insert("/api/reachability/$ID", (200, EXISTS))
+        around.platform.silent_at = .Some("/api/reachability/f")
+        let options: Options = behind_a_proxy()
+        options.platform_url = around.platform.url.clone()
+        let s: Scene = around.open(move options)?
+        defer s.shut()
+        let guesser: u64 = s.join(s.port)
+        s.settle()?
+        let guesses: Vec<u64> = []
+        for i in 0u64..320 { guesses.push(s.ask_beside(guesser, asking("GET", "sandbox-f${std.text.repeat("0", 8)}${1_00 + i}.$ZONE", "/", [(SAYS, ONE)]), [])) }
+        s.until("his guesses") { s => s.e.waiting.len() == 300 && s.platform.asked.len() == 48 }?
+        // What is over his share is answered at once, as it would be when the platform says nothing.
+        assert s.answer_within(guesses[319], 0)?.field("x-intentic-edge") == "no-tunnel"
+        let _ = s.dial(ID, "dials meanwhile")?
+        assert s.e.waiting.len() > 200
+    } }
+}

@@ -354,6 +354,18 @@ test("a peer refused on every redial is one line naming it, then the count, then
     expect(lines[3]?.data).toMatchObject({ id: "ghost", repeated: 0 });
 });
 
+test("a stranger's thousand tokens are twenty lines, and an enrolled peer's refusal is still told", () => {
+    const lines: string[] = [];
+    const logger = { warn: (_data: object, message: string) => lines.push(message), info: () => undefined };
+    const log = createRefusalLog(logger as never, "hosts", () => 0);
+    for (let token = 0; token < 1000; token += 1) {
+        log.refused({ refusal: "unauthorized", retry: false }, `made-up-${String(token)}`);
+    }
+    expect(lines.length).toBe(20);
+    log.refused({ refusal: "no capability card", retry: true, id: "mine", card: "mine" }, "a-real-token");
+    expect(lines.length).toBe(21);
+});
+
 // The enroll door over an enrollment manifest this build cannot read: the doors' 503, never a 401 that sends the peer
 // off for a new pairing nor a 500. That the pairing survives is the store's (peer-store.integration.test.ts).
 const enrollWith = (store: Pick<PeerStore<Record<never, never>>, "enroll">) => {

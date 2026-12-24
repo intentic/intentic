@@ -4,7 +4,7 @@ import { presentedDoorToken } from "../auth/tokens/door-tokens.js";
 import type { Services } from "../composition.js";
 import type { AppEnv } from "../app-env.js";
 import { readBoundedText } from "../http/bounded-body.js";
-import { remoteIpOf } from "../http/remote-ip.js";
+import { callerOf } from "../http/remote-ip.js";
 import { doorMinute, overDailyCeiling } from "./fire/door-admission.js";
 import { fireAutomation } from "./fire/automation-fire.js";
 import { PAYLOAD_MAX } from "./fire/run-fire.js";
@@ -30,8 +30,8 @@ const overMinute = doorMinute();
 
 // Refusal message from the first ceiling hit, or undefined if admitted. Minute first, so a caller over it never spends
 // from the day.
-const ceilingRefusal = async (services: Services, id: string, dailyMax: number | undefined, ip: string | undefined, now: number): Promise<string | undefined> => {
-    if (overMinute(`${id}:${ip ?? "?"}`, FIRE_RATE_MAX, now)) {
+const ceilingRefusal = async (services: Services, id: string, dailyMax: number | undefined, caller: string | undefined, now: number): Promise<string | undefined> => {
+    if (overMinute(`${id}:${caller ?? "?"}`, FIRE_RATE_MAX, now)) {
         return "rate limited";
     }
     return (await overDailyCeiling(services, `webhook:${id}`, dailyMax ?? FIRE_DAILY_MAX_DEFAULT, now)) ? "this webhook has reached today's limit" : undefined;
@@ -118,7 +118,7 @@ const createAutomationFireRoute =
             return signed.status === 401 ? c.json({ error: signed.error }, 401) : c.json({ ok: true, receipt: signed.receipt });
         }
         const { deliveryId, signingSecret } = signed;
-        const refused = await ceilingRefusal(services, automation.id, trigger.dailyMax, remoteIpOf(c), now);
+        const refused = await ceilingRefusal(services, automation.id, trigger.dailyMax, callerOf(c), now);
         if (refused !== undefined) {
             return c.json({ error: refused }, 429);
         }

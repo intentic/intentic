@@ -61,6 +61,8 @@ priv fn run(config: ingress.config.Config, move key: ingress.grant.GrantKey) nee
         discovery,
         transports: config.transports(),
         alt_svc: config.alt_svc.clone(),
+        trusted_ip_header: config.trusted_ip_header.clone(),
+        has_client_limits: config.client_limits,
     })?
     errdefer e.shut()
     // Fly's private network is unreachable from the internet; off Fly the operator keeps this port unpublished.
@@ -94,6 +96,7 @@ priv fn run(config: ingress.config.Config, move key: ingress.grant.GrantKey) nee
         ingress.log.bare("internal", internal),
         ingress.log.bare("tls", tls),
         ingress.log.text("quic", quic),
+        ingress.log.bare("client_limits", if config.client_limits { "on" } else { "off (INGRESS_CLIENT_LIMITS)" }),
         ingress.log.text("advertise", if advertised == "" { "(none)" } else { advertised }),
     ])
     serve(mut e)

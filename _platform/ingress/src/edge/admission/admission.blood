@@ -1,0 +1,202 @@
+/// Who asks, and what becomes of whoever asks for more than a client's share. What a share is, `ingress.clients` says; here
+/// that is carried out: a connection or a request waits for its turn, and one that would wait too long is refused.
+///
+/// The tunnel doors are paced by the connection alone, since a netd brings one for each. A request a peer hands on was counted
+/// there, and here only takes its place in the tunnel.
+namespace ingress.edge
+
+/// Whose request it is, written into it as it comes in, for whatever happens to it here and for the peer that gets it. Only a
+/// peer's word is taken for it, and a sandbox does not see it.
+const VISITOR_HEADER: str = "x-intentic-visitor"
+
+/// Where others in front of a server say who asks. What the sandbox reads there is the edge's word or, where the edge does not
+/// know, whatever it is sent: a header a stranger writes himself is no address to count by.
+priv const CLAIMS: [str; 5] = ["cf-connecting-ip", "true-client-ip", "x-real-ip", "fly-client-ip", "forwarded"]
+
+/// Requests that wait, of all clients together. Each keeps its head in memory.
+priv const PARKED_MOST: u64 = 8192
+
+/// Requests that wait for the platform's word on one sandbox.
+priv const ASKERS_MOST: u64 = 1024
+
+/// How long a connection may have been idle where the edge is crowded. A browser opens another by itself.
+priv const IDLE_WHERE_CROWDED: u64 = 30_000_000_000
+
+/// A sender who is told to come back is told when.
+priv const AGAIN_AFTER: u64 = 5
+
+/// A request that waits.
+priv struct Parked {
+    stream: reactor.Stream
+    request: reactor.http1.Request
+    client: str
+    /// The sandbox, when it waits for a place there and not for its turn.
+    place_at: Option<str>
+    /// Rings when it is its turn, or when it has waited for a place long enough.
+    timer: reactor.Timer
+}
+
+/// Serves a connection to the `Secure` door once its client may have it.
+fn Edge.take_in(mut e: Edge, stream: reactor.Stream) needs { World } {
+    let remote: Option<std.sys.SocketAddr> = e.remote_of(stream)
+    let known: Option<str> = if remote is .Some(at) { e.clients.behind(at.ip()) } else { .None }
+    let .Some(client) = known else {
+        e.serve_secure(stream)
+        return
+    }
+    let open: u64 = e.visitors.len() + e.tunnels.len()
+    if open >= ingress.clients.CROWDED { e.thin_out() }
+    match e.clients.arrive(client, open, e.l.now()) {
+        .Now => {
+            e.visitors.insert(stream, client)
+            e.serve_secure(stream)
+        },
+        .After { wait } => {
+            e.visitors.insert(stream, client)
+            e.l.rename(stream, .Queued)
+            let timer: reactor.Timer = e.l.timer(.Turn { stream })
+            e.l.arm(timer, wait)
+        },
+        .Never => {
+            // Nothing was said to it yet that costs anything, and nothing is.
+            e.l.reset(stream)
+            e.on_client_closed(stream)
+        },
+    }
+}
+
+/// Ends connections nobody uses, once a second at most.
+fn Edge.thin_out(mut e: Edge) needs { World } {
+    let now: u64 = e.l.now()
+    if now < e.thinned_at { return }
+    e.thinned_at = now + 1_000_000_000
+    for stream in e.visitors.keys() {
+        if e.l.idle_since(stream) is .Some(since) { if now - since >= IDLE_WHERE_CROWDED { e.l.retire(stream) } }
+    }
+}
+
+/// Whether another edge handed this request on.
+fn Edge.is_handed_on(e: Edge, stream: reactor.Stream, request: reactor.http1.Request) -> bool needs { reactor.System } {
+    if !request.headers.has(ingress.cluster.HOP_HEADER) || e.l.name_of(stream) != .Some(.Client { door: .Public }) { return false }
+    if e.remote_of(stream) is .Some(at) { e.cluster.is_peer_at(at.ip()) } else { false }
+}
+
+/// Whose request it is. None where only a proxy is seen, and it was not said which header of its to believe.
+fn Edge.visitor_of(e: Edge, stream: reactor.Stream, request: reactor.http1.Request) -> Option<std.sys.IpAddr> needs { reactor.System } {
+    if e.l.name_of(stream) != .Some(.Client { door: .Public }) { return .Some(e.remote_of(stream)?.ip()) }
+    if e.is_handed_on(stream, request) { return address_in(request, VISITOR_HEADER) }
+    if e.trusted_ip_header == "" { .None } else { address_in(request, e.trusted_ip_header) }
+}
+
+/// The last address in a header, which is the one the nearest proxy put there.
+fn address_in(request: reactor.http1.Request, header: str) -> Option<std.sys.IpAddr> {
+    let last: Option<str> = .None
+    for i in 0..request.headers.len() {
+        if request.headers.name_at(i).eq(header) { last = .Some(std.text.from_utf8_lossy(request.headers.value_at(i))) }
+    }
+    let parts: Vec<str> = last?.split(",")
+    (try std.sys.IpAddr.parse(parts[parts.len() - 1].trim())).ok()
+}
+
+/// Leaves only the truth in a request about whose it is.
+fn name_visitor(mut request: reactor.http1.Request, visitor: Option<std.sys.IpAddr>) {
+    request.headers.remove(VISITOR_HEADER)
+    let .Some(address) = visitor else { return }
+    for claim in CLAIMS { request.headers.remove(claim) }
+    let _ = try request.headers.set(VISITOR_HEADER, address.text())
+    let _ = try request.headers.set("x-forwarded-for", address.text())
+}
+
+/// The client a request that was read counts for.
+fn Edge.client_of(e: Edge, request: reactor.http1.Request) -> Option<str> { e.clients.behind(address_in(request, VISITOR_HEADER)?) }
+
+/// Whether it is this request's turn. If not, it waits or was refused.
+fn Edge.admits_now(mut e: Edge, stream: reactor.Stream, request: reactor.http1.Request) -> bool needs { World } {
+    let .Some(client) = e.client_of(request) else { return true }
+    match e.clients.ask(client, e.l.now()) {
+        .Now => return true,
+        .After { wait } => e.park(stream, request, client, .None, wait),
+        .Never => e.answer(stream, ingress.answers.too_much(AGAIN_AFTER, request.is_upgrade())),
+    }
+    false
+}
+
+/// Whether its client may have another exchange with the sandbox now. If not, the request waits for a place or was refused.
+fn Edge.has_place(mut e: Edge, stream: reactor.Stream, request: reactor.http1.Request, id: str) -> bool needs { World } {
+    let .Some(client) = e.client_of(request) else { return true }
+    match e.clients.place(client, id) {
+        .Free => return true,
+        .Later => e.park(stream, request, client, .Some(id.clone()), ingress.clients.PLACE_PATIENCE),
+        .None => e.refuse_place(stream, request),
+    }
+    false
+}
+
+priv fn Edge.refuse_place(mut e: Edge, stream: reactor.Stream, request: reactor.http1.Request) needs { World } {
+    e.clients.refuse()
+    e.answer(stream, ingress.answers.too_much(AGAIN_AFTER, request.is_upgrade()))
+}
+
+priv fn Edge.park(mut e: Edge, stream: reactor.Stream, request: reactor.http1.Request, client: str, place_at: Option<str>, wait: u64) needs { World } {
+    if e.parked.len() >= PARKED_MOST {
+        e.refuse_place(stream, request)
+        return
+    }
+    let number: u64 = e.next_number()
+    let timer: reactor.Timer = e.l.timer(.Held { request: number })
+    e.l.arm(timer, wait)
+    if place_at is .Some(id) { e.clients.wait(client, id, number) }
+    e.parked.insert(number, Parked { stream, request: request.clone(), client: client.clone(), place_at: place_at.clone(), timer })
+    e.parked_as.insert(stream, number)
+}
+
+fn Edge.unpark(mut e: Edge, number: u64) -> Option<Parked> {
+    let parked: Parked = e.parked.remove(number)?
+    let _ = e.parked_as.remove(parked.stream)
+    e.l.forget(parked.timer)
+    if parked.place_at is .Some(id) { e.clients.stop_waiting(parked.client, id, number) }
+    .Some(move parked)
+}
+
+/// A request has waited for as long as it had to, or for as long as it may.
+fn Edge.on_held_due(mut e: Edge, number: u64) needs { World } {
+    let .Some(parked) = e.unpark(number) else { return }
+    let Parked { stream, request, place_at, .. } = move parked
+    if place_at is .Some(_) { e.refuse_place(stream, request) } else { e.route(stream, move request) }
+}
+
+/// Goes on with the requests that waited for an exchange to end, and one has.
+fn Edge.call_up(mut e: Edge) needs { World } {
+    for number in std.mem.take(mut e.called) {
+        if e.unpark(number) is .Some(parked) {
+            let Parked { stream, request, .. } = move parked
+            e.route(stream, move request)
+        }
+    }
+}
+
+/// Whether the platform may be asked about a sandbox that is held nowhere, for the sake of this request.
+fn Edge.may_ask_about(mut e: Edge, id: str, request: reactor.http1.Request) -> bool {
+    if e.revocation.known(id, e.l.now()) is .Some(_) { return true }
+    if e.waiting.index_of_str_opt(id) is .Some(i) { return e.waiting.values_view()[i].len() < ASKERS_MOST }
+    e.may_look_up(request)
+}
+
+fn Edge.may_look_up(mut e: Edge, request: reactor.http1.Request) -> bool {
+    if e.client_of(request) is .Some(client) { e.clients.may_look_up(client, e.l.now()) } else { true }
+}
+
+/// From time to time: forgets who has gone, and says how many were held up. Who they were is nobody's to read.
+fn Edge.review_clients(mut e: Edge) needs { World } {
+    e.clients.tidy(e.l.now())
+    let .Some(felt) = e.clients.take_felt() else { return }
+    ingress.log.warn("clients asked for more than their share", [
+        ingress.log.count("connections_delayed", felt.connections_delayed),
+        ingress.log.count("connections_refused", felt.connections_refused),
+        ingress.log.count("requests_delayed", felt.requests_delayed),
+        ingress.log.count("requests_refused", felt.requests_refused),
+        ingress.log.count("lookups_refused", felt.lookups_refused),
+        ingress.log.count("connections", e.visitors.len()),
+        ingress.log.count("tunnels", e.tunnels.len()),
+    ])
+}

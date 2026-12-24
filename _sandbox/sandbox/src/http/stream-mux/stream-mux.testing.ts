@@ -32,7 +32,12 @@ const isText = (frame: string | Uint8Array): frame is string => typeof frame ===
 
 export const muxHarness = (
     dispatch: (request: Request) => Promise<Response>,
-    options: { readonly upgradeHeaders?: Record<string, string>; readonly limits?: Partial<MuxLimits>; readonly held?: boolean } = {},
+    options: {
+        readonly upgradeHeaders?: Record<string, string>;
+        readonly limits?: Partial<MuxLimits>;
+        readonly held?: boolean;
+        readonly mayBeRefused?: () => boolean;
+    } = {},
 ): MuxHarness => {
     const channels = new Map<number, Pending>();
     const waiting: (() => void)[] = [];
@@ -86,6 +91,7 @@ export const muxHarness = (
         wire,
         { url: `http://sandbox-test.local/system/mux`, headers: new Headers(options.upgradeHeaders ?? {}) },
         { ...MUX_LIMITS, ...options.limits },
+        options.mayBeRefused,
     );
     let id = 0;
     const harness: MuxHarness = {

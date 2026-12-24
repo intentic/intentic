@@ -20,6 +20,8 @@ pub enum Who {
     Door { door: Door }
     /// A connection whose PROXY header is awaited.
     Proxied
+    /// One that came too soon after its client's others, and waits its turn (`admission.blood`).
+    Queued
     /// A connection that speaks HTTP, or one exchange of it where several share one.
     Client { door: Door }
     /// A socket that carries a sandbox's tunnel.
@@ -41,6 +43,9 @@ pub enum Who {
     Page { page: u64 }
     /// Timers: the PROXY header of this connection is due, and what is done from time to time.
     HeaderDue { stream: reactor.Stream }
+    /// Timers: it is this connection's turn, and this request's, or it has waited long enough.
+    Turn { stream: reactor.Stream }
+    Held { request: u64 }
     Sync
     Discovery
     Recheck

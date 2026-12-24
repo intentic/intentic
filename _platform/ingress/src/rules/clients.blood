@@ -1,0 +1,298 @@
+/// How much of the edge one client may have at a time, so that a flood from some addresses is not everybody's outage.
+///
+/// Nobody who uses the edge is to notice that there is a limit, and what follows from that:
+/// - What comes too fast waits its turn. Only what would have to wait for seconds is refused.
+/// - Every limit is far above what one address does for honest reasons: an office or a mobile carrier behind one address, a
+///   dev server's page of thousands of modules, a fleet of sandboxes that dial again at once through one provider's.
+/// - The limits are a quarter of that only while the edge itself runs short (`Clients.arrive`).
+/// - An address that cannot stand for one client has none: behind a proxy or a container's bridge everybody has the same.
+///
+/// A client is an IPv4 address or an IPv6 /64, which is what one customer is given at least. It is kept in memory for as long
+/// as it matters and written nowhere: the log hears how many were held up, never who.
+///
+/// Nothing here knows sockets. Times are the loop's.
+namespace ingress.clients
+
+priv const SECOND: u64 = 1_000_000_000
+
+/// One each `every`, after as many at once as `room` holds of them. What comes sooner waits, for `patience` at most.
+@derive(Copy)
+priv struct Pace { every: u64, room: u64, patience: u64 }
+
+/// Connections of one client: 2000 at once and 100 a second. A TLS handshake is the most a stranger can make the edge compute.
+priv const CONNECTIONS: Pace = Pace { every: 10_000_000, room: 20_000_000_000, patience: 10_000_000_000 }
+
+/// Requests of one client: 20,000 at once and 1000 a second.
+priv const REQUESTS: Pace = Pace { every: 1_000_000, room: 20_000_000_000, patience: 5_000_000_000 }
+
+/// What one client may have asked of the platform, by naming sandboxes that hold no tunnel: 300 at once and 20 a second.
+priv const LOOKUPS: Pace = Pace { every: 50_000_000, room: 15_000_000_000, patience: 0 }
+
+/// What everybody together brings before the edge counts as strained: 5000 connections at once and 500 a second, 40,000
+/// requests at once and 4000 a second. One client alone does not strain it with all that it may have at once.
+priv const ALL_CONNECTIONS: Pace = Pace { every: 2_000_000, room: 10_000_000_000, patience: 0 }
+priv const ALL_REQUESTS: Pace = Pace { every: 250_000, room: 10_000_000_000, patience: 0 }
+
+/// Lines about strangers who were refused: 100 at once and one a second.
+priv const LINES: Pace = Pace { every: 1_000_000_000, room: 100_000_000_000, patience: 0 }
+
+/// How many times as much everything costs a client while the edge is strained, which it is for this long after the last time
+/// that more came than it takes.
+priv const STRAIN: u64 = 4
+priv const STRAINED_FOR: u64 = 5_000_000_000
+
+/// Connections open at the edge from which on it is crowded, and from which on nearly full: Fly sends a machine no more than
+/// 10,000, and prefers another from 5000 on (fly.toml).
+pub const CROWDED: u64 = 5000
+priv const PACKED: u64 = 8000
+
+/// Connections one client may have open: always, while the edge is crowded, and while it is nearly full. A sandbox's tunnel is
+/// none of them, since it was let in by its grant.
+priv const CONNECTED_MOST: u64 = 2048
+priv const CONNECTED_CROWDED: u64 = 512
+priv const CONNECTED_PACKED: u64 = 128
+
+/// Exchanges one client may have under way with one sandbox, whose tunnel carries 1024: what a browser that loads a large page
+/// has, and still half of the tunnel for the others. Where most of the tunnel is taken it is an eighth.
+priv const PLACES: u64 = 512
+priv const PLACES_BUSY: u64 = 128
+priv const BUSY: u64 = 768
+
+/// Exchanges one client may have under way with all sandboxes, and requests of its that may wait for one of them.
+priv const EXCHANGES: u64 = 4096
+priv const WAITING: u64 = 1024
+
+/// How long a request waits for a place: past this its sender does better to ask again.
+pub const PLACE_PATIENCE: u64 = 10_000_000_000
+
+/// Clients known at once. One that is not kept has no limits.
+priv const ROOM: u64 = 65536
+
+/// What becomes of something a client wants now.
+@derive(Copy, Eq, Show)
+pub enum Turn {
+    Now
+    After { wait: u64 }
+    Never
+}
+
+/// Takes one out of what `due` says is taken already: when all of it will have been given back.
+priv fn Pace.take(p: Pace, mut due: u64, now: u64, cost: u64) -> Turn {
+    let taken: u64 = due.saturating_sub(now) + p.every * cost
+    if taken > p.room + p.patience { return .Never }
+    due = now + taken
+    if taken > p.room { .After { wait: taken - p.room } } else { .Now }
+}
+
+/// What one client has, and the times its paces run on.
+@derive(Copy)
+priv struct Usage { connected: u64 = 0, exchanges: u64 = 0, connections: u64 = 0, requests: u64 = 0, lookups: u64 = 0 }
+
+/// Whether forgetting it gives it nothing.
+priv fn Usage.is_nothing(u: Usage, now: u64) -> bool {
+    u.connected == 0 && u.exchanges == 0 && u.connections <= now && u.requests <= now && u.lookups <= now
+}
+
+/// One client at one sandbox: the exchanges it has, and the numbers of the requests that wait for one of them to end.
+priv struct Share { open: u64 = 0, waiting: Vec<u64> = [] }
+
+priv fn Share.forget(mut s: Share, request: u64) { s.waiting.retain { other => other != request } }
+
+/// How often a limit was felt since the last time somebody asked.
+@derive(Copy, Eq, Show)
+pub struct Felt {
+    pub connections_delayed: u64 = 0
+    pub connections_refused: u64 = 0
+    pub requests_delayed: u64 = 0
+    pub requests_refused: u64 = 0
+    pub lookups_refused: u64 = 0
+}
+
+pub struct Clients {
+    priv is_on: bool
+    priv used: std.SecureMap<str, Usage>
+    /// By the sandbox and the client.
+    priv shares: std.SecureMap<str, Share>
+    /// Exchanges of all clients at each sandbox.
+    priv open_at: std.SecureMap<str, u64>
+    priv all_connections: u64 = 0
+    priv all_requests: u64 = 0
+    priv strained_until: u64 = 0
+    priv lines: u64 = 0
+    /// When there was last no room for a client.
+    priv full_at: Option<u64> = .None
+    priv felt: Felt = Felt {}
+}
+
+pub fn Clients.new(is_on: bool, key: std.crypto.SipKey) -> Clients {
+    Clients { is_on, used: std.SecureMap.with_key(key), shares: std.SecureMap.with_key(key), open_at: std.SecureMap.with_key(key) }
+}
+
+/// The client behind an address, unless the address is no one client's.
+pub fn Clients.behind(c: Clients, address: std.sys.IpAddr) -> Option<str> {
+    if !c.is_on { return .None }
+    match address {
+        .V4(ip) => if is_shared(ip.bits()) { .None } else { .Some(address.text()) },
+        .V6(ip) => {
+            // One address, link-local, and those that only a private network routes.
+            if ip.hi == 0 || ip.hi >> 54 == 0x3fa || ip.hi >> 57 == 0x7e { return .None }
+            .Some("${std.sys.IpAddr.V6(std.sys.Ipv6Addr { hi: ip.hi, lo: 0 }).text()}/64")
+        },
+    }
+}
+
+/// Loopback, private networks, link-local, and what a carrier gives out behind an address of its own.
+priv fn is_shared(ip: u32) -> bool {
+    ip >> 24 == 0 || ip >> 24 == 127 || ip >> 24 == 10 || ip >> 20 == 0xac1 || ip >> 16 == 0xc0a8 || ip >> 16 == 0xa9fe || ip >> 22 == 0x191
+}
+
+/// Where a client's usage is. None when there is no room for another client.
+priv fn Clients.at(mut c: Clients, client: str, now: u64) -> Option<u64> {
+    if c.used.index_of_str_opt(client) is .Some(i) { return .Some(i) }
+    if c.used.len() >= ROOM {
+        // Going through all of them is not for every stranger to bring about.
+        let looked_lately: bool = match c.full_at { .Some(at) => now < at + SECOND, .None => false }
+        if looked_lately { return .None }
+        c.full_at = .Some(now)
+        c.tidy(now)
+        if c.used.len() >= ROOM { return .None }
+    }
+    c.used.insert(client.clone(), Usage {})
+    c.used.index_of_str_opt(client)
+}
+
+/// Forgets whoever has nothing here and took nothing lately.
+pub fn Clients.tidy(mut c: Clients, now: u64) { c.used.retain { _, used => !used.is_nothing(now) } }
+
+/// What one more costs its client: `is_over` when more has come of its kind than the edge takes.
+priv fn Clients.cost(mut c: Clients, is_over: bool, now: u64) -> u64 {
+    if is_over { c.strained_until = now + STRAINED_FOR }
+    if now < c.strained_until { STRAIN } else { 1 }
+}
+
+/// A client connects, where `open` connections are open already. Unless the answer is `Never` it has the connection until `left`.
+pub fn Clients.arrive(mut c: Clients, client: str, open: u64, now: u64) -> Turn {
+    let is_over: bool = ALL_CONNECTIONS.take(mut c.all_connections, now, 1) == .Never || open >= CROWDED
+    let cost: u64 = c.cost(is_over, now)
+    let most: u64 = if open >= PACKED { CONNECTED_PACKED } else if open >= CROWDED { CONNECTED_CROWDED } else { CONNECTED_MOST }
+    let .Some(i) = c.at(client, now) else { return .Now }
+    let turn: Turn = .Never
+    c.used.with_value_mut(i) { used =>
+        if used.connected < most { turn = CONNECTIONS.take(mut used.connections, now, cost) }
+        if turn != .Never { used.connected += 1 }
+    }
+    match turn {
+        .Now => (),
+        .After { .. } => c.felt.connections_delayed += 1,
+        .Never => c.felt.connections_refused += 1,
+    }
+    turn
+}
+
+/// The connection is closed, or is a tunnel from now on.
+pub fn Clients.left(mut c: Clients, client: str) {
+    if c.used.index_of_str_opt(client) is .Some(i) { c.used.with_value_mut(i) { used => used.connected = used.connected.saturating_sub(1) } }
+}
+
+/// A client asks for something.
+pub fn Clients.ask(mut c: Clients, client: str, now: u64) -> Turn {
+    let is_over: bool = ALL_REQUESTS.take(mut c.all_requests, now, 1) == .Never
+    let cost: u64 = c.cost(is_over, now)
+    let .Some(i) = c.at(client, now) else { return .Now }
+    let turn: Turn = .Now
+    c.used.with_value_mut(i) { used => turn = REQUESTS.take(mut used.requests, now, cost) }
+    match turn {
+        .Now => (),
+        .After { .. } => c.felt.requests_delayed += 1,
+        .Never => c.felt.requests_refused += 1,
+    }
+    turn
+}
+
+/// Whether the platform is asked something for this client's sake.
+pub fn Clients.may_look_up(mut c: Clients, client: str, now: u64) -> bool {
+    let .Some(i) = c.at(client, now) else { return true }
+    let turn: Turn = .Now
+    c.used.with_value_mut(i) { used => turn = LOOKUPS.take(mut used.lookups, now, 1) }
+    if turn == .Never { c.felt.lookups_refused += 1 }
+    turn != .Never
+}
+
+/// Whether another line about a refused stranger is worth writing.
+pub fn Clients.may_tell(mut c: Clients, now: u64) -> bool { LINES.take(mut c.lines, now, 1) != .Never }
+
+/// Whether an exchange may begin.
+@derive(Copy, Eq, Show)
+pub enum Place {
+    Free
+    /// Once another of this client's at the same sandbox is over.
+    Later
+    /// It has as many as there are, everywhere or in waiting.
+    None
+}
+
+priv fn share_of(client: str, id: str) -> str { "$id $client" }
+
+priv fn Clients.places_at(c: Clients, id: str) -> u64 { if (c.open_at.get_cloned_str(id) ?? 0) >= BUSY { PLACES_BUSY } else { PLACES } }
+
+/// Whether `client` may begin an exchange with the sandbox `id`.
+pub fn Clients.place(c: Clients, client: str, id: str) -> Place {
+    if c.used.index_of_str_opt(client) is .Some(i) { if c.used.values_view()[i].exchanges >= EXCHANGES { return .None } }
+    let .Some(i) = c.shares.index_of_str_opt(share_of(client, id)) else { return .Free }
+    let share: view Share = c.shares.values_view()[i]
+    if share.open < c.places_at(id) { .Free } else if share.waiting.len() < WAITING { .Later } else { .None }
+}
+
+/// An exchange begins, until `end`.
+pub fn Clients.begin(mut c: Clients, client: str, id: str, now: u64) {
+    if c.at(client, now) is .Some(i) { c.used.with_value_mut(i) { used => used.exchanges += 1 } }
+    c.open_at.insert(id.clone(), (c.open_at.get_cloned_str(id) ?? 0) + 1)
+    let share: str = share_of(client, id)
+    if c.shares.index_of_str_opt(share) is .Some(i) {
+        c.shares.with_value_mut(i) { held => held.open += 1 }
+    } else {
+        c.shares.insert(share, Share { open: 1 })
+    }
+}
+
+/// One is over. Answers whose turn it is now, of the requests that wait.
+pub fn Clients.end(mut c: Clients, client: str, id: str) -> Vec<u64> {
+    if c.used.index_of_str_opt(client) is .Some(i) { c.used.with_value_mut(i) { used => used.exchanges = used.exchanges.saturating_sub(1) } }
+    let open: u64 = c.open_at.get_cloned_str(id) ?? 0
+    if open > 1 { c.open_at.insert(id.clone(), open - 1) } else { let _ = c.open_at.remove(id) }
+    let share: str = share_of(client, id)
+    let .Some(i) = c.shares.index_of_str_opt(share) else { return [] }
+    let most: u64 = c.places_at(id)
+    let next: Vec<u64> = []
+    let is_empty: bool = false
+    c.shares.with_value_mut(i) { held =>
+        held.open = held.open.saturating_sub(1)
+        while held.open + next.len() < most {
+            let .Ok(request) = (try held.waiting.remove(0)) else { break }
+            next.push(request)
+        }
+        is_empty = held.open == 0 && held.waiting.len() == 0
+    }
+    if is_empty { let _ = c.shares.remove(share) }
+    next
+}
+
+/// The request of this number waits for a place.
+pub fn Clients.wait(mut c: Clients, client: str, id: str, request: u64) {
+    c.felt.requests_delayed += 1
+    if c.shares.index_of_str_opt(share_of(client, id)) is .Some(i) { c.shares.with_value_mut(i) { held => held.waiting.push(request) } }
+}
+
+/// It waits no longer: its sender left, or was told to come back.
+pub fn Clients.stop_waiting(mut c: Clients, client: str, id: str, request: u64) {
+    if c.shares.index_of_str_opt(share_of(client, id)) is .Some(i) { c.shares.with_value_mut(i) { held => held.forget(request) } }
+}
+
+/// A request found no place in time.
+pub fn Clients.refuse(mut c: Clients) { c.felt.requests_refused += 1 }
+
+/// What was felt since this was last asked, if anything was.
+pub fn Clients.take_felt(mut c: Clients) -> Option<Felt> {
+    let felt: Felt = std.mem.replace(mut c.felt, Felt {})
+    if felt == (Felt {}) { .None } else { .Some(felt) }
+}

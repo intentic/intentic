@@ -61,6 +61,16 @@ pub fn waking(host: str, after: u64) -> Reply {
     with_verdict(move made, .NoTunnel)
 }
 
+/// A client asked for more than its share (`ingress.clients`). It carries no verdict, since nothing is said of the sandbox.
+pub fn too_much(after: u64, is_upgrade: bool) -> Reply {
+    let sentence: str = "too many requests from this address; try again in $after seconds."
+    let made: Reply = if is_upgrade { refused(429, sentence) } else { reply(429, sentence) }
+    made.response.headers.append("retry-after", "$after")
+    made.response.headers.append("cache-control", b"no-store")
+    made.response.headers.append("access-control-allow-origin", b"*")
+    made
+}
+
 /// A preflight for a request about to be refused is admitted: it promises nothing, and the refusal it unlocks is readable.
 pub fn preflight(verdict: browser_wire.EdgeVerdict) -> Reply {
     with_verdict(Reply { response: reactor.http1.Response.new(204), body: "" }, verdict)

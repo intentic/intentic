@@ -8,6 +8,7 @@ import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { type Auth, createAuth } from "./auth.js";
+import { clientPace } from "./http/client-pace.js";
 import { crossSiteGuard } from "./http/cross-site-guard.js";
 import { type BunBindings, keepMachineChangesOpen } from "./http/machine-change.js";
 import { mountShares } from "./share/share-mount.js";
@@ -101,8 +102,8 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
     const auth = createAuth(config, prisma, logger);
     const app = new Hono<AppEnv>();
 
-    // Outermost: the OTel server span, registered first so the request logger and oRPC handlers run inside it.
-    app.use(`*`, createTracingHttpMiddleware());
+    // Outermost, a caller's pace (client-pace.ts); then the OTel server span, so the request logger and oRPC handlers run inside it.
+    app.use(`*`, clientPace(config, logger), createTracingHttpMiddleware());
 
     // Per-request child logger (by requestId); logs the completed request, skipping /health to avoid probe noise.
     app.use(`*`, async (c, next) => {

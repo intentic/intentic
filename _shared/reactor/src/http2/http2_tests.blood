@@ -511,6 +511,43 @@ test "what a peer may take its time for, and what not" {
     assert s.deadline() == .None && s.is_through()
 }
 
+test "a connection that asks for nothing is told to go, however well it answers" {
+    let w: Wire = served(ServerOptions { ask_after: 1000, answer_within: 500, idle_after: 2500 })?
+    assert w.s.tick(mut w.out, 1) && w.s.idle_since() == .Some(0)
+    let _ = w.said()
+    // A request under way keeps it for as long as it takes, and one that is over for as long as any other.
+    w.now = 400
+    w.say(1, WHOLE, 1, get("/"))
+    assert w.turn()? == ["0 GET /"]
+    assert w.s.tick(mut w.out, 400) && w.s.idle_since() is .None && w.s.deadline() == .Some(1400)
+    w.s.release(0, NO_ERROR, mut w.out)
+    assert w.s.tick(mut w.out, 700) && w.s.idle_since() == .Some(700)
+    let _ = w.said()
+    // One that is taken back at once is no request.
+    w.now = 900
+    w.say(1, WHOLE, 3, get("/"))
+    w.say(3, 0, 3, word(8))
+    let _ = w.turn()?
+    let _ = w.said()
+    assert w.s.tick(mut w.out, 900) && w.s.idle_since() == .Some(700)
+    for now in [1900u64, 2900] {
+        assert w.s.tick(mut w.out, now) && w.said() == ["Ping 0"]
+        w.now = now
+        w.say(6, 1, 0, ASKING_PING)
+        let _ = w.turn()?
+    }
+    assert w.s.deadline() == .Some(3200) && w.s.tick(mut w.out, 3199) && w.said().len() == 0
+    assert w.s.tick(mut w.out, 3200)
+    assert w.said() == ["GoAway 0 2147483647 0", "Ping 0"]
+    // What crossed with it is still answered.
+    w.now = 3300
+    w.say(1, WHOLE, 5, get("/late"))
+    assert w.turn()? == ["0 GET /late"]
+    assert w.s.idle_since() is .None && w.s.tick(mut w.out, 3200 + LAST_CALL) && !w.s.is_through()
+    w.s.release(0, NO_ERROR, mut w.out)
+    assert w.s.is_through()
+}
+
 test "what is written and not sent stays within the memory of the connection" {
     let s: Session = Session.serve(ServerOptions { streams: 1000, memory: 1_000_000 }, 65536, 0)
     let least_room: u64 = 65536

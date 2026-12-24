@@ -66,33 +66,53 @@ type CodeWindow = { readonly name: string; readonly ms: number; readonly max: nu
 // only the hour counts for it. With SIGN_IN_CODE_ATTEMPTS tries a code, that is 50 guesses an hour at a million.
 const REVIEW_CODE_WINDOWS: readonly CodeWindow[] = [{ name: `hour`, ms: 60 * 60_000, max: 10 }];
 
-// One address's count in one window, as the allowance table keeps it.
-export interface CodeAllowanceRow {
-    readonly count: number;
-    readonly windowStart: Date;
-}
+// What a spent allowance says: when the window that refused it ends.
+export type Allowance = { readonly allowed: true } | { readonly allowed: false; readonly retryAt: Date };
 
-// The allowance table, as the limit reads and writes it: a fresh window, or one more code in the current one.
+// The allowance table, as the limits use it.
 export interface CodeAllowances {
-    readonly read: (key: string) => Promise<CodeAllowanceRow | null>;
-    readonly restart: (key: string, windowStart: Date) => Promise<void>;
-    readonly increment: (key: string) => Promise<void>;
+    // Takes one from `key`'s window if it has one left, opening the window when none is open.
+    readonly take: (key: string, window: Pick<CodeWindow, "ms" | "max">, now: Date) => Promise<Allowance>;
     // One taken for something that then did not happen, put back; never below none.
     readonly giveBack: (key: string) => Promise<void>;
 }
 
-export const prismaCodeAllowances = (prisma: Pick<PrismaClient, "signInCodeAllowance">): CodeAllowances => ({
-    read: (key) => prisma.signInCodeAllowance.findUnique({ where: { key }, select: { count: true, windowStart: true } }),
-    restart: async (key, windowStart) => {
-        await prisma.signInCodeAllowance.upsert({ where: { key }, create: { key, count: 1, windowStart }, update: { count: 1, windowStart } });
-    },
-    increment: async (key) => {
-        await prisma.signInCodeAllowance.update({ where: { key }, data: { count: { increment: 1 } } });
-    },
-    giveBack: async (key) => {
-        await prisma.signInCodeAllowance.updateMany({ where: { key, count: { gt: 0 } }, data: { count: { decrement: 1 } } });
-    },
-});
+// (2026-12-24) Every write here carries its own condition, so Postgres decides who takes the last one. Reading the count
+// first and writing after let any number of requests sent at once read the same count: a hundred codes in one minute to
+// one inbox, a hundred tries at a share's password.
+export const prismaCodeAllowances = (prisma: Pick<PrismaClient, "signInCodeAllowance">): CodeAllowances => {
+    const table = prisma.signInCodeAllowance;
+    return {
+        take: async (key, { ms, max }, now) => {
+            const ended = new Date(now.getTime() - ms);
+            const row = await table.findUnique({ where: { key }, select: { windowStart: true } });
+            if (row === null) {
+                const opened = await table.createMany({ data: [{ key, count: 1, windowStart: now }], skipDuplicates: true });
+                if (opened.count > 0) {
+                    return { allowed: true };
+                }
+            } else if (row.windowStart <= ended) {
+                const reopened = await table.updateMany({ where: { key, windowStart: { lte: ended } }, data: { count: 1, windowStart: now } });
+                if (reopened.count > 0) {
+                    return { allowed: true };
+                }
+            }
+            // A window is open, this one's or one another request opened just now.
+            const taken = await table.updateMany({
+                where: { key, windowStart: { gt: ended }, count: { lt: max } },
+                data: { count: { increment: 1 } },
+            });
+            if (taken.count > 0) {
+                return { allowed: true };
+            }
+            const since = row === null || row.windowStart <= ended ? now : row.windowStart;
+            return { allowed: false, retryAt: new Date(since.getTime() + ms) };
+        },
+        giveBack: async (key) => {
+            await table.updateMany({ where: { key, count: { gt: 0 } }, data: { count: { decrement: 1 } } });
+        },
+    };
+};
 
 // One address's rows, one a window: keyed by a digest, so the table holds nobody's address.
 const allowanceKeys = (email: string, windows: readonly CodeWindow[]): string[] => {
@@ -106,16 +126,16 @@ export const takeCodeAllowance = async (
     now = new Date(),
     windows: readonly CodeWindow[] = CODE_WINDOWS,
 ): Promise<boolean> => {
-    const keys = allowanceKeys(email, windows);
-    const rows = await Promise.all(keys.map((key) => allowances.read(key)));
-    const current = windows.map((window, index) => {
-        const row = rows[index];
-        return row !== null && row !== undefined && now.getTime() - row.windowStart.getTime() < window.ms ? row : undefined;
-    });
-    if (windows.some((window, index) => (current[index]?.count ?? 0) >= window.max)) {
-        return false;
+    // All of them or none: what the windows before the one that refused gave is put back.
+    const taken: string[] = [];
+    for (const [index, key] of allowanceKeys(email, windows).entries()) {
+        const window = windows[index];
+        if (window !== undefined && !(await allowances.take(key, window, now)).allowed) {
+            await Promise.all(taken.map((given) => allowances.giveBack(given)));
+            return false;
+        }
+        taken.push(key);
     }
-    await Promise.all(keys.map((key, index) => (current[index] === undefined ? allowances.restart(key, now) : allowances.increment(key))));
     return true;
 };
 

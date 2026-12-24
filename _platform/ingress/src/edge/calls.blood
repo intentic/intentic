@@ -74,13 +74,19 @@ pub struct Question {
     pub most: u64
     /// From when it is asked until the whole answer is here.
     pub patience: u64
+    /// Anybody can bring it about, by naming a sandbox that holds no tunnel.
+    pub for_stranger: bool = false
 }
 
 /// Questions to one server under way at once. The others wait their turn, on their own patience: a stranger who names ids
 /// nobody holds makes the edge ask the platform about each.
 priv const AT_ONCE: u64 = 64
 
-/// How many may wait for one server.
+/// Of those, the ones for strangers, who wait in a line of their own: the edge's own questions (a sandbox at a tunnel door, a
+/// certificate, what the peers hold) are never behind them.
+priv const FOR_STRANGERS: u64 = 48
+
+/// How many may wait in either line of one server.
 priv const WAITING_MOST: u64 = 4096
 
 /// How long a connection waits for the next question. Servers drop an idle one after some seconds or minutes, and one that is
@@ -105,7 +111,41 @@ priv struct Call {
 }
 
 /// One server, and what is asked of it.
-priv struct Server { origin: Origin, under_way: u64 = 0, waiting: Vec<u64> = [], spare: Vec<reactor.Stream> = [] }
+priv struct Server {
+    origin: Origin
+    under_way: u64 = 0
+    /// How many of them are for strangers.
+    for_strangers: u64 = 0
+    waiting: Vec<u64> = []
+    strangers_waiting: Vec<u64> = []
+    spare: Vec<reactor.Stream> = []
+}
+
+priv fn Server.has_room(s: Server, for_stranger: bool) -> bool { s.under_way < AT_ONCE && (!for_stranger || s.for_strangers < FOR_STRANGERS) }
+
+/// Lines a question up. False when its line is full.
+priv fn Server.line_up(mut s: Server, call: u64, for_stranger: bool) -> bool {
+    if (if for_stranger { s.strangers_waiting.len() } else { s.waiting.len() }) >= WAITING_MOST { return false }
+    if for_stranger { s.strangers_waiting.push(call) } else { s.waiting.push(call) }
+    true
+}
+
+/// Whoever may be asked next.
+priv fn Server.next(mut s: Server) -> Option<u64> {
+    if !s.has_room(false) { return .None }
+    if (try s.waiting.remove(0)).ok() is .Some(call) { return .Some(call) }
+    if s.has_room(true) { (try s.strangers_waiting.remove(0)).ok() } else { .None }
+}
+
+priv fn Server.began(mut s: Server, for_stranger: bool) {
+    s.under_way += 1
+    if for_stranger { s.for_strangers += 1 }
+}
+
+priv fn Server.ended(mut s: Server, for_stranger: bool) {
+    s.under_way = s.under_way.saturating_sub(1)
+    if for_stranger { s.for_strangers = s.for_strangers.saturating_sub(1) }
+}
 
 pub linear struct Calls {
     priv under_way: std.Map<u64, Call>
@@ -140,12 +180,11 @@ pub fn Calls.ask(mut c: Calls, mut l: reactor.Loop<ingress.Who, ingress.Told>, m
     let timer: reactor.Timer = l.timer(.Call { call })
     l.arm(timer, question.patience)
     let at: u64 = c.server_of(origin)
+    let for_stranger: bool = question.for_stranger
     c.under_way.insert(call, Call { question, origin, path, timer })
-    if c.servers[at].under_way < AT_ONCE {
+    if c.servers[at].has_room(for_stranger) {
         c.begin(mut l, at, call, true)
-    } else if c.servers[at].waiting.len() < WAITING_MOST {
-        c.servers[at].waiting.push(call)
-    } else {
+    } else if !c.servers[at].line_up(call, for_stranger) {
         c.finish(mut l, call, .Failed("too many questions are waiting for ${c.servers[at].origin.host}"))
     }
     call
@@ -165,7 +204,7 @@ priv fn Calls.server_of(mut c: Calls, origin: Origin) -> u64 {
 /// Puts the question on a connection: one that is free, or a new one.
 priv fn Calls.begin(mut c: Calls, mut l: reactor.Loop<ingress.Who, ingress.Told>, at: u64, call: u64, reuse: bool) needs { reactor.System } {
     let .Some(asked) = c.under_way.remove(call) else { return }
-    c.servers[at].under_way += 1
+    c.servers[at].began(asked.question.for_stranger)
     let who: ingress.Who = .Call { call }
     let request: reactor.http1.Request = asked.request()
     asked.is_reused = false
@@ -267,7 +306,7 @@ pub fn Calls.hear(mut c: Calls, mut l: reactor.Loop<ingress.Who, ingress.Told>, 
             } else if asked.is_reused {
                 // The server had let go of a connection nobody used, and may not have seen the question.
                 let at: u64 = c.server_of(asked.origin)
-                c.servers[at].under_way -= 1
+                c.servers[at].ended(asked.question.for_stranger)
                 c.begin(mut l, at, call, false)
             } else {
                 c.finish(mut l, call, .Failed(why))
@@ -295,9 +334,7 @@ priv fn Calls.finish(mut c: Calls, mut l: reactor.Loop<ingress.Who, ingress.Told
     l.close(asked.stream)
     c.late.push((call, outcome.clone()))
     let at: u64 = c.server_of(asked.origin)
-    if take_out(mut c.servers[at].waiting, call) { return }
-    if c.servers[at].under_way > 0 { c.servers[at].under_way -= 1 }
-    if c.servers[at].under_way < AT_ONCE {
-        if (try c.servers[at].waiting.remove(0)).ok() is .Some(after) { c.begin(mut l, at, after, true) }
-    }
+    if take_out(mut c.servers[at].waiting, call) || take_out(mut c.servers[at].strangers_waiting, call) { return }
+    c.servers[at].ended(asked.question.for_stranger)
+    if c.servers[at].next() is .Some(after) { c.begin(mut l, at, after, true) }
 }

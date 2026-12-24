@@ -14,10 +14,12 @@ import { configSchema } from "../config.js";
 import { DAY_MS, MINUTE_MS } from "../durations.js";
 import { runRetention } from "../retention.js";
 import { mailUnwatchedSetupFailures } from "../sandbox/setup-failure-email.js";
+import { prismaCodeAllowances, takeCodeAllowance } from "../sign-in.js";
 
 /* WHAT ONLY POSTGRES DECIDES, on real Postgres: the queries written so the database picks the rows and this process is
  * never handed the whole table. The retention sweep's unclaimed invites and old rows, the compat summary's latest
- * reports, the setup failures owed a mail, and the indexes the frequent lookups go by. Hermetic (Docker only). */
+ * reports, the setup failures owed a mail, who of many at once takes the last of an allowance, and the indexes the
+ * frequent lookups go by. Hermetic (Docker only). */
 const tier = e2eTier(`the platform's own SQL on real Postgres: retention, the compat summary, the setup-failure mail, the lookups' indexes`, {
     enabledBy: `INTENTIC_E2E_HERMETIC`,
 });
@@ -155,6 +157,25 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         expect(await mailUnwatchedSetupFailures(prisma, config, logger)).toEqual({ mailed: 1 });
         expect(await prisma.sandbox.findMany({ where: { setupFailureEmailedAt: { not: null } }, select: { name: true } })).toEqual([{ name: `failed` }]);
         expect(await mailUnwatchedSetupFailures(prisma, config, logger)).toEqual({ mailed: 0 });
+    });
+
+    it(`gives an allowance's last to one of the many who ask for it at once, in a window new, open or ended`, async () => {
+        const allowances = prismaCodeAllowances(prisma);
+        const window = { max: 5, ms: 60 * MINUTE_MS };
+        const start = new Date();
+        const askedAtOnce = async (key: string, now: Date): Promise<number> =>
+            (await Promise.all(Array.from({ length: 40 }, () => allowances.take(key, window, now)))).filter((answer) => answer.allowed).length;
+        expect(await askedAtOnce(`race:new`, start)).toBe(5);
+        expect(await askedAtOnce(`race:new`, new Date(start.getTime() + 59 * MINUTE_MS))).toBe(0);
+        expect(await allowances.take(`race:new`, window, start)).toEqual({ allowed: false, retryAt: new Date(start.getTime() + window.ms) });
+        expect(await askedAtOnce(`race:new`, new Date(start.getTime() + 60 * MINUTE_MS))).toBe(5);
+        // Forty presses for one address in one moment mail one code, and leave the hour the other four.
+        const presses = await Promise.all(Array.from({ length: 40 }, () => takeCodeAllowance(allowances, `ada@e2e.intentic.dev`, start)));
+        expect(presses.filter(Boolean)).toHaveLength(1);
+        const later = await Promise.all(
+            [1, 2, 3, 4, 5].map((minute) => takeCodeAllowance(allowances, `ada@e2e.intentic.dev`, new Date(start.getTime() + minute * MINUTE_MS))),
+        );
+        expect(later.filter(Boolean)).toHaveLength(4);
     });
 
     it(`holds the indexes the frequent lookups go by, and none that no query reads`, async () => {

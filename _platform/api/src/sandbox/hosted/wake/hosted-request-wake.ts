@@ -5,7 +5,7 @@ import type { Logger } from "pino";
 import { z } from "zod";
 import type { Config } from "../../../config.js";
 import { ingressServer } from "../../../ingress.js";
-import { sameToken } from "../../edge/edge-certificate.js";
+import { presentsPlatformToken } from "../../edge/edge-certificate.js";
 import { hostedEnabled } from "../hosted.js";
 import { hostedSuspendRoutes } from "./hosted-suspend.js";
 import { HOSTED_WAKE_BOOT_MS, hostedWakeAlarmRoutes } from "./hosted-wake-alarm.js";
@@ -154,12 +154,6 @@ const start = async (context: HostedWakeContext, sandbox: HostedWakeSandbox, cla
             .catch((failure: Error) => context.logger.warn({ err: failure, sandboxId: sandbox.id }, "hosted request wake: the failed start could not be released"));
         return error instanceof Error ? error : new Error(String(error));
     }
-};
-
-// Whether the caller presented the edge's platform token; none configured admits nobody.
-const presentsPlatformToken = (config: Config, authorization: string | undefined): boolean => {
-    const presented = authorization?.startsWith(`Bearer `) === true ? authorization.slice(`Bearer `.length) : ``;
-    return config.ingress.platformToken !== `` && sameToken(presented, config.ingress.platformToken);
 };
 
 const hostedRequestWakeRoutes = ({

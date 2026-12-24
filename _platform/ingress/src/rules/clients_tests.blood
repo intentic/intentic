@@ -1,0 +1,183 @@
+namespace ingress.clients
+
+priv const NEVER_ZERO: u64 = 5_000_000_000
+
+priv fn clients() -> Clients { Clients.new(true, std.crypto.SipKey.from_bytes([7; 16])) }
+
+priv fn behind(address: str) -> str {
+    let .Ok(ip) = (try std.sys.IpAddr.parse(address)) else { return "no address" }
+    clients().behind(ip) ?? "nobody"
+}
+
+test "a client is an address of the internet, or the network a customer is given" {
+    for (address, client) in [
+        ("203.0.113.7", "203.0.113.7"),
+        ("2001:db8:1:2:3:4:5:6", "2001:db8:1:2::/64"),
+        ("2001:db8:1:2::", "2001:db8:1:2::/64"),
+    ] { assert behind(address) == client }
+    // Whoever is in front of the edge there, it is not the one who asks.
+    for address in [
+        "127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.1.1", "100.64.0.1", "100.127.255.255", "0.0.0.0", "::1", "::", "fe80::1", "fd12::1", "fdaa:0:1::3",
+    ] { assert behind(address) == "nobody" }
+    for address in ["172.32.0.1", "172.15.0.1", "100.128.0.1", "100.63.0.1", "192.169.0.1", "11.0.0.1", "2600::1"] { assert behind(address) != "nobody" }
+    let off: Clients = Clients.new(false, std.crypto.SipKey.from_bytes([7; 16]))
+    assert off.behind(std.sys.IpAddr.parse("203.0.113.7")?) is .None
+}
+
+/// How many of `count` connections at once are let in, wait, and are refused.
+priv fn storm(mut c: Clients, client: str, open: u64, count: u64, now: u64) -> (u64, u64, u64) {
+    let (at_once, later, never): (u64, u64, u64) = (0, 0, 0)
+    for _ in 0..count {
+        match c.arrive(client, open, now) {
+            .Now => at_once += 1,
+            .After { .. } => later += 1,
+            .Never => never += 1,
+        }
+    }
+    (at_once, later, never)
+}
+
+test "connections that come too fast wait their turn, and only a flood is refused" {
+    let c: Clients = clients()
+    let now: u64 = NEVER_ZERO
+    // A fleet of sandboxes that dials again through one address, all of them tunnels a moment later.
+    let waited: u64 = 0
+    for _ in 0..3000 {
+        match c.arrive("fleet", 0, now) {
+            .Now => (),
+            .After { wait } => {
+                assert wait > waited && wait <= CONNECTIONS.patience
+                waited = wait
+            },
+            .Never => assert false,
+        }
+        c.left("fleet")
+    }
+    assert waited == CONNECTIONS.patience && c.arrive("fleet", 0, now) == .Never
+    // Nobody else is held up by it.
+    assert c.arrive("somebody", 0, now) == .Now
+    // And it is itself again after a while.
+    assert c.arrive("fleet", 0, now + 30 * SECOND) == .Now
+}
+
+test "a client keeps no more connections than its share, which is smaller where the edge is crowded" {
+    for (open, most) in [(0u64, CONNECTED_MOST), (CROWDED - 1, CONNECTED_MOST), (CROWDED, CONNECTED_CROWDED), (PACKED, CONNECTED_PACKED)] {
+        let c: Clients = clients()
+        let kept: u64 = 0
+        let now: u64 = NEVER_ZERO
+        for _ in 0..3000 {
+            if c.arrive("one", open, now) != .Never { kept += 1 }
+            now += SECOND / 10
+        }
+        assert kept == most
+        c.left("one")
+        assert c.arrive("one", open, now) == .Now && c.arrive("one", open, now + SECOND) == .Never
+    }
+}
+
+test "what everybody brings makes a client's share smaller, and no longer than it lasts" {
+    let c: Clients = clients()
+    let now: u64 = NEVER_ZERO
+    assert storm(mut c, "calm", 0, 1000, now) == (1000, 0, 0)
+    for i in 0..4000 { let _ = c.arrive("crowd $i", 0, now) }
+    // 500 at once and then 25 a second, of which it waits for ten seconds' worth.
+    assert storm(mut c, "late", 0, 1000, now) == (500, 250, 250)
+    assert c.arrive("early", 0, now) == .Now
+    assert storm(mut c, "after", 0, 1000, now + 20 * SECOND) == (1000, 0, 0)
+}
+
+test "a page of thousands of modules, for a whole office, is loaded at once" {
+    let c: Clients = clients()
+    let now: u64 = NEVER_ZERO
+    for _ in 0..20_000 { assert c.ask("office", now) == .Now }
+    // What comes on top of it is slowed down to a thousand a second.
+    assert c.ask("office", now) == .After { wait: SECOND / 1000 }
+    let count: u64 = 1
+    while c.ask("office", now) != .Never { count += 1 }
+    assert count == 5000
+    assert c.ask("office", now + SECOND) == .After { wait: 4 * SECOND + SECOND / 1000 }
+    assert c.ask("neighbour", now) == .Now
+}
+
+test "a flood of requests costs whoever sends it four times as much" {
+    let c: Clients = clients()
+    let now: u64 = NEVER_ZERO
+    // Ten times what the edge takes, from twenty addresses for ten seconds.
+    let (served, refused): (u64, u64) = (0, 0)
+    for _ in 0..1000 {
+        for client in 0..20 {
+            for _ in 0..20 { if c.ask("flood $client", now) == .Never { refused += 1 } else { served += 1 } }
+        }
+        now += SECOND / 100
+    }
+    // Each has 250 a second of it beside what it may have at once, and not the thousand it had alone.
+    assert served + refused == 400_000 && served < 20 * 11_000
+    // Somebody with a page to load is let through beside it.
+    for _ in 0..2000 { assert c.ask("somebody", now) == .Now }
+}
+
+test "what the platform is asked for one client's sake runs out, and comes back" {
+    let c: Clients = clients()
+    let now: u64 = NEVER_ZERO
+    for _ in 0..300 { assert c.may_look_up("guesser", now) }
+    assert !c.may_look_up("guesser", now) && c.may_look_up("somebody", now)
+    assert c.may_look_up("guesser", now + SECOND / 20) && !c.may_look_up("guesser", now + SECOND / 20)
+}
+
+test "one client leaves half of a tunnel to the others, and its next request waits for its last" {
+    let c: Clients = clients()
+    for _ in 0..PLACES {
+        assert c.place("one", "box") == .Free
+        c.begin("one", "box", 1)
+    }
+    assert c.place("one", "box") == .Later && c.place("one", "other box") == .Free && c.place("two", "box") == .Free
+    for request in 1u64..4 { c.wait("one", "box", request) }
+    c.stop_waiting("one", "box", 2)
+    assert c.end("one", "box") == [1]
+    c.begin("one", "box", 1)
+    assert c.end("one", "box") == [3]
+    assert c.end("one", "box") == []
+    // With most of the tunnel taken, each has an eighth of it.
+    for _ in 0..(BUSY - PLACES + 20) { c.begin("two", "box", 1) }
+    assert c.place("one", "box") == .Later && c.place("two", "box") == .Later && c.place("three", "box") == .Free
+    c.wait("one", "box", 7)
+    // It has more than that by now, so its next one waits until the tunnel is freer.
+    for _ in 0..3 { assert c.end("one", "box") == [] }
+    for _ in 0..(BUSY - PLACES) { let _ = c.end("two", "box") }
+    assert c.end("one", "box") == [7]
+}
+
+test "nothing is left of a client that has gone" {
+    let c: Clients = clients()
+    assert c.arrive("one", 0, 1) == .Now
+    assert c.ask("one", 1) == .Now && c.may_look_up("one", 1)
+    for _ in 0..3 { c.begin("one", "box", 1) }
+    c.tidy(60 * SECOND)
+    assert c.used.len() == 1
+    c.left("one")
+    for _ in 0..3 { assert c.end("one", "box").len() == 0 }
+    assert c.shares.len() == 0 && c.open_at.len() == 0
+    c.tidy(60 * SECOND)
+    assert c.used.len() == 0
+    // Both may be said once too often, by whoever was let in without being kept.
+    c.left("one")
+    assert c.end("one", "box").len() == 0
+}
+
+test "only so many clients are kept, and one more is let in without" {
+    let c: Clients = clients()
+    for i in 0..ROOM { let _ = c.ask("client $i", 1) }
+    assert c.used.len() == ROOM
+    assert c.ask("late", 1) == .Now && !c.used.contains_str("late")
+    assert c.ask("later", 2 * SECOND) == .Now && c.used.contains_str("later") && c.used.len() == 1
+}
+
+test "the log hears how many, and only when there is something to hear" {
+    let c: Clients = clients()
+    assert c.take_felt() is .None
+    let _ = storm(mut c, "one", PACKED, 200, NEVER_ZERO)
+    assert c.take_felt() == .Some(Felt { connections_refused: 72 })
+    assert c.take_felt() is .None
+    for _ in 0..100 { assert c.may_tell(1) }
+    assert !c.may_tell(1) && c.may_tell(SECOND + 1)
+}

@@ -51,6 +51,15 @@ pub fn Loop.is_idle<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stre
     }
 }
 
+/// Since when a client's HTTP/2 connection has had no request under way. None while it has one, when it is about to end,
+/// and for everything else: HTTP/1.1 waits for its next request for no longer than `head_patience` as it is.
+pub fn Loop.idle_since<T: Copy + std.Storable, M: std.Portable>(l: Loop<T, M>, stream: Stream) -> Option<u64> {
+    let .Some(k) = l.find(stream) else { return .None }
+    let at: u64 = l.entries[k].pile[0].top()
+    if !(l.entries[k].pile[0].layers[at].kind is .Http2) || !l.entries[k].pile[0].layers[at].http2[0].is_server() { return .None }
+    l.entries[k].pile[0].layers[at].http2[0].idle_since()
+}
+
 /// Answers the request at hand. Its body is then written to the stream, or piped into it, up to `finish`; an answer that
 /// can have none (`.Empty`, 204, 304, to HEAD) is complete by itself. False when there is nothing to answer, because the
 /// client has left.

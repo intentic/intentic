@@ -43,9 +43,10 @@ fn Edge.with_standing(mut e: Edge, id: str, move waiting: Waiting) needs { World
         e.waiting.push_at(i, move waiting)
         return
     }
+    let for_stranger: bool = waiting is .Miss { .. }
     e.waiting.insert(id.clone(), [move waiting])
     e.ask(.Standing { id: id.clone() }, ingress.calls.Question {
-        url: e.revocation.url(id), most: ingress.revocation.RECORD_BYTES, patience: ingress.revocation.PATIENCE,
+        url: e.revocation.url(id), most: ingress.revocation.RECORD_BYTES, patience: ingress.revocation.PATIENCE, for_stranger,
     })
 }
 

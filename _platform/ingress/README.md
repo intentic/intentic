@@ -17,6 +17,7 @@ It routes each request by its Host. Hosted sandboxes dial the same tunnel as any
 
 - [src/rules](src/rules): what is allowed and who holds what, with no socket: grants, the cluster, wakes, certificates.
 - [src/rules/own_domains.blood](src/rules/own_domains.blood): the domains sandbox owners added.
+- [src/rules/clients.blood](src/rules/clients.blood): how much one visitor may take, and less in a flood.
 - [src/edge/routes.blood](src/edge/routes.blood): which answer a request gets.
 - [src/config.blood](src/config.blood): every setting and its variable.
 

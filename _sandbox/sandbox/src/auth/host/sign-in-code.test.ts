@@ -1,7 +1,7 @@
 import { createSignInCodes, normalizeCode } from "./sign-in-code.js";
 
 // A code read off the machine's terminal and typed on another device: once, within ten minutes, for the owner it names,
-// with every try counted against everyone's shared allowance.
+// with every try counted against whoever makes it.
 describe("one-time sign-in codes", () => {
     const at = (start: number) => {
         let clock = start;
@@ -36,16 +36,47 @@ describe("one-time sign-in codes", () => {
         expect(codes.redeem(minted[5]!.code)).toEqual({ kind: "signed-in", email: "o@x.dev" });
     });
 
-    it("lets ten tries through at once, then one every six seconds, for everyone", () => {
+    it("lets a caller ten tries at once, then one every six seconds, and holds nobody else to that", () => {
         const clock = at(0);
         const codes = createSignInCodes(clock.now);
         const minted = codes.mint("o@x.dev");
         for (let n = 0; n < 10; n++) {
-            expect(codes.redeem("AAAAA-AAAAA").kind).toBe("refused");
+            expect(codes.redeem("AAAAA-AAAAA", "203.0.113.7").kind).toBe("refused");
         }
-        expect(codes.redeem(minted.code)).toEqual({ kind: "throttled" });
+        expect(codes.redeem(minted.code, "203.0.113.7")).toEqual({ kind: "throttled" });
         clock.advance(6_000);
+        expect(codes.redeem("AAAAA-AAAAA", "203.0.113.7")).toEqual({ kind: "refused" });
+        expect(codes.redeem("AAAAA-AAAAA", "203.0.113.7")).toEqual({ kind: "throttled" });
+        expect(codes.redeem(minted.code, "198.51.100.9")).toEqual({ kind: "signed-in", email: "o@x.dev" });
+    });
+
+    // Before 2026-12-24 ten wrong tries a minute from anywhere kept the owner's own code from ever being read.
+    it("reads the owner's code beside a stranger who never stops guessing, seen or not by address", () => {
+        const clock = at(0);
+        const codes = createSignInCodes(clock.now);
+        const minted = codes.mint("o@x.dev");
+        for (let second = 0; second < 60; second++) {
+            for (let n = 0; n < 50; n++) {
+                codes.redeem("AAAAA-AAAAA");
+            }
+            clock.advance(1000);
+        }
         expect(codes.redeem(minted.code)).toEqual({ kind: "signed-in", email: "o@x.dev" });
-        expect(codes.redeem("AAAAA-AAAAA")).toEqual({ kind: "throttled" });
+    });
+
+    it("holds everybody together to a rate nobody guesses a code at", () => {
+        const codes = createSignInCodes(at(0).now);
+        codes.mint("o@x.dev");
+        const kinds = Array.from({ length: 1001 }, (_, n) => codes.redeem("AAAAA-AAAAA", `10.0.${String(n >> 8)}.${String(n & 255)}`).kind);
+        expect(kinds.filter((kind) => kind === "refused").length).toBe(1000);
+        expect(kinds.at(-1)).toBe("throttled");
+    });
+
+    it("counts nothing while no code waits to be typed", () => {
+        const codes = createSignInCodes(at(0).now);
+        for (let n = 0; n < 2000; n++) {
+            expect(codes.redeem("AAAAA-AAAAA", "203.0.113.7").kind).toBe("refused");
+        }
+        expect(codes.redeem(codes.mint("o@x.dev").code, "203.0.113.7").kind).toBe("signed-in");
     });
 });

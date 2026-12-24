@@ -11,6 +11,7 @@ import { bearerFrom, type Caller, ForbiddenError, OWNER_UNREADABLE, OwnerUnreada
 import { listenerOf } from "../proofs/listener.js";
 import { ensureOwner } from "../owner-gates.js";
 import { mintRecoveryCodes, PasskeyError, type StoredCredential, summaryOf } from "./passkey-store.js";
+import { readBoundedJson } from "../../http/bounded-body.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 
 // The sandbox as WebAuthn relying party: each member's own passkeys, the two anonymous doors a passkey signs in
@@ -29,9 +30,14 @@ const refused = (c: Context, error: unknown): Response => {
     throw error;
 };
 
+// A WebAuthn answer is a few kilobytes, and whoever sends one to an anonymous door is nobody yet.
+const REQUEST_BYTES = 64 * 1024;
+
 // The request body through its schema, or undefined for anything that is not the expected shape.
-const bodyOf = async <T extends z.ZodType>(c: Context, schema: T): Promise<z.infer<T> | undefined> =>
-    schema.safeParse(await c.req.json().catch(() => undefined)).data;
+const bodyOf = async <T extends z.ZodType>(c: Context, schema: T): Promise<z.infer<T> | undefined> => {
+    const sent = await readBoundedJson(c.req.raw, REQUEST_BYTES);
+    return schema.safeParse(sent.kind === "ok" ? sent.value : undefined).data;
+};
 
 // A bearer refusal on the doors that check their own: 403 for a verified stranger, 401 for everything else.
 const denied = (c: Context, error: unknown): Response => {

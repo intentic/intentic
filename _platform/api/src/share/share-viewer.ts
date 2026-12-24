@@ -17,6 +17,7 @@ import {
     type ViewerRequest,
     viewerStatusOf,
 } from "@intentic/api-contract/share-host";
+import { clientNetwork } from "@intentic/base/client-network";
 import { takeWindowAllowance } from "../directory/hourly-allowance.js";
 import { HOUR_MS, MINUTE_MS } from "../durations.js";
 import { prismaCodeAllowances } from "../sign-in.js";
@@ -48,6 +49,9 @@ const SHARE_VIEWER_LIMITS = {
     reportPerClient: { max: 5, windowMs: HOUR_MS },
     reportPerShare: { max: 20, windowMs: HOUR_MS },
 } as const satisfies Record<string, Window>;
+
+// An IPv6 visitor has a /64 of addresses to try from, so that is what the limits count them by.
+const visitorKeyOf = ({ ip }: ViewerRequest): string => clientKeyOf(ip === undefined ? undefined : clientNetwork(ip));
 
 // Takes one try from each window in turn; the first that is spent refuses, saying when it opens again.
 // Serialize this share's read/check/write across API replicas, including a window's first request.
@@ -117,7 +121,7 @@ export const unlock = async (deps: ShareDeps, id: string, check: string, request
     }
     const share = opened.ok;
     const limited = await tryWithin(deps, id, [
-        [`share-unlock:${share.id}:${clientKeyOf(request.ip)}`, SHARE_UNLOCK_LIMITS.perClient],
+        [`share-unlock:${share.id}:${visitorKeyOf(request)}`, SHARE_UNLOCK_LIMITS.perClient],
         [`share-unlock:${share.id}`, SHARE_UNLOCK_LIMITS.perShare],
     ]);
     if (limited !== undefined) {
@@ -166,7 +170,7 @@ export const verifyCode = async (deps: ShareDeps, id: string, email: string, cod
         return opened;
     }
     const share = opened.ok;
-    const limited = await tryWithin(deps, id, [[`share-verify:${share.id}:${clientKeyOf(request.ip)}`, SHARE_VIEWER_LIMITS.signInPerClient]]);
+    const limited = await tryWithin(deps, id, [[`share-verify:${share.id}:${visitorKeyOf(request)}`, SHARE_VIEWER_LIMITS.signInPerClient]]);
     if (limited !== undefined) {
         return limited;
     }
@@ -196,7 +200,7 @@ export const googleSignIn = async (deps: ShareDeps, id: string, credential: stri
     if (audience === ``) {
         return refuse(400, `bad-request`);
     }
-    const limited = await tryWithin(deps, id, [[`share-google:${share.id}:${clientKeyOf(request.ip)}`, SHARE_VIEWER_LIMITS.signInPerClient]]);
+    const limited = await tryWithin(deps, id, [[`share-google:${share.id}:${visitorKeyOf(request)}`, SHARE_VIEWER_LIMITS.signInPerClient]]);
     if (limited !== undefined) {
         return limited;
     }
@@ -236,7 +240,7 @@ export const report = async (deps: ShareDeps, id: string, body: ShareReportBody,
         return refuse(410, `gone`);
     }
     const limited = await tryWithin(deps, id, [
-        [`share-report:${share.id}:${clientKeyOf(request.ip)}`, SHARE_VIEWER_LIMITS.reportPerClient],
+        [`share-report:${share.id}:${visitorKeyOf(request)}`, SHARE_VIEWER_LIMITS.reportPerClient],
         [`share-report:${share.id}`, SHARE_VIEWER_LIMITS.reportPerShare],
     ]);
     if (limited !== undefined) {

@@ -256,6 +256,8 @@ export const createMuxSession = (
     wire: MuxWire,
     upgrade: MuxUpgrade,
     limits: MuxLimits = MUX_LIMITS,
+    // Asked at each call the app refused for want of a sign-in: whether the socket may bring about another.
+    mayBeRefused: () => boolean = () => true,
 ): MuxSession => {
     const channels = new Map<number, Channel>();
     let open = true;
@@ -291,7 +293,15 @@ export const createMuxSession = (
         }
         const channel: Channel = { id: message.id, cancel: new AbortController(), reader: undefined };
         channels.set(message.id, channel);
-        void answer(drain, channel, () => dispatch(muxRequest(upgrade, message, channel.cancel.signal))).finally(() => {
+        const dispatched = async (): Promise<Response> => {
+            const response = await dispatch(muxRequest(upgrade, message, channel.cancel.signal));
+            if (response.status === 401 && !mayBeRefused()) {
+                wire.close(TRY_AGAIN_LATER, "too many calls without a sign-in");
+                shut();
+            }
+            return response;
+        };
+        void answer(drain, channel, dispatched).finally(() => {
             if (channels.get(message.id) === channel) {
                 channels.delete(message.id);
             }

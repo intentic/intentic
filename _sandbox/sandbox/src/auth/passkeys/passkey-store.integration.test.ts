@@ -173,6 +173,42 @@ describe("refusals", () => {
         });
     });
 
+    test("a stranger asking for thousands of challenges ends nobody's sign-in", async () => {
+        const h = harness();
+        const authenticator = softwareAuthenticator();
+        await register(h, authenticator);
+        const options = await h.ceremonies.authenticationOptions(ORIGIN);
+        for (let asked = 0; asked < 5000; asked += 1) {
+            await h.ceremonies.authenticationOptions(ORIGIN);
+        }
+        const response = authenticator.get({ challenge: options.challenge, origin: ORIGIN, rpId: RP_ID });
+        expect((await h.ceremonies.authenticate({ origin: ORIGIN, response })).email).toBe(ADA.email);
+    });
+
+    test("one signed response sent twice at once signs in once", async () => {
+        const h = harness();
+        const authenticator = softwareAuthenticator();
+        await register(h, authenticator);
+        const options = await h.ceremonies.authenticationOptions(ORIGIN);
+        const response = authenticator.get({ challenge: options.challenge, origin: ORIGIN, rpId: RP_ID });
+        const both = await Promise.allSettled([1, 2].map(() => h.ceremonies.authenticate({ origin: ORIGIN, response })));
+        expect(both.map((one) => one.status).toSorted()).toEqual(["fulfilled", "rejected"]);
+    });
+
+    test("a challenge altered in any part is none this sandbox issued", async () => {
+        const h = harness();
+        const authenticator = softwareAuthenticator();
+        await register(h, authenticator);
+        const { challenge } = await h.ceremonies.authenticationOptions(ORIGIN);
+        const bytes = Buffer.from(challenge, "base64url");
+        for (let at = 0; at < bytes.length; at += 1) {
+            const altered = Buffer.from(bytes);
+            altered.writeUInt8(altered.readUInt8(at) ^ 1, at);
+            const response = authenticator.get({ challenge: altered.toString("base64url"), origin: ORIGIN, rpId: RP_ID });
+            expect((await refusal(h.ceremonies.authenticate({ origin: ORIGIN, response })))?.message).toMatch(/answers no challenge/);
+        }
+    });
+
     test("a registration challenge answers only for the person it was issued to", async () => {
         const h = harness();
         const options = await h.ceremonies.registrationOptions({ identity: ADA, origin: ORIGIN });

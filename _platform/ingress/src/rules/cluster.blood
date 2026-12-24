@@ -151,6 +151,9 @@ pub fn Cluster.new(instance: str, this: ingress.peers.Peer, ttl: u64, key: std.c
 
 pub fn Cluster.peer_count(c: Cluster) -> u64 { c.peers.len() }
 
+/// Whether another machine is at this address. One that is named by anything else than its address is not found.
+pub fn Cluster.is_peer_at(c: Cluster, address: std.sys.IpAddr) -> bool { c.peers.any({ peer => (try std.sys.IpAddr.parse(peer.host)).ok() == .Some(address) }) }
+
 /// Takes discovery's list. Entries of a machine that left go at once, and the machines that arrived come back: each is to be
 /// asked what it holds (its answer goes to `greeted`), and hears what is held here.
 pub fn Cluster.know(mut c: Cluster, move peers: Vec<ingress.peers.Peer>, r: ingress.registry.Registry) -> Vec<ingress.peers.Peer> {

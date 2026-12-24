@@ -1,8 +1,9 @@
-import { createHash, randomInt } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { SHORT_CODE_ALPHABET } from "@intentic/sandbox-contract/schemas/short-codes";
 import type { Context } from "hono";
 import type { AppEnv } from "../app-env.js";
-import { remoteIpOf } from "../http/remote-ip.js";
+import { callerOf } from "../http/remote-ip.js";
+import { allowance } from "@intentic/base/allowance";
 import type { SyncMode } from "./enrollment.js";
 
 // SHORT CODES: what a copy-paste command carries instead of a token. The sandbox mints one beside each device or sync
@@ -104,60 +105,38 @@ export const grantLines = (grant: CodeGrant, sandboxUrl: string): string => {
     return `${lines.map(([key, value]) => `${key}=${value}`).join("\n")}\n`;
 };
 
-// Failed redemptions a minute: per caller, and over everyone, so 40 bits cannot be walked from one address or many.
+// Failed redemptions a minute: per caller, and over everyone, so 40 bits cannot be walked from one address or many: over
+// a code's ten minutes the second is sixty thousand tries at 2^40. It was 300 before 2026-12-24, which a stranger with a
+// handful of addresses could keep used up, and then no device installed at all.
 export const REDEEM_FAILURES_PER_IP = 20;
-export const REDEEM_FAILURES_OVERALL = 300;
+export const REDEEM_FAILURES_OVERALL = 6000;
 const WINDOW_MS = 60_000;
 
 export const INVALID_CODE = "This code is not valid any more: get a new command from the card it came from.\n";
 const TOO_MANY = "Too many invalid codes were tried: wait a minute, then get a new command from the card it came from.\n";
 
-// An address is at most 45 characters (IPv6 with an IPv4 tail). A forwarded header longer than this is not one, and is
-// keyed by its digest instead, so a caller padding the header cannot make each entry it leaves behind cost more.
-const CALLER_KEY_MAX = 64;
-const callerKey = (ip: string): string => `ip:${ip.length <= CALLER_KEY_MAX ? ip : createHash("sha256").update(ip).digest("hex")}`;
-
-// The failure counts behind the limits above, in memory.
+// The failure counts behind the limits above, in memory. A caller no proxy named (undefined) counts against everyone's
+// alone: under a name they all shared, the first to guess would shut out the rest.
 export interface RedeemLimits {
     // Whether this caller, or everyone together, is already over a limit.
-    readonly exhausted: (ip: string, at: number) => boolean;
-    readonly fail: (ip: string, at: number) => void;
-    // How many entries the table holds, the overall one included: what a test reads to see it stays bounded.
+    readonly exhausted: (caller: string | undefined, at: number) => boolean;
+    readonly fail: (caller: string | undefined, at: number) => void;
+    // How many callers are held: what a test reads to see it stays bounded.
     readonly size: () => number;
 }
 
 export const redeemLimits = (): RedeemLimits => {
-    // When each recent failure happened, per caller and under "all"; a minute's worth. Every failure first sweeps out
-    // the callers whose newest failure has left the window, so what stays is the callers that failed within the last
-    // minute, which the overall limit holds to REDEEM_FAILURES_OVERALL: callers that never come back (a walk rotating
-    // its forwarded address) do not pile up.
-    const failed = new Map<string, number[]>();
-    const recent = (key: string, at: number): number[] => {
-        const kept = (failed.get(key) ?? []).filter((when) => when > at - WINDOW_MS);
-        if (kept.length === 0) {
-            failed.delete(key);
-        } else {
-            failed.set(key, kept);
-        }
-        return kept;
-    };
-    const sweep = (at: number): void => {
-        for (const [key, times] of failed) {
-            // Appended in order, so the last one is the newest.
-            if ((times.at(-1) ?? 0) <= at - WINDOW_MS) {
-                failed.delete(key);
-            }
-        }
-    };
+    const callers = allowance(REDEEM_FAILURES_PER_IP, WINDOW_MS / REDEEM_FAILURES_PER_IP);
+    const everyone = allowance(REDEEM_FAILURES_OVERALL, WINDOW_MS / REDEEM_FAILURES_OVERALL, 1);
     return {
-        exhausted: (ip, at) => recent(callerKey(ip), at).length >= REDEEM_FAILURES_PER_IP || recent("all", at).length >= REDEEM_FAILURES_OVERALL,
-        fail: (ip, at) => {
-            sweep(at);
-            for (const key of [callerKey(ip), "all"]) {
-                failed.set(key, [...recent(key, at), at]);
+        exhausted: (caller, at) => (caller !== undefined && !callers.left(caller, at)) || !everyone.left("all", at),
+        fail: (caller, at) => {
+            if (caller !== undefined) {
+                callers.spend(caller, at);
             }
+            everyone.spend("all", at);
         },
-        size: () => failed.size,
+        size: callers.size,
     };
 };
 
@@ -174,14 +153,14 @@ export const createRedeemRoute = (deps: {
     const limits = deps.limits ?? redeemLimits();
     return (c: Context<AppEnv>): Response => {
         const at = now();
-        const ip = remoteIpOf(c) ?? "unknown";
+        const caller = callerOf(c);
         const plain = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" };
-        if (limits.exhausted(ip, at)) {
+        if (limits.exhausted(caller, at)) {
             return new Response(TOO_MANY, { status: 429, headers: plain });
         }
         const grant = deps.codes.redeem(c.req.param("code") ?? "");
         if (grant === undefined) {
-            limits.fail(ip, at);
+            limits.fail(caller, at);
             return new Response(INVALID_CODE, { status: 404, headers: plain });
         }
         return new Response(grantLines(grant, deps.sandboxUrl()), { status: 200, headers: plain });

@@ -40,14 +40,20 @@ const world = (over: { emails?: string; apiKey?: string } = {}) => {
     const rows = new Map<string, { count: number; windowStart: Date }>();
     const signInCodeAllowance = {
         findUnique: async ({ where }: { where: { key: string } }) => rows.get(where.key) ?? null,
-        upsert: async ({ where, create }: { where: { key: string }; create: { count: number; windowStart: Date } }) => {
-            rows.set(where.key, { count: create.count, windowStart: create.windowStart });
-        },
-        update: async ({ where }: { where: { key: string } }) => {
-            const row = rows.get(where.key);
-            if (row !== undefined) {
-                rows.set(where.key, { ...row, count: row.count + 1 });
+        createMany: async ({ data }: { data: { key: string; count: number; windowStart: Date }[] }) => {
+            for (const { key, count, windowStart } of data) {
+                rows.set(key, { count, windowStart });
             }
+            return { count: data.length };
+        },
+        // One more in a window that is open: the only update a report asks for within its hour.
+        updateMany: async ({ where }: { where: { key: string; count: { lt: number } } }) => {
+            const row = rows.get(where.key);
+            if (row === undefined || row.count >= where.count.lt) {
+                return { count: 0 };
+            }
+            rows.set(where.key, { ...row, count: row.count + 1 });
+            return { count: 1 };
         },
     };
     const logged: unknown[] = [];

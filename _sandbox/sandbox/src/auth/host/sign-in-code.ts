@@ -1,4 +1,5 @@
 import { createHash, randomInt } from "node:crypto";
+import { allowance } from "@intentic/base/allowance";
 
 /* ONE-TIME SIGN-IN CODES (2026-12-18). With the platform down, the owner's other devices have no way to sign in to a
 sandbox that runs on another computer: Google's sign-in is registered to the app's origins, passkeys are bound to it, and
@@ -8,8 +9,10 @@ own editor on the other device (`POST /system/session/code`), which becomes thei
 
 A code is ten characters of Crockford's base32 (50 bits), lives ten minutes, opens one session, and is held only in this
 process, as its digest: a restart forgets every code, which costs nothing since a new one takes a second. Typing is
-throttled for everyone at once, ten tries at a go and one more every six seconds, so across a code's ten minutes a
-stranger guessing through the public address gets about a hundred tries at a space of 2^50. */
+throttled per caller, ten tries at a go and one more every six seconds, and for everyone together at a hundred a second:
+over a code's ten minutes that is some sixty thousand tries at a space of 2^50. The one throttle everybody shared before
+2026-12-24 let a stranger with ten tries a minute keep the owner out for as long as he liked, so the shared one is now out
+of reach of a few addresses, and nothing is counted while no code waits to be typed. */
 
 // Crockford's base32: no I, L, O or U, so a code read off one screen and typed on another survives the reading.
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -19,6 +22,8 @@ const CODE_TTL_MS = 10 * 60 * 1000;
 const MAX_HELD = 5;
 const TRIES_AT_ONCE = 10;
 const ONE_TRY_EVERY_MS = 6000;
+const ALL_TRIES_AT_ONCE = 1000;
+const ONE_OF_ALL_EVERY_MS = 10;
 
 export interface MintedCode {
     readonly code: string;
@@ -30,7 +35,8 @@ export type Redemption = { readonly kind: "signed-in"; readonly email: string } 
 
 export interface SignInCodes {
     readonly mint: (email: string) => MintedCode;
-    readonly redeem: (typed: string) => Redemption;
+    // `caller` is who the try counts against (http/remote-ip.ts); undefined counts against everybody's alone.
+    readonly redeem: (typed: string, caller?: string) => Redemption;
 }
 
 // The code as typed, as it was minted: case and separators dropped, and the letters Crockford reads as digits read so.
@@ -46,8 +52,8 @@ const digestOf = (code: string): string => createHash("sha256").update(code).dig
 export const createSignInCodes = (now: () => number = Date.now, pick: (below: number) => number = randomInt): SignInCodes => {
     // By digest; a Map iterates oldest first.
     const held = new Map<string, { readonly email: string; readonly expiresAt: number }>();
-    let tries = TRIES_AT_ONCE;
-    let filledAt = now();
+    const callers = allowance(TRIES_AT_ONCE, ONE_TRY_EVERY_MS);
+    const everybody = allowance(ALL_TRIES_AT_ONCE, ONE_OF_ALL_EVERY_MS, 1);
 
     const sweep = (at: number): void => {
         for (const [key, entry] of held) {
@@ -57,18 +63,9 @@ export const createSignInCodes = (now: () => number = Date.now, pick: (below: nu
         }
     };
 
-    const tryNow = (at: number): boolean => {
-        const earned = Math.floor((at - filledAt) / ONE_TRY_EVERY_MS);
-        if (earned > 0) {
-            tries = Math.min(TRIES_AT_ONCE, tries + earned);
-            filledAt = tries === TRIES_AT_ONCE ? at : filledAt + earned * ONE_TRY_EVERY_MS;
-        }
-        if (tries === 0) {
-            return false;
-        }
-        tries -= 1;
-        return true;
-    };
+    // A caller over his own allowance spends nothing of everybody's.
+    const mayTry = (caller: string | undefined, at: number): boolean =>
+        (caller === undefined || callers.spend(caller, at)) && everybody.spend("all", at);
 
     return {
         mint: (email) => {
@@ -85,9 +82,13 @@ export const createSignInCodes = (now: () => number = Date.now, pick: (below: nu
             held.set(digestOf(code), { email, expiresAt });
             return { code: `${code.slice(0, 5)}-${code.slice(5)}`, expiresAt, email };
         },
-        redeem: (typed) => {
+        redeem: (typed, caller) => {
             const at = now();
-            if (!tryNow(at)) {
+            sweep(at);
+            if (held.size === 0) {
+                return { kind: "refused" };
+            }
+            if (!mayTry(caller, at)) {
                 return { kind: "throttled" };
             }
             const code = normalizeCode(typed);

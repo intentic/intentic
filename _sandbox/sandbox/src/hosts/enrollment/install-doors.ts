@@ -4,6 +4,7 @@ import type { Context } from "hono";
 import type { AppEnv } from "../../app-env.js";
 import { ownerDenied, unavailableIfUnreadable } from "../../auth/owner-gates.js";
 import type { Services } from "../../composition.js";
+import { readBoundedJson } from "../../http/bounded-body.js";
 import { opt } from "../../opt.js";
 import type { FileGrant } from "../../peers/enrollment.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
@@ -19,11 +20,15 @@ import { syncFileProblem } from "./older-sync-file.js";
 type Files = Pick<FileGrant, "key" | "mode">;
 type Doors = Pick<Services, "auth" | "config" | "hosts" | "hostHub" | "logger" | "syncPairings">;
 
+// Facts about a computer and one public key.
+const SAID_BYTES = 256 * 1024;
+
 // What the agent said: a body that says who it is in words this build cannot read still enrolls the key it came with, and
 // one that is not JSON at all is an agent from before the request had one.
 const saidBy = async (c: Context<AppEnv>): Promise<PeerEnrollmentRequest> => {
-    // allow(silent-catch): no body is an agent that said nothing
-    const raw: unknown = await c.req.json().catch(() => undefined);
+    // No body is an agent that said nothing, and one no agent sends is not read to its end: its pairing is still to be checked.
+    const sent = await readBoundedJson(c.req.raw, SAID_BYTES);
+    const raw = sent.kind === "ok" ? sent.value : undefined;
     return PeerEnrollmentRequestSchema.safeParse(raw).data ?? SyncEnrollmentRequestSchema.pick({ key: true }).safeParse(raw).data ?? {};
 };
 

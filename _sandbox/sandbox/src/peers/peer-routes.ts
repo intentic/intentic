@@ -12,9 +12,11 @@ import type { RpcMessage } from "../agent/tools/turn-mounts.js";
 import { unavailableIfUnreadable } from "../auth/owner-gates.js";
 import type { Services } from "../composition.js";
 import type { AppEnv } from "../app-env.js";
+import { liftBound } from "../http/message-bound.js";
 import type { RawRouteTable } from "../http/raw-route-server.js";
 import { createRepeatGate } from "../logs/repeat-gate.js";
 import { opt } from "../opt.js";
+import { allowance } from "@intentic/base/allowance";
 import { type CallDeadline, callFailure, listedReadOnly } from "./call-failure.js";
 import type { PeerDoor, PeerKind, PeerSlug } from "./peer.js";
 import type { PeerClient, PeerHub } from "./peer-hub.js";
@@ -157,20 +159,32 @@ export const admitPeer = async <Scopes>(
     return scopes === undefined ? { refusal: `no capability card grants this ${door.noun} anything right now`, retry: true, id, card } : { id, scopes };
 };
 
+// Lines about sockets that are no peer's: some at once, then one a minute, since a stranger brings about as many as he likes.
+const STRANGER_LINES = 20;
+const STRANGER_LINE_EVERY_MS = 60_000;
+
 // Enough of a token's hash to tell two knockers apart in a log, and nothing a reader could present.
 const tokenFingerprint = (token: string): string => createHash("sha256").update(token).digest("hex").slice(0, 8);
 
 // A refused peer redials every 30 seconds, so one enrollment with no card wrote its door's refusal 1,444 times in five
 // days without saying which machine it was. Each peer's refusal is written when it changes, then hourly with the count
 // it folded, and once more when that peer is let in.
-export const createRefusalLog = (logger: Pick<Services["logger"], "warn" | "info">, slug: string, now?: () => number) => {
-    const gate = createRepeatGate(now === undefined ? {} : { now });
+export const createRefusalLog = (logger: Pick<Services["logger"], "warn" | "info">, slug: string, now: () => number = Date.now) => {
+    const gate = createRepeatGate({ now });
+    const lines = allowance(STRANGER_LINES, STRANGER_LINE_EVERY_MS, 1);
+    const worthTelling = (): boolean => lines.spend("stranger", now());
     return {
+        // What went wrong on a socket, a peer's or one nobody has claimed yet.
+        trouble: (isPeer: boolean, what: object, said: string): void => {
+            if (isPeer || worthTelling()) {
+                logger.warn(what, `${slug}: ${said}`);
+            }
+        },
         refused: (admission: { readonly refusal: string; readonly retry: boolean; readonly id?: string; readonly card?: string }, token: string): void => {
             // A token no enrollment holds names no machine; its fingerprint still tells one knocker from another.
             const fingerprint = tokenFingerprint(token);
             const verdict = gate.check(admission.id ?? `token:${fingerprint}`, admission.refusal);
-            if (!verdict.log) {
+            if (!verdict.log || (admission.id === undefined && !worthTelling())) {
                 return;
             }
             const who = admission.id === undefined ? { token: fingerprint } : { id: admission.id, card: admission.card };
@@ -184,6 +198,17 @@ export const createRefusalLog = (logger: Pick<Services["logger"], "warn" | "info
             }
         },
     };
+};
+
+// A socket's first message as its door's hello, or why it is not one.
+const helloIn = <Hello>(schema: z.ZodType<Hello>, data: unknown): z.ZodSafeParseResult<Hello> => {
+    let raw: unknown;
+    try {
+        raw = JSON.parse(String(data));
+    } catch {
+        raw = undefined;
+    }
+    return schema.safeParse(raw);
 };
 
 // Tells a just-attached peer its grant, then asks what it is. Never rejects: nothing awaits a socket handler's promise,
@@ -326,6 +351,7 @@ export const createPeerRoutes = <
     const connect = upgradeWebSocket(() => {
         let detach: (() => void) | undefined;
         let deadline: NodeJS.Timeout | undefined;
+        let greeted = false;
 
         return {
             onOpen: (_event, ws) => {
@@ -337,21 +363,16 @@ export const createPeerRoutes = <
                     }
                 }, AUTH_DEADLINE_MS);
             },
-            // Reads only the hello; once verified, the socket passes to the oRPC link, which rejects a stray second
-            // hello.
+            // Reads only the first message, so a stranger's socket is looked up in the enrollments once; when it was a peer's
+            // hello, the socket passes to the oRPC link, which rejects a stray second one.
             onMessage: async (event, ws) => {
-                if (detach !== undefined) {
+                if (greeted) {
                     return;
                 }
-                let raw: unknown;
-                try {
-                    raw = JSON.parse(String(event.data));
-                } catch {
-                    raw = undefined;
-                }
-                const hello = door.hello.schema.safeParse(raw);
+                greeted = true;
+                const hello = helloIn(door.hello.schema, event.data);
                 if (!hello.success) {
-                    services.logger.warn({ err: hello.error }, `${door.slug}: first frame was not a hello`);
+                    refusals.trouble(false, { err: hello.error }, "first frame was not a hello");
                     // A frame this build cannot read is a protocol fault, named as one. Not 1008: the likeliest cause
                     // is a peer older or newer than this daemon, and version skew must cost a reconnect, not a pairing.
                     ws.close(PROTOCOL_ERROR, "first frame was not a hello");
@@ -366,6 +387,7 @@ export const createPeerRoutes = <
                 const { id, scopes } = admitted;
                 refusals.admitted(id);
                 clearTimeout(deadline);
+                liftBound(ws.raw);
                 // `.raw` is the real `ws` socket with the surface oRPC's link needs; WSContext is only a send/close
                 // façade.
                 const socket = ws.raw as unknown as WebSocket;
@@ -395,7 +417,7 @@ export const createPeerRoutes = <
                 detach?.();
             },
             onError: (event) => {
-                services.logger.warn({ event: String(event) }, `${door.slug}: socket error`);
+                refusals.trouble(detach !== undefined, { event: String(event) }, "socket error");
             },
         };
     });

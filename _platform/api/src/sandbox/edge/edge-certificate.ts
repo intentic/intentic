@@ -82,10 +82,15 @@ export const startEdgeCertificate = (prisma: PrismaClient, config: Config, logge
     setInterval(tick, CHECK_EVERY_MS);
 };
 
-// Compared as digests, so neither the token's length nor its bytes leak through timing. The edge's request wake
-// (hosted-request-wake.ts) checks its token the same way.
+// Compared as digests, so neither the token's length nor its bytes leak through timing.
 export const sameToken = (presented: string, expected: string): boolean =>
     timingSafeEqual(createHash(`sha256`).update(presented).digest(), createHash(`sha256`).update(expected).digest());
+
+// Whether the caller presented the edge's platform token; none configured admits nobody.
+export const presentsPlatformToken = (config: Pick<Config, "ingress">, authorization: string | undefined): boolean => {
+    const presented = authorization?.startsWith(`Bearer `) === true ? authorization.slice(`Bearer `.length) : ``;
+    return config.ingress.platformToken !== `` && sameToken(presented, config.ingress.platformToken);
+};
 
 export type EdgeCertificateAnswer =
     | { readonly status: 200; readonly body: { readonly certificate: string; readonly privateKey: string } }
@@ -96,8 +101,7 @@ export const edgeCertificateFor = async (prisma: PrismaClient, config: Config, a
     if (!edgeCertificateEnabled(config)) {
         return { status: 404, error: `this platform issues no edge certificate` };
     }
-    const presented = authorization?.startsWith(`Bearer `) === true ? authorization.slice(`Bearer `.length) : ``;
-    if (!sameToken(presented, config.ingress.platformToken)) {
+    if (!presentsPlatformToken(config, authorization)) {
         return { status: 401, error: `an edge presents the platform token` };
     }
     const held = await prisma.edgeCertificate.findUnique({ where: { zone: config.ingress.zone } });

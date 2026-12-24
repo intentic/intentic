@@ -2,7 +2,7 @@
 namespace ingress.edge
 
 /// Opens an HTTP/2 connection to `port`, of a caller that asks nothing itself.
-priv fn Scene.join(mut s: Scene, port: u16) -> u64 needs { Theatre } {
+fn Scene.join(mut s: Scene, port: u16) -> u64 needs { Theatre } {
     let at: u64 = s.callers.len()
     let stream: reactor.Stream = s.l.connect(here(port), .Caller { at }, 5 * SECOND)
     s.l.speak_http2(stream, reactor.http2.ClientOptions { https: false, ask_after: 0 })
@@ -11,7 +11,7 @@ priv fn Scene.join(mut s: Scene, port: u16) -> u64 needs { Theatre } {
 }
 
 /// Asks on the connection of the caller `on`.
-priv fn Scene.ask_beside(mut s: Scene, on: u64, move request: reactor.http1.Request, body: [u8]) -> u64 needs { Theatre } {
+fn Scene.ask_beside(mut s: Scene, on: u64, move request: reactor.http1.Request, body: [u8]) -> u64 needs { Theatre } {
     let at: u64 = s.callers.len()
     let .Some(stream) = s.l.open_stream(s.callers[on].stream, .Caller { at }) else { assert false }
     request.body = if body.len() == 0 { .Empty } else { .Sized { bytes: body.len() } }
@@ -88,7 +88,7 @@ test "whoever holds the sandbox elsewhere sees the browser's address, and a wake
     } }
 }
 
-test "a browser that vanished without a word is let go after minutes, and a silent one that answers stays" {
+test "a browser that vanished without a word is let go after minutes, and a silent one that answers a little later" {
     provide { std.sys.Host } { provide { Skipping, reactor.Native, quic.Native, awslc.tls.Native, awslc.Native, ingress.log.Log.Quiet } {
         let s: Scene = scene(alone())?
         defer s.shut()
@@ -103,9 +103,15 @@ test "a browser that vanished without a word is let go after minutes, and a sile
         assert !s.l.is_ended(stream)
         s.pass(3 * SECOND)?
         s.until("the edge to give it up") { s => s.l.is_ended(stream) }?
-        s.pass(300 * SECOND)?
+        s.pass(120 * SECOND)?
         assert !s.callers[there].is_over
         let at: u64 = s.ask_beside(there, asking("GET", "ingress.$ZONE", "/health", []), [])
         assert s.answer_within(at, 0)?.status == 200
+        // Five minutes after its last request it is told to go, and it ends well: a browser opens another for the next one.
+        s.pass(290 * SECOND)?
+        assert !s.callers[there].is_over
+        s.pass(15 * SECOND)?
+        s.until("the idle one to be gone") { s => s.callers[there].is_over }?
+        assert s.callers[there].cause is .None
     } }
 }

@@ -1,5 +1,4 @@
-import { createHash, randomBytes, randomInt } from "node:crypto";
-import { BoundedMap } from "@intentic/base/held";
+import { createHash, randomInt } from "node:crypto";
 import type {
     AuthenticationOptionsJSON,
     AuthenticationResponse,
@@ -15,6 +14,7 @@ import { openDocument } from "../../store/open-document.js";
 import { tokenEquals, type VerifiedIdentity } from "../auth.js";
 import { rpIdOf } from "../browser-origins.js";
 import type { AppRelyingParty } from "./app-origins.js";
+import { type Ceremony, createChallenges } from "./challenges.js";
 import { ACCEPTED_ALGORITHMS, base64url, verifyAuthentication, verifyRegistration } from "./webauthn.js";
 
 // Passkeys registered with this sandbox, on the daemon's JSON substrate: the roster's trust class, since a passkey
@@ -164,25 +164,12 @@ export const mintRecoveryCodes = (): { readonly codes: readonly string[]; readon
 
 // ---- Ceremonies ----
 
-// What a ceremony asked for, held between the options call and the response; single-use and short-lived.
-interface PendingChallenge {
-    readonly kind: "create" | "get";
-    // Registration binds the challenge to the person registering; a response from anyone else is refused.
-    readonly email?: string;
-    readonly origin: string;
-    readonly rpId: string;
-    readonly expiresAt: number;
-}
-
-// Long enough for a phone to be found and a PIN typed; short enough that a leaked options body is inert by lunch.
-const CHALLENGE_TTL_MS = 5 * 60 * 1000;
-// The anonymous options route can be hit by anyone; the map never grows past this, the oldest going first.
-const MAX_PENDING_CHALLENGES = 2000;
 // Wrong recovery codes before the door closes, and for how long. Eight codes of ~99 bits are not guessable; this is
 // about a script hammering the route, not about the codes.
 const RECOVERY_FAILURE_LIMIT = 10;
 const RECOVERY_LOCKOUT_MS = 15 * 60 * 1000;
 const CEREMONY_TIMEOUT_MS = 120_000;
+const NO_CHALLENGE = "this response answers no challenge this sandbox issued; start again";
 
 // A refusal the routes answer with the given status: 400 a malformed or foreign response, 403 a code that is not one of
 // ours, 404 an unknown credential, 409 a step out of order, 429 too many wrong codes.
@@ -313,40 +300,37 @@ const cosignCeremonies = (deps: PasskeyCeremonyDeps, now: () => number): Pick<Pa
 
 export const createPasskeyCeremonies = (deps: PasskeyCeremonyDeps): PasskeyCeremonies => {
     const now = deps.now ?? Date.now;
-    const pending = new BoundedMap<string, PendingChallenge>(MAX_PENDING_CHALLENGES);
+    const challenges = createChallenges(now);
     let recoveryFailures = 0;
     let recoveryLockedUntil = 0;
 
-    const issue = (challenge: Omit<PendingChallenge, "expiresAt">): string => {
-        const at = now();
-        for (const [key, entry] of pending) {
-            if (entry.expiresAt <= at) {
-                pending.delete(key);
-            }
-        }
-        const id = base64url.encode(randomBytes(32));
-        pending.set(id, { ...challenge, expiresAt: at + CHALLENGE_TTL_MS });
-        return id;
-    };
-
-    // The challenge a response answers, read off its own client data and spent; a response arriving after the TTL, or
-    // twice, finds nothing.
-    const consume = (clientDataJSON: string, kind: PendingChallenge["kind"]): { readonly challenge: string; readonly issued: PendingChallenge } => {
+    // The challenge a response answers, read off its own client data: one issued here for this very ceremony, unspent and
+    // in time. `elsewhere` says so of one issued for another.
+    const answered = (clientDataJSON: string, ceremony: Ceremony, elsewhere: string): string => {
         let challenge: unknown;
         try {
             challenge = (JSON.parse(base64url.decode(clientDataJSON).toString("utf8")) as { challenge?: unknown }).challenge;
         } catch {
             throw new PasskeyError(400, "client data is not JSON");
         }
-        const issued = typeof challenge === "string" ? pending.get(challenge) : undefined;
-        if (typeof challenge !== "string" || issued === undefined || issued.kind !== kind) {
-            throw new PasskeyError(400, "this response answers no challenge this sandbox issued; start again");
+        const verdict = typeof challenge === "string" ? challenges.read(challenge, ceremony) : "unknown";
+        if (typeof challenge !== "string" || verdict === "unknown") {
+            throw new PasskeyError(400, NO_CHALLENGE);
         }
-        pending.delete(challenge);
-        if (issued.expiresAt <= now()) {
+        if (verdict === "expired") {
             throw new PasskeyError(400, "the challenge expired; start again");
         }
-        return { challenge, issued };
+        if (verdict === "elsewhere") {
+            throw new PasskeyError(400, elsewhere);
+        }
+        return challenge;
+    };
+
+    // Once per challenge, after its response verified and before anything is written for it.
+    const spend = (challenge: string): void => {
+        if (!challenges.spend(challenge)) {
+            throw new PasskeyError(400, NO_CHALLENGE);
+        }
     };
 
     const relyingParty = relyingPartyOf(deps);
@@ -358,7 +342,7 @@ export const createPasskeyCeremonies = (deps: PasskeyCeremonyDeps): PasskeyCerem
         registrationOptions: async ({ identity, origin }) => {
             const rp = await relyingParty(origin);
             const own = (await deps.store.list()).filter((credential) => credential.email.toLowerCase() === identity.email.toLowerCase());
-            const challenge = issue({ kind: "create", email: identity.email, ...rp });
+            const challenge = challenges.issue({ kind: "create", email: identity.email, ...rp });
             return {
                 rp: { id: rp.rpId, name: deps.sandboxName === "" ? "intentic" : deps.sandboxName },
                 user: {
@@ -377,11 +361,14 @@ export const createPasskeyCeremonies = (deps: PasskeyCeremonyDeps): PasskeyCerem
         },
         register: async ({ identity, origin, response, label }) => {
             const rp = await relyingParty(origin);
-            const { challenge, issued } = consume(response.response.clientDataJSON, "create");
-            if (issued.email === undefined || issued.email.toLowerCase() !== identity.email.toLowerCase() || issued.origin !== rp.origin) {
-                throw new PasskeyError(400, "this registration was started by someone else, or from another origin");
-            }
+            const ceremony: Ceremony = { kind: "create", email: identity.email, ...rp };
+            const challenge = answered(
+                response.response.clientDataJSON,
+                ceremony,
+                "this registration was started by someone else, or from another origin",
+            );
             const registration = verified(() => verifyRegistration(response, { challenge, ...rp }));
+            spend(challenge);
             if ((await deps.store.find(registration.credentialId)) !== undefined) {
                 throw new PasskeyError(409, "this passkey is already registered with the sandbox");
             }
@@ -408,7 +395,7 @@ export const createPasskeyCeremonies = (deps: PasskeyCeremonyDeps): PasskeyCerem
             const allowCredentials = descriptorsFor(await deps.store.list(), rp.rpId);
             return {
                 rpId: rp.rpId,
-                challenge: issue({ kind: "get", ...rp }),
+                challenge: challenges.issue({ kind: "get", ...rp }),
                 timeout: CEREMONY_TIMEOUT_MS,
                 userVerification: "required",
                 allowCredentials,
@@ -417,15 +404,13 @@ export const createPasskeyCeremonies = (deps: PasskeyCeremonyDeps): PasskeyCerem
         },
         authenticate: async ({ origin, response }) => {
             const rp = await relyingParty(origin);
-            const { challenge, issued } = consume(response.response.clientDataJSON, "get");
-            if (issued.origin !== rp.origin) {
-                throw new PasskeyError(400, "this sign-in was started from another origin");
-            }
+            const challenge = answered(response.response.clientDataJSON, { kind: "get", ...rp }, "this sign-in was started from another origin");
             const credential = await deps.store.find(response.id);
             if (credential === undefined || credential.rpId !== rp.rpId) {
                 throw new PasskeyError(404, "no passkey registered with this sandbox answers that id");
             }
             const assertion = verified(() => verifyAuthentication(response, { challenge, ...rp, publicKey: credential.publicKey, counter: credential.counter }));
+            spend(challenge);
             const at = now();
             await deps.store.used(credential.id, assertion.counter, assertion.backedUp, at);
             return { ...credential, counter: assertion.counter, backedUp: assertion.backedUp, lastUsedAt: at };

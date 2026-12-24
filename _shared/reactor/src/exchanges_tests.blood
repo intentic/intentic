@@ -410,6 +410,24 @@ test "a quiet peer is asked whether it is there, and stays if it answers" {
     }
 }
 
+test "a connection without a request ends well after a while, and one with a request does not" {
+    provide { std.sys.Host, Native, awslc.tls.Native } {
+        let two: http2.ServerOptions = http2.ServerOptions { idle_after: 200_000_000 }
+        let idle: Town = Town.open(two, http2.ClientOptions {})?
+        defer idle.shut()
+        let busy: Town = Town.open(two, http2.ClientOptions {})?
+        defer busy.shut()
+        let _ = busy.ask(0, "GET", "/", .Empty)
+        let told: Vec<str> = []
+        for _ in 0..40 { if told.len() == 0 { told = idle.settle()? } }
+        assert told.len() > 0 && !told[0].contains("breaks")
+        // Nobody answers it, and it is under way for longer than a connection may be idle.
+        let until: u64 = std.sys.Clock.now() + 600_000_000
+        while std.sys.Clock.now() < until { busy.l.wait(mut busy.events, .Some(50_000_000))? }
+        assert busy.l.is_open(busy.server) && busy.l.is_open(busy.client) && busy.l.idle_since(busy.server) is .None
+    }
+}
+
 test "a tunnel carries bytes both ways once it is granted" {
     provide { std.sys.Host, Native, awslc.tls.Native } {
         let t: Town = Town.open(http2.ServerOptions {}, http2.ClientOptions {})?

@@ -39,11 +39,19 @@ fn Knock.name(k: Knock) -> str {
 /// A request of a browser's or a netd's.
 fn Edge.on_request(mut e: Edge, stream: reactor.Stream, move request: reactor.http1.Request) needs { World } {
     if e.pins.get_view(stream) is .Some(pin) { pin_to(mut request, pin.host) }
-    let upgrade: bool = request.is_upgrade()
-    if upgrade && Knock.at(request) is .Some(knock) {
+    let is_handed_on: bool = e.is_handed_on(stream, request)
+    let visitor: Option<std.sys.IpAddr> = e.visitor_of(stream, request)
+    name_visitor(mut request, visitor)
+    if request.is_upgrade() && Knock.at(request) is .Some(knock) {
         e.on_knock(stream, move request, move knock)
         return
     }
+    if is_handed_on || e.admits_now(stream, request) { e.route(stream, move request) }
+}
+
+/// Sends a request where its host says, once it is its client's turn.
+fn Edge.route(mut e: Edge, stream: reactor.Stream, move request: reactor.http1.Request) needs { World } {
+    let upgrade: bool = request.is_upgrade()
     let host: str = relay.host_of(request)
     let .Some(id) = e.sandbox_at(host) else {
         let reply: ingress.answers.Reply = if upgrade { ingress.answers.refused(404, "no sandbox is named by this address") } else { e.own_answer(request) }
@@ -52,13 +60,19 @@ fn Edge.on_request(mut e: Edge, stream: reactor.Stream, move request: reactor.ht
     }
     let is_hop: bool = request.headers.has(ingress.cluster.HOP_HEADER)
     if e.tunnel_for(id, host, request, true) is .Some(tunnel) {
+        if !e.has_place(stream, request, id) { return }
         request.headers.remove(ingress.cluster.HOP_HEADER)
         e.send_down(stream, tunnel, id, host, move request)
         return
     }
     if !is_hop {
         if e.cluster.holder(id, e.l.now()) is .Some(peer) {
+            if !e.has_place(stream, request, id) { return }
             e.forward(stream, peer, id, host, move request)
+            return
+        }
+        if !e.may_ask_about(id, request) {
+            e.miss(stream, host, request, .NoTunnel)
             return
         }
         // A hop-marked miss asks nothing, since the peer that sent it believed a tunnel was held and the 502 is what lets it
@@ -92,9 +106,10 @@ fn Edge.tunnel_for(e: Edge, id: str, host: str, request: reactor.http1.Request, 
 fn Edge.on_miss(mut e: Edge, stream: reactor.Stream, id: str, host: str, request: reactor.http1.Request, standing: ingress.revocation.Standing) needs { World } {
     // Only a sandbox that is simply not connected may be asleep.
     let is_plain: bool = standing != .Deleted && !request.is_upgrade() && !ingress.answers.is_cors_preflight(request)
-    if is_plain && e.wakes.ask(id, request, e.l.now()) is .Some(body) {
+    let asked: Option<str> = if is_plain { e.wakes.ask(id, request, e.l.now()) } else { .None }
+    if asked is .Some(body) && e.may_look_up(request) {
         let question: ingress.calls.Question = ingress.calls.Question {
-            method: "POST", url: e.wakes.url(), authorization: e.wakes.authorization(), body, most: ingress.wakes.ANSWER_BYTES, patience: ingress.wakes.PATIENCE,
+            method: "POST", url: e.wakes.url(), authorization: e.wakes.authorization(), body, most: ingress.wakes.ANSWER_BYTES, patience: ingress.wakes.PATIENCE, for_stranger: true,
         }
         e.ask(.Wake { stream, id: id.clone(), host: host.clone(), path: ingress.wakes.path_of(request) }, move question)
         return
