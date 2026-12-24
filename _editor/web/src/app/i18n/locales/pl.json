@@ -473,8 +473,6 @@
             "permission": "Uprawnienie",
             "question": "Pytanie",
             "readyToLand": "Gotowe do scalenia",
-            "leftOpen": "Niedokończone",
-            "seeWhatIsLeft": "Co zostało",
             "needsYou": "Potrzebuje Cię",
             "seeWhatItNeeds": "Czego potrzebuje",
             "releaseNeeded": "Potrzebne zwolnienie",
@@ -1051,7 +1049,8 @@
             "waitAgentTurnTo": "Poczekaj, aż tura agenta się skończy",
             "agentTitle": "Tytuł agenta",
             "sessionName": "Nazwa sesji",
-            "sendAgain": "Wyślij ponownie"
+            "sendAgain": "Wyślij ponownie",
+            "couldDo": "Może zrobić jeszcze {count} rzecz | Może zrobić jeszcze {count} rzeczy | Może zrobić jeszcze {count} rzeczy"
         },
         "useAgentsArchive": {
             "undoHint": "Odłóż je z powrotem na tablicę",
@@ -4143,14 +4142,20 @@
             "title": "W tle"
         },
         "chatLeftOpen": {
-            "title": "Niedokończone",
-            "carryOn": "Kontynuuj",
-            "carryOnAll": "Kontynuuj",
+            "yes": "Tak",
+            "no": "Nie",
+            "youDecide": "Ty zdecyduj",
+            "done": "Zrobione",
+            "youDoIt": "Ty to zrób",
+            "ownWords": "Albo własnymi słowami",
+            "send": "Wyślij odpowiedź | Wyślij {count} odpowiedzi | Wyślij {count} odpowiedzi",
+            "noAnswerYet": "Jeszcze bez odpowiedzi.",
             "setAside": "Niepotrzebne",
             "setAsideAll": "Nic z tego",
-            "carryOnWith": "Dokończ to, co zostało otwarte:\n{items}",
-            "forYou": "{count} dla ciebie",
-            "toDo": "{count} do zrobienia",
+            "couldAlso": "Może jeszcze",
+            "doThis": "Zrób to",
+            "doThese": "Zrób wszystko",
+            "doWith": "Zrób też to:\n{items}",
             "show": "Pokaż listę",
             "hide": "Ukryj listę"
         },
@@ -11372,7 +11377,7 @@
             },
             "leftOpen": {
                 "label": "Pozostawiona praca",
-                "blurb": "Czyta, co zakończona odpowiedź zostawiła niezrobione, i zostawia pracę oraz decyzje, a nie pominięte sprawdzenia."
+                "blurb": "Czyta, o co pyta zakończona odpowiedź i co zostawiła niezrobione, żeby pytanie czekało na karcie, a nie na końcu długiej odpowiedzi."
             },
             "spokenReply": {
                 "label": "Odpowiedzi głosowe",

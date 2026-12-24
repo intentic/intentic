@@ -203,6 +203,8 @@ export interface ConversationState {
     // Its armed watches as the card lists them, as watchers.ts last published them: armed as one turn ends, fired hours
     // later, so no turn resets this either.
     readonly watches: readonly AgentWatch[];
+    // Which of those wait for a command its own turn left running, by id; every other waits for something outside.
+    readonly jobWatches: readonly string[];
     // (2026-11-23) The jobs and watches a runner holds for a conversation that runs there, as its feed last said
     // (runners/live/runner-feed.ts): kept apart from this daemon's own, which its pumps replace whole, and shown beside
     // them on the card. Empty for every conversation that runs here, and once its runner's socket goes.
@@ -294,6 +296,7 @@ export const idleConversation = (queue: TurnQueue = NO_QUEUE): ConversationState
     jobs: [],
     scriptRuns: [],
     watches: [],
+    jobWatches: [],
     runnerJobs: [],
     runnerWatches: [],
     needs: [],
@@ -326,14 +329,31 @@ export const writing = (state: ConversationState): boolean => {
 export const activityLive = (state: ConversationState): boolean => state.phase.kind === "running" || state.turn.resuming || state.turn.landing;
 
 /**
- * Whether the conversation runs again by itself, with nobody pressing anything: a watch is armed on it (its own, or one
- * a job its turn left running was handed to as that turn closed), or words the sandbox or an agent sent wait in a queue
- * nothing holds (a booked one waits on its own time, not a wake). Read from what the conversation holds, never predicted: the turn's close arms every wake before its land
- * asks, so there is no job left whose wake is still to come. The one reading status, fixStance and the card share
- * (AgentSummary.awaitingWake).
+ * What runs the conversation again with nobody pressing anything. `own`: its own work goes on, since a command its turn
+ * left running ends (a watch that job was handed to as the turn closed), or words the sandbox or an agent sent wait in a
+ * queue nothing holds (a booked one waits on its own time, not a wake). `outside`: only a watch or a time it set itself,
+ * so what it did is done and it comes back if something elsewhere asks for more. Read from what the conversation holds,
+ * never predicted: the turn's close arms every wake before its land asks, so no job is left whose wake is still to come.
  */
-export const awaitingWake = (state: ConversationState): boolean =>
-    state.watches.length > 0 || (holdOf(state.queue) === undefined && waitingOf(state.queue).some((item) => item.voice !== "person"));
+export type Wake = "none" | "own" | "outside";
+
+export const wakeOf = (state: ConversationState): Wake => {
+    const words = holdOf(state.queue) === undefined && waitingOf(state.queue).some((item) => item.voice !== "person");
+    if (words || state.watches.some((watch) => state.jobWatches.includes(watch.id))) {
+        return "own";
+    }
+    return state.watches.length > 0 ? "outside" : "none";
+};
+
+/** Whether it runs again by itself at all: the one reading fixStance and the card share (AgentSummary.awaitingWake). */
+export const awaitingWake = (state: ConversationState): boolean => wakeOf(state) !== "none";
+
+/**
+ * Whether its work is not to land until that wake: the turn it brings finishes what this one began. A watch on something
+ * outside holds nothing, or work that was finished waits hours for a release (2026-12-24: 6.5 h and 16 h, with no way to
+ * land it but the diff). A `child` waits for any wake: its parent takes its work as finished when it hears from it.
+ */
+export const landWaits = (wake: Wake, child: boolean): boolean => wake === "own" || (child && wake === "outside");
 
 // The CLI child inherits this process's zone and writes its prompt's date in it, whatever zone anybody reading is in.
 export const cliZone = (): Zone => localZone();

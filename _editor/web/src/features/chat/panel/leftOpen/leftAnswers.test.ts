@@ -1,0 +1,35 @@
+import "@intentic/testing/dom";
+import type { LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
+import { answersMessage, forgetLeftAnswers, isAnswered, leftAnswer, picksOf, setLeftAnswer } from "./leftAnswers";
+
+const DROP: LeftOpenItem = { id: `q1`, kind: `owner`, asks: `yes-no`, text: `Should the old column be dropped?` };
+const WHICH: LeftOpenItem = { id: `q2`, kind: `owner`, asks: `open`, text: `Which account should it use: work or personal?` };
+const SIGN: LeftOpenItem = { id: `q3`, kind: `owner`, text: `Sign in to the registry` };
+
+it(`offers what one press can answer, by what is asked`, () => {
+    expect([DROP, WHICH, SIGN].map(picksOf)).toEqual([[`yes`, `no`, `decide`], [`decide`], [`done`, `doIt`]]);
+    // An older sandbox does not say an item is a question; its words do.
+    expect(picksOf({ id: `q4`, kind: `owner`, text: `Drop the old column?` })).toEqual([`decide`]);
+});
+
+it(`keeps an answer until it is sent, and says it beside its question`, () => {
+    setLeftAnswer(`c1`, DROP, { pick: `yes`, words: `` });
+    setLeftAnswer(`c1`, WHICH, { pick: undefined, words: ` the work one ` });
+    setLeftAnswer(`c1`, SIGN, { pick: `doIt`, words: `the key is in the vault` });
+    // Another conversation asking the same is another question.
+    expect(isAnswered(leftAnswer(`c2`, DROP))).toBe(false);
+    const items = [DROP, WHICH, SIGN];
+    expect(answersMessage(items.map((item) => ({ item, answer: leftAnswer(`c1`, item) })))).toBe(
+        [
+            `Should the old column be dropped?\n→ Yes.`,
+            `Which account should it use: work or personal?\n→ the work one`,
+            `Sign in to the registry\n→ You do it. the key is in the vault`,
+        ].join(`\n\n`),
+    );
+    forgetLeftAnswers(`c1`, items);
+    expect(items.map((item) => isAnswered(leftAnswer(`c1`, item)))).toEqual([false, false, false]);
+});
+
+it(`says which question it leaves unanswered`, () => {
+    expect(answersMessage([{ item: DROP, answer: { pick: undefined, words: `  ` } }])).toBe(`Should the old column be dropped?\n→ No answer yet.`);
+});

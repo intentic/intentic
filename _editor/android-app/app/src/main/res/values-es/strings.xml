@@ -113,7 +113,6 @@
     <string name="agents_agent_status_waiting_on">Esperándote</string>
     <string name="agents_agent_status_couldnt_land_chip">No se pudo integrar</string>
     <string name="agents_agent_status_couldnt_land">No se pudo integrar: %1$s</string>
-    <string name="agents_agent_status_left_open">Pendiente</string>
     <string name="agents_agent_status_lost_link">la copia de este agente perdió su vínculo con el historial de tu espacio de trabajo</string>
     <string name="agents_agent_status_git_refused">git se negó a llevar su trabajo a tus archivos</string>
     <string name="agents_agent_status_land_process_stopped">El proceso de Git del espacio de trabajo se detuvo. Vuelve a intentar incorporar el trabajo de este agente.</string>

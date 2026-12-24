@@ -260,7 +260,7 @@ test("a land whose last rebase fails still lands, on the old base, and says why"
         autoLand: false,
         failed: false,
         aborted: false,
-        awaitingWake: false,
+        wake: "none" as const,
         sync: async () => {
             throw new Error("rebase refused");
         },

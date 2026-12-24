@@ -10,11 +10,17 @@ import { z } from "zod";
 // reader nothing. It stays in the enum for records and daemons that hold one, and leftOpenAsks takes it out.
 export const LeftOpenKindSchema = z.enum(["work", "owner", "rollout"]);
 export type LeftOpenKind = z.infer<typeof LeftOpenKindSchema>;
+// How an item put to a person is answered, for a control that takes the answer where the item is read. Its own field
+// rather than more kinds, so a build that knows only the kinds still files the item as one for a person.
+export const LeftOpenAsksSchema = z.enum(["yes-no", "open"]);
 export const LeftOpenItemSchema = z.object({
     id: z.string().describe("Names the item within its conversation, for setting it aside: stable for the same words."),
     text: z.string().describe("The item, one line, in the closing's own words or the sorting model's summary of them."),
     kind: LeftOpenKindSchema.optional().describe(
         "work: something it did not do, or a bug it found and left; owner: a decision or action only a person can take; rollout: finished work waiting on a deploy, no longer listed. Absent where no model sorted it.",
+    ),
+    asks: LeftOpenAsksSchema.optional().describe(
+        "Set on an `owner` item that is a question: `yes-no` when yes or no answers it, `open` when it takes the person's own choice or words. Absent on something only a person can do, on any other kind, and from a sandbox older than it.",
     ),
 });
 export type LeftOpenItem = z.infer<typeof LeftOpenItemSchema>;
@@ -38,3 +44,8 @@ export const leftOpenAsks = (leftOpen: LeftOpen | undefined): LeftOpen | undefin
     const [first, ...rest] = leftOpen?.items.filter((item) => item.kind !== "rollout") ?? [];
     return leftOpen === undefined || first === undefined ? undefined : { ...leftOpen, items: [first, ...rest] };
 };
+/** What waits on a person: the questions its closing asked and what only they can do. The one part that asks for them. */
+export const leftOpenForYou = (leftOpen: LeftOpen | undefined): LeftOpenItem[] => leftOpen?.items.filter((item) => item.kind === "owner") ?? [];
+/** What it could still do if told to: work it left or offered, and what no model sorted. Nobody has to answer it. */
+export const leftOpenCouldDo = (leftOpen: LeftOpen | undefined): LeftOpenItem[] =>
+    leftOpen?.items.filter((item) => item.kind !== "owner" && item.kind !== "rollout") ?? [];

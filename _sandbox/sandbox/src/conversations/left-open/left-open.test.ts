@@ -3,7 +3,7 @@ import type { PersistedAgent } from "../registry/agents-store.js";
 import { conversationEntry, isolatedAgent } from "../registry/agents-store.testing.js";
 import type { DomainEventMap } from "../../seams/domain-events.js";
 import { leftOpenId } from "./left-open-read.js";
-import { type LeftOpenDeps, onRunSettled, SORT_ANSWER, type SortAsk, type Sorted, stillOpen } from "./left-open.js";
+import { type LeftOpenDeps, onRunSettled, SORT_ANSWER, type SortAsk, type Sorted, sortPrompt, stillOpen, whatHappened } from "./left-open.js";
 
 const CLOSING = [
     "Fixed the refusal notice on the Desktop toggles.",
@@ -23,14 +23,21 @@ const settledOf = (closing = CLOSING, extra: Partial<DomainEventMap["run.settled
     ...extra,
 });
 
-const item = (text: string, kind?: LeftOpenItem["kind"]): LeftOpenItem => (kind === undefined ? { id: leftOpenId(text), text } : { id: leftOpenId(text), text, kind });
+const item = (text: string, kind?: LeftOpenItem["kind"], asks?: LeftOpenItem["asks"]): LeftOpenItem => ({
+    id: leftOpenId(text),
+    text,
+    ...(kind === undefined ? {} : { kind }),
+    ...(asks === undefined ? {} : { asks }),
+});
+const PERSON = { kind: "person", email: "ann@example.test" } as const;
 
-const harness = (entry: PersistedAgent, sorted: Sorted | undefined) => {
+const harness = (entry: PersistedAgent, sorted: Sorted | undefined, landed = false) => {
     const asked: SortAsk[] = [];
     const recorded: (LeftOpen | undefined)[] = [];
     const deps: LeftOpenDeps = {
         entryOf: (id) => (id === entry.id ? entry : undefined),
         looped: () => false,
+        landed: () => landed,
         sort: async (_id, ask) => {
             asked.push(ask);
             return sorted;
@@ -57,11 +64,71 @@ describe("as a turn settles", () => {
         expect(recorded).toEqual([{ at: 1_000, run: "run-2", items: [item("Skills switches still hold a refused click silently", "work")] }]);
     });
 
+    test("a question is kept as one, by how it is answered, ahead of the work nobody has to answer for", async () => {
+        const { deps, recorded } = harness(conversationEntry(), [
+            { kind: "work", text: "Fold the other three pages the same way" },
+            { kind: "yesno", text: "Should the old column be dropped?" },
+            { kind: "ask", text: "Which account should the export use: work or personal?" },
+            { kind: "owner", text: "Sign in to the registry" },
+        ]);
+        await onRunSettled(deps, settledOf("Built it. Should the old column be dropped?"));
+        expect(recorded[0]?.items).toEqual([
+            item("Should the old column be dropped?", "owner", "yes-no"),
+            item("Which account should the export use: work or personal?", "owner", "open"),
+            item("Sign in to the registry", "owner"),
+            item("Fold the other three pages the same way", "work"),
+        ]);
+    });
+
     test("a closing that names nothing, with nothing open before, asks no model and writes nothing", async () => {
         const { deps, asked, recorded } = harness(conversationEntry(), "none");
         await onRunSettled(deps, settledOf("Fixed it. Tests pass."));
         expect(asked).toEqual([]);
         expect(recorded).toEqual([]);
+    });
+
+    // 2026-12-23: a closing that ended "Nothing is left to do here." kept the item a small model was asked about.
+    test("a closing that says nothing is left clears what was open without asking a model", async () => {
+        const before = { at: 1, run: "run-1", items: [item("Wire the emitter", "work")] };
+        const { deps, asked, recorded } = harness(conversationEntry({ leftOpen: before }), [{ kind: "work", text: "Wire the emitter" }]);
+        await onRunSettled(deps, settledOf("Wired it. Nothing is left to do here."));
+        expect(asked).toEqual([]);
+        expect(recorded).toEqual([undefined]);
+    });
+
+    test("a person who wrote since has answered what was asked; what only they can do, and work, still stand", async () => {
+        const before = {
+            at: 1,
+            run: "run-1",
+            items: [item("Should the old column be dropped?", "owner", "yes-no"), item("Sign in to the registry", "owner"), item("Wire the emitter", "work")],
+        };
+        const spoken = harness(conversationEntry({ leftOpen: before }), "none");
+        await onRunSettled(spoken.deps, settledOf("Dropped it.", { speaker: PERSON }));
+        expect(spoken.asked[0]?.earlier).toEqual([item("Sign in to the registry", "owner"), item("Wire the emitter", "work")]);
+        // A watch that fired, and words the app composed for a press, answered nothing.
+        for (const extra of [{ speaker: { kind: "sandbox" as const } }, { speaker: PERSON, errand: "land-conflict" as never }]) {
+            const woken = harness(conversationEntry({ leftOpen: before }), "none");
+            await onRunSettled(woken.deps, settledOf("The release is out.", extra));
+            expect(woken.asked[0]?.earlier).toEqual(before.items);
+        }
+    });
+
+    test("the last question answered clears the card with no model asked", async () => {
+        const before = { at: 1, run: "run-1", items: [item("Should the old column be dropped?", "owner", "yes-no")] };
+        const { deps, asked, recorded } = harness(conversationEntry({ leftOpen: before }), "none");
+        await onRunSettled(deps, settledOf("Dropped it; its tests pass.", { speaker: PERSON }));
+        expect(asked).toEqual([]);
+        expect(recorded).toEqual([undefined]);
+    });
+
+    test("a land the sandbox already ran is not asked for", async () => {
+        const sorted: Sorted = [{ kind: "owner", text: "Approve the merge" }];
+        const landed = harness(conversationEntry(), sorted, true);
+        await onRunSettled(landed.deps, settledOf());
+        expect(landed.recorded).toEqual([undefined]);
+        const held = harness(conversationEntry(), sorted);
+        await onRunSettled(held.deps, settledOf());
+        expect(held.recorded[0]?.items).toEqual([item("Approve the merge", "owner")]);
     });
 
     test("earlier items are handed to the sort, which clears what the turn finished", async () => {
@@ -87,6 +154,12 @@ describe("as a turn settles", () => {
             "I didn't look at either page in a running app.",
         ]);
         expect(recorded[0]?.items.every((left) => left.kind === undefined)).toBe(true);
+    });
+
+    test("with no model for the job, a question is still one", async () => {
+        const { deps, recorded } = harness(conversationEntry(), undefined);
+        await onRunSettled(deps, settledOf("Built it. Should the old column be dropped?"));
+        expect(recorded[0]?.items).toEqual([item("Should the old column be dropped?", "owner", "open")]);
     });
 
     test.each([
@@ -122,14 +195,39 @@ describe("stillOpen", () => {
     });
 });
 
+describe("what happened by itself", () => {
+    const held: LeftOpen = { at: 1, run: "run-1", items: [item("Land the change", "owner"), item("Push the branch", "owner"), item("Land it, then restart the app", "owner"), item("Merge the two pages", "work")] };
+
+    test("takes off only what a person was asked for that step alone", () => {
+        expect(whatHappened(held, "land")?.items.map(({ text }) => text)).toEqual(["Push the branch", "Land it, then restart the app", "Merge the two pages"]);
+        expect(whatHappened(held, "push")?.items.map(({ text }) => text)).toEqual(["Land the change", "Land it, then restart the app", "Merge the two pages"]);
+    });
+
+    test("leaves a list it settles nothing of as the same one, and clears one it empties", () => {
+        const other: LeftOpen = { ...held, items: [item("Sign in to the registry", "owner")] };
+        expect(whatHappened(other, "land")).toBe(other);
+        expect(whatHappened({ ...held, items: [item("Land the change", "owner")] }, "land")).toBeUndefined();
+        expect(whatHappened(undefined, "land")).toBeUndefined();
+    });
+});
+
+test("the sort is told an earlier question as the question it was", () => {
+    const earlier = [item("Drop it?", "owner", "yes-no"), item("Which one?", "owner", "open"), item("Sign in", "owner"), item("Wire it", "work"), item("Old line")];
+    const asked = sortPrompt({ closing: "Done.", earlier });
+    for (const line of ["- yesno: Drop it?", "- ask: Which one?", "- owner: Sign in", "- work: Wire it", "- unsorted: Old line"]) {
+        expect(asked).toContain(line);
+    }
+});
+
 describe("the sort's answer", () => {
     test.each(["NONE", "None.", "work: None\nowner: none.\nship: N/A"])("%s says nothing is open", (reply) => {
         expect(SORT_ANSWER.read(reply)).toBe("none");
     });
 
     test("reads one kind and item per line, through the markup models add", () => {
-        expect(SORT_ANSWER.read("- work: wire the emitter\n2. **owner**: approve the release\nship — next image\ncheck: None\nnoise")).toEqual([
+        expect(SORT_ANSWER.read("- work: wire the emitter\n* yesno: drop the old column?\n2. **owner**: approve the release\nship — next image\ncheck: None\nnoise")).toEqual([
             { kind: "work", text: "wire the emitter" },
+            { kind: "yesno", text: "drop the old column?" },
             { kind: "owner", text: "approve the release" },
             { kind: "ship", text: "next image" },
         ]);

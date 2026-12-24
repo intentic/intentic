@@ -38,6 +38,8 @@ import CardTitle from "./face/CardTitle.vue";
 import CardTouchPresses from "./face/CardTouchPresses.vue";
 import CardStanding from "./face/CardStanding.vue";
 import CardDrill from "./face/CardDrill.vue";
+import CardClosingAsk from "./face/CardClosingAsk.vue";
+import CardCouldDo from "./face/CardCouldDo.vue";
 import CardFailure from "./face/CardFailure.vue";
 import CardNotices from "./face/CardNotices.vue";
 import CardPushed from "./face/CardPushed.vue";
@@ -62,6 +64,7 @@ import CardPermissionAsk from "../../../../parts/fleet/CardPermissionAsk.vue";
 import { reachLine } from "../../../../models/fleet/board/reachLine";
 import KeepWarmPanel from "../../../../parts/fleet/KeepWarmPanel.vue";
 import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
+import { leftOpenCouldDo, leftOpenForYou } from "@intentic/sandbox-contract/schemas/agents";
 import { useOriginSources } from "../../../../models/agent-status/originSources";
 import { sessionKind } from "../../../../models/agent-status/sessionKind";
 import { useChildCount } from "../../../../parts/fleet/childCount";
@@ -357,7 +360,7 @@ const cardRoot = useTemplateRef<HTMLElement>(`cardRoot`);
 const marked = computed(() => reactable.value && (props.agent.reactions?.length ?? 0) > 0);
 // A WATCH SHARES THE CLOSING LINE WITH THE FACTS ALONE (2026-12-22). Beside a press or marks, neither of which gives way, a
 // lane-wide card had room for neither its note nor its countdown: the note went and the clock ran past the card's edge
-// ("What's left", then "23h 2"). There it takes a line of its own above, its note readable again, and the press keeps its
+// ("Answer", then "23h 2"). There it takes a line of its own above, its note readable again, and the press keeps its
 // seat at the card's right edge.
 const watchAside = computed(() => clock.watchingRow.value && (rowDrill.value || resendable.value || marked.value || landPresses.value));
 // The closing row's clock, as a boolean the template can read (a ref inside `clock` is not unwrapped there).
@@ -375,7 +378,7 @@ const hasMiddle = computed(
 // Without land presses or a middle block, the facts line shares the footer row with the corner and shrinks by rank
 // (CardFacts), so the corner never wraps onto a second row when the card has room.
 const factsInFooter = computed(() => !landPresses.value && !hasMiddle.value);
-// THE PRESS CARRIES THE TONE (2026-12-21): where the footer's way on is the park's own verb ("Answer", "What's left",
+// THE PRESS CARRIES THE TONE (2026-12-21): where the footer's way on is the park's own verb ("Answer", "What it needs",
 // verbNamesReason) and the card's one step, it is drawn as that step, in the attention tone, and the corner says nothing
 // it would only repeat. Never beside another bright press (an answer in place, a resolve, a land), which is the card's
 // step instead: there the corner keeps its lit word and the way on stays a link, so a card wears the tone once.
@@ -394,6 +397,10 @@ const failure = computed(() => cardLine(props.agent, cardServingAccount(props.ag
 // Where its last turn put its work besides its branch (reachLine.ts): live files, a clone of its own, a push. Kept
 // while a new turn runs, unlike the stamps: the work it names stays where it went until a turn puts it back.
 const reach = computed(() => reachLine(props.agent.reach));
+// What its last turn's closing words asked, for as long as they hold the card in Attention, and what they left that
+// nobody waits for. A running turn is past both: its own closing says them anew.
+const closingAsks = computed(() => (props.agent.attention.leftOpen === true ? leftOpenForYou(props.agent.leftOpen) : []));
+const couldDo = computed(() => (working.value ? [] : leftOpenCouldDo(props.agent.leftOpen)));
 // Either mark opens the same question the chat's status bar asks, answered for this card.
 const warmOpen = ref(false);
 const warmAnchor = ref<HTMLElement>();
@@ -689,6 +696,7 @@ const grab = (event: PointerEvent): void => {
                     <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" below class="text-sm" />
                     <AutoApproveMark v-if="agent.autoApprove" :mark="agent.autoApprove" class="text-sm" />
                     <CardPushed v-if="reach?.tone === `neutral`" :reach="reach" />
+                    <CardCouldDo v-if="couldDo.length > 0" :items="couldDo" />
                     <CardStamps :stamps="stamps" :agent="agent" :quiet="receipt" below class="text-base" />
                     <CardStanding v-if="!pressSays" :chip="chip" :status="statusShown ? statusMeta : undefined" />
                 </span>
@@ -702,6 +710,8 @@ const grab = (event: PointerEvent): void => {
             <div v-if="!row" :class="[dense ? 'flex flex-wrap items-center gap-x-3.5 gap-y-1.5' : 'flex flex-col gap-2', '[&:not(:has(:not(div)))]:hidden']">
                 <!-- Its notices, one at a time by priority (CardNotices). -->
                 <CardNotices :agent="agent" :failure="failure" :reach="reach" :away="away" :dense="dense" :busy="busy" :relanding="relanding" @reland="emit('reland')" />
+
+                <CardClosingAsk v-if="closingAsks.length > 0" :items="closingAsks" :dense="dense" />
 
                 <!-- Provenance, ahead of the model/branch line: for an agent the user didn't start, whose it is outranks what it runs on. -->
                 <!-- Not on a stack's card, which the title already names (`provenanceShown`). -->
@@ -860,6 +870,7 @@ const grab = (event: PointerEvent): void => {
                 <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
                 <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" below class="text-sm" />
                 <AutoApproveMark v-if="agent.autoApprove" :mark="agent.autoApprove" class="text-sm" />
+                <CardCouldDo v-if="couldDo.length > 0" :items="couldDo" />
                 <CardStamps :stamps="stamps" :agent="agent" :quiet="receipt" below class="text-base" />
                 <span class="ml-auto flex min-w-0 items-center gap-1.5 empty:hidden">
                     <CardTouchPresses v-if="!hoverBar && menuFolds" :actions="[]" menu :title="displayTitle" @menu="openMenu" />
@@ -867,6 +878,7 @@ const grab = (event: PointerEvent): void => {
                 </span>
             </div>
             <CardFailure v-if="failure !== undefined" :failure="failure" />
+            <CardClosingAsk v-if="closingAsks.length > 0" :items="closingAsks" />
             <span v-if="clockRow" class="flex min-w-0 flex-wrap items-center gap-2 text-2xs text-subtle">
                 <AgentCardClock
                     line

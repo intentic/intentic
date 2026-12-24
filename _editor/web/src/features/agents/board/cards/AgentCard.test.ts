@@ -52,6 +52,35 @@ const offers = (el: HTMLElement, ...names: string[]): string[] =>
     });
 const face = (el: HTMLElement): HTMLElement => el.querySelector<HTMLElement>(`.session-card`)!;
 
+describe(`what its last turn's closing words asked and left`, () => {
+    const leftOpen: FleetAgent["leftOpen"] = {
+        at: 1,
+        run: `r1`,
+        items: [
+            { id: `q1`, kind: `owner`, asks: `yes-no`, text: `Drop the old column?` },
+            { id: `q2`, kind: `owner`, text: `Sign in to the registry` },
+            { id: `w1`, kind: `work`, text: `Describe it in the guide` },
+        ],
+    };
+    const asked = (el: HTMLElement) => el.querySelector(`[data-closing-ask]`)?.textContent;
+    const left = (el: HTMLElement) => el.querySelector(`[data-could-do]`);
+
+    it(`says the question itself while it waits on the reader, and counts what nobody waits for in the corner`, () => {
+        for (const fit of [`full`, `compact`]) {
+            const el = mount(card({ status: `landed`, attention: { ...NO_ATTENTION, leftOpen: true }, leftOpen }), { fit });
+            expect(asked(el)).toBe(`Drop the old column?+1`);
+            expect([left(el)?.textContent, left(el)?.getAttribute(`aria-label`)]).toEqual([`1`, `1 more it could do\n• Describe it in the guide`]);
+        }
+    });
+
+    it(`asks nothing once a turn runs, or where only optional work is left`, () => {
+        const running = mount(card({ status: `running`, attention: NO_ATTENTION, leftOpen }));
+        expect([asked(running), left(running)]).toEqual([undefined, null]);
+        const done = mount(card({ status: `landed`, attention: NO_ATTENTION, leftOpen: { at: 1, run: `r1`, items: [{ id: `w1`, kind: `work`, text: `Describe it` }] } }));
+        expect([asked(done), left(done)?.textContent]).toEqual([undefined, `1`]);
+    });
+});
+
 describe(`the presses that land its work`, () => {
     const LANDS = [`Land now`, `Land again`, `Landing…`, `Retry`];
     const gone = { landedPresence: { landed: 4, present: 0 } };

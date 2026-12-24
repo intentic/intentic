@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { waitFor } from "@intentic/testing/bun";
 import { pino } from "pino";
 import { memoryWatchJournal } from "../../../store/journals/watch-journal.js";
-import { startWatcherRuntime, type WatcherRuntime } from "../../verification/watchers.js";
+import { armWatcher, startWatcherRuntime, type WatcherRuntime } from "../../verification/watchers.js";
 import { adoptBackgroundJobs, completionCheck, jobNote } from "./background-adoption.js";
 import {
     type BackgroundJob,
@@ -30,7 +30,7 @@ import {
 import { jobReport } from "./job-report.js";
 import { fakeTurns } from "../../../seams/turn-starter.testing.js";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
-import { awaitingWake } from "../../../conversations/actor/conversation-state.js";
+import { wakeOf } from "../../../conversations/actor/conversation-state.js";
 import { turnCloser } from "../../run/placement/turn-close.js";
 
 // One fleet's actors, which hold every record the registry under test files.
@@ -364,16 +364,26 @@ describe("background job adoption", () => {
         it("leaves a conversation whose job still runs awaiting the wake its watch will send", async () => {
             stop = startWatcherRuntime(runtime());
             opened("conv-close-running", "pnpm test");
-            expect(await close("conv-close-running").armWakes()).toBe(true);
-            expect(awaitingWake(actors.state("conv-close-running")!)).toBe(true);
+            expect(await close("conv-close-running").armWakes()).toBe("own");
+            // What the conversation holds says so by itself, as it does after a restart.
+            expect(wakeOf(actors.state("conv-close-running")!)).toBe("own");
+        });
+
+        it("tells a watch the agent set on something outside from one on a job of its own", async () => {
+            stop = startWatcherRuntime(runtime());
+            const watch = { conversationId: "conv-close-outside", note: "the release", command: "false", cwd: tmpdir(), env: {}, profile: {} };
+            expect((await armWatcher(watch)).kind).toBe("armed");
+            expect(await close("conv-close-outside").armWakes()).toBe("outside");
+            opened("conv-close-outside", "pnpm test");
+            expect(await close("conv-close-outside").armWakes()).toBe("own");
         });
 
         it("marks what a failed turn leaves awaiting as left by a cut, and what a finished one leaves as chosen", async () => {
             stop = startWatcherRuntime(runtime());
             const cut = opened("conv-close-cut", "pnpm test");
             const chosen = opened("conv-close-chosen", "pnpm test");
-            expect(await close("conv-close-cut").armWakes({ failed: true })).toBe(true);
-            expect(await close("conv-close-chosen").armWakes({ failed: false })).toBe(true);
+            expect(await close("conv-close-cut").armWakes({ failed: true })).toBe("own");
+            expect(await close("conv-close-chosen").armWakes({ failed: false })).toBe("own");
             expect(JSON.parse(readFileSync(join(cut.dir, "job.json"), "utf8"))).toMatchObject({ adopted: true, cut: true });
             expect(JSON.parse(readFileSync(join(chosen.dir, "job.json"), "utf8"))).not.toHaveProperty("cut");
         });
@@ -381,7 +391,7 @@ describe("background job adoption", () => {
         it("counts a job that finished unseen, whose wake is already on its way", async () => {
             stop = startWatcherRuntime(runtime());
             finish(opened("conv-close-unseen", "pnpm test"));
-            expect(await close("conv-close-unseen").armWakes()).toBe(true);
+            expect(await close("conv-close-unseen").armWakes()).toBe("own");
             await waitFor(() => expect(started).toHaveLength(1));
         });
 
@@ -392,8 +402,8 @@ describe("background job adoption", () => {
             finish(read);
             noteJobNotice(actors, "bsh-close-read");
             noteModelRequest(actors, "conv-close-read");
-            expect(await close("conv-close-read").armWakes()).toBe(false);
-            expect(awaitingWake(actors.state("conv-close-read")!)).toBe(false);
+            expect(await close("conv-close-read").armWakes()).toBe("none");
+            expect(wakeOf(actors.state("conv-close-read")!)).toBe("none");
         });
     });
 

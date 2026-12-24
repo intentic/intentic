@@ -111,7 +111,6 @@
     <string name="agents_agent_status_waiting_on">Wartet auf Sie</string>
     <string name="agents_agent_status_couldnt_land_chip">Landen fehlgeschlagen</string>
     <string name="agents_agent_status_couldnt_land">Landen fehlgeschlagen: %1$s</string>
-    <string name="agents_agent_status_left_open">Offen</string>
     <string name="agents_agent_status_lost_link">die Kopie dieses Agenten hat ihre Verbindung zur Historie Ihres Workspace verloren</string>
     <string name="agents_agent_status_git_refused">git hat sich geweigert, seine Arbeit in Ihre Dateien zu übernehmen</string>
     <string name="agents_agent_status_land_process_stopped">Der Git-Prozess des Arbeitsbereichs wurde beendet. Versuche erneut, die Arbeit dieses Agenten zu übernehmen.</string>

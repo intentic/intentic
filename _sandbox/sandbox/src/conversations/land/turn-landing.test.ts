@@ -2,6 +2,7 @@ import { type Rule, SandboxSettingsSchema } from "@intentic/sandbox-contract/sch
 import { unstubbed } from "@intentic/testing";
 import type { LandOutcome } from "./land.js";
 import { services } from "../../harness/route-services.testing.js";
+import { childActor } from "../../auth/principal.js";
 import { beginTurn } from "../actor/conversation-actors.testing.js";
 import {
     type LandBooks,
@@ -149,19 +150,19 @@ describe("a turn that may not land", () => {
         const deps = await registered(true);
         const kept = books();
         const frames = await drain(
-            landTurn(deps, hooks, { conversationId: "c", prompt: "p", autoLand: true, awaitingWake: false, sync: async () => [], ...ending }, kept),
+            landTurn(deps, hooks, { conversationId: "c", prompt: "p", autoLand: true, wake: "none" as const, sync: async () => [], ...ending }, kept),
         );
         expect(frames).toStrictEqual([]);
         expect(kept).toStrictEqual(books());
     });
 
     // Auto-land is on and no rule holds anything, so only the wake it awaits can be what stops this land: past the guard,
-    // the unstubbed settings store would name itself. What counts as awaiting a wake is the turn's close's to say
-    // (turn-close.ts), from what the conversation holds once its wakes are armed.
-    test("because it ended to wait on a wake it armed lands nothing and reconciles nothing", async () => {
+    // the unstubbed settings store would name itself. What wakes it is the turn's close's to say (turn-close.ts), from what
+    // the conversation holds once its wakes are armed.
+    test("because its own work goes on lands nothing and reconciles nothing", async () => {
         const deps = await registered(true);
         const kept = books();
-        const turn = { conversationId: "c", prompt: "p", autoLand: true, failed: false, aborted: false, awaitingWake: true, sync: async () => [] };
+        const turn = { conversationId: "c", prompt: "p", autoLand: true, failed: false, aborted: false, wake: "own" as const, sync: async () => [] };
         expect(await drain(landTurn(deps, hooks, turn, kept))).toStrictEqual([]);
         expect(kept).toStrictEqual(books());
         // Kept, with the turn's own answer to landing, for if the wake goes away without firing (wake-held-land.ts).
@@ -171,21 +172,37 @@ describe("a turn that may not land", () => {
     test("that failed clears the land an earlier close kept for a wake: it never lands by itself", async () => {
         const deps = await registered(true);
         await noteLandHeldForWake(deps, "c", {});
-        const turn = { conversationId: "c", prompt: "p", autoLand: true, failed: true, aborted: false, awaitingWake: true, sync: async () => [] };
+        const turn = { conversationId: "c", prompt: "p", autoLand: true, failed: true, aborted: false, wake: "own" as const, sync: async () => [] };
         expect(await drain(landTurn(deps, hooks, turn, books()))).toStrictEqual([]);
         expect(await takeLandHeldForWake(deps, "c")).toBeUndefined();
+    });
+
+    // What it did is done: a release or a CI run it watches brings it back for more, and the work does not wait for that.
+    test("watching something outside, the same turn goes straight on to decide its land, and holds nothing for the watch", async () => {
+        const deps = await registered(true);
+        const turn = { conversationId: "c", prompt: "p", autoLand: true, failed: false, aborted: false, wake: "outside" as const, sync: async () => [] };
+        await expect(drain(landTurn(deps, hooks, turn, books()))).rejects.toThrow("deps.sandboxSettings.get was called, and this test did not stub it");
+        expect(await takeLandHeldForWake(deps, "c")).toBeUndefined();
+    });
+
+    // Its parent takes the work as finished when it hears from it, so a child's waits for any wake.
+    test("because another agent started it and it still watches something lands nothing", async () => {
+        const { agents, conversations } = services();
+        await beginTurn(conversations, { conversationId: "kid", isolated: true, prompt: "p", startedBy: childActor("c"), profile: { agent: "claude", harness: "native" } }, 1);
+        const turn = { conversationId: "kid", prompt: "p", autoLand: true, failed: false, aborted: false, wake: "outside" as const, sync: async () => [] };
+        expect(await drain(landTurn(unstubbed<LandingDeps>("deps", { agents, conversations }), hooks, turn, books()))).toStrictEqual([]);
     });
 
     // Nothing runs in the worktree first: what the repository derives is written where the work landed, after (rederive.ts).
     test("awaiting nothing, the same turn goes straight on to decide its land", async () => {
         const deps = await registered(true);
-        const turn = { conversationId: "c", prompt: "p", autoLand: true, failed: false, aborted: false, awaitingWake: false, sync: async () => [] };
+        const turn = { conversationId: "c", prompt: "p", autoLand: true, failed: false, aborted: false, wake: "none" as const, sync: async () => [] };
         await expect(drain(landTurn(deps, hooks, turn, books()))).rejects.toThrow("deps.sandboxSettings.get was called, and this test did not stub it");
     });
 
     test("because the conversation is not isolated lands nothing either", async () => {
         const kept = books();
-        const turn = { conversationId: "c", prompt: "p", autoLand: true, failed: false, aborted: false, awaitingWake: false, sync: async () => [] };
+        const turn = { conversationId: "c", prompt: "p", autoLand: true, failed: false, aborted: false, wake: "none" as const, sync: async () => [] };
         expect(await drain(landTurn(await registered(false), hooks, turn, kept))).toStrictEqual([]);
         expect(kept).toStrictEqual(books());
     });

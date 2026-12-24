@@ -44,9 +44,9 @@ const attentionWords = () =>
         // Verb names the report, not the fix: the fix is its own button one line above the drill-in (AgentCard). Two
         // controls both promising to resolve the conflict, only one of which does, is worse than one of each.
         conflict: { chip: t(`agents.agentStatus.landConflict`), verb: t(`agents.agentStatus.seeWhatBlocked`) },
-        // Its last turn said it left work undone (AgentSummary.leftOpen): ranked last, since nothing waits mid-turn, but a
-        // chip all the same, so a card a skimmed reply would have filed as finished says it is not.
-        leftOpen: { chip: t(`agents.agentStatus.leftOpen`), verb: t(`agents.agentStatus.seeWhatIsLeft`) },
+        // What its last turn's closing words asked, or left for a person to do (AgentSummary.leftOpen): ranked last, since
+        // nothing waits mid-turn. The card's own words say which (CardClosingAsk), so the chip only says it is the reader's.
+        leftOpen: { chip: t(`agents.agentStatus.needsYou`), verb: t(`ui.action.answer`) },
     }) as const satisfies Record<keyof AgentAttention, { chip: string; verb: string }>;
 
 // The one refusal whose chip reads "Your edits": the card leads with a land conflict only the reader's own uncommitted
@@ -149,7 +149,7 @@ const endingReasons = (): Partial<Record<AgentStatus | ClientAgentStatus, string
     stopped: t(`agents.agentStatus.stopped`),
 });
 
-// THE VERB SAYS THE NOUN (2026-12-21): "Answer" is only ever said of a question and "What's left" of work left open, so a
+// THE VERB SAYS THE NOUN (2026-12-21): "Answer" is only ever said of something asked, so a
 // card whose footer press is its park's verb needn't name the park again in its corner; the press wears the tone instead
 // (AgentCard). Not the two parks whose verb leaves the noun out: "See the request" never says a release is needed, nor
 // "What blocked it" that the land conflicted (or that your edits did). Nor a park a spent allowance or a held message

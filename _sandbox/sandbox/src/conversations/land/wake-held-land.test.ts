@@ -82,6 +82,7 @@ const landing = () => {
 };
 
 const watching: ConversationState = { ...idleConversation(), watches: [{ id: "w1", note: "CI", intervalSeconds: 60, deadlineAt: 1 }] };
+const jobRuns: ConversationState = { ...watching, jobWatches: ["w1"] };
 const running: ConversationState = { ...idleConversation(), phase: { kind: "running", startedAt: 1, parked: [], stopping: undefined } };
 
 describe("the land a wake held", () => {
@@ -112,10 +113,17 @@ describe("the land a wake held", () => {
     it("waits, keeping it, while another wake or a turn is still to come: that turn's own close decides", async () => {
         await noteLandHeldForWake(await deps(), ID, { autoLand: true });
         const { land, landed } = landing();
-        await landHeldForWake(await deps({ state: watching }), ID, land);
+        await landHeldForWake(await deps({ state: jobRuns }), ID, land);
         await landHeldForWake(await deps({ state: running }), ID, land);
         expect(landed).toEqual([]);
         await landHeldForWake(await deps(), ID, land);
+        expect(landed).toEqual([ID]);
+    });
+
+    it("runs with a watch on something outside still armed, which holds nothing", async () => {
+        await noteLandHeldForWake(await deps(), ID, { autoLand: true });
+        const { land, landed } = landing();
+        await landHeldForWake(await deps({ state: watching }), ID, land);
         expect(landed).toEqual([ID]);
     });
 

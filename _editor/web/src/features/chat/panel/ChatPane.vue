@@ -568,7 +568,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
                             <template #command><ChatCommandResult v-if="composing" /></template>
                             <!-- THE DOCK: a line each to press, in one frame and in its order (ChatPaneDock): the turn that stopped and the way on (ChatContinueStrip), or out of a wall a press would only hit again (ChatWayOutStrip), a subagent's bar carrying its own. -->
                             <template #dock>
-                                <ChatPaneDock :quick="strip" :can-drive="!readOnly" @approve="approvePlan()" @keep-planning="keepPlanning()">
+                                <ChatPaneDock :quick="strip" :can-drive="!readOnly" @approve="approvePlan()" @keep-planning="keepPlanning()" @sent="pin()">
                                     <ChatWayOutStrip v-if="wayOut !== undefined && !subagentOf && !strip && !readOnly" :way-out="wayOut" />
                                     <ChatContinueStrip
                                         v-if="!subagentOf && !strip && !readOnly"

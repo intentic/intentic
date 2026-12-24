@@ -476,8 +476,6 @@
             "permission": "Permiso",
             "question": "Pregunta",
             "readyToLand": "Listo para integrar",
-            "leftOpen": "Pendiente",
-            "seeWhatIsLeft": "Qué queda",
             "needsYou": "Te necesita",
             "seeWhatItNeeds": "Qué necesita",
             "releaseNeeded": "Hace falta una liberación",
@@ -1051,7 +1049,8 @@
             "waitAgentTurnTo": "Esperar a que termine el turno del agente",
             "agentTitle": "Título del agente",
             "sessionName": "Nombre de la sesión",
-            "sendAgain": "Enviar de nuevo"
+            "sendAgain": "Enviar de nuevo",
+            "couldDo": "Podría hacer {count} cosa más | Podría hacer {count} cosas más"
         },
         "useAgentsArchive": {
             "undoHint": "Devolverlos al tablero",
@@ -4143,14 +4142,20 @@
             "title": "En segundo plano"
         },
         "chatLeftOpen": {
-            "title": "Pendiente",
-            "carryOn": "Continuar",
-            "carryOnAll": "Continuar",
+            "yes": "Sí",
+            "no": "No",
+            "youDecide": "Decide tú",
+            "done": "Hecho",
+            "youDoIt": "Hazlo tú",
+            "ownWords": "O con tus palabras",
+            "send": "Enviar respuesta | Enviar {count} respuestas",
+            "noAnswerYet": "Aún sin respuesta.",
             "setAside": "No hace falta",
             "setAsideAll": "Nada de esto",
-            "carryOnWith": "Continúa con lo que dejaste pendiente:\n{items}",
-            "forYou": "{count} para ti",
-            "toDo": "{count} por hacer",
+            "couldAlso": "Podría hacer",
+            "doThis": "Hacerlo",
+            "doThese": "Hacerlas",
+            "doWith": "Haz también esto:\n{items}",
             "show": "Ver elementos",
             "hide": "Ocultar elementos"
         },
@@ -12278,7 +12283,7 @@
             },
             "leftOpen": {
                 "label": "Trabajo pendiente",
-                "blurb": "Lee lo que una respuesta terminada dice que dejó sin hacer y conserva el trabajo y las decisiones, no las comprobaciones omitidas."
+                "blurb": "Lee lo que una respuesta terminada te pregunta y lo que dice que dejó sin hacer, para que una pregunta espere en su tarjeta y no al final de una respuesta larga."
             },
             "spokenReply": {
                 "label": "Respuestas habladas",

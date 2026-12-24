@@ -213,7 +213,8 @@ export const blocked = (agent: AgentStanding): boolean =>
     // A need outlives its turn: a conversation still running carries on beside it and
     // stays in Active, one that stopped is waiting on nothing but the answer.
     (agent.attention.need === true && agent.status !== "running") ||
-    // Work its last turn said it left undone: Finished would tell a reader who skimmed the reply that it was done. The
+    // A question its closing words asked, or something only a person can do: Finished would tell a reader who skimmed the
+    // reply that nothing was asked of them. Work it could still do waits on nobody, and stays a mark on the card. The
     // daemon lowers it while a turn is on its way or its subagents work, whose reports start one (agent-summary.ts).
     (agent.attention.leftOpen === true && agent.status !== "running") ||
     landBroken(agent) ||

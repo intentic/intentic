@@ -98,11 +98,12 @@ export const CORE_MODEL_ROLES = [
         setup: "low",
     },
     {
-        // Reads a finished turn's closing words, only once they speak of something not done, and sorts that into work,
-        // and a decision for a person, dropping checks it did not run and work that only has to ship (conversations/left-open/).
+        // Reads a finished turn's closing words, only once they ask something or speak of something not done, and sorts that
+        // into questions, what only a person can do and work it could still do, dropping checks it did not run and work
+        // that only has to ship (conversations/left-open/).
         id: "left-open",
         label: "Left-open work",
-        blurb: "Reads what a finished reply says it left undone and keeps the work and decisions, not the checks it skipped.",
+        blurb: "Reads what a finished reply asks you and what it says it left undone, so a question waits on its card and not at the end of a long reply.",
         kind: "helper",
         icon: "list-check",
         setup: "low",

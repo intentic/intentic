@@ -476,8 +476,6 @@
             "permission": "Autorisation",
             "question": "Question",
             "readyToLand": "Prêt à intégrer",
-            "leftOpen": "En suspens",
-            "seeWhatIsLeft": "Ce qui reste",
             "needsYou": "Vous attend",
             "seeWhatItNeeds": "Ce qu'il lui faut",
             "releaseNeeded": "Libération nécessaire",
@@ -1051,7 +1049,8 @@
             "waitAgentTurnTo": "Attendre la fin du tour de l'agent",
             "agentTitle": "Titre de l'agent",
             "sessionName": "Nom de la session",
-            "sendAgain": "Renvoyer"
+            "sendAgain": "Renvoyer",
+            "couldDo": "Pourrait faire {count} chose de plus | Pourrait faire {count} choses de plus"
         },
         "useAgentsArchive": {
             "undoHint": "Les remettre sur le tableau",
@@ -4143,14 +4142,20 @@
             "title": "En arrière-plan"
         },
         "chatLeftOpen": {
-            "title": "En suspens",
-            "carryOn": "Continuer",
-            "carryOnAll": "Continuer",
+            "yes": "Oui",
+            "no": "Non",
+            "youDecide": "À toi de décider",
+            "done": "C'est fait",
+            "youDoIt": "Fais-le toi-même",
+            "ownWords": "Ou avec vos mots",
+            "send": "Envoyer la réponse | Envoyer {count} réponses",
+            "noAnswerYet": "Pas encore de réponse.",
             "setAside": "Pas utile",
             "setAsideAll": "Rien de tout ça",
-            "carryOnWith": "Continue avec ce que tu as laissé en suspens :\n{items}",
-            "forYou": "{count} pour toi",
-            "toDo": "{count} à faire",
+            "couldAlso": "Pourrait faire",
+            "doThis": "Le faire",
+            "doThese": "Les faire",
+            "doWith": "Fais aussi ceci :\n{items}",
             "show": "Tout voir",
             "hide": "Masquer"
         },
@@ -12278,7 +12283,7 @@
             },
             "leftOpen": {
                 "label": "Travail laissé ouvert",
-                "blurb": "Lit ce qu'une réponse terminée dit avoir laissé en suspens et garde le travail et les décisions, pas les vérifications omises."
+                "blurb": "Lit ce qu'une réponse terminée vous demande et ce qu'elle dit avoir laissé en suspens, pour qu'une question attende sur sa carte et non à la fin d'une longue réponse."
             },
             "spokenReply": {
                 "label": "Réponses vocales",

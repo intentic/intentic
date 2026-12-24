@@ -111,7 +111,6 @@
     <string name="agents_agent_status_waiting_on">Waiting on you</string>
     <string name="agents_agent_status_couldnt_land_chip">Couldn\'t land</string>
     <string name="agents_agent_status_couldnt_land">Couldn\'t land: %1$s</string>
-    <string name="agents_agent_status_left_open">Left open</string>
     <string name="agents_agent_status_lost_link">this agent\'s copy lost its link to your workspace\'s history</string>
     <string name="agents_agent_status_git_refused">git refused to carry its work into your files</string>
     <string name="agents_agent_status_land_process_stopped">The workspace\'s Git process stopped. Retry to land this agent\'s work.</string>

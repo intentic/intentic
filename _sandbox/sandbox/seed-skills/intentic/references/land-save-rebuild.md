@@ -24,9 +24,10 @@ hands-off one, for everyone on it.
    turn ends cleanly its card reads **Ready to land**, and pressing it opens **Review & land**: the changes, to read.
 2. **Land / Accept** applies the work to the workspace as uncommitted changes. HEAD does not move. It is all or
    nothing: one conflict and nothing is written, and a card names the files. The button is on the agent's card on
-   `/agents` and on its review page, not in the chat. A **Collaborator** gets **Request land** instead. With **Land
+   `/agents`, on its review page and over the composer of its chat. A **Collaborator** gets **Request land** instead. With **Land
    finished work automatically** on (Agent ▸ Finishing, off by default, or one agent's More ▸ **Land when done**), a
-   clean turn lands by itself. A failed or stopped one never does. A land that conflicts with what the main line
+   clean turn lands by itself, also while its agent still watches something outside (a release, a CI run, a timer); while
+   a command of its own runs, it lands once that is done. A failed or stopped one never does. A land that conflicts with what the main line
    committed meanwhile is handed back to the agent once, as a turn of its own, to rebase. A second conflict waits for
    the owner. A refused land loses nothing.
    - Held work is retried whenever the main line moves under a file it changed. One that no longer merges says so at

@@ -49,13 +49,12 @@ object CardWords {
                 Standing.Held -> R.string.agents_agent_status_held
                 Standing.ApprovalNeeded -> R.string.agents_agent_status_approval_needed
                 Standing.SetupNeeded -> R.string.agents_agent_status_setup_needed
-                Standing.NeedsYou -> R.string.agents_agent_status_needs_you
+                Standing.NeedsYou, Standing.LeftOpen -> R.string.agents_agent_status_needs_you
                 Standing.ReleaseNeeded -> R.string.agents_agent_status_release_needed
                 Standing.Question -> R.string.agents_agent_status_question
                 Standing.Permission -> R.string.agents_agent_status_permission
                 Standing.LandConflict -> R.string.agents_agent_status_land_conflict
                 Standing.Edits -> R.string.agents_agent_status_edits
-                Standing.LeftOpen -> R.string.agents_agent_status_left_open
                 Standing.CouldntLand -> R.string.agents_agent_status_couldnt_land_chip
                 Standing.NeedsInput -> R.string.agents_agent_status_needs_input
                 Standing.Failure -> kind?.let(::kindWord) ?: R.string.agents_agent_status_error

@@ -2,7 +2,7 @@ import type { AgentJob, AgentWatch } from "@intentic/sandbox-contract/schemas/ag
 import { idleConversation } from "../../actor/conversation-state.js";
 import type { PersistedAgent } from "../agents-store.js";
 import { conversationEntry } from "../agents-store.testing.js";
-import { liveReadings } from "./agent-summary.js";
+import { leftOpenFlag, liveReadings } from "./agent-summary.js";
 
 const idle = idleConversation();
 const context = { tokens: 50_000, window: 200_000, session: "s-1" };
@@ -40,4 +40,15 @@ test("says starting fresh pays by how large the context is, never of a home nor 
     expect([80_000, 120_000, 210_000].map((tokens) => filled(tokens))).toEqual([undefined, "cold", "now"]);
     expect(filled(210_000, { identity: { home: true } })).toBeUndefined();
     expect(filled(210_000, { placement: { kind: "worktree", branch: "agent/c1", repos: [], runner: "runner-1" } })).toBeUndefined();
+});
+
+// 2026-12-24: half of what flew a card into Attention asked nobody anything.
+test("asks for a person over a question or something only they can do, never over work it could still do", () => {
+    const flag = (kind?: "work" | "owner", asks?: "yes-no") =>
+        leftOpenFlag(
+            conversationEntry({ leftOpen: { at: 1, run: "r", items: [{ id: "i", text: "x", ...(kind === undefined ? {} : { kind }), ...(asks === undefined ? {} : { asks }) }] } }),
+            idle,
+            { status: "idle", atWork: {} },
+        );
+    expect([flag("owner", "yes-no"), flag("owner"), flag("work"), flag()]).toEqual([{ leftOpen: true }, { leftOpen: true }, {}, {}]);
 });

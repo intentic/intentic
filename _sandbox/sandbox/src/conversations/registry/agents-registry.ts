@@ -911,7 +911,8 @@ export const createFleet = (
         const parked = parkedKinds(state);
         const standing = standingOfEntry(entry, standings);
         const coming = turnComing(conversations, entry.id);
-        const status = conversationStatus(state, endingStatus(entry.ending), standing, coming);
+        const facts = { coming, child: parentOfActor(entry.identity.startedBy) !== undefined };
+        const status = conversationStatus(state, endingStatus(entry.ending), standing, facts);
         const held = { ...spentBy(entry.totals, state?.turn.usage ?? NO_USAGE, subagentCountsOf(conversations, entry.id)), ...liveReadings(entry, state) };
         const card: AgentSummary = {
             id: entry.id,
@@ -956,10 +957,10 @@ export const createFleet = (
         // reads once the land lets go, or the strip would go for the length of every land and come back after it.
         const resting =
             status === "landing" && state !== undefined
-                ? conversationStatus({ ...state, turn: { ...state.turn, landing: false } }, endingStatus(entry.ending), standing, coming)
+                ? conversationStatus({ ...state, turn: { ...state.turn, landing: false } }, endingStatus(entry.ending), standing, facts)
                 : status;
-        const facts = resting === status ? card : { ...card, status: resting, ...reportedFailure(entry.ending, resting, limitHold(state)) };
-        return { ...card, press: pressOf(facts, state?.resume.held), chat: chatOf(facts, state, coming) };
+        const rested = resting === status ? card : { ...card, status: resting, ...reportedFailure(entry.ending, resting, limitHold(state)) };
+        return { ...card, press: pressOf(rested, state?.resume.held), chat: chatOf(rested, state, coming) };
     };
 
     const list = (): AgentSummary[] => placedRoster(entries.filter((entry) => entry.archivedAt === undefined).map(summaryOf));

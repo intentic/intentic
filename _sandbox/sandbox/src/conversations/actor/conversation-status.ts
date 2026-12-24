@@ -3,7 +3,7 @@ import type { ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan
 import { opt } from "../../opt.js";
 import type { LandStanding } from "../land/standing.js";
 import type { EndingStatus } from "../registry/agents-store.js";
-import { awaitingWake, type ConversationState, type StopEnding } from "./conversation-state.js";
+import { type ConversationState, landWaits, type StopEnding, wakeOf } from "./conversation-state.js";
 
 // The live turn's word: a chosen ending outranks a park.
 const liveStatus = (stopping: StopEnding | undefined, parked: readonly unknown[]): AgentStatus => {
@@ -13,15 +13,22 @@ const liveStatus = (stopping: StopEnding | undefined, parked: readonly unknown[]
     return parked.length > 0 ? "awaiting" : "running";
 };
 
+// What a conversation's record says beside its state. `coming`: the sandbox has a turn on its way to it that has no run yet
+// (conversation-holdings.ts), which reads as a resume does, as one whose run has not begun it does, and outranks the
+// ending it answers. `child`: another agent started it, and takes its work.
+export interface StatusFacts {
+    readonly coming?: boolean;
+    readonly child?: boolean;
+}
+
 // Precedence: live turn, armed resume, shown land lease (a turn's own land stays `running`), a turn on its way, ending,
-// land standing. Only `idle` yields to the standing, and its `ready` (finished work awaiting a land) is `idle` while the
-// conversation wakes. `coming`: the sandbox has a turn on its way to it that has no run yet (conversation-holdings.ts), which
-// reads as a resume does, as one whose run has not begun it does, and outranks the ending it answers.
+// land standing. Only `idle` yields to the standing, and its `ready` (finished work awaiting a land) is `idle` while a wake
+// still to come is what finishes that work (conversation-state.ts landWaits).
 export const conversationStatus = (
     state: ConversationState | undefined,
     entryStatus: EndingStatus,
     standing: LandStanding,
-    coming = false,
+    { coming = false, child = false }: StatusFacts = {},
 ): AgentStatus => {
     if (state?.phase.kind === "running") {
         // Called back to go out again elsewhere (agent.rerouteTurn), it never stopped as far as anyone looking is concerned.
@@ -39,7 +46,7 @@ export const conversationStatus = (
     if (entryStatus !== "idle") {
         return entryStatus;
     }
-    return standing === "ready" && state !== undefined && awaitingWake(state) ? "idle" : standing;
+    return standing === "ready" && state !== undefined && landWaits(wakeOf(state), child) ? "idle" : standing;
 };
 
 // What the card's attention lanes read: the kinds of every card parked right now, none outside a live turn.

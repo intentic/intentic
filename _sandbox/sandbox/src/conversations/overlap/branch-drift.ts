@@ -4,8 +4,9 @@ import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { CONVERSATION_TRAILER } from "../../git-identity.js";
 import { agentBranchTips, type AgentTips, branchSha } from "../../git/agent-refs.js";
 import { mainLineSha } from "../../git/main-line-tip.js";
+import { parentOfActor } from "../../auth/principal.js";
 import { opt } from "../../opt.js";
-import { awaitingWake, resting, type ConversationState } from "../actor/conversation-state.js";
+import { type ConversationState, landWaits, resting, wakeOf } from "../actor/conversation-state.js";
 import { agentRepoAnchor } from "../land/agent-changes.js";
 import { branchOf } from "../land/branch/branch-repos.js";
 import { recordedTargetOf, upstreamOf } from "../land/land-target.js";
@@ -92,10 +93,10 @@ export const landedBy = async (dir: string, from: string, upstream: string, path
     return by;
 };
 
-// At rest: no turn, no land, no wake it waits on (whose turn opens on the moved line anyway). A conversation this daemon
-// has not run since it started is at rest.
-const atRest = (state: ConversationState | undefined): boolean =>
-    state === undefined || (resting(state) && !state.turn.landing && !state.turn.resuming && !awaitingWake(state));
+// At rest: no turn, no land, no wake that finishes its work (whose turn opens on the moved line anyway). A conversation
+// this daemon has not run since it started is at rest.
+const atRest = (state: ConversationState | undefined, child: boolean): boolean =>
+    state === undefined || (resting(state) && !state.turn.landing && !state.turn.resuming && !landWaits(wakeOf(state), child));
 
 // Whose branch a pass tries: work of its own on a branch here, live, not already refused at a land (that clash is on its
 // card already, with its own Resolve), and at rest.
@@ -105,7 +106,7 @@ const triable = (deps: Pick<DriftDeps, "conversations">, entry: PersistedAgent |
     entry.archivedAt === undefined &&
     entry.placement.runner === undefined &&
     (entry.landing.conflicts?.length ?? 0) === 0 &&
-    atRest(deps.conversations.state(entry.id));
+    atRest(deps.conversations.state(entry.id), parentOfActor(entry.identity.startedBy) !== undefined);
 
 const sameRepos = (a: readonly DriftRepo[], b: readonly DriftRepo[]): boolean => JSON.stringify(a) === JSON.stringify(b);
 

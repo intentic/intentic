@@ -7,6 +7,7 @@ import { landAgent } from "../../../conversations/land/land.js";
 import { afterLand } from "../../../conversations/land/rederive.js";
 import { intoOf, landTargetOf, underLeases } from "../../../conversations/land/land-target.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
+import type { Wake } from "../../../conversations/actor/conversation-state.js";
 import type { BeginRefusal, BeginTurn } from "../../../conversations/actor/conversation-decide.js";
 import { isIsolated } from "../../../conversations/registry/agents-store.js";
 import type { RepoSync } from "../../../conversations/land/sync.js";
@@ -31,8 +32,8 @@ export interface Placement {
     // Frames announcing where the turn runs, ahead of its body; the generator returns the body itself.
     readonly open: () => AsyncGenerator<AgentEvent, AsyncIterable<AgentEvent>>;
     // After a body that ran to its end and its wakes were armed; `failed` is whether it emitted an error frame, and
-    // `awaiting` whether the conversation now runs again by itself (turn-close.ts).
-    readonly land: (failed: boolean, awaiting: boolean) => AsyncGenerator<AgentEvent>;
+    // `wake` what now runs the conversation again by itself (turn-close.ts).
+    readonly land: (failed: boolean, wake: Wake) => AsyncGenerator<AgentEvent>;
     // In the turn's finally, before the conversation settles.
     readonly close: (failed: boolean) => Promise<void>;
     // After the settle, once per turn whatever happened: the one announcement of how it ended.
@@ -58,17 +59,17 @@ export async function* placedTurn(
     let failed = false;
     let stopped = false;
     // Steps 1 to 3 run once per run: before the land when the body ran to its end, else in the finally.
-    let armed: Promise<boolean> | undefined;
-    const armOnce = (): Promise<boolean> => {
+    let armed: Promise<Wake> | undefined;
+    const armOnce = (): Promise<Wake> => {
         if (armed === undefined) {
             closer?.hush();
             // allow(silent-catch): armWakes never throws by its own contract and logs what it could not do; a close that
             // could not arm still settles, as awaiting nothing.
-            armed = withGitCallerPart("turn.close", () => closer?.armWakes({ failed }) ?? Promise.resolve(false)).catch(() => false);
+            armed = withGitCallerPart("turn.close", () => closer?.armWakes({ failed }) ?? Promise.resolve<Wake>("none")).catch((): Wake => "none");
         }
         return armed;
     };
-    let awaiting = false;
+    let wake: Wake = "none";
     try {
         // Each step's git is counted as that step of the turn (`<entry> › turn.open`); the body's as the turn's own.
         const body = yield* inGitCallerPart("turn.open", placement.open());
@@ -77,8 +78,8 @@ export async function* placedTurn(
             failed ||= event.kind === "error";
             yield event;
         }
-        awaiting = await armOnce();
-        yield* inGitCallerPart("turn.land", placement.land(failed, awaiting));
+        wake = await armOnce();
+        yield* inGitCallerPart("turn.land", placement.land(failed, wake));
     } catch (error) {
         stopped = isAbort(error);
         if (!stopped && !(error instanceof CheckoutSpaceRefused)) {
@@ -98,7 +99,7 @@ export async function* placedTurn(
             throw error;
         }
     } finally {
-        awaiting = await armOnce();
+        wake = await armOnce();
         // A close that throws still lets the conversation settle and the turn announce its ending: an unsettled one
         // stays running, and every later `begin` would be answered busy until a restart. Its error still propagates.
         try {
@@ -107,21 +108,21 @@ export async function* placedTurn(
             // The settle's reactions run in its sender's context (conversation-actors.ts), so they are counted here too.
             await withGitCallerPart("turn.settle", async () => {
                 await conversations.send(conversationId, { kind: "settle" }).settled;
-                placement.settled(endingOf(failed, stopped, awaiting));
+                placement.settled(endingOf(failed, stopped, wake));
             });
         }
     }
 }
 
 // The turn's ending by precedence: an error outranks a stop, and a stop outranks the wake it may still have armed.
-const endingOf = (failed: boolean, stopped: boolean, awaiting: boolean): PlacedTurnEnding => {
+const endingOf = (failed: boolean, stopped: boolean, wake: Wake): PlacedTurnEnding => {
     if (failed) {
         return "failed";
     }
     if (stopped) {
         return "stopped";
     }
-    return awaiting ? "awaiting-wake" : "finished";
+    return wake === "none" ? "finished" : "awaiting-wake";
 };
 
 // The answers to the sandbox-wide defaults a conversation opens with: the daemon's own (a spawned child's to a spent
@@ -282,10 +283,10 @@ async function* landIntoParent(
     deps: BooksDeps,
     conversationId: string,
     failed: boolean,
-    awaiting: boolean,
+    wake: Wake,
 ): AsyncGenerator<AgentEvent> {
     const entry = deps.agents.entry(conversationId);
-    if (failed || awaiting || entry === undefined || !isIsolated(entry)) {
+    if (failed || wake !== "none" || entry === undefined || !isIsolated(entry)) {
         return;
     }
     const into = intoOf(await landTargetOf(deps, entry));
@@ -328,7 +329,7 @@ export const runnerPlacement = (
         yield* anchorIsolatedTurn(deps, turn.conversationId, worktree.repos, turn.snapshot);
         return steps.dispatch(worktree);
     },
-    land: (failed, awaiting) => landIntoParent(deps, turn.conversationId, failed, awaiting),
+    land: (failed, wake) => landIntoParent(deps, turn.conversationId, failed, wake),
     close: () => settleLandBooks(deps, turn.conversationId),
     settled: () => {},
     thrown: "the remote turn failed",

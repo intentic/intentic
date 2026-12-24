@@ -33,7 +33,7 @@ describe("an ask still open as the turn closes", () => {
     test("is left up by a turn that ended by itself, which awaits no wake and so may land", async () => {
         for (const failed of [false, true]) {
             const { close, letGo } = closing("c-ended");
-            expect(await close.armWakes({ failed })).toBe(false);
+            expect(await close.armWakes({ failed })).toBe("none");
             expect(letGo).toEqual([]);
         }
     });
@@ -42,7 +42,7 @@ describe("an ask still open as the turn closes", () => {
         const stop = new AbortController();
         const { close, letGo } = closing("c-stopped", stop.signal);
         stop.abort();
-        expect(await close.armWakes()).toBe(false);
+        expect(await close.armWakes()).toBe("none");
         expect(letGo).toEqual(["c-stopped"]);
     });
 });

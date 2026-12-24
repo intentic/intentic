@@ -515,8 +515,8 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
     shutdown.push(services.events.subscribe("run.settled", (settled) => reportPeerMessageOutcome(services, settled)));
     // A turn that stopped on a large context with work open carries on fresh, or says it could (loops/context-continue.ts).
     shutdown.push(continueAfterContextStops(services));
-    // What a turn's closing says it left undone stays on its card until a later turn or a person settles it
-    // (conversations/left-open/left-open.ts).
+    // What a turn's closing asks and what it says it left undone stay on its card until a later turn, a person or a land
+    // settles them (conversations/left-open/left-open.ts).
     shutdown.push(recordWhatTurnsLeftOpen(services));
     // An account coming back is news to a parent waiting with children failed or paused on it (capacity-reopened.ts).
     shutdown.push(

@@ -1,7 +1,9 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { Services } from "../composition.js";
 import { askRoleModel, roleModelIsSet } from "../agent/models/role-model.js";
-import { type LeftOpenDeps, onRunSettled, SORT_ANSWER, type SortAsk, type Sorted, sortPrompt } from "../conversations/left-open/left-open.js";
+import { type LeftOpenDeps, onRunSettled, SORT_ANSWER, type SortAsk, type Sorted, sortPrompt, whatHappened } from "../conversations/left-open/left-open.js";
+import type { Happened } from "../conversations/left-open/left-open-read.js";
+import { reposOf } from "../conversations/registry/agents-store.js";
 import { loopRunning } from "../loops/loop-runner.js";
 import { RoleModelUnsetError } from "../seams/role-model-unset.js";
 import { withAgentExecution } from "../workload/agent-execution.js";
@@ -34,11 +36,36 @@ const sortWith =
         }
     };
 
+// What a land or a push that went settles by itself (left-open.ts whatHappened): a land for the conversation whose work it
+// was, a push of a repository for every conversation whose work in it had landed by then.
+const settleByHappening = (services: Services): (() => void)[] => {
+    const settle = (conversationId: string, happened: Happened): void => {
+        services.agents.amendLeftOpen(conversationId, (held) => whatHappened(held, happened)).catch((cause: unknown) =>
+            services.logger.warn({ err: cause, conversationId, happened }, "left open: what happened could not be taken off the card"),
+        );
+    };
+    return [
+        services.events.subscribe("workspace", (event) => (event.event === "agent.landed" && event.outcome === "landed" ? settle(event.agentId, `land`) : undefined)),
+        services.pushRuns.onSettled((run) => {
+            if (run.status !== "passed") {
+                return;
+            }
+            for (const { id } of services.agents.list()) {
+                const entry = services.agents.entry(id);
+                if (entry?.leftOpen !== undefined && reposOf(entry).some(({ repo, landedTip }) => repo === run.repo && landedTip !== undefined)) {
+                    settle(id, `push`);
+                }
+            }
+        }),
+    ];
+};
+
 /** Subscribes the reaction; boot-schedulers.ts calls it once. */
 export const recordWhatTurnsLeftOpen = (services: Services): (() => void) => {
     const deps: LeftOpenDeps = {
         entryOf: (conversationId) => services.agents.entry(conversationId),
         looped: (conversationId) => loopRunning(services.conversations, conversationId),
+        landed: (conversationId) => services.agents.standingOf(conversationId) === `landed`,
         sort: sortWith(services),
         record: async (conversationId, leftOpen) => {
             await services.agents.amendLeftOpen(conversationId, () => leftOpen);
@@ -46,9 +73,15 @@ export const recordWhatTurnsLeftOpen = (services: Services): (() => void) => {
         now: () => Date.now(),
         logger: services.logger,
     };
-    return services.events.subscribe("run.settled", (settled) =>
+    const read = services.events.subscribe("run.settled", (settled) =>
         onRunSettled(deps, settled).catch((cause: unknown) =>
             deps.logger.warn({ err: cause, conversationId: settled.conversationId }, "left open: the closing could not be read"),
         ),
     );
+    const stops = [read, ...settleByHappening(services)];
+    return () => {
+        for (const stop of stops) {
+            stop();
+        }
+    };
 };

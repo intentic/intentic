@@ -114,12 +114,13 @@ export const AgentAttentionSchema = z.object({
         .boolean()
         .optional()
         .describe("It asked a person for something it still needs: a connection, a secret, wider reach, a tool. Absent from a daemon older than needs."),
-    // Read off its last turn's closing words (LeftOpenSchema), so work it says it left undone does not file as finished.
+    // Read off its last turn's closing words (LeftOpenSchema): a question it asked there, or something only a person can
+    // do. Work it left or offers to do raises nothing (2026-12-24): half of what flew cards here asked nobody anything.
     // Down while a turn is on its way or a subagent of its works, whose report starts one that reads the list again.
     leftOpen: z
         .boolean()
         .optional()
-        .describe("Its last turn said it left work undone, or a decision to a person, and nobody has carried it on or set it aside. Absent from a daemon older than it."),
+        .describe("Its last turn's closing words asked a person something, or left them something only they can do, and nobody has answered it or set it aside. Absent from a daemon older than it."),
 });
 export type AgentAttention = z.infer<typeof AgentAttentionSchema>;
 // What the last turn left open, measured at the moment it ended, unlike AgentAttentionSchema's live parked waits.

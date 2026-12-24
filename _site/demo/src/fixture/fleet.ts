@@ -927,7 +927,8 @@ export const busyFleet = (now: number): AgentSummary[] => [
         awaitingWake: true,
         watches: [{ id: `watch_busy_ci`, note: `CI run 4821 on main`, intervalSeconds: 60, deadlineAt: now + minutes(112) }],
     }),
-    // A step left for the reader while a watch still runs: the press, the facts and the watch's countdown on one card.
+    // Something asked of the reader while a watch still runs: the question, the press, the facts and the watch's countdown
+    // on one card.
     busyCard(`cnv_busy_listener`, `Fix the unapproved listener imports in the chat daemon`, {
         status: `landed`,
         updatedAt: now - minutes(14),
@@ -936,9 +937,43 @@ export const busyFleet = (now: number): AgentSummary[] => [
         leftOpen: {
             at: now - minutes(14),
             run: `run_busy_listener`,
-            items: [{ id: `open_busy_listener`, kind: `work`, text: `Remove the old listener once the staging run passes.` }],
+            items: [
+                {
+                    id: `open_busy_listener`,
+                    kind: `owner`,
+                    asks: `yes-no`,
+                    text: `Should the old listener go in this release, or stay one more week for the clients that have not updated?`,
+                },
+            ],
         },
         watches: [{ id: `watch_busy_listener`, note: `Staging run 912 on the chat daemon`, intervalSeconds: 300, deadlineAt: now + minutes(23 * 60 + 25) }],
+    }),
+    // Work done and not landed while its agent still watches a release: Land now, and the watch on its own line.
+    busyCard(`cnv_busy_release`, `Give the export endpoint its own rate limit`, {
+        status: `ready`,
+        updatedAt: now - minutes(11),
+        seenAt: now - minutes(10),
+        diff: { files: 6, insertions: 142, deletions: 31 },
+        awaitingWake: true,
+        watches: [{ id: `watch_busy_release`, note: `Release 2.4 reaching production`, intervalSeconds: 300, deadlineAt: now + minutes(5 * 60 + 12) }],
+    }),
+    // A closing that asked several things at once, and offered more besides.
+    busyCard(`cnv_busy_invites`, `Let admins resend expired invites`, {
+        status: `landed`,
+        updatedAt: now - minutes(21),
+        diff: { files: 9, insertions: 318, deletions: 44 },
+        attention: { ...NO_ATTENTION, leftOpen: true },
+        leftOpen: {
+            at: now - minutes(21),
+            run: `run_busy_invites`,
+            items: [
+                { id: `open_invites_expire`, kind: `owner`, asks: `yes-no`, text: `Should invites that expired before this change be resendable too?` },
+                { id: `open_invites_limit`, kind: `owner`, asks: `open`, text: `How many times may one invite be sent again before it is blocked?` },
+                { id: `open_invites_sender`, kind: `owner`, text: `Verify the sender address mail@acme.dev at the mail provider.` },
+                { id: `open_invites_docs`, kind: `work`, text: `Describe the resend button in the admin guide.` },
+                { id: `open_invites_metric`, kind: `work`, text: `Count resends on the usage dashboard.` },
+            ],
+        },
     }),
     busyWorking(now, `cnv_busy_i18n`, `Translate the onboarding checklist`, 3, `Write`, `web/src/app/i18n/locales/pl.json`),
     busyCard(`cnv_busy_room`, `Rebuild the search index after the schema change`, {
@@ -998,7 +1033,19 @@ export const busyFinished = (now: number): AgentSummary[] => [
             startedBy: `agent:cnv_busy_done_avatars`,
         }),
     ),
-    busyDone(now, `exports`, `Stream large CSV exports`, 51, 264, 73),
+    // Done, with more it could do: a count in its corner, and the card stays a receipt.
+    {
+        ...busyDone(now, `exports`, `Stream large CSV exports`, 51, 264, 73),
+        leftOpen: {
+            at: now - minutes(51),
+            run: `run_busy_exports`,
+            items: [
+                { id: `open_exports_xlsx`, kind: `work`, text: `Stream the Excel export the same way.` },
+                { id: `open_exports_progress`, kind: `work`, text: `Show progress while a large export runs.` },
+                { id: `open_exports_old`, kind: `work`, text: `Delete the old buffered exporter once nothing calls it.` },
+            ],
+        },
+    },
     busyDone(now, `retries`, `Retry webhook deliveries with backoff`, 76, 190, 12),
     busyDone(now, `empty`, `Rewrite the empty states on Reports`, 104, 88, 61),
     busyDone(now, `timezones`, `Show invoice dates in the reader's time zone`, 131, 47, 19),

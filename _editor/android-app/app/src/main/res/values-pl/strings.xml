@@ -115,7 +115,6 @@
     <string name="agents_agent_status_waiting_on">Czeka na Ciebie</string>
     <string name="agents_agent_status_couldnt_land_chip">Nie scalono</string>
     <string name="agents_agent_status_couldnt_land">Nie udało się scalić: %1$s</string>
-    <string name="agents_agent_status_left_open">Niedokończone</string>
     <string name="agents_agent_status_lost_link">kopia tego agenta straciła połączenie z historią Twojej przestrzeni roboczej</string>
     <string name="agents_agent_status_git_refused">git nie przeniósł jego pracy do Twoich plików</string>
     <string name="agents_agent_status_land_process_stopped">Proces Git obszaru roboczego zatrzymał się. Spróbuj ponownie zastosować pracę agenta.</string>

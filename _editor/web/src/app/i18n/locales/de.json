@@ -476,8 +476,6 @@
             "permission": "Berechtigung",
             "question": "Frage",
             "readyToLand": "Bereit zum Landen",
-            "leftOpen": "Offen",
-            "seeWhatIsLeft": "Was offen ist",
             "needsYou": "Braucht Sie",
             "seeWhatItNeeds": "Was er braucht",
             "releaseNeeded": "Freigabe nötig",
@@ -1051,7 +1049,8 @@
             "waitAgentTurnTo": "Warten, bis der Agentenzug fertig ist",
             "agentTitle": "Agententitel",
             "sessionName": "Session-Name",
-            "sendAgain": "Erneut senden"
+            "sendAgain": "Erneut senden",
+            "couldDo": "Könnte noch {count} Sache erledigen | Könnte noch {count} Sachen erledigen"
         },
         "useAgentsArchive": {
             "undoHint": "Zurück aufs Board legen",
@@ -4143,14 +4142,20 @@
             "title": "Läuft im Hintergrund"
         },
         "chatLeftOpen": {
-            "title": "Offen gelassen",
-            "carryOn": "Weitermachen",
-            "carryOnAll": "Weitermachen",
+            "yes": "Ja",
+            "no": "Nein",
+            "youDecide": "Entscheide du",
+            "done": "Erledigt",
+            "youDoIt": "Mach du es",
+            "ownWords": "Oder in eigenen Worten",
+            "send": "Antwort senden | {count} Antworten senden",
+            "noAnswerYet": "Noch keine Antwort.",
             "setAside": "Nicht nötig",
             "setAsideAll": "Nichts davon",
-            "carryOnWith": "Mach weiter mit dem, was offen geblieben ist:\n{items}",
-            "forYou": "{count} für dich",
-            "toDo": "{count} zu erledigen",
+            "couldAlso": "Könnte noch",
+            "doThis": "Das erledigen",
+            "doThese": "Alle erledigen",
+            "doWith": "Erledige auch das:\n{items}",
             "show": "Einträge zeigen",
             "hide": "Einträge ausblenden"
         },
@@ -12278,7 +12283,7 @@
             },
             "leftOpen": {
                 "label": "Offen gelassene Arbeit",
-                "blurb": "Liest, was eine fertige Antwort als nicht erledigt nennt, und behält Arbeit und Entscheidungen, nicht übersprungene Prüfungen."
+                "blurb": "Liest, was eine fertige Antwort Sie fragt und was sie als nicht erledigt nennt, damit eine Frage auf der Karte wartet und nicht am Ende einer langen Antwort."
             },
             "spokenReply": {
                 "label": "Gesprochene Antworten",

@@ -1,4 +1,4 @@
-import { leftOpenId, leftOpenLines, leftOpenPart, onlyShips } from "./left-open-read.js";
+import { leftOpenId, leftOpenLines, leftOpenPart, metBy, onlyShips, questionsIn, saysNothingLeft } from "./left-open-read.js";
 
 // Closings as agents in this workspace wrote them (2026-12-17 audit, conversation plate-8zb4), trimmed.
 const SECTION = [
@@ -61,6 +61,55 @@ describe("leftOpenPart", () => {
     test.each(["**Still open:**", "### What's left", "Left for you:", "**Follow-ups**", "## Next steps"])("knows the lead %s", (lead) => {
         expect(leftOpenPart(`Done with the parser.\n\n${lead}\n- wire the emitter into build.ts`)).toContain("wire the emitter");
     });
+
+    test.each(["**Your call:**", "## Decisions for you", "Questions for you:", "### What I need from you"])("knows the lead %s, which asks", (lead) => {
+        expect(leftOpenPart(`Done with the parser.\n\n${lead}\n- keep the old names or drop them`)).toContain("keep the old names");
+    });
+
+    // This product has question cards and decision rows of its own, which a closing names without asking anything.
+    test("does not take a heading about questions for one that asks them", () => {
+        expect(leftOpenPart("## Question cards\n\nThey fold now, and keep what was typed.")).toBeUndefined();
+    });
+
+    test("a question is part of it once, whether its section or its own words brought it in", () => {
+        expect(leftOpenPart("Built it.\n\n**Questions for you**\n1. Should the export keep the old column names?")).toBe(
+            "**Questions for you**\n1. Should the export keep the old column names?",
+        );
+    });
+});
+
+// 2026-12-22 to 24: of 53 closings that asked something, 27 got no note.
+describe("questionsIn", () => {
+    test.each([
+        ["Done. Should I drop the old column? It has been unused since May.", ["Should I drop the old column?"]],
+        ["**Which account should it use?** Both are signed in.", ["Which account should it use?"]],
+        ["Built it.\n\n1. Is 30 days the right retention?\n2. Do you want the export too?", ["Is 30 days the right retention?", "Do you want the export too?"]],
+    ])("reads what is asked of the reader: %s", (closing, asked) => {
+        expect(questionsIn(closing)).toEqual(asked);
+    });
+
+    test.each([
+        "Why did it fail? The cache was stale, and now it is cleared.",
+        "## Why did it fail?\n\nThe cache was stale.",
+        'The dialog now says "Delete this file?" before it deletes.',
+        "`a ? b : c` reads better there.",
+        "```ts\nconst ok = ready ? 1 : 2; // why?\n```",
+        "> Should I drop it?\n\nDropped, as you said.",
+        "Fixed. Should I land it?",
+        "Fixed. Want me to commit and push this?",
+    ])("leaves a question that is not put to the reader, or that only asks to ship: %s", (closing) => {
+        expect(questionsIn(closing)).toEqual([]);
+    });
+});
+
+describe("saysNothingLeft", () => {
+    test.each(["All fixed. Nothing is left to do here.", "Done.\n\n- No open items."])("%s", (closing) => {
+        expect(saysNothingLeft(closing)).toBe(true);
+    });
+
+    test.each(["Nothing is left to do except the release.", "Fixed it. Tests pass."])("not: %s", (closing) => {
+        expect(saysNothingLeft(closing)).toBe(false);
+    });
 });
 
 describe("leftOpenLines", () => {
@@ -89,6 +138,9 @@ describe("onlyShips", () => {
         "Rebuild or restart the daemon for the fix to apply",
         "Nothing is committed.",
         "This still needs landing and has not been deployed",
+        "Should I land it?",
+        "OK to push this now?",
+        "Do you want me to commit and push the changes?",
     ])("drops %s", (text) => {
         expect(onlyShips(text)).toBe(true);
     });
@@ -100,10 +152,33 @@ describe("onlyShips", () => {
         "Deploy the platform before the new sandbox image if HOSTED_CANARY_MINUTES is on",
         "Mark the commit as breaking: old sandbox-to-sandbox routes are gone",
         "Decide whether to publish native Android and iOS apps",
+        "Should I merge the two settings pages?",
+        "Should I push the release back a week?",
         "Update the GitHub About box, organization description and social preview image",
         "It drops the last line when nothing is committed yet",
     ])("keeps %s", (text) => {
         expect(onlyShips(text)).toBe(false);
+    });
+});
+
+describe("metBy", () => {
+    test.each([
+        ["Land the change", "land"],
+        ["Decide whether to land the parser change", "land"],
+        ["Approve the merge", "land"],
+        ["Push the branch to GitHub", "push"],
+    ] as const)("%s is met by a %s", (text, happened) => {
+        expect(metBy(text, happened)).toBe(true);
+    });
+
+    test.each([
+        ["Land it, then press Update on the laptop", "land"],
+        ["Pick what the landing page says", "land"],
+        ["Commit box colour: grey or blue", "land"],
+        ["Push the branch to GitHub", "land"],
+        ["Sign in to the registry", "push"],
+    ] as const)("%s is not met by a %s", (text, happened) => {
+        expect(metBy(text, happened)).toBe(false);
     });
 });
 

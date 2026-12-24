@@ -64,8 +64,14 @@ freed, the work goes to the nearest agent above that still has one. Subagents of
 in the workspace themselves, so each of those keeps its own card with **Land now**.
 
 A parent whose turn ended stays in **Active** while a subagent of its still works, since that report starts its next
-turn; what it said it left open brings it to **Attention** only once nothing it started is still running. Its **Land
+turn; what it asked as it closed brings it to **Attention** only once nothing it started is still running. Its **Land
 now** can be pressed meanwhile, and a subagent's work going in never shows as the parent landing.
+
+A finished turn's closing words are read for what they ask. A question, or a step only a person can do, puts the card in
+**Attention** with those words on it, and the chat takes the answers over its composer: **Yes**, **No**, **You decide** or
+the owner's own words, all sent as one message. What the agent left or offered and nobody waits for keeps the card in
+**Finished** with a count in its corner, and **Do these** in the chat. "Land it" and "push it" are neither: the card
+offers both itself.
 
 ## Automations that start an agent on every run
 

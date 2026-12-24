@@ -6,6 +6,7 @@ import {
     type AgentStatus,
     type AgentSummary,
     leftOpenAsks,
+    leftOpenForYou,
 } from "@intentic/sandbox-contract/schemas/agents";
 import { keepWarmCap } from "@intentic/sandbox-contract/schemas/keep-warm";
 import { freshPaysAt } from "@intentic/sandbox-contract/schemas/providers/handoff";
@@ -131,7 +132,8 @@ const groupedReactions = (reactions: Social["reactions"]): AgentReaction[] | und
 export const reportedOpenWork = (entry: PersistedAgent, state: ConversationState | undefined): Partial<Pick<AgentSummary, "unfinished" | "leftOpen">> =>
     state?.phase.kind === "running" ? {} : { ...opt("unfinished", entry.unfinished), ...opt("leftOpen", leftOpenAsks(entry.leftOpen)) };
 
-// The Attention flag for what the closing left open: not while a turn runs, for the same reason, nor while one is on its
+// The Attention flag for what the closing asked of a person, a question or something only they can do; work it left or
+// offered raises nothing. Not while a turn runs, for the same reason, nor while one is on its
 // way (`resuming`) or what it started still works (`atWork`: a subagent, a workflow run), whose report brings a turn that
 // reads the list again (left-open.ts). The list itself stays on the card. Raised for the wait, it flew a parent into
 // Attention as its turn ended and back to Active as its subagent did (2026-12-23).
@@ -140,7 +142,7 @@ export const leftOpenFlag = (
     state: ConversationState | undefined,
     now: { readonly status: AgentStatus; readonly atWork: Pick<AgentStanding, "scriptRuns" | "subagents"> },
 ): Pick<AgentAttention, "leftOpen"> =>
-    state?.phase.kind !== "running" && now.status !== "resuming" && !supervising(now.atWork) && leftOpenAsks(entry.leftOpen) !== undefined
+    state?.phase.kind !== "running" && now.status !== "resuming" && !supervising(now.atWork) && leftOpenForYou(entry.leftOpen).length > 0
         ? { leftOpen: true }
         : {};
 

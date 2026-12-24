@@ -28,7 +28,7 @@ const t = useT();
 const words = useVocabulary();
 const router = useRouter();
 const { canShip } = useTier();
-const lit = useDockLit();
+const lit = useDockLit(() => props.agent);
 // "Landing…", with how long the land has run once it outlasts a blip.
 const landingLine = useLandingLine(() => props.agent);
 

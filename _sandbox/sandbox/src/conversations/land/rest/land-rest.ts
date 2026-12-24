@@ -1,6 +1,7 @@
 import type { Services } from "../../../composition.js";
 import { haltOf } from "../../actor/conversation-halt.js";
-import { awaitingWake, resting } from "../../actor/conversation-state.js";
+import { parentOfActor } from "../../../auth/principal.js";
+import { landWaits, resting, wakeOf } from "../../actor/conversation-state.js";
 
 // Whether a conversation at rest may have its work landed for it, with no turn of its own closing: asked by a land its
 // wake held (wake-held-land.ts) and by work a parent took in while it rested (carry-on.ts).
@@ -8,12 +9,15 @@ import { awaitingWake, resting } from "../../actor/conversation-state.js";
 export type LandRestDeps = Pick<Services, "agents" | "conversations">;
 
 /**
- * Whether the land is not this moment's to run: a turn or a land is under way, or the conversation still waits on a wake,
+ * Whether the land is not this moment's to run: a turn or a land is under way, or a wake still to come finishes the work,
  * whose turn's own close decides the land again.
  */
-export const landsLater = ({ conversations }: Pick<LandRestDeps, "conversations">, conversationId: string): boolean => {
+export const landsLater = ({ agents, conversations }: LandRestDeps, conversationId: string): boolean => {
     const state = conversations.state(conversationId);
-    return state === undefined || !resting(state) || state.turn.resuming || state.turn.landing || awaitingWake(state);
+    if (state === undefined || !resting(state) || state.turn.resuming || state.turn.landing) {
+        return true;
+    }
+    return landWaits(wakeOf(state), parentOfActor(agents.entry(conversationId)?.identity.startedBy) !== undefined);
 };
 
 /**

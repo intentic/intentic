@@ -58,7 +58,7 @@ const BoardPlaceMembers = z.object({
         .enum(BOARD_WHYS)
         .optional()
         .describe(
-            "What its corner says holds it, the first that applies: `limit` a spent allowance; `held` a message kept back for want of memory; `plan`, `capability` (a setup), `need`, `credential` (a release), `question` or `permission` an ask of that kind; `conflict` a refused land, `edits` one only your own uncommitted edits block; `leftOpen` work its last turn said it left undone; `couldntLand` a land that broke; `needsInput` a command waiting at a prompt; `failure` a failure of a known kind (`failureKind`), `error` any other; `interrupted`, `stopping` and `stopped` how its turn ended; `waitingOn` a hand-off to a browser or a terminal; `none` nothing does. Absent from a sandbox older than it.",
+            "What its corner says holds it, the first that applies: `limit` a spent allowance; `held` a message kept back for want of memory; `plan`, `capability` (a setup), `need`, `credential` (a release), `question` or `permission` an ask of that kind; `conflict` a refused land, `edits` one only your own uncommitted edits block; `leftOpen` a question its last turn's closing words asked, or something they left only a person can do; `couldntLand` a land that broke; `needsInput` a command waiting at a prompt; `failure` a failure of a known kind (`failureKind`), `error` any other; `interrupted`, `stopping` and `stopped` how its turn ended; `waitingOn` a hand-off to a browser or a terminal; `none` nothing does. Absent from a sandbox older than it.",
         ),
     rides: z
         .object({

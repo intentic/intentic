@@ -1,9 +1,9 @@
-import { type LeftOpen, leftOpenAsks, type LeftOpenItem, type LeftOpenKind } from "@intentic/sandbox-contract/schemas/agents";
+import { type LeftOpen, leftOpenAsks, leftOpenForYou, type LeftOpenItem } from "@intentic/sandbox-contract/schemas/agents";
 import type { Logger } from "pino";
 import type { DomainEventMap } from "../../seams/domain-events.js";
 import type { RoleAnswer } from "../../engines/role-answer.js";
 import { type PersistedAgent, worktreeOf } from "../registry/agents-store.js";
-import { leftOpenId, leftOpenLines, leftOpenPart, MAX_ITEMS, onlyShips } from "./left-open-read.js";
+import { type Happened, leftOpenId, leftOpenLines, leftOpenPart, MAX_ITEMS, metBy, onlyShips, saysNothingLeft } from "./left-open-read.js";
 
 /* WHAT A TURN SAID IT LEFT UNDONE STAYS ON ITS CARD UNTIL SOMEBODY DEALS WITH IT. Agents close a turn with a "Still open"
    or "Not done" part, and a person skimming a long reply files the card as finished with it: the 2026-12-17 audit
@@ -12,13 +12,18 @@ import { leftOpenId, leftOpenLines, leftOpenPart, MAX_ITEMS, onlyShips } from ".
    tried and taken out (knowledge/decision/no-patch-steering-of-agents.md): the agent's own account of what it left is
    right, and what was missing was anything keeping that account in front of a person.
 
-   So nothing is asked of the agent. As each turn settles, its closing words are read (left-open-read.ts); when they
-   speak of something not done, or earlier items still stand, the `left-open` job sorts them. Two kinds are kept: work,
-   and what only a person can decide or do. The rest have a kind so the model has somewhere to put them, and are dropped:
-   finished work that only has to land or deploy (`ship`), and a check not run or already failing (`check`). What is
-   left is written on the record (`leftOpen`) and keeps the card out of Finished (agent-standing.ts `blocked`) until a
-   later turn's closing shows it done, or a person sets it aside. With no model set for the job the closing's own lines
-   stand unsorted.
+   So nothing is asked of the agent. As each turn settles, its closing words are read (left-open-read.ts); when they ask
+   something or speak of something not done, or earlier items still stand, the `left-open` job sorts them. What is kept is
+   of two kinds. `owner` waits on a person, and only that keeps the card out of Finished (agent-standing.ts `blocked`): a
+   question (`yesno`, `ask`, written on the item as `asks` so it is answered where it is read), or something only a person
+   can do. `work` waits on nobody: what it did not do or offers to do, a mark on a finished card and one press to have it
+   done. The rest have a kind so the model has somewhere to put them, and are dropped: finished work that only has to land
+   or deploy (`ship`), and a check not run or already failing (`check`). An item stands on the record (`leftOpen`) until a
+   later turn's closing shows it done, a person answers or sets it aside, or what it asked for happens (whatHappened).
+   With no model set for the job the closing's own lines stand, a question as a question and the rest unsorted.
+
+   Until 2026-12-24 every kept item raised the card: of 93 closings read over two days 82 did, about half of them for work
+   nobody had to answer for, and the owner answered nearly all the rest in one breath ("1. Yes. 2. Do it yourself.").
 
    Shipping was a kept kind (`rollout`) until 2026-12-22, when the owner asked for it gone: this workspace lands, commits
    and deploys everything, so "needs a deploy" is a fact of every turn. An audit of that day's and the day before's 44
@@ -35,14 +40,22 @@ export interface SortAsk {
     readonly earlier: readonly LeftOpenItem[];
 }
 
-// What the job sorts into: `work` and `owner` are listed, the rest dropped (stillOpen).
-const KINDS = [`work`, `owner`, `ship`, `check`] as const;
-type SortedKind = (typeof KINDS)[number];
+// What the job sorts into, and what each is written down as; one with nothing there is dropped (stillOpen).
+const KINDS = {
+    yesno: { kind: `owner`, asks: `yes-no` },
+    ask: { kind: `owner`, asks: `open` },
+    owner: { kind: `owner` },
+    work: { kind: `work` },
+    ship: undefined,
+    check: undefined,
+} as const satisfies Record<string, Pick<LeftOpenItem, "kind" | "asks"> | undefined>;
+type SortedKind = keyof typeof KINDS;
+const isKind = (word: string | undefined): word is SortedKind => word !== undefined && Object.hasOwn(KINDS, word);
 
 /** Each still-open item and what kind it is; `none` when the reply says nothing is. */
 export type Sorted = readonly { readonly kind: SortedKind; readonly text: string }[] | "none";
 
-const SORTED_LINE = /^\s*(?:[-*•]|\d+[.)])?\s*\**(work|owner|ship|check)\**\s*[:—–-]\s*(.+?)\s*$/iu;
+const SORTED_LINE = /^\s*(?:[-*•]|\d+[.)])?\s*\**(yesno|ask|owner|work|ship|check)\**\s*[:—–-]\s*(.+?)\s*$/iu;
 
 const EMPTY = /^\W*(?:none|nothing|n\/a)\W*$/iu;
 
@@ -54,9 +67,9 @@ export const SORT_ANSWER = {
         }
         const listed = reply.split(`\n`).flatMap((line) => {
             const match = SORTED_LINE.exec(line);
-            const kind = KINDS.find((known) => known === match?.[1]?.toLowerCase());
+            const kind = match?.[1]?.toLowerCase();
             const text = match?.[2]?.replaceAll(/\*\*|`/gu, ``).trim();
-            return kind === undefined || text === undefined || text === `` ? [] : [{ kind, text }];
+            return !isKind(kind) || text === undefined || text === `` ? [] : [{ kind, text }];
         });
         // Small models fill in every kind ("work: None"); a list of nothing else says nothing is open.
         const named = listed.filter(({ text }) => !EMPTY.test(text));
@@ -65,16 +78,20 @@ export const SORT_ANSWER = {
     unusable: (value: Sorted): string | undefined => (value !== `none` && value.length === 0 ? `listed nothing as "kind: item" or NONE` : undefined),
 } satisfies RoleAnswer<Sorted>;
 
-const kindWords = (item: LeftOpenItem): string => `${item.kind ?? `unsorted`}: ${item.text}`;
+const wordOf = ({ kind, asks }: LeftOpenItem): string => (asks === undefined ? (kind ?? `unsorted`) : asks === `yes-no` ? `yesno` : `ask`);
+const kindWords = (item: LeftOpenItem): string => `${wordOf(item)}: ${item.text}`;
 
 export const sortPrompt = ({ closing, earlier }: SortAsk): string =>
     [
         `A coding agent finished a turn. Say what is STILL OPEN now, one item per line, each as one of:`,
-        `work: <item>      something it did not do, or a bug or wrong text it found and left as it is, whoever caused it`,
-        `owner: <item>     a question it asks, or a decision or action only a person can take, other than shipping its work`,
-        `ship: <item>      its finished work still to commit, land, merge, push, deploy, release, update, rebuild or restart, whoever does it`,
-        `check: <item>     a check, test or look it did not do, a check that was failing already, an optional extra`,
-        `Each item at most 25 words, naming the file, feature or command it is about. Leave out what the reply shows done.`,
+        `yesno: <question> a question it asks the reader that yes or no answers, written as that question`,
+        `ask: <question>   any other question or choice it puts to the reader, written as a question that names the choices`,
+        `owner: <item>     something it says only the reader can do: sign in, pay, press or look at something on their own device`,
+        `work: <item>      something it did not do or offers to do ("I can also…", "Want me to also…?"), or a bug or wrong text it found and left as it is, whoever caused it`,
+        `ship: <item>      its finished work still to commit, land, merge, push, deploy, release, update, rebuild or restart, whoever does it, and asking whether to`,
+        `check: <item>     a check, test or look it did not do, a check that was failing already, a limit it only mentions`,
+        `Each item at most 25 words, in the language of the reply, clear to someone who has not read it: name the file, feature or command it is about.`,
+        `Leave out what the reply shows done, a question the reply answers itself, and what it says it is watching or waiting for and will then do by itself.`,
         `Write no line for a kind with nothing in it. If nothing is still open, reply NONE.`,
         ...(earlier.length === 0
             ? []
@@ -91,6 +108,8 @@ export interface LeftOpenDeps {
     readonly entryOf: (conversationId: string) => PersistedAgent | undefined;
     // Whether something else decides when this conversation is done: a loop judging its own rounds.
     readonly looped: (conversationId: string) => boolean;
+    // Whether what it did is in the workspace already, by its own land as this turn closed or one before it.
+    readonly landed: (conversationId: string) => boolean;
     // Undefined when no model is set for the job, or it could not answer.
     readonly sort: (conversationId: string, ask: SortAsk) => Promise<Sorted | undefined>;
     readonly record: (conversationId: string, leftOpen: LeftOpen | undefined) => Promise<void>;
@@ -98,31 +117,40 @@ export interface LeftOpenDeps {
     readonly logger: Pick<Logger, "info" | "warn">;
 }
 
-const itemsOf = (listed: readonly { readonly kind?: LeftOpenKind | undefined; readonly text: string }[]): LeftOpenItem[] => {
-    const seen = new Set<string>();
-    const items: LeftOpenItem[] = [];
-    for (const { kind, text } of listed) {
-        const id = leftOpenId(text);
-        if (!seen.has(id)) {
-            seen.add(id);
-            items.push(kind === undefined ? { id, text } : { id, text, kind });
+// What waits on a person first, so a long list is never cut at a question.
+const itemsOf = (listed: readonly Omit<LeftOpenItem, "id">[]): LeftOpenItem[] => {
+    const items = new Map<string, LeftOpenItem>();
+    for (const item of listed) {
+        const id = leftOpenId(item.text);
+        if (!items.has(id)) {
+            items.set(id, { id, ...item });
         }
     }
-    return items.slice(0, MAX_ITEMS);
+    const [forYou, rest] = [[...items.values()].filter(({ kind }) => kind === `owner`), [...items.values()].filter(({ kind }) => kind !== `owner`)];
+    return [...forYou, ...rest].slice(0, MAX_ITEMS);
 };
 
 /**
- * What stays open after a turn: the sort's work and decisions when it answered, less what only ships; with no answer, the closing's
- * own lines where it named any, else what was open before, which a closing silent on it leaves standing.
+ * What stays open after a turn: the sort's questions, errands and work when it answered, less what only ships; with no
+ * answer, the closing's own lines where it named any, a question among them as one, else what was open before, which a
+ * closing silent on it leaves standing.
  */
 export const stillOpen = (part: string | undefined, earlier: readonly LeftOpenItem[], sorted: Sorted | undefined): LeftOpenItem[] => {
     if (sorted === `none`) {
         return [];
     }
     if (sorted !== undefined) {
-        return itemsOf(sorted.flatMap(({ kind, text }) => ((kind === `work` || kind === `owner`) && !onlyShips(text) ? [{ kind, text }] : [])));
+        return itemsOf(sorted.flatMap(({ kind, text }) => (KINDS[kind] === undefined || onlyShips(text) ? [] : [{ text, ...KINDS[kind] }])));
     }
-    return part === undefined ? [...earlier] : itemsOf(leftOpenLines(part).map((text) => ({ text })));
+    return part === undefined ? [...earlier] : itemsOf(leftOpenLines(part).map((text) => (text.endsWith(`?`) ? { text, ...KINDS.ask } : { text })));
+};
+
+// What was open before this turn and may still be. A person who wrote since has read what was asked of them and said what
+// they wanted to, in their own words: a question they passed over is asked again by a closing that still needs it. Words
+// the app composed for a press (`errand`) answer nothing.
+const stillAsked = (entry: PersistedAgent, settled: DomainEventMap["run.settled"]): LeftOpenItem[] => {
+    const earlier = leftOpenAsks(entry.leftOpen)?.items ?? [];
+    return settled.speaker?.kind === `person` && settled.errand === undefined ? earlier.filter(({ asks }) => asks === undefined) : earlier;
 };
 
 // A turn whose closing is its own account: ended by itself, on a conversation a person reads. A spawned child reports to
@@ -161,6 +189,15 @@ export const setAside = (held: LeftOpen | undefined, items?: readonly string[]):
     return rest.length + 1 === held.items.length ? held : { ...held, items: [first, ...rest] };
 };
 
+/**
+ * What a land or a push settles by happening: an item asking a person for that step alone comes off, so nobody has to tell
+ * an agent "landed" about a land the sandbox ran.
+ */
+export const whatHappened = (held: LeftOpen | undefined, happened: Happened): LeftOpen | undefined => {
+    const met = held?.items.filter(({ kind, text }) => kind === `owner` && metBy(text, happened)).map(({ id }) => id) ?? [];
+    return met.length === 0 ? held : setAside(held, met);
+};
+
 /** One settled run, read: what it left open written on its record, or cleared once nothing is. */
 export const onRunSettled = async (deps: LeftOpenDeps, settled: DomainEventMap["run.settled"]): Promise<LeftOpen | undefined> => {
     const entry = eligible(deps, settled);
@@ -168,15 +205,19 @@ export const onRunSettled = async (deps: LeftOpenDeps, settled: DomainEventMap["
         return undefined;
     }
     const part = leftOpenPart(settled.closing);
-    const earlier = leftOpenAsks(entry.leftOpen)?.items ?? [];
-    if (part === undefined && earlier.length === 0) {
+    const earlier = stillAsked(entry, settled);
+    if (part === undefined && earlier.length === 0 && entry.leftOpen === undefined) {
         return undefined;
     }
-    const sorted = await deps.sort(settled.conversationId, { closing: settled.closing, earlier });
+    // A closing that says outright nothing is left needs no model to clear what was; nor does one that names nothing with
+    // every earlier question answered. A small model asked anyway kept what the closing had just said was done.
+    const settledAll = part === undefined && (earlier.length === 0 || saysNothingLeft(settled.closing));
+    const sorted = settledAll ? `none` : await deps.sort(settled.conversationId, { closing: settled.closing, earlier });
     const items = stillOpen(part, earlier, sorted);
-    const leftOpen = items.length === 0 ? undefined : { at: deps.now(), run: settled.run, items };
+    const named = items.length === 0 ? undefined : { at: deps.now(), run: settled.run, items };
+    const leftOpen = deps.landed(settled.conversationId) ? whatHappened(named, `land`) : named;
     deps.logger.info(
-        { conversationId: settled.conversationId, run: settled.run, items: items.length, sorted: sorted !== undefined },
+        { conversationId: settled.conversationId, run: settled.run, items: items.length, forYou: leftOpenForYou(leftOpen).length, sorted: sorted !== undefined },
         "left open: the turn's closing was read",
     );
     await deps.record(settled.conversationId, leftOpen);

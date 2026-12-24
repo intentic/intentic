@@ -27,7 +27,7 @@ const props = defineProps<{ agent: FleetAgent }>();
 const t = useT();
 const words = useVocabulary();
 // The commit and the push are this line's bright press, unless an ask the agent waits on is beside it (dockLit.ts).
-const lit = useDockLit();
+const lit = useDockLit(() => props.agent);
 
 // The shared tree, where a land puts its work: the review the rail already keeps, so reading it here costs no scan.
 const changes = useChanges(SHARED_SCOPE);

@@ -23,6 +23,8 @@ import type { DependencyLandOrigin } from "../../workspace/deps/dependency-origi
 import type { ReconcileOutcome } from "../../workspace/deps/reconcile-deps.js";
 import { opt } from "../../opt.js";
 import { homeOwnerLands } from "../../auth/operator.js";
+import { parentOfActor } from "../../auth/principal.js";
+import { landWaits, type Wake } from "../actor/conversation-state.js";
 
 // A finished isolated turn's land, step 4 of the turn's close (turn-close.ts). Whether its work reaches the main tree or
 // waits on its branch is decided purely, from the rules and the paths it touched; no check holds it, and none runs after
@@ -125,8 +127,8 @@ export interface LandingTurn {
     // A failed turn must not auto-land half-done work, and a stopped one lands nothing either.
     readonly failed: boolean;
     readonly aborted: boolean;
-    // The conversation runs again by itself (turn-close.ts): its wake is the turn that finishes the work, so nothing lands.
-    readonly awaitingWake: boolean;
+    // What runs the conversation again by itself (turn-close.ts): nothing lands while that wake finishes the work.
+    readonly wake: Wake;
     // The rebase onto the branch's upstream (today's main line, or a child's parent's checkout), run once more under the
     // lease since the top-of-turn one is stale by now.
     readonly sync: (upstream: Upstream) => Promise<unknown>;
@@ -342,17 +344,18 @@ const homeOverride = async (
 };
 
 // Lands a clean turn, or runs the same pass in `measure` where it is held; nothing at all for a failed or stopped one,
-// nor for one that ended to wait on something it armed, whose wake is the turn that finishes the work.
+// nor for one that ended while its own work goes on, whose wake is the turn that finishes it.
 export async function* landTurn(deps: LandingDeps, hooks: LandingHooks, turn: LandingTurn, books: LandBooks): AsyncGenerator<AgentEvent> {
     const id = turn.conversationId;
     const finished = deps.agents.entry(id);
     const isolated = finished !== undefined && isIsolated(finished);
-    // A clean turn that ended to wait on its own wake skips its land, kept for if that wake goes away without firing
+    // A clean turn whose wake finishes the work skips its land, kept for if that wake goes away without firing
     // (wake-held-land.ts); any other ending clears what an earlier one kept.
-    const heldForWake = !turn.failed && !turn.aborted && turn.awaitingWake && isolated;
+    const unfinished = landWaits(turn.wake, parentOfActor(finished?.identity.startedBy) !== undefined);
+    const heldForWake = !turn.failed && !turn.aborted && unfinished && isolated;
     // On the record, since the wake it waits on outlives a restart.
     await noteLandHeldForWake(deps, id, heldForWake ? opt("autoLand", turn.autoLand) : undefined);
-    if (turn.failed || turn.aborted || turn.awaitingWake || !isolated) {
+    if (turn.failed || turn.aborted || unfinished || !isolated) {
         return;
     }
     const target = await landTargetOf(deps, finished);

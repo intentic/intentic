@@ -190,18 +190,19 @@ const AT_REST = { timer: undefined, cancelled: false, recheck: false, unsignal: 
 // Tells the fleet card what the conversation is parked on, on every transition, nowhere else; a tick publishes nothing.
 // The empty array publishes like any value, letting the registry turn it back into absence.
 const publish = (live: WatcherRuntime, conversationId: string): void => {
+    const armed = live.conversations.holdings(WATCHES).of(conversationId);
     live.conversations.send(conversationId, {
         kind: "watches-shown",
-        watches: live.conversations
-            .holdings(WATCHES)
-            .of(conversationId)
-            .map((record) => ({
-                id: record.id,
-                note: record.spec.note,
-                intervalSeconds: Math.round(record.intervalMs / 1000),
-                ...(record.spec.command === undefined ? { once: true as const } : {}),
-                deadlineAt: record.deadlineAt,
-            })),
+        watches: armed.map((record) => ({
+            id: record.id,
+            note: record.spec.note,
+            intervalSeconds: Math.round(record.intervalMs / 1000),
+            ...(record.spec.command === undefined ? { once: true as const } : {}),
+            deadlineAt: record.deadlineAt,
+        })),
+        // Only a job's end is a file this daemon is told of (background-adoption.ts); it is journalled, so it says the
+        // same of a watch a restart brought back.
+        forJobs: armed.filter((record) => record.spec.signalPath !== undefined).map((record) => record.id),
     });
 };
 

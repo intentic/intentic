@@ -383,7 +383,7 @@ export const worktreePlacement = (
             const catchUp = pinned || worktree.fence !== undefined ? undefined : mainCatchUp(deps, conversationId, worktree, rebase, (moved) => worktreeFrame(worktree, onto, enforced, moved, "between-tools"));
             return steps.run({ id: conversationId, cwd: worktree.cwd, fence: worktree.fence, synced, resync, ...opt("catchUp", catchUp) });
         },
-        async *land(failed, awaiting) {
+        async *land(failed, wake) {
             void reachOnce();
             await carryOnce();
             yield* landTurn(
@@ -395,7 +395,7 @@ export const worktreePlacement = (
                     autoLand: input.autoLand,
                     failed,
                     aborted: turn.signal?.aborted === true,
-                    awaitingWake: awaiting,
+                    wake,
                     sync: (upstream) => rebase(upstream),
                 },
                 books,

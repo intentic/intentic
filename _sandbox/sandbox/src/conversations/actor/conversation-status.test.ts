@@ -1,15 +1,15 @@
 import type { AgentWatch } from "@intentic/sandbox-contract/schemas/agents";
-import { awaitingWake, type ConversationState, idleConversation, type ParkedCard } from "./conversation-state.js";
+import { awaitingWake, type ConversationState, idleConversation, type ParkedCard, wakeOf } from "./conversation-state.js";
 import { type QueuedItem, scheduled } from "./conversation-queue.js";
 import { conversationStatus, needsUndrawn, permissionAskOf } from "./conversation-status.js";
 
 // A settled conversation's status, read from its state and branch: `ready` claims the work is finished and awaits a
-// land, which a conversation that armed its own next turn has not. What wakes it is read from what it holds.
+// land, which one whose own work goes on has not. What wakes it, and whether that work is its own, is read from what it holds.
 
 const WATCH: AgentWatch = { id: "w1", note: "CI run", intervalSeconds: 60, deadlineAt: 1 };
 
-// A conversation idle with one watch armed on it.
-const watched = (): ConversationState => ({ ...idleConversation(), watches: [WATCH] });
+// A conversation idle with one watch armed on it: on something outside, or on a job its own turn left running.
+const watched = (forJobs: readonly string[] = []): ConversationState => ({ ...idleConversation(), watches: [WATCH], jobWatches: forJobs });
 
 // A conversation idle with one message waiting, in the voice given, and its queue held or not.
 const waiting = (voice: QueuedItem["voice"], paused = false): ConversationState => {
@@ -23,15 +23,30 @@ describe("a settled conversation holding work on its branch", () => {
         expect(conversationStatus(undefined, "idle", "ready")).toBe("ready");
     });
 
-    test("that wakes itself is idle, since the wake is the turn that finishes it", () => {
-        expect(conversationStatus(watched(), "idle", "ready")).toBe("idle");
+    // 2026-12-24: finished work waited 6.5 h and 16 h on a release its agent watched, with Land nowhere but the diff.
+    test("that watches something outside is ready to land, since what it did is done", () => {
+        expect(wakeOf(watched())).toBe("outside");
+        expect(conversationStatus(watched(), "idle", "ready")).toBe("ready");
+    });
+
+    test("whose own job or waiting words wake it is idle, since that turn finishes the work", () => {
+        for (const state of [watched([WATCH.id]), waiting("sandbox"), waiting("agent")]) {
+            expect(wakeOf(state)).toBe("own");
+            expect(conversationStatus(state, "idle", "ready")).toBe("idle");
+        }
+    });
+
+    // Its parent takes the work as finished when it hears from it, which any wake still to come puts off.
+    test("that another agent started is idle for any wake", () => {
+        expect(conversationStatus(watched(), "idle", "ready", { child: true })).toBe("idle");
+        expect(conversationStatus(idleConversation(), "idle", "ready", { child: true })).toBe("ready");
     });
 });
 
 // Moved to another account before anything of it was sent (agent.rerouteTurn): the turn goes on as far as anyone sees.
 test("a turn called back to go out elsewhere reads resuming, and one only called back reads its ending", () => {
     const unsent: ConversationState = { ...idleConversation(), phase: { kind: "running", startedAt: 1, parked: [], stopping: "unsent" } };
-    expect(conversationStatus(unsent, "idle", "idle", true)).toBe("resuming");
+    expect(conversationStatus(unsent, "idle", "idle", { coming: true })).toBe("resuming");
     expect(conversationStatus(unsent, "idle", "idle")).not.toBe("resuming");
 });
 

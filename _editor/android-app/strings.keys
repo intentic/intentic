@@ -118,7 +118,6 @@ agents.agentStatus.stopped
 agents.agentStatus.waitingOn
 agents.agentStatus.couldntLandChip
 agents.agentStatus.couldntLand
-agents.agentStatus.leftOpen
 agents.agentStatus.lostLink
 agents.agentStatus.gitRefused
 agents.agentStatus.landProcessStopped

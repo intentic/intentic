@@ -476,8 +476,6 @@
             "permission": "Permission",
             "question": "Question",
             "readyToLand": "Ready to land",
-            "leftOpen": "Left open",
-            "seeWhatIsLeft": "What's left",
             "needsYou": "Needs you",
             "seeWhatItNeeds": "What it needs",
             "releaseNeeded": "Release needed",
@@ -1051,7 +1049,8 @@
             "waitAgentTurnTo": "Wait for the agent turn to finish",
             "agentTitle": "Agent title",
             "sessionName": "Session name",
-            "sendAgain": "Send again"
+            "sendAgain": "Send again",
+            "couldDo": "{count} more it could do | {count} more it could do"
         },
         "useAgentsArchive": {
             "undoHint": "Put them back on the board",
@@ -4143,14 +4142,20 @@
             "title": "Running in the background"
         },
         "chatLeftOpen": {
-            "title": "Left open",
-            "carryOn": "Carry on",
-            "carryOnAll": "Carry on",
+            "yes": "Yes",
+            "no": "No",
+            "youDecide": "You decide",
+            "done": "Done",
+            "youDoIt": "You do it",
+            "ownWords": "Or in your own words",
+            "send": "Send answer | Send {count} answers",
+            "noAnswerYet": "No answer yet.",
             "setAside": "Not needed",
             "setAsideAll": "None needed",
-            "carryOnWith": "Carry on with what you left open:\n{items}",
-            "forYou": "{count} for you",
-            "toDo": "{count} to do",
+            "couldAlso": "Could also do",
+            "doThis": "Do this",
+            "doThese": "Do these",
+            "doWith": "Do this too:\n{items}",
             "show": "Show items",
             "hide": "Hide items"
         },
@@ -12278,7 +12283,7 @@
             },
             "leftOpen": {
                 "label": "Left-open work",
-                "blurb": "Reads what a finished reply says it left undone and keeps the work and decisions, not the checks it skipped."
+                "blurb": "Reads what a finished reply asks you and what it says it left undone, so a question waits on its card and not at the end of a long reply."
             },
             "spokenReply": {
                 "label": "Spoken replies",

@@ -1,5 +1,5 @@
 import type { Logger } from "pino";
-import { awaitingWake } from "../../../conversations/actor/conversation-state.js";
+import { type Wake, wakeOf } from "../../../conversations/actor/conversation-state.js";
 import type { GateNeeds } from "../../../guard/queue/queued-asks.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import type { ListeningPort } from "../../../ports/port-scan.js";
@@ -13,8 +13,8 @@ import { opt } from "../../../opt.js";
 // A turn a cancel stopped (conversations/actor/conversation-halt.ts) stops every job it left but those kept for the person, and arms
 // nothing: an exit that woke it would undo the cancel.
 // A stop withdraws the asks its calls left up as cards; any other ending leaves them up, to wake the conversation with their
-// answer (guard/queue/queued-asks.ts). Conversation state, not later guesses, decides awaitingWake.
-// Land only clean endings with no wake pending, under the lease; regenerate derived files afterward in the destination tree.
+// answer (guard/queue/queued-asks.ts). Conversation state, not later guesses, decides what wakes it.
+// Land only clean endings whose work no wake finishes, under the lease; regenerate derived files afterward in the destination tree.
 // Settle placement then actor, publish PlacedTurnEnding once, and only then announce run.settled to independent listeners.
 
 // How a turn ended, as its close decided it: an error, a stop, waiting on a wake it armed, or finished.
@@ -23,9 +23,9 @@ export type PlacedTurnEnding = "failed" | "stopped" | "awaiting-wake" | "finishe
 // Steps 1 to 3, bound to one conversation's turn; placedTurn runs them once, before its land or in its finally.
 export interface TurnCloser {
     readonly hush: () => void;
-    // Answers whether the conversation now awaits a wake. `failed`: the turn was cut off (an error frame or a throw)
+    // Answers what now runs the conversation again by itself. `failed`: the turn was cut off (an error frame or a throw)
     // rather than ended, so what it left running is nobody's choice to wait on.
-    readonly armWakes: (ending?: { readonly failed: boolean }) => Promise<boolean>;
+    readonly armWakes: (ending?: { readonly failed: boolean }) => Promise<Wake>;
 }
 
 export interface TurnCloserDeps {
@@ -47,6 +47,6 @@ export const turnCloser = (deps: TurnCloserDeps, conversationId: string, steerin
         // A job that exited before its watch armed wakes the conversation at once: a wake already on its way.
         const handed = halted === undefined ? await adoptBackgroundJobs(deps.conversations, conversationId, deps.logger, { cut: ending.failed }) : 0;
         const state = deps.conversations.state(conversationId);
-        return handed > 0 || (state !== undefined && awaitingWake(state));
+        return handed > 0 ? "own" : state === undefined ? "none" : wakeOf(state);
     },
 });

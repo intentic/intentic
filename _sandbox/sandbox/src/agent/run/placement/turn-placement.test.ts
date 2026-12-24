@@ -3,6 +3,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import type { RepoSync } from "../../../conversations/land/sync.js";
 import type { ConversationWorktree } from "../../../conversations/worktrees/worktrees.js";
+import type { Wake } from "../../../conversations/actor/conversation-state.js";
 import type { TurnCloser } from "./turn-close.js";
 import { conversationIdentity, type Placement, placedTurn, worktreeFrame } from "./turn-placement.js";
 import { opt } from "../../../opt.js";
@@ -34,8 +35,8 @@ const placement = (steps: unknown[][], body: () => AsyncIterable<AgentEvent>): P
         yield { kind: "worktree", branch: "agent/c", base: "abc1234" };
         return body();
     },
-    async *land(failed, awaiting) {
-        steps.push(["land", failed, awaiting]);
+    async *land(failed, wake) {
+        steps.push(["land", failed, wake]);
         yield { kind: "landed", landed: true };
     },
     close: async (failed) => void steps.push(["close", failed]),
@@ -43,12 +44,12 @@ const placement = (steps: unknown[][], body: () => AsyncIterable<AgentEvent>): P
     thrown: "the placement's own words",
 });
 
-// The close's first steps, noted where they run; `awaiting` is what arming the wakes answers.
-const closer = (steps: unknown[][], awaiting = false): TurnCloser => ({
+// The close's first steps, noted where they run; `wake` is what arming the wakes answers.
+const closer = (steps: unknown[][], wake: Wake = "none"): TurnCloser => ({
     hush: () => void steps.push(["hush"]),
     armWakes: async () => {
         steps.push(["arm"]);
-        return awaiting;
+        return wake;
     },
 });
 
@@ -74,28 +75,28 @@ describe("a placed turn", () => {
         const turn = await placed(steps, conversations, placement(steps, stream([{ kind: "delta", text: "hi" }, DONE])), closer(steps));
         expect(turn.answer).toStrictEqual([{ kind: "worktree", branch: "agent/c", base: "abc1234" }, { kind: "delta", text: "hi" }, DONE, { kind: "landed", landed: true }]);
         expect(turn.told).toStrictEqual([{ kind: "delta", text: "hi" }, DONE]);
-        expect(turn.steps).toStrictEqual([["open"], ["hush"], ["arm"], ["land", false, false], ["close", false], ["settle", "c"], ["settled", "finished"]]);
+        expect(turn.steps).toStrictEqual([["open"], ["hush"], ["arm"], ["land", false, "none"], ["close", false], ["settle", "c"], ["settled", "finished"]]);
     });
 
     const aborted = Object.assign(new Error("aborted"), { name: "AbortError" });
     const crashed = new Error("the harness crashed");
-    test.each<[string, readonly AgentEvent[], unknown, boolean, readonly unknown[][], readonly unknown[]]>([
+    test.each<[string, readonly AgentEvent[], unknown, Wake, readonly unknown[][], readonly unknown[]]>([
         // The wake it armed is the turn that finishes the work: the land is told, and the ending says so.
-        ["armed a wake: its land is told, and it ends awaiting it", [DONE], undefined, true, [["land", false, true], ["close", false], ["settle", "c"], ["settled", "awaiting-wake"]], [DONE]],
+        ["armed a wake: its land is told, and it ends awaiting it", [DONE], undefined, "own", [["land", false, "own"], ["close", false], ["settle", "c"], ["settled", "awaiting-wake"]], [DONE]],
         [
             "emitted an error frame: failed, for the land and the books",
             [{ kind: "error", message: "died" }, DONE],
             undefined,
-            false,
-            [["land", true, false], ["close", true], ["settle", "c"], ["settled", "failed"]],
+            "none",
+            [["land", true, "none"], ["close", true], ["settle", "c"], ["settled", "failed"]],
             [{ kind: "error", message: "died" }, DONE],
         ],
         // What it left running is judged and its wakes armed all the same, once, before its books close.
-        ["threw: failed in the error's own words, and never landed", [], crashed, false, [["close", true], ["settle", "c"], ["settled", "failed"]], [{ kind: "error", message: "the harness crashed" }]],
-        ["was stopped: not failed, and never landed", [], aborted, true, [["close", false], ["settle", "c"], ["settled", "stopped"]], []],
-    ])("that %s", async (_case, frames, thrown, awaiting, ending, told) => {
+        ["threw: failed in the error's own words, and never landed", [], crashed, "none", [["close", true], ["settle", "c"], ["settled", "failed"]], [{ kind: "error", message: "the harness crashed" }]],
+        ["was stopped: not failed, and never landed", [], aborted, "own", [["close", false], ["settle", "c"], ["settled", "stopped"]], []],
+    ])("that %s", async (_case, frames, thrown, wake, ending, told) => {
         const { steps, conversations } = recorded();
-        const turn = await placed(steps, conversations, placement(steps, stream(frames, thrown)), closer(steps, awaiting));
+        const turn = await placed(steps, conversations, placement(steps, stream(frames, thrown)), closer(steps, wake));
         expect(turn.steps).toStrictEqual([["open"], ["hush"], ["arm"], ...ending]);
         expect(turn.told).toStrictEqual([...told]);
         if (thrown !== undefined) {
@@ -135,7 +136,7 @@ describe("a placed turn", () => {
     test("whose wakes could not be armed still lands, closes and settles, as awaiting nothing", async () => {
         const { steps, conversations } = recorded();
         const turn = await placed(steps, conversations, placement(steps, stream([DONE])), { hush: () => undefined, armWakes: () => Promise.reject(new Error("no watchers")) });
-        expect(turn.steps).toStrictEqual([["open"], ["land", false, false], ["close", false], ["settle", "c"], ["settled", "finished"]]);
+        expect(turn.steps).toStrictEqual([["open"], ["land", false, "none"], ["close", false], ["settle", "c"], ["settled", "finished"]]);
     });
 
     // A close that throws must not leave the conversation running: settled, it takes the next turn.

@@ -207,7 +207,8 @@ export type ConversationEvent =
     | { readonly kind: "jobs-shown"; readonly jobs: readonly AgentJob[] }
     | { readonly kind: "script-runs-shown"; readonly runs: readonly AgentScriptRun[] }
     // The card's list of its armed watches, whole; empty once the last one fires or is stopped. `runner-shown`: its runner's.
-    | { readonly kind: "watches-shown"; readonly watches: readonly AgentWatch[] }
+    // `forJobs`: the ids among them that wait for a job of its own.
+    | { readonly kind: "watches-shown"; readonly watches: readonly AgentWatch[]; readonly forJobs?: readonly string[] }
     | { readonly kind: "runner-shown"; readonly jobs: readonly AgentJob[]; readonly watches: readonly AgentWatch[] }
     // A turn the sandbox had on its way to it (conversation-holdings.ts) went nowhere: a card at rest reads its own ending again.
     | { readonly kind: "turn-not-coming" }
@@ -711,7 +712,7 @@ const HANDLERS: { readonly [K in ConversationEvent["kind"]]: Handler<K> } = {
     "grant-taken": (state, event, now) => onGrantTaken(state, event.tool, now),
     "jobs-shown": (state, event) => ({ state: { ...state, jobs: event.jobs }, effects: BROADCAST, reply: undefined }),
     "script-runs-shown": (state, event) => ({ state: { ...state, scriptRuns: event.runs }, effects: BROADCAST, reply: undefined }),
-    "watches-shown": (state, event) => ({ state: { ...state, watches: event.watches }, effects: BROADCAST, reply: undefined }),
+    "watches-shown": (state, event) => ({ state: { ...state, watches: event.watches, jobWatches: event.forJobs ?? [] }, effects: BROADCAST, reply: undefined }),
     "runner-shown": (state, { jobs, watches }) => ({ state: { ...state, runnerJobs: jobs, runnerWatches: watches }, effects: BROADCAST, reply: undefined }),
     "turn-not-coming": (state) => (state.phase.kind === "running" ? unchanged(state, undefined) : { state, effects: BROADCAST, reply: undefined }),
     "needs-shown": (state, event) => ({ state: { ...state, needs: event.needs }, effects: BROADCAST, reply: undefined }),

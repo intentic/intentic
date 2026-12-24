@@ -25,7 +25,8 @@ export interface WatcherSpec {
     readonly placement?: WatchPlacement;
     // The source a fetching check's output is outside content from.
     readonly outside?: string;
-    // A local file whose appearance is the condition moving: checked at once, the interval only the floor.
+    // A local file whose appearance is the condition moving: checked at once, the interval only the floor. Only a watch
+    // on a job of the conversation's own names one, which is how such a watch is told from one on something outside.
     readonly signalPath?: string;
     // The arming turn's profile, snapshotted at arm time: the wake continues that turn rather than starting a new one.
     readonly profile: TurnProfile;
