@@ -6,7 +6,7 @@ import { inSetup, provided } from "../../testing/inSetup";
 import { receiveDesktopShown } from "../../workbench/window/onScreen";
 import { MESSAGES_API, type MessagesApi } from "./messagesApi";
 import { showTimeline, startMessageReads } from "./messageReads";
-import { chatList, findPartners, firstUnreadOf, replyThread, timelineOf, unreadThreadsOf } from "./conversations";
+import { chatList, findPartners, firstUnreadOf, replyThread, takesMessages, timelineOf, unreadThreadsOf } from "./conversations";
 
 // The Messages page as a messenger: one row per contact, the most recent first, and one timeline per contact merging its
 // threads and the tasks it handed this sandbox.
@@ -101,7 +101,25 @@ describe(`chatList`, () => {
 
     it(`keeps a conversation with a sender that is no contact`, () => {
         const list = chatList([], [summary(`t1`, `legacy-box`, 50, { contactName: `Old box` })], []);
-        expect(list.partners).toMatchObject([{ id: `legacy-box`, name: `Old box`, contact: undefined, lastAt: 50 }]);
+        expect(list.partners).toMatchObject([{ id: `legacy-box`, name: `Old box`, contact: undefined, gone: true, lastAt: 50 }]);
+    });
+
+    it(`calls nobody gone until the contacts are read, and leaves each one open to write to`, () => {
+        const threads = [summary(`t1`, `alpha`, 50), summary(`t2`, `removed`, 40)];
+        const standing = (contacts: readonly S2sContact[] | undefined) =>
+            chatList(contacts, threads, []).partners.map((partner) => [partner.id, partner.gone, takesMessages(partner)]);
+        expect(standing(undefined)).toEqual([
+            [`alpha`, false, true],
+            [`removed`, false, true],
+        ]);
+        expect(standing([contact(`alpha`)])).toEqual([
+            [`alpha`, false, true],
+            [`removed`, true, false],
+        ]);
+        expect(standing([contact(`alpha`, { state: `key-changed` }), contact(`removed`, { state: `pending-out` })])).toEqual([
+            [`alpha`, false, false],
+            [`removed`, false, false],
+        ]);
     });
 
     it(`marks a changed key, or a notice that asks for a look, and not a rotation its old key vouched for`, () => {

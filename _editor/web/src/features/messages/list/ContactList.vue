@@ -7,7 +7,7 @@ import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
-import { sandboxAvatar, sandboxFace } from "../../../models/messages/sandboxFace";
+import { partnerAvatar, sandboxFace } from "../../../models/messages/sandboxFace";
 import { messagesPath } from "../../../models/sandbox/sandboxNav";
 import { type ChatList, type ChatPartner, findPartners, partnerBadge } from "../../../models/messages/conversations";
 import { plainLine } from "../../../models/messages/rich/messageMarkdown";
@@ -36,6 +36,10 @@ type Item =
     | { readonly kind: `partner`; readonly partner: ChatPartner };
 
 const groups = computed((): NavGroup<Item>[] => {
+    // Both reads or neither: rows drawn from one alone are reordered and pushed down under the pointer by the other.
+    if (props.loaded.state === `waiting`) {
+        return [];
+    }
     const wanted = query.value.trim().toLowerCase();
     const requests = props.list.requests.filter((contact) => wanted === `` || `${contact.name} ${contact.address}`.toLowerCase().includes(wanted));
     const partners = findPartners(props.list.partners, query.value);
@@ -114,7 +118,7 @@ const TONES = { danger: `text-danger`, warning: `text-warning`, link: `text-link
                     class="rounded-md"
                 >
                     <template #lead="{ mark }">
-                        <Avatar :size="mark" :name="item.partner.name" v-bind="sandboxAvatar(item.partner.contact?.fingerprint, item.partner.id)" />
+                        <Avatar :size="mark" :name="item.partner.name" v-bind="partnerAvatar(item.partner)" />
                     </template>
                     <!-- When it last moved stands on the name's line and what waits on the last words' own, so both lines
                          run the row's whole width: a name and a sentence, cut only where the row ends. -->

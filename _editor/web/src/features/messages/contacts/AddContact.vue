@@ -36,7 +36,7 @@ const emit = defineEmits<{ done: [contact: string]; cancel: [] }>();
 
 const t = useT();
 const { mobile } = useDevice();
-const { contacts } = useContacts();
+const { contacts, loaded: contactsRead } = useContacts();
 const { sandboxes, activeSandboxId } = useSandbox();
 
 const query = ref(``);
@@ -134,7 +134,8 @@ const onEnter = (): void => {
                 <RequestComposer v-if="manages" ref="composer" :key="address" :address="address" :to="to" :sending="sending" :notice="notice" @send="send" />
                 <RowNote v-else variant="empty">{{ t(`sandbox.messages.add.maintainersOnly`) }}</RowNote>
             </template>
-            <OwnSandboxes v-if="address === undefined || ownAt" :query="query" @open="(id) => emit(`done`, id)" />
+            <!-- Not before the contacts are read: until then each one that already is a contact would be offered as new. -->
+            <OwnSandboxes v-if="(address === undefined || ownAt) && contactsRead.state !== `waiting`" :query="query" @open="(id) => emit(`done`, id)" />
             <template v-if="address === undefined && directoryServed()">
                 <DirectoryResults :query="query" :manages="manages" :listed="ownListed" @pick="pick" @open="(id) => emit(`done`, id)" />
                 <ListingInvite v-if="manages && listingServed() && searchWords(query) === ``" />

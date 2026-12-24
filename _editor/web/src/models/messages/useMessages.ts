@@ -54,10 +54,15 @@ export const useContactTasks = (enabled: MaybeRefOrGetter<boolean> = true) => {
     return { loaded, tasks, waiting: computed(() => waitingTasks(tasks.value)) };
 };
 
-/** What the Messages tile is badged with: threads with something unread, contact requests and contacts' tasks waiting. */
+/**
+ * What the Messages tile is badged with: threads with something unread, contact requests and contacts' tasks waiting.
+ * It keeps the contacts read beside the threads it counts, once there is a thread, so the page opens knowing who each one
+ * is with rather than learning it seconds later on a busy sandbox.
+ */
 export const useMessagesBadges = () => {
-    const { list } = useThreads();
+    const { list, threads } = useThreads();
     const { tasks } = useContactTasks();
+    useContacts(() => threads.value.length > 0);
     return { tab: computed(() => messagesBadge(list.value, tasks.value)) };
 };
 
@@ -105,7 +110,12 @@ export const useContacts = (enabled: MaybeRefOrGetter<boolean> = true) => {
         queryFn: async () => (await api.contacts()).contacts,
         enabled: computed(() => toValue(enabled)),
     });
-    return { loaded, contacts: computed(() => query.data.value ?? []) };
+    return {
+        loaded,
+        contacts: computed(() => query.data.value ?? []),
+        /** The contacts as the daemon answered them, or none before it has: for what must not take an unread list for an empty one. */
+        list: computed(() => query.data.value),
+    };
 };
 
 /** This sandbox's own identity, read only by a maintainer, whom the daemon answers it to. */

@@ -7,9 +7,9 @@ import { computed, ref, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuth } from "../../../client/auth/useAuth";
 import { useTier } from "../../../client/sandbox/useTier";
-import { sandboxAvatar } from "../../../models/messages/sandboxFace";
+import { partnerAvatar } from "../../../models/messages/sandboxFace";
 import { here, page } from "../../../lib/routes/links";
-import { type ByLine, type ChatPartner, firstUnreadOf, momentOf, replyThread, type TimelineEntry, timelineOf } from "../../../models/messages/conversations";
+import { type ByLine, type ChatPartner, firstUnreadOf, momentOf, replyThread, takesMessages, type TimelineEntry, timelineOf } from "../../../models/messages/conversations";
 import { editsServed, mayEdit } from "../../../models/messages/live/messageChanges";
 import { provideMessageBytes } from "../../../models/messages/rich/messageBytes";
 import { showTimeline } from "../../../models/messages/messageReads";
@@ -101,10 +101,14 @@ const newest = computed(() => {
     const last = entries.value.at(-1);
     return last?.kind === `message` && givenToAgent(last.message) ? last.key : undefined;
 });
-const face = computed(() => sandboxAvatar(props.partner.contact?.fingerprint, props.partner.id));
+const face = computed(() => partnerAvatar(props.partner));
 
 const contact = computed(() => props.partner.contact);
-const canReply = computed(() => contact.value?.state === `accepted`);
+// Written to from the first frame: a contact not read yet is not one that refuses, so the composer stands, takes the
+// words and keeps its focus, and gives way only once the contacts say nothing can go.
+const canReply = computed(() => takesMessages(props.partner));
+// What it sent opens here only once its key is known to be the trusted one, which an unread contact does not say.
+const trusted = computed(() => contact.value?.state === `accepted`);
 const writing = useWriting();
 const writes = computed(() => canReply.value && writing.value.has(props.partner.id));
 const subtitle = computed(() =>
@@ -235,6 +239,8 @@ const sent = (): void => {
                 <h2 class="truncate text-sm font-semibold text-content">{{ partner.name }}</h2>
                 <p v-if="writes" class="truncate text-xs text-link" data-writes>{{ t(`sandbox.messages.chat.writing`) }}</p>
                 <p v-else-if="subtitle" class="truncate text-xs text-muted">{{ subtitle }}</p>
+                <!-- Its address has a line held for it until the contacts are read, so the name does not move when it comes. -->
+                <p v-else-if="!partner.gone" class="text-xs" aria-hidden="true">&nbsp;</p>
             </div>
             <!-- What it searches is behind Info where the pane holds one of the two. -->
             <button
@@ -287,7 +293,7 @@ const sent = (): void => {
                                             :can-reply="canReply"
                                             :topic="topics.get(entry.message.thread)"
                                             :newest="entry.key === newest"
-                                            :trusted="canReply"
+                                            :trusted="trusted"
                                             :editable="editable(entry.message)"
                                             :editing="editing === entry.key"
                                             :class="entry.opens ? `mt-5` : entry.message.direction === `in` ? `mt-2` : `mt-1`"

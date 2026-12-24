@@ -12,8 +12,13 @@ export interface ChatPartner {
     /** The contact's id here, which is also what a thread names it by. */
     readonly id: string;
     readonly name: string;
-    /** The contact row, when there is one: what a reply needs, and what its Info shows. */
+    /** The contact row, once the contacts are read and hold one: whom a reply goes to, and what its Info shows. */
     readonly contact: S2sContact | undefined;
+    /**
+     * It is no contact here: the contacts are read and none of them is it. Never said before they are, when a missing
+     * row only means nobody has looked: that called every contact a stranger while the page opened (2026-12-24).
+     */
+    readonly gone: boolean;
     /** When anything last happened with it: a message either way, a task asked or moved, or the contact made. */
     readonly lastAt: number;
     /** The last thing said, and by which side, for the row's second line. */
@@ -44,8 +49,9 @@ const groupBy = <T>(items: readonly T[], keyOf: (item: T) => string): ReadonlyMa
 
 const newest = (...moments: readonly (number | undefined)[]): number => Math.max(0, ...moments.filter((at) => at !== undefined));
 
-/** The contacts page's list: requests first, then each partner by its latest activity. */
-export const chatList = (contacts: readonly S2sContact[], threads: readonly S2sThreadSummary[], tasks: readonly S2sContactTask[]): ChatList => {
+/** The contacts page's list: requests first, then each partner by its latest activity. `read` is undefined until the contacts are. */
+export const chatList = (read: readonly S2sContact[] | undefined, threads: readonly S2sThreadSummary[], tasks: readonly S2sContactTask[]): ChatList => {
+    const contacts = read ?? [];
     const byPartner = groupBy(threads, (thread) => thread.contact);
     const tasksBy = groupBy(tasks, (task) => task.contact);
     const partnerOf = (id: string, name: string, contact: S2sContact | undefined): ChatPartner => {
@@ -56,6 +62,7 @@ export const chatList = (contacts: readonly S2sContact[], threads: readonly S2sT
             id,
             name,
             contact,
+            gone: read !== undefined && contact === undefined,
             lastAt: newest(latest?.last.at, ...handed.map((task) => task.updatedAt), contact?.createdAt),
             last: latest?.last,
             unread: own.reduce((sum, thread) => sum + thread.unread, 0),
@@ -66,7 +73,8 @@ export const chatList = (contacts: readonly S2sContact[], threads: readonly S2sT
     };
     const known = new Set(contacts.map((contact) => contact.id));
     const listed = contacts.filter((contact) => contact.state !== `pending-in` && contact.state !== `blocked`).map((contact) => partnerOf(contact.id, contact.name, contact));
-    // A thread whose sender is no contact row still has a conversation: a sender from before contacts, or one removed.
+    // A thread whose sender is no contact row still has a conversation: a sender from before contacts, one removed, or,
+    // until the contacts are read, any of them.
     const strangers = [...byPartner.entries()]
         .filter(([id]) => !known.has(id))
         .map(([id, own]) => partnerOf(id, own[0]?.contactName ?? id, undefined));
@@ -81,6 +89,9 @@ export const findPartners = (partners: readonly ChatPartner[], words: string): r
     const wanted = words.trim().toLowerCase();
     return wanted === `` ? partners : partners.filter((partner) => [partner.name, partner.contact?.address ?? ``].some((field) => field.toLowerCase().includes(wanted)));
 };
+
+/** Whether it can be written to, as far as is known: only the contacts, once read, say it cannot. Until then a send is the daemon's to take or refuse. */
+export const takesMessages = (partner: Pick<ChatPartner, `contact` | `gone`>): boolean => !partner.gone && (partner.contact === undefined || partner.contact.state === `accepted`);
 
 /** What waits on the reader in one conversation: its unread messages and the tasks waiting for an Allow. */
 export const partnerBadge = (partner: Pick<ChatPartner, `unread` | `waiting`>): number => partner.unread + partner.waiting;

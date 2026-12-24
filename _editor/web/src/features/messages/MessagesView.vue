@@ -27,7 +27,7 @@ const route = useRoute();
 const router = useRouter();
 const { canShip, isGuest } = useTier();
 
-const { contacts, loaded: contactsRead } = useContacts();
+const { list: contacts, loaded: contactsRead } = useContacts();
 const { threads, loaded: threadsRead } = useThreads();
 const { tasks } = useContactTasks();
 const writing = useWriting();

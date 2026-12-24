@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { S2sContactNotice, S2sThreadSummary } from "@intentic/sandbox-contract/schemas/s2s";
-import { Button, ConfirmDialog, Notice, RowNote, StatusBadge, ui } from "@intentic/ui";
+import { Await, Button, ConfirmDialog, Notice, RowNote, StatusBadge, ui } from "@intentic/ui";
 import { formatDate } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
@@ -9,7 +9,7 @@ import type { ChatPartner } from "../../../models/messages/conversations";
 import { grantsLine } from "../../../models/messages/grantWords";
 import { useContactWrite } from "../../../models/messages/contactWrites";
 import { noticeTone, unseenNotices, withGrants } from "../../../models/messages/messagesView";
-import { attestationsServed } from "../../../models/messages/useMessages";
+import { attestationsServed, useContacts } from "../../../models/messages/useMessages";
 import GrantsEditor from "./GrantsEditor.vue";
 import TheirFiles from "./TheirFiles.vue";
 import VouchForm from "./VouchForm.vue";
@@ -33,6 +33,7 @@ const emit = defineEmits<{ close: [] }>();
 
 const t = useT();
 const { busy, notice, pending, changeGrants, trustKey, remove, clearHistory } = useContactWrite(() => props.partner.id);
+const { loaded: contactsRead } = useContacts();
 const contact = computed(() => {
     const held = props.partner.contact;
     const change = pending.value;
@@ -111,7 +112,8 @@ const clear = async (): Promise<void> => {
             </button>
         </header>
 
-        <RowNote v-if="contact === undefined" variant="empty">{{ t(`sandbox.messages.info.noContact`) }}</RowNote>
+        <RowNote v-if="partner.gone" variant="empty">{{ t(`sandbox.messages.info.noContact`) }}</RowNote>
+        <Await v-else-if="contact === undefined" :of="contactsRead" />
         <template v-else>
             <!-- A held key first: nothing goes either way until a person compares the new one and trusts it. -->
             <div v-if="contact.state === `key-changed`" class="flex flex-col gap-2" data-key-changed>
