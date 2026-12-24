@@ -20,7 +20,6 @@ import type { Conversation } from "../../../models/conversations/session/convers
 import { computed } from "vue";
 import { type CardView, modelOrProvider } from "./cardView";
 import { isArchived, originOf, tabLabel, twinTitles } from "./tabs";
-import { useAudience } from "../../../app/useAudience";
 import { useTier } from "../../../client/sandbox/useTier";
 import { landFromMenu } from "../../../models/fleet/presses/landPress";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
@@ -32,11 +31,10 @@ import { useVocabulary } from "../../../workbench/views/vocabulary";
 // the row it was typed into.
 
 const t = useT();
-// Which model answers is a developer's fact: a maker's and a guest's rail row names the conversation, not the model.
-const { maker } = useAudience();
+// A guest was handed one assistant, so its rail row names the conversation, not the model.
 const { isGuest, canShip } = useTier();
 const words = useVocabulary();
-const modelShown = computed(() => !maker.value && !isGuest.value);
+const modelShown = computed(() => !isGuest.value);
 
 const props = defineProps<{
     conversation: Conversation;

@@ -1,7 +1,6 @@
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { useT } from "@intentic/ui/i18n";
 import { computed, type ComputedRef } from "vue";
-import { useAudience } from "../../../../../app/useAudience";
 import type { FleetAgent } from "../../../../../models/fleet/useAgents-fleet";
 import { providerAccounts } from "../../../../../models/providers/providerAccounts";
 import { modelLabelFor } from "../../../../../models/providers/providerCatalog";
@@ -13,11 +12,10 @@ import { diffCount } from "../cardPresses";
 // where they fit beside the title (CardStackFigures). Empty for any other card.
 export const useStackSetupRows = (agent: () => FleetAgent, stacked: () => boolean): ComputedRef<{ label: string; value: string }[]> => {
     const t = useT();
-    const { maker } = useAudience();
     const figure = useSessionFigure(() => agent().id);
     return computed(() => {
         const card = agent();
-        if (!stacked() || maker.value) {
+        if (!stacked()) {
             return [];
         }
         const model = card.model === undefined ? providerLabel(card.provider) : modelLabelFor(card.provider, card.model);

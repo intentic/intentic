@@ -9,7 +9,6 @@ import ChildWait from "../../../../parts/fleet/ChildWait.vue";
 import RunFacts from "../../../../parts/fleet/RunFacts.vue";
 import { inProcess, startingChild, type TrayChild } from "../../../../models/fleet/board/childFold";
 import { subagentLive } from "../../../../models/fleet/subagentRoster";
-import { useAudience } from "../../../../app/useAudience";
 import { useDriveRefusal } from "../../session/driveRefusal";
 
 // WHERE THE COMPOSER STANDS WHEN THE CHAT IS A SUBAGENT'S. A subagent is its parent's to direct: the parent wrote its
@@ -52,8 +51,7 @@ const look = computed(() => childLook(props.child, props.provider, props.account
 // Spawned, and still waiting for its first turn: its clock counts the wait.
 const waiting = computed(() => startingChild(props.child) && subagentLive(props.child));
 const now = useNow(() => look.value.working || waiting.value);
-const { maker } = useAudience();
-const runner = computed(() => (maker.value ? undefined : look.value.runner));
+const runner = computed(() => look.value.runner);
 const spawned = computed(() => !inProcess(props.child));
 const starting = computed(() => startingChild(props.child));
 const waitsOn = computed(() => (startingChild(props.child) ? props.child.waits : undefined));

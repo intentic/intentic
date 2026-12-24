@@ -7,7 +7,6 @@ import ProviderLogo from "../providers/ProviderLogo.vue";
 import { effortRungFill } from "../../models/providers/effortScale";
 import type { RunLook } from "../../models/fleet/board/childLook";
 import { shortModelLabel } from "../../models/providers/shortModelLabel";
-import { useAudience } from "../../app/useAudience";
 
 // WHAT A CHILD RUNS ON: the model by its catalog name and the tier it ran at, drawn on the composer's own ladder
 // (EffortMeter) so a child's tier reads the way the reader set their own. On a tray row it is a quiet run of text, the
@@ -27,8 +26,6 @@ const props = defineProps<{
 }>();
 
 const t = useT();
-// Which model ran a child, and at what effort, is a developer's reading: a maker's tray row and bar say neither.
-const { maker } = useAudience();
 
 // The column row's hover: everything it says, whole, for a model name cut to its column.
 const said = computed(() => (props.run.effort === undefined ? props.run.model : `${props.run.model} · ${props.run.effort.label}`));
@@ -41,7 +38,7 @@ const rungs = computed(() =>
 
 <template>
     <!-- The subagent bar: the composer's own controls, as a statement rather than a press. -->
-    <span v-if="!maker && bar" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+    <span v-if="bar" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <span
             class="flex min-w-0 items-center gap-1.5 text-2xs font-medium text-muted"
             :aria-label="`${t(`shared.model`)}: ${providerLabel(run.provider)} ${run.modelId}`"
@@ -69,7 +66,7 @@ const rungs = computed(() =>
             <span class="min-w-0 truncate" aria-hidden="true">{{ run.account }}</span>
         </span>
     </span>
-    <span v-else-if="!maker" class="flex min-w-0 items-center gap-1.5" v-tooltip.top="columns ? said : undefined">
+    <span v-else class="flex min-w-0 items-center gap-1.5" v-tooltip.top="columns ? said : undefined">
         <span
             class="min-w-0 items-center gap-1 text-2xs"
             :class="columns ? 'flex max-w-24 shrink-0' : 'flex'"

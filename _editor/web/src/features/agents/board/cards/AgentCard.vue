@@ -14,7 +14,6 @@ import {
 import { createInlineRename } from "@intentic/ui/inline-rename";
 import { computed, ref, useTemplateRef } from "vue";
 import { useTier } from "../../../../client/sandbox/useTier";
-import { useAudience } from "../../../../app/useAudience";
 import { useVocabulary } from "../../../../workbench/views/vocabulary";
 import OriginMark from "../../../../parts/fleet/OriginMark.vue";
 import ExtensionMark from "../../../../parts/fleet/ExtensionMark.vue";
@@ -287,10 +286,8 @@ const landing = computed(() => props.pending === `land` || props.agent.status ==
 // The request is sent here rather than emitted, since the board is only one of this card's several hosts.
 const { canReview, canShip } = useTier();
 const landPresses = computed(() => canShip.value ? landable.value || shipping.value : canReview.value && landable.value);
-// The audience's words for the verbs on this card; a maker also loses the branch and runner chips, which name nothing
-// they chose.
+// The audience's words for the verbs on this card; its facts are the same in either (CardFacts).
 const words = useVocabulary();
-const { maker } = useAudience();
 const { rename } = useAgents();
 // Request land and Send again go to the daemon from the card itself (cardRequests.ts).
 const { resending, resend, atReset, resendRests, resendTip } = useCardRequests(() => props.agent, () => displayTitle.value, () => resendable.value);
@@ -325,7 +322,7 @@ const tileHint = computed((): TooltipValue => {
             { label: t(`agents.sessionKind.subagents`), value: family.value?.hint ?? `` },
             { label: t(`agents.agentCard.steps`), value: list === undefined ? `` : `${Math.min(list.done, list.total)}/${list.total}` },
             { label: t(`agents.agentCard.context`), value: percent === undefined ? `` : `${percent}%` },
-            { label: t(`agents.agentCard.cost`), value: maker.value || props.agent.costUsd === undefined ? `` : formatMoney(props.agent.costUsd) },
+            { label: t(`agents.agentCard.cost`), value: props.agent.costUsd === undefined ? `` : formatMoney(props.agent.costUsd) },
         ],
     };
 });

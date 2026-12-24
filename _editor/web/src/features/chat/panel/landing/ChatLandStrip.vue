@@ -6,7 +6,6 @@ import { Button, type Tip } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useRouter } from "vue-router";
-import { useAudience } from "../../../../app/useAudience";
 import { here, page } from "../../../../lib/routes/links";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { attentionReason, reviewAction } from "../../../../models/agent-status/agentStatus-attention";
@@ -29,7 +28,6 @@ const t = useT();
 const words = useVocabulary();
 const router = useRouter();
 const { canShip } = useTier();
-const { maker } = useAudience();
 const lit = useDockLit();
 // "Landing…", with how long the land has run once it outlasts a blip.
 const landingLine = useLandingLine(() => props.agent);
@@ -52,8 +50,7 @@ const landDisabled = computed(() => pendingOn(props.agent.id, props.agent.sandbo
 const landHint = computed((): Tip => ({ title: t(`agents.agentDetail.toWorkspace`) }));
 const requestHint = computed((): Tip => ({ title: t(`agents.agentDetail.needsMaintainer`), note: t(`agents.agentDetail.asksOnTheirBoard`) }));
 
-// The diff is a developer's fact, as on the board card; plain words say only that it is ready.
-const diff = computed(() => (props.strip.kind === `ready` && !maker.value ? props.strip.diff : undefined));
+const diff = computed(() => (props.strip.kind === `ready` ? props.strip.diff : undefined));
 // A refused land, in the board card's own words: its corner's chip ("Land conflict", or "Your edits" when the reader's
 // own uncommitted files refused it) and its drill-in's verb.
 const conflict = computed(() => ({

@@ -510,9 +510,8 @@ const confirmHandOver = async (): Promise<void> => {
                 class="max-w-[11rem] shrink-0 truncate"
             />
             <!-- Session name, pasteable: replaces a truncated, unclickable chip that forced retyping the id by eye. -->
-            <!-- Not in plain words: a branch is git's name for the copy, and the plain review says what it holds instead. -->
             <span
-                v-if="fleetAgent?.branch !== undefined && !maker"
+                v-if="fleetAgent?.branch !== undefined"
                 ref="identityAnchor"
                 class="hidden max-w-[16rem] shrink-0 items-center @2xl:inline-flex"
             >

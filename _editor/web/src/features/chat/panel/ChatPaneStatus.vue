@@ -45,8 +45,7 @@ const { block, hint } = defineProps<{
 }>();
 
 const { isGuest, homeOnly, canShip } = useTier();
-// A maker's strip keeps the one reading they can act on, how much of the allowance is left, said as that; the context
-// window and the prompt cache's clock are a developer's instruments and stay off it.
+// The strip's readouts are the same in either audience; only how the allowance's figure is worded differs.
 const { maker } = useAudience();
 const { contextUsage, provider, account, model, conversation } = usePaneView();
 const { mobile, keyboardInset } = useDevice();
@@ -251,7 +250,7 @@ const balanceChip = computed(() => {
                 <!-- What this chat left running past its turns; first, since it is the one readout here that ends on its own. -->
                 <ChatJobsReadout />
                 <!-- How long answering stays cheap, and the one press that keeps it so while the chat sits idle. -->
-                <template v-if="cacheChip !== undefined && card !== undefined && !maker">
+                <template v-if="cacheChip !== undefined && card !== undefined">
                     <button
                         ref="cacheTrigger"
                         type="button"
@@ -269,7 +268,7 @@ const balanceChip = computed(() => {
                     </ResponsiveOverlay>
                 </template>
                 <HomeMemory v-if="homeMemory !== undefined && card !== undefined" :card="card" />
-                <span v-else-if="contextRing && !maker" class="inline-flex items-center gap-1" v-tooltip.top="contextRing.tooltip">
+                <span v-else-if="contextRing" class="inline-flex items-center gap-1" v-tooltip.top="contextRing.tooltip">
                     <ProgressRing :value="contextRing.value" :class="contextRing.warn ? 'text-warning' : 'text-accent'" />
                     <span class="@max-xs:hidden">{{ contextRing.label }}</span>
                 </span>

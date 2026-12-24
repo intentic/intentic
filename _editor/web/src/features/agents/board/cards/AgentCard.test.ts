@@ -37,6 +37,7 @@ const { queryClient } = await import("../../../../lib/queryPersistence");
 const { reviewFileVersion, setAgentViewed } = await import("../../../../models/fleet/board/reviewMarks");
 const { rpcKey } = await import("../../../../lib/queryKeys");
 const { showLiveMetrics } = await import("../../../../models/sandbox/liveMetrics");
+const { adoptSandboxMode } = await import("../../../../app/useAudience");
 const NO_ACCOUNTS = providerAccounts.value;
 
 const NO_ATTENTION: AgentSummary[`attention`] = {
@@ -111,6 +112,7 @@ afterEach(() => {
     jest.useRealTimers();
     document.body.innerHTML = ``;
     providerAccounts.value = NO_ACCOUNTS;
+    adoptSandboxMode(undefined);
 });
 
 // A conversation the daemon refused to register: no branch, no diff, no entry to address.
@@ -791,6 +793,29 @@ it(`names the login a session's turns run on, and stays silent about one it cann
     providerAccounts.value = { ...NO_ACCOUNTS, claude: [{ id: `acct-1`, label: `acme-work@acme.com`, connectedAt: 1 }] };
     expect(mount({ ...ready(), account: `acct-1` }).textContent ?? ``).toContain(`acme-work`);
     expect(mount({ ...ready(), account: `disconnected-since` }).textContent ?? ``).not.toContain(`acme-work`);
+});
+
+// A hands-off sandbox lands the work by itself; its reader still asks who did it. Its cards said none of this until
+// 2026-12-24, so switching the mode emptied the board.
+it(`says the same of a session on a hands-off sandbox: its model, login, machine, name and diff`, () => {
+    providerAccounts.value = { ...NO_ACCOUNTS, claude: [{ id: `acct-1`, label: `acme-work@acme.com`, connectedAt: 1 }] };
+    const agent: FleetAgent = {
+        ...ready(`landed`),
+        model: `claude-opus-4-8`,
+        account: `acct-1`,
+        runner: `rig`,
+        branch: `agent/donkey-gxq7`,
+        diff: { files: 2, insertions: 41, deletions: 6 },
+    };
+    const facts = (): string => mount(agent).querySelector(`[data-card-diff]`)?.parentElement?.textContent?.replaceAll(/\s+/g, ` `).trim() ?? ``;
+    const handsOn = facts();
+    adoptSandboxMode(`hands-off`);
+    const handsOff = facts();
+
+    for (const fact of [`Opus`, `acme-work`, `rig`, `donkey-gxq7`, `+41`]) {
+        expect(handsOff).toContain(fact);
+    }
+    expect(handsOff).toBe(handsOn);
 });
 
 // THE PRESS ON A REFUSED LAND HAS TO BE ONE THAT WORKS. A rebase runs in the agent's own checkout, which cannot see the

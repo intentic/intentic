@@ -9,7 +9,6 @@ import { childLook } from "../../models/fleet/board/childLook";
 import { formatElapsed, StatusBadge } from "@intentic/ui";
 import RunFacts from "./RunFacts.vue";
 import { useT } from "@intentic/ui/i18n";
-import { useAudience } from "../../app/useAudience";
 import { SELF_START_GLYPHS, selfStart, selfStartTicks, selfStartTip } from "../../models/agent-status/agentStatus-clock";
 import { sandboxNow } from "../../models/agent-status/sandboxClock";
 
@@ -42,7 +41,6 @@ const props = defineProps<{
 const emit = defineEmits<{ open: [event: MouseEvent]; review: []; menu: [event: MouseEvent] }>();
 
 const t = useT();
-const { maker } = useAudience();
 const look = computed(() => childLook(props.child, props.provider));
 // A spawned child, the only kind that can go again by itself: an in-process one ends with its parent's turn.
 const spawned = computed(() => (inProcess(props.child) ? undefined : props.child));
@@ -61,8 +59,8 @@ const goes = computed(() => {
     return child === undefined || look.value.working || child.archivedAt !== undefined ? undefined : selfStart(child, now.value);
 });
 const goesTip = computed(() => (goes.value === undefined || spawned.value === undefined ? undefined : selfStartTip(goes.value, now.value, spawned.value.provider)));
-// Where it runs, when that is another machine: the board card's own fact, hidden from a maker as there.
-const runner = computed(() => (maker.value ? undefined : look.value.runner));
+// Where it runs, when that is another machine: the board card's own fact.
+const runner = computed(() => look.value.runner);
 const titleRuns = computed(() => markSegments(look.value.title, props.matchCase ? props.needle : props.needle.toLowerCase(), props.matchCase));
 // A fresh session's word: the reader's own ask, what its review found, or both.
 const freshWords = computed(() => {

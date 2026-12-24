@@ -6,7 +6,6 @@ import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { SandboxLogo, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { useAudience } from "../../../../../app/useAudience";
 import { useAuth } from "../../../../../client/auth/useAuth";
 import { sessionMark } from "../../../../../models/agent-status/ownership";
 import { boxImageOf, boxNameOf } from "../../../../../models/fleet/fleetScope";
@@ -34,7 +33,6 @@ const props = defineProps<{
 const t = useT();
 const { mobile } = useDevice();
 const { user } = useAuth();
-const { maker } = useAudience();
 const localOnly = computed(() => props.agent.sandboxId === undefined);
 // Whose it is, decided here rather than inside the mark, since the line the mark rides must know whether it has
 // anything at all to draw: a card of the reader's own says nothing about ownership and spends no row on it.
@@ -48,24 +46,23 @@ const box = computed(() =>
 );
 // Context is deliberately absent: it is a row of the identity tile's hover (AgentCard's `tileHint`), so a card whose only stat
 // was its context opens no summary row at all.
-// A maker's card drops cost, diff, model and login, which crowd a narrow card and mean nothing to a non-coder. A coder's
-// cost is a row of the tile's hover (a total with no denominator, asking no press): in the summary row it was a stat,
-// and a stat takes a row of its own, so it cost every finished card a line. Its diff rides the branch's line (CardDiff),
+// The line is the same however the sandbox runs (useAudience.ts): a hands-off one lands the work, and its reader still
+// asks which model, login, machine and session did it.
+// The cost is a row of the tile's hover (a total with no denominator, asking no press): in the summary row it was a stat,
+// and a stat takes a row of its own, so it cost every finished card a line. The diff rides the branch's line (CardDiff),
 // and a stack's its title row (CardStackFigures).
 // Which provider/model the next turn is picked to run on: an open conversation's selection reaches this card through
 // the fleet projection, so this agrees with the composer even before that turn starts. The tile wears no provider mark.
 const model = computed(() => {
-    if (maker.value || props.stacked === true) {
+    if (props.stacked === true) {
         return undefined;
     }
     return props.agent.model === undefined ? providerLabel(props.agent.provider) : modelLabelFor(props.agent.provider, props.agent.model);
 });
 // Which login actually served this turn (the turn's own session frame, not the composer's pick), read against the
 // window's account list; folded into the owner's hover when it is the owner's own (sessionLogin).
-const login = computed(() => (maker.value ? {} : sessionLogin(providerAccounts.value[props.agent.provider] ?? [], props.agent.account, provenance.value)));
-const account = computed(() =>
-    props.stacked === true ? undefined : (login.value.badge ?? (maker.value ? undefined : keyBadge(apiKeyName(props.agent.provider)))),
-);
+const login = computed(() => sessionLogin(providerAccounts.value[props.agent.provider] ?? [], props.agent.account, provenance.value));
+const account = computed(() => (props.stacked === true ? undefined : (login.value.badge ?? keyBadge(apiKeyName(props.agent.provider)))));
 </script>
 
 <template>
@@ -104,7 +101,7 @@ const account = computed(() =>
         </span>
         <!-- Where it's running, shown only when that's somewhere other than here: the fleet spreads work across machines without a per-agent choice. -->
         <span
-            v-if="agent.runner !== undefined && !maker"
+            v-if="agent.runner !== undefined"
             class="flex min-w-3 shrink-[100] items-baseline gap-1 overflow-hidden"
             v-tooltip.top="{ title: t(`agents.agentCard.runner`), rows: [{ label: t(`agents.agentCard.machine`), value: agent.runner }] }"
         >
@@ -119,7 +116,7 @@ const account = computed(() =>
         <!-- Abbreviated on the card, full string on hover; a label, not a control (copy is on the right-click menu). -->
         <!-- Clipped on the card, full identity on hover; nothing renders if the sandbox can't name the account. -->
         <!-- Wrapped, since the chip draws more than one root (the branch, and where it started from) and so takes no class. -->
-        <span v-if="agent.branch !== undefined && !maker && stacked !== true" class="flex min-w-3 shrink-[1000] items-center gap-1 overflow-hidden">
+        <span v-if="agent.branch !== undefined && stacked !== true" class="flex min-w-3 shrink-[1000] items-center gap-1 overflow-hidden">
             <SessionChip :branch="agent.branch" :from="agent.branches" />
         </span>
         <!-- What the branch changed, alongside the other metadata; a stack's is on its title row instead (CardStackFigures). -->

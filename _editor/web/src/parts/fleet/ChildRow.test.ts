@@ -4,6 +4,7 @@ import { IconStub } from "@intentic/ui/testing";
 import { type App, createApp, h, nextTick, onUpdated, ref } from "vue";
 import { NO_ATTENTION } from "../../models/agent-status/agentStatus-lanes";
 import type { FleetAgent } from "../../models/fleet/useAgents-fleet";
+import { adoptSandboxMode } from "../../app/useAudience";
 import { resetSandboxClock } from "../../models/agent-status/sandboxClock";
 import ChildRow from "./ChildRow.vue";
 
@@ -33,6 +34,7 @@ afterEach(() => {
     app = undefined;
     document.body.replaceChildren();
     resetSandboxClock();
+    adoptSandboxMode(undefined);
     jest.useRealTimers();
 });
 
@@ -59,6 +61,13 @@ const mount = (initial: FleetAgent, updated = jest.fn()) => {
     app.mount(root);
     return { root, agent };
 };
+
+it(`names the model and the machine a subagent runs on, on a hands-off sandbox too`, () => {
+    adoptSandboxMode(`hands-off`);
+    const { root } = mount({ ...child(), provider: `claude`, model: `claude-opus-4-8`, runner: `rig` });
+    expect(root.textContent).toContain(`Opus`);
+    expect(root.textContent).toContain(`rig`);
+});
 
 it(`advances a settled subagent's age without redrawing its row or parent`, async () => {
     const updated = jest.fn();
