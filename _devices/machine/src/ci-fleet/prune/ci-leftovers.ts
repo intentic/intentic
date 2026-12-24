@@ -4,10 +4,10 @@ import type { PruneConfig } from "./prune-config.js";
    own prunes over everything: those cannot say "CI's" and one of them breaks jobs (see IMAGES). Pure over their inputs.
 
    NEVER, whatever the disk says: a container labelled `dev.intentic.kind` (a sandbox or a runner, running or asleep), one of
-   a compose project, an image any container was made from, an image `ic` keeps for a sandbox (`intentic-sandbox*`: its
-   environment builds and the pins a rollback returns to), a buildx builder, a named volume that testcontainers did not
-   make. On z440 a prune by age alone took a sandbox the keeper had put to sleep (2026-11-12, 1.3 GB) and a stack's data
-   after a reboot (2026-11-17, 9.7 GB).
+   a compose project, an image any container was made from or a compose stack names (compose-images.ts), an image `ic`
+   keeps for a sandbox (`intentic-sandbox*`: its environment builds and the pins a rollback returns to), a buildx builder,
+   a named volume that testcontainers did not make. On z440 a prune by age alone took a sandbox the keeper had put to
+   sleep (2026-11-12, 1.3 GB) and a stack's data after a reboot (2026-11-17, 9.7 GB).
 
    CI'S BY NAME: a job's or service's container as the runner names it, a testcontainers one, a smoke test's, one made from a
    ghcr.io/intentic image, and those images. An image a registry holds is also taken once unused for long enough, whoever
@@ -231,7 +231,7 @@ const idleHoursOf = (image: ImageRecord, now: number): number => (now - (image.t
 
 const isCi = (image: ImageRecord): boolean => image.refs.some((ref) => CI_IMAGE.test(ref));
 
-// Kept whatever the disk says: a container's, one `ic` keeps for a sandbox, one pulled or tagged a moment ago.
+// Kept whatever the disk says: a container's or a compose stack's, one `ic` keeps for a sandbox, one pulled or tagged a moment ago.
 const isKept = (image: ImageRecord, used: ReadonlySet<string>, at: ImageCircumstances): boolean =>
     used.has(image.id) || image.refs.some((ref) => KEPT_BY_IC.test(repositoryOf(ref))) || idleHoursOf(image, at.now) < at.config.imageGraceHours;
 
@@ -257,7 +257,7 @@ const isLeftover = (image: ImageRecord, at: ImageCircumstances): boolean => imag
 // Without a pull time a job's image looks as old as its build, and the job makes its container a moment later.
 const mustWait = (image: ImageRecord, at: ImageCircumstances): boolean => image.taggedAt === undefined && image.refs.length > 0 && at.jobsRunning && !at.short;
 
-/** The images to remove; `used` is the id of every image a container, running or not, was made from. */
+/** The images to remove; `used` is the id of every image a container, running or not, was made from or a compose stack names. */
 export const planImages = (images: readonly ImageRecord[], used: ReadonlySet<string>, at: ImageCircumstances): ImagePlan => {
     const newest = newestReleases(images, at.config.keepReleases);
     const remove: ImageRemoval[] = [];

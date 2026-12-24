@@ -41,7 +41,7 @@ Containers cannot see each other, so test runs share a memory pool: `TEST_SLOTS:
 
 In the app: Pipelines, Runners, Add a runner.
 
-The fleet service `intentic-ci-fleet` cleans up and keeps the disk. It never removes sandboxes or named volumes that are not CI's.
+The fleet service `intentic-ci-fleet` cleans up and keeps the disk. It never removes sandboxes, named volumes that are not CI's, or images a Compose stack on the host names, started or not.
 
 ```sh
 sudo intentic-machine ci-fleet install --user <account> [--prune]   # --prune: all of Docker is CI's

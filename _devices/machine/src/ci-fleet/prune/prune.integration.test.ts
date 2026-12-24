@@ -196,6 +196,54 @@ test("a step that fails costs that step alone, and a container gone between the 
     expect(calls().filter((call) => call.startsWith("image rm"))).toEqual(["image rm ghcr.io/intentic/sandbox:1.465.0-amd64"]);
 });
 
+// radarsu-server's standby (2026-12-24): its `api` and `web` start only when it takes over, so no container is theirs.
+const STANDBY = "/home/me/stacks/standby";
+const standbyRow = ["sha256:pg", "standby", STANDBY, `${STANDBY}/standby.compose.yaml`, ""].join("\t");
+const standbyImages: FakeImage[] = [
+    { id: "sha256:pg", refs: ["postgres:18"], age: 900 },
+    { id: "sha256:api", refs: ["ghcr.io/intentic/api:latest"], age: 90 },
+    { id: "sha256:web", refs: ["ghcr.io/intentic/web:latest"], age: 90 },
+    { id: "sha256:ingress", refs: ["ghcr.io/intentic/ingress:latest"], age: 500 },
+];
+const NAMED_BY_STANDBY = "compose -p standby --project-directory /home/me/stacks/standby -f /home/me/stacks/standby/standby.compose.yaml --profile * config --images";
+const standbyDocker = (config: ExecResult) => (args: readonly string[]): ExecResult | undefined => {
+    if (args[0] === "container" && args[1] === "inspect") {
+        return exec(`${standbyRow}\n${standbyRow}\n`);
+    }
+    if (args[0] === "compose") {
+        return config;
+    }
+    // By name rather than by id: what the stack's file says, resolved by docker, which has never pulled one of them.
+    return args[1] === "inspect" && args.includes("ghcr.io/intentic/api:latest")
+        ? exec("sha256:api\nsha256:web\nsha256:pg\n", 1, "Error response from daemon: No such image: cloudflare/cloudflared:9\n")
+        : undefined;
+};
+
+test("an image a compose stack names but has not started stays, on a short drive too", async () => {
+    const named = exec("ghcr.io/intentic/api:latest\nghcr.io/intentic/web:latest\npostgres:18@sha256:77f5\ncloudflare/cloudflared:9\n");
+    for (const free of [500, 20]) {
+        const { pass, calls, report } = await setUp({ free, images: standbyImages, usedImages: ["sha256:pg"], docker: standbyDocker(named) });
+        await pass();
+        expect(calls().filter((call) => call.startsWith("compose"))).toEqual([NAMED_BY_STANDBY]);
+        expect(calls().filter((call) => call.startsWith("image rm"))).toEqual(["image rm ghcr.io/intentic/ingress:latest"]);
+        expect(report().problem).toBeUndefined();
+    }
+});
+
+test("a stack whose file is gone does not stop the upkeep; one that does not answer in time stops the images' step", async () => {
+    const gone = await setUp({ images: standbyImages, usedImages: ["sha256:pg"], docker: standbyDocker(exec("", 1, "open /home/me/stacks/standby/standby.compose.yaml: no such file or directory\n")) });
+    const done = await gone.pass();
+    expect(done.lines).toContain(
+        "reading which images the compose stack standby names failed (exit 1): open /home/me/stacks/standby/standby.compose.yaml: no such file or directory; one it has not started counts as unused",
+    );
+    expect(gone.calls().some((call) => call.startsWith("image rm") && call.includes("ghcr.io/intentic/ingress:latest"))).toBe(true);
+    expect(gone.report().problem).toBeUndefined();
+    const silent = await setUp({ images: standbyImages, usedImages: ["sha256:pg"], docker: standbyDocker(exec("", null)) });
+    await silent.pass();
+    expect(silent.calls().some((call) => call.startsWith("image rm"))).toBe(false);
+    expect(silent.report().problem).toBe("images: reading which images the compose stack standby names did not finish");
+});
+
 test("a job that removes its own container and joins a network before the pass does is no failure", async () => {
     const { pass, report } = await setUp({
         docker: (args) =>

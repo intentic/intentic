@@ -15,6 +15,7 @@ import type { DiskSpace } from "../sys.js";
 import { CONTAINER_LS_ARGS, type ImageRecord, imageOf, NETWORK_LS_ARGS, networksToRemove, planContainers, planImages, volumesLeftAlone } from "./ci-leftovers.js";
 import { diskLines, writeDiskReport } from "./disk-report.js";
 import type { PruneConfig } from "./prune-config.js";
+import { type ComposeStack, MADE_FROM_FORMAT, readMadeFrom } from "./compose-images.js";
 import { onWindows, trimDisks } from "./trim.js";
 
 /* THE DISK'S ONE KEEPER ON A COMPUTER THAT RUNS CI (2026-12-22): what jobs leave in Docker, removed every quarter of an
@@ -157,14 +158,48 @@ const pruneVolumes = async (run: PruneRun): Promise<void> => {
     }
 };
 
-// Every image the engine has, and which of them a container, running or not, was made from: the containers last, so one
-// made while the images were read counts.
+// An image a stack names but never pulled, or under a name docker does not take: neither is one this pass could remove.
+const NO_IMAGE_HERE = /no such image|invalid reference format/iu;
+
+// The ids of the images the compose stacks here name, started or not (compose-images.ts). A stack whose file does not read
+// any more (a checkout since deleted) is said and passed over: held against every image, it would stop this upkeep for
+// good. One that got no answer in time is this pass's end for images: the next pass asks again.
+const stackImages = async (run: PruneRun, stacks: readonly ComposeStack[]): Promise<string[]> => {
+    const names = new Set<string>();
+    for (const { project, imagesArgs } of stacks) {
+        const result = await run.context.sys.run("docker", imagesArgs, { timeoutMs: DOCKER_ASK_MS });
+        const reading = `reading which images the compose stack ${project} names`;
+        if (result.status === null) {
+            throw failure(reading, result);
+        }
+        if (result.status !== 0) {
+            run.record.say(`${failure(reading, result).message}; one it has not started counts as unused`);
+            continue;
+        }
+        for (const name of lines(result.stdout)) {
+            names.add(name.trim());
+        }
+    }
+    const ids: string[] = [];
+    for (const batch of batches([...names])) {
+        const result = await run.context.sys.run("docker", ["image", "inspect", "--format", "{{.Id}}", ...batch], { timeoutMs: DOCKER_ASK_MS });
+        if (result.status !== 0 && !(lines(result.stderr).length > 0 && lines(result.stderr).every((line) => NO_IMAGE_HERE.test(line)))) {
+            throw failure("docker image inspect", result);
+        }
+        ids.push(...lines(result.stdout).map((id) => id.trim()));
+    }
+    return ids;
+};
+
+// Every image the engine has, and which of them are in use: a container, running or not, was made from it, or a compose
+// stack names it. The containers last, so one made while the images were read counts.
 const readImages = async (run: PruneRun): Promise<{ readonly images: ImageRecord[]; readonly used: Set<string> }> => {
     const containerdStore = (await ask(run, ["info", "--format", "{{json .DriverStatus}}"])).includes("io.containerd.snapshotter");
     const ids = [...new Set(lines(await ask(run, ["image", "ls", "-q", "--no-trunc"])))];
     const images = (await inspect(run, "image", ids, "{{json .}}")).map((line) => imageOf(line, containerdStore)).filter((image) => image !== undefined);
     const containers = lines(await ask(run, ["container", "ls", "-aq", "--no-trunc"]));
-    return { images, used: new Set(await inspect(run, "container", containers, "{{.Image}}")) };
+    const { used, stacks } = readMadeFrom(await inspect(run, "container", containers, MADE_FROM_FORMAT));
+    return { images, used: new Set([...used, ...(await stackImages(run, stacks))]) };
 };
 
 const pruneImages = async (run: PruneRun): Promise<void> => {
