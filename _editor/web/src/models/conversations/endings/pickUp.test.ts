@@ -4,7 +4,6 @@ import { formatClock, formatWeekdayTime } from "@intentic/ui/format";
 import type { ChatState } from "@intentic/sandbox-contract/schemas/chat-state";
 import {
     atReopenPhrase,
-    handoffPicked,
     memoryKilled,
     pickUpNext,
     pickUpOf,
