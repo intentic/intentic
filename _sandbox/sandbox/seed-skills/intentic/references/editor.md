@@ -41,9 +41,10 @@ page by name.
   under `.intentic/records/artifacts/pages/<conversation>/`. A connected MCP server's own app (an MCP Apps `ui://`
   resource) is drawn the same way. The owner can switch pages off (Agent ▸ Tools ▸ **Pages in chat**).
 - **Share**: one dialog for a file, folder, conversation, chat page or running app. **Live** serves it from this
-  sandbox while it runs (a copy in `public/`, a conversation as a page, an app's forwarded port). A **Snapshot** is an
-  encrypted copy behind a link that opens while the sandbox is off (anyone with the link, link and password, or
-  invite-only). A turn makes one with `share-links create`. Sandbox ▸ **Shared** lists everything shared, with Update
+  sandbox while it runs: a copy in `public/`, an app's forwarded port, or for a conversation an encrypted copy behind a
+  link (anyone with the link, or link and password). A **Snapshot** is that same copy kept by the platform, so its link
+  opens while the sandbox is off, and can be invite-only. A turn makes one with `share-links create`, which on a sandbox
+  with no platform makes a link this sandbox serves. Sandbox ▸ **Shared** lists everything shared, with Update
   and Stop.
 - **`/` commands**: the editor answers its own on every provider without a turn: `/help`, `/usage` (`/cost`,
   `/stats`), `/context`, `/status`, `/todos`, `/model [name]`, `/effort [level]`, `/plan [task]`, `/clear` (`/new`,

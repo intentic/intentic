@@ -1,6 +1,6 @@
 import { learnBurnRates } from "../agent/run/spend/burn-wiring.js";
 import { answerGrownAllowances } from "../usage/drift/allowance-grew.js";
-import { servedModelRoles } from "../agent/models/declared-roles.js";
+import { servedModelRoles } from "../capabilities/extension-inventory/declared-roles.js";
 import { startRuntimeHealth } from "../agent/providers/adapter-health.js";
 import { onChildSettled,childTurnResult,isWorker,resultWords } from "../agent/subagents/child-records.js";
 import { onJobEnded } from "../agent/tools/jobs/job-ended.js";

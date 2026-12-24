@@ -34,6 +34,7 @@ export const systemSamples: GroupSamples<`system`> = ({ host }) => ({
     subagents: undefined,
     storage: undefined,
     diskPressure: undefined,
+    needsYou: undefined,
     reclaimMemory: undefined,
     scanStorage: undefined,
     cancelStorageScan: undefined,

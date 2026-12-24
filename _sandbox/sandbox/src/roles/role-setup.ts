@@ -64,7 +64,7 @@ const roleListMove = (settings: SetupSettings, known: readonly PlacedJob[], sent
 };
 
 export type RoleSetupDeps = Pick<Services, "roles" | "sandboxSettings" | "logger">;
-/** Every job the Jobs page places (agent/models/declared-roles.ts `servedModelRoles`), handed in: this sits below it. */
+/** Every job the Jobs page places (capabilities/extension-inventory/declared-roles.ts `servedModelRoles`), handed in: this sits below it. */
 export type EveryJob = () => Promise<readonly PlacedJob[]>;
 
 const settingsOf = (move: RoleListMove): Partial<RoleListWrite> => (move.kind === "moved" ? (move.write ?? {}) : {});

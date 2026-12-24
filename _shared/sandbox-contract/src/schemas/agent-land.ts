@@ -117,3 +117,16 @@ export const LandingExtensionsSchema = z
         "Extensions written in this workspace that merging this work turns on: new ones, and ones asking for powers they were not approved for. A merge is the yes to them, so their code runs in your browser and the sandbox from then on, until you switch one off or take the yes back. Absent when there are none.",
     );
 export type LandingExtensions = NonNullable<z.infer<typeof LandingExtensionsSchema>>;
+
+// A land that broke rather than refused, kept on the card until one goes through (agents.ts `landFailure`).
+export const LandFailureSchema = z.object({
+    reason: z.string().describe("Why it failed, in the words it failed with."),
+    code: z
+        .string()
+        .optional()
+        .describe(
+            "Which kind of failure it was, when the sandbox could tell: unlinked when its copy lost its link to the workspace, off_main_line when the shared workspace was moved off its main line and the work waits until it is back, repo_corrupt when the repository's own git storage is damaged (the sandbox checks and repairs it by itself), forker_exited when the git process stopped, too_many_paths or output_limit when the change was too large to carry, git_refused when git refused it for any other reason. `reason` is then the raw words, for the details; without a code it is the sandbox's own sentence.",
+        ),
+    at: z.number().describe("When it failed, in milliseconds."),
+});
+export type LandFailure = z.infer<typeof LandFailureSchema>;

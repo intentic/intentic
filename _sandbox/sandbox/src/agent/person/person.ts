@@ -21,6 +21,7 @@ export interface PersonTurn {
     // Settles whatever is still open: the turn's own cancel, or the end of the loop that would read the answer.
     readonly signal: AbortSignal;
     readonly restoredGrant?: TurnHooks["restoredGrant"] | undefined;
+    readonly toolGrants?: TurnHooks["toolGrants"] | undefined;
     // Says words into the conversation, for a call answered on a protocol with no room for them (CallAsk.wordless).
     readonly tell?: TurnHooks["tell"] | undefined;
     // The runtime keeps a "don't ask again" itself (Claude Code's session rules, an ACP agent's own always), so a call it
@@ -67,7 +68,7 @@ export interface CallAsk {
     readonly wordless?: boolean;
 }
 
-// `always` is the person's "don't ask again", kept for the turn here unless the runtime keeps it (PersonTurn.keepsAlways).
+// `always` is the person's "don't ask again", kept for the conversation here unless the runtime keeps it (PersonTurn.keepsAlways).
 export type Approval = { readonly allow: true; readonly always: boolean } | { readonly allow: false; readonly reason: string };
 
 export interface Person {
@@ -108,7 +109,8 @@ const permissionFrame = (requestId: string, ask: CallAsk): Extract<AgentEvent, {
 const declined = (toolName: string, note: string | undefined): string =>
     note ?? `The user declined ${toolName} and stopped the turn. STOP what you are doing and wait for them to say how to proceed.`;
 
-/** The turn's person, for as long as its loop runs: a "don't ask again" holds until then, across the phases of a plan. */
+/** The turn's person, for as long as its loop runs. A "don't ask again" is the conversation's, among its grants; a turn of no
+ *  conversation has nowhere to keep one, so there it holds until the loop ends, across the phases of a plan. */
 export const personOf = (turn: PersonTurn): Person => {
     const always = new Set<string>();
     // Raises a card and waits: drawn, answered, and frozen as it was answered before anything the agent does next, so a
@@ -142,14 +144,19 @@ export const personOf = (turn: PersonTurn): Person => {
         },
         approve: async (ask, via) => {
             const { toolName } = ask;
-            const allowed = (lasting: boolean): Approval => {
+            const allowed = async (lasting: boolean, by?: string): Promise<Approval> => {
                 if (lasting && turn.keepsAlways !== true) {
-                    always.add(toolName);
+                    if (turn.toolGrants === undefined) {
+                        always.add(toolName);
+                    } else {
+                        await turn.toolGrants.allow(toolName, by);
+                    }
                 }
                 return { allow: true, always: lasting };
             };
-            if (always.has(toolName)) {
-                return allowed(true);
+            // The kept grant speaks for the conversation, so one taken back asks again at the next call.
+            if (turn.toolGrants === undefined ? always.has(toolName) : await turn.toolGrants.allowed(toolName)) {
+                return { allow: true, always: true };
             }
             // A card answered before a restart, taken by the resumed turn's asking again so it does not ask twice.
             const restored = turn.restoredGrant?.(toolName)?.always;
@@ -157,10 +164,10 @@ export const personOf = (turn: PersonTurn): Person => {
                 return allowed(restored);
             }
             const card = turn.cards.create("permission", { kind: "permission", requestId: "", decision: "deny", feedback: CANCELLED }, turn.conversationId);
-            const { reply, resolved } = await raised(card, permissionFrame(card.id, ask), via, undefined);
+            const { reply, resolved, caller } = await raised(card, permissionFrame(card.id, ask), via, undefined);
             if (reply.decision !== "deny") {
                 // "Allow everything" is the conversation's, kept by the registry, which draws and answers each later card.
-                return allowed(reply.decision === "always");
+                return allowed(reply.decision === "always", caller?.email);
             }
             const words = reply.feedback?.trim();
             const note = words === "" ? undefined : words;
@@ -178,4 +185,4 @@ export const personOfTurn = (
     { spec, hooks, signal }: Pick<AgentRequest, "spec" | "hooks" | "signal">,
     own: Partial<Pick<PersonTurn, "signal" | "keepsAlways">> = {},
 ): Person =>
-    personOf({ cards: hooks.cards, conversationId: spec.conversationId, signal, restoredGrant: hooks.restoredGrant, tell: hooks.tell, ...own });
+    personOf({ cards: hooks.cards, conversationId: spec.conversationId, signal, restoredGrant: hooks.restoredGrant, toolGrants: hooks.toolGrants, tell: hooks.tell, ...own });

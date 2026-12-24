@@ -4,7 +4,7 @@ import { readdir, readFile } from "node:fs/promises";
 /* HOW MUCH MEMORY ONE OFFLOADED LINE HELD (RunnerCommand frames' `peakMemoryMb`). The line runs in a session of its own
    (runner-command.ts), so everything it started, however deep (rustc under cargo, a linker under rustc), shares that
    session id: the resident memory of every process in it, summed and sampled, is what the line held. The peak is what
-   the parent plans the next run of the same line by (offload/command-profiles.ts), so a workspace-wide build that took
+   the parent plans the next run of the same line by (system/resources/queue/command-peaks.ts), so a workspace-wide build that took
    14 GiB is never again sent to a machine with 8 free. Linux only; elsewhere nothing is measured. */
 
 const SAMPLE_MS = 1_000;

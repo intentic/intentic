@@ -3,13 +3,13 @@ import { errorMessage } from "@intentic/base/errors";
 import { GATE_DAILY_MAX_DEFAULT, type GateVerdict } from "@intentic/sandbox-contract/schemas/workflows";
 import { workflowFaults, workflowRunFaults } from "@intentic/sandbox-contract/text/workflow-faults";
 import type { Context } from "hono";
+import { overDailyCeiling } from "../automations/fire/door-admission.js";
 import { PAYLOAD_MAX } from "../automations/fire/run-fire.js";
 import { presentedDoorToken } from "../auth/tokens/door-tokens.js";
-import { sessionStart } from "../guard/actions.js";
+import { sessionStart, startsUnder } from "../guard/actions.js";
 import { guard } from "../guard/guard.js";
 import type { Services } from "../composition.js";
 import type { AppEnv } from "../app-env.js";
-import { dailyBudget } from "../store/daily-budget.js";
 import { readBoundedText } from "../http/bounded-body.js";
 import { gateVerdictOf } from "./workflow-gate.js";
 import { openRun, runWorkflow, stopWorkflowRun } from "./workflow-runner.js";
@@ -18,9 +18,6 @@ import { defineRawRoutes } from "../http/raw-route-server.js";
 // Release gate: the daemon's identity-less door that answers synchronously, running exactly the workflow named in the
 // URL. Token-authed (query or bearer), since pipeline callers send no Origin; the gate's presence is its own enable
 // toggle, and calls run unserialized since each derives its own run and conversation id.
-
-// Per-workflow daily ceiling, keyed by workflow id so each gate gets its own day.
-const daily = dailyBudget();
 
 // Default wait with no caller deadline, and the ceiling regardless of what they ask.
 const WAIT_DEFAULT_S = 600;
@@ -95,13 +92,11 @@ export const createGateRoute =
             return c.json({ error: "the body is not UTF-8 text" }, 400);
         }
         // Same admission guard as every automation wake; a refusal must happen before the day's budget is spent.
-        const { admission } = await services.sandboxSettings.get();
-        // The gate is the owner's own source (its door token is theirs), so its floor is settings.json's `admission` key.
-        const admitted = guard(sessionStart, { source: "workflow", floor: admission.workflow });
+        const admitted = guard(sessionStart, { source: "workflow", rule: (await services.guardrails.resolve(...startsUnder("workflow"))).rule });
         if (admitted.effect !== "allow") {
             return c.json({ error: admitted.reason }, 403);
         }
-        if (daily.spend(workflow.id, gate.dailyMax ?? GATE_DAILY_MAX_DEFAULT, Date.now())) {
+        if (await overDailyCeiling(services, `gate:${workflow.id}`, gate.dailyMax ?? GATE_DAILY_MAX_DEFAULT, Date.now())) {
             return c.json({ error: "this gate has reached today's run limit" }, 429);
         }
 

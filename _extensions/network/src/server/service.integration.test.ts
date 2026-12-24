@@ -46,7 +46,7 @@ interface Harness {
     readonly close: () => void;
 }
 
-const harness = (verify?: VerifyItem, startCurator?: () => Promise<string>): Harness => {
+const harness = (verify?: VerifyItem, startCurator?: () => Promise<string>, curatesUnasked = async (): Promise<boolean> => true): Harness => {
     const dir = mkdtempSync(join(tmpdir(), `network-`));
     const store = new NetworkStore(join(dir, `network.sqlite`));
     const reads: string[] = [];
@@ -60,7 +60,7 @@ const harness = (verify?: VerifyItem, startCurator?: () => Promise<string>): Har
         },
         nostr: async (relay): Promise<BridgeItem[]> => relays(relay),
     };
-    const settings = async () => SettingsSchema.parse({ autoCurate: true });
+    const settings = async () => SettingsSchema.parse({});
     const poller = createPoller(store, transport, settings, () => NOW);
     const publisher = createPublisher({ logs: new LogStore(store.db), identity: testIdentity(), fileApproval: async () => undefined, cosignMode: async () => `offered`, authorName: async () => `A`, now: () => NOW });
     const service = createService({
@@ -75,6 +75,7 @@ const harness = (verify?: VerifyItem, startCurator?: () => Promise<string>): Har
             curatorRuns.push(`run`);
             return startCurator === undefined ? `network-curate-x` : await startCurator();
         },
+        curatesUnasked,
         now: () => NOW,
         log: () => undefined,
         verify,
@@ -227,6 +228,18 @@ describe(`the Network service`, () => {
             await h.service.poll(new AbortController().signal);
             await h.service.poll(new AbortController().signal);
             expect(h.curatorRuns).toEqual([`run`]);
+        } finally {
+            h.close();
+        }
+    });
+
+    it(`starts no curator after a poll while its job is on no rung of the ladder`, async () => {
+        const h = harness(undefined, undefined, async () => false);
+        try {
+            h.store.add({ kind: `rss`, address: `https://example.com/feed.xml` }, NOW);
+            await h.service.poll(new AbortController().signal);
+            expect(h.store.uncuratedCount()).toBeGreaterThan(0);
+            expect(h.curatorRuns).toEqual([]);
         } finally {
             h.close();
         }

@@ -1,5 +1,5 @@
 import { errorMessage } from "@intentic/base/errors";
-import type { ActivityRow, Disposable, ProblemDesk } from "@intentic/extension-api";
+import type { ActivityRow, Disposable, ExtensionServerApi, ProblemDesk } from "@intentic/extension-api";
 import type { CiMainLine, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import type { FixJob } from "./ci-fix.js";
 import type { PipelinesDaemon } from "./daemon.js";
@@ -9,7 +9,7 @@ import type { RepairStore } from "./repair-store.js";
 /* WHAT MAIN'S FIX AGENT WORKS WITH (2026-11-26), in place of the daemon's services it had until it moved here: the daemon's
    doors (daemon.ts), the sandbox's agents on problems (`api.problems`), its own record (repair-store.ts), the log and the
    activity feed, the owner's switches, the runs the CI feed told of, work held while a run's failures wait to be handed
-   over, and where failed jobs' logs are kept. */
+   over or promised for later, and where failed jobs' logs are kept. */
 
 // A repository wired to CI, as the core names it with its main line (GET /ci/main-lines).
 export type CiProject = CiMainLine;
@@ -37,6 +37,8 @@ export interface Repair {
     readonly knownRun: (repo: string, runId: number) => PipelineRun | undefined;
     // Work in flight (`api.work.hold`): a run's failures parked for their handover keep the sandbox from an update.
     readonly hold: (label: string) => Disposable;
+    // (2026-12-23) Work promised for a moment (`api.work.at`): what is tried again later (later.ts).
+    readonly at: ExtensionServerApi["work"]["at"];
     // Where failed jobs' whole logs are kept for the fix agent to read (job-logs.ts).
     readonly logsRoot: string;
 }

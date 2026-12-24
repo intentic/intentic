@@ -123,10 +123,10 @@ Files and commits never change the sandbox's image. A tool or package that must 
 2. The owner approves it there or on Sandbox ▸ Environment (under Comfort the guardrails approve it at once).
 3. **Rebuild now** builds the approved recipe and restarts the sandbox for about half a minute. `/work` is kept.
    Running turns stop and are resumed while **Resume turns after a restart** is on. With agents mid-turn the owner can
-   instead press **Rebuild when they're idle** (the card names whom it waits for, with **Cancel rebuild**). When the
+   instead press **Rebuild when they're idle** (the card says what it waits for, with **Cancel rebuild**). When the
    guardrails' `sandbox.restart` allows it (Comfort), an approved change waits for no press: the sandbox starts the
-   rebuild itself once no agent is mid-turn, on a connected device or, hosted, through the platform. Under Secure it
-   waits for the press. **Remove from environment** on a row in Contents takes a tool out, also at a rebuild.
+   rebuild itself once no agent is mid-turn and nobody is at the editor, on a connected device or, hosted, through the
+   platform. Under Secure it waits for the press. **Remove from environment** on a row in Contents takes a tool out, also at a rebuild.
 4. **Apply now** replaces the rebuild when the change only adds steps after the ones already run and the machine's
    agent can apply them live: nothing restarts. New environment variables reach programs started afterwards. Hosted
    sandboxes always rebuild.

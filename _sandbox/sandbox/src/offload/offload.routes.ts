@@ -1,4 +1,5 @@
 import { errorMessage } from "@intentic/base/errors";
+import { type CommandSignature, commandSignature, lineWords } from "@intentic/constants/memory-room";
 import {
     OFFLOAD_ANY_RUNNER,
     type OffloadFrame,
@@ -15,6 +16,7 @@ import type { OrpcContext } from "../app-env.js";
 import { areasOf } from "../auth/principal.js";
 import { type FleetAdviceDeps, fitsNeeds, fleetAdvice, fleetState, placeCommand, sessionUnfit } from "../runners/fleet-advice.js";
 import { relayCommand, stopRemoteCommand } from "../runners/offload/command-relay.js";
+import type { ExpectedRun } from "../system/resources/queue/command-peaks.js";
 import { opt } from "../opt.js";
 
 /* THIS SANDBOX'S SIDE OF AN OFFLOADED COMMAND (settings `offload`). The in-sandbox `offload-run` command asks whether the
@@ -23,12 +25,12 @@ import { opt } from "../opt.js";
    the Bash hook already put `offload-run --to <runner>` in front of the line from the setting. A runner that cannot take
    it answers with one refusal, and `offload-run` runs the line here instead. The one decision made here is for a kind
    sent to "any machine with room" (OFFLOAD_ANY_RUNNER) or asked for with `remote-run`: which runner, if any, at the
-   moment the line starts, by what it needs (said, and measured on its earlier runs: command-profiles.ts) and how full
-   each machine is (runners/fleet-advice.ts `placeCommand`). Each run's measurements go back into its profile, and the
-   disk its tree grew to goes with the next run, for the runner to judge whether it has room for another such tree. A
+   moment the line starts, by what it needs (said, and measured on its earlier runs, here or there: system/resources/queue/command-peaks.ts) and
+   how full each machine is (runners/fleet-advice.ts `placeCommand`). Each run's measurements go back into that record, and
+   the disk its tree grew to goes with the next run, for the runner to judge whether it has room for another such tree. A
    link that drops mid-run is read through, on a runner that holds its runs (runners/offload/command-relay.ts). */
 
-export type OffloadDeps = Pick<Services, "runners" | "runnerHub" | "logger" | "heavyCommands" | "commandProfiles"> & FleetAdviceDeps;
+export type OffloadDeps = Pick<Services, "runners" | "runnerHub" | "logger" | "heavyCommands" | "commandPeaks"> & FleetAdviceDeps;
 
 // Recent runs the runner card lists; a few dozen is enough to see what went where, and it is all in memory.
 const RECORDS_KEPT = 40;
@@ -40,12 +42,25 @@ const nameOf = async (deps: OffloadDeps, runner: string): Promise<string> => {
     return enrolled?.host ?? runner;
 };
 
-// What the line needs: what its caller said, raised to what the same kind of line held on its last runs.
+// A line as the question and the run name it: the rule it matched, its words, and where it runs.
+type OffloadedLine = Pick<OffloadTargetInput, "label" | "command" | "dir">;
+
+// The record it is kept under, the one its runs in this sandbox's own queue are (workload/room-socket.ts).
+const signatureOf = ({ label, command, dir }: OffloadedLine): CommandSignature | undefined =>
+    label === undefined || command === undefined ? undefined : commandSignature({ rule: label, command: lineWords(command), ...opt("cwd", dir) });
+
+// What this line took on its last runs, here or on a runner; undefined for one never measured or that says too little.
+const expectedOf = async (deps: OffloadDeps, line: OffloadedLine): Promise<ExpectedRun | undefined> => {
+    const signature = signatureOf(line);
+    // allow(silent-catch): an unreadable record places and sizes the line by what was said alone
+    return signature === undefined ? undefined : await deps.commandPeaks.expected(signature.key).catch(() => undefined);
+};
+
+// What the line needs: what its caller said, raised to what the same command held on its last runs.
 const askOf = async (deps: OffloadDeps, input: OffloadTargetInput): Promise<{ readonly needs: OffloadNeeds; readonly durationMs?: number | undefined }> => {
-    // allow(silent-catch): an unreadable profile file places the line by what was said alone
-    const profile = input.label === undefined || input.command === undefined ? undefined : await deps.commandProfiles.lookup(input.label, input.command).catch(() => undefined);
-    const memoryMb = Math.max(input.memoryMb ?? 0, profile?.peakMemoryMb ?? 0);
-    return { needs: { ...opt("memoryMb", memoryMb > 0 ? memoryMb : undefined), ...opt("gpu", input.gpu === true ? true : undefined) }, durationMs: profile?.durationMs };
+    const expected = await expectedOf(deps, input);
+    const memoryMb = Math.max(input.memoryMb ?? 0, expected?.peakMemoryMb ?? 0);
+    return { needs: { ...opt("memoryMb", memoryMb > 0 ? memoryMb : undefined), ...opt("gpu", input.gpu === true ? true : undefined) }, durationMs: expected?.durationMs };
 };
 
 // "Any machine with room": the runner the fleet reading picks, else here, without a word while this sandbox has room
@@ -105,13 +120,18 @@ export const offloadTarget = async (deps: OffloadDeps, input: OffloadTargetInput
 };
 
 // The line with the disk its tree grew to on earlier runs, for the runner to judge a new tree by (offload-trees.ts).
-const sized = async (deps: OffloadDeps, command: RunnerCommand): Promise<RunnerCommand> => {
-    if (command.diskMb !== undefined) {
-        return command;
+const sized = async (deps: OffloadDeps, command: RunnerCommand, dir: string | undefined): Promise<RunnerCommand> =>
+    command.diskMb === undefined ? { ...command, ...opt("diskMb", (await expectedOf(deps, { ...command, dir }))?.diskMb) } : command;
+
+// What a line took on a runner places the next run of the same command.
+const remember = (deps: OffloadDeps, line: OffloadedLine, took: Extract<OffloadFrame, { kind: "exit" }>): void => {
+    const signature = took.ran && (took.peakMemoryMb ?? took.durationMs ?? took.treeDiskMb) !== undefined ? signatureOf(line) : undefined;
+    if (signature === undefined) {
+        return;
     }
-    // allow(silent-catch): an unreadable profile sends the line without a size; the runner then judges by its own trees
-    const profile = await deps.commandProfiles.lookup(command.label, command.command).catch(() => undefined);
-    return { ...command, ...opt("diskMb", profile?.diskMb) };
+    deps.commandPeaks
+        .recordAway(signature.key, signature.command, { peakMemoryMb: took.peakMemoryMb, durationMs: took.durationMs, treeDiskMb: took.treeDiskMb })
+        .catch((error: Error) => deps.logger.warn({ err: error }, "offload: a run's measurements could not be kept"));
 };
 
 // A runner that predates offloading has no such procedure: its oRPC peer answers 404, which the client raises as
@@ -148,7 +168,7 @@ export const createOffloadRoutes = (deps: OffloadDeps) => {
     return {
         target: i.target.handler(async ({ input }) => await offloadTarget(deps, input)),
         run: i.run.handler(async function* ({ input, signal }): AsyncGenerator<OffloadFrame> {
-            const { runner, ...command } = input;
+            const { runner, dir, ...command } = input;
             const target = await offloadTarget(deps, { runner });
             const client = deps.runnerHub.client(runner);
             if (!target.ready || client === undefined) {
@@ -169,7 +189,7 @@ export const createOffloadRoutes = (deps: OffloadDeps) => {
             signal?.addEventListener("abort", leave, { once: true });
             let started = false;
             try {
-                const relayed = relayCommand({ hub: deps.runnerHub, logger: deps.logger, runnerId: runner, name: target.name, signal: stop.signal }, client, await sized(deps, command));
+                const relayed = relayCommand({ hub: deps.runnerHub, logger: deps.logger, runnerId: runner, name: target.name, signal: stop.signal }, client, await sized(deps, command, dir));
                 for await (const frame of relayed) {
                     started = true;
                     if (frame.kind === "exit") {
@@ -181,12 +201,7 @@ export const createOffloadRoutes = (deps: OffloadDeps) => {
                             ...opt("durationMs", frame.durationMs),
                             ...opt("treeDiskMb", frame.treeDiskMb),
                         });
-                        // What it took goes into its profile, which places the next run of the same kind of line.
-                        if (frame.ran) {
-                            deps.commandProfiles
-                                .record(command.label, command.command, { peakMemoryMb: frame.peakMemoryMb, durationMs: frame.durationMs, treeDiskMb: frame.treeDiskMb })
-                                .catch((error: Error) => deps.logger.warn({ err: error }, "offload: a run's measurements could not be kept"));
-                        }
+                        remember(deps, { ...command, dir }, frame);
                     }
                     yield frame;
                 }

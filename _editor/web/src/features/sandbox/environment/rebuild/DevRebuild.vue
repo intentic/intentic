@@ -5,6 +5,7 @@ import { computed, ref, watch } from "vue";
 import ConnectDeviceHint from "../../../../parts/sandbox/ConnectDeviceHint.vue";
 import DevRebuildProgress, { type SwapPolicy } from "./DevRebuildProgress.vue";
 import { pastRebuild, timedSteps } from "./rebuildHistory";
+import { useWaitLines } from "../../../../models/sandbox/quiet/useWaitLines";
 import { useDevSwapWhenIdle } from "./useDevSwapWhenIdle";
 import { turnInFlight } from "../../../../models/agent-status/agentStatus-standing";
 import { useAgents } from "../../../../models/fleet/useAgents";
@@ -139,7 +140,7 @@ const policy = computed((): SwapPolicy | undefined => {
     }
     return run.hold ? `manual` : `built`;
 });
-const waitingOn = computed(() => idleSwap.wait.value?.waitingOn ?? []);
+const waitingOn = useWaitLines(() => idleSwap.wait.value);
 
 // The pick and the Cancel are the levers' runs, which withdraw a wait for idle first where they must.
 const setPolicy = (next: SwapPolicy): void => {

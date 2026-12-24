@@ -3,7 +3,7 @@ import { DAEMON_PORT, HISTORY_ROOT, LOCAL_PORT, PLATFORM_WEB_ORIGIN, PREVIEW_POR
 import { repoRoot } from "@intentic/constants/node";
 import { publicUrl, zoneFromUrl } from "@intentic/sandbox-contract/ids/hostnames";
 import { COMPOSE_MANAGER, REPLAY_SECRET_ENV } from "@intentic/sandbox-run";
-import { publicSlotFromToken, sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
+import { linksSlotFromToken, publicSlotFromToken, sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
 import { type ConfigDefinition, cliArgs, env, envFile, inspectSchema, loadConfig as loadPuristicConfig } from "@puristic/env/index.js";
 import { z } from "zod";
 
@@ -228,10 +228,12 @@ export const CONFIG_SECRET_ENV: readonly string[] = inspectSchema(configSchema)
 // read (a runner's pairing token). The two lists are the only ways a variable gets in.
 export const CONTAINER_SECRET_ENV: readonly string[] = [...new Set([...CONFIG_SECRET_ENV, ...REPLAY_SECRET_ENV])];
 
-// Where this sandbox is reachable from outside, as its config says: the zone, its id, and the outbox's slot and base URL.
+// Where this sandbox is reachable from outside, as its config says: the zone, its id, the outbox's slot and base URL, and
+// where it opens the shared links it keeps itself.
 export const publicAddressOf = (config: Pick<Config, "zone" | "sandbox" | "connectToken">) => {
     const zone = config.zone !== "" ? config.zone : zoneFromUrl(config.sandbox.publicUrl);
     const sandboxId = sandboxIdFromToken(config.connectToken);
     const slot = publicSlotFromToken(config.connectToken);
-    return { zone, sandboxId, slot, outboxUrl: publicUrl(slot, zone, sandboxId) };
+    const linksUrl = publicUrl(linksSlotFromToken(config.connectToken), zone, sandboxId);
+    return { zone, sandboxId, slot, outboxUrl: publicUrl(slot, zone, sandboxId), linksUrl };
 };

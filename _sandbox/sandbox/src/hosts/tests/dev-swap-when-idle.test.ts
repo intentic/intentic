@@ -10,6 +10,7 @@ import { createDevSwapWhenIdle, type DevSwapCommand, type DevSwapWhenIdle } from
 // whoever is mid-turn by then.
 
 let busy: string[] = [];
+const agentsHold = (names: readonly string[]) => (names.length === 0 ? [] : [{ kind: "agents", names: [...names] }]);
 let sent: { host: string; command: DevSwapCommand }[] = [];
 // What the build's log reads as, one stdout per read; the last repeats.
 let logs: string[] = [];
@@ -51,7 +52,7 @@ const answer = (command: DevSwapCommand): DeviceCommandResult => {
 
 const make = (): DevSwapWhenIdle => {
     waiter = createDevSwapWhenIdle({
-        working: () => busy,
+        holds: async () => agentsHold(busy),
         run: async (host, command) => {
             sent.push({ host, command });
             return answer(command);
@@ -91,7 +92,7 @@ test("holds the gate, waits while an agent is mid-turn without reading the log, 
     await tick();
     // The hold, and nothing else: reading the log while somebody is mid-turn would decide nothing.
     expect(commands()).toEqual(["dev-rebuild-hold"]);
-    expect(swap.state()).toEqual({ host: "rog", requestedAt: 1_000, phase: "waiting", waitingOn: ["LEDGERLY", "ORCHESTRATOR"] });
+    expect(swap.state()).toEqual({ host: "rog", requestedAt: 1_000, phase: "waiting", waitingOn: ["LEDGERLY", "ORCHESTRATOR"], holds: agentsHold(busy) });
 
     busy = [];
     await tick();
@@ -99,7 +100,7 @@ test("holds the gate, waits while an agent is mid-turn without reading the log, 
     expect(sent.every((call) => call.host === "rog")).toBe(true);
     // Named as the daemon's restart, and the next boot asked to resume a turn that starts in the gap.
     expect(asks).toEqual(["announce daemon rebuild", "ask"]);
-    expect(swap.state()).toEqual({ host: "rog", requestedAt: 1_000, phase: "released", waitingOn: [] });
+    expect(swap.state()).toEqual({ host: "rog", requestedAt: 1_000, phase: "released", waitingOn: [], holds: [] });
 });
 
 test("never lets a gate through before the build is holding at it", async () => {

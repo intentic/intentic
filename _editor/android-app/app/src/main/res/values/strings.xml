@@ -111,6 +111,13 @@
     <string name="agents_agent_status_waiting_on">Waiting on you</string>
     <string name="agents_agent_status_couldnt_land_chip">Couldn\'t land</string>
     <string name="agents_agent_status_couldnt_land">Couldn\'t land: %1$s</string>
+    <string name="agents_agent_status_left_open">Left open</string>
+    <string name="agents_agent_status_lost_link">this agent\'s copy lost its link to your workspace\'s history</string>
+    <string name="agents_agent_status_git_refused">git refused to carry its work into your files</string>
+    <string name="agents_agent_status_land_process_stopped">The workspace\'s Git process stopped. Retry to land this agent\'s work.</string>
+    <string name="agents_agent_status_land_too_many_paths">This change includes too many file paths to land at once. Reduce the overlap in your workspace, then land again.</string>
+    <string name="agents_agent_status_land_output_limit">Git returned more information than the workspace could handle. Reduce the size of this change, then land again.</string>
+    <string name="agents_agent_status_land_repo_corrupt">Git\'s own storage for this repository was damaged, most likely by an unclean stop. The sandbox is checking and repairing it now; land again in a minute, and if a card on the Sandbox overview says objects were lost, read it first.</string>
     <string name="agents_agent_status_updated">Updated</string>
     <string name="chat_chat_held_scheduled">Scheduled</string>
     <string name="agents_words_new">New</string>
@@ -547,17 +554,36 @@
     </plurals>
     <string name="sandbox_access_profiles_sandbox">Sandbox settings</string>
     <string name="settings_section_notifications">Notifications</string>
+    <string name="shared_worth_knowing">Worth knowing</string>
     <string name="sandbox_sandbox_attention_disk_low">The disk is nearly full: %1$s free (%2$s%%)</string>
     <string name="sandbox_sandbox_attention_gpu_paused">GPU work is paused after your computer reported a GPU reset</string>
     <string name="sandbox_sandbox_attention_computer_away">%1$s has been away, last connected %2$s</string>
+    <string name="sandbox_sandbox_attention_computer_uninstalled">%1$s was uninstalled %2$s: %3$s</string>
+    <string name="sandbox_sandbox_attention_computer_unlinked">%1$s disconnected from this sandbox %2$s: %3$s</string>
+    <string name="sandbox_sandbox_attention_ci_disk_unkept">Nothing keeps the CI disk of %1$s, %2$s free on %3$s</string>
+    <string name="sandbox_sandbox_attention_ci_disk_stopped">CI disk upkeep on %1$s stopped, last report %2$s, %3$s free on %4$s</string>
+    <string name="sandbox_sandbox_attention_ci_disk_failing">CI disk upkeep on %1$s is failing, %2$s free on %3$s</string>
+    <string name="sandbox_sandbox_attention_ci_disk_short">The CI disk of %1$s stays short of space, %2$s free on %3$s</string>
+    <string name="sandbox_sandbox_attention_ci_disk_held">CI runners on %1$s are stopped, its disk is full: %2$s free on %3$s</string>
     <string name="workspace_save_panel_not_backed_up">Not backed up</string>
+    <string name="sandbox_sandbox_attention_no_ai_account_connected">No AI account connected, the agent can\'t run a turn</string>
     <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Rebuild needed to finish setting up your new connections</string>
+    <string name="sandbox_sandbox_attention_apply_to_finish">Approved environment changes are ready to apply</string>
+    <string name="sandbox_sandbox_attention_environment_building">Your sandbox\'s new environment is building</string>
     <string name="sandbox_sandbox_attention_agent_proposed_change_to">The agent proposed a change to your environment</string>
+    <string name="sandbox_sandbox_attention_extension_moved">%1$s: install it from there to keep using it</string>
     <plurals name="sandbox_sandbox_attention_extensions_waiting">
         <item quantity="one">%1$s extension waiting for your approval</item>
         <item quantity="other">%1$s extensions waiting for your approval</item>
     </plurals>
     <string name="sandbox_sandbox_attention_desktop_sync_stopped">Desktop sync stopped on %1$s, its folder isn\'t syncing</string>
+    <string name="sandbox_sandbox_attention_no_repository_to_push_to">No repository to push this work to</string>
+    <plurals name="sandbox_sandbox_attention_ports_taken">
+        <item quantity="one">%1$s port taken by another sandbox on your machine</item>
+        <item quantity="other">%1$s ports taken by another sandbox on your machine</item>
+    </plurals>
+    <string name="sandbox_sandbox_attention_new_sandbox_version_available">A new sandbox version is available</string>
+    <string name="sandbox_sandbox_attention_sandbox_update_ready_to">A sandbox update is ready to apply — a restart of about half a minute</string>
     <plurals name="sandbox_sandbox_attention_people_ask_for_access">
         <item quantity="one">%1$s person asks for access</item>
         <item quantity="other">%1$s people ask for access</item>

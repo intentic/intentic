@@ -112,7 +112,7 @@ describe(`the card a held restart raises`, () => {
     });
 });
 
-// "Once no agent is mid-turn": the sandbox lets the gate through itself, seconds before it goes, and its word for it is
+// "At a quiet moment": the sandbox lets the gate through itself, seconds before it goes, and its word for it is
 // drawn as a press of Restart now is.
 it(`takes the sandbox's word that it let its held gate through, once, and none of its others`, async () => {
     const phase = ref<EnvironmentDevSwapWait["phase"] | undefined>(undefined);

@@ -103,6 +103,7 @@ const PUSHED_READS: Readonly<Record<string, readonly ProcedureName[]>> = {
     "native-apps": [`nativeApps.state`],
     // What agents wait on people for: the chat's need cards, the conversation strip, the board and the inbox share it.
     needs: [`needs.list`, `needs.grants`],
+    "needs-you": [`system.needsYou`],
     // Which conversations opened a note, one removed, or a note's file changing (useNotes.ts binds each notes folder here).
     notes: [`notes.list`],
     panels: [`panels.list`],

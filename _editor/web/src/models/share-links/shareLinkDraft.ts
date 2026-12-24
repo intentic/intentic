@@ -4,15 +4,15 @@ import type {
     ShareLinkAccessInput,
     ShareLinkCreate,
     ShareLinkExpiry,
+    ShareLinkKeeper,
     ShareLinkSettings,
     ShareLinkSource,
 } from "@intentic/sandbox-contract/schemas/share-link";
 import { z } from "zod";
-import { PAGE_TITLE_MAX, type ShareSource } from "./shareHow";
+import type { ShareSource } from "./shareHow";
 
 // What the Share dialog holds while it is filled in, and the daemon inputs it becomes (`shareLinks.create` for a new
-// snapshot, `shareLinks.settings` for one already made, `share.create` for a conversation's live page). Pure: the dialog
-// draws it, the tests read it.
+// link, `shareLinks.settings` for one already made). Pure: the dialog draws it, the tests read it.
 
 export type ShareAccessKind = ShareLinkAccessInput["kind"];
 
@@ -95,6 +95,9 @@ export const addEmails = (emails: readonly string[], typed: string): string[] =>
     return next;
 };
 
+/** The draft as a link this sandbox keeps can hold it: a sign-in and an email take the platform. */
+export const keptHere = (draft: ShareDraft): ShareDraft => ({ ...draft, access: draft.access === `invite` ? `link` : draft.access, notify: false });
+
 /** Which field stops the draft from being sent, first in the order they are drawn. */
 export type DraftProblem = `title` | `turns` | `password` | `emails` | `bad-email`;
 
@@ -143,8 +146,9 @@ const sourceWith = (source: ShareLinkSource, draft: ShareDraft): ShareLinkSource
     };
 };
 
-export const createInput = (source: ShareLinkSource, draft: ShareDraft): ShareLinkCreate => ({
+export const createInput = (source: ShareLinkSource, keptBy: ShareLinkKeeper, draft: ShareDraft): ShareLinkCreate => ({
     source: sourceWith(source, draft),
+    keptBy,
     title: draft.title.trim(),
     access: accessInput(draft),
     expiry: draft.expiry ?? DEFAULT_EXPIRY,
@@ -184,22 +188,3 @@ export const settingsInput = (link: ShareLink, draft: ShareDraft): ShareLinkSett
     }
     return Object.keys(changes).length === 1 ? undefined : changes;
 };
-
-/** What holds a Live share back: only a conversation's page has a title and turns of its own to check. */
-export const liveProblem = (source: ShareSource, draft: ShareDraft): DraftProblem | undefined => {
-    if (source.kind !== `conversation`) {
-        return undefined;
-    }
-    if (draft.title.trim() === ``) {
-        return `title`;
-    }
-    return draft.turns?.length === 0 ? `turns` : undefined;
-};
-
-/** A conversation shared Live: a page in `public/` with the draft's title, depth and turns. */
-export const pageInput = (source: Extract<ShareSource, { kind: `conversation` }>, draft: ShareDraft) => ({
-    conversationId: source.conversationId,
-    title: draft.title.trim().slice(0, PAGE_TITLE_MAX),
-    detail: draft.detail,
-    ...(draft.turns === undefined ? {} : { turns: [...draft.turns] }),
-});

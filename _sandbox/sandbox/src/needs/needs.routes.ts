@@ -25,6 +25,8 @@ export interface NeedsRoutesDeps {
     // Whether the request's own bearer clears the maintainer floor (auth/owner-gates.ts `isMaintainerBearer`), handed to the
     // need as `Answerer.maintainer` for a kind that asks (host-power): the route's floor admits machine credentials too.
     readonly maintains: (headers: Headers) => Promise<boolean>;
+    // Whether it holds the Secrets right, for the need that right decides (`Answerer.keepsSecrets`).
+    readonly keepsSecrets: (headers: Headers) => Promise<boolean>;
 }
 
 const STATUS: Readonly<Record<NeedRefusal["code"], "NOT_FOUND" | "FORBIDDEN" | "CONFLICT" | "BAD_REQUEST">> = {
@@ -47,7 +49,7 @@ const answered = async <T>(work: Promise<T>): Promise<T> => {
     }
 };
 
-export const createNeedsRoutes = ({ needs, grants, visible, maintains }: NeedsRoutesDeps) => {
+export const createNeedsRoutes = ({ needs, grants, visible, maintains, keepsSecrets }: NeedsRoutesDeps) => {
     const i = implement(needsContract).$context<OrpcContext>();
     const conversationOf = (context: OrpcContext): string | undefined => provenTurnOrRefuse(context.headers);
     // Another conversation's needs are not a stamp-less shell's to read or take back, the one live turn's included.
@@ -63,11 +65,12 @@ export const createNeedsRoutes = ({ needs, grants, visible, maintains }: NeedsRo
     const askedOf = (need: Need, caller: Caller | undefined): boolean => need.subject.kind === "phone-rules" && caller !== undefined && tierAtLeast(caller.tier, "maintainer");
     const readable = (need: Need, caller: Caller | undefined): boolean => visible(caller, need.conversationId) || askedOf(need, caller);
     // A need of a conversation the caller cannot see reads as no need at all, as that conversation does.
-    const seen = async (id: string, context: OrpcContext): Promise<void> => {
+    const seen = async (id: string, context: OrpcContext): Promise<Need> => {
         const need = await needs.get(id);
         if (need === undefined || !readable(need, context.identity)) {
             throw new ORPCError("NOT_FOUND", { message: `No need is named "${id}".` });
         }
+        return need;
     };
     return {
         ask: i.ask.handler(({ input, context, signal }) =>
@@ -88,16 +91,26 @@ export const createNeedsRoutes = ({ needs, grants, visible, maintains }: NeedsRo
             needs: (await needs.list(input)).filter((need) => (input.asks === true || gateCardOf(need) === undefined) && readable(need, context.identity)),
         })),
         answer: i.answer.handler(async ({ input, context }) => {
-            await seen(input.id, context);
-            const maintainer: true | undefined = (await maintains(context.headers)) ? true : undefined;
-            return answered(needs.answer(input.id, input.answer, { email: context.identity?.email, ...opt("maintainer", maintainer) }));
+            const { subject } = await seen(input.id, context);
+            // The Secrets right lets a person below Full access through this door (needs.contract.ts) for a stack's secrets alone.
+            if (subject.kind !== "deploy" && context.identity !== undefined && !tierAtLeast(context.identity.tier, "maintainer")) {
+                throw new ORPCError("FORBIDDEN", { message: "Only the owner, or someone with Full access, answers this." });
+            }
+            const vouched = async (asked: boolean, holds: (headers: Headers) => Promise<boolean>): Promise<true | undefined> =>
+                asked && (await holds(context.headers)) ? true : undefined;
+            return answered(
+                needs.answer(input.id, input.answer, {
+                    email: context.identity?.email,
+                    ...opt("maintainer", await vouched(true, maintains)),
+                    ...opt("keepsSecrets", await vouched(subject.kind === "deploy", keepsSecrets)),
+                }),
+            );
         }),
         // The release's own door: below the operating tier, so the approvers its gate names may reach it, and only for a
         // release, whose own rule then admits exactly them (kinds/release-need.ts `mayAnswer`).
         release: i.release.handler(async ({ input, context }) => {
-            await seen(input.id, context);
-            const need = await needs.get(input.id);
-            if (need?.subject.kind !== "release") {
+            const need = await seen(input.id, context);
+            if (need.subject.kind !== "release") {
                 throw new ORPCError("BAD_REQUEST", { message: "Only a release is answered here; a maintainer answers the rest." });
             }
             const answer = input.answer === "release" ? ({ kind: "release" } as const) : ({ kind: "decline" } as const);
@@ -116,7 +129,7 @@ export const createNeedsRoutes = ({ needs, grants, visible, maintains }: NeedsRo
             // An owner-wide yes names no conversation, so there is no fleet to be hidden from: the route's floor is the gate.
             if (isOwnerRevoke(input)) {
                 if (!(await revokeGrant(grants, input))) {
-                    throw new ORPCError("NOT_FOUND", { message: `Nothing like that is allowed: "${input.what}" is not one of the standing ${input.kind} yeses.` });
+                    throw new ORPCError("NOT_FOUND", { message: `Nothing like that is allowed: "${input.kind === "stack" ? `${input.stack} on ${input.device}` : input.what}" is not one of the standing ${input.kind} yeses.` });
                 }
                 return { ok: true } as const;
             }

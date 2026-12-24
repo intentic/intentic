@@ -1,12 +1,12 @@
 import "@intentic/testing/dom";
-import { GUARDRAIL_USE_CASES } from "@intentic/sandbox-contract/schemas/guardrails";
-import { FOLLOW, GUARDRAIL_GROUPS, judgeOff, ruleChoices, rulesOf, useCaseNote, useCaseTitle } from "./guardrailWords";
+import { GUARDRAIL_USE_CASES, guardrailRulesOf } from "@intentic/sandbox-contract/schemas/guardrails";
+import { FOLLOW, GUARDRAIL_GROUPS, judgeOff, ruleChoices, useCaseNote, useCaseTitle } from "./guardrailWords";
 
 // The guardrails in the reader's words: a closed picker must say what happens and what it follows, every use case must
 // be listed once and worded. What answers otherwise than the posture is exceptions.test.ts's.
 
 it(`offers following first, worded as what it gives now and what it follows, then each answer the use case takes`, () => {
-    const choices = ruleChoices(rulesOf(`secrets.newHost`), { rule: `allow`, from: `Comfort`, hint: `` });
+    const choices = ruleChoices(guardrailRulesOf(`secrets.newHost`), { rule: `allow`, from: `Comfort`, hint: `` });
 
     expect(choices.map((choice) => choice.value)).toEqual([FOLLOW, `allow`, `queue`, `ask`, `never`]);
     expect(choices[0]?.label).toBe(`Allow · Comfort`);
@@ -14,7 +14,7 @@ it(`offers following first, worded as what it gives now and what it follows, the
 });
 
 it(`offers no answer a use case does not take`, () => {
-    expect(ruleChoices(rulesOf(`sandbox.commands`), { rule: `ask`, from: `Secure`, hint: `` }).map((choice) => choice.value)).toEqual([FOLLOW, `allow`, `ask`]);
+    expect(ruleChoices(guardrailRulesOf(`sandbox.commands`), { rule: `ask`, from: `Secure`, hint: `` }).map((choice) => choice.value)).toEqual([FOLLOW, `allow`, `ask`]);
 });
 
 it(`lists every use case in exactly one group, each with a title and a note`, () => {

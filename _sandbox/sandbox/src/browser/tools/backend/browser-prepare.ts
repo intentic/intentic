@@ -11,7 +11,7 @@ import { displayOf, holdDisplay } from "../../cast/display.js";
 import { readRegion } from "../../cast/region.js";
 import { castdControlOf, castdPause, castdScreenshot } from "../../media/agent-capture.js";
 import { browserLeft, type TurnRecordingDeps, turnBrowsed, turnEnded } from "../../media/agent-recording.js";
-import { keepRecording, pruneTurnRecordings } from "../../media/recordings.js";
+import { keepRecording, pruneTurnRecordings, TURN_RECORDINGS_MAX_BYTES } from "../../media/recordings.js";
 import { castdOf, ensureCastd } from "../../media/castd.js";
 import { ANONYMOUS_BROWSER_SERVER, browserToolSchemas, prepareAttachedApp, prepareBrowserOwner } from "../browser-tools.js";
 import type { ScreenBrowserGate } from "../apps/screen-browser-gate.js";
@@ -75,7 +75,7 @@ const turnRecording = (services: () => RouterServices): TurnRecordingDeps => ({
     now: () => new Date(),
     keep: async (file, recorded) => {
         await keepRecording(file, recorded);
-        await pruneTurnRecordings(browserOutputDir(services().workspace.root));
+        await pruneTurnRecordings(browserOutputDir(services().workspace.root), { maxBytes: TURN_RECORDINGS_MAX_BYTES });
     },
 });
 

@@ -19,8 +19,7 @@ import {
 //   1. the owner's answer for the item (`items["<useCase>:<item>"]`),
 //   2. the owner's answer for the use case (`useCases[useCase]`),
 //   3. the posture's default (POSTURE_DEFAULTS),
-// then a payment above the owner's cap is queued, then a legacy rule read from the agent-writable workspace may only
-// tighten, then in a turn that took in outside content the risky three (a secret off its host list, an outward action, a
+// then a payment above the owner's cap is queued, then in a turn that took in outside content the risky three (a secret off its host list, an outward action, a
 // delete on an owner's computer) answer no looser than `outside.risky`.
 
 // What each use case answers under each posture when the owner set nothing for it.
@@ -43,6 +42,9 @@ export const POSTURE_DEFAULTS = {
         "capabilities.extensions": "allow",
         "capabilities.deviceDefaults": "allow",
         payments: "allow",
+        "work.starts": "allow",
+        // Not waited on either: the request stays a card for the owner while the turn goes on.
+        "contacts.accept": "ask",
     },
     secure: {
         "sandbox.commands": "ask",
@@ -62,6 +64,9 @@ export const POSTURE_DEFAULTS = {
         "capabilities.extensions": "ask",
         "capabilities.deviceDefaults": "ask",
         payments: "ask",
+        // The owner wired each of these up themselves, so neither posture holds it.
+        "work.starts": "allow",
+        "contacts.accept": "ask",
     },
 } as const satisfies { readonly [P in GuardrailPosture]: { readonly [U in GuardrailUseCase]: GuardrailRule } };
 
@@ -79,13 +84,13 @@ export const itemKey = guardrailItemKey;
 /** The rule a posture gives a use case the owner set nothing for. */
 export const postureDefault = (posture: GuardrailPosture, useCase: GuardrailUseCase): GuardrailRule => POSTURE_DEFAULTS[posture][useCase];
 
-// An override the use case does not take, as a document assembled by hand rather than parsed could hold one: the
-// loosest rule it does take that is at least as strict, else its strictest. Never looser than what was written.
-const clamp = (useCase: GuardrailUseCase, rule: GuardrailRule): GuardrailRule => {
-    if (guardrailAllows(useCase, rule)) {
+// An answer the use case or the item does not take (a document assembled by hand, a whole use case asking where one of
+// its items cannot wait): the loosest it does take that is at least as strict, else its strictest. Never looser.
+const clamp = (useCase: GuardrailUseCase, rule: GuardrailRule, item?: string): GuardrailRule => {
+    if (guardrailAllows(useCase, rule, item)) {
         return rule;
     }
-    const rules = guardrailRulesOf(useCase);
+    const rules = guardrailRulesOf(useCase, item);
     return rules.find((allowed) => ruleRank(allowed) >= ruleRank(rule)) ?? rules.at(-1) ?? rule;
 };
 
@@ -104,11 +109,13 @@ export const documentRule = (document: Guardrails, useCase: GuardrailUseCase, it
     for (const key of item === undefined ? [] : itemKeys(useCase, item)) {
         const rule = document.items[key];
         if (rule !== undefined) {
-            return { rule: clamp(useCase, rule), source: "item" };
+            return { rule: clamp(useCase, rule, item), source: "item" };
         }
     }
     const rule = document.useCases[useCase];
-    return rule === undefined ? { rule: postureDefault(document.posture, useCase), source: "posture" } : { rule: clamp(useCase, rule), source: "useCase" };
+    return rule === undefined
+        ? { rule: clamp(useCase, postureDefault(document.posture, useCase), item), source: "posture" }
+        : { rule: clamp(useCase, rule, item), source: "useCase" };
 };
 
 // Atomic units (millionths of a dollar) of an amount the schema accepts; undefined for anything else.
@@ -127,9 +134,9 @@ export const overPaymentCap = (document: Pick<Guardrails, "paymentCapUsd">, amou
 export interface GuardrailQuery {
     // Which item of the use case, for one set per item (schemas/guardrails.ts GUARDRAIL_ITEM_KINDS).
     readonly item?: string | undefined;
-    // A rule the gate read from the agent-writable workspace (settings.json `actionRules` per-provider keys, `admission`
-    // for the owner's own sources): it may make the answer stricter, never looser.
-    readonly legacy?: GuardrailRule | undefined;
+    // Only an answer set for exactly `item` counts, and it is allowed without one: for a call the use case does not cover
+    // by itself (one that only reads, or that no declaration names).
+    readonly exact?: boolean | undefined;
     // The turn has taken in outside content (the daemon's guard/turn-taint.ts).
     readonly tainted?: boolean | undefined;
     // This call is one of the risky three: a secret off its host list or where its destination cannot be read, an
@@ -142,12 +149,13 @@ export interface GuardrailQuery {
 
 /** The rule a gate applies, and where it came from. */
 export const resolveGuardrail = (document: Guardrails, useCase: GuardrailUseCase, query: GuardrailQuery = {}): GuardrailDecision => {
+    if (query.exact === true) {
+        const own = query.item === undefined ? undefined : document.items[itemKey(useCase, query.item)];
+        return { rule: own === undefined ? "allow" : clamp(useCase, own, query.item), source: "item" };
+    }
     let decision = documentRule(document, useCase, query.item);
     if (useCase === "payments" && decision.rule === "allow" && overPaymentCap(document, query.amountUsd)) {
         decision = { rule: "queue", source: "cap" };
-    }
-    if (query.legacy !== undefined && ruleRank(query.legacy) > ruleRank(decision.rule)) {
-        decision = { rule: query.legacy, source: "legacy" };
     }
     if (query.tainted === true && query.risky === true && useCase !== "outside.risky") {
         const outside = documentRule(document, "outside.risky").rule;

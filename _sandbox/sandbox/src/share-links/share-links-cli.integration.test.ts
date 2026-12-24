@@ -45,6 +45,8 @@ let server: Server;
 let port = 0;
 const seen: Seen[] = [];
 let refuse: string | undefined;
+let kept: ShareLink = LINK;
+let listed: object = { available: true };
 
 beforeAll(async () => {
     server = createServer((request, response) => {
@@ -60,7 +62,7 @@ beforeAll(async () => {
                 return;
             }
             response.writeHead(200, { "content-type": "application/json" });
-            response.end(JSON.stringify(request.method === "GET" ? { available: true, links: [LINK] } : LINK));
+            response.end(JSON.stringify(request.method === "GET" ? { ...listed, links: [kept] } : kept));
         });
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -75,6 +77,8 @@ afterAll(async () => {
 beforeEach(() => {
     seen.length = 0;
     refuse = undefined;
+    kept = LINK;
+    listed = { available: true };
 });
 
 const run = (args: readonly string[]): Promise<{ code: number | null; stdout: string }> =>
@@ -99,7 +103,18 @@ test("create sends a folder by its workspace path and prints the link", async ()
             body: { source: { kind: "folder", path: "site" }, title: "site", access: { kind: "invite", emails: ["bo@example.com"] }, expiry: "7d", notify: false },
         },
     ]);
-    expect(stdout).toContain(`expires 2027-01-13, id ${LINK.id}):\n${LINK.url}\n`);
+    expect(stdout).toContain(`expires 2027-01-13, id ${LINK.id}):\n${LINK.url}\nIt opens while this sandbox is off.`);
+});
+
+test("a link this sandbox serves itself is said to open while it runs, and a sandbox with no platform still makes one", async () => {
+    kept = { ...LINK, keptBy: "sandbox" };
+    expect((await run(["create", "site"])).stdout).toContain("It opens while this sandbox runs");
+    listed = { available: false, unavailable: "no-platform", keepsHere: true };
+    expect((await run(["list"])).stdout).toContain("a new link is served by this sandbox and opens while it runs");
+    for (const without of [{ available: false, unavailable: "no-platform", keepsHere: false }, { available: false, unavailable: "unreachable", keepsHere: true }]) {
+        listed = without;
+        expect((await run(["list"])).stdout).toContain("no new link can be made now");
+    }
 });
 
 test("a refusal is printed as the daemon worded it, with exit 1", async () => {

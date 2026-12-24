@@ -1,8 +1,10 @@
 import type { ForgeItemsResponse } from "@intentic/sandbox-contract/schemas/forge";
 import { BoundedMap } from "@intentic/base/held";
 import { z } from "zod";
+import { cooling } from "../forge-cooldown.js";
 import { type FetchFn, githubHeaders } from "../http.js";
 import type { ForgeProject } from "../projects.js";
+import { CiRefused, throwOn } from "../refusals.js";
 import { ITEMS_READ } from "./items-client.js";
 
 /* A REPOSITORY WITH NO PULL REQUEST OPEN IS NOT QUERIED WHILE NOTHING IN IT MOVES (2026-12-22). The Issues & PRs board
@@ -35,23 +37,19 @@ type Asked = "same" | "listless" | "unknown" | { readonly etag: string; readonly
 
 const askList = async (fetchFn: FetchFn, project: ForgeProject, etag: string | undefined): Promise<Asked> => {
     const headers = githubHeaders(project.account.token);
+    const url = `${project.account.apiBase}/repos/${project.project}/issues?state=open&sort=updated&direction=desc&per_page=${ITEMS_READ}`;
     try {
-        const response = await fetchFn(
-            `${project.account.apiBase}/repos/${project.project}/issues?state=open&sort=updated&direction=desc&per_page=${ITEMS_READ}`,
-            { headers: etag === undefined ? headers : { ...headers, "If-None-Match": etag } },
-        );
-        if (response.status === 304) {
-            return "same";
-        }
-        const named = response.headers.get("etag");
-        if (!response.ok || named === null) {
-            await response.body?.cancel();
-            return response.status === 404 || response.status === 410 ? "listless" : "unknown";
-        }
-        return { etag: named, rows: RowsSchema.parse(await response.json()) };
-    } catch {
+        return await cooling(fetchFn)(project.account, async () => {
+            const response = await fetchFn(url, { headers: etag === undefined ? headers : { ...headers, "If-None-Match": etag } });
+            if (response.status === 304) {
+                return "same";
+            }
+            const named = (await throwOn(response, "GitHub's open issues")).headers.get("etag");
+            return named === null ? "unknown" : { etag: named, rows: RowsSchema.parse(await response.json()) };
+        });
+    } catch (error) {
         // allow(silent-catch): the list only spares the query; the query, asked next, answers or says what is wrong.
-        return "unknown";
+        return error instanceof CiRefused && (error.status === 404 || error.status === 410) ? "listless" : "unknown";
     }
 };
 

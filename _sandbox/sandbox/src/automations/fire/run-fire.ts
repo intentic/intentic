@@ -2,7 +2,7 @@ import { type ServiceStanding, serviceStanding } from "../../access/service-stan
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { type AutomationApproval, automationJob, type Trigger } from "@intentic/sandbox-contract/schemas/automations";
 import type { Services } from "../../composition.js";
-import { admissionFloorOf, sessionStart } from "../../guard/actions.js";
+import { sessionStart, startsUnder } from "../../guard/actions.js";
 import { wakeSourceFor } from "./wake-source.js";
 import { fireLatestAt } from "./fire-due.js";
 import { nextRunOf, sandboxZone } from "../schedule-zone.js";
@@ -324,13 +324,12 @@ export const runFire = async (
             return {};
         }
         // Admission runs on every fire, even cleared: a deny still refuses; a hold is what `cleared` already answered.
-        // A lane's hold only ever adds to the automation's, most-restrictive-wins like the floor.
-        const { admission } = await services.sandboxSettings.get();
+        // A lane's hold only ever adds to the automation's, most-restrictive-wins like the guardrail.
         const requireApproval = automation.requireApproval === true || lane?.requireApproval === true;
         const source = await wakeSourceFor(services, automation.trigger);
         const verdict = guard(sessionStart, {
             source,
-            floor: admissionFloorOf(source, admission, services.guardrails.rule("outside.strangers").rule),
+            rule: (await services.guardrails.resolve(...startsUnder(source))).rule,
             ...(requireApproval ? { requireApproval } : {}),
             ...opt("holdForSeconds", automation.holdForSeconds),
         });

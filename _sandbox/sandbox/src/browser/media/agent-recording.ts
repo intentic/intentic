@@ -32,7 +32,7 @@ export interface TurnRecordingDeps {
     readonly page: (owner: string) => Page | undefined;
     readonly region: (page: Page, display: Display) => Promise<Region | undefined>;
     readonly now: () => Date;
-    // Moves a part from where castd wrote it to where it is kept, and ages out the oldest (recordings.ts keepRecording,
+    // Moves a part from where castd wrote it to where it is kept, and drops the oldest past the size kept (recordings.ts keepRecording,
     // pruneTurnRecordings).
     readonly keep: (file: string, recorded: Recorded) => Promise<void>;
 }

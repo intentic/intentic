@@ -18,6 +18,7 @@ import { openConversationsDb } from "../store/conversations-db.js";
 import { createFleet } from "../conversations/registry/agents-registry.js";
 import type { LandStandings } from "../conversations/land/standing.js";
 import type { Services } from "../composition.js";
+import { holdWork } from "../seams/restart/work-holds.js";
 import { startIdleStop } from "../system/sleep/idle-stop.js";
 import { continuousReception, nextPromisedWakeAt, quietProbes } from "./platform-presence.js";
 import { startQuietWatch } from "../system/quiet-watch.js";
@@ -170,6 +171,8 @@ describe("the one list of promised wakes", () => {
             ["an approved post or action", ["idle-stop", "restart", "sleep"]],
             ["a held automation wake counting down", ["idle-stop", "restart", "sleep"]],
             ["a cron automation", ["idle-stop", "restart", "sleep"]],
+            ["a time an agent set itself", ["idle-stop", "sleep"]],
+            ["work an extension promised", ["idle-stop", "sleep"]],
         ]);
     });
 
@@ -208,6 +211,22 @@ describe("the one list of promised wakes", () => {
         const asking: AutomationApproval = { id: "hold-2", automationId: "nightly", createdAt: NOW };
         expect(await nextPromisedWake(promising({ holds: [asking, counting] }), "idle-stop")).toBe(inMinutes(3));
         expect(await nextPromisedWake(promising({ holds: [asking] }), "idle-stop")).toBeUndefined();
+    });
+
+    // Kept on file by the extension and promised again as it starts, so an update does not wait for it (promised-wakes.ts).
+    it("work an extension promised is no work now and holds no restart, and a machine that sleeps is woken for it", async () => {
+        const services = promising({});
+        const promised = holdWork("acme.pipelines", "a CI run to re-run", inMinutes(40));
+        try {
+            expect(workingNow(services, "idle-stop")).toEqual([]);
+            expect(workingNow(services, "restart")).toEqual([]);
+            expect(await nextPromisedWake(services, "restart")).toBeUndefined();
+            expect(await nextPromisedWake(services, "idle-stop")).toBe(inMinutes(40));
+            expect(await quietProbes(services).nextWakeAt()).toBe(inMinutes(40));
+        } finally {
+            promised();
+        }
+        expect(await nextPromisedWake(services, "idle-stop")).toBeUndefined();
     });
 
     // Several real cron evaluations share one instant even if the runner pauses between readers. CI has exceeded

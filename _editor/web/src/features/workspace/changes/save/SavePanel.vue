@@ -278,7 +278,7 @@ const ROW_ACTION = `opacity-0 transition-opacity focus-visible:opacity-100 group
             <template v-if="pending === 0">
                 <BackupStatusLine
                     v-for="line in statusLines"
-                    :key="line.repo ?? `all`"
+                    :key="line.named ? line.repo : `all`"
                     :class="cleanLine ? `-mt-1.5` : undefined"
                     :line="line"
                     :actionable="canShip"
@@ -352,7 +352,7 @@ const ROW_ACTION = `opacity-0 transition-opacity focus-visible:opacity-100 group
             </CommitField>
             <!-- Something to save: Save leads, and where the saved versions stand follows it. -->
             <template v-if="pending > 0">
-                <BackupStatusLine v-for="line in statusLines" :key="line.repo ?? `all`" :line="line" :actionable="canShip" @back-up="actions.doBackUp()" />
+                <BackupStatusLine v-for="line in statusLines" :key="line.named ? line.repo : `all`" :line="line" :actionable="canShip" @back-up="actions.doBackUp()" />
             </template>
             <!-- What stops Save, in full: the one line here a maker has to act on, so it wraps rather than truncates. -->
             <p v-if="pending > 0 && blockedByConflicts" class="pl-1 text-2xs text-danger">

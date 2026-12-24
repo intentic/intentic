@@ -73,3 +73,39 @@ test("an append announces itself on the runtime feed, so an open feed re-reads w
         unsubscribe();
     }
 });
+
+test("a deleted conversation's entries stay without its words, on disk and in the feed, and the others are untouched", async () => {
+    const path = storePath();
+    const store = fileActivityStore(path);
+    await store.append({ direction: "system", type: "turn.started", conversationId: "gone", actor: "ann@example.com", title: "Resign", content: "my resignation letter", extra: { attachments: ["letter.docx"] } });
+    await store.append({ direction: "system", type: "turn.started", conversationId: "stays", title: "Budget", content: "the budget" });
+    await store.append({ provider: "discord", direction: "in", type: "message.received", content: "hello" });
+
+    const appending = store.append({ direction: "system", type: "turn.completed", conversationId: "stays" });
+    await store.forget(["gone"]);
+    await appending;
+
+    const words = (events: Awaited<ReturnType<typeof store.list>>) => events.map(({ type, actor, title, content, extra }) => [type, actor, title, content, extra]);
+    const expected = [
+        ["turn.completed", undefined, undefined, undefined, undefined],
+        ["message.received", undefined, undefined, "hello", undefined],
+        ["turn.started", undefined, "Budget", "the budget", undefined],
+        ["turn.started", "ann@example.com", undefined, undefined, undefined],
+    ];
+    expect(words(await store.list({ limit: 10 }))).toEqual(expected);
+    expect(words(await fileActivityStore(path).list({ limit: 10 }))).toEqual(expected);
+    expect(await readFile(path, "utf8")).not.toContain("resignation");
+});
+
+test("entries from before an instant are deleted, and a line this build cannot read is left for the build that wrote it", async () => {
+    const path = storePath();
+    const seeded = [10, 20, 30].map((at) => JSON.stringify({ id: `at-${at}`, at, direction: "system", type: "turn.started" }));
+    await writeFile(path, `${seeded.join("\n")}\n{"at":"from a later build"}\n`);
+    const store = fileActivityStore(path);
+
+    expect(await store.expire(20)).toBe(1);
+    expect(await store.expire(20)).toBe(0);
+
+    expect((await store.list({ limit: 10 })).map(({ id }) => id)).toEqual(["at-30", "at-20"]);
+    expect((await readFile(path, "utf8")).trim().split("\n")).toEqual([...seeded.slice(1), `{"at":"from a later build"}`]);
+});

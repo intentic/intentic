@@ -37,6 +37,19 @@ export const askDepsOf = (whole: () => AskServices): AskDeps => ({
     log: (fields, message) => whole().logger.info(fields, message),
 });
 
+/** The tools a conversation stopped being asked about. A grants file that cannot be read or written asks again, as it would with none. */
+export const toolGrantsOf = ({ conversationGrants, logger }: AskServices, conversationId: string) => ({
+    allowed: (what: string): Promise<boolean> =>
+        conversationGrants.holds(conversationId, { subject: "tool", what }).catch((error: unknown) => {
+            logger.warn({ err: error, conversationId }, "conversation grants: a tool's yes could not be read, so its call waits for a person");
+            return false;
+        }),
+    allow: (what: string, by: string | undefined): Promise<void> =>
+        conversationGrants
+            .add(conversationId, { subject: "tool", what }, by)
+            .catch((error: unknown) => logger.warn({ err: error, conversationId }, "conversation grants: a tool's yes was not kept, so its next call asks again")),
+});
+
 /** How an ask came out, for the records its gate keeps. */
 export interface AskOutcome {
     readonly answer: "allowed" | "declined" | "unanswered";

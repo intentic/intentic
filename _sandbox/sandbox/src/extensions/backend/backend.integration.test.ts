@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { pollUntil } from "@intentic/base/async";
 import { ExtensionManifestSchema } from "@intentic/extension-manifest";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
+import type { GuardrailRule } from "@intentic/sandbox-contract/schemas/guardrails";
 import { createApp } from "../../app.js";
 import type { Services } from "../../composition.js";
 import { services } from "../../harness/route-services.testing.js";
@@ -15,8 +16,8 @@ import { workspacePaths } from "../../workspace/workspace.js";
 import { approveExtension } from "../../capabilities/extension-inventory/extension-approvals.js";
 import { createExtensionBackend, type ExtensionBackend } from "./backend-supervisor.js";
 import { extensionMcpToolsOf } from "./extension-mcp.js";
+import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
 import { performApprovedAction, publishApprovedPost } from "../../approvals/approval-performers.js";
-import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 
 // Extension backend system end-to-end against a real spawned host process (supervisor, /x proxy, containment rules).
 // Slow (node spawn + health poll); it catches seams the unit tests fake.
@@ -444,6 +445,12 @@ test("a host that dies on arrival keeps the exit it died of as the reason", asyn
     expect(backend.status()).toMatchObject({ state: "error", detail: "the backend host exited (3)" });
 });
 
+// `actions` are what the extension declares, `items` the owner's answers for them.
+const answering = (extension: string, actions: readonly string[], items: Readonly<Record<string, GuardrailRule>>): Pick<Services, "guardrails" | "outwardActions"> => ({
+    guardrails: guardrailsAt({ items: Object.fromEntries(Object.entries(items).map(([item, rule]) => [`outward.actions:${item}`, rule])) }),
+    outwardActions: async () => ({ offered: actions.map((key) => ({ key, extension })), commands: [] }),
+});
+
 // An extension that carries out approved actions itself: it answers with exactly what the daemon handed it, so the test
 // sees what crossed the door; an item it was told to fail throws, as a handler that broke mid-act would.
 const performerServer = `export const activateServer = (api) => {
@@ -457,13 +464,12 @@ const performerServer = `export const activateServer = (api) => {
 };
 `;
 
-test("an approved action reaches its extension's backend only through the host's door, with the yes and the daemon's rules", async () => {
+test("an approved action reaches its extension's backend only through the host's door, with the yes and the owner's guardrails", async () => {
     const root = mkdtempSync(join(tmpdir(), "ext-backend-performer-"));
     await writeExtension(root, "performer", performerServer);
     await writeExtension(root, "echo", echoServer);
     const { svc, backend } = harness(root);
-    // The rules as the daemon reads them, never as a workspace file says: this is what an organisation's pins tighten.
-    const settings = { ...svc, sandboxSettings: { ...svc.sandboxSettings, get: async () => SandboxSettingsSchema.parse({ actionRules: { "ezdrp.*": "deny" } }) } };
+    const guarded = { ...svc, ...answering("acme.performer", ["ezdrp.document.register-incoming", "ezdrp.case.attach-draft"], { "ezdrp.case.attach-draft": "never" }) };
     await backend.start();
     const item = {
         id: "e-urzad-1",
@@ -476,7 +482,7 @@ test("an approved action reaches its extension's backend only through the host's
     };
     const yes = { approver: "urzednik@example.gov.pl", approvedAt: 1_760_000_000_000 };
 
-    const done = await performApprovedAction(settings, item, yes);
+    const done = await performApprovedAction(guarded, item, yes);
     expect(done.outcome).toBe("done");
     expect(JSON.parse(done.outcome === "done" ? done.result : "{}")).toEqual({
         id: "e-urzad-1",
@@ -485,19 +491,24 @@ test("an approved action reaches its extension's backend only through the host's
         details: "Registers the letter.",
         approver: "urzednik@example.gov.pl",
         approvedAt: 1_760_000_000_000,
-        actionRules: { "ezdrp.*": "deny" },
+        actionRules: { "ezdrp.document.register-incoming": "allow", "ezdrp.case.attach-draft": "deny" },
     });
 
+    // The yes was for an act the owner has since set to never: refused before the extension hears of it. An item filed
+    // before it named its action goes on, and its extension reads the answers it was handed.
+    const named = { ...item, performer: { ...item.performer, action: "ezdrp.case.attach-draft" } };
+    expect(await performApprovedAction(guarded, named, yes)).toEqual({ outcome: "refused", error: "the owner's guardrails refuse ezdrp.case.attach-draft now" });
+
     // An extension that carries out nothing refuses before any code of its runs; one that throws mid-act is uncertain.
-    expect(await performApprovedAction(settings, { ...item, performer: { extension: "acme.echo", digest: "a".repeat(64) } }, yes)).toEqual({
+    expect(await performApprovedAction(guarded, { ...item, performer: { extension: "acme.echo", digest: "a".repeat(64) } }, yes)).toEqual({
         outcome: "refused",
         error: `the extension's backend did not take it (HTTP 404: {"error":"the \\"acme.echo\\" backend carries out no approved actions"})`,
     });
-    expect(await performApprovedAction(settings, { ...item, summary: "throw" }, yes)).toEqual({
+    expect(await performApprovedAction(guarded, { ...item, summary: "throw" }, yes)).toEqual({
         outcome: "uncertain",
         error: `the extension's backend failed while carrying it out (HTTP 500: {"error":"the office connection dropped mid-act"})`,
     });
-    expect(await performApprovedAction(settings, { ...item, performer: { extension: "acme.nobody", digest: "a".repeat(64) } }, yes)).toEqual({
+    expect(await performApprovedAction(guarded, { ...item, performer: { extension: "acme.nobody", digest: "a".repeat(64) } }, yes)).toEqual({
         outcome: "refused",
         error: `no enabled extension "acme.nobody" with a backend carries this out`,
     });
@@ -513,7 +524,8 @@ test("an approved post reaches the backend that publishes its platform through t
     const root = mkdtempSync(join(tmpdir(), "ext-backend-publisher-"));
     await writeExtension(root, "performer", performerServer);
     await writeExtension(root, "echo", echoServer);
-    const { svc, backend } = harness(root);
+    const { svc: daemon, backend } = harness(root);
+    const svc = { ...daemon, ...answering("acme.performer", ["discord.message.send"], {}) };
     await backend.start();
     const post = { id: "launch", kind: "post" as const, platform: "Discord", content: "v2 is out", target: "123456789", status: "running" as const };
     const yes = { approver: "owner@example.com", approvedAt: 1_760_000_000_000 };
@@ -527,8 +539,11 @@ test("an approved post reaches the backend that publishes its platform through t
         target: "123456789",
         approver: "owner@example.com",
         approvedAt: 1_760_000_000_000,
-        actionRules: {},
+        actionRules: { "discord.message.send": "allow" },
     });
+    // Set to never after the yes: the backend is told, and publishes nothing under it (its own suite, publish.test.ts).
+    const never = await publishApprovedPost({ ...svc, ...answering("acme.performer", ["discord.message.send"], { "discord.*": "never" }) }, "acme.performer", post, yes);
+    expect(JSON.parse(never.outcome === "done" ? never.result : "{}")).toMatchObject({ actionRules: { "discord.message.send": "deny" } });
     // A backend that publishes nothing refuses before any code of its runs.
     expect(await publishApprovedPost(svc, "acme.echo", post, yes)).toEqual({
         outcome: "refused",

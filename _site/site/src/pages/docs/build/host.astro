@@ -117,7 +117,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
         </li>
         <li>
             <strong>Floor at the newest member.</strong> Set <code>engines.<wbr>intentic</code> to the version that added the newest member you
-            use. The current API is 2.94.0. Feature-detect the optional members.
+            use. The current API is 2.95.0. Feature-detect the optional members.
         </li>
         <li>
             <strong>Five modules come from the host.</strong> Mark <code>vue</code>, <code>@tanstack/<wbr>vue-query</code>,{" "}
@@ -1015,6 +1015,10 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
                     The repository set moved; hands the whole set. Since 2.26.0.
                 </td>
             </tr>
+            <tr>
+                <td><code>workspace.<wbr>document&lt;T&gt;(<wbr>path, options)</code></td>
+                <td><code>document</code> for a record among the workspace's own files, which one process may write. Since 2.95.0.</td>
+            </tr>
             <tr><td><code>log(<wbr>message)</code></td><td>A line in the daemon's log, under your extension's name.</td></tr>
         </tbody>
     </table>
@@ -1115,6 +1119,14 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
                 <td>
                     While the hold stands, the sandbox stays awake and an update or restart waits. Dispose it to let go. Needs{" "}
                     <code>permissions.<wbr>work: true</code>. Since 2.50.0.
+                </td>
+            </tr>
+            <tr>
+                <td><code>work.<wbr>at(<wbr>at, label, run)</code></td>
+                <td>
+                    Work promised for a moment: <code>run</code> is called then, at once for a moment gone by. Nothing waits for it, and a
+                    sandbox that sleeps is started again shortly before it. Dispose it to drop it. The promise ends with your process, so
+                    keep its moment and promise it again when you activate. Needs <code>permissions.<wbr>work: true</code>. Since 2.95.0.
                 </td>
             </tr>
             <tr>
@@ -1296,7 +1308,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
     <h2>Versioning</h2>
     <p>
         <code>api.<wbr>apiVersion</code> is the host's extension API version, checked against your manifest's <code>engines.<wbr>intentic</code>{" "}
-        before your code is loaded. The current API is <strong>2.94.0</strong>. A new member is a minor version, a breaking change a major one.
+        before your code is loaded. The current API is <strong>2.95.0</strong>. A new member is a minor version, a breaking change a major one.
     </p>
     <ul>
         <li>

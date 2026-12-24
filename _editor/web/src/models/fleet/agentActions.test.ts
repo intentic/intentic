@@ -3,6 +3,7 @@ import { waitFor, stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import type { AccountState } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { PickAction } from "../conversations/session/selectionReducer";
 import type { Summons } from "../conversations/run/summon";
+import { type AgentFix, fixBase, fixNudge, fixPrompt } from "../fixes/agentFix";
 
 // A tab's selection as this suite reads it back: its picks, and the one write that sets them and records any model worn.
 const pickable = <P extends Record<string, { value: string | undefined }>>(picks: P, worn: unknown[] = []) => ({
@@ -95,8 +96,9 @@ const draft = { value: { conversationId: `c1`, selection: draftSelection() } };
 jest.doMock("../conversations/panel/useChat-reveal", () => ({
     // `actsAs` is on the stub since startAgent pins the draft before summoning it, including to `undefined` when
     // pressing Anyone un-pins a role.
-    draftConversation: () => ({
+    draftConversation: (id?: string) => ({
         ...draft.value,
+        ...(id === undefined ? {} : { conversationId: id }),
         turn: {
             say: (prompt: string) => chat.enqueued.push(prompt),
             schedule: (prompt: string, booking: unknown) => chat.booked.push({ prompt, booking }),
@@ -140,7 +142,7 @@ jest.doMock("../../client/session/sandboxSession", () => ({
     useSandboxSession: () => ({ getSessionToken: async () => ({ token: `session-token`, kind: `session` }) }),
 }));
 
-const { askAgentToResolve, landAgent, settleAgentClone, startAgent } = await import("./agentActions");
+const { askAgentToResolve, landAgent, settleAgentClone, startAgent, startFix } = await import("./agentActions");
 const { adoptSandboxMode } = await import("../../app/useAudience");
 const { setProjectScope } = await import("../../app/projectScope");
 // The board's own roster, which the errand reads the agent's settings off; written per test, cleared with the tabs.
@@ -541,4 +543,39 @@ it("settles a clone of its own with the count of commits the press showed, and n
         { dir: `integra`, action: `fold` },
         { dir: `tools/vendored`, action: `adopt` },
     ]);
+});
+
+describe(`startFix: one agent per failure`, () => {
+    const push: AgentFix = { title: `Push failed in web`, repo: `web`, reason: `rejected: fetch first`, goal: `Get it pushed.`, tree: `own` };
+    const attempt = (id: string, status: AgentSummary["status"]): AgentSummary => ({ id, status, provider: `claude`, harness: `native`, updatedAt: 0, attention: none });
+
+    it(`opens a failure nobody is on under an id the failure names, and another failure under its own`, () => {
+        const id = startFix(push);
+        expect(chat.enqueued).toEqual([fixPrompt(push)]);
+        expect(startFix({ ...push, reason: `hook declined` })).not.toBe(id);
+        expect(startFix(push)).toBe(id);
+    });
+
+    it(`opens the agent already on it instead of starting a second one`, () => {
+        const id = fixBase(push);
+        registry.value = [attempt(id, `running`)];
+        chat.conversations.value = [tab(id)];
+        expect(startFix(push)).toBe(id);
+        expect(chat.enqueued).toEqual([]);
+        expect(summoned).toEqual([expect.objectContaining({ kind: `reveal`, focus: id })]);
+    });
+
+    it(`carries on in the attempt that ended with the failure standing, told how it stands now`, () => {
+        const id = fixBase(push);
+        registry.value = [attempt(id, `idle`)];
+        chat.conversations.value = [{ ...tab(id), selection: { ...draftSelection(), account: { value: undefined } } }];
+        expect(startFix(push)).toBe(id);
+        expect(chat.enqueued).toEqual([fixNudge(push)]);
+    });
+
+    it(`starts the next attempt once the last one landed`, () => {
+        registry.value = [attempt(fixBase(push), `landed`)];
+        expect(startFix(push)).toBe(`${fixBase(push)}_2`);
+        expect(chat.enqueued).toEqual([fixPrompt(push)]);
+    });
 });

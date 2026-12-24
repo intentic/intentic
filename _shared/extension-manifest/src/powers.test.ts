@@ -130,7 +130,7 @@ const ROWS: readonly Row[] = [
         power: "work",
         without: { permissions: { work: false } },
         with: { permissions: { work: true } },
-        adds: ["work", "its backend keeps the sandbox awake, and a restart waiting, while it holds work in flight"],
+        adds: ["work", "its backend keeps the sandbox awake, and a restart waiting, while it holds work in flight, and wakes it for work it promised"],
     },
     {
         power: "exec:command",

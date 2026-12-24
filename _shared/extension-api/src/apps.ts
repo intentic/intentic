@@ -21,6 +21,7 @@ import {
     type ExtensionAppsRequest,
 } from "@intentic/sandbox-contract/schemas/native-apps";
 import type { Disposable } from "./disposable.js";
+import type { ExtensionCaller } from "./server.js";
 
 // (2026-12-21) What an extension's backend answers for the app source its manifest declares (`contributes.appSources`),
 // served with `api.apps.serve`: the daemon asks it beside its own Linux apps and the owner's computers, merges the
@@ -51,15 +52,17 @@ export interface AppsHandlers {
 
 export interface AppsCallContext {
     readonly signal: AbortSignal;
+    // (2026-12-24, 2.95.0) Whoever pressed Fix: what `api.problems` and `api.daemon.asCaller` take, so the agent it starts is
+    // theirs, held to their access. Absent on every other op, and from an older sandbox.
+    readonly caller?: ExtensionCaller | undefined;
 }
-
 
 // (2026-12-21) One request of the Apps view handed to the app source a backend serves (`api.apps.serve`), and its
 // answer, as the backend host's `POST /apps/<id>` door and the fake both hand it: an op the handlers leave out, and a
 // throw, answer `{ error }` in the owner's words. What a handler hands back is parsed here rather than trusted to its
 // type: an extension's code is JavaScript.
-export const answerAppsRequest = async (handlers: AppsHandlers, request: ExtensionAppsRequest, signal: AbortSignal): Promise<ExtensionAppsAnswer> => {
-    const context = { signal };
+export const answerAppsRequest = async (handlers: AppsHandlers, request: ExtensionAppsRequest, signal: AbortSignal, caller?: ExtensionCaller): Promise<ExtensionAppsAnswer> => {
+    const context: AppsCallContext = caller === undefined ? { signal } : { signal, caller };
     try {
         const answer = await answered(handlers, request, context);
         const parsed = ExtensionAppsAnswerSchema.safeParse(answer);
@@ -70,7 +73,7 @@ export const answerAppsRequest = async (handlers: AppsHandlers, request: Extensi
     }
 };
 
-const answered = async (handlers: AppsHandlers, request: ExtensionAppsRequest, context: { readonly signal: AbortSignal }): Promise<ExtensionAppsAnswerIn> => {
+const answered = async (handlers: AppsHandlers, request: ExtensionAppsRequest, context: AppsCallContext): Promise<ExtensionAppsAnswerIn> => {
     switch (request.op) {
         case "state":
             return { state: await handlers.state(request.places, context) };

@@ -5,7 +5,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { useAudience } from "../../../../app/useAudience";
 import { type BackupLine, problemDetails, reviewLinkLabel } from "../../../../models/changes/backup/backupWords";
-import { useBackup } from "../../../../models/changes/backup/useBackup";
+import { useBackupPress } from "../../../../models/changes/backup/useBackup";
 import BackupAction from "./BackupAction.vue";
 import SecretFindings from "./SecretFindings.vue";
 
@@ -14,7 +14,6 @@ import SecretFindings from "./SecretFindings.vue";
 // pull request. Drawn in the panel's own grid: the glyph in the 10px lead slot, the words beside it.
 
 const t = useT();
-const backup = useBackup();
 const { audience } = useAudience();
 
 const { line, actionable = true } = defineProps<{
@@ -49,7 +48,7 @@ const findings = computed(() => (line.action?.kind === `secret` ? line.action.fi
 // the host's page that opens it.
 const reviewLabel = computed(() => (line.pullRequest === undefined ? undefined : reviewLinkLabel(line.pullRequest, audience.value)));
 
-const refusal = computed(() => backup.refusal(line.repo));
+const { refusal } = useBackupPress(() => line.repo);
 const LEAD = `flex w-2.5 shrink-0 items-center justify-center`;
 </script>
 
@@ -58,7 +57,7 @@ const LEAD = `flex w-2.5 shrink-0 items-center justify-center`;
         <p class="flex min-h-6.5 min-w-0 items-center gap-1.5 pl-1 text-xs max-md:min-h-8" :aria-live="line.state === `problem` ? undefined : `polite`">
             <span :class="LEAD"><Icon :name="mark.icon" :spin="mark.spin === true" class="text-2xs" :class="mark.tone" /></span>
             <span class="min-w-0 flex-1 break-words" :class="line.state === `problem` ? `text-content` : `text-muted`">
-                <span v-if="line.repo" class="font-medium text-content">{{ line.repo }} · </span>{{ line.text }}
+                <span v-if="line.named" class="font-medium text-content">{{ line.repo }} · </span>{{ line.text }}
             </span>
             <a
                 v-if="line.pullRequest && reviewLabel"
@@ -74,7 +73,7 @@ const LEAD = `flex w-2.5 shrink-0 items-center justify-center`;
         <SecretFindings v-if="findings.length > 0" :findings="findings" class="pl-5" />
 
         <div v-if="(actionable && line.action) || details !== ``" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 pl-5">
-            <BackupAction v-if="actionable && line.action" :action="line.action" :repo="line.repo ?? ``" @back-up="emit(`back-up`)" />
+            <BackupAction v-if="actionable && line.action" :action="line.action" :repo="line.repo" @back-up="emit(`back-up`)" />
             <button
                 v-if="details !== ``"
                 type="button"
@@ -91,6 +90,6 @@ const LEAD = `flex w-2.5 shrink-0 items-center justify-center`;
             class="ml-5 max-h-40 overflow-auto rounded bg-canvas px-2 py-1.5 font-mono text-2xs whitespace-pre-wrap break-words text-muted"
             >{{ details }}</pre
         >
-        <p v-if="refusal" class="pl-5 text-2xs break-words text-danger">{{ refusal }}</p>
+        <p v-if="refusal && line.problem" class="pl-5 text-2xs break-words text-danger">{{ refusal }}</p>
     </div>
 </template>

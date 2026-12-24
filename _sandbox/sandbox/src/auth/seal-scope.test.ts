@@ -87,8 +87,8 @@ describe("sealedCard", () => {
     test("is placed by what it shows, under the card it rides", () => {
         const board = { lane: "attention", rides: { under: "p", asks: "attention" } } as const;
         const attention = { ...summary().attention, conflict: false, need: true, leftOpen: true };
-        expect(sealedCard(summary({ attention, board }), ola).board).toEqual({ lane: "finished", rides: { under: "p", asks: "finished" } });
-        expect(sealedCard(summary({ board }), ola).board).toEqual(board);
+        expect(sealedCard(summary({ attention, board }), ola).board).toEqual({ lane: "finished", why: "none", rides: { under: "p", asks: "finished" } });
+        expect(sealedCard(summary({ board }), ola).board).toEqual({ ...board, why: "conflict" });
         expect(sealedCard(summary(), ola).board).toBeUndefined();
     });
 

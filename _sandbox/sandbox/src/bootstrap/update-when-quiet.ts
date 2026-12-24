@@ -3,16 +3,14 @@ import { builtFromCheckout } from "@intentic/sandbox-contract/state/sandbox-buil
 import { ORIGIN_HOST } from "@intentic/sandbox-run";
 import { fileRestartResume } from "../system/restart-resume.js";
 import type { BootPhase } from "./boot-phase.js";
-import { nextPromisedWake } from "./promised-wakes.js";
-import { workingNames } from "./working-now.js";
+import { quietActivity } from "./restart/quiet-now.js";
 import type { Services } from "../composition.js";
 import { runningBuild } from "../environment/overlay.js";
 import { devices, manageDeviceSandbox } from "../hosts/device-reports.js";
 import { hostRunningSelf, ownSlug } from "../hosts/self-host.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { isDevBuild } from "../version.js";
-import { lastTerminalActivity } from "../system/sleep/idle-stop.js";
-import { connectedCount, peopleAtEditor, subscribePresence } from "../system/presence.js";
+import { connectedCount, subscribePresence } from "../system/presence.js";
 import { type AutoUpdateActivity, type AutoUpdateOffer, createAutoUpdater, holdAutoUpdater } from "../system/updates/auto-update.js";
 import { breakingNotes } from "../system/updates/release-notes.js";
 import { preparingUpdate, stagedUpdate, updateOutcome, watchUpdateMarkers } from "../system/updates/staged-update.js";
@@ -28,17 +26,7 @@ import { HOSTED_MACHINE, hostedSelfChange, hostedSelfChangeable, platformSelfDoo
 // no machine knows by name. Either way the owner's guardrails decide whether a restart may happen unasked at all
 // (`sandbox.restart`): asked, every update waits for the press.
 
-// The soonest moment the sandbox promised somebody (promised-wakes.ts): an automation's next run, a cron's too, unlike
-// idle-stop (a restart landing on its minute would fire it late for nothing), a scheduled message, a held turn booked for
-// its reset, an approved post and a held wake's countdown.
-const soonestDue = async (services: Services): Promise<number> => (await nextPromisedWake(services, "restart")) ?? 0;
-
-const activityOf = async (services: Services): Promise<AutoUpdateActivity> => {
-    const [terminalAt, dueAt] = await Promise.all([lastTerminalActivity(), soonestDue(services)]);
-    // Everything mid-flight that a restart would cut, by the name the board or the run shows it under, once each.
-    const working = workingNames(services, "restart");
-    return { working, people: peopleAtEditor(), connected: connectedCount(), terminalAt, dueAt };
-};
+const activityOf = async (services: Services): Promise<AutoUpdateActivity> => ({ ...(await quietActivity(services)), connected: connectedCount() });
 
 const offerOf = async (services: Services): Promise<AutoUpdateOffer> => {
     const root = services.config.historyRoot;

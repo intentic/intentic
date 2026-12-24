@@ -43,6 +43,9 @@ const fakeHost = () => {
     const reads: string[] = [];
     const api = {
         sandbox: { key: (...parts: string[]) => parts },
+        links: { sandboxSettings: (page: string) => page },
+        href: (page: string) => page,
+        navigate: () => undefined,
         route: { query: () => query.value, setQuery: (next: Record<string, string | undefined>) => (query.value = Object.fromEntries(Object.entries(next).flatMap(([key, value]) => (value === undefined ? [] : [[key, value]])))) },
         settings: {
             set: (key: string, value: unknown) =>
@@ -107,9 +110,8 @@ test(`a tab left while its save is out shows what was saved when the reader come
     await savedFrom(host, el);
 
     host.writes[0]?.answer();
-    await waitFor(() => expect(host.writes.map(({ key }) => key)).toEqual([`curationRules`, `autoCurate`]));
-    host.writes[1]?.answer();
     await waitFor(() => expect(host.reads).toHaveLength(2));
+    expect(host.writes.map(({ key }) => key)).toEqual([`curationRules`]);
     host.query.value = { section: `curation` };
     await waitFor(() => expect(rules(el).value).toBe(`After`));
 });

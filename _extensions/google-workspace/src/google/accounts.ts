@@ -1,6 +1,8 @@
-// Which Google accounts this shell carries, read off the environment: the daemon suffixes each cli capability's env
-// vars with the instance id (`GOOGLE_MODE_GOOGLE`, `GOOGLE_MODE_WORK_GMAIL`...). A half-filled card is a connection
-// with a problem, not an absent one: the true answer ("no refresh token") is what the owner can act on.
+// The Google accounts a sandbox is connected to, read from two sides. The agent's shell only names them: the daemon
+// suffixes each cli capability's env vars with the instance id (`GOOGLE_MODE_GOOGLE`, `GOOGLE_MODE_WORK_GMAIL`...), and
+// since 2026-12-24 none of those holds a credential. The extension's backend and its watcher are handed the whole card.
+// A half-filled card is a connection with a problem, not an absent one: the true answer ("no refresh token") is what the
+// owner can act on.
 
 import { envSuffix } from "@intentic/sandbox-contract/policy/capability-env";
 
@@ -15,15 +17,25 @@ export type Credential =
     | { readonly mode: "user"; readonly clientId: string; readonly clientSecret: string; readonly refreshToken: string }
     | { readonly mode: "domain"; readonly clientEmail: string; readonly privateKey: string; readonly tokenUri: string };
 
-export interface Connection {
-    // The instance name as `--account` accepts it: the env suffix, lowercased.
+// An account as `--account` picks it: by its card's id (from the environment, the suffix that id spells) or its address.
+export interface Account {
     readonly name: string;
     readonly email: string;
     readonly access: AccessLevel;
     readonly mode: "user" | "domain";
+}
+
+export interface Connection extends Account {
     // Undefined when the card can't authenticate; `problem` says why, in the owner's terms.
     readonly credential: Credential | undefined;
     readonly problem: string | undefined;
+}
+
+// What a card's backend says of it (`gw accounts`, `gw auth login`). `clientId` only where it can sign in from here: the
+// card holds an OAuth client of the owner's own, secret included.
+export interface AccountStatus extends Account {
+    readonly problem?: string | undefined;
+    readonly clientId?: string;
 }
 
 const MODE_KEY = /^GOOGLE_MODE_(.+)$/;
@@ -31,19 +43,16 @@ const DEFAULT_TOKEN_URI = "https://oauth2.googleapis.com/token";
 
 type Env = Record<string, string | undefined>;
 
-// The card's seven values, from whichever side they were read: `gw`'s environment, or the watcher's stored capability
-// config. Same card, same rules, written once against this shape.
-export interface RequestFields {
-    readonly mode: string;
-    readonly email: string;
-    readonly access: string;
-    readonly clientId: string;
-    readonly clientSecret: string;
-    readonly refreshToken: string;
-    readonly serviceAccountKey: string;
+// The card's settings as the daemon hands them to the backend with each call, and to the watcher with its connections.
+export interface CardConfig {
+    readonly mode?: string;
+    readonly email?: string;
+    readonly access?: string;
+    readonly clientId?: string;
+    readonly clientSecret?: string;
+    readonly refreshToken?: string;
+    readonly serviceAccountKey?: string;
 }
-
-const value = (env: Env, key: string, suffix: string): string => (env[`${key}_${suffix}`] ?? "").trim();
 
 // The pasted service-account JSON, as far as minting a token needs it; everything else in the file (project id, key id,
 // console URLs) never reaches a request.
@@ -66,7 +75,7 @@ const domainCredential = (raw: string): { credential?: Credential; problem?: str
     return { credential: { mode: "domain", clientEmail, privateKey, tokenUri: typeof tokenUri === "string" ? tokenUri : DEFAULT_TOKEN_URI } };
 };
 
-const userCredential = (name: string, fields: RequestFields): { credential?: Credential; problem?: string } => {
+const userCredential = (name: string, fields: Required<CardConfig>): { credential?: Credential; problem?: string } => {
     // No client of the owner's own: the card was signed in with its Connect Google button, on the platform's client.
     if (fields.clientId === "" && fields.clientSecret === "") {
         return fields.refreshToken === ""
@@ -84,33 +93,12 @@ const userCredential = (name: string, fields: RequestFields): { credential?: Cre
     return { credential: { mode: "user", clientId: fields.clientId, clientSecret: fields.clientSecret, refreshToken: fields.refreshToken } };
 };
 
-export const connectionOf = (name: string, fields: RequestFields): Connection => {
-    const domain = fields.mode === "domain";
-    const resolved = domain ? domainCredential(fields.serviceAccountKey) : userCredential(name, fields);
-    return {
-        name,
-        email: fields.email,
-        // `read` only when chosen; anything else is write, the card's own default.
-        access: fields.access === "read" ? "read" : "write",
-        mode: domain ? "domain" : "user",
-        credential: resolved.credential,
-        problem: resolved.problem ?? (fields.email === "" ? "the card has no account address" : undefined),
-    };
-};
+const modeOf = (mode: string): Account["mode"] => (mode === "domain" ? "domain" : "user");
 
-// The stored capability config, as the watcher receives it over the listener state route, the same seven values as
-// `RequestFields`, in one object.
-export interface CardConfig {
-    readonly mode?: string;
-    readonly email?: string;
-    readonly access?: string;
-    readonly clientId?: string;
-    readonly clientSecret?: string;
-    readonly refreshToken?: string;
-    readonly serviceAccountKey?: string;
-}
+// `read` only when chosen; anything else is write, the card's own default.
+const accessOf = (access: string): AccessLevel => (access === "read" ? "read" : "write");
 
-export const fieldsOfConfig = (config: CardConfig): RequestFields => ({
+const trimmed = (config: CardConfig): Required<CardConfig> => ({
     mode: (config.mode ?? "").trim(),
     email: (config.email ?? "").trim(),
     access: (config.access ?? "").trim(),
@@ -120,54 +108,64 @@ export const fieldsOfConfig = (config: CardConfig): RequestFields => ({
     serviceAccountKey: (config.serviceAccountKey ?? "").trim(),
 });
 
-export const connectionsFrom = (env: Env): Connection[] => {
-    const connections: Connection[] = [];
+export const connectionOf = (id: string, config: CardConfig): Connection => {
+    const fields = trimmed(config);
+    const mode = modeOf(fields.mode);
+    const resolved = mode === "domain" ? domainCredential(fields.serviceAccountKey) : userCredential(id, fields);
+    return {
+        name: id,
+        email: fields.email,
+        access: accessOf(fields.access),
+        mode,
+        credential: resolved.credential,
+        problem: resolved.problem ?? (fields.email === "" ? "the card has no account address" : undefined),
+    };
+};
+
+const value = (env: Env, key: string, suffix: string): string => (env[`${key}_${suffix}`] ?? "").trim();
+
+/** The accounts this shell names; whether each works is its backend's to say (`gw accounts`). */
+export const accountsFrom = (env: Env): Account[] => {
+    const accounts: Account[] = [];
     for (const [key, mode] of Object.entries(env)) {
         const suffix = MODE_KEY.exec(key)?.[1];
         if (suffix === undefined) {
             continue;
         }
-        connections.push(
-            connectionOf(suffix.toLowerCase(), {
-                mode: (mode ?? "").trim(),
-                email: value(env, "GOOGLE_EMAIL", suffix),
-                access: value(env, "GOOGLE_ACCESS", suffix),
-                clientId: value(env, "GOOGLE_CLIENT_ID", suffix),
-                clientSecret: value(env, "GOOGLE_CLIENT_SECRET", suffix),
-                refreshToken: value(env, "GOOGLE_REFRESH_TOKEN", suffix),
-                serviceAccountKey: value(env, "GOOGLE_SERVICE_ACCOUNT_KEY", suffix),
-            }),
-        );
+        accounts.push({
+            name: suffix.toLowerCase(),
+            email: value(env, "GOOGLE_EMAIL", suffix),
+            access: accessOf(value(env, "GOOGLE_ACCESS", suffix)),
+            mode: modeOf((mode ?? "").trim()),
+        });
     }
-    return connections.toSorted((a, b) => a.name.localeCompare(b.name));
+    return accounts.toSorted((a, b) => a.name.localeCompare(b.name));
 };
 
 const NONE_CONNECTED =
     "No Google account is connected. Add the Google Workspace card under Connections: it covers Gmail, Calendar, Drive, Docs, Sheets and Contacts.";
 
-// Which connection a command runs against. The single-account case must need no flag; the several-account case must
+// Which account a command runs against. The single-account case must need no flag; the several-account case must
 // never guess, since picking the first would silently send mail from the wrong card.
-export const selectConnection = (connections: readonly Connection[], wanted: string | undefined): Connection => {
-    if (connections.length === 0) {
+export const selectAccount = (accounts: readonly Account[], wanted: string | undefined): Account => {
+    if (accounts.length === 0) {
         throw new Error(NONE_CONNECTED);
     }
     if (wanted !== undefined) {
         const suffix = envSuffix(wanted);
-        const found = connections.find(
-            (connection) => envSuffix(connection.name) === suffix || connection.email.toLowerCase() === wanted.toLowerCase(),
-        );
+        const found = accounts.find((account) => envSuffix(account.name) === suffix || account.email.toLowerCase() === wanted.toLowerCase());
         if (found === undefined) {
-            throw new Error(`No connected Google account called "${wanted}". Connected: ${connections.map(describe).join(", ")}.`);
+            throw new Error(`No connected Google account called "${wanted}". Connected: ${accounts.map(describe).join(", ")}.`);
         }
         return found;
     }
-    if (connections.length > 1) {
-        throw new Error(`Several Google accounts are connected, pass --account: ${connections.map(describe).join(", ")}.`);
+    if (accounts.length > 1) {
+        throw new Error(`Several Google accounts are connected, pass --account: ${accounts.map(describe).join(", ")}.`);
     }
-    return connections[0] as Connection;
+    return accounts[0] as Account;
 };
 
-export const describe = (connection: Connection): string => (connection.email === "" ? connection.name : `${connection.name} (${connection.email})`);
+export const describe = ({ name, email }: Account): string => (email === "" ? name : `${name} (${email})`);
 
 // `--as` retargets a company connection at another person in the domain; a personal grant has nobody else it could act
 // as. Only an address is a person: `gw drive get … --as md` names an export format, which must reach drive rather than

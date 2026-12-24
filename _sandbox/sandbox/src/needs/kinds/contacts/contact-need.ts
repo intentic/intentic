@@ -10,8 +10,9 @@ import type { Answered, AskContext, Met, NeedKindHandler, Resolved } from "../..
 
 // Another sandbox added or accepted as a contact: an agent never makes or
 // accepts one itself, so `contacts add|accept` raises this card and a person's press carries it out, the
-// handshake's request or the accept, under the grants the card shows. One exception, the owner's to make: with
-// `contacts.agentMayAccept` on, an automation's turn accepts a waiting request itself when it gives messages only.
+// handshake's request or the accept, under the grants the card shows. One exception, the owner's to make: where the
+// guardrails' `contacts.accept` allows it, an automation's turn accepts a waiting request itself when it gives messages
+// only. (2026-12-24) Until then the switch was settings.json's, which that very agent could write.
 
 export interface ContactNeedDeps {
     readonly contact: (id: string) => Promise<ContactRow | undefined>;
@@ -112,6 +113,10 @@ export const contactNeed = (deps: ContactNeedDeps): NeedKindHandler => ({
     },
 });
 
+/** Whether an agent may accept a request by itself: one an automation started, where the owner's guardrails allow it. */
+export const automationMayAccept = async ({ guardrails, agents }: Pick<Services, "guardrails" | "agents">, conversationId: string): Promise<boolean> =>
+    (await guardrails.resolve("contacts.accept")).rule === "allow" && agents.entry(conversationId)?.identity.origin?.automationId !== undefined;
+
 /** The `contact` need kind, wired to this daemon. */
 export const contactNeedOf = (whole: () => Services): NeedKindHandler =>
     contactNeed({
@@ -119,6 +124,5 @@ export const contactNeedOf = (whole: () => Services): NeedKindHandler =>
         byAddress: (address) => whole().s2s.contacts.find(address, { kind: "sandbox" }),
         add: (input) => addContact(whole().s2s.core, input),
         accept: (id, grants) => acceptContact(whole().s2s.core, id, grants),
-        agentMayAccept: async (conversationId) =>
-            (await whole().sandboxSettings.get()).contacts.agentMayAccept && whole().agents.entry(conversationId)?.identity.origin?.automationId !== undefined,
+        agentMayAccept: (conversationId) => automationMayAccept(whole(), conversationId),
     });

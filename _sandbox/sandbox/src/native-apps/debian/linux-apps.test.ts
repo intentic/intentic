@@ -1,5 +1,6 @@
+import type { ExtensionProblem } from "@intentic/sandbox-contract/protocol/raw/extension-problems";
 import type { AppPlaceInfo } from "@intentic/sandbox-contract/schemas/native-apps";
-import { AppRefusal } from "../source.js";
+import { AppRefusal, type FixStarter } from "../source.js";
 import type { AptRunner } from "./apt.js";
 import type { CatalogApp } from "./linux-catalog.js";
 import type { ReadApp } from "./installed.js";
@@ -44,7 +45,11 @@ const fakeSystem = (extra: Partial<LinuxAppsSystem> = {}) => {
     const installed = new Map<string, string>([["xterm", "XTerm"]]);
     const declared = new Set<string>();
     const calls: string[] = [];
-    const agents: { prompt: string; title: string }[] = [];
+    const agents: ExtensionProblem[] = [];
+    const start: FixStarter = async (failure) => {
+        agents.push(failure);
+        return { conversation: "conv-fix" };
+    };
     const opened: { argv: readonly string[]; options: OpenOptions }[] = [];
     const onScreen: string[] = [];
     let published = 0;
@@ -99,16 +104,13 @@ const fakeSystem = (extra: Partial<LinuxAppsSystem> = {}) => {
                 declared.delete(name);
             },
         },
-        startAgent: async (prompt, title) => {
-            agents.push({ prompt, title });
-            return "conv-fix";
-        },
+        hold: () => () => undefined,
         workspaceFile: async (path) => (path.startsWith("missing") ? undefined : `/work/${path}`),
         appImages: { apps: "/tmp/no-appimages", entries: "/tmp/no-appimages-entries" },
         onWindows: () => () => undefined,
         ...extra,
     };
-    return { system, installed, declared, calls, agents, opened, onScreen, published: () => published };
+    return { system, installed, declared, calls, agents, start, opened, onScreen, published: () => published };
 };
 
 const refusal = async (work: Promise<unknown>): Promise<string> => {
@@ -318,15 +320,15 @@ describe("createLinuxApps", () => {
         });
         fake.installed.set("notes", "Notes");
         const source = apps(fake);
-        expect(await refusal(source.fix({ key: "debian:notes" }))).toBe("refused: Notes opened the last time it was asked to.");
+        expect(await refusal(source.fix({ key: "debian:notes" }, fake.start))).toBe("refused: Notes opened the last time it was asked to.");
         expect(await refusal(source.open({ key: "debian:notes" }))).toStartWith("failed:");
         const notes = (await source.state(SANDBOX)).installed.find((app) => app.key === "debian:notes");
         expect(notes?.problem).toBe("Notes ended as it started: cannot open display");
-        expect(await source.fix({ key: "debian:notes" })).toEqual({ conversation: "conv-fix" });
+        expect(await source.fix({ key: "debian:notes" }, fake.start)).toEqual({ conversation: "conv-fix" });
         expect(fake.agents[0]?.title).toBe("Fix Notes");
-        expect(fake.agents[0]?.prompt).toContain("cannot open display");
-        expect(fake.agents[0]?.prompt).toContain("it printed this");
-        expect(fake.agents[0]?.prompt).toContain("Debian package notes");
+        expect(fake.agents[0]?.brief).toContain("cannot open display");
+        expect(fake.agents[0]?.brief).toContain("it printed this");
+        expect(fake.agents[0]?.brief).toContain("Debian package notes");
     });
 
     test("hands a failed install to an agent with its log, and refuses one that did not fail", async () => {
@@ -340,11 +342,11 @@ describe("createLinuxApps", () => {
         await source.idle();
         const failed = (await source.state(SANDBOX)).jobs.find((each) => each.id === job.id);
         expect(failed).toMatchObject({ phase: "failed", fixable: true });
-        expect(await source.fix({ job: { id: job.id, source: "debian" } })).toEqual({ conversation: "conv-fix" });
-        expect(fake.agents[0]?.prompt).toContain("E: Unable to locate package notes");
-        expect(fake.agents[0]?.prompt).toContain("`environment install notes`");
+        expect(await source.fix({ job: { id: job.id, source: "debian" } }, fake.start)).toEqual({ conversation: "conv-fix" });
+        expect(fake.agents[0]?.brief).toContain("E: Unable to locate package notes");
+        expect(fake.agents[0]?.brief).toContain("`environment install notes`");
         expect(fake.agents[0]?.title).toBe("Fix the Notes install");
-        expect(await refusal(source.fix({ job: { id: "apt-nope", source: "debian" } }))).toStartWith("unknown:");
+        expect(await refusal(source.fix({ job: { id: "apt-nope", source: "debian" } }, fake.start))).toStartWith("unknown:");
     });
 
     test("removes what it may, taking the declaration out, and refuses the image's own apps", async () => {

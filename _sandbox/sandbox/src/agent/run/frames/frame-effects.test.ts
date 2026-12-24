@@ -1,7 +1,9 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AccountUsage, AllowanceGroup, ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/plan-pools";
+import { unstubbed } from "@intentic/testing";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
+import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import { memoryProviderRefusalStore } from "../../../usage/provider-refusals.js";
 import { recordingLogger } from "../../../harness/route-fakes.testing.js";
@@ -122,7 +124,7 @@ describe("the turn's rows", () => {
     });
 
     test("a refused append is logged, not thrown", async () => {
-        const { deps, lines } = recorded({ activity: { append: rejecting, list: async () => [] } });
+        const { deps, lines } = recorded({ activity: unstubbed<Services["activity"]>("activity", { append: rejecting, list: async () => [] }) });
         turnActivity(deps, { input: { prompt: "p", conversationId: "effects-refused" }, provider: "codex", turnId: "t-2", attribution: {}, sessionId: () => undefined })({
             type: "turn.started",
         });

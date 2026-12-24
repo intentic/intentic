@@ -79,6 +79,6 @@ describe("roster sends", () => {
         expect(first).toHaveLength(2);
         sends.subscribe(() => {}, "changes");
         expect(first.at(-1)).toEqual({ ids: ["c2"], whole: false });
-        expect(sends.placeOf("c2")).toEqual({ lane: "active" });
+        expect(sends.placeOf("c2")).toEqual({ lane: "active", why: "none" });
     });
 });

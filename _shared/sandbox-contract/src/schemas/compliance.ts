@@ -154,8 +154,9 @@ export const ComplianceDocumentSchema = z.object({
 });
 export type ComplianceDocument = z.infer<typeof ComplianceDocumentSchema>;
 
-// The preset. Each item is one setting, keyed by where it lives: `privacy.mode`, `retention.transcriptDays`,
-// `actionRules.discord.message.send`, `admission.event`. A value absent today (an action rule nobody wrote) is null.
+// The preset. Each item is one setting, keyed by where it lives: `privacy.mode`, `retention.transcriptDays`. Two groups
+// are the guardrails' and keep the ids they had in settings.json, which the editor words them by: `actionRules.<action>`
+// (an item of `outward.actions`) and `admission.<source>` (one of `work.starts`). A value absent today is null.
 export const PresetValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 export type PresetValue = z.infer<typeof PresetValueSchema>;
 

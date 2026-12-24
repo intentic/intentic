@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { once } from "node:events";
-import { createReadStream, createWriteStream, type WriteStream } from "node:fs";
-import { mkdir, readdir, rename, rm, stat } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { createReadStream, createWriteStream } from "node:fs";
+import { readdir, rename, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
+import { download, type DownloadOptions, DownloadRefused } from "@intentic/base/download";
 import { errorMessage } from "@intentic/base/errors";
 import { livePidRecord, WINDOWS_LAUNCH_STUB } from "@intentic/local-agent";
 import { binDir, upgradeLockPath } from "./config.js";
@@ -73,136 +73,6 @@ export const versionOf = (binary: string): string | undefined => {
     return result.error === undefined && result.status === 0 ? /^\d+\.\d+\.\d+$/.exec(result.stdout.trim())?.[0] : undefined;
 };
 
-// What a download may do beyond arriving: resume needs a destination name that means one set of bytes.
-export interface DownloadOptions {
-    readonly resume?: boolean;
-    readonly onProgress?: ((received: number, total: number) => void) | undefined;
-    /** How long a download may go without a byte before it is taken for stalled (STALL_MS); a test's own, shorter. */
-    readonly stallMs?: number;
-}
-
-// A connection that answers and then sends nothing: GitHub's CDN does this now and then, and without a watchdog the
-// download (and the update waiting on it) waits for ever. Slow is not stalled: any byte resets the clock.
-const STALL_MS = 60_000;
-// A stalled download is opened again where it stopped, this many times in all, when it may resume.
-const STALL_TRIES = 4;
-
-class DownloadStalled extends Error {}
-
-const fileSize = async (path: string): Promise<number> => {
-    try {
-        return (await stat(path)).size;
-    } catch {
-        return 0;
-    }
-};
-
-// A URL that answered 404: for a release asset's .gz copy, a release from before the copies were published.
-class AssetMissingError extends Error {}
-
-// 416 is a range past the end (the caller decides), 206 continues the file, 200 is the whole file again.
-const openDownload = async (
-    url: string,
-    have: number,
-    signal: AbortSignal,
-): Promise<{ readonly body: ReadableStream<Uint8Array>; readonly total: number; readonly appending: boolean } | undefined> => {
-    const init: RequestInit = { signal };
-    if (have > 0) {
-        init.headers = { range: `bytes=${have}-` };
-    }
-    const response = await fetch(url, init);
-    if (response.status === 416 && have > 0) {
-        return undefined;
-    }
-    if (response.status === 404) {
-        throw new AssetMissingError(`not found (404): ${url}`);
-    }
-    if (!response.ok || response.body === null) {
-        throw new Error(`download failed (${response.status}): ${url}`);
-    }
-    const appending = response.status === 206;
-    // A 206 without a length reports a total of zero, never `have`, or a half-finished download would read as complete.
-    const length = Number(response.headers.get("content-length") ?? 0);
-    return { body: response.body, total: length > 0 ? (appending ? have + length : length) : 0, appending };
-};
-
-// A failure mid-flight leaves the part file where it is, for the next attempt to resume.
-const drainInto = async (
-    file: WriteStream,
-    body: ReadableStream<Uint8Array>,
-    from: number,
-    total: number,
-    onProgress: DownloadOptions["onProgress"],
-    alive: () => void,
-): Promise<void> => {
-    const reader = body.getReader();
-    let received = from;
-    try {
-        for (;;) {
-            // one read at a time IS the transfer
-            const chunk = await reader.read();
-            if (chunk.done) {
-                break;
-            }
-            alive();
-            received += chunk.value.byteLength;
-            onProgress?.(received, total);
-            if (!file.write(chunk.value)) {
-                // backpressure: waiting here is the point
-                await once(file, "drain");
-            }
-        }
-        file.end();
-        await once(file, "close");
-    } catch (error) {
-        file.destroy();
-        throw error;
-    }
-};
-
-// One pass: from where the part file stopped (under resume) to the end, or DownloadStalled once no byte came for `stallMs`.
-const downloadOnce = async (url: string, dest: string, options: DownloadOptions, stallMs: number): Promise<void> => {
-    const have = options.resume === true ? await fileSize(dest) : 0;
-    const watchdog = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const alive = (): void => {
-        clearTimeout(timer);
-        timer = setTimeout(() => watchdog.abort(new DownloadStalled(`no data for ${Math.round(stallMs / 1000)} s`)), stallMs);
-    };
-    alive();
-    try {
-        const stream = await openDownload(url, have, watchdog.signal);
-        if (stream === undefined) {
-            return;
-        }
-        alive();
-        const file = createWriteStream(dest, stream.appending ? { flags: "a" } : {});
-        await drainInto(file, stream.body, stream.appending ? have : 0, stream.total, options.onProgress, alive);
-    } catch (error) {
-        // The abort surfaces as the runtime's own AbortError; the reason says it was the watchdog's.
-        throw watchdog.signal.aborted && watchdog.signal.reason instanceof DownloadStalled ? watchdog.signal.reason : error;
-    } finally {
-        clearTimeout(timer);
-    }
-};
-
-export const download = async (url: string, dest: string, options: DownloadOptions = {}): Promise<void> => {
-    await mkdir(dirname(dest), { recursive: true });
-    const stallMs = options.stallMs ?? STALL_MS;
-    // Without resume a second pass would start over and could stall the same way, so it gets one.
-    const tries = options.resume === true ? STALL_TRIES : 1;
-    for (let attempt = 1; ; attempt++) {
-        try {
-            await downloadOnce(url, dest, options, stallMs);
-            return;
-        } catch (error) {
-            if (!(error instanceof DownloadStalled) || attempt >= tries) {
-                throw error instanceof DownloadStalled ? new Error(`the download stalled (${error.message}, ${String(attempt)} times): ${url}`) : error;
-            }
-        }
-    }
-};
-
 /**
  * A release binary into `dest`: by the `.gz` copy each release publishes beside it (gzip -9, under half the bytes: 42 of
  * the agent's 92 MB) where there is one, else by the binary itself, which a release from before the copies answers
@@ -214,7 +84,8 @@ export const downloadAsset = async (url: string, dest: string, options: Download
     try {
         await download(`${url}.gz`, packed, options);
     } catch (error) {
-        if (!(error instanceof AssetMissingError)) {
+        // No copy at that name: a release from before they were published.
+        if (!(error instanceof DownloadRefused && error.status === 404)) {
             throw error;
         }
         await rm(packed, { force: true });
@@ -283,10 +154,10 @@ const LEFTOVER = [
 export const isLeftover = (name: string): boolean => LEFTOVER.some((pattern) => pattern.test(name));
 
 // Only between upgrades: a part file or a rollback copy is live while one runs. A file still executing stays until next time.
-export const sweepBin = async (): Promise<void> => {
+export const sweepBin = async (dir: string = binDir): Promise<void> => {
     if ((await livePidRecord(upgradeLockPath)) !== undefined) {
         return;
     }
-    const names = await readdir(binDir).catch(() => []);
-    await Promise.all(names.filter(isLeftover).map(async (name) => await rm(join(binDir, name), { force: true }).catch(() => undefined)));
+    const names = await readdir(dir).catch(() => []);
+    await Promise.all(names.filter(isLeftover).map(async (name) => await rm(join(dir, name), { force: true }).catch(() => undefined)));
 };

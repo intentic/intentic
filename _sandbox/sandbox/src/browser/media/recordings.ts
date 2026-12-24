@@ -18,7 +18,7 @@ import { type Castd, castdRecordDir } from "./castd.js";
      recording.routes.ts serves it. One per window: a second start answers the one running or starting.
    - An agent's turn: with the sandbox's `recordAgentBrowsing` on, from a turn's first browser call that has a window to
      its end (browser-router.ts), kept under the conversation's artifacts as one file per stretch of castd's longest,
-     and aged out by TURN_RECORDING_POLICY. agent-recording.ts drives it. */
+     and aged out by the retention settings. agent-recording.ts drives it. */
 
 // Where castd writes recordings while they run: beside the browser profiles' downloads, under `.intentic/local/browser/`,
 // which the workspace's file routes never open.
@@ -113,15 +113,10 @@ export const turnRecordingPath = (outputDir: string, conversationId: string, own
     return join(outputDir, conversationId.replace(/[^A-Za-z0-9_-]+/gu, "_"), `${who}-${stamp}${part > 1 ? `-${part}` : ""}.mp4`);
 };
 
-// How long agent turns' recordings are kept, and how much of them: a week and 2 GiB across every conversation, the
-// browser downloads' own policy (downloads/download-tracker.ts), the oldest going first. A turn's recording is a record
-// of what an agent did, read in the days after it; kept forever, every turn's browsing would fill the sandbox's disk.
-export interface RecordingPolicy {
-    readonly maxAgeMs: number;
-    readonly maxBytes: number;
-}
-
-const TURN_RECORDING_POLICY: RecordingPolicy = { maxAgeMs: 7 * 24 * 3_600_000, maxBytes: 2 * 1024 ** 3 };
+// How much of agent turns' recordings is kept, across every conversation, the oldest going first as a new one is filed:
+// a turn's recording is read in the days after it, and every turn's browsing would fill the sandbox's disk. How long is
+// the owner's (settings.retention.recordingKeepDays, retention/retention-sweep.ts).
+export const TURN_RECORDINGS_MAX_BYTES = 2 * 1024 ** 3;
 
 // What turnRecordingPath names, and nothing else in the artifacts' conversation folders.
 const TURN_PART = /^[A-Za-z0-9_.@-]+-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:-\d+)?\.mp4$/u;
@@ -151,13 +146,13 @@ const turnParts = async (outputDir: string): Promise<Part[]> => {
     return parts;
 };
 
-/** Removes the agent turns' recordings the policy no longer keeps, oldest first; answers the files removed. */
-export const pruneTurnRecordings = async (outputDir: string, now: number = Date.now(), policy: RecordingPolicy = TURN_RECORDING_POLICY): Promise<string[]> => {
+/** Removes the agent turns' recordings from before an instant, or past a size, oldest first; answers the files removed. */
+export const pruneTurnRecordings = async (outputDir: string, { before = 0, maxBytes = Infinity }: { readonly before?: number; readonly maxBytes?: number }): Promise<string[]> => {
     const newestFirst = (await turnParts(outputDir)).toSorted((left, right) => right.at - left.at);
     const removed: string[] = [];
     let kept = 0;
     for (const part of newestFirst) {
-        if (now - part.at > policy.maxAgeMs || kept + part.bytes > policy.maxBytes) {
+        if (part.at < before || kept + part.bytes > maxBytes) {
             await rm(part.file, { force: true });
             removed.push(basename(part.file));
             continue;

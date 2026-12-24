@@ -221,8 +221,8 @@ const extensionCaller = (services: Services, context: OrpcContext): ReturnType<t
     return caller;
 };
 
-// The outward-action door's seams (broker/outward-door.ts): the card and who contributes it, the owner's rules through the
-// daemon's own settings (organisation pins applied), the approvals queue, and Activity.
+// The outward-action door's seams (broker/outward-door.ts): the card and who contributes it, the owner's guardrails, the
+// approvals queue, and Activity.
 const outwardDoorOf = (services: Services): OutwardDoorDeps => ({
     card: async (id) => {
         const capability = await services.capabilities.get(id);
@@ -233,7 +233,6 @@ const outwardDoorOf = (services: Services): OutwardDoorDeps => ({
         return { id: capability.id, spec: resolved.spec, extension: resolved.extension.id, performer: extensionIdOf(resolved.extension.manifest) };
     },
     guardrails: services.guardrails,
-    actionRules: async () => (await services.sandboxSettings.get()).actionRules,
     propose: (item) => services.approvals.upsert(item),
     record: (row) => services.activity.append(row),
     runningTurn: runningTurnOf,
@@ -404,9 +403,9 @@ export const createCapabilitiesRoutes = (services: Services, probeDockerGpu: (se
             }
             return { ok: true } as const;
         }),
-        // A delegated sign-in's refresh token, from the connector's own CLI (the agent token) or its listener process (an
-        // extension token, which must be the extension contributing the card). No apply and no composeEnvironment: the
-        // agent's env is composed per turn from the store, and a token changes no fragment.
+        // A delegated sign-in's refresh token, from the connector's backend or listener process (an extension token, which
+        // must be the extension contributing the card), or its CLI (the agent token) where the agent's shell holds the
+        // sign-in anyway. No apply, no composeEnvironment: env is composed per turn, and a token changes no fragment.
         oauthToken: i.oauthToken.handler(async ({ input, context }) => {
             const caller = extensionCaller(services, context);
             await storeRefreshToken(services.capabilities, await contributionRegistry(services), input, caller?.id);

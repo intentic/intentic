@@ -5,6 +5,8 @@ import { STATE_DIR } from "@intentic/constants";
 import pino from "pino";
 import { automationsDocument, automationsRelocationStep, fileAutomationsStore } from "../../automations/automations-store.js";
 import { capabilitiesDocument, fileCapabilitiesStore } from "../../capabilities/capabilities-store.js";
+import { fileGuardrails, guardrailsDocument } from "../../guardrails/guardrails-store.js";
+import { guardrailsFromSettingsStep } from "../../guardrails/guardrails-from-settings-step.js";
 import { contactTasksDocument, contactTasksStep } from "../../links/contacts/contact-tasks-store.js";
 import { fileNeedsStore, needsDocument } from "../../needs/needs-store.js";
 import { fileSandboxSettingsStore, settingsDocument } from "../../settings/settings-store.js";
@@ -19,6 +21,7 @@ import { landCheckLeftoversStep } from "./steps/land-check-leftovers.js";
 import { oldCarriersLeftoversStep } from "./steps/old-carriers-leftovers.js";
 import { projectsHostLeftoversStep } from "./steps/projects-host-leftovers.js";
 import { fieldNotesLeftoversStep } from "./steps/field-notes-leftovers.js";
+import { offloadProfilesLeftoversStep } from "./steps/offload-profiles-leftovers.js";
 import { pushChecksLeftoversStep } from "./steps/push-checks-leftovers.js";
 import { stateRegroupStep } from "./steps/state-regroup.js";
 import { earlierDefaultsStep } from "../../settings/earlier-defaults-step.js";
@@ -289,6 +292,22 @@ test("what the retired field notes kept is deleted, and nothing else is touched"
     expect((await converge(roots, [], [fieldNotesLeftoversStep])).plan?.steps ?? []).toEqual([]);
 });
 
+test("the offloaded commands' own measurements are deleted, and the queued ones' left as they are", async () => {
+    const roots = await volumes();
+    const kept = join(roots.history, "command-peaks.json");
+    await put(join(roots.history, "offload-profiles.json"), { profiles: [{ key: "cargo: cargo build", runs: 1, lastAt: 1 }] });
+    await put(kept, { commands: [] });
+
+    const outcome = await converge(roots, [], [offloadProfilesLeftoversStep]);
+
+    expect(outcome.plan?.steps.map((step) => step.document)).toEqual(["offload-profiles-leftovers"]);
+    expect(await readdir(roots.history)).not.toContain("offload-profiles.json");
+    expect(await json(kept)).toEqual({ commands: [] });
+    await commitState(roots);
+    clearNewestRun();
+    expect((await converge(roots, [], [offloadProfilesLeftoversStep])).plan?.steps ?? []).toEqual([]);
+});
+
 // What the retired deploy engine's runs kept on /history (2026-11-17): deleted, the emptied folder with it, and every
 // other file there left as it was.
 test("the retired deploy engine's apply log and check event files are deleted, and nothing else is touched", async () => {
@@ -437,7 +456,7 @@ describe("the defaults a sandbox from before 2026-11 ran on", () => {
             { document: settingsDocument.path, change: "carries on into daily, a stored value taking the new default (on) and keeping its hours" },
             { document: settingsDocument.path, change: "folds nightHours into whenAway, its hours dropped" },
         ]);
-        expect((await fileSandboxSettingsStore(settings).get()).whenAway).toEqual({ carryOn: true, afterMinutes: 30, questions: "decide" });
+        expect((await fileSandboxSettingsStore(settings).get()).whenAway).toEqual({ carryOn: true, afterMinutes: 30 });
     });
 
     test("what an older sandbox saved is never written over", async () => {
@@ -466,5 +485,94 @@ describe("the defaults a sandbox from before 2026-11 ran on", () => {
         expect(saved.workspaceMap).toBe(true);
         expect(saved.whenAway.carryOn).toBe(true);
         expect((await filePrivacyPolicy(privacy).get()).mode).toBe("on");
+    });
+});
+
+// What settings.json held back beside the guardrails until 2026-12-24, which an agent could write: carried once into the
+// owner's document, at least as strict, in the boot that then drops it from the settings.
+describe("what settings.json held back", () => {
+    const held = {
+        actionRules: { "slack.*": "hold", "imap.message.send": "deny", "discord.message.send": "allow", "agents.spawn": "deny" },
+        admission: { schedule: "hold", workflow: "hold", listener: "allow", webchat: "deny" },
+        whenAway: { afterMinutes: 60, questions: "defer" },
+        contacts: { agentMayAccept: true },
+    };
+    const booted = async (settings: unknown, guardrails?: unknown) => {
+        const roots = await volumes();
+        const paths = { settings: join(roots.workspace, settingsDocument.path), guardrails: join(roots.auth, guardrailsDocument.path) };
+        await put(paths.settings, settings);
+        if (guardrails !== undefined) {
+            await put(paths.guardrails, guardrails);
+        }
+        const outcome = await converge(roots, [settingsDocument], [guardrailsFromSettingsStep]);
+        return { roots, paths, outcome, owners: () => fileGuardrails(paths.guardrails).get() };
+    };
+
+    test("becomes the owner's answers, never an allow, and the settings keep the rest", async () => {
+        const { paths, outcome, owners } = await booted(held);
+
+        expect(outcome.plan?.steps.map(({ change }) => change)).toEqual([
+            "carries slack.*: hold",
+            "carries slack.api.call: hold",
+            "carries imap.message.send: deny",
+            "carries schedule: hold",
+            "carries workflow: hold",
+            "carries questions while away: defer",
+        ]);
+        expect(await owners()).toEqual({
+            unreadable: false,
+            guardrails: {
+                posture: "comfort",
+                paymentCapUsd: "10",
+                // A question can only wait in a queue; a yes an agent could have written to itself is not taken.
+                useCases: { "agents.nightQuestions": "queue" },
+                items: {
+                    "outward.actions:slack.*": "queue",
+                    "outward.actions:slack.api.call": "queue",
+                    "outward.actions:imap.message.send": "never",
+                    "work.starts:schedule": "ask",
+                    // A pipeline cannot wait for a person, so its gate answers no.
+                    "work.starts:workflow": "never",
+                },
+            },
+        });
+        const settings = await fileSandboxSettingsStore(paths.settings).get();
+        expect(settings.whenAway).toEqual({ carryOn: true, afterMinutes: 60 });
+        expect(settings).not.toHaveProperty("actionRules");
+    });
+
+    test("never loosens what the owner set, nor an item of a service it holds", async () => {
+        const { owners } = await booted(
+            { actionRules: { "slack.*": "hold", "imap.message.send": "hold" } },
+            { posture: "secure", items: { "outward.actions:slack.message.send": "allow", "outward.actions:imap.*": "never" } },
+        );
+        expect((await owners()).guardrails).toMatchObject({
+            posture: "secure",
+            items: {
+                "outward.actions:slack.*": "queue",
+                "outward.actions:slack.message.send": "queue",
+                "outward.actions:imap.*": "never",
+                "outward.actions:imap.message.send": "never",
+            },
+        });
+    });
+
+    test("is taken once: what the owner allows afterwards stays allowed, whatever an agent writes back", async () => {
+        const { roots, paths, owners } = await booted(held);
+        await commitState(roots);
+        await fileGuardrails(paths.guardrails).update((current) => ({ ...current, items: {}, useCases: {} }));
+        await put(paths.settings, held);
+        clearNewestRun();
+        expect((await converge(roots, [settingsDocument], [guardrailsFromSettingsStep])).plan?.steps ?? []).toEqual([]);
+        expect((await owners()).guardrails).toMatchObject({ items: {}, useCases: {} });
+    });
+
+    test("a sandbox that held nothing back, and guardrails that do not read, are left as they are", async () => {
+        const nothing = await booted({ actionRules: {}, admission: { schedule: "allow" }, whenAway: { questions: "decide" } });
+        expect(nothing.outcome.plan?.steps ?? []).toEqual([]);
+        await expect(readFile(nothing.paths.guardrails)).rejects.toThrow("ENOENT");
+        const broken = await booted(held, { posture: "lax" });
+        expect(broken.outcome.plan?.steps ?? []).toEqual([]);
+        expect(await json(broken.paths.guardrails)).toEqual({ posture: "lax" });
     });
 });

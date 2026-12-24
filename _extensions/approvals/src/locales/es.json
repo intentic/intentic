@@ -186,6 +186,8 @@
         "dueNow": "Previsto para ahora",
         "goAheadAt": "Seguir adelante con {label} el",
         "goesAtOnce": "Sale enseguida",
-        "noDate": "Sin fecha"
+        "noDate": "Sin fecha",
+        "passed": "Ese momento ya ha pasado",
+        "setTime": "Fijar la hora"
     }
 }

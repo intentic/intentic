@@ -1,8 +1,8 @@
 // Pins the group for when the owner is away: one switch with its minutes beside it, the whole object written back with only
 // the changed field moved, what a question gets in the guardrails' words, and "I'm leaving" as a row that takes it back.
 import "@intentic/testing/dom";
-import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
-import { type WhenAway, WhenAwaySchema } from "@intentic/sandbox-contract/schemas/when-away";
+import { type ServedSettings, ServedSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { type ServedWhenAway, ServedWhenAwaySchema } from "@intentic/sandbox-contract/schemas/when-away";
 import PrimeVue from "primevue/config";
 import { type App, computed, createApp, h, nextTick, ref } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -12,8 +12,8 @@ import { guardrailsFake } from "../../../../testing/guardrailsFake";
 import { IconStub } from "@intentic/ui/testing";
 import AgentWhenAway from "./AgentWhenAway.vue";
 
-const settings = ref<SandboxSettings>(SandboxSettingsSchema.parse({}));
-const patch = jest.fn((fields: Partial<SandboxSettings>) => {
+const settings = ref<ServedSettings>(ServedSettingsSchema.parse({}));
+const patch = jest.fn((fields: Partial<ServedSettings>) => {
     settings.value = { ...settings.value, ...fields };
 });
 
@@ -41,14 +41,14 @@ afterEach(() => {
     app?.unmount();
     app = undefined;
     document.body.innerHTML = ``;
-    settings.value = SandboxSettingsSchema.parse({});
+    settings.value = ServedSettingsSchema.parse({});
     guardrails.document.value = { ...guardrails.document.value, posture: `comfort` };
     patch.mockClear();
 });
 
-const USUAL = WhenAwaySchema.parse({});
-const keep = (whenAway: Partial<WhenAway>): void => {
-    settings.value = { ...settings.value, whenAway: WhenAwaySchema.parse(whenAway) };
+const USUAL = ServedWhenAwaySchema.parse({});
+const keep = (whenAway: Partial<ServedWhenAway>): void => {
+    settings.value = { ...settings.value, whenAway: ServedWhenAwaySchema.parse(whenAway) };
 };
 const box = (host: HTMLElement): HTMLInputElement | null =>
     host.querySelector<HTMLInputElement>(`input[aria-label="Minutes with nobody at the editor"]`);
@@ -104,7 +104,7 @@ test("said to be leaving from the board, it is its own row, switch off or on, an
     expect(host.querySelector(`[data-away-left]`)).toBeNull();
 });
 
-test("a question is saved where the guardrails queue it, and where the settings still say so", async () => {
+test("a question is saved where the guardrails queue it, whatever an older sandbox's setting says", async () => {
     guardrails.document.value = { ...guardrails.document.value, posture: `secure` };
     const secure = mount();
     await nextTick();
@@ -113,15 +113,15 @@ test("a question is saved where the guardrails queue it, and where the settings 
 
     guardrails.document.value = { ...guardrails.document.value, posture: `comfort` };
     keep({ questions: `defer` });
-    const kept = mount();
+    const comfort = mount();
     await nextTick();
-    expect(kept.querySelector(`[data-away-questions]`)?.textContent).toContain(`Save it for you`);
+    expect(comfort.querySelector(`[data-away-questions]`)?.textContent).toContain(`Go with its pick`);
 });
 
 test("a sandbox that keeps no such setting draws no group", async () => {
-    const { whenAway: _none, ...older } = SandboxSettingsSchema.parse({});
+    const { whenAway: _none, ...older } = ServedSettingsSchema.parse({});
     // SAFETY: what a sandbox from before whenAway answers, which the app still opens.
-    settings.value = older as SandboxSettings;
+    settings.value = older as ServedSettings;
     const host = mount();
     await nextTick();
 

@@ -23,7 +23,7 @@ export const INSTALLS_ROUTE = `installs`;
 
 export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     const now = Date.now;
-    const installs = fileInstallsStore(api.workspaceRoot, api.log);
+    const installs = fileInstallsStore(api);
     const threads = api.document<ThreadsFile>(`threads.json`, {
         parse: (raw) => ThreadsFileSchema.safeParse(raw).data,
         fallback: () => ({}),
@@ -34,7 +34,7 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         doorRoutes({
             chats: daemonChats(() => api.daemon.rpc.automations.list(), now),
             threads: documentThreads(threads),
-            outbox: workspaceOutbox(api.workspaceRoot),
+            outbox: workspaceOutbox(api),
             installs,
             verifyIdToken: daemonVerifier((path, init) => api.daemon.request(path, init), api.log),
             verifyTurnstile,

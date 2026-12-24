@@ -240,8 +240,8 @@ export interface ApprovedAction {
     // sign-in. A yes given again (a retry) has a later `approvedAt`, so the pair names one yes.
     readonly approver?: string | undefined;
     readonly approvedAt: number;
-    // The sandbox's action rules as the daemon reads them now, organisation pins applied: a rule set to deny after the
-    // yes still refuses.
+    // What the owner's guardrails answer now for each outward action this extension declares (`allow`, `hold`, `deny`, by
+    // `<service>.<action>`), organisation pins applied: one set to never after the yes reads `deny`, and still refuses.
     readonly actionRules: Readonly<Record<string, string>>;
     // (2026-11-28) Their passkey over exactly this (sandbox, `id`, `digest`), when approved with one; one filed `required`
     // checks it is here (a turn can rewrite the item) with `verifyPasskeyCosign`. Anyone may check it once published.
@@ -278,7 +278,7 @@ export interface ApprovedPost {
     // Who said yes (their sign-in) and when, as the daemon recorded it, as for an action.
     readonly approver?: string | undefined;
     readonly approvedAt: number;
-    // The sandbox's action rules as the daemon reads them now, organisation pins applied.
+    // What the owner's guardrails answer now for each outward action this extension declares, as for an action.
     readonly actionRules: Readonly<Record<string, string>>;
 }
 
@@ -338,8 +338,8 @@ export type WatchCheckHandler = (check: WatchCheck, context: { readonly signal: 
 // An extension's own setting values, keyed as its manifest's `contributes.settings` declares them.
 export type ExtensionSettingValues = Readonly<Record<string, string | number | boolean>>;
 
-// A file the extension keeps in its own state directory, read through the conversions its shape has had and written
-// with what a newer version of the extension put in it kept in place: the evolution `sandboxDocument` gives the browser
+// A JSON file the extension keeps (`api.document`, `api.workspace.document`), read through the conversions its shape has
+// had and written with what a newer version put in it kept in place: the evolution `sandboxDocument` gives the browser
 // half, and the daemon's own stores have. A file that exists but this version cannot read is left alone: `update`
 // rejects rather than writing the fallback over it.
 export interface ServerDocument<T> {
@@ -422,6 +422,8 @@ export interface ExtensionServerApi {
         onDidChangeRefs(listener: (repos: readonly string[]) => void): Disposable;
         // The repository set itself moved (a clone, a scaffold, a delete); answers the whole set.
         onDidChangeRepos(listener: (repos: readonly string[]) => void): Disposable;
+        // (2026-12-24) `document` for a record among the workspace's files, by its path there; one process may write it.
+        readonly document: <T>(path: string, options: ServerDocumentOptions<T>) => ServerDocument<T>;
     };
     // (2026-11-26) What the sandbox tells this extension's code without an agent turn, each kind declared in
     // `permissions.events` (server-reach.ts ServerEvents). Over the same stream as `workspace`.
@@ -429,8 +431,13 @@ export interface ExtensionServerApi {
     // (2026-11-26) Work in flight (`permissions.work`): while a hold stands the sandbox stays awake and an update or a
     // restart waits for it, as for an agent's turn, named by its label. Disposing lets it go, and so does this backend
     // dying; after a daemon restart the runtime holds again. Throws when the manifest does not declare `work`.
+    // (2026-12-23) `at` is work promised for a moment instead (a retry, a re-run): `run` is called then, a moment gone by
+    // meaning at once. Nothing waits for it meanwhile, and a sandbox that sleeps is started again shortly before it.
+    // Disposing drops it. The promise is this process's alone: keep its moment in `document` and promise it again at the
+    // next activation, which is also how a sandbox started again for it comes to run it.
     readonly work: {
         hold(label: string): Disposable;
+        at(at: number, label: string, run: () => void | Promise<void>): Disposable;
     };
     // (2026-11-26) Runs one command to its end under a workload class the manifest declares (`permissions.exec`),
     // admitted by the sandbox's memory budget, and for `toolchain` queued with every agent's builds and tests, instead

@@ -1,8 +1,7 @@
-// share: a conversation published as a page
+// share: which part of a conversation goes behind a link
 import { z } from "zod";
-// A share renders the conversation into an ordinary published page under the same `public-<slot>` hostname as the
-// outbox, with the same guards. It is a snapshot: the page holds the conversation as it read at `sharedAt` until
-// re-shared.
+// How much of a conversation a share carries, and which turns: the Share dialog's words, and a shared link's source
+// (share-link.ts). A share is a snapshot: it holds the conversation as it read at `sharedAt` until re-shared.
 
 // messages carries only the two speakers' words. everything adds the agent's tool cards, diffs and thinking, publishing
 // any code or command output they contain.
@@ -29,7 +28,8 @@ export type ShareTurn = z.infer<typeof ShareTurnSchema>;
 export const ShareTurnsInputSchema = z.object({ id: z.string().min(1).describe("Which conversation.") });
 export const ShareTurnListSchema = z.object({ turns: z.array(ShareTurnSchema).describe("Every turn on record, oldest first.") });
 export type ShareTurnList = z.infer<typeof ShareTurnListSchema>;
-// One shared conversation, as the Public view lists it.
+// One conversation shared from the sandbox's own address, as editors from before 1.470.0 list and make it
+// (share.contract.ts). Everything from here down is theirs.
 export const SharedConversationSchema = z.object({
     // The share's own id, minted per share, not the conversation's id; re-sharing the same conversation yields two
     // links.
@@ -54,8 +54,7 @@ export const SharedConversationSchema = z.object({
     messages: z.number().describe("How many messages are behind the link."),
     // Kept so Update re-takes the same part of the conversation.
     turns: ShareTurnsSchema.optional(),
-    // The page's URL; absent when the sandbox has no tunnel to publish to.
-    url: z.string().optional().describe("The page's address. Absent on a sandbox with nowhere to publish to."),
+    url: z.string().optional().describe("The link. Absent on a sandbox with nowhere to publish to."),
 });
 export type SharedConversation = z.infer<typeof SharedConversationSchema>;
 export const ShareListSchema = z.object({ shares: z.array(SharedConversationSchema).describe("Every conversation currently published as a page.") });

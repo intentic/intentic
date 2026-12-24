@@ -29,6 +29,10 @@ import dev.intentic.app.R
 import dev.intentic.app.core.AgentMode
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.CommandChoice
+import dev.intentic.app.core.Core
+import dev.intentic.app.core.CoreStart
+import dev.intentic.app.core.DraftWords
+import dev.intentic.app.core.Event
 import dev.intentic.app.core.LinkState
 import dev.intentic.app.core.OutcomeSealInner
 import dev.intentic.app.core.Outcome
@@ -50,8 +54,9 @@ import dev.intentic.app.ui.Ui
  * the choices set for this message as glyphs (who reads a new conversation among them), Attach, More, and one action:
  * dictation while the box is empty, Send with Send later beside it once there are words, Stop while a turn runs and the
  * box is empty. Words sent while a run is live steer it (the agent reads them between its tool calls). Typing `/` lists
- * the commands and `@` the settings and the workspace's files. The draft is kept per conversation by the core, so it
- * outlives the screen. No press in the row changes width with the model or effort, so picking one only repaints.
+ * the commands and `@` the settings and the workspace's files. The core keeps the draft per conversation, words and
+ * files, in step with the person's other devices: what one of them writes shows here, and the other way round. No press
+ * in the row changes width with the model or effort, so picking one only repaints.
  *
  * The one composer for every place a message is written ([Form]): the conversation's, on its tray at the screen's
  * foot; the New agent sheet's (redesign area 6), where the sheet is the face, the staged files are the mock's larger
@@ -74,7 +79,7 @@ class Composer(
     private val assistant = form == Form.ASSISTANT
     private val picks = Picks()
     private val menus = ComposerMenus(activity, ui, picks, ::redraw)
-    private val attachments = Attachments(activity, ui, ::refreshSend, big = sheet)
+    private val attachments = Attachments(activity, ui, ::changed, big = sheet)
     private val main = Handler(Looper.getMainLooper())
 
     private var agent: String? = null
@@ -86,8 +91,13 @@ class Composer(
     private var commands: List<CommandChoice> = emptyList()
     private var commandsOf: String? = null
     private var found: Pair<String, List<String>>? = null
-    private var kept = ""
+    // What the core was last told this box holds, or last said: an edit is told against it.
+    private var kept = NOTHING
+    // The box holds an earlier message, being edited: the unsent words stay kept and come back after it.
+    private var aside = false
+    private var openIn: String? = null
     private var watching: AutoCloseable? = null
+    private var listening: AutoCloseable? = null
 
     /** The conversation has not had its first message: that message carries where it runs, starts and lands. */
     private val opening: Boolean get() = !assistant && (fresh ?: (agent == null))
@@ -228,10 +238,8 @@ class Composer(
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
-                refreshSend()
+                changed()
                 refreshLists()
-                main.removeCallbacks(keep)
-                main.postDelayed(keep, DRAFT_DELAY)
             }
         })
         input.moved = ::refreshLists
@@ -241,8 +249,13 @@ class Composer(
             menus.loadModels(::redraw)
             readSeal()
         }
-        // After the screen has said which conversation this is ([agent]), whose kept draft this then reads.
-        main.post(::readDraft)
+    }
+
+    // The words or the files: Send follows at once, the draft once typing pauses.
+    private fun changed() {
+        refreshSend()
+        main.removeCallbacks(keep)
+        main.postDelayed(keep, DRAFT_DELAY)
     }
 
     private fun gapped(top: Int): LayoutParams =
@@ -307,15 +320,43 @@ class Composer(
 
     /** The message went, or waits in the core's outbox ([queued]) until the sandbox is reachable again. */
     fun sent(queued: Boolean = false) {
-        input.text.clear()
-        main.removeCallbacks(keep)
-        keepDraft()
         attachments.clear()
+        if (aside) {
+            edited()
+        } else {
+            input.text.clear()
+            main.removeCallbacks(keep)
+            keepDraft()
+        }
         popover.hide()
         say(null)
         this.queued.visibility = if (queued) View.VISIBLE else View.GONE
         if (fresh == true) fresh = false
         redraw()
+    }
+
+    /** The message was refused: its words are unsent ones now, an edited message's beside what was unsent before it. */
+    fun refused(why: String) {
+        if (aside) {
+            aside = false
+            kept = NOTHING
+            keepDraft()
+        }
+        say(why)
+    }
+
+    /** An earlier message in the box, to be changed and sent again: what was unsent waits until [edited]. */
+    fun edit(message: String) {
+        keepDraft()
+        aside = true
+        attachments.hold(emptyList())
+        draft = message
+    }
+
+    /** The edit is over, sent or let go: the unsent words are back in the box. */
+    fun edited() {
+        aside = false
+        show(kept)
     }
 
     fun say(message: String?) = note(message, R.color.danger)
@@ -386,7 +427,8 @@ class Composer(
     /**
      * Another sandbox is open: what a first message picks there (where it runs, starts and acts as, the account, who
      * reads it, the models) is read again, and every staged file goes to its workspace. [carry] keeps the words in the
-     * box as the new sandbox's draft (the sheet's own pick); otherwise the box shows what was kept for that sandbox.
+     * box as the new sandbox's draft (the sheet's own pick, after [letGo]), beside any that sandbox holds; otherwise the
+     * box shows what is held for that sandbox.
      */
     fun sandboxChanged(carry: Boolean) {
         picks.runner = null
@@ -397,19 +439,20 @@ class Composer(
         seal = null
         commandsOf = null
         found = null
-        main.removeCallbacks(keep)
-        kept = ""
-        if (carry) {
-            keepDraft()
-        } else {
-            input.text.clear()
-            main.removeCallbacks(keep)
-            readDraft()
-        }
+        if (carry) kept = NOTHING else show(NOTHING)
         attachments.uploadAgain()
+        main.removeCallbacks(keep)
+        if (carry) keepDraft() else readDraft()
         menus.loadModels(::redraw)
         readSeal()
         redraw()
+    }
+
+    /** The open sandbox lets the words go, then [then] opens the one they go along to ([sandboxChanged]). */
+    fun letGo(then: () -> Unit) {
+        main.removeCallbacks(keep)
+        Calls.send(Request.KeepDraft(RequestKeepDraftInner(agent, was = kept, words = NOTHING))) { then() }
+        kept = NOTHING
     }
 
     /** The sheet's "where": the sandboxes (with several) and where in the open one it runs, as More's Where this runs. */
@@ -433,17 +476,26 @@ class Composer(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         watching = AppState.watch(::seen)
+        // The core's own library loads with it, which a cold start leaves to its own thread.
+        CoreStart.then { main.post { if (watching != null && listening == null) listening = Core.observe(::heard) } }
     }
 
     override fun onDetachedFromWindow() {
         watching?.close()
         watching = null
+        listening?.close()
+        listening = null
         main.removeCallbacks(keep)
         keepDraft()
         super.onDetachedFromWindow()
     }
 
     private fun seen(snapshot: Snapshot) {
+        // A cold start's screen is up before the core has said which sandbox is open, whose words these are.
+        if (snapshot.open != openIn) {
+            openIn = snapshot.open
+            readDraft()
+        }
         // The outbox goes once the sandbox answers again.
         if (snapshot.link is LinkState.Live && queued.visibility == View.VISIBLE) queued.visibility = View.GONE
         val card = snapshot.board?.firstOrNull { it.id == agent }
@@ -873,22 +925,44 @@ class Composer(
         input.setSelection(start + spaced.length)
     }
 
+    // What the box holds: its words, and the files that are in the workspace.
+    private fun held() = DraftWords(input.text.toString(), attachments.paths)
+
     private fun readDraft() {
         val asked = agent
+        val before = kept
         Calls.send(Request.Draft(RequestDraftInner(asked))) { outcome ->
-            val text = (outcome as? Outcome.Draft)?.content?.text ?: return@send
-            if (agent == asked && input.text.isEmpty() && text.isNotEmpty()) {
-                kept = text
-                draft = text
-            }
+            val words = (outcome as? Outcome.Draft)?.content?.words ?: return@send
+            if (agent != asked || aside || kept !== before) return@send
+            // Words put in the box before its draft was read (shared, or offered by a page) go beside it.
+            if (held() == kept) show(words) else keepDraft()
         }
     }
 
     private fun keepDraft() {
-        val text = input.text.toString()
-        if (text == kept) return
-        kept = text
-        Calls.send(Request.KeepDraft(RequestKeepDraftInner(agent, text)))
+        val now = held()
+        if (aside || now == kept) return
+        Calls.send(Request.KeepDraft(RequestKeepDraftInner(agent, was = kept, words = now)))
+        kept = now
+    }
+
+    // The unsent words are others now: another device's, or those beside this box's own. Not shown over words typed since
+    // the box was last kept: the core is told of those next, and says what comes of both.
+    private fun heard(event: Event) {
+        val said = (event as? Event.Draft)?.content ?: return
+        if (said.agent != agent || said.sandbox != AppState.snapshot.open) return
+        if (aside) kept = said.words else if (held() == kept) show(said.words)
+    }
+
+    private fun show(words: DraftWords) {
+        kept = words
+        if (input.text.toString() != words.text) {
+            // Another device's words go ahead of this box's own, so the caret keeps its distance from the end.
+            val after = input.length() - input.selectionEnd
+            input.setText(words.text)
+            input.setSelection((input.length() - after).coerceIn(0, input.length()))
+        }
+        attachments.hold(words.attachments)
     }
 
     private fun words(id: Int, vararg args: Any): String = context.getString(id, *args)
@@ -904,6 +978,7 @@ class Composer(
     }
 
     private companion object {
+        val NOTHING = DraftWords("", emptyList())
         const val FIELD = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         /** The row's presses (the mock's `.cbtn`): 42dp squares, 13 round, 2 apart, their glyphs 20dp. */
         const val TOOL = 42

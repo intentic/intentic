@@ -11,7 +11,6 @@ beforeEach(() => h.reset());
 
 const gate = createOutwardGate({
     guardrails: guardrailsAt({ posture: "secure" }),
-    actionRules: async () => ({}),
     asks: h.deps,
 });
 

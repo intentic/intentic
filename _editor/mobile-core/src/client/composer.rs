@@ -1,5 +1,5 @@
-//! The composer's own state in the core: a picked file copied into the workspace for the next message, and the draft
-//! kept per conversation so closing the screen loses nothing.
+//! The composer's own calls in the core: a picked file copied into the workspace for the next message, and who a new
+//! conversation can be shown to. What the box holds is drafts.rs's.
 
 use super::Client;
 use super::act::uuid;
@@ -13,11 +13,6 @@ use crate::wire::upload::{ATTACHMENTS, UPLOAD, file_name, upload_query};
 /// How much of a file goes up in one request. A phone's link drops more often than a desktop's, so a part is smaller
 /// than the web editor's 32 MB: a long video goes up in pieces, and a failed piece is all a retry costs.
 const PART_BYTES: usize = 8 * 1024 * 1024;
-
-/// The store's key for what the composer holds for one conversation: `new` for a conversation not sent yet.
-fn draft_key(sandbox: &str, agent: Option<&str>) -> String {
-    format!("draft:{sandbox}:{}", agent.unwrap_or("new"))
-}
 
 impl Client {
     /// Copies `file` into the open sandbox's workspace under a folder of its own and answers where it went.
@@ -51,22 +46,6 @@ impl Client {
             }
         }
         Ok(Outcome::Uploaded { path })
-    }
-
-    pub(super) async fn keep_draft(&self, agent: Option<&str>, text: &str) {
-        let Some(sandbox) = self.state.lock().await.open.clone() else {
-            return;
-        };
-        // Empty is forgotten: the store has no delete for plain keys, and an empty draft reads as none.
-        self.stored(|store| store.put(&draft_key(&sandbox, agent), text));
-    }
-
-    pub(super) async fn draft(&self, agent: Option<&str>) -> Outcome {
-        let sandbox = self.state.lock().await.open.clone();
-        let text = sandbox
-            .and_then(|sandbox| self.stored(|store| store.get(&draft_key(&sandbox, agent))))
-            .unwrap_or_default();
-        Outcome::Draft { text }
     }
 }
 
@@ -136,12 +115,5 @@ mod tests {
                 starts_private: true
             }
         );
-    }
-
-    #[test]
-    fn keeps_drafts_per_sandbox_and_conversation() {
-        assert_eq!(draft_key("sbx", Some("cnv_1")), "draft:sbx:cnv_1");
-        assert_eq!(draft_key("sbx", None), "draft:sbx:new");
-        assert_ne!(draft_key("a", Some("c")), draft_key("b", Some("c")));
     }
 }

@@ -40,6 +40,8 @@ export const GUARDRAIL_USE_CASES = [
     "capabilities.extensions",
     "capabilities.deviceDefaults",
     "payments",
+    "work.starts",
+    "contacts.accept",
 ] as const;
 export const GuardrailUseCaseSchema = z.enum(GUARDRAIL_USE_CASES).describe("Which kind of decision, by id.");
 export type GuardrailUseCase = z.infer<typeof GuardrailUseCaseSchema>;
@@ -67,7 +69,14 @@ export const GUARDRAIL_ALLOWED_RULES = {
     "capabilities.extensions": ["allow", "ask"],
     "capabilities.deviceDefaults": ["allow", "ask"],
     payments: ["allow", "queue", "ask", "never"],
+    // What the owner's own setup starts, per what starts it; what a stranger starts is `outside.strangers`.
+    "work.starts": ["allow", "ask", "never"],
+    // An automation's agent accepting another sandbox's contact request by itself, for messages only.
+    "contacts.accept": ["allow", "ask"],
 } as const satisfies { readonly [U in GuardrailUseCase]: readonly GuardrailRule[] };
+
+// An item that takes fewer answers than its use case: a CI runner would time out waiting for a person.
+const GUARDRAIL_ITEM_RULES: Readonly<Record<string, readonly GuardrailRule[]>> = { "work.starts:workflow": ["allow", "never"] };
 
 // What one item of a use case is, for the use cases set per item; undefined for one set only as a whole.
 export const GUARDRAIL_ITEM_KINDS = {
@@ -88,6 +97,8 @@ export const GUARDRAIL_ITEM_KINDS = {
     "capabilities.extensions": undefined,
     "capabilities.deviceDefaults": undefined,
     payments: undefined,
+    "work.starts": "what starts it: `schedule`, `event`, `listener`, `workspace` or `workflow`",
+    "contacts.accept": undefined,
 } as const satisfies { readonly [U in GuardrailUseCase]: string | undefined };
 
 export const GUARDRAIL_ITEM_MAX = 200;
@@ -96,14 +107,15 @@ export const GUARDRAIL_ITEMS_MAX = 1000;
 // A USD amount as a decimal string, never a float: the wallet does arithmetic in atomic units (schemas/capabilities.ts).
 export const GuardrailUsdSchema = z.string().regex(/^\d+(\.\d{1,6})?$/, "a USD amount like 10 or 0.50 (up to six decimals)");
 
-/** The rules a use case may be set to, loosest first. */
-export const guardrailRulesOf = (useCase: GuardrailUseCase): readonly GuardrailRule[] => GUARDRAIL_ALLOWED_RULES[useCase];
-
-/** Whether a use case may be set to a rule. */
-export const guardrailAllows = (useCase: GuardrailUseCase, rule: GuardrailRule): boolean => guardrailRulesOf(useCase).includes(rule);
-
 // An item override's key: `<useCase>:<item>`. Use case ids hold no colon, so the first one splits it.
 export const guardrailItemKey = (useCase: GuardrailUseCase, item: string): string => `${useCase}:${item}`;
+
+/** The rules a use case, or one item of it, may be set to, loosest first. */
+export const guardrailRulesOf = (useCase: GuardrailUseCase, item?: string): readonly GuardrailRule[] =>
+    (item === undefined ? undefined : GUARDRAIL_ITEM_RULES[guardrailItemKey(useCase, item)]) ?? GUARDRAIL_ALLOWED_RULES[useCase];
+
+/** Whether a use case, or one item of it, may be set to a rule. */
+export const guardrailAllows = (useCase: GuardrailUseCase, rule: GuardrailRule, item?: string): boolean => guardrailRulesOf(useCase, item).includes(rule);
 
 /** An item key back to its use case and item; undefined for a key naming no use case set per item, or no item. */
 export const parseGuardrailItemKey = (key: string): { readonly useCase: GuardrailUseCase; readonly item: string } | undefined => {
@@ -117,8 +129,10 @@ export const parseGuardrailItemKey = (key: string): { readonly useCase: Guardrai
 };
 
 /** Why one override cannot stand, said to the person who set it; undefined when it may. */
-export const guardrailOverrideRefusal = (useCase: GuardrailUseCase, rule: GuardrailRule): string | undefined =>
-    guardrailAllows(useCase, rule) ? undefined : `${useCase} cannot be set to ${rule}: it takes ${GUARDRAIL_ALLOWED_RULES[useCase].join(", ")}`;
+export const guardrailOverrideRefusal = (useCase: GuardrailUseCase, rule: GuardrailRule, item?: string): string | undefined =>
+    guardrailAllows(useCase, rule, item)
+        ? undefined
+        : `${item === undefined ? useCase : guardrailItemKey(useCase, item)} cannot be set to ${rule}: it takes ${guardrailRulesOf(useCase, item).join(", ")}`;
 
 const ItemOverridesSchema = z
     .record(z.string(), GuardrailRuleSchema)
@@ -162,7 +176,7 @@ export const GuardrailsSchema = z
                     ? `${key} is not <useCase>:<item> for a use case set per item`
                     : rule === undefined
                       ? undefined
-                      : guardrailOverrideRefusal(parsed.useCase, rule);
+                      : guardrailOverrideRefusal(parsed.useCase, rule, parsed.item);
             if (refusal !== undefined) {
                 ctx.addIssue({ code: "custom", path: ["items", key], message: refusal });
             }
@@ -171,12 +185,12 @@ export const GuardrailsSchema = z
 export type Guardrails = z.infer<typeof GuardrailsSchema>;
 
 // Where a resolved answer came from, so a card or a log line can say why. item, useCase, posture: the owner's document,
-// most specific first. cap: a payment above the owner's cap, queued. legacy: a stricter rule from settings.json, which
-// may only tighten. outside: the turn took in outside content and this is one of the risky three.
+// most specific first. cap: a payment above the owner's cap, queued. legacy: a stricter rule from settings.json, which was
+// weighed too until 2026-12-24; only a call queued before then says it. outside: the turn took in outside content and this is one of the risky three.
 export const GuardrailSourceSchema = z
     .enum(["item", "useCase", "posture", "cap", "legacy", "outside"])
     .describe(
-        "Where the answer came from: item, useCase or posture (the owner's guardrails, most specific first); cap (a payment above the owner's cap); legacy (a stricter rule in the workspace's settings); outside (the turn took in outside content).",
+        "Where the answer came from: item, useCase or posture (the owner's guardrails, most specific first); cap (a payment above the owner's cap); legacy (a stricter rule the workspace's settings held, before the guardrails took those over); outside (the turn took in outside content).",
     );
 export type GuardrailSource = z.infer<typeof GuardrailSourceSchema>;
 
@@ -188,7 +202,7 @@ export type GuardrailDecision = z.infer<typeof GuardrailDecisionSchema>;
 
 export const GuardrailEffectiveSchema = GuardrailDecisionSchema.extend({
     useCase: GuardrailUseCaseSchema,
-}).describe("What a use case answers now as a whole, before any item, legacy rule or outside content is weighed.");
+}).describe("What a use case answers now as a whole, before any item or outside content is weighed.");
 export type GuardrailEffective = z.infer<typeof GuardrailEffectiveSchema>;
 
 // The routes' answer: the owner's document, whether it could be read, and what each use case answers now.

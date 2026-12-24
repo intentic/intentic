@@ -27,7 +27,6 @@
         "@intentic/code-read": "workspace:*",
         "@intentic/constants": "workspace:*",
         "@intentic/sandbox-contract": "workspace:*",
-        "@intentic/share-view": "workspace:*",
         "@intentic/testing": "workspace:*",
         "@intentic/tsconfig": "workspace:*",
         "@intentic/ui": "workspace:*",

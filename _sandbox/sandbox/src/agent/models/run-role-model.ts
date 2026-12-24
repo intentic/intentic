@@ -6,7 +6,7 @@ import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-spe
 import { roleLadder } from "@intentic/sandbox-contract/models/model-setups";
 import { roleCardLadder } from "@intentic/sandbox-contract/schemas/roles";
 import type { Services } from "../../composition.js";
-import { declaredSuggestion } from "./declared-roles.js";
+import { declaredSuggestion } from "../../capabilities/extension-inventory/declared-roles.js";
 import { failingStreak } from "./role-model-health.js";
 import { ladderPinsNow, pinsNow, textPins } from "./role-model.js";
 import { rungCapacity, withNamedAccounts } from "./role-model-quota.js";

@@ -2186,6 +2186,46 @@ describe("a fresh session on another conversation's work", () => {
         expect(review?.fresh?.at).toBeGreaterThan(bookedAt);
     });
 
+    // A batch that runs a few sessions at a time (sendAfterEnd): the next goes once the one before it is over, and one that
+    // failed is over, where a wait for its land would hold everything behind it until somebody acted on the failure.
+    it("goes once the conversation it waits for has failed, and waits in line behind one that has not started", async () => {
+        let release: (() => void) | undefined;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        const ran: string[] = [];
+        const turns = services({
+            async *agent(request) {
+                ran.push(request.spec.conversationId ?? "");
+                if (request.spec.conversationId === "story-1") {
+                    await gate;
+                    yield { kind: "error", message: "the app never answered" };
+                    return;
+                }
+                yield { kind: "done" };
+            },
+        });
+        const client = clientFor(createApp(turns));
+        await startedRun(client, { prompt: "walk story 1", conversationId: "story-1" });
+        await waitFor(() => expect(ran).toEqual(["story-1"]), SETTLES);
+        const after = (id: string, before: string) =>
+            client.agent.run({ prompt: `walk ${id}`, conversationId: id, messageId: `m-${id}`, sendAfter: before, sendAfterEnd: true });
+        expect(await after("story-2", "story-1")).toEqual({ delivered: "queued" });
+        expect(await after("story-3", "story-2")).toEqual({ delivered: "queued" });
+        expect((await client.agents.list()).agents.find((agent) => agent.id === "story-2")?.next).toEqual({ kind: "land", after: "story-1", turn: true, count: 1 });
+
+        const pass = createTurnResumeScheduler(turns);
+        await pass.tick();
+        expect(ran).toEqual(["story-1"]);
+
+        release?.();
+        await collect(await client.agent.attach({ conversationId: "story-1" }));
+        await pass.tick();
+        await waitFor(() => expect(ran).toEqual(["story-1", "story-2"]), SETTLES);
+        await collect(await client.agent.attach({ conversationId: "story-2" }));
+        await pass.tick();
+        await waitFor(() => expect(ran).toEqual(["story-1", "story-2", "story-3"]), SETTLES);
+        await collect(await client.agent.attach({ conversationId: "story-3" }));
+    });
+
     it("refuses to wait for the turn of a conversation in the shared workspace, which has no work of its own to leave", async () => {
         const client = clientFor(createApp(services()));
         await runAgentTurn(client, { prompt: "work in the shared tree", conversationId: "conv-shared" });

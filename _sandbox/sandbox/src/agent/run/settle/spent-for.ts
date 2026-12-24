@@ -4,7 +4,7 @@ import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import type { ExtensionHost } from "../../../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../../../composition.js";
 import { extensionThatStarted } from "../../../extensions/runtime/extension-conversations.js";
-import { declaredModelRoles } from "../../models/declared-roles.js";
+import { declaredModelRoles } from "../../../capabilities/extension-inventory/declared-roles.js";
 
 // WHAT A TURN'S SPEND WAS FOR (2026-12-14), stamped on its ledger row (usage.ts `job`, `extension`) so the owner can see
 // what each job and each extension spent. The job is the one routing reads (turn-routing.ts). The extension is the one

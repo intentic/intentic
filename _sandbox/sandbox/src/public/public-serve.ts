@@ -1,7 +1,7 @@
 import { createReadStream } from "node:fs";
 import type http from "node:http";
 import { pipeline } from "node:stream";
-import { codingFor, isCompressibleText, MIN_COMPRESSED_BYTES, streamEncoder } from "../http/compression.js";
+import { type Coding, codingFor, isCompressibleText, MIN_COMPRESSED_BYTES, streamEncoder } from "../http/compression.js";
 import { interstitial } from "../panels/interstitial.js";
 import { type PublicResolution, resolvePublicFile } from "./public-files.js";
 
@@ -17,8 +17,10 @@ import { type PublicResolution, resolvePublicFile } from "./public-files.js";
 // Every refusal renders the same branded 404, whatever the reason; the publisher reads the real one off the Public
 // view.
 
+type PublicFile = Extract<PublicResolution, { kind: "file" }>;
+
 // A rebuilt file overwrites in place, so nothing is cached hard; the etag keeps repeat visits cheap.
-const etagOf = (resolution: Extract<PublicResolution, { kind: "file" }>): string => `W/"${resolution.size}-${Math.floor(resolution.mtimeMs)}"`;
+const etagOf = (resolution: PublicFile): string => `W/"${resolution.size}-${Math.floor(resolution.mtimeMs)}"`;
 
 // A single `bytes=` range; undefined for absent/malformed/multi-range, all answered with the whole file.
 const parseRange = (header: string | undefined, size: number): { readonly start: number; readonly end: number } | undefined => {
@@ -45,9 +47,24 @@ const serveRefusal = (res: http.ServerResponse, status: number, title: string, m
     res.end(interstitial(title, message));
 };
 
-// Serves one request against the outbox at `root`, bound so the proxy needn't know the filesystem.
+const headersOf = (file: PublicFile, etag: string, encodable: boolean, coding: Coding | undefined): http.OutgoingHttpHeaders => ({
+    "content-type": file.type,
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex",
+    "cache-control": "no-cache",
+    etag,
+    // An encoded answer has no offsets to seek in; a range request is still honoured, unencoded.
+    ...(coding === undefined ? { "accept-ranges": "bytes" } : {}),
+    ...(encodable ? { vary: "accept-encoding" } : {}),
+    ...(file.inline ? {} : { "content-disposition": "attachment" }),
+    ...(file.type === "image/svg+xml" ? { "content-security-policy": SVG_CSP } : {}),
+});
+
+// Serves one request against the outbox at `root`, bound so the proxy needn't know the filesystem. `movedTo` answers
+// where a file of it has gone since (share-links/share-old-pages.ts), asked by the name it resolved to, however the
+// address spelled it.
 export const createPublicHandler =
-    (root: string) =>
+    (root: string, movedTo: (relPath: string) => Promise<string | undefined> = async () => undefined) =>
     async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
         if (req.method !== "GET" && req.method !== "HEAD") {
             res.writeHead(405, { allow: "GET, HEAD", "content-type": "text/html; charset=utf-8" });
@@ -59,31 +76,18 @@ export const createPublicHandler =
             serveRefusal(res, resolution.status, resolution.title, resolution.message);
             return;
         }
+        const moved = await movedTo(resolution.relPath);
+        if (moved !== undefined) {
+            res.writeHead(302, { location: moved, "cache-control": "no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex" });
+            res.end();
+            return;
+        }
 
         const etag = etagOf(resolution);
         const encodable = compressible(resolution.type) && resolution.size >= MIN_COMPRESSED_BYTES;
         const coding = encodable && req.headers.range === undefined ? codingFor(req.headers["accept-encoding"]) : undefined;
         // The weak ETag holds for every coding of the same file, which is what `W/` promises.
-        const headers: http.OutgoingHttpHeaders = {
-            "content-type": resolution.type,
-            "x-content-type-options": "nosniff",
-            "x-robots-tag": "noindex",
-            "cache-control": "no-cache",
-            etag,
-        };
-        // An encoded answer has no offsets to seek in; a range request is still honoured, unencoded.
-        if (coding === undefined) {
-            headers["accept-ranges"] = "bytes";
-        }
-        if (encodable) {
-            headers.vary = "accept-encoding";
-        }
-        if (!resolution.inline) {
-            headers["content-disposition"] = "attachment";
-        }
-        if (resolution.type === "image/svg+xml") {
-            headers["content-security-policy"] = SVG_CSP;
-        }
+        const headers = headersOf(resolution, etag, encodable, coding);
 
         if (req.headers["if-none-match"] === etag) {
             res.writeHead(304, headers);

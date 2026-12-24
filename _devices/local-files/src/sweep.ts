@@ -46,7 +46,7 @@ interface Folder {
 
 // A version history is never searched, even with the ignored folders let in; Intentic's own records only where the
 // file API refuses them; and nothing hidden from a document's own window.
-const closed = (reach: Reach, name: string, path: string): boolean => name === `.git` || isLockedWorkspacePath(path) || hides(reach, path);
+export const closed = (reach: Reach, path: string): boolean => path.split(`/`).includes(`.git`) || isLockedWorkspacePath(path) || hides(reach, path);
 
 // allow(silent-catch): each of these failing is a fact about the entry (gone, unreadable, dangling): nothing to read.
 const quietly = <T>(read: Promise<T>): Promise<T | undefined> => read.catch(() => undefined);
@@ -69,7 +69,7 @@ const listed = async (reach: Reach, folder: Folder, bounds: SweepBounds): Promis
         const abs = join(folder.abs, dirent.name);
         if (
             scope === undefined ||
-            closed(reach, dirent.name, path) ||
+            closed(reach, path) ||
             (!bounds.includeIgnored && scope.isIgnored(dirent.name, path, dirent.isDirectory()))
         ) {
             continue;

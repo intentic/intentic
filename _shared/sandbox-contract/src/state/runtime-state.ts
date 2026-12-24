@@ -168,6 +168,11 @@ const RUNTIME_DOMAINS = [
     // which is how a reload, another window or another computer sees a run still going and hears how it ended.
     { domain: "undertakings", invalidates: [["undertakings"]] },
 
+    // Something the "Needs you" list stands on moved (GET /system/needs-you): the daemon knows which of the domains above,
+    // the files and the refs those are (system/needs-you/needs-you-push.ts), so a window or a phone drawing the list
+    // listens to this one alone.
+    { domain: "needs-you", invalidates: [["needs-you"]] },
+
     // An alert was raised, answered, ran out of time or heard what came of it (alerts/alerts-store.ts): in memory, worth a
     // person's hand for minutes, so a window must draw it the moment it stands and drop it the moment it does not.
     { domain: "alerts", invalidates: [["alerts"]] },

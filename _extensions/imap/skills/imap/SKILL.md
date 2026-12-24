@@ -60,11 +60,11 @@ show, so write both, saying the same thing. For example, `pismo.json`:
 }
 ```
 
-Run `imap --account ${id} send pismo.json`. The sandbox decides from the owner's action rules, not you:
-`imap.message.send` **holds** unless a rule says otherwise, so the exact draft (recipients, both bodies, the
+Run `imap --account ${id} send pismo.json`. The sandbox decides from the owner's guardrails, not you. Where
+they **ask** for `imap.message.send`, the exact draft (recipients, both bodies, the
 attachments' bytes as they are now) goes to the owner's approvals queue, nothing is sent, and the command prints the
 approval's id. Once the owner approves it in the app, the IMAP connection sends exactly that message itself; no turn
-of yours runs for it, so do not send it again. An `allow` rule sends at once, and `deny` refuses with the rule's
-reason. An approval from before this (its instructions say `--approval-id`) is not carried out: if a turn is asked to
+of yours runs for it, so do not send it again. Allowed, it is sent at once; set to never, it is refused with
+the reason. An approval from before this (its instructions say `--approval-id`) is not carried out: if a turn is asked to
 run one, run `imap send <the draft file>` without the flag to propose it again. The approvals skill describes the
 queue and the owner's review.

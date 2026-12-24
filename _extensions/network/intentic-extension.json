@@ -8,14 +8,16 @@
     "category": "work",
     "icon": "globe",
     "engines": {
-        "intentic": "^2.60.0"
+        "intentic": "^2.95.0"
     },
     "entry": "dist/extension.js",
     "server": "dist/server.js",
     "permissions": {
         "daemon": [
             "POST /agent",
-            "POST /approvals"
+            "POST /approvals",
+            "GET /settings/model-roles",
+            "POST /settings/model-roles/own"
         ],
         "fires": [
             "poll"
@@ -42,7 +44,7 @@
             {
                 "id": "network-curator",
                 "label": "Network curator",
-                "explanation": "Reads new Network items using your rules and saves scores, summaries and labels.",
+                "explanation": "Scores, summarizes and labels new Network items by your rules. While this job is on a rung, the sandbox starts it by itself after a scheduled read that brought something new. Under Not assigned, it runs only when you press Rank them on the feed.",
                 "icon": "globe",
                 "setup": "low"
             }
@@ -76,13 +78,8 @@
                 "key": "nostrRelays",
                 "type": "string",
                 "title": "Nostr relays (one wss:// URL per line)",
+                "multiline": true,
                 "default": "wss://relay.damus.io\nwss://nos.lol"
-            },
-            {
-                "key": "autoCurate",
-                "type": "boolean",
-                "title": "Curate new items by itself after a poll",
-                "default": false
             },
             {
                 "key": "curateBatches",
@@ -239,7 +236,7 @@
                     "handler": "poll"
                 },
                 "prompt": "Poll due Network sources. The per-source interval and backoff decide what is read.",
-                "description": "Read enabled sources when due and retain items within your limits.",
+                "description": "Read enabled sources when due and retain items within your limits. The Network curator reads what is new after each one while its job is on a rung.",
                 "offer": "create"
             }
         ],

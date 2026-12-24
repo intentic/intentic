@@ -1,12 +1,13 @@
 //! The board's cards from the daemon's agent roster: the web board's lanes, unread rule and family fold
 //! (`wire::lanes`), newest activity first, archived agents left off; and each card's face as the web's phone card
-//! draws it: the word in its corner (`agentStatus-chips.ts`), its ring (`agentStatus-lanes.ts` `tileRim`), its failure,
+//! draws it: the word in its corner (the daemon's `board.why`, or `agentStatus-chips.ts`'s for news), its ring (`agentStatus-lanes.ts` `tileRim`), its failure,
 //! and what its long press may offer (`cardMenu.ts`, `cardSwipe.ts`).
 
 use crate::bridge::{
-    AutoApproveMark, BoardCard, BoardLane, CardReaction, FailureKind, Ring, RingSeal, Standing,
+    AutoApproveMark, BoardCard, BoardLane, CardReaction, FailureKind, LandFailed, Ring, RingSeal,
+    Standing,
 };
-use crate::wire::agents::{AgentNext, AgentStatus, AgentSummary, AutoApprove};
+use crate::wire::agents::{AgentNext, AgentStatus, AgentSummary, AutoApprove, BoardWhy};
 use crate::wire::lanes::{Fold, Lane, fold};
 
 /// The live board: archived agents left off, children folded into their host's tray, newest activity first (a card
@@ -77,7 +78,10 @@ fn card(agent: &AgentSummary, all: &[AgentSummary], folded: &Fold, me: Option<&s
     let failure = (!agent.limited() && !agent.memory_held())
         .then(|| agent.failure.as_deref().map(first_line))
         .flatten()
-        .filter(|line| !line.is_empty());
+        // A command of the sandbox's own that failed under the turn: its corner says the turn failed, and the chat's
+        // notice holds the words.
+        .filter(|line| !line.is_empty() && !line.starts_with("Command failed: "));
+    let (land_failure, land_said) = land_failure(agent).unzip();
     BoardCard {
         id: agent.id.clone(),
         title: agent.title.clone(),
@@ -96,7 +100,8 @@ fn card(agent: &AgentSummary, all: &[AgentSummary], folded: &Fold, me: Option<&s
         family_calls: if family { calling.len() as u32 } else { 0 },
         failure_kind: agent.failure_kind(),
         failure_own: agent.failure_own == Some(true),
-        land_failure: land_failure(agent),
+        land_failure,
+        land_said: land_said.flatten(),
         ring: ring(agent, own_lane),
         started_at: agent
             .turn_working()
@@ -170,7 +175,37 @@ fn reactions(agent: &AgentSummary, me: Option<&str>) -> Vec<CardReaction> {
         .collect()
 }
 
-/// Which attention flag a card leads with, in the web's rank (`ATTENTION_RANK`), then a land conflict's status.
+/// Why the card needs the reader, as its corner says it: the daemon's word for it; absent when nothing calls them.
+fn reason(agent: &AgentSummary) -> Option<Standing> {
+    let Some(why) = agent.board.as_ref().and_then(|place| place.why.as_ref()) else {
+        return reason_by_rule(agent);
+    };
+    Some(match why {
+        BoardWhy::Limit => Standing::Limit,
+        BoardWhy::Held => Standing::Held,
+        BoardWhy::Plan => Standing::ApprovalNeeded,
+        BoardWhy::Capability => Standing::SetupNeeded,
+        BoardWhy::Credential => Standing::ReleaseNeeded,
+        BoardWhy::Question => Standing::Question,
+        BoardWhy::Permission => Standing::Permission,
+        BoardWhy::Conflict => Standing::LandConflict,
+        BoardWhy::Edits => Standing::Edits,
+        BoardWhy::LeftOpen => Standing::LeftOpen,
+        BoardWhy::CouldntLand => Standing::CouldntLand,
+        BoardWhy::NeedsInput => Standing::NeedsInput,
+        BoardWhy::Failure => Standing::Failure,
+        BoardWhy::Error => Standing::Error,
+        BoardWhy::Interrupted => Standing::Interrupted,
+        BoardWhy::Stopping => Standing::Stopping,
+        BoardWhy::Stopped => Standing::Stopped,
+        BoardWhy::WaitingOn => Standing::WaitingOn,
+        // A later sandbox's reason has no word here, but it calls the reader all the same.
+        BoardWhy::Need | BoardWhy::Other(_) => Standing::NeedsYou,
+        BoardWhy::Nothing => return None,
+    })
+}
+
+/// Which attention flag a card leads with, in the contract's rank, then a land conflict's status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Park {
     Plan,
@@ -180,6 +215,7 @@ enum Park {
     Question,
     Permission,
     Conflict,
+    LeftOpen,
 }
 
 fn leading_park(agent: &AgentSummary) -> Option<Park> {
@@ -192,14 +228,16 @@ fn leading_park(agent: &AgentSummary) -> Option<Park> {
         (ask.question, Park::Question),
         (ask.permission, Park::Permission),
         (ask.conflict, Park::Conflict),
+        (ask.left_open == Some(true), Park::LeftOpen),
     ]
     .into_iter()
     .find_map(|(raised, park)| raised.then_some(park))
     .or((agent.status == AgentStatus::Conflict).then_some(Park::Conflict))
 }
 
-/// Why the card needs the reader, as its corner says it (`attentionReason`); absent when nothing calls them.
-fn reason(agent: &AgentSummary) -> Option<Standing> {
+/// compat(daemon<1.470.0): BoardPlace.why. A port of the rule such a sandbox leaves to its clients (`models/board/why.ts`),
+/// as it stood when the daemon took it over; it follows no later change of it.
+fn reason_by_rule(agent: &AgentSummary) -> Option<Standing> {
     if agent.limited() {
         return Some(Standing::Limit);
     }
@@ -216,9 +254,10 @@ fn reason(agent: &AgentSummary) -> Option<Standing> {
             Park::Question => Standing::Question,
             Park::Permission => Standing::Permission,
             Park::Conflict => Standing::LandConflict,
+            Park::LeftOpen => Standing::LeftOpen,
         });
     }
-    if land_failure(agent).is_some() {
+    if agent.land_broken() {
         return Some(Standing::CouldntLand);
     }
     if agent.held_by_prompt() {
@@ -237,7 +276,6 @@ fn reason(agent: &AgentSummary) -> Option<Standing> {
         AgentStatus::Stopping => Some(Standing::Stopping),
         AgentStatus::Stopped => Some(Standing::Stopped),
         AgentStatus::Awaiting => Some(Standing::WaitingOn),
-        // Filed there by the daemon for a reason this build has no word of its own for: work left undone, or a later rule.
         _ => (agent.lane() == Lane::Attention).then_some(Standing::NeedsYou),
     }
 }
@@ -260,38 +298,25 @@ fn scheduled_or_news(agent: &AgentSummary) -> Option<Standing> {
     })
 }
 
-/// The line a land that broke reads as: the sandbox's own word for it, else git's last verdict line, else its
-/// sentence (`landFailure`). Absent while nothing broke, or once a turn runs again.
-fn land_failure(agent: &AgentSummary) -> Option<String> {
-    if let Some(broke) = &agent.land_failure {
-        if agent.turn_in_flight() {
-            return None;
-        }
-        return Some(if broke.reason.starts_with("Command failed: git") {
-            git_verdict(&broke.reason)
-        } else {
-            broke.reason.clone()
-        });
-    }
-    let failure = agent.failure.as_deref()?;
-    (agent.status == AgentStatus::Error
-        && !agent.limited()
-        && failure.starts_with("Command failed: git"))
-    .then(|| git_verdict(failure))
-}
-
-/// Git's verdict: the last `fatal:` or `error:` line of what it said, else its whole first line.
-fn git_verdict(said: &str) -> String {
-    said.lines()
-        .rev()
-        .find_map(|line| {
-            line.strip_prefix("fatal: ")
-                .or_else(|| line.strip_prefix("error: "))
-        })
-        .map(str::trim)
-        .filter(|verdict| !verdict.is_empty())
-        .unwrap_or_else(|| said.lines().next().unwrap_or_default())
-        .to_owned()
+/// Which kind of failure a land that broke was, and the sandbox's own sentence for one no kind names. Git's words are in
+/// neither: they are the web's report details. Absent while nothing broke, or once a turn runs again.
+fn land_failure(agent: &AgentSummary) -> Option<(LandFailed, Option<String>)> {
+    let broke = agent
+        .land_failure
+        .as_ref()
+        .filter(|_| agent.land_broken())?;
+    let kind = match broke.code.as_deref() {
+        Some("unlinked") => LandFailed::LostLink,
+        Some("forker_exited") => LandFailed::ProcessStopped,
+        Some("too_many_paths") => LandFailed::TooManyPaths,
+        Some("output_limit") => LandFailed::OutputLimit,
+        Some("repo_corrupt") => LandFailed::RepoCorrupt,
+        Some("git_refused") => LandFailed::GitRefused,
+        // compat(daemon<1.470.0): such a sandbox sends git's own words with no code.
+        None if broke.reason.starts_with("Command failed: git") => LandFailed::GitRefused,
+        _ => return Some((LandFailed::Said, Some(broke.reason.clone()))),
+    };
+    Some((kind, None))
 }
 
 /// The tile's ring (`tileRim`): how far the session got, and nothing else.
@@ -384,16 +409,25 @@ impl AgentSummary {
             && !self.awaiting_user()
     }
 
-    /// The kind a coded `error` failed with (sandbox-contract `policy/failure-codes.ts`); none for any other status, or
-    /// a code this build does not know.
+    /// The kind a coded `error` failed with, as the daemon names it; none for any other status, or a kind this build does
+    /// not know.
     fn failure_kind(&self) -> Option<FailureKind> {
         if self.status != AgentStatus::Error {
             return None;
         }
-        failure_kind_of(self.failure_code.as_deref()?)
+        match self.failure_kind.as_deref() {
+            // The wire's `signedOut` is the variant's name but for its first letter.
+            Some(kind) => {
+                let (first, rest) = kind.split_at_checked(1)?;
+                let name = first.to_uppercase() + rest;
+                serde_json::from_value(serde_json::Value::String(name)).ok()
+            }
+            None => failure_kind_of(self.failure_code.as_deref()?),
+        }
     }
 }
 
+/// compat(daemon<1.470.0): AgentSummary.failureKind. The contract's table (`policy/failure-codes.ts`) as it stood then.
 fn failure_kind_of(code: &str) -> Option<FailureKind> {
     use FailureKind::*;
     Some(match code {
@@ -493,29 +527,75 @@ mod tests {
             count: 1,
         });
         assert_eq!(one(&idle).standing, Some(Standing::Scheduled));
-        // Filed in Attention for a reason this build has no word for: work its last turn left undone.
+        // Work its last turn left undone, on a sandbox that says the lane alone.
         let mut left = agent("g", "landed");
+        left.attention.left_open = Some(true);
         left.board =
             Some(serde_json::from_value(serde_json::json!({ "lane": "attention" })).unwrap());
         let card = one(&left);
         assert_eq!(
             (card.lane, card.standing),
-            (BoardLane::Attention, Some(Standing::NeedsYou))
+            (BoardLane::Attention, Some(Standing::LeftOpen))
         );
     }
 
+    /// Work left open read "Needs you", and offered an answer to nothing: the port of the rule had no word for it.
     #[test]
-    fn a_land_that_broke_says_gits_verdict() {
-        let mut broke = agent("a", "error");
-        broke.failure = Some(
-            "Command failed: git merge agent/a\nhint: x\nfatal: refusing to merge unrelated histories".into(),
-        );
-        let card = one(&broke);
-        assert_eq!(card.standing, Some(Standing::CouldntLand));
+    fn the_corner_says_the_daemons_reason_over_any_rule_here() {
+        let said = |status: &str, why: &str| {
+            let mut agent = agent("a", status);
+            agent.board = Some(
+                serde_json::from_value(serde_json::json!({ "lane": "attention", "why": why }))
+                    .unwrap(),
+            );
+            one(&agent).standing
+        };
+        assert_eq!(said("landed", "leftOpen"), Some(Standing::LeftOpen));
+        assert_eq!(said("stopped", "edits"), Some(Standing::Edits));
+        assert_eq!(said("idle", "a-later-reason"), Some(Standing::NeedsYou));
+        // Nothing calls: news speaks, whatever a rule here would have made of the status.
+        assert_eq!(said("stopped", "none"), Some(Standing::New));
+    }
+
+    #[test]
+    fn a_failure_is_the_kind_the_daemon_names() {
+        let mut failed = agent("a", "error");
+        failed.failure_code = Some("a-code-from-next-year".into());
+        assert_eq!(one(&failed).failure_kind, None);
+        failed.failure_kind = Some("signedOut".into());
+        assert_eq!(one(&failed).failure_kind, Some(FailureKind::SignedOut));
+        failed.failure_kind = Some("a-kind-from-next-year".into());
+        assert_eq!(one(&failed).failure_kind, None);
+    }
+
+    #[test]
+    fn a_land_that_broke_never_says_gits_words() {
+        let broke = |failure: serde_json::Value| {
+            let mut broke = agent("a", "ready");
+            broke.land_failure = Some(serde_json::from_value(failure).unwrap());
+            let card = one(&broke);
+            assert_eq!(card.standing, Some(Standing::CouldntLand));
+            (card.land_failure, card.land_said)
+        };
+        let git = "Command failed: git apply x.patch\nerror: corrupt patch at line 7";
         assert_eq!(
-            card.land_failure.as_deref(),
-            Some("refusing to merge unrelated histories")
+            broke(serde_json::json!({ "reason": git, "code": "unlinked", "at": 1 })),
+            (Some(LandFailed::LostLink), None)
         );
+        assert_eq!(
+            broke(serde_json::json!({ "reason": git, "at": 1 })),
+            (Some(LandFailed::GitRefused), None)
+        );
+        let moved = "The workspace is on `side`, not `main`.";
+        assert_eq!(
+            broke(serde_json::json!({ "reason": moved, "code": "off_main_line", "at": 1 })),
+            (Some(LandFailed::Said), Some(moved.to_owned()))
+        );
+        // Nor does a git the turn itself died on: the corner says it failed.
+        let mut died = agent("b", "error");
+        died.failure = Some(git.into());
+        let card = one(&died);
+        assert_eq!((card.standing, card.failure), (Some(Standing::Error), None));
     }
 
     #[test]

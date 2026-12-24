@@ -5,9 +5,8 @@ import { GUARDRAILS_UNREADABLE, type GuardrailsState, type GuardrailsStore } fro
 
 /* WHAT A GATE DOES WHERE IT WOULD STOP FOR A PERSON.
 
-   Every gate asks `rule(useCase, { item, legacy, tainted, risky, amountUsd })` and gets back allow, queue, ask or never
-   with where that came from (the owner's item, use case or posture, the payment cap, a stricter legacy setting, or
-   outside content), resolved by the contract's policy/guardrails/resolve.ts. The floor is not here: the hard rule, steps only a
+   Every gate asks `rule(useCase, { item, exact, tainted, risky, amountUsd })` and gets back allow, queue, ask or never
+   with where that came from (the owner's item, use case or posture, the payment cap, or outside content), resolved by the contract's policy/guardrails/resolve.ts. The floor is not here: the hard rule, steps only a
    person can do and a credential gated to a named approver are each gate's own, checked before it asks this. An
    organisation's pins are read into the document itself (`pins`, compliance/org-pins.ts): a pinned use case answers no
    looser than the organisation set it, whatever the owner's file says. The per-conversation answers a person gives

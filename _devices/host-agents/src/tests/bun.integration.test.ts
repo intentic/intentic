@@ -116,7 +116,7 @@ describe(`Bun for a reader's harnesses`, () => {
     it(`gives up on a download that stopped arriving`, async () => {
         answer = () => new Response(new ReadableStream({ start: (stream) => stream.enqueue(new Uint8Array([31, 139])) }));
         const bun = compiledBun(integrityOf(await tarball(VERSION)), { stallMs: 200 });
-        await expect(bun.fetch(() => undefined)).rejects.toThrow(/the download stopped arriving/);
+        await expect(bun.fetch(() => undefined)).rejects.toThrow(/the download stalled/);
         expect(await readdir(root)).toEqual([]);
     });
 

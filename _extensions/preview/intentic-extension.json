@@ -16,7 +16,6 @@
             "GET /public",
             "POST /public/publish",
             "POST /public/unpublish",
-            "GET /share",
             "POST /share/update",
             "POST /share/remove",
             "GET /share-links",

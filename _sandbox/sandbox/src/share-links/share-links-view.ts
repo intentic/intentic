@@ -10,6 +10,7 @@ export const shareLinkOf = (link: StoredLink): ShareLink => ({
     id: link.id,
     title: link.title,
     source: link.source,
+    ...opt("keptBy", link.keptBy),
     access: link.access,
     url: shareLinkUrl(link.origin, link.id, secretOf(link)),
     state: link.state,
@@ -25,7 +26,7 @@ export const shareLinkOf = (link: StoredLink): ShareLink => ({
     viewers: link.viewers,
 });
 
-// The state a link is listed in: the platform's, unless the last upload here failed and the platform has not since taken
+// The state a link is listed in: its keeper's, unless the last upload here failed and the keeper has not since taken
 // the link down.
 const stateOf = (link: StoredLink, status: ShareStatus): ShareLinkState => {
     if (status.state === "expired" || status.state === "removed" || status.state === "held") {

@@ -12,7 +12,7 @@ import type { FeedSelection } from "./feed/useFeed";
 import { host } from "./host";
 import { t } from "./i18n.js";
 import { diagnose, failingSources } from "./diagnosis";
-import { curateFailure, curateNow, isCurating } from "./curation";
+import { CURATE, curateNow } from "./curation";
 import { useNetwork } from "./useNetwork";
 import { FeedOrderSchema, FeedScopeSchema, type FeedOrder } from "./wire";
 
@@ -63,11 +63,10 @@ const notices = computed<readonly (NoticeModel | undefined)[]>(() => [
     failingNotice.value,
 ]);
 
-// Curate now's refusal is the module's (curation.ts), so one said after the reader left the feed is still here on return,
-// until Curate now is pressed again, as the view's own press errors stay until theirs are.
+const curate = host().operations.use(CURATE());
 const curateNotice = computed<NoticeModel | undefined>(() => {
-    const failure = curateFailure();
-    return failure === undefined ? undefined : { tone: `danger`, title: t(`view.pressFailed`), detail: failure };
+    const failure = curate.failure.value;
+    return failure === undefined ? undefined : { tone: `danger`, title: failure.title, detail: failure.detail };
 });
 </script>
 
@@ -104,7 +103,7 @@ const curateNotice = computed<NoticeModel | undefined>(() => {
                 :uncurated="data.uncurated"
                 :can-write="data.canWrite"
                 :reading="data.reading"
-                :curating="isCurating()"
+                :curating="curate.busy.value"
                 @order="setOrder"
                 @query="setQuery"
                 @scope="(scope) => (railScope = scope)"

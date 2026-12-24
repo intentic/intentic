@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
-import { findText, scanText } from "./text-search.js";
+import { findText, scanText, TextPatternError } from "./text-search.js";
+import { type RgRunner, runRg } from "./walk.js";
 
 // The box's text search over a real tree with a real rg: which files the walk admits, how a scope narrows it, where the
 // ceiling stops it, and its recoveries.
@@ -139,4 +140,29 @@ test("an aborted search rejects and leaves nothing running", async () => {
     const controller = new AbortController();
     controller.abort();
     await expect(scanText({ root, pattern: "needle", signal: controller.signal })).rejects.toThrow();
+});
+
+// A folder on someone's own disk is searched by the same walk under its caller's own rules, by an rg its caller runs.
+describe("a caller with rules of its own", () => {
+    test("what it admits stands in for the workspace's floor", async () => {
+        const found = await paths({ ignored: true, admits: (path) => !path.startsWith("app/") });
+        expect(found).toContain(`${STATE_DIR}/local/cache/derived/index.txt`);
+        expect(found.some((path) => path.startsWith("app/"))).toBe(false);
+    });
+
+    test("a file it names is read though the walk leaves its kind out", async () => {
+        expect(await paths({ prune: ["!.*"] })).not.toContain(".env.example");
+        expect(await paths({ prune: ["!.*"], named: [".env.example"] })).toContain(".env.example");
+    });
+
+    test("its own way of running rg is used for the search and for telling a bad pattern", async () => {
+        const ran: string[] = [];
+        const run: RgRunner = (at, args, onLine, signal) => {
+            ran.push(args.at(-1) ?? "");
+            return runRg("rg", at, args, signal, onLine);
+        };
+        expect(await paths({ run, rgPath: "/no/such/rg" })).toContain("app/src/widget.ts");
+        await expect(scanText({ root, pattern: "(needle", run })).rejects.toBeInstanceOf(TextPatternError);
+        expect(ran).toEqual(["./", "./", "-"]);
+    });
 });

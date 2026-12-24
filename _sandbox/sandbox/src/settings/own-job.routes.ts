@@ -2,11 +2,11 @@ import { settingsContract } from "@intentic/sandbox-contract/contracts/settings.
 import { roleSetupId, withOwnJobPlaced } from "@intentic/sandbox-contract/models/model-setups";
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { implement, ORPCError } from "@orpc/server";
-import { servedModelRoles } from "../agent/models/declared-roles.js";
+import { servedModelRoles } from "../capabilities/extension-inventory/declared-roles.js";
 import type { OrpcContext } from "../app-env.js";
 import { noteAudit } from "../audit/audit-http.js";
 import { settingsDiff } from "../audit/settings-diff.js";
-import { outwardActionKeys, settingsPinRefusal } from "../compliance/org-pins.js";
+import { settingsPinRefusal } from "../compliance/org-pins.js";
 import type { Services } from "../composition.js";
 import { opt } from "../opt.js";
 import { callingExtensionIdentity } from "../extensions/runtime/calling-extension.js";
@@ -35,7 +35,7 @@ export const createOwnJobRoutes = (services: Services) => {
             const placed = (settings: SandboxSettings) => opt("roleSetups", withOwnJobPlaced(settings, roles, input.job, input.beside));
             let after = await services.sandboxSettings.get();
             if (placed(after).roleSetups !== undefined) {
-                const pinned = await settingsPinRefusal(services.orgPolicy, { ...after, ...placed(after) }, outwardActionKeys(() => services));
+                const pinned = await settingsPinRefusal(services.orgPolicy, { ...after, ...placed(after) });
                 if (pinned !== undefined) {
                     throw new ORPCError("FORBIDDEN", { message: pinned.error, data: pinned });
                 }

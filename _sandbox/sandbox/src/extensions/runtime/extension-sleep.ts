@@ -3,7 +3,7 @@ import { EXTENSION_SLEEP_BOOT_WAIT_MS, EXTENSION_SLEEP_HOOK_MS, type ExtensionSl
 
 // HOSTED SLEEP, AS AN EXTENSION'S OWN CODE MEETS IT (2026-11-27): who is watching for the machine about to sleep, and
 // what this boot follows. A watch lives exactly as long as the request that opened it stays open (own-sleep.ts, POST
-// /extension/sleep/watch), as a work hold does (extension-holds.ts), so a backend or a process that died watches
+// /extension/sleep/watch), as a work hold does (seams/restart/work-holds.ts), so a backend or a process that died watches
 // nothing. Right before a hosted sleep, idle-stop's last word (bootstrap/platform-presence.ts) tells every watch at once
 // and waits until each answered ready or EXTENSION_SLEEP_HOOK_MS passed; the machine stops either way.
 

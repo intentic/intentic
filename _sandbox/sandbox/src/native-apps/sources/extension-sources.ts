@@ -1,5 +1,6 @@
 import { errnoCode, errorMessage } from "@intentic/base/errors";
 import { extensionIdOf } from "@intentic/extension-manifest";
+import { EXTENSION_CALLER_HEADER } from "@intentic/sandbox-contract/extension-protocol";
 import {
     type AppFixStarted,
     type AppJob,
@@ -16,6 +17,7 @@ import { installedExtensions, type InstalledExtension } from "../../capabilities
 import type { Services } from "../../composition.js";
 import { BACKEND_HOST_HEADER } from "../../extensions/backend/backend-host-config.js";
 import { backendDown } from "../../extensions/backend/extension-mcp.js";
+import { opt } from "../../opt.js";
 import { AppRefusal, type AppSource } from "../source.js";
 
 // ONE APP SOURCE PER ENABLED EXTENSION DECLARING `contributes.appSources` (2026-12-21), each answered by that
@@ -31,7 +33,8 @@ const PRESS_DEADLINE_MS = 60_000;
 
 type Backend = Pick<Services, "extensionBackend">;
 
-const ask = async (services: Backend, installId: string, label: string, asked: ExtensionAppsRequest): Promise<ExtensionAppsAnswer> => {
+// `presser` is whoever pressed, asserted to this backend: what an agent it starts runs as.
+const ask = async (services: Backend, installId: string, label: string, asked: ExtensionAppsRequest, presser?: string): Promise<ExtensionAppsAnswer> => {
     const backend = services.extensionBackend.proxyTarget();
     if (backend === undefined) {
         throw new AppRefusal("failed", `${label} cannot answer now: ${backendDown(services.extensionBackend)}.`);
@@ -41,7 +44,7 @@ const ask = async (services: Backend, installId: string, label: string, asked: E
     try {
         answered = await fetch(`http://127.0.0.1:${backend.port}/apps/${encodeURIComponent(installId)}`, {
             method: "POST",
-            headers: { "content-type": "application/json", [BACKEND_HOST_HEADER]: backend.hostToken },
+            headers: { "content-type": "application/json", [BACKEND_HOST_HEADER]: backend.hostToken, ...opt(EXTENSION_CALLER_HEADER, presser) },
             // The host's door (extensions/backend/backend-host-doors.ts) parses with the same contract schemas.
             body: JSON.stringify(ExtensionAppsRequestSchema.parse(asked)),
             signal: AbortSignal.timeout(deadline),
@@ -77,7 +80,7 @@ const extensionSource = (services: Backend, installed: Pick<InstalledExtension, 
         return undefined;
     }
     const { label } = declared;
-    const call = (asked: ExtensionAppsRequest) => ask(services, installed.id, label, asked);
+    const call = (asked: ExtensionAppsRequest, presser?: string) => ask(services, installed.id, label, asked, presser);
     const job = async (asked: ExtensionAppsRequest): Promise<AppJob> => {
         const answer = await call(asked);
         if (!("job" in answer)) {
@@ -126,8 +129,8 @@ const extensionSource = (services: Backend, installed: Pick<InstalledExtension, 
             }
             return answer.lifted;
         },
-        fix: async (input): Promise<AppFixStarted> => {
-            const answer = await call({ op: "fix", input });
+        fix: async (input, _start, presser): Promise<AppFixStarted> => {
+            const answer = await call({ op: "fix", input }, await presser(installed.id));
             if (!("fix" in answer)) {
                 throw unexpected(label, "fix");
             }

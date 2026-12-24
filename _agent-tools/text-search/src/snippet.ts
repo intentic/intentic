@@ -1,4 +1,4 @@
-import type { WorkspaceSearchSpan } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
+import type { WorkspaceSearchGroup, WorkspaceSearchHit, WorkspaceSearchSpan } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
 
 // Matching lines kept per file; rg reads one more to tell an exact-cap file from one with more.
 export const MAX_PER_FILE = 50;
@@ -12,9 +12,9 @@ const utf8Width = (code: number): number => (code < 0x80 ? 1 : code < 0x800 ? 2 
 // rg reports byte offsets into the line; this converts to JS string offsets in one forward walk, not a decode per
 // offset, since a line can carry thousands of submatches and run to 1 MB.
 export const charSpans = (text: string, spans: readonly WorkspaceSearchSpan[]): WorkspaceSearchSpan[] => {
-    // All-ASCII needs no conversion, but spans are still rebuilt so nothing extra from rg's JSON survives.
+    // All-ASCII needs no conversion, only the clamp below, and spans rebuilt so nothing extra from rg's JSON survives.
     if (Buffer.byteLength(text, "utf8") === text.length) {
-        return spans.map((span) => ({ start: span.start, end: span.end }));
+        return spans.map((span) => ({ start: Math.min(span.start, text.length), end: Math.min(span.end, text.length) }));
     }
     const wanted = [...new Set(spans.flatMap((span) => [span.start, span.end]))].toSorted((a, b) => a - b);
     const chars = new Map<number, number>();
@@ -45,7 +45,7 @@ interface Snippet {
 
 // The slice of a long line worth shipping, anchored on its first match; surviving spans are rebased onto it, and one
 // clipped in half is dropped.
-export const snippetWindow = (line: string, spans: readonly WorkspaceSearchSpan[]): Snippet => {
+const snippetWindow = (line: string, spans: readonly WorkspaceSearchSpan[]): Snippet => {
     if (line.length <= SNIPPET_MAX) {
         return { text: line, spans: [...spans] };
     }
@@ -56,3 +56,17 @@ export const snippetWindow = (line: string, spans: readonly WorkspaceSearchSpan[
         spans: spans.filter((span) => span.start >= from && span.end <= to).map((span) => ({ start: span.start - from, end: span.end - from })),
     };
 };
+
+/** One matching line as the page carries it. A match of nothing (`^`, `x*`) marks no text, so it is no span. */
+export const hitOf = (line: number, text: string, spans: readonly WorkspaceSearchSpan[]): WorkspaceSearchHit => ({
+    line,
+    ...snippetWindow(
+        text,
+        spans.filter((span) => span.end > span.start),
+    ),
+    tags: [{ kind: "text" }],
+});
+
+/** A file's lines as a group, or undefined for none; `capped` when it had more than were kept. */
+export const groupOf = (path: string, hits: WorkspaceSearchHit[], capped: boolean): WorkspaceSearchGroup | undefined =>
+    hits.length === 0 ? undefined : { path, score: hits.length, hits, ...(capped ? { capped: true } : {}) };

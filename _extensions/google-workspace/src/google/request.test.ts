@@ -1,5 +1,5 @@
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
-import { call, googleError, retryDelay } from "./request.js";
+import { call, callChunk, googleError, retryDelay } from "./request.js";
 import type { Connection } from "./accounts.js";
 import type { Session } from "./session.js";
 
@@ -128,6 +128,28 @@ describe("call", () => {
         expect(await call<{ labels: unknown[] }>(own, { url: "https://gmail.googleapis.com/gmail/v1/users/me/labels" })).toEqual({ labels: [] });
         expect(seen).toEqual(["Bearer first", "Bearer second"]);
         expect(own.refreshes()).toBe(1);
+    });
+
+    // A mail Google answered with a 502 may be out already: sent again, it arrives twice.
+    it("never sends again what reaches someone at once, unless Google said it did not take it", async () => {
+        const answers = [new Response("", { status: 429, headers: { "retry-after": "0" } }), new Response("", { status: 502 })];
+        let sends = 0;
+        stubGlobal("fetch", async () => {
+            sends += 1;
+            return answers.shift() ?? Response.json({ id: "twice" });
+        });
+        await expect(call(session(), { method: "POST", url: "https://gmail.googleapis.com/gmail/v1/users/me/messages/send", body: {}, once: true })).rejects.toThrow("HTTP 502");
+        expect(sends).toBe(2);
+    });
+
+    it("reads one piece of a file, and how large the whole one is", async () => {
+        const ranges: (string | null)[] = [];
+        stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+            ranges.push(new Headers(init?.headers).get("range"));
+            return new Response("cdef", { status: 206, headers: { "content-range": "bytes 2-5/10" } });
+        });
+        expect(await callChunk(session(), { url: "https://www.googleapis.com/drive/v3/files/f" }, 2, 4)).toEqual({ bytes: Buffer.from("cdef"), total: 10 });
+        expect(ranges).toEqual(["bytes=2-5"]);
     });
 
     it("ends the call when the caller aborts, instead of waiting on a stalled connection", async () => {

@@ -44,8 +44,8 @@ export interface LinuxAppsSystem {
         readonly declare: (name: string) => Promise<string | undefined>;
         readonly undeclare: (name: string) => Promise<void>;
     };
-    // An agent started on a task; answers its conversation id.
-    readonly startAgent: (prompt: string, title: string) => Promise<string>;
+    // Counts an install or a removal as work under way, so a restart waits for it; answers the release.
+    readonly hold: (label: string) => () => void;
     // A workspace file's real path, refused (undefined) outside the workspace or missing.
     readonly workspaceFile: (path: string) => Promise<string | undefined>;
     // Where AppImages are unpacked and their entries written.

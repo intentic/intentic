@@ -1,4 +1,4 @@
-import { type BrokerRulePass, type ConversationGrant, ConversationGrantSchema } from "@intentic/sandbox-contract/schemas/needs";
+import { type BrokerRulePass, type ConversationGrant, ConversationGrantSchema } from "@intentic/sandbox-contract/schemas/standing-grants";
 import { drop } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
@@ -9,7 +9,8 @@ import { openDocument } from "../store/open-document.js";
 // and a role's limits are access now, which a conversation gets more of only by being switched to another role.
 // `installs` is answered on an install card mid-turn and read live by the command gate (agent/providers/project-installs.ts):
 // the yes is for the install that asked, and for every later one. `secrets` (a host guard card's "Allow <secret> anywhere
-// in this conversation"), `everything` (any permission card's "Allow everything in this conversation") and `rules` (a
+// in this conversation"), `tools` ("Don't ask again for <tool>", where the runtime keeps no such yes itself:
+// agent/person/person.ts), `everything` (any permission card's "Allow everything in this conversation") and `rules` (a
 // credential gateway card's "Allow requests like this with <name> in this conversation") are read live too, by the host
 // guard, the card registry and the gateway. `autoApprove` is put on from the conversation's card rather than any card's
 // answer (POST /agents/auto-approve) and read live by the card registry, which lets it answer the owner's hard rules
@@ -26,8 +27,9 @@ export const conversationGrantsDocument = defineDocument({
     history: [drop("capabilities"), drop("folders"), drop("shelves")],
 });
 
-// A secret allowed past its host guard: the one grant kept as a list of names.
-export type GrantItem = { readonly subject: "secret"; readonly what: string };
+// The grants kept as lists of names: a secret allowed past its host guard, a tool a runtime stops asking about.
+export type GrantItem = { readonly subject: "secret" | "tool"; readonly what: string };
+const LISTS = { secret: "secrets", tool: "tools" } as const satisfies Record<GrantItem["subject"], keyof ConversationGrant>;
 
 export interface ConversationGrants {
     readonly all: () => Promise<Readonly<Record<string, ConversationGrant>>>;
@@ -35,6 +37,7 @@ export interface ConversationGrants {
     readonly add: (conversationId: string, item: GrantItem, by: string | undefined) => Promise<void>;
     // Whether there was one to take back.
     readonly revoke: (conversationId: string, item: GrantItem) => Promise<boolean>;
+    readonly holds: (conversationId: string, item: GrantItem) => Promise<boolean>;
     // "Allow installs for this conversation": its own dependency installs run without asking from here on.
     readonly allowInstalls: (conversationId: string, by: string | undefined) => Promise<void>;
     readonly installsAllowed: (conversationId: string) => Promise<boolean>;
@@ -65,6 +68,7 @@ export interface ConversationGrants {
 const EMPTY = (now: number): ConversationGrant => ({
     installs: false,
     secrets: [],
+    tools: [],
     everything: false,
     autoApprove: false,
     rules: [],
@@ -74,6 +78,7 @@ const EMPTY = (now: number): ConversationGrant => ({
 // A record with nothing left in it goes, so the Grants page never lists a conversation with no yes standing.
 const nothingLeft = (grant: ConversationGrant): boolean =>
     grant.secrets.length === 0 &&
+    grant.tools.length === 0 &&
     grant.rules.length === 0 &&
     !grant.installs &&
     !grant.everything &&
@@ -125,6 +130,9 @@ export const memoryConversationGrants = (now: () => number = Date.now): Conversa
     );
 };
 
+const namesOf = (grant: ConversationGrant, { subject }: GrantItem): readonly string[] => grant[LISTS[subject]];
+const withNames = (grant: ConversationGrant, { subject }: GrantItem, names: readonly string[], updatedAt: number): ConversationGrant => ({ ...grant, [LISTS[subject]]: names, updatedAt });
+
 const grantsOver = (store: GrantsFile, now: () => number): ConversationGrants => {
     const listeners = new Set<(conversationId: string) => void>();
     // Every write goes through here: a change that left the conversation's record as it was (the same object back) is
@@ -175,28 +183,23 @@ const grantsOver = (store: GrantsFile, now: () => number): ConversationGrants =>
     return {
         all: () => file.read(),
         of: async (conversationId) => (await file.read())[conversationId],
+        holds: async (conversationId, item) => namesOf((await file.read())[conversationId] ?? EMPTY(now()), item).includes(item.what),
         add: async (conversationId, item, by) => {
             await file.update((current) => {
                 const grant = current[conversationId] ?? EMPTY(now());
-                if (grant.secrets.includes(item.what)) {
-                    return current;
-                }
-                const next: ConversationGrant = { ...grant, secrets: [...grant.secrets, item.what], updatedAt: now() };
-                if (by !== undefined) {
-                    next.by = by;
-                }
-                return { ...current, [conversationId]: next };
+                const named = namesOf(grant, item);
+                return named.includes(item.what) ? current : { ...current, [conversationId]: { ...withNames(grant, item, [...named, item.what], now()), ...(by === undefined ? {} : { by }) } };
             });
         },
         revoke: async (conversationId, item) => {
             let revoked = false;
             await file.update((current) => {
                 const grant = current[conversationId];
-                if (grant === undefined || !grant.secrets.includes(item.what)) {
+                if (grant === undefined || !namesOf(grant, item).includes(item.what)) {
                     return current;
                 }
                 revoked = true;
-                return without(current, conversationId, { ...grant, secrets: grant.secrets.filter((entry) => entry !== item.what), updatedAt: now() });
+                return without(current, conversationId, withNames(grant, item, namesOf(grant, item).filter((name) => name !== item.what), now()));
             });
             return revoked;
         },

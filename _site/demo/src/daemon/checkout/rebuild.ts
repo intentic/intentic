@@ -488,7 +488,7 @@ const lastRun = (): Rebuild => {
 let current: Rebuild | undefined = demoCheckout === undefined ? undefined : preset === undefined ? lastRun() : new Rebuild(preset.script, preset.offset, onEnded);
 holdFile = preset?.held === true;
 
-/** Whether the sandbox's "once no agent is mid-turn" wait may let the gate through now: the build is held there, past `settleMs`. */
+/** Whether the sandbox's "at a quiet moment" wait may let the gate through now: the build is held there, past `settleMs`. */
 export const demoGateSettled = (settleMs: number): boolean => {
     const now = Date.now();
     current?.tick(now);

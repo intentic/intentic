@@ -373,12 +373,14 @@ it(`hands a rebuild to the sandbox to start once its agents are idle, instead of
     expect(restartExpected(`sb1`)).toBeUndefined();
 });
 
-it(`says who a waiting rebuild waits on, and withdraws it when cancelled or replaced by Rebuild now`, async () => {
+it(`says what a waiting rebuild waits on, and withdraws it when cancelled or replaced by Rebuild now`, async () => {
     waitsForAgents.value = true;
-    idleWait.value = { host: `host-1`, hash: `approved`, requestedAt: 1, phase: `waiting`, waitingOn: [`Build the API`, `Fix the tests`] };
+    idleWait.value = { host: `host-1`, hash: `approved`, requestedAt: 1, phase: `waiting`, waitingOn: [`Build the API`, `Fix the tests`], holds: [{ kind: `agents`, names: [`Build the API`, `Fix the tests`] }, { kind: `terminal`, until: 2 }] };
     mount(`approved`);
     await nextTick();
-    expect(shown()).toContain(`Rebuilds by itself once these are no longer working: Build the API, Fix the tests.`);
+    expect(shown()).toContain(`Rebuilds by itself at a quiet moment.`);
+    expect(shown()).toContain(`Build the API and Fix the tests are working`);
+    expect(shown()).toContain(`A terminal was busy in the last few minutes`);
     buttonNamed(`Cancel rebuild`)?.click();
     await settle();
     expect(cancelIdle).toHaveBeenCalledTimes(1);
@@ -396,7 +398,7 @@ it(`watches a rebuild the sandbox started by itself land, as it does one pressed
     idleWait.value = { host: `host-1`, hash: `approved`, requestedAt: 1, phase: `rebuilding`, waitingOn: [] };
     mount(`approved`);
     await nextTick();
-    expect(shown()).toContain(`Rebuilding now that no agent is working.`);
+    expect(shown()).toContain(`Rebuilding now, at a quiet moment.`);
     expect(restartExpected(`sb1`)?.id).toMatch(/\/swap$/);
 
     swappedOnto(`approved`);
@@ -443,7 +445,7 @@ it(`stops watching a rebuild the sandbox started once it fails without the sandb
     idleWait.value = { host: `host-1`, hash: `approved`, requestedAt: 1, phase: `failed`, waitingOn: [], message: `Manage sandboxes is off on rog.` };
     await settle();
     expect(restartExpected(`sb1`)).toBeUndefined();
-    expect(shown()).not.toContain(`Rebuilding now that no agent is working.`);
+    expect(shown()).not.toContain(`Rebuilding now, at a quiet moment.`);
 });
 
 // Walking away mid-swap doesn't stop the container being replaced: the swap runs on, holding its restart, until the
@@ -499,7 +501,7 @@ it(`says a rebuild that waited did not go through, until dismissed`, async () =>
     idleWait.value = { host: `host-1`, hash: `approved`, requestedAt: 1, phase: `failed`, waitingOn: [], message: `Manage sandboxes is off on rog.` };
     mount(`approved`);
     await nextTick();
-    expect(shown()).toContain(`The rebuild that waited for the agents didn't go through on that device.`);
+    expect(shown()).toContain(`The rebuild that waited for a quiet moment didn't go through.`);
     expect(shown()).toContain(`Manage sandboxes is off on rog.`);
     buttonNamed(`Dismiss`)?.click();
     await settle();

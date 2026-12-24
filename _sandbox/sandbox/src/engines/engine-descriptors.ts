@@ -29,8 +29,8 @@ export interface EnginePaths {
 
 export type EngineSource =
     | { readonly kind: "npm"; readonly package: string }
-    // Translator only: a GitHub release asset instead of npm; same store and channels, different fetch. `arch` is the word
-    // the release files this machine's build under, which is also the key engines.json records that build's sha256 by.
+    // Translator only: a GitHub release asset instead of npm; same store and channels, different fetch. `arch`, here and
+    // below, is upstream's word for this machine's build, which is also the key engines.json records its sha256 by.
     | {
           readonly kind: "github-release";
           readonly repo: string;
@@ -40,7 +40,13 @@ export type EngineSource =
       }
     // A vendor that publishes neither (xAI's Grok Build): its newest version is the text a channel URL answers, and each
     // version is one gzipped binary at a URL of its own.
-    | { readonly kind: "download"; readonly channel: string; readonly artifact: (version: string) => string; readonly binary: string }
+    | {
+          readonly kind: "download";
+          readonly channel: string;
+          readonly arch: () => string;
+          readonly artifact: (version: string, arch: string) => string;
+          readonly binary: string;
+      }
     // Muse Code only: Meta publishes the program on its own download host, one native binary per platform listed with its
     // sha256 in a per-version manifest, and names the newest version on a release channel. npm carries only its SDK.
     | {
@@ -425,7 +431,8 @@ const grokBuildDescriptor: EngineDescriptor = {
     source: {
         kind: "download",
         channel: `${GROK_CDN}/stable`,
-        artifact: (version) => `${GROK_CDN}/grok-${version}-linux-${grokArch()}.gz`,
+        arch: () => grokArch(),
+        artifact: (version, build) => `${GROK_CDN}/grok-${version}-linux-${build}.gz`,
         binary: "grok",
     },
     command: "grok",

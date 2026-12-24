@@ -7,7 +7,7 @@ import RoleFace from "../brand/RoleFace.vue";
 import { ListFill } from "../rows/fill/listFill.js";
 import SectionHeader from "../rows/SectionHeader.vue";
 import SearchBar from "./SearchBar.vue";
-import { nextPickerId, normalizePickerGroups, type PickerOption, type PickerOptions } from "./picker.js";
+import { filterPickerGroups, nextPickerId, normalizePickerGroups, type PickerOption, type PickerOptions } from "./picker.js";
 import { useT } from "../../i18n/index.js";
 
 const t = useT();
@@ -40,23 +40,14 @@ const groups = computed(() => normalizePickerGroups(options));
 const optionCount = computed(() => groups.value.reduce((count, group) => count + group.options.length, 0));
 const searchable = computed(() => optionCount.value >= searchThreshold);
 
-// Filtered list; a group's label matches all its rows, and each row keeps its visual index for the keyboard.
+// What the filter leaves (picker.ts filterPickerGroups); each row keeps its visual index for the keyboard.
 const shown = computed(() => {
-    const needle = query.value.trim().toLowerCase();
     let index = 0;
-    return groups.value
-        .map((group, groupIndex) => ({
-            key: group.label ?? `group-${groupIndex}`,
-            label: group.label,
-            rows: group.options
-                .filter(
-                    (option) =>
-                        needle === `` ||
-                        `${group.label ?? ``} ${option.label} ${option.description ?? ``} ${option.hint ?? ``}`.toLowerCase().includes(needle),
-                )
-                .map((option) => ({ option, index: index++ })),
-        }))
-        .filter((group) => group.rows.length > 0);
+    return filterPickerGroups(groups.value, query.value).map((group, groupIndex) => ({
+        key: group.label ?? `group-${groupIndex}`,
+        label: group.label,
+        rows: group.options.map((option) => ({ option, index: index++ })),
+    }));
 });
 const flat = computed<readonly PickerOption<T>[]>(() => shown.value.flatMap((group) => group.rows.map((row) => row.option)));
 

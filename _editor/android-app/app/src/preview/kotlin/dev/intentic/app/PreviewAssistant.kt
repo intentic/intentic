@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import dev.intentic.app.core.Calls
+import dev.intentic.app.core.DraftWords
 import dev.intentic.app.core.Event
 import dev.intentic.app.core.EventBoardInner
 import dev.intentic.app.core.EventLinkInner
@@ -124,7 +125,7 @@ class PreviewAssistant : Activity() {
             is Request.OpenSandbox -> Outcome.Done.also { AppState.apply(Event.Sandboxes(EventSandboxesInner(AppState.snapshot.sandboxes, request.content.sandbox))) }
             is Request.SessionFacts -> Outcome.SessionFacts(OutcomeSessionFactsInner(SessionFacts(status = "idle", writing = false, archived = false, reactions = emptyList(), notifyDefault = NotifyLevel.All, jobs = emptyList())))
             is Request.Commands -> Outcome.Commands(OutcomeCommandsInner(emptyList()))
-            is Request.Draft -> Outcome.Draft(OutcomeDraftInner(""))
+            is Request.Draft -> Outcome.Draft(OutcomeDraftInner(DraftWords("", emptyList())))
             is Request.KeepDraft -> Outcome.Done
             else -> null
         }

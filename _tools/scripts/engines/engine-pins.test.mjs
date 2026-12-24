@@ -183,6 +183,13 @@ test("a release's builds are hashed from the files the pack downloads, one per a
     ]);
 });
 
+test("Grok Build's builds are hashed from the addresses xAI's installer fetches", async () => {
+    assert.deepEqual(await releaseChecksums(enginePin("grok-build"), "9.9.9", async (url) => url), {
+        x86_64: "https://x.ai/cli/grok-9.9.9-linux-x86_64.gz",
+        aarch64: "https://x.ai/cli/grok-9.9.9-linux-aarch64.gz",
+    });
+});
+
 test("a version one of whose builds cannot be hashed is not blessed with the other's hash alone", async () => {
     const hashOf = async (url) => (url.endsWith("_amd64.tar.gz") ? A : undefined);
     await assert.rejects(
@@ -194,7 +201,7 @@ test("a version one of whose builds cannot be hashed is not blessed with the oth
     );
 });
 
-test("an engine that is no release asset records no hashes and fetches nothing", async () => {
+test("an engine npm serves records no hashes and fetches nothing", async () => {
     const hashOf = async (url) => assert.fail(`hashed ${url}`);
     assert.equal(await releaseChecksums(enginePin("claude"), "0.3.400", hashOf), undefined);
     assert.deepEqual(checksumValues(undefined), {});
@@ -238,10 +245,12 @@ test("a blessed release entry is refused without a sha256 for every build, or wi
 });
 
 // What the check reads on this checkout: the hashes engines.json records are the ones the pack verifies.
-test("this repository's blessed translator carries both builds' hashes, the same the pack verifies", () => {
-    const entry = readBlessedList().engines.translator;
-    assert.deepEqual(Object.keys(entry.sha256), translator.upstream.arches);
-    assert.deepEqual(checksumProblems(translator, entry, readPins().translator), []);
+test("this repository's blessed translator and Grok Build carry every build's hash, the same the pack verifies", () => {
+    for (const id of ["translator", "grok-build"]) {
+        const entry = readBlessedList().engines[id];
+        assert.deepEqual(Object.keys(entry.sha256), enginePin(id).upstream.arches);
+        assert.deepEqual(checksumProblems(enginePin(id), entry, readPins()[id]), []);
+    }
 });
 
 // The Nix flake's pins.json: one engine's version and hashes move in place, and its neighbour's identical-looking keys do

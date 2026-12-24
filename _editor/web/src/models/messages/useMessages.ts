@@ -6,10 +6,10 @@ import { useTier } from "../../client/sandbox/useTier";
 import { keepWithinSandbox, S2S_ATTESTATIONS, S2S_CONTACTS, S2S_ME, S2S_OUTBOX, S2S_TASKS, S2S_THREAD, S2S_THREADS, S2S_TYPING } from "../../lib/queryKeys";
 import { queryClient, UNPERSISTED } from "../../lib/queryPersistence";
 import { useMessagesApi } from "./messagesApi";
-import { messagesBadge, unreadThreads, waitingTasks } from "./messagesView";
+import { messagesBadge, waitingTasks } from "./messagesView";
 
-// The Messages page's reads, each one shared cache entry: the rail tile's badge, the sandbox's attention and the page read
-// the same threads. The daemon pushes the `messages` domain the moment a message or a contact moves (runtime-state.ts),
+// The Messages page's reads, each one shared cache entry: the rail tile's badge and the page read the same
+// threads. The daemon pushes the `messages` domain the moment a message or a contact moves (runtime-state.ts),
 // which reads every one of them again at once; a daemon that does not push it is read every half minute instead
 // (floorUnlessPushed). A guest is never shown a thread (the daemon floors them at viewer).
 
@@ -32,9 +32,6 @@ export const useThreads = (enabled: MaybeRefOrGetter<boolean> = true) => {
         threads,
         /** The list as the daemon answered it, or none before it has. */
         list: computed(() => query.data.value),
-        requests: computed(() => query.data.value?.requests ?? 0),
-        /** Threads with something unread: what the sandbox's attention counts. */
-        unread: computed(() => unreadThreads(threads.value)),
     };
 };
 

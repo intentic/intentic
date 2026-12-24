@@ -1,7 +1,8 @@
 import type { AdminActionResult, AdminReportedShare, AdminReportedShares } from "@intentic/api-contract";
+import { shareStateAt } from "@intentic/api-contract/share-host";
 import type { Prisma, PrismaClient } from "@intentic/prisma";
 import type { Config } from "../config.js";
-import { shareOriginOf, shareStateAt } from "../share/share-rules.js";
+import { shareOriginOf } from "../share/share-rules.js";
 
 /* SHARED LINKS' MODERATION (api share/): every share somebody reported, with who shared it and the reports, and the one
  * thing an operator may do to it, hold it while they look or release it. A held share answers `held` to every visitor,

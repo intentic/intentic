@@ -6,7 +6,7 @@
      says so until its reader is gone. Its panel says what leaving does before anyone presses it, since it decides things in
      the owner's name, and holds the switch and the wait, changed where they are read. -->
 <script setup lang="ts">
-import { leaving, returned, type WhenAway } from "@intentic/sandbox-contract/schemas/when-away";
+import { leaving, returned, type ServedWhenAway, type WhenAway } from "@intentic/sandbox-contract/schemas/when-away";
 import { Button, Notice, ResponsiveOverlay, type Tip, ToggleSwitch } from "@intentic/ui";
 import { formatClock } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -45,7 +45,7 @@ const effect = computed(() => (questions.value === `defer` ? t(`agents.boardAway
 // While the panel is open it says all of it, so no card covers it.
 const tip = computed((): Tip | undefined => (open.value || away.value === undefined ? undefined : awayTip(away.value)));
 
-const write = (whenAway: WhenAway): void => patch({ whenAway });
+const write = (whenAway: ServedWhenAway): void => patch({ whenAway });
 // The fields travel as one object, so every change writes the whole of it back with only its own moved.
 const change = (fields: Partial<WhenAway>): void => {
     if (away.value !== undefined) {

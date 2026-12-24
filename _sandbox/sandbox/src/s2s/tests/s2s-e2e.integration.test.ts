@@ -450,7 +450,7 @@ test("an envelope taken twice is stored once: the retry is answered as a duplica
     expect((await b.s2s.threads.list()).map((thread) => thread.messages.map((message) => message.id))).toEqual([[envelope.id]]);
 });
 
-test("an agent's send is held to the owner's action rules, and a turn sees only the contacts it may use", async () => {
+test("an agent's send is held to the owner's guardrails, and a turn sees only the contacts it may use", async () => {
     const a = await daemon("a", OWNER_A);
     const b = await daemon("b", OWNER_B);
     const { aToB } = await handshake(a, b);
@@ -465,17 +465,17 @@ test("an agent's send is held to the owner's action rules, and a turn sees only 
     expect(await a.http(undefined, "GET", "/s2s/contacts")).toEqual({ status: 200, body: { contacts: [] } });
     expect(await a.http(undefined, "GET", "/s2s/threads")).toEqual({ status: 200, body: { threads: [], requests: 0 } });
 
-    a.rules = { "messages.message.send": "deny" };
+    a.guardrails = { items: { "outward.actions:messages.message.send": "never" } };
     expect(await a.http(undefined, "POST", "/s2s/messages", { to: aToB, text: "From the agent." }, turn)).toEqual({
         status: 200,
         body: {
             state: "refused",
-            reason: "The owner's guardrails do not allow the messages message.send action, by a stricter rule in the workspace's settings, so nothing was sent. Do not send it another way.",
+            reason: "The owner's guardrails do not allow the messages message.send action, as set for this one in the owner's guardrails, so nothing was sent. Do not send it another way.",
         },
     });
-    // A person's own send is theirs, whatever the rules say of an agent's.
+    // A person's own send is theirs, whatever the guardrails say of an agent's.
     expect((await send(a, OWNER_A, { to: aToB, text: "From the owner." })).state).toBe("queued");
-    a.rules = {};
+    a.guardrails = {};
     expect((await a.http(undefined, "POST", "/s2s/messages", { to: aToB, text: "From the agent." }, turn)).body).toMatchObject({ state: "queued", first: { state: "sent" } });
     await until("both land", async () => (await b.s2s.threads.list()).length === 2);
 });

@@ -1,4 +1,4 @@
-// Per-caller rate window, the per-minute half of a public door's limits (daily-budget.ts is the day half). In-memory
+// Per-caller rate window, the per-minute half of a public door's limits (start-window.ts is the day half). In-memory
 // per daemon: a restart forgetting the last minute costs less than a counter file written per request.
 
 // Caller ids can be chosen by a stranger. Bound their total state, not only the timestamps under each id: without this

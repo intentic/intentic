@@ -2,7 +2,6 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type FakeExtension, fakeExtensionApi, projectedOutsideSubset } from "@intentic/extension-api/testing";
 import type { ToolCard } from "@intentic/extension-api";
-import type { Verdict } from "./actions.js";
 import { createServer } from "./server.js";
 import { httpQueue, type MockAnswer } from "./testing.js";
 
@@ -24,6 +23,7 @@ const message = Buffer.from(JSON.stringify({ subject: "Wniosek", toRecipients: [
 const send = { argv: ["mail", "send", "--file", "message.json"], files: { "message.json": message } };
 
 // What the stood-in daemon answers the outward-action door with, set by each test.
+type Verdict = { verdict: "allow" } | { verdict: "deny"; reason: string } | { verdict: "hold"; reason: string; approvalId?: string };
 interface Rules {
     verdict: Verdict;
 }
@@ -98,7 +98,7 @@ test("a held send waits frozen for the yes, and only `perform` sends it, once an
     const { extension, calls, daemon, rules } = await start([MINT, { status: 202 }]);
     rules.verdict = { verdict: "hold", reason: "requires owner approval", approvalId: "microsoft365-1" };
     const answer = JSON.parse(String(await extension.callTool("run", send, card, { conversationId: "conv-1" })));
-    expect(answer.output).toEqual({ held: true, approvalId: "microsoft365-1" });
+    expect(answer.output).toEqual({ held: true, approvalId: "microsoft365-1", reason: "requires owner approval" });
     expect(calls).toEqual([]);
     const digest = daemon[0]?.body?.hold?.digest ?? "";
     const held = join(extension.api.stateDir, "held");
@@ -129,7 +129,7 @@ test("an approved send is refused when what is held was edited after the yes, or
     rules.verdict = { verdict: "allow" };
     const file = join(extension.api.stateDir, "held", `${digest}.json`);
     await writeFile(file, (await readFile(file, "utf8")).replace("someone@example.org", "someone-else@example.org"));
-    expect(await extension.perform(approved)).toEqual({ outcome: "refused", error: "the held request no longer matches what was approved" });
+    expect(await extension.perform(approved)).toEqual({ outcome: "refused", error: "what is held no longer matches what was approved, so nothing was sent" });
     expect(calls).toEqual([]);
 });
 

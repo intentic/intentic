@@ -11,25 +11,29 @@ import { HOSTED_MACHINE, hostedSelfChangeable } from "../system/updates/hosted-s
    sandbox. After a person's Approve that rebuild is their Rebuild press. After the owner's guardrails approved an
    environment proposal without a card (`capabilities.proposals`), the restart is theirs to answer too
    (`sandbox.restart`): allowed, the rebuild is asked of the device running this sandbox through the same
-   rebuild-when-idle wait the Environment card's button uses (environment/rebuild-waiter.ts), so it starts only once no
-   agent is mid-turn (the asking turn included), the turns it cuts resume after it, and the card shows the wait and can
-   call it off. Asked, or with no connected device known to run this sandbox, the rebuild waits for the owner's press,
+   rebuild-when-idle wait the Environment card's button uses (environment/rebuild-waiter.ts), so it starts only at a
+   quiet moment: no agent mid-turn (the asking turn included), and, since nobody pressed for it, nobody at the editor.
+   The turns it cuts resume after it, and the card shows the wait and can call it off. Asked, or with no connected device known to run this sandbox, the rebuild waits for the owner's press,
    as before.
 
    (2026-12-09) Where the change only adds to what the container runs and its device can apply it live
    (environment/live/live-apply.ts, the `live-apply` feature), the same allowed yes applies it without a restart instead
-   (`ic sandbox apply`): nothing is cut, so nothing waits for the agents. Still only under an allowed `sandbox.restart`:
+   (`ic sandbox apply`): nothing is cut, so nothing is waited for. Still only under an allowed `sandbox.restart`:
    that answer is the owner's word on the environment reaching the running container unasked, restart or not.
 
-   (2026-12-19) A HOSTED sandbox has no device: the same wait hands the rebuild to the platform once no agent is mid-turn
+   (2026-12-19) A HOSTED sandbox has no device: the same wait hands the rebuild to the platform at a quiet moment
    (system/updates/hosted-self-change.ts), which builds it on a machine of its own while the sandbox keeps working, then restarts
    it onto the result. Nothing there applies live. */
 
-const IDLE_REBUILD =
-    "The rebuild that puts it in this container starts by itself once no agent is mid-turn, this turn included: it restarts the sandbox, and the turns it cuts resume after it. This conversation is continued once the rebuilt container has it.";
+// What it waits for is seams/restart/quiet-holds.ts, said as an agent that plans around it needs it.
+const atAQuietMoment = (then: string): string =>
+    `The rebuild that puts it in this container starts by itself at the next quiet moment: no agent mid-turn (this turn included), nobody using the editor, no terminal busy in the last ten minutes and nothing scheduled in the next ten. The owner can start it sooner on the Environment card. ${then} This conversation is continued once the rebuilt container has it.`;
 
-const HOSTED_IDLE_REBUILD =
-    "The rebuild that puts it in this container starts by itself once no agent is mid-turn, this turn included: intentic builds it on a machine of its own (a few minutes, while this sandbox keeps working), then restarts the sandbox onto it, and the turns that restart cuts resume after it. This conversation is continued once the rebuilt container has it.";
+const IDLE_REBUILD = atAQuietMoment("It restarts the sandbox, and the turns it cuts resume after it.");
+
+const HOSTED_IDLE_REBUILD = atAQuietMoment(
+    "Intentic builds it on a machine of its own (a few minutes, while this sandbox keeps working), then restarts the sandbox onto it, and the turns that restart cuts resume after it.",
+);
 
 const LIVE_APPLY =
     "It goes into this sandbox now, without a restart, once the device has built it (usually a minute or two): what it installs is then there for every command. Environment variables it sets reach programs started afterwards (a new terminal, the next turn); this turn's shell keeps the ones it started with.";
@@ -60,6 +64,6 @@ export const rebuildUnasked = async (services: Services, hash: string | undefine
         services.logger.info({ host, hash }, "environment: the guardrails approved a tool; it is applied to the running sandbox without a restart");
         return LIVE_APPLY;
     }
-    services.logger.info({ host, hash }, "environment: the guardrails approved a tool; the rebuild waits for the agents to be idle");
+    services.logger.info({ host, hash }, "environment: the guardrails approved a tool; the rebuild waits for a quiet moment");
     return hosted ? HOSTED_IDLE_REBUILD : IDLE_REBUILD;
 };

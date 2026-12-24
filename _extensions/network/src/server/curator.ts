@@ -3,11 +3,11 @@ import { CURATOR_TITLE, type Settings } from "../wire.js";
 
 /* THE CURATOR: one agent run, as this extension's own `network-curator` job, that reads the items nobody has curated yet
    through the `network_search` tool and writes a score, a summary and labels back through `network_curate`, by the
-   owner's rules in plain language. Started only by a press (the view's Curate now, or the poll handler when the owner
-   switched `autoCurate` on); it reads outside words, so it runs marked as such and in an isolated worktree, and it has
+   owner's rules in plain language. Started by a press (the view's Curate now), or by the poll handler while its job is on
+   a rung of the model ladder (curator-switch.ts); it reads outside words, so it runs marked as such and in an isolated worktree, and it has
    no tool that publishes or changes a source. */
 
-const CURATOR_JOB = `network-curator`;
+export const CURATOR_JOB = `network-curator`;
 
 const curatorPrompt = (settings: Settings): string =>
     [

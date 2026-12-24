@@ -20,7 +20,7 @@ export type DevRebuildPhase =
     // The log stopped growing and never said how it ended: a machine that slept, or a build someone killed.
     | "lost";
 
-/** When the restart at the end of a rebuild lands: as soon as it is built, once no agent is mid-turn, or when the owner says. */
+/** When the restart at the end of a rebuild lands: as soon as it is built, at a quiet moment, or when the owner says. */
 export type SwapPolicy = "built" | "idle" | "manual";
 
 export interface DevRebuildRun {

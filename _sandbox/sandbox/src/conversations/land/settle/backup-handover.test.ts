@@ -22,12 +22,12 @@ interface Rig {
     readonly handover: BackupHandover;
     readonly opened: Opened[];
     readonly meet: (problem: MetProblem, repo?: string) => void;
-    readonly set: (next: Partial<{ handsOff: boolean; resolving: boolean; sending: boolean }>) => void;
+    readonly set: (next: Partial<{ startsUnasked: boolean; resolving: boolean; sending: boolean }>) => void;
 }
 
 // One daemon's engine problems and hand-over; a second rig over the same ledger is the daemon after a restart.
 const rig = (ledger: HandoverLedger = memoryHandoverLedger()): Rig => {
-    const state = { handsOff: true, resolving: false, sending: false };
+    const state = { startsUnasked: true, resolving: false, sending: false };
     const book = createProblemBook({ logger, publish: () => {}, now: Date.now });
     const opened: Opened[] = [];
     const handover = createBackupHandover({
@@ -39,7 +39,7 @@ const rig = (ledger: HandoverLedger = memoryHandoverLedger()): Rig => {
             markHandedOver: book.markHandedOver,
             problem: (repo) => book.standing(repo)?.problem,
         },
-        handsOff: async () => state.handsOff,
+        startsUnasked: async () => state.startsUnasked,
         ledger,
         start: (opening) => {
             let end = (): void => {};
@@ -99,9 +99,9 @@ test("the fix conversation is titled in plain words, carries the problem's facts
     expect(book.standing("site")?.problem.handedOver).toBe(true);
 });
 
-test("hands-on, nothing is handed over", async () => {
+test("a sandbox that starts no such fix by itself hands nothing over", async () => {
     const { meet, opened, set } = rig();
-    set({ handsOff: false });
+    set({ startsUnasked: false });
     meet(problemOf("hook"));
     await settle();
     expect(opened).toHaveLength(0);

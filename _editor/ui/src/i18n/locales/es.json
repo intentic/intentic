@@ -468,6 +468,10 @@
         "offline": "El sandbox no responde, así que esto es lo último que mostró",
         "updated": "Actualizado {ago}"
     },
+    "momentField": {
+        "at": "A las",
+        "time": "Hora del día"
+    },
     "datePicker": {
         "previousMonth": "Mes anterior",
         "nextMonth": "Mes siguiente"

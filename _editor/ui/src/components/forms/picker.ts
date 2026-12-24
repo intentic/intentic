@@ -1,4 +1,5 @@
 import type { IconName } from "../../icons/iconSets.js";
+import { nameScore } from "../../lib/input/nameSearch.js";
 import type { RoleLike } from "../brand/roleFace.js";
 
 // Picker's option model: a flat list for simple choices, or labelled groups when options have families. Data, not
@@ -27,6 +28,31 @@ export interface PickerGroup<T extends string = string> {
 }
 
 export type PickerOptions<T extends string = string> = readonly PickerOption<T>[] | readonly PickerGroup<T>[];
+
+/**
+ * The groups a typed filter leaves, matched the way the palette matches (nameSearch.ts): every word, in any order, on the
+ * option's own name first, else on its group, note and hint. Best first inside a group, and the group holding the best
+ * match on top, so Enter takes what was meant. Nothing typed is the list as given.
+ */
+export const filterPickerGroups = <T extends string>(groups: readonly PickerGroup<T>[], query: string): readonly PickerGroup<T>[] => {
+    if (query.trim() === ``) {
+        return groups;
+    }
+    return groups
+        .map((group) => {
+            const scored = group.options
+                .flatMap((option) => {
+                    const about = `${group.label ?? ``} ${option.label} ${option.description ?? ``} ${option.hint ?? ``}`;
+                    const score = nameScore(option.label, about, query);
+                    return score === undefined ? [] : [{ option, score }];
+                })
+                .toSorted((left, right) => right.score - left.score);
+            return { group: { ...group, options: scored.map(({ option }) => option) }, best: scored[0]?.score ?? 0 };
+        })
+        .filter(({ group }) => group.options.length > 0)
+        .toSorted((left, right) => right.best - left.best)
+        .map(({ group }) => group);
+};
 
 /** Panel-instance id prefixes for aria-activedescendant wiring; a module counter keeps concurrent pickers apart. */
 let uid = 0;

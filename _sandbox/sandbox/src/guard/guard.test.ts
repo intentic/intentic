@@ -1,17 +1,7 @@
-import type { AdmissionPolicy } from "@intentic/sandbox-contract/schemas/command-admission";
 import { COMMAND_CLASS_LABELS } from "@intentic/sandbox-contract/policy/command-classes";
-import { admissionFloorOf, childSpawn, commandRun, credentialRequest, outboundSend, sessionStart, wakeSourceOf } from "./actions.js";
+import { guardrailsAt } from "../guardrails/guardrails.testing.js";
+import { childSpawn, commandRun, credentialRequest, outboundSend, sessionStart, startsUnder, wakeSourceOf } from "./actions.js";
 import { defineGuardedAction, guard, type GuardedAction, HOLD, isGuardedAction, listGuardedActions } from "./guard.js";
-
-// Spelled out, not from schema defaults, so a default moving tests policy, not mechanism. Only the owner's own sources:
-// what strangers start is the guardrails' `outside.strangers`.
-const allowAll: AdmissionPolicy = {
-    schedule: "allow",
-    event: "allow",
-    listener: "allow",
-    workspace: "allow",
-    workflow: "allow",
-};
 
 describe("guard mechanism", () => {
     test("fails closed on a throwing decide", () => {
@@ -46,51 +36,51 @@ describe("guard mechanism", () => {
 });
 
 describe("session.start", () => {
-    test("an allow floor admits every source", () => {
+    test("an allow admits every source", () => {
         for (const source of ["schedule", "event", "listener", "webchat", "workspace", "workflow"] as const) {
-            expect(guard(sessionStart, { source, floor: "allow" }).effect).toBe("allow");
+            expect(guard(sessionStart, { source, rule: "allow" }).effect).toBe("allow");
         }
     });
 
-    test("a floor deny refuses, and beats every weaker signal", () => {
-        const verdict = guard(sessionStart, { source: "webchat", floor: "deny", holdForSeconds: 60 });
+    test("a never refuses, and beats every weaker signal", () => {
+        const verdict = guard(sessionStart, { source: "webchat", rule: "never", requireApproval: true, holdForSeconds: 60 });
         expect(verdict).toEqual({ effect: "deny", reason: "webchat sessions are refused by the owner's guardrails" });
     });
 
     test("requireApproval holds with no auto-run, even when a countdown is also configured", () => {
-        const verdict = guard(sessionStart, { source: "schedule", floor: "allow", requireApproval: true, holdForSeconds: 30 });
+        const verdict = guard(sessionStart, { source: "schedule", rule: "allow", requireApproval: true, holdForSeconds: 30 });
         expect(verdict).toMatchObject({ effect: "hold" });
         expect(verdict).not.toHaveProperty("autoRunAfterS");
     });
 
-    test("a floor hold is 'ask me': no auto-run countdown either", () => {
-        const verdict = guard(sessionStart, { source: "listener", floor: "hold", holdForSeconds: 30 });
-        expect(verdict).toEqual({ effect: "hold", reason: "listener sessions are held for approval by the admission policy" });
+    test("an ask holds with no auto-run countdown either", () => {
+        const verdict = guard(sessionStart, { source: "listener", rule: "ask", holdForSeconds: 30 });
+        expect(verdict).toEqual({ effect: "hold", reason: "listener sessions are held for approval by the owner's guardrails" });
     });
 
     test("a pure countdown hold carries its auto-run window", () => {
-        const verdict = guard(sessionStart, { source: "schedule", floor: "allow", holdForSeconds: 45 });
+        const verdict = guard(sessionStart, { source: "schedule", rule: "allow", holdForSeconds: 45 });
         expect(verdict).toMatchObject({ effect: "hold", autoRunAfterS: 45 });
     });
 });
 
-// A stranger's source (a website visitor, an issue reporter, a sandbox asking to be a contact) answers to the owner's
-// guardrail for `outside.strangers`, never to settings.json, which an agent can write; the owner's own sources keep their
-// `admission` key, which only ever holds back more than the guardrails' allow.
-describe("admissionFloorOf", () => {
-    const denyAll: AdmissionPolicy = { ...allowAll, event: "deny", listener: "deny", workspace: "deny", schedule: "hold" };
-
-    test("a stranger's source follows the guardrail: allow, ask is a hold, never a refusal, whatever settings.json says", () => {
+// A stranger's source (a website visitor, an issue reporter, a sandbox asking to be a contact) answers to
+// `outside.strangers`; what the owner wired up themselves to `work.starts`, one item per kind of trigger.
+describe("startsUnder", () => {
+    test("names the guardrail each source answers to", () => {
         for (const source of ["webchat", "issues", "contact"] as const) {
-            expect(admissionFloorOf(source, denyAll, "allow")).toBe("allow");
-            expect(admissionFloorOf(source, allowAll, "ask")).toBe("hold");
-            expect(admissionFloorOf(source, allowAll, "never")).toBe("deny");
+            expect(startsUnder(source)).toEqual(["outside.strangers", {}]);
+        }
+        for (const source of ["schedule", "event", "listener", "workspace", "workflow"] as const) {
+            expect(startsUnder(source)).toEqual(["work.starts", { item: source }]);
         }
     });
 
-    test("the owner's own sources read their admission key, and the guardrail does not move them", () => {
-        expect(admissionFloorOf("schedule", denyAll, "allow")).toBe("hold");
-        expect(admissionFloorOf("listener", allowAll, "never")).toBe("allow");
+    test("neither moves the other", () => {
+        const guardrails = guardrailsAt({ useCases: { "outside.strangers": "never" }, items: { "work.starts:schedule": "ask" } });
+        expect(guardrails.rule(...startsUnder("webchat")).rule).toBe("never");
+        expect(guardrails.rule(...startsUnder("schedule")).rule).toBe("ask");
+        expect(guardrails.rule(...startsUnder("listener")).rule).toBe("allow");
     });
 });
 

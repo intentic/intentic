@@ -4,7 +4,7 @@ import type { OrpcContext } from "./app-env.js";
 import { createActivityRoutes } from "./activity/activity.routes.js";
 import { createAlertsRoutes } from "./alerts/alerts.routes.js";
 import { createAuditRoutes } from "./audit/audit.routes.js";
-import { servedModelRoles } from "./agent/models/declared-roles.js";
+import { servedModelRoles } from "./capabilities/extension-inventory/declared-roles.js";
 import { createAgentRoutes } from "./agent/routes/agent.routes.js";
 import { createProvidersRoutes } from "./agent/routes/providers.routes.js";
 import { createAgentsRoutes } from "./conversations/agents.routes.js";
@@ -85,7 +85,7 @@ import { createNeedsRoutes } from "./needs/needs.routes.js";
 import { unapproveExtension } from "./extensions/extension-removal.js";
 import { ownerApprovals } from "./needs/standing-grants.js";
 import { provenanceOf, visibleTo } from "./auth/fleet-scope.js";
-import { isMaintainerBearer } from "./auth/owner-gates.js";
+import { holdsRightBearer, isMaintainerBearer } from "./auth/owner-gates.js";
 import { providerSecretEntries } from "./agent/providers/provider-registry.js";
 import { createSessionsRoutes } from "./sessions/sessions.routes.js";
 import { createPrivacyRoutes } from "./privacy/privacy.routes.js";
@@ -93,8 +93,12 @@ import { createSafetyRoutes } from "./safety/safety.routes.js";
 import { createSettingsRoutes } from "./settings/settings.routes.js";
 import { createSealRoutes } from "./conversations/seal/seal.routes.js";
 import { placePeopleShells } from "./agent/run/placement/jail-placement.js";
-import { createShareRoutes } from "./share/share.routes.js";
+import { createShareRoutes } from "./share-links/share.routes.js";
+import { platformKeeper } from "./share-links/share-links-platform.js";
 import { createShareLinksRoutes } from "./share-links/share-links.routes.js";
+import { createShareLinksService } from "./share-links/share-links-service.js";
+import { takeSnapshot } from "./share-links/share-links-snapshot.js";
+import { oldPages } from "./share-links/share-old-pages.js";
 import { createNotesRoutes } from "./notes/notes.routes.js";
 import { createSkillsRoutes } from "./settings/skills.routes.js";
 import { createAreasRoutes } from "./areas/areas.routes.js";
@@ -108,6 +112,7 @@ import { type CheckoutActions, CheckoutActionRefused } from "./system/resources/
 import { isBuildOutputPath } from "./conversations/worktrees/build-outputs/build-outputs.js";
 import { isWarmLayer } from "./conversations/worktrees/cargo-warm.js";
 import { overlaysRoot } from "./conversations/worktrees/isolation.js";
+import { createNeedsYouRoutes } from "./system/needs-you/needs-you.routes.js";
 import { createSystemRoutes } from "./system/system.routes.js";
 import { createUndertakingsRoutes } from "./undertakings/undertakings.routes.js";
 import { createReachRoutes } from "./secrets/reach/reach.routes.js";
@@ -219,13 +224,17 @@ const systemRoutes = (services: Services) => ({
     ...createReclaimRoutes(services),
 });
 
-// What leaves the sandbox for others to open: the outbox (`public`), a conversation published into it (`share`), and a
-// file, folder or conversation copied, encrypted, to the platform, so its link opens while this sandbox is off.
-const sharingRoutes = (services: Services) => ({
-    public: createPublicRoutes(services),
-    share: createShareRoutes(services),
-    shareLinks: createShareLinksRoutes(services),
-});
+// What leaves the sandbox for others to open: the outbox (`public`), and a file, folder or conversation copied, encrypted,
+// behind a link of its own (`shareLinks`, and `share` for editors that know a conversation's as a page).
+const sharingRoutes = (services: Services) => {
+    const links = createShareLinksService({
+        store: services.shareLinks,
+        keepers: { platform: platformKeeper(services.config), sandbox: services.shareCopies },
+        snapshot: (source, title, now) => takeSnapshot({ ...services, workspaceRoot: services.workspace.root }, source, title, now),
+        pages: oldPages(services.config.historyRoot, services.workspace.root),
+    });
+    return { public: createPublicRoutes(services), share: createShareRoutes(services, links), shareLinks: createShareLinksRoutes(services, links) };
+};
 
 // A server an agent left running for the person is named on its port's row by its job.
 // Every other agent's port by its conversation, from its jobs or its shell's tmux session (agent/tools/jobs/port-owners.ts).
@@ -275,7 +284,8 @@ const pairedRoutes = (services: Services) => ({
     desktopSync: createDesktopSyncRoutes(services),
 });
 
-export const createRouter = (services: Services): SandboxRouter => ({
+// `router` is what this answers, for the one route read off the others (system/needs-you/needs-you.routes.ts).
+const proceduresOf = (services: Services, router: () => SandboxRouter): SandboxRouter => ({
     accessProfiles: createAccessProfilesRoutes(services),
     accounts: createAccountsRoutes(services),
     activity: createActivityRoutes(services),
@@ -358,18 +368,25 @@ export const createRouter = (services: Services): SandboxRouter => ({
             credentialGrants: services.credentialGrants,
             ownerGrants: services.ownerGrants,
             approvals: ownerApprovals(services.config.historyRoot, (id) => unapproveExtension(services, id)),
+            stackGrants: services.stackGrants,
         },
         visible: (caller, conversationId) => {
             const entry = services.agents.entry(conversationId);
             return entry === undefined || visibleTo(caller, provenanceOf(entry));
         },
         maintains: (headers) => isMaintainerBearer(services, headers),
+        keepsSecrets: (headers) => holdsRightBearer(services, headers, "secrets"),
     }),
     // Device, browsing and storage procedures live beside what they act on; merged here so no subsystem imports another.
-    system: systemRoutes(services),
+    system: { ...systemRoutes(services), ...createNeedsYouRoutes(services, router) },
     usage: createUsageRoutes(services),
     vpn: createVpnRoutes(services),
     offload: createOffloadRoutes(services),
     exit: createExitRoutes(services),
     ...computerRoutes(services),
 });
+
+export const createRouter = (services: Services): SandboxRouter => {
+    const router: SandboxRouter = proceduresOf(services, () => router);
+    return router;
+};

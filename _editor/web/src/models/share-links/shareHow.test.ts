@@ -36,10 +36,17 @@ describe(`how a thing can be shared`, () => {
     });
 
     test(`what already sits in public/ is live as it is`, () => {
-        expect(liveHeld({ kind: `file`, path: `public/index.html` })).toBe(`in-outbox`);
-        expect(liveHeld({ kind: `folder`, path: `public` })).toBe(`in-outbox`);
-        expect(liveHeld(FILE)).toBeUndefined();
-        expect(liveHeld({ kind: `conversation`, conversationId: `c`, detail: `messages` })).toBeUndefined();
+        expect(liveHeld({ kind: `file`, path: `public/index.html` }, can)).toBe(`in-outbox`);
+        expect(liveHeld({ kind: `folder`, path: `public` }, can)).toBe(`in-outbox`);
+        expect(liveHeld(FILE, can)).toBeUndefined();
+    });
+
+    test(`a conversation is live only from a sandbox with an address to serve its link at`, () => {
+        const chat = { kind: `conversation`, conversationId: `c`, detail: `messages` } as const;
+        expect(liveHeld(chat, { ...can, keepsHere: false })).toBe(`no-address`);
+        expect(liveHeld(chat, { ...can, keepsHere: true })).toBeUndefined();
+        expect(liveHeld(chat, undefined)).toBeUndefined();
+        expect(liveHeld(FILE, { ...can, keepsHere: false })).toBeUndefined();
     });
 });
 

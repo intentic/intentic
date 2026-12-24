@@ -102,10 +102,7 @@ test("an allowed send goes out from the backend with the card's login, and is re
 test("a denied send is refused with the rule's reason and nothing goes out", async () => {
     const { extension, sent } = await harness(() => ({ verdict: "deny", reason: "imap message.send is refused by the action rules" }));
     try {
-        // SAFETY: a refusal is answered as a ToolResult with isError (server.ts `answer`).
-        const result = (await extension.callTool("send", DRAFT, CARD, { conversationId: "conv-a" })) as ToolResult;
-        expect(result.isError).toBe(true);
-        expect(textOf(result)).toBe("Not sent: imap message.send is refused by the action rules.");
+        await expect(Promise.resolve(extension.callTool("send", DRAFT, CARD, { conversationId: "conv-a" }))).rejects.toThrow("imap message.send is refused by the action rules");
         expect(sent).toEqual([]);
         expect(await heldFiles(extension)).toEqual([]);
     } finally {
@@ -150,7 +147,7 @@ test("a held send that changed, that a rule now denies, or whose card now sends 
         const original = await readFile(file, "utf8");
 
         await writeFile(file, original.replace("reader@example.org", "someone@example.org"));
-        expect(await extension.perform(yes(digest))).toEqual({ outcome: "refused", error: "the held message changed since it was approved, so it was not sent" });
+        expect(await extension.perform(yes(digest))).toEqual({ outcome: "refused", error: "what is held no longer matches what was approved, so nothing was sent" });
 
         await writeFile(file, original);
         verdict.current = () => ({ verdict: "deny", reason: "imap message.send is refused by the action rules" });

@@ -1,3 +1,5 @@
+import type { ExtensionProblem } from "@intentic/sandbox-contract/protocol/raw/extension-problems";
+import { clipTitle, fnvDigest } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type {
     AppFit,
     AppFixInput,
@@ -24,6 +26,21 @@ import type {
 // merges the answers into GET /apps; a press goes to the source that offered what it names (a fit's or an installed
 // app's `source`). A source answers only for the places and builds it handles and leaves the rest out.
 
+/** Puts an agent on a failure, or answers with the one already on it, as whoever pressed Fix. */
+export type FixStarter = (failure: ExtensionProblem) => Promise<AppFixStarted>;
+
+/** Whoever pressed, as the assertion one extension's backend takes for them (caller-assertion.ts). */
+export type PresserFor = (extension: string) => Promise<string>;
+
+/** A failed app as a problem an agent is put on. `subject` names what failed and where, so a second press on the same
+ *  one continues the attempt it has, told how it stands now. */
+export const appFailure = (subject: string, title: string, brief: string): ExtensionProblem => ({
+    id: `app-fix-${fnvDigest(subject)}`,
+    title: clipTitle(title),
+    brief,
+    nudge: `It is still not fixed, and the owner pressed Fix again. This is how it stands now:\n\n${brief}`,
+});
+
 export interface AppSource {
     readonly id: AppSourceId;
     // How the catalog names what it brings: "Linux apps", "Windows apps", "Your computers".
@@ -46,7 +63,8 @@ export interface AppSource {
     remove(input: AppKeyInput): Promise<AppJob>;
     cancel(input: AppJobInput): Promise<void>;
     lift?(input: AppLiftInput): Promise<AppLifted>;
-    fix?(input: AppFixInput): Promise<AppFixStarted>;
+    // An agent on a failure. The daemon's own sources describe it to `start`; an extension starts its own, as `presser`.
+    fix?(input: AppFixInput, start: FixStarter, presser: PresserFor): Promise<AppFixStarted>;
 }
 
 // Why a press was refused, in the owner's words; the routes answer it with the kind's status.

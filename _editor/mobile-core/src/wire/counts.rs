@@ -1,5 +1,5 @@
-//! What the bottom bar's tiles and the "Needs you" list count, read from the open sandbox's daemon (the web's
-//! `sectionTiles.ts`, `messagesView.ts`, `runLanes.ts`, `sandboxAttention.ts`).
+//! What the bottom bar's tiles count, read from the open sandbox's daemon (the web's `sectionTiles.ts`,
+//! `messagesView.ts`, `runLanes.ts`), and the "Needs you" list as the daemon judged it.
 
 use super::endpoint::{Endpoint, query};
 use super::lenient::{Millis, open_enum};
@@ -15,23 +15,13 @@ pub const PANELS: Endpoint = Endpoint::get("/panels");
 pub const RUN_TARGETS: Endpoint = Endpoint::get("/runs/targets");
 /// What one computer runs, [`runs_query`] naming it: [`DeviceRuns`].
 pub const RUNS_ACTIVE: Endpoint = Endpoint::get("/runs/active");
-/// The history volume's free space: [`DiskPressure`]. Maintainers only.
-pub const DISK: Endpoint = Endpoint::get("/system/disk-pressure");
+/// What needs the reader, worst first: [`NeedsYou`]. A guest is refused.
+pub const NEEDS_YOU: Endpoint = Endpoint::get("/system/needs-you");
 /// The owner's computers: [`Hosts`].
 pub const HOSTS: Endpoint = Endpoint::get("/system/hosts");
-/// The desktop sync's machines: [`SyncStatus`].
-pub const SYNC: Endpoint = Endpoint::get("/system/sync");
-/// Whether each repository's work is on its remote: [`Backup`].
-pub const BACKUP: Endpoint = Endpoint::get("/git/backup");
-/// The sandbox's image recipe and what runs: [`Environment`].
-pub const ENVIRONMENT: Endpoint = Endpoint::get("/environment");
-/// Installed extensions and those waiting for approval: [`Extensions`].
-pub const EXTENSIONS: Endpoint = Endpoint::get("/extensions");
-/// People asking for access: [`AccessRequests`]. The owner's alone.
-pub const ACCESS_REQUESTS: Endpoint = Endpoint::get("/members/requests");
 /// The board's Attention lane, counted for the reader: [`AgentsAttention`].
 pub const ATTENTION_MINE: Endpoint = Endpoint::get("/agents/attention/mine");
-/// The sandbox's settings, of which [`SettingsRead`] reads the GPU pause and what agents do while the owner is away.
+/// The sandbox's settings, of which [`SettingsRead`] reads what agents do while the owner is away.
 pub const SETTINGS: Endpoint = Endpoint::get("/settings");
 /// Some of the settings changed and the rest left as they stand, each one sent whole: the board's moon (redesign area
 /// 3b). A maintainer's.
@@ -227,11 +217,86 @@ open_enum! {
     }
 }
 
+/// `NeedsYouSchema`: what the sandbox needs from the reader, worst first, as the daemon judged it
+/// (`models/needs-you/needs-rule.ts`).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct NeedsYou {
+    pub rows: Vec<NeedsYouRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NeedsYouRow {
+    /// Whether somebody has to do something about it; false is only worth knowing.
+    pub owed: bool,
+    #[serde(flatten)]
+    pub what: NeedsYouWhat,
+}
+
+/// One row by its `kind`, with the parts its sentence names.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum NeedsYouWhat {
+    /// The history volume is under 10% free.
+    Disk {
+        pressure: DiskPressure,
+    },
+    Gpu,
+    /// A computer of the owner's is gone, since when, and what it said as it went.
+    Away {
+        device: String,
+        since: Millis,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        left: Option<HostLeft>,
+    },
+    CiDisk {
+        device: String,
+        trouble: CiDiskTrouble,
+    },
+    Backup {
+        repo: RepoBackup,
+    },
+    NoAccount,
+    Rebuild,
+    Apply,
+    Building,
+    Proposal,
+    MovedExtension {
+        reason: String,
+    },
+    Extensions {
+        count: u32,
+    },
+    Sync {
+        devices: Vec<String>,
+    },
+    NoCopy,
+    NoRemote,
+    Ports {
+        count: u32,
+    },
+    Update {
+        /// Already downloaded: a restart away.
+        staged: bool,
+    },
+    Access {
+        count: u32,
+    },
+    Unread {
+        count: u32,
+    },
+    Contacts {
+        count: u32,
+    },
+    /// A row this build has no words for.
+    #[serde(other)]
+    Other,
+}
+
 /// `DiskPressureSchema`: the history volume's free space as the daemon's watch last read it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiskPressure {
-    pub level: DiskLevel,
+    pub level: String,
     pub free_bytes: f64,
     pub total_bytes: f64,
     pub measured_at: Millis,
@@ -240,13 +305,7 @@ pub struct DiskPressure {
 }
 
 impl DiskPressure {
-    /// Under 10% free, which is worth telling the owner; between 10% and 15% the daemon makes room by itself
-    /// (`diskPressing`, diskPressureView.ts).
-    pub fn pressing(&self) -> bool {
-        matches!(self.level, DiskLevel::Low | DiskLevel::Critical)
-    }
-
-    /// The percent still free, rounded down (`freePercent`, diskPressureView.ts; redesign area 3).
+    /// The percent still free, rounded down (`freePercent`, sandboxAttention.ts; redesign area 3).
     pub fn free_percent(&self) -> u32 {
         if self.total_bytes <= 0.0 {
             0
@@ -256,46 +315,72 @@ impl DiskPressure {
     }
 }
 
+/// `HostLeftSchema`: what a computer said as it went.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HostLeft {
+    /// The agent itself was uninstalled, or its link to this sandbox removed.
+    pub removing: Removing,
+    pub reason: String,
+}
+
 open_enum! {
-    pub enum DiskLevel {
-        Ok = "ok",
-        /// Making room by itself.
-        Reaping = "reaping",
-        Low = "low",
-        Critical = "critical",
+    pub enum Removing {
+        Agent = "agent",
+        Link = "link",
     }
 }
 
-/// `HostsListSchema`, of which the app reads which computers are away.
+/// `CiDiskTroubleSchema`: a computer whose CI disk nothing keeps, or that cannot be kept.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CiDiskTrouble {
+    pub kind: CiDiskKind,
+    pub since: Millis,
+    pub drive: String,
+    pub free_bytes: f64,
+    pub total_bytes: f64,
+}
+
+open_enum! {
+    pub enum CiDiskKind {
+        /// Nothing keeps it.
+        Unkept = "unkept",
+        /// Its upkeep stopped reporting.
+        Stopped = "stopped",
+        /// Its upkeep runs and fails.
+        Failing = "failing",
+        /// Upkeep ran and the drive is still short.
+        Short = "short",
+        /// The runners are held down for the disk.
+        Held = "held",
+    }
+}
+
+/// `RepoBackupSchema`: a repository whose saved work did not reach its remote.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RepoBackup {
+    pub repo: String,
+    pub state: String,
+    pub ahead: u64,
+    pub behind: u64,
+    /// `branch` or `pull-request`, unread here.
+    pub destination: String,
+    /// What stopped it, unread here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<serde_json::Value>,
+}
+
+/// `HostsListSchema`, of which the app reads which computers answer.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Hosts {
     pub hosts: Vec<Host>,
 }
 
 impl Hosts {
-    /// The computers the daemon told the owner are gone, one "Needs you" row each (`useAwayComputers`, useDevices.ts).
-    pub fn away(&self) -> u32 {
-        self.hosts.iter().filter(|host| host.away.is_some()).count() as u32
-    }
-
     /// How many computers answer (redesign area 3b): `machinePresence` (`schemas/hosts.ts`) is `online`, their native
     /// side answering, or, for one seen only through a distro, any side. More's Devices row says it.
     pub fn live(&self) -> u32 {
         self.hosts.iter().filter(|host| host.answers()).count() as u32
-    }
-
-    /// Each away computer and when it last connected (`HostAwaySchema.since`), for its row's words (redesign area 3).
-    pub fn away_since(&self) -> Vec<(String, Option<f64>)> {
-        self.hosts
-            .iter()
-            .filter_map(|host| {
-                let away = host.away.as_ref()?;
-                Some((
-                    host.id.clone(),
-                    away.get("since").and_then(serde_json::Value::as_f64),
-                ))
-            })
-            .collect()
     }
 }
 
@@ -306,9 +391,6 @@ pub struct Host {
     /// Its environments (the computer, its WSL distros): read for whether each answers.
     pub environments: Vec<serde_json::Value>,
     pub online: bool,
-    /// Since when it is gone, and why; read for its presence.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub away: Option<serde_json::Value>,
 }
 
 impl Host {
@@ -338,185 +420,6 @@ impl Host {
 /// The environment named after the computer itself (`HOST_NATIVE_ENVIRONMENT`).
 const NATIVE: &str = "native";
 
-/// `SyncStatusSchema`, of which the app reads whether each machine's sync watcher runs.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct SyncStatus {
-    pub enrolled: bool,
-    /// Absent when no machine reported.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub machines: Option<Vec<SyncMachine>>,
-}
-
-impl SyncStatus {
-    /// Whether a machine's sync watcher has stopped (`stoppedOn`, useDevices.ts).
-    pub fn stopped(&self) -> bool {
-        self.machines
-            .iter()
-            .flatten()
-            .any(|machine| !machine.agent.running)
-    }
-
-    /// The machines whose sync watcher stopped, by hostname (`stoppedOn`; redesign area 3).
-    pub fn stopped_on(&self) -> Vec<String> {
-        self.machines
-            .iter()
-            .flatten()
-            .filter(|machine| !machine.agent.running)
-            .map(|machine| machine.hostname.clone())
-            .collect()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SyncMachine {
-    pub hostname: String,
-    pub os: String,
-    pub pairings: Vec<serde_json::Value>,
-    pub ports: Vec<serde_json::Value>,
-    pub agent: SyncAgent,
-    pub captured_at: Millis,
-}
-
-/// The machine's sync watcher.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SyncAgent {
-    pub running: bool,
-}
-
-/// `BackupStatusSchema` (`git-backup.contract.ts`), of which the app reads the repositories a problem stopped.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct Backup {
-    /// Whether the sandbox backs up by itself.
-    pub automatic: bool,
-    pub repos: Vec<RepoBackup>,
-}
-
-impl Backup {
-    /// Repositories whose work did not reach the remote because something stopped it (`problemRepos`, backupWords.ts).
-    pub fn problems(&self) -> u32 {
-        self.repos
-            .iter()
-            .filter(|repo| repo.state == BackupState::Problem && repo.problem.is_some())
-            .count() as u32
-    }
-
-    /// Those repositories by name, for their rows (redesign area 3).
-    pub fn problem_repos(&self) -> Vec<String> {
-        self.repos
-            .iter()
-            .filter(|repo| repo.state == BackupState::Problem && repo.problem.is_some())
-            .map(|repo| repo.repo.clone())
-            .collect()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RepoBackup {
-    pub repo: String,
-    pub state: BackupState,
-    pub ahead: u64,
-    pub behind: u64,
-    /// `branch` or `pull-request`, unread here.
-    pub destination: String,
-    /// What stopped it; read for its presence.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub problem: Option<serde_json::Value>,
-}
-
-open_enum! {
-    pub enum BackupState {
-        BackedUp = "backed-up",
-        Waiting = "waiting",
-        Sending = "sending",
-        /// It did not go, and `problem` says why.
-        Problem = "problem",
-        NoRemote = "no-remote",
-        NotPublished = "not-published",
-        Manual = "manual",
-    }
-}
-
-/// `EnvironmentSchema`, of which the app reads whether the image waits for a rebuild or a proposal for review.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Environment {
-    /// What an agent proposed for the image's custom section.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub proposal: Option<EnvironmentFile>,
-    /// The custom section the owner approved.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub custom: Option<EnvironmentFile>,
-    /// The overlay a rebuild builds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub approved: Option<EnvironmentFile>,
-    /// The overlay the running container was built from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub applied_hash: Option<String>,
-}
-
-impl Environment {
-    /// The approved overlay is not the one the container runs, so a rebuild is waiting (`rebuildPending`,
-    /// useEnvironment.ts).
-    pub fn rebuild_needed(&self) -> bool {
-        self.approved
-            .as_ref()
-            .is_some_and(|approved| approved.hash != self.applied_hash.as_deref().unwrap_or(""))
-    }
-
-    /// A proposal awaits review: present, and not the custom section already approved (useEnvironment.ts).
-    pub fn proposed(&self) -> bool {
-        self.proposal.as_ref().is_some_and(|proposal| {
-            self.custom
-                .as_ref()
-                .is_none_or(|custom| custom.hash != proposal.hash)
-        })
-    }
-}
-
-/// One of the image's files, by its content and hash.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EnvironmentFile {
-    pub content: String,
-    pub hash: String,
-}
-
-/// `ExtensionsListSchema`, of which the app counts the workspace extensions waiting for approval.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Extensions {
-    /// Installed ones, unread here.
-    pub extensions: Vec<serde_json::Value>,
-    /// Folders that hold no readable extension, unread here.
-    pub invalid: Vec<serde_json::Value>,
-    /// Workspace extensions waiting for the owner's approval of their powers.
-    pub pending: Vec<serde_json::Value>,
-    /// How extensions update when they have no answer of their own, unread here. A daemon older than the field leaves it
-    /// out.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub update_defaults: Option<serde_json::Value>,
-}
-
-impl Extensions {
-    /// Workspace extensions waiting for approval (`pending`, useExtensions.ts).
-    pub fn waiting(&self) -> u32 {
-        self.pending.len() as u32
-    }
-}
-
-/// `AccessRequestsSchema`: people refused somewhere, asking the owner for more.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct AccessRequests {
-    pub requests: Vec<serde_json::Value>,
-}
-
-impl AccessRequests {
-    /// People waiting on the owner's answer (`useAccessRequests`, sandboxAttention.ts).
-    pub fn count(&self) -> u32 {
-        self.requests.len() as u32
-    }
-}
-
 /// `AgentsAttentionSchema`: the board's Attention lane, counted for the reader.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -527,24 +430,14 @@ pub struct AgentsAttention {
     pub working: u32,
 }
 
-/// The parts of `ServedSettingsSchema` the app reads: whether GPU work is paused, and what agents do while the owner is
-/// away (redesign area 3b). Read leniently (every other setting ignored), since a phone needs a few answers out of a
-/// hundred fields.
+/// The part of `ServedSettingsSchema` the app reads: what agents do while the owner is away (redesign area 3b). Read
+/// leniently (every other setting ignored), since a phone needs a few answers out of a hundred fields.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsRead {
-    #[serde(default)]
-    pub gpu: GpuSettings,
     /// Absent from a daemon from before 2026-12-22, which kept night hours instead: the board then has no moon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when_away: Option<WhenAwayRead>,
-}
-
-impl SettingsRead {
-    /// The daemon paused GPU work after the computer reported a GPU reset (`gpuPausedItems`, sandboxAttention.ts).
-    pub fn gpu_paused(&self) -> bool {
-        self.gpu.paused_for.is_some()
-    }
 }
 
 /// `WhenAwaySchema` (`schemas/when-away.ts`): whether agents carry on by themselves once nobody has been at the editor
@@ -560,12 +453,4 @@ pub struct WhenAwayRead {
     /// When the owner said they were leaving, epoch milliseconds; taken out once somebody is back at the editor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left_at: Option<u64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GpuSettings {
-    /// Why GPU work is paused, in words; absent while it is not.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub paused_for: Option<String>,
 }

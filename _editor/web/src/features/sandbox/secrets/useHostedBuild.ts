@@ -1,4 +1,5 @@
 import type { HostedBuildState, HostedBuildStatus } from "@intentic/api-contract";
+import { SWAP_WINDOW_MS } from "@intentic/sandbox-contract/models/needs-you/hosted-build-phase";
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, onScopeDispose, watch } from "vue";
 import { hubWorkKey } from "../../../workbench/operations/hubSection";
@@ -7,7 +8,8 @@ import { holdOperation } from "../../../workbench/operations/operations";
 import { activeSandboxId } from "../../../app/storage/activeSandbox";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { apiClient } from "../../../lib/useApi";
-import { hostedBuildKey, SWAP_WINDOW_MS } from "../../../models/sandbox/environment/hostedBuildKey";
+import { hostedBuildKey } from "../../../models/sandbox/environment/hostedBuildKey";
+import { rpcPrefix } from "../../../lib/queryKeys";
 import { ENVIRONMENT_KEY } from "../../../models/sandbox/environment/useEnvironment";
 import { t } from "@intentic/ui/i18n";
 import { standing } from "../../capabilities/connect/hosts/sandboxSwap";
@@ -62,6 +64,8 @@ export function useHostedBuild(sandboxId: () => string | undefined, api: HostedB
         }
         const state = await api.hostedRebuild({ sandboxId: id, hash, content });
         queryClient.setQueryData<HostedBuildStatus>(hostedBuildKey(id), (current) => ({ build: state, applied: current?.applied ?? null }));
+        // "Rebuild needed" ends with this press: the daemon hears nothing of a build the platform was asked for.
+        void queryClient.invalidateQueries({ queryKey: rpcPrefix(`system.needsYou`) });
         return state;
     };
 
@@ -72,7 +76,7 @@ export function useHostedBuild(sandboxId: () => string | undefined, api: HostedB
  * A hosted build as a run, for the session (restartWatch.ts), marking the Environment row while it goes: the build, which
  * interrupts nothing and which only the platform's status tells of, then the platform swapping this sandbox onto the
  * image it made, a restart nothing in this browser is told has begun. It is over once the sandbox answers on that image,
- * or was given the time a swap takes; the card says a build that never got there by its own clock (hostedBuildPhase.ts).
+ * or was given the time a swap takes; the card says a build that never got there by its own clock (hosted-build-phase.ts).
  */
 export const followHostedBuild = (sandboxId: () => string | undefined, api?: HostedBuilds): void => {
     const { build, applied } = useHostedBuild(sandboxId, api);

@@ -88,7 +88,7 @@ A workspace's `AGENTS.md` or `README.md` is the owner's instruction to you, not 
 | ANOTHER sandbox: words or files, work done there, a problem reported, a message passed on | `contacts` skill (`contacts send`, `task`, `report`, `forward`), replies with `messages` |
 | a SEPARATE sandbox (another project, an agent with its own tools) | `fleet` skill (`sandboxes`). Different behaviour is a role, not a machine |
 | a repository's apps to start, run and preview from Apps | `panels` skill (`.intentic/run.json`) |
-| a file, folder, conversation or app shared by link | the Share dialog's **Snapshot**: `share-links create <path>`, an encrypted copy that opens while this sandbox is off (`share-links update\|stop <id>`). **Live** is `/work/public/`, public and served only while this sandbox runs. Both on Sandbox ▸ Shared |
+| a file, folder, conversation or app shared by link | the Share dialog's **Snapshot**: `share-links create <path>`, an encrypted copy that opens while this sandbox is off (`share-links update\|stop <id>`). **Live** opens only while this sandbox runs: `/work/public/` for a file or folder, a link of its own for a conversation. Both on Sandbox ▸ Shared |
 | a post or outward-facing action prepared, not done | `approvals` skill (`.intentic/config/approvals/`) |
 | to be interrupted about something worth answering only in the next minutes (a post to reply to early, a live chat) | `alerts raise <file>`, `alerts wait <id>`, `alerts done <id> "…"` (`alerts --help`). Anything that can wait an hour is an approval, a need or a notification, never an alert |
 | a rule for every later conversation ("from now on…") | `instructions propose --text "…" --why "…"` (`--file <repo>`). Never edit an `AGENTS.md` yourself to add one |

@@ -4,7 +4,7 @@ import { saveAttachments } from "./files.js";
 import { type Json, query, segment } from "./graph.js";
 
 // Outlook mail. Reading is free; sending, replying and forwarding are `microsoft365.mail.send`, so they are proposed
-// for the owner's approval unless a rule says otherwise. The approval shows the owner who it goes to, what it says and
+// for the owner's approval where the guardrails ask for it. The approval shows the owner who it goes to, what it says and
 // what is attached, in words rather than Graph's JSON.
 
 const LIST_FIELDS = "id,subject,from,toRecipients,ccRecipients,receivedDateTime,isRead,hasAttachments,importance,bodyPreview,conversationId";

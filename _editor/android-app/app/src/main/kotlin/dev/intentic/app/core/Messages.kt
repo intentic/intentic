@@ -117,21 +117,66 @@ enum class NeedsKind(val string: String) {
 	/// One of the owner's computers is away.
 	@SerialName("Away")
 	Away("Away"),
+	/// One of the owner's computers had the agent uninstalled.
+	@SerialName("Uninstalled")
+	Uninstalled("Uninstalled"),
+	/// One of the owner's computers disconnected from this sandbox.
+	@SerialName("Unlinked")
+	Unlinked("Unlinked"),
+	/// Nothing keeps a computer's CI disk.
+	@SerialName("CiDiskUnkept")
+	CiDiskUnkept("CiDiskUnkept"),
+	/// A computer's CI disk upkeep stopped reporting.
+	@SerialName("CiDiskStopped")
+	CiDiskStopped("CiDiskStopped"),
+	/// A computer's CI disk upkeep fails.
+	@SerialName("CiDiskFailing")
+	CiDiskFailing("CiDiskFailing"),
+	/// A computer's CI disk stays short of space.
+	@SerialName("CiDiskShort")
+	CiDiskShort("CiDiskShort"),
+	/// A computer's CI runners are held down for its full disk.
+	@SerialName("CiDiskHeld")
+	CiDiskHeld("CiDiskHeld"),
 	/// A repository's work did not reach its remote.
 	@SerialName("Backup")
 	Backup("Backup"),
+	/// Nothing here can run a turn: no AI account is connected.
+	@SerialName("NoAccount")
+	NoAccount("NoAccount"),
 	/// An approved environment waits for a rebuild.
 	@SerialName("Rebuild")
 	Rebuild("Rebuild"),
+	/// An approved environment can go into the running sandbox.
+	@SerialName("Apply")
+	Apply("Apply"),
+	/// The environment is being built or applied.
+	@SerialName("Building")
+	Building("Building"),
 	/// An agent proposed a change to the environment.
 	@SerialName("Proposal")
 	Proposal("Proposal"),
+	/// An extension this sandbox used moved to its own repository.
+	@SerialName("MovedExtension")
+	MovedExtension("MovedExtension"),
 	/// Workspace extensions wait for a maintainer's approval.
 	@SerialName("Extensions")
 	Extensions("Extensions"),
 	/// Desktop sync stopped on a computer.
 	@SerialName("Sync")
 	Sync("Sync"),
+	/// Work was made here and no repository of it has a remote.
+	@SerialName("NoRemote")
+	NoRemote("NoRemote"),
+	/// Another sandbox on the same computer took ports of this one.
+	@SerialName("Ports")
+	Ports("Ports"),
+	/// A newer version of the sandbox is offered.
+	@SerialName("Update")
+	Update("Update"),
+	/// The newer version is downloaded and a restart away.
+	@SerialName("UpdateReady")
+	UpdateReady("UpdateReady"),
 	/// People ask the owner for access.
 	@SerialName("Access")
 	Access("Access"),
@@ -147,16 +192,20 @@ enum class NeedsKind(val string: String) {
 @Serializable
 data class NeedsRow (
 	val kind: NeedsKind,
-	/// How many the sentence counts: unread threads, contact requests, extensions waiting, people asking; for
-	/// [`NeedsKind::Disk`], the percent of the disk still free.
+	/// Whether somebody owes it; a row that is only worth knowing is listed apart, as the web's Menu lists it.
+	val owed: Boolean,
+	/// How many the sentence counts: unread threads, contact requests, extensions waiting, people asking, ports taken;
+	/// for [`NeedsKind::Disk`], the percent of the disk still free.
 	val count: UInt,
-	/// What the sentence names: an away computer, the computers whose sync stopped (joined), a repository not backed
-	/// up.
+	/// What the sentence names: a computer, the computers whose sync stopped (joined), a repository not backed up.
 	val subject: String? = null,
-	/// An away computer's last connection, epoch milliseconds.
+	/// Since when a computer is gone, or its CI disk not kept, epoch milliseconds.
 	val since: Double? = null,
-	/// The disk's free bytes.
-	val bytes: Double? = null
+	/// The free bytes of the disk the row is about.
+	val bytes: Double? = null,
+	/// The words the row carries from its source: what a computer said as it went, the drive its CI disk is on, why an
+	/// extension is offered from its own repository.
+	val detail: String? = null
 )
 
 /// What a sandbox's agents do while the owner is away (redesign area 3b; `WhenAwaySchema`), as the web's board reads it
@@ -183,11 +232,11 @@ data class BarCounts (
 	val messages: UInt? = null,
 	/// Run: something this sandbox started runs now.
 	val running: Boolean,
-	/// More: what the web's "Needs you" holds beside these.
+	/// More: what "Needs you" holds beside these, the rows somebody owes something.
 	val more: UInt,
-	/// The rows of the web's "Needs you" list (`sandboxAttention.ts`) the core reads, worst first as the web orders
-	/// them: the ones [`BarCounts::more`] counts, then the messages waiting (which the Messages tile counts). Empty for
-	/// a guest.
+	/// What the sandbox needs from this reader, worst first, as its daemon judged it (`GET /system/needs-you`): the ones
+	/// [`BarCounts::more`] counts, the messages waiting (which the Messages tile counts) and what is only worth knowing
+	/// ([`NeedsRow::owed`]). Empty for a guest.
 	val needs: List<NeedsRow>? = null,
 	/// How many of the owner's computers answer (`machinePresence` online), for More's Devices row; absent until read,
 	/// and below a maintainer, who is shown no Devices.
@@ -257,6 +306,9 @@ enum class Standing(val string: String) {
 	/// A land only the reader's own uncommitted edits block.
 	@SerialName("Edits")
 	Edits("Edits"),
+	/// Its last turn said it left work undone: nothing waits for an answer.
+	@SerialName("LeftOpen")
+	LeftOpen("LeftOpen"),
 	@SerialName("CouldntLand")
 	CouldntLand("CouldntLand"),
 	/// A command it left waits at a prompt.
@@ -320,6 +372,30 @@ enum class FailureKind(val string: String) {
 	Command("Command"),
 	@SerialName("Advisory")
 	Advisory("Advisory"),
+}
+
+/// Why a land broke (`AgentSummary.landFailure`), each said in the reader's language.
+@Serializable
+enum class LandFailed(val string: String) {
+	/// Its copy of the workspace lost its link to the workspace's history.
+	@SerialName("LostLink")
+	LostLink("LostLink"),
+	/// The sandbox's git process stopped: landing again goes through.
+	@SerialName("ProcessStopped")
+	ProcessStopped("ProcessStopped"),
+	@SerialName("TooManyPaths")
+	TooManyPaths("TooManyPaths"),
+	@SerialName("OutputLimit")
+	OutputLimit("OutputLimit"),
+	/// The repository's own git storage is damaged; the sandbox repairs it by itself.
+	@SerialName("RepoCorrupt")
+	RepoCorrupt("RepoCorrupt"),
+	/// Git refused it for any other reason.
+	@SerialName("GitRefused")
+	GitRefused("GitRefused"),
+	/// A sentence of the sandbox's own (`land_said`).
+	@SerialName("Said")
+	Said("Said"),
 }
 
 @Serializable
@@ -398,8 +474,10 @@ data class BoardCard (
 	val failureKind: FailureKind? = null,
 	/// `failure` is the sandbox's own sentence, to show as it is.
 	val failureOwn: Boolean,
-	/// A land that broke: git's verdict, or the sandbox's sentence for it.
-	val landFailure: String? = null,
+	/// A land that broke: which kind of failure it was, never git's words for it.
+	val landFailure: LandFailed? = null,
+	/// The sandbox's own sentence for it, where `land_failure` is `Said`.
+	val landSaid: String? = null,
 	/// The progress ring around its tile.
 	val ring: Ring,
 	/// When its running turn started, epoch milliseconds: the live elapsed clock counts from it.
@@ -480,6 +558,13 @@ data class Config (
 	/// Android Keystore and unwraps them for each start, so the store on disk is useless without this device's
 	/// Keystore.
 	val secretKey: String
+)
+
+/// What a composer holds unsent: the words, and the files staged with them, as workspace paths.
+@Serializable
+data class DraftWords (
+	val text: String,
+	val attachments: List<String>
 )
 
 /// `Then`: the files as they were at the cut, in a copy of its own. `Now`: the workspace as it stands.
@@ -977,6 +1062,14 @@ data class EventCountsInner (
 	val counts: BarCounts
 )
 
+/// Generated type representing the anonymous struct variant `Draft` of the `Event` Rust enum
+@Serializable
+data class EventDraftInner (
+	val sandbox: String,
+	val agent: String? = null,
+	val words: DraftWords
+)
+
 /// Generated type representing the anonymous struct variant `Waiting` of the `Event` Rust enum
 @Serializable
 data class EventWaitingInner (
@@ -1022,6 +1115,11 @@ sealed class Event {
 	@Serializable
 	@SerialName("Counts")
 	data class Counts(val content: EventCountsInner): Event()
+	/// `agent`'s unsent words in `sandbox` (a new conversation's when absent) are now these: another device changed,
+	/// sent or cleared them, or they were kept beside what this one typed.
+	@Serializable
+	@SerialName("Draft")
+	data class Draft(val content: EventDraftInner): Event()
 	/// What waits in each sandbox other than the open one, while [`Request::WatchSandboxes`] is on and the app in
 	/// sight: every sandbox read so far, said again after each round of reads that changed one.
 	@Serializable
@@ -1200,7 +1298,7 @@ data class OutcomeUploadedInner (
 /// Generated type representing the anonymous struct variant `Draft` of the `Outcome` Rust enum
 @Serializable
 data class OutcomeDraftInner (
-	val text: String
+	val words: DraftWords
 )
 
 /// Generated type representing the anonymous struct variant `Seal` of the `Outcome` Rust enum
@@ -1665,7 +1763,8 @@ data class RequestUploadInner (
 @Serializable
 data class RequestKeepDraftInner (
 	val agent: String? = null,
-	val text: String
+	val was: DraftWords,
+	val words: DraftWords
 )
 
 /// Generated type representing the anonymous struct variant `Draft` of the `Request` Rust enum
@@ -1979,12 +2078,14 @@ sealed class Request {
 	@Serializable
 	@SerialName("Upload")
 	data class Upload(val content: RequestUploadInner): Request()
-	/// Keeps what the composer holds for `agent`'s conversation (a new one when absent), so closing the screen loses
-	/// nothing. Empty text forgets it.
+	/// Keeps what the composer holds for `agent`'s conversation (a new one when absent), here and in the sandbox, so
+	/// every device of the person's shows it. `was`: what the box held when it was last kept or read, which says what
+	/// was changed when the words moved elsewhere meanwhile. Words that end up other than `words` come back as
+	/// [`Event::Draft`].
 	@Serializable
 	@SerialName("KeepDraft")
 	data class KeepDraft(val content: RequestKeepDraftInner): Request()
-	/// What [`Request::KeepDraft`] kept for `agent`. Answered with [`Outcome::Draft`].
+	/// The unsent words held for `agent`, or for a new conversation. Answered with [`Outcome::Draft`].
 	@Serializable
 	@SerialName("Draft")
 	data class Draft(val content: RequestDraftInner): Request()

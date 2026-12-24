@@ -19,6 +19,7 @@ import {
     StorageCleanResultSchema,
     StorageReportSchema,
 } from "../schemas/metrics.js";
+import { NeedsYouSchema } from "../schemas/needs-you.js";
 import { OkSchema } from "../schemas/shared.js";
 import { ScreenAppLaunchSchema, ScreenAppsSchema } from "../schemas/screen-apps.js";
 import {
@@ -251,6 +252,17 @@ export const systemContract = {
             description: "Stops a running scan. Whoever was waiting on it gets the previous measurement back; nothing is lost but the time.",
         })
         .output(OkSchema),
+    // (2026-12-24) One list for the editor and the phone, which each worked it out by rules of their own before
+    // (models/needs-you/needs-rule.ts). The `needs-you` runtime domain says when to read it again.
+    needsYou: systemRoute
+        .route({
+            method: "GET",
+            path: "/system/needs-you",
+            summary: "What needs you",
+            description:
+                "Everything this sandbox needs from the person asking, worst first: a disk nearly full, work that did not reach its remote, no AI account to run a turn, an environment waiting for a rebuild, a computer that has gone, messages not read. Each row says whether somebody owes it something or it is only worth knowing. Only what you may read yourself is in it: access requests, extensions waiting for approval and contacts are a maintainer's.",
+        })
+        .output(NeedsYouSchema),
     // Answered from the watch's last reading, never by reading the disk; the `disk` runtime domain says when it moved.
     diskPressure: systemRoute
         .route({

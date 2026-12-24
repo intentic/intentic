@@ -1,7 +1,7 @@
 import type { AppFixStarted, AppJob, AppKeyInput, AppOpen, AppOpened, AppStopKey, AppStopped } from "@intentic/sandbox-contract/schemas/native-apps";
 import { opt } from "../../opt.js";
 import { quit } from "../quit.js";
-import { AppRefusal } from "../source.js";
+import { appFailure, AppRefusal, type FixStarter } from "../source.js";
 import { removeAppImage } from "./appimage.js";
 import { jobFixPrompt, openFixPrompt } from "./fix.js";
 import type { HeldApp } from "./installed.js";
@@ -97,7 +97,7 @@ export const stop = async (core: LinuxAppsCore, input: AppStopKey): Promise<AppS
     return quit(core.system.quit, (processes) => core.dock.pidsOf(input.key, processes), input.force === true);
 };
 
-/** Removes an app the owner may remove: its packages, its declaration, its AppImage folder. It is not cancellable. */
+/** Removes an app the owner may remove: its packages, its declaration, its AppImage folder. Under way, it finishes. */
 export const remove = async (core: LinuxAppsCore, input: AppKeyInput): Promise<AppJob> => {
     const held = await core.dock.held(input.key);
     if (!held.app.removable) {
@@ -112,24 +112,24 @@ export const remove = async (core: LinuxAppsCore, input: AppKeyInput): Promise<A
         mark: held.app.mark,
         listing: held.listing?.id,
         key: held.app.key,
-        cancellable: false,
-        work: async (context) => {
-            await removePackages(context, packages, held.app.name);
-            for (const name of named.filter((each) => declared.has(each))) {
-                context.move({ detail: "Taking it out of this sandbox's environment" });
-                await core.system.declarations.undeclare(name);
-            }
-            if (held.appImage !== undefined) {
-                await removeAppImage(core.system.appImages, held.appImage);
-            }
-            core.dock.problems.delete(held.app.key);
-            return { key: held.app.key };
-        },
+        work: (context) =>
+            context.hold(async () => {
+                await removePackages(context, packages, held.app.name);
+                for (const name of named.filter((each) => declared.has(each))) {
+                    context.move({ detail: "Taking it out of this sandbox's environment" });
+                    await core.system.declarations.undeclare(name);
+                }
+                if (held.appImage !== undefined) {
+                    await removeAppImage(core.system.appImages, held.appImage);
+                }
+                core.dock.problems.delete(held.app.key);
+                return { key: held.app.key };
+            }),
     });
 };
 
-/** An agent started on a failed install or removal, with the job's log. */
-export const fixJob = async (core: LinuxAppsCore, id: string): Promise<AppFixStarted> => {
+/** An agent on a failed install or removal, with the job's log. */
+export const fixJob = async (core: LinuxAppsCore, id: string, start: FixStarter): Promise<AppFixStarted> => {
     const job = core.jobs.get(id);
     if (job === undefined) {
         throw new AppRefusal("unknown", "That install is no longer kept here: install it again to see why it fails.");
@@ -142,11 +142,11 @@ export const fixJob = async (core: LinuxAppsCore, id: string): Promise<AppFixSta
     const fromFile = installing ? "installed from a file the owner uploaded" : `the app ${job.key ?? job.name}`;
     const what = name === undefined ? `It was ${fromFile}.` : `It is the Debian package ${name}, installed the way \`environment install ${name}\` installs it.`;
     const prompt = jobFixPrompt(job, what, core.jobs.logOf(job.id) ?? "");
-    return { conversation: await core.system.startAgent(prompt, `Fix the ${job.name} ${job.op}`.slice(0, 80)) };
+    return start(appFailure(`${job.source}/${job.op}/${job.listing ?? job.key ?? job.name}`, `Fix the ${job.name} ${job.op}`, prompt));
 };
 
-/** An agent started on an app whose last open failed, with what it printed. */
-export const fixOpen = async (core: LinuxAppsCore, key: string): Promise<AppFixStarted> => {
+/** An agent on an app whose last open failed, with what it printed. */
+export const fixOpen = async (core: LinuxAppsCore, key: string, start: FixStarter): Promise<AppFixStarted> => {
     const held = await core.dock.held(key);
     const problem = core.dock.problems.get(key);
     if (problem === undefined) {
@@ -157,5 +157,5 @@ export const fixOpen = async (core: LinuxAppsCore, key: string): Promise<AppFixS
         ...(held.owner === undefined ? [] : [`It comes from the Debian package ${held.owner}.`]),
     ].join("\n");
     const log = await core.system.openLog(held.app.name);
-    return { conversation: await core.system.startAgent(openFixPrompt({ name: held.app.name, problem }, what, log), `Fix ${held.app.name}`.slice(0, 80)) };
+    return start(appFailure(`${key}/open`, `Fix ${held.app.name}`, openFixPrompt({ name: held.app.name, problem }, what, log)));
 };

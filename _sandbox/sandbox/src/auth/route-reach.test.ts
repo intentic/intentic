@@ -68,7 +68,7 @@ const PINNED = {
     "GET /listeners/{provider}/state": "bearer waits timed maintainer extension",
     "GET /members": "bearer waits timed maintainer right:people extension",
     "PUT /guardrails/posture": "bearer waits timed maintainer",
-    "POST /needs/{id}/answer": "bearer waits timed maintainer panel",
+    "POST /needs/{id}/answer": "bearer waits timed maintainer right:secrets panel",
     "POST /privacy/shield": "bearer waits timed maintainer right:privacy extension",
     "POST /accounts/{provider}/login/start": "bearer waits timed maintainer right:ownAccounts extension",
     "POST /platform/relink": "bearer waits timed owner extension",

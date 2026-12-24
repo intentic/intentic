@@ -1,6 +1,7 @@
 import { memoryConversationGrants } from "../roles/conversation-grants.js";
 import { memoryOwnerGrants } from "../roles/owner-grants.js";
 import { createCredentialGrants } from "../secrets/credential-grants.js";
+import { memoryStackGrants } from "../secrets/stack-grants/stack-grants.js";
 import { notifyingCredentialGrants } from "../secrets/secrets-slice.js";
 import { type OwnerApprovals, revokeGrant, standingGrants } from "./standing-grants.js";
 import { standingDeps } from "./standing-grants.testing.js";
@@ -25,20 +26,21 @@ test("a conversation's grants and its releases come back as one row, newest chan
 
     expect(await standingGrants(deps)).toEqual({
         conversations: [
-            { conversationId: "conv-new", installs: false, secrets: ["github/token"], everything: true, autoApprove: false, rules: [], by: "bob@acme.dev", updatedAt: 300, releases: [] },
+            { conversationId: "conv-new", installs: false, secrets: ["github/token"], tools: [], everything: true, autoApprove: false, rules: [], by: "bob@acme.dev", updatedAt: 300, releases: [] },
             {
                 conversationId: "conv-released",
                 installs: false,
-                secrets: [],
+                secrets: [], tools: [],
                 everything: false,
                 autoApprove: false,
                 rules: [],
                 releases: [{ subject: "reddit-work", approvedBy: "bob@acme.dev", at: 200 }],
             },
-            { conversationId: "conv-old", installs: false, secrets: ["vendor/token"], everything: false, autoApprove: false, rules: [], by: "ada@acme.dev", updatedAt: 100, releases: [] },
+            { conversationId: "conv-old", installs: false, secrets: ["vendor/token"], tools: [], everything: false, autoApprove: false, rules: [], by: "ada@acme.dev", updatedAt: 100, releases: [] },
         ],
         ownerWide: [],
         unreadable: [],
+        stacks: [],
     });
 });
 
@@ -55,7 +57,7 @@ test("taking one back leaves the rest, and a conversation with nothing left drop
     expect(await revokeGrant(deps, { conversationId: "conv-2", kind: "release", what: "reddit-work" })).toBe(false);
 
     expect((await standingGrants(deps)).conversations).toEqual([
-        { conversationId: "conv-1", installs: false, secrets: ["docs/token"], everything: false, autoApprove: false, rules: [], by: "ada@acme.dev", updatedAt: 100, releases: [] },
+        { conversationId: "conv-1", installs: false, secrets: ["docs/token"], tools: [], everything: false, autoApprove: false, rules: [], by: "ada@acme.dev", updatedAt: 100, releases: [] },
     ]);
     expect(deps.credentialGrants.has("conv-2", "reddit-work")).toBeUndefined();
 });
@@ -68,7 +70,7 @@ test("a conversation's unasked installs are listed with its other yeses and take
     await deps.conversationGrants.allowInstalls("conv-1", undefined);
     expect(await deps.conversationGrants.installsAllowed("conv-1")).toBe(true);
     expect((await standingGrants(deps)).conversations).toEqual([
-        { conversationId: "conv-1", installs: true, secrets: ["docs/token"], everything: false, autoApprove: false, rules: [], by: "ada@acme.dev", updatedAt: 200, releases: [] },
+        { conversationId: "conv-1", installs: true, secrets: ["docs/token"], tools: [], everything: false, autoApprove: false, rules: [], by: "ada@acme.dev", updatedAt: 200, releases: [] },
     ]);
 
     expect(await revokeGrant(deps, { conversationId: "conv-1", kind: "install", what: "" })).toBe(true);
@@ -76,7 +78,7 @@ test("a conversation's unasked installs are listed with its other yeses and take
     expect(await deps.conversationGrants.installsAllowed("conv-1")).toBe(false);
     // The secret's pass stands; only the installs yes went.
     expect((await standingGrants(deps)).conversations).toEqual([
-        { conversationId: "conv-1", installs: false, secrets: ["docs/token"], everything: false, autoApprove: false, rules: [], by: "ada@acme.dev", updatedAt: 200, releases: [] },
+        { conversationId: "conv-1", installs: false, secrets: ["docs/token"], tools: [], everything: false, autoApprove: false, rules: [], by: "ada@acme.dev", updatedAt: 200, releases: [] },
     ]);
 });
 
@@ -98,7 +100,7 @@ test("everything and a secret's pass are listed and taken back on their own", as
         {
             conversationId: "conv-1",
             installs: false,
-            secrets: ["github/token"],
+            secrets: ["github/token"], tools: [],
             everything: true,
             autoApprove: false,
             rules: [],
@@ -111,7 +113,7 @@ test("everything and a secret's pass are listed and taken back on their own", as
     expect(await revokeGrant(deps, { conversationId: "conv-1", kind: "everything", what: "" })).toBe(true);
     expect(await revokeGrant(deps, { conversationId: "conv-1", kind: "everything", what: "" })).toBe(false);
     expect(await deps.conversationGrants.everythingAllowed("conv-1")).toBe(false);
-    expect((await standingGrants(deps)).conversations).toMatchObject([{ conversationId: "conv-1", secrets: ["github/token"], everything: false }]);
+    expect((await standingGrants(deps)).conversations).toMatchObject([{ conversationId: "conv-1", secrets: ["github/token"], tools: [], everything: false }]);
 
     expect(await revokeGrant(deps, { conversationId: "conv-1", kind: "secret", what: "github/token" })).toBe(true);
     expect((await standingGrants(deps)).conversations).toEqual([]);
@@ -218,4 +220,37 @@ test("a record this build cannot read is named, and what it would have listed is
     };
     const ownerGrants = { ...deps.ownerGrants, read: async () => ({ commandPolicy: [], unreadable: true }) };
     expect(await standingGrants({ ...deps, approvals, ownerGrants })).toMatchObject({ ownerWide: [], unreadable: ["command-policy", "hook-set", "extension"] });
+});
+
+// "Don't ask again for <tool>" from a runtime that keeps no such yes itself: the conversation's, like its other yeses.
+test("a tool a conversation stopped being asked about is listed and taken back on its own", async () => {
+    const { deps } = harness();
+    await deps.conversationGrants.add("conv-1", { subject: "tool", what: "shell" }, "ada@acme.dev");
+    await deps.conversationGrants.add("conv-1", { subject: "secret", what: "shell" }, "ada@acme.dev");
+    expect((await standingGrants(deps)).conversations).toMatchObject([{ conversationId: "conv-1", tools: ["shell"], secrets: ["shell"] }]);
+
+    expect(await revokeGrant(deps, { conversationId: "conv-1", kind: "tool", what: "shell" })).toBe(true);
+    expect(await revokeGrant(deps, { conversationId: "conv-1", kind: "tool", what: "shell" })).toBe(false);
+    expect(await deps.conversationGrants.holds("conv-1", { subject: "tool", what: "shell" })).toBe(false);
+    // The secret of the same name was another yes.
+    expect(await deps.conversationGrants.holds("conv-1", { subject: "secret", what: "shell" })).toBe(true);
+});
+
+// The Deployments board and a deploy card both write these; the one list takes them back.
+test("the secrets each managed stack may receive are listed newest first and taken back by stack and computer", async () => {
+    const web = { repo: "shop", stack: "web", device: "rog", secrets: ["DB_URL"], grantedAt: "2026-11-24T00:00:00.000Z" };
+    const jobs = { ...web, stack: "jobs", grantedAt: "2026-11-25T00:00:00.000Z" };
+    const stackGrants = memoryStackGrants([web, jobs]);
+    const deps = standingDeps({ conversationGrants: memoryConversationGrants(), credentialGrants: createCredentialGrants(), stackGrants });
+    expect((await standingGrants(deps)).stacks).toEqual([jobs, web]);
+
+    expect(await revokeGrant(deps, { kind: "stack", repo: "shop", stack: "web", device: "omen" })).toBe(false);
+    expect(await revokeGrant(deps, { kind: "stack", repo: "shop", stack: "web", device: "rog" })).toBe(true);
+    expect((await standingGrants(deps)).stacks).toEqual([jobs]);
+});
+
+test("a record of stacks that cannot be read leaves them out instead of failing the list", async () => {
+    const stackGrants = { list: async () => Promise.reject(new Error("not JSON")), revoke: async () => false };
+    const deps = standingDeps({ conversationGrants: memoryConversationGrants(), credentialGrants: createCredentialGrants(), stackGrants });
+    expect(await standingGrants(deps)).toEqual({ conversations: [], ownerWide: [], unreadable: [] });
 });

@@ -18,9 +18,8 @@ import type { GuardrailRule } from "./guardrails.js";
 // What a question an agent asks while the owner is away gets. `decide`: the sandbox answers it with the option the agent
 // recommends, and the agent lists what was decided for the owner in its last message. `defer`: the sandbox tells the
 // agent the question waits for them, and the agent finishes everything that does not hang on it, then ends with the
-// question. Since 2026-12-19 the owner's guardrails answer it (`agents.nightQuestions`: allow decides, queue defers,
-// Comfort allows and Secure queues), the one place that says who answers agents' questions; `questions` below is what a
-// sandbox stored before, read as a legacy rule that may only hold questions back (nightQuestionsBy).
+// question. The owner's guardrails say which (`agents.nightQuestions`: allow decides, queue defers, Comfort allows and
+// Secure queues); the settings only show it (ServedWhenAwaySchema).
 export const NightQuestionsSchema = z.enum(["decide", "defer"]);
 export type NightQuestions = z.infer<typeof NightQuestionsSchema>;
 
@@ -44,9 +43,6 @@ export const WhenAwaySchema = z.object({
         .max(AWAY_MINUTES_MAX)
         .default(AWAY_MINUTES_DEFAULT)
         .describe("How many minutes nobody has to have been at the editor before you count as away."),
-    questions: NightQuestionsSchema.default("decide").describe(
-        "Kept from before your guardrails answered it: what a question an agent asks while you are away gets is the guardrails' `agents.nightQuestions` (allow answers it with the agent's recommendation, queue keeps it until you are back). `defer` here still keeps every such question for you, whatever the guardrails say; `decide` leaves it to them.",
-    ),
     leftAt: z
         .number()
         .int()
@@ -58,28 +54,38 @@ export const WhenAwaySchema = z.object({
 });
 export type WhenAway = z.infer<typeof WhenAwaySchema>;
 
+// (2026-12-24) As the routes serve it, with what a question gets then, which the guardrails say: stored here until then,
+// in a file an agent writes. The phone's moon reads it off the settings. `leftAt` stays last, as it was stored: an editor
+// from before compares what it saved with what it reads back as text, and would say the save was not kept.
+export const ServedWhenAwaySchema = z.object({
+    carryOn: WhenAwaySchema.shape.carryOn,
+    afterMinutes: WhenAwaySchema.shape.afterMinutes,
+    questions: NightQuestionsSchema.default("decide").describe(
+        "What a question an agent asks while you are away gets, as your guardrails' `agents.nightQuestions` answers it: `decide` goes with the agent's recommendation, `defer` keeps it until you are back. Read only: change it there, and a value sent here is ignored.",
+    ),
+    leftAt: WhenAwaySchema.shape.leftAt,
+});
+export type ServedWhenAway = z.infer<typeof ServedWhenAwaySchema>;
+
+const WHEN_AWAY =
+    "What agents do while you are away: once nobody has been at the editor for as long as you say, or as soon as nobody is after you said you were leaving, a question an agent asks no longer stops its turn until you are back. It is answered with the agent's own recommendation, or kept for you while the agent finishes everything else, as your guardrails' `agents.nightQuestions` says. A plan an agent chose to make is approved the same way where they go with the recommendation; permissions, held commands and anything asked of a named person still wait for you.";
+
 // The settings' `whenAway` field, described here so settings.ts holds one line for it. On after half an hour until the
 // owner moves or switches it off; it took the place of `nightHours` on 2026-12-22 (settings-history.ts).
-export const whenAwaySetting = WhenAwaySchema.prefault({}).describe(
-    "What agents do while you are away: once nobody has been at the editor for as long as you say, or as soon as nobody is after you said you were leaving, a question an agent asks no longer stops its turn until you are back. It is answered with the agent's own recommendation, or kept for you while the agent finishes everything else, as `questions` says. A plan an agent chose to make is approved the same way under `decide`; permissions, held commands and anything asked of a named person still wait for you.",
-);
+export const whenAwaySetting = WhenAwaySchema.prefault({}).describe(WHEN_AWAY);
+export const servedWhenAwaySetting = ServedWhenAwaySchema.prefault({}).describe(WHEN_AWAY);
 
 /** The setting with the owner leaving at `at`: the whole object, since a setting is written whole. */
-export const leaving = (away: WhenAway, at: number): WhenAway => ({ ...away, leftAt: at });
+export const leaving = <Away extends WhenAway>(away: Away, at: number): Away => ({ ...away, leftAt: at });
 
 /** The setting with the owner back, and nothing else changed. */
-export const returned = (away: WhenAway): WhenAway => {
+export const returned = <Away extends WhenAway>(away: Away): Omit<Away, "leftAt"> => {
     const { leftAt: _over, ...rest } = away;
     return rest;
 };
 
-/**
- * What a question asked while the owner is away gets: the guardrails' answer for `agents.nightQuestions` (allow decides;
- * queue, or anything stricter, keeps it until they are back), kept too where the settings still say `defer`, a value from
- * before the guardrails answered it that may only tighten, as every rule read from the agent-writable workspace may.
- */
-export const nightQuestionsBy = (rule: GuardrailRule, stored: NightQuestions): NightQuestions =>
-    rule === "allow" && stored !== "defer" ? "decide" : "defer";
+/** What a question asked while the owner is away gets, by the guardrails' `agents.nightQuestions`: allow decides, anything stricter keeps it. */
+export const nightQuestionsBy = (rule: GuardrailRule): NightQuestions => (rule === "allow" ? "decide" : "defer");
 
 /** A time of day on a wall clock, as `HH:MM` from 00:00 to 23:59. */
 export const ClockTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "A time of day as HH:MM, 00:00 to 23:59.");

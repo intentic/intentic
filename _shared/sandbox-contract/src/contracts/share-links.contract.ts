@@ -10,8 +10,8 @@ import {
 import { OkSchema } from "../schemas/shared.js";
 
 // Shared links: a file, folder or conversation copied, encrypted, to the platform, so its link opens while this sandbox
-// is off. Separate from `share` (a conversation published into `public/`, served live from here) and `public` (the
-// outbox itself).
+// is off, or kept by this sandbox itself and served from its own address. Separate from `public` (the outbox, whose files
+// are served as they are).
 export const shareLinksContract = {
     list: procedure
         .route({
@@ -29,7 +29,7 @@ export const shareLinksContract = {
             path: "/share-links",
             summary: "Share as a link",
             description:
-                "Copies a file, folder or conversation, encrypts it, and hands the copy to the platform, which cannot read it. Answers with the link, which opens while this sandbox is off.",
+                "Copies a file, folder or conversation, encrypts it, and hands the copy to the platform, which cannot read it: the link opens while this sandbox is off. With `keptBy: sandbox` this sandbox keeps the copy and serves it itself.",
         })
         // The agent's `share-links` command on the agent token; what a program asks to publish goes through the owner's
         // guardrail for outward actions in the daemon first (share-links/share-links-gate.ts).

@@ -86,6 +86,9 @@ const THROTTLE_MS: Record<RuntimeDomain, number> = {
     intents: 250,
     // Turns ending together each record what they opened; a second folds them.
     notes: 1000,
+    // Several of the list's sources move together (a computer connecting moves three), and each frame has every window
+    // read the whole list again.
+    "needs-you": 1000,
     // An alert raised, answered, ended: always a milestone, since somebody is waiting on it.
     alerts: 250,
 };

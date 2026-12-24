@@ -62,6 +62,10 @@
             "types": "./src/lib/reloadReason.ts",
             "default": "./src/lib/reloadReason.ts"
         },
+        "./name-search": {
+            "types": "./src/lib/input/nameSearch.ts",
+            "default": "./src/lib/input/nameSearch.ts"
+        },
         "./storage": {
             "types": "./src/lib/browserStorage.ts",
             "default": "./src/lib/browserStorage.ts"

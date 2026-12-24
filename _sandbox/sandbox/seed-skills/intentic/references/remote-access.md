@@ -106,5 +106,5 @@ assistant**) is private to them, and their own default for new chats is in their
 
 ## Not a way into the workspace
 
-Whatever Share hands out is read-only: something shared Live is served from `/work/public/` at the sandbox's public
-address. A Snapshot is an encrypted copy the platform keeps. None lets anyone drive the sandbox.
+Whatever Share hands out is read-only: a file or folder shared Live is served from `/work/public/` at the sandbox's
+public address, and a conversation as an encrypted copy beside it. A Snapshot is an encrypted copy the platform keeps. None lets anyone drive the sandbox.

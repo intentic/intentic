@@ -186,6 +186,8 @@ export const ShareViewerStatusSchema = z.discriminatedUnion("state", [
         googleClientId: z.string().nullable(),
         // Who shared it, as the platform knows the account: never what the content claims.
         sender: z.object({ name: z.string(), email: z.string().nullable() }),
+        // Whether a report has anyone to go to: false on a copy a sandbox keeps itself, absent where the platform keeps it.
+        reports: z.boolean().optional(),
         updatedAt: MomentSchema,
         expiresAt: MomentSchema.nullable(),
     }),

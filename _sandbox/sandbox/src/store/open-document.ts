@@ -239,6 +239,10 @@ export interface Ledger<E> {
     // One line at the end. Appends to one path queue behind each other whichever handle makes them, so a store needs no
     // queue of its own; a failed one surfaces to its caller and the next still runs.
     readonly append: (entry: E) => Promise<Appended>;
+    // Every entry this build can read, in turn: kept as it is, replaced, or deleted where `change` answers undefined. A
+    // line this build cannot read stays. Queued with the appends; answers how many entries changed, writing nothing when
+    // none did.
+    readonly rewrite: (change: (entry: E) => E | undefined) => Promise<number>;
 }
 
 // One line of a ledger as today's entry: through the document's conversions, then its schema. Undefined for a torn line
@@ -344,8 +348,8 @@ export const lineLog = (path: string, { cap }: LedgerOptions): LineLog => ({
         }),
 });
 
-// A document stored as JSON Lines, one entry per line, appended and never rewritten whole by this layer except to cut it
-// to its cap (usage.jsonl, activity.jsonl): its document is `boot: false`, since the boot step reads whole JSON files,
+// A document stored as JSON Lines, one entry per line, appended and rewritten whole only to cut it to its cap, or by a
+// store that must delete from it (usage.jsonl, activity.jsonl): its document is `boot: false`, since the boot step reads whole JSON files,
 // and every read converts each line instead. Lines this build cannot read stay in the file for the build that wrote
 // them, until a cap cuts them with the rest of the oldest lines.
 export const openLedger = <D extends AnyDocument<"entries", false>>(spec: D, path: string, options: LedgerOptions): Ledger<DocumentUnit<D>> => {
@@ -354,6 +358,15 @@ export const openLedger = <D extends AnyDocument<"entries", false>>(spec: D, pat
     }
     const lines = lineLog(path, options);
     const parse = (text: string): DocumentUnit<D>[] => text.split("\n").flatMap((line) => (line === "" ? [] : (ledgerEntry(spec, line) ?? [])));
+    // One line after a change: itself where the change left its entry alone or this build cannot read it, undefined once gone.
+    const lineAfter = (line: string, change: (entry: DocumentUnit<D>) => DocumentUnit<D> | undefined): string | undefined => {
+        const entry = ledgerEntry(spec, line);
+        const next = entry === undefined ? undefined : change(entry);
+        if (entry === undefined || next === entry) {
+            return line;
+        }
+        return next === undefined ? undefined : JSON.stringify(next);
+    };
     return {
         read:
             options.keepParsed === true
@@ -363,6 +376,18 @@ export const openLedger = <D extends AnyDocument<"entries", false>>(spec: D, pat
                       return text === undefined ? [] : parse(text);
                   },
         append: (entry) => lines.append(JSON.stringify(entry)),
+        rewrite: (change) =>
+            queueOnFile(path, async () => {
+                const text = (await readFile(path, "utf8").catch(undefinedIfMissing)) ?? "";
+                const before = text.split("\n").filter((line) => line !== "");
+                const after = before.map((line) => lineAfter(line, change));
+                const changed = after.filter((line, index) => line !== before[index]).length;
+                const kept = after.filter((line) => line !== undefined);
+                if (changed > 0) {
+                    await writeFileAtomic(path, kept.length === 0 ? "" : `${kept.join("\n")}\n`);
+                }
+                return changed;
+            }),
     };
 };
 

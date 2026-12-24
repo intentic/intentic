@@ -4,7 +4,7 @@
 // the same change to `whenAway` (the daemon's settings.routes.ts). Nothing stores it any more. A phone updates on its own
 // schedule and has no floor, so this goes only once no supported copy reads it.
 import { z } from "zod";
-import { ClockTimeSchema, NightQuestionsSchema, returned, type WhenAway } from "./when-away.js";
+import { ClockTimeSchema, NightQuestionsSchema, returned, type ServedWhenAway, type WhenAway } from "./when-away.js";
 
 export const NightHoursSchema = z.object({
     daily: z.boolean().default(true).describe("`whenAway.carryOn`."),
@@ -26,7 +26,7 @@ export const servedNightHoursSetting = NightHoursSchema.optional().describe(
 const MORNING = "07:00";
 
 /** `whenAway` as an older client reads it. */
-export const nightHoursOf = ({ carryOn, questions, leftAt }: WhenAway): NightHours => ({
+export const nightHoursOf = ({ carryOn, questions, leftAt }: ServedWhenAway): NightHours => ({
     daily: carryOn,
     from: MORNING,
     to: MORNING,
@@ -36,17 +36,15 @@ export const nightHoursOf = ({ carryOn, questions, leftAt }: WhenAway): NightHou
 
 /**
  * What an older client's save asks of `whenAway`: only what it moved off the `stands` it was served, since it writes the
- * rest of the object back as it read it. Undefined where it moved nothing.
+ * rest of the object back as it read it. Undefined where it moved nothing it may: `questions` is the guardrails' to say.
  */
 export const whenAwayAsked = (stands: WhenAway, sent: NightHours): WhenAway | undefined => {
-    const served = nightHoursOf(stands);
-    if (sent.daily === served.daily && sent.questions === served.questions && sent.asleepSince === served.asleepSince) {
+    if (sent.daily === stands.carryOn && sent.asleepSince === stands.leftAt) {
         return undefined;
     }
     return {
         ...returned(stands),
         carryOn: sent.daily,
-        questions: sent.questions,
         ...(sent.asleepSince === undefined ? {} : { leftAt: sent.asleepSince }),
     };
 };

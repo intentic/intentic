@@ -118,7 +118,7 @@
         // dependencies' carriers, the whole closure, and it finishes at once. No typecheck writes anything another
         // reads (every one is --noEmit; the declarations come from the prepass), so waiting on `^typecheck` only
         // serialized them: `@intentic/demo` (5.8 min) sat behind `@intentic/web` (7.6 min) in verify-core, which
-        // also ran web's check a second time only because demo and share-view pulled it in (verify-platform owns
+        // also ran web's check a second time only because demo and share-viewer pulled it in (verify-platform owns
         // it). Measured on run 41948882320, 2026-11-05.
         // TSBUILDINFO_SHARE_DIR is where a CI check keeps its build info for the next one on any runner
         // (_tools/scripts/lib/seed-buildinfo.mjs): a path, so passed through rather than hashed.

@@ -9,8 +9,8 @@
         "`blessed` must be a version this repository's own suite has run against, which is what the CI check in",
         "_tools/checks/engines-blessed.mjs enforces against the pins in pnpm-workspace.yaml and the packs.",
         "`minimum` is advisory and records a floor the provider itself enforces, so a card can explain a refusal.",
-        "`sha256`, on an engine published as a release asset (the translator), is the hash of each build of `blessed`,",
-        "keyed by the release's own word for the architecture, which the bumper records in the edit that blesses it: a",
+        "`sha256`, on an engine whose builds are fetched by address (the translator, Grok Build), is the hash of each build",
+        "of `blessed`, keyed by upstream's own word for the architecture, which the bumper records in the edit that blesses it: a",
         "sandbox refuses a download of that version that differs, and the pack's image build checks the same two. It is",
         "the trust root, not GitHub's per-asset digest, which an asset uploaded again changes. The check holds it to the pack.",
         "NOBODY EDITS `blessed` BY HAND. .github/workflows/engines.yml runs _tools/scripts/engines/bump-engines.mjs",
@@ -48,6 +48,10 @@
         },
         "grok-build": {
             "blessed": "1.0.116",
+            "sha256": {
+                "x86_64": "042653b4480e9f43e7de448e0fb79a10c720dd85109c316ff7202fb6f5b77861",
+                "aarch64": "022c2aa1f02922cdb19cb2cfbc39830bb6fae21c3e53147cb4bffb08f22d86ce"
+            },
             "notes": "xAI's Grok Build CLI (`grok`), Apache-2.0 source, fetched as xAI's own build from https://x.ai/cli; spawned as `grok agent stdio` for Grok turns on its own loop."
         },
         "kimi": {

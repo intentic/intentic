@@ -1,13 +1,13 @@
-import { parseJsonWith } from "@intentic/base/json";
 import { sandboxRef } from "@intentic/extension-api";
 import type { IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { z } from "zod";
+import { storedJson, storeJson, terminalMetaKey } from "../../app/storage/browserStorage";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import type { TerminalTab } from "../../features/terminal/useTerminal";
 
-// Per-terminal cosmetic overrides (label, pill color, pill icon) keyed by tmux session name. Client-side
-// preference only, persisted per sandbox in localStorage.
+// Per-terminal cosmetic overrides (label, pill color, pill icon) keyed by tmux session name: a preference of the signed-in
+// account, kept in this browser per sandbox.
 
 export interface TerminalMeta {
     readonly label?: string;
@@ -66,7 +66,7 @@ export const TERMINAL_ICONS: readonly IconName[] = [
     `star`,
 ];
 
-const storageKey = (): string => `ui-terminal-meta-${useSandbox().activeSandboxId.value}`;
+const storageKey = (): string => terminalMetaKey(useSandbox().activeSandboxId.value ?? `local`);
 
 // What a stored override may hold: a pill color and icon this build offers, and any label. Read per terminal, so one
 // entry another build wrote (a color since retired) costs that terminal its override and no other.
@@ -78,31 +78,14 @@ const StoredMeta = z.object({
 // An entry that does not read is caught as nothing rather than failing the record.
 const StoredMetas = z.record(z.string(), StoredMeta.optional().catch(undefined));
 
-export const parseTerminalMetas = (raw: string | null): Record<string, TerminalMeta> => {
-    // An unreadable record is no overrides; the pills draw as they would unnamed.
-    const stored: Record<string, TerminalMeta | undefined> | undefined = parseJsonWith(raw ?? `{}`, StoredMetas);
-    return Object.fromEntries(Object.entries(stored ?? {}).flatMap(([name, meta]) => (meta === undefined ? [] : [[name, meta] as const])));
-};
-
-const read = (): Record<string, TerminalMeta> => {
-    try {
-        return parseTerminalMetas(window.localStorage.getItem(storageKey()));
-    } catch {
-        // allow(silent-catch): storage unavailable (private mode) holds no overrides.
-        return {};
-    }
-};
+// An unreadable record is no overrides; the pills draw as they would unnamed.
+export const storedTerminalMetas = (key: string): Record<string, TerminalMeta> =>
+    Object.fromEntries(Object.entries(storedJson(key, StoredMetas) ?? {}).flatMap(([name, meta]) => (meta === undefined ? [] : [[name, meta] as const])));
 
 // Each sandbox's own, read back from its key on a switch.
-const metas = sandboxRef<Record<string, TerminalMeta>>(() => read());
+const metas = sandboxRef<Record<string, TerminalMeta>>(() => storedTerminalMetas(storageKey()));
 
-const persist = (): void => {
-    try {
-        window.localStorage.setItem(storageKey(), JSON.stringify(metas.value));
-    } catch {
-        // Storage may be unavailable (private mode); the in-memory ref still holds.
-    }
-};
+const persist = (): void => storeJson(storageKey(), metas.value);
 
 export const terminalMeta = (name: string): TerminalMeta => metas.value[name] ?? {};
 

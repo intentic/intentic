@@ -31,7 +31,7 @@ export const extensionsDoors = {
     // Loaded before an extension's activate(), so `api.settings.get` is synchronous; missing here means the
     // extension never activates.
     settings: ({ id }) => settingsOf(id),
-    setSettings: ({ id, settings }) => saveSettings(id, settings),
+    setSettings: ({ id, settings, changed }) => saveSettings(id, settings, changed),
     create: ({ publisher, name }) => createExtension(publisher, name),
     approve: ({ id, digest }) => approveExtension(id, digest),
     removalPlan: ({ id }) => removalPlanOf(id),

@@ -28,6 +28,7 @@ import dev.intentic.app.core.Calls
 import dev.intentic.app.core.CardReaction
 import dev.intentic.app.core.CardRow
 import dev.intentic.app.core.CardRowKind
+import dev.intentic.app.core.DraftWords
 import dev.intentic.app.core.Event
 import dev.intentic.app.core.EventBoardInner
 import dev.intentic.app.core.EventCountsInner
@@ -185,7 +186,7 @@ class PreviewBoard : Activity() {
         )
         val counts = BarCounts(
             agents = 0u, workspace = 6u, messages = 2u, running = true, more = 0u,
-            needs = listOf(NeedsRow(kind = NeedsKind.Unread, count = 2u), NeedsRow(kind = NeedsKind.Contacts, count = 1u)),
+            needs = listOf(NeedsRow(kind = NeedsKind.Unread, owed = true, count = 2u), NeedsRow(kind = NeedsKind.Contacts, owed = true, count = 1u)),
             live = 3u, whenAway = away,
         )
         FixtureAsks.counts = counts
@@ -308,8 +309,8 @@ class PreviewBoard : Activity() {
             RunnerChoice(id = "omen", label = "omen", online = false),
         )))
         is Request.Upload -> Outcome.Uploaded(OutcomeUploadedInner(".intentic/uploads/${request.content.name}"))
-        is Request.Draft -> Outcome.Draft(OutcomeDraftInner(drafts[request.content.agent].orEmpty()))
-        is Request.KeepDraft -> Outcome.Done.also { drafts[request.content.agent] = request.content.text }
+        is Request.Draft -> Outcome.Draft(OutcomeDraftInner(drafts[request.content.agent] ?: DraftWords("", emptyList())))
+        is Request.KeepDraft -> Outcome.Done.also { drafts[request.content.agent] = request.content.words }
         is Request.Send -> if (request.content.agent == null) started(request.content.text) else null
         else -> null
     }
@@ -346,7 +347,7 @@ class PreviewBoard : Activity() {
         const val AVATAR_SIDE = 128
         const val PICTURE_H = 1140
         const val TITLE_WORDS = 7
-        val drafts = HashMap<String?, String>()
+        val drafts = HashMap<String?, DraftWords>()
         /** Claude's sign-in ladder, Low to Max (`effortScale.ts`). */
         val CLAUDE_LADDER = listOf("low", "medium", "high", "xhigh", "max")
         val MODELS = listOf(

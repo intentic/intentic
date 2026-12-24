@@ -1,8 +1,8 @@
 import type { Services } from "../../composition.js";
 import { sayToParent } from "../../conversations/land/child-lands.js";
-import { liveRunOf, turnRunOf } from "../../conversations/actor/conversation-holdings.js";
-import type { ConversationEvent } from "../../conversations/actor/conversation-decide.js";
+import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
 import { ROSTER } from "../../conversations/actor/subagent-roster.js";
+import { onRerunGone } from "../run/turn/holds/rerun-gone.js";
 import { CHILDREN, keepChild, settleChild } from "./child-records.js";
 import { stoppedWords } from "@intentic/sandbox-contract/events/child-news";
 import { taskLine } from "./child-spec.js";
@@ -29,21 +29,6 @@ import { noteSpawnedChild } from "./subagents.js";
 export const signInRerunOf = (actors: Pick<Services["conversations"], "state">, childId: string): { readonly at?: number } | undefined =>
     actors.state(childId)?.resume.held?.reason === "auth" ? {} : undefined;
 
-// The actor's events after which the booked re-run may be gone for good: the hold dropped (a cancel, an outage's or a
-// re-mint's give-up), given up with words on the card, or a ladder that stood down. Each used to be noticed by a look
-// every 15 seconds, 30 to 45 seconds later (2026-10-20).
-const RERUN_GONE: ReadonlySet<ConversationEvent["kind"]> = new Set(["resume-dropped", "resume-abandoned", "ladder-spent"]);
-
-// When such an event is followed by two looks: an outage's re-run drops its hold a moment before it starts the turn
-// (turn-resume.ts), so one look could land in that moment. Both must find the re-run gone.
-const GONE_LOOKS_MS = [1_000, 5_000] as const;
-
-// The two looks after the pause begins (its hold may be booked just after the turn that paused it ended), and after any
-// other event of the child's that leaves it with no run and no hold to fire (a hold fired whose run has not started yet):
-// as far apart as the two misses of the 15-second look that watched every pause until 2026-12-07, which now waits on
-// those events instead of looking while nothing happens.
-const SETTLE_LOOKS_MS = [15_000, 30_000] as const;
-
 /**
  * The wall a paused child's turn stopped at, in the provider's words; undefined for a child that is not paused. One whose
  * row went with its parent's dispose is read off its own conversation, which still holds the re-run nobody waits on now.
@@ -55,12 +40,6 @@ export const pausedOn = (actors: Pick<Services["conversations"], "holdings" | "s
     }
     const held = actors.state(childId)?.resume.held;
     return held !== undefined && !held.fired && held.input.speaker?.kind !== "person" ? "" : undefined;
-};
-
-// Whether the re-run a paused child waits for is gone right now: no run of its own, and no hold still to fire.
-const rerunGone = (services: Services, childId: string): boolean => {
-    const held = services.conversations.state(childId)?.resume.held;
-    return liveRunOf(services.conversations, childId) === undefined && (held === undefined || held.fired);
 };
 
 // Ends the pause as failed and tells the parent, once the re-run is found gone.
@@ -85,51 +64,5 @@ export const pauseChild = (services: Services, childId: string, parent: string, 
     // settles this one. The row and the record go with a dispose (the child's own conversation's, or its parent's): then
     // nobody is left to tell.
     const current = (): boolean => row?.status === "paused" && roster.get(childId) === row && services.conversations.holdings(CHILDREN).get(childId) === kid;
-    const after = (ms: number, then: () => void): void => void setTimeout(then, ms).unref();
-    // Two looks that both find the re-run gone end the pause. A slow pair already waiting decides the same question
-    // another slow one would, so the child's events arm one at a time.
-    let settling = false;
-    const confirm = ([first, second]: readonly [number, number], slow: boolean): void => {
-        if (slow && settling) {
-            return;
-        }
-        const settled = (): void => {
-            if (slow) {
-                settling = false;
-            }
-        };
-        settling ||= slow;
-        after(first, () => {
-            if (!watched() || !rerunGone(services, childId)) {
-                settled();
-                return;
-            }
-            after(second - first, () => {
-                settled();
-                if (watched() && rerunGone(services, childId)) {
-                    unhear();
-                    lapse(services, childId, parent, kid, wall, pausedRun);
-                }
-            });
-        });
-    };
-    const unhear = services.conversations.observe((id, event) => {
-        if (id !== childId || !watched()) {
-            return;
-        }
-        if (RERUN_GONE.has(event.kind)) {
-            confirm(GONE_LOOKS_MS, false);
-        } else if (rerunGone(services, childId)) {
-            confirm(SETTLE_LOOKS_MS, true);
-        }
-    });
-    // The watch ends itself at the first thing it hears, or looks at, once the pause is over.
-    const watched = (): boolean => {
-        const still = current();
-        if (!still) {
-            unhear();
-        }
-        return still;
-    };
-    confirm(SETTLE_LOOKS_MS, true);
+    onRerunGone(services.conversations, childId, current, () => lapse(services, childId, parent, kid, wall, pausedRun));
 };

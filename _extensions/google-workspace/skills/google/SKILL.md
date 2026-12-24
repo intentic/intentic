@@ -20,6 +20,15 @@ gw [--account NAME] [--json] <group> <command> [flags]
 `--json` gives Google's own response instead of the summary lines: reach for it when you need a field the
 summary does not print. Otherwise prefer the default: it is one line per thing and far cheaper to read.
 
+The sign-in stays with the connection, never in this shell: there is no token here to call Google with directly.
+
+## What may wait for the owner
+
+Sending and replying, calendar changes, uploads and shares follow the owner's guardrails. When one is held, the command
+prints that it is held and the approval's id: nothing was sent or changed. Tell the owner in a sentence what is waiting.
+Once they approve it, the connection sends exactly that itself, so there is nothing to run again. A refusal says so with
+its reason; pass that on rather than trying another way.
+
 ## Mail
 
 ```
@@ -74,8 +83,8 @@ gw drive who <fileId>
 gw drive link <fileId>
 ```
 
-`get` with no `--out` prints the file, which is usually what you want for text. Google-native files are
-converted on the way out: a Doc defaults to markdown, a Sheet to CSV, Slides to PDF. A real Drive query
+`get` with no `--out` prints the file, which is usually what you want for text; over 16 MiB it asks for `--out`.
+Google-native files are converted on the way out: a Doc defaults to markdown, a Sheet to CSV, Slides to PDF. A real Drive query
 (`name contains 'x' and trashed = false`) is passed through as written if you need one.
 
 ## Docs and Sheets
@@ -127,7 +136,7 @@ Google** on it: they pick the account on Google's own page and approve, and the 
 There is nothing to create in the Google Cloud console and nothing to paste. Never ask them for a refresh token.
 
 A card set up with the owner's **own** OAuth client (its client ID and secret under Advanced) signs in from here
-instead, and stores the grant on the card by itself rather than printing it:
+instead, and the connection keeps the grant itself rather than printing it:
 
 ```
 gw auth login [--account <card>]
@@ -162,4 +171,4 @@ automations propose mail-from-boss --on google --event mail --from boss@example.
 
 `--from` (repeatable) admits only those senders and ignores everyone else; `--mentioned` keeps only mail with the
 owner's address in To; `--event event` is for calendar events. A wake with no `--as` wears No accounts, which
-still carries this connection's credentials, so `gw` works there; name a role when the run needs more.
+still holds this connection, so `gw` works there; name a role when the run needs more.

@@ -4,12 +4,12 @@ import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settin
 import type { WhenAway } from "@intentic/sandbox-contract/schemas/when-away";
 import { formatAnswers, parseAnswers } from "../../sessions/vocabulary/question-answers.js";
 import { awayReply, OWN_JUDGEMENT, recommendedPicks } from "./away-answers.js";
-import { awayClock, type AwayNow, awayNow } from "./away.js";
+import { awayClock, type AwayNow, awayNow, withAwayQuestions } from "./away.js";
 
 // What the sandbox answers for an owner who is away, and when they are: nobody at the editor, for as long as they chose
 // or since they said they were leaving.
 
-const settingsWith = (whenAway: Partial<WhenAway>) => SandboxSettingsSchema.parse({ whenAway });
+const settingsWith = (whenAway: Partial<WhenAway>) => withAwayQuestions(SandboxSettingsSchema.parse({ whenAway }), "allow");
 const MINUTE = 60_000;
 const NOON = Date.parse("2026-11-05T12:00:00Z");
 
@@ -33,6 +33,8 @@ test("away once nobody has been at the editor for as long as the owner chose, at
     expect(awayNow(settingsWith({ afterMinutes: 120 }), [], 120 * MINUTE)).toEqual({ questions: "decide", minutes: 120 });
     expect(awayNow(settingsWith({ carryOn: false }), [], 300 * MINUTE)).toBeUndefined();
     expect(awayNow(undefined, [], 300 * MINUTE)).toBeUndefined();
+    // What a question gets then is the guardrails' answer: a queue keeps it for the owner.
+    expect(awayNow(withAwayQuestions(usual, "queue"), [], 30 * MINUTE)).toEqual(DEFER);
 });
 
 test("away with no wait once the owner said they were leaving, switched on or not, and still never with somebody there", () => {

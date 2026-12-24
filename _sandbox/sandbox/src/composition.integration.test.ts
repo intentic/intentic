@@ -77,7 +77,7 @@ test("the late seams answer once composing has returned", async () => {
 
 test("the leaf slices are composed beside the core, with the stops of those that start something", () => {
     expect(Object.keys(services)).toEqual(
-        expect.arrayContaining(["git", "backup", "hostHub", "linkedChildren", "loops", "workflows", "needs", "orgPolicy", "history", "shares", "walletLedger"]),
+        expect.arrayContaining(["git", "backup", "hostHub", "linkedChildren", "loops", "workflows", "needs", "orgPolicy", "history", "shareCopies", "walletLedger"]),
     );
     // The alerts' clock, the git slice's backup engine (its waits and what it hears), history, and the wallet's and cards'
     // reconcilers.

@@ -21,6 +21,7 @@ import { closeCheckoutFollow } from "../workspace/watch/checkout-follow.js";
 import type { BootPhase } from "./boot-phase.js";
 import { syncChangeFeed } from "../hosts/sync/sync-changes.js";
 import { inBackground } from "../system/background-git.js";
+import { startNeedsYouPush } from "../system/needs-you/needs-you-push.js";
 import { startWorkOverlap } from "../conversations/overlap/overlap-watch.js";
 import { startQuietSave } from "../conversations/land/saves/quiet-save.js";
 
@@ -136,6 +137,7 @@ export const startChangeReactions = ({ logger, role, services, shutdown, traits 
             }),
         );
     }
+    shutdown.push(startNeedsYouPush(subscribeRefChanges));
     // A gateway's live status is half of what the Activity view shows, and it has no file to watch.
     shutdown.push(onListenerStatusMoved(() => publishRuntimeChange("activity")));
 };

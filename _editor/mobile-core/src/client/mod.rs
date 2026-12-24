@@ -10,6 +10,7 @@ mod chrome;
 mod composer;
 mod conversations;
 mod counts;
+mod drafts;
 mod google;
 mod link;
 mod listed;
@@ -156,6 +157,8 @@ pub(crate) struct Client {
     tally: Mutex<counts::Tally>,
     /// The other sandboxes' waiting counts, while the app watches them.
     watch: Mutex<waiting::Watch>,
+    /// The unsent words on their way to a sandbox, and how much of the open one's is held here.
+    drafts: Mutex<drafts::Drafts>,
     /// Payment cards read for their yes, and the owner's wallets as last read (wallet.rs).
     wallet: Mutex<wallet::Wallet>,
 }
@@ -176,6 +179,7 @@ impl Client {
             ask_reads: tokio::sync::Semaphore::new(2),
             tally: Mutex::new(counts::Tally::default()),
             watch: Mutex::new(waiting::Watch::default()),
+            drafts: Mutex::new(drafts::Drafts::default()),
             wallet: Mutex::new(wallet::Wallet::default()),
         }
     }
@@ -482,7 +486,7 @@ impl Client {
                     .await
                     .unwrap_or_else(failed);
             }
-            // Area 3, the composer: its pickers' reads (pickers.rs), an attachment and the drafts (composer.rs).
+            // Area 3, the composer: its pickers' reads (pickers.rs), an attachment (composer.rs) and the drafts (drafts.rs).
             Request::Models => return self.models().await.unwrap_or_else(failed),
             Request::Runners => return self.runners().await.unwrap_or_else(failed),
             Request::Roles => return self.roles().await.unwrap_or_else(failed),
@@ -496,8 +500,8 @@ impl Client {
             Request::Upload { file, name } => {
                 return self.upload(&file, &name).await.unwrap_or_else(failed);
             }
-            Request::KeepDraft { agent, text } => {
-                self.keep_draft(agent.as_deref(), &text).await;
+            Request::KeepDraft { agent, was, words } => {
+                self.keep_draft(agent, was, words).await;
                 Ok(())
             }
             Request::Draft { agent } => return self.draft(agent.as_deref()).await,

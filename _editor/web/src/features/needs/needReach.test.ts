@@ -4,7 +4,7 @@ import { computed, ref } from "vue";
 import type { AccessReason } from "../../client/sandbox/access/accessReason";
 
 // Who may answer a need, and who it waits on for anyone else: a maintainer's answer, except a release, which its
-// approvers answer whatever their tier.
+// approvers answer whatever their tier, and a stack's secrets, which whoever manages the secrets answers.
 
 const known = ref(true);
 const refused = ref<AccessReason | undefined>(undefined);
@@ -66,6 +66,13 @@ describe(`useNeedReach`, () => {
 
         tier.value = `owner`;
         expect(reach.mayAnswer(PAYMENT)).toBe(true);
+    });
+
+    it(`lets someone who manages the sandbox's secrets answer for a stack's, and nothing else`, () => {
+        tier.value = `writer`;
+        const reach = useNeedReach();
+        const STACK = need({ kind: `deploy`, repo: `shop`, stack: `web`, device: `rog`, secrets: [`DB_URL`], ungranted: [`DB_URL`] });
+        expect([reach.mayAnswer(STACK), reach.mayAnswer(SECRET), reach.waiter(SECRET)]).toEqual([true, false, `maintainer`]);
     });
 
     it(`refuses nothing while the reader's access is not known yet`, () => {

@@ -61,7 +61,7 @@ const PORT_RELEASE_WAIT: std::time::Duration = std::time::Duration::from_secs(2)
 
 /* THE SWAP GATE. A checkout rebuild the Sandbox page started names a file here (INTENTIC_SWAP_GATE, set by the daemon's
 `dev-rebuild` line): while it exists, a dev recreate holds with its images built and its container untouched, so the
-owner (or the sandbox, once no agent is mid-turn) decides when the restart happens. The two marks are read back off the
+owner (or the sandbox, at a quiet moment) decides when the restart happens. The two marks are read back off the
 rebuild's log by the page (dev-rebuild-log.ts in the sandbox contract): holding, and let through. Past the second the
 container is being replaced, and the rebuild may no longer be cancelled. No variable, no gate: every other dev run,
 `ic sandbox dev` typed by hand included, swaps exactly as before. */

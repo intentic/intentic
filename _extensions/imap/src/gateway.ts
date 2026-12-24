@@ -1,4 +1,4 @@
-import { runConnectorGateway, storeRefreshTokenAsExtension } from "@intentic/connector-runtime";
+import { runConnectorGateway, storeRefreshToken } from "@intentic/connector-runtime";
 import {
     FatalConnectionError,
     type ImapConnection,
@@ -32,7 +32,7 @@ void runConnectorGateway<ImapConnectorConfig, ImapConnection>({
                     mint: (settings) =>
                         mintAccessToken(settings, {
                             save: async (refreshToken, previous) => {
-                                await storeRefreshTokenAsExtension(ctx.api, { id, binding: bindingOf(settings), previous, refreshToken });
+                                await storeRefreshToken(ctx.api, { id, binding: bindingOf(settings), previous, refreshToken });
                             },
                         }),
                 });

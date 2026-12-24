@@ -3,13 +3,14 @@ import type { HostAgents } from "@intentic/host-agents";
 import type { Hello, SystemEvent } from "@intentic/sandbox-contract/events/system-events";
 import { TRANSLATOR_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import { TranslatorAccountsSchema } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { RgRunner } from "@intentic/text-search";
 import { toRelPath } from "@intentic/workspace-ignore";
 import type { DerivedTexts } from "./derived.js";
 import { type Grant, isHandoff } from "./grants.js";
 import { readWindow } from "./files.js";
 import type { MediaTickets } from "./media.js";
 import { hides, hidesReal, resolveExisting, within } from "./paths.js";
-import { placeOf, type Ripgrep } from "./ripgrep.js";
+import { placeOf } from "./ripgrep.js";
 import { resolveIn, searchFolder } from "./search.js";
 import { type Ask, treeVerbsFor } from "./tree-verbs.js";
 import { listChildren, walkTree } from "./walk.js";
@@ -67,7 +68,7 @@ export interface ProcedureContext {
     // Documents' text for the quick look, kept in the app's cache.
     readonly derived: DerivedTexts;
     // What searches a folder and lists its files, where this computer has it (ripgrep.ts); without it they are read here.
-    readonly rg?: Ripgrep | undefined;
+    readonly rg?: RgRunner | undefined;
     // The agents that run on this computer itself (@intentic/host-agents); absent where the app started this side
     // without them.
     readonly agents?: HostAgents | undefined;

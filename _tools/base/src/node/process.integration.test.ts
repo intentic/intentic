@@ -136,6 +136,25 @@ describe("stopping", () => {
         expect(result.timedOut).toBe(true);
         expect(Date.now() - started).toBeLessThan(2_000);
     });
+
+    // What `sudo` or `pkexec` runs is root's: signalling it answers EPERM, which once ended the whole agent.
+    it("ends a command it may not signal by the end of its stdin", async () => {
+        const { kill } = process;
+        process.kill = (pid, signal) => {
+            if (pid < 0 && signal !== 0) {
+                throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+            }
+            return kill.call(process, pid, signal);
+        };
+        try {
+            const abort = new AbortController();
+            const running = runBounded("/bin/sh", ["-c", "echo up; read -r _; echo told; exit 7"], { signal: abort.signal, stopsOnEof: true, timeoutMs: 10_000 });
+            setTimeout(() => abort.abort(), 100);
+            expect(await running).toMatchObject({ aborted: true, exitCode: 7, stdout: { text: "up\ntold\n" } });
+        } finally {
+            process.kill = kill;
+        }
+    });
 });
 
 describe("runBoundedSync", () => {

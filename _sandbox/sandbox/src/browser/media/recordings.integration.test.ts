@@ -29,7 +29,7 @@ const file = (path: string, bytes: number, age: number): void => {
 };
 
 describe("pruneTurnRecordings", () => {
-    test("removes parts past a week, then the oldest past the bytes, and nothing that is not a turn's part", async () => {
+    test("removes parts past their period, then the oldest past the bytes, and nothing that is not a turn's part", async () => {
         file(join(dir, "conv-a", "web-2027-01-01T08-00-00.mp4"), 10, 14 * DAY);
         file(join(dir, "conv-a", "web-2027-01-14T08-00-00.mp4"), 60, 1 * DAY);
         file(join(dir, "conv-b", "agent@example.com-2027-01-15T07-00-00-2.mp4"), 50, 3_600_000);
@@ -38,7 +38,7 @@ describe("pruneTurnRecordings", () => {
         file(join(dir, "conv-b", "notes.mp4"), 10_000, 30 * DAY);
         file(join(dir, "conv-b", "page-2027-01-01.png"), 10_000, 30 * DAY);
         file(join(dir, "web-2027-01-01T08-00-00.mp4"), 10_000, 30 * DAY);
-        const removed = await pruneTurnRecordings(dir, NOW, { maxAgeMs: 7 * DAY, maxBytes: 100 });
+        const removed = await pruneTurnRecordings(dir, { before: NOW - 7 * DAY, maxBytes: 100 });
         // Newest first: 50 kept, 30 kept (80), 60 would pass 100 and goes, the 14-day-old one is past its age.
         expect(removed.toSorted()).toEqual(["web-2027-01-01T08-00-00.mp4", "web-2027-01-14T08-00-00.mp4"]);
         expect(readdirSync(join(dir, "conv-a"))).toEqual([]);
@@ -49,7 +49,7 @@ describe("pruneTurnRecordings", () => {
     });
 
     test("an artifacts folder that does not exist yet holds nothing to remove", async () => {
-        expect(await pruneTurnRecordings(join(dir, "none"), NOW)).toEqual([]);
+        expect(await pruneTurnRecordings(join(dir, "none"), { before: NOW })).toEqual([]);
     });
 });
 

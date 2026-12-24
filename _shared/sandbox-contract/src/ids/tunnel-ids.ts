@@ -22,3 +22,7 @@ export const portSlotsFromToken = (connectToken: string): readonly string[] =>
 // Salted like the port slots, and matters more here: a published file sits there indefinitely. With no directory
 // listing, reaching anything needs guessing both this label and a filename.
 export const publicSlotFromToken = (connectToken: string): string => sha256Hex(`${connectToken}:public`).slice(0, 12);
+
+// Where the sandbox opens the shared links it keeps itself: a host of its own beside the outbox, so nothing published
+// there runs on the origin a link's password is typed into.
+export const linksSlotFromToken = (connectToken: string): string => sha256Hex(`${connectToken}:links`).slice(0, 12);

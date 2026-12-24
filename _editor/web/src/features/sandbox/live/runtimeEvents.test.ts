@@ -64,7 +64,7 @@ it(`hands a new repository set to extensions as well as refreshing the panels`, 
     } finally {
         listening.dispose();
     }
-    expect(invalidated).toEqual([[`panels.list`], [`git.remoteRepos`]]);
+    expect(invalidated).toEqual([[`panels.list`]]);
     expect(heard).toEqual([[`root`, `web`, `cloned`]]);
 });
 
@@ -159,10 +159,8 @@ it(`reannounces every push-only channel after a disconnected gap`, () => {
     }
 });
 
-// The "work only here" warning reads the remotes and the starter site's log on this frame and on nothing else: a remote
-// added from a terminal arrives as one too, since the daemon's ref watch covers the repository's config.
-it(`re-reads the remotes and the commit log when refs move`, () => {
+// Home's work to undo reads the commit logs on this frame and on nothing else.
+it(`re-reads the commit log when refs move`, () => {
     applySystemEvent({ kind: `refsChanged`, repos: [`root`] }, SANDBOX);
-    expect(invalidated).toContainEqual([`git.remoteRepos`]);
     expect(invalidated).toContainEqual([`git.log`]);
 });

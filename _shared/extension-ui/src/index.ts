@@ -158,6 +158,9 @@ export {
     // A day off a month's grid and a typed time of day with its list: never the browser's own date and time popups.
     DatePicker,
     TimeField,
+    // Both together, one moment on the reader's own clock; `localInputOf` and `instantOf` below turn its text into an
+    // instant and back.
+    MomentField,
     seriesColor,
     sinceOf,
     // Deprecated (2026-10-20) with SkeletonSnapshot and vSkeletonSource: <Await> holds all three.
@@ -229,6 +232,8 @@ export {
     formatWeekdayTime,
     formatWhen,
     freshness,
+    instantOf,
+    localInputOf,
     timeAgo,
 } from "./format.js";
 // Also reachable as `@intentic/extension-ui/tone`: the one tone vocabulary (ink, dot, wash, tint, plate, hover, and a

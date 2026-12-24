@@ -1,12 +1,13 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CUA_DRIVER_VERSION, type CuaDriverAsset, intenticCuaDriverPath } from "@intentic/desktop-automation";
 import { homeDir } from "@intentic/local-agent";
 import { runProcess } from "../sync/exec.js";
 import { cuaDriverLines } from "./cua-driver-describe.js";
-import { type CuaDriverIo, cuaDriverPath, cuaDriverState, installCuaDriver, removeCuaDriver, sha256Of } from "./cua-driver-install.js";
+import { type CuaDriverIo, cuaDriverPath, cuaDriverState, installCuaDriver, removeCuaDriver } from "./cua-driver-install.js";
 
 /* Installing the pinned cua-driver for this agent, on the Linux path, against a stand-in release: an archive laid out
    as the real Linux one (the binary at its top level), whose binary answers --version as the pinned release does. */
@@ -40,7 +41,7 @@ afterEach(async () => {
 const assetFor = async (sha256?: string): Promise<CuaDriverAsset> => ({
     name: "cua-driver-rs-test-linux-x86_64-binary.tar.gz",
     url: "https://example.invalid/cua-driver-rs-test-linux-x86_64-binary.tar.gz",
-    sha256: sha256 ?? (await sha256Of(archive)),
+    sha256: sha256 ?? createHash("sha256").update(await readFile(archive)).digest("hex"),
     bundleUrl: "https://example.invalid/cua-driver-rs-test-linux-x86_64-binary.tar.gz.sigstore.json",
     layout: "binary",
 });
@@ -49,9 +50,9 @@ const io = (cosign?: string): CuaDriverIo & { readonly fetched: string[] } => {
     const fetched: string[] = [];
     return {
         fetched,
-        fetch: async (url, dest) => {
+        fetch: async (url) => {
             fetched.push(url);
-            await (url.endsWith(".sigstore.json") ? writeFile(dest, "{}") : copyFile(archive, dest));
+            return new Response(url.endsWith(".sigstore.json") ? "{}" : await readFile(archive));
         },
         run,
         cosign: () => cosign,

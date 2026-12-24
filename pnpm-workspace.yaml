@@ -96,7 +96,7 @@ overrides:
   # every other importer on too.
   mysql2: 3.24.6
   # Better Auth's React bindings bring react-dom into the frontend dependency graph. Pin the pair together:
-  # react-dom's peer range requires the corresponding React patch, including in share-view's resolved tree.
+  # react-dom's peer range requires the corresponding React patch, including in share-viewer's resolved tree.
   react: 19.3.1
   react-dom: 19.3.1
   # onnxruntime-node's `adm-zip: ^0.5.16` is used only by its postinstall unpacker, which `allowBuilds` disables

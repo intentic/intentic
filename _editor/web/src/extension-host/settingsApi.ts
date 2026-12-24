@@ -23,7 +23,7 @@ export const extensionSettingsApi = (
             if (settings === undefined) {
                 throw new Error(`setting "${key}" cannot be saved until the sandbox lists extension "${summary.id}"`);
             }
-            await settings.save({ ...settings.values.value, [key]: value });
+            await settings.save(key, value);
         },
         onDidChange: (listener) => {
             if (settings === undefined) {

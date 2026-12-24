@@ -1,7 +1,7 @@
 // Types for memory-room.mjs, the one room formula the daemon's ResourceBudget and the scripts share.
 import type { CommandSignature, LearnedPrice } from "./heavy/command-peaks.mjs";
 
-export type { LearnedPrice } from "./heavy/command-peaks.mjs";
+export type { CommandSignature, LearnedPrice } from "./heavy/command-peaks.mjs";
 export type RoomWorkload = "agentRuntime" | "service" | "panel" | "install" | "command" | "toolchain";
 
 export const COST_BYTES: Readonly<Record<RoomWorkload, number>>;
@@ -114,7 +114,7 @@ export interface RoomAnswer extends RoomJudgement {
 
 export type ShortDecision = "start" | "hold" | "stop";
 export { EASED_BYTES, shortDecision, STUCK_MS, stuckWait } from "./heavy/memory-floor.mjs";
-export { LEARNED_MIN_BYTES, LEARNED_RULE, learnedCostBytes, lineSignature, PEAK_MARGIN, peakWords } from "./heavy/command-peaks.mjs";
+export { commandSignature, LEARNED_MIN_BYTES, LEARNED_RULE, learnedCostBytes, lineSignature, lineWords, PEAK_MARGIN, peakWords } from "./heavy/command-peaks.mjs";
 export { waitWords } from "./heavy/memory-floor.mjs";
 
 export function readingFrom(read: (path: string) => string | undefined): MemoryReading;

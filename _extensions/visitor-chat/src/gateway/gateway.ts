@@ -13,7 +13,7 @@ import { runConnectorGateway } from "@intentic/connector-runtime";
 
 await runConnectorGateway<{ readonly provider: string }, never>({
     provider: WEBCHAT_PROVIDER,
-    create: ({ api, workspaceRoot }) => ({
+    create: ({ api }) => ({
         desired: () => [],
         keyOf: () => WEBCHAT_PROVIDER,
         open: () => Promise.reject(new Error(`a Visitor chat holds no connection`)),
@@ -22,7 +22,7 @@ await runConnectorGateway<{ readonly provider: string }, never>({
         // client (`api.daemon.rpc`): the runtime builds the client by `require`-ing the whole contract and oRPC when it
         // is first read, which this bundle cannot carry and an installed clone has no node_modules to resolve.
         deliver: deliverToOutbox(
-            workspaceOutbox(workspaceRoot),
+            workspaceOutbox(api),
             // allow(contract-paths): the typed client needs the whole contract at run time, which this bundle cannot carry (above)
             daemonChats(async () => AutomationsListSchema.parse(await api.daemon.json<unknown>(`/automations`))),
         ),

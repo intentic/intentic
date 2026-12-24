@@ -44,9 +44,9 @@ test("the root repo tracks a root project's run targets and heavy commands and i
     expect(await sh(root, "status", "--porcelain", "--untracked-files=all")).toBe(`?? ${HEAVY_CLASSES_FILE}\n?? ${RUN_TARGETS_FILE}`);
 });
 
-// A conversation shared as a page brings the page viewer's built files with it (share/share-publish.ts): hundreds of
-// them, which once flooded the Changes panel. The daemon owns that folder; what the owner puts in public/ stays theirs.
-test("the root repo leaves out the pages Share publishes, and nothing else of public/", async () => {
+// A conversation shared as a page before 1.470.0 stands beside the page viewer's built files: hundreds of them, which once
+// flooded the Changes panel. The daemon owns that folder; what the owner puts in public/ stays theirs.
+test("the root repo leaves out the pages Share published, and nothing else of public/", async () => {
     const root = await mkdtemp(join(tmpdir(), "intentic-root-"));
     tempDirs.push(root);
     await sh(root, "init", "-q", "--initial-branch=main");

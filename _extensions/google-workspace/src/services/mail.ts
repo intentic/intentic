@@ -1,8 +1,8 @@
-import { readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import type { ActionDraft } from "../actions.js";
 import { type Args, bool, flag, list, positional, required, limit as readLimit } from "../cli/args.js";
 import { type Command, type CommandContext, type CommandGroup, printJson } from "../cli/command.js";
-import { clip, count, row, tally, when } from "../cli/format.js";
+import { bytes, clip, count, row, tally, when } from "../cli/format.js";
 import { mapLimit } from "../google/batch.js";
 import { type GmailMessage, type ParsedMessage, addressOf, headerOf, nameOf, parseMessage, replySubject, savedName } from "../google/gmail-message.js";
 import { type Attachment, type Draft, buildMessage, contentTypeOf, encodeRaw } from "../google/mime.js";
@@ -60,54 +60,79 @@ const listLine = (message: ParsedMessage): string =>
 
 // --body TEXT or --body-file PATH. A file is how anything with newlines in it gets here intact, a shell
 // argument that has been through two levels of quoting rarely survives with its formatting.
-const bodyOf = async (args: Args): Promise<string> => {
+const bodyOf = async ({ args, io }: CommandContext): Promise<string> => {
     const file = flag(args, "body-file");
-    if (file !== undefined) {
-        return readFile(file, "utf8");
-    }
-    return required(args, "body");
+    return file === undefined ? required(args, "body") : (await io.read(file)).toString("utf8");
 };
 
-const attachmentsOf = async (args: Args): Promise<Attachment[]> =>
-    Promise.all(
-        list(args, "attach").map(async (path) => ({
-            filename: basename(path),
-            contentType: contentTypeOf(path),
-            data: await readFile(path),
-        })),
-    );
+const messageFiles = (args: Args): readonly string[] => [...[flag(args, "body-file")].filter((path) => path !== undefined), ...list(args, "attach")];
 
-const sendOrDraft = async (ctx: CommandContext, mode: "send" | "draft", overrides?: Partial<Draft>): Promise<void> => {
+const attachmentsOf = async ({ args, io }: CommandContext): Promise<Attachment[]> =>
+    Promise.all(list(args, "attach").map(async (path) => ({ filename: basename(path), contentType: contentTypeOf(path), data: await io.read(path) })));
+
+// What a reply adds to the flags: whom it answers, and the conversation it lands in rather than starting a new one.
+interface InThread extends Pick<Draft, "to" | "cc" | "subject" | "headers"> {
+    readonly threadId: string;
+}
+
+interface Composed {
+    readonly draft: Draft;
+    // The message as Gmail takes it.
+    readonly message: { readonly raw: string; readonly threadId?: string };
+}
+
+const compose = async (ctx: CommandContext, reply?: InThread): Promise<Composed> => {
     const { args } = ctx;
     const from = flag(args, "from");
-    const to = overrides?.to ?? list(args, "to");
+    const to = reply?.to ?? list(args, "to");
     if (to.length === 0) {
         throw new Error("Nobody to send to: pass --to with at least one address.");
     }
     const draft: Draft = {
         to,
-        cc: list(args, "cc"),
+        cc: [...list(args, "cc"), ...(reply?.cc ?? [])],
         bcc: list(args, "bcc"),
-        subject: overrides?.subject ?? required(args, "subject"),
-        body: await bodyOf(args),
-        attachments: await attachmentsOf(args),
+        subject: reply?.subject ?? required(args, "subject"),
+        body: await bodyOf(ctx),
+        attachments: await attachmentsOf(ctx),
         ...(from === undefined ? {} : { from }),
-        ...(overrides?.headers === undefined ? {} : { headers: overrides.headers }),
+        ...(reply?.headers === undefined ? {} : { headers: reply.headers }),
     };
-    const message = buildMessage(draft, process.hrtime.bigint().toString(36));
-    const raw = encodeRaw(message);
-    // Set by `reply` so the answer lands in the conversation rather than starting a new one.
-    const threadId = flag(args, "thread");
-    const sent = await call<{ id: string; threadId?: string; message?: { id: string } }>(ctx.session, {
-        method: "POST",
-        url: mode === "send" ? `${API}/messages/send` : `${API}/drafts`,
-        body: mode === "send" ? { raw, threadId } : { message: { raw, threadId } },
-    });
+    const raw = encodeRaw(buildMessage(draft, process.hrtime.bigint().toString(36)));
+    const threadId = reply?.threadId ?? flag(args, "thread");
+    return { draft, message: threadId === undefined ? { raw } : { raw, threadId } };
+};
+
+// The send as the owner reads it before saying yes: everything that goes out, every attachment by name and size.
+const sendDraft = (sender: string, { draft, message }: Composed): ActionDraft => {
+    const { to, cc = [], bcc = [], subject, body, attachments = [] } = draft;
+    const recipients = [...to, ...cc, ...bcc].join(", ");
+    const lines = [
+        `From: ${draft.from ?? sender}`,
+        `To: ${to.join(", ")}`,
+        ...(cc.length === 0 ? [] : [`Cc: ${cc.join(", ")}`]),
+        ...(bcc.length === 0 ? [] : [`Bcc: ${bcc.join(", ")}`]),
+        `Subject: ${subject}`,
+        ...(attachments.length === 0 ? [] : [`Attachments: ${attachments.map(({ filename, data }) => `${filename} (${bytes(data.byteLength)})`).join(", ")}`]),
+        "",
+        body,
+    ];
+    return {
+        action: "mail.send",
+        request: { method: "POST", url: `${API}/messages/send`, body: message },
+        summary: `Send email to ${recipients}: ${subject}`,
+        details: lines.join("\n"),
+        channel: recipients,
+    };
+};
+
+const sendMessage = async (ctx: CommandContext, reply?: InThread): Promise<void> => {
+    const sent = await ctx.act<{ id: string }>(sendDraft(ctx.connection.email, await compose(ctx, reply)));
     if (ctx.json) {
         printJson(ctx, sent);
         return;
     }
-    ctx.out(mode === "send" ? `sent ${sent.id}` : `draft ${sent.id} (not sent, it is in Drafts)`);
+    ctx.out(`sent ${sent.id}`);
 };
 
 const search: Command = {
@@ -191,7 +216,8 @@ const send: Command = {
     summary: "Send a message",
     usage: 'gw mail send --to a@x.com[,b@y.com] --subject "…" --body "…" [--cc] [--bcc] [--from] [--body-file F] [--attach path,path]',
     writes: true,
-    run: (ctx) => sendOrDraft(ctx, "send"),
+    reads: messageFiles,
+    run: (ctx) => sendMessage(ctx),
 };
 
 const draft: Command = {
@@ -199,7 +225,16 @@ const draft: Command = {
     summary: "Compose a draft without sending it",
     usage: 'gw mail draft --to a@x.com --subject "…" --body "…" [same flags as send]',
     writes: true,
-    run: (ctx) => sendOrDraft(ctx, "draft"),
+    reads: messageFiles,
+    run: async (ctx) => {
+        const { message } = await compose(ctx);
+        const saved = await call<{ id: string }>(ctx.session, { method: "POST", url: `${API}/drafts`, body: { message } });
+        if (ctx.json) {
+            printJson(ctx, saved);
+            return;
+        }
+        ctx.out(`draft ${saved.id} (not sent, it is in Drafts)`);
+    },
 };
 
 const reply: Command = {
@@ -207,6 +242,7 @@ const reply: Command = {
     summary: "Reply in the thread of an existing message",
     usage: 'gw mail reply <messageId> --body "…" [--all] [--attach path]',
     writes: true,
+    reads: messageFiles,
     run: async (ctx) => {
         const id = positional(ctx.args, 0, "A message id");
         const original = await call<GmailMessage>(ctx.session, {
@@ -222,12 +258,10 @@ const reply: Command = {
                   .map((entry) => addressOf(entry))
                   .filter((address) => address !== "" && address.toLowerCase() !== ctx.connection.email.toLowerCase() && !to.includes(address))
             : [];
-        ctx.args.flags.set("thread", parsed.threadId);
-        if (everyone.length > 0) {
-            ctx.args.flags.set("cc", [...list(ctx.args, "cc"), ...everyone].join(","));
-        }
-        await sendOrDraft(ctx, "send", {
+        await sendMessage(ctx, {
             to,
+            cc: everyone,
+            threadId: parsed.threadId,
             subject: replySubject(parsed.subject),
             headers: {
                 "In-Reply-To": parsed.messageId,
@@ -302,7 +336,7 @@ const attachments: Command = {
                 url: `${API}/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(attachment.id)}`,
             });
             const path = join(into, savedName(attachment));
-            await writeFile(path, Buffer.from(body.data ?? "", "base64url"));
+            ctx.io.save(path, Buffer.from(body.data ?? "", "base64url"));
             ctx.out(path);
         }
     },

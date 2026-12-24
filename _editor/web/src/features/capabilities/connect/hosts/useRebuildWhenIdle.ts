@@ -11,7 +11,7 @@ import { onScreen } from "../../../../workbench/window/onScreen";
 // "REBUILD WHEN THEY'RE IDLE", as the page sees it. The wait itself is the sandbox's (POST /environment/rebuild-when-idle),
 // so a page closed or a phone locked meanwhile loses nothing; this only asks, withdraws, and reads it back off
 // /environment, which the daemon's `environment` push reads again whenever the wait, or what it waits on, moves. A daemon
-// that does not push it is asked again this often while a wait is under way: the sandbox checks its agents about as often.
+// that does not push it is asked again this often while a wait is under way: the sandbox looks for its quiet moment about as often.
 const POLL_MS = 5_000;
 
 export function useRebuildWhenIdle() {
@@ -19,7 +19,7 @@ export function useRebuildWhenIdle() {
     const { state, query, slug } = useEnvironment();
     // What the sandbox holds, if anything; absent too from one that cannot wait.
     const wait = computed(() => state.value?.rebuildWhenIdle);
-    // Whether the sandbox can wait for its agents and resume what a restart cuts; an older one offers neither.
+    // Whether the sandbox can hold a rebuild and resume what a restart cuts; an older one offers neither.
     const supported = computed(() => state.value?.waitsForAgents === true);
 
     // Re-read while the wait moves along, only from a daemon that does not push `environment`.
@@ -42,7 +42,7 @@ export function useRebuildWhenIdle() {
         }
     };
     // The approved overlay to build, and the device that builds it; `live`, put into the running sandbox at once instead
-    // (`ic sandbox apply`), which restarts nothing and so waits for nobody.
+    // (`ic sandbox apply`), which restarts nothing and so waits for nothing.
     const ask = (host: string, hash: string, live = false): Promise<void> =>
         send(sandboxRpc.environment.rebuildWhenIdle(live ? { host, hash, live } : { host, hash }));
     const cancel = (): Promise<void> => send(sandboxRpc.environment.cancelRebuildWhenIdle());

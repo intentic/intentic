@@ -66,8 +66,8 @@ const DOWNLOAD = { type: "application/octet-stream", inline: false } as const;
 const CREDENTIAL_NAMES = /^(?:id_[rd]sa|id_ecdsa|id_ed25519|credentials|\.?netrc|\.?htpasswd)$/i;
 const CREDENTIAL_EXTS = new Set([".pem", ".key", ".p12", ".pfx", ".ppk", ".jks", ".keystore", ".kdbx", ".asc", ".gpg"]);
 
-// Rule 5 judges with the contract's credential vocabulary (`holdsCredentialToken`), the same one src/share masks a page
-// with, so a page the share has masked is never then refused here; a shorter list of its own would drift from it.
+// Rule 5 judges with the contract's credential vocabulary (`holdsCredentialToken`), the same one src/share-links masks a
+// conversation with, so one a share has masked is never then refused here; a shorter list of its own would drift from it.
 // How much of a file the sniff reads; a credential dump announces itself in its first lines.
 const SNIFF_BYTES = 8192;
 // Only text-like types are sniffed; scanning binaries would only false-positive on compressed bytes.
@@ -125,6 +125,8 @@ export type PublicResolution =
     | {
           readonly kind: "file";
           readonly absPath: string;
+          // Its outbox-relative name, links followed.
+          readonly relPath: string;
           readonly size: number;
           readonly mtimeMs: number;
           readonly type: string;
@@ -209,7 +211,7 @@ export const resolvePublicFile = async (root: string, url: string | undefined): 
     if ((await blockByContent(real, type)) !== undefined) {
         return notFound();
     }
-    return { kind: "file", absPath: real, size: stats.size, mtimeMs: stats.mtimeMs, type, inline };
+    return { kind: "file", absPath: real, relPath: realRel, size: stats.size, mtimeMs: stats.mtimeMs, type, inline };
 };
 
 // One published file, as the Public view lists it.

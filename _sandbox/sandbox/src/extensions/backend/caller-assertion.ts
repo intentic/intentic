@@ -9,8 +9,7 @@ import {
     readCallerClaim,
 } from "@intentic/sandbox-contract/extension-protocol";
 import { sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
-import type { Context } from "hono";
-import type { AppEnv } from "../../app-env.js";
+import type { OrpcContext } from "../../app-env.js";
 import type { ProvenCaller, Proof } from "../../auth/auth.js";
 import { callingExtension } from "../../auth/grants.js";
 import { callerFence } from "../../areas/area-scope.js";
@@ -92,11 +91,10 @@ export const verifyCallerAssertion = (services: Pick<Services, "config">, assert
  * their areas come to, read from the area manifest now), a panel, a program's control token, another extension, or
  * nobody signed in on a sandbox without sign-in.
  */
-export const callerOfRequest = async (
+const callerOfRequest = async (
     services: Pick<Services, "areas" | "auth" | "extensionBackend">,
-    c: Context<AppEnv>,
+    { identity, principal, headers }: Pick<OrpcContext, "identity" | "principal" | "headers">,
 ): Promise<{ readonly caller: ExtensionCallerIdentity; readonly proof?: readonly string[] }> => {
-    const identity: ProvenCaller | undefined = c.get("identity");
     if (identity !== undefined) {
         const folders = identity.areas === undefined ? undefined : callerFence(await services.areas.list(), identity);
         return {
@@ -112,17 +110,26 @@ export const callerOfRequest = async (
             proof: identity.methods,
         };
     }
-    const principal = c.get("principal");
     if (principal !== undefined) {
         return { caller: { kind: "program", id: principal.id, label: principal.label } };
     }
-    const extension = callingExtension(services.extensionBackend.verifyExtensionToken, (name) => c.req.header(name));
+    const extension = callingExtension(services.extensionBackend.verifyExtensionToken, (name) => headers.get(name) ?? undefined);
     if (extension !== undefined) {
         return { caller: { kind: "extension", id: extension.id } };
     }
     // With sign-in on, what is left that the middleware admitted to /x is the panel token (the agent's and the sync
     // token's reach no /x route); with no sign-in at all, nobody was checked, which is the owner's own machine.
     return { caller: services.auth === undefined ? { kind: "local" } : { kind: "panel" } };
+};
+
+/** The assertion `extension`'s backend is handed with a request, naming whoever `context` verified. */
+export const assertionOfRequest = async (
+    services: Pick<Services, "areas" | "auth" | "extensionBackend" | "config">,
+    extension: string,
+    context: Pick<OrpcContext, "identity" | "principal" | "headers">,
+): Promise<string> => {
+    const { caller, proof } = await callerOfRequest(services, context);
+    return mintCallerAssertion(services, extension, caller, proof);
 };
 
 /**

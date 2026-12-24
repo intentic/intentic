@@ -1,6 +1,18 @@
-import type { ShareAccess, ShareLimits, ShareListAnswer, ShareStatus } from "@intentic/api-contract/ingress";
+import {
+    type ShareAccess,
+    type ShareLimits,
+    type ShareListAnswer,
+    SharePassSchema,
+    type ShareStatus,
+    SHARE_VIEWER_PATHS,
+    ShareViewerErrorSchema,
+    shareViewerPath,
+    ShareViewerStatusSchema,
+} from "@intentic/api-contract/ingress";
+import { shareHostApp } from "@intentic/api-contract/share-host";
 import {
     base64UrlToBytes,
+    bytesToBase64Url,
     contentKeyFromText,
     ishareManifestBlobId,
     ishareMasterKey,
@@ -12,7 +24,8 @@ import {
 } from "@intentic/sandbox-contract/crypto";
 import { type ShareManifest, ShareManifestSchema } from "@intentic/sandbox-contract/schemas/share-link";
 import { opt } from "../opt.js";
-import { type ShareLinksPlatform, ShareLinksPlatformError } from "./share-links-platform.js";
+import { type LinkKeeper, LinkKeeperError } from "./link-keeper.js";
+import type { SandboxKeeper } from "./sandbox-keeper.js";
 import type { ShareLinkStore, StoredLink } from "./share-links-store.js";
 
 // A platform held in memory for the suites: it keeps blobs as they arrive, commits as the real one does (a version past
@@ -30,7 +43,7 @@ interface FakeShare {
     views: number;
 }
 
-export interface FakePlatform extends ShareLinksPlatform {
+export interface FakePlatform extends LinkKeeper {
     readonly shares: Map<string, FakeShare>;
     readonly blobs: Map<string, Uint8Array>;
     readonly uploads: string[];
@@ -77,20 +90,20 @@ export const fakePlatform = (): FakePlatform => {
     });
     const reachable = (): void => {
         if (!fake.isRegistered) {
-            throw new ShareLinksPlatformError("no-platform", "this sandbox is not registered with a platform");
+            throw new LinkKeeperError("no-platform", "this sandbox is not registered with a platform");
         }
         if (fake.mode === "unreachable") {
-            throw new ShareLinksPlatformError("unreachable", "the platform could not be reached (connect ECONNREFUSED)");
+            throw new LinkKeeperError("unreachable", "the platform could not be reached (connect ECONNREFUSED)");
         }
         if (fake.mode === "not-offered") {
-            throw new ShareLinksPlatformError("not-offered", "the platform this sandbox is registered with does not keep shared links", 503);
+            throw new LinkKeeperError("not-offered", "the platform this sandbox is registered with does not keep shared links", 503);
         }
     };
     const shareOf = (id: string): FakeShare => {
         reachable();
         const share = shares.get(id);
         if (share === undefined) {
-            throw new ShareLinksPlatformError("unknown", "the platform no longer knows this link", 404);
+            throw new LinkKeeperError("unknown", "the platform no longer knows this link", 404);
         }
         return share;
     };
@@ -128,11 +141,11 @@ export const fakePlatform = (): FakePlatform => {
         blob: async (id, blobId, body) => {
             shareOf(id);
             if (blobs.has(key(id, blobId))) {
-                throw new ShareLinksPlatformError("refused", "the platform refused: blob already written", 409);
+                throw new LinkKeeperError("refused", "the platform refused: blob already written", 409);
             }
             if (fake.failBlob === blobId) {
                 fake.failBlob = undefined;
-                throw new ShareLinksPlatformError("unreachable", "the platform could not be reached (socket hang up)");
+                throw new LinkKeeperError("unreachable", "the platform could not be reached (socket hang up)");
             }
             const bytes = await collect(body.chunks);
             if (bytes.length !== body.length) {
@@ -144,7 +157,7 @@ export const fakePlatform = (): FakePlatform => {
         commit: async (id, body) => {
             const share = shareOf(id);
             if (body.version <= share.version || body.blobs.some((blob) => !blobs.has(key(id, blob)))) {
-                throw new ShareLinksPlatformError("refused", "the platform refused: bad commit", 409);
+                throw new LinkKeeperError("refused", "the platform refused: bad commit", 409);
             }
             for (const name of share.named.filter((blob) => !body.blobs.includes(blob))) {
                 blobs.delete(key(id, name));
@@ -159,7 +172,7 @@ export const fakePlatform = (): FakePlatform => {
             commits.push({ id, version: body.version, blobs: [...body.blobs], ...opt("access", body.access) });
             if (fake.loseCommitAnswer) {
                 fake.loseCommitAnswer = false;
-                throw new ShareLinksPlatformError("unreachable", "lost commit response");
+                throw new LinkKeeperError("unreachable", "lost commit response");
             }
             return statusOf(share);
         },
@@ -192,47 +205,88 @@ export interface Opened {
     readonly files: ReadonlyMap<string, Uint8Array>;
 }
 
-// A link opened as a recipient's browser would: the key from its fragment (and the password), the manifest, every file.
-// Undefined when the key does not open it.
-export const openLink = async (fake: FakePlatform, url: string, password?: string): Promise<Opened | undefined> => {
+const idAndSecretOf = (url: string): { readonly id: string; readonly secret: Uint8Array } => {
     const { pathname, hash } = new URL(url);
-    const id = pathname.split("/").at(-1) ?? "";
     const secret = linkSecretFromText(hash);
-    const share = fake.shares.get(id);
-    if (secret === undefined || share === undefined || share.manifest === undefined) {
-        return undefined;
+    if (secret === undefined) {
+        throw new Error(`${url} carries no key`);
     }
-    let passwordKey: Uint8Array | undefined;
-    if (share.access.kind === "password" && password !== undefined) {
-        passwordKey = await isharePasswordKey({ id, password, salt: base64UrlToBytes(share.access.salt) ?? new Uint8Array() });
-        const digest = Buffer.from(isharePasswordCheckDigest(isharePasswordCheck(id, passwordKey))).toString("hex");
-        if (digest !== share.access.checkDigest) {
-            return undefined;
-        }
-    }
-    const master = ishareMasterKey(passwordKey === undefined ? { id, secret } : { id, secret, passwordKey });
-    const blob = (sealedUnder: Uint8Array, blobId: string): Uint8Array | undefined => {
-        const bytes = fake.blobs.get(key(id, blobId));
+    return { id: pathname.split("/").at(-1) ?? "", secret };
+};
+
+// The manifest and every file, opened with a link's master from the blobs its keeper hands out. Undefined when the key
+// does not open them.
+const opened = async (master: Uint8Array, manifestId: string, read: (blobId: string) => Promise<Uint8Array | undefined>): Promise<Opened | undefined> => {
+    const blob = async (sealedUnder: Uint8Array, blobId: string): Promise<Uint8Array | undefined> => {
+        const bytes = await read(blobId);
         return bytes === undefined ? undefined : ishareOpen(sealedUnder, blobId, bytes);
     };
-    const manifestBytes = blob(master, share.manifest);
-    if (manifestBytes === undefined || share.manifest !== ishareManifestBlobId(share.version)) {
+    const manifestBytes = await blob(master, manifestId);
+    if (manifestBytes === undefined) {
         return undefined;
     }
     const manifest = ShareManifestSchema.parse(JSON.parse(Buffer.from(manifestBytes).toString("utf8")));
     const content = contentKeyFromText(manifest.key);
-    if (content === undefined) {
-        return undefined;
-    }
     const files = new Map<string, Uint8Array>();
     for (const file of manifest.files) {
-        const bytes = blob(content, file.blob);
+        const bytes = content === undefined ? undefined : await blob(content, file.blob);
         if (bytes === undefined) {
             return undefined;
         }
         files.set(file.path, bytes);
     }
     return { manifest, files };
+};
+
+// A link opened as a recipient's browser would: the key from its fragment (and the password), the manifest, every file.
+export const openLink = async (fake: FakePlatform, url: string, password?: string): Promise<Opened | undefined> => {
+    const { id, secret } = idAndSecretOf(url);
+    const share = fake.shares.get(id);
+    if (share === undefined || share.manifest !== ishareManifestBlobId(share.version)) {
+        return undefined;
+    }
+    let passwordKey: Uint8Array | undefined;
+    if (share.access.kind === "password" && password !== undefined) {
+        passwordKey = await isharePasswordKey({ id, password, salt: base64UrlToBytes(share.access.salt) ?? new Uint8Array() });
+        if (Buffer.from(isharePasswordCheckDigest(isharePasswordCheck(id, passwordKey))).toString("hex") !== share.access.checkDigest) {
+            return undefined;
+        }
+    }
+    const master = ishareMasterKey(passwordKey === undefined ? { id, secret } : { id, secret, passwordKey });
+    return opened(master, share.manifest, async (blobId) => fake.blobs.get(key(id, blobId)));
+};
+
+// The same for a link this sandbox keeps, over the routes its visitors reach; what stopped it, when it does not open.
+export const openHere = async (keeper: Pick<SandboxKeeper, "visitors">, url: string, password?: string, headers: Record<string, string> = {}): Promise<Opened | string> => {
+    const { id, secret } = idAndSecretOf(url);
+    const app = shareHostApp(keeper.visitors);
+    const status = ShareViewerStatusSchema.parse(await (await app.request(shareViewerPath(SHARE_VIEWER_PATHS.status, { id }))).json());
+    if (status.state !== "live") {
+        return status.state;
+    }
+    let { manifest } = status;
+    let master = ishareMasterKey({ id, secret });
+    const sent: Record<string, string> = { ...headers };
+    if (status.gate === "password") {
+        const passwordKey = await isharePasswordKey({ id, password: password ?? "", salt: base64UrlToBytes(status.passwordSalt ?? "") ?? new Uint8Array() });
+        const answer = await app.request(shareViewerPath(SHARE_VIEWER_PATHS.unlock, { id }), {
+            method: "POST",
+            headers: { "content-type": "application/json", ...headers },
+            body: JSON.stringify({ check: bytesToBase64Url(isharePasswordCheck(id, passwordKey)) }),
+        });
+        if (answer.status !== 200) {
+            return ShareViewerErrorSchema.parse(await answer.json()).error;
+        }
+        const pass = SharePassSchema.parse(await answer.json());
+        ({ manifest } = pass);
+        sent["authorization"] = `Bearer ${pass.pass}`;
+        master = ishareMasterKey({ id, secret, passwordKey });
+    }
+    const read = async (blobId: string): Promise<Uint8Array | undefined> => {
+        const answer = await app.request(shareViewerPath(SHARE_VIEWER_PATHS.blob, { id, blobId }), { headers: sent });
+        return answer.status === 200 ? new Uint8Array(await answer.arrayBuffer()) : undefined;
+    };
+    return (await opened(master, manifest ?? "", read)) ?? "sealed";
 };
 
 // The store in memory, its raw contents readable for what must never leave it.

@@ -1,11 +1,12 @@
 import type { Capability, DeviceSwitch } from "@intentic/sandbox-contract/schemas/capabilities";
 import { deviceScopesOn } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { DeviceApp, DeviceAppJob, DeviceAppJobRead, DeviceApps, InstallAppArgs } from "@intentic/sandbox-contract/schemas/device-apps";
+import type { ExtensionProblem } from "@intentic/sandbox-contract/protocol/raw/extension-problems";
 import type { AppListing, AppPlaceInfo } from "@intentic/sandbox-contract/schemas/native-apps";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import { createDeviceSource, type DeviceSourceServices } from "../sources/device-source.js";
-import { AppRefusal } from "../source.js";
+import { AppRefusal, type FixStarter, type PresserFor } from "../source.js";
 import type { DeviceMachine } from "./device-machine.js";
 
 // The owner's computers as an app source, over cards, a hub and a machine agent that are all fakes: which computers are
@@ -63,7 +64,11 @@ const ROG_APPS: DeviceApps = {
 
 const fixture = (over: Fixture = {}) => {
     const published: string[] = [];
-    const started: { prompt: string; title: string | undefined; conversationId: string }[] = [];
+    const started: ExtensionProblem[] = [];
+    const start: FixStarter = async (failure) => {
+        started.push(failure);
+        return { conversation: failure.id };
+    };
     const calls: string[] = [];
     const computers = over.computers ?? { rog: READY };
     const cards = over.cards ?? [card("rog", "windows", ["programs", "shell"])];
@@ -73,12 +78,6 @@ const fixture = (over: Fixture = {}) => {
             state: (id) => ({ online: computers[id]?.online ?? false, facts: { os: "x", arch: "x64", shell: "sh", home: "/h", roots: [], features: [...(computers[id]?.features ?? [])] } }),
             online: (id) => computers[id]?.online ?? false,
             offline: (id) => `"${id}" is not connected right now: the device is asleep, offline, or its agent isn't running.`,
-        }),
-        turns: unstubbed<DeviceSourceServices["turns"]>("turns", {
-            start: async (turn) => {
-                started.push({ prompt: turn.prompt, title: turn.title, conversationId: turn.conversationId });
-                return { id: "run-1", async *frames () {} };
-            },
         }),
     };
     const machine: DeviceMachine = {
@@ -104,7 +103,7 @@ const fixture = (over: Fixture = {}) => {
         ...over.machine,
     };
     const source = createDeviceSource(services, { machine, publish: () => published.push("apps"), readWaitMs: 20, followMs: 2 });
-    return { source, published, started, calls };
+    return { source, published, started, start, calls };
 };
 
 const placesOf = async (source: ReturnType<typeof fixture>["source"]): Promise<readonly AppPlaceInfo[]> => (await source.places?.()) ?? [];
@@ -116,6 +115,9 @@ const readAll = async (source: ReturnType<typeof fixture>["source"], listings: r
     const fits = (await source.fitsFor?.(listings, places)) ?? [];
     return { places, state, fits };
 };
+
+// The device source starts its agents through the daemon, so it asks for nobody's assertion.
+const presser: PresserFor = () => Promise.reject(new Error("unused"));
 
 const refusalOf = async (work: Promise<unknown>): Promise<{ kind: string; message: string }> => {
     const error = await work.then(
@@ -301,9 +303,9 @@ test("a job waiting on the computer says where it is answered", async () => {
     expect(state.jobs[0]).toMatchObject({ phase: "waiting", window: "Windows asks for an administrator's yes on rog's screen" });
 });
 
-test("an open that fails marks the app until it opens, and Fix hands it to a new conversation", async () => {
+test("an open that fails marks the app until it opens, and Fix hands it to an agent", async () => {
     let fails = true;
-    const { source, started } = fixture({
+    const { source, started, start } = fixture({
         machine: {
             launch: async () => {
                 if (fails) {
@@ -316,27 +318,33 @@ test("an open that fails marks the app until it opens, and Fix hands it to a new
     const key = "device:rog:win-0123456789abcdef";
     expect((await refusalOf(source.open({ key }))).message).toBe("Could not start it: The system cannot find the file specified.");
     expect((await readAll(source)).state.installed[0]?.problem).toBe("Could not start it: The system cannot find the file specified.");
-    const fixing = await source.fix?.({ key });
-    expect(fixing?.conversation).toBe(started[0]?.conversationId);
+    const fixing = await source.fix?.({ key }, start, presser);
+    expect(fixing?.conversation).toBe(started[0]?.id);
     expect(started[0]?.title).toBe("Fix opening GIMP 2.10.38 on rog");
-    expect(started[0]?.prompt).toContain("It failed with: Could not start it: The system cannot find the file specified.");
+    expect(started[0]?.brief).toContain("It failed with: Could not start it: The system cannot find the file specified.");
     fails = false;
     expect(await source.open({ key })).toEqual({ opens: "device" });
     expect((await readAll(source)).state.installed[0]?.problem).toBeUndefined();
-    expect((await refusalOf(source.fix?.({ key }) ?? Promise.resolve())).kind).toBe("invalid");
+    expect((await refusalOf(source.fix?.({ key }, start, presser) ?? Promise.resolve())).kind).toBe("invalid");
 });
 
-test("Fix on a failed job starts a conversation holding its error and the end of its log", async () => {
+test("Fix on a failed job hands an agent its error and the end of its log, and the same install failing again is the same problem", async () => {
     const failed: DeviceAppJobRead = { ...job({ phase: "failed", error: "winget failed (exit 1603)." }), log: ["> winget.exe install --id GIMP.GIMP", "Installer failed with exit code: 1603"] };
-    const { source, started } = fixture({ machine: { job: async () => failed } });
+    let failing = failed;
+    const { source, started, start } = fixture({ machine: { job: async () => failing } });
     await readAll(source);
-    expect(await source.fix?.({ job: { id: "rog:job-1", source: "device" } })).toEqual({ conversation: started[0]?.conversationId ?? "" });
+    expect(await source.fix?.({ job: { id: "rog:job-1", source: "device" } }, start, presser)).toEqual({ conversation: started[0]?.id ?? "" });
     expect(started[0]?.title).toBe("Fix installing GIMP on rog");
-    expect(started[0]?.prompt).toContain("It ended with: winget failed (exit 1603).");
-    expect(started[0]?.prompt).toContain("Installer failed with exit code: 1603");
-    expect(started[0]?.prompt).toContain('`app_job` with id "job-1"');
+    expect(started[0]?.brief).toContain("It ended with: winget failed (exit 1603).");
+    expect(started[0]?.brief).toContain("Installer failed with exit code: 1603");
+    expect(started[0]?.brief).toContain('`app_job` with id "job-1"');
+    // The agent's own try failed: a second Fix is about the same install, told how it stands now.
+    failing = { ...failed, id: "job-2", error: "winget failed (exit 1618)." };
+    await source.fix?.({ job: { id: "rog:job-2", source: "device" } }, start, presser);
+    expect(started[1]?.id).toBe(started[0]?.id);
+    expect(started[1]?.nudge).toContain("winget failed (exit 1618).");
     const running = fixture({ machine: { job: async () => ({ ...job({ phase: "install" }), log: [] }) } });
-    expect((await refusalOf(running.source.fix?.({ job: { id: "rog:job-1", source: "device" } }) ?? Promise.resolve())).kind).toBe("invalid");
+    expect((await refusalOf(running.source.fix?.({ job: { id: "rog:job-1", source: "device" } }, running.start, presser) ?? Promise.resolve())).kind).toBe("invalid");
 });
 
 test("removing and cancelling go to the computer by the app's and the job's own ids", async () => {

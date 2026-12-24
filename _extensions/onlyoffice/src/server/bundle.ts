@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { Readable } from "node:stream";
 import { finished } from "node:stream/promises";
 import { once } from "node:events";
 import { createGunzip } from "node:zlib";
+import { download, type DownloadFetch, DownloadRefused } from "@intentic/base/download";
 import { errnoCode, errorMessage } from "@intentic/base/errors";
 import type { BundlePin } from "./bundle-pin.js";
 import { readTar, type TarBody } from "./tar.js";
@@ -26,14 +26,13 @@ export interface BundleDeps {
     readonly root: string;
     readonly pin: BundlePin;
     readonly log: (line: string) => void;
-    readonly fetch?: typeof fetch | undefined;
-    // A download that receives nothing for this long has stalled, and fails rather than holding the ring forever.
-    readonly stallMs?: number;
+    readonly fetch?: DownloadFetch | undefined;
+    // How long a download may receive nothing before it is taken for stalled; a test's own, shorter.
+    readonly stallMs?: number | undefined;
 }
 
 // Written last, inside the tree, naming the digest it was verified against.
 const MARKER = ".verified";
-const STALL_MS = 60_000;
 
 // A relative, forward-slash path that cannot leave the directory it is joined to.
 export const isSafeRelative = (path: string): boolean =>
@@ -105,7 +104,7 @@ const writeHashed = async (body: TarBody, target: string): Promise<string> => {
 export class BundleStore {
     private current: BundleState = { state: "absent" };
     private inspected: Promise<void> | undefined;
-    private download: Promise<void> | undefined;
+    private fetching: Promise<void> | undefined;
 
     constructor(private readonly deps: BundleDeps) {}
 
@@ -138,10 +137,10 @@ export class BundleStore {
     // Starts the download unless the tree is here or already on its way, and answers where things stand right after.
     async ensure(): Promise<BundleState> {
         await this.load();
-        if (this.download === undefined && (this.current.state === "absent" || this.current.state === "failed")) {
+        if (this.fetching === undefined && (this.current.state === "absent" || this.current.state === "failed")) {
             this.current = { state: "downloading", percent: 0 };
-            this.download = this.fetchTree().finally(() => {
-                this.download = undefined;
+            this.fetching = this.fetchTree().finally(() => {
+                this.fetching = undefined;
             });
         }
         return this.current;
@@ -149,7 +148,7 @@ export class BundleStore {
 
     // Settles when the download in flight, if any, has ended.
     async settled(): Promise<BundleState> {
-        await this.download;
+        await this.fetching;
         return this.current;
     }
 
@@ -178,43 +177,31 @@ export class BundleStore {
         await rm(this.dir, { recursive: true, force: true });
     }
 
+    // The archive, whole on the disk before anything of it is unpacked. A connection that stalls or breaks is opened
+    // again: codeload ignores the range it is asked from, so that is the archive from its start.
+    private async fetchArchive(archive: string): Promise<void> {
+        const { pin, fetch, stallMs } = this.deps;
+        const onProgress = (received: number): void => {
+            const percent = pin.approximateBytes > 0 ? Math.min(99, Math.floor((received / pin.approximateBytes) * 100)) : undefined;
+            this.current = { state: "downloading", percent };
+        };
+        try {
+            await download(pin.url, archive, { resume: true, onProgress, fetch, stallMs });
+        } catch (error) {
+            throw error instanceof DownloadRefused ? new Error(`the download answered ${error.status}`, { cause: error }) : error;
+        }
+    }
+
     private async fetchTree(): Promise<void> {
         const { pin, log } = this.deps;
-        const controller = new AbortController();
-        // The body being read, once there is one: a stall ends it directly, since aborting the request does not reach a
-        // body that is already streaming everywhere fetch is implemented.
-        let compressed: Readable | undefined;
-        let stall: ReturnType<typeof setTimeout> | undefined;
-        let stalled = false;
-        const armStall = (): void => {
-            clearTimeout(stall);
-            stall = setTimeout(() => {
-                stalled = true;
-                controller.abort();
-                compressed?.destroy(new Error(`the download stalled`));
-            }, this.deps.stallMs ?? STALL_MS);
-        };
         log(`downloading the editor bundle ${pin.id}`);
         try {
             await rm(this.partial, { recursive: true, force: true });
-            await mkdir(this.partial, { recursive: true });
-            armStall();
-            const response = await (this.deps.fetch ?? fetch)(pin.url, { signal: controller.signal });
-            if (!response.ok || response.body === null) {
-                throw new Error(`the download answered ${response.status}`);
-            }
-            let received = 0;
-            // SAFETY: fetch's body is a web ReadableStream of bytes; the DOM and node typings of it only disagree in name.
-            compressed = Readable.fromWeb(response.body as never);
-            compressed.on("data", (chunk: Buffer) => {
-                received += chunk.length;
-                armStall();
-                const percent = pin.approximateBytes > 0 ? Math.min(99, Math.floor((received / pin.approximateBytes) * 100)) : undefined;
-                this.current = { state: "downloading", percent };
-            });
+            const archive = join(this.partial, "archive.tar.gz");
+            await this.fetchArchive(archive);
             const files = new Map<string, string>();
             const gunzip = createGunzip();
-            compressed.on("error", (error) => gunzip.destroy(error));
+            const compressed = createReadStream(archive).on("error", (error) => gunzip.destroy(error));
             await readTar(compressed.pipe(gunzip), async (entry, body) => {
                 const path = entry.type === "file" ? keptPath(pin, entry.name) : undefined;
                 if (path !== undefined) {
@@ -224,22 +211,19 @@ export class BundleStore {
             if (files.size !== pin.files || treeDigest(files) !== pin.digest) {
                 throw new Error(`the downloaded files do not match the pinned bundle (${files.size} of ${pin.files} files)`);
             }
+            await rm(archive);
             await applyPatches(pin, this.partial);
             await writeFile(join(this.partial, MARKER), `${pin.digest}\n`);
             await rename(this.partial, this.dir);
             this.current = { state: "ready", dir: this.dir };
             log(`editor bundle ${pin.id} ready: ${files.size} files`);
         } catch (error) {
-            // Stops the transfer when what failed was the tar or the disk, not the network.
-            controller.abort();
-            const detail = stalled ? `the download stalled` : errorMessage(error);
+            const detail = errorMessage(error);
             this.current = { state: "failed", detail: `The editor could not be downloaded: ${detail}.` };
             log(`editor bundle download failed: ${detail}`);
             await rm(this.partial, { recursive: true, force: true }).catch((cleanup: Error) => {
                 log(`could not remove the partial editor bundle: ${cleanup.message}`);
             });
-        } finally {
-            clearTimeout(stall);
         }
     }
 }

@@ -101,13 +101,15 @@ export const editorQuietMs = (now: number = Date.now()): number =>
     [...entries.values()].some(atWork) ? 0 : Math.max(0, now - Math.max(touchedAt, STARTED_AT));
 
 // The people actually at the editor right now, by the name they go by, once each: a tab on screen that somebody has
-// touched in the last few minutes (`away` is a tab left on screen untouched). What an automatic update will not restart
-// the sandbox under (system/updates/auto-update.ts).
-export const peopleAtEditor = (): string[] => [
-    ...new Map(
-        [...entries.values()].filter((user) => !user.idle && user.away !== true).map((user) => [user.email.toLowerCase(), user.name ?? user.email] as const),
-    ).values(),
-];
+// touched in the last few minutes (`away` is a tab left on screen untouched). What a restart that waits for a quiet
+// moment will not happen under (bootstrap/restart/quiet-now.ts), but for the person who asked for it (`except`, their email).
+export const peopleAtEditor = (except?: string): string[] => {
+    const people = new Map([...entries.values()].filter(atWork).map((user) => [user.email.toLowerCase(), user.name ?? user.email] as const));
+    if (except !== undefined) {
+        people.delete(except.toLowerCase());
+    }
+    return [...people.values()];
+};
 
 // Immediate snapshot on subscribe, so a fresh /events connection paints the roster without waiting for the next change.
 export const subscribePresence = (listener: (users: PresenceUser[]) => void): (() => void) => {

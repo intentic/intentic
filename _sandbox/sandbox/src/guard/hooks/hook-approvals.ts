@@ -17,7 +17,7 @@ import { defineDocument } from "../../store/evolution/documents.js";
 import { openApprovalLedger, openDocument } from "../../store/open-document.js";
 import type { ModuleReader } from "./plugin-modules.js";
 import { type HookPlace, type HookSet, settingsHookSet } from "./settings-hooks.js";
-import { GUARDRAILS_APPROVER } from "@intentic/sandbox-contract/schemas/needs";
+import { GUARDRAILS_APPROVER } from "@intentic/sandbox-contract/schemas/standing-grants";
 import { opt } from "../../opt.js";
 
 /* The owner's yes to a set of Claude Code hooks (settings-hooks.ts), pinned by its digest, and the sets turns found still

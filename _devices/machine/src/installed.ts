@@ -18,16 +18,19 @@ const identity = (): string | undefined => {
     }
 };
 
-// Both read once, at startup: what we were launched from, and what was at `agentPath` when we were. Read later
-// they'd answer about a file that may have already been replaced.
-const STARTED_FROM = identity();
-const IS_INSTALLED_AGENT = ((): boolean => {
+// Whether this process runs the program at `path`.
+export const runsFrom = (path: string): boolean => {
     try {
-        return realpathSync(process.execPath) === realpathSync(agentPath);
+        return realpathSync(process.execPath) === realpathSync(path);
     } catch {
         return false;
     }
-})();
+};
+
+// Both read once, at startup: what we were launched from, and what was at `agentPath` when we were. Read later
+// they'd answer about a file that may have already been replaced.
+const STARTED_FROM = identity();
+const IS_INSTALLED_AGENT = runsFrom(agentPath);
 
 // Whether this process IS the installed agent, as opposed to a dev run or a binary somebody is trying from Downloads.
 export const runningAsInstalledAgent = (): boolean => IS_INSTALLED_AGENT;

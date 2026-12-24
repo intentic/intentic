@@ -47,26 +47,18 @@ const linksRateLimitDocs = (body: string): boolean => {
     return refusal.success && /rate-?limit/i.test(refusal.data.documentation_url);
 };
 
-// When a refusal is a spent rate limit, the moment it lifts. GitHub says it with a 403 or a 429: X-RateLimit-Remaining 0
-// for the primary limit, Retry-After for the secondary one, and its body's docs link for both; any other 403 is about
-// the token or the repository. GitLab says it with a 429 and RateLimit-Reset.
-const rateLimitLifts = (response: Response, body: string, now: number): number | undefined => {
-    if (response.status !== 403 && response.status !== 429) {
-        return undefined;
-    }
-    const headers = response.headers;
-    const retryAfter = headers.get("retry-after");
-    if (
-        response.status === 403 &&
-        (headers.get("x-ratelimit-remaining") ?? headers.get("ratelimit-remaining")) !== "0" &&
-        retryAfter === null &&
-        !linksRateLimitDocs(body) &&
-        // allow(dependency-text): GitHub's REST refusal message, the last resort; an unmatched wording is a plain 403, thrown with its status and body.
-        !/rate limit|abuse detection/i.test(body)
-    ) {
-        return undefined;
-    }
-    const wait = retryAfterMs(retryAfter, { now });
+// Whether a refusal is a spent rate limit. GitHub says it with X-RateLimit-Remaining 0 for the primary limit, Retry-After
+// for the secondary one, and its body's docs link for both; any other 403 is about the token or the repository.
+const saysLimited = (headers: Headers, body: string): boolean =>
+    (headers.get("x-ratelimit-remaining") ?? headers.get("ratelimit-remaining")) === "0" ||
+    headers.get("retry-after") !== null ||
+    linksRateLimitDocs(body) ||
+    // allow(dependency-text): GitHub's own refusal message, the last resort; an unmatched wording is a plain refusal, thrown with its status and body.
+    /rate limit|abuse detection/i.test(body);
+
+// The moment a spent limit lifts, by the headers it came with.
+const liftsAt = (headers: Headers, now: number): number => {
+    const wait = retryAfterMs(headers.get("retry-after"), { now });
     if (wait !== undefined) {
         return now + wait;
     }
@@ -74,18 +66,22 @@ const rateLimitLifts = (response: Response, body: string, now: number): number |
     return Number.isFinite(reset) && reset > 0 ? reset * 1000 : now + RATE_LIMIT_FALLBACK_MS;
 };
 
+// A spent limit is a 429 (GitLab, with RateLimit-Reset), a 429 or a 403 that says so (GitHub), and on GitHub's GraphQL
+// API a 200 whose errors say so.
+const limited = (response: Response, body: string): boolean =>
+    response.status === 429 || ((response.status === 403 || response.ok) && saysLimited(response.headers, body));
+
 const BODY_TAIL = 300;
 
-// A forge answer as a value, or its refusal thrown: a spent limit as CiRateLimited, anything else as CiRefused.
+/** What a refusal is thrown as: a spent limit as CiRateLimited, anything else as CiRefused. */
+export const refusalOf = (response: Response, what: string, body: string): CiRateLimited | CiRefused =>
+    limited(response, body) ? new CiRateLimited(what, liftsAt(response.headers, Date.now())) : new CiRefused(what, response.status, body.slice(0, BODY_TAIL));
+
+// A forge answer as a value, or its refusal thrown.
 export const throwOn = async (response: Response, what: string): Promise<Response> => {
     if (!response.ok) {
         // allow(silent-catch): a body that cannot be read leaves the status and headers, which still say the refusal.
-        const body = await response.text().catch(() => "");
-        const lifts = rateLimitLifts(response, body, Date.now());
-        if (lifts !== undefined) {
-            throw new CiRateLimited(what, lifts);
-        }
-        throw new CiRefused(what, response.status, body.slice(0, BODY_TAIL));
+        throw refusalOf(response, what, await response.text().catch(() => ""));
     }
     return response;
 };

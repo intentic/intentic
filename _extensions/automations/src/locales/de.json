@@ -580,9 +580,6 @@
         "yours": "Ihre Uhr",
         "every": "Alle Zeitzonen"
     },
-    "momentField": {
-        "time": "Uhrzeit"
-    },
     "endsFields": {
         "onDate": "An einem Datum beenden"
     },

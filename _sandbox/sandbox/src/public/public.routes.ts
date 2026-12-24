@@ -29,7 +29,8 @@ export const createPublicRoutes = (services: PublicRoutesDeps) => {
     return {
         list: i.list.handler(async () => ({
             ...(base === undefined ? {} : { url: base }),
-            // Shared conversations live in the outbox but are listed and withdrawn through the /share routes, not here.
+            // A conversation shared as a page before 1.470.0 is listed and withdrawn as the shared link it became
+            // (share-links/share-old-pages.ts), not here.
             files: (await listPublicFiles(root))
                 .filter((entry) => !entry.path.startsWith(`${SHARE_DIR}/`))
                 .map((entry) => {
@@ -63,9 +64,9 @@ export const createPublicRoutes = (services: PublicRoutesDeps) => {
                 throw new ORPCError("NOT_FOUND", { message: `"${input.path}" does not exist` });
             }
             const name = basename(source);
-            // SHARE_DIR is reserved for shared conversations; publishing over it would hide files from this list.
+            // SHARE_DIR is reserved for those pages; publishing over it would hide files from this list.
             if (name === SHARE_DIR) {
-                throw new ORPCError("BAD_REQUEST", { message: `"${SHARE_DIR}" is where shared conversations are published, rename it first` });
+                throw new ORPCError("BAD_REQUEST", { message: `"${SHARE_DIR}" is kept for shared conversations, rename it first` });
             }
             // Rejects up front what the serve path would refuse anyway, instead of failing silently for a later
             // recipient.
@@ -87,10 +88,10 @@ export const createPublicRoutes = (services: PublicRoutesDeps) => {
             if (resolved === undefined) {
                 throw new ORPCError("BAD_REQUEST", { message: `"${input.path}" is not a published path` });
             }
-            // Compares where rm really lands; shared conversations are withdrawn via their own action, not here.
+            // Compares where rm really lands; those pages are withdrawn with their link, not here.
             const shares = await realPathOf(join(root, SHARE_DIR));
             if (isUnder(shares, resolved.real) !== undefined) {
-                throw new ORPCError("BAD_REQUEST", { message: "shared conversations are withdrawn from the Shared conversations list" });
+                throw new ORPCError("BAD_REQUEST", { message: "a shared conversation is withdrawn with its shared link, by Stop sharing" });
             }
             await rm(resolved.real, { recursive: true, force: true });
             // Emptying the outbox turns publishing off; a failed cleanup self-heals on the next unpublish.

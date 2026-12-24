@@ -249,27 +249,73 @@
             "terminals": []
         }
     },
-    "DiskPressureSchema": {
-        "low, after reaping": {
-            "level": "low",
-            "freeBytes": 8400000000,
-            "totalBytes": 107374182400,
-            "measuredAt": 1765700000000,
-            "reaped": { "bytes": 3200000000, "checkouts": 4, "at": 1765696400000 },
-            "using": [
-                { "id": "checkouts", "bytes": 41000000000 },
-                { "id": "docker", "bytes": 21000000000 },
-                { "id": "buildCaches", "bytes": 12000000000 }
+    "NeedsYouSchema": {
+        "every row there is": {
+            "rows": [
+                {
+                    "kind": "disk",
+                    "owed": true,
+                    "pressure": {
+                        "level": "low",
+                        "freeBytes": 8400000000,
+                        "totalBytes": 107374182400,
+                        "measuredAt": 1765700000000,
+                        "reaped": { "bytes": 3200000000, "checkouts": 4, "at": 1765696400000 },
+                        "using": [{ "id": "checkouts", "bytes": 41000000000 }]
+                    }
+                },
+                { "kind": "gpu", "owed": true },
+                { "kind": "away", "owed": true, "device": "studio", "since": 1765400000000 },
+                {
+                    "kind": "away",
+                    "owed": true,
+                    "device": "laptop",
+                    "since": 1765400000000,
+                    "left": { "removing": "agent", "reason": "The agent was uninstalled from this computer." }
+                },
+                {
+                    "kind": "away",
+                    "owed": true,
+                    "device": "rig",
+                    "since": 1765400000000,
+                    "left": { "removing": "link", "reason": "ic host unlink" }
+                },
+                {
+                    "kind": "ciDisk",
+                    "owed": true,
+                    "device": "rig",
+                    "trouble": { "kind": "stopped", "since": 1765400000000, "drive": "C:", "freeBytes": 48000000000, "totalBytes": 952000000000 }
+                },
+                {
+                    "kind": "backup",
+                    "owed": true,
+                    "repo": {
+                        "repo": "intentic",
+                        "state": "problem",
+                        "ahead": 2,
+                        "behind": 0,
+                        "destination": "branch",
+                        "problem": { "kind": "unreachable", "reason": "could not reach github.com", "since": 1765699000000, "at": 1765700000000 }
+                    }
+                },
+                { "kind": "noAccount", "owed": true },
+                { "kind": "rebuild", "owed": true },
+                { "kind": "apply", "owed": true },
+                { "kind": "building", "owed": false },
+                { "kind": "proposal", "owed": true },
+                { "kind": "movedExtension", "owed": true, "reason": "e-Urząd moved to its own repository" },
+                { "kind": "extensions", "owed": true, "count": 1 },
+                { "kind": "sync", "owed": true, "devices": ["studio", "rig"] },
+                { "kind": "noCopy", "owed": true },
+                { "kind": "noRemote", "owed": true },
+                { "kind": "ports", "owed": false, "count": 2 },
+                { "kind": "update", "owed": false, "staged": true },
+                { "kind": "access", "owed": true, "count": 2 },
+                { "kind": "unread", "owed": true, "count": 3 },
+                { "kind": "contacts", "owed": true, "count": 1 }
             ]
         },
-        "reaping by itself": {
-            "level": "reaping",
-            "freeBytes": 13500000000,
-            "totalBytes": 107374182400,
-            "measuredAt": 1765700000000,
-            "using": [{ "id": "checkouts", "bytes": 38000000000 }],
-            "limitedBy": { "drive": "C:", "driveFreeBytes": 13500000000 }
-        }
+        "nothing": { "rows": [] }
     },
     "HostsListSchema": {
         "two computers, one away": {
@@ -328,194 +374,9 @@
             ]
         }
     },
-    "SyncStatusSchema": {
-        "a watcher stopped on one machine": {
-            "enrolled": true,
-            "available": true,
-            "syncing": true,
-            "machines": [
-                {
-                    "hostname": "studio",
-                    "os": "windows",
-                    "pairings": [
-                        {
-                            "sandboxId": "sbx_41c2",
-                            "mode": "sync",
-                            "localDir": "C:\\Users\\ada\\work",
-                            "remoteDir": "/work",
-                            "paused": false
-                        }
-                    ],
-                    "ports": [{ "port": 5173, "host": "127.0.0.1", "sandboxId": "sbx_41c2", "state": "mirrored" }],
-                    "agent": { "running": true, "build": "2026.12.3", "pid": 4120, "lastTickAt": 1765700000000 },
-                    "capturedAt": 1765700000000
-                },
-                {
-                    "hostname": "laptop",
-                    "os": "darwin",
-                    "pairings": [],
-                    "ports": [],
-                    "agent": { "running": false, "build": "2026.12.1" },
-                    "capturedAt": 1765699400000
-                }
-            ]
-        },
-        "not enrolled": { "enrolled": false, "available": true }
-    },
-    "BackupStatusSchema": {
-        "one repository stopped by a secret": {
-            "automatic": true,
-            "repos": [
-                {
-                    "repo": "root",
-                    "state": "backed-up",
-                    "branch": "main",
-                    "remote": "origin",
-                    "upstream": "origin/main",
-                    "ahead": 0,
-                    "behind": 0,
-                    "destination": "branch",
-                    "lastBackedUpAt": 1765699940000
-                },
-                {
-                    "repo": "marketing",
-                    "state": "problem",
-                    "branch": "main",
-                    "remote": "origin",
-                    "upstream": "origin/main",
-                    "head": "4e1d9a2",
-                    "ahead": 2,
-                    "behind": 0,
-                    "destination": "branch",
-                    "problem": {
-                        "kind": "secret",
-                        "reason": "What would be sent looks like it holds a GitHub token.",
-                        "findings": [{ "path": ".env.production", "line": 3, "rule": "GitHub token", "commit": "4e1d9a2" }],
-                        "since": 1765698200000,
-                        "at": 1765699940000
-                    }
-                },
-                {
-                    "repo": "intentic",
-                    "state": "waiting",
-                    "branch": "main",
-                    "ahead": 1,
-                    "behind": 0,
-                    "destination": "pull-request",
-                    "pullRequest": {
-                        "url": "https://github.com/acme/intentic/pull/42",
-                        "number": 42,
-                        "branch": "backup/main",
-                        "base": "main",
-                        "opened": true
-                    }
-                }
-            ]
-        },
-        "all backed up": {
-            "automatic": false,
-            "repos": [
-                {
-                    "repo": "root",
-                    "state": "backed-up",
-                    "branch": "main",
-                    "ahead": 0,
-                    "behind": 0,
-                    "destination": "branch"
-                }
-            ]
-        }
-    },
-    "EnvironmentSchema": {
-        "a rebuild waiting and a proposal to review": {
-            "manager": "compose",
-            "container": "intentic-sbx-acme",
-            "proposal": { "content": "RUN apt-get update && apt-get install -y ffmpeg\n", "hash": "b41c07e2" },
-            "custom": { "content": "RUN apt-get update && apt-get install -y imagemagick\n", "hash": "9e07a6d1" },
-            "approved": {
-                "content": "FROM ghcr.io/intentic/sandbox:2026.12\nRUN apt-get update && apt-get install -y imagemagick\n",
-                "hash": "3d5a90c4"
-            },
-            "appliedHash": "77c2f018",
-            "recurring": []
-        },
-        "built from what was approved": {
-            "manager": "compose",
-            "proposal": { "content": "RUN apt-get update && apt-get install -y imagemagick\n", "hash": "9e07a6d1" },
-            "custom": { "content": "RUN apt-get update && apt-get install -y imagemagick\n", "hash": "9e07a6d1" },
-            "approved": {
-                "content": "FROM ghcr.io/intentic/sandbox:2026.12\nRUN apt-get update && apt-get install -y imagemagick\n",
-                "hash": "3d5a90c4"
-            },
-            "appliedHash": "3d5a90c4"
-        },
-        "a first proposal, nothing approved yet": {
-            "manager": "compose",
-            "proposal": { "content": "RUN pip install pandas\n", "hash": "c0ffee12" },
-            "recurring": [
-                {
-                    "tool": "pandas",
-                    "kind": "pip",
-                    "sessions": 3,
-                    "lastAt": 1765613600000,
-                    "live": true,
-                    "commands": ["pip install pandas"]
-                }
-            ]
-        }
-    },
-    "ExtensionsListSchema": {
-        "one installed, one waiting for approval": {
-            "extensions": [
-                {
-                    "id": "intentic.git-graph",
-                    "manifest": {
-                        "publisher": "intentic",
-                        "name": "git-graph",
-                        "version": "1.4.0",
-                        "engines": { "intentic": ">=2026.10" }
-                    },
-                    "commit": "a1b2c3d",
-                    "source": "builtin",
-                    "enabled": true
-                }
-            ],
-            "invalid": [{ "dir": ".intentic/extensions/broken", "error": "manifest.json: version is missing" }],
-            "pending": [
-                {
-                    "id": "acme.invoice-tools",
-                    "dir": ".intentic/extensions/invoice-tools",
-                    "manifest": {
-                        "publisher": "acme",
-                        "name": "invoice-tools",
-                        "version": "0.3.0",
-                        "engines": { "intentic": ">=2026.11" }
-                    },
-                    "powers": { "added": ["bin"], "removed": [], "unchanged": ["agent"] },
-                    "approvedBefore": true,
-                    "digest": "5f2c9e0b7a1d4c8e3f6a2b9d0c7e1f4a8b3d6c9e2f5a0b7d4c1e8f3a6b9d2c5e"
-                }
-            ],
-            "updateDefaults": { "updates": "notify", "advisories": "auto-disable" }
-        },
-        "nothing waiting": {
-            "extensions": [],
-            "invalid": [],
-            "pending": [],
-            "updateDefaults": { "updates": "notify", "advisories": "auto-disable" }
-        }
-    },
-    "AccessRequestsSchema": {
-        "two people asking": {
-            "requests": [
-                { "want": "collaborator", "place": "Board", "email": "grace@example.com", "at": 1765692800000 },
-                { "want": "aiAccounts", "place": "Composer", "email": "linus@example.com", "at": 1765699400000 }
-            ]
-        }
-    },
     "AgentsAttentionSchema": { "three need you, two working": { "needsYou": 3, "working": 2 } },
     "ServedSettingsSchema": {
-        "GPU work paused after a reset": {
+        "the owner at the editor": {
             "mode": "hands-on", "timezone": "Europe/Berlin", "skills": ["lsp", "fileq"], "roleRouting": true,
             "chatPages": true, "documentSearch": true, "sleepWhenUnused": true, "systemPromptMode": "intentic", "systemPrompt": "",
             "workspaceMap": true, "outputCleaners": "", "modelSetups": [], "autoModelGuidance": "", "changelogRepos": [],
@@ -537,21 +398,17 @@
                 "restorePointKeepDays": 30,
                 "privacyVaultDays": 0,
                 "cacheKeepDays": 0,
-                "rawOutputKeepDays": 0
+                "rawOutputKeepDays": 0,
+                "activityKeepDays": 90,
+                "screenshotKeepDays": 30,
+                "recordingKeepDays": 7,
+                "cameraFrameKeepDays": 7
             },
             "audit": { "retentionDays": 365, "recordReads": false, "forwardUrl": "", "forwardSecret": "" },
             "productAnalytics": true, "searchEngine": "brave", "recordAgentBrowsing": false,
-            "aiNotice": { "show": false, "text": "" },
-            "admission": {
-                "schedule": "allow",
-                "event": "allow",
-                "listener": "allow",
-                "workspace": "allow",
-                "workflow": "allow"
-            },
-            "actionRules": {}, "contacts": { "agentMayAccept": false }
+            "aiNotice": { "show": false, "text": "" }
         },
-        "GPU free to use": {
+        "the owner on their way out": {
             "mode": "hands-off", "timezone": "UTC", "skills": ["lsp", "fileq"], "roleRouting": true, "chatPages": true,
             "documentSearch": true, "sleepWhenUnused": true, "systemPromptMode": "intentic",
             "systemPrompt": "", "workspaceMap": true, "outputCleaners": "", "modelSetups": [], "autoModelGuidance": "",
@@ -570,19 +427,15 @@
                 "restorePointKeepDays": 30,
                 "privacyVaultDays": 0,
                 "cacheKeepDays": 0,
-                "rawOutputKeepDays": 0
+                "rawOutputKeepDays": 0,
+                "activityKeepDays": 90,
+                "screenshotKeepDays": 30,
+                "recordingKeepDays": 7,
+                "cameraFrameKeepDays": 7
             },
             "audit": { "retentionDays": 365, "recordReads": false, "forwardUrl": "", "forwardSecret": "" },
             "productAnalytics": true, "searchEngine": "brave", "recordAgentBrowsing": false,
-            "aiNotice": { "show": false, "text": "" },
-            "admission": {
-                "schedule": "allow",
-                "event": "allow",
-                "listener": "allow",
-                "workspace": "allow",
-                "workflow": "allow"
-            },
-            "actionRules": {}, "contacts": { "agentMayAccept": false }
+            "aiNotice": { "show": false, "text": "" }
         }
     }
 }

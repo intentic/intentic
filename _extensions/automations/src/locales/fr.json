@@ -580,9 +580,6 @@
         "yours": "Votre horloge",
         "every": "Tous les fuseaux horaires"
     },
-    "momentField": {
-        "time": "Heure"
-    },
     "endsFields": {
         "onDate": "Se terminer à une date"
     },

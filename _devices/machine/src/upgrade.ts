@@ -1,11 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, readdir, rm, stat } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { errnoCode, errorMessage } from "@intentic/base/errors";
 import type { Log } from "@intentic/local-agent";
 import { DEV_VERSION, isNewer } from "@intentic/sandbox-contract/state/versions";
-import { binDir } from "./config.js";
 import {
     agentAssetName,
     agentAssetUrl,
@@ -37,6 +36,8 @@ export type UpgradeOutcome =
 
 // The upgrade's effects behind one seam, so the step order is testable without a network, a disk or a running agent.
 export interface UpgradeExec {
+    // The agent binary replaced: the installed agent's, or the CI fleet service's copy of it (ci-fleet/update.ts).
+    readonly agent: string;
     readonly fetchTo: (url: string, dest: string) => Promise<void>;
     // Why the downloaded files are not the ones the release published (release-verify.ts), or undefined when they are.
     // Asked before the probe, which runs the download.
@@ -103,9 +104,9 @@ const piecesOf = (exec: UpgradeExec, version: string): readonly [...Piece[], Pie
     {
         asset: agentAssetName(),
         url: agentAssetUrl(version),
-        staged: `${agentPath}.new-${version}`,
-        target: agentPath,
-        previous: `${agentPath}.previous`,
+        staged: `${exec.agent}.new-${version}`,
+        target: exec.agent,
+        previous: `${exec.agent}.previous`,
     },
 ];
 
@@ -281,7 +282,7 @@ export const runUpgrade = async (exec: UpgradeExec, target: string, installed: s
         );
         return { kind: "failed", reason: `the download did not check out (${unverified}), so it was deleted and the agent you have is kept.` };
     }
-    const download = pieces.at(-1)?.staged ?? `${agentPath}.new-${target}`;
+    const download = pieces.at(-1)?.staged ?? `${exec.agent}.new-${target}`;
     const refused = withBlock(refusal(exec.probe(download), target), exec, download);
     if (refused !== undefined) {
         await discardAll(
@@ -318,7 +319,7 @@ const withBlock = (reason: string | undefined, exec: UpgradeExec, binary: string
    there, so the device read as disconnected until someone came to it. The new file is asked its version where it now
    lies; one that does not answer is swapped back out, so the agent that was there before is still there. */
 const settleInPlace = async (exec: UpgradeExec, pieces: readonly Piece[], target: string, installed: string): Promise<UpgradeOutcome> => {
-    const agent = pieces.at(-1)?.target ?? agentPath;
+    const agent = pieces.at(-1)?.target ?? exec.agent;
     const landed = exec.probe(agent);
     if (landed === target) {
         return { kind: "upgraded", from: installed, to: target };
@@ -334,11 +335,10 @@ const settleInPlace = async (exec: UpgradeExec, pieces: readonly Piece[], target
 // .gz copy included (release.ts downloadAsset).
 const stagedRelease = (name: string): string => name.slice(name.lastIndexOf(".new")).replace(/\.gz$/u, "");
 const sweepStaged = async (keep: string): Promise<void> => {
-    const prefixes = [`${basename(agentPath)}.new`, `${basename(launcherPath)}.new`];
-    const stale = (await readdir(binDir).catch(() => [])).filter(
-        (name) => prefixes.some((prefix) => name.startsWith(prefix)) && stagedRelease(name) !== stagedRelease(keep),
-    );
-    await Promise.all(stale.map(async (name) => await rm(join(binDir, name), { force: true }).catch(() => undefined)));
+    const dir = dirname(keep);
+    const prefix = basename(keep).slice(0, basename(keep).lastIndexOf(".new") + ".new".length);
+    const stale = (await readdir(dir).catch(() => [])).filter((name) => name.startsWith(prefix) && stagedRelease(name) !== stagedRelease(keep));
+    await Promise.all(stale.map(async (name) => await rm(join(dir, name), { force: true }).catch(() => undefined)));
 };
 
 // One line per tenth of the transfer, not a repainting bar: this output also ends up in support transcripts.
@@ -371,7 +371,9 @@ export const realUpgradeExec = (
     restart: () => Promise<string | undefined>,
     runningBuild: () => Promise<string | undefined>,
     log: Log,
+    agent: string = agentPath,
 ): UpgradeExec => ({
+    agent,
     fetchTo: async (url, dest) => {
         await sweepStaged(dest);
         await downloadAsset(url, dest, { resume: true, onProgress: downloadProgress(log) });
@@ -394,7 +396,7 @@ export const realUpgradeExec = (
     discard: async (path) => await rm(path, { force: true }).catch(() => undefined),
     withLauncher: process.platform === "win32",
     // allow(silent-catch): an agent file that cannot be read has no age, and a source build without one is left alone
-    installedAgeMs: async () => await stat(agentPath).then((info) => Math.max(0, Date.now() - info.mtimeMs)).catch(() => undefined),
+    installedAgeMs: async () => await stat(agent).then((info) => Math.max(0, Date.now() - info.mtimeMs)).catch(() => undefined),
 });
 
 // What the command prints. One line per outcome, naming what is true now rather than what was attempted.

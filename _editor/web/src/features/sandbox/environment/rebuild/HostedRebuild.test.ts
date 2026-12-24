@@ -116,12 +116,14 @@ it(`ignores a build of some other content`, () => {
     expect(buttonSaying(el, `Rebuild now`)).toBeInstanceOf(HTMLButtonElement);
 });
 
-// (2026-12-19) A hosted sandbox holds its rebuild until nobody is mid-turn, as a device's does: the card says whom it
+// (2026-12-19) A hosted sandbox holds its rebuild until a quiet moment, as a device's does: the card says what it
 // waits for, Rebuild now still takes it at once (withdrawing the wait first), and Cancel rebuild holds it.
-it(`says a held rebuild applies once the agents are idle, with the way to take it now or hold it`, async () => {
+it(`says a held rebuild applies at a quiet moment, with the way to take it now or hold it`, async () => {
     wait.value = { host: `intentic`, hash: `h1`, requestedAt: 0, phase: `waiting`, waitingOn: [`LEDGERLY`] };
     const el = mount();
-    expect(el.textContent).toContain(`Rebuilds by itself once LEDGERLY is no longer working.`);
+    expect(el.textContent).toContain(`Rebuilds by itself at a quiet moment.`);
+    // Said by a daemon from before it named anything but its agents (compat(daemon<1.470.0), autoUpdate.ts waitLines).
+    expect(el.textContent).toContain(`LEDGERLY is working`);
     buttonSaying(el, `Cancel rebuild`)!.click();
     await nextTick();
     expect(cancel).toHaveBeenCalledTimes(1);
@@ -143,7 +145,7 @@ it(`offers to wait for agents mid-turn, asking the sandbox to hold the rebuild f
 it(`says a held rebuild the platform refused, until dismissed`, () => {
     wait.value = { host: `intentic`, hash: `h1`, requestedAt: 0, phase: `failed`, waitingOn: [], message: `this sandbox's environment is already being built` };
     const el = mount();
-    expect(el.textContent).toContain(`The rebuild that waited for the agents didn't start`);
+    expect(el.textContent).toContain(`The rebuild that waited for a quiet moment didn't go through.`);
     expect(el.textContent).toContain(`already being built`);
     expect(buttonSaying(el, `Dismiss`)).toBeInstanceOf(HTMLButtonElement);
 });

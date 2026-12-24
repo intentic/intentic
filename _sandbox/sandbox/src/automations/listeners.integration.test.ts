@@ -53,7 +53,7 @@ const fakeServices = (root: string, settings: z.input<typeof SandboxSettingsSche
         pushSender: unstubbed<Services["pushSender"]>("pushSender", { notifyIfAway: async () => ({ delivered: 0, failed: 0 }) }),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
         transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [], append: async () => {} }),
-        activity: { append: async () => {}, list: async () => [] },
+        activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),
         workspace: unstubbed<Services["workspace"]>("workspace", { root }),
         logger: unstubbed<Services["logger"]>("logger", { error: () => {}, warn: () => {}, info: () => {} }),
     });
@@ -622,7 +622,7 @@ test("a thread beyond THREADS_AT_ONCE is told it is queued, and starts once a th
     expect(turns.at(-1)?.conversationId).not.toBe(turns[0]?.conversationId);
 });
 
-test("only a message that would start a turn unreleased may go into a running one: the automation's hold, a countdown, the sandbox's floor, the lane's hold each keep it out", async () => {
+test("only a message that would start a turn unreleased may go into a running one: the automation's hold, a countdown, the owner's guardrail, the lane's hold each keep it out", async () => {
     const services = fakeServices(mkdtempSync(join(tmpdir(), "listen-")));
     const free = { actsAs: undefined, requireApproval: false };
     await services.automations.upsert(listenerAutomation("admit-open"));
@@ -637,9 +637,7 @@ test("only a message that would start a turn unreleased may go into a running on
     expect(await admittedUnheld(services, "admit-gone", free)).toBe(false);
     const holdingListeners = unstubbed<Services>("services", {
         ...services,
-        sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
-            get: async () => SandboxSettingsSchema.parse({ admission: { listener: "hold" } }),
-        }),
+        guardrails: guardrailsAt({ items: { "work.starts:listener": "ask" } }),
     });
     expect(await admittedUnheld(holdingListeners, "admit-open", free)).toBe(false);
 });

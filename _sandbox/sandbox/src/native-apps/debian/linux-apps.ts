@@ -1,6 +1,6 @@
 import type { AppFixInput, AppFixStarted, AppInstallFile, AppJob, AppPlaceInfo, AppSourceAnswer, AppStopKey, AppStopped } from "@intentic/sandbox-contract/schemas/native-apps";
 import { SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
-import type { AppSource } from "../source.js";
+import type { AppSource, FixStarter } from "../source.js";
 import { type CatalogApp, LINUX_CATALOG, listingOf } from "./linux-catalog.js";
 import { createDock } from "./dock.js";
 import { fitFor } from "./fits.js";
@@ -23,7 +23,7 @@ import { createSizes } from "./sizes.js";
 
 export interface LinuxApps extends AppSource {
     installFile(input: AppInstallFile): Promise<AppJob>;
-    fix(input: AppFixInput): Promise<AppFixStarted>;
+    fix(input: AppFixInput, start: FixStarter): Promise<AppFixStarted>;
     stop(input: AppStopKey): Promise<AppStopped>;
     // Every job started so far has ended: for tests.
     readonly idle: () => Promise<void>;
@@ -33,7 +33,7 @@ const ACTIVE: ReadonlySet<AppJob["phase"]> = new Set(["queued", "download", "set
 
 export const createLinuxApps = (system: LinuxAppsSystem, catalog: readonly CatalogApp[] = LINUX_CATALOG): LinuxApps => {
     const sizes = createSizes(system, catalog, () => jobs.list().some((job) => ACTIVE.has(job.phase)));
-    const jobs = createJobs({ apt: system.apt, command: system.command, publish: system.publish, ended: () => sizes.forget() });
+    const jobs = createJobs({ apt: system.apt, command: system.command, publish: system.publish, hold: system.hold, ended: () => sizes.forget() });
     const core: LinuxAppsCore = { system, catalog, jobs, dock: createDock(system, catalog) };
 
     return {
@@ -67,6 +67,6 @@ export const createLinuxApps = (system: LinuxAppsSystem, catalog: readonly Catal
         cancel: async (input) => {
             await jobs.cancel(input.id);
         },
-        fix: (input) => ("job" in input ? fixJob(core, input.job.id) : fixOpen(core, input.key)),
+        fix: (input, start) => ("job" in input ? fixJob(core, input.job.id, start) : fixOpen(core, input.key, start)),
     };
 };

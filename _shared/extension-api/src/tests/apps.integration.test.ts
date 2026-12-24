@@ -1,4 +1,5 @@
 import type { AppsHandlers } from "../apps.js";
+import type { ExtensionCaller } from "../server.js";
 import { type FakeExtension, fakeExtensionApi } from "../testing.js";
 
 // An app source (`api.apps.serve`) answers the Apps view through the fake as through the backend host's door
@@ -67,6 +68,26 @@ test("a throw, an op it leaves out and an answer that is not one each come back 
     expect(await extension.apps({ op: "open", input: { key: "acme.wine:discord" } })).toEqual({ error: 'Its answer to "open" was not one the Apps view reads.' });
     // No lift of its own: the daemon's answer stands, which asks for nothing.
     expect(await extension.apps({ op: "lift", input: { source: "acme.wine", place: "sandbox", lift: { kind: "capability", what: "gpu" } } })).toEqual({ lifted: {} });
+});
+
+test("Fix is told who pressed, and nothing else is", async () => {
+    const extension = await fake(true);
+    const callers: (string | undefined)[] = [];
+    const heard = (caller: ExtensionCaller | undefined): void => void callers.push(caller?.kind === "person" ? caller.email : caller?.kind);
+    extension.api.apps?.serve(
+        handlers({
+            cancel: (_input, { caller }) => heard(caller),
+            fix: (_input, { caller }) => {
+                heard(caller);
+                return { conversation: "app-fix-1" };
+            },
+        }),
+    );
+    const fix = { op: "fix", input: { key: "acme.wine:discord" } } as const;
+    expect(await extension.apps(fix)).toEqual({ fix: { conversation: "app-fix-1" } });
+    await extension.apps(fix, undefined, { kind: "person", email: "guest@example.com", tier: "writer" });
+    await extension.apps({ op: "cancel", input: { id: "job-1", source: "acme.wine" } });
+    expect(callers).toEqual(["owner@example.com", "guest@example.com", undefined]);
 });
 
 test("serving apps without declaring an app source throws, and handlers disposed are no longer served", async () => {

@@ -122,7 +122,7 @@ impl Client {
             options.isolated = Some(true);
         }
         let outgoing = Outgoing {
-            agent: agent.unwrap_or_else(uuid),
+            agent: agent.unwrap_or_else(|| self.new_conversation(&sandbox)),
             message_id: uuid(),
             text,
             attachments,
@@ -385,7 +385,7 @@ fn message_for(outgoing: &Outgoing, pick: Option<ModelPick>) -> SendMessage {
 impl Client {
     /// Posts `input` to `endpoint` the way oRPC's OpenAPI handler reads it: each `{name}` of the path filled from the
     /// input's field of that name, which leaves the body.
-    async fn post_input<O: serde::de::DeserializeOwned>(
+    pub(super) async fn post_input<O: serde::de::DeserializeOwned>(
         &self,
         sandbox: &str,
         endpoint: Endpoint,

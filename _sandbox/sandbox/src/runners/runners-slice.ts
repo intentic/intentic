@@ -4,7 +4,7 @@ import type { CompositionCore } from "../composition.js";
 import { createPeerHub, type PeerDoorDeps } from "../peers/peer-hub.js";
 import { defineSlice } from "../seams/slice.js";
 import { filePeerStore } from "../peers/peer-store.js";
-import { type CommandProfiles, fileCommandProfiles } from "../offload/command-profiles.js";
+import { fileCommandPeaks, type PeakRecords } from "../system/resources/queue/command-peaks.js";
 import { createRemoteTurns, type RemoteTurns } from "./held-turns/remote-turns.js";
 import { createTreePool, offloadTreeRoom, treesFor, type TreePool } from "./offload/offload-trees.js";
 import { growthBookAt } from "../system/resources/storage/disk-room/job-growth.js";
@@ -22,8 +22,8 @@ export interface RunnersSlice {
     // When this daemon is a runner, the turns it runs for its parent, held past the socket that dispatched them
     // (remote-turns.ts); empty on any other daemon.
     readonly remoteTurns: RemoteTurns;
-    // What each kind of heavy line took on its last offloaded runs, which places the next one (offload/command-profiles.ts).
-    readonly commandProfiles: CommandProfiles;
+    // What each heavy command took on its last runs, here and on runners, which places the next one.
+    readonly commandPeaks: PeakRecords;
     // When this daemon is a runner, the trees its parent's offloaded lines run in (offload/offload-trees.ts): leased by
     // each line (runner-command.ts) and given back by its idle reclaim (reclaim/runner-reclaim.ts). Untouched elsewhere.
     readonly offloadTrees: TreePool;
@@ -38,7 +38,7 @@ const createRunnersSlice = ({ historyRoot, logger, peerTools }: PeerDoorDeps): R
     runnerHub: createPeerHub<RunnerClient, RunnerAnnounced, RunnerFacts, never>(RUNNER_PEER.hub, logger, peerTools),
     runnerParent: {},
     remoteTurns: createRemoteTurns(),
-    commandProfiles: fileCommandProfiles(historyRoot),
+    commandPeaks: fileCommandPeaks(historyRoot),
     offloadTrees: createTreePool(offloadRootOf(historyRoot), treesFor(), offloadTreeRoom(offloadRootOf(historyRoot), growthBookAt(historyRoot))),
 });
 

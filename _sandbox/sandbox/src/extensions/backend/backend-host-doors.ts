@@ -1,7 +1,7 @@
 import { errorMessage } from "@intentic/base/errors";
 import { ExtensionOwedAskSchema } from "@intentic/sandbox-contract/protocol/raw/extension-problems";
 import { ExtensionAppsRequestSchema } from "@intentic/sandbox-contract/schemas/native-apps";
-import { type ApprovedActionOutcome, answerAppsRequest, type ServerApiSlots } from "@intentic/extension-api/runtime";
+import { type ApprovedActionOutcome, answerAppsRequest, callerOf, type ServerApiSlots } from "@intentic/extension-api/runtime";
 import { approvalIn } from "./backend-approvals.js";
 import { watchAnswerBody, watchCheckIn } from "./backend-checks.js";
 import { extensionFireIn } from "./backend-fires.js";
@@ -128,7 +128,7 @@ const answerApps: Door = async (slots, id, request) => {
     if (handlers === undefined) {
         return json({ error: `the "${id}" backend serves no apps` }, 404);
     }
-    const answer = await answerAppsRequest(handlers, asked, request.signal);
+    const answer = await answerAppsRequest(handlers, asked, request.signal, callerOf(request, id));
     return new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } });
 };
 

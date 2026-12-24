@@ -1,7 +1,7 @@
 // The back-up switch (2026-11-04): it pushes what a land's version committed, so it stands only beside Save a version,
 // and switching that off takes it along in the same save. jsdom: mounts the group over the real settings composable.
 import "@intentic/testing/dom";
-import { type Rule, type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { type Rule, type ServedSettings, ServedSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { stubGlobal, waitFor } from "@intentic/testing/bun";
 import { installI18n } from "@intentic/ui/i18n";
 import { IconStub } from "@intentic/ui/testing";
@@ -24,7 +24,7 @@ const { queryClient } = await import(`../../../../lib/queryPersistence`);
 const { default: AgentFinishedWork } = await import(`./AgentFinishedWork.vue`);
 const { autoPushRule, autoVersionRule } = await import(`../../../../models/sandbox/environment/rules`);
 
-const DEFAULTS: SandboxSettings = SandboxSettingsSchema.parse({});
+const DEFAULTS: ServedSettings = ServedSettingsSchema.parse({});
 
 let app: App | undefined;
 const mount = (): HTMLElement => {
@@ -58,11 +58,11 @@ const switchBeside = (el: HTMLElement, title: string): HTMLInputElement => {
 };
 
 // Kept as the daemon keeps it: read through the schema, answered on the next read.
-const daemonHolding = (rules: Rule[], mode: SandboxSettings[`mode`] = `hands-on`): void => {
-    let stored: SandboxSettings = { ...DEFAULTS, rules, mode };
+const daemonHolding = (rules: Rule[], mode: ServedSettings[`mode`] = `hands-on`): void => {
+    let stored: ServedSettings = { ...DEFAULTS, rules, mode };
     get.mockImplementation(async () => stored);
     set.mockImplementation(async (written) => {
-        stored = SandboxSettingsSchema.parse(written);
+        stored = ServedSettingsSchema.parse(written);
         return { ok: true };
     });
 };

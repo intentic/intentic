@@ -46,6 +46,8 @@ export const nixLockSites = (id, name, carries = "blessed") => [
 
 // CLIProxyAPI's own words for its two Linux builds (arm is `aarch64`, x86 is `amd64`), the same the daemon asks for.
 const TRANSLATOR_ARCHES = ["amd64", "aarch64"];
+// xAI's, the kernel's own.
+const GROK_ARCHES = ["x86_64", "aarch64"];
 
 // `@openai/codex-sdk` pins its CLI exactly; packs.integration.test.ts holds the pack to that dependency, so the pack's
 // version is derived from the SDK rather than chosen.
@@ -137,9 +139,22 @@ export const ENGINE_PINS = [
         id: "grok-build",
         label: "Grok Build",
         // xAI publishes neither to npm nor as GitHub releases: its installer reads the stable channel's version from a
-        // pointer and fetches that version's binary, and the bumper reads the same two addresses.
-        upstream: { kind: "pointer", url: "https://x.ai/cli/stable", artifact: (version) => `https://x.ai/cli/grok-${version}-linux-x86_64.gz` },
-        sites: [site(pack("grok-build"), /version=(\S+)/g, 1), ...nixSites("grok-build")],
+        // pointer and fetches that version's binary, and the bumper reads the same two addresses. xAI publishes no
+        // checksum either, so each build's sha256 is recorded with the version, as the translator's are.
+        upstream: {
+            kind: "pointer",
+            url: "https://x.ai/cli/stable",
+            arches: GROK_ARCHES,
+            artifact: (version, arch) => `https://x.ai/cli/grok-${version}-linux-${arch}.gz`,
+        },
+        sites: [
+            site(pack("grok-build"), /version=(\S+)/g, 1),
+            ...checksumSites(pack("grok-build"), GROK_ARCHES),
+            ...nixSites("grok-build", [
+                ["x86_64-linux", checksumKey("x86_64")],
+                ["aarch64-linux", checksumKey("aarch64")],
+            ]),
+        ],
     },
     {
         id: "kimi",
@@ -295,9 +310,9 @@ export const writePin = (engine, versions) => {
 export const blessedFor = async (engine, tracked, fetchManifest) =>
     engine.blessedOf === undefined ? tracked : engine.blessedOf(tracked, fetchManifest);
 
-// The architectures whose builds an engine's pin downloads from its release, each of which gets a recorded sha256; none
-// for an engine that is not a release asset.
-const releaseArches = (engine) => (engine.upstream.kind === "github-release" ? (engine.upstream.arches ?? []) : []);
+// The architectures whose builds an engine's pin downloads, each of which gets a recorded sha256; none for an engine npm
+// serves, which checks its own.
+const releaseArches = (engine) => engine.upstream.arches ?? [];
 
 // The sha256 of every build a release engine's pin downloads, keyed by architecture, hashed from the bytes upstream
 // serves at the moment the version is blessed: that moment is what the recorded hash vouches for, and every later

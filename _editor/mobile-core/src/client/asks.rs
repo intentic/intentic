@@ -301,6 +301,7 @@ fn started_card(started: &Started) -> BoardCard {
         failure_kind: None,
         failure_own: false,
         land_failure: None,
+        land_said: None,
         ring: Ring {
             segments: 1,
             active: 1,

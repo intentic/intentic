@@ -1,9 +1,9 @@
 import type { Services } from "../../../composition.js";
 import type { Booked } from "../../../conversations/actor/conversation-actors.js";
-import { type Booking, bookingOfItem } from "../../../conversations/actor/conversation-queue.js";
+import { afterTurnOf, type Booking, bookingOfItem } from "../../../conversations/actor/conversation-queue.js";
 import { carryingOn } from "../../../conversations/actor/conversation-holdings.js";
 import { versionCommitsSettled } from "../../../conversations/land/version-landed.js";
-import { landingRepos, turnRested, workLanded } from "../../../conversations/land/work-landed.js";
+import { isOver, landingRepos, turnRested, workLanded } from "../../../conversations/land/work-landed.js";
 import { rebookedForReopen } from "./holds/allowance-gate.js";
 import type { HeldRecord } from "../../../conversations/actor/conversation-state.js";
 import { limitBooking } from "../../../conversations/actor/limit-booking.js";
@@ -17,12 +17,16 @@ import { opt } from "../../../opt.js";
 // turn: these are words in the queue, booked by their own bookings (conversation-queue.ts).
 
 // Whether what a scheduled send waits for has come: its instant, the conversation it waits on finished with all of its
-// work in the workspace, or that conversation's turn at rest with work to look at (work-landed.ts, both).
+// work in the workspace, that conversation's turn at rest with work to look at, or its being over at all (work-landed.ts).
 const bookingDue = (services: Services, booking: Booking, now: number): boolean => {
     if (booking.after === undefined) {
         return booking.until <= now;
     }
-    return booking.after.turn === true ? turnRested(services, booking.after.conversationId) : workLanded(services, booking.after.conversationId, booking.after.since);
+    const { conversationId, since, turn, ended } = booking.after;
+    if (ended === true) {
+        return isOver(services, conversationId);
+    }
+    return turn === true ? turnRested(services, conversationId) : workLanded(services, conversationId, since);
 };
 
 // Whether a message still waits by the same booking: a person may have sent it, taken it back or re-timed it while the
@@ -31,7 +35,8 @@ const sameBooking = (held: Booking | undefined, booked: Booking): boolean =>
     held !== undefined &&
     held.until === booked.until &&
     held.after?.conversationId === booked.after?.conversationId &&
-    held.after?.turn === booked.after?.turn;
+    held.after?.turn === booked.after?.turn &&
+    held.after?.ended === booked.after?.ended;
 
 // Lets one conversation's due scheduled sends go, and only those: every other booking keeps its time. One that waited on
 // another conversation's land first waits out that land's version commit (version-landed.ts), so the turn it starts reads
@@ -40,8 +45,8 @@ const sameBooking = (held: Booking | undefined, booked: Booking): boolean =>
 // still booked the same goes.
 const letGo = async (services: Services, conversationId: string, due: readonly Booked[], now: number): Promise<void> => {
     // A turn's end lands nothing, so a booking on one has no version commit to wait out: its work is read off its branch.
-    const lands = new Set(due.flatMap(({ booking }) => (booking.after === undefined || booking.after.turn === true ? [] : [booking.after.conversationId])));
-    const turns = [...new Set(due.flatMap(({ booking }) => (booking.after?.turn === true ? [booking.after.conversationId] : [])))];
+    const lands = new Set(due.flatMap(({ booking }) => (booking.after === undefined || afterTurnOf(booking.after) === true ? [] : [booking.after.conversationId])));
+    const turns = [...new Set(due.flatMap(({ booking }) => (booking.after !== undefined && afterTurnOf(booking.after) === true ? [booking.after.conversationId] : [])))];
     if (lands.size > 0) {
         await versionCommitsSettled(services, [...new Set([...lands].flatMap((land) => landingRepos(services, land)))]);
     }
@@ -64,7 +69,7 @@ const letGo = async (services: Services, conversationId: string, due: readonly B
         lands.size > 0
             ? "resume pass: the work a scheduled send waited for landed, it goes out"
             : turns.length > 0
-              ? "resume pass: the turn a scheduled send waited for came to rest, it goes out"
+              ? "resume pass: the turn a scheduled send waited for is over, it goes out"
               : "resume pass: a scheduled send's time came, it goes out",
     );
     // Releasing ends the booking the card stated (`next`), so the words are a turn on its way until it begins.

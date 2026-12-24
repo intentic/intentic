@@ -1,6 +1,7 @@
 import { type VoiceSettings, VoiceSettingsSchema, type VoiceStatus } from "@intentic/sandbox-contract/schemas/voice";
 import type { HttpFetch, VoiceChunk } from "./cloud-voices.js";
-import type { VoiceModelState, VoiceModelStore } from "./voice-model-store.js";
+import type { ModelState } from "../model-store.js";
+import type { VoiceModelStore } from "./voice-model-store.js";
 import type { VoiceProcess } from "./voice-process.js";
 import type { SynthAsk, SynthSpec } from "./voice-synth.js";
 import { createVoice, type SpeakEvents, type SpeakRequest, speakerFor, type SpokenReplyAsk, type SpokenWords, type VoiceDeps, VoiceUnprovisionedError } from "./voice.js";
@@ -49,7 +50,7 @@ const fakeProcess = () => {
     return { said, process };
 };
 
-const readyStore = (states: Partial<Record<string, VoiceModelState>> = {}): VoiceModelStore => ({
+const readyStore = (states: Partial<Record<string, ModelState>> = {}): VoiceModelStore => ({
     state: async (model) => states[model.id] ?? { state: "ready", dir: `/models/${model.id}` },
     ensure: async (model) => `/models/${model.id}`,
 });

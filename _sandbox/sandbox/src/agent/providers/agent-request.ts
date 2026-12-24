@@ -361,6 +361,12 @@ export interface TurnHooks {
     readonly steered?: () => boolean;
     // Takes the permission a card restored after a restart already granted for this tool, once.
     readonly restoredGrant?: (toolName: string) => { readonly always: boolean } | undefined;
+    // "Don't ask again for <tool>", kept among the conversation's grants (roles/conversation-grants.ts `tools`), for a runtime
+    // that keeps no such yes itself. Absent on a turn of no conversation.
+    readonly toolGrants?: {
+        readonly allowed: (toolName: string) => Promise<boolean>;
+        readonly allow: (toolName: string, by: string | undefined) => Promise<void>;
+    };
     // Says words into the conversation: into this turn where its runtime takes them mid-turn, else as what comes next. For
     // an answer the loop cannot hand over itself (person/person.ts `wordless`); absent on a loop that always can.
     readonly tell?: (words: string) => Promise<void>;

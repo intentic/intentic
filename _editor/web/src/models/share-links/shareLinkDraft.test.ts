@@ -1,5 +1,5 @@
 import { ShareLinkCreateSchema, ShareLinkSettingsSchema, type ShareLink } from "@intentic/sandbox-contract/schemas/share-link";
-import { addEmails, createInput, defaultTitle, draftOf, draftProblem, liveProblem, newDraft, pageInput, settingsInput } from "./shareLinkDraft";
+import { addEmails, createInput, defaultTitle, draftOf, draftProblem, keptHere, newDraft, settingsInput } from "./shareLinkDraft";
 
 const PDF = { kind: `file`, path: `board/offer.pdf` } as const;
 
@@ -32,7 +32,7 @@ describe(`a new share's draft`, () => {
     it(`opens to anyone with the link for 30 days, telling Intentic nothing`, () => {
         const draft = newDraft(PDF);
         expect(draft).toMatchObject({ access: `link`, expiry: `30d`, notify: false });
-        expect(createInput(PDF, draft)).toEqual({ source: PDF, title: `offer.pdf`, access: { kind: `link` }, expiry: `30d`, notify: false });
+        expect(createInput(PDF, `platform`, draft)).toEqual({ source: PDF, keptBy: `platform`, title: `offer.pdf`, access: { kind: `link` }, expiry: `30d`, notify: false });
     });
 
     it(`becomes what the contract accepts, for each of the three levels`, () => {
@@ -43,21 +43,21 @@ describe(`a new share's draft`, () => {
             { ...base, access: `invite`, emails: [`maria@example.com`] } as const,
         ]) {
             expect(draftProblem(draft)).toBeUndefined();
-            expect(ShareLinkCreateSchema.safeParse(createInput(PDF, draft)).success).toBe(true);
+            expect(ShareLinkCreateSchema.safeParse(createInput(PDF, `platform`, draft)).success).toBe(true);
         }
     });
 
     it(`carries a conversation's depth as the dialog chose it`, () => {
         const source = { kind: `conversation`, conversationId: `c1`, detail: `messages` } as const;
-        const input = createInput(source, { ...newDraft(source, `Plan`), detail: `everything` });
+        const input = createInput(source, `sandbox`, { ...newDraft(source, `Plan`), detail: `everything` });
         expect(input.source).toEqual({ ...source, detail: `everything` });
     });
 
     it(`carries the turns the dialog unticked out, and names none when all are kept`, () => {
         const source = { kind: `conversation`, conversationId: `c1`, detail: `messages` } as const;
-        expect(createInput(source, { ...newDraft(source, `Plan`), turns: [`u2`] }).source).toEqual({ ...source, turns: [`u2`] });
-        expect(createInput(source, newDraft(source, `Plan`)).source).toEqual(source);
-        expect(ShareLinkCreateSchema.safeParse(createInput(source, { ...newDraft(source, `Plan`), turns: [`u2`] })).success).toBe(true);
+        expect(createInput(source, `sandbox`, { ...newDraft(source, `Plan`), turns: [`u2`] }).source).toEqual({ ...source, turns: [`u2`] });
+        expect(createInput(source, `sandbox`, newDraft(source, `Plan`)).source).toEqual(source);
+        expect(ShareLinkCreateSchema.safeParse(createInput(source, `sandbox`, { ...newDraft(source, `Plan`), turns: [`u2`] })).success).toBe(true);
     });
 
     it(`holds the press while no turn is ticked`, () => {
@@ -69,19 +69,11 @@ describe(`a new share's draft`, () => {
 describe(`what holds the press back`, () => {
     const base = newDraft(PDF);
 
-    it(`holds a Live share back only for a conversation's title and turns, never for a snapshot's access`, () => {
-        const chat = { kind: `conversation`, conversationId: `c1`, detail: `messages` } as const;
-        expect(liveProblem(PDF, { ...base, title: ``, access: `password`, password: `` })).toBeUndefined();
-        expect(liveProblem(chat, { ...newDraft(chat, `Plan`), access: `invite`, emails: [] })).toBeUndefined();
-        expect(liveProblem(chat, newDraft(chat))).toBe(`title`);
-        expect(liveProblem(chat, { ...newDraft(chat, `Plan`), turns: [] })).toBe(`turns`);
-    });
-
-    it(`makes a conversation's live page from the draft, its title cut to a page's length`, () => {
-        const chat = { kind: `conversation`, conversationId: `c1`, detail: `messages` } as const;
-        const draft = { ...newDraft(chat, `x`.repeat(100)), detail: `everything`, turns: [`u2`] } as const;
-        expect(pageInput(chat, draft)).toEqual({ conversationId: `c1`, title: `x`.repeat(80), detail: `everything`, turns: [`u2`] });
-        expect(pageInput(chat, newDraft(chat, `Plan`))).toEqual({ conversationId: `c1`, title: `Plan`, detail: `messages` });
+    it(`keeps a link this sandbox serves itself to what it can ask: never a sign-in, never an email`, () => {
+        const invited = { ...base, access: `invite`, emails: [`maria@example.com`], notify: true } as const;
+        expect(keptHere(invited)).toMatchObject({ access: `link`, notify: false });
+        expect(draftProblem(keptHere({ ...invited, emails: [] }))).toBeUndefined();
+        expect(keptHere({ ...base, access: `password`, password: `tulip-22`, expiry: `7d` })).toMatchObject({ access: `password`, password: `tulip-22`, expiry: `7d` });
     });
 
     it(`names the first field in the order they are drawn`, () => {

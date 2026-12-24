@@ -446,7 +446,7 @@
     "curation": {
         "rules": "Kurationsregeln",
         "rulesHint": "In deinen Worten: was dir wichtig ist, was wegfällt, wie gelabelt wird. Der Kurator-Agent liest sie.",
-        "autoCurate": "Neue Einträge nach jedem geplanten Lesen bewerten"
+        "job": "Wann er läuft und mit welchem Modell"
     },
     "save": "Speichern"
 }

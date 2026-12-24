@@ -1,5 +1,6 @@
 // environment: the overlay Dockerfile extending the sandbox image
 import { z } from "zod";
+import { AutoUpdateHoldSchema } from "./updates.js";
 // The approved overlay is daemon-composed (pinned FROM + capability fragments + the owner-approved custom section) from its
 // inputs on every read. Status is derived, never stored:
 // pending rebuild: rebuildPending(approved.hash, appliedHash) (state/sandbox-build.ts); applied otherwise.
@@ -176,7 +177,7 @@ export type EnvironmentRuntimeDecision = z.infer<typeof EnvironmentRuntimeDecisi
 // there (SANDBOX_DEV_ROOT), absent on a sandbox that was handed a local image without one.
 export const EnvironmentLocalImageSchema = z.object({ base: z.string(), root: z.string().optional() });
 export type EnvironmentLocalImage = z.infer<typeof EnvironmentLocalImageSchema>;
-// A rebuild the owner asked to start by itself once no agent is mid-turn, kept by the sandbox rather than the page that
+// A rebuild the owner asked to start by itself at a quiet moment, kept by the sandbox rather than the page that
 // asked, so a page closed or a phone locked meanwhile does not lose it. Held in the sandbox's memory: a restart of the
 // sandbox for any other reason drops it, and the card offers the rebuild again.
 export const EnvironmentRebuildWaitSchema = z.object({
@@ -184,15 +185,18 @@ export const EnvironmentRebuildWaitSchema = z.object({
     hash: z.string(),
     host: z.string(),
     requestedAt: z.number(),
-    // waiting: until no agent is mid-turn. rebuilding: handed to the device, which restarts this sandbox at the end.
+    // waiting: until a quiet moment. rebuilding: handed to the device, which restarts this sandbox at the end.
     // failed: the device refused or could not be reached; said until the owner dismisses it or asks again.
     phase: z.enum(["waiting", "rebuilding", "failed"]),
-    // Who it waits on, by the title the board shows them under; empty once it is no longer waiting.
+    // The agents it waits on, by the title the board shows them under; empty once it is no longer waiting.
     waitingOn: z.array(z.string()),
+    // (2026-12-23) Everything it waits on now, the agents of `waitingOn` among them; empty once it is no longer waiting.
+    // Absent from a daemon older than it, which waited for its agents alone.
+    holds: z.array(AutoUpdateHoldSchema).optional(),
     // The device's own words for a failed one.
     message: z.string().optional(),
     // (2026-12-09) The change is put into the running sandbox (`ic sandbox apply`) rather than rebuilt: it restarts
-    // nothing, so it is handed to the device at once, never held for the agents.
+    // nothing, so it is handed to the device at once, never held.
     live: z.literal(true).optional(),
 });
 export type EnvironmentRebuildWait = z.infer<typeof EnvironmentRebuildWaitSchema>;
@@ -203,19 +207,22 @@ export type EnvironmentRebuildWait = z.infer<typeof EnvironmentRebuildWaitSchema
 export const HOSTED_REBUILD_HOST = "intentic";
 export const EnvironmentRebuildWhenIdleSchema = z.object({ host: z.string().min(1), hash: z.string().min(1), live: z.boolean().optional() });
 export type EnvironmentRebuildWhenIdle = z.infer<typeof EnvironmentRebuildWhenIdleSchema>;
-// A CHECKOUT REBUILD'S RESTART, LET THROUGH ONCE NO AGENT IS MID-TURN. The rebuild holds at its swap gate (the hold file,
-// dev-rebuild-log.ts) and the sandbox, which is the one that knows who is mid-turn, lets it through when nobody is. Kept
+// A CHECKOUT REBUILD'S RESTART, LET THROUGH AT A QUIET MOMENT. The rebuild holds at its swap gate (the hold file,
+// dev-rebuild-log.ts) and the sandbox, which is the one that knows what a restart would cut, lets it through then. Kept
 // by the sandbox for the same reason as the rebuild wait above, and in memory for the same reason: this sandbox
 // restarting for anything else is the interruption it was waiting to spare.
 export const EnvironmentDevSwapWaitSchema = z.object({
     // The connected device that runs the rebuild, and so holds its gate.
     host: z.string(),
     requestedAt: z.number(),
-    // waiting: the gate is held until nobody is mid-turn. released: let through, the restart is under way.
+    // waiting: the gate is held until a quiet moment. released: let through, the restart is under way.
     // failed: the device could not be told; said until the owner picks again.
     phase: z.enum(["waiting", "released", "failed"]),
-    // Who it waits on, by the title the board shows them under; empty once it is no longer waiting.
+    // The agents it waits on, by the title the board shows them under; empty once it is no longer waiting.
     waitingOn: z.array(z.string()),
+    // (2026-12-23) Everything it waits on now, the agents of `waitingOn` among them; empty once it is no longer waiting.
+    // Absent from a daemon older than it, which waited for its agents alone.
+    holds: z.array(AutoUpdateHoldSchema).optional(),
     // The device's own words for a failed one.
     message: z.string().optional(),
 });
@@ -302,11 +309,11 @@ export const EnvironmentSchema = z.object({
     // in @intentic/sandbox-run). Absent where they are interpolated from the folder's `.env`, as setup wrote them before
     // 2026-11-23, so the rebuild card renders the file that way again.
     composeCredentials: z.string().optional(),
-    // A rebuild waiting for the agents to be idle, or started or refused once they were; absent when none is asked.
+    // A rebuild waiting for a quiet moment, or started or refused at one; absent when none is asked.
     rebuildWhenIdle: EnvironmentRebuildWaitSchema.optional(),
-    // A checkout rebuild's restart held until no agent is mid-turn; absent when none is asked.
+    // A checkout rebuild's restart held until a quiet moment; absent when none is asked.
     devSwapWhenIdle: EnvironmentDevSwapWaitSchema.optional(),
-    // This sandbox can hold a rebuild until no agent is mid-turn (POST /environment/rebuild-when-idle), and resume the
+    // This sandbox can hold a rebuild until a quiet moment (POST /environment/rebuild-when-idle), and resume the
     // turns a restart the owner starts cuts when asked (a device swap's `resumeTurns`). Absent from one too old to,
     // where the rebuild dialog offers only "Rebuild now" and the cut turns wait to be continued, as before.
     waitsForAgents: z.literal(true).optional(),

@@ -468,6 +468,10 @@
         "offline": "Sandbox nie odpowiada, więc widzisz to, co pokazał ostatnio",
         "updated": "Zaktualizowano {ago}"
     },
+    "momentField": {
+        "at": "O",
+        "time": "Godzina"
+    },
     "datePicker": {
         "previousMonth": "Poprzedni miesiąc",
         "nextMonth": "Następny miesiąc"

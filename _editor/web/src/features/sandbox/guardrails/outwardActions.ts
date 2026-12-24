@@ -1,15 +1,8 @@
-import type { AdmissionPolicy, AdmissionRule } from "@intentic/sandbox-contract/schemas/command-admission";
-import { effectiveActionRule, type OutwardAction, outwardActionService } from "@intentic/sandbox-contract/schemas/data-protection";
+import { type OutwardAction, outwardActionService } from "@intentic/sandbox-contract/schemas/data-protection";
 import { type GuardrailRule, type Guardrails, parseGuardrailItemKey } from "@intentic/sandbox-contract/schemas/guardrails";
-import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
-import type { PickerOption } from "@intentic/ui";
-import { t } from "@intentic/ui/i18n";
 
 // What the agent may do out in the world without a person saying yes, one row per service, each answered in the guardrails
-// document as an item of `outward.actions` (`<service>.*`, or `<service>.<type>` for one action set apart); and whether
-// work the owner's own setup started may run at all (`settings.admission`). Both could only be tightened through the
-// public-office preset on Data protection until 2026-10-16. The services' rules moved from settings.json's `actionRules`
-// to the guardrails document on 2026-12-02, where the agent cannot write; a rule left in settings.json only tightens.
+// document as an item of `outward.actions` (`<service>.*`, or `<service>.<type>` for one action set apart).
 
 // (2026-11-25) The actions a daemon from before `GET /settings/outward-actions` gated, by the extension that brings each
 // service: that daemon held its own fixed list and offered a service while the extension was switched on. Only for such
@@ -36,8 +29,6 @@ const LEGACY_ACTIONS: readonly (readonly [extension: string, keys: readonly stri
 /** What an older daemon offered: its fixed list, for the extensions switched on. */
 export const legacyOutwardActions = (enabled: ReadonlySet<string>): readonly OutwardAction[] =>
     LEGACY_ACTIONS.flatMap(([extension, keys]) => (enabled.has(extension) ? keys.map((key) => ({ key, extension })) : []));
-
-type ActionRules = SandboxSettings["actionRules"];
 
 export interface ServiceRow {
     readonly service: string;
@@ -72,8 +63,7 @@ export const outwardItems = (items: Readonly<Guardrails[`items`]>): Readonly<Rec
 
 /**
  * One row per service the enabled extensions declare actions for (`offered`, as the daemon serves them), then one per
- * service an answer still names (`named`: the guardrails document's items, and a rule left in the workspace's settings,
- * which the gate still reads to tighten): an answer outlives the extension it was given for.
+ * service an answer still names (`named`: the guardrails document's items): an answer outlives the extension it was given for.
  */
 export const serviceRows = (offered: readonly OutwardAction[], named: Iterable<string>): readonly ServiceRow[] => {
     const byService = grouped(offered.map((action) => action.key));
@@ -97,37 +87,3 @@ export const apartActions = (
         const rule = items[key];
         return rule === undefined ? [] : [{ key, rule }];
     });
-
-/**
- * The stricter rules a service still has in the workspace's settings (settings.json `actionRules`, the only place they
- * lived until 2026-12-02). The agent can write that file, so the gate reads them to tighten and never to loosen; the
- * row says which still hold, since an Allow here would not reach them.
- */
-export const settingsHolds = (rules: Readonly<ActionRules>, row: ServiceRow): readonly { readonly key: string; readonly rule: AdmissionRule }[] => {
-    const keys = row.keys.length > 0 ? row.keys : [serviceItem(row)];
-    return keys.flatMap((key) => {
-        const rule = key.endsWith(WILDCARD) ? rules[key] : effectiveActionRule(rules, key);
-        return rule === undefined || rule === `allow` ? [] : [{ key, rule }];
-    });
-};
-
-const ruleOptions = (): readonly PickerOption<AdmissionRule>[] => [
-    { value: `allow`, label: t(`sandbox.guardrails.rule.allow`), icon: `check-circle` },
-    { value: `hold`, label: t(`sandbox.guardrails.rule.hold`), icon: `lock` },
-    { value: `deny`, label: t(`sandbox.guardrails.rule.deny`), icon: `times` },
-];
-
-// Work the owner's own setup starts: the ones the owner wired up, then the box's own: a clock, the workspace's own events,
-// and a CI workflow, which takes no hold (a runner would time out waiting). What a stranger can start (a visitor, a bug
-// report, a contact request) is the guardrails' `outside.strangers` since 2026-12-02, and not a row here.
-export const ADMISSION_KEYS = [
-    `listener`,
-    `event`,
-    `schedule`,
-    `workspace`,
-    `workflow`,
-] as const satisfies readonly (keyof AdmissionPolicy)[];
-export type AdmissionKey = (typeof ADMISSION_KEYS)[number];
-
-export const admissionOptions = (key: AdmissionKey): readonly PickerOption<AdmissionRule>[] =>
-    key === `workflow` ? ruleOptions().filter((option) => option.value !== `hold`) : ruleOptions();

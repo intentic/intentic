@@ -95,11 +95,21 @@ export const appTools = (here: () => NativeApps = appsHere): McpTool<DeviceScope
     deviceTool({
         name: "cancel_app_job",
         description:
-            "Stop an install or removal by its job id: one still queued never starts, and one under way has its package manager stopped with everything it started (what it had already put in place may stay). Requires 'Run programs this sandbox sends'.",
+            "Stop an install or removal by its job id: one still queued never starts, a download is stopped with everything it started, and an install already putting files in place finishes first and is then taken out again. A removal doing that finishes: it is not stopped halfway. Requires 'Run programs this sandbox sends'.",
         input: DeviceAppJobArgsSchema,
         run: async ({ id }, scopes) => {
             assertScope(scopes, "programs");
-            return textResult(here().cancel(id) ? `Stopped job ${id}.` : `Job ${id} is not under way: it has ended, or there is no such job.`);
+            const answer = here().cancel(id);
+            switch (answer) {
+                case "refused":
+                    throw new Error(`Job ${id} is removing the app and finishes: it cannot be stopped halfway.`);
+                case "over":
+                    return textResult(`Job ${id} is not under way: it has ended, or there is no such job.`);
+                case "waiting":
+                    return textResult(`Job ${id} is putting the app in place, which is not stopped halfway: once that is done, the app is taken out again.`);
+                default:
+                    return textResult(`Stopped job ${id}.`);
+            }
         },
     }),
 ];

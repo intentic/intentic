@@ -1,3 +1,5 @@
+import { fnvDigest } from "@intentic/sandbox-contract/ids/conversation-ids";
+
 // THE ONE SHAPE OF "FIX WITH AGENT". A failure the app cannot settle by itself (a sync that conflicts, a push the remote
 // turns away, a commit a hook refuses, a dev server that crashed, a build that failed) is described once, here, by the
 // surface that shows it, and every surface offers the same press for it (FixWithAgent.vue, started by
@@ -29,8 +31,10 @@ export interface AgentFix {
     readonly tree: FixTree;
 }
 
-// The model job every Fix with agent press stands at (model-roles.ts).
-export const FIX_ROLE = `workflow-fix`;
+/** The conversation a failure's first fix runs in, derived from the failure (conversation-ids.ts): the same one, pressed
+ *  again, finds the agent already on it. What it printed is left out, since a second run rarely prints the same bytes. */
+export const fixBase = (fix: AgentFix): string =>
+    `failure-${fnvDigest([fix.tree, fix.repo ?? ``, fix.title, fix.reason ?? ``, ...(fix.facts ?? [])].join(`\n`))}`;
 
 // A tail, not a head: a failure's cause is nearly always in its last lines, and a whole build log would crowd out the brief.
 const OUTPUT_LINES = 80;
@@ -78,6 +82,9 @@ export const fixPrompt = (fix: AgentFix): string => {
         .filter((part) => part !== ``)
         .join(`\n\n`);
 };
+
+/** What an attempt that ended with the failure still standing is told, in the conversation it already has. */
+export const fixNudge = (fix: AgentFix): string => `This is still failing, or failed the same way again. Carry on from what you found before.\n\n${fixPrompt(fix)}`;
 
 /** Several failures from one press (a sync over three repos, two refused), as the one fix they ask for. */
 export const combinedFix = (title: string, fixes: readonly AgentFix[]): AgentFix | undefined => {

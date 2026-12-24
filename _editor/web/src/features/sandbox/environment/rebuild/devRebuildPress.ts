@@ -61,8 +61,8 @@ export const pressStands = (run: DevRebuildRun, slug: string, holding: boolean):
 };
 
 /**
- * Draws a held gate as let through, before its own word says so: by a press here, or by the sandbox itself once no agent
- * is mid-turn (it says so a few seconds before it goes). Nothing for a gate not holding, or let through already.
+ * Draws a held gate as let through, before its own word says so: by a press here, or by the sandbox itself at a quiet
+ * moment (it says so a few seconds before it goes). Nothing for a gate not holding, or let through already.
  */
 export const gateLetThrough = (slug: string, run: DevRebuildRun): void => {
     if (run.releasedAt !== undefined || !rebuildRunning(run.phase) || !run.waiting) {

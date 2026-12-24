@@ -73,6 +73,8 @@ const CHROME = [
     `database`,
     `sliders-h`,
     `cloud-upload`,
+    `box`,
+    `arrow-circle-up`,
     // Redesign area 3b (shell): the board's moon, at rest and lit.
     `moon`,
     `moon-fill`,

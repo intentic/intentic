@@ -12,6 +12,7 @@ import {
     DEV_REBUILD_WAITING_MARK,
     devRebuildLogPath,
 } from "@intentic/sandbox-contract/schemas/devices";
+import type { AutoUpdateHold } from "@intentic/sandbox-contract/schemas/updates";
 import PrimeVue from "primevue/config";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { type App, createApp, effectScope, h, nextTick, ref } from "vue";
@@ -46,7 +47,7 @@ const settings = ref<{ autoResumeOnRestart: boolean } | undefined>(undefined);
 jest.doMock(`../../../../models/sandbox/useSandboxSettings`, () => ({ useSandboxSettings: () => ({ settings }) }));
 
 // The sandbox's own wait for an idle fleet, read off /environment: driven from here, so no query client is needed.
-const idleWait = ref<{ phase: string; waitingOn: string[] } | undefined>(undefined);
+const idleWait = ref<{ phase: string; waitingOn: string[]; holds?: AutoUpdateHold[] } | undefined>(undefined);
 const askIdle = jest.fn();
 const withdrawIdle = jest.fn();
 jest.doMock(`./useDevSwapWhenIdle`, () => ({
@@ -93,9 +94,9 @@ const nextSlug = (): string => `demo-${(counter += 1)}`;
 const buttonSaying = (words: string): HTMLButtonElement | undefined =>
     [...document.querySelectorAll(`button`)].find((button) => button.textContent?.includes(words) || button.getAttribute(`aria-label`)?.includes(words));
 
-// The confirmation's restart picker, moved off its default ("Once no agent is mid-turn") onto another policy.
+// The confirmation's restart picker, moved off its default ("At a quiet moment") onto another policy.
 const pickStartPolicy = async (label: string): Promise<void> => {
-    buttonSaying(`Once no agent is mid-turn`)?.click();
+    buttonSaying(`At a quiet moment`)?.click();
     await nextTick();
     [...document.querySelectorAll(`[role="option"], button`)]
         .findLast((option): option is HTMLElement => option instanceof HTMLElement && option.textContent?.includes(label) === true)
@@ -727,19 +728,19 @@ it(`says the restart from the moment the sandbox lets its own held gate through,
     expect(restartExpected(`sbx-1`)).toMatchObject({ fromPress: true, quiet: { title: `Restarting onto your new build` } });
 });
 
-it(`hands an idle-wait to the sandbox, and counts who it is waiting on, naming them on hover`, async () => {
+it(`hands an idle-wait to the sandbox, and says what it is waiting on once it is built`, async () => {
     const slug = nextSlug();
     const el = mount({ slug, base: `intentic-sandbox:dev`, root: `/home/ada/intentic` });
-    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`1`, `${DEV_REBUILD_HOLD_MARK} 1`, `#12 [builder 4/9] RUN pnpm install`));
-    idleWait.value = { phase: `waiting`, waitingOn: [`Fix the login bug`, `Audit the fence`] };
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`1`, `${DEV_REBUILD_HOLD_MARK} 1`, DEV_REBUILD_WAITING_MARK));
+    const names = [`Fix the login bug`, `Audit the fence`, `Read the logs`];
+    idleWait.value = { phase: `waiting`, waitingOn: names, holds: [{ kind: `agents`, names }, { kind: `schedule` }] };
     await useDevRebuild(slug).start(`host-1`);
     await settleUi(POLL_MS);
 
-    expect(el.textContent).toContain(`Once no agent is mid-turn`);
-    expect(el.textContent).toContain(`waiting on 2 agents`);
-    // A list of turn titles is not read inline; it is there for whoever asks which.
-    expect(el.textContent).not.toContain(`Fix the login bug`);
-    expect(el.querySelector(`[aria-label*="Fix the login bug"]`)).not.toBeNull();
+    expect(el.textContent).toContain(`Built, restarts at a quiet moment`);
+    // The first by name and a count of the rest: a list of turn titles is not read inline.
+    expect(el.textContent).toContain(`Fix the login bug and 2 more are working`);
+    expect(el.textContent).toContain(`Something scheduled runs in a few minutes`);
 });
 
 it(`cancels after asking, and says the rebuild was cancelled`, async () => {

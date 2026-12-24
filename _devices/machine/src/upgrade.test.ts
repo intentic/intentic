@@ -21,6 +21,7 @@ const scripted = (overrides: Partial<UpgradeExec> & Scripted = {}) => {
     const downloaded = "downloaded" in overrides ? overrides.downloaded : TARGET;
     const running = "running" in overrides ? overrides.running : "1.0.0";
     const exec: UpgradeExec = {
+        agent: agentPath,
         fetchTo: async (url, dest) => void steps.push(`fetch ${url} → ${dest}`),
         verify: async (version, files) => {
             steps.push(`verify ${version} ${files.map((file) => `${file.name}=${file.path}`).join(" ")}`);

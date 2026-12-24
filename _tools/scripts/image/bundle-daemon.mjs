@@ -24,7 +24,6 @@ const EXTERNAL = new Set([
     "@agentclientprotocol/sdk",
     "@anthropic-ai/claude-agent-sdk",
     "@cursor/sdk",
-    "@huggingface/hub",
     "@huggingface/transformers",
     "@muse-code/sdk",
     "@parcel/watcher",

@@ -1,11 +1,12 @@
-import { AUDIT_RETENTION_DAYS_PUBLIC_OFFICE, effectiveActionRule, type OutwardAction, type RetentionSettings } from "@intentic/sandbox-contract/schemas/data-protection";
-import { type AdmissionPolicy, type AdmissionRule, AdmissionRuleSchema } from "@intentic/sandbox-contract/schemas/command-admission";
+import { documentRule } from "@intentic/sandbox-contract/policy/guardrails/resolve";
+import { AUDIT_RETENTION_DAYS_PUBLIC_OFFICE, type OutwardAction, type RetentionSettings } from "@intentic/sandbox-contract/schemas/data-protection";
+import { type AdmissionRule, AdmissionRuleSchema, type OwnWakeSource } from "@intentic/sandbox-contract/schemas/command-admission";
 import type { PresetApplyResult, PresetGroup, PresetItem, PresetValue } from "@intentic/sandbox-contract/schemas/compliance";
 import type { Guardrails, GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { PrivacyShieldPolicy } from "@intentic/sandbox-contract/schemas/privacy";
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { judgeModeOf } from "../guardrails/guardrail-gates.js";
-import { admissionOf, loosestAnswer, ruleOfAdmission, tightenUseCase } from "./guardrail-items.js";
+import { admissionOf, loosestAnswer, ruleOfAdmission, tightenItem, tightenUseCase } from "../guardrails/guardrail-floors.js";
 
 // The public-office preset: the stricter settings an office under GDPR, KRI and the AI Act switches on, one item each,
 // so the owner picks which. The preset is never applied without being named; restore points already use its
@@ -16,11 +17,12 @@ import { admissionOf, loosestAnswer, ruleOfAdmission, tightenUseCase } from "./g
 // shorter retention, a longer audit trail) the item proposes what is there, so applying the whole preset to a stricter
 // sandbox changes nothing.
 //
-// (2026-12-02) Three of its measures are the owner's guardrails now, not settings.json:
-// the safety judge (`sandbox.commands`), what strangers start (`outside.strangers`) and starting a subagent after outside
-// content (`agents.spawnAfterOutside`). Their items read and write the guardrails document, each under the id it had
-// (an id is what an applied preset, a pin's drift and the page's words are filed under); the three admission keys for
-// strangers became the one item `admission.strangers`, since one answer covers them.
+// Whatever waits for a person is the owner's guardrails, never settings.json, which an agent writes: since 2026-12-02 the
+// safety judge (`sandbox.commands`), what strangers start (`outside.strangers`) and starting a subagent after outside
+// content (`agents.spawnAfterOutside`), and since 2026-12-24 each outward action (`outward.actions`) and what a webhook
+// or a chat message starts (`work.starts`). Each item kept the id it had as a settings key (an id is what an applied
+// preset, a pin's drift and the page's words are filed under); the three admission keys for strangers became the one item
+// `admission.strangers`, since one answer covers them.
 
 export interface PresetState {
     readonly settings: SandboxSettings;
@@ -29,7 +31,7 @@ export interface PresetState {
     readonly guardrails: Guardrails;
     // Whether a local named-entity model is installed; `names: model` without one is the dictionary alone.
     readonly nameModel: boolean;
-    // Every outward action the action rules can hold here (publicOfficeActionKeys): one preset item each.
+    // Every outward action the guardrails can hold here (publicOfficeActionKeys): one preset item each.
     readonly actionKeys: readonly string[];
 }
 
@@ -40,19 +42,22 @@ export const PUBLIC_OFFICE_RETENTION: RetentionSettings = {
     privacyVaultDays: 90,
     cacheKeepDays: 30,
     rawOutputKeepDays: 30,
+    activityKeepDays: 90,
+    screenshotKeepDays: 30,
+    recordingKeepDays: 7,
+    cameraFrameKeepDays: 7,
 };
 
-// Every outward action the action rules gate: the ones the enabled extensions declare (capabilities/broker/outward-actions.ts).
+// Every outward action the guardrails gate: the ones the enabled extensions declare (capabilities/broker/outward-actions.ts).
 // The preset holds all of them, and starting a subagent beside them (SPAWN_ITEM).
 export const publicOfficeActionKeys = (offered: readonly OutwardAction[]): string[] => offered.map((action) => action.key);
 
-// Work started from outside the sandbox that settings.json's admission policy holds: a webhook, a team-chat message. A
+// Work the owner's own setup starts on word from outside: a webhook, a team-chat message. A
 // clock (`schedule`) and the workspace's own files are the office's own doing, and `workflow` takes no hold (a CI runner
 // would time out waiting). What strangers start (a visitor's web chat, a bug report, another sandbox's contact request)
 // is the guardrails' `outside.strangers`, the item STRANGERS_ITEM.
-export const PUBLIC_OFFICE_ADMISSION_KEYS = ["event", "listener"] as const satisfies readonly (keyof AdmissionPolicy)[];
+export const PUBLIC_OFFICE_ADMISSION_KEYS = ["event", "listener"] as const satisfies readonly OwnWakeSource[];
 
-// The guardrail-backed items' ids, kept from when each was a settings key.
 const SPAWN_ITEM = "actionRules.agents.spawn";
 const STRANGERS_ITEM = "admission.strangers";
 const JUDGE_ITEM = "commandJudge";
@@ -97,33 +102,22 @@ const retentionEntry = (key: keyof RetentionSettings, id = `retention.${key}`): 
     },
 });
 
-const actionEntry = (key: string): PresetEntry => ({
-    id: `actionRules.${key}`,
-    group: "actions",
-    document: "settings",
+// One item of a use case of the owner's guardrails (one outward action, one source of work), in the words allow, hold and
+// deny: held at least.
+const itemEntry = (id: string, group: PresetGroup, useCase: GuardrailUseCase, item: string): PresetEntry => ({
+    id,
+    group,
+    document: "guardrails",
     owner: false,
-    current: ({ settings }) => effectiveActionRule(settings.actionRules, key) ?? null,
-    proposed: ({ settings }) => stricter(effectiveActionRule(settings.actionRules, key) ?? "allow", "hold"),
+    current: ({ guardrails }) => admissionOf(documentRule(guardrails, useCase, item).rule),
+    proposed: ({ guardrails }) => stricter(admissionOf(documentRule(guardrails, useCase, item).rule), "hold"),
     write: (draft, value) => {
-        draft.settings = { ...draft.settings, actionRules: { ...draft.settings.actionRules, [key]: AdmissionRuleSchema.parse(value) } };
+        draft.guardrails = tightenItem(draft.guardrails, useCase, item, ruleOfAdmission(useCase, AdmissionRuleSchema.parse(value), item));
     },
 });
 
-const admissionEntry = (key: (typeof PUBLIC_OFFICE_ADMISSION_KEYS)[number]): PresetEntry => ({
-    id: `admission.${key}`,
-    group: "admission",
-    document: "settings",
-    owner: false,
-    current: ({ settings }) => settings.admission[key],
-    proposed: ({ settings }) => stricter(settings.admission[key], "hold"),
-    write: (draft, value) => {
-        draft.settings = { ...draft.settings, admission: { ...draft.settings.admission, [key]: AdmissionRuleSchema.parse(value) } };
-    },
-});
-
-// A use case of the owner's guardrails, in the admission policy's words (allow, hold, deny): what it answers at its
-// loosest, an item set for it included, held at least, and written so that neither the use case nor any item of it is
-// looser (guardrail-items.ts).
+// A whole use case the same way: what it answers at its loosest, an item set for it included, held at least, and written so
+// that neither the use case nor any item of it is looser (guardrails/guardrail-floors.ts).
 const guardrailEntry = (id: string, group: PresetGroup, useCase: GuardrailUseCase): PresetEntry => ({
     id,
     group,
@@ -136,7 +130,7 @@ const guardrailEntry = (id: string, group: PresetGroup, useCase: GuardrailUseCas
     },
 });
 
-// The items before the action rules, which are one per declared action; TRAILING follows them.
+// The items before the outward actions, one per declared action; TRAILING follows them.
 const LEADING: readonly PresetEntry[] = [
     // The shield first: it is what keeps a citizen's data from a provider outside the EEA.
     {
@@ -179,6 +173,10 @@ const LEADING: readonly PresetEntry[] = [
     retentionEntry("privacyVaultDays"),
     retentionEntry("cacheKeepDays", "retention.cacheDays"),
     retentionEntry("rawOutputKeepDays", "retention.rawOutputDays"),
+    retentionEntry("activityKeepDays"),
+    retentionEntry("screenshotKeepDays"),
+    retentionEntry("recordingKeepDays"),
+    retentionEntry("cameraFrameKeepDays"),
     {
         id: "audit.retentionDays",
         group: "audit",
@@ -230,7 +228,7 @@ const LEADING: readonly PresetEntry[] = [
 // judge's own words (off, on): on while it reads a flagged command anywhere, which every answer but allow means.
 const TRAILING: readonly PresetEntry[] = [
     guardrailEntry(SPAWN_ITEM, "actions", "agents.spawnAfterOutside"),
-    ...PUBLIC_OFFICE_ADMISSION_KEYS.map(admissionEntry),
+    ...PUBLIC_OFFICE_ADMISSION_KEYS.map((source) => itemEntry(`admission.${source}`, "admission", "work.starts", source)),
     guardrailEntry(STRANGERS_ITEM, "admission", "outside.strangers"),
     {
         id: JUDGE_ITEM,
@@ -246,7 +244,11 @@ const TRAILING: readonly PresetEntry[] = [
 ];
 
 // Every item, in preset order, for the outward actions in force.
-const entriesOf = (actionKeys: readonly string[]): readonly PresetEntry[] => [...LEADING, ...actionKeys.map(actionEntry), ...TRAILING];
+const entriesOf = (actionKeys: readonly string[]): readonly PresetEntry[] => [
+    ...LEADING,
+    ...actionKeys.map((key) => itemEntry(`actionRules.${key}`, "actions", "outward.actions", key)),
+    ...TRAILING,
+];
 
 export const presetItemIds = (actionKeys: readonly string[]): readonly string[] => entriesOf(actionKeys).map((entry) => entry.id);
 

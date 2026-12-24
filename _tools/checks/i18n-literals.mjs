@@ -10,7 +10,7 @@ import { visibleLiterals } from "./lib/visible-text.mjs";
 
 // Every surface that mounts vue-i18n. A .vue file outside them (the seed template an extension author copies) has no
 // catalog to put words in.
-const TRANSLATED = ["_editor/web/src/", "_editor/ui/src/", "_editor/desktop-app/src/", "_editor/share-view/src/", "_editor/share-viewer/src/", "_extensions/"];
+const TRANSLATED = ["_editor/web/src/", "_editor/ui/src/", "_editor/desktop-app/src/", "_editor/share-viewer/src/", "_extensions/"];
 
 // Screens that are not shipped to a reader, so their words are not a translator's problem.
 const NOT_FOR_READERS = new Set([

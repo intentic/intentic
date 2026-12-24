@@ -7,6 +7,7 @@ import type { TranslatorStatus } from "@intentic/sandbox-contract/schemas/provid
 import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../../composition.js";
 import type { OrpcContext } from "../../app-env.js";
+import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { type ArmedCatch, armLoopbackCatch, liveCatchersOf, loopbackRedirectOf, loopbackWatchers } from "../providers/accounts/loopback-bridge.js";
 import { usageKey } from "../providers/translator.js";
 import { logPins } from "../providers/translator-prefixes.js";
@@ -47,6 +48,17 @@ const tendCredentials = (services: TranslatorRoutesDeps): void => {
         .pinAccounts()
         .then((report) => logPins(services.logger, report))
         .catch((error: Error) => services.logger.warn({ err: error }, "translator: could not pin credentials"));
+};
+
+// Forgets what the sandbox held about the dropped account, as a native door does (forgetAccountState): its headroom
+// snapshot and every refusal on file naming it, both keyed by its auth-file name. A refusal kept past a disconnect covered
+// the same credential again when it was reconnected, so Codex stayed held to an instant a reconnect was meant to clear
+// (2026-11-14).
+const forgetDropped = async (services: TranslatorRoutesDeps, { provider, name }: { readonly provider: KeyedProvider; readonly name: string }): Promise<void> => {
+    await Promise.all([
+        services.headroom.clear(provider, usageKey(provider, name)),
+        services.providerRefusals.drop(provider, (refusal) => refusal.account === name),
+    ]);
 };
 
 // Google's OAuth redirect sends the browser to a loopback address nothing in this container binds. Where a device or
@@ -129,6 +141,8 @@ export const createTranslatorRoutes = (services: TranslatorRoutesDeps) => {
                     : { status: "error" as const, error: failed };
             if (status.status !== "wait") {
                 unwatch(input.state);
+                // A subscription is here, or gone (`disconnect`): what "Needs you" says of having nothing to run a turn on.
+                publishRuntimeChange("needs-you");
                 return status;
             }
             // A watch this attempt started with, re-read: a card stops promising the sign-in finishes by itself once
@@ -137,18 +151,13 @@ export const createTranslatorRoutes = (services: TranslatorRoutesDeps) => {
         }),
         complete: i.complete.handler(async ({ input }) => {
             await upstream(complete(input));
+            publishRuntimeChange("needs-you");
             return { ok: true } as const;
         }),
         disconnect: i.disconnect.handler(async ({ input }) => {
             await upstream(services.cliProxy.disconnect(input.provider, input.name));
-            // Forgets what the sandbox held about the dropped account, as a native door does (forgetAccountState): its
-            // headroom snapshot and every refusal on file naming it, both keyed by its auth-file name. A refusal kept
-            // past a disconnect covered the same credential again when it was reconnected, so Codex stayed held to an
-            // instant a reconnect was meant to clear (2026-11-14).
-            await Promise.all([
-                services.headroom.clear(input.provider, usageKey(input.provider, input.name)),
-                services.providerRefusals.drop(input.provider, (refusal) => refusal.account === input.name),
-            ]);
+            await forgetDropped(services, input);
+            publishRuntimeChange("needs-you");
             return { ok: true } as const;
         }),
     };

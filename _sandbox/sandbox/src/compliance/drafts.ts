@@ -26,7 +26,17 @@ const list = (items: readonly string[]): string => items.map((item) => `- ${item
 
 const CATEGORY_ORDER: readonly MeasureCategory[] = ["confidentiality", "minimisation", "integrity", "accountability", "transparency", "availability"];
 
-const RETENTION_KEYS = ["transcriptDays", "restorePointKeepDays", "privacyVaultDays", "cacheKeepDays", "rawOutputKeepDays"] as const satisfies readonly (keyof RetentionSettings)[];
+const RETENTION_KEYS = [
+    "transcriptDays",
+    "restorePointKeepDays",
+    "privacyVaultDays",
+    "cacheKeepDays",
+    "rawOutputKeepDays",
+    "activityKeepDays",
+    "screenshotKeepDays",
+    "recordingKeepDays",
+    "cameraFrameKeepDays",
+] as const satisfies readonly (keyof RetentionSettings)[];
 
 interface Context {
     readonly facts: ComplianceFacts;
@@ -87,6 +97,10 @@ const retentionLabels = (pl: boolean): Readonly<Record<(typeof RETENTION_KEYS)[n
               privacyVaultDays: "Pamięć osłony prywatności (wartości i ich tokeny)",
               cacheKeepDays: "Kopie dokumentów przekonwertowanych na tekst (PDF, pliki biurowe, skany)",
               rawOutputKeepDays: "Pełne wyniki poleceń",
+              activityKeepDays: "Zapis aktywności (tury agentów i wiadomości z czatów)",
+              screenshotKeepDays: "Zrzuty ekranu z przeglądarki agentów",
+              recordingKeepDays: "Nagrania przeglądarki agentów i dźwięku",
+              cameraFrameKeepDays: "Obrazy z kamer",
           }
         : {
               transcriptDays: "Agent conversation transcripts",
@@ -94,6 +108,10 @@ const retentionLabels = (pl: boolean): Readonly<Record<(typeof RETENTION_KEYS)[n
               privacyVaultDays: "The privacy shield's memory (values and their tokens)",
               cacheKeepDays: "Documents converted to text (PDFs, office files, scans)",
               rawOutputKeepDays: "Full command output",
+              activityKeepDays: "Activity record (agents' turns and chat messages)",
+              screenshotKeepDays: "Screenshots from the agents' browser",
+              recordingKeepDays: "Recordings of the agents' browser and of sound",
+              cameraFrameKeepDays: "Camera pictures",
           };
 
 const retentionTable = (context: Context): string => {

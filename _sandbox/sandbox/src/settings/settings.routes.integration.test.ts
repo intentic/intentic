@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { createApp } from "../app.js";
+import { guardrailsFake } from "../guardrails/guardrails.testing.js";
 import { clientFor } from "../harness/route-client.testing.js";
 import { inertAudit, services } from "../harness/route-services.testing.js";
 import { memorySettingsStore } from "../harness/route-stores.testing.js";
@@ -15,8 +16,9 @@ const sandbox = async (pausedFor?: string) => {
     await gpuPause.set(pausedFor);
     const sandboxSettings = memorySettingsStore({ chatPages: false });
     const audit = inertAudit();
-    const client = clientFor(createApp(services({ gpuPause, sandboxSettings, audit })));
-    return { client, gpuPause, sandboxSettings, changed: () => audit.recorded.map((event) => event.details?.["changed"]) };
+    const guardrails = await guardrailsFake();
+    const client = clientFor(createApp(services({ gpuPause, sandboxSettings, audit, guardrails })));
+    return { client, guardrails, gpuPause, sandboxSettings, changed: () => audit.recorded.map((event) => event.details?.["changed"]) };
 };
 
 test("a change is sent as its fields: the others stay, and the audit trail names what changed", async () => {
@@ -54,9 +56,11 @@ test("a copy from before whenAway reads it as night hours, and what it moves the
     // "I'm leaving", from a phone: the wait the owner chose stays.
     const leftAt = 1_780_000_000_000;
     await client.settings.set({ ...read, nightHours: { ...read.nightHours!, asleepSince: leftAt } });
-    expect((await sandboxSettings.get()).whenAway).toEqual({ carryOn: true, afterMinutes: 60, questions: "decide", leftAt });
+    expect((await sandboxSettings.get()).whenAway).toEqual({ carryOn: true, afterMinutes: 60, leftAt });
     const left = await client.settings.get();
     expect(left.nightHours?.asleepSince).toBe(leftAt);
+    // An editor from before compares what it sent with this as text, in the order the setting was stored in.
+    expect(Object.keys(left.whenAway)).toEqual(["carryOn", "afterMinutes", "questions", "leftAt"]);
 
     // A save about something else writes the night back as it was read, and moves nothing.
     await client.settings.set({ ...left, chatPages: true });
@@ -64,8 +68,23 @@ test("a copy from before whenAway reads it as night hours, and what it moves the
 
     const { asleepSince: _back, ...awake } = left.nightHours!;
     await client.settings.patch({ nightHours: awake });
-    expect((await sandboxSettings.get()).whenAway).toEqual({ carryOn: true, afterMinutes: 60, questions: "decide" });
+    expect((await sandboxSettings.get()).whenAway).toEqual({ carryOn: true, afterMinutes: 60 });
     // Never stored under its old name, nor named in the trail by it.
     expect(await sandboxSettings.get()).not.toHaveProperty("nightHours");
     expect(changed().flat()).not.toContainEqual(expect.objectContaining({ key: expect.stringContaining("nightHours") }));
+});
+
+// What a question gets then is the guardrails' to say (2026-12-24): served with the setting, for every reader that draws
+// it there, and never kept from a save.
+test("what a question gets while the owner is away is read off the guardrails, and a save cannot say otherwise", async () => {
+    const { client, guardrails, sandboxSettings } = await sandbox();
+    expect((await client.settings.get()).whenAway.questions).toBe("decide");
+    await guardrails.update((current) => ({ ...current, useCases: { "agents.nightQuestions": "queue" } }));
+    const read = await client.settings.get();
+    expect(read.whenAway.questions).toBe("defer");
+    expect(read.nightHours?.questions).toBe("defer");
+
+    await client.settings.patch({ whenAway: { ...read.whenAway, questions: "decide", afterMinutes: 45 } });
+    expect((await sandboxSettings.get()).whenAway).toEqual({ carryOn: true, afterMinutes: 45 });
+    expect((await client.settings.get()).whenAway.questions).toBe("defer");
 });

@@ -1,6 +1,6 @@
 import type { IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
-import type { ShareHow, ShareSource, SnapshotHeld } from "./shareHow";
+import type { LiveHeld, ShareHow, ShareSource, SnapshotHeld } from "./shareHow";
 import type { ShareAccessKind } from "./shareLinkDraft";
 
 // How shares are named and drawn. The glyphs are a vocabulary: the dialog's answers and the preview extension's list of
@@ -13,7 +13,7 @@ export const HOW_GLYPH = { live: `server`, snapshot: `cloud` } as const satisfie
 
 export const howWord = (how: ShareHow): string => (how === `live` ? t(`shareLinks.how.live`) : t(`shareLinks.how.snapshot`));
 
-/** Who may open a snapshot, as its answer in the dialog is worded. */
+/** Who may open a shared link, as its answer in the dialog is worded. */
 export const accessWord = (kind: ShareAccessKind): string =>
     kind === `password` ? t(`shareLinks.words.accessPassword`) : kind === `invite` ? t(`shareLinks.words.accessInvite`) : t(`shareLinks.words.accessLink`);
 
@@ -32,7 +32,7 @@ export const shareHeading = (kind: ShareSource["kind"]): string => {
 };
 
 /** Why a way cannot be picked, in the line under its row. */
-export const heldWords = (held: SnapshotHeld | `in-outbox`): string => {
+export const heldWords = (held: SnapshotHeld | LiveHeld): string => {
     switch (held) {
         case `app`:
             return t(`shareLinks.how.heldApp`);
@@ -42,6 +42,8 @@ export const heldWords = (held: SnapshotHeld | `in-outbox`): string => {
             return t(`shareLinks.how.heldNotOffered`);
         case `in-outbox`:
             return t(`shareLinks.how.heldInOutbox`);
+        case `no-address`:
+            return t(`shareLinks.how.heldNoAddress`);
         default:
             return t(`shareLinks.words.unreachable`);
     }

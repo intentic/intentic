@@ -1,32 +1,35 @@
-import { randomInt, timingSafeEqual } from "node:crypto";
-import type { ShareReportBody, ShareViewerError, ShareViewerStatus, SharePass } from "@intentic/api-contract/ingress";
-import { base64UrlToBytes, isharePasswordCheckDigest } from "@intentic/sandbox-contract/crypto";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { randomInt } from "node:crypto";
+import type { ShareReportBody, ShareViewerStatus, SharePass } from "@intentic/api-contract/ingress";
+import {
+    clientKeyOf,
+    gateOf,
+    isInvited,
+    mintSharePass,
+    openSharePass,
+    passwordOpens,
+    refuse,
+    sameHex,
+    SHARE_PAGE_ID,
+    SHARE_UNLOCK_LIMITS,
+    shareStateAt,
+    type ViewerOutcome,
+    type ViewerRefusal,
+    type ViewerRequest,
+    viewerStatusOf,
+} from "@intentic/api-contract/share-host";
 import { takeWindowAllowance } from "../directory/hourly-allowance.js";
 import { HOUR_MS, MINUTE_MS } from "../durations.js";
 import { prismaCodeAllowances } from "../sign-in.js";
 import type { ShareDeps } from "./share-context.js";
 import { expireDueShares, runSharePurges } from "./share-lifecycle.js";
 import { mailShareCode, mailShareReport } from "./share-mail.js";
-import { clientKeyOf, mintSharePass, openSharePass, sameHex, shareCodeHash, sharePassKeyOf } from "./share-pass.js";
-import { gateOf, isInvited, shareOriginOf, shareStateAt } from "./share-rules.js";
+import { shareCodeHash, sharePassKeyOf } from "./share-pass.js";
+import { shareOriginOf } from "./share-rules.js";
 
 /* WHAT A RECIPIENT'S BROWSER IS ANSWERED on the share origin (SHARE_VIEWER_PATHS; share-host.ts serves it): what a share
  * needs, its gate, and its ciphertext. A share that does not open says only which of expired, removed, held or unknown
  * it is (a draft is unknown: it never opened). Every refusal is a code the page words (ShareViewerErrorSchema). Every
  * gate is rate-limited per share and client, and per share, in the allowance table (directory/hourly-allowance.ts). */
-
-export interface ViewerRefusal {
-    readonly status: ContentfulStatusCode;
-    readonly body: ShareViewerError;
-}
-
-export type ViewerOutcome<T> = { readonly ok: T } | ViewerRefusal;
-
-const refuse = (status: ContentfulStatusCode, error: ShareViewerError[`error`], retryAfter?: number): ViewerRefusal => ({
-    status,
-    body: retryAfter === undefined ? { error } : { error, retryAfter },
-});
 
 const SHARE_CODE_MINUTES = 10;
 const CODE_TRIES = 5;
@@ -36,10 +39,8 @@ interface Window {
     readonly windowMs: number;
 }
 
-// How often each gate may be tried.
+// How often each gate but the password's (SHARE_UNLOCK_LIMITS) may be tried.
 const SHARE_VIEWER_LIMITS = {
-    unlockPerClient: { max: 10, windowMs: 15 * MINUTE_MS },
-    unlockPerShare: { max: 100, windowMs: HOUR_MS },
     codePerAddressMinute: { max: 1, windowMs: MINUTE_MS },
     codePerAddressHour: { max: 5, windowMs: HOUR_MS },
     codePerShare: { max: 30, windowMs: HOUR_MS },
@@ -47,12 +48,6 @@ const SHARE_VIEWER_LIMITS = {
     reportPerClient: { max: 5, windowMs: HOUR_MS },
     reportPerShare: { max: 20, windowMs: HOUR_MS },
 } as const satisfies Record<string, Window>;
-
-// What a request brings besides its body.
-export interface ViewerRequest {
-    readonly ip: string | undefined;
-    readonly userAgent: string | undefined;
-}
 
 // Takes one try from each window in turn; the first that is spent refuses, saying when it opens again.
 // Serialize this share's read/check/write across API replicas, including a window's first request.
@@ -70,10 +65,8 @@ const tryWithin = (deps: ShareDeps, id: string, windows: readonly (readonly [str
         return undefined;
     });
 
-const ID = /^[A-Za-z0-9_-]{16,64}$/u;
-
 const findShare = (deps: ShareDeps, id: string) =>
-    ID.test(id) ? deps.prisma.share.findUnique({ where: { id }, include: { owner: { select: { name: true, email: true } } } }) : Promise.resolve(null);
+    SHARE_PAGE_ID.test(id) ? deps.prisma.share.findUnique({ where: { id }, include: { owner: { select: { name: true, email: true } } } }) : Promise.resolve(null);
 type FoundShare = NonNullable<Awaited<ReturnType<typeof findShare>>>;
 
 // A share that opens, or why not: unknown (never committed or never made) 404, ended or held 410. One found past its
@@ -93,26 +86,13 @@ const openShare = async (deps: ShareDeps, id: string): Promise<ViewerOutcome<Fou
 
 export const viewerStatus = async (deps: ShareDeps, id: string): Promise<ShareViewerStatus> => {
     const opened = await openShare(deps, id);
-    if (!(`ok` in opened)) {
-        const share = opened.status === 404 ? null : await findShare(deps, id);
-        const state = share === null ? `unknown` : shareStateAt(share, deps.now());
-        return { state: state === `expired` || state === `removed` || state === `held` ? state : `unknown` };
-    }
-    const share = opened.ok;
-    const gate = gateOf(share);
-    return {
-        state: `live`,
-        id: share.id,
-        suite: `ishare/1`,
-        version: share.version,
-        gate,
-        manifest: gate === `none` ? share.manifestBlobId : null,
-        passwordSalt: gate === `password` ? share.passwordSalt : null,
-        googleClientId: gate === `sign-in` && deps.config.share.googleClientId !== `` ? deps.config.share.googleClientId : null,
-        sender: { name: share.owner.name, email: share.owner.email },
-        updatedAt: share.updatedAt.getTime(),
-        expiresAt: share.expiresAt?.getTime() ?? null,
-    };
+    const share = `ok` in opened ? opened.ok : ((await findShare(deps, id)) ?? undefined);
+    const { googleClientId } = deps.config.share;
+    return viewerStatusOf(
+        share,
+        { googleClientId: googleClientId === `` ? null : googleClientId, sender: { name: share?.owner.name ?? ``, email: share?.owner.email ?? null } },
+        deps.now(),
+    );
 };
 
 const passFor = (deps: ShareDeps, share: FoundShare, email: string | undefined): SharePass => {
@@ -129,7 +109,7 @@ const gatedShare = async (deps: ShareDeps, id: string, kind: `password` | `invit
     return opened.ok.accessKind === kind ? opened : refuse(400, `bad-request`);
 };
 
-/* The password gate: SHA-256 of the presented check against the stored digest, compared in constant time. */
+/* The password gate. */
 export const unlock = async (deps: ShareDeps, id: string, check: string, request: ViewerRequest): Promise<ViewerOutcome<SharePass>> => {
     const opened = await gatedShare(deps, id, `password`);
     if (!(`ok` in opened)) {
@@ -137,17 +117,13 @@ export const unlock = async (deps: ShareDeps, id: string, check: string, request
     }
     const share = opened.ok;
     const limited = await tryWithin(deps, id, [
-        [`share-unlock:${share.id}:${clientKeyOf(request.ip)}`, SHARE_VIEWER_LIMITS.unlockPerClient],
-        [`share-unlock:${share.id}`, SHARE_VIEWER_LIMITS.unlockPerShare],
+        [`share-unlock:${share.id}:${clientKeyOf(request.ip)}`, SHARE_UNLOCK_LIMITS.perClient],
+        [`share-unlock:${share.id}`, SHARE_UNLOCK_LIMITS.perShare],
     ]);
     if (limited !== undefined) {
         return limited;
     }
-    const presented = base64UrlToBytes(check);
-    const stored = Buffer.from(share.passwordDigest ?? ``, `hex`);
-    const digest = presented === undefined ? new Uint8Array(32) : isharePasswordCheckDigest(presented);
-    const matches = presented !== undefined && stored.length === digest.length && timingSafeEqual(stored, digest);
-    return matches ? { ok: passFor(deps, share, undefined) } : refuse(403, `wrong-password`);
+    return passwordOpens(share, check) ? { ok: passFor(deps, share, undefined) } : refuse(403, `wrong-password`);
 };
 
 /* The invite gate, by a code mailed to the address: answered the same whether or not it is invited, mailed only when it

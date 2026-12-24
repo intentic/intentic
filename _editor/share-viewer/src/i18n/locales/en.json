@@ -24,6 +24,12 @@
         "unreachable": "Intentic cannot be reached",
         "unreachableLine": "Check your connection and try again."
     },
+    "conversation": {
+        "agentsWork": "with the agent's work",
+        "messagesOnly": "messages only",
+        "subtitle": "{count} message · shared {date} | {count} messages · shared {date}",
+        "thinking": "Thinking"
+    },
     "file": {
         "couldNotOpen": "This file could not be opened",
         "couldNotOpenLine": "Its copy did not open under this link's key.",

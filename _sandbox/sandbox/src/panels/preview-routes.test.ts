@@ -19,14 +19,14 @@ interface DepsOverrides {
     readonly panelOf?: PanelUpstreamResolver;
     readonly slotTargetOf?: SlotResolver;
     readonly sandboxId?: string;
-    readonly outbox?: PreviewDeps["outbox"];
+    readonly published?: PreviewDeps["published"];
 }
 
-const deps = ({ panelOf = panelsOf({}), slotTargetOf = noSlots, sandboxId, outbox }: DepsOverrides = {}): PreviewDeps => ({
+const deps = ({ panelOf = panelsOf({}), slotTargetOf = noSlots, sandboxId, published }: DepsOverrides = {}): PreviewDeps => ({
     panelOf,
     slotTargetOf,
     sandboxId,
-    outbox,
+    published,
 });
 
 describe("previewRoute", () => {
@@ -210,24 +210,26 @@ describe("answerPreview", () => {
         expect(response.body).toContain("nothing is answering on port 5174");
     });
 
-    test("the outbox serves its own slot and nothing else under public-", async () => {
+    test("the outbox and the shared links beside it each serve their own slot, and nothing else is served under public-", async () => {
         const served: string[] = [];
-        const outbox = {
-            slot: "9f8e7d6c5b4a",
-            serve: (request: http.IncomingMessage, response: http.ServerResponse): Promise<void> => {
-                served.push(request.url ?? "");
-                response.end("published");
+        const answers =
+            (body: string) =>
+            (request: http.IncomingMessage, response: http.ServerResponse): Promise<void> => {
+                served.push(`${body} ${request.url ?? ""}`);
+                response.end(body);
                 return Promise.resolve();
-            },
-        };
-        const outboxDeps = deps({ outbox, sandboxId: ID });
-        expect(await previewRoute(`public-9f8e7d6c5b4a-${ID}.example.com`, false, outboxDeps)).toEqual({ to: "outbox" });
-        const stray = await previewRoute(`public-000000000000-${ID}.example.com`, false, outboxDeps);
-        expect(stray.to === "page" ? stray.page.status : stray.to).toBe(404);
-        // Handed back marked as the outbox it was decided to be, it is served without being resolved again.
-        const port = await answering(outboxDeps);
-        expect((await handBack(port, `public-9f8e7d6c5b4a-${ID}.example.com`, "/report.pdf")).body).toBe("published");
-        expect((await handBack(port, `public-9f8e7d6c5b4a-${ID}.example.com`, "/report.pdf", { "x-intentic-preview": "answer" })).status).toBe(404);
-        expect(served).toEqual(["/report.pdf"]);
+            };
+        const previewDeps = deps({ published: new Map([["9f8e7d6c5b4a", answers("published")], ["1a2b3c4d5e6f", answers("a link")]]), sandboxId: ID });
+        const [outbox, links, stray] = ["9f8e7d6c5b4a", "1a2b3c4d5e6f", "000000000000"].map((slot) => `public-${slot}-${ID}.example.com`) as [string, string, string];
+        expect(await previewRoute(outbox, false, previewDeps)).toEqual({ to: "outbox" });
+        expect(await previewRoute(links, false, previewDeps)).toEqual({ to: "outbox" });
+        const refused = await previewRoute(stray, false, previewDeps);
+        expect(refused.to === "page" ? refused.page.status : refused.to).toBe(404);
+        const port = await answering(previewDeps);
+        expect((await handBack(port, outbox, "/report.pdf")).body).toBe("published");
+        expect((await handBack(port, links, "/s/abc")).body).toBe("a link");
+        expect((await handBack(port, stray, "/report.pdf")).status).toBe(404);
+        expect((await handBack(port, outbox, "/report.pdf", { "x-intentic-preview": "answer" })).status).toBe(404);
+        expect(served).toEqual(["published /report.pdf", "a link /s/abc"]);
     });
 });

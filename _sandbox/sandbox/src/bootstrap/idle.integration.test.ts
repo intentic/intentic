@@ -575,7 +575,7 @@ const { commandPeaks } = await import("../system/resources/queue/command-peaks.j
 const { startQuietWatch } = await import("../system/quiet-watch.js");
 const { startSleepSocket } = await import("../system/sleep/sleep-socket.js");
 const { startWorkSignal } = await import("../workload/work-signal.js");
-const { onExtensionHoldsChange } = await import("../extensions/runtime/extension-holds.js");
+const { onWorkHoldsChange } = await import("../seams/restart/work-holds.js");
 const { bootFacts } = await import("../system/boot/restarts/boot-history.js");
 const { workingNow } = await import("./working-now.js");
 const { onSettingsFileChange } = await import("../settings/settings-store.js");
@@ -627,7 +627,7 @@ const boot = async (): Promise<void> => {
     const signal = startWorkSignal({
         working: () => workingNow(services, "restart").length,
         events: services.events,
-        changes: [(listener) => services.conversations.observe(() => listener()), onExtensionHoldsChange],
+        changes: [(listener) => services.conversations.observe(() => listener()), onWorkHoldsChange],
         logger,
         boot: bootFacts,
         quiet: quiet.read,

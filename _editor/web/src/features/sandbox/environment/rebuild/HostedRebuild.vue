@@ -4,11 +4,12 @@ import { Button, Code, Notice, timeAgo } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { computed } from "vue";
 import { useHostedBuild } from "../../secrets/useHostedBuild";
-import { hostedBuildPhase } from "./hostedBuildPhase";
+import { hostedBuildPhase } from "@intentic/sandbox-contract/models/needs-you/hosted-build-phase";
 import { useHostedRebuildStart } from "./hostedRebuildStart";
 import { useT } from "@intentic/ui/i18n";
 import { environmentBuildFix } from "./buildFix";
 import FixWithAgent from "../../../../parts/fleet/FixWithAgent.vue";
+import RebuildWait from "../../../capabilities/connect/hosts/RebuildWait.vue";
 import { useRebuildWhenIdle } from "../../../capabilities/connect/hosts/useRebuildWhenIdle";
 import { turnInFlight } from "../../../../models/agent-status/agentStatus-standing";
 import { useAgents } from "../../../../models/fleet/useAgents";
@@ -39,7 +40,7 @@ const { busy, notice, run } = useHostedRebuildStart(rebuild);
 const now = useNow(() => build.value?.hash === props.hash && build.value.state !== `failed`, 60_000);
 const phase = computed(() => hostedBuildPhase(build.value, applied.value, props.hash, now.value));
 
-// WHEN IDLE (2026-12-19). The sandbox can hold this rebuild until no agent is mid-turn and then ask the platform for it
+// WHEN IDLE (2026-12-19). The sandbox can hold this rebuild until a quiet moment and then ask the platform for it
 // itself (the daemon's hosted-self-change.ts), as a device's rebuild waits: a yes the owner's guardrails gave asks it so,
 // and so does "Rebuild when they're idle" here while agents work. Rebuild now beside it is the way to take it at once.
 const idle = useRebuildWhenIdle();
@@ -93,23 +94,7 @@ const buildFix = (error: string | undefined, log: string | undefined) =>
             <!-- No "to finish" line above it: it leads the Environment card, under the badge that already says a rebuild
                  is waiting. Wraps without shrinking the button: in a narrow column the sentence drops below it instead
                  of squeezing the label. -->
-            <!-- Held by the sandbox until nobody is mid-turn: who it waits on, and the way to stop waiting. -->
-            <div v-if="wait?.phase === `waiting`" class="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-2xs text-muted" role="status">
-                <Icon name="clock" class="shrink-0" aria-hidden="true" />
-                <span>{{
-                    wait.waitingOn.length > 0
-                        ? t(`capabilities.hostRecreate.waitingForAgents`, { names: wait.waitingOn.join(`, `) }, wait.waitingOn.length)
-                        : t(`capabilities.hostRecreate.startingOnceIdle`)
-                }}</span>
-                <Button :label="t(`capabilities.hostRecreate.stopWaiting`)" size="small" tier="quiet" @click="stopWaiting" />
-            </div>
-            <p v-else-if="wait?.phase === `rebuilding` && phase.kind !== `failed`" class="text-2xs text-muted" role="status">
-                {{ t(`sandbox.hostedRebuild.starting`) }}
-            </p>
-            <div v-else-if="wait?.phase === `failed`" class="flex flex-col gap-1">
-                <Notice :of="{ tone: `warning`, title: t(`sandbox.hostedRebuild.idleFailed`), detail: wait.message }" />
-                <Button :label="t(`ui.action.dismiss`)" size="small" tier="quiet" class="self-start" @click="stopWaiting" />
-            </div>
+            <RebuildWait :wait="wait" :starting="phase.kind === `failed` ? undefined : t(`sandbox.hostedRebuild.starting`)" @stop="stopWaiting" />
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <div class="shrink-0">
                     <Button

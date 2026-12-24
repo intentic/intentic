@@ -110,7 +110,19 @@ test("a document this version cannot read is left as it is rather than written o
     expect(await marks.read()).toEqual({ lastUid: 0 });
     await expect(marks.update(() => ({ lastUid: 1 }))).rejects.toThrow(/cannot read/);
     expect(await readFile(file, "utf8")).toBe("not json");
+    expect(() => extension.api.workspace.document("../escape.json", { parse: parseMarks, fallback: () => ({ lastUid: 0 }) })).toThrow(/inside the workspace/);
     expect(() => extension.api.document("../escape.json", { parse: parseMarks, fallback: () => ({ lastUid: 0 }) })).toThrow(/inside the extension's state directory/);
+});
+
+test("a document among the workspace's own files is written where its path says, by the same rules", async () => {
+    const extension = await fake({ manifest });
+    const file = join(extension.api.workspaceRoot, "records", "marks.json");
+    const marks = extension.api.workspace.document("records/marks.json", { parse: parseMarks, fallback: () => ({ lastUid: 0 }) });
+    expect(await marks.update(() => ({ lastUid: 1 }))).toEqual({ lastUid: 1 });
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ lastUid: 1 });
+    await writeFile(file, "not json");
+    await expect(marks.update(() => ({ lastUid: 2 }))).rejects.toThrow(/cannot read/);
+    expect(await readFile(file, "utf8")).toBe("not json");
 });
 
 test("a server module is activated, served and wound down the way the backend host does it", async () => {

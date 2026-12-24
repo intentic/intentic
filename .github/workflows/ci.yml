@@ -635,7 +635,7 @@ jobs:
   # Verify one release group per job, in lanes side by side (verify.yml says what a lane is and why they are hosted).
   # Compare turbo --dry=json closures when changing groups or lanes so every package's typecheck/build/test remains
   # covered: verify-lanes.test.mjs does, for the lanes below.
-  # Desktop owns its two packages; platform owns web tests. share-view still requires web#build, so subtract only web's own tasks here.
+  # Desktop owns its two packages; platform owns web tests. share-viewer still requires web#build, so subtract only web's own tasks here.
   # Wait for this push's ci-base build, but run even if it skips/fails; otherwise newly added tools are tested against an older image.
   #
   # THE DAEMON'S SUITE HAS THREE LANES OF ITS OWN. Its 2,000 files were 8.5 minutes of this group's 10 at the median and

@@ -8,7 +8,8 @@ import { createOffloadRoutes } from "./offload.routes.js";
 import { failureOf, orpcLink } from "../peers/orpc-link.testing.js";
 import { mergeHeavyRules } from "@intentic/constants/heavy-rules";
 import { measureHereForTest } from "../runners/fleet-advice.js";
-import { type CommandProfiles, commandKey, type Measured } from "./command-profiles.js";
+import { commandSignature, lineWords } from "@intentic/constants/memory-room";
+import type { AwayRun, PeakRecords } from "../system/resources/queue/command-peaks.js";
 
 // This sandbox's side of an offloaded command: whether a runner can take it, the runner's frames relayed unchanged, and
 // every way a runner cannot take it after all answering with one refusal, which sends the line back here.
@@ -25,23 +26,22 @@ interface FakeRunner {
 const QUIET: RunnerFacts = { cpus: 8, memoryMb: 32_768, freeDiskMb: 100_000, load: 0.1, memoryFreeMb: 28_000 };
 const SWAMPED: RunnerFacts = { ...QUIET, cpus: 16, load: 2 };
 
-// Profiles in memory, keyed the way the file keeps them; `recorded` is every measurement handed in.
-const memoryProfiles = (peaks: Record<string, number> = {}) => {
-    const recorded: Array<{ readonly key: string; readonly measured: Measured }> = [];
-    const profiles: CommandProfiles = {
-        lookup: async (label, command) => {
-            const key = commandKey(label, command);
-            return peaks[key] === undefined ? undefined : { key, runs: 1, peakMemoryMb: peaks[key], lastAt: 0 };
+// The key the sandbox's own queue keeps a command under: its rule, and its argv as the process has it.
+const queuedKey = (rule: string, line: string, cwd?: string): string => commandSignature({ rule, command: lineWords(line), ...(cwd === undefined ? {} : { cwd }) })?.key ?? "";
+
+// What commands took, in memory, by that key; `recorded` is every measurement handed in.
+const memoryPeaks = (peaks: Record<string, number> = {}) => {
+    const recorded: Array<{ readonly key: string; readonly run: AwayRun }> = [];
+    const records = unstubbed<PeakRecords>("commandPeaks", {
+        expected: async (key) => (peaks[key] === undefined ? undefined : { peakMemoryMb: peaks[key] }),
+        recordAway: async (key, _command, run) => {
+            recorded.push({ key, run });
         },
-        record: async (label, command, measured) => {
-            recorded.push({ key: commandKey(label, command), measured });
-        },
-        list: async () => [],
-    };
-    return { profiles, recorded };
+    });
+    return { records, recorded };
 };
 
-const world = (runners: Record<string, FakeRunner | "offline">, facts: Record<string, RunnerFacts> = {}, profiles: CommandProfiles = memoryProfiles().profiles) => {
+const world = (runners: Record<string, FakeRunner | "offline">, facts: Record<string, RunnerFacts> = {}, peaks: PeakRecords = memoryPeaks().records) => {
     const deps: OffloadDeps = {
         runners: unstubbed<OffloadDeps["runners"]>("runners", {
             list: async () => Object.keys(runners).map((id) => ({ id, host: id === "runner-omen" ? "omen" : undefined })) as never,
@@ -85,7 +85,7 @@ const world = (runners: Record<string, FakeRunner | "offline">, facts: Record<st
         privacyShield: unstubbed<OffloadDeps["privacyShield"]>("privacyShield", {}),
         sandboxSettings: unstubbed<OffloadDeps["sandboxSettings"]>("sandboxSettings", {}),
         workspace: unstubbed<OffloadDeps["workspace"]>("workspace", {}),
-        commandProfiles: profiles,
+        commandPeaks: peaks,
     };
     return createOffloadRoutes(deps);
 };
@@ -161,16 +161,16 @@ describe("whether any machine with room can take a command", () => {
         expect(await call(routes.target, { runner: "auto", memoryMb: 65_536 }, { context })).toMatchObject({ ready: false, why: expect.stringContaining("64 GiB") });
     });
 
-    test("plans by the most memory the same kind of command held on its last runs", async () => {
+    // The gate's own record: what a run here took places the next one, sent anywhere before or not.
+    test("plans by the most memory the same command held on its last runs, in this sandbox too", async () => {
         measureHereForTest(async () => ({ ...QUIET, memoryLimitMb: 18_432 }));
-        const command = "cargo test -p shinobi-society -- visibility::tests";
-        const { profiles } = memoryProfiles({ [commandKey("cargo-verify", command)]: 20_000 });
-        const routes = world({ "runner-omen": { cancelled: [] }, "runner-z440": { cancelled: [] } }, { "runner-omen": QUIET, "runner-z440": { ...QUIET, memoryFreeMb: 12_000 } }, profiles);
+        const { records } = memoryPeaks({ [queuedKey("cargo-verify", "cargo test -p shinobi-society -- visibility::tests", import.meta.dirname)]: 20_000 });
+        const routes = world({ "runner-omen": { cancelled: [] }, "runner-z440": { cancelled: [] } }, { "runner-omen": QUIET, "runner-z440": { ...QUIET, memoryFreeMb: 12_000 } }, records);
         // 20 GB does not fit this 18 GB sandbox, nor z440's 12 GB free: omen, calm sandbox or not.
-        expect(await call(routes.target, { runner: "auto", label: "cargo-verify", command: "cargo test -p shinobi-society -- other::filter" }, { context })).toMatchObject({
-            runner: "runner-omen",
-            ready: true,
-        });
+        const command = "cargo test -p 'shinobi-society' -- other::filter";
+        expect(await call(routes.target, { runner: "auto", label: "cargo-verify", command, dir: import.meta.dirname }, { context })).toMatchObject({ runner: "runner-omen", ready: true });
+        // The same words in another folder are another command.
+        expect(await call(routes.target, { runner: "auto", label: "cargo-verify", command, dir: "/" }, { context })).toMatchObject({ ready: false });
     });
 
     test("picks the roomiest runner that fits while this sandbox is calm when asked in so many words, or says why it cannot", async () => {
@@ -209,11 +209,11 @@ describe("an offloaded run", () => {
         ]);
     });
 
-    test("keeps what the runner measured, on the run's record and in its kind's profile", async () => {
-        const { profiles, recorded } = memoryProfiles();
-        const routes = world({ "runner-omen": { frames: [{ kind: "exit", code: 0, ran: true, files: {}, peakMemoryMb: 7_100, durationMs: 93_000 }], cancelled: [] } }, {}, profiles);
-        await frames(routes, run("runner-omen"));
-        expect(recorded).toEqual([{ key: commandKey("bun-test", "pnpm test src/app"), measured: { peakMemoryMb: 7_100, durationMs: 93_000 } }]);
+    test("keeps what the runner measured, on the run's record and beside what the same command took here", async () => {
+        const { records, recorded } = memoryPeaks();
+        const routes = world({ "runner-omen": { frames: [{ kind: "exit", code: 0, ran: true, files: {}, peakMemoryMb: 7_100, durationMs: 93_000 }], cancelled: [] } }, {}, records);
+        await frames(routes, { ...run("runner-omen"), dir: import.meta.dirname });
+        expect(recorded).toEqual([{ key: queuedKey("bun-test", "pnpm test src/app", import.meta.dirname), run: { peakMemoryMb: 7_100, durationMs: 93_000 } }]);
         const { runs } = await call(routes.runs, undefined, { context });
         expect(runs[0]).toMatchObject({ peakMemoryMb: 7_100, durationMs: 93_000, code: 0 });
     });

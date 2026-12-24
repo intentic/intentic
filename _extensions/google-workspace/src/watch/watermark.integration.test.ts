@@ -12,8 +12,9 @@ beforeEach(async () => {
 });
 
 describe("watermarkPath", () => {
-    it("puts a connection's state under the workspace's runtime tree, one directory per account", () => {
-        expect(watermarkPath("/work", "work_gmail")).toBe("/work/.intentic/local/runtime/extensions/intentic.google-workspace/work_gmail/watch.json");
+    it("puts a connection's mark in the extension's state directory, one directory per account", () => {
+        expect(watermarkPath("/state", "work-gmail")).toBe("/state/work-gmail/watch.json");
+        expect(watermarkPath("/state", "../work")).toBe("/state/.._work/watch.json");
     });
 });
 
@@ -28,8 +29,8 @@ beforeEach(() => {
 describe("readWatermark", () => {
     it("reads back exactly what a running watcher wrote", async () => {
         const path = watermarkPath(root, "google");
-        await writeWatermark(path, { historyId: "998877", announced: { evt1: "2026-08-09T12:00:00Z" } });
-        expect(await readWatermark(path, report)).toEqual({ historyId: "998877", announced: { evt1: "2026-08-09T12:00:00Z" } });
+        await writeWatermark(path, { historyId: "998877", told: ["m1"], announced: { evt1: "2026-08-09T12:00:00Z" } });
+        expect(await readWatermark(path, report)).toEqual({ historyId: "998877", told: ["m1"], announced: { evt1: "2026-08-09T12:00:00Z" } });
     });
 
     /* A missing mark means "start from now", which dispatches nothing. */
@@ -56,7 +57,7 @@ describe("readWatermark", () => {
     it("drops fields of the wrong type instead of carrying them into a request", async () => {
         const path = watermarkPath(root, "google");
         await writeWatermark(path, { historyId: "1" });
-        await writeFile(path, JSON.stringify({ historyId: 12345, announced: "nope" }));
+        await writeFile(path, JSON.stringify({ historyId: 12345, announced: "nope", told: "m1" }));
         expect(await readWatermark(path, report)).toEqual({});
     });
 

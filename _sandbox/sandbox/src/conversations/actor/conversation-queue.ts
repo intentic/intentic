@@ -26,10 +26,15 @@ import { opt } from "../../opt.js";
 // (turn-resume.ts, releaseBooked). `since` is when the booking was made: a stopped or failed conversation counts only once
 // work of its was landed after it. `turn` waits for less: that conversation's turn ending clean with work to look at,
 // landed or not (work-landed.ts, turnRested), what a review booked on a session still at work waits by (AgentTurn.sendAfterTurn).
+// `ended` for the least: that conversation being over, however it ended (isOver), what a batch running a few of its sessions
+// at a time waits by (AgentTurn.sendAfterEnd).
 // Kept on the land's record rather than beside it, so a daemon a rollback lands on reads a land booking, which only
 // waits longer, rather than no booking at all, which would send it at once.
-const AfterLandSchema = z.object({ conversationId: z.string(), since: z.number(), turn: z.literal(true).optional() });
+const AfterLandSchema = z.object({ conversationId: z.string(), since: z.number(), turn: z.literal(true).optional(), ended: z.literal(true).optional() });
 export type AfterLand = z.infer<typeof AfterLandSchema>;
+
+/** Whether it waits for that conversation's turn to end rather than for its work to land, which is all a card tells apart. */
+export const afterTurnOf = (after: AfterLand | undefined): true | undefined => after?.turn ?? after?.ended;
 
 // The request a queued message makes: the words and who serves the turn they start, as its sender named them. Whether it
 // must say something is the item's rule, below: a booked continuation keeps its routing and no words.
@@ -393,7 +398,7 @@ export const queueView = (queue: TurnQueue): ConversationQueue => ({
         revision: item.revision,
         ...opt("until", item.until),
         ...opt("after", item.after?.conversationId),
-        ...opt("afterTurn", item.until === undefined ? item.after?.turn : undefined),
+        ...opt("afterTurn", item.until === undefined ? afterTurnOf(item.after) : undefined),
         ...opt("reopenOf", item.until === undefined ? undefined : item.reopenOf),
         ...opt("serves", servingOf(item)),
         ...opt("continues", item.continues),

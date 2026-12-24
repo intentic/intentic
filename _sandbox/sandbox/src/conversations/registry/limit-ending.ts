@@ -1,3 +1,4 @@
+import { failureTraitsOf } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { AgentStatus, AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { opt } from "../../opt.js";
 import type { ConversationState, HeldRecord } from "../actor/conversation-state.js";
@@ -23,7 +24,7 @@ export const reportedFailure = (
     ending: Ending,
     status: AgentStatus,
     hold: HeldRecord | undefined,
-): Partial<Pick<AgentSummary, "failure" | "failureCode" | "failureOwn" | "failureRepeats" | "limitResetsAt" | "limitHeld">> => {
+): Partial<Pick<AgentSummary, "failure" | "failureCode" | "failureKind" | "failureOwn" | "failureRepeats" | "limitResetsAt" | "limitHeld">> => {
     if (status !== "error") {
         return {};
     }
@@ -32,6 +33,7 @@ export const reportedFailure = (
             return {
                 ...opt("failure", ending.failure),
                 ...opt("failureCode", ending.code),
+                ...opt("failureKind", failureTraitsOf(ending.code)?.kind),
                 ...opt("failureOwn", ending.own),
                 // Said from the second: once is a failure, twice the same one with nothing run is a wall.
                 ...opt("failureRepeats", ending.repeats !== undefined && ending.repeats >= 2 ? ending.repeats : undefined),
@@ -40,6 +42,7 @@ export const reportedFailure = (
             return {
                 ...opt("failure", ending.failure),
                 failureCode: "rate_limit",
+                failureKind: "limit",
                 ...opt("limitResetsAt", heldReopen(hold) ?? ending.resetsAt),
                 ...opt("limitHeld", ending.held && hold !== undefined ? true : undefined),
             };

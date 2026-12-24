@@ -3,11 +3,11 @@
      closed picker always says what happens and why; the rest are the answers the use case takes. A pick saves on its own,
      straight to the guardrails document; only the owner or Full access may make one, and anybody else reads the answer. -->
 <script setup lang="ts">
-import { guardrailItemKey, type GuardrailRule, type GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
+import { guardrailItemKey, type GuardrailRule, guardrailRulesOf, type GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
 import { Notice, Picker } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { FOLLOW, type RuleChoice, ruleChoices, rulesOf } from "../../models/sandbox/guardrails/guardrailWords";
+import { FOLLOW, type RuleChoice, ruleChoices } from "../../models/sandbox/guardrails/guardrailWords";
 import { useGuardrails } from "../../models/sandbox/guardrails/useGuardrails";
 
 const {
@@ -33,14 +33,13 @@ const t = useT();
 const guardrails = useGuardrails();
 const { document, canSet, saving, refusal } = guardrails;
 
-// What the use case gives as a whole: what this item follows when nothing is set for it.
-const followed = computed(() => guardrails.decide(useCase));
+const followed = computed(() => guardrails.follows(useCase, item));
 const own = computed(() => document.value?.items[guardrailItemKey(useCase, item)]);
 const choice = computed<RuleChoice | undefined>(() => (document.value === undefined ? undefined : (own.value ?? FOLLOW)));
 const options = computed(() =>
     followed.value === undefined
         ? []
-        : ruleChoices(rules ?? rulesOf(useCase), { rule: followed.value.rule, from, hint: t(`sandbox.guardrails.followItemHint`, { from }) }),
+        : ruleChoices(rules ?? guardrailRulesOf(useCase, item), { rule: followed.value, from, hint: t(`sandbox.guardrails.followItemHint`, { from }) }),
 );
 const chosenLabel = computed(() => options.value.find((option) => option.value === choice.value)?.label);
 

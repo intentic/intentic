@@ -165,7 +165,7 @@ export type ExtensionIdentityVerb = (typeof EXTENSION_IDENTITY_VERBS)[number];
 // The rest of an extension's declared reach, read off its manifest's `permissions`.
 export interface ExtensionDeclaredReach {
     readonly events: readonly ExtensionDeclaredEvent[];
-    // Whether it may hold work in flight, which keeps the sandbox awake and a restart waiting.
+    // Whether it may hold work in flight, which keeps the sandbox awake and a restart waiting, and promise work for a moment.
     readonly work: boolean;
     readonly exec: readonly ExtensionExecClass[];
     readonly fires: readonly string[];

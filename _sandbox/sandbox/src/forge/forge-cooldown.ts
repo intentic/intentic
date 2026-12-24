@@ -1,38 +1,55 @@
+import type { GitHost } from "../capabilities/cli/git-access.js";
+import { opt } from "../opt.js";
 import { CiRateLimited } from "./refusals.js";
 import type { ForgeProject } from "./projects.js";
 import type { ForgeClient } from "./client.js";
 import type { FetchFn } from "./http.js";
+import type { ForgeItemsClient } from "./items/items-client.js";
 
-// CI operations share the account's rate limit. Repository creation and deployment reports handle each request independently.
+// What CI asks and what the Issues & PRs board asks share the account's rate limit. Repository creation and deployment
+// reports handle each request independently.
+
+// GitHub counts a GraphQL query against a limit of its own, so one being spent says nothing of the other.
+export type ForgeLimit = "rest" | "graphql";
 
 // When each account's limit lifts, kept per transport like the job lists, so one test's stand-in never cools another's.
 // An account is its API and its token: the limit is the token's, whichever repository asked.
 const cooldowns = new WeakMap<FetchFn, Map<string, number>>();
 
-// The client with the cooldown in front: while an account's limit is spent, every call on it fails at once with the same
-// typed refusal instead of spending a request the forge will refuse, so the poller, the hook reconcile and the board's
-// backfill all wait it out without each knowing about it.
-export const cooled = (client: ForgeClient, fetchFn: FetchFn): ForgeClient => {
+/** Asks a forge with the cooldown in front: while the account's limit is spent, every call on it fails at once with the
+ *  same typed refusal instead of spending a request the forge will refuse, so the poller, the hook reconcile and the
+ *  boards all wait it out without each knowing about it. */
+export const cooling = (fetchFn: FetchFn, limit: ForgeLimit = "rest") => {
     const held = cooldowns.get(fetchFn) ?? new Map<string, number>();
     cooldowns.set(fetchFn, held);
-    const guard =
-        <A extends unknown[], R>(call: (project: ForgeProject, ...rest: A) => Promise<R>) =>
-        async (project: ForgeProject, ...rest: A): Promise<R> => {
-            const account = `${project.account.apiBase}\n${project.account.token}`;
-            const until = held.get(account);
-            if (until !== undefined && Date.now() < until) {
-                throw new CiRateLimited(`${project.account.host}'s API`, until);
+    return async <R>(account: GitHost, call: () => Promise<R>): Promise<R> => {
+        const key = `${account.apiBase}\n${account.token}\n${limit}`;
+        const until = held.get(key);
+        if (until !== undefined && Date.now() < until) {
+            throw new CiRateLimited(`${account.host}'s API`, until);
+        }
+        held.delete(key);
+        try {
+            return await call();
+        } catch (error) {
+            if (error instanceof CiRateLimited) {
+                held.set(key, Math.max(held.get(key) ?? 0, error.until));
             }
-            held.delete(account);
-            try {
-                return await call(project, ...rest);
-            } catch (error) {
-                if (error instanceof CiRateLimited) {
-                    held.set(account, Math.max(held.get(account) ?? 0, error.until));
-                }
-                throw error;
-            }
-        };
+            throw error;
+        }
+    };
+};
+
+// One project call of a client, cooled by its account.
+const guardOf =
+    (fetchFn: FetchFn, limit?: ForgeLimit) =>
+    <A extends unknown[], R>(call: (project: ForgeProject, ...rest: A) => Promise<R>) => {
+        const ask = cooling(fetchFn, limit);
+        return (project: ForgeProject, ...rest: A): Promise<R> => ask(project.account, () => call(project, ...rest));
+    };
+
+export const cooled = (client: ForgeClient, fetchFn: FetchFn): ForgeClient => {
+    const guard = guardOf(fetchFn);
     return {
         createRepository: client.createRepository,
         reportDeployment: client.reportDeployment,
@@ -53,5 +70,20 @@ export const cooled = (client: ForgeClient, fetchFn: FetchFn): ForgeClient => {
         removeHook: guard(client.removeHook),
         repository: guard(client.repository),
         projectUrl: client.projectUrl,
+    };
+};
+
+/** The issues and pull requests client, cooled the same way; `listLimit` is the one its open list counts against. */
+export const cooledItems = (client: ForgeItemsClient, fetchFn: FetchFn, listLimit?: ForgeLimit): ForgeItemsClient => {
+    const guard = guardOf(fetchFn);
+    return {
+        login: (account) => cooling(fetchFn)(account, () => client.login(account)),
+        list: guardOf(fetchFn, listLimit)(client.list),
+        read: guard(client.read),
+        ...opt("alerts", client.alerts === undefined ? undefined : guard(client.alerts)),
+        comment: guard(client.comment),
+        close: guard(client.close),
+        reopen: guard(client.reopen),
+        merge: guard(client.merge),
     };
 };

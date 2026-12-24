@@ -1,6 +1,7 @@
 import type { DeviceFlowLine, DeviceSandboxFlow } from "@intentic/sandbox-contract/schemas/devices";
 import type { StagedUpdate } from "@intentic/sandbox-contract/schemas/system";
 import { advanceTimersByTimeAsync, waitFor } from "@intentic/testing/bun";
+import { SCHEDULE_LEAD_MS, TERMINAL_PATIENCE_MS, TERMINAL_QUIET_MS } from "../../seams/restart/quiet-holds.js";
 import type { RestartResume } from "../restart-resume.js";
 import {
     type AutoUpdateActivity,
@@ -8,9 +9,6 @@ import {
     type AutoUpdater,
     createAutoUpdater,
     holdsOf,
-    SCHEDULE_LEAD_MS,
-    TERMINAL_PATIENCE_MS,
-    TERMINAL_QUIET_MS,
     takeableVersion,
 } from "./auto-update.js";
 import type { UpdatePolicy, UpdatePolicyFile } from "./update-policy.js";

@@ -16,6 +16,7 @@ import {
     ExtensionIdentitySignedSchema,
     extensionIdentitySignUrl,
     extensionIdentityUrl,
+    type ExtensionWorkHold,
     extensionWorkHoldUrl,
 } from "@intentic/sandbox-contract/extension-protocol";
 import { SandboxIdentitySchema } from "@intentic/sandbox-contract/schemas/s2s";
@@ -26,7 +27,7 @@ import type { ExtensionServerApi } from "./server.js";
 import type { ConnectedDevices, ExecOptions, ExecResult, RunSettled, SandboxActivity } from "./server-reach.js";
 
 // What an extension's Node code hears and asks of the daemon besides its typed calls: the event stream (its settings, the
-// workspace's changes and the kinds its manifest declares), work it holds in flight, commands it runs under a workload
+// workspace's changes and the kinds its manifest declares), work it holds in flight or promises for later, commands it runs under a workload
 // class, (2026-11-26) rows it writes in the sandbox's activity feed, and (2026-11-28) the sandbox's identity: its document
 // and records signed as it. One implementation for the backend host and every declared process (runtime.ts); each declared reach
 // is refused here before anything is sent, naming the manifest field, and the daemon refuses it again when asked.
@@ -223,26 +224,60 @@ const createEventHub = (open: (signal: AbortSignal) => Promise<Response>, log: (
     };
 };
 
-// One hold (`api.work.hold`): the hold door's answer kept open, and opened again after a drop, until disposed. Holding is
-// best effort by design: a daemon that refuses it is said once in the log, never thrown at the holder mid-work.
-const holdWork = (request: DaemonRequest, label: string, log: (message: string) => void): Disposable => {
+// One hold (`api.work.hold`, and with `at` the promise under `api.work.at`): the hold door's answer kept open, and opened
+// again after a drop, until disposed. Holding is best effort by design: a daemon that refuses it is said once in the log,
+// never thrown at the holder mid-work.
+const holdWork = (request: DaemonRequest, hold: ExtensionWorkHold, log: (message: string) => void): Disposable => {
     const held = new AbortController();
     let told = false;
     void keepStreaming(
         {
-            open: (signal) => request(extensionWorkHoldUrl(), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ label }), signal }),
+            open: (signal) => request(extensionWorkHoldUrl(), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(hold), signal }),
             line: () => undefined,
             gap: () => undefined,
             dropped: (why) => {
                 if (!told) {
                     told = true;
-                    log(`holding "${label}" failed (${why}); trying again until it is let go`);
+                    log(`holding "${hold.label}" failed (${why}); trying again until it is let go`);
                 }
             },
         },
         held.signal,
     );
     return { dispose: () => held.abort() };
+};
+
+// The longest wait setTimeout takes; past it the delay overflows and the timer fires at once.
+const TIMER_MAX_MS = 2 ** 31 - 1;
+
+// Work promised for a moment (`api.work.at`): the hold door kept open with the moment on it, so the daemon counts the
+// promise, beside the clock that keeps it. The promise stands until the run settles, so a machine started again for it is
+// not put back to sleep underneath it.
+const promiseWork = (request: DaemonRequest, promise: { readonly label: string; readonly at: number }, run: () => void | Promise<void>, log: (message: string) => void): Disposable => {
+    const promised = holdWork(request, promise, log);
+    let clock: ReturnType<typeof setTimeout>;
+    const due = async (): Promise<void> => {
+        try {
+            await run();
+        } catch (error) {
+            log(`"${promise.label}" failed: ${errorMessage(error)}`);
+        } finally {
+            promised.dispose();
+        }
+    };
+    const wait = (): void => {
+        const left = promise.at - Date.now();
+        clock = left > TIMER_MAX_MS ? setTimeout(wait, TIMER_MAX_MS) : setTimeout(() => void due(), Math.max(0, left));
+        // A promise must not keep a stopping backend alive.
+        clock.unref?.();
+    };
+    wait();
+    return {
+        dispose: () => {
+            clearTimeout(clock);
+            promised.dispose();
+        },
+    };
 };
 
 const EXEC_TIMEOUT_MS = 10 * 60_000;
@@ -281,7 +316,7 @@ const undeclared = (id: string, what: string, field: string): Error => new Error
 
 export interface BackendReach {
     readonly onSettings: (listener: (keys: readonly string[]) => void) => Disposable;
-    readonly workspace: ExtensionServerApi["workspace"];
+    readonly workspace: Omit<ExtensionServerApi["workspace"], "document">;
     readonly events: ExtensionServerApi["events"];
     readonly work: ExtensionServerApi["work"];
     readonly exec: ExtensionServerApi["exec"];
@@ -336,7 +371,13 @@ export const createBackendReach = (id: string, request: DaemonRequest, declared:
                 if (!declared.work) {
                     throw undeclared(id, `held work ("${label}") without declaring it`, "permissions.work");
                 }
-                return holdWork(request, label, log);
+                return holdWork(request, { label }, log);
+            },
+            at: (at, label, run) => {
+                if (!declared.work) {
+                    throw undeclared(id, `promised work ("${label}") without declaring it`, "permissions.work");
+                }
+                return promiseWork(request, { label, at: Math.round(at) }, run, log);
             },
         },
         exec: async (argv, options = {}) => {

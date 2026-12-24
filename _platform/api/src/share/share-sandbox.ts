@@ -1,10 +1,11 @@
 import { SHARE_FILES_MAX, type ShareCommitBody, type ShareCreateBody, type ShareSettingsBody, type ShareStatus } from "@intentic/api-contract/ingress";
+import { accessChangeRekeys, accessColumnsOf, blobVersionOf, shareStateAt, type ShareStatusRow, shareStatusOf } from "@intentic/api-contract/share-host";
 import { Prisma, type Share } from "@intentic/prisma";
 import { ishareManifestBlobId } from "@intentic/sandbox-contract/crypto";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { ShareDeps } from "./share-context.js";
 import { endShare, expireDueShares, runSharePurges } from "./share-lifecycle.js";
-import { accessChangeRekeys, accessColumnsOf, blobVersionOf, shareLimitsOf, shareStateAt, type ShareStatusRow, shareStatusOf } from "./share-rules.js";
+import { shareLimitsOf } from "./share-rules.js";
 import { uploadKeyOf } from "./share-store.js";
 
 /* WHAT THE SHARING SANDBOX'S ROUTES DO (share-sandbox.routes.ts serves them): each operation takes the caller's own

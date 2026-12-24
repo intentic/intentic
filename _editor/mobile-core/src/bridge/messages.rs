@@ -300,13 +300,16 @@ pub enum Request {
         file: String,
         name: String,
     },
-    /// Keeps what the composer holds for `agent`'s conversation (a new one when absent), so closing the screen loses
-    /// nothing. Empty text forgets it.
+    /// Keeps what the composer holds for `agent`'s conversation (a new one when absent), here and in the sandbox, so
+    /// every device of the person's shows it. `was`: what the box held when it was last kept or read, which says what
+    /// was changed when the words moved elsewhere meanwhile. Words that end up other than `words` come back as
+    /// [`Event::Draft`].
     KeepDraft {
         agent: Option<String>,
-        text: String,
+        was: DraftWords,
+        words: DraftWords,
     },
-    /// What [`Request::KeepDraft`] kept for `agent`. Answered with [`Outcome::Draft`].
+    /// The unsent words held for `agent`, or for a new conversation. Answered with [`Outcome::Draft`].
     Draft {
         agent: Option<String>,
     },
@@ -733,9 +736,24 @@ pub enum Event {
     /// What the bottom bar's tiles count for the open sandbox: said once its board is shown, and again whenever one
     /// of the counts changes.
     Counts { sandbox: String, counts: BarCounts },
+    /// `agent`'s unsent words in `sandbox` (a new conversation's when absent) are now these: another device changed,
+    /// sent or cleared them, or they were kept beside what this one typed.
+    Draft {
+        sandbox: String,
+        agent: Option<String>,
+        words: DraftWords,
+    },
     /// What waits in each sandbox other than the open one, while [`Request::WatchSandboxes`] is on and the app in
     /// sight: every sandbox read so far, said again after each round of reads that changed one.
     Waiting { sandboxes: Vec<SandboxWaiting> },
+}
+
+/// What a composer holds unsent: the words, and the files staged with them, as workspace paths.
+#[typeshare]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct DraftWords {
+    pub text: String,
+    pub attachments: Vec<String>,
 }
 
 #[typeshare]
@@ -828,7 +846,7 @@ pub enum Outcome {
         path: String,
     },
     Draft {
-        text: String,
+        words: DraftWords,
     },
     /// `offered`: the house rule lets a new conversation be private, so the composer offers Shared or Private before
     /// its first message; `starts_private`: which one it starts on.
@@ -997,8 +1015,10 @@ pub struct BoardCard {
     pub failure_kind: Option<FailureKind>,
     /// `failure` is the sandbox's own sentence, to show as it is.
     pub failure_own: bool,
-    /// A land that broke: git's verdict, or the sandbox's sentence for it.
-    pub land_failure: Option<String>,
+    /// A land that broke: which kind of failure it was, never git's words for it.
+    pub land_failure: Option<LandFailed>,
+    /// The sandbox's own sentence for it, where `land_failure` is `Said`.
+    pub land_said: Option<String>,
     /// The progress ring around its tile.
     pub ring: Ring,
     /// When its running turn started, epoch milliseconds: the live elapsed clock counts from it.
@@ -1087,12 +1107,12 @@ pub struct BarCounts {
     pub messages: Option<u32>,
     /// Run: something this sandbox started runs now.
     pub running: bool,
-    /// More: what the web's "Needs you" holds beside these.
+    /// More: what "Needs you" holds beside these, the rows somebody owes something.
     pub more: u32,
     // Redesign area 3 (shell): More's "Needs you" rows.
-    /// The rows of the web's "Needs you" list (`sandboxAttention.ts`) the core reads, worst first as the web orders
-    /// them: the ones [`BarCounts::more`] counts, then the messages waiting (which the Messages tile counts). Empty for
-    /// a guest.
+    /// What the sandbox needs from this reader, worst first, as its daemon judged it (`GET /system/needs-you`): the ones
+    /// [`BarCounts::more`] counts, the messages waiting (which the Messages tile counts) and what is only worth knowing
+    /// ([`NeedsRow::owed`]). Empty for a guest.
     #[serde(default)]
     pub needs: Vec<NeedsRow>,
     // Redesign area 3b (shell): More's Devices row and the board's moon.
@@ -1127,16 +1147,20 @@ pub struct WhenAway {
 #[serde(rename_all = "camelCase")]
 pub struct NeedsRow {
     pub kind: NeedsKind,
-    /// How many the sentence counts: unread threads, contact requests, extensions waiting, people asking; for
-    /// [`NeedsKind::Disk`], the percent of the disk still free.
+    /// Whether somebody owes it; a row that is only worth knowing is listed apart, as the web's Menu lists it.
+    pub owed: bool,
+    /// How many the sentence counts: unread threads, contact requests, extensions waiting, people asking, ports taken;
+    /// for [`NeedsKind::Disk`], the percent of the disk still free.
     pub count: u32,
-    /// What the sentence names: an away computer, the computers whose sync stopped (joined), a repository not backed
-    /// up.
+    /// What the sentence names: a computer, the computers whose sync stopped (joined), a repository not backed up.
     pub subject: Option<String>,
-    /// An away computer's last connection, epoch milliseconds.
+    /// Since when a computer is gone, or its CI disk not kept, epoch milliseconds.
     pub since: Option<f64>,
-    /// The disk's free bytes.
+    /// The free bytes of the disk the row is about.
     pub bytes: Option<f64>,
+    /// The words the row carries from its source: what a computer said as it went, the drive its CI disk is on, why an
+    /// extension is offered from its own repository.
+    pub detail: Option<String>,
 }
 
 #[typeshare]
@@ -1148,16 +1172,46 @@ pub enum NeedsKind {
     Gpu,
     /// One of the owner's computers is away.
     Away,
+    /// One of the owner's computers had the agent uninstalled.
+    Uninstalled,
+    /// One of the owner's computers disconnected from this sandbox.
+    Unlinked,
+    /// Nothing keeps a computer's CI disk.
+    CiDiskUnkept,
+    /// A computer's CI disk upkeep stopped reporting.
+    CiDiskStopped,
+    /// A computer's CI disk upkeep fails.
+    CiDiskFailing,
+    /// A computer's CI disk stays short of space.
+    CiDiskShort,
+    /// A computer's CI runners are held down for its full disk.
+    CiDiskHeld,
     /// A repository's work did not reach its remote.
     Backup,
+    /// Nothing here can run a turn: no AI account is connected.
+    NoAccount,
     /// An approved environment waits for a rebuild.
     Rebuild,
+    /// An approved environment can go into the running sandbox.
+    Apply,
+    /// The environment is being built or applied.
+    Building,
     /// An agent proposed a change to the environment.
     Proposal,
+    /// An extension this sandbox used moved to its own repository.
+    MovedExtension,
     /// Workspace extensions wait for a maintainer's approval.
     Extensions,
     /// Desktop sync stopped on a computer.
     Sync,
+    /// Work was made here and no repository of it has a remote.
+    NoRemote,
+    /// Another sandbox on the same computer took ports of this one.
+    Ports,
+    /// A newer version of the sandbox is offered.
+    Update,
+    /// The newer version is downloaded and a restart away.
+    UpdateReady,
     /// People ask the owner for access.
     Access,
     /// Message threads with something unread.
@@ -1199,6 +1253,8 @@ pub enum Standing {
     LandConflict,
     /// A land only the reader's own uncommitted edits block.
     Edits,
+    /// Its last turn said it left work undone: nothing waits for an answer.
+    LeftOpen,
     CouldntLand,
     /// A command it left waits at a prompt.
     NeedsInput,
@@ -1216,6 +1272,24 @@ pub enum Standing {
     New,
     /// Opened, then worked on since.
     Updated,
+}
+
+/// Why a land broke (`AgentSummary.landFailure`), each said in the reader's language.
+#[typeshare]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LandFailed {
+    /// Its copy of the workspace lost its link to the workspace's history.
+    LostLink,
+    /// The sandbox's git process stopped: landing again goes through.
+    ProcessStopped,
+    TooManyPaths,
+    OutputLimit,
+    /// The repository's own git storage is damaged; the sandbox repairs it by itself.
+    RepoCorrupt,
+    /// Git refused it for any other reason.
+    GitRefused,
+    /// A sentence of the sandbox's own (`land_said`).
+    Said,
 }
 
 /// What kind of failure a turn ended on (sandbox-contract `policy/failure-codes.ts`).

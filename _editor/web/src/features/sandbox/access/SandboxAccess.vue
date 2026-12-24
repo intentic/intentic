@@ -86,8 +86,8 @@ const parts = computed<readonly AccessPart[]>(() => {
 const first = computed<AccessPart>(() => parts.value[0] ?? `people`);
 
 // Allowed carries a count, so what stands past a role or an area is seen from whichever part the reader came for.
-const { conversations, ownerWide } = useStandingGrants(canShip);
-const allowedCount = computed(() => conversations.value.length + ownerWide.value.length);
+const { conversations, ownerWide, stacks } = useStandingGrants(canShip);
+const allowedCount = computed(() => conversations.value.length + ownerWide.value.length + stacks.value.length);
 const COUNTS = computed<Partial<Record<AccessPart, number>>>(() => ({ allowed: allowedCount.value }));
 
 const LABELS = computed<Record<AccessPart, string>>(() => ({

@@ -15,6 +15,8 @@
 //! (the app quit, or WSL was shut down under an app in `whenOpen`; the app's next start lifts it) or a person's own stop
 //! (anything else, which is every hold written before kinds existed).
 
+use std::ops::RangeInclusive;
+
 use intentic_ic_client::engine::{HoldKind, Mode};
 
 /// The mode of a PC that never chose one: what it did before the setting existed. A sign-in start registered (the
@@ -48,6 +50,20 @@ pub fn quiet_start(mode: Mode, hold: Option<HoldKind>, app: bool) -> QuietStart 
         (Mode::WhenOpen, None) if app => QuietStart::Start { lift_closed: false },
         (Mode::WhenOpen, None) => QuietStart::Skip,
     }
+}
+
+/// How long after a start found the keeper wedged the next one starts the engine over, in ms. Not sooner than a minute:
+/// a slow first start after a reboot can end that way once, and starters that do not know of each other (the app's
+/// keeper, the machine agent's `ic sandbox fix`) try close together. Nor after an hour, when a different fault is as
+/// likely: every keeper's own wait between tries is under half of that.
+const WEDGE_COUNTS_MS: RangeInclusive<u64> = 60_000..=60 * 60_000;
+
+/// Pure: whether a start of an engine that does not answer ends the distro first. It does when an earlier one, at
+/// `wedged_at`, found the distro's keeper already running and the engine never answered (windows.rs `wait_for_engine`):
+/// another plain start only finds that keeper again (2026-12-13: one PC's engine stayed down 8 hours, 30 starts each
+/// ending so).
+pub fn start_over(wedged_at: Option<u64>, now_ms: u64) -> bool {
+    wedged_at.is_some_and(|at| WEDGE_COUNTS_MS.contains(&now_ms.saturating_sub(at)))
 }
 
 /// Pure: whether the engine's own sign-in entry (`IntenticEngine`) belongs in the Run key. Only for `always`, and not
@@ -119,6 +135,42 @@ mod tests {
             Skip
         );
         assert_eq!(quiet_start(Mode::WhenOpen, Some(HoldKind::Off), true), Skip);
+    }
+
+    #[test]
+    fn a_wedged_keeper_is_started_over_by_the_next_start_a_minute_on() {
+        const MINUTE: u64 = 60_000;
+        let found = 1_000 * MINUTE;
+        // Nothing wedged: a plain start.
+        assert!(!start_over(None, found));
+        // Two starters close together: the second gives the first one's keeper its time.
+        assert!(!start_over(Some(found), found));
+        assert!(!start_over(Some(found), found + MINUTE - 1));
+        // The shortest and the longest wait of whatever keeps the engine up (the app's one minute, the agent's twenty).
+        assert!(start_over(Some(found), found + MINUTE));
+        assert!(start_over(Some(found), found + 28 * MINUTE));
+        // One left over from an earlier day, or from a clock since set back.
+        assert!(!start_over(Some(found), found + 24 * 60 * MINUTE));
+        assert!(!start_over(Some(found), found - 5 * MINUTE));
+    }
+
+    /// 2026-12-13: one PC's engine stayed down 8 hours, 30 starts every 17 minutes, each only finding the old keeper
+    /// again. Every try after the first starts it over.
+    #[test]
+    fn an_engine_that_stays_wedged_is_started_over_at_every_try_but_the_first() {
+        let mut now = 1_000 * 60_000;
+        let mut wedged_at = None;
+        let tries: Vec<bool> = (0..30)
+            .map(|_| {
+                let over = start_over(wedged_at, now);
+                now += 120_000;
+                wedged_at = Some(now);
+                now += 15 * 60_000;
+                over
+            })
+            .collect();
+        assert!(!tries[0]);
+        assert!(tries[1..].iter().all(|over| *over), "{tries:?}");
     }
 
     #[test]

@@ -5,7 +5,7 @@ import { HISTORY_ROOT } from "@intentic/constants";
 import { startRoomSocket } from "./workload/room-socket.js";
 import { commandPeaks } from "./system/resources/queue/command-peaks.js";
 import { startWorkSignal, type WorkSignal } from "./workload/work-signal.js";
-import { onExtensionHoldsChange } from "./extensions/runtime/extension-holds.js";
+import { onWorkHoldsChange } from "./seams/restart/work-holds.js";
 import { startQuietWatch } from "./system/quiet-watch.js";
 import { onSettingsFileChange } from "./settings/settings-store.js";
 import { inBackground } from "./system/background-git.js";
@@ -207,7 +207,7 @@ const bootToGate = async (attempt: BootAttempt, fault: BootFault | undefined): P
         const signal = startWorkSignal({
             working: () => workingNow(services, "restart").length,
             events: services.events,
-            changes: [(listener) => services.conversations.observe(() => listener()), onExtensionHoldsChange],
+            changes: [(listener) => services.conversations.observe(() => listener()), onWorkHoldsChange],
             logger,
             boot: bootFacts,
             quiet: quiet.read,

@@ -12,7 +12,7 @@ import { join } from "node:path";
 // Everything that draws in a window is held to it: the app and its kit, the extensions, the desktop app's own pages, the
 // pages read outside the app, and the site.
 const REPO = join(import.meta.dir, `../../../..`);
-const ROOTS = [`_editor/web/src`, `_editor/ui/src`, `_editor/desktop-app/src`, `_editor/share-viewer`, `_editor/share-view`, `_extensions`, `_shared/entry-css`, `_site/site/src`, `_site/demo/src`];
+const ROOTS = [`_editor/web/src`, `_editor/ui/src`, `_editor/desktop-app/src`, `_editor/share-viewer`, `_extensions`, `_shared/entry-css`, `_site/site/src`, `_site/demo/src`];
 const BUILT = /(?:^|\/)(?:node_modules|dist)\//;
 
 // A class, an id, an attribute, or a state the element is in, which the browser hears change.

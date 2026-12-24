@@ -1,6 +1,5 @@
 import type { ProgramAsk } from "@intentic/sandbox-contract/events/requests";
-import type { AdmissionRule } from "@intentic/sandbox-contract/schemas/command-admission";
-import type { GuardrailDecision, GuardrailRule } from "@intentic/sandbox-contract/schemas/guardrails";
+import type { GuardrailDecision } from "@intentic/sandbox-contract/schemas/guardrails";
 import { classifyCommand, type DeclaredCommand, type OutboundCall } from "../activity/outbound.js";
 import type { GuardrailsService } from "../guardrails/guardrails-service.js";
 import { opt } from "../opt.js";
@@ -16,10 +15,8 @@ import { conversationTaintSource } from "./turn-taint.js";
    (share-links/share-links-gate.ts). Each classifies by what the enabled extensions declare (activity/outbound.ts),
    so none knows a provider.
 
-   The answer is the guardrail for the item `<provider>.<type>`, then `<provider>.*`, then the use case and the posture;
-   a settings.json `actionRules` key for the same action may only make it stricter (deny is never, hold is queue: the
-   workspace is agent-writable, so a looser value there proves nothing about the owner); in a turn that took in outside
-   content it answers no looser than `outside.risky`, which Comfort queues. allow sends; never refuses; queue answers at
+   The answer is the guardrail for the item `<provider>.<type>`, then `<provider>.*`, then the use case and the posture; in
+   a turn that took in outside content it answers no looser than `outside.risky`, which Comfort queues. allow sends; never refuses; queue answers at
    once that the action waits for the owner, as a need their yes wakes the conversation from; ask raises the card and waits
    (guard/ask-person.ts). Where neither can be raised (no live conversation, a caller that cannot wait for an
    ask), a queue or an ask becomes a refusal pointing at the approvals queue, the held form of a send.
@@ -28,29 +25,22 @@ import { conversationTaintSource } from "./turn-taint.js";
    stood in for an owner who had written no rule, and the guardrails always hold one, Comfort's allow included. A posture
    the owner chose answers for them; Secure queues every outward action, and outside content queues them under Comfort.
    What only reads (an action declared `read`) and a gateway request no declaration names (`api.call`) are not outward
-   actions: the guardrail is not asked about them, and only a settings.json rule written for them holds them, as before. */
+   actions: only an answer the owner set for exactly that item (`slack.messages.read`, `slack.api.call`) holds them. */
 
 const DRAFT_REDIRECT =
     "Instead of sending directly, write the message as an approval into .intentic/config/approvals/ (the approvals skill " +
     "has the format): the owner approves before anything posts, and that approval is what this rule asks for.";
 
-/** A settings.json `actionRules` key for one action as a guardrail rule that may only tighten: deny is never, hold is queue. Pure. */
-export const legacyActionRule = (
-    rules: Readonly<Record<string, AdmissionRule>>,
-    call: Pick<OutboundCall, "provider" | "type">,
-): GuardrailRule | undefined => {
-    const rule = rules[`${call.provider}.${call.type}`] ?? rules[`${call.provider}.*`];
-    return rule === "deny" ? "never" : rule === "hold" ? "queue" : undefined;
-};
+export interface OutwardAct extends Pick<OutboundCall, "provider" | "type"> {
+    // It only reads, or no declaration names it: not an outward action, so only an answer set for exactly it is asked.
+    readonly reads: boolean;
+    // Its turn took in outside content.
+    readonly tainted: boolean;
+}
 
-/** The owner's guardrail for one outward action. */
-export const outwardRule = (
-    guardrails: Pick<GuardrailsService, "rule">,
-    call: Pick<OutboundCall, "provider" | "type">,
-    rules: Readonly<Record<string, AdmissionRule>>,
-    tainted: boolean,
-): GuardrailDecision =>
-    guardrails.rule("outward.actions", { item: `${call.provider}.${call.type}`, legacy: legacyActionRule(rules, call), tainted, risky: true });
+/** The owner's guardrail for one act on a service. */
+export const outwardRule = (guardrails: Pick<GuardrailsService, "rule">, { provider, type, reads, tainted }: OutwardAct): GuardrailDecision =>
+    guardrails.rule("outward.actions", { item: `${provider}.${type}`, ...(reads ? { exact: true } : { tainted, risky: true }) });
 
 /** The declared outward action a command performs, or undefined for one no enabled extension's tool declares. */
 export const outboundCallOf = (command: string, commands: readonly DeclaredCommand[]): OutboundCall | undefined => classifyCommand(commands, command);
@@ -60,8 +50,6 @@ export const commandReads = (call: Pick<OutboundCall, "method">): boolean => cal
 
 export interface OutwardGateDeps {
     readonly guardrails: Pick<GuardrailsService, "rule">;
-    // settings.json `actionRules` as the daemon reads them, organisation pins applied: tighten only.
-    readonly actionRules: () => Promise<Readonly<Record<string, AdmissionRule>>>;
     readonly asks: AskDeps;
     // The service a provider id names, in its own words (a card's catalog name: `slack` is Slack), for what a person is
     // asked; undefined where none is known, and the id stands.
@@ -85,7 +73,7 @@ export interface OutwardAsk {
     // The owner's own guardrail for the action still is.
     readonly returnsToOrigin?: boolean;
     // It only reads (an action declared `read`), or no declaration names it (a gateway request recorded as `api.call`):
-    // not an outward action, so only a settings.json rule written for it is asked.
+    // not an outward action (OutwardAct `reads`).
     readonly reads?: boolean;
     // How the card shows a command; absent for a request.
     readonly program?: ProgramAsk;
@@ -140,17 +128,6 @@ const outwardActionWords = (type: string): string => {
 /** What a person is asked about one outward action: what it does, and through which service. Pure. */
 const outwardQuestion = (type: string, service: string): string => `Let the agent ${outwardActionWords(type)} on ${service}?`;
 
-// What one ask comes to: an action that only reads is not asked of the guardrails, and only a settings.json rule written
-// for it holds it (undefined lets it go); anything else is the owner's guardrail, read against this call's turn.
-const decisionFor = (deps: OutwardGateDeps, ask: OutwardAsk, rules: Readonly<Record<string, AdmissionRule>>): GuardrailDecision | undefined => {
-    if (ask.reads === true) {
-        const legacy = legacyActionRule(rules, ask);
-        return legacy === undefined ? undefined : { rule: legacy, source: "legacy" };
-    }
-    const tainted = ask.returnsToOrigin !== true && ask.conversationId !== undefined && conversationTaintSource(ask.conversationId) !== undefined;
-    return outwardRule(deps.guardrails, ask, rules, tainted);
-};
-
 // A declared action the guardrails weigh: let go, refused, or put to a person.
 const askOutward = async (deps: OutwardGateDeps, ask: OutwardAsk, decision: GuardrailDecision): Promise<OutwardAnswer> => {
     const { provider, type, conversationId } = ask;
@@ -195,13 +172,9 @@ const askOutward = async (deps: OutwardGateDeps, ask: OutwardAsk, decision: Guar
 /** The gate every outward action's consult site shares. */
 export const createOutwardGate = (deps: OutwardGateDeps): OutwardGate => ({
     check: async (ask) => {
-        let rules: Readonly<Record<string, AdmissionRule>>;
-        try {
-            rules = await deps.actionRules();
-        } catch {
-            return refused("The owner's action rules could not be read, so this was not sent.");
-        }
-        const decision = decisionFor(deps, ask, rules);
-        return decision === undefined ? { allow: true } : askOutward(deps, ask, decision);
+        const reads = ask.reads === true;
+        const tainted = ask.returnsToOrigin !== true && ask.conversationId !== undefined && conversationTaintSource(ask.conversationId) !== undefined;
+        const decision = outwardRule(deps.guardrails, { ...ask, reads, tainted });
+        return reads && decision.rule === "allow" ? { allow: true } : askOutward(deps, ask, decision);
     },
 });

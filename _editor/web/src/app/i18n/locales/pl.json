@@ -2026,11 +2026,11 @@
             "lostBeforeRestart": "Kontakt z tamtym urządzeniem urwał się, zanim ten sandbox się zrestartował. Może się to jeszcze zakończyć: odśwież stronę za minutę, żeby zobaczyć, jak daleko doszło.",
             "returnTimedOut": "Przestaliśmy czekać na powrót sandboxa. Restart może jeszcze trwać: odśwież stronę za minutę, aby zobaczyć, jak poszło.",
             "whenIdle": "Przebuduj, gdy skończy pracę | Przebuduj, gdy skończą pracę | Przebuduj, gdy skończą pracę",
-            "waitingForAgents": "Przebudowa ruszy sama, gdy {names} skończy pracę. | Przebudowa ruszy sama, gdy ci agenci skończą pracę: {names}. | Przebudowa ruszy sama, gdy ci agenci skończą pracę: {names}.",
-            "startingOnceIdle": "Żaden agent teraz nie pracuje, więc przebudowa się zaczyna.",
+            "quietMoment": "Przebudowa ruszy sama w spokojnej chwili.",
+            "startingOnceIdle": "Nic już nie stoi na przeszkodzie, więc przebudowa się zaczyna.",
             "stopWaiting": "Anuluj przebudowę",
-            "rebuildingNowIdle": "Przebudowa trwa, bo żaden agent już nie pracuje. Ta strona sama się połączy, gdy sandbox wróci.",
-            "idleRebuildFailed": "Przebudowa, która czekała na agentów, nie udała się na tym urządzeniu.",
+            "rebuildingNowIdle": "Przebudowa trwa, w spokojnej chwili. Ta strona sama się połączy, gdy sandbox wróci.",
+            "idleRebuildFailed": "Przebudowa, która czekała na spokojną chwilę, nie udała się.",
             "waitDidntGoThrough": "Nie udało się zmienić, kiedy ruszy przebudowa.",
             "changingWhen": "Zmiana terminu przebudowy",
             "didntGoThrough": "Na tamtym urządzeniu nie udało się wykonać operacji: {action}.",
@@ -7941,11 +7941,10 @@
             "restartLabel": "Restart",
             "policyBuilt": "Od razu po zbudowaniu",
             "policyBuiltHint": "Sandbox restartuje się, gdy tylko obraz będzie gotowy.",
-            "policyIdle": "Gdy żaden agent nie będzie w trakcie tury",
-            "policyIdleHint": "Czeka, aż trwające tury się skończą, i wtedy restartuje. Pilnuje tego sandbox, więc możesz zamknąć tę stronę.",
+            "policyIdle": "W spokojnej chwili",
+            "policyIdleHint": "Czeka, aż żaden agent nie będzie pracował, nikogo innego nie będzie w edytorze, żaden terminal nie będzie zajęty i nic zaplanowanego nie będzie miało zaraz ruszyć, i wtedy restartuje. Pilnuje tego sandbox, więc możesz zamknąć tę stronę.",
             "policyManual": "Gdy powiem",
             "policyManualHint": "Nowy obraz czeka zbudowany, aż naciśniesz Zrestartuj teraz.",
-            "waitingOnCount": "czeka na {count} agenta | czeka na {count} agentów | czeka na {count} agentów",
             "interruptsTurns": "przerwie {count} turę | przerwie {count} tury | przerwie {count} tur",
             "turnsResume": "Wznowione potem",
             "turnsLost": "Bez wznowienia",
@@ -7954,7 +7953,7 @@
             "cancelHeader": "Anulować przebudowę?",
             "cancelBody": "Budowanie zatrzyma się w miejscu, w którym jest. Sandbox działa dalej na obecnym obrazie.",
             "headingFailedExit": "Przebudowa nie powiodła się (kod {code})",
-            "headingWaitingIdle": "Zbudowano, restart gdy żaden agent nie będzie w trakcie tury"
+            "headingWaitingIdle": "Zbudowano, restart w spokojnej chwili"
         },
         "deviceAgent": {
             "connectToUpdate": "Podłącz, by zaktualizować",
@@ -8738,7 +8737,6 @@
             "builtNotSwitched": "Budowanie zakończyło się {ago}, ale ten sandbox nadal działa na starym obrazie.",
             "builtSandboxRestartingOnto": "Zbudowane. Twój sandbox restartuje na nowym obrazie; ten panel zaktualizuje się, gdy wróci.",
             "couldNotStart": "Nie udało się uruchomić budowania.",
-            "idleFailed": "Przebudowa, która czekała na agentów, nie ruszyła",
             "rebuildAgain": "Przebuduj ponownie",
             "started": "Budowanie środowiska ruszyło",
             "startedAgo": "Rozpoczęto {ago}.",
@@ -11334,7 +11332,7 @@
             },
             "workflowFix": {
                 "label": "Naprawy",
-                "blurb": "Agent uruchamiany przez „Napraw z agentem” po nieudanej synchronizacji, pushu, commicie, uruchomieniu lub budowaniu. Sandbox uruchamia go też automatycznie, gdy nie może wysłać kopii zapasowej."
+                "blurb": "Agent uruchamiany przez „Napraw z agentem” po nieudanej synchronizacji, pushu, commicie, uruchomieniu lub budowaniu albo gdy nie działa aplikacja. Sandbox uruchamia go też automatycznie, gdy nie może wysłać kopii zapasowej."
             }
         },
         "roleBounds": {
@@ -11708,6 +11706,10 @@
                 "retentionPrivacyVaultDays": "Osłona zapomina wartości po",
                 "retentionCacheDays": "Usuwaj przekonwertowane dokumenty po",
                 "retentionRawOutputDays": "Usuwaj pełne wyniki poleceń po",
+                "retentionActivityKeepDays": "Usuwaj aktywność po",
+                "retentionScreenshotKeepDays": "Usuwaj zrzuty ekranu po",
+                "retentionRecordingKeepDays": "Usuwaj nagrania po",
+                "retentionCameraFrameKeepDays": "Usuwaj obrazy z kamer po",
                 "auditRetentionDays": "Przechowuj dziennik zdarzeń przez",
                 "auditRecordReads": "Zapisuj, kto co otworzył",
                 "productAnalytics": "Analityka produktu",
@@ -12000,6 +12002,14 @@
             "privacyVaultNote": "Dane osobowe wykryte przez osłonę.",
             "rawOutput": "Pełne wyniki poleceń",
             "rawOutputNote": "Pełne wyniki poleceń i nagrania terminala.",
+            "activity": "Aktywność",
+            "activityNote": "Tury i wiadomości z czatów, z ich pierwszymi słowami.",
+            "screenshots": "Zrzuty ekranu",
+            "screenshotsNote": "Strony zapisane przez agentów w przeglądarce.",
+            "recordings": "Nagrania",
+            "recordingsNote": "Praca agentów w przeglądarce i nagrany dźwięk.",
+            "cameraFrames": "Obrazy z kamer",
+            "cameraFramesNote": "Zdjęcia i klatki z obserwowanych kamer.",
             "restorePoints": "Punkty przywracania",
             "restorePointsNote": "Kopie robocze do odzyskiwania plików.",
             "transcripts": "Rozmowy",
@@ -12040,8 +12050,6 @@
         "guardrails": {
             "rule": {
                 "allow": "Zezwalaj",
-                "hold": "Najpierw pytaj",
-                "deny": "Odmawiaj",
                 "queue": "Odłóż",
                 "ask": "Pytaj",
                 "never": "Nigdy"
@@ -12049,11 +12057,11 @@
             "actions": {
                 "everyAction": "Każda akcja",
                 "apart": "Ustawione osobno: {actions}",
-                "settingsHold": "Surowiej w ustawieniach przestrzeni roboczej, które nadal obowiązują: {actions}",
                 "allServices": "wszystkie usługi"
             },
             "admission": {
-                "title": "Praca uruchamiana przez twoją konfigurację",
+                "every": "Każdy wyzwalacz",
+                "everyFrom": "każdy wyzwalacz",
                 "listener": "Wiadomość na czacie zespołu",
                 "event": "Webhook",
                 "schedule": "Harmonogram",
@@ -12114,6 +12122,7 @@
                 "secrets": "Sekrety i połączenia",
                 "agents": "Agenci",
                 "world": "Na zewnątrz",
+                "starts": "Praca uruchamiana przez twoją konfigurację",
                 "capabilities": "Nowe połączenia",
                 "money": "Pieniądze"
             },
@@ -12185,6 +12194,14 @@
                 "agentsNightQuestions": {
                     "title": "Pytania, gdy cię nie ma",
                     "note": "Gdy przez jakiś czas nikogo nie ma w edytorze. Dozwolone: agent idzie za własnym wyborem i mówi, co zdecydował; w kolejce: zachowuje pytanie dla ciebie."
+                },
+                "workStarts": {
+                    "title": "Praca uruchamiana przez twoją konfigurację",
+                    "note": "Harmonogram, webhook, wiadomość na czacie albo zdarzenie w workspace, które uruchamia agenta. Każdy rodzaj wyzwalacza może mieć własną odpowiedź."
+                },
+                "contactsAccept": {
+                    "title": "Automatyzacja przyjmująca prośbę o kontakt",
+                    "note": "Inny sandbox prosi o dodanie do kontaktów. Gdy to dozwolone, automatyzacja, która nie czytała niczego z zewnątrz, może ją przyjąć, tylko do wiadomości."
                 }
             },
             "cap": {
@@ -12202,9 +12219,6 @@
                 "count": "{count} wyjątek | {count} wyjątki | {count} wyjątków",
                 "useCaseNote": "{rule}, gdzie {posture} daje {given}",
                 "itemNote": "{rule}, gdzie reszta daje {given}",
-                "settingsNote": "{rule}, ustawione w ustawieniach obszaru roboczego",
-                "night": "Pytanie, gdy cię nie ma",
-                "nightNote": "Zachowane dla ciebie, ustawione w ustawieniach obszaru roboczego",
                 "none": "Brak: każda odpowiedź idzie za trybem {posture}.",
                 "allowed": "Zgody dla pojedynczych rozmów",
                 "allowedNote": "Obowiązujące teraz: {count}",
@@ -16767,6 +16781,7 @@
             "autoApprove": "Automatycznie zatwierdza każdą zgodę, także twarde reguły, oraz zgody jej subagentów",
             "installs": "Może instalować pakiety bez pytania",
             "secret": "Może wysyłać {what} do dowolnego hosta, nie tylko do własnych",
+            "tool": "Może używać {what} bez pytania",
             "rule": "Może wysyłać żądania takie jak {what} bez pytania",
             "release": "Może używać {what}, zwolnione przez {who} {when}",
             "you": "ciebie",
@@ -16785,6 +16800,7 @@
             "commandPolicy": "Polityka bezpieczeństwa: {what}",
             "hookSet": "Hooki Claude Code mogą działać: {what}",
             "extension": "Rozszerzenie {what} może działać",
+            "stack": "{stack} na {device} może otrzymywać {what}",
             "extensionPowers": "zatwierdzone do: {what}",
             "unreadable": "Nie dało się odczytać części tego, na co pozwoliłeś, więc nic z tego nie obowiązuje, dopóki plik nie zostanie naprawiony: {what}.",
             "kind": {
@@ -18045,7 +18061,6 @@
             "desktopWindow": "oknie {id} na pulpicie sandboksa",
             "details": "Szczegóły",
             "find": "Znajdź aplikację",
-            "fixPrompt": "Instalacja {name} na {place} nie powiodła się: {error}\n\nSprawdź dlaczego, napraw to i dokończ instalację, żeby {name} otwierało się z widoku Aplikacje.",
             "for": "Dla",
             "forLabel": "Gdzie by działała",
             "forceQuit": "Wymuś zamknięcie",
@@ -18134,7 +18149,8 @@
             "heldApp": "Działającej aplikacji nie da się skopiować.",
             "heldNoPlatform": "Wymaga sandboxa połączonego z Intentic.",
             "heldNotOffered": "Migawki są wyłączone na tym serwerze Intentic.",
-            "heldInOutbox": "Jest już w public/, na żywo tak, jak jest."
+            "heldInOutbox": "Jest już w public/, na żywo tak, jak jest.",
+            "heldNoAddress": "Ten sandbox nie ma jeszcze adresu publicznego."
         },
         "shareLinkForm": {
             "title": "Tytuł",
@@ -18162,7 +18178,8 @@
             "nowUntil": "Obecnie {date}",
             "nowNever": "Obecnie nigdy",
             "emailMe": "Wyślij mi e-mail, gdy ktoś go otworzy",
-            "emailMeNote": "Intentic pozna wtedy tytuł."
+            "emailMeNote": "Intentic pozna wtedy tytuł.",
+            "needsSnapshot": "Tylko z migawką."
         },
         "shareLinkDialog": {
             "changeAccess": "Zmień dostęp",

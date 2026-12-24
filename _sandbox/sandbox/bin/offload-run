@@ -483,6 +483,7 @@ const targetPath = (to, command) => {
     }
     query.set("label", options.label);
     query.set("command", command.slice(0, 4000));
+    query.set("dir", process.cwd());
     return `/offload/runners/${encodeURIComponent(to)}?${query.toString()}`;
 };
 
@@ -597,6 +598,7 @@ const main = async () => {
                 repo,
                 ref,
                 cwd: relative(toplevel, process.cwd()),
+                dir: process.cwd(),
                 command: command.map(quote).join(" "),
                 env,
                 exports: options.exports,

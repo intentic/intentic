@@ -29,19 +29,20 @@ const as = (email: string, role: MemberTier): OrpcContext => ({
     identity: { email, tier: role, methods: ["google"] },
 });
 
-const routesOver = (held: Need, maintainer = false) => {
-    const answers: { readonly answer: NeedAnswer; readonly email: string | undefined; readonly maintainer?: true }[] = [];
+const routesOver = (held: Need, maintainer = false, keepsSecrets = false) => {
+    const answers: { readonly answer: NeedAnswer; readonly email: string | undefined; readonly maintainer?: true; readonly keepsSecrets?: true }[] = [];
     const deps: NeedsRoutesDeps = {
         needs: unstubbed<Needs>("needs", {
             get: async () => held,
             answer: async (_id, answer, by) => {
-                answers.push({ answer, email: by.email, ...opt("maintainer", by.maintainer) });
+                answers.push({ answer, email: by.email, ...opt("maintainer", by.maintainer), ...opt("keepsSecrets", by.keepsSecrets) });
                 return { ...held, status: answer.kind === "decline" ? "declined" : "met" };
             },
         }),
         grants: unstubbed<NeedsRoutesDeps["grants"]>("grants", {}),
         visible: () => true,
         maintains: async () => maintainer,
+        keepsSecrets: async () => keepsSecrets,
     };
     return { routes: createNeedsRoutes(deps), answers };
 };
@@ -88,6 +89,23 @@ describe("needs.answer", () => {
         await call(panel.routes.answer, { id: "need-1", answer: { kind: "approve" } }, { context: { headers: new Headers(), method: "POST", url: "/needs/need-1/answer" } });
         expect(panel.answers).toEqual([{ answer: { kind: "approve" }, email: undefined }]);
     });
+
+    // The Deployments board grants a stack its secrets on the Secrets right; its card is held to the same one.
+    test("lets a person who manages the secrets answer for a stack's below Full access, and nothing else", async () => {
+        const manages = { tier: "writer", manages: ["secrets"] } as const;
+        expect(memberRefusal(manages, "POST", "/needs/need-1/answer")).toBeUndefined();
+        expect(memberRefusal({ tier: "writer" }, "POST", "/needs/need-1/answer")).toMatchObject({ floor: "maintainer" });
+
+        const stack = routesOver(need({ kind: "deploy", repo: "shop", stack: "web", device: "rog", secrets: ["DB_URL"], ungranted: ["DB_URL"] }), false, true);
+        await call(stack.routes.answer, { id: "need-1", answer: { kind: "approve" } }, { context: as("ops@example.com", "writer") });
+        expect(stack.answers).toEqual([{ answer: { kind: "approve" }, email: "ops@example.com", keepsSecrets: true }]);
+
+        const power = routesOver(POWER, false, true);
+        await expect(call(power.routes.answer, { id: "need-1", answer: { kind: "approve" } }, { context: as("ops@example.com", "writer") })).rejects.toMatchObject({
+            code: "FORBIDDEN",
+        });
+        expect(power.answers).toEqual([]);
+    });
 });
 
 // An editor from before a gate's ask was a need draws that ask as its card alone, and would otherwise draw it twice.
@@ -100,6 +118,7 @@ test("needs.list leaves out what a gate asks on a card, unless the reader asks f
         grants: unstubbed<NeedsRoutesDeps["grants"]>("grants", {}),
         visible: () => true,
         maintains: async () => false,
+        keepsSecrets: async () => false,
     });
     expect(await call(routes.list, {}, { context: as("owner@example.com", "owner") })).toEqual({ needs: [RELEASE] });
     expect(await call(routes.list, { asks: "true" }, { context: as("owner@example.com", "owner") })).toEqual({ needs: [RELEASE, onCard] });
@@ -121,6 +140,7 @@ describe("an agent's shell", () => {
         grants: unstubbed<NeedsRoutesDeps["grants"]>("grants", {}),
         visible: () => true,
         maintains: async () => false,
+        keepsSecrets: async () => false,
     });
 
     test("withdraws as the conversation it proves, and is refused for a bare name or none", async () => {
@@ -156,6 +176,7 @@ describe("a phone's rules asked for in a conversation its manager may not see", 
             grants: unstubbed<NeedsRoutesDeps["grants"]>("grants", {}),
             visible: () => false,
             maintains: async () => true,
+            keepsSecrets: async () => true,
         });
         return { routes, answered };
     };

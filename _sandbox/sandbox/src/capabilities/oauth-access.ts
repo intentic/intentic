@@ -3,13 +3,14 @@ import type { ResolvedContribution } from "./contributions.js";
 import { ORPCError } from "@orpc/server";
 import type { Config } from "../env.config.js";
 import { callIngress, type IngressAnswer } from "../system/platform-client.js";
-import { signInCard } from "./refresh-token.js";
+import { callersCard } from "./refresh-token.js";
 
 // An hour of access token for a card signed in through the platform's own OAuth client (a field declaring `signIn`),
 // whose refresh needs the client secret only the platform holds. The daemon reads the card's own refresh token and
-// spends this sandbox's connect token on the platform's door, so the caller (the card's CLI with the agent token, or
-// its listener process with its extension token) names a card and never handles either credential. Nothing is stored:
-// the CLI caches the access token itself, as it does one it minted on its own client.
+// spends this sandbox's connect token on the platform's door, so the caller (the card's backend or listener process with
+// its extension token, or the agent's CLI where its shell holds the sign-in anyway) names a card and never handles
+// either credential. Nothing is stored: the caller keeps the access token itself, as it does one it minted on its own
+// client.
 
 export interface AccessToken {
     readonly accessToken: string;
@@ -37,13 +38,10 @@ export const mintPlatformAccess = async (
     registry: ReadonlyMap<string, ResolvedContribution>,
     door: AccessDoor,
     id: string,
-    // The extension a listener process calls as; undefined for the agent's own CLI.
+    // The extension calling; undefined for the agent's own CLI.
     caller: string | undefined,
 ): Promise<AccessToken> => {
-    const target = await signInCard(store, registry, id);
-    if (caller !== undefined && caller !== target.extension) {
-        throw new ORPCError("FORBIDDEN", { message: `"${target.card.id}" is not a connection extension "${caller}" contributes` });
-    }
+    const target = await callersCard(store, registry, id, caller);
     // Only a provider whose sign-in runs on the platform's own client refreshes there; another `signIn` provider keeps
     // its refresh token on the card's own client and mints for itself.
     if (target.spec.fields.find((field) => field.key === target.declared.field)?.signIn !== "google") {

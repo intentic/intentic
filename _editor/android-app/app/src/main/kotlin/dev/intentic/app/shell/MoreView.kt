@@ -35,7 +35,7 @@ import dev.intentic.device.IntenticDevice
 /**
  * More, the bar's last tab (redesign area 3): the web phone's Menu page (`MobileMenu.vue`) drawn natively, in its
  * labelled groups of rows (the mock's `.group`, `.mrow`). Needs you first, the rows behind the tile's badge in the web's
- * own sentences (`sandboxAttention.ts`); then the open sandbox's places the bar has no tile for, each opening its web
+ * own sentences (`sandboxAttention.ts`), and what is only worth knowing; then the open sandbox's places the bar has no tile for, each opening its web
  * screen, Devices saying how many computers are live; then This phone, whose Notifications row says whether this phone
  * is told and whose Agent on this phone row where the phone stands as a sandbox's tool (device/IntenticPhone.kt); then
  * the Account, the avatar's sheet's own places ([AccountPlaces], redesign area 3b), as the mock lists
@@ -52,6 +52,8 @@ class MoreView(
     private val ui = Ui(activity)
     private val needsGroup = group()
     private val needsLabel = label(activity.getString(R.string.shared_needs))
+    private val notesGroup = group()
+    private val notesLabel = label(activity.getString(R.string.shared_worth_knowing))
     private val sandboxLabel = label("")
     private val sandboxGroup = group()
     private val phoneGroup = group()
@@ -116,6 +118,8 @@ class MoreView(
         val column = ui.column(
             needsLabel,
             needsGroup,
+            notesLabel,
+            notesGroup,
             sandboxLabel,
             sandboxGroup,
             label(activity.getString(R.string.shell_mobile_menu_phone)),
@@ -227,17 +231,24 @@ class MoreView(
         phoneGroup.getChildAt(0)?.contentDescription = "${activity.getString(R.string.settings_section_notifications)}, $word"
     }
 
+    // What somebody owes and what is only worth knowing, apart, as the web's Menu lists them.
     private fun fillNeeds(rows: List<NeedsRow>) {
-        needsGroup.removeAllViews()
+        val (owed, notes) = rows.partition { it.owed }
+        fillRows(needsLabel, needsGroup, owed)
+        fillRows(notesLabel, notesGroup, notes)
+    }
+
+    private fun fillRows(label: View, group: LinearLayout, rows: List<NeedsRow>) {
+        group.removeAllViews()
         val shown = if (rows.isEmpty()) GONE else VISIBLE
-        needsLabel.visibility = shown
-        needsGroup.visibility = shown
+        label.visibility = shown
+        group.visibility = shown
         for (row in rows) {
             val (icon, path) = whereNeeds(row.kind)
             val words = sentence(row)
-            needsGroup.addView(menuRow(icon, words, null, wrap = true) { place(path, words) })
+            group.addView(menuRow(icon, words, null, wrap = true) { place(path, words) })
         }
-        divide(needsGroup)
+        divide(group)
     }
 
     private fun fillPlaces(open: SandboxRow?) {
@@ -296,19 +307,34 @@ class MoreView(
     private fun sentence(row: NeedsRow): String {
         val res = activity.resources
         val count = row.count.toInt()
+        val name = row.subject.orEmpty()
+        val detail = row.detail.orEmpty()
+        val free = Formatter.formatShortFileSize(activity, row.bytes?.toLong() ?: 0L)
+        val ago = row.since?.let { DateUtils.getRelativeTimeSpanString(it.toLong(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString() }.orEmpty()
         return when (row.kind) {
-            NeedsKind.Disk -> activity.getString(R.string.sandbox_sandbox_attention_disk_low, Formatter.formatShortFileSize(activity, row.bytes?.toLong() ?: 0L), count.toString())
+            NeedsKind.Disk -> activity.getString(R.string.sandbox_sandbox_attention_disk_low, free, count.toString())
             NeedsKind.Gpu -> activity.getString(R.string.sandbox_sandbox_attention_gpu_paused)
-            NeedsKind.Away -> activity.getString(
-                R.string.sandbox_sandbox_attention_computer_away,
-                row.subject.orEmpty(),
-                row.since?.let { DateUtils.getRelativeTimeSpanString(it.toLong(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString() }.orEmpty(),
-            )
+            NeedsKind.Away -> activity.getString(R.string.sandbox_sandbox_attention_computer_away, name, ago)
+            NeedsKind.Uninstalled -> activity.getString(R.string.sandbox_sandbox_attention_computer_uninstalled, name, ago, detail)
+            NeedsKind.Unlinked -> activity.getString(R.string.sandbox_sandbox_attention_computer_unlinked, name, ago, detail)
+            NeedsKind.CiDiskUnkept -> activity.getString(R.string.sandbox_sandbox_attention_ci_disk_unkept, name, free, detail)
+            NeedsKind.CiDiskStopped -> activity.getString(R.string.sandbox_sandbox_attention_ci_disk_stopped, name, ago, free, detail)
+            NeedsKind.CiDiskFailing -> activity.getString(R.string.sandbox_sandbox_attention_ci_disk_failing, name, free, detail)
+            NeedsKind.CiDiskShort -> activity.getString(R.string.sandbox_sandbox_attention_ci_disk_short, name, free, detail)
+            NeedsKind.CiDiskHeld -> activity.getString(R.string.sandbox_sandbox_attention_ci_disk_held, name, free, detail)
             NeedsKind.Backup -> listOfNotNull(activity.getString(R.string.workspace_save_panel_not_backed_up), row.subject).joinToString(" · ")
+            NeedsKind.NoAccount -> activity.getString(R.string.sandbox_sandbox_attention_no_ai_account_connected)
             NeedsKind.Rebuild -> activity.getString(R.string.sandbox_sandbox_attention_rebuild_needed_to_finish)
+            NeedsKind.Apply -> activity.getString(R.string.sandbox_sandbox_attention_apply_to_finish)
+            NeedsKind.Building -> activity.getString(R.string.sandbox_sandbox_attention_environment_building)
             NeedsKind.Proposal -> activity.getString(R.string.sandbox_sandbox_attention_agent_proposed_change_to)
+            NeedsKind.MovedExtension -> activity.getString(R.string.sandbox_sandbox_attention_extension_moved, detail)
             NeedsKind.Extensions -> res.getQuantityString(R.plurals.sandbox_sandbox_attention_extensions_waiting, count, count)
-            NeedsKind.Sync -> activity.getString(R.string.sandbox_sandbox_attention_desktop_sync_stopped, row.subject.orEmpty())
+            NeedsKind.Sync -> activity.getString(R.string.sandbox_sandbox_attention_desktop_sync_stopped, name)
+            NeedsKind.NoRemote -> activity.getString(R.string.sandbox_sandbox_attention_no_repository_to_push_to)
+            NeedsKind.Ports -> res.getQuantityString(R.plurals.sandbox_sandbox_attention_ports_taken, count, count)
+            NeedsKind.Update -> activity.getString(R.string.sandbox_sandbox_attention_new_sandbox_version_available)
+            NeedsKind.UpdateReady -> activity.getString(R.string.sandbox_sandbox_attention_sandbox_update_ready_to)
             NeedsKind.Access -> res.getQuantityString(R.plurals.sandbox_sandbox_attention_people_ask_for_access, count, count)
             NeedsKind.Unread -> res.getQuantityString(R.plurals.sandbox_sandbox_attention_messages_unread, count, count)
             NeedsKind.Contacts -> res.getQuantityString(R.plurals.sandbox_sandbox_attention_contact_requests, count, count)
@@ -411,11 +437,18 @@ class MoreView(
             when (kind) {
                 NeedsKind.Disk -> R.drawable.glyph_database to "/sandbox#sandbox-storage"
                 NeedsKind.Gpu -> R.drawable.glyph_exclamation_triangle to "/sandbox"
-                NeedsKind.Away, NeedsKind.Sync -> R.drawable.glyph_desktop to "/devices"
+                NeedsKind.Away, NeedsKind.Uninstalled, NeedsKind.Unlinked, NeedsKind.Sync, NeedsKind.Ports -> R.drawable.glyph_desktop to DEVICES
+                NeedsKind.CiDiskUnkept, NeedsKind.CiDiskStopped, NeedsKind.CiDiskFailing, NeedsKind.CiDiskShort, NeedsKind.CiDiskHeld ->
+                    R.drawable.glyph_database to DEVICES
                 NeedsKind.Backup -> R.drawable.glyph_cloud_upload to "/workspace?panel=changes"
-                NeedsKind.Rebuild -> R.drawable.glyph_exclamation_triangle to "/sandbox/environment#sandbox-rebuild"
+                NeedsKind.NoAccount -> R.drawable.glyph_sparkles to "/sandbox/models"
+                NeedsKind.Rebuild, NeedsKind.Apply -> R.drawable.glyph_exclamation_triangle to "/sandbox/environment#sandbox-rebuild"
+                NeedsKind.Building -> R.drawable.glyph_box to "/sandbox/environment#sandbox-rebuild"
                 NeedsKind.Proposal -> R.drawable.glyph_exclamation_triangle to "/sandbox/environment"
+                NeedsKind.MovedExtension -> R.drawable.glyph_sliders_h to "$CAPABILITIES/extension"
                 NeedsKind.Extensions -> R.drawable.glyph_sliders_h to "/sandbox/extensions"
+                NeedsKind.NoRemote -> R.drawable.glyph_code to "/sandbox/environment#sandbox-publish"
+                NeedsKind.Update, NeedsKind.UpdateReady -> R.drawable.glyph_arrow_circle_up to "/sandbox#sandbox-update-action"
                 NeedsKind.Access -> R.drawable.glyph_users to "/sandbox/access"
                 NeedsKind.Unread -> R.drawable.glyph_envelope to "/messages"
                 NeedsKind.Contacts -> R.drawable.glyph_users to "/messages"

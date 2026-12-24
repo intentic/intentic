@@ -2,14 +2,12 @@
 import { z } from "zod";
 import { ModelRoleSchema } from "../models/model-roles.js";
 import { MODEL_SETUP_ID, ModelSetupSchema } from "../models/model-setups.js";
-import { AdmissionPolicySchema, AdmissionRuleSchema } from "./command-admission.js";
-import { ContactsSettingsSchema } from "./contacts-settings.js";
 import { commitAttributionSetting } from "./commit-attribution.js";
 import { autoResumeOnRestartSetting, contextContinuesSetting, continueWhenNeedMetSetting } from "./context-continues.js";
 import { audioSetting } from "./audio.js";
 import { gpuSetting, servedGpuSetting } from "./gpu-settings.js";
 import { servedNightHoursSetting } from "./night-hours.js";
-import { whenAwaySetting } from "./when-away.js";
+import { servedWhenAwaySetting, whenAwaySetting } from "./when-away.js";
 import { LimitHandoffSchema } from "./providers/handoff.js";
 import { SessionsPlacementSchema } from "./offload.js";
 import { MemoryKillPolicySchema, RoomPolicySchema, TurnBreakOverridesSchema } from "./turn-break.js";
@@ -537,29 +535,19 @@ export const SandboxSettingsSchema = z.object({
     aiNotice: AiNoticeSchema.prefault({}).describe(
         "A notice members confirm once, telling them they are working with an AI and what to check before relying on it.",
     ),
-    // Defaults all-allow, so a fresh sandbox behaves as it did before this floor existed. Only the owner's own sources:
-    // what strangers start is the guardrails' `outside.strangers` (schemas/guardrails.ts), kept off this agent-writable
-    // file, and a key here only ever holds back more than the guardrails would.
-    admission: AdmissionPolicySchema.prefault({}).describe(
-        "Whether work your own setup starts may run, per kind of trigger: let it, hold it for approval, or refuse it. Composes with each automation's own setting, and the stricter of the two wins. Work a stranger starts (a website visitor, a bug report, a contact request) is your guardrails' to answer.",
-    ),
-    // Keyed by `<provider>.<type>` ("discord.message.send"), or `<provider>.*` as a wildcard — exact key wins. Read by
-    // the outward-action gate as a legacy rule that may only tighten the guardrails' `outward.actions` (deny is never,
-    // hold is queue): this file is agent-writable, so a looser value here proves nothing about the owner.
-    actionRules: z
-        .record(z.string(), AdmissionRuleSchema)
-        .default({})
-        .describe("What an agent may do out in the world, per kind of action, held back further than your guardrails: ask first, or never."),
-    contacts: ContactsSettingsSchema,
     // Whether the safety judge reads a flagged command, and whether an agent's own project install asks first, are the
     // guardrails' `sandbox.commands` and `sandbox.installs` (schemas/guardrails.ts); the command policy itself lives at
-    // .intentic/config/safety.md, and which model judges is the `safety-judge` job's setup (`roleSetups`).
+    // .intentic/config/safety.md, and which model judges is the `safety-judge` job's setup (`roleSetups`). So are what an
+    // agent does out in the world, what the owner's own setup starts, and an automation accepting a contact: this file is
+    // agent-writable, so none of what waits for a person is in it.
 });
 export type SandboxSettings = z.infer<typeof SandboxSettingsSchema>;
-// What the routes serve: the choices, plus the one thing the sandbox itself says beside them, a GPU pause, and `whenAway`
-// as clients from before it still read and write it (night-hours.ts).
+// What the routes serve: the choices, plus what the sandbox itself says beside them (a GPU pause, what the guardrails
+// answer a question asked while the owner is away), and `whenAway` as clients from before it still read and write it
+// (night-hours.ts).
 export const ServedSettingsSchema = SandboxSettingsSchema.extend({
     gpu: servedGpuSetting,
+    whenAway: servedWhenAwaySetting,
     nightHours: servedNightHoursSetting,
 });
 export type ServedSettings = z.infer<typeof ServedSettingsSchema>;

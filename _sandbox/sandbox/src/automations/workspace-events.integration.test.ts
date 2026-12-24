@@ -39,7 +39,7 @@ const fakeServices = (root: string): Services =>
         config: unstubbed<Services["config"]>("config", { historyRoot: join(root, "history") }),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
         transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [], append: async () => {} }),
-        activity: { append: async () => {}, list: async () => [] },
+        activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),
         workspace: unstubbed<Services["workspace"]>("workspace", { root }),
         logger: unstubbed<Services["logger"]>("logger", { error: () => {}, warn: () => {}, info: () => {} }),
     });

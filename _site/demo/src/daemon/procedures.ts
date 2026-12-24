@@ -149,7 +149,7 @@ export const procedures = {
     // The PC's cameras as the sandbox sees them, and the watching sessions keeping their frames (camera/camera.handler.ts).
     camera: cameraDoors,
     share: shareDoors,
-    // Shared as a link that opens while the sandbox is off, from a sealed copy the platform keeps (share-links.ts).
+    // Shared as a link to a sealed copy, kept by the platform or by this sandbox itself (share-links.ts).
     shareLinks: shareLinksDoors,
     // Private conversations: who reads whose, and the ways into one (seal/seal.handler.ts).
     seal: sealDoors,

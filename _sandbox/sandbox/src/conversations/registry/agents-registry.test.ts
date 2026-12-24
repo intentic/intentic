@@ -1883,7 +1883,8 @@ describe("agents registry", () => {
         await registry.recordLandFailure("c1", { reason: "fatal: bad object 3e03077" });
         await registry.recordLandFailure("c1", { reason: "Unable to create '.git/index.lock': File exists.", check: true });
         await registry.clearCheckFailure("c1");
-        expect(registry.get("c1")?.landFailure).toEqual({ reason: "fatal: bad object 3e03077", at: expect.any(Number) });
+        // Kept with no kind, as a sandbox from before git's words were told apart kept it: the card names it all the same.
+        expect(registry.get("c1")?.landFailure).toEqual({ reason: "fatal: bad object 3e03077", code: "unlinked", at: expect.any(Number) });
     });
 
     it("a refused land retires the break before it: the refusal is its own report", async () => {
@@ -2603,19 +2604,19 @@ describe("agents registry", () => {
         const sends: ReturnType<typeof boards>[] = [];
         const unsubscribe = registry.subscribe((agents) => sends.push(boards(agents)), "changes");
         // A child stopped under a parent still at work is that parent's news first.
-        expect(sends).toEqual([{ c1: { lane: "active" }, c2: { lane: "attention", rides: { under: "c1", asks: "active" } }, c3: { lane: "active" } }]);
+        expect(sends).toEqual([{ c1: { lane: "active", why: "none" }, c2: { lane: "attention", why: "error", rides: { under: "c1", asks: "active" } }, c3: { lane: "active", why: "none" } }]);
 
         const step = (id: string, at: number) =>
             conversations.send("c1", { kind: "frame", frame: { kind: "tool_call", id, name: id, category: "edit", status: "in_progress" } }, at);
         step("Read", 3_000);
         await waitFor(() => expect(sends).toHaveLength(2));
         // The parent moved past it, which its own progress alone says; the card beside them is not sent.
-        expect(sends.at(-1)).toEqual({ c1: { lane: "active" }, c2: { lane: "attention", rides: { under: "c1", asks: "finished" } } });
+        expect(sends.at(-1)).toEqual({ c1: { lane: "active", why: "none" }, c2: { lane: "attention", why: "error", rides: { under: "c1", asks: "finished" } } });
         step("Edit", 4_000);
         await waitFor(() => expect(sends).toHaveLength(3));
-        expect(sends.at(-1)).toEqual({ c1: { lane: "active" } });
+        expect(sends.at(-1)).toEqual({ c1: { lane: "active", why: "none" } });
         // One card answered alone carries the place the listeners hold for it, and an archived one none.
-        expect((await registry.markSeen("c2", OWNER_READER, 5_000))?.board).toEqual({ lane: "attention", rides: { under: "c1", asks: "finished" } });
+        expect((await registry.markSeen("c2", OWNER_READER, 5_000))?.board).toEqual({ lane: "attention", why: "error", rides: { under: "c1", asks: "finished" } });
         await registry.setArchived(["c2"], 6_000);
         expect(registry.get("c2")?.board).toBeUndefined();
         unsubscribe();

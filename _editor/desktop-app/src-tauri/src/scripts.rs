@@ -778,12 +778,12 @@ impl EngineStartFailure {
 }
 
 /// The distro's keeper is wedged: the keeper a start ran found one already running (its lock held), and the engine never
-/// answered (ic's engine/windows.rs `not_answering`). Another start only finds that keeper again; the engine keeper
-/// starts it over instead ([`restart_our_engine_for_app`]).
+/// answered (ic's engine/windows.rs `not_answering`). ic's next start ends the distro first (its engine/background.rs
+/// `start_over`).
 pub(crate) const KEEPER_WEDGED: &str = "keeper-wedged";
 
 /// Pure: the kind of an engine failure worth counting, read off everything the start said: [`KEEPER_WEDGED`] (first: it
-/// is the error that ended the start, and decides the keeper's next try, whatever notes came before it),
+/// is the error that ended the start, whatever notes came before it),
 /// `winsock-buffers`, WSL's WSAENOBUFS (0x80072747: Windows' sockets out of buffers, a VPN's or a network filter's
 /// driver), or `wsl-user-lookup`, WSL unable to read the distro's account database (`getpwnam(root) failed`). None for
 /// any other.
@@ -822,32 +822,20 @@ pub(crate) fn start_our_engine(quiet: bool, limit: Duration) -> Result<(), Engin
 /// setting waits for and what lifts the hold this app's last quit left (ic's engine/background.rs). Through the ic
 /// beside this app first, since an installed one older than the setting does not know `--app`.
 pub(crate) fn start_our_engine_for_app(limit: Duration) -> Result<(), EngineStartFailure> {
-    for_app("start", limit)
-}
-
-/// The same start made over (`ic engine restart --quiet --app`): the distro ended first, under the same setting and
-/// hold, and an engine that answers by then left running. The engine keeper's next try after a start that found the
-/// distro's keeper wedged ([`KEEPER_WEDGED`]).
-pub(crate) fn restart_our_engine_for_app(limit: Duration) -> Result<(), EngineStartFailure> {
-    for_app("restart", limit)
-}
-
-fn for_app(verb: &str, limit: Duration) -> Result<(), EngineStartFailure> {
     let ic = crate::engine::ic_program().ok_or_else(|| {
         EngineStartFailure::plain("ic is not installed on this computer.".to_string())
     })?;
-    ic_engine_start(&ic, &["engine", verb, "--quiet", "--app"], limit)
+    ic_engine_start(&ic, &["engine", "start", "--quiet", "--app"], limit)
 }
 
 fn ic_engine_start(ic: &Path, args: &[&str], limit: Duration) -> Result<(), EngineStartFailure> {
     let mut command = quiet_command(ic);
     command.args(args);
-    // `ic engine start` or `ic engine restart`.
-    let what = format!("ic {}", args[..args.len().min(2)].join(" "));
-    match asked(&what, command, limit) {
+    let what = "ic engine start";
+    match asked(what, command, limit) {
         Ok(ran) if ran.success() => Ok(()),
         Ok(ran) => Err(EngineStartFailure {
-            said: ran.why(&what),
+            said: ran.why(what),
             cause: engine_failure_cause(&ran.said),
         }),
         Err(silence) => Err(EngineStartFailure::plain(format!(

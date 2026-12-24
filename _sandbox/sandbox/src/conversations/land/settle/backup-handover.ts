@@ -1,12 +1,15 @@
 import type { BackupProblem } from "@intentic/sandbox-contract/schemas/git/backup";
 import { backupFixBrief, backupFixTitle, handedToAgent } from "@intentic/sandbox-contract/briefs/backup-fixes";
+import { FIX_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
 import type { Logger } from "pino";
+import { type JobsHost, startsUnasked } from "../../../capabilities/extension-inventory/declared-roles.js";
 import type { Services } from "../../../composition.js";
 import type { Backup } from "../../../git/remote/backup/backup-status.js";
 import type { RepoFollow } from "../../../git/remote/follow-origin.js";
 import { fileHandoverLedger, type HandoverKey, type HandoverLedger, handoverSignature } from "./backup-handovers.js";
 
-/* A BACKUP PROBLEM AN AGENT CAN SETTLE GOES TO ONE, ONCE, while the sandbox runs hands-off: its people do not know git,
+/* A BACKUP PROBLEM AN AGENT CAN SETTLE GOES TO ONE, ONCE, while the sandbox runs hands-off and the owner keeps the job on the
+   model ladder ("Not assigned", it waits for the Fix press as any job does): its people do not know git,
    and a refused push nobody reads leaves their work off the remote for good. As a land that clashed goes back to its
    conversation (resolve-conflict.ts), a new problem of a kind an agent can fix (briefs/backup-fixes.ts handedToAgent)
    starts a conversation that fixes it, and the backup status names it (`problem.fixing`) while it works.
@@ -34,7 +37,8 @@ export interface FixOpening {
 
 export interface HandoverDeps {
     readonly backup: Pick<Backup, "onProblem" | "onCleared" | "markFixing" | "unmarkFixing" | "markHandedOver" | "problem">;
-    readonly handsOff: () => Promise<boolean>;
+    // Whether the sandbox starts such a fix by itself now.
+    readonly startsUnasked: () => Promise<boolean>;
     readonly ledger: HandoverLedger;
     // Opens the fix conversation and starts its turn; undefined when the turn could not start.
     readonly start: (opening: FixOpening) => StartedFix | undefined;
@@ -185,7 +189,7 @@ const consider = async (h: Handover, repo: string, problem: BackupProblem): Prom
         backup.markFixing(repo, working);
         return;
     }
-    if (!(await h.deps.handsOff())) {
+    if (!(await h.deps.startsUnasked())) {
         return;
     }
     if ((await ledger.find(key)) !== undefined) {
@@ -269,10 +273,7 @@ export const createBackupHandover = (deps: HandoverDeps): BackupHandover => {
     };
 };
 
-type HandoverServices = Pick<Services, "backup" | "pushRuns" | "sandboxSettings" | "turns" | "agents" | "conversations" | "config" | "logger">;
-
-// The job its turns run as: the editor's Fix with agent press on a git failure runs as the same (agentFix.ts FIX_ROLE).
-const FIX_JOB = "workflow-fix";
+type HandoverServices = JobsHost & Pick<Services, "backup" | "pushRuns" | "sandboxSettings" | "turns" | "agents" | "conversations" | "config" | "logger">;
 
 /** Opens the fix conversation: the sandbox speaking, nobody watching, in the main tree, on the `workflow-fix` job's model. */
 const startFix =
@@ -320,7 +321,7 @@ const landResolving =
 export const startBackupHandover = (services: HandoverServices): BackupHandover => {
     const handover = createBackupHandover({
         backup: services.backup,
-        handsOff: async () => (await services.sandboxSettings.get()).mode === "hands-off",
+        startsUnasked: async () => (await services.sandboxSettings.get()).mode === "hands-off" && (await startsUnasked(services, FIX_JOB)),
         ledger: fileHandoverLedger(services.config.historyRoot),
         start: startFix(services),
         landResolving: landResolving(services),

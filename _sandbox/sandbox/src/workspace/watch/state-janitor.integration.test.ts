@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { STATE_DIR } from "@intentic/constants";
 import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import { pino } from "pino";
-import { sweepAgedState, sweepStateAtBoot } from "./state-janitor.js";
+import { sweepStateAtBoot } from "./state-janitor.js";
 
 const log = pino({ enabled: false });
 
@@ -62,36 +62,4 @@ test("boot sweep leaves declared state and undeclared trees alike alone", async 
     expect(await exists(join(root, ".intentic/records/artifacts/attachments"))).toBe(true);
     expect(await exists(join(root, ".intentic/local/browser/reddit"))).toBe(true);
     expect(await exists(join(root, ".intentic/some-future-store/state.bin"))).toBe(true);
-});
-
-test("aged sweep deletes month-old captures and keeps fresh ones, those a message names, and everything else in artifacts/", async () => {
-    const root = await workspace();
-    const captures = join(root, ARTIFACTS_DIR, "browser");
-    await mkdir(captures, { recursive: true });
-    const monthsAgo = (Date.now() - 40 * 24 * 60 * 60 * 1000) / 1000;
-    for (const name of ["old.png", "named.png"]) {
-        await writeFile(join(captures, name), "png");
-        await utimes(join(captures, name), monthsAgo, monthsAgo);
-    }
-    await writeFile(join(captures, "fresh.png"), "png");
-    // An attachment older than the window: not a capture, not this sweep's to age out.
-    await mkdir(join(root, ".intentic/records/artifacts/attachments"), { recursive: true });
-    await writeFile(join(root, ".intentic/records/artifacts/attachments/report.pdf"), "pdf");
-    await utimes(join(root, ".intentic/records/artifacts/attachments/report.pdf"), monthsAgo, monthsAgo);
-
-    await sweepAgedState(root, Date.now(), log, async () => new Set([`${ARTIFACTS_DIR}browser/named.png`]));
-
-    expect(await exists(join(captures, "old.png"))).toBe(false);
-    expect(await exists(join(captures, "named.png"))).toBe(true);
-    expect(await exists(join(captures, "fresh.png"))).toBe(true);
-    expect(await exists(join(root, ".intentic/records/artifacts/attachments/report.pdf"))).toBe(true);
-});
-
-test("aged sweep reads no conversation's record while nothing is old enough to go", async () => {
-    const root = await workspace();
-    await mkdir(join(root, ARTIFACTS_DIR, "browser"), { recursive: true });
-    await writeFile(join(root, ARTIFACTS_DIR, "browser/fresh.png"), "png");
-    const named = jest.fn(async () => new Set<string>());
-    await sweepAgedState(root, Date.now(), log, named);
-    expect(named).not.toHaveBeenCalled();
 });

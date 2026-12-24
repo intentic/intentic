@@ -2,10 +2,12 @@
      one it is, whether it can still use any of it (an archived one cannot until it is brought back) and where to open it,
      with each thing it may do under it in plain words and taken back with one press. A turn already running keeps what it
      mounted; the conversation's next use runs without it. Above them, the yeses that name no conversation: policy lines
-     allowed with a card's Always, approved hook sets and approved workspace extensions. -->
+     allowed with a card's Always, approved hook sets, approved workspace extensions, and the secrets each managed stack
+     may receive (granted here on a card or on the Deployments board). -->
 <script setup lang="ts">
 import { extensionIdOf, type ModelRoleContribution } from "@intentic/extension-manifest";
-import type { ConversationGrantRevoke, GrantRevoke, OwnerGrant, StandingGrants } from "@intentic/sandbox-contract/schemas/needs";
+import type { ConversationGrantRevoke, GrantRevoke, OwnerGrant, StandingGrants } from "@intentic/sandbox-contract/schemas/standing-grants";
+import type { StackGrant } from "@intentic/sandbox-contract/schemas/stack-grants";
 import { Button, type IconName, Notice, Row, RowGroup, RowNote, timeAgo } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, inject, watch } from "vue";
@@ -23,7 +25,7 @@ import { here, page } from "../../../lib/routes/links";
 
 const t = useT();
 
-const { conversations, ownerWide, revoke, unreadable } = useStandingGrants();
+const { conversations, ownerWide, stacks, revoke, unreadable } = useStandingGrants();
 // The approved extensions' manifests, for the jobs one approved to start agent runs declares.
 const { extensions } = useExtensions();
 // The list those jobs are drawn in, each on the setup it will spend (filled by the sandbox hub).
@@ -49,8 +51,8 @@ interface Item {
 const whoOf = (who: string): string => (who.toLowerCase() === user.value?.email?.toLowerCase() ? t(`needs.grants.you`) : who);
 
 // Each yes as what the conversation may now do, in the order a person scans for the risky ones: the auto-approve mark,
-// everything at once, unasked installs, secrets past their host guard, credential requests that stopped asking, released
-// secrets. None of them widens access: what a role withholds a conversation gets only by being switched to another role.
+// everything at once, unasked installs, secrets past their host guard, tools and credential requests that stopped asking,
+// released secrets. None of them widens access: what a role withholds a conversation gets only by being switched to another role.
 const itemsOf = (conversation: StandingConversation): readonly Item[] => {
     const at = (kind: ConversationGrantRevoke["kind"], what: string): ConversationGrantRevoke => ({
         conversationId: conversation.conversationId,
@@ -76,6 +78,9 @@ const itemsOf = (conversation: StandingConversation): readonly Item[] => {
             label: t(`needs.grants.secret`, { what }),
             wide: true,
         })),
+        // A permission card's "Don't ask again for <tool>", where the runtime keeps no such yes itself.
+        // compat(daemon<1.470.0): StandingGrants.conversations[].tools is absent from an older sandbox, which kept those for the turn.
+        ...(conversation.tools ?? []).map((what) => ({ grant: at(`tool`, what), icon: `wrench` as const, label: t(`needs.grants.tool`, { what }) })),
         // A credential gateway card's "Allow requests like this with <name> in this conversation", in the card's words.
         // The rule's identity alone does not say whose rule it is, so the take-back names the capability too.
         ...conversation.rules.map((pass) => ({
@@ -135,7 +140,18 @@ const ownerItemOf = (grant: OwnerGrant): Item => {
     };
 };
 
-const ownerItems = computed(() => ownerWide.value.map(ownerItemOf));
+// A managed stack let receive secrets on one computer. All of it goes at once, as the board's own take-back does.
+const stackItemOf = (stack: StackGrant): Item => {
+    const when = timeAgo(Date.parse(stack.grantedAt), { days: true });
+    return {
+        grant: { kind: `stack`, repo: stack.repo, stack: stack.stack, device: stack.device },
+        icon: `key`,
+        label: t(`needs.grants.stack`, { stack: stack.stack, device: stack.device, what: stack.secrets.join(`, `) }),
+        note: `${stack.repo} · ${stack.grantedBy === undefined ? when : t(`needs.grants.allowedBy`, { who: whoOf(stack.grantedBy), when })}`,
+    };
+};
+
+const ownerItems = computed(() => [...ownerWide.value.map(ownerItemOf), ...stacks.value.map(stackItemOf)]);
 
 // Which records this sandbox could not read, in words: none of those stands until the file is fixed.
 const KIND_WORDS = { "command-policy": `commandPolicy`, "hook-set": `hookSet`, extension: `extension` } as const;
@@ -209,10 +225,12 @@ watch(
 // Each taking-back is the grant's, in the operations ledger: one in flight holds its own row's press wherever the list
 // is drawn again, and a refusal is still said there. The newest refusal is the one under the list.
 const ops = useOperations(`needs/grants`);
-const keyOf = (grant: GrantRevoke): string =>
-    `conversationId` in grant
-        ? `${grant.conversationId}/${grant.kind}/${grant.capability ?? ``}/${grant.what}`
-        : `everywhere/${grant.kind}/${grant.what}`;
+const keyOf = (grant: GrantRevoke): string => {
+    if (`conversationId` in grant) {
+        return `${grant.conversationId}/${grant.kind}/${grant.capability ?? ``}/${grant.what}`;
+    }
+    return `everywhere/${grant.kind}/${grant.kind === `stack` ? `${grant.repo}/${grant.stack}@${grant.device}` : grant.what}`;
+};
 const allKey = (conversationId: string): string => `${conversationId}/*`;
 const allBusy = (conversationId: string): boolean => ops.at(allKey(conversationId))?.state === `running`;
 const busyOn = (grant: GrantRevoke): boolean =>

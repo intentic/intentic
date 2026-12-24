@@ -1,10 +1,8 @@
-import { SingleFlight } from "@intentic/base/async";
+import { serialLock, SingleFlight } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
-import type { GatewayCtx, ListenerMessage } from "@intentic/connector-runtime";
+import { catchUp, type GatewayCtx, type ListenerMessage } from "@intentic/connector-runtime";
 import type { Connection } from "../google/accounts.js";
-import { mapLimit } from "../google/batch.js";
 import { type GmailMessage, addressOf, nameOf, parseMessage } from "../google/gmail-message.js";
-import { workspaceRoot } from "../google/paths.js";
 import { GoogleApiError, call } from "../google/request.js";
 import type { Session } from "../google/session.js";
 import { type Watermark, pruneAnnounced, readWatermark, watermarkPath, writeWatermark } from "./watermark.js";
@@ -73,6 +71,65 @@ export const addressedTo = (email: string, to: string): boolean =>
         .map((entry) => addressOf(entry).toLowerCase())
         .includes(email.toLowerCase());
 
+// A message deleted, or moved out of reach, since Gmail listed it has nothing left to tell, and a cursor Gmail aged out
+// answers the same; every other failure is the next poll's to try again.
+const undefinedIfGone = (error: unknown): undefined => {
+    if (error instanceof GoogleApiError && error.status === 404) {
+        return undefined;
+    }
+    throw error;
+};
+
+const mailMessage = (connection: Connection, raw: GmailMessage): ListenerMessage => {
+    const message = parseMessage(raw);
+    return {
+        provider: "google",
+        type: "mail",
+        id: message.id,
+        channelId: "INBOX",
+        author: { id: addressOf(message.from), name: nameOf(message.from) },
+        content: `${message.subject === "" ? "(no subject)" : message.subject}\n\n${(raw.snippet ?? message.text).slice(0, EXCERPT)}`,
+        mentioned: addressedTo(connection.email, message.to),
+        timestamp: new Date(Number(raw.internalDate ?? Date.now())).toISOString(),
+        extra: {
+            account: connection.name,
+            messageId: message.id,
+            threadId: message.threadId,
+            from: message.from,
+            to: message.to,
+            subject: message.subject,
+            labels: message.labels,
+            attachments: message.attachments.map((attachment) => attachment.filename),
+        },
+    };
+};
+
+const eventMessage = (connection: Connection, event: WatchedEvent, start: string, now: number): ListenerMessage => ({
+    provider: "google",
+    type: "event",
+    id: event.id,
+    channelId: "primary",
+    author: { id: event.organizer?.email ?? connection.email, name: event.organizer?.email ?? connection.email },
+    content: [
+        event.summary ?? "(no title)",
+        `starts ${start}`,
+        ...(event.location === undefined ? [] : [`at ${event.location}`]),
+        ...(event.hangoutLink === undefined ? [] : [event.hangoutLink]),
+    ].join(" — "),
+    timestamp: new Date(now).toISOString(),
+    extra: {
+        account: connection.name,
+        eventId: event.id,
+        calendarId: "primary",
+        start,
+        end: event.end?.dateTime,
+        location: event.location,
+        meet: event.hangoutLink,
+        link: event.htmlLink,
+        attendees: (event.attendees ?? []).map((attendee) => attendee.email).filter((email) => email !== undefined),
+    },
+});
+
 export interface Watcher {
     readonly stop: () => void;
     readonly alive: () => boolean;
@@ -95,15 +152,26 @@ export const startWatcher = (
     onFatal: (detail: string) => void,
     options: WatcherOptions = {},
 ): Watcher => {
-    const path = watermarkPath(workspaceRoot(process.env, ctx.workspaceRoot), connection.name);
+    const path = watermarkPath(ctx.api.stateDir, connection.name);
     let mark: Watermark = {};
     let running = true;
     let loaded = false;
 
+    // Both polls read and write one file: a turn each, or an older mark could land over a newer one. A write takes the
+    // mark as it stands when its turn comes.
+    const file = serialLock();
     const save = async (next: Watermark): Promise<void> => {
         mark = next;
-        await writeWatermark(path, mark);
+        await file(() => writeWatermark(path, mark));
     };
+    const load = (): Promise<void> =>
+        file(async () => {
+            if (loaded) {
+                return;
+            }
+            mark = await readWatermark(path, (detail) => ctx.log.warn({ account: connection.name, path, detail }, "google watch mark unreadable; re-baselining from now"));
+            loaded = true;
+        });
 
     // An auth failure won't come right on its own (dead refresh token, withdrawn delegation, narrowed scopes);
     // reporting it fatal stops this connection from repeating the same rejected question every minute.
@@ -121,36 +189,13 @@ export const startWatcher = (
         }
     };
 
-    const dispatchMail = async (ids: readonly string[]): Promise<void> => {
-        const messages = await mapLimit(ids, 5, (id) =>
-            call<GmailMessage>(session, {
-                url: `${GMAIL}/messages/${encodeURIComponent(id)}`,
-                query: { format: "metadata", metadataHeaders: ["From", "To", "Subject", "Date"] },
-            }),
-        );
-        for (const raw of messages) {
-            const message = parseMessage(raw);
-            const event: ListenerMessage = {
-                provider: "google",
-                type: "mail",
-                id: message.id,
-                channelId: "INBOX",
-                author: { id: addressOf(message.from), name: nameOf(message.from) },
-                content: `${message.subject === "" ? "(no subject)" : message.subject}\n\n${(raw.snippet ?? message.text).slice(0, EXCERPT)}`,
-                mentioned: addressedTo(connection.email, message.to),
-                timestamp: new Date(Number(raw.internalDate ?? Date.now())).toISOString(),
-                extra: {
-                    account: connection.name,
-                    messageId: message.id,
-                    threadId: message.threadId,
-                    from: message.from,
-                    to: message.to,
-                    subject: message.subject,
-                    labels: message.labels,
-                    attachments: message.attachments.map((attachment) => attachment.filename),
-                },
-            };
-            await ctx.daemon.dispatch(event);
+    const tellMail = async (id: string): Promise<void> => {
+        const raw = await call<GmailMessage>(session, {
+            url: `${GMAIL}/messages/${encodeURIComponent(id)}`,
+            query: { format: "metadata", metadataHeaders: ["From", "To", "Subject", "Date"] },
+        }).catch(undefinedIfGone);
+        if (raw !== undefined) {
+            await ctx.daemon.dispatch(mailMessage(connection, raw));
         }
     };
 
@@ -168,12 +213,7 @@ export const startWatcher = (
             const page = await call<HistoryPage & { nextPageToken?: string }>(session, {
                 url: `${GMAIL}/history`,
                 query: { startHistoryId: mark.historyId, historyTypes: "messageAdded", labelId: "INBOX", pageToken, maxResults: 500 },
-            }).catch((error: unknown) => {
-                if (error instanceof GoogleApiError && error.status === 404) {
-                    return undefined;
-                }
-                throw error;
-            });
+            }).catch(undefinedIfGone);
             if (page === undefined) {
                 ctx.log.info({ account: connection.name }, "gmail history cursor expired, re-baselining");
                 // Dropped, not blanked: the next tick's no-cursor branch takes a fresh baseline from the account.
@@ -184,11 +224,20 @@ export const startWatcher = (
             cursor = page.historyId ?? cursor;
             pageToken = page.nextPageToken;
         } while (pageToken !== undefined);
-        const ids = newMessageIds(pages);
-        // Advances before dispatching: a throw here must not replay the same mail next tick.
-        await save({ ...mark, historyId: cursor });
-        if (ids.length > 0) {
-            await dispatchMail(ids);
+        // The cursor moves only once its whole batch was told; until then what was told is kept beside it, so a failure
+        // half-way loses no mail and repeats none.
+        const done = await catchUp({
+            found: newMessageIds(pages),
+            idOf: (id) => id,
+            told: mark.told ?? [],
+            tell: tellMail,
+            save: (told) => save({ ...mark, told }),
+            onSkipped: (skipped) => ctx.log.warn({ account: connection.name, skipped }, "gmail catch-up capped to the newest messages"),
+            running: () => running,
+        });
+        if (done) {
+            const { told: _told, ...rest } = mark;
+            await save({ ...rest, historyId: cursor });
         }
     };
 
@@ -205,39 +254,17 @@ export const startWatcher = (
                 maxResults: 20,
             },
         });
-        const announced = pruneAnnounced(mark.announced ?? {}, now, ANNOUNCED_KEEP_MS);
+        let announced: Readonly<Record<string, string>> = pruneAnnounced(mark.announced ?? {}, now, ANNOUNCED_KEEP_MS);
         for (const event of found.items ?? []) {
             const start = event.start?.dateTime;
             // All-day entries have no `dateTime` and never "start" at a moment worth waking for.
             if (start === undefined || announced[event.id] !== undefined) {
                 continue;
             }
-            announced[event.id] = start;
-            await ctx.daemon.dispatch({
-                provider: "google",
-                type: "event",
-                id: event.id,
-                channelId: "primary",
-                author: { id: event.organizer?.email ?? connection.email, name: event.organizer?.email ?? connection.email },
-                content: [
-                    event.summary ?? "(no title)",
-                    `starts ${start}`,
-                    ...(event.location === undefined ? [] : [`at ${event.location}`]),
-                    ...(event.hangoutLink === undefined ? [] : [event.hangoutLink]),
-                ].join(" — "),
-                timestamp: new Date(now).toISOString(),
-                extra: {
-                    account: connection.name,
-                    eventId: event.id,
-                    calendarId: "primary",
-                    start,
-                    end: event.end?.dateTime,
-                    location: event.location,
-                    meet: event.hangoutLink,
-                    link: event.htmlLink,
-                    attendees: (event.attendees ?? []).map((attendee) => attendee.email).filter((email) => email !== undefined),
-                },
-            });
+            await ctx.daemon.dispatch(eventMessage(connection, event, start, now));
+            // Kept as each is told, so a failure on a later one does not tell this one again.
+            announced = { ...announced, [event.id]: start };
+            await save({ ...mark, announced });
         }
         await save({ ...mark, announced });
     };
@@ -249,12 +276,7 @@ export const startWatcher = (
     // The mark is read under the guard: a read that failed is logged and retried next tick, never polled past.
     const pollOnce = async (what: "mail" | "calendar", poll: () => Promise<void>): Promise<void> => {
         await guard(what, async () => {
-            if (!loaded) {
-                mark = await readWatermark(path, (detail) =>
-                    ctx.log.warn({ account: connection.name, path, detail }, "google watch mark unreadable; re-baselining from now"),
-                );
-                loaded = true;
-            }
+            await load();
             await poll();
         });
     };

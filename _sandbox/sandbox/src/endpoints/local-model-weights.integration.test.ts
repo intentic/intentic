@@ -4,13 +4,14 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join,dirname } from "node:path";
+import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { LOCAL_MODEL_INSTANT, LOCAL_MODEL_WINDOW_DEFAULT, LOCAL_MODELS } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type LocalModelSource, localModelSource, localModelWeightsPath } from "./local-model.js";
 import { deleteLocalModelWeights, ensureWeights, verifyWeights, weightsTrusted } from "./local-model-weights.js";
 
 // A pinned download against a real loopback server and a real cache directory: the digest is checked on the bytes that
 // reached the disk, a resumed transfer included, and bytes that do not match are never left where a start would serve
-// them. The Hugging Face half is the same stream; what is pinned there is the revision it asks for.
+// them. Hugging Face is the same transfer at an address of its own, asked here through a stubbed fetch.
 
 const WEIGHTS = Buffer.from("GGUF".repeat(4096));
 const sha256Of = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
@@ -22,6 +23,10 @@ beforeAll(async () => {
     // Honours a Range the way a model host does, so a resume appends rather than starts over.
     server = createServer((request, response) => {
         const from = Number(/^bytes=(\d+)-$/.exec(request.headers.range ?? "")?.[1] ?? 0);
+        if (from >= WEIGHTS.length) {
+            response.writeHead(416, { "content-range": `bytes */${WEIGHTS.length}` }).end();
+            return;
+        }
         const body = WEIGHTS.subarray(from);
         response.writeHead(from > 0 ? 206 : 200, { "content-length": String(body.length) });
         response.end(body);
@@ -74,6 +79,47 @@ test("a resumed download is checked over the whole file, the part already on dis
     await ensureWeights(pinned(sha256Of(WEIGHTS)), destination);
     expect(await readFile(destination)).toEqual(WEIGHTS);
     expect(await weightsTrusted(pinned(sha256Of(WEIGHTS)), destination)).toBe(true);
+});
+
+test("a part longer than the file is started over within the same download", async () => {
+    const destination = join(await cacheDir(), "m.gguf");
+    await writeFile(`${destination}.part`, Buffer.concat([WEIGHTS, Buffer.from("more")]));
+    await ensureWeights(pinned(sha256Of(WEIGHTS)), destination);
+    expect(await readFile(destination)).toEqual(WEIGHTS);
+});
+
+describe("weights from Hugging Face", () => {
+    const asked: string[] = [];
+    const answering = (status: number): void => {
+        asked.length = 0;
+        stubGlobal("fetch", async (url: string) => {
+            asked.push(url);
+            return new Response(status === 200 ? WEIGHTS : "no", { status });
+        });
+    };
+    afterEach(() => unstubAllGlobals());
+
+    test("a pinned pick is asked for at its commit, a typed path at the default branch", async () => {
+        answering(200);
+        const destination = join(await cacheDir(), "m.gguf");
+        await ensureWeights({ repo: "someone/some-GGUF", path: "sub dir/m.gguf", file: "m.gguf", revision: "a".repeat(40), sha256: sha256Of(WEIGHTS) }, destination);
+        expect(await readFile(destination)).toEqual(WEIGHTS);
+        await ensureWeights({ repo: "someone/some-GGUF", path: "m.gguf", file: "m.gguf" }, join(await cacheDir(), "m.gguf"));
+        expect(asked).toEqual([
+            `https://huggingface.co/someone/some-GGUF/resolve/${"a".repeat(40)}/sub%20dir/m.gguf`,
+            "https://huggingface.co/someone/some-GGUF/resolve/main/m.gguf",
+        ]);
+    });
+
+    test("a path the repository does not have is said as that, any other refusal with its status", async () => {
+        const source: LocalModelSource = { repo: "someone/some-GGUF", path: "nope.gguf", file: "nope.gguf" };
+        const destination = join(await cacheDir(), "nope.gguf");
+        answering(404);
+        await expect(ensureWeights(source, destination)).rejects.toThrow("someone/some-GGUF has no nope.gguf, check the model path on the card.");
+        answering(401);
+        await expect(ensureWeights(source, destination)).rejects.toThrow("Hugging Face answered 401 for someone/some-GGUF");
+        expect(await exists(destination)).toBe(false);
+    });
 });
 
 // A file fetched before the pin existed is read once, before its first start.

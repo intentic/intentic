@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { type FakeExtension, fakeExtensionApi } from "@intentic/extension-api/testing";
 import { z } from "zod";
 import { manifest } from "../manifest.js";
-import { OUTBOX_FILE } from "./outbox.js";
+import { INSTALLS_FILE } from "./installs.js";
+import { OUTBOX_FILE, workspaceOutbox } from "./outbox.js";
 import * as server from "./server.js";
 
 // The backend as the host activates it, on the SDK's fake daemon (@intentic/extension-api/testing), which refuses any
@@ -174,6 +175,24 @@ test(`a poll reads the replies the daemon left in its outbox before the move, by
         cursor: 2,
     });
     expect(await (await ext.publicRoute(`chat/messages?conversation=c2`, {}, { origin: `https://shop.example` })).json()).toEqual({ replies: [], cursor: 0 });
+});
+
+// Replies owed to visitors, and which sites loaded the widget: read as empty and written over until 2026-12-24.
+test(`a record this version cannot read is left as it is, by a new reply, a page load and the backend stopping`, async () => {
+    const { extension: ext } = await start();
+    const outbox = join(ext.api.workspaceRoot, OUTBOX_FILE);
+    const installs = join(ext.api.workspaceRoot, INSTALLS_FILE);
+    const broken = `{"webchat:chat:c1": {"lastAt": 1, "nextSeq": 2, "entr`;
+    await mkdir(join(outbox, `..`), { recursive: true });
+    await writeFile(outbox, broken);
+    await writeFile(installs, broken);
+
+    await expect(workspaceOutbox(ext.api).append(`webchat:chat:c2`, `hello`, Date.now())).rejects.toThrow(/cannot read/);
+    await ext.publicRoute(`chat/config`, {}, { origin: `https://shop.example` });
+    await extension?.deactivate();
+    expect(await readFile(outbox, `utf8`)).toBe(broken);
+    expect(await readFile(installs, `utf8`)).toBe(broken);
+    expect(ext.logs.some((line) => line.includes(`install probes failed`))).toBe(true);
 });
 
 test(`the widget's script is served from the extension's own dist, revalidated by its ETag`, async () => {

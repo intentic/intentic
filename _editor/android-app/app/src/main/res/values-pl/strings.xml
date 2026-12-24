@@ -115,6 +115,13 @@
     <string name="agents_agent_status_waiting_on">Czeka na Ciebie</string>
     <string name="agents_agent_status_couldnt_land_chip">Nie scalono</string>
     <string name="agents_agent_status_couldnt_land">Nie udało się scalić: %1$s</string>
+    <string name="agents_agent_status_left_open">Niedokończone</string>
+    <string name="agents_agent_status_lost_link">kopia tego agenta straciła połączenie z historią Twojej przestrzeni roboczej</string>
+    <string name="agents_agent_status_git_refused">git nie przeniósł jego pracy do Twoich plików</string>
+    <string name="agents_agent_status_land_process_stopped">Proces Git obszaru roboczego zatrzymał się. Spróbuj ponownie zastosować pracę agenta.</string>
+    <string name="agents_agent_status_land_too_many_paths">Ta zmiana zawiera zbyt wiele ścieżek plików, aby zastosować ją naraz. Zmniejsz liczbę kolidujących zmian w obszarze roboczym i spróbuj ponownie.</string>
+    <string name="agents_agent_status_land_output_limit">Git zwrócił więcej informacji, niż obszar roboczy mógł obsłużyć. Zmniejsz rozmiar zmiany i spróbuj ponownie.</string>
+    <string name="agents_agent_status_land_repo_corrupt">Magazyn Gita tego repozytorium został uszkodzony, najpewniej przez nieczyste zatrzymanie. Piaskownica właśnie go sprawdza i naprawia; spróbuj ponownie za minutę, a jeśli karta w przeglądzie piaskownicy mówi o utraconych obiektach, najpierw ją przeczytaj.</string>
     <string name="agents_agent_status_updated">Zaktualizowany</string>
     <string name="chat_chat_held_scheduled">Zaplanowano</string>
     <string name="agents_words_new">Nowy</string>
@@ -583,12 +590,24 @@
     </plurals>
     <string name="sandbox_access_profiles_sandbox">Ustawienia piaskownicy</string>
     <string name="settings_section_notifications">Powiadomienia</string>
+    <string name="shared_worth_knowing">Warto wiedzieć</string>
     <string name="sandbox_sandbox_attention_disk_low">Dysk jest prawie pełny: wolne %1$s (%2$s%%)</string>
     <string name="sandbox_sandbox_attention_gpu_paused">Praca na GPU wstrzymana, bo komputer zgłosił reset GPU</string>
     <string name="sandbox_sandbox_attention_computer_away">%1$s jest nieobecny, ostatnio połączony %2$s</string>
+    <string name="sandbox_sandbox_attention_computer_uninstalled">%1$s odinstalowano %2$s: %3$s</string>
+    <string name="sandbox_sandbox_attention_computer_unlinked">%1$s odłączył się od tego sandboxa %2$s: %3$s</string>
+    <string name="sandbox_sandbox_attention_ci_disk_unkept">Nic nie dba o dysk CI na %1$s, %2$s wolnego na %3$s</string>
+    <string name="sandbox_sandbox_attention_ci_disk_stopped">Utrzymanie dysku CI na %1$s stanęło, ostatni raport %2$s, %3$s wolnego na %4$s</string>
+    <string name="sandbox_sandbox_attention_ci_disk_failing">Utrzymanie dysku CI na %1$s kończy się błędem, %2$s wolnego na %3$s</string>
+    <string name="sandbox_sandbox_attention_ci_disk_short">Na dysku CI na %1$s wciąż brakuje miejsca, %2$s wolnego na %3$s</string>
+    <string name="sandbox_sandbox_attention_ci_disk_held">Runnery CI na %1$s są zatrzymane, dysk jest pełny: %2$s wolnego na %3$s</string>
     <string name="workspace_save_panel_not_backed_up">Bez kopii</string>
+    <string name="sandbox_sandbox_attention_no_ai_account_connected">Nie podłączono konta AI, agent nie może wykonać tury</string>
     <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Potrzebna przebudowa, żeby dokończyć konfigurację nowych połączeń</string>
+    <string name="sandbox_sandbox_attention_apply_to_finish">Zatwierdzone zmiany środowiska są gotowe do zastosowania</string>
+    <string name="sandbox_sandbox_attention_environment_building">Trwa budowanie nowego środowiska Twojego sandboxa</string>
     <string name="sandbox_sandbox_attention_agent_proposed_change_to">Agent zaproponował zmianę w Twoim środowisku</string>
+    <string name="sandbox_sandbox_attention_extension_moved">%1$s: zainstaluj je stamtąd, aby dalej z niego korzystać</string>
     <plurals name="sandbox_sandbox_attention_extensions_waiting">
         <item quantity="one">%1$s rozszerzenie czeka na Twoją zgodę</item>
         <item quantity="few">%1$s rozszerzenia czekają na Twoją zgodę</item>
@@ -596,6 +615,15 @@
         <item quantity="other">%1$s rozszerzeń czeka na Twoją zgodę</item>
     </plurals>
     <string name="sandbox_sandbox_attention_desktop_sync_stopped">Synchronizacja z pulpitem zatrzymała się na %1$s, jej folder się nie synchronizuje</string>
+    <string name="sandbox_sandbox_attention_no_repository_to_push_to">Brak repozytorium, do którego można wysłać tę pracę</string>
+    <plurals name="sandbox_sandbox_attention_ports_taken">
+        <item quantity="one">%1$s port zajęty przez inny sandbox na Twoim komputerze</item>
+        <item quantity="few">%1$s porty zajęte przez inny sandbox na Twoim komputerze</item>
+        <item quantity="many">%1$s portów zajętych przez inny sandbox na Twoim komputerze</item>
+        <item quantity="other">%1$s portów zajętych przez inny sandbox na Twoim komputerze</item>
+    </plurals>
+    <string name="sandbox_sandbox_attention_new_sandbox_version_available">Jest nowa wersja sandboxa</string>
+    <string name="sandbox_sandbox_attention_sandbox_update_ready_to">Aktualizacja sandboxa jest gotowa do zastosowania — restart na jakieś pół minuty</string>
     <plurals name="sandbox_sandbox_attention_people_ask_for_access">
         <item quantity="one">%1$s osoba prosi o dostęp</item>
         <item quantity="few">%1$s osoby proszą o dostęp</item>

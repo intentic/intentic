@@ -11,5 +11,14 @@ test("a land that died on damaged git storage is kept as repository corruption, 
 });
 
 test("a checkout that lost its history is not mistaken for damaged storage", () => {
-    expect(landFailureOf(new Error("Command failed: git diff\nfatal: bad object 3e03077"))).toEqual({ reason: "Command failed: git diff\nfatal: bad object 3e03077" });
+    for (const said of ["Command failed: git diff\nfatal: bad object 3e03077", "Command failed: git diff c0 3e\nfatal: ambiguous argument 'c0': unknown revision or path not in the working tree."]) {
+        expect(landFailureOf(new Error(said))).toEqual({ reason: said, code: "unlinked" });
+    }
+});
+
+// Without a code, the editor and the phone had only git's English to show for it ("corrupt patch at line 7").
+test("whatever else git refuses is a refusal, and only the sandbox's own sentence goes without a kind", () => {
+    const patch = "Command failed: git apply --check x.patch\nerror: corrupt patch at line 7";
+    expect(landFailureOf(new Error(patch))).toEqual({ reason: patch, code: "git_refused" });
+    expect(landFailureOf(new Error("The workspace is being moved."))).toEqual({ reason: "The workspace is being moved." });
 });

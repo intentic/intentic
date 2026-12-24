@@ -1,6 +1,6 @@
 import type { Env, Hono } from "hono";
 import type { ShareDeps } from "./share-context.js";
-import { shareHostApp } from "./share-host.js";
+import { platformShareHost } from "./share-host.js";
 import { shareHostOf } from "./share-rules.js";
 import { shareSandboxRoutes } from "./share-sandbox.routes.js";
 
@@ -15,7 +15,7 @@ import { shareSandboxRoutes } from "./share-sandbox.routes.js";
 export const mountShares = <E extends Env>(app: Hono<E>, deps: ShareDeps): void => {
     const shareHost = shareHostOf(deps.config);
     if (shareHost !== undefined) {
-        const shareApp = shareHostApp(deps);
+        const shareApp = platformShareHost(deps);
         app.use(`*`, async (c, next) => (new URL(c.req.url).host.toLowerCase() === shareHost ? shareApp.fetch(c.req.raw) : next()));
     }
     const sandboxApp = shareSandboxRoutes(deps);

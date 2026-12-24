@@ -127,7 +127,7 @@ const throughBot = async (io: Io, token: string, post: ApprovedPost, signal: Abo
 // Why a post is refused before any bot is asked, or undefined when it may go.
 const refusalBefore = (deps: PublishDeps, post: ApprovedPost, tokens: readonly string[]): string | undefined => {
     if (deniedByRule(post.actionRules)) {
-        return "the owner's rules deny the Discord bot's messages now";
+        return "the owner's guardrails refuse the Discord bot's messages now";
     }
     if (post.content.length > deps.limit) {
         return `Discord caps a message at ${deps.limit} characters and this one is ${post.content.length}`;

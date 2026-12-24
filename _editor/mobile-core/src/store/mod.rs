@@ -12,6 +12,21 @@ const MIGRATIONS: &[&str] = &[
     // 1: a key-value table for what has no table of its own yet, and the sealed secrets (sessions).
     "CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
      CREATE TABLE secrets (name TEXT PRIMARY KEY, sealed BLOB NOT NULL) STRICT;",
+    // 2: unsent words, until then a key per conversation (`draft:<sandbox>:<conversation or new>`) on this phone alone,
+    // become each sandbox's one document (client/drafts.rs), waiting to be written there.
+    "CREATE TEMP TABLE moved AS
+       SELECT sandbox, agent, words, CASE agent WHEN 'new' THEN lower(hex(randomblob(16))) ELSE agent END AS id
+       FROM (SELECT substr(key, 7, instr(substr(key, 7), ':') - 1) AS sandbox,
+                    substr(key, 7 + instr(substr(key, 7), ':')) AS agent, value AS words
+             FROM kv WHERE key LIKE 'draft:%:%' AND trim(value) <> '');
+     INSERT INTO kv (key, value)
+       SELECT 'drafts:' || sandbox, json_object(
+         'drafts', json_group_object(id, json_object(
+           'text', words, 'since', CAST(strftime('%s', 'now') AS INTEGER) * 1000, 'pending', json('true'))),
+         'new', max(CASE agent WHEN 'new' THEN id END))
+       FROM moved GROUP BY sandbox;
+     DROP TABLE moved;
+     DELETE FROM kv WHERE key LIKE 'draft:%';",
 ];
 
 #[derive(Debug, thiserror::Error)]

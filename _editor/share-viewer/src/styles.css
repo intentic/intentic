@@ -5,7 +5,7 @@
 
 @import "../../ui/src/styles/index.css";
 @import "../../ui/src/styles/opt-in/prose.css";
-/* A shared conversation draws with share-view's components, which wear the chat's own classes. */
+/* A shared conversation is drawn with the chat's own components and classes. */
 @import "../../web/src/features/chat/panel/chat.css";
 @import "./faces.css";
 
@@ -17,6 +17,5 @@
 /* WHAT TAILWIND SCANS. */
 @source "../../ui/src/**/*.{ts,html,vue}";
 @source "../../web/src/features/chat/**/*.{ts,vue}";
-@source "../../share-view/src/**/*.{ts,vue}";
 @source "./**/*.{ts,vue}";
 @source "../index.html";

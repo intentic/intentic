@@ -87,13 +87,22 @@ const state = (
 const statusOf = (measures: readonly Measure[], id: Measure["id"]): Measure["status"] | undefined => measures.find((measure) => measure.id === id)?.status;
 
 describe("defaults", () => {
-    it("keep earlier policies except the copies that only grow: restore points, converted documents and raw output", () => {
+    it("keep transcripts and the shield's memory, and age every copy that only grows", () => {
         const settings = defaults();
-        expect(settings.retention).toEqual({ transcriptDays: 0, restorePointKeepDays: 30, privacyVaultDays: 0, cacheKeepDays: 30, rawOutputKeepDays: 14 });
+        expect(settings.retention).toEqual({
+            transcriptDays: 0,
+            restorePointKeepDays: 30,
+            privacyVaultDays: 0,
+            cacheKeepDays: 30,
+            rawOutputKeepDays: 14,
+            activityKeepDays: 90,
+            screenshotKeepDays: 30,
+            recordingKeepDays: 7,
+            cameraFrameKeepDays: 7,
+        });
         expect(settings.audit.recordReads).toBe(false);
         expect(settings.productAnalytics).toBe(true);
         expect(settings.aiNotice.show).toBe(false);
-        expect(settings.actionRules).toEqual({});
         // Comfort: the judge reads nothing and a stranger's work starts unheld.
         expect(GUARDRAILS_DEFAULT).toMatchObject({ posture: "comfort", useCases: {}, items: {} });
         expect(DEFAULT_PRIVACY_SHIELD.mode).toBe("off");
@@ -214,7 +223,7 @@ describe("preset", () => {
         expect(items.find((item) => item.id === "retention.transcriptDays")).toMatchObject({ current: 0, proposed: 90 });
         expect(items.find((item) => item.id === "audit.retentionDays")).toMatchObject({ current: 365, proposed: 730 });
         expect(items.find((item) => item.id === "productAnalytics")).toMatchObject({ current: true, proposed: false });
-        expect(items.find((item) => item.id === "actionRules.discord.message.send")).toMatchObject({ current: null, proposed: "hold" });
+        expect(items.find((item) => item.id === "actionRules.discord.message.send")).toMatchObject({ current: "allow", proposed: "hold" });
         expect(items.find((item) => item.id === "commandJudge")).toMatchObject({ current: "off", proposed: "on" });
         expect(items.filter((item) => item.id.startsWith("admission.")).map((item) => [item.id, item.current, item.proposed])).toEqual([
             ["admission.event", "allow", "hold"],
@@ -238,6 +247,10 @@ describe("preset", () => {
         // Starting a subagent after outside content is the guardrails' now, held as a card.
         expect(outcome.guardrails).toEqual({ ...before.guardrails, useCases: { "agents.spawnAfterOutside": "ask" } });
         expect(outcome.privacy).toBe(before.privacy);
+        // (2026-12-24) So is what waits for a person: in settings.json, one edit by an agent undid it.
+        const held = applyPreset(before, ["actionRules.discord.message.send", "admission.event"], true);
+        expect(held.settingsChanged).toBe(false);
+        expect(held.guardrails.items).toEqual({ "outward.actions:discord.message.send": "queue", "work.starts:event": "ask" });
         expect(outcome.privacyChanged).toBe(false);
         expect(outcome.settingsChanged).toBe(true);
         expect(outcome.guardrailsChanged).toBe(true);
@@ -261,9 +274,11 @@ describe("preset", () => {
         const strict = SandboxSettingsSchema.parse({
             retention: { transcriptDays: 7 },
             audit: { retentionDays: 1000 },
-            actionRules: { "discord.*": "deny" },
         });
-        const guardrails = GuardrailsSchema.parse({ useCases: { "agents.spawnAfterOutside": "never", "outside.strangers": "never", "sandbox.commands": "ask" } });
+        const guardrails = GuardrailsSchema.parse({
+            useCases: { "agents.spawnAfterOutside": "never", "outside.strangers": "never", "sandbox.commands": "ask" },
+            items: { "outward.actions:discord.*": "never" },
+        });
         const items = presetPreview(state(strict, undefined, false, guardrails));
         expect(items.find((item) => item.id === "retention.transcriptDays")).toMatchObject({ current: 7, proposed: 7, changes: false });
         expect(items.find((item) => item.id === "audit.retentionDays")).toMatchObject({ proposed: 1000, changes: false });

@@ -1,17 +1,10 @@
 import { parseGuardrailItemKey, type GuardrailRule, type Guardrails, type GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
-import type { AdmissionRule } from "@intentic/sandbox-contract/schemas/command-admission";
-import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { computed, type ComputedRef, shallowRef } from "vue";
-import { useSandboxSettings } from "../useSandboxSettings";
-import { useWhenAway } from "./awayQuestions";
 import { type GuardrailWrite, useGuardrails } from "./useGuardrails";
 
 // THE EXCEPTIONS TO THE POSTURE (2026-12-19): one list of every place this sandbox answers otherwise than Comfort or Secure
-// says, whoever set it, so the posture reads as a promise with its exceptions named rather than a default anything may
-// quietly undo. From the owner's guardrails document: a whole use case set apart, one item of one set apart. From the
-// workspace's settings, which the agent can write and which may therefore only hold back more than the guardrails:
-// an action held or refused, work of the owner's own setup held or refused,
-// and a question asked while the owner is away kept for them where the guardrails would go with the pick. Between them, a conversation that
+// says, so the posture reads as a promise with its exceptions named rather than a default anything may quietly undo. From
+// the owner's guardrails document: a whole use case set apart, one item of one set apart. Beside them, a conversation that
 // answers `agents.questions` its own way (its menu's "Proceed without asking"), the one scoped answer a conversation
 // keeps on its card. The other yeses given to one conversation at a time (auto-approve, installs, a released secret) are
 // Access ▸ Allowed's list, which the page links to beside this one.
@@ -19,25 +12,13 @@ import { type GuardrailWrite, useGuardrails } from "./useGuardrails";
 export type GuardrailException =
     | { readonly kind: `useCase`; readonly useCase: GuardrailUseCase; readonly rule: GuardrailRule }
     | { readonly kind: `item`; readonly useCase: GuardrailUseCase; readonly item: string; readonly rule: GuardrailRule }
-    | ({ readonly kind: `conversation` } & ConversationAnswer)
-    | { readonly kind: `action`; readonly key: string; readonly rule: AdmissionRule }
-    | { readonly kind: `admission`; readonly key: keyof SandboxSettings[`admission`]; readonly rule: AdmissionRule }
-    | { readonly kind: `nightQuestions` };
+    | ({ readonly kind: `conversation` } & ConversationAnswer);
 
 /** One conversation's own answer to whether it goes ahead without asking, as its card carries it. */
 export interface ConversationAnswer {
     readonly id: string;
     readonly title: string;
     readonly proceed: boolean;
-}
-
-export interface ExceptionSources {
-    readonly document: Guardrails | undefined;
-    readonly settings: Pick<SandboxSettings, `actionRules` | `admission` | `whenAway`> | undefined;
-    /** What the guardrails answer a question asked while the owner is away; undefined in a sandbox that keeps no `whenAway`. */
-    readonly nightRule: GuardrailRule | undefined;
-    /** This sandbox's live conversations that answer whether they proceed without asking on their own. */
-    readonly conversations?: readonly ConversationAnswer[];
 }
 
 // The owner's own: a whole use case set apart, one item of one set apart.
@@ -51,22 +32,10 @@ const ownExceptions = (document: Guardrails | undefined): GuardrailException[] =
     return [...useCases.flatMap(([useCase, rule]) => (rule === undefined ? [] : [{ kind: `useCase` as const, useCase, rule }])), ...items];
 };
 
-// What the workspace's settings hold back further: an action, work of the owner's own setup, a question asked while they are away.
-const heldExceptions = (settings: ExceptionSources[`settings`], nightRule: GuardrailRule | undefined): GuardrailException[] => {
-    const actions = Object.entries(settings?.actionRules ?? {}).flatMap(([key, rule]) => (rule === `allow` ? [] : [{ kind: `action` as const, key, rule }]));
-    // SAFETY: the settings parsed against AdmissionPolicySchema, a closed object of those keys, each an AdmissionRule.
-    const admission = (Object.entries(settings?.admission ?? {}) as [keyof SandboxSettings[`admission`], AdmissionRule][]).flatMap(([key, rule]) =>
-        rule === `allow` ? [] : [{ kind: `admission` as const, key, rule }],
-    );
-    const night: GuardrailException[] = nightRule === `allow` && settings?.whenAway.questions === `defer` ? [{ kind: `nightQuestions` }] : [];
-    return [...actions, ...admission, ...night];
-};
-
-/** Every exception, the guardrails' own first, then each conversation's own, then the settings' holds. */
-export const guardrailExceptions = ({ document, settings, nightRule, conversations = [] }: ExceptionSources): readonly GuardrailException[] => [
+/** Every exception: the guardrails' own first, then each of this sandbox's live conversations that answers for itself. */
+export const guardrailExceptions = (document: Guardrails | undefined, conversations: readonly ConversationAnswer[]): readonly GuardrailException[] => [
     ...ownExceptions(document),
     ...conversations.map((conversation) => ({ kind: `conversation` as const, ...conversation })),
-    ...heldExceptions(settings, nightRule),
 ];
 
 /** One exception's name in a list, the same across reads. */
@@ -78,44 +47,14 @@ export const exceptionKey = (exception: GuardrailException): string => {
             return `item:${exception.useCase}:${exception.item}`;
         case `conversation`:
             return `conversation:${exception.id}`;
-        case `action`:
-            return `action:${exception.key}`;
-        case `admission`:
-            return `admission:${exception.key}`;
-        default:
-            return `nightQuestions`;
     }
 };
 
-/** What taking one exception back writes, which returns that answer to following the posture. */
-export type ExceptionRemoval =
-    | { readonly to: `guardrails`; readonly write: GuardrailWrite }
-    | { readonly to: `conversation`; readonly id: string }
-    | { readonly to: `settings`; readonly patch: Partial<SandboxSettings> };
-
-/** The guardrails' own clear their answer; a conversation's own is cleared, so it follows again; a settings hold allows again (an action's key dropped, an admission key set to
- *  allow, the question going with the pick). A settings hold before the settings are read writes nothing. */
-export const exceptionRemoval = (exception: GuardrailException, settings: ExceptionSources[`settings`]): ExceptionRemoval | undefined => {
-    switch (exception.kind) {
-        case `useCase`:
-            return { to: `guardrails`, write: { kind: `useCase`, useCase: exception.useCase, rule: undefined } };
-        case `item`:
-            return { to: `guardrails`, write: { kind: `item`, useCase: exception.useCase, item: exception.item, rule: undefined } };
-        case `conversation`:
-            return { to: `conversation`, id: exception.id };
-        case `action`: {
-            if (settings === undefined) {
-                return undefined;
-            }
-            const { [exception.key]: _taken, ...rest } = settings.actionRules;
-            return { to: `settings`, patch: { actionRules: rest } };
-        }
-        case `admission`:
-            return settings === undefined ? undefined : { to: `settings`, patch: { admission: { ...settings.admission, [exception.key]: `allow` } } };
-        default:
-            return settings === undefined ? undefined : { to: `settings`, patch: { whenAway: { ...settings.whenAway, questions: `decide` } } };
-    }
-};
+/** What clearing one of the guardrails' own writes, which returns that answer to following the posture. */
+export const clearing = (exception: Exclude<GuardrailException, { kind: `conversation` }>): GuardrailWrite =>
+    exception.kind === `useCase`
+        ? { kind: `useCase`, useCase: exception.useCase, rule: undefined }
+        : { kind: `item`, useCase: exception.useCase, item: exception.item, rule: undefined };
 
 // Where this sandbox's conversations' own answers come from: the fleet, which the shell hands over
 // (shell/WorkspaceRuntime.vue), so this model, and the Overview and Guardrails rows that read it, need not load the
@@ -127,17 +66,8 @@ export const readConversationAnswersFrom = (read: () => readonly ConversationAns
     conversationAnswers.value = read;
 };
 
-/** The active sandbox's exceptions, read off its guardrails and its settings; empty until both are read. */
+/** The active sandbox's exceptions, read off its guardrails; none of its own until they are read. */
 export function useGuardrailExceptions(): ComputedRef<readonly GuardrailException[]> {
-    const guardrails = useGuardrails();
-    const { settings } = useSandboxSettings();
-    const { away } = useWhenAway();
-    return computed(() =>
-        guardrailExceptions({
-            document: guardrails.document.value,
-            settings: settings.value,
-            nightRule: away.value === undefined ? undefined : guardrails.decide(`agents.nightQuestions`)?.rule,
-            conversations: conversationAnswers.value(),
-        }),
-    );
+    const { document } = useGuardrails();
+    return computed(() => guardrailExceptions(document.value, conversationAnswers.value()));
 }

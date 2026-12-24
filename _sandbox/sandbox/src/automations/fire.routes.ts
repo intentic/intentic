@@ -5,7 +5,7 @@ import type { Services } from "../composition.js";
 import type { AppEnv } from "../app-env.js";
 import { readBoundedText } from "../http/bounded-body.js";
 import { remoteIpOf } from "../http/remote-ip.js";
-import { doorAdmission } from "./door-admission.js";
+import { doorMinute, overDailyCeiling } from "./fire/door-admission.js";
 import { fireAutomation } from "./fire/automation-fire.js";
 import { PAYLOAD_MAX } from "./fire/run-fire.js";
 import { deliveryIdOf, isPingDelivery, redactPayload, verifyWebhookSignature } from "./fire/webhook-signature.js";
@@ -25,15 +25,15 @@ import type { AutomationRecord } from "./automations-store.js";
 // Arrivals per minute, per automation and caller, before 429; generous for bursts, tight against a loop.
 const FIRE_RATE_MAX = 30;
 
-const admission = doorAdmission();
+const overMinute = doorMinute();
 
-// Refusal message from the first ceiling hit, or undefined if admitted.
-const ceilingRefusal = (id: string, dailyMax: number | undefined, ip: string | undefined, now: number): string | undefined => {
-    const refused = admission.admit({ rateKey: `${id}:${ip ?? "?"}`, rateMax: FIRE_RATE_MAX, automationId: id, dailyMax: dailyMax ?? FIRE_DAILY_MAX_DEFAULT }, now);
-    if (refused === undefined) {
-        return undefined;
+// Refusal message from the first ceiling hit, or undefined if admitted. Minute first, so a caller over it never spends
+// from the day.
+const ceilingRefusal = async (services: Services, id: string, dailyMax: number | undefined, ip: string | undefined, now: number): Promise<string | undefined> => {
+    if (overMinute(`${id}:${ip ?? "?"}`, FIRE_RATE_MAX, now)) {
+        return "rate limited";
     }
-    return refused === "rate" ? "rate limited" : "this webhook has reached today's limit";
+    return (await overDailyCeiling(services, `webhook:${id}`, dailyMax ?? FIRE_DAILY_MAX_DEFAULT, now)) ? "this webhook has reached today's limit" : undefined;
 };
 
 // What a signed trigger's signature says of a call: refused, answered without a wake (a ping, a redelivery), or taken
@@ -117,7 +117,7 @@ const createAutomationFireRoute =
             return signed.status === 401 ? c.json({ error: signed.error }, 401) : c.json({ ok: true, receipt: signed.receipt });
         }
         const { deliveryId, signingSecret } = signed;
-        const refused = ceilingRefusal(automation.id, trigger.dailyMax, remoteIpOf(c), now);
+        const refused = await ceilingRefusal(services, automation.id, trigger.dailyMax, remoteIpOf(c), now);
         if (refused !== undefined) {
             return c.json({ error: refused }, 429);
         }

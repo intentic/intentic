@@ -62,6 +62,8 @@ export const guardrailsFake = (initial: Partial<Guardrails> = {}): GuardrailsFak
         document: computed(() => (served.value ? document.value : undefined)),
         canSet: computed(() => served.value && canSet.value),
         decide: (useCase, item) => (served.value ? documentRule(document.value, useCase, item) : undefined),
+        follows: (useCase, item) => (served.value ? documentRule({ ...document.value, items: {} }, useCase, item).rule : undefined),
+        knows: () => true,
         postureRule: (useCase) => (served.value ? postureDefault(document.value.posture, useCase) : undefined),
         write: async (change) => {
             writes.push(change);

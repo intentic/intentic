@@ -18,7 +18,7 @@ const fenced = (lines: readonly string[]): string => {
 };
 
 export const jobFixTitle = (job: Pick<DeviceAppJobRead, "op" | "name">, device: string): string =>
-    `Fix ${job.op === "install" ? "installing" : "removing"} ${job.name} on ${device}`.slice(0, 80);
+    `Fix ${job.op === "install" ? "installing" : "removing"} ${job.name} on ${device}`;
 
 export const jobFixPrompt = (device: string, os: AppOs, job: DeviceAppJobRead): string => {
     const doing = job.op === "install" ? "Installing" : "Removing";
@@ -36,7 +36,7 @@ export const jobFixPrompt = (device: string, os: AppOs, job: DeviceAppJobRead): 
     ].join("\n");
 };
 
-export const openFixTitle = (name: string, device: string): string => `Fix opening ${name} on ${device}`.slice(0, 80);
+export const openFixTitle = (name: string, device: string): string => `Fix opening ${name} on ${device}`;
 
 export const openFixPrompt = (device: string, os: AppOs, app: { readonly id: string; readonly name: string }, problem: string): string =>
     [

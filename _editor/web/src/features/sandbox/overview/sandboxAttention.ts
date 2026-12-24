@@ -1,54 +1,33 @@
 import type { IconName } from "@intentic/ui";
 import type { ViewBadge } from "@intentic/extension-api";
-import { useNow } from "@intentic/ui/async";
-import { computed, type ComputedRef } from "vue";
-import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
-import { providerAccounts, translatorAccounts } from "../../../models/providers/providerAccounts";
-import { acpProviders, endpointProviders, writesText } from "../../../models/providers/providerCatalog";
-import { accessKnown, providerReady } from "../../../models/providers/access";
-import { useTier } from "../../../client/sandbox/useTier";
-import { useSandbox } from "../../../client/sandbox/useSandbox";
-import { type AwayComputer, type CiDiskComputer, useAwayComputers, useCiDisks, useSyncHealth } from "../../../models/sandbox/devices/useDevices";
-import { useEnvironment } from "../../../models/sandbox/environment/useEnvironment";
-import { buildUnderWay, hostedBuildPhase } from "../environment/rebuild/hostedBuildPhase";
-import { REBUILD_ANCHOR } from "../../../models/sandbox/environment/rebuildAnchor";
-import { useLiveApply } from "../../capabilities/connect/hosts/useLiveApply";
-import { useHostedBuild } from "../secrets/useHostedBuild";
-import { useSandboxVersion } from "../../../models/sandbox/useSandboxVersion";
-import { UPDATE_ACTION_ANCHOR } from "../../../models/sandbox/updateAnchor";
-import { PUBLISH_ANCHOR } from "../../../models/sandbox/publishAnchor";
-import { useWorkAtRisk } from "./backup/useWorkAtRisk";
-import { t } from "@intentic/ui/i18n";
-import { modelsHref } from "../../../lib/routes/modelsPath";
-import { here, page } from "../../../lib/routes/links";
-import { useCapabilities } from "../../../models/capabilities/useCapabilities";
-import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import type { DiskPressure } from "@intentic/sandbox-contract/schemas/metrics";
+import type { NeedsYouRow } from "@intentic/sandbox-contract/schemas/needs-you";
 import { formatBytes, timeAgo } from "@intentic/ui/format";
+import { t } from "@intentic/ui/i18n";
+import { computed } from "vue";
+import { desktopApp } from "../../../app/environments/desktop";
+import { type Audience, useAudience } from "../../../app/useAudience";
+import { floorUnlessPushed } from "../../../client/sandbox/daemon/runtimePushes";
+import { rpcQuery } from "../../../client/sandbox/rpcQuery";
+import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
+import { useTier } from "../../../client/sandbox/useTier";
+import { here, page } from "../../../lib/routes/links";
+import { modelsHref } from "../../../lib/routes/modelsPath";
+import { problemSentence } from "../../../models/changes/backup/backupWords";
+import { REBUILD_ANCHOR } from "../../../models/sandbox/environment/rebuildAnchor";
+import { PUBLISH_ANCHOR } from "../../../models/sandbox/publishAnchor";
+import { messagesPath } from "../../../models/sandbox/sandboxNav";
+import { UPDATE_ACTION_ANCHOR } from "../../../models/sandbox/updateAnchor";
+import { readNeeds } from "./needsYouRead";
 import { STORAGE_ANCHOR } from "./storage/storageAnchor";
 import { storageCategoryLabel } from "./storage/storageCategories";
-import { diskPressing, freePercent } from "./storage/diskPressureView";
-import { useDiskPressure } from "./storage/useDiskPressure";
-import { messagesPath } from "../../../models/sandbox/sandboxNav";
-import { useThreads } from "../../../models/messages/useMessages";
 
-// What the active sandbox needs from its owner, versus what's merely true of it: one list, split by `kind`, read
-// by the getting-started ring on the desktop rail (gettingStarted/SandboxErrands.vue) and the mobile menu so they agree.
+// What the active sandbox needs from its owner, versus what's merely true of it: the daemon's list (GET
+// /system/needs-you; models/needs-you/needs-rule.ts in the contract says what makes a row), said here in the reader's language. One
+// list, split by `kind`, read by the getting-started ring on the desktop rail (gettingStarted/SandboxErrands.vue) and the
+// mobile menu so they agree.
 // Lives as a badge on that tile, not a dismissible bar, since
 // none of these is urgent and each is a standing condition rather than an event.
-
-// Whether anything can run a turn: a stored provider account, a translator subscription, an ACP agent, or a ready
-// endpoint. Waits on `accessKnown`, not the account half alone: that half lands first, and on its own this told a reader
-// with a working API key that the agent could not run at all, which is the same beat access.ts already names for
-// the chat's own gate.
-const noAccountConnected = computed(
-    () =>
-        accessKnown.value &&
-        acpProviders.value.length === 0 &&
-        !endpointProviders.value.some((endpoint) => providerReady(endpoint.id) && writesText(endpoint.id)) &&
-        !Object.values(providerAccounts.value).some((accounts) => accounts.length > 0) &&
-        !Object.values(translatorAccounts.value).some((subscriptions) => subscriptions.length > 0),
-);
 
 export interface SandboxAttentionItem {
     // Glyph for this item's popover row, and the chip's badge when it's the top one.
@@ -72,84 +51,18 @@ export interface SandboxAttentionItem {
     readonly action?: "rebuild" | "clean";
 }
 
-// Both update notes point at the update card's button rather than at the page (updateAnchor.ts).
-const updateAction = (): string => here(page.sandboxSettings(undefined, { hash: UPDATE_ACTION_ANCHOR }));
+// A row as it is said: `kind` comes from the row itself (`owed`), so no drawing decides what is owed.
+type Drawing = Omit<SandboxAttentionItem, "kind">;
+type RowOf<Kind extends NeedsYouRow["kind"]> = Extract<NeedsYouRow, { kind: Kind }>;
+
 // The rebuild's rows point at the Environment card's rebuild step, which scrolls to and focuses it (rebuildAnchor.ts).
 const rebuildStep = (): string => here(page.sandboxSettings(`environment`, { hash: REBUILD_ANCHOR }));
 
-// The change the owner approved and that is not in yet: where it can go into the running sandbox the Environment card's
-// step is an apply and the row names it; otherwise a rebuild, which the popover starts itself (`action`).
-const waitingChangeItem = (applies: boolean): SandboxAttentionItem => {
-    const owed = { icon: `exclamation-triangle`, tone: `warning`, to: rebuildStep(), kind: `needs` } as const;
-    return applies
-        ? { ...owed, message: t(`sandbox.sandboxAttention.applyToFinish`) }
-        : { ...owed, message: t(`sandbox.sandboxAttention.rebuildNeededToFinish`), action: `rebuild` };
-};
+const freePercent = (pressure: DiskPressure): number => (pressure.totalBytes <= 0 ? 0 : Math.floor((pressure.freeBytes / pressure.totalBytes) * 100));
 
-// An available update stays a quiet note (still downloading in the background); once staged it may badge the
-// chip (`badges`), since applying it is now one click and a half-minute restart.
-const updateItems = (available: boolean, staged: boolean): SandboxAttentionItem[] => {
-    if (!available) {
-        return [];
-    }
-    if (staged) {
-        return [
-            {
-                icon: `arrow-circle-up`,
-                tone: `info`,
-                message: t(`sandbox.sandboxAttention.sandboxUpdateReadyTo`),
-                to: updateAction(),
-                kind: `note`,
-                badges: true,
-            },
-        ];
-    }
-    return [
-        { icon: `arrow-circle-up`, tone: `info`, message: t(`sandbox.sandboxAttention.newSandboxVersionAvailable`), to: updateAction(), kind: `note` },
-    ];
-};
-
-// Messages from other sandboxes the reader has not read yet, counted by thread, and the
-// contact requests waiting on a maintainer's answer: errands read on the Messages page, so each may badge, worded as the
-// count of what waits. Drops arrive as messages, which is why the Overview's Received card that held them is gone.
-const messageItems = (unread: number, requests: number): SandboxAttentionItem[] => {
-    const items: SandboxAttentionItem[] = [];
-    if (unread > 0) {
-        const message = t(`sandbox.sandboxAttention.messagesUnread`, { count: unread }, unread);
-        items.push({ icon: `envelope`, tone: `info`, message, to: messagesPath(), kind: `needs`, count: unread });
-    }
-    if (requests > 0) {
-        const message = t(`sandbox.sandboxAttention.contactRequests`, { count: requests }, requests);
-        items.push({ icon: `users`, tone: `info`, message, to: messagesPath(), kind: `needs`, count: requests });
-    }
-    return items;
-};
-
-// A hosted sandbox's build, which the platform runs for minutes: "Rebuild needed" over a build already under way
-// asked an hour of its reader for something they had already done, or that nobody needed to do. Ticks only while a
-// finished build of the waiting recipe is in its swap's window, the one phase that ends on the clock
-// (hostedBuildPhase.ts): past it, the row asks for the rebuild again rather than calling it under way.
-const useRebuildUnderWay = (pending: ReturnType<typeof useEnvironment>[`pending`]): ComputedRef<boolean> => {
-    const { active } = useSandbox();
-    const { build, applied } = useHostedBuild(() => (active.value?.hosted ? active.value.id : undefined));
-    const now = useNow(() => build.value?.state === `built` && build.value.hash === pending.value?.hash, 60_000);
-    return computed(() => {
-        const recipe = pending.value;
-        return recipe !== undefined && buildUnderWay(hostedBuildPhase(build.value, applied.value, recipe.hash, now.value));
-    });
-};
-
-// GPU work the daemon paused after the computer it runs on reported a GPU reset (settings `gpu.pausedFor`), first since
-// a GPU hang can freeze that computer: only the owner's resume on the Overview's GPU row (SandboxGpuRow.vue) lifts it.
-const gpuPausedItems = (paused: boolean): SandboxAttentionItem[] =>
-    paused ? [{ icon: `exclamation-triangle`, tone: `warning`, message: t(`sandbox.sandboxAttention.gpuPaused`), to: here(page.sandboxSettings()), kind: `needs` }] : [];
 // The history volume under 10% free (system/resources/storage/disk-pressure.ts): how much is left, what the sandbox
-// already removed, and what holds the most, with the press that removes the rest of the settled build output. Worst
-// first in the list: a full disk fails every turn's writes, the land's rebase included.
-const diskItems = (pressure: DiskPressure | undefined): SandboxAttentionItem[] => {
-    if (!diskPressing(pressure)) {
-        return [];
-    }
+// already removed, and what holds the most.
+const diskMessage = (pressure: DiskPressure): string => {
     const free = `${t(`sandbox.sandboxAttention.diskLow`, { free: formatBytes(pressure.freeBytes), percent: freePercent(pressure) })}${pressure.limitedBy === undefined ? `` : `; ${t(`sandbox.sandboxAttention.diskHostLimit`, { drive: pressure.limitedBy.drive, free: formatBytes(pressure.limitedBy.driveFreeBytes) })}`}`;
     const reaped =
         pressure.reaped === undefined || pressure.reaped.bytes === 0
@@ -158,26 +71,24 @@ const diskItems = (pressure: DiskPressure | undefined): SandboxAttentionItem[] =
     const biggest = pressure.using[0];
     const using =
         biggest === undefined ? `` : `; ${t(`sandbox.sandboxAttention.diskUsing`, { category: storageCategoryLabel(biggest.id), bytes: formatBytes(biggest.bytes) })}`;
-    return [{ icon: `database`, tone: `warning`, message: `${free}${reaped}${using}`, to: here(page.sandboxSettings(undefined, { hash: STORAGE_ANCHOR })), kind: `needs`, action: `clean` }];
+    return `${free}${reaped}${using}`;
 };
 
-// The owner's computers the daemon told them are gone (HostSummary.away): one row each until it connects again, worded
-// by what it said as it went. A `needs`: what is booked on it (a CI runner, a deployment) waits until it is back.
-const awayMessage = (computer: AwayComputer): string => {
-    const words = { device: computer.id, ago: timeAgo(computer.since, { days: true }) };
+// One of the owner's computers that is gone, worded by what it said as it went, else since when it has been away. What is
+// booked on it (a CI runner, a deployment) waits until it is back.
+const awayMessage = (computer: RowOf<"away">): string => {
+    const words = { device: computer.device, ago: timeAgo(computer.since, { days: true }) };
     if (computer.left === undefined) {
         return t(`sandbox.sandboxAttention.computerAway`, words);
     }
     const said = { ...words, reason: computer.left.reason };
     return computer.left.removing === `agent` ? t(`sandbox.sandboxAttention.computerUninstalled`, said) : t(`sandbox.sandboxAttention.computerUnlinked`, said);
 };
-const awayItems = (away: readonly AwayComputer[]): SandboxAttentionItem[] =>
-    away.map((computer): SandboxAttentionItem => ({ icon: `desktop`, tone: `warning`, message: awayMessage(computer), to: here(page.devices()), kind: `needs` }));
 
-// The computers whose CI disk nothing keeps, or that cannot be kept (HostSummary.ciDisk): one row each until it is.
-const ciDiskMessage = (computer: CiDiskComputer): string => {
-    const words = { device: computer.id, drive: computer.drive, free: formatBytes(computer.freeBytes), ago: timeAgo(computer.since, { days: true }) };
-    switch (computer.kind) {
+// A computer whose CI disk nothing keeps, or that cannot be kept.
+const ciDiskMessage = ({ device, trouble }: RowOf<"ciDisk">): string => {
+    const words = { device, drive: trouble.drive, free: formatBytes(trouble.freeBytes), ago: timeAgo(trouble.since, { days: true }) };
+    switch (trouble.kind) {
         case `unkept`:
             return t(`sandbox.sandboxAttention.ciDiskUnkept`, words);
         case `stopped`:
@@ -190,155 +101,132 @@ const ciDiskMessage = (computer: CiDiskComputer): string => {
             return t(`sandbox.sandboxAttention.ciDiskHeld`, words);
     }
 };
-const ciDiskItems = (computers: readonly CiDiskComputer[]): SandboxAttentionItem[] =>
-    computers.map((computer): SandboxAttentionItem => ({ icon: `database`, tone: `warning`, message: ciDiskMessage(computer), to: here(page.devices()), kind: `needs` }));
 
-// The owner's computers that need them: gone for a day, or hosting CI on a disk nothing keeps.
-const useComputerItems = (): ComputedRef<SandboxAttentionItem[]> => {
-    const away = useAwayComputers();
-    const ciDisks = useCiDisks();
-    return computed(() => awayItems(away.value).concat(ciDiskItems(ciDisks.value)));
+// A repository whose saved work did not reach its remote: the problem in a sentence, named by repository only when there
+// are several.
+const backupMessage = ({ repo }: RowOf<"backup">, several: boolean, audience: Audience): string => {
+    const why = repo.problem === undefined ? `` : problemSentence(repo, repo.problem, audience);
+    return several ? t(`sandbox.sandboxAttention.notBackedUpIn`, { repo: repo.repo, why }) : t(`sandbox.sandboxAttention.notBackedUp`, { why });
 };
 
-export function useSandboxAttention() {
-    const { isGuest, tier } = useTier();
-    const { pending, proposal, slug } = useEnvironment();
-    // A first-party extension this sandbox used that left the image for its own repository (the daemon's
-    // capabilities/offers/moved-extensions.ts): the Extension tile holds its install, prefilled, for the owner to approve.
-    const { recommendationFor } = useCapabilities();
-    const movedExtension = computed(() => recommendationFor(`extension`));
-    const rebuilding = useRebuildUnderWay(pending);
-    // Where the waiting change can go into the running sandbox, the step the card offers is an apply, and this row names
-    // that step rather than a rebuild; one under way is building, owed by nobody.
-    const { applies, wait: liveWait } = useLiveApply(() => slug.value);
-    const applying = computed(() => liveWait.value?.phase === `rebuilding`);
-    const { updateAvailable, updateStaged } = useSandboxVersion();
-    const { stoppedOn, heldPorts } = useSyncHealth();
-    const computers = useComputerItems();
-    // Where this sandbox's work exists in one place only, or a push did not get it out (useWorkAtRisk.ts).
-    const { noCopyOffBox, noRepoRemote, notBackedUp } = useWorkAtRisk();
-    const { settings } = useSandboxSettings();
-    const { pressure: diskPressure } = useDiskPressure();
-    const { unread: unreadThreads, requests: contactRequests } = useThreads();
+// What a drawing may turn on beside its row: whether several repositories have a problem, and who is reading.
+interface Reading {
+    readonly several: boolean;
+    readonly audience: Audience;
+}
 
-    // Declared worst-first: the head sets the badge, the rest fills the popover. A row is its condition and its
-    // item side by side rather than a spread ternary, so adding one is a line and reading the order is a column.
-    // No-account is about the sandbox as a whole, not one conversation's missing provider (composer's connect gate).
+// What each row says, and the tab that resolves it; undefined for one with nothing to say here. A kind with no entry is not
+// drawn: people asking for access and extensions waiting for a yes are asks, counted on the Asks tile (features/asks/), and
+// one a newer sandbox added has no words in this build.
+const DRAWINGS: { readonly [Kind in NeedsYouRow["kind"]]?: (row: RowOf<Kind>, reading: Reading) => Drawing | undefined } = {
+    // With the press that removes the rest of the settled build output.
+    disk: (row) => ({
+        icon: `database`,
+        tone: `warning`,
+        message: diskMessage(row.pressure),
+        to: here(page.sandboxSettings(undefined, { hash: STORAGE_ANCHOR })),
+        action: `clean`,
+    }),
+    // Only the owner's resume on the Overview's GPU row (SandboxGpuRow.vue) lifts it.
+    gpu: () => ({ icon: `exclamation-triangle`, tone: `warning`, message: t(`sandbox.sandboxAttention.gpuPaused`), to: here(page.sandboxSettings()) }),
+    away: (row) => ({ icon: `desktop`, tone: `warning`, message: awayMessage(row), to: here(page.devices()) }),
+    ciDisk: (row) => ({ icon: `database`, tone: `warning`, message: ciDiskMessage(row), to: here(page.devices()) }),
+    // The Changes panel, where its one press is.
+    backup: (row, { several, audience }) => ({
+        icon: `cloud-upload`,
+        tone: `warning`,
+        message: backupMessage(row, several, audience),
+        to: here(page.workspace(undefined, { query: { panel: `changes` } })),
+    }),
+    // About the sandbox as a whole, not one conversation's missing provider (composer's connect gate).
+    noAccount: () => ({ icon: `sparkles`, tone: `warning`, message: t(`sandbox.sandboxAttention.noAiAccountConnected`), to: modelsHref() }),
+    // Where the change can go into the running sandbox the Environment card's step is an apply and the row names it;
+    // otherwise a rebuild, which the popover starts itself (`action`).
+    apply: () => ({ icon: `exclamation-triangle`, tone: `warning`, message: t(`sandbox.sandboxAttention.applyToFinish`), to: rebuildStep() }),
+    rebuild: () => ({
+        icon: `exclamation-triangle`,
+        tone: `warning`,
+        message: t(`sandbox.sandboxAttention.rebuildNeededToFinish`),
+        to: rebuildStep(),
+        action: `rebuild`,
+    }),
+    // The same change under way still points at the step, which says since when.
+    building: () => ({ icon: `box`, tone: `info`, message: t(`sandbox.sandboxAttention.environmentBuilding`), to: rebuildStep() }),
+    proposal: () => ({
+        icon: `exclamation-triangle`,
+        tone: `warning`,
+        message: t(`sandbox.sandboxAttention.agentProposedChangeTo`),
+        to: here(page.sandboxSettings(`environment`)),
+    }),
+    // The Extension tile holds its install, prefilled, for the owner to approve.
+    movedExtension: (row) => ({
+        icon: `sliders-h`,
+        tone: `info`,
+        message: t(`sandbox.sandboxAttention.extensionMoved`, { reason: row.reason }),
+        to: here(page.capabilities(`extension`)),
+    }),
+    sync: (row) => ({
+        icon: `desktop`,
+        tone: `warning`,
+        message: t(`sandbox.sandboxAttention.desktopSyncStopped`, { devices: row.devices.join(`, `) }),
+        to: here(page.devices()),
+    }),
+    // Worth saying only at a computer that could hold the second copy: in a browser tab it would be telling somebody
+    // about a feature they cannot reach. The desktop app announces itself on the window before the page loads.
+    noCopy: () =>
+        desktopApp() === undefined
+            ? undefined
+            : { icon: `desktop`, tone: `warning`, message: t(`sandbox.sandboxAttention.filesOnlyOnCloudMachine`), to: here(page.devices()) },
+    // The Publish row itself, which says what it needs and links to connecting it (MoveOutPanel.vue).
+    noRemote: () => ({
+        icon: `code`,
+        tone: `warning`,
+        message: t(`sandbox.sandboxAttention.noRepositoryToPushTo`),
+        to: here(page.sandboxSettings(`environment`, { hash: PUBLISH_ANCHOR })),
+    }),
+    // Not a debt: a port one of your own sandboxes took has a remedy on Devices whenever you want it.
+    ports: ({ count }) => ({ icon: `desktop`, tone: `info`, message: t(`sandbox.sandboxAttention.portsTaken`, { count }, count), to: here(page.devices()), count }),
+    // An available update stays a quiet note (still downloading in the background); once staged it may badge the chip
+    // (`badges`), since applying it is now one click and a half-minute restart. Both point at the update card's button
+    // rather than at the page (updateAnchor.ts).
+    update: ({ staged }) => ({
+        icon: `arrow-circle-up`,
+        tone: `info`,
+        message: staged ? t(`sandbox.sandboxAttention.sandboxUpdateReadyTo`) : t(`sandbox.sandboxAttention.newSandboxVersionAvailable`),
+        to: here(page.sandboxSettings(undefined, { hash: UPDATE_ACTION_ANCHOR })),
+        ...(staged ? { badges: true } : {}),
+    }),
+    // Errands read on the Messages page, so each may badge, worded as the count of what waits. Drops arrive as
+    // messages, which is why the Overview's Received card that held them is gone.
+    unread: ({ count }) => ({ icon: `envelope`, tone: `info`, message: t(`sandbox.sandboxAttention.messagesUnread`, { count }, count), to: messagesPath(), count }),
+    contacts: ({ count }) => ({ icon: `users`, tone: `info`, message: t(`sandbox.sandboxAttention.contactRequests`, { count }, count), to: messagesPath(), count }),
+};
+const drawingOf = <Kind extends NeedsYouRow["kind"]>(kind: Kind, row: RowOf<Kind>, reading: Reading): Drawing | undefined => DRAWINGS[kind]?.(row, reading);
+
+// How often an older daemon's rows are worked out again: it says nothing when one of them moves.
+const OLDER_DAEMON_MS = 60_000;
+
+export function useSandboxAttention() {
+    // Nothing here is a guest's errand: every row resolves on a hub tab the daemon refuses it, and a badge over a door that
+    // will not open is a debt it can never pay down.
+    const { isGuest } = useTier();
+    const { audience } = useAudience();
+    const { query } = useSandboxQuery({
+        queryKey: rpcQuery(`system.needsYou`).queryKey,
+        queryFn: readNeeds,
+        enabled: computed(() => !isGuest.value),
+        // allow(product-polling): only for a daemon that does not push `needs-you` (floorUnlessPushed); none otherwise
+        refetchInterval: computed(() => floorUnlessPushed(`needs-you`, OLDER_DAEMON_MS)),
+    });
+
+    // Worst first, as the daemon answers it: the head sets the badge, the rest fills the popover.
     const items = computed<readonly SandboxAttentionItem[]>(() => {
-        // Nothing here is a guest's errand: every row resolves on a hub tab the daemon refuses it, and a badge over a
-        // door that will not open is a debt it can never pay down.
-        if (isGuest.value) {
-            return [];
-        }
-        const rows: { when: boolean; item: SandboxAttentionItem }[] = [
-            {
-                when: noAccountConnected.value,
-                item: {
-                    icon: `sparkles`,
-                    tone: `warning`,
-                    message: t(`sandbox.sandboxAttention.noAiAccountConnected`),
-                    to: modelsHref(),
-                    kind: `needs`,
-                },
-            },
-            {
-                when: pending.value !== undefined && !rebuilding.value && !applying.value,
-                item: waitingChangeItem(applies.value),
-            },
-            // The same condition while the platform works on it: nothing owed, so a note, still pointing at the step,
-            // which says since when.
-            {
-                when: rebuilding.value || applying.value,
-                item: {
-                    icon: `box`,
-                    tone: `info`,
-                    message: t(`sandbox.sandboxAttention.environmentBuilding`),
-                    to: rebuildStep(),
-                    kind: `note`,
-                },
-            },
-            {
-                when: proposal.value !== undefined,
-                item: {
-                    icon: `exclamation-triangle`,
-                    tone: `warning`,
-                    message: t(`sandbox.sandboxAttention.agentProposedChangeTo`),
-                    to: here(page.sandboxSettings(`environment`)),
-                    kind: `needs`,
-                },
-            },
-            {
-                when: movedExtension.value !== undefined && tierAtLeast(tier.value, `maintainer`),
-                item: {
-                    icon: `sliders-h`,
-                    tone: `info`,
-                    message: t(`sandbox.sandboxAttention.extensionMoved`, { reason: movedExtension.value?.reason ?? `` }),
-                    to: here(page.capabilities(`extension`)),
-                    kind: `needs`,
-                },
-            },
-            // Outranks secrets below since it fails silently: the card still reads "Enabled" while edits simply stop
-            // syncing.
-            {
-                when: stoppedOn.value.length > 0,
-                item: {
-                    icon: `desktop`,
-                    tone: `warning`,
-                    message: t(`sandbox.sandboxAttention.desktopSyncStopped`, { devices: stoppedOn.value.join(`, `) }),
-                    to: here(page.devices()),
-                    kind: `needs`,
-                },
-            },
-            // Work that exists in one place only. Both are `needs`: nothing is broken, but each is a debt that bites
-            // exactly once and takes everything with it. The copy comes before the remote — turning sync on is a
-            // toggle, connecting a repository is a decision — and both stay listed until the condition is untrue.
-            {
-                when: noCopyOffBox.value,
-                item: {
-                    icon: `desktop`,
-                    tone: `warning`,
-                    message: t(`sandbox.sandboxAttention.filesOnlyOnCloudMachine`),
-                    to: here(page.devices()),
-                    kind: `needs`,
-                },
-            },
-            {
-                when: noRepoRemote.value,
-                item: {
-                    icon: `code`,
-                    tone: `warning`,
-                    message: t(`sandbox.sandboxAttention.noRepositoryToPushTo`),
-                    // The Publish row itself, which says what it needs and links to connecting it (MoveOutPanel.vue).
-                    to: here(page.sandboxSettings(`environment`, { hash: PUBLISH_ANCHOR })),
-                    kind: `needs`,
-                },
-            },
-            // Neither is a debt: a port one of your own sandboxes took has a remedy on Devices whenever you want it; a
-            // new version is nothing wrong until wanted, and the Overview card is the whole errand.
-            // THIS USED TO COUNT EVERY PORT THAT MISSED LOCALHOST, which made a standing, correct outcome — a database
-            // already running on that number here — a note and a badge that never went away. Only the ports another
-            // paired sandbox took are counted now (`heldPorts`), which is the one case something can be done about.
-            {
-                when: heldPorts.value.length > 0,
-                item: {
-                    icon: `desktop`,
-                    tone: `info`,
-                    message: t(`sandbox.sandboxAttention.portsTaken`, { count: heldPorts.value.length }, heldPorts.value.length),
-                    to: here(page.devices()),
-                    count: heldPorts.value.length,
-                    kind: `note`,
-                },
-            },
-        ];
-        return (
-            diskItems(diskPressure.value)
-                .concat(gpuPausedItems(settings.value?.gpu?.pausedFor !== undefined))
-                .concat(computers.value, notBackedUp.value)
-                .concat(rows.filter((row) => row.when).map((row) => row.item))
-                // Split by whether the update is already downloaded (updateItems); then what waits for the reader. People asking
-                // for access and extensions waiting for their yes are asks, counted on the Asks tile (features/asks/), not here.
-                .concat(updateItems(updateAvailable.value, updateStaged.value), messageItems(unreadThreads.value, tierAtLeast(tier.value, `maintainer`) ? contactRequests.value : 0))
-        );
+        const rows = isGuest.value ? [] : (query.data.value?.rows ?? []);
+        const several = rows.filter((row) => row.kind === `backup`).length > 1;
+        return rows.flatMap((row): SandboxAttentionItem[] => {
+            const drawing = drawingOf(row.kind, row, { several, audience: audience.value });
+            return drawing === undefined ? [] : [{ ...drawing, kind: row.owed ? `needs` : `note` }];
+        });
     });
 
     // The two halves surfaces actually render; filed by `kind` rather than a second array to remember.

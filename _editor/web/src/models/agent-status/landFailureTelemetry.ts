@@ -1,6 +1,5 @@
 import type { AgentSummary, LandConflict } from "@intentic/sandbox-contract/schemas/agents";
 import { type Track, track } from "../../app/analytics";
-import { landFailureCode } from "./agentStatus-attention";
 
 type FailureAgent = Pick<AgentSummary, `id` | `landFailure` | `status` | `attention` | `conflictCauses` | `diff`>;
 interface FailureProperties {
@@ -26,7 +25,7 @@ export const createLandFailureObserver = (capture: Track) => {
         seen.set(key, signature);
         const code = failure === undefined
             ? agent.conflictCauses?.length === 1 ? agent.conflictCauses[0] ?? `conflict` : `conflict`
-            : landFailureCode(failure.reason, failure.code) ?? `git_failed`;
+            : failure.code ?? `git_failed`;
         const properties: FailureProperties = { code };
         if (conflict && conflicts !== undefined) {
             properties.refused_count = conflicts.reduce((count, repo) => count + repo.paths.length, 0);

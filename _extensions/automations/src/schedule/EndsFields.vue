@@ -1,10 +1,9 @@
 <!-- How an automation ends, so a watch never outlives what it was for: as it first fires, on a date, both (whichever comes first), or never. -->
 <script setup lang="ts">
-import { ToggleSwitch } from "@intentic/extension-ui";
+import { ToggleSwitch, localInputOf, MomentField } from "@intentic/extension-ui";
 import { computed } from "vue";
-import { localInputOf, nextIn } from "../cronSchedule";
+import { nextIn } from "../cronSchedule";
 import { t } from "../i18n.js";
-import MomentField from "./MomentField.vue";
 
 defineProps<{
     /** Why the date cannot stand (already past), in the form's words. */

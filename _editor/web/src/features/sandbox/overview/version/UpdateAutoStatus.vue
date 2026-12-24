@@ -8,6 +8,7 @@ import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { type AutoUpdateAnswer, autoUpdateStatus } from "./autoUpdate";
+import HoldLines from "../../../../parts/sandbox/HoldLines.vue";
 import { useAutoUpdate } from "./useAutoUpdate";
 import { useOperation } from "../../../../workbench/operations/operations";
 
@@ -69,13 +70,7 @@ const line = computed(() => {
                 {{ answer.label }}
             </button>
         </div>
-        <!-- What it is waiting for, one line each: the people and the work it will not interrupt. -->
-        <ul v-if="status.lines.length > 0" class="flex flex-col gap-1 pl-6" :aria-label="t(`sandbox.autoUpdate.waitingFor`)">
-            <li v-for="line in status.lines" :key="line.kind" class="flex items-center gap-1.5 text-2xs text-muted">
-                <Icon :name="line.icon" class="shrink-0 text-subtle" aria-hidden="true" />
-                <span class="min-w-0">{{ line.text }}</span>
-            </li>
-        </ul>
+        <HoldLines v-if="status.lines.length > 0" :lines="status.lines" class="pl-6" />
         <p v-if="status.failure" class="flex items-start gap-1.5 pl-6 text-2xs text-warning">
             <Icon name="exclamation-triangle" class="shrink-0" aria-hidden="true" />
             <span class="min-w-0">{{ t(`sandbox.autoUpdate.failure`, { message: status.failure }) }}</span>

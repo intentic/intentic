@@ -23,7 +23,7 @@ import { ReviewTallySchema, TurnProofSchema } from "./work-assurance.js";
 import { LeftOpenSchema } from "./left-open.js";
 import { AgentReactionSchema, NotifyChoiceSchema, ParticipantSchema, SessionOwnerSchema } from "./agent-people.js";
 import { SEAL_VIEW_DESCRIPTION, SealViewSchema } from "./seal.js";
-import { LandConflictReasonSchema } from "./agent-land.js";
+import { LandConflictReasonSchema, LandFailureSchema } from "./agent-land.js";
 export {
     AgentNotifySchema,
     AgentReactionSchema,
@@ -310,6 +310,14 @@ export const AgentSummarySchema = z.object({
         .describe(
             "Which kind of failure it was, as the turn's own error frame coded it. Absent for a failure nothing could classify, which reads as the plain red line it is.",
         ),
+    // Read off the failure table (policy/failure-codes.ts) as the card goes out, so a client that cannot run the table says
+    // a code added after it was built by its kind, rather than as a bare error.
+    failureKind: z
+        .string()
+        .optional()
+        .describe(
+            "What kind of failure `failureCode` is, as the reader acts on it: `access`, `signedOut`, `key`, `outage`, `model`, `settings`, `contextFull`, `update`, `flagged`, `limit`, `privacy`, `held`, `cutShort`, `command` or `advisory`. Absent for a failure nothing coded, and from a sandbox older than it.",
+        ),
     // Who worded `failure`, as the turn's error frame said (its `own`): a card leads with those words only when they are
     // the sandbox's own sentence, as the chat's notice does (failureView), and with its kind's line otherwise.
     failureOwn: z
@@ -342,7 +350,7 @@ export const AgentSummarySchema = z.object({
     // Where the board puts its card (agent-board.ts): the lane, the card it rides under and what it asks of it, worked out
     // over the whole roster, so no client folds the board by rules of its own.
     board: BoardPlaceSchema.optional().describe(
-        "Where its card belongs on the board, as the sandbox reads it: which lane, and whose card it rides under. Absent on an archived conversation, on the answer to a press made while nobody follows the roster, and from a sandbox older than it.",
+        "Where its card belongs on the board, as the sandbox reads it: which lane and why, and whose card it rides under, among the archived ones for an archived conversation. Absent on the answer to a press made while nobody follows the roster, and from a sandbox older than it.",
     ),
     provider: AgentProviderSchema.describe("Which model provider it runs on."),
     harness: AgentHarnessSchema.describe("Which agentic loop it runs on."),
@@ -584,21 +592,9 @@ export const AgentSummarySchema = z.object({
         ),
     // Kept on the record until a land goes through, unlike `failure`, which the next turn clears: a land that broke
     // leaves the work stuck on its branch however many turns run after it.
-    landFailure: z
-        .object({
-            reason: z.string().describe("Why it failed, in the words it failed with."),
-            code: z
-                .string()
-                .optional()
-                .describe(
-                    "Which kind of failure it was, when the sandbox could tell: unlinked when its copy lost its link to the workspace, off_main_line when the shared workspace was moved off its main line and the work waits until it is back, repo_corrupt when the repository's own git storage is damaged (the sandbox checks and repairs it by itself). Absent otherwise.",
-                ),
-            at: z.number().describe("When it failed, in milliseconds."),
-        })
-        .optional()
-        .describe(
-            "The last attempt to bring its work into the workspace failed, and why. Cleared by the next land that goes through. Absent when nothing failed, and from a sandbox older than it.",
-        ),
+    landFailure: LandFailureSchema.optional().describe(
+        "The last attempt to bring its work into the workspace failed, and why. Cleared by the next land that goes through. Absent when nothing failed, and from a sandbox older than it.",
+    ),
     // The land's own last word on the owner's folder, for a sandbox made for one folder: written there,
     // partly kept out, waiting for the computer, or refused (schemas/project-delivery.ts).
     delivery: LandingDeliverySchema.optional().describe(
@@ -759,8 +755,6 @@ export type AgentWatch = NonNullable<AgentSummary["watches"]>[number];
 export type AgentJob = NonNullable<AgentSummary["jobs"]>[number];
 // Who took landed work out of the workspace, as the card names them.
 export type LandedRemover = NonNullable<NonNullable<AgentSummary["landedPresence"]>["removedBy"]>;
-// A land that broke, kept on the card until one goes through.
-export type LandFailure = NonNullable<AgentSummary["landFailure"]>;
 // The permission a running turn waits on, as a card can answer it.
 export type WaitingPermission = NonNullable<AgentSummary["permissionAsk"]>;
 // AgentsListSchema lives in agents-list.ts, since the fleet list carries held wakes (automations.ts).
@@ -920,5 +914,5 @@ export const AgentFileDiffQuerySchema = z.object({
     repo: z.string().min(1).describe("Which repository."),
     path: z.string().min(1).describe("Which file, relative to that repository."),
 });
-export { LandConflictReasonSchema, type LandConflictReason, LandConflictPathSchema, LandConflictSchema, type LandConflict, LandResultSchema, type LandResult, LandModeSchema, type LandMode, AgentSpanSchema, type AgentSpan, AgentLandSchema, LandingExtensionsSchema, type LandingExtensions } from "./agent-land.js";
+export { LandFailureSchema, type LandFailure, LandConflictReasonSchema, type LandConflictReason, LandConflictPathSchema, LandConflictSchema, type LandConflict, LandResultSchema, type LandResult, LandModeSchema, type LandMode, AgentSpanSchema, type AgentSpan, AgentLandSchema, LandingExtensionsSchema, type LandingExtensions } from "./agent-land.js";
 export { AgentFamilyStoppedSchema, AgentStopFamilySchema, type AgentFamilyStopped, type AgentScriptRun } from "./agent-background.js";

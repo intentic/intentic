@@ -377,4 +377,15 @@
 // the setting points at. A power of its own, approved at install. Additive: an older host ignores the declaration, so an
 // extension that gives up its own list for this one raises its `engines.intentic` floor to here. The recorded surface grows
 // the manifest schema.
-export const extensionApiVersion = "2.94.0";
+// 2.95.0 (2026-12-23) moves what extensions kept beside the sandbox's own services onto those services. A string setting
+// (`contributes.settings`) may be `multiline`, drawn as a box of lines; an older host draws one line, as before.
+// `@intentic/extension-ui` gains `MomentField`, a day and a time of day as one moment, with `localInputOf` and `instantOf`
+// between that text and an instant. An app source's `fix` is told who pressed (`AppsCallContext.caller`), so the agent it
+// starts is theirs; `answerAppsRequest` in `/runtime` and the fake's `apps` take them. `api.work.at(at, label, run)`
+// promises work for a moment under `permissions.work` (a retry, a re-run): nothing waits for it, and a sandbox that sleeps
+// is started again shortly before it, where a timer of the extension's own slept through its moment. On the wire,
+// `POST /agent` takes `sendAfterEnd` beside `sendAfter`: the message waits for that conversation to be over, however it
+// ended, where `sendAfter` alone waits for its work to land, so an extension can open sessions a few at a time.
+// `api.workspace.document(path, options)` is `api.document` for a record kept among the workspace's own files, which an
+// extension otherwise writes by hand. An extension that relies on any of it raises its `engines.intentic` floor to here.
+export const extensionApiVersion = "2.95.0";

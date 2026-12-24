@@ -11,6 +11,7 @@ import { unstubbed } from "@intentic/testing";
 import { Hono } from "hono";
 import { memoryDoorTokens } from "../auth/tokens/door-tokens.js";
 import type { Services } from "../composition.js";
+import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 import { compressResponses } from "../http/compress-responses.js";
 import { fileLoopsStore } from "../loops/loops-store.js";
 import { createGateRoute, settledWithin } from "./gate.routes.js";
@@ -23,7 +24,7 @@ import { unpinnedRouting } from "../agent/run/turn/turn-routing.testing.js";
 import { createDomainEvents } from "../seams/domain-events.js";
 
 // Gate route end to end: an identity-less runner posts, waits, and is told whether to ship. Each test uses its own
-// workflow id: the ceiling is a module singleton keyed by workflow, so ids must not collide.
+// workflow id, since the door credentials below are kept by it.
 
 const REPOS = [{ repo: "root", base: "1111111111111111111111111111111111111111" }] as const;
 
@@ -40,6 +41,8 @@ const fakeServices = (root: string): Services => {
         workflows: fileWorkflowsStore(join(root, "workflows.json")),
         workflowRuns: fileWorkflowRunsStore(join(root, "workflow-runs.json")),
         doorTokens: DOORS,
+        guardrails: guardrailsAt(),
+        config: unstubbed<Services["config"]>("config", { historyRoot: join(root, "history") }),
         workspace: unstubbed<Services["workspace"]>("workspace", { root }),
         // Real actors, since the runner stops a turn through them; none is ever registered here.
         agents: fleet.agents,
@@ -127,6 +130,16 @@ test("a passing judgment ships, and the run is the one the gate started", async 
     expect(verdict.outcome).toBe("pass");
     expect(verdict.value).toBe("pass");
     expect((await services.workflowRuns.get(verdict.runId))?.state).toBe("done");
+});
+
+test("a gate the owner's guardrails set to Never, by its own rule or for every kind of start, is refused before a run starts", async () => {
+    const root = tempRoot();
+    for (const document of [{ items: { "work.starts:workflow": "never" } }, { useCases: { "work.starts": "never" } }] as const) {
+        const services = Object.assign(fakeServices(root), { guardrails: guardrailsAt(document) });
+        await services.workflows.save(gated("wf-never"), true);
+        expect((await post(appFor(services, judging(root, "pass")), "wf-never")).status).toBe(403);
+        expect(await services.workflowRuns.list()).toEqual([]);
+    }
 });
 
 test("a failing judgment answers fail over a 200, not an HTTP error", async () => {

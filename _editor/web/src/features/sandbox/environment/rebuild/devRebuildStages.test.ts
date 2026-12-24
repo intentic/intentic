@@ -4,7 +4,7 @@ import { compileFraction, readRebuildProgress, rebuildFraction, reweigh, stageSt
 
 it(`reads turbo's task prefix as the compile, naming the package it is on`, () => {
     const read = readRebuildProgress([
-        `@intentic/share-view:build: ✓ built in 1.40s`,
+        `@intentic/share-viewer:build: ✓ built in 1.40s`,
         `@intentic/sandbox:build: cache miss, executing 8848311d2133c319`,
     ]);
 

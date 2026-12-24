@@ -24,14 +24,14 @@ describe("placesOf", () => {
             child("deep", "works"),
         ].map((card) => (card.id === "p" ? { ...card, updatedAt: 1_500 } : card)));
         expect(Object.fromEntries(places)).toEqual({
-            p: { lane: "active" },
-            works: { lane: "active", rides: { under: "p", asks: "active" } },
-            asks: { lane: "attention", rides: { under: "p", asks: "attention" } },
-            stopped: { lane: "attention", rides: { under: "p", asks: "active" } },
-            heard: { lane: "attention", rides: { under: "p", asks: "finished" } },
-            done: { lane: "finished", rides: { under: "p", asks: "finished" } },
-            ready: { lane: "finished", rides: { under: "p", asks: "finished" } },
-            deep: { lane: "finished", rides: { under: "works", asks: "finished" } },
+            p: { lane: "active", why: "none" },
+            works: { lane: "active", why: "none", rides: { under: "p", asks: "active" } },
+            asks: { lane: "attention", why: "permission", rides: { under: "p", asks: "attention" } },
+            stopped: { lane: "attention", why: "limit", rides: { under: "p", asks: "active" } },
+            heard: { lane: "attention", why: "limit", rides: { under: "p", asks: "finished" } },
+            done: { lane: "finished", why: "none", rides: { under: "p", asks: "finished" } },
+            ready: { lane: "finished", why: "none", rides: { under: "p", asks: "finished" } },
+            deep: { lane: "finished", why: "none", rides: { under: "works", asks: "finished" } },
         });
         expect(cardIn(places, "deep")).toBe("p");
         expect(cardIn(places, "ready")).toBe("p");
@@ -69,15 +69,15 @@ describe("placesOf", () => {
             agent("early", { status: "error", origin }),
             agent("late", { origin, updatedAt: 2_000 }),
         ]);
-        expect(places.get("left")).toEqual({ lane: "attention" });
-        expect(places.get("orchestrator")).toEqual({ lane: "active" });
-        expect(places.get("review")).toEqual({ lane: "attention", rides: { under: "work", asks: "active" } });
-        expect(places.get("early")).toEqual({ lane: "attention", rides: { under: "late", asks: "finished" } });
+        expect(places.get("left")).toEqual({ lane: "attention", why: "leftOpen" });
+        expect(places.get("orchestrator")).toEqual({ lane: "active", why: "none" });
+        expect(places.get("review")).toEqual({ lane: "attention", why: "stopped", rides: { under: "work", asks: "active" } });
+        expect(places.get("early")).toEqual({ lane: "attention", why: "error", rides: { under: "late", asks: "finished" } });
     });
 
     it("keeps the daemon's word on a card over the rules of the client reading it", () => {
         const [parent, spent] = sent(agent("p"), child("c", "p", stopped));
-        expect(spent?.board).toEqual({ lane: "attention", rides: { under: "p", asks: "attention" } });
+        expect(spent?.board).toEqual({ lane: "attention", why: "limit", rides: { under: "p", asks: "attention" } });
         const said = { lane: "active", rides: { under: "p", asks: "finished" } } as const;
         expect(placesOf([parent!, { ...spent!, board: said }]).get("c")).toBe(said);
         expect(attentionCalls([parent!, { ...spent!, board: said }])).toEqual([]);
@@ -86,18 +86,18 @@ describe("placesOf", () => {
     it("reads again by the rules only what a changed card touches", () => {
         const roster = sent(agent("p"), child("c", "p", stopped), agent("q"), child("d", "q", stopped));
         const places = placesOf(roster.map((card) => (card.id === "p" ? { ...card, status: "running", board: undefined } : card)));
-        expect(places.get("p")).toEqual({ lane: "active" });
+        expect(places.get("p")).toEqual({ lane: "active", why: "none" });
         // Its parent works again, so the stop is its parent's news.
-        expect(places.get("c")).toEqual({ lane: "attention", rides: { under: "p", asks: "active" } });
+        expect(places.get("c")).toEqual({ lane: "attention", why: "limit", rides: { under: "p", asks: "active" } });
         expect(places.get("d")).toBe(roster[3]!.board);
     });
 
     it("stands a rider alone where the board lacks its card, or this reader's own words wait in it", () => {
         const roster = sent(agent("p"), child("c", "p"), child("deep", "c"));
         const narrowed = placesOf(roster.slice(1));
-        expect(narrowed.get("c")).toEqual({ lane: "finished" });
+        expect(narrowed.get("c")).toEqual({ lane: "finished", why: "none" });
         expect(cardIn(narrowed, "deep")).toBe("c");
-        expect(placesOf(roster.map((card) => (card.id === "c" ? { ...card, unsent: true } : card))).get("c")).toEqual({ lane: "finished" });
+        expect(placesOf(roster.map((card) => (card.id === "c" ? { ...card, unsent: true } : card))).get("c")).toEqual({ lane: "finished", why: "none" });
     });
 
     it("moves a stack to the run that is the latest now", () => {
@@ -125,17 +125,19 @@ describe("placesOf", () => {
 // A card shown with less on it than it has must not say through its lane what it leaves out.
 test("a card shown with less on it is placed by what it shows, asking its family for no more", () => {
     const shown = { status: "idle", attention: NO_ATTENTION } as const;
-    expect(placeShown(shown, { lane: "attention", rides: { under: "p", asks: "attention" } })).toEqual({ lane: "finished", rides: { under: "p", asks: "finished" } });
+    expect(placeShown(shown, { lane: "attention", rides: { under: "p", asks: "attention" } })).toEqual({ lane: "finished", why: "none", rides: { under: "p", asks: "finished" } });
     expect(placeShown({ ...shown, status: "running" }, { lane: "active", rides: { under: "p", asks: "attention" } })).toEqual({
         lane: "active",
+        why: "none",
         rides: { under: "p", asks: "active" },
     });
     // What it asks of its family stays the daemon's word where it asks for less than its lane would.
     expect(placeShown({ ...shown, status: "error" }, { lane: "attention", rides: { under: "p", asks: "finished" } })).toEqual({
         lane: "attention",
+        why: "error",
         rides: { under: "p", asks: "finished" },
     });
-    expect(placeShown(shown, { lane: "attention" })).toEqual({ lane: "finished" });
+    expect(placeShown(shown, { lane: "attention" })).toEqual({ lane: "finished", why: "none" });
 });
 
 // The tab rings, and the Agents badge counts, only what the daemon would push to the same person: the conversations they

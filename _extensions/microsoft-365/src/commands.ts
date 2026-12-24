@@ -29,8 +29,8 @@ export const HELP = `m365 [--account <card id>] <group> <command> [arguments] [-
   files search --query <text> [--drive <id>] [--limit 50]
   files download <item-id> --out <workspace path> [--drive <id>]
   files upload --file <workspace path> --name <file name> [--drive <id>] [--parent <folder-id>]
-Sending, replying, forwarding, calendar changes and uploads wait for the owner's approval unless an action rule says
-otherwise (microsoft365.mail.send, microsoft365.calendar.write, microsoft365.files.upload). An approved one is carried
+Sending, replying, forwarding, calendar changes and uploads wait for the owner's approval where the guardrails ask for
+it (microsoft365.mail.send, microsoft365.calendar.write, microsoft365.files.upload). An approved one is carried
 out by the connection itself; nothing needs running.`;
 
 export interface Arguments {
@@ -151,7 +151,7 @@ export interface CommandContext {
 
 const LIMIT_MAX = 1000;
 
-// Carries out one outward action under the owner's rules (actions.ts executeAction, wired by the backend).
+// Carries out one outward action under the owner's rules, wired by the backend.
 export type Act = (draft: ActionDraft) => Promise<ActionOutcome>;
 
 const contextOf = (graph: Graph, io: CommandIo, args: Arguments, act: Act): CommandContext => {

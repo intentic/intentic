@@ -4,6 +4,7 @@
 // render can tell those two sentences apart.
 import "@intentic/testing/dom";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import type { BackupStatus } from "@intentic/sandbox-contract/schemas/git/backup";
 import type { CommitResult, GitChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import type { IndexRun, IndexRunHold, IndexRunStart } from "@intentic/sandbox-contract/schemas/git/index-run";
 import type { QueueCommit, QueuedCommit, QueueLandingCommit } from "@intentic/sandbox-contract/schemas/git/queued-commit";
@@ -21,7 +22,8 @@ import { router } from "../../../router";
 import { signalConnection } from "../../../client/sandbox/useSandbox";
 import { registry } from "../../../models/fleet/useAgents-registry";
 import { changesKey, COMMIT_RUN, useChanges } from "../../../models/changes/useChanges";
-import { operationAt } from "../../../workbench/operations/operations";
+import { useNotifications } from "../../../workbench/notifications/notifications";
+import { forgetOperations, operationAt } from "../../../workbench/operations/operations";
 import { followedRuns } from "../../../models/changes/indexRuns";
 import { commitMessage, nameCommitAfter, namedAfter } from "./commit/commitMessage";
 import { startQueuedCommits } from "./commit/queuedCommit";
@@ -66,12 +68,18 @@ const dropQueuedCommit = jest.fn(async ({ id }: { id: string }) => {
     heldCommits = heldCommits.filter((one) => one.id !== id);
     return { ok: true as const };
 });
+// Whether the work is backed up: unknown (the read refused) unless a test answers it. Each press on it is handed out.
+let backedUp: BackupStatus | undefined;
+const backup = jest.fn(() => (backedUp === undefined ? Promise.reject(new Error(`no such route`)) : Promise.resolve(backedUp)));
+const backupsAsked: { readonly repo: string | undefined; readonly refuse: (why: string) => void }[] = [];
+const backupNow = ({ repo }: { readonly repo?: string }): Promise<never> =>
+    new Promise((_, reject) => backupsAsked.push({ repo, refuse: (why) => reject(new Error(why)) }));
 // Snapshotted before the mock replaces the module: a namespace is a live binding, so spreading it afterwards would
 // spread the stand-in.
 const realSandboxRpc = { ...actualSandboxRpc };
 jest.doMock("../../../client/sandbox/sandboxRpc", () => ({
     ...realSandboxRpc,
-    sandboxRpc: fakeSandboxRpc({ git: { changes, viewChanges: changes, stage, unstage, discard, indexRunStart, indexRunState, queueCommit, queueLandingCommit, queuedCommits, dropQueuedCommit } }),
+    sandboxRpc: fakeSandboxRpc({ git: { changes, viewChanges: changes, stage, unstage, discard, indexRunStart, indexRunState, queueCommit, queueLandingCommit, queuedCommits, dropQueuedCommit, backup, backupNow } }),
 }));
 
 const { default: ReviewPanel } = await import("./ReviewPanel.vue");
@@ -1487,5 +1495,64 @@ describe(`the press, from the click to the commit's end`, () => {
         expect(commitMessage.value).toBe(`fix: turn cleanup`);
         expect(said(el)).toBe(`Commit 1`);
         expect(face(el)?.disabled).toBe(false);
+    });
+});
+
+describe(`the press a backup's problem asks for`, () => {
+    const tryAgain = (el: HTMLElement): HTMLButtonElement | undefined =>
+        [...el.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `Try again`);
+
+    // Pressed, then the panel left while the sandbox has not answered.
+    const pressedAndLeft = async (): Promise<HTMLElement> => {
+        backedUp = {
+            automatic: true,
+            repos: [
+                {
+                    repo: `web`,
+                    ahead: 2,
+                    behind: 0,
+                    destination: `branch`,
+                    state: `problem`,
+                    problem: { kind: `unreachable`, reason: `Could not resolve host`, since: 1, at: 2 },
+                },
+            ],
+        };
+        const el = await mount();
+        await answer({ repos: [] });
+        await settle();
+        tryAgain(el)?.click();
+        await settle();
+        panelShown.value = false;
+        await settle();
+        return el;
+    };
+
+    afterEach(() => {
+        panelShown.value = true;
+        backedUp = undefined;
+        backupsAsked.length = 0;
+        forgetOperations();
+        useNotifications().dismissReceipt();
+    });
+
+    it(`is held in the panel opened again until it is answered, and its refusal said beside it`, async () => {
+        const el = await pressedAndLeft();
+        panelShown.value = true;
+        await settle();
+        tryAgain(el)?.click();
+        await settle();
+        expect(backupsAsked.map(({ repo }) => repo)).toEqual([`web`]);
+
+        backupsAsked[0]?.refuse(`The sandbox is updating`);
+        await settle();
+        expect(el.textContent).toContain(`The sandbox is updating`);
+        expect(useNotifications().receipt.value).toBeUndefined();
+    });
+
+    it(`says a refusal nobody was at the panel for as a receipt`, async () => {
+        await pressedAndLeft();
+        backupsAsked[0]?.refuse(`The sandbox is updating`);
+        await settle();
+        expect(useNotifications().receipt.value).toMatchObject({ title: `Backup failed in web`, detail: `The sandbox is updating` });
     });
 });

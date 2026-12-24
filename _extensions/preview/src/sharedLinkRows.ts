@@ -2,13 +2,16 @@ import { formatDayMonth, timeAgo } from "@intentic/extension-ui/format";
 import { t } from "./i18n.js";
 import type { ShareLink, ShareLinksList } from "./useShareLinks";
 
-// What a snapshot link's row in the Shared list says, and what the list says about making links at all. Pure, so the
+// What a shared link's row in the Shared list says, and what the list says about making links at all. Pure, so the
 // states are tested without a mount (sharedLinkRows.test.ts).
 
 // The glyphs the editor's Share dialog marks each answer with (models/share-links/shareLinkWords.ts): one vocabulary,
 // copied here since an extension imports nothing from the app.
 export const KIND_GLYPH = { file: `file`, folder: `folder`, conversation: `comments` } as const;
 export const ACCESS_GLYPH = { link: `globe`, password: `key`, invite: `users` } as const;
+
+/** compat(daemon<1.470.0): a conversation live from such a sandbox is open to anyone with its link, for good, and nobody counts who opens it. */
+export const isPage = (link: ShareLink, list: ShareLinksList | undefined): boolean => link.keptBy === `sandbox` && list?.keepsHere === undefined;
 
 export const accessWords = (link: ShareLink): string => {
     const access = link.access;
@@ -64,11 +67,11 @@ export interface ListNote {
 
 /**
  * Why no snapshot can be made now, said in the list where its links are; undefined while one can be made. A sandbox with
- * no platform and no links has never had one and never will, so it is not told so each visit; links it has, or a platform
- * only out of reach, are.
+ * no platform and no snapshots has never had one and never will, so it is not told so each visit; one that has some, or
+ * whose platform is only out of reach, is.
  */
 export const noteOf = (list: ShareLinksList): ListNote | undefined => {
-    if (list.available || (list.links.length === 0 && list.unavailable !== `unreachable`)) {
+    if (list.available || (list.links.every((link) => link.keptBy === `sandbox`) && list.unavailable !== `unreachable`)) {
         return undefined;
     }
     switch (list.unavailable) {

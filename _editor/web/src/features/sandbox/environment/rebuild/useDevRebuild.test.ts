@@ -925,7 +925,7 @@ it(`does not take a silence while the packages compile for the restart, with an 
     expect(run.stage).toBe(`compile`);
 });
 
-// "Once no agent is mid-turn": the sandbox lets the gate through itself, and the silence that follows IS the restart.
+// "At a quiet moment": the sandbox lets the gate through itself, and the silence that follows IS the restart.
 it(`reads the silence after the sandbox let its own gate through as the restart`, async () => {
     const slug = nextSlug();
     runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(heldAtGate());

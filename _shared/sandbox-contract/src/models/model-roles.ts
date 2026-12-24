@@ -150,7 +150,7 @@ export const CORE_MODEL_ROLES = [
         // (the daemon's conversations/land/settle/backup-handover.ts).
         id: "workflow-fix",
         label: "Fixes",
-        blurb: "The agent started by Fix with agent on a failed sync, push, commit, run or build, and the one the sandbox starts by itself on a backup it could not send.",
+        blurb: "The agent started by Fix with agent on a failed sync, push, commit, run, build or app, and the one the sandbox starts by itself on a backup it could not send.",
         kind: "run",
         icon: "wrench",
         setup: "high",

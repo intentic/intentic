@@ -6,6 +6,7 @@ import { isNewer } from "@intentic/sandbox-contract/state/versions";
 import type { RestartResume } from "../restart-resume.js";
 import { askedRestart } from "../restart-resume.js";
 import { opt } from "../../opt.js";
+import { pacedPoll, type QuietActivity, quietHolds } from "../../seams/restart/quiet-holds.js";
 import type { UpdatePolicy, UpdatePolicyFile } from "./update-policy.js";
 import { errorMessage } from "@intentic/base/errors";
 
@@ -23,13 +24,6 @@ const POLL_MS = 15_000;
 // sandbox nobody is connected to, so a turn queued behind the one that just ended starts and holds the update again.
 const COUNTDOWN_SEEN_MS = 90_000;
 const COUNTDOWN_UNSEEN_MS = 60_000;
-// A terminal that printed within this window is somebody's work still going (a build, a test run, a person typing).
-export const TERMINAL_QUIET_MS = 10 * 60_000;
-// ...until the update has waited this long: a dev server that logs every few minutes must not hold a release forever.
-// Agents and people never stop holding it, since cutting either is exactly what this exists not to do.
-export const TERMINAL_PATIENCE_MS = 24 * 60 * 60_000;
-// An automation or a scheduled message due this soon would land in the restart; it goes first.
-export const SCHEDULE_LEAD_MS = 10 * 60_000;
 // How long this process may outlive a machine stream that stopped without a word before that stop was not the cutover.
 const CUTOVER_GRACE_MS = 3 * 60_000;
 // A try that did not take is tried again later, each time later still: a machine refusing for a reason (low disk, a swap
@@ -86,18 +80,10 @@ export const takeableVersion = (offer: AutoUpdateOffer): string | undefined => {
     return latest !== undefined && isNewer(bare(latest), version) ? undefined : version;
 };
 
-// What is going on in this sandbox right now, as the moment is judged.
-export interface AutoUpdateActivity {
-    // Agents mid-turn or landing, subagents and workflows running, by name.
-    readonly working: readonly string[];
-    // People with the editor on screen and in use, by name.
-    readonly people: readonly string[];
+// What is going on in this sandbox right now, as the moment is judged (seams/restart/quiet-holds.ts).
+export interface AutoUpdateActivity extends QuietActivity {
     // Editor connections of any kind, on screen or not: whether a countdown has anyone to be seen by.
     readonly connected: number;
-    // The latest terminal output, in ms; 0 for none.
-    readonly terminalAt: number;
-    // The soonest scheduled moment (an automation's run, a scheduled message), in ms; 0 for none.
-    readonly dueAt: number;
 }
 
 export interface HoldFacts {
@@ -131,20 +117,7 @@ export const holdsOf = ({ activity, breaking, asks, pausedUntil, host, retryAt, 
     if (retryAt !== undefined && retryAt > now) {
         holds.push({ kind: "retry", until: retryAt });
     }
-    if (activity.working.length > 0) {
-        holds.push({ kind: "agents", names: [...activity.working] });
-    }
-    if (activity.people.length > 0) {
-        holds.push({ kind: "people", names: [...activity.people] });
-    }
-    if (activity.dueAt > 0 && activity.dueAt - now <= SCHEDULE_LEAD_MS) {
-        holds.push({ kind: "schedule", until: activity.dueAt });
-    }
-    const terminalBusy = activity.terminalAt > 0 && now - activity.terminalAt < TERMINAL_QUIET_MS;
-    if (terminalBusy && now - waitingSince < TERMINAL_PATIENCE_MS) {
-        holds.push({ kind: "terminal", until: activity.terminalAt + TERMINAL_QUIET_MS });
-    }
-    return holds;
+    return [...holds, ...quietHolds(activity, waitingSince, now)];
 };
 
 export interface AutoUpdateDeps {
@@ -213,24 +186,6 @@ const updateTarget = async (deps: AutoUpdateDeps, stopped: () => boolean): Promi
 };
 
 type Phase = "idle" | "waiting" | "countdown" | "updating";
-
-// A poll that runs only while the last look wanted it: a waiting update's holds (a terminal going quiet, a schedule's
-// lead running out, a machine connecting) lapse unannounced, and a download's marker can stop beating with no change.
-const pacedPoll = (look: () => void, everyMs: number) => {
-    let poller: ReturnType<typeof setInterval> | undefined;
-    return {
-        pace: (wanted: boolean): void => {
-            if (wanted && poller === undefined) {
-                // allow(product-polling): the holds a waiting update judges lapse with no event (see above).
-                poller = setInterval(look, everyMs);
-                poller.unref?.();
-            } else if (!wanted && poller !== undefined) {
-                clearInterval(poller);
-                poller = undefined;
-            }
-        },
-    };
-};
 
 export const createAutoUpdater = (deps: AutoUpdateDeps): AutoUpdater => {
     const now = deps.now ?? Date.now;

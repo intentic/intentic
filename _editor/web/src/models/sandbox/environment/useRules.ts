@@ -3,7 +3,7 @@ import { computed } from "vue";
 import { useSandboxSettings } from "../useSandboxSettings";
 
 // One place that turns a toggle into a rule, so no surface hand-assembles one. Each toggle is an ordinary rule with a
-// well-known id (rules.ts NAMED_RULES), riding useSandboxSettings' read and write.
+// well-known id (the contract's MANAGED_RULE_IDS), riding useSandboxSettings' read and write.
 
 export function useRules() {
     const { settings, patch, refusal } = useSandboxSettings();

@@ -1,8 +1,8 @@
-import { GUARDRAIL_RULES, type Guardrails, GuardrailsSchema, parseGuardrailItemKey } from "../../schemas/guardrails.js";
+import { GUARDRAIL_RULES, type Guardrails, guardrailRulesOf, GuardrailsSchema, parseGuardrailItemKey } from "../../schemas/guardrails.js";
 import { effectiveGuardrails, GUARDRAILS_DEFAULT, itemKey, overPaymentCap, resolveGuardrail, ruleRank, stricter } from "../guardrails/resolve.js";
 
-// The answer a gate gets, strongest first: the owner's item, use case, posture; then the payment cap, a legacy rule that
-// may only tighten, and outside content for the risky three. Each boundary is pinned by value.
+// The answer a gate gets, strongest first: the owner's item, use case, posture; then the payment cap, and outside content
+// for the risky three. Each boundary is pinned by value.
 
 const doc = (input: Partial<Guardrails>): Guardrails => GuardrailsSchema.parse(input);
 const SECURE = doc({ posture: "secure" });
@@ -40,12 +40,13 @@ describe("resolveGuardrail", () => {
         expect(resolveGuardrail(document, "outward.actions", { item: "discord.post" })).toEqual({ rule: "allow", source: "posture" });
     });
 
-    it("lets a legacy rule tighten and never loosen", () => {
-        expect(resolveGuardrail(GUARDRAILS_DEFAULT, "outward.actions", { legacy: "ask" })).toEqual({ rule: "ask", source: "legacy" });
-        expect(resolveGuardrail(SECURE, "outward.actions", { legacy: "allow" })).toEqual({ rule: "queue", source: "posture" });
-        expect(resolveGuardrail(SECURE, "devices.commands", { legacy: "ask" })).toEqual({ rule: "ask", source: "posture" });
-        const allowed = doc({ posture: "secure", items: { "outward.actions:slack.*": "allow" } });
-        expect(resolveGuardrail(allowed, "outward.actions", { item: "slack.post", legacy: "never" })).toEqual({ rule: "never", source: "legacy" });
+    it("reads an exact query by that one item's answer alone, and allows it without one", () => {
+        const document = doc({ posture: "secure", useCases: { "outward.actions": "never" }, items: { "outward.actions:slack.*": "ask" } });
+        expect(resolveGuardrail(document, "outward.actions", { item: "slack.channels.list", exact: true }).rule).toBe("allow");
+        const set = doc({ items: { "outward.actions:slack.api.call": "queue" } });
+        expect(resolveGuardrail(set, "outward.actions", { item: "slack.api.call", exact: true })).toEqual({ rule: "queue", source: "item" });
+        // Outside content holds back no read either: only what the use case covers is one of the risky three.
+        expect(resolveGuardrail(document, "outward.actions", { item: "slack.channels.list", exact: true, tainted: true, risky: true }).rule).toBe("allow");
     });
 
     it("queues the risky three in a tainted Comfort turn and leaves everything else alone", () => {
@@ -110,9 +111,9 @@ describe("GuardrailsSchema", () => {
 describe("effectiveGuardrails", () => {
     it("lists every use case once, in the table's order, with where its answer came from", () => {
         const listed = effectiveGuardrails(doc({ posture: "secure", useCases: { payments: "never" } }));
-        expect(listed).toHaveLength(17);
+        expect(listed).toHaveLength(19);
         expect(listed[0]).toEqual({ useCase: "sandbox.commands", rule: "ask", source: "posture" });
-        expect(listed.at(-1)).toEqual({ useCase: "payments", rule: "never", source: "useCase" });
+        expect(listed.find((entry) => entry.useCase === "payments")).toEqual({ useCase: "payments", rule: "never", source: "useCase" });
     });
 });
 
@@ -123,5 +124,36 @@ describe("agents.nightQuestions", () => {
         expect(resolveGuardrail(doc({ posture: "comfort" }), "agents.nightQuestions").rule).toBe("allow");
         expect(resolveGuardrail(doc({ posture: "secure" }), "agents.nightQuestions").rule).toBe("queue");
         expect(GuardrailsSchema.safeParse({ useCases: { "agents.nightQuestions": "ask" } }).success).toBe(false);
+    });
+});
+
+// What the owner's own setup starts: each wired up by hand, so no posture holds it, and one answer for all of it reaches
+// every kind of trigger that has none of its own.
+describe("work.starts", () => {
+    it("lets the owner's own work start under both postures, and answers per kind of trigger", () => {
+        for (const posture of ["comfort", "secure"] as const) {
+            expect(resolveGuardrail(doc({ posture }), "work.starts", { item: "schedule" })).toEqual({ rule: "allow", source: "posture" });
+        }
+        const document = doc({ useCases: { "work.starts": "ask" }, items: { "work.starts:schedule": "never" } });
+        expect(resolveGuardrail(document, "work.starts", { item: "schedule" })).toEqual({ rule: "never", source: "item" });
+        expect(resolveGuardrail(document, "work.starts", { item: "event" })).toEqual({ rule: "ask", source: "useCase" });
+    });
+
+    // A CI runner would time out waiting for a person, so it is never asked for: all of it asking stops it instead.
+    it("never holds a pipeline's gate for a person", () => {
+        expect(guardrailRulesOf("work.starts", "workflow")).toEqual(["allow", "never"]);
+        expect(resolveGuardrail(doc({ useCases: { "work.starts": "ask" } }), "work.starts", { item: "workflow" })).toEqual({ rule: "never", source: "useCase" });
+        const refused = GuardrailsSchema.safeParse({ items: { "work.starts:workflow": "ask" } });
+        expect(refused.error?.issues.map((issue) => issue.message)).toEqual(["work.starts:workflow cannot be set to ask: it takes allow, never"]);
+        expect(GuardrailsSchema.safeParse({ items: { "work.starts:schedule": "ask" } }).success).toBe(true);
+    });
+});
+
+describe("contacts.accept", () => {
+    it("keeps another sandbox's request for the owner until they say an automation may take it", () => {
+        for (const posture of ["comfort", "secure"] as const) {
+            expect(resolveGuardrail(doc({ posture }), "contacts.accept").rule).toBe("ask");
+        }
+        expect(resolveGuardrail(doc({ posture: "secure", useCases: { "contacts.accept": "allow" } }), "contacts.accept").rule).toBe("allow");
     });
 });

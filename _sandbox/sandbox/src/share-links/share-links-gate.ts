@@ -1,5 +1,5 @@
 import { canonicalJson } from "@intentic/sandbox-contract/s2s";
-import type { ShareLinkAccessInput, ShareLinkExpiry, ShareLinkSource } from "@intentic/sandbox-contract/schemas/share-link";
+import type { ShareLinkAccessInput, ShareLinkExpiry, ShareLinkKeeper, ShareLinkSource } from "@intentic/sandbox-contract/schemas/share-link";
 import type { Services } from "../composition.js";
 import type { OutwardAsk } from "../guard/outbound-guard.js";
 import { opt } from "../opt.js";
@@ -25,6 +25,7 @@ export interface LinkCall {
     readonly invitees?: readonly string[] | undefined;
     readonly expiry?: ShareLinkExpiry | undefined;
     readonly notify?: boolean | undefined;
+    readonly keptBy?: ShareLinkKeeper | undefined;
     // The link being taken again, for an update.
     readonly id?: string | undefined;
 }
@@ -59,6 +60,7 @@ const linkAsk = (act: LinkAct, conversationId: string | undefined, call: LinkCal
         invitees: call.invitees === undefined ? null : [...call.invitees],
         expiry: call.expiry ?? null,
         notify: call.notify ?? false,
+        ...opt("keptBy", call.keptBy),
     });
     const what = sourceWords(call.source);
     const shown =

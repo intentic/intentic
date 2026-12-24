@@ -130,7 +130,7 @@ const inertOwnMembers = () =>
         // copy builds its own mirror over memoryPresentationStore.
         presentation: createPresentationMirror({ store: memoryPresentationStore(), ask: async () => undefined, logger: createLogger(testConfig) }),
         // Nothing on record, and an append is dropped.
-        activity: { append: async () => {}, list: async () => [] },
+        activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),
         // The audit trail, in memory: what a request recorded is kept on `recorded`, reads are not recorded, and the trail
         // itself reads as empty. A suite asserting on records reads them there.
         audit: inertAudit(),
@@ -340,7 +340,7 @@ export const recordingTurnStores = (
     return {
         writes,
         overrides: {
-            activity: { append: async (event) => void writes.activity.push(event), list: async () => [] },
+            activity: unstubbed<Services["activity"]>("activity", { append: async (event) => void writes.activity.push(event), list: async () => [] }),
             usage: { record: async (turn) => void writes.usage.push(turn) },
             providerRefusals: {
                 onFile: async () => ({}),

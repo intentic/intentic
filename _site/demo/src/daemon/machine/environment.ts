@@ -14,7 +14,7 @@ import { checkoutEnvironment, demoGateSettled, holdDemoRebuild, releaseDemoRebui
 
 // The environment's image as the owner decides it (the daemon's environment/environment.routes.ts): the agent's
 // proposal approved or rejected, a recurring install adopted or dismissed, and a rebuild or a checkout's restart held
-// until no agent is mid-turn. The fixture's environment is the opening position; every answer here is it after what
+// until a quiet moment. The fixture's environment is the opening position; every answer here is it after what
 // the page did, so the card's next read and its Contents agree with the press.
 
 // How long a held rebuild waits on the busy agents, and how long the device then builds before the sandbox is back.
@@ -149,6 +149,10 @@ export const decideRuntimeInstall = ({ tool, decision }: EnvironmentRuntimeDecis
 // Who a restart would cut now: the board's cards mid-turn, by the title the board shows them under.
 const busyTitles = (): string[] =>
     roster.agents.filter((agent) => agent.status === `running`).map((agent) => agent.title ?? agent.id).slice(0, 3);
+const heldNow = (): Pick<EnvironmentRebuildWait, `waitingOn` | `holds`> => {
+    const names = busyTitles();
+    return { waitingOn: names, holds: names.length === 0 ? [] : [{ kind: `agents`, names }] };
+};
 
 type Timer = ReturnType<typeof setTimeout> | undefined;
 // The two waits' pending steps, so asking again or withdrawing replaces the step rather than racing it.
@@ -181,14 +185,14 @@ export const approveTool = (name: string, steps: string): void => {
     state.tool = { name, steps, built: false };
 };
 
-/** A rebuild that starts by itself once nobody is mid-turn, or at once when nobody is now; `live`, applied at once. */
+/** A rebuild that starts by itself at a quiet moment, or at once when it is one now; `live`, applied at once. */
 export const rebuildWhenIdle = (host: string, hash: string, live = false): Environment => {
     clearTimeout(timers.rebuild);
     if (live) {
         startBuilding({ host, hash, requestedAt: Date.now(), phase: `rebuilding`, waitingOn: [], live: true });
         return environmentNow();
     }
-    const wait: EnvironmentRebuildWait = { host, hash, requestedAt: Date.now(), phase: `waiting`, waitingOn: busyTitles() };
+    const wait: EnvironmentRebuildWait = { host, hash, requestedAt: Date.now(), phase: `waiting`, ...heldNow() };
     if (wait.waitingOn.length === 0) {
         startBuilding(wait);
     } else {
@@ -208,7 +212,7 @@ export const cancelRebuildWhenIdle = (): Environment => {
 };
 
 /**
- * A checkout rebuild's restart, held at its gate and let through once nobody is mid-turn: the agents settle RELEASE_MS
+ * A checkout rebuild's restart, held at its gate and let through at a quiet moment: the agents settle RELEASE_MS
  * after the build reaches the gate (at once for a build already past it, or none). The restart itself is over a few
  * seconds later.
  */
@@ -216,7 +220,7 @@ const GATE_CHECK_MS = 1_000;
 export const devSwapWhenIdle = (host: string): Environment => {
     clearTimeout(timers.devSwap);
     holdDemoRebuild();
-    state.devSwap = { host, requestedAt: Date.now(), phase: `waiting`, waitingOn: busyTitles() };
+    state.devSwap = { host, requestedAt: Date.now(), phase: `waiting`, ...heldNow() };
     const letThrough = (): void => {
         if (!demoGateSettled(RELEASE_MS)) {
             timers.devSwap = setTimeout(letThrough, GATE_CHECK_MS);

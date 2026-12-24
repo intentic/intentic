@@ -118,6 +118,9 @@ pub struct AgentSummary {
     /// What its last turn left open; read for when that turn ended, on a sandbox older than `answered_at`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unfinished: Option<Unfinished>,
+    /// What kind of failure `failure_code` is (`access`, `outage`, ...), as the sandbox's own table reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_kind: Option<String>,
     /// `failure` is the sandbox's own sentence rather than the provider's words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_own: Option<bool>,
@@ -189,6 +192,9 @@ pub struct AgentSummary {
 pub struct BoardPlace {
     /// The lane its own standing files it in.
     pub lane: Lane,
+    /// What holds it there; absent from a sandbox older than 1.470.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<BoardWhy>,
     /// Set when it is drawn in another card's tray.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rides: Option<BoardRide>,
@@ -200,6 +206,32 @@ pub struct BoardRide {
     pub under: String,
     /// The lane it asks that card to stand in: Attention calls the reader through it.
     pub asks: Lane,
+}
+
+open_enum! {
+    /// What holds a card where it is, as its corner says it (`models/board/why.ts`).
+    pub enum BoardWhy {
+        Limit = "limit",
+        Held = "held",
+        Plan = "plan",
+        Capability = "capability",
+        Need = "need",
+        Credential = "credential",
+        Question = "question",
+        Permission = "permission",
+        Conflict = "conflict",
+        Edits = "edits",
+        LeftOpen = "leftOpen",
+        CouldntLand = "couldntLand",
+        NeedsInput = "needsInput",
+        Failure = "failure",
+        Error = "error",
+        Interrupted = "interrupted",
+        Stopping = "stopping",
+        Stopped = "stopped",
+        WaitingOn = "waitingOn",
+        Nothing = "none",
+    }
 }
 
 open_enum! {

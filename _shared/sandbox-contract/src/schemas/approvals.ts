@@ -109,6 +109,10 @@ export const ActionApprovalSchema = z.object({
                 .string()
                 .regex(/^[0-9a-f]{64}$/)
                 .describe("The SHA-256 of exactly what it will do, which the extension recomputes before acting and refuses on any difference."),
+            action: z
+                .string()
+                .optional()
+                .describe("Which outward action it is, as the guardrails name it (`imap.message.send`): one set to never after your yes is still refused."),
         })
         .optional()
         .describe(

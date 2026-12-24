@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { MANAGED_RULE_IDS } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import { Icon, SearchBar, ui, useDevice } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { formatClock } from "@intentic/ui/format";
@@ -8,7 +9,7 @@ import { computed, nextTick, onMounted, ref } from "vue";
 import { agentDisplayTitle, agentStatusMeta } from "../../../../models/agent-status/agentStatus-meta";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { pressAutoLand } from "../../../../models/fleet/presses/autoLandPress";
-import { autoVersionRule, landsByDefault, NAMED_RULES } from "../../../../models/sandbox/environment/rules";
+import { autoVersionRule, landsByDefault } from "../../../../models/sandbox/environment/rules";
 import { useRules } from "../../../../models/sandbox/environment/useRules";
 import { useTier } from "../../../../client/sandbox/useTier";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
@@ -122,7 +123,7 @@ const pickedAgentTitle = computed(() => {
 
 // An isolated agent starts from the last commit, so work another agent landed reaches it only once committed: said
 // where the choice is made, with the one press that makes every land a commit, for a reader who may make it.
-const uncommitted = computed(() => props.conversation.isolated.value && byId(NAMED_RULES.version)?.enabled !== true);
+const uncommitted = computed(() => props.conversation.isolated.value && byId(MANAGED_RULE_IDS.version)?.enabled !== true);
 </script>
 
 <template>

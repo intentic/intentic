@@ -1,10 +1,10 @@
 import type { Context } from "hono";
 import type { Services } from "../../composition.js";
-import type { AppEnv } from "../../app-env.js";
+import { type AppEnv, buildOrpcContext } from "../../app-env.js";
 import { EXTENSION_CALLER_HEADER } from "@intentic/sandbox-contract/extension-protocol";
 import { BACKEND_HOST_HEADER } from "./backend-host-config.js";
 import { forwardToBackend, stall } from "./backend-proxy.js";
-import { callerOfRequest, mintCallerAssertion } from "./caller-assertion.js";
+import { assertionOfRequest } from "./caller-assertion.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 
 // The browser multiplexes every daemon call onto one HTTP/2 connection, so requests still waiting for their first byte
@@ -61,8 +61,7 @@ const createBackendProxyRoute = (services: Pick<Services, "extensionBackend" | "
         calls.add(call);
         waiting.set(extension, calls);
         try {
-            const { caller, proof } = await callerOfRequest(services, c);
-            const assertion = mintCallerAssertion(services, extension, caller, proof);
+            const assertion = await assertionOfRequest(services, extension, buildOrpcContext(c));
             return await forwardToBackend(c, { port: target.port, headers: { [BACKEND_HOST_HEADER]: target.hostToken, [EXTENSION_CALLER_HEADER]: assertion } }, url, extension);
         } finally {
             calls.delete(call);

@@ -29,7 +29,7 @@ const WHATSAPP = declaredBy("whatsapp");
 const capture = (): { appended: Partial<ActivityEvent>[]; services: Services } => {
     const appended: Partial<ActivityEvent>[] = [];
     const services = unstubbed<Services>("services", {
-        activity: { append: async (event) => void appended.push(event), list: async () => [] },
+        activity: unstubbed<Services["activity"]>("activity", { append: async (event) => void appended.push(event), list: async () => [] }),
         logger: unstubbed<Services["logger"]>("logger", { warn: () => {} }),
     });
     return { appended, services };
@@ -117,24 +117,12 @@ test("nothing is recognised when no enabled extension declares the command", () 
     expect(classifyCommand([], SEND)).toBeUndefined();
 });
 
-test("Google Workspace's sends are recognised, with the account flags its CLI takes before the command", () => {
-    const google = declaredBy("google-workspace");
-    const typeOf = (command: string) => classifyCommand(google, command)?.type;
-    expect(typeOf(`gw mail send --to a@example.com --subject Hi --body Hello`)).toBe("mail.send");
-    expect(typeOf(`gw --account work --json mail reply 18f2 --body Thanks`)).toBe("mail.send");
-    expect(typeOf(`gw --as anna@example.com cal create --title Review`)).toBe("calendar.write");
-    expect(classifyCommand(google, `gw --account work drive share 1AbC --email b@example.com`)).toMatchObject({ type: "files.share", endpoint: "/drive/share", content: "1AbC" });
-    // Reading, drafting and words that only look like one of them.
-    for (const other of [`gw mail search "mail send"`, `gw mail draft --to a@example.com`, `gw --account work`, `gw work mail send`]) {
-        expect(typeOf(other)).toBeUndefined();
-    }
-});
-
 test("a command whose tool gates itself is neither recognised nor recorded", () => {
     const m365 = declaredBy("microsoft-365");
     expect(m365.length).toBeGreaterThan(0);
     expect(classifyCommand(m365, `m365 mail send --file /work/message.json`)).toBeUndefined();
     expect(classifyCommand(declaredBy("imap"), `imap send /work/draft.json`)).toBeUndefined();
+    expect(classifyCommand(declaredBy("google-workspace"), `gw mail send --to a@example.com --subject Hi --body Hello`)).toBeUndefined();
 });
 
 test("a failed call records its own words as the error, and a JSON refusal in a success reads as one too", () => {

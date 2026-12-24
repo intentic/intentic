@@ -24,6 +24,12 @@
         "unreachable": "Impossible de joindre Intentic",
         "unreachableLine": "Vérifiez votre connexion et réessayez."
     },
+    "conversation": {
+        "agentsWork": "avec le travail de l’agent",
+        "messagesOnly": "messages seuls",
+        "subtitle": "{count} message · partagé le {date} | {count} messages · partagés le {date}",
+        "thinking": "Réflexion"
+    },
     "file": {
         "couldNotOpen": "Ce fichier n’a pas pu être ouvert",
         "couldNotOpenLine": "Sa copie ne s’est pas ouverte avec la clé de ce lien.",

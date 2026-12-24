@@ -1,12 +1,10 @@
 import type { PortSummary } from "@intentic/sandbox-contract/schemas/ports";
 import type { PublicList } from "@intentic/sandbox-contract/schemas/public";
-import type { SharedConversation } from "@intentic/sandbox-contract/schemas/share";
 import type { ShareLink, ShareLinksList } from "./useShareLinks";
 
 // EVERYTHING SHARED, AS ONE LIST (2026-12-19). The editor's one Share dialog shares a thing Live, from this sandbox, or as
 // a Snapshot the platform keeps; this is the Shared tab's list of both, one row each, newest first:
-// - a snapshot link (shareLinks), of a file, a folder or a conversation;
-// - a conversation's page in `public/` (share);
+// - a shared link (shareLinks), of a file, a folder or a conversation: a Snapshot, or Live where this sandbox keeps it;
 // - what sits in `public/` (public), one row per entry at its top, a folder's files counted under it;
 // - an app's forwarded port (ports), which has no date and is live now, so it leads.
 // Pure, so the merge is tested without a mount (sharedRows.test.ts).
@@ -28,11 +26,10 @@ export interface OutboxEntry {
 
 export type SharedRow =
     | { readonly kind: `link`; readonly key: string; readonly at: number; readonly link: ShareLink }
-    | { readonly kind: `page`; readonly key: string; readonly at: number; readonly page: SharedConversation }
     | { readonly kind: `outbox`; readonly key: string; readonly at: number; readonly entry: OutboxEntry }
     | { readonly kind: `app`; readonly key: string; readonly at: number; readonly port: PortSummary };
 
-export const howOf = (row: SharedRow): SharedHow => (row.kind === `link` ? `snapshot` : `live`);
+export const howOf = (row: SharedRow): SharedHow => (row.kind === `link` && row.link.keptBy !== `sandbox` ? `snapshot` : `live`);
 
 const encodePath = (path: string): string => path.split(`/`).map(encodeURIComponent).join(`/`);
 
@@ -59,15 +56,13 @@ export const outboxEntries = (outbox: PublicList): OutboxEntry[] => {
 
 export interface SharedReads {
     readonly links: ShareLinksList | undefined;
-    readonly pages: readonly SharedConversation[] | undefined;
     readonly outbox: PublicList | undefined;
     readonly ports: readonly PortSummary[] | undefined;
 }
 
-export const sharedRows = ({ links, pages, outbox, ports }: SharedReads): SharedRow[] => {
+export const sharedRows = ({ links, outbox, ports }: SharedReads): SharedRow[] => {
     const rows: SharedRow[] = [
         ...(links?.links ?? []).filter((link) => link.state !== `removed`).map((link): SharedRow => ({ kind: `link`, key: `link:${link.id}`, at: link.createdAt, link })),
-        ...(pages ?? []).map((page): SharedRow => ({ kind: `page`, key: `page:${page.id}`, at: page.sharedAt, page })),
         ...(outbox === undefined ? [] : outboxEntries(outbox)).map((entry): SharedRow => ({ kind: `outbox`, key: `outbox:${entry.path}`, at: entry.modifiedAt, entry })),
         ...(ports ?? [])
             .filter((port) => port.forwarded)
@@ -81,8 +76,6 @@ export const urlOf = (row: SharedRow): string | undefined => {
     switch (row.kind) {
         case `link`:
             return row.link.state === `expired` || row.link.state === `removed` ? undefined : row.link.url;
-        case `page`:
-            return row.page.url;
         case `outbox`:
             return row.entry.url;
         default:
@@ -90,5 +83,5 @@ export const urlOf = (row: SharedRow): string | undefined => {
     }
 };
 
-/** What Update takes again: a snapshot's copy, a page's turns. A copy in `public/` is the thing itself, an app is live. */
-export const updatable = (row: SharedRow): boolean => (row.kind === `link` ? row.link.state !== `held` : row.kind === `page`);
+/** What Update takes again: a link's copy. A copy in `public/` is the thing itself, an app is live. */
+export const updatable = (row: SharedRow): boolean => row.kind === `link` && row.link.state !== `held`;

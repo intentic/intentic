@@ -3,6 +3,7 @@ import { oneLine } from "@intentic/base/one-line";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import { updateBrief } from "@intentic/sandbox-contract/briefs/extension-update-brief";
 import type { ExtensionUpdate } from "@intentic/sandbox-contract/schemas/extension-updates";
+import { startsUnasked } from "../capabilities/extension-inventory/declared-roles.js";
 import type { Services } from "../composition.js";
 
 // The `agent` answer to a new release (extension-updates.ts decides when): an agent reads the difference unprompted and
@@ -60,6 +61,10 @@ const recordReviewFailure = async (patchRecord: PatchUpdate, target: ReviewTarge
     });
 };
 
+/** The job every review runs as: its models, and, by its place on the ladder, whether one starts with nobody pressing. */
+const REVIEW_JOB = "extension-review";
+
+/** Starts a review of one update, unless its job is off the ladder: then the update waits for a press like any other. */
 export const prepareAgentReview = (services: Services, target: ReviewTarget, update: ExtensionUpdate, patchRecord: PatchUpdate): void => {
     const conversationId = reviewConversationId(target.identity);
     const prompt = updateBrief({
@@ -73,13 +78,15 @@ export const prepareAgentReview = (services: Services, target: ReviewTarget, upd
         prompt,
         conversationId,
         unattended: true,
-        // Model list this read bills to (model-roles.ts); reviewing another author's diff isn't fixing a pipeline.
-        runRole: `extension-review`,
+        runRole: REVIEW_JOB,
         isolated: true,
         title: `Update review: ${target.identity} ${target.version} → ${update.version ?? update.ref.slice(0, 7)}`.slice(0, 80),
     };
     void (async () => {
         try {
+            if (!(await startsUnasked(services, REVIEW_JOB))) {
+                return;
+            }
             await patchRecord(target.identity, (current) =>
                 current?.ref === update.ref ? { ...current, review: { conversationId, at: new Date().toISOString() } } : current,
             );
@@ -90,7 +97,7 @@ export const prepareAgentReview = (services: Services, target: ReviewTarget, upd
                 await recordReviewFailure(patchRecord, target, update, failure);
             }
         } catch (error) {
-            services.logger.warn({ err: error, extension: target.identity, conversationId }, "extension update: agent review could not be recorded");
+            services.logger.warn({ err: error, extension: target.identity, conversationId }, "extension update: agent review could not be started or recorded");
         }
     })();
 };

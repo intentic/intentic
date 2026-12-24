@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, open, readdir, rm } from "node:fs/promises";
+import { chmod, readdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { download, DownloadMismatch, DownloadRefused } from "@intentic/base/download";
 import { errorMessage } from "@intentic/base/errors";
 import { renameOver } from "@intentic/base/fs";
 import { STATE_DIR } from "@intentic/constants";
@@ -52,40 +52,10 @@ export interface BunOptions {
     readonly stallMs?: number | undefined;
 }
 
-// A connection that answers and then sends nothing would hold the reader's card for ever; any byte resets the clock.
-const STALL_MS = 60_000;
-
 const VERSION = /^\d+\.\d+\.\d+$/;
 
 // Windows moves no folder while its virus scanner reads the program just written into it: about five seconds of tries.
 const MOVE_ATTEMPTS = 200;
-
-/** Downloads `url` into `file`, answering the sha512 of what arrived in npm's spelling of it. */
-const download = async (url: string, file: string, stallMs: number): Promise<string> => {
-    const stop = new AbortController();
-    let stall = setTimeout(() => stop.abort(), stallMs);
-    const hash = createHash(`sha512`);
-    const out = await open(file, `w`);
-    try {
-        const response = await fetch(url, { signal: stop.signal });
-        if (!response.ok || response.body === null) {
-            throw new Error(`npm answered ${response.status}`);
-        }
-        const reader = response.body.getReader();
-        for (let read = await reader.read(); !read.done; read = await reader.read()) {
-            clearTimeout(stall);
-            stall = setTimeout(() => stop.abort(), stallMs);
-            hash.update(read.value);
-            await out.write(read.value);
-        }
-        return `sha512-${hash.digest(`base64`)}`;
-    } catch (error) {
-        throw stop.signal.aborted ? new Error(`the download stopped arriving`) : error;
-    } finally {
-        clearTimeout(stall);
-        await out.close();
-    }
-};
 
 /** Bun for this computer's own side, or nothing for a platform Bun has no build for. */
 export const bunHere = (options: BunOptions = {}): PlaceBun | undefined => {
@@ -97,7 +67,7 @@ export const bunHere = (options: BunOptions = {}): PlaceBun | undefined => {
         registry = `https://registry.npmjs.org`,
         version = BUN_VERSION,
         builds = BUN_BUILDS,
-        stallMs = STALL_MS,
+        stallMs,
     } = options;
     if (!compiled) {
         return { program: () => Promise.resolve(process.execPath), fetch: () => Promise.resolve(process.execPath) };
@@ -124,14 +94,16 @@ export const bunHere = (options: BunOptions = {}): PlaceBun | undefined => {
         // Made whole beside its place and moved into it, so a fetch cut short is never read as a Bun.
         const part = join(root, `${version}.part-${process.pid}`);
         await rm(part, { recursive: true, force: true });
-        await mkdir(part, { recursive: true });
         try {
             onLine(`fetching Bun ${version}`);
             const archive = join(part, `bun.tgz`);
-            const arrived = await download(`${registry}/@oven/${build.pkg}/-/${build.pkg}-${version}.tgz`, archive, stallMs);
-            if (arrived !== build.integrity) {
-                throw new Error(`what npm sent is not the Bun ${version} this app was built with`);
-            }
+            const url = `${registry}/@oven/${build.pkg}/-/${build.pkg}-${version}.tgz`;
+            await download(url, archive, { resume: true, expect: { integrity: build.integrity }, stallMs }).catch((error: Error) => {
+                if (error instanceof DownloadMismatch) {
+                    throw new Error(`what npm sent is not the Bun ${version} this app was built with`, { cause: error });
+                }
+                throw error instanceof DownloadRefused ? new Error(`npm answered ${error.status}`, { cause: error }) : error;
+            });
             await new Bun.Archive(Bun.file(archive)).extract(part, { glob: `package/bin/${name}` });
             await rm(archive);
             await chmod(join(part, `package`, `bin`, name), 0o755);

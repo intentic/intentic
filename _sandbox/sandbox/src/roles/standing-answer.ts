@@ -1,5 +1,5 @@
 import type { AutoApproveMark } from "@intentic/sandbox-contract/schemas/auto-approve";
-import type { ConversationGrant } from "@intentic/sandbox-contract/schemas/needs";
+import type { ConversationGrant } from "@intentic/sandbox-contract/schemas/standing-grants";
 import { supervisorOf } from "../auth/principal.js";
 
 // WHAT ANSWERS A PERMISSION CARD WITHOUT A PERSON (conversations/actor/parked-cards.ts `StandingYes`), read from the

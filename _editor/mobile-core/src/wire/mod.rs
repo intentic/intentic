@@ -10,6 +10,7 @@ pub mod auth;
 pub mod cards;
 pub mod commands;
 pub mod counts;
+pub mod drafts;
 pub mod endpoint;
 pub mod events;
 pub mod git;

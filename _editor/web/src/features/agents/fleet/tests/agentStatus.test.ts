@@ -11,7 +11,7 @@ import { agentStandingMeta, agentStatusMeta, activityLine, currentAction } from 
 import { type AgentStanding, awaitingUser, blocked, heardByParent, type ClientAgentStatus, conflictIsYours, goesBySelf, standingFrom, memoryHeld, onlyOwnerCanAnswer, promptHeldJob, turnInFlight, unregistered, watching } from "../../../../models/agent-status/agentStatus-standing";
 import { limitBack, limitCountdown, promptLine, selfStart, selfStartTicks, watchLine } from "../../../../models/agent-status/agentStatus-clock";
 import { landedAway, landedDelivery } from "../agentStatus-land";
-import { BAD_OBJECT, CORRUPT_PATCH, MISSING_PATCH, PATCH_CLASH, UNKNOWN_REVISION } from "./gitFailures";
+import { BAD_OBJECT, CORRUPT_PATCH, MISSING_PATCH, PATCH_CLASH } from "./gitFailures";
 
 // No mocks: agentStatus is a pure-function leaf, apart from the fleet store's chain through useChat and the router.
 const none = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
@@ -904,39 +904,16 @@ describe("attentionCards", () => {
 
 // A land git refused is its own ending: the card says it could not land, in plain words, and never reads as finished.
 describe("a land that broke", () => {
-    const broke = (failure: string): AgentStanding => ({ status: `error`, attention: none, failure });
-
-    it("names a checkout that lost its history instead of quoting git", () => {
-        for (const failure of [BAD_OBJECT, UNKNOWN_REVISION]) {
-            expect(landFailure(broke(failure))).toBe(`this agent's copy lost its link to your workspace's history`);
-        }
-        expect(attentionReason(broke(BAD_OBJECT))).toBe(`Couldn't land`);
-        expect(laneOf(broke(BAD_OBJECT))).toBe(`attention`);
-    });
-
-    // Real execFile messages run over several lines, and `apply` says `error:` where most verbs say `fatal:`.
-    it("falls back to git's last verdict line, and to a plain sentence when git said nothing", () => {
-        expect(landFailure(broke(CORRUPT_PATCH))).toBe(`corrupt patch at line 7`);
-        expect(landFailure(broke(PATCH_CLASH))).toBe(`a.txt: patch does not apply`);
-        expect(landFailure(broke(MISSING_PATCH))).toBe(`can't open patch '/tmp/gitcap/missing.patch': No such file or directory`);
-        expect(landFailure(broke(`Command failed: git apply --check x.patch\n`))).toBe(`git refused to carry its work into your files`);
-    });
+    const broke = (reason: string, code?: string): AgentStanding => ({ status: `ready`, attention: none, landFailure: { reason, at: 1, ...(code === undefined ? {} : { code }) } });
 
     // The sandbox keeps a broken land on the card until one goes through: the next turn clears the turn's failure, and the
     // card used to go back to Finished with a check mark while the work stayed stuck.
     it("stands on a card whose turn since ended cleanly, in plain words, until a turn or land is under way", () => {
-        const lost: AgentStanding = {
-            status: `ready`,
-            attention: none,
-            landFailure: { reason: `This agent's copy of the workspace lost its link`, code: `unlinked`, at: 1 },
-        };
+        const lost = broke(`This agent's copy of the workspace lost its link`, `unlinked`);
         expect(landFailure(lost)).toBe(`this agent's copy lost its link to your workspace's history`);
         expect(attentionReason(lost)).toBe(`Couldn't land`);
         expect(laneOf(lost)).toBe(`attention`);
         expect(laneOf({ ...lost, status: `landed` })).toBe(`attention`);
-        // Git's own words go through the same reading as a turn's; anything else is said as it came.
-        expect(landFailure({ ...lost, landFailure: { reason: CORRUPT_PATCH, at: 1 } })).toBe(`corrupt patch at line 7`);
-        expect(landFailure({ ...lost, landFailure: { reason: `ENOSPC: no space left on device`, at: 1 } })).toBe(`ENOSPC: no space left on device`);
         // A turn or a land under way ends in a land of its own: nothing to say until it does.
         expect(landFailure({ ...lost, status: `running` })).toBeUndefined();
         expect(laneOf({ ...lost, status: `running` })).toBe(`active`);
@@ -945,11 +922,24 @@ describe("a land that broke", () => {
         expect(standingFrom(lost).landFailure).toEqual(lost.landFailure);
     });
 
-    it("leaves every other failure, and a spent allowance, to read as it did", () => {
-        expect(landFailure(broke(`The model is overloaded.`))).toBeUndefined();
-        expect(attentionReason(broke(`The model is overloaded.`))).toBe(`Error`);
-        expect(landFailure({ status: `idle`, attention: none, failure: BAD_OBJECT })).toBeUndefined();
-        expect(landFailure({ status: `error`, attention: none, failureCode: `rate_limit`, failure: `Command failed: git x` })).toBeUndefined();
+    // The card used to quote git's last line ("corrupt patch at line 7"), which is no instruction to anybody.
+    it("never says git's own words, and says the sandbox's as they came", () => {
+        const refused = `git refused to carry its work into your files`;
+        expect(landFailure(broke(CORRUPT_PATCH, `git_refused`))).toBe(refused);
+        // A sandbox from before the code sends the words alone.
+        expect([CORRUPT_PATCH, PATCH_CLASH, MISSING_PATCH, BAD_OBJECT].map((words) => landFailure(broke(words)))).toEqual([refused, refused, refused, refused]);
+        expect(cardFailure(broke(CORRUPT_PATCH, `git_refused`))?.gist).toBe(`Git refused to carry its work into your files`);
+        const moved = "The workspace is on `side`, not `main`: this work waits until it is back on `main`.";
+        expect(landFailure(broke(moved, `off_main_line`))).toBe(moved);
+        expect(landFailure(broke(`ENOSPC: no space left on device`))).toBe(`ENOSPC: no space left on device`);
+    });
+
+    it("leaves a turn's own failure to read as one, a git the turn died on without quoting it", () => {
+        const died = { status: `error`, attention: none } as const;
+        expect(landFailure({ ...died, failure: `The model is overloaded.` })).toBeUndefined();
+        expect(attentionReason({ ...died, failure: `The model is overloaded.` })).toBe(`Error`);
+        expect(landFailure({ ...died, failure: BAD_OBJECT })).toBeUndefined();
+        expect(cardFailure({ ...died, failure: BAD_OBJECT })?.gist).toBe(`The agent stopped on an error this app does not recognize`);
     });
 });
 
@@ -972,7 +962,7 @@ describe("drillTarget", () => {
 
     it("keeps a refused land and a finished diff on the review page", () => {
         expect(drillTarget({ status: `conflict`, attention: { ...none, conflict: true } })).toBe(`review`);
-        expect(drillTarget({ status: `error`, attention: none, failure: `Command failed: git apply\nerror: patch failed` })).toBe(`review`);
+        expect(drillTarget({ status: `error`, attention: none, landFailure: { reason: CORRUPT_PATCH, code: `git_refused`, at: 1 } })).toBe(`review`);
         expect(drillTarget({ status: `landed`, attention: none })).toBe(`review`);
     });
 
@@ -1362,17 +1352,15 @@ describe(`what the agent is doing, in the reader's words`, () => {
 
 // Internal process names and OS limits cannot tell a person how to recover their finished work.
 it(`localizes land infrastructure failures and offers retry only for a stopped Git process or damaged storage`, () => {
-    const stopped: AgentStanding = { status: `error`, attention: none, landFailure: { reason: `the forker exited`, at: 1 } };
+    const stopped: AgentStanding = { status: `error`, attention: none, landFailure: { reason: `the forker exited`, code: `forker_exited`, at: 1 } };
     expect(landFailure(stopped)).toBe(`The workspace's Git process stopped. Retry to land this agent's work.`);
     expect(retryLand(stopped)).toBe(true);
     expect(landFailure({ ...stopped, status: `landing` })).toBeUndefined();
     expect(retryLand({ ...stopped, status: `landing` })).toBe(false);
-    for (const reason of [`spawn E2BIG`, `argument list too long`]) {
-        const large = { ...stopped, landFailure: { reason, at: 1 } };
-        expect(landFailure(large)).toBe(`This change includes too many file paths to land at once. Reduce the overlap in your workspace, then land again.`);
-        expect(retryLand(large)).toBe(false);
-    }
-    expect(landFailure({ ...stopped, landFailure: { reason: `stdout maxBuffer length exceeded`, at: 1 } })).toBe(`Git returned more information than the workspace could handle. Reduce the size of this change, then land again.`);
+    const large = { ...stopped, landFailure: { reason: `spawn E2BIG`, code: `too_many_paths`, at: 1 } };
+    expect(landFailure(large)).toBe(`This change includes too many file paths to land at once. Reduce the overlap in your workspace, then land again.`);
+    expect(retryLand(large)).toBe(false);
+    expect(landFailure({ ...stopped, landFailure: { reason: `stdout maxBuffer length exceeded`, code: `output_limit`, at: 1 } })).toBe(`Git returned more information than the workspace could handle. Reduce the size of this change, then land again.`);
     // The land on 10-31 06:00 quoted three lines of inflate errors; the code says what it means, and land again is offered.
     const corrupt = {
         ...stopped,
@@ -1380,7 +1368,6 @@ it(`localizes land infrastructure failures and offers retry only for a stopped G
     };
     expect(landFailure(corrupt)).toBe(`Git's own storage for this repository was damaged, most likely by an unclean stop. The sandbox is checking and repairing it now; land again in a minute, and if a card on the Sandbox overview says objects were lost, read it first.`);
     expect(retryLand(corrupt)).toBe(true);
-    expect(retryLand({ ...corrupt, landFailure: { reason: corrupt.landFailure.reason, at: 1 } })).toBe(true);
     expect(workspaceOverlap(12_621)).toBe(`12,621 files in your workspace overlap this agent's work. Commit or discard them, then land again.`);
     expect(workspaceOverlap(3_000)).toBeUndefined();
 });

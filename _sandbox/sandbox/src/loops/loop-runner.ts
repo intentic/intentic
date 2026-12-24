@@ -2,12 +2,13 @@ import { mkdir } from "node:fs/promises";
 import { type AgentTurn, profileOf } from "@intentic/sandbox-contract/schemas/agent";
 import type { Loop, LoopDocument, LoopIteration, LoopRecord, LoopState } from "@intentic/sandbox-contract/schemas/loops";
 import { notResumedDetail, type RestartResume } from "../agent/run/turn/recovery/restart-resume-policy.js";
-import { sumUsage, type UsageFrame } from "../agent/run/turn/turn-usage.js";
+import type { UsageFrame } from "../agent/run/turn/turn-usage.js";
 import type { ConversationActors } from "../conversations/actor/conversation-actors.js";
 import type { Holding, Holdings } from "../conversations/actor/conversation-holdings.js";
 import type { Services } from "../composition.js";
 import { briefForIteration, loopDirIn } from "./loop-brief.js";
 import { treeDigest } from "./loop-progress.js";
+import { type IterationOutcome, runIteration } from "./loop-round.js";
 import { evaluateStop, type StopVerdict } from "./loop-stop.js";
 import { opt } from "../opt.js";
 
@@ -25,7 +26,8 @@ export const loopRunning = (conversations: Pick<ConversationActors, "holdings">,
     conversations.holdings(LOOPS).has(conversationId);
 
 // Stops a loop after its current iteration finishes; not a turn abort, so in-flight work is kept (use /agent/stop to
-// abandon it too). Returns false when nothing was looping.
+// abandon it too). One waiting for its stopped turn to go again has nothing in flight: it stops at once, and that turn
+// stays stopped. Returns false when nothing was looping.
 export const stopLoop = (conversations: Pick<ConversationActors, "holdings">, conversationId: string): boolean => {
     const live = conversations.holdings(LOOPS).get(conversationId);
     live?.abort.abort();
@@ -43,52 +45,6 @@ const release = (loops: Holdings<{ readonly abort: AbortController }>, conversat
 // digests, so the two never disagree on which tree is in play.
 const treeOf = (services: Services, loop: Loop): string =>
     loop.isolated ? services.agentWorktrees.conversationDir(loop.conversationId) : services.workspace.root;
-
-interface IterationOutcome {
-    readonly report: string;
-    readonly usage: UsageFrame | undefined;
-    readonly sessionId: string | undefined;
-    readonly failure: string | undefined;
-}
-
-// Runs through the detached turn-run pump a composer's turn uses, so /agent/attach can watch it, reduced to the four values
-// the loop needs; `archived` when the conversation was filed away between iterations, which only a person reopens.
-const runIteration = async (
-    services: Services,
-    loop: Loop,
-    turn: AgentTurn & { conversationId: string },
-    continuing: boolean,
-): Promise<IterationOutcome | "archived"> => {
-    const report: string[] = [];
-    let usage: UsageFrame | undefined;
-    let sessionId: string | undefined;
-    let failure: string | undefined;
-    const run = services.turns.run(turn, continuing ? { continuing } : undefined);
-    if (run === "archived") {
-        return run;
-    }
-    if (run === "busy") {
-        // Another turn is already live (a hand-sent message, or the previous iteration's pump not yet unwound); treated
-        // as this iteration's failure rather than raced.
-        services.logger.warn({ conversationId: loop.conversationId }, "loop iteration: a turn is already running");
-        return { report: "", usage: undefined, sessionId: undefined, failure: "A turn was already running on this conversation." };
-    }
-    for await (const event of run.frames()) {
-        if (event.kind === "delta") {
-            report.push(event.text);
-        }
-        if (event.kind === "usage") {
-            usage = sumUsage(usage, event);
-        }
-        if (event.kind === "session") {
-            sessionId = event.sessionId;
-        }
-        if (event.kind === "error") {
-            failure = event.message;
-        }
-    }
-    return { report: report.join(""), usage, sessionId, failure };
-};
 
 // Publishes loop state to every fleet card; called at each iteration boundary and once more at the end, since nothing
 // else broadcasts after the last one. `stop` is the loop's own, when it has one.
@@ -222,7 +178,7 @@ export const runLoop = async (services: Services, record: LoopRecord): Promise<L
                 ...(record.worktreeBase !== undefined ? { worktreeBase: record.worktreeBase } : {}),
                 ...(record.autoLand !== undefined ? { autoLand: record.autoLand } : {}),
             };
-            const outcome = await runIteration(services, record, turn, continuing);
+            const outcome = await runIteration(services, turn, continuing, abort.signal);
             if (outcome === "archived") {
                 ended = { state: "stopped", detail: "The conversation was archived, so the loop stopped." };
                 break;

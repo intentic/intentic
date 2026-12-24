@@ -24,7 +24,6 @@ import { s2sIdentitySlice, type S2sIdentitySlice } from "../../s2s/identity/iden
 import { s2sSlice, type S2sSlice } from "../../s2s/s2s-slice.js";
 import { safetySlice, type SafetySlice } from "../../safety/safety-slice.js";
 import { shareLinksSlice, type ShareLinksSlice } from "../../share-links/share-links-slice.js";
-import { shareSlice, type ShareSlice } from "../../share/share-slice.js";
 import { cardSlice, type CardSlice } from "../../wallet/cards/card-slice.js";
 import { walletSlice, type WalletSlice } from "../../wallet/wallet-slice.js";
 import { webextSlice, type WebextSlice } from "../../webext/webext-slice.js";
@@ -50,7 +49,6 @@ export type LeafMembers = TranslatorGatewaySlice &
     S2sSlice &
     SafetySlice &
     ShareLinksSlice &
-    ShareSlice &
     CardSlice &
     WalletSlice &
     WebextSlice;
@@ -79,7 +77,6 @@ export const buildLeafSlices = (core: CompositionCore): LeafMembers => {
         s2sSlice: s2sSlice.build(core),
         safetySlice: safetySlice.build(core),
         shareLinksSlice: shareLinksSlice.build(core),
-        shareSlice: shareSlice.build(core),
         cardSlice: cardSlice.build(core),
         walletSlice: walletSlice.build(core),
         webextSlice: webextSlice.build(core),
@@ -110,7 +107,6 @@ export const buildLeafSlices = (core: CompositionCore): LeafMembers => {
         ...built.s2sSlice,
         ...built.safetySlice,
         ...built.shareLinksSlice,
-        ...built.shareSlice,
         ...built.cardSlice,
         ...built.walletSlice,
         ...built.webextSlice,
@@ -140,7 +136,6 @@ export const leafTeardown = (services: Services): readonly (() => SliceStopped)[
     ...stopsOf(s2sSlice, services),
     ...stopsOf(safetySlice, services),
     ...stopsOf(shareLinksSlice, services),
-    ...stopsOf(shareSlice, services),
     ...stopsOf(cardSlice, services),
     ...stopsOf(walletSlice, services),
     ...stopsOf(webextSlice, services),

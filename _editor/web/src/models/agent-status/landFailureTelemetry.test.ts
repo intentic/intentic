@@ -3,7 +3,7 @@ import { createLandFailureObserver } from "./landFailureTelemetry";
 
 const agent = {
     id: `a1`, status: `error`, attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false },
-    landFailure: { reason: `the forker exited`, at: 1 }, diff: { files: 12_621, insertions: 0, deletions: 0 },
+    landFailure: { reason: `the forker exited`, code: `forker_exited`, at: 1 }, diff: { files: 12_621, insertions: 0, deletions: 0 },
 } satisfies Parameters<ReturnType<typeof createLandFailureObserver>>[0];
 
 test(`a failure transition emits once per agent and sandbox, with categories and counts only`, () => {

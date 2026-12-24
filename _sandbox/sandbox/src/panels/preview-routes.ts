@@ -10,7 +10,7 @@ import { PREVIEW_PASS_PATH, passCookie, type PreviewGuards } from "../auth/previ
 
 // What a preview host (`preview-`, `port-`, `public-` labels) answers with, decided once when netd asks
 // (_sandbox/netd, proxy.rs): netd relays a serving upstream's bytes itself and writes a refusal or the probe's
-// report as the page rendered here, so only the outbox, an upstream that refused netd, and what the owner's preview
+// report as the page rendered here, so only what this side serves itself (the outbox, its shared links), an upstream that refused netd, and what the owner's preview
 // guard hands back (a pass's exchange, a navigation with no pass; auth/previews/preview-guard.ts) come back here marked.
 
 // Resolves a forward slot to its mapped port and upstream scheme.
@@ -19,7 +19,7 @@ export type SlotResolver = (slot: string) => PortTarget | undefined;
 // CORS-open so a browser can tell reachable from not; the string must match @intentic/ui's portPreview.ts.
 export const PREVIEW_PROBE_PATH = "/__intentic/preview-probe";
 
-// Set by netd on a request it hands back: the outbox this side decided it is, a pass being exchanged or a navigation
+// Set by netd on a request it hands back: the outbox (or the shared links beside it) this side decided it is, a pass being exchanged or a navigation
 // the owner's guard refused (preview-guard.ts), or the page for an upstream that refused netd's connection.
 const ANSWER_HEADER: NetdHeader = "x-intentic-preview";
 const OUTBOX = "outbox";
@@ -27,13 +27,13 @@ const PASS = "pass";
 const SIGN_IN = "signin";
 const UNREACHABLE_HEADER: NetdHeader = "x-intentic-preview-unreachable";
 
-// What this side can answer for. `outbox` is absent without a connect token (tests, loopback), which has no salted
-// slot to publish at.
+// What this side can answer for. `published` holds what it serves itself, by the salted slot each has: the outbox, and
+// the shared links this sandbox keeps. Absent without a connect token (tests, loopback), which has no slot to publish at.
 export interface PreviewDeps {
     readonly panelOf: PanelUpstreamResolver;
     readonly slotTargetOf: SlotResolver;
     readonly sandboxId?: string | undefined;
-    readonly outbox?: { readonly slot: string; readonly serve: PublicHandler } | undefined;
+    readonly published?: ReadonlyMap<string, PublicHandler> | undefined;
     // A page of this panel was asked for (never a probe): true when that woke an app rested for want of visitors
     // (scaffold/app-rest.ts), so the visitor is told it is starting rather than that it is not running.
     readonly visit?: (panel: string) => boolean;
@@ -113,6 +113,9 @@ const panelUpstream = async (deps: PreviewDeps, panel: string, probing: boolean)
     };
 };
 
+// Two salted slots per sandbox; any other public- slot is a stray subdomain the wildcard caught.
+const publishedAt = (host: string | undefined, deps: PreviewDeps): PublicHandler | undefined => deps.published?.get(publicSlotFromHost(host, deps.sandboxId) ?? "");
+
 const resolve = async (host: string | undefined, deps: PreviewDeps, probing: boolean): Promise<Resolved> => {
     const panel = panelFromHost(host, deps.sandboxId);
     if (panel !== undefined) {
@@ -138,8 +141,7 @@ const resolve = async (host: string | undefined, deps: PreviewDeps, probing: boo
         }
         return { kind: "upstream", upstream: { host: target.host, port: target.port, scheme: target.scheme, localhost: true, frameable: true } };
     }
-    // One salted outbox slot per sandbox; any other public- slot is a stray subdomain the wildcard caught.
-    if (deps.outbox !== undefined && publicSlotFromHost(host, deps.sandboxId) === deps.outbox.slot) {
+    if (publishedAt(host, deps) !== undefined) {
         return probing ? { kind: "probe", body: { proxy: "intentic-preview", target: "outbox", state: "serving" } } : { kind: "outbox" };
     }
     return { kind: "refused", status: 404, title: "No preview here", message: "This address isn't a live Intentic preview." };
@@ -236,7 +238,7 @@ const exchangePass = async (request: IncomingMessage, response: ServerResponse, 
     response.end();
 };
 
-// Answers what netd handed back, nothing resolved again: the outbox it was decided to be, a pass's exchange or the page
+// Answers what netd handed back: the outbox or the shared links its host names, a pass's exchange or the page
 // for a visitor without one, or the page for an upstream that stopped answering between the question and the relay.
 export const answerPreview = async (request: IncomingMessage, response: ServerResponse, deps: PreviewDeps): Promise<void> => {
     const handed = request.headers[ANSWER_HEADER];
@@ -254,8 +256,9 @@ export const answerPreview = async (request: IncomingMessage, response: ServerRe
         refuse(response, { status: 502, title: "Preview unavailable", message: `nothing is answering on port ${port}: the server may have stopped` });
         return;
     }
-    if (request.headers[ANSWER_HEADER] === OUTBOX && deps.outbox !== undefined) {
-        await deps.outbox.serve(request, response);
+    const serve = handed === OUTBOX ? publishedAt(request.headers.host, deps) : undefined;
+    if (serve !== undefined) {
+        await serve(request, response);
         return;
     }
     refuse(response, { status: 404, title: "No preview here", message: "This address isn't a live Intentic preview." });

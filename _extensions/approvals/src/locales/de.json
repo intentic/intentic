@@ -186,6 +186,8 @@
         "dueNow": "Jetzt fällig",
         "goAheadAt": "{label} losschicken am",
         "goesAtOnce": "Geht sofort los",
-        "noDate": "Kein Datum"
+        "noDate": "Kein Datum",
+        "passed": "Dieser Zeitpunkt ist schon vorbei",
+        "setTime": "Zeitpunkt setzen"
     }
 }

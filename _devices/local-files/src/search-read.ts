@@ -3,7 +3,8 @@ import { mapPool } from "@intentic/base/async";
 import { escapeRegExp } from "@intentic/base/escape";
 import { refuse } from "@intentic/contract-serve";
 import type { WorkspaceSearchHit } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
-import { type Cut, type Found, MAX_PER_FILE, MAX_TEXT_BYTES, byMatches, groupOf, hitOf } from "./search-hits.js";
+import { groupOf, hitOf, MAX_PER_FILE } from "@intentic/text-search";
+import { type Cut, type Found, MAX_TEXT_BYTES, byMatches } from "./search-hits.js";
 import type { SweptFile } from "./sweep.js";
 
 // A folder's search read here, file by file: what answers when this computer has no ripgrep to run (search.ts). Lines
@@ -138,8 +139,13 @@ const matchedIn = (text: string, regex: RegExp, over: () => boolean): Matched =>
         if (hits.length === MAX_PER_FILE) {
             return { hits, capped: true, cut: false };
         }
-        const spans = matches.filter((match) => match[0].length > 0).map((match) => ({ start: match.index, end: match.index + match[0].length }));
-        hits.push(hitOf(index + 1, line, spans));
+        hits.push(
+            hitOf(
+                index + 1,
+                line,
+                matches.map((match) => ({ start: match.index, end: match.index + match[0].length })),
+            ),
+        );
     }
     return { hits, capped: false, cut: false };
 };

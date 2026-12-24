@@ -1,0 +1,54 @@
+{
+    "ComposerDraftsSchema": {
+        "none held": { "drafts": [], "revision": 0, "generation": 0, "reactions": {} },
+        "one per conversation, one for a chat not started": {
+            "drafts": [
+                {
+                    "conversationId": "5f0c7f0e-6a57-4f3c-9d0e-3b1f7f7b2a10",
+                    "text": "Review the invoice export",
+                    "attachments": [".intentic/records/artifacts/attachments/a1/invoice.png"],
+                    "serves": { "agent": "claude", "harness": "claude-code", "model": "claude-opus-5-5", "effort": "high" },
+                    "freshOf": { "conversationId": "cnv_invoices", "kind": "review" },
+                    "since": 1766500000000,
+                    "revision": 9
+                },
+                {
+                    "conversationId": "cnv_soft_deletes",
+                    "text": "Also cover the restore path",
+                    "forkOf": { "conversationId": "cnv_deletes", "keep": 4, "files": "now" },
+                    "since": 1766400000000,
+                    "revision": 7
+                }
+            ],
+            "revision": 9,
+            "generation": 3,
+            "reactions": { "cnv_idea": [{ "emoji": "👀", "by": [{ "email": "ada@example.com", "name": "Ada", "at": 1766400000000 }] }] }
+        }
+    },
+    "DraftWriteSchema": {
+        "words the sandbox never held": { "id": "cnv_soft_deletes", "text": "Also cover the restore path", "since": 1766400000000 },
+        "edited from a revision": {
+            "id": "cnv_soft_deletes",
+            "text": "Also cover the restore path, and purge",
+            "attachments": [".intentic/records/artifacts/attachments/a1/invoice.png"],
+            "since": 1766400000000,
+            "base": 7
+        }
+    },
+    "DraftWrittenSchema": {
+        "written": {
+            "draft": { "conversationId": "cnv_soft_deletes", "text": "Also cover the restore path, and purge", "since": 1766400000000, "revision": 8 },
+            "generation": 4
+        },
+        "another device wrote first": {
+            "draft": { "conversationId": "cnv_soft_deletes", "text": "Leave restore for later", "since": 1766400000000, "revision": 8 },
+            "conflict": true
+        },
+        "gone since": { "conflict": true },
+        "cleared": { "generation": 5 }
+    },
+    "DraftClearSchema": {
+        "whatever is there": { "id": "cnv_soft_deletes" },
+        "while it is still this one": { "id": "cnv_soft_deletes", "revision": 8 }
+    }
+}

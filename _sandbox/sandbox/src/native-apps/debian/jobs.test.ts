@@ -56,9 +56,10 @@ const settled = async (): Promise<void> => {
 
 const mark = { color: "#5C5543" };
 
-const setUp = (now?: () => number) => {
+const setUp = (now?: () => number, told: (job: AppJob) => void = () => undefined) => {
     const fake = fakeApt();
     let published = 0;
+    const held: string[] = [];
     const ended: AppJob[] = [];
     const jobs: AppJobs = createJobs({
         apt: fake.apt,
@@ -66,10 +67,17 @@ const setUp = (now?: () => number) => {
         publish: () => {
             published += 1;
         },
+        hold: (label) => {
+            held.push(label);
+            return () => void held.splice(held.indexOf(label), 1);
+        },
         ...(now === undefined ? {} : { now }),
-        ended: (job) => ended.push(job),
+        ended: (job) => {
+            ended.push(job);
+            told(job);
+        },
     });
-    return { fake, jobs, ended, published: () => published };
+    return { fake, jobs, ended, held, published: () => published };
 };
 
 // An install's shape: a download apt stops, then a dpkg stretch a cancel waits out.
@@ -112,6 +120,18 @@ describe("createJobs", () => {
         expect(jobs.get(job.id)).toMatchObject({ phase: "done", key: "debian:gimp", fixable: false });
         expect(ended.map((each) => each.phase)).toEqual(["done"]);
         expect(published()).toBeGreaterThanOrEqual(3);
+    });
+
+    test("counts as work under way from the press to its end, so a restart waits for it", async () => {
+        const { fake, jobs, held } = setUp();
+        jobs.start(install());
+        const second = jobs.start({ ...install(), op: "remove", name: "Notes" });
+        expect(held).toEqual(["installing GIMP", "removing Notes"]);
+        await jobs.cancel(second.id);
+        (await fake.nth(1)).finish();
+        (await fake.nth(2)).finish();
+        await jobs.idle();
+        expect(held).toEqual([]);
     });
 
     test("runs one job at a time: the second waits queued until the first ends", async () => {
@@ -172,7 +192,7 @@ describe("createJobs", () => {
 
     test("refuses to cancel a removal under way, and says an unknown job is gone", async () => {
         const { fake, jobs } = setUp();
-        const removal = jobs.start({ op: "remove", name: "GIMP", mark, cancellable: false, work: async (context) => void (await context.apt(["remove", "-y", "gimp"])) });
+        const removal = jobs.start({ op: "remove", name: "GIMP", mark, work: async (context) => void (await context.hold(() => context.apt(["remove", "-y", "gimp"]))) });
         await fake.nth(1);
         const refused = await jobs.cancel(removal.id).catch((error: unknown) => error);
         expect(refused).toBeInstanceOf(AppRefusal);
@@ -200,6 +220,20 @@ describe("createJobs", () => {
         expect(jobs.get(job.id)).toMatchObject({ phase: "failed", fixable: true, error: "Installing GIMP failed (apt-get exit 100): E: Broken packages" });
         expect(jobs.logOf(job.id)).toContain("$ apt-get install gimp");
         expect(jobs.logOf(job.id)).toContain("E: Broken packages");
+    });
+
+    test("lets go of the restart it holds back, and runs the next, when whoever is told of an ending throws", async () => {
+        const { fake, jobs, held } = setUp(undefined, ({ name }) => {
+            if (name === "GIMP") {
+                throw new Error("could not read the packages again");
+            }
+        });
+        jobs.start({ ...install(), work: async () => undefined });
+        const next = jobs.start({ ...install(), name: "Notes", work: async (context) => void (await context.apt(["install", "notes"])) });
+        (await fake.nth(1)).finish();
+        await jobs.idle();
+        expect(jobs.get(next.id)?.phase).toBe("done");
+        expect(held).toEqual([]);
     });
 
     test("keeps an ended job a short while, and a failed one longer", async () => {

@@ -9,6 +9,7 @@ import { useEnvironment } from "./environment/useEnvironment";
 import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { t } from "@intentic/ui/i18n";
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
+import { updateStaged } from "@intentic/sandbox-contract/models/needs-you/needs-rule";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { pairHealthKey } from "@intentic/sandbox-contract/models/agent-catalog";
 
@@ -39,14 +40,11 @@ export function useSandboxVersion(poll?: Ref<number | false>) {
     // staged update with no version still counts ready; one a newer release has overtaken doesn't (`stagedBehind` names
     // it).
     const staged = computed(() => info.value?.staged);
-    const updateStaged = computed(() => {
-        const ready = staged.value;
-        return ready !== undefined && (ready.version === undefined || latest.value === undefined || ready.version === latest.value);
-    });
-    const stagedBehind = computed(() => (staged.value !== undefined && !updateStaged.value ? staged.value.version : undefined));
+    const ready = computed(() => updateStaged(info.value));
+    const stagedBehind = computed(() => (staged.value !== undefined && !ready.value ? staged.value.version : undefined));
     // What the staged build's first boot converts in this sandbox's stored files, pre-flighted when it was downloaded;
     // only for the build actually on offer, since an overtaken one's plan describes an update nobody is being offered.
-    const stagedPlan = computed(() => (updateStaged.value ? staged.value?.plan : undefined));
+    const stagedPlan = computed(() => (ready.value ? staged.value?.plan : undefined));
     // A download of the next update running on the machine right now, with its step and how far it got; the daemon
     // passes it on only while the machine keeps saying so.
     const preparing = computed(() => info.value?.preparing);
@@ -87,7 +85,7 @@ export function useSandboxVersion(poll?: Ref<number | false>) {
         updateNotes,
         moreUpdateNotes,
         breakingNotes,
-        updateStaged,
+        updateStaged: ready,
         stagedBehind,
         stagedPlan,
         preparing,

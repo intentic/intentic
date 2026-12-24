@@ -6,7 +6,7 @@
                                      never edit what is there. Read-only in a fenced conversation, which clones under
                                      $TMPDIR instead
 /work/public/                        every file in it is on the public internet, served from here only while this
-                                     sandbox runs (Share's Live). For a link that opens while the sandbox is off,
+                                     sandbox runs (Share's Live, of a file or folder). For a link that opens while the sandbox is off,
                                      `share-links create <path>` (a Snapshot)
 /work/AGENTS.md                      the owner's standing instructions (memory), composed into every turn
 /work/.intentic/config/settings.json this sandbox's agent settings (mode, systemPromptMode, systemPrompt, modelSetups,

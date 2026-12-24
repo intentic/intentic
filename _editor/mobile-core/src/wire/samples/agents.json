@@ -131,7 +131,7 @@
             "harness": "native",
             "startedBy": "agent:cnv_rename",
             "fresh": { "of": "cnv_rename", "kind": "review", "at": 1760858000000 },
-            "board": { "lane": "attention", "rides": { "under": "cnv_rename", "asks": "attention" } },
+            "board": { "lane": "attention", "why": "leftOpen", "rides": { "under": "cnv_rename", "asks": "attention" } },
             "updatedAt": 1760859100000,
             "attention": { "plan": false, "question": false, "permission": false, "capability": false, "credential": false, "conflict": false, "leftOpen": true }
         },
@@ -147,6 +147,7 @@
             "unfinished": { "at": 1760869500000 },
             "failure": "The workspace copy can't be set up.",
             "failureCode": "workspace-setup",
+            "failureKind": "held",
             "failureOwn": true,
             "checklist": { "done": 1, "total": 4, "doing": 1 },
             "scriptRuns": [{ "id": "run_1", "name": "review", "calls": 2, "working": 1, "failed": 0, "startedAt": 1760868000000, "phase": "running" }],

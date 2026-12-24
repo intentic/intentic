@@ -9,6 +9,7 @@ import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 
 // Out of the demo by design: nothing the editor does reaches these, or they need something a browser tab can't fake.
 const NOT_THE_EDITORS = `Not an editor call: the ic CLI, an agent's tools, a paired machine, a listener process, a webhook sender or a CI job makes it.`;
+const OLDER_EDITORS = `Editors from before 1.470.0 call it; today's shares a conversation through shareLinks.`;
 const OFF_SITE = `Answers a visitor's browser on the owner's own site (the web-chat widget, the bug-report intake's old paths), never the editor.`;
 
 // No gap a visitor can reach is listed (2026-10-27): every route the editor calls is answered, a machine's and a sign-in's
@@ -181,6 +182,10 @@ export const UNSERVED = {
     "settings.agentDomain": NOT_THE_EDITORS,
     // The AI notice is off in the demo's settings, so the card never asks for its status or confirmations.
     "settings.setAgentDomain": NOT_THE_EDITORS,
+    "share.create": OLDER_EDITORS,
+    "share.list": OLDER_EDITORS,
+    "share.remove": OLDER_EDITORS,
+    "share.update": OLDER_EDITORS,
     "workspace.classify": NOT_THE_EDITORS,
     "workspace.setup": NOT_THE_EDITORS,
     "workspace.sync": NOT_THE_EDITORS,

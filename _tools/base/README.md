@@ -11,7 +11,7 @@ A helper belongs here when more than one tier applies the same rule. Two copies 
 - Wrap text from outside (chat, web pages, tool results) with `outside-text` before an agent reads it. Use `evidence-fence` for someone else's words inside a brief.
 - Cancel async work with an `AbortSignal`.
 - Register teardown in a `DisposableStore` when you create the thing.
-- Write files with `writeFileAtomic`.
+- Write files with `writeFileAtomic`, and download them with `download`: it resumes, notices a stall and checks the digest.
 - Every git command goes through the `git/` runner, which syncs writes so a crash does not corrupt the repository.
 
 ## Key files
@@ -22,6 +22,8 @@ A helper belongs here when more than one tier applies the same rule. Two copies 
 - [src/text/outside-text.ts](src/text/outside-text.ts): the envelope for outside text.
 - [src/fuzzy.ts](src/fuzzy.ts): quick-open ranking.
 - [src/node/fs.ts](src/node/fs.ts): atomic writes.
+- [src/jobs/job-queue.ts](src/jobs/job-queue.ts): installs and removals one at a time, and what a cancel does.
+- [src/node/download.ts](src/node/download.ts): the one downloader.
 
 ## Commands
 

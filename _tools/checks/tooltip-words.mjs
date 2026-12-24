@@ -21,7 +21,7 @@ const wordsIn = (message) =>
             .map((form) => form.replaceAll(/\{[^}]*\}/g, "X").trim().split(/\s+/).filter(Boolean).length),
     );
 
-const TRANSLATED = ["_editor/web/src/", "_editor/ui/src/", "_editor/desktop-app/src/", "_editor/share-view/src/", "_editor/share-viewer/src/", "_extensions/"];
+const TRANSLATED = ["_editor/web/src/", "_editor/ui/src/", "_editor/desktop-app/src/", "_editor/share-viewer/src/", "_extensions/"];
 const NOT_FOR_READERS = new Set(["_editor/web/src/features/settings/DesignKit.vue"]);
 
 const DIRECTIVE = 7;

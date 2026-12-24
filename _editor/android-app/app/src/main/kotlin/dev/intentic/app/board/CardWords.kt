@@ -7,6 +7,7 @@ import androidx.annotation.StringRes
 import dev.intentic.app.R
 import dev.intentic.app.core.BoardCard
 import dev.intentic.app.core.FailureKind
+import dev.intentic.app.core.LandFailed
 import dev.intentic.app.core.Standing
 
 /** A card's corner pill: its word, and the ink and wash it wears (`agentStatus-chips.ts` tones). */
@@ -54,6 +55,7 @@ object CardWords {
                 Standing.Permission -> R.string.agents_agent_status_permission
                 Standing.LandConflict -> R.string.agents_agent_status_land_conflict
                 Standing.Edits -> R.string.agents_agent_status_edits
+                Standing.LeftOpen -> R.string.agents_agent_status_left_open
                 Standing.CouldntLand -> R.string.agents_agent_status_couldnt_land_chip
                 Standing.NeedsInput -> R.string.agents_agent_status_needs_input
                 Standing.Failure -> kind?.let(::kindWord) ?: R.string.agents_agent_status_error
@@ -110,12 +112,26 @@ object CardWords {
             FailureKind.Advisory -> null
         }
 
+    // `agentStatus-attention.ts` landWords; the sandbox's own sentence is said as it came.
+    @StringRes
+    private fun landLine(why: LandFailed): Int? =
+        when (why) {
+            LandFailed.LostLink -> R.string.agents_agent_status_lost_link
+            LandFailed.ProcessStopped -> R.string.agents_agent_status_land_process_stopped
+            LandFailed.TooManyPaths -> R.string.agents_agent_status_land_too_many_paths
+            LandFailed.OutputLimit -> R.string.agents_agent_status_land_output_limit
+            LandFailed.RepoCorrupt -> R.string.agents_agent_status_land_repo_corrupt
+            LandFailed.GitRefused -> R.string.agents_agent_status_git_refused
+            LandFailed.Said -> null
+        }
+
     /**
      * The one line a card spends on how its last turn ended (`cardFailure`): a land that broke in the reader's words,
      * else the sandbox's own sentence where it worded it, else this build's line for the failure's kind.
      */
     fun failure(context: Context, card: BoardCard): FailureLine? {
-        card.landFailure?.let { land ->
+        card.landFailure?.let { why ->
+            val land = landLine(why)?.let(context::getString) ?: card.landSaid.orEmpty()
             val said = land.replaceFirstChar { it.titlecase() }
             return FailureLine(if (card.standing == Standing.CouldntLand) said else context.getString(R.string.agents_agent_status_couldnt_land, land), danger = true)
         }

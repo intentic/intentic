@@ -6,9 +6,9 @@ import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 // standing and that of what it rides under, so a parent that moved can move its children's: a listener holding the roster
 // is sent those cards too, and nothing else is projected or weighed again for them.
 
-const same = (a: BoardPlace, b: BoardPlace | undefined): boolean => a.lane === b?.lane && a.rides?.under === b.rides?.under && a.rides?.asks === b.rides?.asks;
+const same = (a: BoardPlace, b: BoardPlace | undefined): boolean => a.lane === b?.lane && a.why === b.why && a.rides?.under === b.rides?.under && a.rides?.asks === b.rides?.asks;
 
-/** The live roster with each card's place on it. */
+/** A roster with each card's place on it: the live one, or the archive's. */
 export const placedRoster = (cards: readonly AgentSummary[]): AgentSummary[] => {
     const places = placesOf(cards);
     return cards.map((card) => ({ ...card, board: places.get(card.id) }));

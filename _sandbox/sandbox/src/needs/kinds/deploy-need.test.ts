@@ -5,7 +5,7 @@ import { memoryStackGrants } from "../../secrets/stack-grants/stack-grants.js";
 import { deployNeed } from "./deploy-need.js";
 
 // A managed stack let receive some secrets: the agent asks by repository, stack, computer and names, the card shows
-// which of them the stack holds already, and only a person signed in with the owner's reach may press it, which grants
+// which of them the stack holds already, and only a person signed in who holds the Secrets right may press it, which grants
 // exactly what the card showed. The grants are memory here.
 
 const AT = new Date("2026-11-25T12:00:00.000Z");
@@ -48,7 +48,7 @@ describe("deployNeed", () => {
         });
     });
 
-    it("grants what the card showed only on a signed-in maintainer's press, and is then met", async () => {
+    it("grants what the card showed only on the press of someone signed in who holds the Secrets right, and is then met", async () => {
         const { kind, grants } = harness();
         const resolved = await kind.resolve(ASK, context);
         if (resolved.kind !== "raise") {
@@ -57,12 +57,12 @@ describe("deployNeed", () => {
         const need: Need = { id: "need-1", conversationId: "conv-1", subject: resolved.subject, title: resolved.title, status: "open", createdAt: 1, updatedAt: 1 };
 
         expect(await kind.answer(need, { kind: "approve" }, { email: "agent@example.com" })).toEqual({
-            refused: "Only the owner, or someone with Full access, signed in, can let a stack receive secrets.",
+            refused: "Only someone who manages this sandbox's secrets, signed in, can let a stack receive them.",
         });
         expect(await grants.list()).toEqual([]);
         expect(await kind.check(need)).toBeUndefined();
 
-        expect(await kind.answer(need, { kind: "approve" }, { email: "owner@example.com", maintainer: true })).toEqual({
+        expect(await kind.answer(need, { kind: "approve" }, { email: "owner@example.com", keepsSecrets: true })).toEqual({
             status: "met",
             result: `"web" on "rog" may receive API_TOKEN, DB_URL.`,
             use: ["Deploy it again (the Deployments extension's deploy_environment): this sandbox now fills them into its .env."],

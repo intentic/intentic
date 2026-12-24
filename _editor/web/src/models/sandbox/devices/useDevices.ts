@@ -1,4 +1,3 @@
-import type { CiDiskTrouble } from "@intentic/sandbox-contract/schemas/ci-disk";
 import type { DEVICE_BACKUP_OP_NAMES } from "@intentic/sandbox-contract/schemas/device-backups";
 import {
     type CardlessHost,
@@ -17,7 +16,6 @@ import {
     hostRunningSandbox,
 } from "@intentic/sandbox-contract/schemas/devices";
 import type { EgressPolicy, EgressProof } from "@intentic/sandbox-contract/schemas/egress";
-import type { HostAway } from "@intentic/sandbox-contract/schemas/hosts";
 import type { IntenticLine } from "@intentic/sandbox-contract/events/system-events";
 import type { IcEvent } from "@intentic/sandbox-run/ic-events";
 import { type Loaded, mapLoaded } from "@intentic/extension-api";
@@ -30,7 +28,6 @@ import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { StreamEndedError, StreamFailedError, untilResult } from "../../../lib/intenticStream";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { useSyncStatus } from "./useSyncStatus";
-import { HOST_DOOR } from "./usePeerConnect";
 
 // Devices the daemon can see, merging both report paths (see hosts/device-reports.ts). Pushed on the `devices` domain
 // when a machine's reading actually moves, and on `hosts` when a machine connects or drops. The poll stays beside the
@@ -342,7 +339,6 @@ export function useHostHolding(slug: () => string | undefined, path: () => strin
 
 // Reads /system/sync (useSyncStatus), not /system/devices, to avoid polling every laptop just to draw a badge.
 export function useSyncHealth(): {
-    stoppedOn: ComputedRef<string[]>;
     heldPorts: ComputedRef<number[]>;
     syncOffered: ComputedRef<boolean>;
     filesUnsynced: ComputedRef<boolean>;
@@ -355,8 +351,6 @@ export function useSyncHealth(): {
         // No machine holds a copy of this sandbox's files. Read strictly off `false`: an unread status and a daemon
         // that cannot answer both mean "do not claim there is no copy".
         filesUnsynced: computed(() => status.value?.syncing === false),
-        // Machines whose sync watcher has stopped, though other signals still read healthy.
-        stoppedOn: computed(() => machines.value.filter((report) => !report.agent.running).map((report) => report.hostname)),
         // ONLY the ports another paired sandbox took, and deliberately not every port that missed localhost. The
         // other outcomes are a machine working correctly and staying that way — a foreign program holding the
         // number, or somebody telling this device to leave it alone — and counting those here is what put a
@@ -366,29 +360,4 @@ export function useSyncHealth(): {
             ...new Set(machines.value.flatMap((report) => report.ports.filter((port) => port.state === `held-by-sandbox`).map((port) => port.port))),
         ]),
     };
-}
-
-// One of the owner's computers the daemon told them is gone (HostSummary.away, the daemon's hosts/away/): it said it
-// was leaving (an uninstall, with what started it), or it stayed away past the grace period.
-export interface AwayComputer extends HostAway {
-    readonly id: string;
-}
-
-// Read off the hosts roster (GET /system/hosts), not /system/devices, for the same reason as `useSyncHealth`: the
-// attention list draws it on every page, and the roster never reaches a device. The same cache entry every pairing
-// dialog reads, refreshed by the daemon's `hosts` push. Empty from a daemon older than the field.
-export function useAwayComputers(): ComputedRef<readonly AwayComputer[]> {
-    const { query } = useSandboxQuery({ queryKey: HOST_DOOR.family.of(), queryFn: async () => [...(await HOST_DOOR.read())] });
-    return computed(() => (query.data.value ?? []).flatMap((host) => (host.away === undefined ? [] : [{ id: host.id, ...host.away }])));
-}
-
-// One of the owner's computers whose CI disk the daemon told them is not kept (HostSummary.ciDisk, the daemon's
-// hosts/ci-disk/), read off the same roster.
-export interface CiDiskComputer extends CiDiskTrouble {
-    readonly id: string;
-}
-
-export function useCiDisks(): ComputedRef<readonly CiDiskComputer[]> {
-    const { query } = useSandboxQuery({ queryKey: HOST_DOOR.family.of(), queryFn: async () => [...(await HOST_DOOR.read())] });
-    return computed(() => (query.data.value ?? []).flatMap((host) => (host.ciDisk === undefined ? [] : [{ id: host.id, ...host.ciDisk }])));
 }

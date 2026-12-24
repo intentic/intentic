@@ -1,5 +1,6 @@
+import { CATCH_UP_MAX } from "@intentic/connector-runtime";
 import type { FetchMessageObject } from "imapflow";
-import { CATCH_UP_MAX, imapAuth, configKeyOf, desiredAccounts, mailboxOf, syncNewMail, type SyncOptions, type SyncSource } from "./connection.js";
+import { imapAuth, configKeyOf, desiredAccounts, mailboxOf, syncNewMail, type SyncOptions, type SyncSource } from "./connection.js";
 
 const config = { provider: "imap", host: "imap.example.com", port: "993", username: "me@example.com", password: "pw" };
 

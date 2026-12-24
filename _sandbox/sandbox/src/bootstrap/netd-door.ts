@@ -1,7 +1,8 @@
 import { once } from "node:events";
 import { readFileSync, rmSync } from "node:fs";
 import { createServer as createHttpServer, type RequestListener, Server as HttpServer } from "node:http";
-import { createAdaptorServer, type WebSocketServerLike } from "@hono/node-server";
+import { createAdaptorServer, getRequestListener, type WebSocketServerLike } from "@hono/node-server";
+import { shareHostApp } from "@intentic/api-contract/share-host";
 import {
     type Answer,
     type FromNode,
@@ -12,7 +13,8 @@ import {
     NODE_SOCKET_ENV,
 } from "@intentic/sandbox-contract/netd-wire";
 import { tunnelBulkRoutes } from "@intentic/sandbox-contract/protocol/tunnel-bulk";
-import { publicSlotFromToken, sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
+import { linksSlotFromToken, publicSlotFromToken, sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
+import { Hono } from "hono";
 import type { Logger } from "pino";
 import { createApp } from "../app.js";
 import { connectNetd, type NetdAsks, type NetdLink, type RunnerUplinksReport, type TunnelReport } from "../netd/netd-link.js";
@@ -26,7 +28,9 @@ import { answerPreview, isHandedBackPreview, PREVIEW_PROBE_PATH, type PreviewDep
 import { type ReachPosture, reachPosture, tunnelUrl } from "../system/listeners/reach-posture.js";
 import { type LocalCertificate, readLocalCertificate, startLocalCertificateRenewal } from "../system/tls/local-cert.js";
 import { publicRoot } from "../public/public-files.js";
-import { createPublicHandler } from "../public/public-serve.js";
+import { createPublicHandler, type PublicHandler } from "../public/public-serve.js";
+import { compressResponses } from "../http/compress-responses.js";
+import { movedPages } from "../share-links/share-old-pages.js";
 import { PeerDeflateServer } from "../http/peer-deflate.js";
 import { configureCastd, dropCastdViewers } from "../browser/media/castd.js";
 import { castRecordingsDir } from "../browser/media/recordings.js";
@@ -195,15 +199,22 @@ export const tunnelReports = (
 // names one host, as the daemon's own address does for a person who opens it (system/boot/open-in-app.ts).
 const editorOriginOf = (webOrigin: string): string | undefined => allowedOriginsOf(webOrigin).find((origin) => !origin.includes("*"))?.replace(/\/+$/, "");
 
+// What this sandbox serves strangers itself, by the slot of the host each is on.
+const publishedOf = ({ config, services }: Pick<BootPhase, "config" | "services">): ReadonlyMap<string, PublicHandler> => {
+    const links = shareHostApp(services.shareCopies.visitors);
+    const app = new Hono().use(compressResponses()).all("*", (c) => links.fetch(c.req.raw));
+    return new Map([
+        [publicSlotFromToken(config.connectToken), createPublicHandler(publicRoot(config.workspaceRoot), movedPages(services.shareLinks))],
+        [linksSlotFromToken(config.connectToken), getRequestListener(app.fetch)],
+    ]);
+};
+
 const previewDepsOf = ({ config, services }: BootPhase): PreviewDeps => ({
     panelOf: services.panelUpstreamOf,
     visit: visitWorkspaceApp,
     slotTargetOf: services.portForwards.targetOf,
     sandboxId: sandboxIdFromToken(config.connectToken),
-    outbox:
-        config.connectToken === ""
-            ? undefined
-            : { slot: publicSlotFromToken(config.connectToken), serve: createPublicHandler(publicRoot(config.workspaceRoot)) },
+    published: config.connectToken === "" ? undefined : publishedOf({ config, services }),
     guard: { guards: services.previewGuards, editorOrigin: editorOriginOf(config.webOrigin) },
 });
 

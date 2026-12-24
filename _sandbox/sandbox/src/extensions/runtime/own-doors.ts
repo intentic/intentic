@@ -14,8 +14,8 @@ import type { AppEnv } from "../../app-env.js";
 import type { InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
+import { holdWork } from "../../seams/restart/work-holds.js";
 import { runExtensionExec } from "./extension-exec.js";
-import { holdExtensionWork } from "./extension-holds.js";
 
 // (2026-11-26) The two doors an extension's declared `permissions` open beside its own settings and events
 // (own.routes.ts): holding work in flight (`work`) and running a command under a workload class (`exec`). Reached by
@@ -39,9 +39,9 @@ export const bodyOf = async <S extends z.ZodType>(c: Context<AppEnv>, schema: S)
 };
 
 export const createExtensionDoors = (services: Services, ownCaller: OwnCaller) => ({
-    // Work in flight, held for as long as the extension keeps this answer open (extension-holds.ts): an ndjson heartbeat
-    // on the events' beat, so its runtime can tell a daemon gone quiet and hold again. Refused unless the manifest
-    // declares `permissions.work`.
+    // Work in flight, or (2026-12-23) promised for a moment (`at`), held for as long as the extension keeps this answer open
+    // (seams/restart/work-holds.ts): an ndjson heartbeat on the events' beat, so its runtime can tell a daemon gone quiet
+    // and hold again. Refused unless the manifest declares `permissions.work`.
     hold: async (c: Context<AppEnv>): Promise<Response> => {
         const extension = await ownCaller(c);
         if (extension instanceof Response) {
@@ -52,12 +52,12 @@ export const createExtensionDoors = (services: Services, ownCaller: OwnCaller) =
         }
         const asked = await bodyOf(c, ExtensionWorkHoldSchema);
         if (!asked.success) {
-            return c.json({ error: "a hold carries { label }, one line of up to 120 characters" }, 400);
+            return c.json({ error: "a hold carries { label }, one line of up to 120 characters, and { at }, a moment in ms, for work promised for later" }, 400);
         }
         c.header("content-type", "application/x-ndjson");
         return stream(c, async (ndjson) => {
             // Held before the first byte goes out, so a holder that sees the answer begin is already counted.
-            const release = holdExtensionWork(extensionIdOf(extension.manifest), asked.data.label);
+            const release = holdWork(extensionIdOf(extension.manifest), asked.data.label, asked.data.at);
             // allow(silent-catch): the only failure is a holder that went away, which the abort below also ends
             const beat = (): void => void ndjson.writeln(JSON.stringify({ kind: "heartbeat" } satisfies ExtensionEvent)).catch(() => undefined);
             beat();

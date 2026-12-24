@@ -13,10 +13,10 @@ import { opt } from "../opt.js";
 import { CHANNEL_SESSION_TTL_MS, THREAD_SESSION_TTL_MS } from "../sessions/thread-sessions.js";
 import { threadKey } from "../seams/thread-key.js";
 import { FIRE_DAILY_MAX_DEFAULT } from "@intentic/sandbox-contract/schemas/automations";
-import { admissionFloorOf, sessionStart } from "../guard/actions.js";
+import { sessionStart, startsUnder } from "../guard/actions.js";
 import { wakeSourceFor } from "./fire/wake-source.js";
 import { guard } from "../guard/guard.js";
-import { doorAdmission } from "./door-admission.js";
+import { doorMinute, overDailyCeiling } from "./fire/door-admission.js";
 import { mintConversationId } from "./fire/fire-sessions.js";
 import { fireOnThread } from "./fire/automation-fire.js";
 import { PAYLOAD_MAX } from "./fire/run-fire.js";
@@ -178,7 +178,7 @@ const batchersOf = perDaemon(() => new Map<string, MessageBatcher>());
 // A channel is a door strangers knock on too, so it holds the same two ceilings as the webhook and the public doors
 // (door-admission.ts): messages a minute per sender, so one person flooding a channel cannot drive a wake per line, and
 // wakes a day per automation, since each one is billed to the owner. A module singleton like the batchers.
-const ceilings = doorAdmission();
+const overMinute = doorMinute();
 // Per sender per automation; a person typing fast stays well under it, a script looping on a channel does not.
 export const LISTENER_RATE_MAX = 30;
 // Wakes per UTC day per automation; a listener trigger names no ceiling of its own, so the webhook's default holds.
@@ -241,10 +241,10 @@ const listenerBatcher = (services: Services, id: string, provider: ListenerMessa
     );
 
 // Whether a message from this lane would start a turn with nobody's release: the session-start rule every fire is held
-// to (the sandbox's admission floor, the automation's own approval and countdown, the lane's hold). Only such a message
+// to (the owner's guardrail for its source, the automation's own approval and countdown, the lane's hold). Only such a message
 // may go into a turn already running; anything a person would have had to release waits for its own fire, and its hold.
 export const admittedUnheld = async (
-    services: Pick<Services, "automations" | "sandboxSettings" | "guardrails"> & ExtensionHost,
+    services: Pick<Services, "automations" | "guardrails"> & ExtensionHost,
     automationId: string,
     lane: SenderLane,
 ): Promise<boolean> => {
@@ -252,11 +252,10 @@ export const admittedUnheld = async (
     if (automation === undefined || !automation.enabled) {
         return false;
     }
-    const { admission } = await services.sandboxSettings.get();
     const source = await wakeSourceFor(services, automation.trigger);
     const verdict = guard(sessionStart, {
         source,
-        floor: admissionFloorOf(source, admission, services.guardrails.rule("outside.strangers").rule),
+        rule: (await services.guardrails.resolve(...startsUnder(source))).rule,
         ...opt("requireApproval", automation.requireApproval === true || lane.requireApproval ? true : undefined),
         ...opt("holdForSeconds", automation.holdForSeconds),
     });
@@ -273,7 +272,7 @@ const fireBatch = async (services: Services, id: string, payload: string, contex
     }
     // The day's budget is spent per wake, not per message: a burst the batcher folds into one turn costs one. Over it,
     // the batch is dropped and the run history says why.
-    if (ceilings.overDailyCeiling(id, LISTENER_DAILY_MAX, Date.now())) {
+    if (await overDailyCeiling(services, `listener:${id}`, LISTENER_DAILY_MAX, Date.now())) {
         context.stream?.end();
         await consumeInbox(services, context.inboxIds ?? []);
         await services.automations.recordRun(id, {
@@ -360,7 +359,7 @@ export const dispatchListenerMessage = async (
         }
         // Counted only for a message that would wake something: chatter the filters or the sender rules turn away
         // costs the sender nothing.
-        if (ceilings.rateLimited(`${automation.id}:${message.provider}:${message.author.id}`, LISTENER_RATE_MAX, Date.now())) {
+        if (overMinute(`${automation.id}:${message.provider}:${message.author.id}`, LISTENER_RATE_MAX, Date.now())) {
             services.logger.warn({ automation: automation.id, provider: message.provider, author: message.author.id }, "listener: sender over the minute's limit, message dropped");
             continue;
         }

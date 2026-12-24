@@ -1,7 +1,7 @@
 import { type TopRanked, topByFuzzy } from "@intentic/base/fuzzy";
 import type { WorkspaceSearchGroup } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
 import { globToRegExp } from "./glob.js";
-import { admitterOf, normalized, runRg, targetsOf, walkArgs, type WalkScope } from "./walk.js";
+import { admitterOf, normalized, prefixesOf, runOver, targetsOf, walkArgs, type WalkScope } from "./walk.js";
 
 // A search box's name search: every file the walk admits (the same walk as text search, walk.ts), ranked against the
 // query by the scorer the editor's own quick-open ranks with (@intentic/base/fuzzy), so a file comes first the same way
@@ -38,22 +38,25 @@ export interface FileFind {
 // at `max`. Also what a sandbox sharing folders with a contact lists them by (the daemon's s2s/files), so the files it
 // shares are the ones its own search box finds there.
 export const listFiles = async (options: WalkScope, max = FILES_MAX_LISTED): Promise<{ readonly paths: readonly string[]; readonly ceiling: boolean }> => {
-    const prefixes = options.paths?.map(normalized);
+    const prefixes = prefixesOf(options);
     const targets = await targetsOf(options, prefixes);
     if (targets.paths.length === 0) {
         return { paths: [], ceiling: false };
     }
     const admits = admitterOf(options, prefixes);
     const paths: string[] = [];
-    const run = await runRg(options.rgPath ?? "rg", options.root, ["--files", ...walkArgs(options), ...targets.args, "--", ...targets.paths], options.signal, (line) => {
+    let listed = false;
+    const run = await runOver(options, ["--files", ...walkArgs(options), ...targets.args, "--", ...targets.paths], (line) => {
+        listed = true;
         const path = normalized(line);
         if (admits(path)) {
             paths.push(path);
         }
         return paths.length < max;
     });
-    // 2 is a file or folder rg could not read, the rest listed; only a listing that found nothing at all is a failure.
-    if (!run.stopped && run.code === 2 && paths.length === 0) {
+    // 2 is a file or folder rg could not read, the rest listed; only a listing that found nothing at all is a failure, and
+    // one whose files the caller wanted none of is not.
+    if (!run.stopped && run.code === 2 && !listed) {
         throw new Error(`ripgrep could not list the files: ${run.stderr.trim()}`);
     }
     return { paths, ceiling: run.stopped };

@@ -6,7 +6,6 @@
 <script setup lang="ts">
 import type { PortsList } from "@intentic/sandbox-contract/schemas/ports";
 import type { PublicList } from "@intentic/sandbox-contract/schemas/public";
-import type { ShareList } from "@intentic/sandbox-contract/schemas/share";
 import { errorMessage } from "@intentic/base/errors";
 import { AddressField, Button, Icon, Notice } from "@intentic/ui";
 import { formatDayMonthTime } from "@intentic/ui/format";
@@ -16,9 +15,9 @@ import { computed, ref } from "vue";
 import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import type { ShareSource } from "../../models/share-links/shareHow";
-import { howOf, type SharedAlready, sharedAlready } from "../../models/share-links/sharedAlready";
+import { type SharedAlready, sharedAlready } from "../../models/share-links/sharedAlready";
 import { rpcKey } from "../../lib/queryKeys";
-import { useShareLinks } from "../../models/share-links/useShareLinks";
+import { shareLinks, useShareLinks } from "../../models/share-links/useShareLinks";
 import { accessWord, HOW_GLYPH, howWord } from "../../models/share-links/shareLinkWords";
 
 const t = useT();
@@ -27,16 +26,9 @@ const queryClient = useQueryClient();
 const { source } = defineProps<{ source: ShareSource | undefined }>();
 
 const { list, invalidate } = useShareLinks();
-// Each Live read only where it can hold this source, keyed as the Shared tab's lists are, so a share stopped here leaves
-// them too: a conversation's pages, a file's or folder's copy in `public/`, an app's forwarded port.
-const keys = { pages: rpcKey(`share.list`), outbox: rpcKey(`public.list`), ports: rpcKey(`ports.list`) };
-const { query: pages } = useSandboxQuery<ShareList>({
-    queryKey: keys.pages,
-    queryFn: () => sandboxRpc.share.list(),
-    staleTime: 0,
-    retry: false,
-    enabled: computed(() => source?.kind === `conversation`),
-});
+// Each other Live read only where it can hold this source, keyed as the Shared tab's lists are, so a share stopped here
+// leaves them too: a file's or folder's copy in `public/`, an app's forwarded port.
+const keys = { outbox: rpcKey(`public.list`), ports: rpcKey(`ports.list`) };
 const { query: outbox } = useSandboxQuery<PublicList>({
     queryKey: keys.outbox,
     queryFn: () => sandboxRpc.public.list(),
@@ -50,16 +42,12 @@ const { query: ports } = useSandboxQuery<PortsList>({
     enabled: computed(() => source?.kind === `app` && source.port !== undefined),
 });
 
-const rows = computed(() =>
-    sharedAlready(source, list.value?.links, { pages: pages.data.value?.shares, outbox: outbox.data.value, ports: ports.data.value?.ports }),
-);
+const rows = computed(() => sharedAlready(source, list.value?.links, { outbox: outbox.data.value, ports: ports.data.value?.ports }));
 
 const detailOf = (row: SharedAlready): string => {
     switch (row.kind) {
         case `link`:
             return `${row.access === undefined ? `` : `${accessWord(row.access.kind)} · `}${formatDayMonthTime(row.at)}`;
-        case `page`:
-            return formatDayMonthTime(row.at);
         case `outbox`:
             return `public/${row.id}`;
         default:
@@ -94,11 +82,8 @@ const stop = (row: SharedAlready): Promise<void> =>
     act(row, t(`shareLinks.shareAlready.couldNotStop`), async () => {
         switch (row.kind) {
             case `link`:
-                await sandboxRpc.shareLinks.remove({ id: row.id });
+                await shareLinks.remove({ id: row.id });
                 return invalidate();
-            case `page`:
-                await sandboxRpc.share.remove({ id: row.id });
-                return refresh(keys.pages);
             case `outbox`:
                 await sandboxRpc.public.unpublish({ path: row.id });
                 return refresh(keys.outbox);
@@ -108,17 +93,12 @@ const stop = (row: SharedAlready): Promise<void> =>
         }
     });
 
-// Takes it again from where it came from, behind the same address: a snapshot's copy, a page's turns, a file's copy in
-// `public/`.
+// Takes it again from where it came from, behind the same address: a link's copy, a file's copy in `public/`.
 const update = (row: SharedAlready): Promise<void> =>
     act(row, t(`shareLinks.shareAlready.couldNotUpdate`), async () => {
         if (row.kind === `link`) {
-            await sandboxRpc.shareLinks.update({ id: row.id });
+            await shareLinks.update({ id: row.id });
             return invalidate();
-        }
-        if (row.kind === `page`) {
-            await sandboxRpc.share.update({ id: row.id });
-            return refresh(keys.pages);
         }
         if (source !== undefined && `path` in source) {
             await sandboxRpc.public.publish({ path: source.path });
@@ -147,8 +127,8 @@ const update = (row: SharedAlready): Promise<void> =>
                 <div class="flex min-h-7 items-center gap-2 text-2xs text-subtle">
                     <span v-if="asking === keyOf(row)" class="min-w-0 flex-1 text-content">{{ t(`shareLinks.shareAlready.confirm`) }}</span>
                     <span v-else class="flex min-w-0 flex-1 items-baseline gap-1.5" :title="row.title">
-                        <Icon :name="HOW_GLYPH[howOf(row)]" class="shrink-0" />
-                        <span class="min-w-0 truncate">{{ howWord(howOf(row)) }} · {{ detailOf(row) }}</span>
+                        <Icon :name="HOW_GLYPH[row.how]" class="shrink-0" />
+                        <span class="min-w-0 truncate">{{ howWord(row.how) }} · {{ detailOf(row) }}</span>
                     </span>
                     <Button v-if="asking === keyOf(row)" tier="quiet" size="small" :label="t(`shareLinks.shareAlready.keep`)" @click="asking = undefined" />
                     <Button

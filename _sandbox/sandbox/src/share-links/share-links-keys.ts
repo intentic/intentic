@@ -17,8 +17,8 @@ import type { StoredLink } from "./share-links-store.js";
 // made is, since re-sealing an Update needs it and nobody will type the password again.
 
 export interface AccessKeys {
-    // Who may open it, as the platform enforces it: a password share's salt and check digest, never the password.
-    readonly platform: ShareAccess;
+    // Who may open it, as its keeper enforces it: a password share's salt and check digest, never the password.
+    readonly enforced: ShareAccess;
     // As this sandbox lists it.
     readonly stored: ShareLinkAccess;
     readonly master: Uint8Array;
@@ -34,7 +34,7 @@ const passwordKeys = async (id: string, secret: Uint8Array, password: string, ra
     const passwordKey = await isharePasswordKey({ id, password, salt });
     const checkDigest = Buffer.from(isharePasswordCheckDigest(isharePasswordCheck(id, passwordKey))).toString("hex");
     const master = ishareMasterKey({ id, secret, passwordKey });
-    return { platform: { kind: "password", salt: bytesToBase64Url(salt), checkDigest }, stored: { kind: "password" }, master, masterKey: bytesToBase64Url(master) };
+    return { enforced: { kind: "password", salt: bytesToBase64Url(salt), checkDigest }, stored: { kind: "password" }, master, masterKey: bytesToBase64Url(master) };
 };
 
 export const accessKeys = async (id: string, secret: Uint8Array, access: ShareLinkAccessInput, random: RandomSource | undefined): Promise<AccessKeys> => {
@@ -44,9 +44,9 @@ export const accessKeys = async (id: string, secret: Uint8Array, access: ShareLi
     const master = ishareMasterKey({ id, secret });
     if (access.kind === "invite") {
         const emails = inviteEmails(access.emails);
-        return { platform: { kind: "invite", emails }, stored: { kind: "invite", emails }, master, masterKey: undefined };
+        return { enforced: { kind: "invite", emails }, stored: { kind: "invite", emails }, master, masterKey: undefined };
     }
-    return { platform: { kind: "link" }, stored: { kind: "link" }, master, masterKey: undefined };
+    return { enforced: { kind: "link" }, stored: { kind: "link" }, master, masterKey: undefined };
 };
 
 const bytesOf = (text: string, what: string): Uint8Array => {

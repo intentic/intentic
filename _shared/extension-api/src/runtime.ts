@@ -243,12 +243,13 @@ export const createDaemonApi = (options: DaemonApiOptions): DaemonApi => {
     };
 };
 
-// A JSON file under the extension's own state directory, read through the contract's one document reading.
-const openDocument = <T>(stateDir: string, path: string, options: ServerDocumentOptions<T>): ServerDocument<T> => {
-    const file = resolve(stateDir, path);
-    const inside = relative(stateDir, file);
+// A JSON file under one directory, `place` in words, read through the contract's one document reading. An update is
+// queued against this process's others alone, so a file another process can reach (the workspace's) has one writer.
+const openDocument = <T>(dir: string, place: string, path: string, options: ServerDocumentOptions<T>): ServerDocument<T> => {
+    const file = resolve(dir, path);
+    const inside = relative(dir, file);
     if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) {
-        throw new Error(`document "${path}" must name a file inside the extension's state directory`);
+        throw new Error(`document "${path}" must name a file inside ${place}`);
     }
     const evolution = { history: options.history ?? [], granularity: options.granularity ?? "object" } as const;
     const readAs = async () => {
@@ -321,12 +322,12 @@ export const createExtensionRuntime = (options: ExtensionRuntimeOptions): Extens
             cacheDir: options.cacheDir,
             log,
             daemon,
-            document: (path, documentOptions) => openDocument(options.stateDir, path, documentOptions),
+            document: (path, documentOptions) => openDocument(options.stateDir, "the extension's state directory", path, documentOptions),
             settings: {
                 get: async () => ExtensionOwnSettingsSchema.parse(await (await daemon.request(extensionSettingsUrl())).json()).settings,
                 onDidChange: reach.onSettings,
             },
-            workspace: reach.workspace,
+            workspace: { ...reach.workspace, document: (path, documentOptions) => openDocument(options.workspaceRoot, "the workspace", path, documentOptions) },
             events: reach.events,
             work: reach.work,
             exec: reach.exec,

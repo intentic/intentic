@@ -17,9 +17,6 @@ import { PUBLISH_ANCHOR } from "../../../models/sandbox/publishAnchor";
 import { useOperation } from "../../../workbench/operations/operations";
 import { useT } from "@intentic/ui/i18n";
 import ProgressMeter from "../../../components/progress/ProgressMeter.vue";
-import { queryClient } from "../../../lib/queryPersistence";
-import { rpcPrefix } from "../../../lib/queryKeys";
-import { invalidatePushedQueries } from "../../../lib/pushInvalidation";
 import { here, page } from "../../../lib/routes/links";
 
 // Body of <ExportCard>: everything that leaves this sandbox, at three fidelities (published workspace, with folder sync
@@ -96,7 +93,6 @@ const publish = async (): Promise<void> => {
     });
     if (outcome?.state === `done`) {
         confirmingPublish.value = false;
-        void invalidatePushedQueries(queryClient, { queryKey: rpcPrefix(`git.remoteRepos`) });
     }
 };
 

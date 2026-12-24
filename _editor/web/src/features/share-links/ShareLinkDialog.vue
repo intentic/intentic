@@ -1,9 +1,10 @@
 <!-- The one Share panel, for whatever is shared: a file, a folder, a conversation, a chat's page, a running app. It asks
      what (the head: the thing under the name its readers see, renamed where it is read), then how (2026-12-19):
-     - Live, from this sandbox: a file or folder copied into `public/`, a conversation as a page there, an app's port
-       forwarded. Anyone with the link opens it, only while this sandbox runs.
-     - Snapshot: an encrypted copy the platform keeps, which opens while this sandbox is off, to anyone with the link, a
-       password, or the people invited to sign in. An app has none; a sandbox the platform keeps no copies for says why.
+     - Live, from this sandbox and only while it runs: a file or folder copied into `public/`, a conversation as a shared
+       link this sandbox keeps itself, an app's port forwarded.
+     - Snapshot: a shared link the platform keeps, which opens while this sandbox is off. An app has none; a sandbox the
+       platform keeps no copies for says why.
+     A shared link opens to anyone who has it, with a password, or (a Snapshot's) to the people invited to sign in.
      Above the answers, what it is shared as already, each to copy, update or stop. A link already made opens here too, to
      change who may open it. It hangs off the press that opened it where there is one (ShareLinkFrame.vue). -->
 <script setup lang="ts">
@@ -17,10 +18,12 @@ import { sandboxRpc } from "../../client/sandbox/sandboxRpc";
 import { rpcKey } from "../../lib/queryKeys";
 import { here, page } from "../../lib/routes/links";
 import { answerShareLink, awaitShareLink, shareLinkAsk, type ShareLinkTarget } from "../../models/share-links/shareLinkAsk";
-import { defaultHow, liveHeld, PAGE_TITLE_MAX, type ShareHow, type ShareSource, snapshotHeld } from "../../models/share-links/shareHow";
-import { createInput, defaultTitle, draftOf, draftProblem, liveProblem, newDraft, pageInput, type ShareDraft, settingsInput, TITLE_MAX } from "../../models/share-links/shareLinkDraft";
+import { defaultHow, liveHeld, type ShareHow, type ShareSource, snapshotHeld } from "../../models/share-links/shareHow";
+import { createPage, sharesPages } from "../../models/share-links/olderPages";
+import { createInput, defaultTitle, draftOf, draftProblem, keptHere, newDraft, type ShareDraft, settingsInput, TITLE_MAX } from "../../models/share-links/shareLinkDraft";
 import { HOW_GLYPH, heldWords, shareHeading } from "../../models/share-links/shareLinkWords";
-import { useShareLinks } from "../../models/share-links/useShareLinks";
+import { howOf } from "../../models/share-links/sharedAlready";
+import { shareLinks, useShareLinks } from "../../models/share-links/useShareLinks";
 import { useOperation } from "../../workbench/operations/operations";
 import ShareAlready from "./ShareAlready.vue";
 import ShareLinkForm from "./ShareLinkForm.vue";
@@ -51,20 +54,15 @@ const subject = computed(() => {
     return at.kind === `conversation` ? at.conversationId : at.path;
 });
 
-/** What a Live press made: its address, and where in `public/` a copy went. */
-interface LiveMade {
-    readonly url: string | undefined;
-    readonly path?: string | undefined;
-}
-
 // Each act is the subject's rather than the dialog's (ChatShareDialog's reason): closed mid-way and opened again, a press
 // still in the air is still held, and a share once made waits here until Done puts it away, being a link to pass on.
-// A Create pressed before the sandbox said whether it can make a snapshot is this run too, waiting for that answer: it
-// makes nothing (undefined) where the answer is no, and the form says why.
+// A Create pressed before the sandbox said whether it can make the link is this run too, waiting for that answer: it
+// makes nothing (undefined) where the answer is no, and the form says why. What is Live without a link record (a copy in
+// `public/`, a forwarded port) is a run of its own, answering the address.
 const making = useOperation<ShareLink | undefined>(() => `share-links/new/${subject.value}`);
 const changing = useOperation<ShareLink>(() => `share-links/${editId ?? ``}/settings`);
 const retrying = useOperation<ShareLink>(() => `share-links/${making.value.value?.id ?? ``}/update`);
-const going = useOperation<LiveMade>(() => `share/live/${subject.value}`);
+const going = useOperation<{ readonly url: string | undefined }>(() => `share/live/${subject.value}`);
 
 const draft = ref<ShareDraft>(`source` in target ? newDraft(target.source, target.title) : newDraft({ kind: `file`, path: `-` }));
 // A link being changed is read into the form once its list has answered, and never again: a refresh on focus must not
@@ -83,11 +81,11 @@ watch(
 
 // HOW: the reader's pick, else Snapshot where one can be made (shareHow.ts). A pick the sandbox then turns out unable to
 // make falls to the other; a press already in the air keeps the way it was pressed for.
-const held = computed(() => ({ snapshot: snapshotHeld(source.value, list.value), live: liveHeld(source.value) }));
+const held = computed(() => ({ snapshot: snapshotHeld(source.value, list.value), live: liveHeld(source.value, list.value) }));
 const picked = ref<ShareHow>();
 const how = computed((): ShareHow => {
     if (editId !== undefined) {
-        return `snapshot`;
+        return editing.value === undefined ? `snapshot` : howOf(editing.value);
     }
     const pick = picked.value ?? defaultHow(source.value, list.value);
     const other = pick === `live` ? `snapshot` : `live`;
@@ -95,12 +93,31 @@ const how = computed((): ShareHow => {
 });
 const nothingToDo = computed(() => editId === undefined && held.value.live !== undefined && held.value.snapshot !== undefined);
 
+// Whether this is about a shared link, with a title, someone to open it and a date: one already made, a Snapshot, or a
+// conversation shared Live, which this sandbox then keeps itself (`fromHere`).
+const chat = computed(() => source.value?.kind === `conversation`);
+const linked = computed(() => editId !== undefined || chat.value || how.value === `snapshot`);
+const fromHere = computed(() => linked.value && how.value === `live`);
+// compat(daemon<1.470.0): its page opens to anyone with the link, so nothing about that is asked.
+const paged = computed(() => chat.value && sharesPages(list.value));
+const asked = computed((): ShareDraft => {
+    if (!fromHere.value) {
+        return draft.value;
+    }
+    return paged.value ? { ...keptHere(draft.value), access: `link` } : keptHere(draft.value);
+});
+
 const howId = useId();
 const HOWS = computed((): ChoiceRow<ShareHow>[] => [
     {
         value: `live`,
         title: t(`shareLinks.how.live`),
-        note: held.value.live === undefined ? t(`shareLinks.how.liveNote`) : heldWords(held.value.live),
+        note:
+            held.value.live !== undefined
+                ? heldWords(held.value.live)
+                : chat.value && !paged.value
+                  ? t(`shareLinks.shareLinkDialog.liveMade`)
+                  : t(`shareLinks.how.liveNote`),
         disabled: held.value.live !== undefined,
     },
     {
@@ -112,24 +129,15 @@ const HOWS = computed((): ChoiceRow<ShareHow>[] => [
 ]);
 
 const pressed = ref(false);
-const problem = computed(() => {
-    const at = source.value;
-    if (at === undefined) {
-        return undefined;
-    }
-    return how.value === `live` ? liveProblem(at, draft.value) : draftProblem(draft.value, editing.value?.access);
-});
+const problem = computed(() => (source.value === undefined || !linked.value ? undefined : draftProblem(asked.value, editing.value?.access)));
 
-type Phase = `asking` | `failed` | `missing` | `form` | `made` | `live`;
+type Phase = `asking` | `failed` | `missing` | `form` | `made`;
 const phase = computed((): Phase => {
-    if (making.value.value !== undefined) {
+    if (making.value.value !== undefined || going.value.value !== undefined) {
         return `made`;
     }
-    if (going.value.value !== undefined) {
-        return `live`;
-    }
     if (list.value === undefined) {
-        // A new share's form is drawn at once, a Snapshot press held until the sandbox says whether it can make one.
+        // A new share's form is drawn at once, a press for a link held until the sandbox says whether it can make one.
         return error.value !== undefined ? `failed` : editId === undefined ? `form` : `asking`;
     }
     if (editId !== undefined && editing.value === undefined) {
@@ -139,11 +147,13 @@ const phase = computed((): Phase => {
 });
 
 const made = computed(() => retrying.value.value ?? making.value.value);
+const address = computed(() => made.value?.url ?? going.value.value?.url);
+const madeHow = computed((): ShareHow => (made.value === undefined ? `live` : howOf(made.value)));
 const heading = computed(() => (editId !== undefined ? t(`shareLinks.shareLinkDialog.changeAccess`) : shareHeading(source.value?.kind ?? `file`)));
 
 // THE HEAD OF EVERY STEP: what is shared, as its own glyph (the tree's, for a file or folder), under the title its
-// readers will see. Renamed in place while the answers are open and a title goes with it: a snapshot's, a conversation's
-// page's. A file or folder shared live keeps its own name, an app the name it runs under.
+// readers will see. Renamed in place while the answers are open and a title goes with it, as with any shared link. A file
+// or folder shared live keeps its own name, an app the name it runs under.
 const naming = useTemplateRef<InstanceType<typeof InlineRename>>(`naming`);
 const subjectGlyph = computed((): { readonly icon: IconName; readonly tint: string } | undefined => {
     const at = source.value;
@@ -160,17 +170,16 @@ const subjectGlyph = computed((): { readonly icon: IconName; readonly tint: stri
     const name = at.path.split(`/`).at(-1) ?? at.path;
     return { icon: iconForEntry(name, type), tint: explorerColorClass(name, type, false) };
 });
-const titled = computed(() => how.value === `snapshot` || source.value?.kind === `conversation`);
 const subjectTitle = computed(() => {
     const at = source.value;
-    if (made.value !== undefined || titled.value || at === undefined) {
+    if (made.value !== undefined || linked.value || at === undefined) {
         return made.value?.title ?? draft.value.title;
     }
     return defaultTitle(at, `source` in target ? target.title : undefined);
 });
 const frame = useTemplateRef<InstanceType<typeof ShareLinkFrame>>(`frame`);
 watch(phase, () => frame.value?.refocus(), { flush: `post` });
-const renamable = computed(() => phase.value === `form` && titled.value);
+const renamable = computed(() => phase.value === `form` && linked.value);
 const rename = async (title: string): Promise<void> => {
     draft.value = { ...draft.value, title };
 };
@@ -189,10 +198,12 @@ const copyMade = async (url: string | undefined): Promise<void> => {
 // kept to pass on, and answers whoever asked for it.
 const create = async (): Promise<void> => {
     const at = source.value;
-    if (at === undefined || at.kind === `app` || problem.value !== undefined || list.value?.available === false) {
+    if (at === undefined || at.kind === `app` || problem.value !== undefined || held.value[how.value] !== undefined) {
         return;
     }
-    const input = createInput(at, draft.value);
+    const live = fromHere.value;
+    const asPage = live && paged.value;
+    const input = createInput(at, live ? `sandbox` : `platform`, asked.value);
     awaitShareLink(ask);
     const ended = await making.run({
         what: t(`shareLinks.shareLinkDialog.sharing`, { title: input.title }),
@@ -202,7 +213,16 @@ const create = async (): Promise<void> => {
         task: async () => {
             let link: ShareLink | undefined;
             try {
-                link = (list.value ?? (await answered())).available ? await sandboxRpc.shareLinks.create(input) : undefined;
+                const known = list.value ?? (await answered());
+                if ((live ? liveHeld : snapshotHeld)(at, known) === undefined) {
+                    if (asPage && input.source.kind === `conversation`) {
+                        link = await createPage(input.source, input.title);
+                    } else if (!live || !sharesPages(known)) {
+                        // compat(daemon<1.470.0): asked to keep the link itself, it would hand it to the platform. Pressed
+                        // before it answered, the form still offered what a page cannot have, so nothing is made either.
+                        link = await shareLinks.create(input);
+                    }
+                }
             } finally {
                 answerShareLink(ask, link, false);
             }
@@ -222,7 +242,7 @@ const save = (): void => {
     if (link === undefined || problem.value !== undefined) {
         return;
     }
-    const input = settingsInput(link, draft.value);
+    const input = settingsInput(link, asked.value);
     if (input === undefined) {
         emit(`close`, link);
         return;
@@ -254,23 +274,18 @@ const tryAgain = async (): Promise<void> => {
         what: t(`shareLinks.shareLinkDialog.sharing`, { title: link.title }),
         failed: t(`shareLinks.shareLinkDialog.couldNotShare`),
         keep: true,
-        task: () => sandboxRpc.shareLinks.update({ id: link.id }),
+        task: () => shareLinks.update({ id: link.id }),
     });
     void invalidate();
 };
 
-const refresh = (procedure: `share.list` | `public.list` | `ports.list`): void => {
+const refresh = (procedure: `public.list` | `ports.list`): void => {
     void queryClient.invalidateQueries({ queryKey: rpcKey(procedure) });
 };
 
-// LIVE, from this sandbox: a conversation as a page in `public/`, a file or folder copied there, an app's port forwarded
-// (or the address it already has).
-const goLive = async (at: ShareSource): Promise<LiveMade> => {
-    if (at.kind === `conversation`) {
-        const shared = await sandboxRpc.share.create(pageInput(at, draft.value));
-        refresh(`share.list`);
-        return { url: shared.url };
-    }
+// Live without a shared link: a file or folder copied into `public/`, an app's port forwarded (or the address it already
+// has).
+const goLive = async (at: Exclude<ShareSource, { kind: `conversation` }>): Promise<{ readonly url: string | undefined }> => {
     if (at.kind === `app`) {
         if (at.url !== undefined || at.port === undefined) {
             return { url: at.url };
@@ -281,17 +296,16 @@ const goLive = async (at: ShareSource): Promise<LiveMade> => {
     }
     const placed = await sandboxRpc.public.publish({ path: at.path });
     refresh(`public.list`);
-    return { url: placed.url, path: placed.path };
+    return { url: placed.url };
 };
 
 const shareLive = async (): Promise<void> => {
     const at = source.value;
-    if (at === undefined || problem.value !== undefined || held.value.live !== undefined) {
+    if (at === undefined || at.kind === `conversation` || held.value.live !== undefined) {
         return;
     }
-    const title = at.kind === `conversation` ? draft.value.title.trim().slice(0, PAGE_TITLE_MAX) : subjectTitle.value;
     const ended = await going.run({
-        what: t(`shareLinks.shareLinkDialog.sharing`, { title }),
+        what: t(`shareLinks.shareLinkDialog.sharing`, { title: subjectTitle.value }),
         failed: t(`shareLinks.shareLinkDialog.couldNotShare`),
         keep: true,
         task: () => goLive(at),
@@ -308,10 +322,10 @@ const submit = (): void => {
     }
     if (editId !== undefined) {
         save();
-    } else if (how.value === `live`) {
-        void shareLive();
-    } else {
+    } else if (linked.value) {
         void create();
+    } else {
+        void shareLive();
     }
 };
 
@@ -332,7 +346,6 @@ onBeforeUnmount(() => {
     }
 });
 
-const live = computed(() => going.value.value);
 const appShared = computed(() => source.value?.kind === `app`);
 </script>
 
@@ -356,15 +369,17 @@ const appShared = computed(() => source.value?.kind === `app`);
             <!-- Before a new one, first: what it is shared as already, each to copy again, update or stop sharing. -->
             <ShareAlready v-if="editId === undefined && phase === `form`" :source="source" />
 
-            <!-- After a snapshot: the link, and the two facts that decide how it is used. -->
-            <div v-if="phase === `made` && made" class="flex flex-col gap-3">
+            <!-- After: the link, and the two facts that decide how it is used. -->
+            <div v-if="phase === `made`" class="flex flex-col gap-3">
                 <AddressField
-                    :value="made.url"
+                    v-if="address"
+                    :value="address"
                     openable
                     :copy-label="t(`shareLinks.shareLinkDialog.copyLink`)"
                     :open-label="t(`shareLinks.shareLinkDialog.openLink`)"
                 />
-                <Notice v-if="made.state === `failed`" tone="danger" size="sm">
+                <Notice v-else tone="warning" size="sm">{{ t(`shareLinks.shareLinkDialog.noAddress`) }}</Notice>
+                <Notice v-if="made?.state === `failed`" tone="danger" size="sm">
                     {{ made.error ?? t(`shareLinks.shareLinkDialog.couldNotShare`) }}
                     <template #actions>
                         <Button size="small" tier="accent" :label="t(`shareLinks.shareLinkDialog.tryAgain`)" :loading="retrying.busy.value" @click="tryAgain" />
@@ -377,34 +392,8 @@ const appShared = computed(() => source.value?.kind === `app`);
                         <span>{{ t(`shareLinks.shareLinkDialog.copied`) }}</span>
                     </li>
                     <li class="flex items-baseline gap-2">
-                        <Icon :name="HOW_GLYPH.snapshot" class="shrink-0 text-subtle" />
-                        <span>{{ t(`shareLinks.shareLinkDialog.opensWhileOff`) }}</span>
-                    </li>
-                    <li class="flex items-baseline gap-2">
-                        <Icon name="refresh" class="shrink-0 text-subtle" />
-                        <span>{{ t(`shareLinks.shareLinkDialog.editsNeedUpdate`) }}</span>
-                    </li>
-                </ul>
-            </div>
-
-            <!-- After a Live share: the address, served from here only while this sandbox runs. -->
-            <div v-else-if="phase === `live` && live" class="flex flex-col gap-3">
-                <AddressField
-                    v-if="live.url"
-                    :value="live.url"
-                    openable
-                    :copy-label="t(`shareLinks.shareLinkDialog.copyLink`)"
-                    :open-label="t(`shareLinks.shareLinkDialog.openLink`)"
-                />
-                <Notice v-else tone="warning" size="sm">{{ t(`shareLinks.shareLinkDialog.noAddress`) }}</Notice>
-                <ul class="flex flex-col gap-1.5 text-xs text-muted">
-                    <li v-if="copied" class="flex items-baseline gap-2">
-                        <Icon name="check" class="shrink-0 text-success" />
-                        <span>{{ t(`shareLinks.shareLinkDialog.copied`) }}</span>
-                    </li>
-                    <li class="flex items-baseline gap-2">
-                        <Icon :name="HOW_GLYPH.live" class="shrink-0 text-subtle" />
-                        <span>{{ t(`shareLinks.shareLinkDialog.liveMade`) }}</span>
+                        <Icon :name="HOW_GLYPH[madeHow]" class="shrink-0 text-subtle" />
+                        <span>{{ madeHow === `live` ? t(`shareLinks.shareLinkDialog.liveMade`) : t(`shareLinks.shareLinkDialog.opensWhileOff`) }}</span>
                     </li>
                     <li v-if="!appShared" class="flex items-baseline gap-2">
                         <Icon name="refresh" class="shrink-0 text-subtle" />
@@ -443,13 +432,15 @@ const appShared = computed(() => source.value?.kind === `app`);
                     </ChoiceRows>
                 </div>
                 <ShareLinkForm
-                    v-if="source && (source.kind === `conversation` || (source.kind !== `app` && how === `snapshot`))"
-                    v-model="draft"
-                    :conversation="source.kind === `conversation`"
+                    v-if="source && source.kind !== `app` && linked"
+                    :model-value="asked"
+                    :conversation="chat"
                     :conversation-id="editId === undefined && source.kind === `conversation` ? source.conversationId : undefined"
                     :editing="editing"
                     :problem="pressed ? problem : undefined"
-                    :live="how === `live`"
+                    :here="fromHere"
+                    :paged="fromHere && paged"
+                    @update:model-value="draft = $event"
                 />
                 <!-- Enter in a field submits; the buttons are the frame's, outside this form. -->
                 <button type="submit" class="hidden" tabindex="-1" aria-hidden="true" />
@@ -457,7 +448,7 @@ const appShared = computed(() => source.value?.kind === `app`);
         </div>
 
         <template #actions="{ small }">
-            <template v-if="phase === `made` || phase === `live`">
+            <template v-if="phase === `made`">
                 <Button
                     :as="RouterLink"
                     :to="here(page.sandboxSettings(`public`))"

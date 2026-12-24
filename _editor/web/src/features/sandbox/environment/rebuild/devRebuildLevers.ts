@@ -6,7 +6,7 @@ import { operationKey, type OperationStart, type OperationView, runOperation, us
 import { type DevRebuildRun, rebuildRunning, type SwapPolicy } from "./devRebuildRun";
 import { askSwapWhenIdle, swapWhenIdleAsked, withdrawSwapWhenIdle } from "./useDevSwapWhenIdle";
 
-// THE REBUILD'S LEVERS: when the restart lands (as soon as it is built, once no agent is mid-turn, when the owner says)
+// THE REBUILD'S LEVERS: when the restart lands (as soon as it is built, at a quiet moment, when the owner says)
 // and Cancel. Each is a ledger run under the rebuild's slug (`environment/dev-rebuild/<slug>/policy`, `…/cancel`), not
 // the card's: the timing picked in the confirmation is laid once the build is under way, by the start itself
 // (useDevRebuild.ts), when the card that asked may already be gone with the Environment section; a refusal then still
@@ -45,8 +45,8 @@ const sentenceOf = async <P>(started: Promise<OperationStart<void, NoticeModel, 
 };
 
 /**
- * Sets when the restart lands. The sandbox's wait owns the hold while it is asked for, so leaving "once no agent is
- * mid-turn" withdraws it first; the machine's hold file is then set to what was picked. A second pick while one is out
+ * Sets when the restart lands. The sandbox's wait owns the hold while it is asked for, so leaving "at a quiet
+ * moment" withdraws it first; the machine's hold file is then set to what was picked. A second pick while one is out
  * is refused. Answers the refusal's sentence, or undefined when it took. `refusal` heads that sentence's receipt where
  * the press was not a pick of timing (Restart now).
  */
@@ -60,7 +60,7 @@ export const setSwapPolicy = (slug: string, run: DevRebuildRun, hostId: string, 
             quietWhen: () => true,
             failed: (error) => noticeFrom(error, refusal ?? t(`sandbox.devRebuild.restartNotSet`)),
             task: async () => {
-                // "Once no agent is mid-turn" is the sandbox's to keep: it knows who is mid-turn, and is still there
+                // "At a quiet moment" is the sandbox's to keep: it knows what a restart cuts, and is still there
                 // when this page is closed.
                 if (next === `idle`) {
                     await askSwapWhenIdle(hostId);

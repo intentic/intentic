@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { type Args, bool, flag, positional, required } from "../cli/args.js";
 import { type Command, type CommandContext, type CommandGroup, printJson } from "../cli/command.js";
 import { count, row } from "../cli/format.js";
@@ -17,10 +16,10 @@ interface ValueRange {
 }
 
 // `--csv FILE`, `--json-values '[["a","b"]]'`, or `--values "a,b;c,d"` for a couple of inline cells.
-const valuesOf = async (args: Args): Promise<string[][]> => {
+const valuesOf = async ({ args, io }: CommandContext): Promise<string[][]> => {
     const csv = flag(args, "csv");
     if (csv !== undefined) {
-        return parseCsv(await readFile(csv, "utf8"));
+        return parseCsv((await io.read(csv)).toString("utf8"));
     }
     const json = flag(args, "json-values");
     if (json !== undefined) {
@@ -36,6 +35,8 @@ const valuesOf = async (args: Args): Promise<string[][]> => {
     }
     throw new Error("Pass the data as --csv FILE, --json-values '[[…]]' or --values \"a,b;c,d\".");
 };
+
+const valuesFile = (args: Args): readonly string[] => [flag(args, "csv")].filter((path) => path !== undefined);
 
 const create: Command = {
     name: "create",
@@ -107,10 +108,11 @@ const write: Command = {
     summary: "Overwrite a range",
     usage: "gw sheets write <spreadsheetId> --range 'Sheet1!A1' --csv FILE | --json-values '[[…]]' | --values \"a,b;c,d\"",
     writes: true,
+    reads: valuesFile,
     run: async (ctx) => {
         const id = positional(ctx.args, 0, "A spreadsheet id");
         const range = required(ctx.args, "range");
-        const values = await valuesOf(ctx.args);
+        const values = await valuesOf(ctx);
         const done = await call<{ updatedCells?: number; updatedRange?: string }>(ctx.session, {
             method: "PUT",
             url: `${API}/${encodeURIComponent(id)}/values/${encodeURIComponent(range)}`,
@@ -126,10 +128,11 @@ const append: Command = {
     summary: "Add rows after the last one that has data",
     usage: "gw sheets append <spreadsheetId> [--range 'Sheet1'] --csv FILE | --json-values '[[…]]' | --values \"a,b\"",
     writes: true,
+    reads: valuesFile,
     run: async (ctx) => {
         const id = positional(ctx.args, 0, "A spreadsheet id");
         const range = flag(ctx.args, "range") ?? "Sheet1";
-        const values = await valuesOf(ctx.args);
+        const values = await valuesOf(ctx);
         const done = await call<{ updates?: { updatedRange?: string; updatedRows?: number } }>(ctx.session, {
             method: "POST",
             url: `${API}/${encodeURIComponent(id)}/values/${encodeURIComponent(range)}:append`,

@@ -11,6 +11,7 @@ import {
     ShareStatusSchema,
     ShareViewerErrorSchema,
 } from "@intentic/api-contract/ingress";
+import { SHARE_FRAME_CSP, SHARE_PAGE_CSP } from "@intentic/api-contract/share-host";
 import { Prisma, type PrismaClient } from "@intentic/prisma";
 import { ishareBlobSize, isharePasswordCheckDigest } from "@intentic/sandbox-contract/crypto";
 import { Hono } from "hono";
@@ -22,7 +23,6 @@ import type { Mail } from "../mail.js";
 import type { GoogleIdentity, ShareDeps } from "./share-context.js";
 import { serveBlob } from "./share-blob.js";
 import { blobGate } from "./share-viewer.js";
-import { SHARE_FRAME_CSP, SHARE_PAGE_CSP } from "./share-host.js";
 import { endShare, runSharePurges, sweepShares } from "./share-lifecycle.js";
 import { mountShares } from "./share-mount.js";
 import { shareOriginRefusal } from "./share-rules.js";

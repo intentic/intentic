@@ -5,6 +5,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useAudience } from "../../../../app/useAudience";
 import { backupAction, problemDetails, problemSentence } from "../../../../models/changes/backup/backupWords";
+import { useBackupPress } from "../../../../models/changes/backup/useBackup";
 import BackupAction from "./BackupAction.vue";
 import SecretFindings from "./SecretFindings.vue";
 
@@ -25,6 +26,8 @@ const findings = computed(() => (action.value?.kind === `secret` ? action.value.
 const below = computed(() => action.value?.kind === `secret` || action.value?.kind === `fixing`);
 // A secret's reason restates the sentence and the findings listed under it.
 const reason = computed(() => (repo.problem?.kind === `secret` ? undefined : repo.problem?.reason));
+// What the daemon answered a press it did not take.
+const { refusal } = useBackupPress(() => repo.repo);
 </script>
 
 <template>
@@ -33,6 +36,7 @@ const reason = computed(() => (repo.problem?.kind === `secret` ? undefined : rep
         <span class="block break-words">{{ sentence }}</span>
         <span v-if="reason" class="line-clamp-3 break-words text-muted" v-tooltip.top.overflow="details">{{ reason }}</span>
         <SecretFindings v-if="findings.length > 0" :findings="findings" class="mt-1" />
+        <span v-if="refusal" class="block break-words text-danger">{{ refusal }}</span>
         <!-- A secret's two presses wrap under what was found; the actions slot holds one press beside the text. -->
         <BackupAction v-if="action && below" :action="action" :repo="repo.repo" tier="boring" class="mt-1.5" />
         <template v-if="action && !below" #actions><BackupAction :action="action" :repo="repo.repo" tier="boring" /></template>

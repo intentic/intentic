@@ -322,11 +322,12 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
     }
 
     // The sandboxes (with several) and where in the open one it runs: a sandbox picked here opens on the board under the
-    // sheet too, and the words and files come along.
+    // sheet too, and the words and files come along, out of the one before.
     private fun pickWhere() {
         val snapshot = AppState.snapshot
         composer.where(snapshot.sandboxes, snapshot.open) { picked ->
-            Calls.send(Request.OpenSandbox(RequestOpenSandboxInner(sandbox = picked.id)))
+            val open = { Calls.send(Request.OpenSandbox(RequestOpenSandboxInner(sandbox = picked.id))) }
+            if (picked.id == snapshot.open) open() else composer.letGo(open)
         }
     }
 

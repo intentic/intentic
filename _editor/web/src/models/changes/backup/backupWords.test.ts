@@ -122,7 +122,7 @@ test(`the Save panel says one line for every repository, or one per repository w
 
     // The least-done repository speaks for all of them.
     const lines = backupLines(status([repo(), repo({ repo: `site`, state: `waiting` })]), `maker`, { clean: true });
-    expect(lines.map((line) => [line.repo, line.text])).toEqual([[undefined, `Backs up in a moment`]]);
+    expect(lines.map((line) => [line.named, line.text])).toEqual([[false, `Backs up in a moment`]]);
 
     // A problem anywhere is said by itself, named, since "everything is backed up" would be untrue.
     const problems = backupLines(status([repo(), failing(`unreachable`)]), `maker`, { clean: true });

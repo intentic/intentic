@@ -335,6 +335,8 @@ export { default as RowNote } from "./components/rows/RowNote.vue";
 export { type SwipeAction, default as SwipeRow } from "./components/rows/SwipeRow.vue";
 // The app's own day and time-of-day fields, in place of the browser's date popup and hour spinner.
 export { default as DatePicker } from "./components/forms/DatePicker.vue";
+export { default as MomentField } from "./components/forms/MomentField.vue";
+export { instantOf, localInputOf } from "./lib/clock.js";
 export { default as TimeField } from "./components/forms/TimeField.vue";
 export { default as SearchBar } from "./components/forms/SearchBar.vue";
 export { default as SegmentedControl } from "./components/forms/SegmentedControl.vue";

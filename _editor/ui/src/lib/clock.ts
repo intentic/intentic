@@ -4,6 +4,8 @@
 
 const MINUTES_PER_DAY = 24 * 60;
 
+const pad = (value: number): string => String(value).padStart(2, `0`);
+
 /** Local midnight of the day holding `at`. */
 export const dayOf = (at: number): number => new Date(at).setHours(0, 0, 0, 0);
 
@@ -91,10 +93,7 @@ export const parseClock = (text: string): number | undefined => {
 };
 
 /** Minutes past midnight as the field shows them: the house's 24-hour "09:30". */
-export const clockText = (minutes: number): string => {
-    const pad = (value: number): string => String(value).padStart(2, `0`);
-    return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
-};
+export const clockText = (minutes: number): string => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 
 /** The arrow keys' step: to the next quarter hour up or down, round the clock. */
 export const stepClock = (minutes: number, direction: 1 | -1): number => {
@@ -106,3 +105,15 @@ export const stepClock = (minutes: number, direction: 1 | -1): number => {
 /** Every time of day `step` minutes apart, from midnight: what a time field's list offers. */
 export const clockSlots = (step: number): readonly number[] =>
     Array.from({ length: Math.ceil(MINUTES_PER_DAY / step) }, (_, index) => index * step);
+
+/**
+ * An instant as the reader's own wall clock with no zone attached ("2026-10-28T09:00"), which is how a person means "3pm";
+ * what is stored stays an absolute instant, so it means the same moment whatever clock the sandbox keeps.
+ */
+export const localInputOf = (at: number): string => {
+    const date = new Date(at);
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+};
+
+/** The other way; NaN for a cleared or half-given one, which every caller reads as "not answered yet". */
+export const instantOf = (local: string): number => new Date(local).getTime();

@@ -93,10 +93,8 @@ export const WatchingStopReasonSchema = z.enum(["asked", "time-limit", "revoked"
 export type WatchingStopReason = z.infer<typeof WatchingStopReasonSchema>;
 
 /* WHAT THE SANDBOX DECIDES ABOUT WATCHING (no setting: the cameras' own switch on the owner's computer is the control).
-   A watching session stops by itself after this long unless it asked for less, and the frames a session or a snapshot
-   kept are removed this many days after. */
+   A watching session stops by itself after this long unless it asked for less. */
 export const CAMERA_MAX_WATCH_MINUTES = 240;
-export const CAMERA_KEEP_FRAMES_DAYS = 7;
 
 export const WatchStartArgs = {
     camera: CameraRefSchema.describe("Which camera to watch."),

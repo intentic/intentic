@@ -1,4 +1,5 @@
-import { nameScore, rankCommands } from "./commandSearch";
+import { nameScore } from "@intentic/ui/name-search";
+import { rankCommands } from "./commandSearch";
 import type { RegisteredCommand } from "./useCommands";
 
 // Pins what a typed query finds: word order must not matter, the name must beat the id, and an empty query must be the

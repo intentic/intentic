@@ -31,8 +31,6 @@ export const KNOWN_FLAGS: ReadonlySet<string> = new Set([
     "limit",
     // auth
     "access",
-    "client-id",
-    "client-secret",
     "code",
     "port",
     // mail
@@ -169,7 +167,6 @@ export const list = (args: Args, ...names: readonly string[]): string[] =>
         .filter((entry) => entry !== "");
 
 // What a command is handed: the positionals after the words that routed to it (`mail read`), the flags as they are.
-// The flags Map is shared, not copied, so a command that sets one (`mail reply` setting --thread) still reaches send.
 export const operands = (args: Args, consumed: number): Args => ({ positional: args.positional.slice(consumed), flags: args.flags });
 
 // `index` counts from the command's first operand: `gw mail read <id>` reads its id at 0.

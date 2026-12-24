@@ -10,7 +10,7 @@ import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { turnRunOf } from "../conversations/actor/conversation-holdings.js";
 import type { Services } from "../composition.js";
 import { fileLoopsStore } from "./loops-store.js";
-import { loopRunning, resumeLoops, runLoop } from "./loop-runner.js";
+import { loopRunning, resumeLoops, runLoop, stopLoop } from "./loop-runner.js";
 import { restartResume } from "../agent/run/turn/recovery/restart-resume-policy.js";
 import { drivenBy } from "../seams/turn-starter.testing.js";
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
@@ -241,6 +241,86 @@ test("an errored turn is an iteration outcome, not the end of the loop", async (
     const settled = await services.loops.get("c7");
     expect(settled?.state).toBe("exhausted");
     expect(settled?.iterations.every((entry) => entry.outcome === "error")).toBe(true);
+});
+
+// A turn the sandbox holds and sends again (a spent allowance at its reset, a stop on its ladder) is still the round's:
+// the loop used to start the next one at once against the same wall, and end as stalled seconds later.
+const stoppedTurn = (services: Services, conversationId: string, prompts: string[], then: TurnStarter["stream"]): TurnStarter["stream"] =>
+    async function* stoppedOnce(input: AgentTurn, signal) {
+        prompts.push(input.prompt);
+        if (prompts.length > 1) {
+            yield* then({ ...input, conversationId }, signal);
+            return;
+        }
+        yield { kind: "usage", costUsd: 1 } as AgentEvent;
+        services.conversations.send(conversationId, { kind: "turn-held", held: { input: { conversationId, prompt: input.prompt }, reason: "limit", ran: true } });
+        yield { kind: "error", message: "out of usage", code: "rate_limit", autoResume: "scheduled" } as AgentEvent;
+        yield { kind: "done" } as AgentEvent;
+    };
+
+const heldAndWaited = async (services: Services, conversationId: string): Promise<void> => {
+    await waitFor(() => {
+        expect(services.conversations.state(conversationId)?.resume.held).toBeDefined();
+        expect(turnRunOf(services.conversations, conversationId)?.onRecord).toBe(true);
+    }, SETTLES);
+    // Long enough for a next round to have started, had the loop taken the stop for the round's end.
+    await Bun.sleep(50);
+};
+
+test("a round whose turn stopped on a spent allowance lasts until that turn has gone again, and ends as it ends", async () => {
+    const root = tempRoot();
+    const services = fakeServices(root);
+    const prompts: string[] = [];
+    const again: TurnStarter["stream"] = async function* finished() {
+        await mkdir(join(root, LOOP_DIR, "held"), { recursive: true });
+        await writeFile(join(root, LOOP_DIR, "held", "iteration-1.json"), JSON.stringify({ done: true, reason: "green" }));
+        yield { kind: "delta", text: "All green." } as AgentEvent;
+        yield { kind: "usage", costUsd: 2 } as AgentEvent;
+        yield { kind: "done" } as AgentEvent;
+    };
+    const driven = drivenBy(services, stoppedTurn(services, "held", prompts, again));
+    const looping = runLoop(driven, await services.loops.start({ ...baseLoop("held"), stallLimit: 1 }, 1));
+    await heldAndWaited(services, "held");
+    expect(prompts).toHaveLength(1);
+
+    expect(driven.turns.run({ conversationId: "held", prompt: "the same turn" })).not.toBe("busy");
+
+    expect(await looping).toMatchObject({ state: "done", iterations: 1, report: "All green.", costUsd: 3 });
+    expect(prompts).toEqual([expect.any(String), "the same turn"]);
+});
+
+test("stopping a loop that waits for its stopped turn ends it there, and the turn does not go again", async () => {
+    const services = fakeServices(tempRoot());
+    const prompts: string[] = [];
+    const looping = runLoop(drivenBy(services, stoppedTurn(services, "halted", prompts, fakeTurn([]))), await services.loops.start(baseLoop("halted"), 1));
+    await heldAndWaited(services, "halted");
+
+    expect(stopLoop(services.conversations, "halted")).toBe(true);
+
+    expect(await looping).toMatchObject({ state: "stopped", iterations: 1 });
+    expect(services.conversations.state("halted")?.resume.held).toBeUndefined();
+    expect(prompts).toHaveLength(1);
+});
+
+test("a held turn taken away ends the round as the failure it was, and the loop goes on", async () => {
+    const services = fakeServices(tempRoot());
+    const prompts: string[] = [];
+    const looping = runLoop(
+        drivenBy(services, stoppedTurn(services, "dropped", prompts, fakeTurn([]))),
+        await services.loops.start({ ...baseLoop("dropped"), maxIterations: 2 }, 1),
+    );
+    await heldAndWaited(services, "dropped");
+    jest.useFakeTimers();
+    services.conversations.send("dropped", { kind: "resume-dropped" });
+    jest.advanceTimersByTime(1_000);
+    jest.advanceTimersByTime(4_000);
+    jest.useRealTimers();
+
+    expect(await looping).toMatchObject({ state: "exhausted", iterations: 2 });
+    expect((await services.loops.get("dropped"))?.iterations.map((round) => [round.outcome, round.detail])).toEqual([
+        ["error", "out of usage"],
+        ["continue", expect.any(String)],
+    ]);
 });
 
 // /agent/attach finds a conversation via its live entry in the turn-run registry; a turn not registered there is

@@ -7,6 +7,7 @@ export const SettingContributionSchema = z.object({
     type: z.enum(["boolean", "string", "number", "enum"]).describe("Which control the Settings page draws. `enum` reads its choices from `enum`."),
     title: z.string().min(1),
     description: z.string().optional().describe("The line under the control."),
+    multiline: z.boolean().optional().describe('A `string` of several lines (one address per line, a list of names): a box of lines under the title. Meaningless otherwise.'),
     default: z.union([z.string(), z.number(), z.boolean()]).optional(),
     enum: z.array(z.string()).optional().describe('The choices, for type "enum". Meaningless otherwise.'),
     enumItemLabels: z

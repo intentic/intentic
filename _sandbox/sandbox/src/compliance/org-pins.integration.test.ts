@@ -35,19 +35,15 @@ import { createOrgPolicyHolder } from "../org/org-policy.js";
 
 const policy = (preset: readonly string[], version = 1): OrgPolicy => ({ orgId: "org-1", orgName: "Urząd Gminy", version, sections: {}, preset: [...preset] });
 
-// A settings file as an agent's shell might leave it: e-mail sends without a hold, transcripts kept forever, reads
-// left out of the audit trail.
-const LOOSE = SandboxSettingsSchema.parse({
-    actionRules: { "imap.message.send": "allow" },
-    retention: { transcriptDays: 0 },
-});
+// A settings file as an agent's shell might leave it: transcripts kept forever, reads left out of the audit trail.
+const LOOSE = SandboxSettingsSchema.parse({ retention: { transcriptDays: 0 } });
 
-// Guardrails as a root agent's shell might leave them under the auth root: Comfort, and one provider's subagents
-// started after outside content without asking.
-const LOOSE_GUARDRAILS = GuardrailsSchema.parse({ items: { "agents.spawnAfterOutside:codex": "allow" } });
+// Guardrails as a root agent's shell might leave them under the auth root: Comfort, e-mail sent without a hold, and one
+// provider's subagents started after outside content without asking.
+const LOOSE_GUARDRAILS = GuardrailsSchema.parse({ items: { "outward.actions:imap.message.send": "allow", "agents.spawnAfterOutside:codex": "allow" } });
 
-// The outward actions an IMAP sandbox's enabled extensions declare: what a pinned `actions` group holds in settings.json.
-// Asked for only when a policy pins that group.
+// The outward actions an IMAP sandbox's enabled extensions declare: what a pinned `actions` group holds. Asked for only
+// when a policy pins that group.
 const ACTION_KEYS = ["imap.message.send"];
 const actionKeys = async (): Promise<readonly string[]> => ACTION_KEYS;
 
@@ -80,43 +76,60 @@ const settled = async <T>(read: () => T, done: (value: T) => boolean): Promise<T
 
 describe("pinning the preset", () => {
     it("applies only the groups the policy names, never loosens a stricter value, and pins once however often", () => {
-        const pinned = pinSettings(LOOSE, policy(["actions", "judge"]), ACTION_KEYS);
-        expect(pinned.value.actionRules["imap.message.send"]).toBe("hold");
-        // Retention is not pinned here, so forever stays forever; the judge is the guardrails', not a setting.
+        const pinned = pinSettings(LOOSE, policy(["audit", "actions", "judge"]));
+        expect(pinned.value.audit).toMatchObject({ retentionDays: 730, recordReads: true });
+        // Retention is not pinned here, so forever stays forever; actions and the judge are the guardrails', not settings.
         expect(pinned.value.retention.transcriptDays).toBe(0);
-        expect(pinned.loosened).toEqual(["actionRules.imap.message.send"]);
-        expect(pinSettings(pinned.value, policy(["actions", "judge"]), ACTION_KEYS).loosened).toEqual([]);
-        // An office that already denies sending keeps its deny.
-        const stricter = SandboxSettingsSchema.parse({ actionRules: { "imap.message.send": "deny" } });
-        expect(pinSettings(stricter, policy(["actions"]), ACTION_KEYS).value.actionRules["imap.message.send"]).toBe("deny");
+        expect(pinned.loosened).toEqual(["audit.retentionDays", "audit.recordReads"]);
+        expect(pinSettings(pinned.value, policy(["audit", "actions", "judge"])).loosened).toEqual([]);
+        // An office that already keeps its trail longer keeps its own.
+        const stricter = SandboxSettingsSchema.parse({ audit: { retentionDays: 1000 } });
+        expect(pinSettings(stricter, policy(["audit"])).value.audit.retentionDays).toBe(1000);
     });
 
     it("hands a personal sandbox, and a policy pinning nothing, exactly what it was given", () => {
-        expect(pinSettings(LOOSE, undefined, ACTION_KEYS)).toMatchObject({ value: LOOSE, loosened: [] });
-        expect(pinSettings(LOOSE, policy([]), ACTION_KEYS)).toMatchObject({ value: LOOSE, loosened: [] });
+        expect(pinSettings(LOOSE, undefined)).toMatchObject({ value: LOOSE, loosened: [] });
+        expect(pinSettings(LOOSE, policy([]))).toMatchObject({ value: LOOSE, loosened: [] });
         const off = PrivacyShieldPolicySchema.parse({ mode: "off" });
         expect(pinPrivacy(off, undefined, true)).toMatchObject({ value: off, loosened: [] });
-        expect(pinGuardrails(LOOSE_GUARDRAILS, undefined)).toMatchObject({ value: LOOSE_GUARDRAILS, loosened: [] });
-        expect(pinGuardrails(LOOSE_GUARDRAILS, policy(["retention"]))).toMatchObject({ value: LOOSE_GUARDRAILS, loosened: [] });
+        expect(pinGuardrails(LOOSE_GUARDRAILS, undefined, ACTION_KEYS)).toMatchObject({ value: LOOSE_GUARDRAILS, loosened: [] });
+        expect(pinGuardrails(LOOSE_GUARDRAILS, policy(["retention"]), ACTION_KEYS)).toMatchObject({ value: LOOSE_GUARDRAILS, loosened: [] });
     });
 
-    // (2026-12-02) The judge, what strangers start and subagents after outside content are the owner's guardrails now.
+    // (2026-12-24) Every hold is the guardrails' now: outward actions, what starts work, subagents after outside content and
+    // the judge. In settings.json, which an agent writes, the first two were undone by one edit.
     it("holds the pinned use cases of the guardrails and every looser item of them, and keeps what is stricter", () => {
-        const pinned = pinGuardrails(LOOSE_GUARDRAILS, policy(["actions", "admission", "judge"]));
+        const pinned = pinGuardrails(LOOSE_GUARDRAILS, policy(["actions", "admission", "judge"]), ACTION_KEYS);
         expect(pinned.value).toEqual({
             ...LOOSE_GUARDRAILS,
             useCases: { "agents.spawnAfterOutside": "ask", "outside.strangers": "ask", "sandbox.commands": "ask" },
-            items: { "agents.spawnAfterOutside:codex": "ask" },
+            items: {
+                "outward.actions:imap.message.send": "queue",
+                "agents.spawnAfterOutside:codex": "ask",
+                "work.starts:event": "ask",
+                "work.starts:listener": "ask",
+            },
         });
-        expect(pinned.loosened).toEqual(["actionRules.agents.spawn", "admission.strangers", "commandJudge"]);
-        expect(pinGuardrails(pinned.value, policy(["actions", "admission", "judge"])).loosened).toEqual([]);
-        const refused = GuardrailsSchema.parse({ useCases: { "outside.strangers": "never" }, items: { "agents.spawnAfterOutside:codex": "never" } });
-        expect(pinGuardrails(refused, policy(["actions", "admission"])).value).toMatchObject({
+        expect(pinned.loosened).toEqual([
+            "actionRules.imap.message.send",
+            "actionRules.agents.spawn",
+            "admission.event",
+            "admission.listener",
+            "admission.strangers",
+            "commandJudge",
+        ]);
+        expect(pinGuardrails(pinned.value, policy(["actions", "admission", "judge"]), ACTION_KEYS).loosened).toEqual([]);
+        const refused = GuardrailsSchema.parse({
+            useCases: { "outside.strangers": "never" },
+            items: { "agents.spawnAfterOutside:codex": "never", "outward.actions:imap.*": "never" },
+        });
+        expect(pinGuardrails(refused, policy(["actions", "admission"]), ACTION_KEYS).value).toMatchObject({
             useCases: { "outside.strangers": "never", "agents.spawnAfterOutside": "ask" },
-            items: { "agents.spawnAfterOutside:codex": "never" },
+            items: { "agents.spawnAfterOutside:codex": "never", "outward.actions:imap.*": "never" },
         });
-        // Secure already asks for each.
-        expect(pinGuardrails(GuardrailsSchema.parse({ posture: "secure" }), policy(["actions", "admission", "judge"])).loosened).toEqual([]);
+        // Secure already holds each, save what the owner's own setup starts, which neither posture does.
+        const secure = pinGuardrails(GuardrailsSchema.parse({ posture: "secure" }), policy(["actions", "admission", "judge"]), ACTION_KEYS);
+        expect(secure.loosened).toEqual(["admission.event", "admission.listener"]);
     });
 
     it("pins the privacy shield on, and finds names by the model only where one is installed", () => {
@@ -134,21 +147,19 @@ describe("a settings file edited outside the routes", () => {
         writeFileSync(path, JSON.stringify(LOOSE));
         const orgPolicy = await holder(policy(["actions", "retention", "judge"]));
         const { recorded, report } = drifts();
-        const store = fileSandboxSettingsStore(path, settingsPin(orgPolicy, report, actionKeys));
-        const read = await store.get();
-        expect(read.actionRules["imap.message.send"]).toBe("hold");
-        expect(read.retention.transcriptDays).toBe(90);
+        const store = fileSandboxSettingsStore(path, settingsPin(orgPolicy, report));
+        expect((await store.get()).retention.transcriptDays).toBe(90);
         // A program that reads the file itself (an extension's CLI) sees the pinned values once the write-back lands.
         const onDisk = await settled(
             () => SandboxSettingsSchema.parse(JSON.parse(readFileSync(path, "utf8"))),
-            (file) => file.actionRules["imap.message.send"] === "hold",
+            (file) => file.retention.transcriptDays === 90,
         );
-        expect(onDisk).toMatchObject({ actionRules: { "imap.message.send": "hold" }, retention: { transcriptDays: 90 } });
+        expect(onDisk).toMatchObject({ retention: { transcriptDays: 90 } });
         await store.get();
         expect(recorded).toEqual([
             {
                 document: "settings",
-                items: expect.arrayContaining(["actionRules.imap.message.send", "retention.transcriptDays"]),
+                items: expect.arrayContaining(["retention.transcriptDays"]),
                 org: "Urząd Gminy",
             },
         ]);
@@ -156,10 +167,10 @@ describe("a settings file edited outside the routes", () => {
 
     it("stores a write from anywhere but a person's save pinned, and leaves a personal sandbox's file as written", async () => {
         const dir = mkdtempSync(join(tmpdir(), "org-pins-"));
-        const bound = fileSandboxSettingsStore(join(dir, "bound.json"), settingsPin(await holder(policy(["retention"])), drifts().report, actionKeys));
+        const bound = fileSandboxSettingsStore(join(dir, "bound.json"), settingsPin(await holder(policy(["retention"])), drifts().report));
         await bound.set(LOOSE);
         expect(JSON.parse(readFileSync(join(dir, "bound.json"), "utf8"))).toMatchObject({ retention: { transcriptDays: 90 } });
-        const personal = fileSandboxSettingsStore(join(dir, "personal.json"), settingsPin(await holder(undefined), drifts().report, actionKeys));
+        const personal = fileSandboxSettingsStore(join(dir, "personal.json"), settingsPin(await holder(undefined), drifts().report));
         await personal.set(LOOSE);
         expect((await personal.get()).retention.transcriptDays).toBe(0);
     });
@@ -168,7 +179,7 @@ describe("a settings file edited outside the routes", () => {
         const path = join(mkdtempSync(join(tmpdir(), "org-pins-")), "settings.json");
         writeFileSync(path, JSON.stringify(LOOSE));
         const orgPolicy = await holder(policy([]));
-        const store = fileSandboxSettingsStore(path, settingsPin(orgPolicy, drifts().report, actionKeys));
+        const store = fileSandboxSettingsStore(path, settingsPin(orgPolicy, drifts().report));
         expect((await store.get()).retention.transcriptDays).toBe(0);
         await orgPolicy.accept(policy(["retention"], 2));
         expect((await store.get()).retention.transcriptDays).toBe(90);
@@ -180,7 +191,7 @@ describe("the owner's guardrails edited outside the routes", () => {
         const orgPolicy = await holder(policy(["judge"]));
         const { recorded, report } = drifts();
         const store = memoryGuardrails(LOOSE_GUARDRAILS);
-        const guardrails = createGuardrailsService({ store, pins: guardrailsPins(orgPolicy, report) });
+        const guardrails = createGuardrailsService({ store, pins: guardrailsPins(orgPolicy, report, actionKeys) });
         expect((await guardrails.read()).guardrails.useCases).toEqual({ "sandbox.commands": "ask" });
         expect(guardrails.rule("sandbox.commands")).toEqual({ rule: "ask", source: "useCase" });
         expect(guardrails.rule("agents.spawnAfterOutside", { item: "codex" })).toEqual({ rule: "allow", source: "item" });
@@ -191,6 +202,7 @@ describe("the owner's guardrails edited outside the routes", () => {
         await orgPolicy.accept(policy(["judge", "actions"], 2));
         await guardrails.read();
         expect(guardrails.rule("agents.spawnAfterOutside", { item: "codex" })).toEqual({ rule: "ask", source: "item" });
+        expect(guardrails.rule("outward.actions", { item: "imap.message.send" })).toEqual({ rule: "queue", source: "item" });
         // A write that loosens nothing pinned is still pinned on its way back.
         expect((await guardrails.update((current) => ({ ...current, paymentCapUsd: "5" }))).guardrails.useCases).toMatchObject({ "sandbox.commands": "ask" });
         expect(guardrails.rule("sandbox.commands")).toEqual({ rule: "ask", source: "useCase" });
@@ -216,16 +228,16 @@ describe("the privacy shield's policy edited outside the routes", () => {
 describe("a person's save that would undo a pin", () => {
     it("is refused by the settings, privacy and guardrails routes, naming the pinned items", async () => {
         const orgPolicy = await holder(policy(["audit", "privacy", "judge"]));
-        expect(await settingsPinRefusal(orgPolicy, LOOSE, actionKeys)).toMatchObject({
+        expect(await settingsPinRefusal(orgPolicy, LOOSE)).toMatchObject({
             reason: "org-pinned",
             items: ["audit.retentionDays", "audit.recordReads"],
             org: "Urząd Gminy",
         });
         // A save that keeps the pinned audit trail goes through; the default alone would not.
-        expect(await settingsPinRefusal(orgPolicy, SandboxSettingsSchema.parse({ audit: { retentionDays: 730, recordReads: true } }), actionKeys)).toBeUndefined();
+        expect(await settingsPinRefusal(orgPolicy, SandboxSettingsSchema.parse({ audit: { retentionDays: 730, recordReads: true } }))).toBeUndefined();
         const off = PrivacyShieldPolicySchema.parse({ mode: "off" });
         expect(await privacyPinRefusal(orgPolicy, off, async () => false)).toMatchObject({ reason: "org-pinned", items: ["privacy.mode"] });
-        const guardrails = createGuardrailsService({ store: memoryGuardrails(), pins: guardrailsPins(orgPolicy, drifts().report) });
+        const guardrails = createGuardrailsService({ store: memoryGuardrails(), pins: guardrailsPins(orgPolicy, drifts().report, actionKeys) });
         const client = clientFor(createApp(services({ orgPolicy, guardrails })));
         expect(await errorCode(client.settings.set(LOOSE))).toBe("FORBIDDEN");
         expect(await errorCode(client.privacy.setPolicy(off))).toBe("FORBIDDEN");
@@ -242,14 +254,14 @@ describe("a person's save that would undo a pin", () => {
 
     it("is not refused on a personal sandbox", async () => {
         const orgPolicy = await holder(undefined);
-        expect(await settingsPinRefusal(orgPolicy, LOOSE, actionKeys)).toBeUndefined();
+        expect(await settingsPinRefusal(orgPolicy, LOOSE)).toBeUndefined();
         expect(await privacyPinRefusal(orgPolicy, PrivacyShieldPolicySchema.parse({ mode: "off" }), async () => false)).toBeUndefined();
-        expect(await guardrailsPins(orgPolicy, drifts().report).refusal(LOOSE_GUARDRAILS)).toBeUndefined();
+        expect(await guardrailsPins(orgPolicy, drifts().report, actionKeys).refusal(LOOSE_GUARDRAILS)).toBeUndefined();
     });
 
     it("reports a pinned group this daemon does not know instead of refusing the policy", async () => {
         const orgPolicy = await holder(policy(["judge", "biometrics"]));
         expect(await orgPolicy.state()).toMatchObject({ bound: true, unenforced: ["biometrics"] });
-        expect(pinGuardrails(GUARDRAILS_DEFAULT, await orgPolicy.current()).value.useCases).toEqual({ "sandbox.commands": "ask" });
+        expect(pinGuardrails(GUARDRAILS_DEFAULT, await orgPolicy.current(), ACTION_KEYS).value.useCases).toEqual({ "sandbox.commands": "ask" });
     });
 });

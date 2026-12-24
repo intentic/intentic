@@ -16,7 +16,7 @@ import { createAcpConnections } from "./runtimes/acp/acp-connection.js";
 import { createPiAgent } from "./runtimes/pi/pi-agent.js";
 import { piSpawner } from "./runtimes/pi/pi-rpc.js";
 import { createPiVersionProbe, probePiAgent } from "./runtimes/pi/pi-probe.js";
-import { activityLogDocument, type ActivityStore, fileActivityStore } from "./activity/activity-store.js";
+import { type ActivityStore, openActivity } from "./activity/activity-store.js";
 import { type AuditService, auditServiceOf } from "./audit/audit-service.js";
 import { cliProxyAuthDir, cliProxyConfigPath, cliProxyManagementKey, cliProxyManagementUrl, createCliProxyClient, openCodeGeminiReach, translatorRunning } from "./agent/providers/translator.js";
 import { fileWorkflowRunsStore, fileWorkflowsStore, workflowRunsDocument, workflowsDocument } from "./workflows/workflows-store.js";
@@ -552,11 +552,9 @@ const orgPolicyOf = (config: Config, authRoot: string, logger: Logger, whole: ()
     return { orgPolicy, orgPins: createOrgPins({ holder: orgPolicy, logger, whole }) };
 };
 
-// What a slice composed before the guardrails reads of them (a leaf slice), and of settings.json's action rules, which
-// may only tighten an outward action's: both at each call.
+// What a slice composed before the guardrails reads of them (a leaf slice), at each call.
 const lateGuardrails = (whole: () => Services) => ({
     guardrails: { rule: (...query) => whole().guardrails.rule(...query) } satisfies Pick<Services["guardrails"], "rule">,
-    actionRules: async () => (await whole().sandboxSettings.get()).actionRules,
 });
 
 // The secrets slice's late reads: the owner's computers (their keyrings), this sandbox's address, and the guardrails.
@@ -675,7 +673,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
     // Hoisted: the drift sweep and the command gate share the ledger the /environment route reads.
     const runtimeInstalls = fileRuntimeInstallsStore(join(workspace.root, runtimeInstallsDocument.path));
     // Hoisted: the CI fixer files into the same log and reads the same settings the routes do.
-    const activity = fileActivityStore(join(config.historyRoot, activityLogDocument.path));
+    const activity = openActivity(config.historyRoot, events);
     const sandboxSettings = fileSandboxSettingsStore(join(workspace.root, settingsDocument.path), orgPins.settingsPin, orgPins.warn);
     const audit = auditServiceOf(config.historyRoot, sandboxSettings, whole, logger);
     // Transcripts, session files and phrase search, and what a conversation's purge takes with it.

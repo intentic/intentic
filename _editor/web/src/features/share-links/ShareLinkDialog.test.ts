@@ -1,7 +1,8 @@
 // The Share panel's presses outlive it: a Create pressed before the sandbox said whether it can make a link waits for
 // that answer in its run, so the panel closed meanwhile still makes the link and hands it to whoever asked; and a Save
 // still in the air when the panel went answers its asker with the saved link (models/share-links/shareLinkAsk.ts).
-// And how a thing is shared: Live from this sandbox (`public/`, a forwarded port) or a Snapshot, an app Live only.
+// And how a thing is shared: Live from this sandbox (`public/`, a forwarded port, a link it keeps itself for a
+// conversation) or a Snapshot, an app Live only.
 import "@intentic/testing/dom";
 import type { ShareLink, ShareLinksList } from "@intentic/sandbox-contract/schemas/share-link";
 import { IconStub } from "@intentic/ui/testing";
@@ -37,6 +38,7 @@ const link = (id: string): ShareLink => ({
 // The sandbox asleep: its list answers only when the test says, and a link is made on the first ask.
 let answerList: ((list: ShareLinksList) => void) | undefined;
 const created: unknown[] = [];
+const paged: unknown[] = [];
 const published: unknown[] = [];
 const forwarded: unknown[] = [];
 const fakeRpc = fakeSandboxRpc({
@@ -47,10 +49,17 @@ const fakeRpc = fakeSandboxRpc({
             }),
         create: async (input) => {
             created.push(input);
-            return link(`made`);
+            return { ...link(`made`), title: input.title, source: input.source, keptBy: input.keptBy };
         },
     },
-    share: { list: async () => ({ shares: [] }) },
+    share: {
+        list: async () => ({ shares: [] }),
+        turns: async () => ({ turns: [] }),
+        create: async (input) => {
+            paged.push(input);
+            return { id: `plan-1`, sharedAt: 1, messages: 2, url: `https://public.test/conversations/plan-1/`, ...input };
+        },
+    },
     public: {
         list: async () => ({ url: `https://public.test`, files: [] }),
         publish: async (input) => {
@@ -108,6 +117,7 @@ afterEach(() => {
     queryClient.clear();
     forgetOperations();
     created.length = 0;
+    paged.length = 0;
     published.length = 0;
     forwarded.length = 0;
     answerList = undefined;
@@ -119,6 +129,8 @@ const answered = (list: ShareLinksList): void => {
     queryClient.setQueryData(rpcKey(`shareLinks.list`), list);
 };
 
+const CAN: ShareLinksList = { available: true, keepsHere: true, links: [] };
+
 const way = (how: `live` | `snapshot`): HTMLButtonElement => {
     const row = document.body.querySelector<HTMLButtonElement>(`[data-choice="${how}"]`);
     if (row === null) {
@@ -129,7 +141,7 @@ const way = (how: `live` | `snapshot`): HTMLButtonElement => {
 
 describe(`how it is shared`, () => {
     it(`shares a file live once Live is picked: copied into public/, its address on screen`, async () => {
-        answered({ available: true, links: [] });
+        answered(CAN);
         void askShareLink({ source: { kind: `file`, path: `docs/notes.md` } });
         await mount();
         expect(way(`snapshot`).getAttribute(`aria-checked`)).toBe(`true`);
@@ -142,7 +154,7 @@ describe(`how it is shared`, () => {
     });
 
     it(`offers Live alone where the sandbox can keep no snapshot, and never makes one`, async () => {
-        answered({ available: false, unavailable: `no-platform`, links: [] });
+        answered({ available: false, unavailable: `no-platform`, keepsHere: true, links: [] });
         void askShareLink({ source: { kind: `file`, path: `notes.md` } });
         await mount();
         expect(way(`snapshot`).disabled).toBe(true);
@@ -152,8 +164,60 @@ describe(`how it is shared`, () => {
         expect(created).toEqual([]);
     });
 
-    it(`shares an app live only, forwarding its port`, async () => {
+    const CHAT = { source: { kind: `conversation`, conversationId: `c1`, detail: `messages` }, title: `Plan` } as const;
+
+    it(`shares a conversation live as a link this sandbox keeps, asking all it can of who opens it and saying what it cannot`, async () => {
+        answered({ available: false, unavailable: `no-platform`, keepsHere: true, links: [] });
+        const asked = askShareLink(CHAT);
+        await mount();
+        expect(way(`live`).getAttribute(`aria-checked`)).toBe(`true`);
+        const invite = document.body.querySelector<HTMLButtonElement>(`[data-choice="invite"]`);
+        expect(invite?.disabled).toBe(true);
+        expect(invite?.textContent).toContain(`Only with a Snapshot.`);
+        document.body.querySelector<HTMLButtonElement>(`[data-choice="password"]`)?.click();
+        await settle();
+        const field = document.body.querySelector<HTMLInputElement>(`input[type="password"]`);
+        if (field === null) {
+            throw new Error(`no password field on screen`);
+        }
+        field.value = `tulip-22`;
+        field.dispatchEvent(new Event(`input`));
+        await settle();
+        await press(`Share live`);
+        expect(created).toEqual([
+            { source: CHAT.source, keptBy: `sandbox`, title: `Plan`, access: { kind: `password`, password: `tulip-22` }, expiry: `30d`, notify: false },
+        ]);
+        expect(document.body.textContent).toContain(`Opens only while this sandbox is on.`);
+        await press(`Done`);
+        expect((await asked)?.id).toBe(`made`);
+    });
+
+    it(`shares nothing where neither the platform nor this sandbox can keep the link, and says why`, async () => {
+        answered({ available: false, unavailable: `no-platform`, keepsHere: false, links: [] });
+        void askShareLink(CHAT);
+        await mount();
+        expect(way(`live`).disabled).toBe(true);
+        expect(way(`live`).textContent).toContain(`This sandbox has no public address yet.`);
+        await press(`Share live`);
+        expect(created).toEqual([]);
+    });
+
+    // compat(daemon<1.470.0): such a sandbox shares it as a page, open to anyone with the link.
+    it(`shares a conversation live as a page on a sandbox that keeps no links, asking nothing it would not honour`, async () => {
         answered({ available: true, links: [] });
+        void askShareLink(CHAT);
+        await mount();
+        way(`live`).click();
+        await settle();
+        expect(document.body.querySelector(`[data-choice="password"]`)).toBeNull();
+        await press(`Share live`);
+        expect(paged).toEqual([{ conversationId: `c1`, title: `Plan`, detail: `messages` }]);
+        expect(created).toEqual([]);
+        await press(`Done`);
+    });
+
+    it(`shares an app live only, forwarding its port`, async () => {
+        answered(CAN);
         const asked = askAppShare({ title: `vite`, port: 5173 });
         await mount();
         expect(way(`snapshot`).disabled).toBe(true);
@@ -172,10 +236,24 @@ it(`makes a link pressed for before the sandbox answered, though the panel close
     await press(`Cancel`);
     expect(shareLinkAsk.value).toBeUndefined();
 
-    answerList?.({ available: true, links: [] });
+    answerList?.(CAN);
     await settle();
     expect(created).toEqual([expect.objectContaining({ source: { kind: `file`, path: `notes.md` } })]);
     expect((await asked)?.id).toBe(`made`);
+});
+
+// compat(daemon<1.470.0)
+it(`makes nothing of a conversation pressed Live before the sandbox said it only makes a page open to anyone`, async () => {
+    const asked = askShareLink({ source: { kind: `conversation`, conversationId: `c1`, detail: `messages` }, title: `Plan` });
+    await mount();
+    way(`live`).click();
+    await settle();
+    await press(`Share live`);
+    await press(`Cancel`);
+    answerList?.({ available: true, links: [] });
+    await settle();
+    expect([created, paged]).toEqual([[], []]);
+    expect(await asked).toBeUndefined();
 });
 
 it(`makes nothing where the sandbox answers that it cannot, and the asker hears so`, async () => {
@@ -183,7 +261,7 @@ it(`makes nothing where the sandbox answers that it cannot, and the asker hears 
     await mount();
     await press(`Create link`);
     await press(`Cancel`);
-    answerList?.({ available: false, unavailable: `not-offered`, links: [] });
+    answerList?.({ available: false, unavailable: `not-offered`, keepsHere: true, links: [] });
     await settle();
     expect(created).toEqual([]);
     expect(await asked).toBeUndefined();

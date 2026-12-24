@@ -446,7 +446,7 @@
     "curation": {
         "rules": "Règles de curation",
         "rulesHint": "Avec vos mots : ce qui compte pour vous, ce qu'il faut écarter, comment étiqueter. L'agent curateur les lit.",
-        "autoCurate": "Évaluer les nouveaux éléments après chaque lecture planifiée"
+        "job": "Quand il s’exécute, et sur quel modèle"
     },
     "save": "Enregistrer"
 }

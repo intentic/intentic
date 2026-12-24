@@ -1,22 +1,22 @@
 import { randomBytes } from "node:crypto";
 import { errorMessage } from "@intentic/base/errors";
+import { type CancelAnswer, createJobQueue, type JobSteps } from "@intentic/base/job-queue";
 import { runBounded } from "@intentic/base/process";
 import type { DeviceAppJob, DeviceAppJobRead } from "@intentic/sandbox-contract/schemas/device-apps";
 import { APP_JOB_LOG_LINES } from "@intentic/sandbox-contract/schemas/device-apps";
 import { cleanLine, isProgressLine, type JobChange, JobFailure, type JobIo, type JobPlan, type StepOptions, type StepOutcome } from "./managers.js";
 
-/* THE INSTALLS AND REMOVALS UNDER WAY ON THIS COMPUTER (2026-12-21), one at a time: two package managers, or one twice,
-   fight over the same lock (dpkg's, winget's installer), so a job waits `queued` until the one before it ends. A job
-   keeps its phase, its progress and the tail of what its commands printed (`app_job` answers it), and is forgotten an
-   hour after it ends, or with the agent. Its plan comes from managers.ts; when it ends, `ended` tells native-apps.ts,
-   which reads the apps again and remembers which app an install made. Cancelling stops the command under way with
-   everything it started. */
+/* THE INSTALLS AND REMOVALS UNDER WAY ON THIS COMPUTER (2026-12-21), one at a time and cancelled as the sandbox's own
+   are (@intentic/base/job-queue): a command that `finishes` is not stopped once the job's phase is `install`. A job keeps
+   its phase, its progress and the tail of what its commands printed (`app_job` answers it), and is forgotten an hour
+   after it ends, or with the agent. Its plan comes from managers.ts; when it ends, `ended` tells native-apps.ts, which
+   reads the apps again and remembers which app an install made. */
 
 // What a job's commands are run with: one command, its lines handed over as they come, the signal ending it.
 export type StepRunner = (
     command: string,
     args: readonly string[],
-    options: { readonly env?: NodeJS.ProcessEnv | undefined; readonly signal: AbortSignal; readonly timeoutMs: number; readonly onLine: (line: string) => void },
+    options: Pick<StepOptions, "env" | "stopsOnEof" | "timeoutMs"> & { readonly signal: AbortSignal; readonly onLine: (line: string) => void },
 ) => Promise<Omit<StepOutcome, "lines">>;
 
 // Lines are split on carriage returns too: a progress bar redraws itself with `\r`.
@@ -43,6 +43,7 @@ const machineStepRunner: StepRunner = async (command, args, options) => {
     const result = await runBounded(command, args, {
         env: options.env,
         signal: options.signal,
+        stopsOnEof: options.stopsOnEof,
         timeoutMs: options.timeoutMs,
         maxOutput: 64_000,
         onSpawn: (child) => {
@@ -69,22 +70,20 @@ export interface JobStart {
     readonly package?: DeviceAppJob["package"];
     readonly app?: string | undefined;
     readonly plan: JobPlan;
+    // Takes out what the plan put in, after a cancel that came too late to stop it; a removal has none, and finishes.
+    readonly undo?: JobPlan | undefined;
 }
 
 interface Held {
     job: DeviceAppJob;
     readonly log: string[];
-    readonly abort: AbortController;
-    readonly plan: JobPlan;
-    endedAt?: number;
 }
 
 export interface AppJobs {
     readonly start: (start: JobStart) => DeviceAppJob;
     readonly list: () => DeviceAppJob[];
     readonly read: (id: string) => DeviceAppJobRead | undefined;
-    // False when there is no such job, or it has already ended.
-    readonly cancel: (id: string) => boolean;
+    readonly cancel: (id: string) => CancelAnswer;
     // Settles once every job started so far has ended, for tests and a clean exit.
     readonly idle: () => Promise<void>;
 }
@@ -144,13 +143,27 @@ const logLine = (log: string[], line: string): void => {
 };
 
 // What a plan runs its commands through: each command's lines logged, read for the job's moves, and handed back.
-const jobIo = (one: Held, runner: StepRunner, apply: (change: JobChange) => void): JobIo => ({
-    set: apply,
+const jobIo = (one: Held, runner: StepRunner, steps: JobSteps, set: (change: JobChange) => void): JobIo => ({
+    set,
     note: (line) => logLine(one.log, line),
     run: async (command: string, args: readonly string[], options: StepOptions): Promise<StepOutcome> => {
         const lines: string[] = [];
         logLine(one.log, `> ${[command, ...args].join(" ")}`);
         let looking: ReturnType<typeof setInterval> | undefined;
+        let release: (() => void) | undefined;
+        const holdWhileInstalling = (): void => {
+            if (options.finishes === true && one.job.phase === "install") {
+                release ??= steps.hold();
+            } else {
+                release?.();
+                release = undefined;
+            }
+        };
+        const apply = (change: JobChange): void => {
+            set(change);
+            holdWhileInstalling();
+        };
+        holdWhileInstalling();
         const look = options.look;
         if (look !== undefined) {
             // allow(product-polling): Windows says nothing when its administrator prompt opens; consent.exe running is the only sign, looked at while one command of an install runs
@@ -164,7 +177,8 @@ const jobIo = (one: Held, runner: StepRunner, apply: (change: JobChange) => void
         try {
             const outcome = await runner(command, args, {
                 env: options.env,
-                signal: one.abort.signal,
+                signal: steps.signal,
+                stopsOnEof: options.stopsOnEof,
                 timeoutMs: options.timeoutMs,
                 onLine: (raw) => {
                     const line = cleanLine(raw);
@@ -181,6 +195,7 @@ const jobIo = (one: Held, runner: StepRunner, apply: (change: JobChange) => void
             return { ...outcome, lines };
         } finally {
             clearInterval(looking);
+            release?.();
         }
     },
 });
@@ -202,8 +217,7 @@ const queuedJob = (start: JobStart, at: string): DeviceAppJob => {
 export const createAppJobs = (deps: AppJobsDeps = {}): AppJobs => {
     const runner = deps.runner ?? machineStepRunner;
     const now = deps.now ?? Date.now;
-    const held = new Map<string, Held>();
-    let queue: Promise<void> = Promise.resolve();
+    const queue = createJobQueue<Held>({ keepMs: () => KEPT_MS, now });
 
     const stamp = (): string => new Date(now()).toISOString();
     const apply = (one: Held, change: JobChange): void => {
@@ -216,7 +230,6 @@ export const createAppJobs = (deps: AppJobsDeps = {}): AppJobs => {
         if (error !== undefined) {
             one.job.error = error.slice(0, 500);
         }
-        one.endedAt = now();
         try {
             const laid = await deps.ended?.(one.job);
             if (laid !== undefined) {
@@ -227,66 +240,48 @@ export const createAppJobs = (deps: AppJobsDeps = {}): AppJobs => {
         }
     };
 
-    const runOne = async (one: Held): Promise<void> => {
-        if (one.abort.signal.aborted) {
-            return;
-        }
-        apply(one, { phase: "install" });
-        try {
-            await one.plan(jobIo(one, runner, (change) => apply(one, change)));
-            await finish(one, one.abort.signal.aborted ? "cancelled" : "done");
-        } catch (error) {
-            if (one.abort.signal.aborted) {
-                await finish(one, "cancelled");
-                return;
-            }
-            const message = error instanceof JobFailure ? error.message : `It stopped: ${errorMessage(error)}`;
-            logLine(one.log, message);
-            await finish(one, "failed", message);
-        }
-    };
-
-    const prune = (): void => {
-        for (const [id, one] of held) {
-            if (one.endedAt !== undefined && now() - one.endedAt > KEPT_MS) {
-                held.delete(id);
-            }
-        }
-    };
-
     return {
         start: (start) => {
-            prune();
-            const at = stamp();
-            const job = queuedJob(start, at);
-            const one: Held = { job, log: [], abort: new AbortController(), plan: start.plan };
-            held.set(job.id, one);
-            queue = queue.then(async () => await runOne(one));
+            const job = queuedJob(start, stamp());
+            const one: Held = { job, log: [] };
+            const io = (steps: JobSteps): JobIo => jobIo(one, runner, steps, (change) => apply(one, change));
+            const { undo } = start;
+            queue.add({
+                id: job.id,
+                job: one,
+                run: async (steps) => {
+                    apply(one, { phase: "install" });
+                    await start.plan(io(steps));
+                },
+                undo: undo && (async (steps) => await undo(io(steps))),
+                ended: async (ending) => {
+                    if (ending.how === "failed") {
+                        const message = ending.error instanceof JobFailure ? ending.error.message : `It stopped: ${errorMessage(ending.error)}`;
+                        logLine(one.log, message);
+                        await finish(one, "failed", message);
+                        return;
+                    }
+                    if (ending.how === "cancelled" && ending.undoFailed !== undefined) {
+                        logLine(one.log, `It was installed before it could be stopped, and could not be taken out again: ${ending.undoFailed}`);
+                    }
+                    await finish(one, ending.how);
+                },
+            });
             return job;
         },
-        list: () => {
-            prune();
-            return [...held.values()].map((one) => one.job);
-        },
+        list: () => queue.list().map((one) => one.job),
         read: (id) => {
-            const one = held.get(id);
+            const one = queue.get(id);
             return one === undefined ? undefined : { ...one.job, log: one.log.slice(-APP_JOB_LOG_LINES) };
         },
         cancel: (id) => {
-            const one = held.get(id);
-            if (one === undefined || ENDED.has(one.job.phase)) {
-                return false;
+            const answer = queue.cancel(id);
+            const one = queue.get(id);
+            if (one !== undefined && answer === "waiting") {
+                apply(one, { detail: "Stopping once its installer is done" });
             }
-            one.abort.abort();
-            if (one.job.phase === "queued") {
-                // Never started: it ends here, and its turn in the queue passes it by.
-                one.job = { ...one.job, phase: "cancelled", updatedAt: stamp() };
-                one.endedAt = now();
-            }
-            return true;
+            return answer;
         },
-        idle: async () => {
-            await queue;
-        },
+        idle: queue.idle,
     };
 };

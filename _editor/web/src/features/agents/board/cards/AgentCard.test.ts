@@ -968,7 +968,7 @@ it(`opens a stranded card's page on a double-click like any other`, () => {
 
 // TABULARIUM's lands failed on a checkout git no longer recognised, and its card sat in Finished with a check mark (B6).
 it(`says a broken land in plain words, never git's own command`, () => {
-    const el = mount({ ...ready(`error`), failure: BAD_OBJECT });
+    const el = mount({ ...ready(`error`), failure: BAD_OBJECT, landFailure: { reason: BAD_OBJECT, code: `unlinked`, at: 1 } });
     expect(el.querySelector(`[data-failure]`)?.textContent?.trim()).toBe(`This agent's copy lost its link to your workspace's history`);
     expect(el.textContent).not.toContain(`Command failed`);
     expect(el.querySelector(`.ui-tag`)?.textContent?.trim()).toBe(`Couldn't land`);
@@ -1060,7 +1060,7 @@ it(`says no "Completed" on a finished card, with a drill-in or without one`, () 
 
 it(`offers Retry for a stopped land process and emits the existing land action`, () => {
     const onLand = jest.fn();
-    const el = mount({ ...ready(`error`), landFailure: { reason: `the forker exited`, at: 1 } }, undefined, { onLand });
+    const el = mount({ ...ready(`error`), landFailure: { reason: `the forker exited`, code: `forker_exited`, at: 1 } }, undefined, { onLand });
     expect(el.textContent).toContain(`The workspace's Git process stopped. Retry to land this agent's work.`);
     expect(el.textContent).not.toContain(`the forker exited`);
     const retry = textButton(el, `Retry`);

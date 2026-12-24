@@ -186,6 +186,8 @@
         "dueNow": "Due now",
         "goAheadAt": "Go ahead with {label} at",
         "goesAtOnce": "Goes at once",
-        "noDate": "No date"
+        "noDate": "No date",
+        "passed": "That time has already passed",
+        "setTime": "Set time"
     }
 }

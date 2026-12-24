@@ -1,5 +1,4 @@
 import type { AppListing } from "@intentic/sandbox-contract/schemas/native-apps";
-import type { Services } from "../../composition.js";
 import type { RelayServices } from "../../hosts/devices/device-tool-relay.js";
 import { AppRefusal } from "../source.js";
 import type { DeviceMachine } from "./device-machine.js";
@@ -10,7 +9,7 @@ import type { Readings } from "./device-readings.js";
    (device-presses.ts): the computers' agents, what was last heard from each (device-readings.ts), the apps whose last
    open failed, and the catalog as the last merge described it. */
 
-export type DeviceSourceServices = DevicePlacesServices & RelayServices & Pick<Services, "turns">;
+export type DeviceSourceServices = DevicePlacesServices & RelayServices;
 
 export interface DeviceAppsContext {
     readonly services: DeviceSourceServices;

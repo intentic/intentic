@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { unstubbed } from "@intentic/testing";
 import { serve, type ServerType } from "@hono/node-server";
-import type { AdmissionRule } from "@intentic/sandbox-contract/schemas/command-admission";
+import type { Guardrails } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { RawRouteKey } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import type { TxtAnswer } from "@intentic/sandbox-contract/s2s";
 import type { S2sPublicKeysV2, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
@@ -19,7 +19,7 @@ import { serveRawRoutes } from "../http/raw-route-server.js";
 import { opt } from "../opt.js";
 import { nobodyToAsk } from "../guard/person-gate.testing.js";
 import { createOutwardGate } from "../guard/outbound-guard.js";
-import { guardrailsFake } from "../guardrails/guardrails.testing.js";
+import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 import { serveProcedures } from "../harness/route-client.testing.js";
 import type { ContactTasks } from "../links/contacts/contact-tasks.routes.js";
 import type { AskerDeps } from "./askers.js";
@@ -69,8 +69,8 @@ export interface S2sDaemon {
     readonly changes: number;
     // Answers an outgoing request instead of the network when it returns a response.
     intercept: ((url: string) => Response | undefined) | undefined;
-    // The settings.json action rules an agent's send is held to, which may only tighten the guardrails' Comfort allow.
-    rules: Record<string, AdmissionRule>;
+    // The owner's guardrails an agent's send is held to: Comfort until a suite sets its own.
+    guardrails: Partial<Guardrails>;
     // A request to this daemon as the person named (or nobody), JSON both ways.
     readonly http: (as: string | undefined, method: string, path: string, body?: RequestBody, headers?: Record<string, string>) => Promise<{ status: number; body: unknown }>;
     // Its own temp tree: `auth/`, `history/`, `workspace/`.
@@ -133,10 +133,10 @@ const askersFor = (options: S2sDaemonOptions): AskerDeps => {
     };
 };
 
-// What a suite steers from outside: the requests going out, and the owner's action rules; and what it counts.
+// What a suite steers from outside: the requests going out, and the owner's guardrails; and what it counts.
 interface Hooks {
     intercept: ((url: string) => Response | undefined) | undefined;
-    rules: Record<string, AdmissionRule>;
+    guardrails: Partial<Guardrails>;
     readonly sent: string[];
     changes: number;
     host: string;
@@ -176,7 +176,7 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
     const app = new Hono<AppEnv>();
     let { server, port } = await listening(app, options.port);
     let sandbox = options.sandbox ?? `${name}-sandbox`;
-    const hooks: Hooks = { intercept: undefined, rules: {}, sent: [], changes: 0, host: `127.0.0.1:${port}` };
+    const hooks: Hooks = { intercept: undefined, guardrails: {}, sent: [], changes: 0, host: `127.0.0.1:${port}` };
     let keysAt = 0;
     const identityFor = (): S2sIdentity =>
         createS2sIdentity({
@@ -230,7 +230,7 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
     });
     const askers = askersFor(options);
     const mediaTickets = createMediaTickets();
-    const outward = createOutwardGate({ asks: nobodyToAsk, guardrails: await guardrailsFake(), actionRules: async () => hooks.rules });
+    const outward = createOutwardGate({ asks: nobodyToAsk, guardrails: { rule: (useCase, query) => guardrailsAt(hooks.guardrails).rule(useCase, query) } });
     // Over whichever identity is current when asked.
     const services = {
         s2s,

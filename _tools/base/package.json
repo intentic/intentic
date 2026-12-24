@@ -205,6 +205,17 @@
                 "default": "./dist/text/utf8-text.js"
             }
         },
+        "./job-queue": {
+            "types": "./dist/jobs/job-queue.d.ts",
+            "import": {
+                "@intentic/src": "./src/jobs/job-queue.ts",
+                "default": "./dist/jobs/job-queue.js"
+            },
+            "require": {
+                "@intentic/src": "./src/jobs/job-queue.ts",
+                "default": "./dist/jobs/job-queue.js"
+            }
+        },
         "./held": {
             "types": "./dist/held.d.ts",
             "import": {
@@ -280,6 +291,17 @@
             "require": {
                 "@intentic/src": "./src/node/json-lines.ts",
                 "default": "./dist/node/json-lines.js"
+            }
+        },
+        "./download": {
+            "types": "./dist/node/download.d.ts",
+            "import": {
+                "@intentic/src": "./src/node/download.ts",
+                "default": "./dist/node/download.js"
+            },
+            "require": {
+                "@intentic/src": "./src/node/download.ts",
+                "default": "./dist/node/download.js"
             }
         },
         "./capped-read": {

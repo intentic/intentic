@@ -299,7 +299,6 @@ export const applySystemEvent = (event: SystemEvent, sandboxId: string): void =>
             // Watcher never sees `.git` paths, so no workspaceChanged batch covers this; the daemon diffs its own repo
             // discovery.
             void invalidatePushedQueries(queryClient, { queryKey: rpcPrefix(`panels.list`) });
-            void invalidatePushedQueries(queryClient, { queryKey: rpcPrefix(`git.remoteRepos`) });
             // Extensions own their own caches; this only announces the new set (see workbench/workspace-events/repoEvents).
             emitReposChanged(event.repos);
             return;
@@ -311,8 +310,7 @@ export const applySystemEvent = (event: SystemEvent, sandboxId: string): void =>
             const reached = reviewsReachedBy(event);
             refreshChanges(reached === undefined ? undefined : { sandboxId, ids: reached });
             void invalidatePushedQueries(queryClient, { queryKey: rpcPrefix(`history.list`) });
-            void invalidatePushedQueries(queryClient, { queryKey: rpcPrefix(`git.remoteRepos`) });
-            // The starter site's one-commit log, which says whether somebody built on it (useUnbackedWork).
+            // Every commit log read, Home's work to undo among them (models/home/homeCommits.ts).
             void invalidatePushedQueries(queryClient, { queryKey: rpcPrefix(`git.log`) });
             if (worktreeMovedRecently()) {
                 dropEditBuffers();

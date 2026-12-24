@@ -70,3 +70,28 @@ test("the file keeps the 300 commands run most recently", async () => {
     expect(await peaks.learned("rule @repo: cargo test -p crate-0")).toBeUndefined();
     expect(await peaks.learned("rule @repo: cargo test -p crate-1")).toEqual({ command: "cargo test -p crate-1", peakBytes: GIB, runs: 1 });
 });
+
+// A runner sizes a build to its own memory, so what it took there says where to send the next run, never what to refuse
+// here; what it took here says both.
+test("a command's runs on a runner place its next run with the ones here, and never price it here", async () => {
+    const peaks = fileCommandPeaks(root, now);
+    expect(await peaks.expected(KEY)).toBeUndefined();
+    await peaks.recordAway(KEY, COMMAND, { peakMemoryMb: 9_000, durationMs: 100_000, treeDiskMb: 80_000 });
+    expect(await peaks.learned(KEY)).toBeUndefined();
+    await peaks.record(KEY, COMMAND, 12 * GIB);
+    await peaks.recordAway(KEY, COMMAND, { durationMs: 50_000, treeDiskMb: 21_000 });
+    expect(await fileCommandPeaks(root, now).expected(KEY)).toEqual({ peakMemoryMb: 12 * 1024, durationMs: 75_000, diskMb: 80_000 });
+    expect(await peaks.learned(KEY)).toEqual({ command: COMMAND, peakBytes: 12 * GIB, runs: 1 });
+});
+
+// 300 queued commands go by in an hour of a busy sandbox; an offloaded one is a build nobody runs twice a day.
+test("queued commands never push out what an offloaded one took", async () => {
+    const peaks = fileCommandPeaks(root, now);
+    await peaks.recordAway(KEY, COMMAND, { peakMemoryMb: 9_000 });
+    for (let index = 0; index < 301; index += 1) {
+        clock += 1_000;
+        await peaks.record(`rule @repo: cargo test -p crate-${index}`, `cargo test -p crate-${index}`, GIB);
+    }
+    expect(await peaks.expected(KEY)).toEqual({ peakMemoryMb: 9_000 });
+    expect((await storedFile()).commands).toHaveLength(301);
+});

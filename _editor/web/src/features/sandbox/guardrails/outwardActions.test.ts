@@ -1,8 +1,8 @@
 // What Guardrails' outward-action rows are made of: one row per service an enabled extension declares actions for (an
 // older daemon's fixed list for the extensions on) or that an answer still names, each answered by one guardrails item
-// for the whole service, with the actions set apart from it and the stricter rules the workspace's settings still hold.
+// for the whole service, with the actions set apart from it.
 import type { OutwardAction } from "@intentic/sandbox-contract/schemas/data-protection";
-import { ADMISSION_KEYS, admissionOptions, apartActions, legacyOutwardActions, outwardItems, serviceItem, serviceRows, settingsHolds } from "./outwardActions";
+import { apartActions, legacyOutwardActions, outwardItems, serviceItem, serviceRows } from "./outwardActions";
 
 const none: readonly OutwardAction[] = [];
 // What a daemon serves for an enabled Slack extension: its declared actions that are more than reads.
@@ -48,23 +48,4 @@ it(`says which actions were given an answer apart from their service's`, () => {
     const [row] = serviceRows(slack, []);
     expect(apartActions({ "slack.*": `queue`, "slack.reaction.add": `never` }, row!)).toEqual([{ key: `slack.reaction.add`, rule: `never` }]);
     expect(apartActions({ "slack.*": `queue` }, row!)).toEqual([]);
-});
-
-// The workspace's settings are the agent's to write, so a rule left there only ever tightens: an Allow there says nothing.
-it(`says which stricter rules a service still has in the workspace's settings`, () => {
-    const [row] = serviceRows(slack, []);
-    expect(settingsHolds({ "slack.message.send": `hold`, "slack.reaction.add": `allow` }, row!)).toEqual([{ key: `slack.message.send`, rule: `hold` }]);
-    // A service's wildcard stands for each action it covers that has no rule of its own.
-    expect(settingsHolds({ "slack.*": `deny`, "slack.message.send": `allow` }, row!).map(({ key }) => key)).toEqual([
-        `slack.message.edit`,
-        `slack.reaction.add`,
-        `slack.reaction.remove`,
-    ]);
-    expect(settingsHolds({ "telegram.*": `deny` }, { service: `telegram`, keys: [] })).toEqual([{ key: `telegram.*`, rule: `deny` }]);
-});
-
-it(`lists the triggers the owner's own setup starts, none a stranger can reach, and offers a CI workflow no hold`, () => {
-    expect(ADMISSION_KEYS).toEqual([`listener`, `event`, `schedule`, `workspace`, `workflow`]);
-    expect(admissionOptions(`workflow`).map((option) => option.value)).toEqual([`allow`, `deny`]);
-    expect(admissionOptions(`schedule`).map((option) => option.value)).toEqual([`allow`, `hold`, `deny`]);
 });

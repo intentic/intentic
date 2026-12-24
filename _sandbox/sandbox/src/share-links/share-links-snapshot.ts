@@ -10,16 +10,16 @@ import type { Services } from "../composition.js";
 import { redactStrings } from "../privacy/privacy-shield.js";
 import { BLOCK_REASON, blockByContent, blockByName, contentTypeOf } from "../public/public-files.js";
 import { stateRelPath } from "../state-paths.js";
-import { sharedPageText, sharedPictureBytes, shareSource } from "../share/share-publish.js";
 import { pickTurns } from "@intentic/sandbox-contract/share/turns";
-import { nothingToShare, redactSecrets, shareTranscript } from "../share/share-payload.js";
 import { isUnder } from "../workspace/files/workspace-files-paths.js";
+import { nothingToShare, redactSecrets, shareTranscript } from "./share-payload.js";
+import { sharedPageText, sharedPictureBytes, shareSource } from "./share-sources.js";
 
 // WHAT A LINK COPIES, taken before anything is sealed or sent: a file is itself; a folder is its files, less what the
 // workspace ignores (its .gitignore files, node_modules, .git and the rest of @intentic/workspace-ignore's list) and what
 // the public outbox refuses to serve (hidden names, credential names and contents: public/public-files.ts); a conversation
-// is the page a conversation share publishes (share/), as `conversation.json` with its pictures and pages under `files/`.
-// Paths resolve as share-publish.ts's shareSource resolves a picture: inside the workspace or the agent's records, never
+// is what a stranger may read of it (share-payload.ts), as `conversation.json` with its pictures and pages under `files/`.
+// Paths resolve as shareSource resolves a picture (share-sources.ts): inside the workspace or the agent's records, never
 // through a link that leads out of them, never the vault.
 
 // One file of the copy: on disk, read through one descriptor when it is sealed (share-links-seal.ts), or made here.
@@ -178,10 +178,10 @@ const folderSnapshot = async (workspaceRoot: string, path: string): Promise<Snap
     return { kind: "folder", entry, files };
 };
 
-// The conversation as a conversation share publishes it (share/share.routes.ts snapshot): the turns picked, if any, their
-// words at the chosen detail,
-// every string masked for credentials and, while the privacy shield is on, for personal data, its pictures painted over
-// and their names dropped; then its pictures and pages beside it.
+// A conversation leaves this machine whole: the turns picked, if any, their words at the chosen detail, every string
+// masked for credentials and, while the privacy shield is on, for personal data, as a native push notification's is, its
+// pictures painted over the same way (or left out where they cannot be read) and no file name with them; then its
+// pictures and pages beside it.
 const conversationSnapshot = async (
     deps: SnapshotDeps,
     source: Extract<ShareLinkSource, { kind: "conversation" }>,

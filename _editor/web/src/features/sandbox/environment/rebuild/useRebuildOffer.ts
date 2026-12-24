@@ -5,7 +5,7 @@ import { turnInFlight } from "../../../../models/agent-status/agentStatus-standi
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useHostedBuild } from "../../secrets/useHostedBuild";
 import { useEnvironment } from "../../../../models/sandbox/environment/useEnvironment";
-import { hostedBuildPhase } from "./hostedBuildPhase";
+import { hostedBuildPhase } from "@intentic/sandbox-contract/models/needs-you/hosted-build-phase";
 import { useHostedRebuildStart } from "./hostedRebuildStart";
 
 // THE REBUILD A BANNER MAY START BY ITSELF, beside "Rebuild needed", where one press is the whole errand and costs

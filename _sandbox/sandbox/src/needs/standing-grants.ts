@@ -6,8 +6,9 @@ import {
     type OwnerGrant,
     type OwnerGrantKind,
     type OwnerGrantRevoke,
+    type StackSecretsRevoke,
     type StandingGrants,
-} from "@intentic/sandbox-contract/schemas/needs";
+} from "@intentic/sandbox-contract/schemas/standing-grants";
 import type { SettingsHook } from "@intentic/sandbox-contract/schemas/approvals";
 import { opt } from "../opt.js";
 import { approvedExtensions } from "../capabilities/extension-inventory/extension-approvals.js";
@@ -15,6 +16,7 @@ import { approvedHookSets, revokeHookSet } from "../guard/hooks/hook-approvals.j
 import type { ConversationGrants } from "../roles/conversation-grants.js";
 import type { OwnerGrants } from "../roles/owner-grants.js";
 import type { CredentialGrants } from "../secrets/credential-grants.js";
+import type { StackGrantsStore } from "../secrets/stack-grants/stack-grants.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 
 // The yeses still standing: what a grant need's "Allow for this conversation" widened, and
@@ -28,7 +30,8 @@ import { publishRuntimeChange } from "../seams/runtime-feed.js";
 // digest (guard/hooks/hook-approvals.ts) and a workspace extension they approved for the powers it declared
 // (capabilities/extension-inventory/extension-approvals.ts). One list reads all three and one door takes any of them back. A policy line goes
 // from the next turn's judge; a hook set is unapproved from the next turn, which asks again; an extension goes back to
-// waiting for a yes, with its processes stopped, its files and settings left where they are. A hook set or an extension
+// waiting for a yes, with its processes stopped, its files and settings left where they are. The secrets a managed stack
+// may receive (the Deployments board's Grant, or a card's) are listed with them; its next deploy is refused once taken back. A hook set or an extension
 // the owner's guardrails approved (`capabilities.extensions` allowed) is listed the same way, marked `by: "guardrails"`.
 
 // The owner's yes to hook sets and workspace extensions, pinned by digest under the history volume where no workspace
@@ -55,6 +58,8 @@ export interface StandingGrantsDeps {
     readonly credentialGrants: CredentialGrants;
     readonly ownerGrants: OwnerGrants;
     readonly approvals: OwnerApprovals;
+    // Which secrets each managed stack may receive (secrets/stack-grants/stack-grants.ts).
+    readonly stackGrants: Pick<StackGrantsStore, "list" | "revoke">;
 }
 
 type StandingConversation = StandingGrants["conversations"][number];
@@ -96,6 +101,7 @@ export const standingGrants = async (deps: StandingGrantsDeps): Promise<Standing
             conversationId,
             installs: grant?.installs === true,
             secrets: [...(grant?.secrets ?? [])],
+            tools: [...(grant?.tools ?? [])],
             everything: grant?.everything === true,
             autoApprove: grant?.autoApprove === true,
             rules: (grant?.rules ?? []).map((pass) => ({ ...pass })),
@@ -106,16 +112,25 @@ export const standingGrants = async (deps: StandingGrantsDeps): Promise<Standing
                 .map(({ subject, grant: released }) => ({ subject, approvedBy: released.approvedBy, at: released.at })),
         };
     });
+    // allow(silent-catch): a record that cannot be read leaves the stacks out rather than claiming none is granted; a deploy refuses on it by itself, in words
+    const stacks = await deps.stackGrants.list().catch(() => undefined);
     // The most recently widened first: the one a person just allowed is the one they came to check.
-    return { conversations: conversations.sort((left, right) => lastChange(right) - lastChange(left)), ...(await ownerWideOf(deps)) };
+    return {
+        conversations: conversations.sort((left, right) => lastChange(right) - lastChange(left)),
+        ...(await ownerWideOf(deps)),
+        ...opt("stacks", stacks?.toSorted((left, right) => right.grantedAt.localeCompare(left.grantedAt))),
+    };
 };
 
-const OWNER_KINDS: ReadonlySet<string> = new Set(OWNER_GRANT_KINDS);
+const OWNER_KINDS: ReadonlySet<string> = new Set([...OWNER_GRANT_KINDS, "stack"]);
 
 // A conversation's yes carries its conversation; an owner-wide one names none, so its kind is how the two tell apart.
-export const isOwnerRevoke = (input: GrantRevoke): input is OwnerGrantRevoke => OWNER_KINDS.has(input.kind);
+export const isOwnerRevoke = (input: GrantRevoke): input is OwnerGrantRevoke | StackSecretsRevoke => OWNER_KINDS.has(input.kind);
 
-const revokeOwnerWide = async ({ ownerGrants, approvals }: StandingGrantsDeps, input: OwnerGrantRevoke): Promise<boolean> => {
+const revokeOwnerWide = async ({ ownerGrants, approvals, stackGrants }: StandingGrantsDeps, input: OwnerGrantRevoke | StackSecretsRevoke): Promise<boolean> => {
+    if (input.kind === `stack`) {
+        return stackGrants.revoke(input);
+    }
     if (input.kind === `command-policy`) {
         return ownerGrants.revokeCommandPolicy(input.what);
     }
@@ -143,7 +158,7 @@ const revokeConversationGrant = async ({ conversationGrants, credentialGrants }:
         // whose pass to take back, so nothing is.
         return input.capability === undefined ? false : conversationGrants.revokeRule(input.conversationId, input.capability, input.what);
     }
-    return conversationGrants.revoke(input.conversationId, { subject: "secret", what: input.what });
+    return conversationGrants.revoke(input.conversationId, { subject: input.kind, what: input.what });
 };
 
 // Whether there was one to take back.

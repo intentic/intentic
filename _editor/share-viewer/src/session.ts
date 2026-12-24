@@ -41,6 +41,8 @@ export type WallOutcome =
 export interface ShareSession {
     readonly id: string;
     readonly state: ShallowRef<ViewerState>;
+    // Whether a report has anyone to go to: a copy the sandbox keeps itself has no one behind it but its sender.
+    readonly reports: boolean;
     readonly start: () => Promise<void>;
     readonly unlock: (password: string, onProgress: (fraction: number) => void) => Promise<WallOutcome>;
     readonly emailCode: (email: string) => Promise<WallOutcome>;
@@ -95,6 +97,10 @@ class Visit implements ShareSession {
 
     get id(): string {
         return this.link.id;
+    }
+
+    get reports(): boolean {
+        return this.live?.reports !== false;
     }
 
     private get sender(): Sender {

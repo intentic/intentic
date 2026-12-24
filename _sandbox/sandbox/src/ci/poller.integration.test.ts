@@ -110,7 +110,7 @@ const harness = async (warned: boolean, narrow: { branch?: string } = {}, hooks 
         senders: fileSendersStore(join(root, `${STATE_DIR}`, "records", "senders.json")),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
         transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [], append: async () => {} }),
-        activity: { append: async () => {}, list: async () => [] },
+        activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),
         logger: unstubbed<Services["logger"]>("logger", { error: () => {}, warn: () => {}, info: () => {} }),
     });
     const prompts: string[] = [];

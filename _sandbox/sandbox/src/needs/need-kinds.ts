@@ -56,6 +56,9 @@ export interface Answerer {
     // operator panel's token, an extension's) arrives there with nobody behind it. A kind whose yes changes one of the
     // owner's computers (host-power) asks for this instead. Absent: not vouched for, which such a kind reads as no.
     readonly maintainer?: true;
+    // The request's own bearer holds the Secrets right (owner-gates.ts `ensureRight`), asked for the kind that right decides
+    // (a stack's secrets, kinds/deploy-need.ts). Absent: not vouched for, as above.
+    readonly keepsSecrets?: true;
     // (2026-12-02) The owner's guardrails, answering yes without a card where `capabilities.proposals` allows it
     // (needs.ts `approveUnasked`): no person, so no email, and the record says whose yes it was (`byGuardrails`).
     readonly guardrails?: true;

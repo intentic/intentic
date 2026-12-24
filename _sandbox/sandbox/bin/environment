@@ -49,7 +49,7 @@ const USAGE = `environment — put a tool the task needs into the sandbox image
                           system service, a GPU driver, a library a Debian program loads, a vendor .deb). Otherwise:
                           file the RUN/ENV steps for <tool> and ask the owner, on a card in this chat, to approve
                           them (under the owner's Comfort guardrails, \`guardrails\`, approved at once, without a
-                          card, and rebuilt in once no agent is mid-turn where restarts are allowed too). Reads ${DRAFTS}/<tool>.Dockerfile
+                          card, and rebuilt in at a quiet moment where restarts are allowed too). Reads ${DRAFTS}/<tool>.Dockerfile
                           under the CURRENT directory by default (run it from your checkout's root), another file with
                           --file, or stdin with --file -. Once filed, the draft lives on the main tree and the copy in
                           your checkout is removed; nothing filed, it stays. Only RUN, ENV and ARG NAME=value lines;

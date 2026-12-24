@@ -1,5 +1,5 @@
 import { PROFILE_STORAGE_KEY } from "@intentic/constants";
-import { accountKey, accountKeys, deviceKey, onAccountCleared, sandboxKeys, settingKey } from "@intentic/ui/storage";
+import { accountKey, accountKeys, deviceKey, onAccountCleared, sandboxKeys, settingKey, settingKeys } from "@intentic/ui/storage";
 import { deleteAccountDatabases } from "./accountDatabases";
 
 // The kit's one door to browser storage (`@intentic/ui/storage`: safe reads and writes, JSON through a schema, the
@@ -78,6 +78,10 @@ export const PREFERENCES_OFFERED_KEY = accountKey(`intentic.preferencesOffered`)
 // The reader's own order of the account's sandboxes (models/home/sandboxOrder.ts): ids of the account's sandboxes, which
 // another account on this browser has no business arranging. A setting, so a sign-out keeps it for it.
 export const SANDBOX_ORDER_KEY = settingKey(`ui-sandbox-order`);
+// The tiles a reader pinned to the rail, per sandbox (shell/rail/railPins.ts), and the names, colors and icons they gave its
+// terminals (models/terminal/terminalMeta.ts): settings, so a sign-out keeps them and another account has its own.
+export const railPinsKey = settingKeys(`intentic.railPins.`);
+export const terminalMetaKey = settingKeys(`ui-terminal-meta-`);
 // The page the installed app last showed (router/recentRoute.ts), which names the account's sandbox: the next account in
 // is not reopened on it.
 export const LAST_ROUTE_KEY = accountKey(`intentic.lastRoute`);

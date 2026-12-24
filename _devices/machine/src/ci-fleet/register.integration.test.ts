@@ -20,7 +20,7 @@ const source = (sha256 = SHA): ReleaseSource & { asked: (string | undefined)[] }
             asked.push(version);
             return await Promise.resolve({ version: version ?? "2.330.0", url: "https://example.invalid/runner.tar.gz", sha256 });
         },
-        download: async () => await Promise.resolve(TARBALL),
+        fetch: async () => await Promise.resolve(new Response(TARBALL)),
     };
 };
 

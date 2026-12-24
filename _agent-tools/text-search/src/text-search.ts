@@ -1,6 +1,6 @@
 import type { WorkspaceSearchGroup, WorkspaceSearchHit } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
-import { charSpans, MAX_PER_FILE, snippetWindow } from "./snippet.js";
-import { admitterOf, normalized, runRg, targetsOf, walkArgs, type WalkScope } from "./walk.js";
+import { charSpans, groupOf, hitOf, MAX_PER_FILE } from "./snippet.js";
+import { admitterOf, normalized, prefixesOf, runOver, targetsOf, walkArgs, type WalkScope } from "./walk.js";
 
 // A search box's text search, the one a person waits on: ripgrep walking the tree itself, in parallel. Nothing here needs
 // an index, so it runs wherever its caller does: the daemon starts it at its own priority.
@@ -19,7 +19,7 @@ const GREP_DIALECT_NOTE = "pattern has grep-style escapes, search uses rust rege
 // as this many (120 against 240 ms on /work, measured 2026-10-26), all of it before the first page could be answered.
 export const TEXT_MAX_HITS = 10_000;
 // A file past this is data, not text anyone searches by hand.
-const MAX_FILE_SIZE = "1M";
+const MAX_FILE_BYTES = 1024 * 1024;
 
 export interface TextScanOptions extends WalkScope {
     readonly pattern: string;
@@ -28,6 +28,8 @@ export interface TextScanOptions extends WalkScope {
     readonly caseSensitive?: boolean | undefined;
     // Lines kept before the scan stops; the file it is in is finished, so no file is ever half-reported.
     readonly maxHits?: number | undefined;
+    // The largest file read; MAX_FILE_BYTES unless given.
+    readonly maxFileBytes?: number | undefined;
     // Each file as soon as all of its lines are in, in the order rg finishes them (not path order).
     readonly onGroup?: ((group: WorkspaceSearchGroup) => void) | undefined;
 }
@@ -47,7 +49,7 @@ export class TextPatternError extends Error {}
 
 // What every run asks of rg besides where to look: the walk, the bounds, the pattern and its switches.
 const argsOf = (options: TextScanOptions): string[] => {
-    const args = ["--json", ...walkArgs(options), "--max-filesize", MAX_FILE_SIZE, "--max-count", String(MAX_PER_FILE + 1)];
+    const args = ["--json", ...walkArgs(options), "--max-filesize", String(options.maxFileBytes ?? MAX_FILE_BYTES), "--max-count", String(MAX_PER_FILE + 1)];
     if (options.literal === true) {
         args.push("-F");
     }
@@ -90,12 +92,9 @@ const collectorOf = (admits: (path: string) => boolean, maxHits: number, onGroup
     };
     const end = (file: OpenFile): boolean => {
         open = undefined;
-        if (file.hits.length === 0) {
+        const group = groupOf(file.path, file.hits, file.capped);
+        if (group === undefined) {
             return true;
-        }
-        const group: WorkspaceSearchGroup = { path: file.path, score: file.hits.length, hits: file.hits };
-        if (file.capped) {
-            group.capped = true;
         }
         firstMs ??= performance.now() - from;
         groups.push(group);
@@ -113,8 +112,7 @@ const collectorOf = (admits: (path: string) => boolean, maxHits: number, onGroup
         if (text === undefined || submatches.length === 0) {
             return;
         }
-        const snippet = snippetWindow(text, charSpans(text, submatches));
-        file.hits.push({ line: event.data.line_number ?? 0, text: snippet.text, spans: snippet.spans, tags: [{ kind: "text" }] });
+        file.hits.push(hitOf(event.data.line_number ?? 0, text, charSpans(text, submatches)));
         kept += 1;
     };
     return {
@@ -134,8 +132,8 @@ const collectorOf = (admits: (path: string) => boolean, maxHits: number, onGroup
 };
 
 // Whether rg refuses the pattern itself (look-around, a backreference, a typo), told by its exit code rather than its
-// words, as the desktop's folder search tells it (local-files search-rg.ts): asked of nothing (its stdin, closed at
-// once), a pattern it reads matches nothing and exits 1, and one it cannot read exits 2 before reading anything.
+// words: asked of nothing (its stdin, closed at once), a pattern it reads matches nothing and exits 1, and one it cannot
+// read exits 2 before reading anything.
 const refusesPattern = async (options: TextScanOptions): Promise<boolean> => {
     const args = ["--no-config"];
     if (options.literal === true) {
@@ -145,19 +143,19 @@ const refusesPattern = async (options: TextScanOptions): Promise<boolean> => {
         args.push("-w");
     }
     args.push("-e", options.pattern, "-");
-    return (await runRg(options.rgPath ?? "rg", options.root, args, options.signal, () => true)).code === 2;
+    return (await runOver(options, args, () => true)).code === 2;
 };
 
 // One ripgrep run over the scope, each file handed to `onGroup` as it completes and all of them returned in path order.
 export const scanText = async (options: TextScanOptions): Promise<TextScan> => {
-    const prefixes = options.paths?.map(normalized);
+    const prefixes = prefixesOf(options);
     const targets = await targetsOf(options, prefixes);
     if (targets.paths.length === 0) {
         return { groups: [], ceiling: false, firstMs: undefined, unreadable: undefined };
     }
     const collector = collectorOf(admitterOf(options, prefixes), options.maxHits ?? TEXT_MAX_HITS, options.onGroup);
     const args = [...argsOf(options), ...targets.args, "--", ...targets.paths];
-    const run = await runRg(options.rgPath ?? "rg", options.root, args, options.signal, (line) => {
+    const run = await runOver(options, args, (line) => {
         try {
             // SAFETY: rg --json prints one event object per line; every field read off it is optional above.
             return collector.onEvent(JSON.parse(line) as RgEvent);

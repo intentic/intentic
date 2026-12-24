@@ -8,8 +8,8 @@ import type { Answerer, AskContext, Met, NeedKindHandler, Resolved } from "../ne
 // stack's `.env` only under the owner's grant, kept in the auth root where no turn and no extension can write it
 // (secrets/stack-grants/stack-grants.ts). The agent asks by repository, stack, computer (its device card's id) and the names
 // (`secrets grant-stack`); the core reads no manifest, so the card shows exactly what it was asked and what of it the
-// stack holds already. Only the owner, or someone with Full access, signed in, may press it (the answer route also
-// admits machine credentials, which never pass here), and a yes grants exactly the names the card showed, on the computer
+// stack holds already. Whoever holds the Secrets right, signed in, may press it, as on the Deployments board (the answer
+// route also admits machine credentials, which never pass here), and a yes grants exactly the names the card showed, on the computer
 // it showed. Met however the grant was given (the Deployments board's own Grant), once it covers them.
 
 export interface DeployNeedDeps {
@@ -69,8 +69,8 @@ export const deployNeed = (deps: DeployNeedDeps): NeedKindHandler => {
             if (subject === undefined || answer.kind !== "approve") {
                 return { refused: "A stack grant is answered by granting it, or declined." };
             }
-            if (by.maintainer !== true) {
-                return { refused: "Only the owner, or someone with Full access, signed in, can let a stack receive secrets." };
+            if (by.keepsSecrets !== true) {
+                return { refused: "Only someone who manages this sandbox's secrets, signed in, can let a stack receive them." };
             }
             await deps.grant(refOf(subject), subject.secrets, by.email);
             return { status: "met", ...metFor(subject) };

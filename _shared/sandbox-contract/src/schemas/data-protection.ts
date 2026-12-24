@@ -6,7 +6,6 @@
 // (a converted document from its source, a command's full output beside the trimmed version the agent read); zero
 // remains available for people who want every copy. The public-office preset sets the rest.
 import { z } from "zod";
-import type { AdmissionRule } from "./command-admission.js";
 
 export const AgentRetentionDaysSchema = z
     .number()
@@ -37,10 +36,18 @@ export const RESTORE_POINT_KEEP_DAYS_DEFAULT = 30;
 // Also what an earlier release's stored zero for either becomes (2026-12-20, settings-history.ts), as for restore points.
 export const CACHE_KEEP_DAYS_DEFAULT = 30;
 export const RAW_OUTPUT_KEEP_DAYS_DEFAULT = 14;
+// What the sandbox kept for a fixed time before it was asked for here (2026-12-24): the browser's screenshots, recordings
+// of its windows and of what a computer played, and what a camera saw. The activity record was cut by size alone; each
+// entry holds the head of what somebody typed, so it goes by age too.
+export const SCREENSHOT_KEEP_DAYS_DEFAULT = 30;
+export const RECORDING_KEEP_DAYS_DEFAULT = 7;
+export const CAMERA_FRAME_KEEP_DAYS_DEFAULT = 7;
+export const ACTIVITY_KEEP_DAYS_DEFAULT = 90;
 
 // One field per kind of copy the sandbox keeps of what people and agents wrote. Zero keeps that kind forever, which is
-// what every sandbox did before this block existed, restore points, converted documents and raw output aside. A positive value DELETES (it does not archive)
-// once the copy is older than that many days, so a person's data asked to be forgotten is gone from every place it sat.
+// what every sandbox did before this block existed, except for the kinds with a default above. A positive value DELETES
+// (it does not archive) once the copy is older than that many days, so a person's data asked to be forgotten is gone from
+// every place it sat.
 // (2026-10-18) `restorePointKeepDays` was `restorePointDays`, whose stored zero meant the old default as often as a
 // choice, since the settings page saves every field: renamed so a zero stored from now on is the owner's own.
 // (2026-12-20) `cacheKeepDays` and `rawOutputKeepDays` were `cacheDays` and `rawOutputDays`, renamed for the same reason.
@@ -66,6 +73,24 @@ export const RetentionSettingsSchema = z.object({
         .describe(
             "How many days the full, untrimmed output of commands is kept beside the trimmed version the agent read. After that only the trimmed version is left. Zero keeps it until the space is needed.",
         ),
+    activityKeepDays: retentionDays()
+        .default(ACTIVITY_KEEP_DAYS_DEFAULT)
+        .describe(
+            "How many days the activity record keeps an entry: a turn starting or ending, a message a chat bot received or sent. Only the newest are kept once the record is large. Deleting a conversation takes its words out of the entries at once. Zero keeps them until the record is large.",
+        ),
+    screenshotKeepDays: retentionDays()
+        .default(SCREENSHOT_KEEP_DAYS_DEFAULT)
+        .describe(
+            "How many days the agents' browser screenshots are kept. One that a conversation's message shows stays as long as that conversation. Zero keeps them forever.",
+        ),
+    recordingKeepDays: retentionDays()
+        .default(RECORDING_KEEP_DAYS_DEFAULT)
+        .describe(
+            "How many days recordings are kept: of what agents did in the browser, and the sound of a listening session after it stopped, whose transcript follows `transcriptDays`. Zero keeps them until the space is needed.",
+        ),
+    cameraFrameKeepDays: retentionDays()
+        .default(CAMERA_FRAME_KEEP_DAYS_DEFAULT)
+        .describe("How many days camera snapshots are kept, and a watching session's frames after it stopped. Zero keeps them forever."),
 });
 export type RetentionSettings = z.infer<typeof RetentionSettingsSchema>;
 
@@ -109,23 +134,21 @@ export const AuditSettingsSchema = z.object({
 });
 export type AuditSettings = z.infer<typeof AuditSettingsSchema>;
 
-// Every key the action rules (SandboxSettings.actionRules) gate is declared by the extension that performs it, as
+// Every outward action the guardrails answer for one by one (`outward.actions:<key>`) is declared by the extension that performs it, as
 // `<card id>.<action>` (a cli card's `broker.actions` and `commandActions`, extension-manifest capability-broker.ts), and
 // the daemon serves the enabled extensions' union (`GET /settings/outward-actions`) to the Guardrails page and the
 // public-office preset. Writes only: a rule on `messages.read` would hold a bot reading its own channel.
 // (2026-11-25) Until then this file listed every service's keys (Discord, Slack, Telegram and WhatsApp, which the
 // daemon's outbound sniffer matched; IMAP and Microsoft 365, whose CLIs consult them; e-urzad's office acts), and the
-// list drifted from what the gates consulted. A stored rule keeps its key, so every one written before still applies.
-// (2026-12-02) Starting a subagent (`agents.spawn`) was the core's own key in the same book until the guardrails'
-// `agents.spawnAfterOutside` replaced it.
+// list drifted from what the gates consulted.
 
 export const OutwardActionSchema = z.object({
-    key: z.string().min(1).describe("The key a rule for it is written under: `<card id>.<action>`, such as `slack.message.send`."),
+    key: z.string().min(1).describe("The guardrail item that answers for it: `<card id>.<action>`, such as `slack.message.send`."),
     extension: z.string().min(1).describe("The enabled extension that declares it (`publisher.name`)."),
     unruled: z
         .literal("hold")
         .optional()
-        .describe("What it comes to while no rule names it, when that is not allow: its tool holds it for the owner until a rule says otherwise."),
+        .describe("The extension declares that it should wait for the owner. The guardrails decide; this no longer does."),
 });
 export type OutwardAction = z.infer<typeof OutwardActionSchema>;
 
@@ -138,11 +161,6 @@ export type OutwardActions = z.infer<typeof OutwardActionsSchema>;
 
 // The service an action key belongs to: its first segment, the card id (`discord`, `imap`).
 export const outwardActionService = (key: string): string => key.split(".")[0] ?? key;
-
-// The legacy rule an action's gate weighs beside the guardrails (guard/outbound-guard.ts): the exact key, else the
-// service's wildcard. Undefined is no rule, which leaves the guardrails' answer as it is.
-export const effectiveActionRule = (rules: Readonly<Record<string, AdmissionRule>>, key: string): AdmissionRule | undefined =>
-    rules[key] ?? rules[`${outwardActionService(key)}.*`];
 
 export const AI_NOTICE_TEXT_MAX = 4000;
 

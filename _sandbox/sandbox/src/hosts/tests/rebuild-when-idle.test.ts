@@ -7,7 +7,9 @@ import { HOSTED_MACHINE, type HostedSelfDoor, hostedSelfChange } from "../../sys
 // then hands it to the device exactly as the button would, asking the next boot to resume whatever the restart still
 // cuts; a device that answers in words instead of restarting leaves nothing asked and says why.
 
+// Agents mid-turn, as the quiet check names them (seams/restart/quiet-holds.ts); what else holds a wait is quiet-wait.test.ts's.
 let busy: string[] = [];
+const agentsHold = (names: readonly string[]) => (names.length === 0 ? [] : [{ kind: "agents", names: [...names] }]);
 let relayed: { host: string; flow: DeviceSandboxFlow }[] = [];
 // What the device answers: nothing (the stream dies at the cutover, as a real swap of this sandbox does), or words.
 let answer: DeviceFlowLine[] = [];
@@ -29,7 +31,7 @@ const restartResume: RestartResume = {
 
 const make = (slug: () => string | undefined = () => "work"): RebuildWhenIdle => {
     waiter = createRebuildWhenIdle({
-        working: () => busy,
+        holds: async () => agentsHold(busy),
         async *relay(host, flow) {
             relayed.push({ host, flow });
             yield* answer;
@@ -62,7 +64,7 @@ test("waits while an agent is mid-turn, naming it, and rebuilds by itself once n
     expect(await rebuild.ask({ host: "rog", hash: "approved" })).toBeUndefined();
     await tick();
     expect(relayed).toEqual([]);
-    expect(rebuild.state()).toEqual({ host: "rog", hash: "approved", requestedAt: 1_000, phase: "waiting", waitingOn: ["LEDGERLY", "ORCHESTRATOR"] });
+    expect(rebuild.state()).toEqual({ host: "rog", hash: "approved", requestedAt: 1_000, phase: "waiting", waitingOn: ["LEDGERLY", "ORCHESTRATOR"], holds: agentsHold(busy) });
 
     busy = [];
     await tick();
@@ -75,7 +77,7 @@ test("waits while an agent is mid-turn, naming it, and rebuilds by itself once n
 
 test("a stream that stopped without a word, with this sandbox still up long after, is said to have lost contact", async () => {
     const rebuild = createRebuildWhenIdle({
-        working: () => [],
+        holds: async () => [],
         async *relay() {
             yield { kind: "line", text: "building" } as const;
         },
@@ -94,7 +96,7 @@ test("a stream that stopped without a word, with this sandbox still up long afte
 test("starts at once when nobody is mid-turn, and a started rebuild cannot be withdrawn", async () => {
     // A stream that never ends is a device still building.
     const rebuild = createRebuildWhenIdle({
-        working: () => [],
+        holds: async () => [],
         async *relay() {
             await new Promise<never>(() => undefined);
             yield* [];
@@ -107,7 +109,7 @@ test("starts at once when nobody is mid-turn, and a started rebuild cannot be wi
     });
     waiter = rebuild;
     await rebuild.ask({ host: "rog", hash: "approved" });
-    expect(rebuild.state()).toEqual({ host: "rog", hash: "approved", requestedAt: 1_000, phase: "rebuilding", waitingOn: [] });
+    expect(rebuild.state()).toEqual({ host: "rog", hash: "approved", requestedAt: 1_000, phase: "rebuilding", waitingOn: [], holds: [] });
     expect(rebuild.cancel()).toBe("started");
     expect(rebuild.state()?.phase).toBe("rebuilding");
 });
@@ -139,6 +141,7 @@ test("a device that refuses leaves nothing asked of the next boot and says why u
         requestedAt: 1_000,
         phase: "failed",
         waitingOn: [],
+        holds: [],
         message: "Manage sandboxes is off on rog.",
     });
     expect(rebuild.cancel()).toBeUndefined();
@@ -186,6 +189,7 @@ test("a refused live apply says the device's words, marked live, until dismissed
         live: true,
         message: "Nothing changed: this change cannot go into the running sandbox.",
         waitingOn: [],
+        holds: [],
     });
     expect(apply.cancel()).toBeUndefined();
     expect(apply.state()).toBeUndefined();
@@ -220,7 +224,7 @@ test("a rebuild the relay would refuse is failed at once with the refusal, nothi
     const refusal = 'This sandbox\'s Nix store is on its own volume (intentic-nix-work), and the ic on "rog" (1.444.0) starts a sandbox without that volume.';
     const asked: DeviceSandboxFlow[] = [];
     waiter = createRebuildWhenIdle({
-        working: () => busy,
+        holds: async () => agentsHold(busy),
         async *relay(host, flow) {
             relayed.push({ host, flow });
             yield* answer;
@@ -237,7 +241,7 @@ test("a rebuild the relay would refuse is failed at once with the refusal, nothi
     });
     expect(await waiter.ask({ host: "rog", hash: "approved" })).toBeUndefined();
     expect(asked).toEqual([{ op: "rebuild", slug: "work", hash: "approved" }]);
-    expect(waiter.state()).toEqual({ host: "rog", hash: "approved", requestedAt: 1_000, phase: "failed", message: refusal, waitingOn: [] });
+    expect(waiter.state()).toEqual({ host: "rog", hash: "approved", requestedAt: 1_000, phase: "failed", message: refusal, waitingOn: [], holds: [] });
     busy = [];
     await tick();
     expect(relayed).toEqual([]);
@@ -252,7 +256,7 @@ describe("on a hosted sandbox, through the platform's door", () => {
     const building = { state: "building", hash: HASH, startedAt: "2026-12-19T10:00:00.000Z" } as const;
     const hostedWaiter = (door: HostedSelfDoor, sent: unknown[]): RebuildWhenIdle => {
         waiter = createRebuildWhenIdle({
-            working: () => busy,
+            holds: async () => agentsHold(busy),
             relay: (_host, flow) => {
                 sent.push(flow);
                 return hostedSelfChange(door, { op: "rebuild", hash: flow.hash ?? "", content: "FROM ghcr.io/intentic/sandbox:stable" });

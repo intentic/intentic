@@ -96,6 +96,7 @@ const world = ({ http = ``, notes = [], profiles = [], routes = new Map(), txt =
         peers: { views: () => [], release: () => undefined, discover: async () => [] },
         settings,
         startCurator: async () => `network-curate-x`,
+        curatesUnasked: async () => false,
         now: () => NOW,
         log: () => undefined,
         verify,

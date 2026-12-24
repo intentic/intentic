@@ -60,7 +60,7 @@ it(`touches nothing in a sheet but its selectors`, () => {
 });
 
 const REPO = join(import.meta.dir, `../../../..`);
-const ROOTS = [`_editor/web/src`, `_editor/ui/src`, `_editor/desktop-app/src`, `_editor/share-view/src`, `_editor/share-viewer/src`, `_extensions`];
+const ROOTS = [`_editor/web/src`, `_editor/ui/src`, `_editor/desktop-app/src`, `_editor/share-viewer/src`, `_extensions`];
 const BUILT = /(?:^|\/)(?:node_modules|dist)\//;
 const selectorsOf = (css: string): string[] =>
     [...css.replaceAll(/\/\*[\s\S]*?\*\/|@(?:source|import)[^;]*;/g, ``).matchAll(/([^{};]+)\{/g)]

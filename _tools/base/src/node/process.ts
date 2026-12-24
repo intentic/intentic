@@ -42,6 +42,9 @@ export interface RunOptions {
     // Written to stdin, which is then closed. Absent, stdin is closed from the start: anything that asks a question
     // reads EOF and fails fast instead of waiting out the deadline.
     readonly input?: string | Buffer | undefined;
+    // Its stdin stays open, and is ended when the command is to stop: how one run through `sudo` or `pkexec` hears it,
+    // since a process of root's cannot be signalled from here. Not with `input`.
+    readonly stopsOnEof?: boolean | undefined;
     // Characters kept per stream, half from the start and half from the end.
     readonly maxOutput?: number | undefined;
     readonly killGraceMs?: number | undefined;
@@ -140,8 +143,9 @@ const signalGroup = (pid: number, signal: NodeJS.Signals): void => {
     try {
         process.kill(-pid, signal);
     } catch (error) {
-        // ESRCH: nothing of the group is left to signal, which is what stopping it was for. Anything else is a fault.
-        if (errnoCode(error) !== "ESRCH") {
+        // ESRCH: nothing of the group is left to signal, which is what stopping it was for. EPERM: all that is left runs
+        // as another user (`sudo`, `pkexec`) and ends by itself. Anything else is a fault.
+        if (errnoCode(error) !== "ESRCH" && errnoCode(error) !== "EPERM") {
             throw error;
         }
     }
@@ -236,7 +240,7 @@ export const stopProcessTree = async (child: ChildProcess, killGraceMs: number =
 
 const spawnOptions = (options: RunOptions): SpawnOptions => {
     const spawned: SpawnOptions = {
-        stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+        stdio: [options.input === undefined && options.stopsOnEof !== true ? "ignore" : "pipe", "pipe", "pipe"],
         // A process group of its own, which a deadline ends whole. On Windows this would open a console window
         // instead, and taskkill /T finds the tree without one.
         detached: process.platform !== "win32",
@@ -276,6 +280,9 @@ const stopperFor = (child: ChildProcess, options: RunOptions): Stopper => {
     let timedOut = false;
     let aborted = false;
     const stop = (): void => {
+        if (options.stopsOnEof === true) {
+            child.stdin?.end();
+        }
         stopping ??= stopProcessTree(child, options.killGraceMs, startedAt);
     };
     const deadline =
@@ -351,10 +358,10 @@ const run = async <Out>(command: string, args: readonly string[], options: RunOp
         };
     child.stdout?.on("data", heard(stdout));
     child.stderr?.on("data", heard(stderr));
-    if (options.input !== undefined && child.stdin !== null) {
-        // A command that exits without reading its input closes the pipe under the write; that is its answer, not ours.
-        child.stdin.on("error", () => undefined);
-        child.stdin.end(options.input);
+    // A command that exits without reading its input closes the pipe under the write; that is its answer, not ours.
+    child.stdin?.on("error", () => undefined);
+    if (options.input !== undefined) {
+        child.stdin?.end(options.input);
     }
     // Listened for from the start: `close` can follow `exit` within the same tick.
     const closed = new Promise<true>((resolve) => child.once("close", () => resolve(true)));

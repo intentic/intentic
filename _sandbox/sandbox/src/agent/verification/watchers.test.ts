@@ -16,6 +16,7 @@ import {
     cancelWatchersFor,
     type CheckResult,
     listWatchers,
+    nextSetTimeAt,
     MAX_PER_CONVERSATION,
     restoreWatchers,
     startWatcherRuntime,
@@ -516,10 +517,15 @@ describe("watchers", () => {
         it("keeps a time the agent set, and one that came while the daemon was down goes as it is back", async () => {
             const later = { conversationId: "conv-1", note: "Look again", seconds: 600, cwd: WORKTREE, profile: {} };
             await armTime(later);
+            const at = Date.now() + 600_000;
+            expect(nextSetTimeAt()).toBe(at);
             await restart({ downSeconds: 60 });
-            expect(armedWatcherCount()).toBe(1);
+            // Promised for the same moment as before the restart, and no work meanwhile: a machine may sleep until then.
+            expect(nextSetTimeAt()).toBe(at);
+            expect(armedWatcherCount()).toBe(0);
             await advanceTimersByTimeAsync(540_000);
             expect(harness.doors.started).toHaveLength(1);
+            expect(nextSetTimeAt()).toBeUndefined();
             await armTime(later);
             await restart({ downSeconds: 1_200 });
             expect((harness.doors.started[0] as AgentTurn).prompt).toContain("Elapsed: 20m");

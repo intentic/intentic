@@ -12,7 +12,8 @@ import { reopenBooking, type TurnBooking } from "../conversations/drafts/sendLat
 import { markDraft } from "../conversations/drafts/composerDrafts";
 import { useChat } from "../conversations/run/useChat";
 import { startingMode } from "../conversations/run/turnDefaults";
-import { type AgentFix, fixPrompt } from "../fixes/agentFix";
+import { planFixAttempt } from "@intentic/sandbox-contract/state/fix-attempt-plan";
+import { type AgentFix, fixBase, fixNudge, fixPrompt } from "../fixes/agentFix";
 import { transcriptShown } from "../conversations/run/useChat-sessions";
 import { composingConversation, draftConversation } from "../conversations/panel/useChat-reveal";
 import { queryClient } from "../../lib/queryPersistence";
@@ -27,7 +28,8 @@ import { type AgentStanding, awaitingUser, turnInFlight } from "../agent-status/
 import type { FleetAgent } from "./useAgents-fleet";
 import { claim, underClaim } from "./useAgents-provisional";
 import { useAgents } from "./useAgents";
-import { agentReviewKeys } from "./useAgents-registry";
+import { openById } from "./useAgents-actions";
+import { agentReviewKeys, archived, registry } from "./useAgents-registry";
 import { rpcPrefix, workingReviewKeys } from "../../lib/queryKeys";
 import { t } from "@intentic/ui/i18n";
 
@@ -64,13 +66,14 @@ const openingBooking = (conversation: Conversation): TurnBooking | undefined => 
 // own tree rather than a worktree of its own (`shared`: a fix to that tree's git state, agentFix.ts), which then
 // proposes its plan first as every turn on the shared tree does (startingMode). `box` opens it in another of the reader's
 // sandboxes instead (a redirect card sending a message where it was meant to go), where this one's open project means nothing.
+// `id` is the conversation it opens, for a session whose id says what it is about (startFix).
 export const startAgent = (
     prompt?: string,
     actsAs?: string,
     run?: AgentRunChoice,
-    opening?: { readonly autoLand?: boolean; readonly files?: readonly ChatAttachment[]; readonly shared?: boolean; readonly box?: string },
+    opening?: { readonly autoLand?: boolean; readonly files?: readonly ChatAttachment[]; readonly shared?: boolean; readonly box?: string; readonly id?: string },
 ): string => {
-    const conversation = draftConversation();
+    const conversation = draftConversation(opening?.id);
     if (opening?.box !== undefined) {
         conversation.box.value = opening.box;
     }
@@ -121,7 +124,29 @@ export const startAgent = (
 };
 
 // A Fix with agent press (agentFix.ts): the brief, on the run the button stands at, in the tree the fix belongs to.
-export const startFix = (fix: AgentFix, run?: AgentRunChoice): string => startAgent(fixPrompt(fix), undefined, run, { shared: fix.tree === `shared` });
+// One agent per failure, on the plan every surface with a Fix press reads (fix-attempt-plan.ts): one still in play is
+// opened, one that ended with the failure standing carries on in its own conversation, and only a failure nobody is on
+// opens a new one. Two agents on one failure of the owner's own checkout would undo each other there.
+export const startFix = (fix: AgentFix, run?: AgentRunChoice): string => {
+    const known = [...registry.value, ...archived.value].map((agent) => agent.id);
+    const plan = planFixAttempt(fixBase(fix), registry.value, known);
+    const { conversationId } = plan;
+    // A press the daemon has not carded yet has its chat open already.
+    const pressed = plan.kind === `new` && openConversation(conversationId) !== undefined;
+    if (plan.kind === `new` && !pressed) {
+        return startAgent(fixPrompt(fix), undefined, run, { shared: fix.tree === `shared`, id: conversationId });
+    }
+    openById(conversationId);
+    const conversation = plan.kind === `busy` || pressed ? undefined : openConversation(conversationId);
+    if (conversation !== undefined) {
+        if (run !== undefined) {
+            wearRunChoice(conversation, run);
+        }
+        summonTurn(conversation, plan.kind === `resend` ? fixPrompt(fix) : fixNudge(fix), undefined, openingBooking(conversation));
+    }
+    revealConversation(plan);
+    return conversationId;
+};
 
 // Same press as startAgent but without the send: a suggestion the user hasn't read isn't a task they asked for, so the
 // text stays in the composer, editable. Writes into the focused chat when nothing's been sent there, so a second
@@ -135,7 +160,7 @@ export const composeAgent = (prompt: string): void => {
 
 // The navigation half of a summons: mobile has no docked panel, so the agent's own screen is where the summoned chat
 // shows. Local only, since a background window navigating itself would yank the route from under whoever returns to it.
-export const revealConversation = (conversation: Conversation): void => {
+export const revealConversation = (conversation: Pick<Conversation, "conversationId">): void => {
     if (useDevice().mobile.value) {
         void navigation().push(here(page.agent(conversation.conversationId)));
     }

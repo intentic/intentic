@@ -580,9 +580,6 @@
         "yours": "Tu reloj",
         "every": "Todas las zonas horarias"
     },
-    "momentField": {
-        "time": "Hora del día"
-    },
     "endsFields": {
         "onDate": "Terminar en una fecha"
     },

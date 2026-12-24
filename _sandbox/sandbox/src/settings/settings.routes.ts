@@ -1,6 +1,6 @@
 import { settingsContract } from "@intentic/sandbox-contract/contracts/settings.contract";
 import { withPlacements } from "@intentic/sandbox-contract/models/model-setups";
-import { servedModelRoles, wornRoles } from "../agent/models/declared-roles.js";
+import { servedModelRoles, wornRoles } from "../capabilities/extension-inventory/declared-roles.js";
 import { settingsDiff } from "../audit/settings-diff.js";
 import { noteAudit } from "../audit/audit-http.js";
 import { requireMaintainer } from "../auth/owner-gates.js";
@@ -9,7 +9,10 @@ import { implement, ORPCError } from "@orpc/server";
 import { forkablePrompt, intenticSystemPrompt } from "../agent/prompt/intentic-prompt.js";
 import { presetSystemPrompt } from "../agent/prompt/preset-prompt.js";
 import { nightHoursOf, whenAwayAsked } from "@intentic/sandbox-contract/schemas/night-hours";
+import type { ServedWhenAway, WhenAway } from "@intentic/sandbox-contract/schemas/when-away";
+import type { GuardrailRule } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { SandboxSettings, ServedSettings } from "@intentic/sandbox-contract/schemas/settings";
+import { withAwayQuestions } from "../agent/away/away.js";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { opt, present } from "../opt.js";
@@ -27,18 +30,34 @@ import { reconcileBakedSkills } from "./skills.js";
 import { requireAgentDomainRollout } from "../workload/domain/agent-domain-rollout.js";
 import { errorMessage } from "@intentic/base/errors";
 import { assistantsOf, reachableRoles } from "../roles/role-reach.js";
-import { outwardActionKeys, settingsPinRefusal } from "../compliance/org-pins.js";
+import { settingsPinRefusal } from "../compliance/org-pins.js";
 
-// The settings as a page reads them: with why GPU work is paused while it is, kept apart from them (hosts/gpu/gpu-pause.ts).
-const shown = (settings: SandboxSettings, pausedFor: string | undefined): ServedSettings => ({ ...settings, gpu: { ...settings.gpu, ...opt("pausedFor", pausedFor) } });
+// The settings with why GPU work is paused while it is, kept apart from them (hosts/gpu/gpu-pause.ts).
+const withPause = (settings: SandboxSettings, pausedFor: string | undefined) => ({ ...settings, gpu: { ...settings.gpu, ...opt("pausedFor", pausedFor) } });
 
-// And as they are served: with `whenAway` told a second time the way a phone or a tab from before it reads it.
-const served = (settings: SandboxSettings, pausedFor: string | undefined): ServedSettings => ({ ...shown(settings, pausedFor), nightHours: nightHoursOf(settings.whenAway) });
+// The settings as they are served: with that, what a question asked while the owner is away gets (the guardrails' answer),
+// and `whenAway` told a second time the way a phone or a tab from before it reads it.
+const served = (settings: SandboxSettings, pausedFor: string | undefined, awayRule: GuardrailRule): ServedSettings => {
+    const shown = withAwayQuestions(withPause(settings, pausedFor), awayRule);
+    return { ...shown, nightHours: nightHoursOf(shown.whenAway) };
+};
 
-// A save from such a copy, which says "I'm leaving" and the switch in `nightHours`: what it moved there, as `whenAway`.
-const askedOf = (settings: SandboxSettings, { nightHours, ...sent }: Omit<Partial<ServedSettings>, "gpu">): Partial<SandboxSettings> => {
-    const whenAway = nightHours === undefined ? undefined : whenAwayAsked(settings.whenAway, nightHours);
-    return { ...sent, ...opt("whenAway", whenAway ?? sent.whenAway) };
+const servedNow = async (services: Services): Promise<ServedSettings> => {
+    const [settings, pausedFor, away] = await Promise.all([
+        services.sandboxSettings.get(),
+        services.gpuPause.reason(),
+        services.guardrails.resolve("agents.nightQuestions"),
+    ]);
+    return served(settings, pausedFor, away.rule);
+};
+
+const storedAway = ({ questions: _served, ...away }: ServedWhenAway): WhenAway => away;
+
+// What a save asks to keep: `whenAway` without the answer only served in it, and what a copy that knows `nightHours` moved
+// there ("I'm leaving", the switch), as `whenAway`.
+const askedOf = (settings: SandboxSettings, { nightHours, whenAway, ...sent }: Omit<Partial<ServedSettings>, "gpu">): Partial<SandboxSettings> => {
+    const moved = nightHours === undefined ? undefined : whenAwayAsked(settings.whenAway, nightHours);
+    return { ...sent, ...opt("whenAway", moved ?? (whenAway === undefined ? undefined : storedAway(whenAway))) };
 };
 
 // One save, of every setting or of some, answered the same: refused, recorded and acted on by what it changed.
@@ -49,7 +68,7 @@ const saveSettings = async (services: Services, { gpu, ...sent }: Partial<Served
     const fields: Partial<SandboxSettings> = gpu === undefined ? asked : { ...asked, gpu: { shells: gpu.shells } };
     // A save that would undo what the sandbox's organisation pinned is refused with the items named, rather than
     // stored pinned and leaving the page showing a value that did not stick (compliance/org-pins.ts).
-    const pinned = await settingsPinRefusal(services.orgPolicy, { ...stands, ...fields }, outwardActionKeys(() => services));
+    const pinned = await settingsPinRefusal(services.orgPolicy, { ...stands, ...fields });
     if (pinned !== undefined) {
         throw new ORPCError("FORBIDDEN", { message: pinned.error, data: pinned });
     }
@@ -71,7 +90,7 @@ const saveSettings = async (services: Services, { gpu, ...sent }: Partial<Served
     }
     // Which keys changed, never what text they now hold (settings-diff.ts); the audit block saved here is the one
     // the trail's own check (audit-service.ts) need not report as changed behind its back.
-    noteAudit({ details: { changed: settingsDiff(shown(before, wasPausedFor), shown(after, gpu === undefined ? wasPausedFor : gpu.pausedFor)) } });
+    noteAudit({ details: { changed: settingsDiff(withPause(before, wasPausedFor), withPause(after, gpu === undefined ? wasPausedFor : gpu.pausedFor)) } });
     await services.audit.adoptSettings(after.audit);
     return { ok: true } as const;
 };
@@ -100,11 +119,11 @@ export const createSettingsRoutes = (services: Services) => {
             return { ok: true } as const;
         }),
         ...createAiLiteracyRoutes(services),
-        get: i.get.handler(async () => served(await services.sandboxSettings.get(), await services.gpuPause.reason())),
-        // What the action rules can be written for: the enabled extensions' own declarations (capabilities/broker/outward-actions.ts).
+        get: i.get.handler(() => servedNow(services)),
+        // What the guardrails can answer for one by one: the enabled extensions' own declarations (capabilities/broker/outward-actions.ts).
         outwardActions: i.outwardActions.handler(async () => ({ actions: [...(await services.outwardActions()).offered] })),
         // The jobs a setup can be chosen for: the sandbox's own, each installed extension's, and each automation's that starts
-        // a new agent (agent/models/declared-roles.ts), each with the setup the owner's placements put it on now. Beside
+        // a new agent (capabilities/extension-inventory/declared-roles.ts), each with the setup the owner's placements put it on now. Beside
         // them the roles this reader may see, as `roles.list` shows them (roles/role-reach.ts).
         modelRoles: i.modelRoles.handler(async ({ context }) => {
             const [settings, jobs, cards] = await Promise.all([

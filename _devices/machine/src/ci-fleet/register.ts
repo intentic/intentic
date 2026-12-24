@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { download, type DownloadFetch, DownloadMismatch } from "@intentic/base/download";
 import { errorMessage } from "@intentic/base/errors";
 import { parseJsonWith } from "@intentic/base/json";
 import type { CiRunner, CiRunnerRegisterArgs, CiRunnerRemoveArgs } from "@intentic/sandbox-contract/schemas/ci-fleet";
@@ -33,7 +33,7 @@ export interface RunnerRelease {
 // What the register step fetches from the network, a seam so a test hands back a release without one.
 export interface ReleaseSource {
     readonly release: (version: string | undefined, arch: string) => Promise<RunnerRelease>;
-    readonly download: (url: string) => Promise<Uint8Array>;
+    readonly fetch?: DownloadFetch;
 }
 
 // The two fields of a GitHub release this reads; anything else in it is ignored, and a field of another type reads as absent.
@@ -64,13 +64,6 @@ const githubReleases: ReleaseSource = {
             throw new Error(`the actions/runner release ${tag || "(latest)"} names no SHA-256 for linux-${arch}, so its tarball cannot be checked`);
         }
         return { version: tag, sha256, url: `https://github.com/actions/runner/releases/download/v${tag}/actions-runner-linux-${arch}-${tag}.tar.gz` };
-    },
-    download: async (url) => {
-        const response = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(DOWNLOAD_MS) });
-        if (!response.ok) {
-            throw new Error(`${url} answered ${response.status}`);
-        }
-        return new Uint8Array(await response.arrayBuffer());
     },
 };
 
@@ -115,14 +108,13 @@ const configArgs = (args: CiRunnerRegisterArgs): string[] => [
 const redacted = (text: string, token: string): string => text.replaceAll(token, "<token>");
 
 const unpack = async (context: FleetContext, source: ReleaseSource, release: RunnerRelease, dir: string, user: string): Promise<void> => {
-    const bytes = await source.download(release.url);
-    const sum = createHash("sha256").update(bytes).digest("hex");
-    if (sum !== release.sha256) {
-        throw new Error(`the downloaded runner v${release.version} is not the one its release published (SHA-256 ${sum}, its notes say ${release.sha256})`);
-    }
     const tarball = join(context.config.stateDir, `actions-runner-${release.version}.tar.gz`);
-    await writeFile(tarball, bytes, { mode: 0o644 });
     try {
+        await download(release.url, tarball, { resume: true, expect: { sha256: release.sha256 }, signal: AbortSignal.timeout(DOWNLOAD_MS), fetch: source.fetch }).catch((error: Error) => {
+            throw error instanceof DownloadMismatch
+                ? new Error(`the downloaded runner v${release.version} is not the one its release published (SHA-256 ${error.digest}, its notes say ${release.sha256})`, { cause: error })
+                : error;
+        });
         await mkdir(dir, { mode: 0o755 });
         answered(`chown ${user} ${dir}`, await context.sys.run("chown", [`${user}:`, dir]));
         answered(`tar into ${dir}`, await context.sys.run("runuser", asUser(user, ["tar", "-xzf", tarball, "-C", dir]), { timeoutMs: CONFIGURE_MS }));

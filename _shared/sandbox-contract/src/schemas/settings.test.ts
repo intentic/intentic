@@ -391,7 +391,7 @@ describe(`night hours, folded into being away`, () => {
         const { value } = convertDocument(SETTINGS_HISTORY, `object`, settings, true);
         return { away: SandboxSettingsSchema.parse(value).whenAway, stored: value };
     };
-    const BY_DEFAULT = { carryOn: true, afterMinutes: 30, questions: `decide` } as const;
+    const BY_DEFAULT = { carryOn: true, afterMinutes: 30 } as const;
 
     test(`the hours go, and what was at its default leaves nothing behind`, () => {
         for (const nightHours of [{ from: `02:30`, to: `09:00` }, { on: false, from: `21:30`, to: `06:15` }, { daily: true }]) {
@@ -399,9 +399,10 @@ describe(`night hours, folded into being away`, () => {
         }
     });
 
-    test(`the owner's off stays off, and a question they kept stays kept`, () => {
+    // A question they kept is the guardrails' answer since 2026-12-24, which a boot step carries over from this file.
+    test(`the owner's off stays off, and what a question gets is no setting`, () => {
         expect(read({ nightHours: { daily: false, from: `22:00` } })).toEqual({ away: { ...BY_DEFAULT, carryOn: false }, stored: { whenAway: { carryOn: false } } });
-        expect(read({ nightHours: { questions: `defer` } }).away).toEqual({ ...BY_DEFAULT, questions: `defer` });
+        expect(read({ nightHours: { questions: `defer` } })).toEqual({ away: BY_DEFAULT, stored: { whenAway: {} } });
     });
 
     test(`a night begun by hand is not carried, since its stamp outlived its morning`, () => {
@@ -412,7 +413,6 @@ describe(`night hours, folded into being away`, () => {
         expect(read({ nightHours: { daily: false, questions: `defer` }, whenAway: { carryOn: true, afterMinutes: 60 } }).away).toEqual({
             carryOn: true,
             afterMinutes: 60,
-            questions: `defer`,
         });
     });
 
@@ -512,9 +512,17 @@ describe(`settings left out`, () => {
 
     test(`a file a save wrote whole keeps what was chosen, and reads as it did`, () => {
         const chosen = { mode: `hands-off`, workspaceMap: true, retention: { transcriptDays: 90 }, gpu: { shells: `all` } };
-        // The builds that saved every setting had the night's hours where being away is now.
+        // The builds that saved every setting had the night's hours where being away is now, held three answers that are the
+        // guardrails' since, and knew five periods.
         const { whenAway: _later, ...then } = SandboxSettingsSchema.parse(chosen);
-        const whole = JSON.parse(JSON.stringify({ ...then, nightHours: { daily: true, from: `23:00`, to: `07:00`, questions: `decide` } }));
+        const since = {
+            nightHours: { daily: true, from: `23:00`, to: `07:00`, questions: `decide` },
+            admission: { schedule: `allow`, event: `allow`, listener: `allow`, workspace: `allow`, workflow: `allow` },
+            actionRules: {},
+            contacts: { agentMayAccept: false },
+            retention: { transcriptDays: 90, restorePointKeepDays: 30, privacyVaultDays: 0, cacheKeepDays: 30, rawOutputKeepDays: 14 },
+        };
+        const whole = JSON.parse(JSON.stringify({ ...then, ...since }));
         const pruned = convertDocument(SETTINGS_HISTORY, `object`, whole).value;
         expect(pruned).toEqual(chosen);
         expect(SandboxSettingsSchema.parse(pruned)).toEqual(SandboxSettingsSchema.parse(chosen));

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { ActivityRow, Disposable, ProblemDesk } from "@intentic/extension-api";
+import type { ActivityRow, ProblemDesk } from "@intentic/extension-api";
 import { fakeExtensionApi } from "@intentic/extension-api/testing";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { fixAttemptId } from "@intentic/sandbox-contract/ids/conversation-ids";
@@ -94,7 +94,7 @@ interface Forge {
 }
 
 const harness = async (repairOnLadder = true, line: Partial<CiMainLine> = {}) => {
-    const fake = await fakeExtensionApi({ manifest: { publisher: "intentic", name: "pipelines" } });
+    const fake = await fakeExtensionApi({ manifest: { publisher: "intentic", name: "pipelines", permissions: { work: true } } });
     // The fleet as the fixer sees it: who exists, who runs a turn now, and every word it was sent.
     const agents = new Map<string, AgentSummary>();
     const running = new Set<string>();
@@ -115,7 +115,6 @@ const harness = async (repairOnLadder = true, line: Partial<CiMainLine> = {}) =>
     // Conversations that refuse words said into them, as the daemon answers one that will not take a message.
     const refuseWords = new Set<string>();
     const project: CiMainLine = { repo: "web", host: "github", project: "acme/web", branches: ["main", "master"], named: false, concluded: [], ...line };
-    const holds: string[] = [];
     const daemon: PipelinesDaemon = {
         mainLines: async () => [project],
         runs: async () => ({ repos: [], runs: [] }),
@@ -225,10 +224,8 @@ const harness = async (repairOnLadder = true, line: Partial<CiMainLine> = {}) =>
         pushFixes: async () => settings.pushFixes,
         pushBranchFixes: async () => expect.unreachable("main's fix agent goes by main's own push setting"),
         knownRun: () => undefined,
-        hold: (label): Disposable => {
-            holds.push(label);
-            return { dispose: () => void holds.splice(holds.indexOf(label), 1) };
-        },
+        hold: fake.api.work.hold,
+        at: fake.api.work.at,
         logsRoot: ciLogsRoot(),
     };
     // The fix agent's turn ends, the way its card would read it.
@@ -244,7 +241,7 @@ const harness = async (repairOnLadder = true, line: Partial<CiMainLine> = {}) =>
         forge.steps[runId] = names.map((name, index) => ({ job: name, id: runId * 10 + index, step: "Run pnpm turbo run test", steps: ["Run pnpm turbo run test"] }));
         await runFinished(repair, run(runId, "failed", over));
     };
-    return { fake, repair, project, agents, running, started, said, steered, told, sentences, logged, reruns, forge, devices, settings, settle, failure, failRun, holds, refuseWords };
+    return { fake, repair, project, agents, running, started, said, steered, told, sentences, logged, reruns, forge, devices, settings, settle, failure, failRun, refuseWords };
 };
 
 // Until a condition holds; the bound is a hang guard, never a measure of how long the handover takes.
@@ -590,7 +587,7 @@ test("a busy or refused manual start leaves the parked failures for automatic ha
 });
 
 test("a turn that broke off books a retry that sets the agent going again, the wait doubling; a spent allowance's books none", async () => {
-    const { repair, agents, running, said, told, failure, failRun } = await harness();
+    const { fake, repair, agents, running, said, told, failure, failRun } = await harness();
     await failRun(41);
     running.delete(FIXER);
     // A turn the sandbox runs again by itself reads as waiting on its card: it is not over.
@@ -605,6 +602,8 @@ test("a turn that broke off books a retry that sets the agent going again, the w
     expect(booked).toMatchObject({ retries: 1, decisions: [expect.objectContaining({ kind: "fix-up" })] });
     expect(booked?.retryAt).toBeGreaterThanOrEqual(before + RETRY_FIRST_MS);
     expect((await mainFailures(repair))[0]?.retryAt).toBe(booked?.retryAt);
+    // Promised to the sandbox, so a hosted one asleep is started again for it.
+    await waitFor(() => expect(fake.promises).toEqual([{ label: "a CI fix to set going again", at: booked?.retryAt }]), SETTLES);
     // Read again by an activation, the retry on file is armed again rather than pushed further out.
     await fixerSettled(repair, { conversationId: FIXER });
     expect((await failure())?.retryAt).toBe(booked?.retryAt);
@@ -628,6 +627,7 @@ test("a turn that broke off books a retry that sets the agent going again, the w
     await fixerSettled(repair, { conversationId: FIXER });
     expect(await failure()).toMatchObject({ retries: 0 });
     expect((await failure())?.retryAt).toBeUndefined();
+    await waitFor(() => expect(fake.promises).toEqual([]), SETTLES);
     expect(told).toEqual(["ci.repair_started"]);
 });
 
@@ -788,7 +788,7 @@ test("a run only the fleet failed is re-run once, across a restart too", async (
 // 2026-12-22: no macOS runner was free at the forge, the one re-run at once died of it too, and main's Mobile workflow
 // stood in the Inbox at "failed, nobody is on it" until somebody pushed.
 test("a run the runners fail again is re-run after a wait, longer each time, and is the owner's once those are spent", async () => {
-    const { repair, forge, reruns, told, started } = await harness();
+    const { fake, repair, forge, reruns, told, started } = await harness();
     forge.steps[41] = [{ job: "ios", id: 8, annotations: ["The job was not acquired by Runner of type hosted even after multiple attempts"] }];
     const failsAgain = () => runFinished(repair, run(41, "failed"));
     await failsAgain();
@@ -799,6 +799,7 @@ test("a run the runners fail again is re-run after a wait, longer each time, and
     const [booked] = await runnerFailures(repair);
     expect(booked).toMatchObject({ repo: "web", runId: 41, says: "no runner took it" });
     expect(booked?.retryAt).toBeGreaterThanOrEqual(before + 30 * 60_000);
+    await waitFor(() => expect(fake.promises).toEqual([{ label: "a CI run to re-run", at: booked?.retryAt }]), SETTLES);
     // Heard again, as the replay after a restart does: nothing is booked or said twice.
     resetMainFixer();
     await failsAgain();

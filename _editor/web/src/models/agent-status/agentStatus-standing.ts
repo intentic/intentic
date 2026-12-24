@@ -13,7 +13,6 @@ export {
     conflictIsYours,
     watching,
     promptHeldJob,
-    heldByPrompt,
     unregistered,
     turnInFlight,
     endingOf,
@@ -34,7 +33,7 @@ export type { ClientAgentStatus, AgentStanding, EndingByHand } from "@intentic/s
 export const standingFrom = (agent: AgentStanding): AgentStanding => {
     const copied = standingCopy(agent);
     const standing = agent.landFailure === undefined ? copied : { ...copied, landFailure: agent.landFailure };
-    const placed = agent.board === undefined ? standing : { ...standing, board: { lane: agent.board.lane } };
+    const placed = agent.board === undefined ? standing : { ...standing, board: { lane: agent.board.lane, why: agent.board.why } };
     return agent.next === undefined ? placed : { ...placed, next: agent.next };
 };
 const standingCopy = (agent: AgentStanding): AgentStanding => {

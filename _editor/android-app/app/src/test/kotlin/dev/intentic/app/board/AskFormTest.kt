@@ -72,6 +72,8 @@ class AskFormTest {
     fun aCardThatDoesNotItselfWaitCarriesNoAnswer() {
         assertNull(askForm(waiting(null, Standing.Error), fits = always))
         assertNull(askForm(waiting(null, null), fits = always))
+        // Work its last turn left open keeps it in Attention, and there is nothing to answer.
+        assertNull(askForm(waiting(null, Standing.LeftOpen), fits = always))
         // Its rider calls the reader through it: the rider's own row answers.
         assertNull(askForm(waiting(null, Standing.Permission).copy(familyCalls = 1u), fits = always))
         assertNull(askForm(waiting(question(true, option("A")), Standing.Question).copy(archived = true), fits = always))

@@ -3,10 +3,10 @@ import type { PublicList } from "@intentic/sandbox-contract/schemas/public";
 import type { ShareLinkSource, ShareLinksList, ShareLinksUnavailable } from "@intentic/sandbox-contract/schemas/share-link";
 
 // HOW A THING IS SHARED (2026-12-19, one Share for everything). The Share dialog asks what, then how:
-// - Live, from this sandbox: a file or folder is copied into `public/`, a conversation becomes a page there, an app's
-//   port is forwarded. Anyone with the link opens it, and only while this sandbox runs.
-// - Snapshot: an encrypted copy the platform keeps (share-links), which opens while this sandbox is off and may ask for a
-//   password or a sign-in. A running app has no snapshot: it is a process, not a file.
+// - Live, from this sandbox: a file or folder is copied into `public/`, a conversation becomes a shared link this sandbox
+//   keeps itself, an app's port is forwarded. It opens only while this sandbox runs.
+// - Snapshot: a shared link the platform keeps, which opens while this sandbox is off and may ask for a sign-in. A running
+//   app has no snapshot: it is a process, not a file.
 // Pure: the dialog draws it, the tests read it.
 
 export type ShareHow = `live` | `snapshot`;
@@ -37,21 +37,25 @@ export const snapshotHeld = (source: ShareSource | undefined, list: ShareLinksLi
     return list.unavailable ?? `unreachable`;
 };
 
+/** Why Live cannot be picked: it sits in `public/` already, or this sandbox has no address to serve a link from. */
+export type LiveHeld = `in-outbox` | `no-address`;
+
 const OUTBOX = `public/`;
 
 /** Whether a path already sits in `public/`: it is live as it is, and copying it there again is refused. */
 const inOutbox = (path: string): boolean => path === `public` || path.startsWith(OUTBOX);
 
-/** Why Live cannot be picked: what sits in `public/` is live already, and its row above says where. */
-export const liveHeld = (source: ShareSource | undefined): `in-outbox` | undefined =>
-    source !== undefined && (source.kind === `file` || source.kind === `folder`) && inOutbox(source.path) ? `in-outbox` : undefined;
+/** What sits in `public/` is live already, and its row above says where. */
+export const liveHeld = (source: ShareSource | undefined, list: ShareLinksList | undefined): LiveHeld | undefined => {
+    if (source?.kind === `conversation`) {
+        return list?.keepsHere === false ? `no-address` : undefined;
+    }
+    return source !== undefined && source.kind !== `app` && inOutbox(source.path) ? `in-outbox` : undefined;
+};
 
 /** Snapshot where it can be made (it reaches further: off, password, sign-in), else Live. */
 export const defaultHow = (source: ShareSource | undefined, list: ShareLinksList | undefined): ShareHow =>
     snapshotHeld(source, list) === undefined ? `snapshot` : `live`;
-
-/** A conversation's page title is capped lower than a link's (ShareCreateSchema). */
-export const PAGE_TITLE_MAX = 80;
 
 const trimSlashes = (path: string): string => path.replace(/\/+$/u, ``);
 

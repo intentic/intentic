@@ -1,5 +1,5 @@
 import { realYield } from "@intentic/testing/bun";
-import { holdExtensionWork } from "../../extensions/runtime/extension-holds.js";
+import { holdWork } from "../../seams/restart/work-holds.js";
 import { services } from "../../harness/route-services.testing.js";
 import type { MountEntry } from "../../netdisk/mountinfo.js";
 import { netdisksMoved } from "../../netdisk/network-mounts.js";
@@ -28,7 +28,7 @@ test("idle is no work and nobody connected; an editor connecting is busy at once
 
 test("work in flight is busy once its event has been handled, and idle again when it ends", async () => {
     const activity = startDaemonActivity(services(), { mounts: async () => [] });
-    const release = holdExtensionWork("acme.deploys", "deploying web");
+    const release = holdWork("acme.deploys", "deploying web");
     expect(activity.busy.active()).toBe(false);
     await realYield();
     expect(states(activity)).toEqual([true, true, true]);

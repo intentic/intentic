@@ -4,12 +4,12 @@ import { primitiveTiers } from "./lib/primitive-copies.mjs";
 import { TEST_FILE } from "./lib/repo.mjs";
 import { tags } from "./lib/templates.mjs";
 
-const SURFACES = /^(?:_editor\/(?:web|desktop-app|share-view)\/src|_extensions\/[^/]+\/src)\//;
+const SURFACES = /^(?:_editor\/(?:web|desktop-app|share-viewer)\/src|_extensions\/[^/]+\/src)\//;
 const SOURCE = /\.(?:ts|mts|tsx|js|mjs|vue)$/;
 const FIXTURE = /\/(?:testing|fixtures?)\/|\.testing\.ts$|\/testing\.ts$/;
 // Everything drawn: the editor's packages and the extensions.
 const UI_AREAS = /^_(?:editor|extensions)\//;
-// The editor's surfaces (the web app, the desktop shell, the share view) and every extension, outside tests.
+// The editor's surfaces (the web app, the desktop shell, the share viewer) and every extension, outside tests.
 const surface = (path) => SURFACES.test(path) && SOURCE.test(path) && !TEST_FILE.test(path) && !FIXTURE.test(path);
 
 // ONE DOOR TO THE CLIPBOARD, AND IT IS THE KIT'S. Chrome's async clipboard refuses a write from a document that does not
@@ -18,7 +18,7 @@ const surface = (path) => SURFACES.test(path) && SOURCE.test(path) && !TEST_FILE
 // `readClipboard` and `useCopied` (`@intentic/ui/clipboard`; `clipboardOf` from `@intentic/extension-ui` in an
 // extension) build on it, never rejecting and with one "Copied" duration.
 //
-// Refused in the editor's surfaces (the web app, the desktop shell, the share view) and every extension, outside tests:
+// Refused in the editor's surfaces (the web app, the desktop shell, the share viewer) and every extension, outside tests:
 // `navigator.clipboard`, optional-chained or not. A site that is right to do it says why with
 // `// allow(clipboard-tiers): <reason>`.
 const clipboardTiers = {
@@ -40,7 +40,7 @@ const clipboardTiers = {
 // ⌃B came to bold a Mac user's prompt instead of moving the caret back. A shortcut the shell owns is a command declared
 // in builtinCommands.ts, whose chord notation already says `Mod`.
 //
-// Refused in the editor's surfaces (the web app, the desktop shell, the share view) and every extension, outside tests:
+// Refused in the editor's surfaces (the web app, the desktop shell, the share viewer) and every extension, outside tests:
 // the two flags or'd on their own, in either order. A list of every modifier (`shiftKey || ctrlKey || metaKey ||
 // altKey`, a press the browser owns) asks something else and passes. A site that is right to take either (a remote
 // Linux machine, where both are its Ctrl; a trackpad pinch, which arrives as Ctrl) says why with
@@ -71,7 +71,7 @@ const BASE_LABELS = new Map([
 // when it changes, and each has one rounding rule. A hand-made formatter is how the editor came to say "2h" in a chat
 // tab and "1h ago" in the Inbox for the same 90 minutes, and English in a Polish window.
 //
-// Refused in the editor's surfaces (the web app, the desktop shell, the share view) and every extension, outside tests:
+// Refused in the editor's surfaces (the web app, the desktop shell, the share viewer) and every extension, outside tests:
 //   1. `.toLocaleString(` / `.toLocaleDateString(` / `.toLocaleTimeString(`: the browser's language, not the app's.
 //   2. `new Intl.NumberFormat(` / `new Intl.DateTimeFormat(` / `Intl.RelativeTimeFormat`: a formatter frozen where built.
 //   3. `sizeLabel` / `briefDuration` imported from `@intentic/base`: fixed English labels meant for the daemon and CLIs.

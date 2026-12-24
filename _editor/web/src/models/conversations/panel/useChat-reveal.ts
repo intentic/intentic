@@ -257,7 +257,11 @@ export const openAgentConversation = (agent: AgentTabSeed): Conversation =>
 
 // The conversation "New agent" summons: the untouched draft already open, if any (at most one), else a fresh one.
 // Handing back the existing draft, rather than minting a twin, keeps a second press from reading as a no-op.
-export const draftConversation = (): Conversation => {
+// `id`: a session whose id says what it is about (a failure's fix) is never an untouched draft handed back.
+export const draftConversation = (id?: string): Conversation => {
+    if (id !== undefined) {
+        return new Conversation(id);
+    }
     // Only looks in a window actually drawing the chat: a window not drawing it holds a shadow copy of the strip that
     // can't tell an untouched draft from one being typed elsewhere, since typing is never broadcast. A non-drawing
     // window always mints fresh instead.

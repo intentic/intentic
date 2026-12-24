@@ -1,9 +1,9 @@
-import { createHash, type Hash } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { once } from "node:events";
 import { basename, dirname, join } from "node:path";
 import { SingleFlight } from "@intentic/base/async";
+import { download, DownloadMismatch, DownloadRefused } from "@intentic/base/download";
 import { undefinedIfMissing, errorMessage } from "@intentic/base/errors";
 import { localWeights } from "@intentic/sandbox-contract/models/endpoints/local-decision-models";
 import { type Capability, LOCAL_MODEL_INSTANT, LOCAL_MODEL_WINDOW_DEFAULT, LocalModelConfigSchema } from "@intentic/sandbox-contract/schemas/capabilities";
@@ -60,22 +60,18 @@ export const weightsTrusted = async (source: LocalModelSource, destination: stri
     return info !== undefined && record === digestRecord(source.sha256, info);
 };
 
-const hashOf = async (path: string): Promise<Hash> => {
+const hashOf = async (path: string): Promise<string> => {
     const hash = createHash("sha256");
     for await (const chunk of createReadStream(path)) {
         hash.update(chunk as Buffer);
     }
-    return hash;
+    return hash.digest("hex");
 };
 
 // Bytes that do not hash to the pinned digest are not these weights, whatever the name says: the file goes and is
 // never served.
-const mismatch = async (path: string, source: LocalModelSource): Promise<Error> => {
-    await rm(path, { force: true });
-    return new Error(
-        `${source.file} did not match the checksum published for it, so it was deleted rather than served; press Update to download it again.`,
-    );
-};
+const mismatch = (source: LocalModelSource): Error =>
+    new Error(`${source.file} did not match the checksum published for it, so it was deleted rather than served; press Update to download it again.`);
 
 // Keyed by destination like the fetches: two cards starting on one file read it once.
 const verifications = new SingleFlight<string, void>();
@@ -90,22 +86,12 @@ export const verifyWeights = (source: LocalModelSource, destination: string): Pr
         if (expected === undefined || (await weightsTrusted(source, destination))) {
             return;
         }
-        if ((await hashOf(destination)).digest("hex") !== expected) {
-            throw await mismatch(destination, source);
+        if ((await hashOf(destination)) !== expected) {
+            await rm(destination, { force: true });
+            throw mismatch(source);
         }
         await recordVerified(destination, expected);
     });
-
-// The one door into the cache: a pinned file is renamed into place only once what arrived hashes to its digest.
-const settle = async (staged: string, destination: string, source: LocalModelSource, hash: Hash | undefined): Promise<void> => {
-    if (source.sha256 !== undefined && hash?.digest("hex") !== source.sha256) {
-        throw await mismatch(staged, source);
-    }
-    await rename(staged, destination);
-    if (source.sha256 !== undefined) {
-        await recordVerified(destination, source.sha256);
-    }
-};
 
 // Both keyed by destination path, not by whoever asked: two cards naming the same model, and the prefetch that ran
 // before either existed, are one transfer.
@@ -123,99 +109,40 @@ export const abortWeights = (destination: string): void => {
     fetches.get(destination)?.abort.abort();
 };
 
-interface OpenedStream {
-    readonly body: ReadableStream<Uint8Array>;
-    readonly total: number;
-    readonly appending: boolean;
-}
+// Where the weights are served. A curated pick names its commit, never the moving `main`; a path typed by hand has none
+// and takes the default branch.
+const weightsUrl = ({ repo, path, revision, url }: LocalModelSource): string =>
+    repo === undefined || path === undefined ? (url ?? "") : `https://huggingface.co/${[repo, "resolve", revision ?? "main", path].join("/").split("/").map(encodeURIComponent).join("/")}`;
 
-// A Hugging Face file through hub's downloadFile, which slices its own blob for a resume. Imported here, on the first
-// download, never at boot: hub's Xet code allocates a 5 MB block buffer as it loads, which a daemon that never fetches
-// weights held for its life (2026-11-18, a heap snapshot of the daemon).
-const openHubStream = async (repo: string, path: string, source: LocalModelSource, from: number, signal: AbortSignal): Promise<OpenedStream> => {
-    const { downloadFile } = await import("@huggingface/hub");
-    const blob = await downloadFile({
-        repo,
-        path,
-        // A curated pick's commit, never the moving `main`; a path typed by hand has none and takes the default branch.
-        ...opt("revision", source.revision),
-        // bun-types' `fetch` carries `preconnect`, which a request wrapper has no use for.
-        fetch: ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => fetch(input, { ...init, signal })) as typeof fetch,
-    });
-    if (blob === null) {
-        const at = source.revision === undefined ? "" : ` at ${source.revision.slice(0, 12)}`;
-        throw new Error(`${repo} has no ${path}${at}, check the model path on the card.`);
+const refused = ({ repo, path, revision }: LocalModelSource, { status }: DownloadRefused): Error => {
+    if (repo === undefined) {
+        return new Error(`the model URL answered ${status}, check it serves a GGUF file.`);
     }
-    const resuming = from > 0 && from < blob.size;
-    return {
-        // SAFETY: hub's Blob streams bytes; the DOM and Node typings name the same web ReadableStream differently.
-        body: (resuming ? blob.slice(from) : blob).stream() as unknown as ReadableStream<Uint8Array>,
-        total: blob.size,
-        appending: resuming,
-    };
+    return status === 404
+        ? new Error(`${repo} has no ${path}${revision === undefined ? "" : ` at ${revision.slice(0, 12)}`}, check the model path on the card.`)
+        : new Error(`Hugging Face answered ${status} for ${repo}, check the model path on the card.`);
 };
 
-// Both sources answer a range (hub's blob slices itself; a custom URL sends a Range header); a server that ignores it
-// answers 200 with the whole file, and `appending: false` says truncate rather than double-write.
-const openStream = async (source: LocalModelSource, from: number, signal: AbortSignal): Promise<OpenedStream> => {
-    if (source.repo !== undefined && source.path !== undefined) {
-        return openHubStream(source.repo, source.path, source, from, signal);
-    }
-    const response = await fetch(source.url ?? "", { signal, ...(from > 0 ? { headers: { range: `bytes=${from}-` } } : {}) });
-    if (!response.ok || response.body === null) {
-        throw new Error(`the model URL answered ${response.status}, check it serves a GGUF file.`);
-    }
-    // A 206 with no length leaves total 0, never `from`: equal-to-disk would wrongly mark a half file complete.
-    const length = Number(response.headers.get("content-length") ?? 0);
-    const appending = response.status === 206;
-    return { body: response.body, total: length > 0 ? (appending ? from + length : length) : 0, appending };
-};
-
-// Streamed to disk, renamed into place whole, so readiness is a stat. A full-size part finished but didn't rename; a
-// larger one isn't this file and is discarded; anything else resumes. A pinned file is hashed as it streams, so the
-// check costs no second read of gigabytes; a resumed one feeds the part already on disk through the hash first.
+// Renamed into place whole, so readiness is a stat, and only once what arrived hashes to its pin.
 const downloadWeights = async (source: LocalModelSource, destination: string, signal: AbortSignal): Promise<void> => {
-    await mkdir(dirname(destination), { recursive: true });
     const staged = stagedPath(destination);
-    // Read once, shared by the range request and the arithmetic below; one download per destination stays safe.
-    const have = await fileSize(staged);
-    const stream = await openStream(source, have, signal);
-    if (stream.total > 0 && have > stream.total) {
-        await rm(staged, { force: true });
-        throw new Error(`the part file for ${source.file} is larger than the model, discarded it; press Update to download again.`);
-    }
-    if (stream.total > 0 && have === stream.total) {
-        // allow(silent-catch): The staged file is already complete; closing the redundant response cannot invalidate its bytes.
-        await stream.body.cancel().catch(() => undefined);
-        await settle(staged, destination, source, source.sha256 === undefined ? undefined : await hashOf(staged));
-        return;
-    }
-    const hash = source.sha256 === undefined ? undefined : stream.appending ? await hashOf(staged) : createHash("sha256");
-    const file = createWriteStream(staged, stream.appending ? { flags: "a" } : {});
-    const reader = stream.body.getReader();
-    let received = stream.appending ? have : 0;
-    downloads.set(destination, { received, total: stream.total });
     try {
-        for (;;) {
-            const chunk = await reader.read();
-            if (chunk.done) {
-                break;
-            }
-            received += chunk.value.byteLength;
-            downloads.set(destination, { received, total: stream.total });
-            // Folded to one frame a second by the feed: what moves the lane's bar, which used to ask every 1.5 s.
-            publishRuntimeChange("local-models");
-            hash?.update(chunk.value);
-            if (!file.write(chunk.value)) {
-                await once(file, "drain");
-            }
+        await download(weightsUrl(source), staged, {
+            resume: true,
+            expect: { sha256: source.sha256 },
+            signal,
+            onProgress: (received, total) => {
+                downloads.set(destination, { received, total });
+                // Folded to one frame a second by the feed: what moves the lane's bar, which used to ask every 1.5 s.
+                publishRuntimeChange("local-models");
+            },
+        });
+        await rename(staged, destination);
+        if (source.sha256 !== undefined) {
+            await recordVerified(destination, source.sha256);
         }
-        file.end();
-        await once(file, "close");
-        await settle(staged, destination, source, hash);
     } catch (error) {
-        file.destroy();
-        throw error;
+        throw error instanceof DownloadMismatch ? mismatch(source) : error instanceof DownloadRefused ? refused(source, error) : error;
     } finally {
         downloads.delete(destination);
         publishRuntimeChange("local-models");

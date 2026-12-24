@@ -20,7 +20,8 @@ It answers in the sandbox's own contract, so a local folder looks to the editor 
 - [src/control.ts](src/control.ts): every line the app and this process send each other.
 - [src/server.ts](src/server.ts): the gates and each grant's handlers.
 - [src/paths.ts](src/paths.ts): where a path may resolve.
-- [src/search.ts](src/search.ts): search, and where ripgrep runs.
+- [src/search.ts](src/search.ts): search, by the sandbox's own [text-search](../../_agent-tools/text-search).
+- [src/ripgrep.ts](src/ripgrep.ts): where its ripgrep runs.
 
 ## Commands
 

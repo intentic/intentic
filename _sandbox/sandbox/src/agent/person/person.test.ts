@@ -1,6 +1,7 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AskQuestion } from "@intentic/sandbox-contract/events/requests";
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { waitFor } from "@intentic/testing/bun";
 import { type AwayAnswers, parkedCards } from "../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { awayReply } from "../away/away-answers.js";
@@ -160,5 +161,28 @@ describe("a tool call", () => {
             }
             expect(await second).toMatchObject({ allow: true });
         }
+    });
+
+    // Kept among the conversation's grants, so it outlasts the turn and is taken back under Access.
+    test("allowed for good is the conversation's, kept under who pressed it, until it is taken back", async () => {
+        const kept = new Map<string, string | undefined>();
+        const toolGrants = { allowed: async (what: string) => kept.has(what), allow: async (what: string, by: string | undefined) => void kept.set(what, by) };
+        const first = turnWith({ toolGrants });
+        const asked = first.person.approve(EDIT, first.via);
+        await waitFor(() => expect(first.pushed).toHaveLength(1));
+        first.answer({ kind: "permission", decision: "always" });
+        expect(await asked).toEqual({ allow: true, always: true });
+        expect([...kept.keys()]).toEqual(["Edit"]);
+
+        // A later turn of the same conversation.
+        const next = turnWith({ toolGrants });
+        expect(await next.person.approve(EDIT, next.via)).toEqual({ allow: true, always: true });
+        expect(next.pushed).toEqual([]);
+
+        kept.clear();
+        const again = next.person.approve(EDIT, next.via);
+        await waitFor(() => expect(next.pushed).toHaveLength(1));
+        next.answer({ kind: "permission", decision: "once" });
+        expect(await again).toEqual({ allow: true, always: false });
     });
 });

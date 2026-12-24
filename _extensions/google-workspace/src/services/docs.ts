@@ -1,6 +1,5 @@
-import { readFile } from "node:fs/promises";
 import { type Args, flag, positional, required } from "../cli/args.js";
-import { type Command, type CommandGroup, printJson } from "../cli/command.js";
+import { type Command, type CommandContext, type CommandGroup, printJson } from "../cli/command.js";
 import { row } from "../cli/format.js";
 import { type GoogleDoc, documentText } from "../google/doc-text.js";
 import { call } from "../google/request.js";
@@ -11,10 +10,12 @@ const API = "https://docs.googleapis.com/v1/documents";
 // Those need maintaining an offset model as index-addressed mutations shift under each other; these four verbs need no
 // such model.
 
-const textOf = async (args: Args): Promise<string> => {
+const textOf = async ({ args, io }: CommandContext): Promise<string> => {
     const file = flag(args, "from");
-    return file === undefined ? required(args, "text") : readFile(file, "utf8");
+    return file === undefined ? required(args, "text") : (await io.read(file)).toString("utf8");
 };
+
+const textFile = (args: Args): readonly string[] => [flag(args, "from")].filter((path) => path !== undefined);
 
 const read: Command = {
     name: "read",
@@ -37,6 +38,7 @@ const create: Command = {
     summary: "Make a document, optionally with content",
     usage: 'gw docs create --title "…" [--text "…" | --from FILE]',
     writes: true,
+    reads: textFile,
     run: async (ctx) => {
         const doc = await call<{ documentId: string; title?: string }>(ctx.session, {
             method: "POST",
@@ -44,7 +46,7 @@ const create: Command = {
             body: { title: required(ctx.args, "title") },
         });
         const given = flag(ctx.args, "text") !== undefined || flag(ctx.args, "from") !== undefined;
-        const body = given ? await textOf(ctx.args) : "";
+        const body = given ? await textOf(ctx) : "";
         if (body !== "") {
             await call(ctx.session, {
                 method: "POST",
@@ -61,9 +63,10 @@ const append: Command = {
     summary: "Add text to the end of a document",
     usage: 'gw docs append <documentId> --text "…" | --from FILE',
     writes: true,
+    reads: textFile,
     run: async (ctx) => {
         const id = positional(ctx.args, 0, "A document id");
-        const text = await textOf(ctx.args);
+        const text = await textOf(ctx);
         await call(ctx.session, {
             method: "POST",
             url: `${API}/${encodeURIComponent(id)}:batchUpdate`,

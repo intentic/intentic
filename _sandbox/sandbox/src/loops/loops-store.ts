@@ -7,6 +7,7 @@ import {
     LoopRecordSchema,
     type LoopState,
 } from "@intentic/sandbox-contract/schemas/loops";
+import { drop, nested } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { openEntries } from "../store/open-document.js";
 import { countResume, keyedEntries } from "../store/plain-files/keyed-entries.js";
@@ -36,8 +37,21 @@ export interface LoopsStore {
     readonly countResume: (conversationId: string) => Promise<LoopRecord | undefined>;
 }
 
-export const loopsDocument = defineDocument({ path: stateRelPath(".intentic/records/loops.json"), schema: LoopRecordSchema, granularity: "entries" });
-export const loopDesignsDocument = defineDocument({ path: stateRelPath(".intentic/config/loop-designs.json"), schema: LoopDesignSchema, granularity: "entries" });
+// A judge check named a model until v1.470.0 and nothing read it: which model judges is the `loop-verdict` job's setup.
+export const checkHistory = [drop("model")] as const;
+
+export const loopsDocument = defineDocument({
+    path: stateRelPath(".intentic/records/loops.json"),
+    schema: LoopRecordSchema,
+    granularity: "entries",
+    history: [...nested("checks", checkHistory, true)],
+});
+export const loopDesignsDocument = defineDocument({
+    path: stateRelPath(".intentic/config/loop-designs.json"),
+    schema: LoopDesignSchema,
+    granularity: "entries",
+    history: [...nested("checks", checkHistory, true)],
+});
 
 export const fileLoopsStore = (path: string): LoopsStore => {
     const file = openEntries(loopsDocument, path, { idKeys: ["conversationId"] });

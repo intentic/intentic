@@ -186,6 +186,8 @@
         "dueNow": "Już teraz",
         "goAheadAt": "Ruszaj z {label} o",
         "goesAtOnce": "Rusza od razu",
-        "noDate": "Bez daty"
+        "noDate": "Bez daty",
+        "passed": "Ten termin już minął",
+        "setTime": "Ustaw termin"
     }
 }

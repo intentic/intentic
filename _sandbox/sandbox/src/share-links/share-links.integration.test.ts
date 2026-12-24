@@ -12,6 +12,7 @@ import type { AppEnv, OrpcContext } from "../app-env.js";
 import { auditRequests } from "../audit/audit-http.js";
 import type { OutwardAsk } from "../guard/outbound-guard.js";
 import { privacySliceFake } from "../privacy/privacy-slice.testing.js";
+import { sandboxKeeper } from "./sandbox-keeper.js";
 import { createShareLinksService, type ShareLinksService } from "./share-links-service.js";
 import { type SnapshotDeps, takeSnapshot } from "./share-links-snapshot.js";
 import { createShareLinksRoutes, type ShareLinksRoutesDeps } from "./share-links.routes.js";
@@ -25,6 +26,9 @@ const rows: TranscriptRow[] = [
     { role: "assistant", text: "Here it is.", tools: [{ id: "t1", name: "Shot", category: "read", status: "completed", content: [{ type: "image", path: "shots/chart.png" }] }] },
 ];
 
+// A sandbox with no address of its own: every link here is the platform's (sandbox-keeper.integration.test.ts has its own).
+const nowhere = () => sandboxKeeper({ historyRoot: join(tmpdir(), "share-links-none"), origin: undefined });
+
 const setup = async () => {
     const root = await mkdtemp(join(tmpdir(), "share-links-"));
     const platform = fakePlatform();
@@ -37,7 +41,7 @@ const setup = async () => {
         privacyShield,
     };
     let now = 1_000_000;
-    const links = createShareLinksService({ store, platform, snapshot: (source, title, at) => takeSnapshot(deps, source, title, at), now: () => (now += 1000) });
+    const links = createShareLinksService({ store, keepers: { platform, sandbox: nowhere() }, snapshot: (source, title, at) => takeSnapshot(deps, source, title, at), now: () => (now += 1000) });
     return { root, platform, store, links };
 };
 
@@ -79,7 +83,7 @@ test("the first bytes sealed still have to pass the credential check after the l
     await writeFile(real, "a".repeat(changed.length));
     const links = createShareLinksService({
         store,
-        platform,
+        keepers: { platform, sandbox: nowhere() },
         snapshot: async () => {
             await writeFile(real, changed);
             return { kind: "file", entry: "message.txt", files: [{ from: "disk", path: "message.txt", real, type: "text/plain", size: changed.length }] };
@@ -218,7 +222,7 @@ test("a copy past the platform's limits is refused before anything is made there
     platform.limits = { ...platform.limits, fileMaxBytes: 2 ** 20, shareMaxBytes: 2048 };
     await expect(links.create(fileShare("big.bin"))).rejects.toThrow("a shared link may hold at most");
     platform.limits = { ...platform.limits, shareMaxBytes: 2 ** 20, accountMaxBytes: 10_000, usedBytes: 9_000 };
-    await expect(links.create(fileShare("big.bin"))).rejects.toThrow("the account's shared links already hold");
+    await expect(links.create(fileShare("big.bin"))).rejects.toThrow("the shared links it would join already hold");
     expect(platform.shares.size).toBe(0);
 });
 

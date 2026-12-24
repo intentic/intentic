@@ -70,6 +70,7 @@ import { listenerOutboxDocument } from "../extensions/listener/listener-outbox.j
 import { extensionConversationsDocument } from "../extensions/runtime/extension-conversations.js";
 import { memberCommitIdentityDocument } from "../git/attribution/commit-attribution.js";
 import { hookApprovalsDocument, hookRequestsDocument } from "../guard/hooks/hook-approvals.js";
+import { guardrailsFromSettingsStep } from "../guardrails/guardrails-from-settings-step.js";
 import { guardrailsDocument } from "../guardrails/guardrails-store.js";
 import { listeningSessionDocument, transcriptDocument } from "../hosts/audio/listening-store.js";
 import { computersAwayDocument } from "../hosts/away/away-store.js";
@@ -84,7 +85,6 @@ import { linkedChildrenDocument } from "../links/linked-children-store.js";
 import { loopDesignsDocument, loopsDocument } from "../loops/loops-store.js";
 import { needsDocument } from "../needs/needs-store.js";
 import { noteUsesDocument } from "../notes/note-uses.js";
-import { commandProfilesDocument } from "../offload/command-profiles.js";
 import { hostEnrollmentsDocument, hostPairConsumedDocument, phoneEnrollmentsDocument, phonePairConsumedDocument, runnerEnrollmentsDocument, runnerPairConsumedDocument, syncPairConsumedDocument, webextEnrollmentsDocument, webextPairConsumedDocument } from "../peers/enrollment.js";
 import { peerToolsDocument } from "../peers/peer-tool-memory.js";
 import { phonePairingsDocument } from "../phones/phone-pairings.js";
@@ -141,21 +141,23 @@ import { memberAiLiteracyDocument } from "../settings/member-ai-literacy.js";
 import { memberAudienceDocument } from "../settings/member-audience.js";
 import { memberGettingStartedDocument } from "../settings/member-getting-started.js";
 import { settingsDocument } from "../settings/settings-store.js";
+import { shareCopiesDocument } from "../share-links/sandbox-keeper.js";
 import { shareLinksDocument } from "../share-links/share-links-store.js";
-import { sharesDocument } from "../share/share-store.js";
+import { sharesDocument } from "../share-links/share-old-pages.js";
 import { conversationsSchemaStep } from "../store/conversations-db.js";
 import { conversionsDocument } from "../store/evolution/state-convergence.js";
 import { borrowedAccountsLeftoversStep } from "../store/evolution/steps/borrowed-accounts-leftovers.js";
 import { deployLedgersLeftoversStep } from "../store/evolution/steps/deploy-ledgers-leftovers.js";
 import { fieldNotesLeftoversStep } from "../store/evolution/steps/field-notes-leftovers.js";
 import { landCheckLeftoversStep } from "../store/evolution/steps/land-check-leftovers.js";
+import { offloadProfilesLeftoversStep } from "../store/evolution/steps/offload-profiles-leftovers.js";
 import { oldCarriersLeftoversStep } from "../store/evolution/steps/old-carriers-leftovers.js";
 import { projectsHostLeftoversStep } from "../store/evolution/steps/projects-host-leftovers.js";
 import { pushChecksLeftoversStep } from "../store/evolution/steps/push-checks-leftovers.js";
 import { stateRegroupStep } from "../store/evolution/steps/state-regroup.js";
 import { newestRunDocument } from "../store/newest-run.js";
 import { skillUsesDocument } from "../store/skills/skill-uses.js";
-import { turnStartsDocument } from "../store/start-window.js";
+import { doorDaysDocument, turnStartsDocument } from "../store/start-window.js";
 import { firstTurnDocument } from "../system/activation/first-turn.js";
 import { bootFailureDocument } from "../system/boot/boot-failure.js";
 import { bootHistoryDocument } from "../system/boot/restarts/boot-history.js";
@@ -246,10 +248,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     runtimeInstallsDocument,
     extensionFiresDocument,
     extensionSettingsDocument,
+    extensionUpdatePolicyDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
-    extensionUpdatePolicyDocument,
     extensionUpdatesDocument,
     extensionUsageDocument,
     listenerOutboxDocument,
@@ -274,7 +276,6 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     loopsDocument,
     needsDocument,
     noteUsesDocument,
-    commandProfilesDocument,
     hostEnrollmentsDocument,
     hostPairConsumedDocument,
     phoneEnrollmentsDocument,
@@ -310,12 +311,12 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     s2sMirrorsDocument,
     identityAttestationsDocument,
     identityDomainsDocument,
-];
-
-const documentsPart3 = (): readonly DocumentSpec[] => [
     sandboxIdentityDocument,
     s2sOutboxDocument,
     s2sThreadsDocument,
+];
+
+const documentsPart3 = (): readonly DocumentSpec[] => [
     s2sSeenIdsDocument,
     s2sImportedDocument,
     safetyLogDocument,
@@ -339,11 +340,13 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     memberAudienceDocument,
     memberGettingStartedDocument,
     settingsDocument,
+    shareCopiesDocument,
     shareLinksDocument,
     sharesDocument,
     conversionsDocument,
     newestRunDocument,
     skillUsesDocument,
+    doorDaysDocument,
     turnStartsDocument,
     firstTurnDocument,
     bootFailureDocument,
@@ -392,6 +395,7 @@ export const stateSteps = (): readonly StructuralStep[] =>
         automationsRelocationStep,
         heldWakesOffWorkspaceStep,
         pre1308ImportStep,
+        guardrailsFromSettingsStep,
         foldSyncEnrollmentsStep,
         gpuPauseStep,
         contactTasksStep,
@@ -407,6 +411,7 @@ export const stateSteps = (): readonly StructuralStep[] =>
         deployLedgersLeftoversStep,
         fieldNotesLeftoversStep,
         landCheckLeftoversStep,
+        offloadProfilesLeftoversStep,
         oldCarriersLeftoversStep,
         projectsHostLeftoversStep,
         pushChecksLeftoversStep,

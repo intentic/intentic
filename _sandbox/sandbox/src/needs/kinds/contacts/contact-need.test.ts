@@ -1,12 +1,17 @@
+import type { Guardrails } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { Need } from "@intentic/sandbox-contract/schemas/needs";
 import { keySetFor } from "@intentic/sandbox-contract/protocol/s2s/s2s.testing";
 import { signIdentity } from "@intentic/sandbox-contract/s2s";
 import { type ContactNeed, type S2sContactAdd, type S2sGrants, S2sGrantsSchema } from "@intentic/sandbox-contract/schemas/s2s";
+import { unstubbed } from "@intentic/testing";
+import type { Services } from "../../../composition.js";
+import { guardrailsAt } from "../../../guardrails/guardrails.testing.js";
+import type { PersistedAgent } from "../../../conversations/registry/agents-store.js";
 import type { ContactRow } from "../../../s2s/contacts/contacts-store.js";
-import { contactNeed } from "./contact-need.js";
+import { automationMayAccept, contactNeed } from "./contact-need.js";
 
 // An agent's ask to add or accept a contact: a card a maintainer presses, which carries the handshake out; an
-// automation's turn accepts a waiting request itself only with the owner's setting on and messages only.
+// automation's turn accepts a waiting request itself only where the owner's guardrails allow it, and messages only.
 
 const MESSAGES_ONLY = S2sGrantsSchema.parse({});
 const OPS = "ops.acme.example";
@@ -92,7 +97,7 @@ test("an accept raises a card unless the owner lets an automation's turn accept 
     });
     expect(allowed.accepted).toEqual([{ id: "c-ops", grants: MESSAGES_ONLY }]);
 
-    // More than messages always waits for a person, setting or not.
+    // More than messages always waits for a person, allowed or not.
     const wider = harness({ rows: [row()], mayAccept: true });
     const reports = { ...MESSAGES_ONLY, report: true };
     expect(await wider.kind.resolve({ kind: "contact", action: "accept", contactId: "c-ops", grants: reports }, context)).toMatchObject({ kind: "raise" });
@@ -110,4 +115,21 @@ test("an accept names a request waiting here, and is met once the contact is acc
     expect(await kind.check(needOf(subject))).toBeUndefined();
     rows[0] = row({ state: "accepted" });
     expect(await kind.check(needOf(subject))).toEqual({ result: `${OPS} is a contact of this sandbox now.`, use: ["`contacts send` reaches it, and what it sends arrives as messages."] });
+});
+
+// (2026-12-24) The yes to that is the guardrails' `contacts.accept`: in settings.json an agent could write it itself.
+test("whether an agent may accept by itself is asked of the guardrails, and only for one an automation started", async () => {
+    const may = (useCases: Guardrails["useCases"], automationId?: string) =>
+        automationMayAccept(
+            {
+                guardrails: guardrailsAt({ useCases }),
+                agents: unstubbed<Services["agents"]>("agents", {
+                    entry: () => unstubbed<PersistedAgent>("agent", { identity: unstubbed<PersistedAgent["identity"]>("identity", { origin: automationId === undefined ? undefined : { automationId, provider: "schedule" } }) }),
+                }),
+            },
+            "conv-1",
+        );
+    expect(await may({}, "nightly")).toBe(false);
+    expect(await may({ "contacts.accept": "allow" })).toBe(false);
+    expect(await may({ "contacts.accept": "allow" }, "nightly")).toBe(true);
 });

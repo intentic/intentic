@@ -295,9 +295,17 @@ async fn attempt(client: &'static Client, sandbox: &SandboxSummary, cookie: &str
                 }
                 Ok(crate::net::sse::Frame::Message(SystemEvent::Hello(hello))) => {
                     client.counts_hello(&sandbox.id, &hello);
+                    client.drafts_moved(&sandbox.id, None);
                     true
                 }
                 Ok(crate::net::sse::Frame::Message(frame)) => {
+                    if let SystemEvent::RuntimeChanged {
+                        drafts_generation: moved @ Some(_),
+                        ..
+                    } = &frame
+                    {
+                        client.drafts_moved(&sandbox.id, *moved);
+                    }
                     client.counts_stale(&sandbox.id, stale(&frame));
                     true
                 }

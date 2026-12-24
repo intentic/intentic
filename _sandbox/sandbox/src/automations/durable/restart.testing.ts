@@ -144,7 +144,7 @@ export const daemonOn = (root: string, wake: TurnStarter["stream"], crashAt: Cra
         scheduleCoverage: fileScheduleCoverageStore(join(root, "automation-schedule.json")),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
         transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [], append: async () => {} }),
-        activity: { append: async () => {}, list: async () => [] },
+        activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),
         pushSender: unstubbed<Services["pushSender"]>("pushSender", { notifyIfAway: async () => ({ delivered: 0, failed: 0 }) }),
         workspace: unstubbed<Services["workspace"]>("workspace", { root }),
         logger,

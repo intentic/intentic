@@ -1,7 +1,7 @@
 import type { Services } from "../composition.js";
 import type { RebuildWhenIdle } from "../hosts/idle/rebuild-when-idle.js";
 
-/* THE ONE REBUILD WAITING FOR THIS SANDBOX'S AGENTS TO BE IDLE, SHARED (hosts/idle/rebuild-when-idle.ts).
+/* THE ONE REBUILD WAITING FOR A QUIET MOMENT IN THIS SANDBOX, SHARED (hosts/idle/rebuild-when-idle.ts).
 
    The Environment card's routes make it, where what a restart would cut is reachable (environment.routes.ts); a yes the
    owner's guardrails gave to an environment proposal asks the same one (needs/rebuild-unasked.ts), so the card shows

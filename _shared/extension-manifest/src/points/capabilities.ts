@@ -102,7 +102,7 @@ export const CapabilityFieldSchema = z.object({
         .enum(["google", "microsoft"])
         .optional()
         .describe(
-            "Fill this field with a sign-in button instead of a text box, and the refresh token lands here for Save to store, with nobody pasting a token. `google`: the platform's own OAuth client runs the consent screen, and the card's CLI trades the token for access tokens through the daemon's `POST /capabilities/{id}/oauth-access`, since the client secret stays on the platform. `microsoft`: the sandbox runs the device-code sign-in the card's `refreshToken.deviceCode` declares, against the card's own app. Only on the secret field the card's `refreshToken` names.",
+            "Fill this field with a sign-in button instead of a text box, and the refresh token lands here for Save to store, with nobody pasting a token. `google`: the platform's own OAuth client runs the consent screen, and the extension's backend trades the token for access tokens through the daemon's `POST /capabilities/{id}/oauth-access`, since the client secret stays on the platform. `microsoft`: the sandbox runs the device-code sign-in the card's `refreshToken.deviceCode` declares, against the card's own app. Only on the secret field the card's `refreshToken` names.",
         ),
 });
 export type CapabilityField = z.infer<typeof CapabilityFieldSchema>;
@@ -324,7 +324,7 @@ export const CapabilityContributionSchema = z
                 })
                 .optional()
                 .describe(
-                    "This card's credential is a delegated OAuth refresh token the extension's own CLI or process obtains and rotates. They store it through `POST /capabilities/{id}/oauth-token` (an extension process also needs that route in `permissions.daemon`) instead of printing it for someone to paste.",
+                    "This card's credential is a delegated OAuth refresh token the extension's own backend, process or CLI obtains and rotates. They store it through `POST /capabilities/{id}/oauth-token` (a backend or process needs that route in `permissions.daemon`; the CLI is served only where `env` puts the token in the agent's shell anyway) instead of printing it for someone to paste.",
                 ),
             // Only narrows what the credential may do, so it carries no effect: nothing here grants the extension reach.
             hosts: z

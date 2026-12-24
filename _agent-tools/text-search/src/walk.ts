@@ -24,7 +24,14 @@ export interface WalkScope {
     readonly notGlobs?: readonly string[] | undefined;
     // More of the walk pruned, as rg globs (`!**/node_modules`): a probe's walk, kept short (probes.ts).
     readonly prune?: readonly string[] | undefined;
+    // Files given to rg by name beside the whole root, which it reads whatever `prune` leaves out.
+    readonly named?: readonly string[] | undefined;
+    // What may come back, in place of the floor (floor.ts): a folder on someone's own disk is no sandbox's workspace, and
+    // its caller has rules of its own.
+    readonly admits?: ((path: string) => boolean) | undefined;
     readonly rgPath?: string | undefined;
+    // Runs rg in place of `rgPath` here: beside the files, for a folder that is inside a WSL distro.
+    readonly run?: RgRunner | undefined;
     // The caller letting go: the rg child is killed, so a superseded search stops spending the machine.
     readonly signal?: AbortSignal | undefined;
 }
@@ -37,7 +44,7 @@ const WALK_ARGS = ["--no-config", "--hidden", "--no-ignore-global", "--no-ignore
 export const walkArgs = (scope: WalkScope): string[] => [
     ...WALK_ARGS,
     ...(scope.ignored === true ? ["--no-ignore"] : []),
-    ...[...scannerPruneGlobs(scope.ignored === true), ...deniedGlobs(scope.artifacts === true), ...(scope.prune ?? [])].flatMap((glob) => ["-g", glob]),
+    ...[...scannerPruneGlobs(scope.ignored === true), ...(scope.admits === undefined ? deniedGlobs(scope.artifacts === true) : []), ...(scope.prune ?? [])].flatMap((glob) => ["-g", glob]),
 ];
 
 const exists = async (path: string): Promise<boolean> => {
@@ -64,13 +71,20 @@ const ignoresAboveRoot = async (root: string): Promise<boolean> => {
     }
 };
 
-export const normalized = (path: string): string => {
-    let end = path.length;
-    while (path.charAt(end - 1) === "/") {
+// A path as rg prints it (`./a/b`) or a caller names it (`a/`), as the contract speaks it (`a/b`). On Windows rg's JSON
+// names a file with backslashes whatever `--path-separator` says (that switch reaches only its plain output, measured
+// 2026-10-17 with rg 15.2.0), and no Windows file name can hold one, so every backslash there is a separator.
+export const normalized = (path: string, platform: NodeJS.Platform = process.platform): string => {
+    const spoken = platform === "win32" ? path.replaceAll("\\", "/") : path;
+    let end = spoken.length;
+    while (spoken.charAt(end - 1) === "/") {
         end -= 1;
     }
-    return path.slice(path.startsWith("./") ? 2 : 0, end);
+    return spoken.slice(spoken.startsWith("./") ? 2 : 0, end);
 };
+
+// The scope's subtrees, spoken the same way.
+export const prefixesOf = (scope: WalkScope): readonly string[] | undefined => scope.paths?.map((path) => normalized(path));
 
 // What is at `path`: a folder, a file, or nothing.
 const kindOf = async (path: string): Promise<"dir" | "file" | undefined> => {
@@ -109,7 +123,7 @@ const reached = async (root: string, path: string, isDir: boolean): Promise<bool
 // ignored files were asked for, since rg would search them for being named.
 export const targetsOf = async (options: WalkScope, prefixes: readonly string[] | undefined): Promise<{ args: string[]; paths: string[] }> => {
     if (prefixes === undefined) {
-        return { args: options.ignored === true ? [] : ["--no-ignore-parent"], paths: ["./"] };
+        return { args: options.ignored === true ? [] : ["--no-ignore-parent"], paths: ["./", ...(options.named ?? []).map((path) => `./${path}`)] };
     }
     const admitted = async (path: string): Promise<boolean> => {
         const kind = await kindOf(join(options.root, path));
@@ -123,13 +137,14 @@ export const targetsOf = async (options: WalkScope, prefixes: readonly string[] 
     return (await ignoresAboveRoot(options.root)) ? { args: ["--no-ignore-parent"], paths: ["./"] } : { args: [], paths: given };
 };
 
-// Which found files the caller may have: the floor first, then the scope it asked for.
+// Which found files the caller may have: the floor first (its own or the workspace's), then the scope it asked for.
 export const admitterOf = (options: WalkScope, prefixes: readonly string[] | undefined): ((path: string) => boolean) => {
     const globs = options.globs?.map(globToRegExp);
     const notGlobs = options.notGlobs?.map(globToRegExp) ?? [];
     const inPrefix = (path: string): boolean => prefixes === undefined || prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
     const included = (path: string): boolean => globs === undefined || globs.length === 0 || globs.some((glob) => glob.test(path));
-    return (path) => !isStateDenied(path, options.artifacts === true) && inPrefix(path) && included(path) && !notGlobs.some((glob) => glob.test(path));
+    const admits = options.admits ?? ((path: string): boolean => !isStateDenied(path, options.artifacts === true));
+    return (path) => admits(path) && inPrefix(path) && included(path) && !notGlobs.some((glob) => glob.test(path));
 };
 
 export interface RgRun {
@@ -140,18 +155,26 @@ export interface RgRun {
     readonly stderr: string;
 }
 
+/** Runs rg over a folder, its stdout handed over a line at a time until `onLine` answers false. Rejects when it could not. */
+export type RgRunner = (root: string, args: readonly string[], onLine: (line: string) => boolean, signal: AbortSignal | undefined) => Promise<RgRun>;
+
+// rg over the scope's root, by the scope's own runner where it has one.
+export const runOver = (scope: WalkScope, args: readonly string[], onLine: (line: string) => boolean): Promise<RgRun> =>
+    scope.run === undefined ? runRg(scope.rgPath ?? "rg", scope.root, args, scope.signal, onLine) : scope.run(scope.root, args, onLine, scope.signal);
+
 // One rg child, its stdout read a line at a time until `onLine` answers false, when the child is killed. `env` is laid
 // over this process's environment for it.
 export const runRg = (
     rgPath: string,
-    root: string,
+    root: string | undefined,
     args: readonly string[],
     signal: AbortSignal | undefined,
     onLine: (line: string) => boolean,
     env?: Readonly<Record<string, string>>,
 ): Promise<RgRun> =>
     new Promise<RgRun>((resolve, reject) => {
-        const child = spawn(rgPath, args, { cwd: root, signal, env: env === undefined ? process.env : { ...process.env, ...env } });
+        // No console window flashing up for a search on Windows, where the desktop app's process has none of its own.
+        const child = spawn(rgPath, args, { cwd: root, signal, windowsHide: true, env: env === undefined ? process.env : { ...process.env, ...env } });
         // Nothing is ever searched from stdin; closed at once, a `-` among the paths reads as empty.
         child.stdin.end();
         let stopped = false;

@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import { type Broker, ExtensionManifestSchema } from "@intentic/extension-manifest";
-import type { AdmissionRule } from "@intentic/sandbox-contract/schemas/command-admission";
 import type { Guardrails } from "@intentic/sandbox-contract/schemas/guardrails";
 import { z } from "zod";
 import { commandWords } from "../../safety/shell-words.js";
@@ -16,9 +15,8 @@ import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
 import { clearTurnTaint, createTurnTaint, publishTurnTaint } from "../../guard/turn-taint.js";
 
 // A request through the credential gateway for an action its card declares (`broker.actions`) is classified there, on
-// the request itself, held to the owner's guardrail for `outward.actions` (a settings.json action rule only tightening it)
-// and recorded in Activity. The cards are the
-// chat extensions' own manifests and the commands their skills' own, so these say what a real turn gets.
+// the request itself, held to the owner's guardrail for `outward.actions` and recorded in Activity. The cards are the chat
+// extensions' own manifests and the commands their skills' own, so these say what a real turn gets.
 
 const sessions = brokerSessionsFrom(async () => Buffer.alloc(32, 7));
 // What the gateway answers a refused request with.
@@ -106,13 +104,12 @@ interface Harness {
 
 const harness = (
     card: GatewayCard,
-    rules: Readonly<Record<string, AdmissionRule>> = {},
     answer: { status: number; body: string } = { status: 200, body: `{"ok":true}` },
     // The owner's guardrails: Comfort unless a test sets its own. No card can go up here, so a queue or an ask is the
     // approvals queue.
     guardrails: Partial<Guardrails> = {},
     // The outward gate itself, where a test raises cards and needs.
-    outward: OutwardGate = createOutwardGate({ asks: nobodyToAsk, guardrails: guardrailsAt(guardrails), actionRules: async () => rules }),
+    outward: OutwardGate = createOutwardGate({ asks: nobodyToAsk, guardrails: guardrailsAt(guardrails) }),
 ): Harness => {
     const sent: Sent[] = [];
     const rows: GatewayOutbound[] = [];
@@ -185,11 +182,11 @@ describe("a brokered send", () => {
         });
     });
 
-    const DENIED = "Slack: The owner's guardrails do not allow the slack message.send action, by a stricter rule in the workspace's settings, so nothing was sent. Do not send it another way.";
+    const DENIED = "Slack: The owner's guardrails do not allow the slack message.send action, as set for this one in the owner's guardrails, so nothing was sent. Do not send it another way.";
 
-    test("a settings.json deny tightens Comfort to never: refused before the credential is attached, and the refusal recorded", async () => {
+    test("an action the owner set to Never is refused under Comfort, before the credential is attached, and the refusal recorded", async () => {
         const card = slack();
-        const { gateway, sent, row } = harness(card, { "slack.message.send": "deny" });
+        const { gateway, sent, row } = harness(card, undefined, { items: { "outward.actions:slack.message.send": "never" } });
         const response = await gateway(curlRequest(skillCommand("slack", "chat.postMessage"), await slackVars(card)));
         expect(response.status).toBe(403);
         expect(RefusalSchema.parse(await response.json()).message).toBe(DENIED);
@@ -201,13 +198,10 @@ describe("a brokered send", () => {
         });
     });
 
-    test("Secure, or a settings.json hold, queues it, and with no card to raise here that is the approvals queue", async () => {
+    test("Secure, or an item set to queue, queues it, and with no card to raise here that is the approvals queue", async () => {
         const card = slack();
-        for (const [rules, guardrails] of [
-            [{}, { posture: "secure" }],
-            [{ "slack.message.send": "hold" }, {}],
-        ] as const) {
-            const { gateway, sent } = harness(card, rules, undefined, guardrails);
+        for (const guardrails of [{ posture: "secure" }, { items: { "outward.actions:slack.message.send": "queue" } }] as const) {
+            const { gateway, sent } = harness(card, undefined, guardrails);
             const response = await gateway(curlRequest(skillCommand("slack", "chat.postMessage"), await slackVars(card)));
             expect(response.status).toBe(403);
             const { message } = RefusalSchema.parse(await response.json());
@@ -231,26 +225,26 @@ describe("a brokered send", () => {
         }
     });
 
-    test("Comfort lets it through; an allow rule never loosens Secure, and an item for the provider beats the use case", async () => {
+    test("Comfort lets it through whatever another action answers, and an item for the provider beats the posture", async () => {
         const card = slack();
-        for (const rules of [{}, { "slack.message.send": "allow" }, { "slack.reaction.add": "deny", "discord.message.send": "deny" }] as const) {
-            const { gateway, sent } = harness(card, rules);
+        for (const items of [{}, { "outward.actions:slack.reaction.add": "never", "outward.actions:discord.message.send": "never" }] as const) {
+            const { gateway, sent } = harness(card, undefined, { items });
             expect((await gateway(curlRequest(skillCommand("slack", "chat.postMessage"), await slackVars(card)))).status).toBe(200);
             expect(sent).toHaveLength(1);
         }
-        const secure = harness(card, { "slack.message.send": "allow" }, undefined, { posture: "secure" });
-        expect((await secure.gateway(curlRequest(skillCommand("slack", "chat.postMessage"), await slackVars(card)))).status).toBe(403);
-        const slackAllowed = harness(card, {}, undefined, { posture: "secure", items: { "outward.actions:slack.*": "allow" } });
+        const slackAllowed = harness(card, undefined, { posture: "secure", items: { "outward.actions:slack.*": "allow" } });
         expect((await slackAllowed.gateway(curlRequest(skillCommand("slack", "chat.postMessage"), await slackVars(card)))).status).toBe(200);
     });
 
-    test("a request no action covers is recorded as api.call, held to the service's wildcard rule and to nothing narrower", async () => {
+    test("a request no action covers is recorded as api.call, and held by an answer for exactly that and by nothing else", async () => {
         const card = slack();
         const command = skillCommand("slack", "auth.test");
-        const allowed = harness(card, { "slack.message.send": "deny" });
+        const allowed = harness(card, undefined, { items: { "outward.actions:slack.message.send": "never" } });
         expect((await allowed.gateway(curlRequest(command, await slackVars(card)))).status).toBe(200);
         expect((await allowed.row()).call).toEqual({ provider: "slack", type: "api.call", method: "GET", endpoint: "/auth.test" });
-        const held = harness(card, { "slack.*": "hold" });
+        const wide = harness(card, undefined, { items: { "outward.actions:slack.*": "never" } });
+        expect((await wide.gateway(curlRequest(command, await slackVars(card)))).status).toBe(200);
+        const held = harness(card, undefined, { items: { "outward.actions:slack.api.call": "queue" } });
         expect((await held.gateway(curlRequest(command, await slackVars(card)))).status).toBe(403);
         expect(held.sent).toEqual([]);
     });
@@ -259,7 +253,7 @@ describe("a brokered send", () => {
     test("a read, and a request no action covers, go through under Secure", async () => {
         const card = slack();
         for (const command of [skillCommand("slack", "conversations.history"), skillCommand("slack", "auth.test")]) {
-            const { gateway, sent } = harness(card, {}, undefined, { posture: "secure" });
+            const { gateway, sent } = harness(card, undefined, { posture: "secure" });
             expect((await gateway(curlRequest(command, await slackVars(card)))).status).toBe(200);
             expect(sent).toHaveLength(1);
         }
@@ -267,7 +261,7 @@ describe("a brokered send", () => {
 
     test("a read is recorded under its own action, and a service's refusal inside a 200 reads as a failed call", async () => {
         const card = slack();
-        const { gateway, row } = harness(card, {}, { status: 200, body: `{"ok":false,"error":"channel_not_found"}` });
+        const { gateway, row } = harness(card, { status: 200, body: `{"ok":false,"error":"channel_not_found"}` });
         await gateway(curlRequest(skillCommand("slack", "conversations.history"), await slackVars(card)));
         expect(await row()).toMatchObject({
             call: { type: "messages.read", method: "GET", endpoint: "/conversations.history", channelId: "<CHANNEL_ID>" },
@@ -283,14 +277,13 @@ describe("a brokered send the guardrails queue for the owner", () => {
     const queueing = (): OutwardGate =>
         createOutwardGate({
             guardrails: guardrailsAt({ posture: "secure" }),
-            actionRules: async () => ({}),
             asks: h.deps,
             serviceName: async (provider) => (provider === "slack" ? "Slack" : undefined),
         });
 
     test("the need shows the whole request, and the owner's yes sends that request once, never another body to the same path", async () => {
         const card = slack();
-        const { gateway, sent } = harness(card, {}, undefined, {}, queueing());
+        const { gateway, sent } = harness(card, undefined, {}, queueing());
         const vars = await slackVars(card);
         const command = skillCommand("slack", "chat.postMessage");
         expect((await gateway(curlRequest(command, vars))).status).toBe(403);
@@ -339,7 +332,7 @@ describe("the chat extensions' declarations", () => {
 
     test("a Discord error answer records its own message", async () => {
         const card = cardOf("discord", { botToken: "real-bot-token" });
-        const { gateway, row } = harness(card, {}, { status: 403, body: `{"message": "Missing Access", "code": 50001}` });
+        const { gateway, row } = harness(card, { status: 403, body: `{"message": "Missing Access", "code": 50001}` });
         const command = skillCommand("discord", "/messages\"").replace("<CHANNEL_ID>", "123");
         await gateway(curlRequest(command, { DISCORD_API_URL: await addressOf(card, "DISCORD_API_URL"), DISCORD_BOT_TOKEN: GATEWAY_PLACEHOLDER }));
         expect(await row()).toMatchObject({ outcome: "error", error: "Missing Access" });
@@ -379,7 +372,7 @@ describe("the chat extensions' declarations", () => {
             config: { token: "t" },
             broker: { routes: [{ upstream: "https://forge.example.com", env: "FORGE_URL", headers: { authorization: "Bearer ${token}" } }] } satisfies Broker,
         };
-        const { gateway, sent, rows } = harness(card, { "forge.*": "deny" });
+        const { gateway, sent, rows } = harness(card, undefined, { items: { "outward.actions:forge.*": "never" } });
         expect((await gateway(new Request(`${await addressOf(card, "FORGE_URL")}/repos`, { method: "POST", body: "{}" }))).status).toBe(200);
         expect(sent).toHaveLength(1);
         expect(rows).toEqual([]);

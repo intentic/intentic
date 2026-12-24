@@ -2030,11 +2030,11 @@
             "lostBeforeRestart": "Lost contact with that device before this sandbox restarted. It may still finish: refresh in a minute to see where it got to.",
             "returnTimedOut": "Stopped waiting for the sandbox to come back. The restart may still be finishing: refresh in a minute to see where it got to.",
             "whenIdle": "Rebuild when it's idle | Rebuild when they're idle",
-            "waitingForAgents": "Rebuilds by itself once {names} is no longer working. | Rebuilds by itself once these are no longer working: {names}.",
-            "startingOnceIdle": "No agent is working now, so the rebuild is starting.",
+            "quietMoment": "Rebuilds by itself at a quiet moment.",
+            "startingOnceIdle": "Nothing is in the way now, so the rebuild is starting.",
             "stopWaiting": "Cancel rebuild",
-            "rebuildingNowIdle": "Rebuilding now that no agent is working. This page picks it up again by itself once it's back.",
-            "idleRebuildFailed": "The rebuild that waited for the agents didn't go through on that device.",
+            "rebuildingNowIdle": "Rebuilding now, at a quiet moment. This page picks it up again by itself once it's back.",
+            "idleRebuildFailed": "The rebuild that waited for a quiet moment didn't go through.",
             "waitDidntGoThrough": "Couldn't change when the rebuild runs.",
             "changingWhen": "Changing when the rebuild runs",
             "didntGoThrough": "{action} didn't go through on that device.",
@@ -7325,6 +7325,7 @@
             "autoApprove": "Auto-approves every permission, hard rules included, and its subagents' too",
             "installs": "May install packages without asking",
             "secret": "May send {what} to any host, not only its own",
+            "tool": "May use {what} without asking",
             "rule": "May make requests like {what} without asking",
             "release": "May use {what}, released by {who} {when}",
             "you": "you",
@@ -7343,6 +7344,7 @@
             "commandPolicy": "Safety policy: {what}",
             "hookSet": "Claude Code hooks may run: {what}",
             "extension": "Extension {what} may run",
+            "stack": "{stack} on {device} may receive {what}",
             "extensionPowers": "approved to: {what}",
             "unreadable": "Some of what you allowed could not be read, so none of it stands until the file is fixed: {what}.",
             "kind": {
@@ -9598,7 +9600,6 @@
             "builtNotSwitched": "The build finished {ago}, but this sandbox is still on its old image.",
             "builtSandboxRestartingOnto": "Built. Your sandbox is restarting onto the new image; this panel updates when it is back.",
             "couldNotStart": "Could not start the build.",
-            "idleFailed": "The rebuild that waited for the agents didn't start",
             "rebuildAgain": "Rebuild again",
             "started": "The environment build has started",
             "startedAgo": "Started {ago}.",
@@ -11138,11 +11139,10 @@
             "restartLabel": "Restart",
             "policyBuilt": "As soon as it's built",
             "policyBuiltHint": "The sandbox restarts the moment the image is ready.",
-            "policyIdle": "Once no agent is mid-turn",
-            "policyIdleHint": "Waits for running turns to finish, then restarts. Kept by the sandbox, so you can close this page.",
+            "policyIdle": "At a quiet moment",
+            "policyIdleHint": "Waits until no agent is working, nobody else is at the editor, no terminal is busy and nothing scheduled is about to run, then restarts. Kept by the sandbox, so you can close this page.",
             "policyManual": "When I say",
             "policyManualHint": "The new image waits, built, until you press Restart now.",
-            "waitingOnCount": "waiting on {count} agent | waiting on {count} agents",
             "interruptsTurns": "interrupts {count} turn | interrupts {count} turns",
             "turnsResume": "Resumed after",
             "turnsLost": "Not resumed",
@@ -11151,7 +11151,7 @@
             "cancelHeader": "Cancel the rebuild?",
             "cancelBody": "The build stops where it is. Your sandbox keeps running on the image it has now.",
             "headingFailedExit": "Rebuild failed (exit {code})",
-            "headingWaitingIdle": "Built, restarts once no agent is mid-turn"
+            "headingWaitingIdle": "Built, restarts at a quiet moment"
         },
         "useSandboxStorage": {
             "couldntMeasure": "Couldn't measure the disk",
@@ -12238,7 +12238,7 @@
             },
             "workflowFix": {
                 "label": "Fixes",
-                "blurb": "The agent started by Fix with agent on a failed sync, push, commit, run or build, and the one the sandbox starts by itself on a backup it could not send."
+                "blurb": "The agent started by Fix with agent on a failed sync, push, commit, run, build or app, and the one the sandbox starts by itself on a backup it could not send."
             }
         },
         "roleBounds": {
@@ -12612,6 +12612,10 @@
                 "retentionPrivacyVaultDays": "Shield forgets values after",
                 "retentionCacheDays": "Delete converted documents after",
                 "retentionRawOutputDays": "Delete full command output after",
+                "retentionActivityKeepDays": "Delete activity after",
+                "retentionScreenshotKeepDays": "Delete screenshots after",
+                "retentionRecordingKeepDays": "Delete recordings after",
+                "retentionCameraFrameKeepDays": "Delete camera pictures after",
                 "auditRetentionDays": "Keep the audit trail for",
                 "auditRecordReads": "Record who opened what",
                 "productAnalytics": "Product analytics",
@@ -12905,8 +12909,6 @@
         "guardrails": {
             "rule": {
                 "allow": "Allow",
-                "hold": "Ask first",
-                "deny": "Refuse",
                 "queue": "Queue",
                 "ask": "Ask",
                 "never": "Never"
@@ -12914,11 +12916,11 @@
             "actions": {
                 "everyAction": "Every action",
                 "apart": "Set apart: {actions}",
-                "settingsHold": "Stricter in the workspace's settings, which still hold: {actions}",
                 "allServices": "all services"
             },
             "admission": {
-                "title": "Work your own setup starts",
+                "every": "Every trigger",
+                "everyFrom": "every trigger",
                 "listener": "A team chat message",
                 "event": "A webhook",
                 "schedule": "A schedule",
@@ -12979,6 +12981,7 @@
                 "secrets": "Secrets and connections",
                 "agents": "Agents",
                 "world": "Out in the world",
+                "starts": "Work your own setup starts",
                 "capabilities": "New connections",
                 "money": "Money"
             },
@@ -13050,6 +13053,14 @@
                 "agentsNightQuestions": {
                     "title": "Questions while you're away",
                     "note": "Once nobody has been at the editor for a while. Allowed, an agent goes with its own pick and says what it decided; queued, it saves the question for you."
+                },
+                "workStarts": {
+                    "title": "Work your own setup starts",
+                    "note": "A schedule, a webhook, a chat message or a workspace event that starts an agent. Each kind of trigger can answer for itself."
+                },
+                "contactsAccept": {
+                    "title": "An automation accepting a contact request",
+                    "note": "Another sandbox asking to be a contact. Allowed, an automation that read nothing from outside may accept it, for messages only."
                 }
             },
             "cap": {
@@ -13067,9 +13078,6 @@
                 "count": "{count} exception | {count} exceptions",
                 "useCaseNote": "{rule}, where {posture} gives {given}",
                 "itemNote": "{rule}, where the rest of it gives {given}",
-                "settingsNote": "{rule}, held in the workspace's settings",
-                "night": "A question while you're away",
-                "nightNote": "Saved for you, held in the workspace's settings",
                 "none": "None: every answer follows {posture}.",
                 "allowed": "Yeses for single conversations",
                 "allowedNote": "Standing now: {count}",
@@ -13094,6 +13102,14 @@
             "privacyVaultNote": "Personal data the shield found and covered.",
             "rawOutput": "Full command output",
             "rawOutputNote": "Full command output and terminal recordings.",
+            "activity": "Activity",
+            "activityNote": "Turns and chat messages, with their first words.",
+            "screenshots": "Screenshots",
+            "screenshotsNote": "Pages agents captured in the browser.",
+            "recordings": "Recordings",
+            "recordingsNote": "Agents' browsing, and sound they recorded.",
+            "cameraFrames": "Camera pictures",
+            "cameraFramesNote": "Snapshots and frames from watched cameras.",
             "restorePoints": "Restore points",
             "restorePointsNote": "Workspace copies for bringing back lost files.",
             "transcripts": "Conversations",
@@ -18045,7 +18061,6 @@
             "desktopWindow": "window {id} on the sandbox's desktop",
             "details": "Details",
             "find": "Find an app",
-            "fixPrompt": "Installing {name} on {place} failed: {error}\n\nFind out why, fix it, and finish the install so {name} opens from the Apps view.",
             "for": "For",
             "forLabel": "Where it would run",
             "forceQuit": "Force quit",
@@ -18134,7 +18149,8 @@
             "heldApp": "A running app can't be copied.",
             "heldNoPlatform": "Needs this sandbox connected to Intentic.",
             "heldNotOffered": "Snapshots are turned off on this Intentic server.",
-            "heldInOutbox": "It's in public/ already, live as it is."
+            "heldInOutbox": "It's in public/ already, live as it is.",
+            "heldNoAddress": "This sandbox has no public address yet."
         },
         "shareLinkForm": {
             "title": "Title",
@@ -18162,7 +18178,8 @@
             "nowUntil": "Currently {date}",
             "nowNever": "Currently never",
             "emailMe": "Email me when it's opened",
-            "emailMeNote": "Intentic then learns the title."
+            "emailMeNote": "Intentic then learns the title.",
+            "needsSnapshot": "Only with a Snapshot."
         },
         "shareLinkDialog": {
             "changeAccess": "Change access",

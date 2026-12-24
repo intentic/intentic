@@ -9,6 +9,7 @@ import { MENTION_LIMIT } from "../text/mentions.js";
 import { entryId } from "./internal.js";
 import { freshOfIssues, fromBranchIssues, workStartFields } from "./conversation-links.js";
 import { StartFreshSchema } from "./providers/handoff.js";
+import { scheduledSendFields } from "./scheduled-send.js";
 // Agent runtimes the daemon can serve: native providers have dedicated adapters, `endpoint/<id>` names an installed
 // endpoint capability, anything else is an ACP agent capability id. A bare string, not an enum, so an unknown id is a
 // clean error, not a contract change.
@@ -281,40 +282,7 @@ const AgentTurnFieldsSchema = z.object({
     editorContext: EditorContextSchema.optional().describe(
         'What the user has open in their editor, folded into the prompt so that pointing words like "this" resolve.',
     ),
-    // The composer's scheduled send: a time the person chose, or a spent account's reopen they would rather wait for than
-    // send into a refusal. Held in the conversation's queue, never started early; the queue's `until` is this.
-    sendAt: z
-        .number()
-        .int()
-        .positive()
-        .optional()
-        .describe(
-            "Hold this message until then (epoch milliseconds) instead of starting a turn now: a time you chose, or the reopen of an allowance you know is spent. It waits in the conversation's queue, where it can be sent early, reworded, rescheduled or removed, and goes by itself at that instant, even for a conversation this message opens or one whose turn is running now. Ignored when already past; at most a month ahead.",
-        ),
-    // Why `sendAt` is the instant it is, when it is not a time somebody chose: the composer booked the message for the
-    // spent allowance's reopen. Kept with the booking (`reopenOf` on the queue), so every window can tell an allowance
-    // wait from an appointment without matching instants against whatever the usage feed says now.
-    sendAtReopen: z
-        .literal(true)
-        .optional()
-        .describe(
-            "Says `sendAt` is the reopen of the allowance this message would be refused by, not a time you chose. Recorded with the booking (the queue's `reopenOf` names the account it waits for), so every window can say the message waits on an allowance, and see when the conversation has moved somewhere with room. Only with `sendAt`.",
-        ),
-    // The other scheduled send: work that builds on another agent's, held until that agent's work is in the workspace.
-    // Held in the queue like `sendAt`; the queue's `after` is this. Never both: a hold waits on exactly one thing.
-    sendAfter: ConversationIdSchema.optional().describe(
-        "Hold this message until the conversation named here has finished and all of its work has landed in the workspace, instead of starting a turn now: for work that builds on another agent's. It waits in this conversation's queue, where it can be sent early, reworded, rescheduled or removed. Sent at once when that conversation has nothing running and nothing left to land.",
-    ),
-    // What `sendAfter` waits for, when it is not the land: the named conversation's turn ending clean, with its work still
-    // on its own branch. What a code review or a test pass booked on a session still at work waits by (a fresh session's
-    // opening message, `freshOf`), so it starts the moment the work holds still rather than after somebody lands it. A
-    // modifier, as `sendAtReopen` is of `sendAt`: a daemon from before it reads the land, which only waits longer.
-    sendAfterTurn: z
-        .literal(true)
-        .optional()
-        .describe(
-            "Says `sendAfter` waits for that conversation's turn to end, not for its work to land: the message goes once that conversation has finished a turn cleanly (nothing running, not stopped on a question, a permission or a failure, no checklist left open, nothing waiting to wake it) with work of its own to look at, whether or not that work has landed. Sent at once when it already rests so. Only with `sendAfter`.",
-        ),
+    ...scheduledSendFields,
     // Decided like `isolated`: the opening turn's answer, latched on the entry it opens. A maintainer's alone, since the
     // standing answer it sets is what `agents.autoLand` sets, and that route is a maintainer's.
     conversationAutoLand: z
@@ -355,6 +323,9 @@ const withTurnRules = (fields: typeof AgentTurnFieldsSchema) =>
         })
         .refine((turn) => turn.sendAfterTurn === undefined || turn.sendAfter !== undefined, {
             message: "sendAfterTurn says what sendAfter waits for: name the conversation in sendAfter",
+        })
+        .refine((turn) => turn.sendAfterEnd === undefined || (turn.sendAfter !== undefined && turn.sendAfterTurn === undefined), {
+            message: "sendAfterEnd says what sendAfter waits for: name the conversation in sendAfter, and not sendAfterTurn beside it",
         });
 export const AgentTurnSchema = withTurnRules(AgentTurnFieldsSchema.refine(turnHasWords, { message: "prompt or attachments required" }));
 export const WordlessTurnSchema = withTurnRules(AgentTurnFieldsSchema);

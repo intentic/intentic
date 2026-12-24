@@ -65,8 +65,8 @@ export interface BrokerDeps {
     // Who may release a gated card's key for a signature: the gate every credential exit consults.
     readonly credentialGate: Pick<CredentialGate, "check">;
     readonly secretUses: Pick<SecretUsesStore, "record">;
-    // The owner's guardrails and settings.json `actionRules` (tighten only), for the outward gate; read at each call.
-    readonly outward: Pick<OutwardGateDeps, "guardrails" | "actionRules">;
+    // The owner's guardrails, for the outward gate; read at each call.
+    readonly outward: Pick<OutwardGateDeps, "guardrails">;
     readonly warn: (message: string, error?: unknown) => void;
     // Where the ssh agent's sockets live; the container's own run directory unless a test moves it.
     readonly sshAgentDir?: string;

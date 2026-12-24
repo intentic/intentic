@@ -1,8 +1,8 @@
-<!-- The Share panel's answers once it is known how (ShareLinkDialog.vue): a conversation's depth and which of its turns,
-     then, for a Snapshot, who can open it, until when, and whether its owner hears when it is opened (the title is the
-     panel's head). A Live share asks only the depth: anyone with its link opens it, while this sandbox runs. One form for
-     a new link and for a link already made, which differ only in what an empty password field and an unpicked expiry mean
-     (keep what the link has).
+<!-- A shared link's answers (ShareLinkDialog.vue): a conversation's depth and which of its turns, then who can open it,
+     until when, and whether its owner hears when it is opened (the title is the panel's head). A link this sandbox keeps
+     itself has no invitation and no email, which take the platform: both stay in place, held, saying what has them. One
+     form for a new link and for a link already made, which differ only in what an empty password field and an unpicked
+     expiry mean (keep what the link has).
      LAID OUT FOR A NARROW PANEL, ONE ANSWER A LINE (2026-12-14). Three access answers side by side in a 33rem dialog left
      each about 110px: every title broke over two lines, the notes over three, the glyphs floated beside them, and the
      owner called it cluttered. So the answers stand one under another and never go across, each a glyph and a title that
@@ -27,7 +27,8 @@ const {
     conversationId,
     editing,
     problem,
-    live = false,
+    here = false,
+    paged = false,
 } = defineProps<{
     /** Asks what of a conversation goes in. */
     conversation?: boolean;
@@ -37,8 +38,10 @@ const {
     editing?: ShareLink | undefined;
     /** The field holding the press back, once the reader has pressed. */
     problem?: DraftProblem | undefined;
-    /** Shared Live: only the depth, since anyone with the link opens it. */
-    live?: boolean;
+    /** This sandbox keeps the link itself: nobody is asked to sign in, and nobody is emailed. */
+    here?: boolean;
+    /** compat(daemon<1.470.0): only the depth, since anyone with the link opens such a page (olderPages.ts). */
+    paged?: boolean;
 }>();
 const draft = defineModel<ShareDraft>({ required: true });
 
@@ -53,11 +56,12 @@ const DETAILS = computed((): ChoiceRow<ShareDetail>[] => [
     { value: `everything`, title: t(`shareLinks.shareLinkForm.everything`), note: t(`shareLinks.shareLinkForm.everythingNote`) },
 ]);
 
-// No line under these: each title says what it means, and what an invite asks of its readers is said under its field.
+// No line under one that can be picked: its title says what it means, and what an invite asks of its readers is said
+// under its field.
 const ACCESS = computed((): ChoiceRow<ShareAccessKind>[] => [
     { value: `link`, title: t(`shareLinks.words.accessLink`) },
     { value: `password`, title: t(`shareLinks.words.accessPassword`) },
-    { value: `invite`, title: t(`shareLinks.words.accessInvite`) },
+    { value: `invite`, title: t(`shareLinks.words.accessInvite`), ...(here ? { note: t(`shareLinks.shareLinkForm.needsSnapshot`), disabled: true } : {}) },
 ]);
 
 const EXPIRY_OPTIONS = computed(() =>
@@ -103,7 +107,7 @@ const showPassword = ref(false);
             />
         </div>
 
-        <template v-if="!live">
+        <template v-if="!paged">
             <div class="flex flex-col gap-1.5">
                 <span :id="ids.access" class="text-sm font-medium text-content">{{ t(`shareLinks.shareLinkForm.whoCanOpen`) }}</span>
                 <!-- Each answer wears the glyph the Shared links list marks it with, so a reader learns it here once. -->
@@ -177,12 +181,19 @@ const showPassword = ref(false);
                 </div>
 
                 <div class="flex flex-col gap-0.5">
-                    <label :for="ids.notify" class="flex cursor-pointer items-center justify-between gap-4">
-                        <span class="min-w-0 text-sm text-content">{{ t(`shareLinks.shareLinkForm.emailMe`) }}</span>
-                        <ToggleSwitch :input-id="ids.notify" :model-value="draft.notify" class="shrink-0" @update:model-value="set(`notify`, $event)" />
+                    <label :for="ids.notify" class="flex items-center justify-between gap-4" :class="here ? undefined : `cursor-pointer`">
+                        <span class="min-w-0 text-sm" :class="here ? `text-subtle` : `text-content`">{{ t(`shareLinks.shareLinkForm.emailMe`) }}</span>
+                        <ToggleSwitch
+                            :input-id="ids.notify"
+                            :model-value="draft.notify"
+                            :disabled="here"
+                            class="shrink-0"
+                            @update:model-value="set(`notify`, $event)"
+                        />
                     </label>
+                    <span v-if="here" class="text-xs text-subtle">{{ t(`shareLinks.shareLinkForm.needsSnapshot`) }}</span>
                     <!-- Only once it is on: what turning it on gives away. -->
-                    <span v-if="draft.notify" class="text-xs text-subtle">{{ t(`shareLinks.shareLinkForm.emailMeNote`) }}</span>
+                    <span v-else-if="draft.notify" class="text-xs text-subtle">{{ t(`shareLinks.shareLinkForm.emailMeNote`) }}</span>
                 </div>
             </div>
         </template>

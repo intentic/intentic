@@ -1,8 +1,9 @@
 import { readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import type { RetentionSettings } from "@intentic/sandbox-contract/schemas/data-protection";
 import type { Logger } from "pino";
+import { browserOutputDir } from "../browser/cast/browser-artifacts.js";
 import type { TranscriptRetentionResult } from "../conversations/registry/transcript-retention.js";
 import type { WorkspaceHistory } from "../history/history.js";
 import type { PrivacyImageArchive } from "../privacy/privacy-images.js";
@@ -14,9 +15,8 @@ import { removeAgedFiles } from "./aged-files.js";
 
 // THE DATA RETENTION SWEEP (2026-10-13): settings.retention made real. Each positive `*Days` DELETES the copies of one
 // kind older than that many days, for good: nothing is archived or moved to a trash first, since a copy kept anywhere
-// is a copy a person asked to be forgotten is still in. Zero runs nothing. Restore points default to 30 days, caches to
-// 30 and raw output to 14 (2026-12-19; both only ever grew), and the other copies to zero. Each kind is applied by the
-// code that owns its store:
+// is a copy a person asked to be forgotten is still in. Zero runs nothing. The defaults are the setting's own
+// (data-protection.ts). Each kind is applied by the code that owns its store:
 // - transcripts: conversations/registry/transcript-retention.ts (a conversation and every copy of what was said in it)
 // - restore points: history/restore-point-retention.ts (the workspace snapshots, cut with git's shallow boundary)
 // - privacy vault: privacy/privacy-vault.ts `expire` (values not seen since), with the masked pictures beside it
@@ -24,18 +24,16 @@ import { removeAgedFiles } from "./aged-files.js";
 // - raw output: the untrimmed command output and the pane captures under /history/logs, by write time
 // - listening: a stopped listening session's folder, its transcript with it, `transcriptDays` after it stopped
 //   (hosts/audio/listening.ts `expire`)
-// - recordings: a stopped listening session's recorded sound, AUDIO_KEEP_RECORDINGS_DAYS after it stopped
-// - camera frames: a stopped watching session's folder (its frames, events and record) and the snapshots agents took,
-//   CAMERA_KEEP_FRAMES_DAYS after they stopped or were taken (hosts/camera/watching.ts `expire`, watching-store.ts)
+// - recordings: a stopped listening session's recorded sound, by when it stopped, and the recordings of agents' browsing,
+//   by write time (browser/media/recordings.ts)
+// - camera frames: a stopped watching session's folder (its frames, events and record) and the snapshots agents took, by
+//   when they stopped or were taken (hosts/camera/watching.ts `expire`, watching-store.ts)
+// - screenshots: the browser's captures (browser/cast/browser-artifacts.ts), by write time, those a message names aside
+// - activity: the activity record's entries, by when each was written (activity/activity-store.ts `expire`)
 // Each run answers what it deleted per kind (a RetentionPass), which is logged and handed to `record`, the seam an
 // audit trail connects to.
 
-export type RetentionKind = "transcripts" | "restorePoints" | "privacyVault" | "caches" | "rawOutput" | "listening" | "recordings" | "cameraFrames";
-
-export const RETENTION_KINDS: readonly RetentionKind[] = ["transcripts", "restorePoints", "privacyVault", "caches", "rawOutput", "listening", "recordings", "cameraFrames"];
-
-// Which retention setting each kind reads; recordings and camera frames read their own (RetentionDeps.recordingDays,
-// RetentionDeps.cameraFrameDays).
+// Which retention setting each kind reads.
 const SETTING = {
     transcripts: "transcriptDays",
     restorePoints: "restorePointKeepDays",
@@ -43,14 +41,23 @@ const SETTING = {
     caches: "cacheKeepDays",
     rawOutput: "rawOutputKeepDays",
     listening: "transcriptDays",
-} as const satisfies Record<Exclude<RetentionKind, "recordings" | "cameraFrames">, keyof RetentionSettings>;
+    recordings: "recordingKeepDays",
+    cameraFrames: "cameraFrameKeepDays",
+    screenshots: "screenshotKeepDays",
+    activity: "activityKeepDays",
+} as const satisfies Record<string, keyof RetentionSettings>;
+
+export type RetentionKind = keyof typeof SETTING;
+
+// SAFETY: the keys are read off SETTING itself, which defines the kinds.
+export const RETENTION_KINDS = Object.keys(SETTING) as readonly RetentionKind[];
 
 export interface RetentionPass {
     readonly kind: RetentionKind;
     readonly days: number;
     // Epoch ms; what was older than this went.
     readonly before: number;
-    // How many it deleted: conversations, snapshots, vault values and masked pictures, or files.
+    // How many it deleted: conversations, snapshots, vault values and masked pictures, entries, or files.
     readonly deleted: number;
     // Conversations kept this time because removing their checkout failed; the next run tries again.
     readonly failed?: number;
@@ -71,12 +78,14 @@ export interface RetentionDeps {
     readonly rawOutputDirs: () => Promise<readonly string[]>;
     // Stopped listening sessions from before an instant: whole folders, or only their recordings; answers their ids.
     readonly listening: (what: "transcripts" | "recordings", before: number) => Promise<readonly string[]>;
-    // AUDIO_KEEP_RECORDINGS_DAYS, read at each run.
-    readonly recordingDays: () => Promise<number>;
     // Stopped watching sessions' folders and snapshots from before an instant; answers what went.
     readonly cameraFrames: (before: number) => Promise<readonly string[]>;
-    // CAMERA_KEEP_FRAMES_DAYS, read at each run.
-    readonly cameraFrameDays: () => Promise<number>;
+    // Recordings of agents' browsing from before an instant; answers the files that went.
+    readonly browserRecordings: (before: number) => Promise<readonly string[]>;
+    // Browser captures written before an instant that no message names, and the activity record's entries from before it;
+    // each answers how many went.
+    readonly screenshots: (before: number) => Promise<number>;
+    readonly activity: (before: number) => Promise<number>;
     // Each pass that ran, as it finishes; where an audit trail is connected.
     readonly record?: (pass: RetentionPass) => void;
 }
@@ -106,15 +115,22 @@ const runKind = async (deps: RetentionDeps, kind: RetentionKind, days: number, n
             return { ...base, deleted: await sumAgedFiles(await deps.cacheDirs(), before) };
         case "rawOutput":
             return { ...base, deleted: await sumAgedFiles(await deps.rawOutputDirs(), before) };
-        case "listening":
+        case "listening": {
+            const ids = await deps.listening("transcripts", before);
+            return { ...base, deleted: ids.length, ids };
+        }
         case "recordings": {
-            const ids = await deps.listening(kind === "listening" ? "transcripts" : "recordings", before);
+            const ids = [...(await deps.listening("recordings", before)), ...(await deps.browserRecordings(before))];
             return { ...base, deleted: ids.length, ids };
         }
         case "cameraFrames": {
             const ids = await deps.cameraFrames(before);
             return { ...base, deleted: ids.length, ids };
         }
+        case "screenshots":
+            return { ...base, deleted: await deps.screenshots(before) };
+        case "activity":
+            return { ...base, deleted: await deps.activity(before) };
     }
 };
 
@@ -125,12 +141,11 @@ export const runRetentionSweep = async (deps: RetentionDeps, kinds: readonly Ret
     const now = deps.now();
     const passes: RetentionPass[] = [];
     for (const kind of kinds) {
-        let days: number | undefined;
+        const days = settings[SETTING[kind]];
+        if (days <= 0) {
+            continue;
+        }
         try {
-            days = kind === "recordings" ? await deps.recordingDays() : kind === "cameraFrames" ? await deps.cameraFrameDays() : settings[SETTING[kind]];
-            if (days <= 0) {
-                continue;
-            }
             const pass = await runKind(deps, kind, days, now);
             passes.push(pass);
             deps.record?.(pass);
@@ -142,6 +157,15 @@ export const runRetentionSweep = async (deps: RetentionDeps, kinds: readonly Ret
         }
     }
     return passes;
+};
+
+// The browser's captures written before `before`, save those a conversation's message shows. The folder's own files only:
+// below it are the conversations' recordings. `named` reads every conversation's record, so it is asked only once there is
+// something to delete.
+export const removeAgedCaptures = (workspaceRoot: string, before: number, named: () => Promise<ReadonlySet<string>>): Promise<number> => {
+    const captures = browserOutputDir(workspaceRoot);
+    let shown: Promise<ReadonlySet<string>> | undefined;
+    return removeAgedFiles(captures, before, async (path) => dirname(path) !== captures || (await (shown ??= named())).has(relative(workspaceRoot, path)));
 };
 
 // The caches `cacheKeepDays` ages: what fileq made of documents (text read out of PDFs and office files, OCR of scans,

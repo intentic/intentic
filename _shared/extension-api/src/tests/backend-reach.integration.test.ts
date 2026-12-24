@@ -89,6 +89,54 @@ describe("api.work.hold", () => {
     });
 });
 
+describe("api.work.at", () => {
+    test("work promised for a moment is counted as promised, runs then, and its promise stands until the run settles", async () => {
+        const extension = await fake({ manifest: declaring({ work: true }) });
+        const running = Promise.withResolvers<void>();
+        let ran = 0;
+        const at = Date.now() + 100;
+        extension.api.work.at(at, "a re-run", async () => {
+            ran += 1;
+            await running.promise;
+        });
+        await waitFor(() => expect(extension.promises).toEqual([{ label: "a re-run", at }]));
+        expect(extension.holds).toEqual([]);
+        expect(ran).toBe(0);
+        await waitFor(() => expect(ran).toBe(1));
+        expect(Date.now()).toBeGreaterThanOrEqual(at);
+        expect(extension.promises).toHaveLength(1);
+        running.resolve();
+        await waitFor(() => expect(extension.promises).toEqual([]));
+        expect(ran).toBe(1);
+    });
+
+    test("a moment gone by runs at once, and a run that throws is said in the log and lets its promise go", async () => {
+        const extension = await fake({ manifest: declaring({ work: true }) });
+        extension.api.work.at(1, "a re-run", () => Promise.reject(new Error("the forge is down")));
+        await waitFor(() => expect(extension.logs.join("\n")).toContain('"a re-run" failed: the forge is down'));
+        await waitFor(() => expect(extension.promises).toEqual([]));
+    });
+
+    test("dropped before its moment it never runs, however far off that is", async () => {
+        const extension = await fake({ manifest: declaring({ work: true }) });
+        let ran = 0;
+        const soon = extension.api.work.at(Date.now() + 300, "soon", () => void (ran += 1));
+        // Past setTimeout's longest wait, where a delay handed over as it is would fire at once.
+        const farOff = extension.api.work.at(Date.now() + 40 * 24 * 60 * 60_000, "in forty days", () => void (ran += 1));
+        await waitFor(() => expect(extension.promises.map(({ label }) => label)).toEqual(["soon", "in forty days"]));
+        soon.dispose();
+        await Bun.sleep(350);
+        expect(ran).toBe(0);
+        farOff.dispose();
+        await waitFor(() => expect(extension.promises).toEqual([]));
+    });
+
+    test("promising without declaring `work` throws, naming the field", async () => {
+        const extension = await fake({ manifest: bare });
+        expect(() => extension.api.work.at(1, "anything", () => undefined)).toThrow(/declare it in permissions\.work in its manifest/);
+    });
+});
+
 describe("api.exec", () => {
     test("a declared class runs, and the daemon's answer comes back as it was given", async () => {
         const extension = await fake({

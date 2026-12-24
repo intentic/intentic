@@ -18,7 +18,7 @@ import { createExtensionDevRoutes } from "./extension-dev.routes.js";
 import { writeExtensionEnablement } from "../capabilities/extension-inventory/extension-enablement.js";
 import { reconcileListenerProcesses, startAutoStartProcesses, startExtensionProcess } from "./extension-processes.js";
 import { planExtensionRemoval, removeExtension } from "./extension-removal.js";
-import { readAllExtensionSettings, writeExtensionSettings } from "./extension-settings.js";
+import { type ExtensionSettings, readAllExtensionSettings, writeExtensionSettings } from "./extension-settings.js";
 import { extensionReadiness, extensionRuntimeAbsent, RUNTIME_ABSENT_DETAIL } from "../capabilities/extension-inventory/extension-readiness.js";
 import {
     applyExtensionUpdate,
@@ -133,6 +133,26 @@ const recordUsageReports = async (services: Services, reports: Readonly<Record<s
             ];
         }),
     );
+};
+
+// An extension's settings after a write. Merges: a secret key absent from the payload keeps its stored value (masked UI
+// omits resending secrets), and a write naming what it changes touches nothing else, so a window opened an hour ago
+// reverts nobody's newer choice.
+const settingsAfter = (
+    stored: ExtensionSettings,
+    write: { readonly settings: ExtensionSettings; readonly changed?: readonly string[] | undefined },
+    declaredKeys: ReadonlySet<string>,
+    secretKeys: ReadonlySet<string>,
+): ExtensionSettings => {
+    const next = { ...stored };
+    for (const key of write.changed?.filter((name) => declaredKeys.has(name)) ?? declaredKeys) {
+        if (key in write.settings) {
+            next[key] = write.settings[key]!;
+        } else if (!secretKeys.has(key)) {
+            delete next[key];
+        }
+    }
+    return next;
 };
 
 export const createExtensionsRoutes = (services: Services) => {
@@ -342,16 +362,8 @@ export const createExtensionsRoutes = (services: Services) => {
             if (undeclared.length > 0) {
                 throw new ORPCError("BAD_REQUEST", { message: `undeclared setting keys: ${undeclared.join(", ")}` });
             }
-            // Merges: a secret key absent from the payload keeps its stored value (masked UI omits resending secrets).
             const stored = (await readAllExtensionSettings(root, services.extensionSecretVault))[extensionIdOf(manifest)] ?? {};
-            const next = { ...stored };
-            for (const key of declaredKeys) {
-                if (key in input.settings) {
-                    next[key] = input.settings[key]!;
-                } else if (!secretKeys.has(key)) {
-                    delete next[key];
-                }
-            }
+            const next = settingsAfter(stored, input, declaredKeys, secretKeys);
             // Split lands here: secret values go to the vault, the rest to the file; `next` holds rehydrated values.
             await writeExtensionSettings(root, services.extensionSecretVault, extensionIdOf(manifest), next, secretKeys, (id, keys) =>
                 services.logger.warn(`extension settings: "${id}" declares ${keys.join(`, `)} secret but stores a non-string`),

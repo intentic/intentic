@@ -18,12 +18,13 @@ pub use messages::{
 };
 // Area 3, the composer.
 pub use messages::{
-    AccountChoice, AgentMode, BranchChoice, CommandChoice, ModelChoice, ModelProvider, RoleChoice,
-    RunnerChoice, SendOptions, StartBranch,
+    AccountChoice, AgentMode, BranchChoice, CommandChoice, DraftWords, ModelChoice, ModelProvider,
+    RoleChoice, RunnerChoice, SendOptions, StartBranch,
 };
 // Area 1 (board & navigation).
 pub use messages::{
-    AgentHit, AutoApproveMark, CardReaction, FailureKind, Placement, Ring, RingSeal, Standing,
+    AgentHit, AutoApproveMark, CardReaction, FailureKind, LandFailed, Placement, Ring, RingSeal,
+    Standing,
 };
 // Redesign area 2 (core): asks on the board, the bar's counts, other sandboxes' waiting counts.
 pub use messages::{BarCounts, BoardAsk, SandboxWaiting};

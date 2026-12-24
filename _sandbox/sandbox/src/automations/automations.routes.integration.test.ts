@@ -79,15 +79,15 @@ const catalogServices = (root: string, overrides: Partial<Services> = {}): Servi
         ...overrides,
     });
 
-// The one fake that lets a fire actually START and then stop on its own: the workspace refuses clock-started wakes, so
+// The one fake that lets a fire actually START and then stop on its own: the owner refuses clock-started wakes, so
 // `runFire` records a skipped run and returns before anything reaches a provider.
 const deniedServices = (root: string): Services =>
     unstubbed<Services>("services", {
         automations: fileAutomationsStore(join(root, "automations.json"), join(root, "automation-runs.json")),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
-            get: async () => SandboxSettingsSchema.parse({ admission: { schedule: "deny" } }),
+            get: async () => SandboxSettingsSchema.parse({}),
         }),
-        guardrails: guardrailsAt(),
+        guardrails: guardrailsAt({ items: { "work.starts:schedule": "never" } }),
         turnJournal: unstubbed<Services["turnJournal"]>("turnJournal", { recordFire: async () => {}, clearFire: async () => {} }),
     });
 

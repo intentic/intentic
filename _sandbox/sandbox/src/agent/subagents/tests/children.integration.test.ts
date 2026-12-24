@@ -4,7 +4,6 @@ import { allowanceGroups, PLAN_GROUP } from "@intentic/sandbox-contract/models/p
 import { type AgentTurn, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
 import { agentWordsOf } from "@intentic/sandbox-contract/events/agent-words";
 import type { LimitPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
-import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import type { MemoryReading } from "@intentic/constants/memory-room";
 import { listSubagentSessions, noteSubagentTask, resetSubagents, type SubagentWaitOutcome, waitForSubagent } from "../subagents.js";
@@ -478,8 +477,8 @@ describe("the spawn guardrail and the floors", () => {
         taint.mark(source);
         publishTurnTaint(parent.conversationId, taint);
     };
-    const under = (document: Partial<Guardrails>, over: Partial<SandboxSettings> = {}): Services => ({
-        ...spawnServices(over, [], actors),
+    const under = (document: Partial<Guardrails>): Services => ({
+        ...spawnServices({}, [], actors),
         guardrails: guardrailsAt(document),
     });
 
@@ -533,8 +532,7 @@ describe("the spawn guardrail and the floors", () => {
                 model: "claude-sonnet-4-6",
             });
             expect(held).toMatchObject({ ok: false, message: expect.stringContaining("webchat") });
-            // settings.json's old rule is no longer read either way: it neither refuses under Comfort nor lets Secure go.
-            const allowed = await spawnChild(drivenBy(under({}, { actionRules: { "agents.spawn": "deny" } }), fakeTurn([])), parent, {
+            const allowed = await spawnChild(drivenBy(under({}), fakeTurn([])), parent, {
                 prompt: "go",
                 provider: "claude",
                 model: "claude-sonnet-4-6",
@@ -542,12 +540,7 @@ describe("the spawn guardrail and the floors", () => {
             expect(allowed.ok).toBe(true);
             if (allowed.ok) {
                 await settled(allowed.id);
-                const sent = await sendToChild(
-                    drivenBy(under(secure, { actionRules: { "agents.spawn": "allow" } }), fakeTurn([])),
-                    parent,
-                    allowed.id,
-                    "more",
-                );
+                const sent = await sendToChild(drivenBy(under(secure), fakeTurn([])), parent, allowed.id, "more");
                 expect(sent).toMatchObject({ ok: false, message: expect.stringContaining("webchat") });
             }
         } finally {

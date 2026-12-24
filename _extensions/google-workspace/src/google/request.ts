@@ -9,7 +9,8 @@ import type { Session } from "./session.js";
 // rewrites it. A 401 is retried once with a fresh token rather than reported. Each attempt has a deadline and takes
 // the caller's abort; until 2026-10 none did, so a stalled connection hung the command for undici's ~5 minutes.
 
-const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
+const RATE_LIMITED = 429;
+const RETRY_STATUS = new Set([RATE_LIMITED, 500, 502, 503, 504]);
 const MAX_ATTEMPTS = 4;
 
 export interface CallSpec {
@@ -17,8 +18,11 @@ export interface CallSpec {
     readonly url: string;
     readonly query?: Record<string, string | number | boolean | readonly string[] | undefined>;
     readonly body?: unknown;
-    // A pre-encoded payload (MIME, multipart, raw bytes) instead of JSON; `ArrayBuffer` is what `fetch` takes.
-    readonly raw?: { readonly contentType: string; readonly data: Uint8Array<ArrayBuffer> | string };
+    // A file's bytes instead of JSON, read from disk as they go out.
+    readonly raw?: { readonly contentType: string; readonly data: Blob };
+    // Reaches someone the moment Google takes it (a send, an invitation): never sent again after an answer that leaves
+    // open whether it went out.
+    readonly once?: boolean;
     // Ends the call, a retry's wait included.
     readonly signal?: AbortSignal;
 }
@@ -119,8 +123,8 @@ const withQuery = (url: string, query: CallSpec["query"]): string => {
 // and the shared transport's excerpt of a body cuts most of them short.
 const ANY_REFUSAL = Array.from({ length: 200 }, (_, index) => 400 + index);
 
-// A download (a Drive file's bytes, an export) may take far longer than a JSON call; this only bounds one that stalls.
-const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
+// A file's bytes, either way, may take far longer than a JSON call; this only bounds one that stalls.
+const TRANSFER_TIMEOUT_MS = 10 * 60_000;
 
 interface Sent {
     readonly method: string;
@@ -144,7 +148,7 @@ const isSuccess = (status: number): boolean => status >= 200 && status < 300;
 // A JSON call over base's transport, which holds the deadline and the abort.
 const jsonAttempt = async (url: string, sent: Sent): Promise<Answer<JsonValue>> => {
     const { spec } = sent;
-    const payload = spec.raw === undefined ? { json: spec.body } : { body: spec.raw.data };
+    const payload = spec.raw === undefined ? { json: spec.body } : { body: spec.raw.data, timeoutMs: TRANSFER_TIMEOUT_MS };
     const answer = await fetchJsonResponse(url, { method: sent.method, headers: sent.headers, ...payload, signal: spec.signal, accept: ANY_REFUSAL, label: sent.label });
     const success = isSuccess(answer.status);
     return { status: answer.status, headers: answer.headers, body: success ? answer.json : undefined, problem: success ? undefined : answer.json };
@@ -152,23 +156,27 @@ const jsonAttempt = async (url: string, sent: Sent): Promise<Answer<JsonValue>> 
 
 const parsedOrUndefined = (text: string): JsonValue | undefined => parseJsonOr(text, undefined);
 
-// A download's bytes, which are not JSON, so it keeps its own fetch with the same deadline-and-abort pairing.
-const bytesAttempt = async (url: string, sent: Sent): Promise<Answer<Buffer>> => {
-    const deadline = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
-    const signal = sent.spec.signal === undefined ? deadline : AbortSignal.any([sent.spec.signal, deadline]);
-    try {
-        const response = await fetch(url, { method: sent.method, headers: sent.headers, signal });
-        if (isSuccess(response.status)) {
-            return { status: response.status, headers: response.headers, body: Buffer.from(await response.arrayBuffer()), problem: undefined };
+// A download, whose bytes are not JSON, so it keeps its own fetch with the same deadline-and-abort pairing.
+const downloadAttempt =
+    <T>(read: (response: Response) => Promise<T>, range?: string) =>
+    async (url: string, sent: Sent): Promise<Answer<T>> => {
+        const deadline = AbortSignal.timeout(TRANSFER_TIMEOUT_MS);
+        const signal = sent.spec.signal === undefined ? deadline : AbortSignal.any([sent.spec.signal, deadline]);
+        try {
+            const response = await fetch(url, { method: sent.method, headers: range === undefined ? sent.headers : { ...sent.headers, range }, signal });
+            if (isSuccess(response.status)) {
+                return { status: response.status, headers: response.headers, body: await read(response), problem: undefined };
+            }
+            return { status: response.status, headers: response.headers, body: undefined, problem: parsedOrUndefined(await response.text()) };
+        } catch (error) {
+            if (deadline.aborted) {
+                throw new Error(`${sent.label} timed out after ${TRANSFER_TIMEOUT_MS}ms`, { cause: error });
+            }
+            throw error;
         }
-        return { status: response.status, headers: response.headers, body: undefined, problem: parsedOrUndefined(await response.text()) };
-    } catch (error) {
-        if (deadline.aborted) {
-            throw new Error(`${sent.label} timed out after ${DOWNLOAD_TIMEOUT_MS}ms`, { cause: error });
-        }
-        throw error;
-    }
-};
+    };
+
+const bytesOf = async (response: Response): Promise<Buffer> => Buffer.from(await response.arrayBuffer());
 
 const send = async <T>(session: Session, spec: CallSpec, attempt: (url: string, sent: Sent) => Promise<Answer<T>>): Promise<T | undefined> => {
     const url = withQuery(spec.url, spec.query);
@@ -191,7 +199,8 @@ const send = async <T>(session: Session, spec: CallSpec, attempt: (url: string, 
             token = await session.refresh();
             continue;
         }
-        if (RETRY_STATUS.has(answer.status) && tries < MAX_ATTEMPTS) {
+        const retried = spec.once === true ? answer.status === RATE_LIMITED : RETRY_STATUS.has(answer.status);
+        if (retried && tries < MAX_ATTEMPTS) {
             await sleep(retryDelay(tries, answer.headers.get("retry-after")), undefined, spec.signal === undefined ? {} : { signal: spec.signal });
             continue;
         }
@@ -204,7 +213,36 @@ export const call = async <T>(session: Session, spec: CallSpec): Promise<T> =>
     // SAFETY: the caller names the shape Google documents for this endpoint; nothing here checks it, as before.
     (await send(session, spec, jsonAttempt)) as T;
 
-export const callBytes = async (session: Session, spec: CallSpec): Promise<Buffer> => (await send(session, spec, bytesAttempt)) ?? Buffer.alloc(0);
+export const callBytes = async (session: Session, spec: CallSpec): Promise<Buffer> => (await send(session, spec, downloadAttempt(bytesOf))) ?? Buffer.alloc(0);
+
+/** Tells Drive about a file it is to receive, and answers the address its bytes go to: nothing is there until they do. */
+export const openUpload = async (session: Session, spec: CallSpec): Promise<string> => {
+    const answered = await send(session, spec, async (url, sent) => {
+        const answer = await jsonAttempt(url, sent);
+        return { ...answer, body: answer.headers.get("location") ?? undefined };
+    });
+    if (answered === undefined || new URL(answered).origin !== new URL(spec.url).origin) {
+        throw new Error("Google opened no upload for the file");
+    }
+    return answered;
+};
+
+export interface FileChunk {
+    readonly bytes: Buffer;
+    // The whole file's size as Google gave it with this chunk; one that moved between two chunks is another file.
+    readonly total: number;
+}
+
+/** `length` bytes of a file from `offset`, so a large one is never held whole. */
+export const callChunk = async (session: Session, spec: CallSpec, offset: number, length: number): Promise<FileChunk> => {
+    const read = async (response: Response): Promise<FileChunk> => {
+        const bytes = await bytesOf(response);
+        // `bytes 0-1023/146515`; an answer without it is the whole file.
+        const total = /\/(\d+)$/.exec(response.headers.get("content-range") ?? "")?.[1];
+        return { bytes, total: total === undefined ? bytes.byteLength : Number(total) };
+    };
+    return (await send(session, spec, downloadAttempt(read, `bytes=${offset}-${offset + length - 1}`))) ?? { bytes: Buffer.alloc(0), total: 0 };
+};
 
 // Every Google list endpoint pages the same way and walks forever if nothing stops it; `limit` is required. The
 // page-size key differs per API (`maxResults` vs `pageSize`), so it's named per call.

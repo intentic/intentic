@@ -105,7 +105,7 @@ test("nothing kept is nothing to put back", async () => {
 // drop could not delete, so the whole drop failed. A held copy is moved aside instead.
 test("the drop clears both kept copies, moving one a running process holds aside rather than failing", async () => {
     const t = bin([`${agentPath}.previous`, `${launcherPath}.previous`], { running: [`${launcherPath}.previous`] });
-    expect(await dropKeptCopies(t.io)).toBe(2);
+    expect(await dropKeptCopies([agentPath, launcherPath], t.io)).toBe(2);
     expect(t.steps).toEqual([`delete ${agentPath}.previous`, `set aside ${launcherPath}.previous`]);
-    expect(await dropKeptCopies(t.io)).toBe(0);
+    expect(await dropKeptCopies([agentPath, launcherPath], t.io)).toBe(0);
 });

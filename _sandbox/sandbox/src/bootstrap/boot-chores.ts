@@ -1,7 +1,5 @@
 import { join } from "node:path";
 import { missingRunnerCapabilities } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
-import { AUDIO_KEEP_RECORDINGS_DAYS } from "@intentic/sandbox-contract/schemas/audio";
-import { CAMERA_KEEP_FRAMES_DAYS } from "@intentic/sandbox-contract/schemas/camera";
 import { RUNNER_RECLAIM_HOURS } from "@intentic/sandbox-contract/schemas/offload";
 import { panelKeyOf } from "@intentic/sandbox-contract/session-names";
 import { dockerPruneChore, pruneRunnerDocker } from "../capabilities/handlers/docker-prune.js";
@@ -14,8 +12,10 @@ import { overlaysRoot } from "../conversations/worktrees/isolation.js";
 import { type BuildOutputReaper, createBuildOutputReaper } from "../conversations/registry/build-output-sweep/build-output-reaper.js";
 import { reapTmpCargoTargets } from "../conversations/worktrees/build-outputs/tmp-cargo-targets.js";
 import { runningJobsOf } from "../agent/tools/jobs/background-jobs.js";
+import { browserOutputDir } from "../browser/cast/browser-artifacts.js";
+import { pruneTurnRecordings } from "../browser/media/recordings.js";
 import { deleteAgedConversations } from "../conversations/registry/transcript-retention.js";
-import { cacheDirsOf, rawOutputDirsOf, type RetentionDeps, type RetentionKind, type RetentionPass, runRetentionSweep } from "../retention/retention-sweep.js";
+import { cacheDirsOf, rawOutputDirsOf, removeAgedCaptures, RETENTION_KINDS, type RetentionDeps, type RetentionPass, runRetentionSweep } from "../retention/retention-sweep.js";
 import { unopenedNotesChore } from "../notes/unopened-notes.js";
 import { orphanCheckoutsChore } from "../conversations/worktrees/orphan-checkouts.js";
 import { branchCheckoutsChore } from "../conversations/worktrees/branches/branch-checkouts.js";
@@ -49,7 +49,7 @@ import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { diskLow, unlandedWork } from "../push/notifications.js";
 import { unlandedWorkChore } from "../conversations/recall/fleet-left-off.js";
 import { type ReapPolicy, reapFinishedSessions } from "../terminal/terminal-session.js";
-import { pruneStore, sweepAgedState } from "../workspace/watch/state-janitor.js";
+import { pruneStore } from "../workspace/watch/state-janitor.js";
 import type { BootPhase } from "./boot-phase.js";
 import { OPERATORS } from "../push/push-audience.js";
 import { worktreeOf } from "../conversations/registry/agents-store.js";
@@ -61,8 +61,7 @@ import { version } from "../version.js";
 
 // Persist housekeeping cadence in chore-clock.ts across restarts: git maintenance, storage/trash, dockerd and retention sweeps.
 // Log results; git upkeep waits for no running turn, build output is swept per checkout (archive.ts) and dockerd cleanup never starts an idle engine.
-// Retention runs hourly (restore points daily) and after settings changes; all-zero settings disable data retention. Converted
-// documents and raw command output are swept by default (30 and 14 days), so most sandboxes run it every hour.
+// Retention runs hourly (restore points daily) and after settings changes; all-zero settings disable data retention.
 // Scratch belongs to boot-sweeps, agent-* sessions to the reaper; keep unfinished queued jobs even if all panes are dead.
 const reapPolicyOf = ({ services }: BootPhase): ReapPolicy => ({
     keep: (session: string): boolean => services.terminalRun.running(session),
@@ -88,9 +87,10 @@ const retentionDepsOf = ({ config, logger, services }: BootPhase): RetentionDeps
     cacheDirs: async () => cacheDirsOf(services.workspace.root),
     rawOutputDirs: () => rawOutputDirsOf(config.historyRoot),
     listening: (what, before) => services.listening.expire(what, before),
-    recordingDays: async () => AUDIO_KEEP_RECORDINGS_DAYS,
     cameraFrames: async (before) => [...(await services.watching.expire(before)), ...(await services.cameraSnapshots.expire(before))],
-    cameraFrameDays: async () => CAMERA_KEEP_FRAMES_DAYS,
+    browserRecordings: (before) => pruneTurnRecordings(browserOutputDir(services.workspace.root), { before }),
+    screenshots: (before) => removeAgedCaptures(services.workspace.root, before, services.namedArtifacts.all),
+    activity: (before) => services.activity.expire(before),
     // Every pass that deleted something, or tried and failed, goes on the audit trail: what kind, how far back, how many
     // went, and the deleted conversations' ids (never anything they said), so an office can show what retention erased and
     // when. A pass that found nothing is no deletion, and the hourly ones would write twenty-four of them a day.
@@ -124,7 +124,7 @@ const retentionAuditDetails = (pass: RetentionPass): RetentionAuditDetails => {
 
 const dataRetentionChores = (phase: BootPhase): Chore[] => {
     const deps = retentionDepsOf(phase);
-    const hourly: RetentionKind[] = ["transcripts", "privacyVault", "caches", "rawOutput", "listening", "recordings", "cameraFrames"];
+    const hourly = RETENTION_KINDS.filter((kind) => kind !== "restorePoints");
     // What the settings read last time; the first look only notes them, since the hourly and daily runs cover a boot.
     let seen: string | undefined;
     return [
@@ -210,7 +210,7 @@ export const retentionChores = (phase: BootPhase): Chore[] => {
                   },
                   // Base checkouts no live conversation asked for in a day (conversations/worktrees/bases/base-checkouts.ts).
                   { name: "base-checkouts", everyMs: HOUR_MS, run: async (): Promise<void> => void (await baseCheckoutsOf(services).sweep(Date.now())) },
-                  { name: "state-aged", everyMs: HOUR_MS, run: () => sweepAgedState(services.workspace.root, Date.now(), logger, services.namedArtifacts.all) },
+                  { name: "state-aged", everyMs: HOUR_MS, run: () => services.files.trash.sweep(Date.now()) },
                   // Root-scoped: a guest sharing the history root prunes nothing.
                   { name: "log-retention", everyMs: HOUR_MS, run: () => pruneLogFiles(logsRoot(config.historyRoot)) },
               ]

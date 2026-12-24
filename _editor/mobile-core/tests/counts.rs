@@ -54,12 +54,15 @@ fn until(events: &Receiver<Event>, wanted: impl Fn(&Event) -> bool) -> Event {
     }
 }
 
-/// Events until every one of `wanted` has matched one, in any order, failing after five seconds of silence.
+/// Events until every one of `wanted` has matched one, in any order, failing after fifteen seconds with what did come:
+/// the link says itself again every second or two, so there is never a silence to fail on.
 fn all(events: &Receiver<Event>, wanted: &[&dyn Fn(&Event) -> bool]) -> Vec<Event> {
     let mut found: Vec<Option<Event>> = vec![None; wanted.len()];
     let mut seen = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(15);
     while found.iter().any(Option::is_none) {
-        let Ok(event) = events.recv_timeout(Duration::from_secs(5)) else {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let Ok(event) = events.recv_timeout(left) else {
             panic!("an event never came; these did: {seen:#?}");
         };
         for (slot, wanted) in found.iter_mut().zip(wanted) {
@@ -119,7 +122,12 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
         "held": [{"id": "held_1", "automationId": "inbox-triage", "createdAt": 1_760_870_000_000_i64, "title": "A new support mail"}],
     });
     let mut hello = named("events", "SystemEventSchema", "hello");
-    hello["rawRoutes"] = json!(["GET /s2s/threads", "GET /s2s/tasks", "POST /agent/attach"]);
+    hello["rawRoutes"] = json!([
+        "GET /s2s/threads",
+        "GET /s2s/tasks",
+        "GET /system/needs-you",
+        "POST /agent/attach",
+    ]);
     let stream: String = [hello, json!({"kind": "heartbeat", "rev": 7})]
         .iter()
         .map(|frame| format!("event: message\ndata: {frame}\n\n"))
@@ -208,70 +216,20 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
     .await;
     answers(
         &server,
-        "/system/disk-pressure",
-        named(counts, "DiskPressureSchema", "low, after reaping"),
+        "/system/needs-you",
+        named(counts, "NeedsYouSchema", "every row there is"),
     )
     .await;
     answers(
         &server,
         "/settings",
-        named(
-            counts,
-            "ServedSettingsSchema",
-            "GPU work paused after a reset",
-        ),
+        named(counts, "ServedSettingsSchema", "the owner at the editor"),
     )
     .await;
     answers(
         &server,
         "/system/hosts",
         named(counts, "HostsListSchema", "two computers, one away"),
-    )
-    .await;
-    answers(
-        &server,
-        "/system/sync",
-        named(
-            counts,
-            "SyncStatusSchema",
-            "a watcher stopped on one machine",
-        ),
-    )
-    .await;
-    answers(
-        &server,
-        "/git/backup",
-        named(
-            counts,
-            "BackupStatusSchema",
-            "one repository stopped by a secret",
-        ),
-    )
-    .await;
-    answers(
-        &server,
-        "/environment",
-        named(
-            counts,
-            "EnvironmentSchema",
-            "a rebuild waiting and a proposal to review",
-        ),
-    )
-    .await;
-    answers(
-        &server,
-        "/extensions",
-        named(
-            counts,
-            "ExtensionsListSchema",
-            "one installed, one waiting for approval",
-        ),
-    )
-    .await;
-    answers(
-        &server,
-        "/members/requests",
-        named(counts, "AccessRequestsSchema", "two people asking"),
     )
     .await;
     answers(
@@ -329,8 +287,8 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
         messages: Some(4),
         // Nothing of the repository's runs, but a program on one of the owner's computers does.
         running: true,
-        // Disk, GPU, an away computer, sync, a backup, a rebuild and a proposal, an extension, access requests.
-        more: 9,
+        // Every row somebody owes that the phone has words for, the messages aside: they are the Messages tile's.
+        more: 16,
         // Compared below, row by row.
         needs: Vec::new(),
         // Redesign area 3b: the computer seen through its two sides answers; the one away does not.
@@ -349,7 +307,8 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
             &|event| matches!(event, Event::Waiting { sandboxes } if !sandboxes.is_empty()),
         ],
     );
-    // Redesign area 3 (shell): More's "Needs you" names each of those, in the web's order, then the messages.
+    // Redesign area 3 (shell): More's "Needs you" is the daemon's list in its order, less the row only an app on a
+    // computer can mend.
     let Event::Counts { counts, .. } = &seen[0] else {
         unreachable!()
     };
@@ -360,18 +319,45 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
             NeedsKind::Disk,
             NeedsKind::Gpu,
             NeedsKind::Away,
+            NeedsKind::Uninstalled,
+            NeedsKind::Unlinked,
+            NeedsKind::CiDiskStopped,
             NeedsKind::Backup,
+            NeedsKind::NoAccount,
             NeedsKind::Rebuild,
+            NeedsKind::Apply,
+            NeedsKind::Building,
             NeedsKind::Proposal,
+            NeedsKind::MovedExtension,
             NeedsKind::Extensions,
             NeedsKind::Sync,
+            NeedsKind::NoRemote,
+            NeedsKind::Ports,
+            NeedsKind::UpdateReady,
             NeedsKind::Access,
             NeedsKind::Unread,
             NeedsKind::Contacts,
         ]
     );
-    let unread = &counts.needs[9];
-    assert_eq!(unread.count, 2);
+    let noted: Vec<NeedsKind> = counts
+        .needs
+        .iter()
+        .filter(|row| !row.owed)
+        .map(|row| row.kind)
+        .collect();
+    assert_eq!(
+        noted,
+        [
+            NeedsKind::Building,
+            NeedsKind::Ports,
+            NeedsKind::UpdateReady
+        ]
+    );
+    let ci = &counts.needs[5];
+    assert_eq!(
+        (ci.subject.as_deref(), ci.detail.as_deref(), ci.bytes),
+        (Some("rig"), Some("C:"), Some(48_000_000_000.0))
+    );
     let Event::Waiting { sandboxes } = &seen[1] else {
         unreachable!()
     };
@@ -420,12 +406,8 @@ async fn counts_the_bar_and_the_other_sandboxes_only_in_sight() {
         })
         .map(|request| serde_json::from_slice(&request.body).unwrap())
         .collect();
-    let mut away = named(
-        "counts",
-        "ServedSettingsSchema",
-        "GPU work paused after a reset",
-    )["whenAway"]
-        .clone();
+    let mut away =
+        named("counts", "ServedSettingsSchema", "the owner at the editor")["whenAway"].clone();
     away["leftAt"] = written[0]["whenAway"]["leftAt"].clone();
     assert!(away["leftAt"].is_u64());
     assert_eq!(written, [json!({ "whenAway": away })]);

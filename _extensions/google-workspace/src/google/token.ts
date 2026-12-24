@@ -1,5 +1,5 @@
 import { createSign } from "node:crypto";
-import { mintPlatformAccessAsAgent, type PlatformAccess, PlatformAccessRefused } from "@intentic/connector-runtime";
+import { type PlatformAccess, PlatformAccessRefused } from "@intentic/connector-runtime";
 import type { Connection, Credential } from "./accounts.js";
 import { describe } from "./accounts.js";
 import { scopesFor } from "./scopes.js";
@@ -11,9 +11,12 @@ import { scopesFor } from "./scopes.js";
 
 export interface AccessToken {
     readonly token: string;
-    // Epoch seconds; trusted only for the cache, not consulted per-request (that reacts to a 401 instead).
+    // Epoch seconds; trusted only for reusing the token, not consulted per-request (that reacts to a 401 instead).
     readonly expiresAt: number;
 }
+
+// Google would not issue a token: nothing that needed one was sent.
+export class GoogleSignInError extends Error {}
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const ASSERTION_GRANT = "urn:ietf:params:oauth:grant-type:jwt-bearer";
@@ -38,7 +41,7 @@ export const assertionFor = (credential: Extract<Credential, { mode: "domain" }>
     return `${header}.${claims}.${b64url(signature)}`;
 };
 
-// How a `platform` card's token is minted: the agent's CLI asks with the agent token, the watcher with its extension's.
+// How a `platform` card's token is minted: through the daemon, under this extension's own token.
 export type PlatformMint = (cardId: string) => Promise<PlatformAccess>;
 
 const grantBody = (connection: Connection, credential: Exclude<Credential, { mode: "platform" }>, now: number): URLSearchParams => {
@@ -97,18 +100,13 @@ const mintOnPlatform = async (connection: Connection, cardId: string, now: numbe
     } catch (error) {
         // A 400 carries Google's own protocol code; anything else is the daemon's or the platform's sentence already.
         if (error instanceof PlatformAccessRefused) {
-            throw new Error(error.status === 400 ? tokenFailure(connection, "platform", error.reason, undefined) : `Google sign-in on "${describe(connection)}": ${error.reason}.`, { cause: error });
+            throw new GoogleSignInError(error.status === 400 ? tokenFailure(connection, "platform", error.reason, undefined) : `Google sign-in on "${describe(connection)}": ${error.reason}.`, { cause: error });
         }
         throw error;
     }
 };
 
-export const mintToken = async (
-    connection: Connection,
-    credential: Credential,
-    now: number,
-    platform: PlatformMint = (cardId) => mintPlatformAccessAsAgent(cardId),
-): Promise<AccessToken> => {
+export const mintToken = async (connection: Connection, credential: Credential, now: number, platform: PlatformMint): Promise<AccessToken> => {
     if (credential.mode === "platform") {
         return mintOnPlatform(connection, credential.cardId, now, platform);
     }
@@ -122,11 +120,11 @@ export const mintToken = async (
     if (!response.ok) {
         const error = typeof body["error"] === "string" ? body["error"] : `HTTP ${response.status}`;
         const description = typeof body["error_description"] === "string" ? body["error_description"] : undefined;
-        throw new Error(tokenFailure(connection, credential.mode, error, description));
+        throw new GoogleSignInError(tokenFailure(connection, credential.mode, error, description));
     }
     const token = body["access_token"];
     if (typeof token !== "string") {
-        throw new Error(`Google's token endpoint answered without an access token for "${describe(connection)}".`);
+        throw new GoogleSignInError(`Google's token endpoint answered without an access token for "${describe(connection)}".`);
     }
     const lifetime = typeof body["expires_in"] === "number" ? body["expires_in"] : 3600;
     return { token, expiresAt: now + lifetime };

@@ -91,8 +91,9 @@ export const hasAssets = (release, version, assets) => {
 export const releaseAssetNames = (upstream) =>
     upstream.arches === undefined ? undefined : (version) => upstream.arches.map((arch) => upstream.asset(version, arch));
 
-// Where one architecture's file of a release is downloaded from: the address the pack's curl and the daemon fetch.
+// Where one architecture's build of a version is downloaded from: the address the pack's curl and the daemon fetch.
 export const releaseAssetUrl = (upstream, version, arch) =>
+    upstream.artifact?.(version, arch) ??
     `https://github.com/${upstream.repo}/releases/download/${upstream.tagPrefix ?? "v"}${version}/${upstream.asset(version, arch)}`;
 
 // The sha256 of what a URL serves, or undefined when it could not be fetched. Hashing the bytes rather than reading a
@@ -126,14 +127,14 @@ const githubVersions = async (repo, tagPrefix, assets) => {
 
 // A vendor CDN that names only its newest version (xAI's https://x.ai/cli/stable): that version, published when its
 // build's file was last modified, which is what the soak window needs. One version, since the pointer lists no others.
-const pointerVersions = async (url, artifact) => {
+const pointerVersions = async ({ url, artifact, arches }) => {
     try {
         const pointed = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
         const version = pointed.ok ? (await pointed.text()).trim().split(/\s/)[0] : undefined;
         if (version === undefined || !isStable(version)) {
             return undefined;
         }
-        const build = await fetch(artifact(version), { method: "HEAD", signal: AbortSignal.timeout(TIMEOUT_MS) });
+        const build = await fetch(artifact(version, arches[0]), { method: "HEAD", signal: AbortSignal.timeout(TIMEOUT_MS) });
         const at = Date.parse(build.headers.get("last-modified") ?? "");
         return build.ok && Number.isFinite(at) ? [{ version, at }] : undefined;
     } catch {
@@ -148,7 +149,7 @@ const primaryVersions = (upstream) => {
             return npmVersions(upstream.package);
         }
         case "pointer": {
-            return pointerVersions(upstream.url, upstream.artifact);
+            return pointerVersions(upstream);
         }
         default: {
             return githubVersions(upstream.repo, upstream.tagPrefix, releaseAssetNames(upstream));

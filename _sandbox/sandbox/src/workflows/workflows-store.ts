@@ -9,6 +9,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/workflows";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { checkHistory } from "../loops/loops-store.js";
 import { drop, isJsonObject, type JsonObject, nested } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { defineStep } from "../store/evolution/state-steps.js";
@@ -30,6 +31,7 @@ export const workflowsDocument = defineDocument({
     schema: WorkflowSchema,
     granularity: "entries",
     movedByStep: ["gate.token"],
+    history: [...nested("steps.*.checks", checkHistory, true)],
 });
 const parsedJson = (text: string | undefined): unknown => {
     // An unreadable file has nothing to move; its own store reports it.
@@ -81,7 +83,7 @@ export const workflowRunsDocument = defineDocument({
     granularity: "entries",
     // A run snapshots its design, so one started before 2026-09-06 holds a copy of the gate token the door store now
     // keeps; the copy has no reader, and a credential goes rather than riding along.
-    history: [...nested("workflow.gate", [drop("token")])],
+    history: [...nested("workflow.gate", [drop("token")]), ...nested("workflow.steps.*.checks", checkHistory, true)],
 });
 
 export interface WorkflowsStore {

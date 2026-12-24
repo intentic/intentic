@@ -1,4 +1,4 @@
-import { runConnectorGateway, storeRefreshTokenAsExtension } from "@intentic/connector-runtime";
+import { runConnectorGateway, storeRefreshToken } from "@intentic/connector-runtime";
 import { type Account, bindingOf, DEFAULT_AUTHORITY } from "./accounts.js";
 import { tokenSession } from "./auth.js";
 import { Graph } from "./graph.js";
@@ -38,7 +38,7 @@ void runConnectorGateway<Config, MailWatcher>({
             const token = tokenSession(account, async (refreshToken) => {
                 // `superseded`: the CLI stored a newer one first. Microsoft keeps this one valid too, so the watcher
                 // carries on with it.
-                await storeRefreshTokenAsExtension(ctx.api, { id, binding: bindingOf(account), previous: held, refreshToken });
+                await storeRefreshToken(ctx.api, { id, binding: bindingOf(account), previous: held, refreshToken });
                 held = refreshToken;
             });
             return watchMail(ctx, new Graph(account, token), (detail) => control.markFatal(keyOf(config), detail));

@@ -186,6 +186,8 @@
         "dueNow": "À faire maintenant",
         "goAheadAt": "Lancer {label} le",
         "goesAtOnce": "Part aussitôt",
-        "noDate": "Pas de date"
+        "noDate": "Pas de date",
+        "passed": "Ce moment est déjà passé",
+        "setTime": "Fixer l'heure"
     }
 }

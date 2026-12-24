@@ -18,7 +18,7 @@ import { createShareSession } from "./session";
 // The page a shared link opens: read the link, ask the share host what stands before the copy, pass the wall, open
 // the manifest, then draw the share as what it is (one file, a folder, a conversation).
 
-// The conversation view brings share-view's components and the editor's chat with them; only a conversation pays.
+// The conversation view brings the editor's chat components with it; only a conversation pays.
 const ConversationView = defineAsyncComponent(() => import(`./components/ConversationView.vue`));
 
 const t = useT();
@@ -94,7 +94,7 @@ const closedWords = computed((): { readonly title: string; readonly line: string
             :sender="sender"
             :title="manifest?.title"
             :can-download="current !== undefined"
-            :can-report="session !== undefined && (state?.kind === `open` || state?.kind === `password` || state?.kind === `sign-in`)"
+            :can-report="session?.reports === true && (state?.kind === `open` || state?.kind === `password` || state?.kind === `sign-in`)"
             :show-files="manifest?.kind === `folder`"
             :download-progress="downloadProgress"
             @download="download"

@@ -12,7 +12,7 @@ import type { OutgoingMail } from "./send.js";
 // this CLI's. A failure prints to stdout with exit 2; `imap curl` passes curl's own output and exit code through.
 
 const HELP = `imap [--account <card id>] <command>
-  send <draft.json>     send a draft from this mailbox, or put it before the owner when the action rules hold imap.message.send (they do unless a rule allows it)
+  send <draft.json>     send a draft from this mailbox, or put it before the owner where their guardrails ask for imap.message.send
   curl <curl arguments…>  one IMAP request with this mailbox's login, e.g. imap curl -s --url "imaps://$IMAP_HOST:$IMAP_PORT/INBOX" -X "SEARCH UNSEEN" [-o file]
   login                 sign the mailbox in to Exchange Online (OAuth2 cards; run in the background, the owner types a code)`;
 

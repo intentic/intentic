@@ -8,6 +8,7 @@ import { gitCheckout, gitClone, gitFullHead, gitHead } from "@intentic/base/git"
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import type { ExtensionUpdate } from "@intentic/sandbox-contract/schemas/extension-updates";
+import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { createApp } from "../app.js";
@@ -327,6 +328,22 @@ const reviewing = (frames: readonly AgentEvent[] | Error) => {
     });
     return { turns, started };
 };
+
+test("the agent rung leaves an update to a person while the owner keeps the review job off the ladder", async () => {
+    const { turns, started } = reviewing([{ kind: "done" }]);
+    const author = await authorRepo();
+    const registry = await registryRepo(author, author.v2);
+    const { workspace, svc } = await installedWorkspace(author, registry, author.v1, {
+        turns,
+        sandboxSettings: { get: async () => SandboxSettingsSchema.parse({ roleSetups: {} }) },
+    });
+    await writeUpdatePolicy(workspace.root, "acme.demo", { updates: "agent" });
+    await checkExtensionUpdates(svc);
+    const update = (await readExtensionUpdateState(workspace.root)).extensions["acme.demo"]?.update;
+    expect(update?.ref).toBe(author.v2);
+    expect(update?.review).toBeUndefined();
+    expect(started).toEqual([]);
+});
 
 const reviewedUpdate = async (turns: Services["turns"], settled: (update: ExtensionUpdate | undefined) => void): Promise<void> => {
     const author = await authorRepo();

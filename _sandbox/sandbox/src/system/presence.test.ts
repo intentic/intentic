@@ -1,5 +1,5 @@
 import type { PresenceUser } from "@intentic/sandbox-contract/events/system-events";
-import { editorActiveAt, editorQuietMs, idleEverywhere, presentMembers, registerPresence, subscribePresence, updatePresence } from "./presence.js";
+import { editorActiveAt, editorQuietMs, idleEverywhere, peopleAtEditor, presentMembers, registerPresence, subscribePresence, updatePresence } from "./presence.js";
 
 // The registry is module-level state shared across tests; each test registers under unique clientIds and
 // unregisters what it created, so tests stay order-independent.
@@ -73,6 +73,19 @@ describe("presence registry", () => {
         expect([...presentMembers()]).toEqual([]);
         expect(idleEverywhere()).toBe(true);
         for (const unregister of leave.slice(1)) {
+            unregister();
+        }
+    });
+
+    test("the people at the editor leave out whoever asked for the restart, in every tab of theirs", () => {
+        const leave = [
+            registerPresence("e1", { email: "Ada@X.com", name: "Ada", tier: "owner" }),
+            registerPresence("e2", { email: "ada@x.com", name: "Ada", tier: "owner" }),
+            registerPresence("e3", { email: "bo@x.com", tier: "collaborator" }),
+        ];
+        expect(peopleAtEditor()).toEqual(["Ada", "bo@x.com"]);
+        expect(peopleAtEditor("ADA@x.com")).toEqual(["bo@x.com"]);
+        for (const unregister of leave) {
             unregister();
         }
     });

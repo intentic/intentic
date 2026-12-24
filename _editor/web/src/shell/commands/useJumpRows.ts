@@ -1,9 +1,10 @@
 import { iconForEntry, type IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
+import { nameScore } from "@intentic/ui/name-search";
 import { basename, parentDir } from "@intentic/ui/path";
 import { computed, type Ref } from "vue";
 import { useRouter } from "vue-router";
-import { nameScore, rankCommands } from "../../workbench/commands/commandSearch";
+import { rankCommands } from "../../workbench/commands/commandSearch";
 import {
     groupJumpRows,
     type JumpGroup,

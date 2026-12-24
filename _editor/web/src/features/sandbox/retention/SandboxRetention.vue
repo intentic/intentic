@@ -28,8 +28,8 @@ import { KEEPING_ADVANCED, KEEPING_PAGE, type KeepingKey, type KeepingRow, RECOR
 // audit trail is always kept for a period, at least a month, since a trail that could be switched off records nothing.
 //
 // ONE SIMPLE | ADVANCED SWITCH FOR THE PAGE (parts/sandbox/pageDetail.ts). Simple is the three periods owners come for:
-// conversations, restore points, finished agents. Advanced adds what is kept while agents work (an idle agent's files,
-// the shield's memory, converted documents, full command output) and how the audit trail is kept, its period first.
+// conversations, restore points, finished agents. Advanced adds what is kept while agents work (WORKING_ROWS) and how the
+// audit trail is kept, its period first.
 
 const t = useT();
 const { settings, loaded, patch, refusal } = useSandboxSettings();
@@ -48,7 +48,9 @@ const boundsOf = (key: KeepingKey) => {
     return { min: own.min ?? 0, max: own.max ?? RETENTION_DAYS_MAX };
 };
 
-const daysOf = (key: KeepingKey): number => {
+// compat(daemon<1.470.0): it holds no period for the activity record, screenshots, recordings and camera pictures, so
+// their answer is undefined and their rows are left out.
+const daysOf = (key: KeepingKey): number | undefined => {
     if (key === `agentRetentionDays`) {
         return settings.value?.agentRetentionDays ?? AGENTS.default;
     }
@@ -67,7 +69,11 @@ const save = (key: KeepingKey, days: number): void => {
 };
 
 // Built in a computed, not a table at import: `t` reads the active language when it is called.
-const words = (rows: readonly KeepingRow[]) => rows.map((row) => ({ ...row, title: t(row.title), description: t(row.note), ...boundsOf(row.key) }));
+const words = (rows: readonly KeepingRow[]) =>
+    rows.flatMap((row) => {
+        const days = daysOf(row.key);
+        return days === undefined ? [] : [{ ...row, days, title: t(row.title), description: t(row.note), ...boundsOf(row.key) }];
+    });
 const RECORDS = computed(() => words(RECORD_ROWS));
 const WORKING = computed(() => words(WORKING_ROWS));
 </script>
@@ -91,7 +97,7 @@ const WORKING = computed(() => words(WORKING_ROWS));
                 <template #info><RetentionExplainer /></template>
                 <Row v-for="row in RECORDS" :key="row.key" :icon="row.icon" :title="row.title" :description="row.description">
                     <template #control>
-                        <DaysField :days="daysOf(row.key)" :min="row.min" :max="row.max" :label="row.title" :disabled="settings === undefined" @commit="save(row.key, $event)" />
+                        <DaysField :days="row.days" :min="row.min" :max="row.max" :label="row.title" :disabled="settings === undefined" @commit="save(row.key, $event)" />
                     </template>
                 </Row>
                 <RowNote v-if="refusal !== undefined" variant="block"><Notice :of="refusal" /></RowNote>
@@ -101,7 +107,7 @@ const WORKING = computed(() => words(WORKING_ROWS));
                 <RowGroup data-setting="retention-working" :label="t(`sandbox.retention.working`)">
                     <Row v-for="row in WORKING" :key="row.key" :icon="row.icon" :title="row.title" :description="row.description">
                         <template #control>
-                            <DaysField :days="daysOf(row.key)" :min="row.min" :max="row.max" :label="row.title" :disabled="settings === undefined" @commit="save(row.key, $event)" />
+                            <DaysField :days="row.days" :min="row.min" :max="row.max" :label="row.title" :disabled="settings === undefined" @commit="save(row.key, $event)" />
                         </template>
                     </Row>
                 </RowGroup>

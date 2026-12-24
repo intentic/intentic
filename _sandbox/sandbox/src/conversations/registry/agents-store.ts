@@ -243,7 +243,7 @@ const LandingSchema = z.object({
     removedBy: RemoverSchema.optional(),
     delivery: LandingDeliverySchema.optional(),
 });
-export type Landing = z.infer<typeof LandingSchema>;
+type Landing = z.infer<typeof LandingSchema>;
 
 // What people left on it rather than anything it did: its name (with the source that ranks it, and the naming pass's one
 // work word, never displayed), who answers for it, a standing ask to land, every mark in press order, and when each person

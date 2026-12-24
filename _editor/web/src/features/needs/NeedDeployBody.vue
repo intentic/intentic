@@ -1,7 +1,7 @@
 <!-- A deploy need's own answer: a managed stack (the Deployments extension's) let receive the secrets an agent asked for
      it (`secrets grant-stack`). Names only, the ones it has not been granted yet marked, on the computer named by its
-     device card; a yes grants exactly these there and nothing else, which the daemon holds to the owner or Full access,
-     signed in (needs/kinds/deploy-need.ts). -->
+     device card; a yes grants exactly these there and nothing else, which the daemon holds to whoever has the
+     Secrets right, signed in (needs/kinds/deploy-need.ts). -->
 <script setup lang="ts">
 import type { DeployNeed } from "@intentic/sandbox-contract/schemas/stack-grants";
 import type { Need } from "@intentic/sandbox-contract/schemas/needs";

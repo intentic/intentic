@@ -9,7 +9,7 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { repoRoot } from "../../constants/src/node.mjs";
-import { npmManifest, sha256Of } from "./upstream.mjs";
+import { npmManifest } from "./upstream.mjs";
 
 const root = repoRoot(import.meta.url);
 
@@ -18,11 +18,9 @@ export const NIX_PINS = join(NIX_FLAKE, "pins.json");
 // The folder of an engine pinned by an npm lockfile: package.json names the one package, package-lock.json the rest.
 export const nixNpmDir = (id) => join(NIX_FLAKE, "pkgs", "npm", id);
 
-// The systems the flake builds for, and each one's word in an npm platform package's name, a vendor's URL and Meta's
-// manifest.
+// The systems the flake builds for, and each one's word in an npm platform package's name and in Meta's manifest.
 export const NIX_SYSTEMS = ["x86_64-linux", "aarch64-linux"];
 const NPM_ARCH = { "x86_64-linux": "x64", "aarch64-linux": "arm64" };
-const UNAME = { "x86_64-linux": "x86_64", "aarch64-linux": "aarch64" };
 const MUSE_PLATFORM = { "x86_64-linux": "x86_linux", "aarch64-linux": "aarch64_linux" };
 
 // What a site carrying one system's hash in pins.json carries, beside `blessed`; `nix:any` for a download that is the
@@ -39,17 +37,7 @@ const npmIntegrity = async (name, version) => {
     return integrity;
 };
 
-const hashed = async (url) => {
-    const hash = await sha256Of(url);
-    if (hash === undefined) {
-        throw new Error(`${url} could not be hashed for the Nix flake's pin`);
-    }
-    return hash;
-};
-
 const perSystem = async (hashOf) => Object.fromEntries(await Promise.all(NIX_SYSTEMS.map(async (system) => [nixKey(system), await hashOf(system)])));
-
-export const grokUrl = (version, system) => `https://x.ai/cli/grok-${version}-linux-${UNAME[system]}.gz`;
 
 // Meta lists each build's sha256 in the version's manifest, the same file the pack checks against.
 const museHashes = async (version) => {
@@ -65,14 +53,13 @@ const museHashes = async (version) => {
     });
 };
 
-// Each engine's hashes for one version, as the values its pins.json sites carry. The translator has none here: its
-// sites carry the release's own sha256 keys, which the bumper records for the pack and engines.json already.
+// Each engine's hashes for one version, as the values its pins.json sites carry. The translator and Grok Build have none
+// here: their sites carry the builds' own sha256 keys, which the bumper records for the pack and engines.json already.
 export const NIX_HASHES = {
     codex: (version) => perSystem((system) => npmIntegrity("@openai/codex", `${version}-linux-${NPM_ARCH[system]}`)),
     devin: (version) => perSystem((system) => npmIntegrity("devin", `${version}-linux-${NPM_ARCH[system]}`)),
     opencode: (version) => perSystem((system) => npmIntegrity(`@opencode/cli-linux-${NPM_ARCH[system]}`, version)),
     kimi: async (version) => ({ [NIX_ANY]: await npmIntegrity("@moonshot-ai/kimi-code", version) }),
-    "grok-build": (version) => perSystem((system) => hashed(grokUrl(version, system))),
     muse: (version) => museHashes(version),
 };
 

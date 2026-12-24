@@ -17,7 +17,7 @@ import { checkHostPowerFor } from "../hosts/power/host-power.js";
 import { watchSourceProblem } from "./watch/watch-kinds.js";
 import { assistantOwner } from "./watch/assistant-target.js";
 import { opt } from "../opt.js";
-import { servedModelRoles } from "../agent/models/declared-roles.js";
+import { servedModelRoles } from "../capabilities/extension-inventory/declared-roles.js";
 import { type RungMove, rungMove } from "./automation-rung.js";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";

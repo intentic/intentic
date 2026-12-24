@@ -13,6 +13,7 @@ import {
     WINGET,
     wingetInstall,
     wingetLine,
+    wingetReader,
 } from "./managers.js";
 
 // The package managers, as their output and exit codes are read: winget's, Flatpak's, apt's and Homebrew's. Their
@@ -46,6 +47,28 @@ test("winget's output says when it downloads, how far, and when its installer ru
     expect(wingetLine("  ████████████████████  98.5 MB / 98.5 MB")).toEqual({ phase: "install", progress: null });
     expect(wingetLine("  ██████████▒▒▒▒▒▒▒▒▒▒  50%")).toEqual({ progress: { done: 50, total: 100 } });
     expect(wingetLine("Successfully verified installer hash")).toBeUndefined();
+});
+
+// Where winget draws no bar, nothing says 98.5 of 98.5 MB: the line after the download, in any language, does.
+test("winget's installer runs once the first plain line follows a download, with or without its bar", () => {
+    const phases = (lines: readonly string[]) => {
+        const read = wingetReader();
+        return lines.map((line) => read(line)?.phase);
+    };
+    expect(phases(["Found GIMP [GIMP.GIMP]", "Downloading https://cdn.example/GIMP-setup.exe", "Zweryfikowano skrót instalatora", "Starting package install..."])).toEqual([
+        undefined,
+        "download",
+        "install",
+        undefined,
+    ]);
+    expect(phases(["Downloading https://cdn.example/a.exe", "\\", "  ██████▒▒▒▒  50%", "hash", "Downloading https://cdn.example/b.exe", "hash"])).toEqual([
+        "download",
+        undefined,
+        undefined,
+        "install",
+        "download",
+        "install",
+    ]);
 });
 
 // A package with only a machine-wide installer refuses `--scope user` with its own code; the second try asks Windows
@@ -102,7 +125,7 @@ test("root is reached as root, through sudo that asks nothing, or through pkexec
 
 test("a Debian package installs through the root route, its prompt said while it is up", async () => {
     const { ran, job } = await runPlan(aptInstall("gimp", async () => ({ prefix: ["pkexec"], asks: true })), () => ({ lines: ["pmstatus:gimp:50:Unpacking gimp"] }));
-    expect(ran[0]).toMatch(/^pkexec sh -c export DEBIAN_FRONTEND=noninteractive; apt-get update .* -- "\$1" sh gimp$/);
+    expect(ran[0]).toMatch(/^pkexec sh -c export DEBIAN_FRONTEND=noninteractive\n[^]* -- "\$1" sh gimp$/);
     expect(job?.phase).toBe("done");
     expect(job?.waiting).toBeUndefined();
     const dismissed = await runPlan(aptInstall("gimp", async () => ({ prefix: ["pkexec"], asks: true })), () => ({ exitCode: 126 }));

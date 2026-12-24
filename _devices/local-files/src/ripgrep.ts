@@ -1,9 +1,9 @@
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { type RgRun, type RgRunner, runRg } from "@intentic/text-search";
 
-// Where a folder's search runs: ripgrep, the engine the sandbox's own search runs (@intentic/text-search), started
-// beside the files rather than reading them across a boundary. A folder in a WSL distro, which Windows reaches through
+// Where a folder's search (@intentic/text-search, the sandbox's own) runs its ripgrep: beside the files rather than
+// reading them across a boundary. A folder in a WSL distro, which Windows reaches through
 // \\wsl.localhost\<distro>, is searched by a Linux rg inside that distro: across the share every file is a round trip,
 // and a repository of 10,745 files took 37 s to read from the Windows side and 132 ms from inside the distro (measured
 // 2026-10-17 on the owner's PC). Every other folder is searched by this computer's own rg. With no rg to run, the
@@ -44,78 +44,29 @@ export const placeOf = (root: string, platform: NodeJS.Platform = process.platfo
     return { kind: `wsl`, distro: share[1] ?? ``, path: `/${rest.join(`/`)}` };
 };
 
-// How one run of rg ended: its exit code, null when this side stopped it. What it says on stderr is never read: its
-// wording is rg's to change, and the code says what a caller needs (0 found, 1 found nothing, 2 an error).
-export interface RgExit {
-    readonly code: number | null;
-}
-
-// Runs rg over a folder, its stdout handed over a line at a time; `onLine` answering false stops it. Undefined when no
-// rg could run there at all: none shipped or on PATH, or the distro's route refused (wsl.exe exits with its own code,
-// which is never one of rg's 0, 1 and 2).
-export type Ripgrep = (
-    root: string,
-    args: readonly string[],
-    onLine: (line: string) => boolean,
-    signal?: AbortSignal | undefined,
-) => Promise<RgExit | undefined>;
-
 interface Invocation {
     readonly command: string;
     readonly args: readonly string[];
     readonly cwd?: string;
 }
 
-type Ran = { readonly ran: true; readonly exit: RgExit } | { readonly ran: false };
-
-const runOnce = (invocation: Invocation, onLine: (line: string) => boolean, signal: AbortSignal | undefined): Promise<Ran> =>
-    new Promise((resolve) => {
-        // No console window flashing up for a search: the app starts this process with none of its own.
-        const child = spawn(invocation.command, [...invocation.args], { cwd: invocation.cwd, stdio: [`pipe`, `pipe`, `ignore`], windowsHide: true });
-        child.stdin.end();
-        let stopped = false;
-        let lined = false;
-        let carry = ``;
-        const stop = (): void => {
-            if (!stopped) {
-                stopped = true;
-                child.kill();
-            }
-        };
-        const take = (line: string): void => {
-            if (stopped || line === ``) {
-                return;
-            }
-            lined = true;
-            if (!onLine(line)) {
-                stop();
-            }
-        };
-        signal?.addEventListener(`abort`, stop, { once: true });
-        child.stdout.setEncoding(`utf8`);
-        child.stdout.on(`data`, (chunk: string) => {
-            const lines = (carry + chunk).split(`\n`);
-            carry = lines.pop() ?? ``;
-            for (const line of lines) {
-                take(line.endsWith(`\r`) ? line.slice(0, -1) : line);
-            }
-        });
-        // A binary that is not there, or may not run: nothing ran, and the next way is tried.
-        child.on(`error`, () => {
-            signal?.removeEventListener(`abort`, stop);
-            resolve({ ran: false });
-        });
-        child.on(`close`, (code) => {
-            signal?.removeEventListener(`abort`, stop);
-            take(carry);
-            if (stopped) {
-                resolve({ ran: true, exit: { code: null } });
-                return;
-            }
-            // rg's own codes; anything else is the route to it failing (wsl.exe's -1), unless rg had already answered.
-            resolve(code === 0 || code === 1 || code === 2 || lined ? { ran: true, exit: { code } } : { ran: false });
-        });
-    });
+// One command run a line at a time, or undefined when it could not run: a binary that is not there or may not run, or
+// the distro's route refused (wsl.exe exits with its own code, never one of rg's 0, 1 and 2) before rg had answered. Let
+// go of, by its clock or its asker, it is stopped, and what it found so far stands.
+const ran = async ({ command, args, cwd }: Invocation, onLine: (line: string) => boolean, signal: AbortSignal | undefined): Promise<RgRun | undefined> => {
+    let lined = false;
+    const take = (line: string): boolean => {
+        lined = true;
+        return onLine(line.endsWith(`\r`) ? line.slice(0, -1) : line);
+    };
+    try {
+        const run = await runRg(command, cwd, args, signal, take);
+        return run.stopped || lined || [0, 1, 2].includes(run.code) ? run : undefined;
+    } catch {
+        // allow(silent-catch): a way that cannot run is the undefined its caller tries the next way on.
+        return signal?.aborted === true ? { stopped: true, code: 0, stderr: `` } : undefined;
+    }
+};
 
 // The Linux rg's path as a distro sees the Windows one (`/mnt/c/…`, or wherever its automount puts drives), asked once
 // per distro of the distro's own `wslpath`. A refusal is not remembered: the distro may only have been starting.
@@ -126,10 +77,10 @@ const linuxPathIn = (distro: string, windowsPath: string): Promise<string | unde
     let asked = linuxPaths.get(key);
     if (asked === undefined) {
         let said = ``;
-        asked = runOnce({ command: `wsl.exe`, args: [`-d`, distro, `--exec`, `wslpath`, `-u`, windowsPath] }, (line) => {
+        asked = ran({ command: `wsl.exe`, args: [`-d`, distro, `--exec`, `wslpath`, `-u`, windowsPath] }, (line) => {
             said ||= line.trim();
             return true;
-        }, undefined).then((ran) => (ran.ran && ran.exit.code === 0 && said.startsWith(`/`) ? said : undefined));
+        }, undefined).then((run) => (run?.code === 0 && said.startsWith(`/`) ? said : undefined));
         linuxPaths.set(key, asked);
         void asked.then((path) => {
             if (path === undefined) {
@@ -156,14 +107,15 @@ const invocationsFor = async (tools: SearchTools, root: string, args: readonly s
     return ways;
 };
 
+/** Runs rg over a folder the best way there is; rejects when none could run there at all, none shipped or on PATH. */
 export const ripgrepWith =
-    (tools: SearchTools, platform: NodeJS.Platform = process.platform): Ripgrep =>
+    (tools: SearchTools, platform: NodeJS.Platform = process.platform): RgRunner =>
     async (root, args, onLine, signal) => {
         for (const way of await invocationsFor(tools, root, args, platform)) {
-            const ran = await runOnce(way, onLine, signal);
-            if (ran.ran) {
-                return ran.exit;
+            const run = await ran(way, onLine, signal);
+            if (run !== undefined) {
+                return run;
             }
         }
-        return undefined;
+        throw new Error(`no ripgrep could run over ${root}`);
     };

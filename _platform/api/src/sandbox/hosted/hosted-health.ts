@@ -2,7 +2,8 @@ import type { PrismaClient } from "@intentic/prisma";
 import type { Logger } from "pino";
 import type { Config } from "../../config.js";
 import { JOB_HOSTED_HEALTH, runExclusive } from "../../jobs-lock.js";
-import { linkEmail, sendMail } from "../../mail.js";
+import { linkEmail } from "../../mail.js";
+import { operatorAlert } from "../../admin/operator-alert.js";
 import { hostedCapacity, type HostedRefusal } from "./hosted-capacity.js";
 import { hostedFleet } from "./hosted-fleet.js";
 import { appRecordsOf, forgetHostedMachine, hostedEnabled, type OrphanSkip, sortUnknownApps } from "./hosted.js";
@@ -23,9 +24,6 @@ import { HOUR_MS } from "../../durations.js";
 // Litter must never be counted as a stranger: that conflation is what made this watch stop being read.
 // (2026-10-05) It also repairs the one shape it can prove: a row whose app or machine Fly answers 404 for is dropped
 // (`repairHostedRows` below). Until then it mailed about those rows every six hours and changed nothing.
-
-// One alert per window per problem shape; the log line still writes every tick.
-const ALERT_EVERY_MS = 6 * HOUR_MS;
 
 // How far back check-ins are read for the lane verdict below.
 const LANE_WINDOW_MS = 24 * HOUR_MS;
@@ -440,13 +438,7 @@ const alertMail = (config: Config, health: HostedHealth) => ({
     link: config.webOrigin,
 });
 
-const adminsOf = (config: Config): string[] =>
-    config.admin.emails
-        .split(`,`)
-        .map((email) => email.trim())
-        .filter((email) => email !== ``);
-
-let lastAlertAt = 0;
+const alert = operatorAlert(`hosted health`);
 
 /* A DEPLOY IS NOT AN OUTAGE. The edge is rolled by the same push that restarts this API, and its machine relaunches in
  * seconds; the boot tick below runs at once, so it kept landing in that gap and mailing "no sandbox is reachable" on
@@ -482,17 +474,22 @@ const faultLine = (health: HostedHealth): string => {
 // landed — read on every tick as a check nobody had run.
 const edgeLine = (edge: EdgeReading | undefined): string => edge?.build ?? (edge === undefined ? `(not asked)` : `(unreleased build)`);
 
-// Short stock is ordinary weather and isn't mailed; a full fleet is, since no tick fixes it. An edge that
-// cannot serve the lane always is: no tick fixes that either, and while it stands nobody reaches anything.
-// `edgeConfirmed` is false for an unreached edge the previous tick did not also miss (see `edgeMissed`).
-const worthMailing = (health: HostedHealth, edgeConfirmed: boolean): boolean =>
-    (health.edge?.fault !== undefined && edgeConfirmed) ||
-    health.lane.fault !== undefined ||
-    health.capacity.full ||
-    health.missing.length > 0 ||
-    health.repaired.appGone.length > 0 ||
-    health.strangers.length > 0 ||
-    health.stranded.length > 0;
+// The kinds of fault worth a mail, each on a clock of its own (operator-alert.ts). Short stock is ordinary weather and isn't
+// mailed; a full fleet is, since no tick fixes it. An edge that cannot serve the lane always is: no tick fixes that either,
+// and while it stands nobody reaches anything. `edgeConfirmed` is false for an unreached edge the previous tick did not
+// also miss (see `edgeMissed`).
+const mailedFaults = (health: HostedHealth, edgeConfirmed: boolean): readonly string[] => {
+    const standing: Readonly<Record<string, boolean>> = {
+        edge: health.edge?.fault !== undefined && edgeConfirmed,
+        lane: health.lane.fault !== undefined,
+        capacity: health.capacity.full,
+        missing: health.missing.length > 0,
+        appGone: health.repaired.appGone.length > 0,
+        strangers: health.strangers.length > 0,
+        stranded: health.stranded.length > 0,
+    };
+    return Object.keys(standing).filter((fault) => standing[fault] === true);
+};
 
 /* THE READING AFTER THIS PASS'S REPAIRS: rows dropped for an app that is gone leave `missing`, and the pass that
  * dropped them is unhealthy once, so the loss of those disks is mailed; a machine gone inside a standing app is only
@@ -508,7 +505,7 @@ const repairedReading = async (prisma: PrismaClient, config: Config, logger: Log
     return { ...after, healthy: healthyReading(after) && repaired.appGone.length === 0 };
 };
 
-// One pass: read, log, and mail at most every ALERT_EVERY_MS. Errors are the caller's to swallow; a health check that
+// One pass: read, log, and mail what stands and was not mailed lately. Errors are the caller's to swallow; a health check that
 // takes the process down would be worse than the fault it watches for.
 export const sweepHostedHealth = async (
     prisma: PrismaClient,
@@ -555,20 +552,13 @@ export const sweepHostedHealth = async (
         },
         faultLine(health),
     );
-    const admins = adminsOf(config);
-    if (admins.length === 0 || !worthMailing(health, edgeConfirmed) || now() - lastAlertAt < ALERT_EVERY_MS) {
-        return health;
-    }
-    lastAlertAt = now();
-    await sendMail(config, logger, { to: admins.join(`, `), ...alertMail(config, health) }).catch((error: unknown) =>
-        logger.error({ err: error }, `hosted health: alerting failed`),
-    );
+    await alert.say(config, logger, mailedFaults(health, edgeConfirmed), alertMail(config, health), now());
     return health;
 };
 
 // Tests reset this latch; nothing else should touch it.
 export const forgetHostedHealthAlert = (): void => {
-    lastAlertAt = 0;
+    alert.forget();
     edgeMissed = false;
     machineCursor = 0;
 };

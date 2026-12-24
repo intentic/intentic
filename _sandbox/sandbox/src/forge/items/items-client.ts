@@ -1,5 +1,6 @@
 import type { ForgeAlert, ForgeItemKind, ForgeItemResponse, ForgeItemsResponse, ForgeMergeResponse } from "@intentic/sandbox-contract/schemas/forge";
 import type { GitHost } from "../../capabilities/cli/git-access.js";
+import { cooledItems } from "../forge-cooldown.js";
 import type { FetchFn } from "../http.js";
 import type { ForgeProject } from "../projects.js";
 import { githubItems } from "./github-items.js";
@@ -34,4 +35,5 @@ export interface ForgeItemsClient {
     readonly merge: (project: ForgeProject, number: number, ask: MergeAsk) => Promise<ForgeMergeResponse>;
 }
 
-export const forgeItemsFor = (provider: GitHost["provider"], fetchFn: FetchFn = fetch): ForgeItemsClient => (provider === "github" ? githubItems(fetchFn) : gitlabItems(fetchFn));
+export const forgeItemsFor = (provider: GitHost["provider"], fetchFn: FetchFn = fetch): ForgeItemsClient =>
+    provider === "github" ? cooledItems(githubItems(fetchFn), fetchFn, "graphql") : cooledItems(gitlabItems(fetchFn), fetchFn);

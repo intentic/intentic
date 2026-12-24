@@ -580,9 +580,6 @@
         "yours": "Your clock",
         "every": "Every time zone"
     },
-    "momentField": {
-        "time": "Time of day"
-    },
     "endsFields": {
         "onDate": "End on a date"
     },

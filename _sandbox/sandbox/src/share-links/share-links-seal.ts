@@ -2,7 +2,7 @@ import type { FileHandle } from "node:fs/promises";
 import { blockByHead, contentTypeOf } from "../public/public-files.js";
 import { ISHARE_CHUNK_BYTES, ishareBlobSize, ishareChunkCount, type IshareSealer, ishareSealer, type RandomSource } from "@intentic/sandbox-contract/crypto";
 import { withRegularFile } from "../store/plain-files/regular-file.js";
-import { type ShareLinksPlatform, ShareLinksPlatformError } from "./share-links-platform.js";
+import { type LinkKeeper, LinkKeeperError } from "./link-keeper.js";
 import { type SnapshotFile, SnapshotRefusal } from "./share-links-snapshot.js";
 
 // SEALING A FILE ON ITS WAY OUT (ishare/1): read a 64 KiB chunk, seal it, hand it to the socket, read the next once the
@@ -44,7 +44,7 @@ async function* sealedFromBytes(sealer: IshareSealer, bytes: Uint8Array): AsyncG
 }
 
 export interface SealTarget {
-    readonly platform: Pick<ShareLinksPlatform, "blob">;
+    readonly keeper: Pick<LinkKeeper, "blob">;
     readonly id: string;
     // What the blob is sealed under: the link's master for a manifest, the version's content key for a file.
     readonly key: Uint8Array;
@@ -54,7 +54,7 @@ export interface SealTarget {
 // Seals and uploads bytes as one blob.
 export const uploadBytes = async (target: SealTarget, blobId: string, bytes: Uint8Array): Promise<void> => {
     const sealer = ishareSealer(target.key, blobId, target.random);
-    await target.platform.blob(target.id, blobId, { length: ishareBlobSize(bytes.length), chunks: sealedFromBytes(sealer, bytes) });
+    await target.keeper.blob(target.id, blobId, { length: ishareBlobSize(bytes.length), chunks: sealedFromBytes(sealer, bytes) });
 };
 
 // Seals and uploads one file of a snapshot as one blob, answering the plaintext size sent. A file on disk is opened once,
@@ -70,10 +70,10 @@ export const uploadFile = async (target: SealTarget, blobId: string, file: Snaps
             return undefined;
         }
         const sealer = ishareSealer(target.key, blobId, target.random);
-        await target.platform.blob(target.id, blobId, { length: ishareBlobSize(info.size), chunks: sealedFromHandle(sealer, handle, file) });
+        await target.keeper.blob(target.id, blobId, { length: ishareBlobSize(info.size), chunks: sealedFromHandle(sealer, handle, file) });
         return info.size;
     }).catch((error: Error) => {
-        if (error instanceof SnapshotRefusal || error instanceof ShareLinksPlatformError) {
+        if (error instanceof SnapshotRefusal || error instanceof LinkKeeperError) {
             throw error;
         }
         return undefined;

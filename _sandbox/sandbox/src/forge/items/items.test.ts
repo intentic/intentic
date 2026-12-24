@@ -1,4 +1,5 @@
 import type { GitHost } from "../../capabilities/cli/git-access.js";
+import { forgeClientFor } from "../client.js";
 import type { FetchFn } from "../http.js";
 import type { ForgeProject } from "../projects.js";
 import { forgeItemsFor } from "./items-client.js";
@@ -313,6 +314,64 @@ describe("a github repository nothing moves in", () => {
         refused.world.list = 200;
         await refused.asked();
         expect((await refused.asked()).calls).toEqual(["list 304"]);
+    });
+});
+
+// The board read every repository every five minutes however many times the forge had said the token was spent, and never
+// told CI, which shares it.
+describe("an account whose limit is spent", () => {
+    const lifts = Math.floor(Date.now() / 1000) + 3_600;
+    const spentHeaders = { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(lifts) };
+    const SPENT = { status: 403, headers: spentHeaders, body: { message: "API rate limit exceeded" } };
+    const urls = (calls: readonly Call[]): string[] => calls.map(({ url }) => new URL(url).pathname);
+
+    it("is not asked again until it lifts, by the board or by CI, whichever heard it", async () => {
+        const calls: Call[] = [];
+        const fetchFn = scriptedFetch([["GET ", SPENT]], calls);
+        await expect(forgeItemsFor("github", fetchFn).read(githubProject, "issue", 74)).rejects.toMatchObject({ name: "CiRateLimited", until: lifts * 1000 });
+        const asks = [
+            forgeItemsFor("github", fetchFn).read(githubProject, "pull", 70),
+            forgeItemsFor("github", fetchFn).login(githubProject.account),
+            forgeItemsFor("github", fetchFn).alerts?.(githubProject),
+            forgeItemsFor("github", fetchFn).merge(githubProject, 70, {}),
+            forgeClientFor("github", fetchFn).listRuns(githubProject, 5),
+        ];
+        for (const refused of await Promise.allSettled(asks)) {
+            expect(refused).toMatchObject({ status: "rejected", reason: { name: "CiRateLimited", until: lifts * 1000 } });
+        }
+        expect(urls(calls)).toEqual(["/repos/intentic/intentic/issues/74/comments"]);
+        // Another account's limit is its own.
+        await expect(forgeItemsFor("github", fetchFn).login({ ...githubProject.account, token: "another" })).rejects.toThrow("GitHub's own account");
+        expect(calls).toHaveLength(2);
+    });
+
+    it("waits on gitlab too, whose open lists count against the one limit", async () => {
+        const calls: Call[] = [];
+        const fetchFn = scriptedFetch([["GET ", { status: 429, headers: { "ratelimit-reset": String(lifts) }, body: {} }]], calls);
+        await expect(forgeItemsFor("gitlab", fetchFn).list(gitlabProject)).rejects.toMatchObject({ until: lifts * 1000 });
+        await expect(forgeClientFor("gitlab", fetchFn).listRuns(gitlabProject, 5)).rejects.toMatchObject({ until: lifts * 1000 });
+        expect(calls).toHaveLength(1);
+    });
+
+    // GitHub says a spent GraphQL limit as a 200 whose errors say so, and counts it apart from REST's.
+    it("is told of github's query limit by a 200, and holds back the query alone", async () => {
+        const calls: Call[] = [];
+        const errors = { data: null, errors: [{ type: "RATE_LIMITED", message: "API rate limit already exceeded for user ID 1." }] };
+        const fetchFn = scriptedFetch([["POST /graphql", { headers: spentHeaders, body: errors }], ["GET /user", { body: { login: "radarsu" } }]], calls);
+        await expect(forgeItemsFor("github", fetchFn).list(githubProject)).rejects.toMatchObject({ name: "CiRateLimited", until: lifts * 1000 });
+        await expect(forgeItemsFor("github", fetchFn).list(githubProject)).rejects.toMatchObject({ name: "CiRateLimited" });
+        expect(await forgeItemsFor("github", fetchFn).login(githubProject.account)).toBe("radarsu");
+        expect(urls(calls)).toEqual(["/graphql", "/user"]);
+    });
+
+    it("still answers github's open list from the query when REST's limit is the one spent, asking REST once", async () => {
+        const calls: Call[] = [];
+        const quiet = { data: { repository: { issues: { totalCount: 0, nodes: [] }, pullRequests: { totalCount: 0, nodes: [] } } } };
+        const fetchFn = scriptedFetch([["POST /graphql", { body: quiet }], ["GET ", SPENT]], calls);
+        for (let round = 0; round < 3; round += 1) {
+            expect((await forgeItemsFor("github", fetchFn).list(githubProject)).issues).toEqual([]);
+        }
+        expect(urls(calls)).toEqual(["/graphql", "/repos/intentic/intentic/issues", "/graphql", "/graphql"]);
     });
 });
 

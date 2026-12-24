@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { SettingValue } from "@intentic/extension-api";
 import type { SettingContribution } from "@intentic/extension-manifest";
-import { ToggleSwitch, ui, Picker } from "@intentic/ui";
-import { onMounted } from "vue";
-import { extensionSettingsStore } from "../../extensions/useExtensionSettings";
+import { Notice, type NoticeModel, Picker, ToggleSwitch, ui } from "@intentic/ui";
+import { noticeFrom } from "@intentic/ui/async";
+import { inject, onMounted, ref } from "vue";
+import { EXTENSION_SETTINGS, extensionSettingsStore } from "../../extensions/useExtensionSettings";
 import { useT } from "@intentic/ui/i18n";
 
 // One extension's declared settings, rendered schema-driven by type (boolean, enum, string/number, secret). Values live
@@ -18,7 +19,8 @@ const t = useT();
 
 const { extensionId, settings } = defineProps<{ extensionId: string; settings: readonly SettingContribution[] }>();
 
-const store = () => extensionSettingsStore(extensionId);
+const storeOf = inject(EXTENSION_SETTINGS, extensionSettingsStore, false);
+const store = () => storeOf(extensionId);
 
 // Mounts only inside an open row, so this is the lazy load: no round-trip per settings-bearing extension until opened.
 // Guarded since an active UI extension's host may have already loaded this store.
@@ -28,10 +30,27 @@ onMounted(() => {
     }
 });
 
-const valueOf = (setting: SettingContribution): SettingValue | undefined => store().values.value?.[setting.key] ?? setting.default;
+// What was given and is not stored yet, by key: on its way, or refused and still in its control beside the reason.
+const given = ref<Record<string, SettingValue>>({});
+const refusals = ref<Record<string, NoticeModel>>({});
 
-const setValue = (setting: SettingContribution, value: SettingValue): void => {
-    void store().save({ ...store().values.value, [setting.key]: value });
+const valueOf = (setting: SettingContribution): SettingValue | undefined => given.value[setting.key] ?? store().values.value?.[setting.key] ?? setting.default;
+
+const setValue = async (setting: SettingContribution, value: SettingValue): Promise<void> => {
+    given.value[setting.key] = value;
+    delete refusals.value[setting.key];
+    try {
+        await store().save(setting.key, value);
+    } catch (error) {
+        if (given.value[setting.key] === value) {
+            refusals.value[setting.key] = noticeFrom(error, t(`sandbox.useSandboxSettings.couldntSave`));
+        }
+        return;
+    }
+    // A newer answer to the same setting, given while this one was on its way, is still its own.
+    if (given.value[setting.key] === value) {
+        delete given.value[setting.key];
+    }
 };
 
 // A secret setting's value is never sent to the browser: the form only knows whether one is stored.
@@ -81,7 +100,7 @@ const radioName = (setting: SettingContribution): string => `${extensionId}:${se
                     @update:model-value="(value: string | undefined) => value !== undefined && setValue(setting, value)"
                 />
                 <input
-                    v-else-if="setting.type !== `enum`"
+                    v-else-if="setting.type !== `enum` && !setting.multiline"
                     :class="ui.input({ size: `sm` }, `w-56 shrink-0`)"
                     :type="setting.type === `number` ? `number` : `text`"
                     :value="String(valueOf(setting) ?? ``)"
@@ -97,6 +116,17 @@ const radioName = (setting: SettingContribution): string => `${extensionId}:${se
                     "
                 />
             </div>
+
+            <textarea
+                v-if="setting.multiline && setting.secret !== true"
+                :class="ui.input({ size: `sm` }, `w-full resize-y font-mono`)"
+                rows="4"
+                spellcheck="false"
+                :value="String(valueOf(setting) ?? ``)"
+                :aria-label="setting.title"
+                @change="(event) => setValue(setting, (event.target as HTMLTextAreaElement).value)"
+            />
+            <Notice v-if="refusals[setting.key]" :of="refusals[setting.key]" size="sm" />
 
             <p v-if="setting.description && !listed(setting)" class="max-w-prose text-xs leading-relaxed text-muted">{{ setting.description }}</p>
 

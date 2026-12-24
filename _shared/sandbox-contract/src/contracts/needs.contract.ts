@@ -1,7 +1,6 @@
 import { procedure } from "../protocol/route-meta.js";
 import { OkSchema } from "../schemas/shared.js";
 import {
-    GrantRevokeSchema,
     NeedAnswerInputSchema,
     NeedDoneInputSchema,
     NeedIdParamSchema,
@@ -12,8 +11,8 @@ import {
     NeedSecretInputSchema,
     NeedsListSchema,
     NeedsQuerySchema,
-    StandingGrantsSchema,
 } from "../schemas/needs.js";
+import { GrantRevokeSchema, StandingGrantsSchema } from "../schemas/standing-grants.js";
 
 // Needs: the agent's CLIs raise and withdraw them on the agent token; a person reads and
 // answers them from the chat, the board and the Needs you inbox. Answering is the operating tier's, like the capability
@@ -82,8 +81,10 @@ export const needsContract = {
             description:
                 "Declines it, or says yes the way its card offered: accept a connection being set up, apply a change, grant for this conversation or the role, release a gated credential, approve an environment proposal. A release is refused from anyone the gate does not name.",
         })
-        // A card's answer is a person's: never an extension's, whatever its manifest declares.
-        .meta({ extension: false })
+        // A card's answer is a person's: never an extension's, whatever its manifest declares. The Secrets right opens it
+        // below the operating tier for the one need it decides, a stack's secrets (kinds/deploy-need.ts), as the
+        // Deployments board's own Grant is open to it; the handler refuses it every other.
+        .meta({ extension: false, right: "secrets" })
         .input(NeedAnswerInputSchema)
         .output(NeedSchema),
     release: releaseRoute
@@ -115,7 +116,7 @@ export const needsContract = {
             path: "/needs/grants",
             summary: "The yeses still standing",
             description:
-                "What people allowed conversations beyond their role or area, and the gated credentials released to them, by conversation; and, apart from them, the yeses that name no conversation: command policy lines allowed with Always, approved hook sets, approved workspace extensions. Names only, never a value.",
+                "What people allowed conversations beyond their role or area, and the gated credentials released to them, by conversation; and, apart from them, the yeses that name no conversation: command policy lines allowed with Always, approved hook sets, approved workspace extensions, managed stacks let receive secrets. Names only, never a value.",
         })
         .output(StandingGrantsSchema),
     revokeGrant: answerRoute
@@ -124,7 +125,7 @@ export const needsContract = {
             path: "/needs/grants/revoke",
             summary: "Take a yes back",
             description:
-                "Takes back one grant or one release of a conversation, or one owner-wide yes (a policy line, a hook set, an extension). A conversation's next turn runs without it; a turn already running keeps what it mounted.",
+                "Takes back one grant or one release of a conversation, or one owner-wide yes (a policy line, a hook set, an extension, a stack's secrets). A conversation's next turn runs without it; a turn already running keeps what it mounted.",
         })
         .input(GrantRevokeSchema)
         .output(OkSchema),

@@ -48,6 +48,8 @@ export interface NetworkServiceDeps {
     readonly peers: PeerAccess;
     readonly settings: () => Promise<Settings>;
     readonly startCurator: (settings: Settings, caller?: ExtensionCaller) => Promise<string>;
+    // Whether a scheduled read that brought something new starts the curator (curator-switch.ts).
+    readonly curatesUnasked: () => Promise<boolean>;
     readonly now: () => number;
     readonly log: (message: string) => void;
     // Left out, a press of Verify answers the item as it is stored.
@@ -162,14 +164,14 @@ export const createService = (deps: NetworkServiceDeps) => {
         curate: (entries: readonly z.infer<typeof CurateSchema>[]): void => store.curate(entries, deps.now()),
         refresh: (source?: string, signal?: AbortSignal): Promise<void> => poller.refresh(true, source, signal),
         // The scheduled poll: due sources only, the roles' work (this author's shelters pushed to and their inboxes pulled,
-        // the guide's and the registry's passes), then a curator run when the owner asked for one after new items.
+        // the guide's and the registry's passes), then a curator run when something new was read and its job is on a rung.
         poll: async (signal: AbortSignal): Promise<void> => {
             const before = store.uncuratedCount();
             await poller.refresh(false, undefined, signal);
             await deps.node.rolesPoll(signal).catch((error: Error) => deps.log(`the roles' pass failed: ${error.message}`));
-            const settings = await deps.settings();
-            if (settings.autoCurate && store.uncuratedCount() > before) {
-                await curateNow(undefined).catch((error: Error) => deps.log(`curator run did not start: ${error.message}`));
+            if (store.uncuratedCount() > before) {
+                const started = deps.curatesUnasked().then(async (unasked) => (unasked ? await curateNow(undefined) : undefined));
+                await started.catch((error: Error) => deps.log(`curator run did not start: ${error.message}`));
             }
         },
         curateNow,

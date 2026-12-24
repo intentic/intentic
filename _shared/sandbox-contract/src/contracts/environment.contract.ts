@@ -86,9 +86,9 @@ export const environmentContract = {
         .route({
             method: "POST",
             path: "/environment/rebuild-when-idle",
-            summary: "Rebuild once the agents are done",
+            summary: "Rebuild at a quiet moment",
             description:
-                "Has the named computer rebuild this sandbox as soon as nothing a restart would cut is in flight, or at once when nothing is. With `live`, the approved steps are applied to the running sandbox instead, when they can be.",
+                "Has the named computer rebuild this sandbox once no agent is working, nobody but whoever asked is using the editor, no terminal is busy and nothing is scheduled within minutes, or at once when that is so already. With `live`, the approved steps are applied to the running sandbox instead, when they can be.",
         })
         .input(EnvironmentRebuildWhenIdleSchema)
         .output(EnvironmentSchema),
@@ -104,9 +104,9 @@ export const environmentContract = {
         .route({
             method: "POST",
             path: "/environment/dev-swap-when-idle",
-            summary: "Restart into a build from source once the agents are done",
+            summary: "Restart into a build from source at a quiet moment",
             description:
-                "For a rebuild from a checkout of Intentic: holds its restart until no agent is mid-turn, then lets it through. A computer that would not take the hold is said in the answer, not refused.",
+                "For a rebuild from a checkout of Intentic: holds its restart until the moment POST /environment/rebuild-when-idle waits for, then lets it through. A computer that would not take the hold is said in the answer, not refused.",
         })
         .input(EnvironmentDevSwapWhenIdleSchema)
         .output(EnvironmentSchema),
@@ -115,7 +115,7 @@ export const environmentContract = {
             method: "DELETE",
             path: "/environment/dev-swap-when-idle",
             summary: "Stop waiting to restart into a build from source",
-            description: "Stops waiting for the agents. The computer goes on holding the restart until it is let through or cancelled there.",
+            description: "Stops waiting. The computer goes on holding the restart until it is let through or cancelled there.",
         })
         .output(EnvironmentSchema),
 };

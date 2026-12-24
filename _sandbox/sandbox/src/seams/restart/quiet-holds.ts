@@ -1,0 +1,63 @@
+import { type Periodic, startPeriodic } from "@intentic/base/async";
+import type { AutoUpdateHold } from "@intentic/sandbox-contract/schemas/updates";
+
+// WHAT A RESTART AT A MOMENT NOBODY CHOSE WAITS FOR, ONE ANSWER (2026-12-23), read off the daemon by
+// bootstrap/restart/quiet-now.ts. The automatic update waited for agents, people, terminals and what is scheduled shortly; a
+// rebuild asked to wait and a checkout rebuild's restart (hosts/idle) asked only whether an agent was mid-turn, so either
+// could restart the sandbox under somebody typing, or a minute before an automation was due.
+
+// A terminal that printed within this window is somebody's work still going (a build, a test run, a person typing).
+export const TERMINAL_QUIET_MS = 10 * 60_000;
+// ...until the restart has waited this long: a dev server that logs every few minutes must not hold a release forever.
+// Agents and people never stop holding it, since cutting either is exactly what this exists not to do.
+export const TERMINAL_PATIENCE_MS = 24 * 60 * 60_000;
+// An automation or a scheduled message due this soon would land in the restart; it goes first.
+export const SCHEDULE_LEAD_MS = 10 * 60_000;
+
+// What is going on in this sandbox right now, as the moment is judged.
+export interface QuietActivity {
+    // Agents mid-turn or landing, subagents and workflows running, by name.
+    readonly working: readonly string[];
+    // People with the editor on screen and in use, by name.
+    readonly people: readonly string[];
+    // The latest terminal output, in ms; 0 for none.
+    readonly terminalAt: number;
+    // The soonest scheduled moment (an automation's run, a scheduled message), in ms; 0 for none.
+    readonly dueAt: number;
+}
+
+/** What a restart wanted since `waitingSince` waits for, the one most likely to last first; empty means now is the moment. */
+export const quietHolds = ({ working, people, terminalAt, dueAt }: QuietActivity, waitingSince: number, now: number): AutoUpdateHold[] => {
+    const holds: AutoUpdateHold[] = [];
+    if (working.length > 0) {
+        holds.push({ kind: "agents", names: [...working] });
+    }
+    if (people.length > 0) {
+        holds.push({ kind: "people", names: [...people] });
+    }
+    if (dueAt > 0 && dueAt - now <= SCHEDULE_LEAD_MS) {
+        holds.push({ kind: "schedule", until: dueAt });
+    }
+    const terminalBusy = terminalAt > 0 && now - terminalAt < TERMINAL_QUIET_MS;
+    if (terminalBusy && now - waitingSince < TERMINAL_PATIENCE_MS) {
+        holds.push({ kind: "terminal", until: terminalAt + TERMINAL_QUIET_MS });
+    }
+    return holds;
+};
+
+// A poll that runs only while the last look wanted it: what is waited for (a terminal going quiet, a schedule's lead
+// running out, a machine connecting) lapses unannounced, and a download's marker can stop beating with no change.
+export const pacedPoll = (look: () => void, everyMs: number) => {
+    let loop: Periodic | undefined;
+    return {
+        pace: (wanted: boolean): void => {
+            if (wanted) {
+                // allow(product-polling): what a restart waits for lapses with no event (see above).
+                loop ??= startPeriodic({ everyMs, run: look });
+            } else {
+                loop?.dispose();
+                loop = undefined;
+            }
+        },
+    };
+};

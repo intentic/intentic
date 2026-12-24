@@ -1,6 +1,7 @@
 import {
     ShareLinkAccessSchema,
     ShareLinkExpirySchema,
+    ShareLinkKeeperSchema,
     ShareLinkSourceSchema,
     ShareLinkStateSchema,
     ShareLinkViewerSchema,
@@ -28,13 +29,18 @@ const StoredLinkSchema = z.object({
     id: z.string(),
     title: z.string(),
     source: ShareLinkSourceSchema,
+    // Absent: the platform, which kept every link before a sandbox could.
+    keptBy: ShareLinkKeeperSchema.optional(),
+    // The conversation page in `public/` this link took over (share-old-pages.ts), whose address leads to it.
+    page: z.string().optional(),
     access: ShareLinkAccessSchema,
     expiry: ShareLinkExpirySchema,
     expiresAt: z.number().nullable(),
     notify: z.boolean(),
-    // The origin the platform makes links on, as its create answered.
+    // The origin its keeper makes links on, as its create answered; for one kept here, the sandbox's own address as the
+    // list last found it, so a new domain leaves no dead link.
     origin: z.string(),
-    // The version the platform last committed (0 before the first), and the highest one blobs were ever sent for: a blob
+    // The version its keeper last committed (0 before the first), and the highest one blobs were ever sent for: a blob
     // id is written once, so a retry after a failed upload takes the next one past both.
     version: z.number().int().nonnegative(),
     attempted: z.number().int().nonnegative(),
@@ -42,7 +48,7 @@ const StoredLinkSchema = z.object({
     error: z.string().optional(),
     createdAt: z.number(),
     updatedAt: z.number(),
-    // The platform's counts as it last answered, shown while it cannot be reached.
+    // Its keeper's counts as it last answered, shown while it cannot be reached.
     bytes: z.number(),
     views: z.number(),
     lastViewedAt: z.number().nullable(),
@@ -52,7 +58,7 @@ const StoredLinkSchema = z.object({
     secret: z.string(),
     masterKey: z.string().optional(),
     // A commit may succeed without its response reaching us. Keep the candidate alongside the current copy until
-    // the platform confirms the version, so even a restart cannot discard the only usable password-derived key.
+    // its keeper confirms the version, so even a restart cannot discard the only usable password-derived key.
     pending: z.object({
         version: z.number().int().positive(),
         title: z.string(),

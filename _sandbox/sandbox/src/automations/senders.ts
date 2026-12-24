@@ -11,7 +11,7 @@ export interface SenderLane {
     // The service the wake acts as: a rule's own, else the automation's; undefined acts for
     // the owner, as a wake always did.
     readonly runAs?: string | undefined;
-    // Held for a person on top of whatever the automation and the admission floor already say.
+    // Held for a person on top of whatever the automation and the guardrails already say.
     readonly requireApproval: boolean;
 }
 

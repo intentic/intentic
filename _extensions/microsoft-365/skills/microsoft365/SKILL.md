@@ -101,8 +101,8 @@ Downloads never overwrite a workspace file. Uploads take files up to 4 MiB and r
 ## What waits for the owner
 
 Sending, replying and forwarding (`microsoft365.mail.send`), every calendar change (`microsoft365.calendar.write`)
-and uploads (`microsoft365.files.upload`) are **held** unless the owner's action rules say otherwise; the sandbox
-decides, not `m365`. A held command answers `{"held": true, "approvalId": "microsoft365-…"}`: nothing was sent, and
+and uploads (`microsoft365.files.upload`) follow the owner's guardrails and may be **held**; the sandbox decides, not
+`m365`. A held command answers `{"held": true, "approvalId": "microsoft365-…"}`: nothing was sent, and
 the exact request is in the owner's approval queue. Tell the owner what is waiting, in a sentence. Once they approve
 it, the connection sends exactly that request itself, once: there is nothing for you to run, and no approval file to
 write or edit. A rule that refuses it answers `m365: … is refused by the action rules`; say so rather than trying

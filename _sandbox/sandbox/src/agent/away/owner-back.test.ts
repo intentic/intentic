@@ -44,7 +44,7 @@ test("the owner back at the editor is no longer leaving, and nothing else they c
     await at.leave(5_000);
     expect(await at.leftAt()).toBe(START);
     await at.back(8 * 60 * GONE_MS);
-    expect((await at.settings.get()).whenAway).toEqual({ carryOn: true, afterMinutes: 60, questions: "decide" });
+    expect((await at.settings.get()).whenAway).toEqual({ carryOn: true, afterMinutes: 60 });
     expect(at.failed).toEqual([]);
 });
 

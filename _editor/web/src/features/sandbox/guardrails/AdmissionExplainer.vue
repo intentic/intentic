@@ -5,8 +5,7 @@ import { computed } from "vue";
 import { ARROW, BOX, LANE } from "../../../components/explainerAtoms";
 
 // The (i) beside "Work your own setup starts": a gate. The five kinds of trigger the rows below name, gathered by a brace
-// into one setting, whose three answers each lead somewhere: run, wait in Approvals, or never run (schemas/command-admission.ts:
-// allow, hold, deny). Then the one rule that composes it with an automation's own "hold for approval": the stricter of
+// into one setting, whose three answers each lead somewhere: run, wait in Asks, or never run. Then the one rule that composes it with an automation's own "hold for approval": the stricter of
 // the two wins, drawn as a sum whose answer is the stricter term.
 
 const t = useT();
@@ -34,18 +33,18 @@ const ANSWERS = computed(
                 outcome: t(`sandbox.guardrails.admission.explainer.runs`),
             },
             {
-                key: `hold`,
+                key: `ask`,
                 icon: `pause`,
                 ink: toneInk(`warning`),
-                rule: t(`sandbox.guardrails.rule.hold`),
+                rule: t(`sandbox.guardrails.rule.ask`),
                 to: `approvals`,
                 outcome: t(`sandbox.guardrails.admission.explainer.waits`),
             },
             {
-                key: `deny`,
+                key: `never`,
                 icon: `times`,
                 ink: toneInk(`danger`),
-                rule: t(`sandbox.guardrails.rule.deny`),
+                rule: t(`sandbox.guardrails.rule.never`),
                 to: `stop`,
                 outcome: t(`sandbox.guardrails.admission.explainer.never`),
             },
@@ -61,7 +60,7 @@ const STRICTER = toneTint(
 </script>
 
 <template>
-    <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.guardrails.admission.title`) })" wide>
+    <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.guardrails.group.starts`) })" wide>
         <div class="flex flex-col gap-3 text-xs">
             <p class="m-0 font-medium text-content">{{ t(`sandbox.guardrails.admission.explainer.title`) }}</p>
 
@@ -99,9 +98,9 @@ const STRICTER = toneTint(
                     <div class="flex min-w-0 flex-wrap items-center gap-1.5 text-2xs text-subtle">
                         <span :class="BOX"><Icon name="sliders-h" class="text-subtle" />{{ t(`sandbox.guardrails.rule.allow`) }}</span>
                         <Icon name="plus" class="text-[0.625rem]" />
-                        <span :class="BOX"><Icon name="automations" class="text-subtle" />{{ t(`sandbox.guardrails.rule.hold`) }}</span>
+                        <span :class="BOX"><Icon name="automations" class="text-subtle" />{{ t(`sandbox.guardrails.rule.ask`) }}</span>
                         <span>=</span>
-                        <span :class="STRICTER"><Icon name="pause" :class="toneInk(`warning`)" />{{ t(`sandbox.guardrails.rule.hold`) }}</span>
+                        <span :class="STRICTER"><Icon name="pause" :class="toneInk(`warning`)" />{{ t(`sandbox.guardrails.rule.ask`) }}</span>
                     </div>
                     <div class="flex flex-wrap gap-x-3 gap-y-1 text-[0.625rem] leading-none text-subtle">
                         <span class="flex items-center gap-1"><Icon name="sliders-h" />{{ t(`sandbox.guardrails.admission.explainer.here`) }}</span>

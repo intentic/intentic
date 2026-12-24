@@ -23,8 +23,9 @@ const discard = jest.fn(() => Promise.resolve({ ok: true as const }));
 // Whether the work is backed up: unknown (the read refused, as by a daemon without the route) unless a test answers it.
 let backedUp: BackupStatus | undefined;
 const backup = jest.fn(() => (backedUp === undefined ? Promise.reject(new Error(`no such route`)) : Promise.resolve(backedUp)));
+const backupNow = jest.fn((_input: { readonly repo?: string }) => Promise.reject(new Error(`The sandbox is updating`)));
 const realSandboxRpc = { ...actualSandboxRpc };
-jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ git: { changes, viewChanges: changes, discard, backup } }) }));
+jest.doMock("../../../../client/sandbox/sandboxRpc", () => ({ ...realSandboxRpc, sandboxRpc: fakeSandboxRpc({ git: { changes, viewChanges: changes, discard, backup, backupNow } }) }));
 
 const { default: SavePanel } = await import("./SavePanel.vue");
 
@@ -142,4 +143,18 @@ it(`says the backup in one line, and a problem with its one press`, async () => 
     expect(el.textContent).toContain(`main is protected: changes go through a pull request`);
     expect([...el.querySelectorAll(`button`)].some((button) => button.textContent?.trim() === `Send as a pull request`)).toBe(true);
     expect(el.querySelector(`[data-backup-details]`)).not.toBeNull();
+});
+
+// The only repository's line does not name it, and its press still has to: sent for no repository, the daemon refused it,
+// and the refusal was filed where the line did not look.
+it(`presses for the one repository there is, and says why the sandbox did not take it`, async () => {
+    const repo = { repo: `root`, branch: `main`, remote: `origin`, upstream: `origin/main`, ahead: 2, behind: 0, destination: `branch` } as const;
+    backedUp = { automatic: true, repos: [{ ...repo, state: `problem`, problem: { kind: `unreachable`, reason: `Could not resolve host`, since: 1, at: 2 } }] };
+    const el = await mount();
+    await answer({ repos: [{ repo: `root`, branch: `main`, conflicted: [], staged: [], unstaged: [] }] });
+    await settle();
+    [...el.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === `Try again`)?.click();
+    await settle();
+    expect(backupNow.mock.calls).toEqual([[{ repo: `root` }]]);
+    expect(el.textContent).toContain(`The sandbox is updating`);
 });

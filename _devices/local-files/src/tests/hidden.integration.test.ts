@@ -3,9 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type SystemEvent, SystemEventSchema } from "@intentic/sandbox-contract/events/system-events";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
+import type { RgRunner } from "@intentic/text-search";
 import { type Grant, Grants } from "../grants.js";
 import { HIDDEN } from "../paths.js";
-import { type Ripgrep, ripgrepWith, searchToolsIn } from "../ripgrep.js";
+import { ripgrepWith, searchToolsIn } from "../ripgrep.js";
 import { APP, type Ask, askerOf, localServer } from "../testing.js";
 
 // A document opened on its own from a home folder: its window reads the folder beside it, for the pictures and links a
@@ -22,13 +23,13 @@ const onPath = searchToolsIn(undefined);
 if (onPath.native === undefined) {
     throw new Error(`these cases need ripgrep (rg) on PATH`);
 }
-const ENGINES: { readonly engine: string; readonly rg: Ripgrep | undefined }[] = [
+const ENGINES: { readonly engine: string; readonly rg: RgRunner | undefined }[] = [
     { engine: `ripgrep`, rg: ripgrepWith(onPath) },
     { engine: `read here`, rg: undefined },
 ];
 
 let home: string;
-const askOf = (rg?: Ripgrep): ((path: string, init?: Ask) => Promise<Response>) => {
+const askOf = (rg?: RgRunner): ((path: string, init?: Ask) => Promise<Response>) => {
     const grants = new Grants();
     const folder: Grant = { token: FOLDER, id: `w1`, root: home, name: `home` };
     grants.add(folder);

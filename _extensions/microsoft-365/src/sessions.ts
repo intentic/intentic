@@ -20,7 +20,7 @@ export interface Sessions {
     readonly clear: () => void;
 }
 
-// Stores a rotated refresh token on the card through the daemon (storeRefreshTokenAsExtension).
+// Stores a rotated refresh token on the card through the daemon (storeRefreshToken).
 export type StoreToken = (write: RefreshTokenWrite) => Promise<RefreshTokenStored>;
 
 const keyOf = (account: Account): string =>

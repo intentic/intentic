@@ -1,4 +1,4 @@
-import type { ConnectorEntry, GatewayCtx, ListenerMessage } from "@intentic/connector-runtime";
+import { CATCH_UP_MAX, type ConnectorEntry, type GatewayCtx, type ListenerMessage } from "@intentic/connector-runtime";
 import { ImapFlow, type FetchMessageObject } from "imapflow";
 import { simpleParser } from "mailparser";
 import { expungeMessage, flagsMessage, htmlText, mailMessage } from "./normalize.js";
@@ -22,8 +22,6 @@ export interface ImapConnectorConfig extends OAuthSettings {
     // Moves on every `imap login`: what reopens a watcher a refused sign-in had paused.
     readonly signedInAt?: string;
 }
-// On catch-up, only the newest of these are delivered; the rest are skipped, still readable via the skill.
-export const CATCH_UP_MAX = 50;
 
 export const mailboxOf = (config: ImapConnectorConfig): string => (config.mailbox === undefined || config.mailbox === "" ? "INBOX" : config.mailbox);
 

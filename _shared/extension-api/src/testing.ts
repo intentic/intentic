@@ -28,6 +28,7 @@ import {
     ExtensionOwnerBrowserCallSchema,
     extensionOwnerBrowserUrl,
     extensionSettingsUrl,
+    type ExtensionWorkHold,
     extensionWorkHoldUrl,
     ExtensionWorkHoldSchema,
     NO_TOOL_GRANTS,
@@ -63,7 +64,7 @@ import {
 import type { SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import type { ExtensionAppsAnswer, ExtensionAppsRequest } from "@intentic/sandbox-contract/schemas/native-apps";
 import { answerAppsRequest } from "./apps.js";
-import { activateServerModule, createServerApi, deactivateWithin, healthWithin } from "./runtime.js";
+import { activateServerModule, callerOf, createServerApi, deactivateWithin, healthWithin } from "./runtime.js";
 import { type FakeSleep, fakeSleep } from "./sleep-fake.js";
 import type {
     ApprovedAction,
@@ -198,6 +199,8 @@ export interface FakeExtension {
     readonly logs: readonly string[];
     // The labels of the work it holds now (`api.work.hold`), as the daemon counts them.
     readonly holds: readonly string[];
+    // The work it promised for later (`api.work.at`), as the daemon counts it.
+    readonly promises: readonly ExtensionWorkHold[];
     // Every command it ran through `api.exec`, as the daemon was asked.
     readonly execs: readonly ExtensionExec[];
     // (2026-11-26) Every row it wrote in the activity feed (`api.activity.append`), as the daemon took it.
@@ -251,7 +254,8 @@ export interface FakeExtension {
     // (2026-12-21) A request of the Apps view handed to the app source it serves (`api.apps.serve`), as the daemon hands it
     // through the host's door, and its answer as the daemon reads it: `{ error }` for a refusal or a throw. Rejects when
     // the backend serves no apps.
-    apps(request: ExtensionAppsRequest, signal?: AbortSignal): Promise<ExtensionAppsAnswer>;
+    // `caller` is whoever pressed Fix, the owner unless said.
+    apps(request: ExtensionAppsRequest, signal?: AbortSignal, caller?: FakeRouteOptions["caller"]): Promise<ExtensionAppsAnswer>;
     // (2026-12-21) The problems its source of this job is owed an agent on (`api.problems.source`), and what the agent about
     // to start on one is told, as the daemon asks for each through the host's door. Rejects when no source with an `owed`
     // stands for the job. Which of them start, and when, is the daemon's own rule, which nothing here stands in for.
@@ -575,7 +579,7 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
     const declared = declaredReachOf(options.manifest.permissions);
     const calls: FakeDaemonCall[] = [];
     const logs: string[] = [];
-    const holds = new Map<symbol, string>();
+    const holds = new Map<symbol, ExtensionWorkHold>();
     const execs: ExtensionExec[] = [];
     const activities: ExtensionActivity[] = [];
     const attempts: FakeAttempt[] = [];
@@ -609,9 +613,9 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
     };
 
     // A hold stands while its answer is open, as the daemon's does: a heartbeat at once, then nothing until let go.
-    const holdStream = (label: string, signal: AbortSignal | null): Response => {
-        const key = Symbol(label);
-        holds.set(key, label);
+    const holdStream = (hold: ExtensionWorkHold, signal: AbortSignal | null): Response => {
+        const key = Symbol(hold.label);
+        holds.set(key, hold);
         const release = (): void => void holds.delete(key);
         signal?.addEventListener("abort", release);
         const body = new ReadableStream<Uint8Array>({
@@ -637,7 +641,7 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
             if (!declared.work || !hold.success) {
                 return json({ error: declared.work ? "a hold carries { label }" : "permissions.work is not declared" }, declared.work ? 400 : 403);
             }
-            return holdStream(hold.data.label, signal);
+            return holdStream(hold.data, signal);
         }
         if (request.method === "POST" && url.pathname === extensionExecUrl()) {
             const command = ExtensionExecSchema.parse(await request.json());
@@ -756,12 +760,31 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
         return answer;
     };
 
+    // A caller as the daemon asserts them to the backend, one it will believe later.
+    const assertionOf = ({ caller = OWNER, mintedAgoMs = 0 }: FakeRouteOptions): string => {
+        const issuedAt = Date.now() - mintedAgoMs;
+        const assertion = fakeAssertion({
+            v: 1,
+            sandbox: "fake",
+            extension: id,
+            issuedAt,
+            expiresAt: issuedAt + EXTENSION_CALLER_TTL_MS,
+            nonce: `${minted.size}`,
+            caller: claimOf(caller),
+        });
+        minted.add(assertion);
+        return assertion;
+    };
+
     return {
         api: slots.api,
         calls,
         logs,
         get holds() {
-            return [...holds.values()];
+            return [...holds.values()].filter((hold) => hold.at === undefined).map((hold) => hold.label);
+        },
+        get promises() {
+            return [...holds.values()].filter((hold) => hold.at !== undefined);
         },
         execs,
         activities,
@@ -784,19 +807,8 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
             if (handler === undefined) {
                 return json({ error: `the "${id}" backend serves no routes` }, 404);
             }
-            const issuedAt = Date.now() - (routeOptions.mintedAgoMs ?? 0);
-            const assertion = fakeAssertion({
-                v: 1,
-                sandbox: "fake",
-                extension: id,
-                issuedAt,
-                expiresAt: issuedAt + EXTENSION_CALLER_TTL_MS,
-                nonce: `${minted.size}`,
-                caller: claimOf(routeOptions.caller ?? OWNER),
-            });
-            minted.add(assertion);
             const headers = new Headers(init?.headers);
-            headers.set(EXTENSION_CALLER_HEADER, assertion);
+            headers.set(EXTENSION_CALLER_HEADER, assertionOf(routeOptions));
             return (await handler(new Request(new URL(path, "http://extension.internal"), { ...init, headers }))) ?? json({ error: "not found" }, 404);
         },
         publicRoute: async (path, init, verified = {}) => {
@@ -859,12 +871,13 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
             }
             return handler({ kind, params: check.params ?? {}, last: check.last, reach: check.reach ?? {}, automationId: check.automationId }, { signal });
         },
-        apps: async (request, signal = new AbortController().signal) => {
+        apps: async (request, signal = new AbortController().signal, caller = undefined) => {
             const handlers = slots.appsHandlers();
             if (handlers === undefined) {
                 throw new Error(`"${id}" serves no apps`);
             }
-            return answerAppsRequest(handlers, request, signal);
+            const pressed = new Request("http://extension.internal/", { headers: { [EXTENSION_CALLER_HEADER]: assertionOf(caller === undefined ? {} : { caller }) } });
+            return answerAppsRequest(handlers, request, signal, request.op === "fix" ? callerOf(pressed, id) : undefined);
         },
         owed: async (job) => (await askOwed({ job })).owed ?? [],
         openOwed: async (job, open) => (await askOwed({ job, open })).problem,

@@ -393,6 +393,12 @@ export const ExtensionSettingsInputSchema = z.object({
     settings: z
         .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
         .describe("The values to write. A key the extension never declared is refused rather than quietly stored."),
+    changed: z
+        .array(z.string())
+        .optional()
+        .describe(
+            "The keys this write means to change, out of `settings`; every other key keeps what is stored, whatever `settings` says of it. Left out, `settings` is the whole answer, and a declared key missing from it goes back to its default (a secret keeps its value).",
+        ),
 });
 // Persisted by publisher.name (like settings) so the choice outlives the checkout; declared processes converge in the
 // same handler.

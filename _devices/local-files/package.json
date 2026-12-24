@@ -32,6 +32,7 @@
         "@intentic/fileq": "workspace:*",
         "@intentic/host-agents": "workspace:*",
         "@intentic/sandbox-contract": "workspace:*",
+        "@intentic/text-search": "workspace:*",
         "@intentic/workspace-ignore": "workspace:*",
         "zod": "catalog:"
     },

@@ -1,6 +1,6 @@
 import type { GuardrailRule } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
-import { nightQuestionsBy, type NightQuestions } from "@intentic/sandbox-contract/schemas/when-away";
+import { nightQuestionsBy, type NightQuestions, type ServedWhenAway } from "@intentic/sandbox-contract/schemas/when-away";
 
 /* WHETHER THE OWNER IS AWAY, RIGHT NOW (settings `whenAway`, contract schemas/when-away.ts).
 
@@ -22,7 +22,10 @@ export interface AwayNow {
     readonly minutes?: number;
 }
 
-type AwaySettings = Pick<SandboxSettings, "whenAway">;
+// The settings with what a question gets then, which is the guardrails' to say (withAwayQuestions).
+interface AwaySettings {
+    readonly whenAway: ServedWhenAway;
+}
 
 const waitMs = ({ whenAway }: AwaySettings): number => whenAway.afterMinutes * 60_000;
 
@@ -38,13 +41,10 @@ export const awayNow = (settings: AwaySettings | undefined, atEditor: readonly s
     return carryOn && quietMs >= waitMs(settings) ? { questions, minutes: afterMinutes } : undefined;
 };
 
-/**
- * The settings as a turn and a card read them: what a question gets is answered by the owner's guardrails
- * (`agents.nightQuestions`), the settings' own `questions` only ever keeping it for them (when-away.ts nightQuestionsBy).
- */
-export const withAwayQuestions = <S extends AwaySettings>(settings: S, rule: GuardrailRule): S => ({
+/** The settings as a turn, a card and a page read them: with what the owner's guardrails answer a question then (`agents.nightQuestions`). */
+export const withAwayQuestions = <S extends Pick<SandboxSettings, "whenAway">>(settings: S, rule: GuardrailRule): S & AwaySettings => ({
     ...settings,
-    whenAway: { ...settings.whenAway, questions: nightQuestionsBy(rule, settings.whenAway.questions) },
+    whenAway: { ...settings.whenAway, questions: nightQuestionsBy(rule) },
 });
 
 export interface AwayClock {

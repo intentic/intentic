@@ -55,7 +55,7 @@ const fakeServices = (root: string, registry: readonly PersistedAgent[] = [], pu
         heldWakes: fileHeldWakesStore(join(root, "history")),
         scheduleCoverage: fileScheduleCoverageStore(join(root, "automation-schedule.json")),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
-        activity: { append: async () => {}, list: async () => [] },
+        activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),
         transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [], append: async () => {} }),
         pushSender: unstubbed<Services["pushSender"]>("pushSender", {
             notify: async (notification) => {

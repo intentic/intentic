@@ -1,13 +1,16 @@
 import { nativeAppsContract } from "@intentic/sandbox-contract/contracts/native-apps.contract";
 import type { AppJobPhase, AppsState } from "@intentic/sandbox-contract/schemas/native-apps";
+import { FIX_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
 import { implement, ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../app-env.js";
 import { requireMaintainer } from "../auth/owner-gates.js";
 import type { Services } from "../composition.js";
+import { assertionOfRequest } from "../extensions/backend/caller-assertion.js";
+import { pressedFix } from "../extensions/problems/problems.routes.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { stopWindow } from "./desktop-quit.js";
 import { createNativeApps, type NativeApps, nativeAppsSources } from "./native-apps.js";
-import { AppRefusal, type AppRefusalKind } from "./source.js";
+import { AppRefusal, type AppRefusalKind, type FixStarter } from "./source.js";
 
 // The `nativeApps` routes (contracts/native-apps.contract.ts): GET /apps from every source at once, and each press handed
 // to the source that offered what it names (native-apps.ts). Every press that changes something publishes the `apps`
@@ -63,6 +66,17 @@ const refusedWithout = (what: string): never => {
 
 export const createNativeAppsRoutes = (services: Services, apps: NativeApps = createNativeApps(nativeAppsSources(services))) => {
     const i = implement(nativeAppsContract).$context<OrpcContext>();
+    const putAgentOn = pressedFix(services);
+    // The agent a Fix press puts on a failure, or the one already on it.
+    const fixStarter =
+        (context: OrpcContext): FixStarter =>
+        async (failure) => {
+            const attempt = await putAgentOn(context, failure, FIX_JOB);
+            if (attempt.kind === "refused") {
+                throw new AppRefusal("failed", attempt.reason);
+            }
+            return { conversation: attempt.conversationId };
+        };
     return {
         state: i.state.handler(async () => followMoving(await apps.state())),
         install: i.install.handler(({ input, context }) =>
@@ -110,10 +124,10 @@ export const createNativeAppsRoutes = (services: Services, apps: NativeApps = cr
                 return source.lift === undefined ? {} : source.lift(input);
             }),
         ),
-        fix: i.fix.handler(({ input }) =>
+        fix: i.fix.handler(({ input, context }) =>
             answering(async () => {
                 const source = "job" in input ? await apps.source(input.job.source) : await apps.sourceOfKey(input);
-                return source.fix === undefined ? refusedWithout("start an agent on this") : source.fix(input);
+                return source.fix === undefined ? refusedWithout("start an agent on this") : source.fix(input, fixStarter(context), (extension) => assertionOfRequest(services, extension, context));
             }, false),
         ),
     };

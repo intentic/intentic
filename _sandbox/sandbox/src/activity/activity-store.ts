@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { type ActivityEvent, ActivityEventSchema } from "@intentic/sandbox-contract/schemas/activity";
+import type { DomainEvents } from "../seams/domain-events.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { defineDocument } from "../store/evolution/documents.js";
 import { openLedger } from "../store/open-document.js";
@@ -20,7 +22,7 @@ export const activityLogDocument = defineDocument({
     boot: false,
 });
 
-// Pruned to the newest KEEP_LINES once the file passes MAX_BYTES: an audit trail may forget its oldest events.
+// Pruned to the newest KEEP_LINES once the file passes MAX_BYTES, and by age by the retention sweep.
 const MAX_BYTES = 5_000_000;
 const KEEP_LINES = 2_000;
 
@@ -35,7 +37,14 @@ export interface ActivityStore {
         limit: number;
         shows?: ((event: ActivityEvent) => boolean) | undefined;
     }) => Promise<ActivityEvent[]>;
+    // Deletes every entry from before an instant (epoch ms); answers how many went.
+    readonly expire: (before: number) => Promise<number>;
+    // Conversations deleted for good: their entries stay, saying what happened and when, without the words they carried.
+    readonly forget: (conversationIds: readonly string[]) => Promise<void>;
 }
+
+// An entry without anything a person or an agent wrote: `extra` is the source's own (attachments, a transcript's path).
+const wordless = ({ title: _title, content: _content, extra: _extra, ...rest }: ActivityEvent): ActivityEvent => rest;
 
 export const fileActivityStore = (path: string): ActivityStore => {
     // Strictly monotonic `at`; equal ms-resolution stamps would break newest-first order and the `before` cursor.
@@ -47,6 +56,16 @@ export const fileActivityStore = (path: string): ActivityStore => {
     const log = (): Promise<ActivityEvent[]> => {
         held ??= ledger.read();
         return held;
+    };
+    const rewrite = async (change: (event: ActivityEvent) => ActivityEvent | undefined): Promise<number> => {
+        const events = await log();
+        const changed = await ledger.rewrite(change);
+        if (changed > 0) {
+            // In place, since an append under way extends this same array.
+            events.splice(0, events.length, ...events.flatMap((event) => change(event) ?? []));
+            publishRuntimeChange("activity");
+        }
+        return changed;
     };
     return {
         append: async (event) => {
@@ -71,5 +90,18 @@ export const fileActivityStore = (path: string): ActivityStore => {
                 )
                 .toSorted((a, b) => b.at - a.at)
                 .slice(0, query.limit),
+        expire: (before) => rewrite((event) => (event.at < before ? undefined : event)),
+        forget: async (conversationIds) => {
+            const gone = new Set(conversationIds);
+            const wordy = (event: ActivityEvent): boolean => event.title !== undefined || event.content !== undefined || event.extra !== undefined;
+            await rewrite((event) => (event.conversationId !== undefined && gone.has(event.conversationId) && wordy(event) ? wordless(event) : event));
+        },
     };
+};
+
+/** The daemon's record under its history root, which forgets the words of a conversation deleted for good. */
+export const openActivity = (historyRoot: string, events: Pick<DomainEvents, "subscribe">): ActivityStore => {
+    const activity = fileActivityStore(join(historyRoot, activityLogDocument.path));
+    events.subscribe("conversations.forgotten", ({ ids }) => activity.forget(ids));
+    return activity;
 };

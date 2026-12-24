@@ -1,10 +1,10 @@
-import { readFile, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { bool, flag, positional, required, limit as readLimit } from "../cli/args.js";
 import { type Command, type CommandContext, type CommandGroup, printJson } from "../cli/command.js";
 import { bytes, clip, count, row, tally, when } from "../cli/format.js";
 import { contentTypeOf } from "../google/mime.js";
-import { call, callBytes, paginate } from "../google/request.js";
+import { call, callBytes, callChunk, type FileChunk, paginate } from "../google/request.js";
+import type { Session } from "../google/session.js";
 
 const API = "https://www.googleapis.com/drive/v3";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3/files";
@@ -136,6 +136,12 @@ const ls: Command = {
     },
 };
 
+// One piece of a file on its way to the workspace, and the most a file with no `--out` may be to print.
+const CHUNK = 16 * 1024 * 1024;
+
+export const driveChunk = (session: Session, id: string, offset: number): Promise<FileChunk> =>
+    callChunk(session, { url: `${API}/files/${encodeURIComponent(id)}`, query: { alt: "media", supportsAllDrives: true } }, offset, CHUNK);
+
 const get: Command = {
     name: "get",
     summary: "Download a file, converting Google formats on the way out",
@@ -147,19 +153,28 @@ const get: Command = {
             query: { fields: "id, name, mimeType, size", supportsAllDrives: true },
         });
         const native = file.mimeType.startsWith("application/vnd.google-apps.");
+        const size = Number(file.size ?? 0);
+        const out = flag(ctx.args, "out");
+        if (!native && size > CHUNK) {
+            if (out === undefined) {
+                throw new Error(`${file.name} is ${bytes(size)}, too large to print: pass --out with a path to save it under.`);
+            }
+            ctx.io.download(out, { id, size });
+            ctx.out(`${out}  ${bytes(size)}  (${file.name})`);
+            return;
+        }
         const data = native
             ? await callBytes(ctx.session, {
                   url: `${API}/files/${encodeURIComponent(id)}/export`,
                   query: { mimeType: exportMimeFor(file.mimeType, flag(ctx.args, "as")) },
               })
             : await callBytes(ctx.session, { url: `${API}/files/${encodeURIComponent(id)}`, query: { alt: "media", supportsAllDrives: true } });
-        const out = flag(ctx.args, "out");
         if (out === undefined) {
             // No path given: print it, so a text file is usable without touching disk.
             ctx.out(data.toString("utf8"));
             return;
         }
-        await writeFile(out, data);
+        ctx.io.save(out, data);
         ctx.out(`${out}  ${bytes(data.byteLength)}  (${file.name})`);
     },
 };
@@ -169,24 +184,19 @@ const put: Command = {
     summary: "Upload a file from the workspace",
     usage: "gw drive put <path> [--folder folderId] [--name shownAs]",
     writes: true,
+    reads: (args) => args.positional.slice(0, 1),
     run: async (ctx) => {
         const path = positional(ctx.args, 0, "A file path");
-        const data = await readFile(path);
+        const { file, size, sha256 } = await ctx.io.sealed(path);
         const name = flag(ctx.args, "name") ?? basename(path);
         const folder = flag(ctx.args, "folder");
-        const boundary = `gw-${process.hrtime.bigint().toString(36)}`;
-        const metadata = { name, ...(folder === undefined ? {} : { parents: [folder] }) };
-        const body = Buffer.concat([
-            Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n`, "utf8"),
-            Buffer.from(`--${boundary}\r\nContent-Type: ${contentTypeOf(path)}\r\n\r\n`, "utf8"),
-            data,
-            Buffer.from(`\r\n--${boundary}--\r\n`, "utf8"),
-        ]);
-        const created = await call<DriveFile>(ctx.session, {
-            method: "POST",
-            url: UPLOAD,
-            query: { uploadType: "multipart", fields: "id, name, webViewLink", supportsAllDrives: true },
-            raw: { contentType: `multipart/related; boundary=${boundary}`, data: body },
+        const created = await ctx.act<DriveFile>({
+            action: "files.upload",
+            request: { method: "POST", url: UPLOAD, query: { uploadType: "resumable", fields: "id, name, webViewLink", supportsAllDrives: true } },
+            upload: { file, sha256, contentType: contentTypeOf(path), metadata: { name, ...(folder === undefined ? {} : { parents: [folder] }) } },
+            summary: `Upload to Drive: ${name}`,
+            details: [`File: ${path} (${bytes(size)})`, `Name on Drive: ${name}`, `Folder: ${folder ?? "My Drive"}`, `SHA-256: ${sha256}`].join("\n"),
+            channel: name,
         });
         if (ctx.json) {
             printJson(ctx, created);
@@ -264,11 +274,20 @@ const share: Command = {
         if (!["reader", "commenter", "writer"].includes(role)) {
             throw new Error(`--role must be reader, commenter or writer (not "${role}"). Ownership transfer is deliberately not offered here.`);
         }
-        await call(ctx.session, {
-            method: "POST",
-            url: `${API}/files/${encodeURIComponent(id)}/permissions`,
-            query: { sendNotificationEmail: bool(ctx.args, "notify"), supportsAllDrives: true },
-            body: { type: "user", role, emailAddress: email },
+        const url = `${API}/files/${encodeURIComponent(id)}`;
+        const file = await call<DriveFile>(ctx.session, { url, query: { fields: "id, name, webViewLink", supportsAllDrives: true } });
+        const notify = bool(ctx.args, "notify");
+        await ctx.act({
+            action: "files.share",
+            request: {
+                method: "POST",
+                url: `${url}/permissions`,
+                query: { sendNotificationEmail: notify, supportsAllDrives: true },
+                body: { type: "user", role, emailAddress: email },
+            },
+            summary: `Share ${file.name} with ${email} as ${role}`,
+            details: [`File: ${file.name}`, `Link: ${file.webViewLink ?? id}`, `Who: ${email}`, `As: ${role}`, notify ? "Google writes to them about it." : "Google does not write to them."].join("\n"),
+            channel: email,
         });
         ctx.out(`${email} can now ${role === "reader" ? "read" : role === "commenter" ? "comment on" : "edit"} ${id}`);
     },

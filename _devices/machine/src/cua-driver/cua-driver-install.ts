@@ -1,12 +1,11 @@
-import { createHash } from "node:crypto";
-import { createReadStream, existsSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, rename, rm, stat, symlink } from "node:fs/promises";
 import { join } from "node:path";
+import { download, type DownloadFetch, DownloadMismatch } from "@intentic/base/download";
 import { errorMessage } from "@intentic/base/errors";
 import { explain } from "@intentic/local-agent";
 import { CUA_DRIVER_MAC_APP, CUA_DRIVER_SIGNER, CUA_DRIVER_VERSION, type CuaDriverAsset, cuaDriverAsset } from "@intentic/desktop-automation";
 import { binDir } from "../config.js";
-import { download } from "../release.js";
 import type { ExecResult } from "../sync/exec.js";
 
 /* THE cua-driver INTENTIC PINS, ON THIS COMPUTER (2026-11-30). What reads a window's controls on Linux and does
@@ -27,7 +26,7 @@ const CUA_DRIVER_BUNDLE_ID = "com.trycua.driver";
 export const cuaDriverPath = (bin: string = binDir): string => join(bin, "cua-driver");
 
 export interface CuaDriverIo {
-    readonly fetch: (url: string, dest: string) => Promise<void>;
+    readonly fetch?: DownloadFetch;
     readonly run: (command: string, args: readonly string[]) => Promise<ExecResult>;
     // cosign's path where it is installed, undefined where it is not.
     readonly cosign: () => string | undefined;
@@ -53,14 +52,6 @@ export interface CuaDriverInstalled {
 
 const NOTHING = "Nothing was installed.";
 
-export const sha256Of = async (path: string): Promise<string> => {
-    const hash = createHash("sha256");
-    for await (const chunk of createReadStream(path)) {
-        hash.update(chunk);
-    }
-    return hash.digest("hex");
-};
-
 // The version a cua-driver answers with ("cua-driver 0.69.0"), or undefined for one that does not answer.
 export const versionOf = async (io: Pick<CuaDriverIo, "run">, path: string): Promise<string | undefined> => {
     if (!existsSync(path)) {
@@ -70,17 +61,23 @@ export const versionOf = async (io: Pick<CuaDriverIo, "run">, path: string): Pro
     return answer.status === 0 ? /\d+\.\d+\.\d+\S*/.exec(answer.stdout)?.[0] : undefined;
 };
 
-const checked = async (io: CuaDriverIo, archive: string, asset: CuaDriverAsset, staging: string): Promise<CuaDriverInstalled["signature"]> => {
-    const sum = await sha256Of(archive);
-    if (sum !== asset.sha256) {
-        throw new Error(explain(NOTHING, `${asset.name} came down with sha256 ${sum}, not the ${asset.sha256} Intentic pins.`, "try again; if it repeats, the download is being altered on its way here."));
+const fetchArchive = async (io: CuaDriverIo, asset: CuaDriverAsset, archive: string): Promise<void> => {
+    try {
+        await download(asset.url, archive, { resume: true, expect: { sha256: asset.sha256 }, fetch: io.fetch });
+    } catch (error) {
+        throw error instanceof DownloadMismatch
+            ? new Error(explain(NOTHING, `${asset.name} came down with sha256 ${error.digest}, not the ${asset.sha256} Intentic pins.`, "try again; if it repeats, the download is being altered on its way here."), { cause: error })
+            : error;
     }
+};
+
+const checkSignature = async (io: CuaDriverIo, archive: string, asset: CuaDriverAsset, staging: string): Promise<CuaDriverInstalled["signature"]> => {
     const cosign = io.cosign();
     if (cosign === undefined) {
         return "not checked: cosign is not installed";
     }
     const bundle = join(staging, `${asset.name}.sigstore.json`);
-    await io.fetch(asset.bundleUrl, bundle);
+    await download(asset.bundleUrl, bundle, { fetch: io.fetch });
     const verdict = await io.run(cosign, ["verify-blob", "--bundle", bundle, "--certificate-identity", CUA_DRIVER_SIGNER.identity, "--certificate-oidc-issuer", CUA_DRIVER_SIGNER.issuer, archive]);
     if (verdict.status !== 0) {
         throw new Error(explain(NOTHING, `cosign did not verify ${asset.name} as signed by cua-driver's release workflow: ${verdict.stderr.trim().split("\n").at(-1) ?? "no reason given"}`));
@@ -154,8 +151,8 @@ export const installCuaDriver = async (io: CuaDriverIo, request: CuaDriverInstal
     try {
         const archive = join(staging, asset.name);
         io.note(`Downloading ${asset.url}`);
-        await io.fetch(asset.url, archive);
-        const signature = await checked(io, archive, asset, staging);
+        await fetchArchive(io, asset, archive);
+        const signature = await checkSignature(io, archive, asset, staging);
         const unpacked = join(staging, "unpacked");
         const extracted = await io.run("tar", ["-xzf", archive, "-C", unpacked]);
         if (extracted.status !== 0) {
@@ -198,7 +195,6 @@ export const removeCuaDriver = async (bin: string = binDir): Promise<boolean> =>
 };
 
 export const realCuaDriverIo = (note: (message: string) => void, run: CuaDriverIo["run"], cosign: () => string | undefined): CuaDriverIo => ({
-    fetch: async (url, dest) => await download(url, dest),
     run,
     cosign,
     macApp: CUA_DRIVER_MAC_APP,

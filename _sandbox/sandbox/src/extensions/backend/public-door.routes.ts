@@ -24,7 +24,7 @@ import type { AppEnv } from "../../app-env.js";
 import { mintChallenge, proofOfWorkSolved, verifyTurnstile } from "../../auth/antibot.js";
 import { bearerFrom } from "../../auth/auth.js";
 import type { AutomationRecord } from "../../automations/automations-store.js";
-import { type DoorAdmission, doorAdmission } from "../../automations/door-admission.js";
+import { doorMinute, overDailyCeiling } from "../../automations/fire/door-admission.js";
 import { claimDelivery, deliverySeen } from "../../automations/durable/delivery-ledger.js";
 import { deliveryIdOf, isPingDelivery, verifyWebhookSignature } from "../../automations/fire/webhook-signature.js";
 import { cachedEnabledExtensions } from "../../capabilities/contributions.js";
@@ -268,7 +268,7 @@ const landed = async (services: Services, c: Context<AppEnv>): Promise<Response 
 // What the door let through: the automation it is for, the body it read, and what the signature and proof of work said.
 interface Admitted {
     readonly scoped?: Exclude<Awaited<ReturnType<typeof automationDoor>>, Response>;
-    readonly door: string;
+    readonly door: `door:${string}`;
     readonly ip?: string;
     readonly body?: Uint8Array;
     readonly powCaller?: string;
@@ -280,7 +280,7 @@ interface Admitted {
 const admittedBeforeBody = async (
     services: Services,
     c: Context<AppEnv>,
-    ceilings: DoorAdmission,
+    overMinute: ReturnType<typeof doorMinute>,
     { extension, route, automationId }: Landed,
     now: number,
 ): Promise<Response | Pick<Admitted, "scoped" | "door" | "ip">> => {
@@ -289,9 +289,9 @@ const admittedBeforeBody = async (
         return scoped;
     }
     // Each door counts for itself: an automation's route per automation, every other route on its own.
-    const door = `door:${extensionIdOf(extension.manifest)}/${route.path}${automationId === undefined ? "" : `/${automationId}`}`;
+    const door = `door:${extensionIdOf(extension.manifest)}/${route.path}${automationId === undefined ? "" : `/${automationId}`}` as const;
     const ip = remoteIpOf(c);
-    if (ceilings.rateLimited(`${door}:${ip ?? "?"}`, route.rate ?? PUBLIC_ROUTE_RATE_DEFAULT, now)) {
+    if (overMinute(`${door}:${ip ?? "?"}`, route.rate ?? PUBLIC_ROUTE_RATE_DEFAULT, now)) {
         return json(c, { error: "rate limited" }, 429);
     }
     return { door, ...opt("scoped", scoped), ...opt("ip", ip) };
@@ -316,8 +316,8 @@ const admittedBody = async (
 };
 
 // Every check, cheapest first; the answer that refused, or what was let through.
-const admitted = async (services: Services, c: Context<AppEnv>, ceilings: DoorAdmission, at: Landed, now: number): Promise<Response | Admitted> => {
-    const before = await admittedBeforeBody(services, c, ceilings, at, now);
+const admitted = async (services: Services, c: Context<AppEnv>, overMinute: ReturnType<typeof doorMinute>, at: Landed, now: number): Promise<Response | Admitted> => {
+    const before = await admittedBeforeBody(services, c, overMinute, at, now);
     if (before instanceof Response) {
         return before;
     }
@@ -336,7 +336,7 @@ const admitted = async (services: Services, c: Context<AppEnv>, ceilings: DoorAd
     }
     // A GET-only route that only serves what a page loads may count no day (`"none"`); its minute and size still held.
     const dailyMax = route.dailyMax ?? PUBLIC_ROUTE_DAILY_DEFAULT;
-    if (dailyMax !== PUBLIC_ROUTE_NO_DAILY_MAX && ceilings.overDailyCeiling(before.door, dailyMax, now)) {
+    if (dailyMax !== PUBLIC_ROUTE_NO_DAILY_MAX && (await overDailyCeiling(services, before.door, dailyMax, now))) {
         return json(c, { error: "this door has reached today's limit" }, 429);
     }
     // Claimed only once admitted, so a retry the ceilings turned away is still taken; inside one write, so two copies
@@ -361,15 +361,15 @@ const verificationOf = (c: Context<AppEnv>, route: PublicRouteContribution, pass
 });
 
 export const createPublicDoorRoute = (services: Services) => {
-    // One window and one day per daemon for every extension's doors, each keyed by its door, so no door spends another's.
-    const ceilings = doorAdmission();
+    // One window per daemon for every extension's doors, each keyed by its door, so no door spends another's.
+    const overMinute = doorMinute();
     return async (c: Context<AppEnv>): Promise<Response> => {
         const now = Date.now();
         const at = await landed(services, c);
         if (at instanceof Response) {
             return at;
         }
-        const passed = await admitted(services, c, ceilings, at, now);
+        const passed = await admitted(services, c, overMinute, at, now);
         if (passed instanceof Response) {
             return passed;
         }

@@ -75,8 +75,9 @@ describe(`the list as a whole`, () => {
         expect(noteOf(list({ available: false, unavailable: `no-platform`, links: [link()] }))?.text).toMatch(/isn't connected to Intentic/u);
     });
 
-    it(`says nothing on a sandbox that has no platform and no links`, () => {
+    it(`says nothing on a sandbox that has no platform and no snapshots`, () => {
         expect(noteOf(list({ available: false, unavailable: `no-platform` }))).toBeUndefined();
         expect(noteOf(list({ available: false, unavailable: `not-offered` }))).toBeUndefined();
+        expect(noteOf(list({ available: false, unavailable: `no-platform`, links: [link({ keptBy: `sandbox` })] }))).toBeUndefined();
     });
 });

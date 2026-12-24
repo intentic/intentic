@@ -37,7 +37,7 @@ import java.util.concurrent.Executors
  * box until it is sent or removed: in a conversation a chip (a thumbnail for a picture, else its name); in the New agent
  * sheet ([big]) the mock's `.att`, a 44 by 64 thumbnail beside its name and, under it, where it came from and its size.
  * The copy stays in the cache until the file is sent or removed, so a sandbox picked after it was staged gets it too
- * ([uploadAgain]).
+ * ([uploadAgain]). A file another device staged for the same message ([hold]) shows by its name, with no copy here.
  */
 class Attachments(
     private val activity: ComponentActivity,
@@ -123,6 +123,20 @@ class Attachments(
         redraw()
     }
 
+    /** The draft's files as they now stand, by workspace path: one staged here stays as it is, and so does one still on its way. */
+    fun hold(paths: List<String>) {
+        if (paths == this.paths) return
+        val (here, waiting) = staged.partition { it.path != null }
+        here.filter { it.path !in paths }.forEach(::discard)
+        staged.clear()
+        paths.mapTo(staged) { path ->
+            here.firstOrNull { it.path == path }
+                ?: Staged(UUID.randomUUID().toString(), path.substringAfterLast('/'), null, null, null, null).apply { this.path = path }
+        }
+        staged += waiting
+        redraw()
+    }
+
     /** What is staged, handed over and gone from the strip: sent, its copies kept until [forget] or [putBack]. */
     fun takeAll(): List<Staged> = staged.toList().also {
         staged.clear()
@@ -138,8 +152,12 @@ class Attachments(
     /** The copies of files that went with a message, deleted. */
     fun forget(items: List<Staged>) = items.forEach(::discard)
 
-    /** Every staged file to the workspace again: another sandbox is open, and the last copy went to the one before. */
+    /**
+     * Every staged file to the workspace again: another sandbox is open, and the last copy went to the one before, where
+     * a file with no copy here stays.
+     */
     fun uploadAgain() {
+        staged.removeAll { it.path != null && it.file?.exists() != true }
         staged.forEach { item ->
             if (item.file?.exists() == true) {
                 item.path = null

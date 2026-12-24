@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import type { SpeechEngine } from "@intentic/sandbox-contract/schemas/speech";
-import type { FetchLike } from "./model-store.js";
+import type { DownloadFetch } from "@intentic/base/download";
 import type { SpeechProcess } from "./speech-engine.js";
 import type { RecognizerSpec } from "./speech-recognizers.js";
 import { SPEECH_MODELS } from "./speech-models.js";
@@ -54,7 +54,7 @@ const bakedWith = (...engines: SpeechEngine[]): string => {
     return dir;
 };
 
-const noFetch: FetchLike = () => Promise.reject(new Error("must not download"));
+const noFetch: DownloadFetch = () => Promise.reject(new Error("must not download"));
 
 const speechWith = (overrides: Partial<SpeechDeps> & { readonly process: NonNullable<SpeechDeps["process"]> }) =>
     createSpeech({
@@ -154,7 +154,7 @@ test("an absent model starts fetching on the first status, tells its progress, a
     const gate = new Promise<void>((resolve) => (release = resolve));
     // Whisper is not baked: its files come from a Hugging Face that holds the answer until the test lets it go, and
     // answers bytes the digest check will refuse, which is fine here: the test is about the waiting.
-    const fetchHeld: FetchLike = async () => {
+    const fetchHeld: DownloadFetch = async () => {
         await gate;
         return new Response(tokens, { status: 200 });
     };

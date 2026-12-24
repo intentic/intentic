@@ -146,10 +146,10 @@ const ManifestShape = z.object({
                 ),
             work: z
                 .boolean()
-                .meta({ power: { key: "work", sentence: "its backend keeps the sandbox awake, and a restart waiting, while it holds work in flight" } })
+                .meta({ power: { key: "work", sentence: "its backend keeps the sandbox awake, and a restart waiting, while it holds work in flight, and wakes it for work it promised" } })
                 .optional()
                 .describe(
-                    "Whether your backend may hold work in flight with `api.work.hold(label)`: while held, the sandbox stays awake and an update or restart waits for it, as for an agent's turn.",
+                    "Whether your backend may hold work in flight with `api.work.hold(label)`: while held, the sandbox stays awake and an update or restart waits for it, as for an agent's turn. Also whether it may promise work for a moment with `api.work.at(at, label, run)`, which a sandbox that sleeps is started again for.",
                 ),
             exec: z
                 .array(

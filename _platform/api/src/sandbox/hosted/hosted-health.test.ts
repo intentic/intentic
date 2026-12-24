@@ -232,6 +232,38 @@ describe(`hosted health`, () => {
         expect(sent[0]).not.toContain(`intentic-sbx-b`);
     });
 
+    // (2026-12-23) One clock covered every fault, so a second kind that began within six hours of the first went unsaid.
+    it(`mails a new kind of fault at once, and one already mailed only after six hours`, async () => {
+        const subjects: string[] = [];
+        let strangers: string[] = [];
+        stubGlobal(`fetch`, (url: URL | string, init?: RequestInit) => {
+            const target = String(url);
+            if (new URL(target).host === `api.resend.com`) {
+                subjects.push((JSON.parse(String(init?.body)) as { subject: string }).subject);
+                return Promise.resolve(new Response(JSON.stringify({ id: `sent` })));
+            }
+            const app = /\/apps\/([^/]+)\/machines$/.exec(target)?.[1];
+            const body = app !== undefined ? [flyMachine(`another-platform`)] : { apps: [`intentic-sbx-a`, ...strangers].map((name) => ({ name })) };
+            return Promise.resolve(edgeAnswer(target, EDGE_OK) ?? new Response(JSON.stringify(body)));
+        });
+        const strandedAt = new Date(Date.now() - 60_000);
+        const stranded = [{ appName: `intentic-sbx-a`, strandedAt, strandedDetail: `boom`, sandbox: { lastSeenAt: new Date(strandedAt.getTime() - 60_000) } }];
+        // SAFETY: the sweep reads only these fields of the config; the fixture's own, with mail switched on.
+        const mailed: Config = { ...config({ poolSize: 0, regionEu: `` }), admin: { emails: `ops@test` }, email: { apiKey: `k`, from: `i@test` } } as never;
+        const start = Date.now();
+        const sweepAt = (minutes: number) => sweepHostedHealth(prismaWith([taken(`intentic-sbx-a`)], [], undefined, stranded), mailed, logger, () => start + minutes * 60_000);
+
+        await sweepAt(0);
+        await sweepAt(15);
+        expect(subjects).toEqual([`intentic hosted: 1 machine(s) stranded by a failed rollback`]);
+        strangers = [`intentic-sbx-someone-elses`];
+        await sweepAt(30);
+        await sweepAt(45);
+        expect(subjects.slice(1)).toEqual([`intentic hosted: 1 app(s) another deployment is running, 1 machine(s) stranded by a failed rollback`]);
+        await sweepAt(30 + 6 * 60);
+        expect(subjects).toHaveLength(3);
+    });
+
     /* WHAT IT REPAIRS (2026-10-05). It used to mail about these every six hours and change nothing. */
     describe(`repairs`, () => {
         // Fly as these cases need it: the org's apps, and per path an answer; anything else answers the app list.

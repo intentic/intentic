@@ -1,6 +1,5 @@
 import { readdir, stat } from "node:fs/promises";
 import { undefinedIfMissing } from "@intentic/base/errors";
-import { newConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { Services } from "../../composition.js";
 import { onDesktopWindows } from "../../desktop/agent-desktop.js";
 import { sandboxScreenApps } from "../../desktop/screen-apps-place.js";
@@ -10,6 +9,7 @@ import { clearDriftCache } from "../../environment/drift.js";
 import { approveDraft, proposeDraft } from "../../environment/environment.js";
 import { gpuHere } from "../../hosts/gpu/gpu-state.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
+import { holdWork } from "../../seams/restart/work-holds.js";
 import { resolveRealWithin } from "../../workspace/files/workspace-files-paths.js";
 import { runApt, runCommand } from "../debian/apt.js";
 import { APPIMAGE_PLACES } from "../debian/appimage.js";
@@ -21,9 +21,8 @@ import { desktopQuit } from "../desktop-quit.js";
 import { AppRefusal } from "../source.js";
 
 // The `debian` source over this sandbox itself (native-apps/debian/linux-apps.ts holds its logic): apt and dpkg as
-// they are, the desktop the agent's desktop tools drive, the owner's screen through screen-apps.ts, the environment's
-// own declaration of an app (environment/apps/apps.ts, as `environment install` files it), and a conversation started
-// the way the daemon starts its own turns.
+// they are, the desktop the agent's desktop tools drive, the owner's screen through screen-apps.ts, and the
+// environment's own declaration of an app (environment/apps/apps.ts, as `environment install` files it).
 
 const SCREEN_REFUSAL = { cannotDraw: "refused", unknown: "unknown", notBrowser: "invalid", failed: "failed" } as const;
 
@@ -111,14 +110,7 @@ const debianSystem = (services: Services): LinuxAppsSystem => {
                 clearDriftCache();
             },
         },
-        startAgent: async (prompt, title) => {
-            const conversationId = newConversationId();
-            const started = await services.turns.start({ prompt, conversationId, isolated: true, title });
-            if (started === "busy" || started === "archived") {
-                throw new AppRefusal("failed", "The agent could not be started: its conversation is busy or archived.");
-            }
-            return conversationId;
-        },
+        hold: (label) => holdWork("Apps", label),
         workspaceFile: async (path) => {
             const found = await resolveRealWithin(services.workspace.root, path);
             const info = found === undefined ? undefined : await stat(found.real).catch(undefinedIfMissing);

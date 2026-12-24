@@ -1,19 +1,16 @@
 import type { AppJob, AppMark } from "@intentic/sandbox-contract/schemas/native-apps";
 import { SANDBOX_PLACE } from "@intentic/sandbox-contract/schemas/native-apps";
 import { errorMessage } from "@intentic/base/errors";
+import { createJobQueue, type JobEnding, type JobSteps } from "@intentic/base/job-queue";
 import { opt } from "../../opt.js";
 import { AppRefusal } from "../source.js";
 import type { AptRun, AptRunner, CommandRunner } from "./apt.js";
 import type { AptStatus } from "./apt-status.js";
 
-/* THE LINUX APPS SOURCE'S INSTALLS AND REMOVALS, AS JOBS (2026-12-21). One at a time, since apt and dpkg take one lock:
-   a second press waits `queued` behind the first. Each job's state is what GET /apps draws, kept here in memory so a
-   reloaded page finds it still moving, and kept a while after it ends (a failure longer, for its Fix press). Every move
-   publishes the `apps` domain, progress at most a few times a second.
-
-   A cancel ends what can be ended cleanly: a job still queued at once, a download by stopping apt (dpkg has not
-   touched the system yet). Once dpkg runs, stopping it would leave the package half set up, so the cancel waits for it
-   to finish and then undoes it, as the job's own `undo` says. */
+/* THE LINUX APPS SOURCE'S INSTALLS AND REMOVALS, AS JOBS (2026-12-21), one at a time and cancelled as the shared queue
+   does it (@intentic/base/job-queue). Each job's state is what GET /apps draws, kept here in memory so a reloaded page
+   finds it still moving, and kept a while after it ends (a failure longer, for its Fix press). Every move publishes the
+   `apps` domain, progress at most a few times a second. */
 
 export const SOURCE = "debian";
 
@@ -33,14 +30,6 @@ export class JobFailure extends Error {
     ) {
         super(message);
         this.name = "JobFailure";
-    }
-}
-
-// Thrown inside a job's work once it was cancelled; the runner reads it as the cancel, not a failure.
-class Cancelled extends Error {
-    constructor() {
-        super("cancelled");
-        this.name = "Cancelled";
     }
 }
 
@@ -68,22 +57,15 @@ export interface JobSpec {
     readonly key?: string | undefined;
     // What the job does; answers the key of the app it made, where it made one.
     readonly work: (context: JobContext) => Promise<{ readonly key?: string | undefined; readonly detail?: string | undefined } | void>;
-    // What undoes the work after a cancel that came too late to stop it (dpkg had already started).
+    // What undoes the work after a cancel that came too late to stop it (dpkg had already started). Absent, a cancel is
+    // refused while the job holds.
     readonly undo?: (context: JobContext) => Promise<void>;
-    // Whether a cancel may stop it at all: a removal under way finishes.
-    readonly cancellable?: boolean;
 }
 
 interface Running {
     job: AppJob;
     readonly spec: JobSpec;
     log: string;
-    cancelled: boolean;
-    stop: (() => void) | undefined;
-    held: number;
-    // Its work began: a cancel before that ends it at once, whatever its phase still says.
-    started: boolean;
-    endedAt: number | undefined;
 }
 
 export interface AppJobs {
@@ -101,6 +83,8 @@ export interface JobsDeps {
     readonly apt: AptRunner;
     readonly command: CommandRunner;
     readonly publish: () => void;
+    // Counts a job as work under way until its release, so an automatic restart cannot cut dpkg halfway.
+    readonly hold: (label: string) => () => void;
     readonly now?: () => number;
     // Told when a job ends, whatever way: the source forgets what it computed about the packages then.
     readonly ended?: (job: AppJob) => void;
@@ -150,7 +134,6 @@ const createBook = (deps: JobsDeps): Book => {
         }
     };
     const end = (running: Running, moved: Partial<AppJob>): void => {
-        running.endedAt = now();
         stamp(running, moved);
         publishNow();
         deps.ended?.(running.job);
@@ -162,25 +145,20 @@ const logTo = (running: Running, text: string): void => {
     running.log = `${running.log}${text.endsWith("\n") ? text : `${text}\n`}`.slice(-KEPT_LOG);
 };
 
-// `undoing`: the context an undo runs in, which a cancel no longer stops.
-const contextOf = (book: Book, running: Running, undoing = false): JobContext => {
-    const check = (): void => {
-        if (!undoing && running.cancelled && running.held === 0) {
-            throw new Cancelled();
-        }
-    };
+const contextOf = (book: Book, running: Running, steps: JobSteps): JobContext => {
+    const check = (): void => steps.signal.throwIfAborted();
     const watch = async (said: string, start: () => AptRun): Promise<{ code: number; output: string }> => {
         check();
         logTo(running, `$ ${said}`);
         const run = start();
-        running.stop = run.stop;
+        steps.signal.addEventListener("abort", run.stop, { once: true });
         try {
             const ran = await run.done;
             logTo(running, ran.output);
             check();
             return ran;
         } finally {
-            running.stop = undefined;
+            steps.signal.removeEventListener("abort", run.stop);
         }
     };
     return {
@@ -190,71 +168,34 @@ const contextOf = (book: Book, running: Running, undoing = false): JobContext =>
         apt: (args, onStatus = () => undefined) => watch(`apt-get ${args.join(" ")}`, () => book.deps.apt(args, onStatus)),
         command: (command, args, cwd) => watch(`${command} ${args.join(" ")}`, () => book.deps.command(command, args, cwd)),
         hold: async (work) => {
-            running.held += 1;
+            const release = steps.hold();
             try {
                 return await work();
             } finally {
-                running.held -= 1;
+                release();
             }
         },
     };
 };
 
-// After a cancel the work could not stop in time: undone, as the job says, then cancelled either way.
-const undo = async (book: Book, running: Running): Promise<void> => {
-    if (running.spec.undo !== undefined) {
-        try {
-            book.stamp(running, { detail: "Undoing what it had done", progress: undefined });
-            await running.spec.undo(contextOf(book, running, true));
-        } catch (error) {
-            logTo(running, `undo failed: ${errorMessage(error)}`);
-        }
-    }
-    book.end(running, { phase: "cancelled", progress: undefined, detail: undefined });
-};
-
-const run = async (book: Book, running: Running): Promise<void> => {
-    if (running.cancelled) {
-        return;
-    }
-    running.started = true;
-    const context = contextOf(book, running);
-    try {
-        const made = await running.spec.work(context);
-        context.check();
+const endedAs = (book: Book, running: Running, made: Awaited<ReturnType<JobSpec["work"]>>, ending: JobEnding): void => {
+    if (ending.how === "done") {
         book.end(running, { phase: "done", progress: undefined, ...opt("key", made?.key ?? running.job.key), detail: made?.detail });
-    } catch (error) {
-        if (error instanceof Cancelled || running.cancelled) {
-            await undo(book, running);
-            return;
-        }
-        const output = error instanceof JobFailure ? error.output : "";
-        if (output !== "") {
-            logTo(running, output);
-        }
-        logTo(running, `failed: ${errorMessage(error)}`);
-        book.end(running, { phase: "failed", progress: undefined, detail: undefined, error: errorMessage(error).slice(0, 500), fixable: true });
-    }
-};
-
-const cancel = (book: Book, running: Running): void => {
-    const { phase } = running.job;
-    if (phase === "done" || phase === "failed" || phase === "cancelled" || running.cancelled) {
         return;
     }
-    if (!running.started) {
-        running.cancelled = true;
-        book.end(running, { phase: "cancelled" });
+    if (ending.how === "cancelled") {
+        if (ending.undoFailed !== undefined) {
+            logTo(running, `undo failed: ${ending.undoFailed}`);
+        }
+        book.end(running, { phase: "cancelled", progress: undefined, detail: undefined });
         return;
     }
-    if (running.spec.cancellable === false) {
-        throw new AppRefusal("refused", `Removing ${running.job.name} is under way and finishes: it cannot be stopped halfway.`);
+    const { error } = ending;
+    if (error instanceof JobFailure && error.output !== "") {
+        logTo(running, error.output);
     }
-    running.cancelled = true;
-    book.stamp(running, { detail: running.held > 0 ? "Stopping once the package manager is done" : "Stopping" });
-    if (running.held === 0) {
-        running.stop?.();
-    }
+    logTo(running, `failed: ${errorMessage(error)}`);
+    book.end(running, { phase: "failed", progress: undefined, detail: undefined, error: errorMessage(error).slice(0, 500), fixable: true });
 };
 
 const newJob = (spec: JobSpec, id: string, at: string): AppJob => ({
@@ -274,50 +215,56 @@ const newJob = (spec: JobSpec, id: string, at: string): AppJob => ({
 
 export const createJobs = (deps: JobsDeps): AppJobs => {
     const book = createBook(deps);
-    const jobs = new Map<string, Running>();
+    const queue = createJobQueue<Running>({ keepMs: ({ job }) => (job.phase === "failed" ? KEEP_FAILED_MS : KEEP_ENDED_MS), now: book.now });
     let sequence = 0;
-    let queue: Promise<void> = Promise.resolve();
-
-    const prune = (): void => {
-        const at = book.now();
-        for (const [id, running] of jobs) {
-            const keep = running.job.phase === "failed" ? KEEP_FAILED_MS : KEEP_ENDED_MS;
-            if (running.endedAt !== undefined && at - running.endedAt > keep) {
-                jobs.delete(id);
-            }
-        }
-    };
 
     return {
         start: (spec) => {
             sequence += 1;
             const job = newJob(spec, `apt-${book.now().toString(36)}-${sequence.toString(36)}`, new Date(book.now()).toISOString());
-            const running: Running = { job, spec, log: "", cancelled: false, stop: undefined, held: 0, started: false, endedAt: undefined };
-            jobs.set(job.id, running);
-            queue = queue.then(() => run(book, running));
+            const running: Running = { job, spec, log: "" };
+            const release = book.deps.hold(`${spec.op === "install" ? "installing" : "removing"} ${spec.name}`);
+            const { undo } = spec;
+            let made: Awaited<ReturnType<JobSpec["work"]>>;
+            queue.add({
+                id: job.id,
+                job: running,
+                run: async (steps) => {
+                    made = await spec.work(contextOf(book, running, steps));
+                },
+                undo:
+                    undo &&
+                    (async (steps) => {
+                        book.stamp(running, { detail: "Undoing what it had done", progress: undefined });
+                        await undo(contextOf(book, running, steps));
+                    }),
+                ended: (ending) => {
+                    try {
+                        endedAs(book, running, made, ending);
+                    } finally {
+                        release();
+                    }
+                },
+            });
             book.deps.publish();
             return job;
         },
-        list: () => {
-            prune();
-            return [...jobs.values()].map((running) => running.job);
-        },
-        get: (id) => jobs.get(id)?.job,
-        logOf: (id) => jobs.get(id)?.log,
+        list: () => queue.list().map((running) => running.job),
+        get: (id) => queue.get(id)?.job,
+        logOf: (id) => queue.get(id)?.log,
         cancel: async (id) => {
-            const running = jobs.get(id);
+            const running = queue.get(id);
             if (running === undefined) {
                 throw new AppRefusal("unknown", "That install is not under way here any more.");
             }
-            cancel(book, running);
-        },
-        idle: async () => {
-            // Settles once the queue that existed at the call has drained, and any job those queued meanwhile.
-            let seen: Promise<void> | undefined;
-            while (seen !== queue) {
-                seen = queue;
-                await queue;
+            const answer = queue.cancel(id);
+            if (answer === "refused") {
+                throw new AppRefusal("refused", `Removing ${running.job.name} is under way and finishes: it cannot be stopped halfway.`);
+            }
+            if (answer === "waiting" || answer === "stopping") {
+                book.stamp(running, { detail: answer === "waiting" ? "Stopping once the package manager is done" : "Stopping" });
             }
         },
+        idle: queue.idle,
     };
 };

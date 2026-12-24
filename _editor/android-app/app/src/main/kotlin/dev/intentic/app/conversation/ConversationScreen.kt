@@ -124,13 +124,6 @@ class ConversationScreen(
     private var asksAt = 0L
     private var waiting: List<AskCard> = emptyList()
 
-    /** What the box holds, for a place that is made again. */
-    var draft: String
-        get() = composer.draft
-        set(value) {
-            composer.draft = value
-        }
-
     init {
         transcript = TranscriptList(activity, ui, RowLook(activity), this, agent, ::older, host::rowsDrawn, alone = frame != null)
         composer = Composer(activity, ui, ::send, ::stop, if (frame == null) Composer.Form.CONVERSATION else Composer.Form.ASSISTANT).apply {
@@ -204,6 +197,9 @@ class ConversationScreen(
         if (ask.files.isNotEmpty()) composer.stage(ask.files, ask.from)
         if (ask.dictate) composer.listen() else composer.focusBox()
     }
+
+    /** Words a page offered for this conversation: beside its draft, never sent by themselves. */
+    fun offer(words: String) = composer.add(words)
 
     // What the middle says while there are no rows: how the link stands before they came, so a conversation opened offline
     // is never a blank screen, and a greeting where nothing was ever said to the assistant.
@@ -359,9 +355,14 @@ class ConversationScreen(
         Calls.send(request) { outcome ->
             composer.busy(false)
             when (outcome) {
-                is Outcome.Failed -> composer.say(outcome.content.message)
+                is Outcome.Failed -> composer.refused(outcome.content.message)
                 is Outcome.Sent -> composer.sent(outcome.content.queued)
                 else -> composer.sent()
+            }
+            // An edit sent into a live turn steers it instead, and is over all the same: the box is the draft's again.
+            if (outcome !is Outcome.Failed && editing != null) {
+                editing = null
+                render()
             }
         }
     }
@@ -411,13 +412,13 @@ class ConversationScreen(
     override fun edit(actions: MessageActions) {
         val id = actions.messageId ?: return
         editing = Editing(id, actions.drops.toInt())
-        composer.draft = actions.messageText.orEmpty()
+        composer.edit(actions.messageText.orEmpty())
         render()
     }
 
     override fun cancelEdit() {
         editing = null
-        composer.draft = ""
+        composer.edited()
         render()
     }
 

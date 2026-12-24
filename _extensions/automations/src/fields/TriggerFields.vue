@@ -1,10 +1,9 @@
 <!-- What a trigger listens for, by kind: a workspace moment, a live source and its filters, a moment, or a schedule; and, for CI, how its events arrive. The kind itself is picked by whoever draws this. -->
 <script setup lang="ts">
-import { Icon, ToggleSwitch, ui } from "@intentic/extension-ui";
+import { Icon, ToggleSwitch, ui, MomentField } from "@intentic/extension-ui";
 import { computed } from "vue";
 import { glyph } from "../catalog";
 import { nextIn } from "../cronSchedule";
-import MomentField from "../schedule/MomentField.vue";
 import ScheduleFields from "../schedule/ScheduleFields.vue";
 import { useCiDelivery } from "../useCiDelivery";
 import type { AutomationFormState } from "../useAutomationForm";

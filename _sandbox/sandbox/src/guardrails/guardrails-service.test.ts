@@ -15,7 +15,7 @@ test("passes the gate's query through to the resolver", async () => {
     const service = await guardrailsFake({ items: { "secrets.newHost:GITHUB_TOKEN": "never" } });
     expect(service.rule("secrets.newHost", { item: "GITHUB_TOKEN" })).toEqual({ rule: "never", source: "item" });
     expect(service.rule("outward.actions", { tainted: true, risky: true })).toEqual({ rule: "queue", source: "outside" });
-    expect(service.rule("outward.actions", { legacy: "ask" })).toEqual({ rule: "ask", source: "legacy" });
+    expect(service.rule("secrets.newHost", { item: "OTHER", exact: true })).toEqual({ rule: "allow", source: "item" });
     expect(service.rule("payments", { amountUsd: "25" })).toEqual({ rule: "queue", source: "cap" });
 });
 

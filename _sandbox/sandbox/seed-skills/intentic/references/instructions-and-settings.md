@@ -99,8 +99,8 @@ the conversation that started it. Such an answer is listed among Guardrails' **E
 
 **The guardrails** (Privacy & safety ▸ Guardrails, kept outside the workspace): what the sandbox does wherever it would
 stop for a person. One posture, **Comfort** (where every sandbox starts: nothing waits) or **Secure** (each gate's
-card), then the owner's answer per use case and per item (one secret, computer, connection, provider or outward
-action): `allow`, `queue`, `ask` (the card, and the call waits) or `never`. A queued call is not run now and the turn
+card), then the owner's answer per use case and per item (one secret, computer, connection, provider, outward
+action or kind of trigger): `allow`, `queue`, `ask` (the card, and the call waits) or `never`. A queued call is not run now and the turn
 carries on. It waits for the owner as a need, and their yes wakes the conversation to make exactly the same call again,
 which then runs once. Steps only a person can do, a credential gated to a named approver and an organisation's pins stay
 outside it. `guardrails` prints every answer and where it came from, `guardrails --help` what each means. Only the owner

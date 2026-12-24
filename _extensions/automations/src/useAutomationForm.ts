@@ -1,9 +1,9 @@
+import { instantOf, localInputOf } from "@intentic/extension-ui/format";
 import type {
     Automation,
     AutomationSummary,
     AutomationTemplate,
     FireOn,
-    SenderRule,
     Senders,
     WatchKind,
     WatchSource,
@@ -25,7 +25,8 @@ import { computed, type ComputedRef, reactive, shallowRef, watch } from "vue";
 import { standingTarget, type TargetKind, targetDraftOf, targetKindsOf, targetOf } from "./automationTarget";
 import { type AvailableSource, listenerSourceOf } from "./catalog";
 import { withoutRung } from "./properties/automationWrites";
-import { cronOf, defaultSchedule, instantOf, localInputOf, parseCron, previewOf } from "./cronSchedule";
+import { cronOf, defaultSchedule, parseCron, previewOf } from "./cronSchedule";
+import { emptySenderRule, ruleDraftOf, ruleOf, type SenderRuleDraft, splitIds } from "./senderRuleDraft";
 import { t } from "./i18n";
 
 // Shared create/edit form: `load` and `build` round-trip, omitting fields at their defaults.
@@ -49,17 +50,6 @@ const patternProblem = (pattern: string): string | undefined => {
     }
 };
 
-// One row of who may talk to a listener, as typed: ids and groups as comma-separated text split only at save, like
-// `allowedTools`; a blank `actsAs` is no role, the full toolbox reaching no account, exactly as the automation's own.
-export interface SenderRuleDraft {
-    label: string;
-    ids: string;
-    groups: string;
-    actsAs: string;
-    runAs: string;
-    requireApproval: boolean;
-}
-
 // A text answer a blank draft takes off the automation rather than storing empty.
 const setOrDrop = (automation: Automation, key: `runAs` | `actsAs`, value: string): void => {
     if (value === ``) {
@@ -67,39 +57,6 @@ const setOrDrop = (automation: Automation, key: `runAs` | `actsAs`, value: strin
     } else {
         automation[key] = value;
     }
-};
-
-const emptySenderRule = (): SenderRuleDraft => ({ label: ``, ids: ``, groups: ``, actsAs: ``, runAs: ``, requireApproval: false });
-
-// Comma- or newline-separated ids as a list; the same split `allowedTools` uses. Exported so the picker that adds a
-// person to a rule reads the row exactly as the save will.
-export const splitIds = (typed: string): string[] =>
-    typed
-        .split(/[\n,]/)
-        .map((id) => id.trim())
-        .filter((id) => id !== ``);
-
-const ruleDraftOf = (rule: SenderRule): SenderRuleDraft => ({
-    label: rule.label ?? ``,
-    ids: (rule.ids ?? []).join(`, `),
-    groups: (rule.groups ?? []).join(`, `),
-    actsAs: unwatchedPick(rule.actsAs) ?? ``,
-    runAs: rule.runAs ?? ``,
-    requireApproval: rule.requireApproval === true,
-});
-
-// The stored rule: every blank field absent rather than empty, so an unchanged edit round-trips to the same record.
-const ruleOf = (draft: SenderRuleDraft): SenderRule => {
-    const ids = splitIds(draft.ids);
-    const groups = splitIds(draft.groups);
-    return {
-        ...(draft.label.trim() !== `` ? { label: draft.label.trim() } : {}),
-        ...(ids.length > 0 ? { ids } : {}),
-        ...(groups.length > 0 ? { groups } : {}),
-        ...(draft.actsAs !== `` ? { actsAs: draft.actsAs } : {}),
-        ...(draft.runAs !== `` ? { runAs: draft.runAs } : {}),
-        ...(draft.requireApproval ? { requireApproval: true } : {}),
-    };
 };
 
 // What a prompt was written for: kind, plus source for a listener since payload shape differs per source (Discord's

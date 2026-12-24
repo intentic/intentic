@@ -1,11 +1,11 @@
 import { bytesToBase64Url, ishareManifestBlobId, newContentKey, type RandomSource } from "@intentic/sandbox-contract/crypto";
-import type { ShareLinkSource, ShareManifestFile } from "@intentic/sandbox-contract/schemas/share-link";
+import type { ShareLinkKeeper, ShareLinkSource, ShareManifestFile } from "@intentic/sandbox-contract/schemas/share-link";
 import { errorMessage } from "@intentic/base/errors";
 import { opt } from "../opt.js";
+import { type LinkKeeper, LinkKeeperError } from "./link-keeper.js";
 import type { AccessKeys } from "./share-links-keys.js";
 import { masterOf } from "./share-links-keys.js";
 import { LimitRefusal, manifestOf } from "./share-links-limits.js";
-import { type ShareLinksPlatform, ShareLinksPlatformError } from "./share-links-platform.js";
 import { type SealTarget, uploadBytes, uploadFile } from "./share-links-seal.js";
 import { type Snapshot, SnapshotRefusal } from "./share-links-snapshot.js";
 import type { ShareLinkStore, StoredLink } from "./share-links-store.js";
@@ -15,7 +15,7 @@ import { withStatus } from "./share-links-view.js";
 // its own and the version's manifest (carrying that key) sealed under the link's master, made the link's content by one
 // commit, so a viewer never reads half of an update. A failed upload leaves the link
 // `failed` with a sentence, still opening its last committed copy if it had one; Update tries again under a version never
-// used before, since the platform writes a blob id once.
+// used before, since a keeper writes a blob id once.
 
 export type ShareLinkErrorCode = "BAD_REQUEST" | "NOT_FOUND" | "CONFLICT" | "PAYLOAD_TOO_LARGE" | "SERVICE_UNAVAILABLE";
 
@@ -30,7 +30,7 @@ export class ShareLinkError extends Error {
     }
 }
 
-const platformRefusal = (error: ShareLinksPlatformError): ShareLinkError => {
+const keeperRefusal = (error: LinkKeeperError): ShareLinkError => {
     if (error.failure === "no-platform" || error.failure === "not-offered" || error.failure === "unreachable") {
         return new ShareLinkError("SERVICE_UNAVAILABLE", error.message);
     }
@@ -42,8 +42,8 @@ const platformRefusal = (error: ShareLinksPlatformError): ShareLinkError => {
 
 // A failure on the way, as the refusal a route answers; anything not worded here goes on as the fault it is.
 const refusalOf = (error: Error): Error => {
-    if (error instanceof ShareLinksPlatformError) {
-        return platformRefusal(error);
+    if (error instanceof LinkKeeperError) {
+        return keeperRefusal(error);
     }
     if (error instanceof SnapshotRefusal) {
         return new ShareLinkError(error.missing ? "NOT_FOUND" : "BAD_REQUEST", error.message);
@@ -62,11 +62,13 @@ export const refusing = <T>(work: () => Promise<T>): Promise<T> =>
 
 export interface LinkContext {
     readonly store: ShareLinkStore;
-    readonly platform: ShareLinksPlatform;
+    readonly keepers: Readonly<Record<ShareLinkKeeper, LinkKeeper>>;
     readonly snapshot: (source: ShareLinkSource, title: string, now: number) => Promise<Snapshot>;
     readonly now: () => number;
     readonly random: RandomSource | undefined;
 }
+
+export const keeperOf = (context: Pick<LinkContext, "keepers">, link: Pick<StoredLink, "keptBy">): LinkKeeper => context.keepers[link.keptBy ?? "platform"];
 
 // The next version a link may take, recorded as taken before any blob goes, so a crash mid-upload never reuses its ids.
 const nextVersion = async (context: LinkContext, link: StoredLink): Promise<number> => {
@@ -75,7 +77,7 @@ const nextVersion = async (context: LinkContext, link: StoredLink): Promise<numb
     return version;
 };
 
-const targetOf = (context: LinkContext, id: string, key: Uint8Array): SealTarget => ({ platform: context.platform, id, key, random: context.random });
+const targetOf = (context: LinkContext, link: StoredLink, key: Uint8Array): SealTarget => ({ keeper: keeperOf(context, link), id: link.id, key, random: context.random });
 
 // Save the candidate before committing, including a re-key's new master. A lost commit response can then be
 // recovered from a subsequent list, without guessing which version or key to use for the next update.
@@ -84,7 +86,7 @@ const commit = async (context: LinkContext, link: StoredLink, next: NonNullable<
     const manifest = ishareManifestBlobId(version);
     const blobs = [...next.manifest.files.map((file) => file.blob), manifest];
     await context.store.patch(link.id, (current) => ({ ...current, pending: next }));
-    const status = await context.platform.commit(link.id, { version, manifest, blobs, ...opt("access", rekey?.platform) });
+    const status = await keeperOf(context, link).commit(link.id, { version, manifest, blobs, ...opt("access", rekey?.enforced) });
     return (await context.store.patch(link.id, (current) => withStatus(current, status))) ?? link;
 };
 
@@ -99,11 +101,11 @@ export const publish = async (context: LinkContext, link: StoredLink, snapshot: 
         const files: ShareManifestFile[] = [];
         for (const [index, file] of snapshot.files.entries()) {
             const blob = `f${String(version)}-${String(index)}`;
-            files.push({ path: file.path, type: file.type, size: await uploadFile(targetOf(context, link.id, content), blob, file), blob });
+            files.push({ path: file.path, type: file.type, size: await uploadFile(targetOf(context, link, content), blob, file), blob });
         }
         const manifest = ishareManifestBlobId(version);
         const parts = { version, title: link.title, kind: snapshot.kind, entry: snapshot.entry, key, files, createdAt: link.createdAt, updatedAt: taken };
-        await uploadBytes(targetOf(context, link.id, master), manifest, Buffer.from(JSON.stringify(manifestOf(parts))));
+        await uploadBytes(targetOf(context, link, master), manifest, Buffer.from(JSON.stringify(manifestOf(parts))));
         return await commit(context, link, {
             version,
             title: link.title,
@@ -132,7 +134,7 @@ export const resealManifest = async (context: LinkContext, link: StoredLink, tit
     const version = await nextVersion(context, link);
     const manifest = ishareManifestBlobId(version);
     const parts = { version, title, kind: held.kind, entry: held.entry, key: held.key, files: held.files, createdAt: link.createdAt, updatedAt: link.updatedAt };
-    await uploadBytes(targetOf(context, link.id, rekey?.master ?? masterOf(link)), manifest, Buffer.from(JSON.stringify(manifestOf(parts))));
+    await uploadBytes(targetOf(context, link, rekey?.master ?? masterOf(link)), manifest, Buffer.from(JSON.stringify(manifestOf(parts))));
     const masterKey = rekey === undefined ? link.masterKey : rekey.masterKey;
     return commit(context, link, { version, title, updatedAt: link.updatedAt, manifest: held, access: rekey?.stored ?? link.access, ...opt("masterKey", masterKey) }, rekey);
 };

@@ -1031,7 +1031,7 @@ const journalServices = async (root: string, autoResumeOnRestart = true): Promis
         turnJournal: journalOver(root),
         automations: fileAutomationsStore(join(root, "automations.json"), join(root, "automation-runs.json")),
         heldWakes: fileHeldWakesStore(join(root, "history")),
-        activity: { append: async () => {}, list: async () => [] },
+        activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),
         workspace: unstubbed<Services["workspace"]>("workspace", { root }),
         // The provider's session store holds nothing to recover, so an interrupted turn records from its prompt.
         sessions: unstubbed<Services["sessions"]>("sessions", { readTail: async () => [] }),

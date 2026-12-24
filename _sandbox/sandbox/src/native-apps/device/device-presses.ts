@@ -1,5 +1,4 @@
 import { errorMessage } from "@intentic/base/errors";
-import { newConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import {
     type AppFixInput,
     type AppFixStarted,
@@ -9,7 +8,7 @@ import {
     type AppOs,
     deviceOfPlace,
 } from "@intentic/sandbox-contract/schemas/native-apps";
-import { AppRefusal } from "../source.js";
+import { appFailure, AppRefusal, type FixStarter } from "../source.js";
 import { defaultManagers, HOW, jobOf, jobParts, keyParts, packageFor } from "./device-apps-mapping.js";
 import { type DeviceAppsContext, pressable, seenOf } from "./device-context.js";
 import { jobFixPrompt, jobFixTitle, openFixPrompt, openFixTitle } from "./device-fix-prompts.js";
@@ -18,8 +17,8 @@ import { follow, hear } from "./device-readings.js";
 
 /* THE PRESSES ON A COMPUTER'S APPS (2026-12-21): install, open, remove, cancel and Fix, each refused first when the
    computer cannot take it (asleep, its agent too old, "Run programs" off), then relayed to its agent. A job a press
-   starts is followed to its end; an open that fails is remembered as the app's problem until it opens; Fix starts a new
-   conversation on a failed job or open. */
+   starts is followed to its end; an open that fails is remembered as the app's problem until it opens; Fix puts an agent
+   on a failed job or open. */
 
 const OS_WORDS = { windows: "Windows", linux: "Linux", macos: "macOS" } as const satisfies Record<AppOs, string>;
 
@@ -104,16 +103,7 @@ export const cancelOn = async (context: DeviceAppsContext, id: string): Promise<
     context.readings.publish();
 };
 
-const startFix = async (context: DeviceAppsContext, prompt: string, title: string): Promise<AppFixStarted> => {
-    const conversationId = newConversationId();
-    const run = await context.services.turns.start({ conversationId, prompt, title });
-    if (run === "busy" || run === "archived") {
-        throw new AppRefusal("failed", "The agent could not start just now: try again.");
-    }
-    return { conversation: conversationId };
-};
-
-export const fixOf = async (context: DeviceAppsContext, input: AppFixInput): Promise<AppFixStarted> => {
+export const fixOf = async (context: DeviceAppsContext, input: AppFixInput, start: FixStarter): Promise<AppFixStarted> => {
     if ("job" in input) {
         const parts = partsOfJob(input.job.id);
         const seen = await seenOf(context, parts.device);
@@ -124,7 +114,8 @@ export const fixOf = async (context: DeviceAppsContext, input: AppFixInput): Pro
         if (job.phase !== "failed") {
             throw new AppRefusal("invalid", `Only a failed job is handed to an agent, and this one is ${job.phase}.`);
         }
-        return await startFix(context, jobFixPrompt(parts.device, seen.os, job), jobFixTitle(job, parts.device));
+        const subject = `${parts.device}/${job.op}/${job.package?.id ?? job.name}`;
+        return await start(appFailure(subject, jobFixTitle(job, parts.device), jobFixPrompt(parts.device, seen.os, job)));
     }
     const parts = keyParts(input.key);
     const problem = context.problems.get(input.key);
@@ -133,5 +124,7 @@ export const fixOf = async (context: DeviceAppsContext, input: AppFixInput): Pro
     }
     const seen = await seenOf(context, parts.device);
     const name = context.readings.apps.get(parts.device)?.apps.find((entry) => entry.id === parts.app)?.name ?? parts.app;
-    return await startFix(context, openFixPrompt(parts.device, seen.os, { id: parts.app, name }, problem), openFixTitle(name, parts.device));
+    return await start(
+        appFailure(`${input.key}/open`, openFixTitle(name, parts.device), openFixPrompt(parts.device, seen.os, { id: parts.app, name }, problem)),
+    );
 };

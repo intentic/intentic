@@ -11,10 +11,11 @@ export const NO_APPROVALS: OwnerApprovals = {
 
 // The list's dependencies with the owner-wide halves empty unless the suite names them.
 export const standingDeps = (
-    parts: Pick<StandingGrantsDeps, "conversationGrants" | "credentialGrants"> & { readonly ownerGrants?: StandingGrantsDeps["ownerGrants"]; readonly approvals?: OwnerApprovals },
+    parts: Pick<StandingGrantsDeps, "conversationGrants" | "credentialGrants"> & { readonly ownerGrants?: StandingGrantsDeps["ownerGrants"]; readonly approvals?: OwnerApprovals; readonly stackGrants?: StandingGrantsDeps["stackGrants"] },
 ): StandingGrantsDeps => ({
     conversationGrants: parts.conversationGrants,
     credentialGrants: parts.credentialGrants,
     ownerGrants: parts.ownerGrants ?? memoryOwnerGrants(),
     approvals: parts.approvals ?? NO_APPROVALS,
+    stackGrants: parts.stackGrants ?? { list: async () => [], revoke: async () => false },
 });

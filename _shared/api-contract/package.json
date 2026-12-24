@@ -29,6 +29,18 @@
                 "types": "./dist/ingress/index.d.ts",
                 "default": "./dist/ingress/index.js"
             }
+        },
+        "./share-host": {
+            "types": "./dist/share-host/index.d.ts",
+            "import": {
+                "@intentic/src": "./src/share-host/index.ts",
+                "types": "./dist/share-host/index.d.ts",
+                "default": "./dist/share-host/index.js"
+            },
+            "require": {
+                "types": "./dist/share-host/index.d.ts",
+                "default": "./dist/share-host/index.js"
+            }
         }
     },
     "scripts": {
@@ -41,6 +53,7 @@
         "@intentic/constants": "workspace:*",
         "@intentic/sandbox-contract": "workspace:*",
         "@orpc/contract": "catalog:",
+        "hono": "catalog:",
         "zod": "catalog:"
     },
     "devDependencies": {

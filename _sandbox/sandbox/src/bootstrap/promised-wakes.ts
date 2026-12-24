@@ -1,17 +1,20 @@
 import { nextBookedSendAt } from "../agent/run/turn/booked-release.js";
+import { nextSetTimeAt } from "../agent/verification/watchers.js";
 import { nextApprovedAt } from "../approvals/approvals-executor.js";
 import { nextCountdownWakeAt, nextCronWakeAt, nextOneTimeWakeAt } from "../automations/scheduler.js";
 import type { Services } from "../composition.js";
+import { nextPromisedWorkAt } from "../seams/restart/work-holds.js";
 
-// WHAT THE SANDBOX PROMISED FOR LATER, ONE LIST (2026-10-12). Four clocks in this daemon each start something on a moment
-// somebody was promised: the automations tick (a one-time wake, a cron, a held wake's countdown), the held-turn pass and the conversations' bookings
-// (a person's scheduled send, a spent allowance's resend at its reset), and the approvals executor (an approved post at its
-// date). Two places summed them by hand, idle-stop's and the automatic update's, and the approvals executor was in neither,
+// WHAT THE SANDBOX PROMISED FOR LATER, ONE LIST (2026-10-12). Every clock here starts something on a moment somebody was
+// promised: the automations tick (a one-time wake, a cron, a held wake's countdown), the held-turn pass and the conversations' bookings
+// (a person's scheduled send, a spent allowance's resend at its reset), the approvals executor (an approved post at its
+// date), and (2026-12-23) the times agents set themselves and the work an extension promised (`api.work.at`).
+// Two places summed them by hand, idle-stop's and the automatic update's, and the approvals executor was in neither,
 // so a sandbox could stop for idleness minutes before an approved post was due and post it whenever somebody next visited.
 // A clock that promises a moment is added HERE, with a reader its own module owns, and both consumers see it.
 //
-// Armed watches (agent/verification/watchers.ts) are not on this list: a watch has no moment, it polls, so it is work in
-// flight rather than a promise (bootstrap/working-now.ts holds the machine for as long as one is armed).
+// An armed watch on a condition (agent/verification/watchers.ts) is not on this list: it has no moment, it polls, so it is
+// work in flight rather than a promise (bootstrap/working-now.ts holds the machine for as long as one is armed).
 
 // - idle-stop: a promise due within NOT_WORTH_SLEEPING_MS holds the hosted machine up; a later one is saved as the
 //   platform's durable alarm before it stops (system/sleep/idle-stop.ts, hosted-sleep.ts).
@@ -29,6 +32,10 @@ export interface PromisedWake {
 }
 
 const EVERY: readonly WakePurpose[] = ["idle-stop", "restart", "sleep"];
+// Kept on file by whoever set it and set again as the daemon comes back, so a restart loses nothing and does not wait for
+// it: one set again every few minutes (an agent's follow-ups, a repair's retries) would hold an update off for as long as
+// that went on.
+const SLEEPS: readonly WakePurpose[] = ["idle-stop", "sleep"];
 
 // The readers that answer 0 for none (the automations' and the bookings') are read as the numbers they are.
 const instant = async (read: Promise<number>): Promise<number | undefined> => {
@@ -46,6 +53,8 @@ export const PROMISED_WAKES: readonly PromisedWake[] = [
     { name: "an approved post or action", holds: EVERY, nextAt: (services) => nextApprovedAt(services) },
     { name: "a held automation wake counting down", holds: EVERY, nextAt: (services) => instant(nextCountdownWakeAt(services)) },
     { name: "a cron automation", holds: EVERY, nextAt: (services) => instant(nextCronWakeAt(services)) },
+    { name: "a time an agent set itself", holds: SLEEPS, nextAt: () => Promise.resolve(nextSetTimeAt()) },
+    { name: "work an extension promised", holds: SLEEPS, nextAt: () => Promise.resolve(nextPromisedWorkAt()) },
 ];
 
 /** The soonest moment of `purpose` anything promised (ms), or undefined when nothing is. */

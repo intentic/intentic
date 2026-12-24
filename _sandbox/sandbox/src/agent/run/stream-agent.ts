@@ -44,7 +44,7 @@ import { promptDisclosure } from "../prompt/prompt-disclosure.js";
 import type { TurnBriefing } from "../prompt/turn-briefing.js";
 import type { ConversationTurn, RoutedTurn } from "../../seams/turn-starter.js";
 import { type LiveRun, liveRunOf } from "../../conversations/actor/conversation-holdings.js";
-import { type AskServices, askDepsOf } from "../../conversations/asks/ask-calls.js";
+import { type AskServices, askDepsOf, toolGrantsOf } from "../../conversations/asks/ask-calls.js";
 import { opt } from "../../opt.js";
 import { type PreflightClock, preflightClock } from "./turn/preflight-clock.js";
 import { type ActiveTurn, SteeringQueue } from "../checkpoints/agent-steering.js";
@@ -408,12 +408,10 @@ const isolationOf = async (
 
 // What a conversation turn's gates ask of its actor as they go: whether a person has steered it, whether a card
 // restored after a restart already granted a tool, and how a command asks a person.
-const actorAsks = (
-    services: AskServices,
-    conversationId: string,
-): Pick<TurnHooks, "steered" | "restoredGrant" | "commandCards"> => ({
+const actorAsks = (services: AskServices, conversationId: string): Pick<TurnHooks, "steered" | "restoredGrant" | "toolGrants" | "commandCards"> => ({
     steered: () => services.conversations.state(conversationId)?.steered === true,
     restoredGrant: (tool) => services.conversations.send(conversationId, { kind: "grant-taken", tool }).reply,
+    toolGrants: toolGrantsOf(services, conversationId),
     commandCards: { conversationId, ...askDepsOf(() => services) },
 });
 

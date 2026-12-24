@@ -1,16 +1,17 @@
-import { join } from "node:path";
+import type { ExtensionServerApi, ServerDocument } from "@intentic/extension-api";
 import type { WebchatPending } from "@intentic/sandbox-contract/schemas/automations";
 import { STATE_GROUP_DIR } from "@intentic/sandbox-contract/workspace-state";
 import { z } from "zod";
 import { WEBCHAT_PROVIDER } from "./chats.js";
-import { type JsonFile, jsonFile } from "./json-file.js";
 
 // REPLIES A VISITOR HAS NOT RECEIVED YET. The widget's stream is open only for the turn that answers live; a wake held
 // for a person closes it on a "pending" notice, and a person writing as the agent hours later has no stream at all. Both
 // reach this extension's gateway as a channel's reply (/deliver) and land here, and the widget's poll drains them on the
 // visitor's next look. Kept where the daemon kept it until 2026-11-26, `.intentic/records/webchat-outbox.json`, in the
 // same shape (one record per thread, keyed `webchat:<automation>:<conversation>`), so what a sandbox still owed its
-// visitors then reaches them now. The gateway is its one writer; the backend only reads it.
+// visitors then reaches them now. The gateway is its one writer; the backend only reads it. A file this version cannot
+// read is owed to visitors all the same: it is left as it is and a reply that finds it so is refused, where until
+// 2026-12-24 it was read as empty and the next reply written over it.
 
 export const OUTBOX_FILE = `${STATE_GROUP_DIR.records}/webchat-outbox.json`;
 
@@ -62,7 +63,7 @@ const keptWithin = (all: OutboxFile, now: number): OutboxFile => {
     return kept.length === Object.keys(all).length ? all : Object.fromEntries(kept);
 };
 
-export const fileOutbox = (file: JsonFile<OutboxFile>): Outbox => ({
+export const fileOutbox = (file: ServerDocument<OutboxFile>): Outbox => ({
     append: async (key, text, now) => {
         const trimmed = text.trim().slice(0, TEXT_MAX);
         if (trimmed === ``) {
@@ -92,5 +93,6 @@ export const fileOutbox = (file: JsonFile<OutboxFile>): Outbox => ({
     },
 });
 
-/** The outbox under the workspace root `root`. */
-export const workspaceOutbox = (root: string): Outbox => fileOutbox(jsonFile(join(root, OUTBOX_FILE), OutboxFileSchema, (): OutboxFile => ({})));
+/** The workspace's outbox, through the api of whichever process asks. */
+export const workspaceOutbox = ({ workspace }: Pick<ExtensionServerApi, "workspace">): Outbox =>
+    fileOutbox(workspace.document<OutboxFile>(OUTBOX_FILE, { parse: (raw) => OutboxFileSchema.safeParse(raw).data, fallback: () => ({}), granularity: `record` }));

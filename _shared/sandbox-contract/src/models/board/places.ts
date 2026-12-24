@@ -6,6 +6,7 @@ import { callsOwner, laneOf, runCallsOwner, supervisorIdOf } from "../agent-lane
 import { laterRunAnswers, movedAt, runStackOf, type StackMember, stackHeads } from "../agent-stack.js";
 import { type AgentStanding, heardByParent, turnWorking, unregistered } from "../agent-standing.js";
 import { parentOf } from "../agent-starter.js";
+import { whyOf } from "./why.js";
 
 // A FLEET ON ONE BOARD: where each card belongs, whose card it rides under, and what of it all calls the person. The daemon
 // runs it over its roster and sends each card's answer with the card (`placesOf`, AgentSummary.board); a client runs it
@@ -79,8 +80,8 @@ const asksOf = (agent: PlacedAgent, above: PlacedAgent, over: PlacedAgent): Flee
 };
 
 /**
- * Where each of these cards belongs, by its id: the lane its own standing files it in, and whose card it rides under with
- * what it asks of it. A card carrying the daemon's word (AgentSummary.board) keeps it for as long as the conversations it
+ * Where each of these cards belongs, by its id: the lane its own standing files it in and why, and whose card it rides
+ * under with what it asks of it. A card carrying the daemon's word (AgentSummary.board) keeps it for as long as the conversations it
  * was weighed against are here with theirs; anything else is read by the rules, over the cards given. So one function
  * serves the daemon placing its whole roster, the daemon placing again only what one moved card touched, a board narrowed
  * to part of the roster, a card this browser pressed a moment ago, and a sandbox older than the field.
@@ -147,7 +148,8 @@ export const placesOf = (agents: readonly PlacedAgent[]): ReadonlyMap<string, Bo
                 return [agent.id, place];
             }
             const rides = ridesByRule(agent);
-            return [agent.id, rides === undefined ? { lane: laneOf(agent) } : { lane: laneOf(agent), rides }];
+            const own = { lane: laneOf(agent), why: whyOf(agent) };
+            return [agent.id, rides === undefined ? own : { ...own, rides }];
         }),
     );
 };
@@ -165,12 +167,12 @@ export const cardIn = (places: ReadonlyMap<string, BoardPlace>, id: string): str
 };
 
 /**
- * The place of a card shown with less on it than it has (a conversation kept private from this reader): the lane what is
- * shown files it in, asking its family's card for no more than that.
+ * The place of a card shown with less on it than it has (a conversation kept private from this reader): the lane and the
+ * reason what is shown gives it, asking its family's card for no more than that.
  */
 export const placeShown = (shown: AgentStanding, { rides }: BoardPlace): BoardPlace => {
-    const lane = laneOf(shown);
-    return rides === undefined ? { lane } : { lane, rides: { under: rides.under, asks: moreUrgent(lane, rides.asks) === lane ? rides.asks : lane } };
+    const own = { lane: laneOf(shown), why: whyOf(shown) };
+    return rides === undefined ? own : { ...own, rides: { under: rides.under, asks: moreUrgent(own.lane, rides.asks) === own.lane ? rides.asks : own.lane } };
 };
 
 // Every agent calling the reader, each with the card it is drawn on: its own, or its family's where it rides one. The

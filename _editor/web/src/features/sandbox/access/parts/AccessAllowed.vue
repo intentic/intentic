@@ -19,7 +19,7 @@ import { hasScreenBrowser, useScreenBrowserAccess } from "./useScreenBrowserAcce
 
 const t = useT();
 const { isOwner } = useTier();
-const { conversations, loaded, ownerWide, unreadable } = useStandingGrants();
+const { conversations, loaded, ownerWide, stacks, unreadable } = useStandingGrants();
 // A daemon from before the list has no route for it, and nothing to show.
 // allow(compat-untagged): the browser-access routes ship after v1.443.0, in a release not yet tagged to name here
 const browserSites = computed(() => isOwner.value && supportsRoute(`system.screenBrowserAccess`));
@@ -33,6 +33,7 @@ const empty = computed(
     () =>
         conversations.value.length === 0 &&
         ownerWide.value.length === 0 &&
+        stacks.value.length === 0 &&
         unreadable.value.length === 0 &&
         (!screenBrowser.value || (access.value?.sites.length ?? 0) === 0),
 );

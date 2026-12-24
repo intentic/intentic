@@ -5,7 +5,7 @@ import { AgentRunButton, Button, Row, type TooltipValue, useAgentRunPick } from 
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { shellModelPicking } from "../../../models/conversations/accounts/shellModelPicking";
-import { FIX_ROLE } from "../../../models/fixes/agentFix";
+import { FIX_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
 import { startAgent } from "../../../models/fleet/agentActions";
 import { useAgents } from "../../../models/fleet/useAgents";
 import { hardeningPrompt } from "../../../models/sandbox/privacyHardening";
@@ -27,7 +27,7 @@ const { confirmed, suspected, status, session } = defineProps<{
 
 const emit = defineEmits<{ started: [conversationId: string] }>();
 
-const picker = useAgentRunPick(shellModelPicking, FIX_ROLE);
+const picker = useAgentRunPick(shellModelPicking, FIX_JOB);
 
 const trusted = computed(() => {
     const provider = picker.model.value.provider;

@@ -201,18 +201,6 @@ pub fn start() -> Result<(), String> {
 /// `quiet_start`). `app`: the desktop app asks, open on this PC, which is what `whenOpen` waits for and what lifts the
 /// hold its own quit left.
 pub fn start_quiet(app: bool) -> Result<(), String> {
-    background_start(app, false)
-}
-
-/// `ic engine restart --quiet [--app]`: the desktop app's keeper after a start that found the distro's keeper already
-/// running and its engine not answering ([`not_answering`]), where another plain start only finds that keeper again
-/// (2026-12-13: one PC's engine stayed down 8 hours that way). The distro is ended first, under the same rules as a
-/// background start, and an engine that answers by now is left running.
-pub fn restart_quiet(app: bool) -> Result<(), String> {
-    background_start(app, true)
-}
-
-fn background_start(app: bool, over: bool) -> Result<(), String> {
     let Some(record) = EngineRecord::load() else {
         return Ok(());
     };
@@ -232,10 +220,6 @@ fn background_start(app: bool, over: bool) -> Result<(), String> {
             if lift_closed {
                 kept::release();
             }
-            if over && !engine_answers(&record) {
-                terminate()?;
-                std::thread::sleep(Duration::from_secs(2));
-            }
             start_internal(true)
         }
     }
@@ -251,12 +235,20 @@ fn start_internal(quiet: bool) -> Result<(), String> {
     kept::release();
     reconcile_sign_in(&record.distro);
     if engine_answers(&record) {
+        kept::forget_wedged();
         keep_relay(&mut record, quiet);
         super::wsl_integration::apply_all(&record, quiet);
         return Ok(());
     }
     if !quiet {
         ui::detail("starting the intentic engine");
+    }
+    if background::start_over(kept::wedged_at(), crate::sandbox::now_ms()) {
+        if !quiet {
+            ui::detail("its keeper was stuck at the last start; ending the engine first");
+        }
+        terminate()?;
+        std::thread::sleep(Duration::from_secs(2));
     }
     // Before anything below boots the distro, while its disk can still be changed.
     if let Err(problem) = keep_disk_dense(&record.distro) {
@@ -304,6 +296,7 @@ fn start_internal(quiet: bool) -> Result<(), String> {
         }
         return Err(problem);
     }
+    kept::forget_wedged();
     keep_relay(&mut record, quiet);
     super::wsl_integration::apply_all(&record, quiet);
     Ok(())
@@ -476,13 +469,14 @@ pub fn relay() -> Result<(), String> {
     super::relay::run()
 }
 
-/// The distro stopped, with no hold: what a restart does before it starts the engine again.
+/// The distro stopped, with no hold: what a restart does before it starts the engine again. A wedged keeper ends with it.
 pub fn terminate() -> Result<(), String> {
     let distro = distro();
     let (code, _, stderr) = wsl::run_wsl(&["--terminate", &distro], Duration::from_secs(30))?;
     if code != 0 && !stderr.contains("not running") && !stderr.contains("not found") {
         return Err(stderr);
     }
+    kept::forget_wedged();
     Ok(())
 }
 
@@ -1463,6 +1457,9 @@ fn wait_for_engine(
             }
         }
         std::thread::sleep(Duration::from_secs(2));
+    }
+    if another_keeper {
+        kept::note_wedged(crate::sandbox::now_ms());
     }
     Err(not_answering(record, limit, another_keeper))
 }

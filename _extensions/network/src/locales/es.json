@@ -446,7 +446,7 @@
     "curation": {
         "rules": "Reglas de curación",
         "rulesHint": "Con tus palabras: qué te importa, qué descartar, cómo etiquetar. Las lee el agente curador.",
-        "autoCurate": "Valorar los elementos nuevos tras cada lectura programada"
+        "job": "Cuándo se ejecuta y con qué modelo"
     },
     "save": "Guardar"
 }

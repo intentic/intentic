@@ -8,11 +8,11 @@ import type { Logger } from "pino";
 import type { Config } from "../../config.js";
 import { mintSandbox } from "../mint-sandbox.js";
 import { JOB_HOSTED_CANARY, runExclusive } from "../../jobs-lock.js";
-import { linkEmail, sendMail } from "../../mail.js";
+import { linkEmail } from "../../mail.js";
 import { HostedAtCapacity, hostedCapacity } from "./hosted-capacity.js";
 import { destroyHosted, hostedEnabled, provisionHosted } from "./hosted.js";
 import { migrateHosted } from "./migrate/hosted-migrate.js";
-import { HOUR_MS } from "../../durations.js";
+import { operatorAlert } from "../../admin/operator-alert.js";
 
 // Runs the real provisioning path on its own sandbox and waits for the daemon's announce: the health sweep catches a
 // fleet going missing, not a lane that's intact but stopped working. Off unless HOSTED_CANARY_MINUTES is set; teardown
@@ -23,8 +23,6 @@ const POLL_MS = 15_000;
 const DEADLINE_MS = 12 * 60 * 1000;
 // How long after check-in the sandbox gets to answer at its own public address; past it, the run fails.
 const REACH_DEADLINE_MS = 3 * 60 * 1000;
-// One alert per window (same latch shape as the health sweep): a standing fault is a reminder, not a mailbox.
-const ALERT_EVERY_MS = 6 * HOUR_MS;
 
 export interface CanaryResult {
     readonly ok: boolean;
@@ -296,12 +294,7 @@ const failureMail = (config: Config, result: CanaryResult) => ({
     link: config.webOrigin,
 });
 
-let lastAlertAt = 0;
-
-// Tests reset this latch; nothing else should touch it.
-export const forgetHostedCanaryAlert = (): void => {
-    lastAlertAt = 0;
-};
+const alert = operatorAlert(`hosted canary`);
 
 export const sweepHostedCanary = async (
     prisma: PrismaClient,
@@ -315,17 +308,7 @@ export const sweepHostedCanary = async (
         return result;
     }
     logger.error({ detail: result.detail, warm: result.warm }, `hosted canary: a new sandbox did NOT come up`);
-    const admins = config.admin.emails
-        .split(`,`)
-        .map((address) => address.trim())
-        .filter((address) => address !== ``);
-    if (admins.length === 0 || now() - lastAlertAt < ALERT_EVERY_MS) {
-        return result;
-    }
-    lastAlertAt = now();
-    await sendMail(config, logger, { to: admins.join(`, `), ...failureMail(config, result) }).catch((error: unknown) =>
-        logger.error({ err: error }, `hosted canary: alerting failed`),
-    );
+    await alert.say(config, logger, [`canary`], failureMail(config, result), now());
     return result;
 };
 

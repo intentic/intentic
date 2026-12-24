@@ -446,7 +446,7 @@
     "curation": {
         "rules": "Zasady kuratora",
         "rulesHint": "Twoimi słowami: co jest dla Ciebie ważne, co odrzucać, jak etykietować. Czyta je agent-kurator.",
-        "autoCurate": "Oceniaj nowe wpisy po każdym zaplanowanym odczycie"
+        "job": "Kiedy działa i na jakim modelu"
     },
     "save": "Zapisz"
 }

@@ -49,6 +49,8 @@ const GOVERNS = {
     "capabilities.extensions": "a workspace extension's declared powers, Claude Code hook sets",
     "capabilities.deviceDefaults": "the switches pre-ticked when a new computer connects",
     payments: "payments",
+    "work.starts": "work the owner's own setup starts (a schedule, a webhook, a team chat, a workspace event, a CI workflow)",
+    "contacts.accept": "an automation accepting another sandbox's contact request by itself, for messages only",
 };
 
 const SOURCES = {

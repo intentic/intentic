@@ -8,9 +8,9 @@ import type { ShareSource } from "./shareHow";
 // (an answer's file chips and pages, the file tree's menu, an open file's bar, a chat's menu, an app's Share, the preview
 // extension's list through `api.shareLinks`) and drawn once by the shell (features/share-links/ShareLinkHost.vue). It asks
 // what, then how: Live from this sandbox, or a Snapshot that opens while it is off (shareHow.ts). Each ask answers the
-// snapshot link the dialog closed on, or nothing (a Live share has no link record to hand back). An ask made by a press on
-// screen hands over what was pressed, and the panel hangs off it; one with nothing left to point at (a menu that has
-// closed, an extension) gets the centred dialog.
+// shared link the dialog closed on, or nothing (a copy in `public/` or a forwarded port has no link record to hand back).
+// An ask made by a press on screen hands over what was pressed, and the panel hangs off it; one with nothing left to
+// point at (a menu that has closed, an extension) gets the centred dialog.
 
 export type ShareLinkTarget =
     /** A new share of `source`, headed `title` (a conversation's or app's name; a path's own name when absent). */

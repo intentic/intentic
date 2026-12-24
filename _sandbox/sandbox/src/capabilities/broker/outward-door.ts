@@ -3,12 +3,11 @@ import type { CapabilityContribution } from "@intentic/extension-manifest";
 import type { ActivityEvent } from "@intentic/sandbox-contract/schemas/activity";
 import type { ActionApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
 import type { OutwardActionVerdict } from "@intentic/sandbox-contract/schemas/outward-action";
-import type { AdmissionRule } from "@intentic/sandbox-contract/schemas/command-admission";
 import { ORPCError } from "@orpc/server";
 import { ERROR_TAIL } from "../../activity/outbound.js";
 import { outboundSend } from "../../guard/actions.js";
 import { guard } from "../../guard/guard.js";
-import { legacyActionRule, outwardRule } from "../../guard/outbound-guard.js";
+import { outwardRule } from "../../guard/outbound-guard.js";
 import { conversationTaintSource } from "../../guard/turn-taint.js";
 import type { GuardrailsService } from "../../guardrails/guardrails-service.js";
 import { opt } from "../../opt.js";
@@ -19,8 +18,7 @@ import { opt } from "../../opt.js";
 // action in Activity, and on a hold drafts the approvals-queue item that names the extension as its `performer`, which the
 // approvals executor hands to the backend only after it matched and spent a person's yes (approvals/approval-performers.ts).
 // The rule is the one the command guard and the credential gateway read (guard/outbound-guard.ts outwardRule: the owner's
-// guardrail for `outward.actions`, a stricter settings.json `actionRules` key, `outside.risky` in a turn that took in
-// outside content); nothing of it is the extension's. No card goes up here, so a queue or an ask is the approvals queue,
+// guardrail for `outward.actions`, and `outside.risky` in a turn that took in outside content); nothing of it is the extension's. No card goes up here, so a queue or an ask is the approvals queue,
 // as a hold always was. Before, each CLI read `actionRules` and the approval's status from workspace files the agent
 // writes, while the card's password sat in the agent's environment.
 
@@ -38,10 +36,7 @@ export interface DoorCard {
 
 export interface OutwardDoorDeps {
     readonly card: (id: string) => Promise<DoorCard | undefined>;
-    // The owner's guardrails, and settings.json's actionRules as the daemon reads them, organisation pins applied, which
-    // may only tighten.
     readonly guardrails: Pick<GuardrailsService, "rule">;
-    readonly actionRules: () => Promise<Readonly<Record<string, AdmissionRule>>>;
     readonly propose: (item: ActionApprovalSummary) => Promise<void>;
     readonly record: (row: Omit<ActivityEvent, "id" | "at">) => Promise<void>;
     // The turn the conversation is running now, so the row folds into it.
@@ -125,9 +120,7 @@ export const askOutward = async (deps: OutwardDoorDeps, caller: string, input: O
     const { card, declared } = await resolve(deps, caller, input);
     const call = { provider: card.spec.id, type: input.action };
     const tainted = input.conversationId !== undefined && conversationTaintSource(input.conversationId) !== undefined;
-    const rules = await deps.actionRules();
-    // An action that only reads is not the guardrail's (guard/outbound-guard.ts): only a settings.json rule written for it.
-    const rule = declared.read ? (legacyActionRule(rules, call) ?? "allow") : outwardRule(deps.guardrails, call, rules, tainted).rule;
+    const { rule } = outwardRule(deps.guardrails, { ...call, reads: declared.read, tainted });
     const verdict = guard(outboundSend, { ...call, rule });
     if (verdict.effect === "allow") {
         return { verdict: "allow" };
@@ -147,7 +140,7 @@ export const askOutward = async (deps: OutwardDoorDeps, caller: string, input: O
         summary: input.hold.summary,
         details: input.hold.details,
         instructions: `Carried out by the ${card.spec.catalog.name} connection itself (${card.performer}) once you approve it, with the "${card.id}" card: no agent turn runs for it, and it refuses if what it holds no longer matches what you approved.`,
-        performer: { extension: card.performer, digest: input.hold.digest },
+        performer: { extension: card.performer, digest: input.hold.digest, action: `${call.provider}.${call.type}` },
         status: "proposed",
         createdAt: (deps.now ?? Date.now)(),
     });

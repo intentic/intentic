@@ -124,12 +124,8 @@
             // Orders the local-files build before the app's, which bundles its binary.
             "ignoreDependencies": ["@intentic/local-files"]
         },
-        // A page, not a library: the suite and the preload that resolves the app's components for it.
-        "_editor/share-view": {
-            "entry": ["src/**/*.test.{ts,mts,mjs}", "bun.setup.ts"]
-        },
         // The page a shared link opens: the suite and its preload (vite finds both documents' scripts). The app's
-        // chat code comes in compiled, through share-view's mount and an alias, never imported by name here.
+        // chat code comes in compiled, through an alias.
         "_editor/share-viewer": {
             "entry": ["src/**/*.test.{ts,mts,mjs}", "bun.setup.ts"],
             "ignoreDependencies": ["@intentic/web"]
@@ -229,7 +225,7 @@
             "entry": ["src/cli.ts", "src/gateway.ts", "src/server.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
         "_extensions/google-workspace": {
-            "entry": ["src/cli.ts", "src/gateway.ts", "src/**/*.test.{ts,mts,mjs}"]
+            "entry": ["src/cli.ts", "src/gateway.ts", "src/server.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
         // The backend bundle vite.server.config.ts builds; nothing imports it, the extension host loads it.
         "_extensions/connectors": {

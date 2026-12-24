@@ -740,15 +740,8 @@ enum EngineCommand {
     Restart {
         /// When WSL reports that the engine VHDX has a broken attachment, consent to `wsl --shutdown` before retrying.
         /// This restarts every WSL distro on the device, including Docker Desktop.
-        #[arg(long, conflicts_with = "quiet")]
-        wsl: bool,
-        /// A background restart (the app): follows `ic engine mode`, leaves a held engine alone, and leaves one that
-        /// answers running
         #[arg(long)]
-        quiet: bool,
-        /// With --quiet: the desktop app asks, open on this PC (as `ic engine start --quiet --app`)
-        #[arg(long, requires = "quiet", hide = true)]
-        app: bool,
+        wsl: bool,
     },
     /// Move every sandbox this side of the device keeps to another engine, and switch the device onto it. The engine left
     /// keeps its copies, stopped, for 7 days; moving back is a move the other way
@@ -2170,9 +2163,7 @@ fn execute(mut cli: Cli) -> i32 {
                 json,
             }) => engine::run_daemon(daemon.as_deref(), from.as_deref(), leave, yes, json),
             Some(EngineCommand::Hold) => engine::run_hold(),
-            Some(EngineCommand::Restart { wsl, quiet, app }) => {
-                engine::run_restart(wsl, quiet, app)
-            }
+            Some(EngineCommand::Restart { wsl }) => engine::run_restart(wsl),
             Some(EngineCommand::Move { abort: true, .. }) => engine::moves::abort(),
             Some(EngineCommand::Move { to, yes, .. }) => engine::moves::run(engine::moves::Args {
                 to: to.unwrap_or_default(),
@@ -3101,40 +3092,6 @@ mod tests {
             panic!("engine disk --trim did not parse")
         };
         assert!(!allowed_during_a_move(&trim.command));
-    }
-
-    #[test]
-    fn the_apps_restart_is_a_background_one_and_never_shuts_wsl_down() {
-        // What the desktop app's keeper runs after a start found the distro's keeper wedged (engine_keeper.rs).
-        let Ok(cli) = parse(&["engine", "restart", "--quiet", "--app"]) else {
-            panic!("engine restart --quiet --app did not parse")
-        };
-        assert!(matches!(
-            cli.command,
-            Command::Engine {
-                command: Some(EngineCommand::Restart {
-                    wsl: false,
-                    quiet: true,
-                    app: true,
-                })
-            }
-        ));
-        let Ok(plain) = parse(&["engine", "restart"]) else {
-            panic!("engine restart did not parse")
-        };
-        assert!(matches!(
-            plain.command,
-            Command::Engine {
-                command: Some(EngineCommand::Restart {
-                    quiet: false,
-                    app: false,
-                    ..
-                })
-            }
-        ));
-        // `--app` only in a background restart, and the machine-wide `wsl --shutdown` is a person's consent, never one.
-        assert!(parse(&["engine", "restart", "--app"]).is_err());
-        assert!(parse(&["engine", "restart", "--quiet", "--wsl"]).is_err());
     }
 
     #[test]

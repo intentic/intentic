@@ -116,7 +116,7 @@ export const heldCard = (run: DevRebuildRun, release: () => Promise<unknown>, mi
 };
 
 /**
- * "Once no agent is mid-turn" lets the gate through from the sandbox, which says so (`phase`) seconds before it goes: the
+ * "At a quiet moment" lets the gate through from the sandbox, which says so (`phase`) seconds before it goes: the
  * same moment as a press of Restart now, and the last word this page may hear before the silence.
  */
 export const onOwnRelease = (phase: () => EnvironmentDevSwapWait["phase"] | undefined, letThrough: () => void): void => {

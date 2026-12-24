@@ -515,7 +515,7 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
     {
         id: `guardrails-admission`,
         slug: `guardrails`,
-        title: () => t(`sandbox.guardrails.admission.title`),
+        title: () => t(`sandbox.guardrails.group.starts`),
         terms: () => [
             t(`sandbox.guardrails.admission.listener`),
             t(`sandbox.guardrails.admission.event`),
@@ -555,6 +555,10 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
             t(`sandbox.retention.privacyVault`),
             t(`sandbox.retention.caches`),
             t(`sandbox.retention.rawOutput`),
+            t(`sandbox.retention.activity`),
+            t(`sandbox.retention.screenshots`),
+            t(`sandbox.retention.recordings`),
+            t(`sandbox.retention.cameraFrames`),
             t(`sandbox.search.retentionWorking`),
         ],
     },

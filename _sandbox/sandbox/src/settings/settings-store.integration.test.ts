@@ -153,7 +153,7 @@ test("a manifest from before the project map turned on keeps it off", async () =
 // every save wrote under the switch before it, `on`, is not, and neither are the hours.
 test("when away: on with no file and with one from before it, and off where the owner had switched the night hours off", async () => {
     const { store, path } = tempStore();
-    const usual = { carryOn: true, afterMinutes: 30, questions: "decide" } as const;
+    const usual = { carryOn: true, afterMinutes: 30 } as const;
     expect((await store.get()).whenAway).toEqual(usual);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, JSON.stringify({ workspaceMap: true, nightHours: { on: false, from: "22:00", to: "07:00", questions: "decide" } }));
@@ -178,13 +178,7 @@ test("retention: an old stored zero for converted documents and raw output takes
             retention: { transcriptDays: 0, restorePointKeepDays: 30, privacyVaultDays: 0, cacheDays: 0, rawOutputDays: 0 },
         }),
     );
-    expect((await store.get()).retention).toEqual({
-        transcriptDays: 0,
-        restorePointKeepDays: 30,
-        privacyVaultDays: 0,
-        cacheKeepDays: 30,
-        rawOutputKeepDays: 14,
-    });
+    expect((await store.get()).retention).toMatchObject({ restorePointKeepDays: 30, cacheKeepDays: 30, rawOutputKeepDays: 14 });
     await writeFile(path, JSON.stringify({ workspaceMap: true, retention: { cacheDays: 60, rawOutputDays: 0 } }));
     expect((await store.get()).retention).toMatchObject({ cacheKeepDays: 60, rawOutputKeepDays: 14 });
     await store.set({ ...(await store.get()), retention: { ...DEFAULTS.retention, cacheKeepDays: 0, rawOutputKeepDays: 0 } });

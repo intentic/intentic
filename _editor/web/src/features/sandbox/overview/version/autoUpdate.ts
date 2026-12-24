@@ -1,8 +1,9 @@
-import type { AutoUpdate, AutoUpdateHold } from "@intentic/sandbox-contract/schemas/updates";
+import type { AutoUpdate } from "@intentic/sandbox-contract/schemas/updates";
 import type { IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { formatUntil } from "@intentic/ui/time";
 import { formatDuration } from "@intentic/ui/format";
+import { type HoldLine, holdLine } from "../../../../models/sandbox/quiet/holdLines";
 
 // WHAT AN UPDATE THAT TAKES ITSELF SAYS. The daemon decides the moment (system/updates/auto-update.ts) and says where it
 // stands on /info: waiting and on what, counting down, handing itself to the machine. This turns that into the card's
@@ -11,68 +12,6 @@ import { formatDuration } from "@intentic/ui/format";
 //
 // The tone throughout is a promise kept rather than a warning: what will happen, when, and what it will not interrupt.
 // A list of who it is waiting for reads as consideration ("LEDGERLY is working"), never as blame.
-
-/** One thing an update is waiting on, as a line under the card's status. */
-export interface HoldLine {
-    readonly kind: string;
-    readonly icon: IconName;
-    readonly text: string;
-}
-
-const lower = (value: string): string => value.toLowerCase();
-
-/** Who is at the editor, with this reader said as "you": the daemon names people as their name, else their email. */
-const peopleLine = (names: readonly string[], me: readonly string[]): string => {
-    const mine = new Set(me.map(lower));
-    const others = names.filter((name) => !mine.has(lower(name)));
-    const youToo = others.length < names.length;
-    if (youToo) {
-        return others.length === 0 ? t(`sandbox.autoUpdate.holdPeopleYou`) : t(`sandbox.autoUpdate.holdPeopleYouAnd`, { count: others.length });
-    }
-    const [first] = others;
-    if (first === undefined) {
-        return t(`sandbox.autoUpdate.holdOther`);
-    }
-    return others.length === 1 ? t(`sandbox.autoUpdate.holdPeopleOne`, { name: first }) : t(`sandbox.autoUpdate.holdPeopleMany`, { name: first, count: others.length - 1 });
-};
-
-const agentsLine = (names: readonly string[]): string => {
-    const [first, second] = names;
-    if (first === undefined) {
-        return t(`sandbox.autoUpdate.holdAgentsSome`);
-    }
-    if (second === undefined) {
-        return t(`sandbox.autoUpdate.holdAgentsOne`, { name: first });
-    }
-    return names.length === 2 ? t(`sandbox.autoUpdate.holdAgentsTwo`, { first, second }) : t(`sandbox.autoUpdate.holdAgentsMany`, { name: first, count: names.length - 1 });
-};
-
-/** One hold in the card's words. A kind this build does not know still says something true. */
-export const holdLine = (hold: AutoUpdateHold, me: readonly string[], now: number): HoldLine => {
-    const when = hold.until === undefined ? undefined : formatUntil(hold.until, now);
-    switch (hold.kind) {
-        case `agents`:
-            return { kind: hold.kind, icon: `robot`, text: agentsLine(hold.names ?? []) };
-        case `people`:
-            return { kind: hold.kind, icon: `user`, text: peopleLine(hold.names ?? [], me) };
-        case `terminal`:
-            return { kind: hold.kind, icon: `terminal`, text: t(`sandbox.autoUpdate.holdTerminal`) };
-        case `schedule`:
-            return { kind: hold.kind, icon: `automations`, text: when === undefined ? t(`sandbox.autoUpdate.holdScheduleSoon`) : t(`sandbox.autoUpdate.holdSchedule`, { when }) };
-        case `paused`:
-            return { kind: hold.kind, icon: `pause`, text: when === undefined ? t(`sandbox.autoUpdate.holdPausedOpen`) : t(`sandbox.autoUpdate.holdPaused`, { when }) };
-        case `machine`:
-            return { kind: hold.kind, icon: `desktop`, text: t(`sandbox.autoUpdate.holdMachine`) };
-        case `retry`:
-            return { kind: hold.kind, icon: `refresh`, text: when === undefined ? t(`sandbox.autoUpdate.holdRetrySoon`) : t(`sandbox.autoUpdate.holdRetry`, { when }) };
-        case `consent`:
-            return { kind: hold.kind, icon: `code`, text: t(`sandbox.autoUpdate.holdConsent`) };
-        case `guardrails`:
-            return { kind: hold.kind, icon: `shield`, text: t(`sandbox.autoUpdate.holdGuardrails`) };
-        default:
-            return { kind: hold.kind, icon: `clock`, text: t(`sandbox.autoUpdate.holdOther`) };
-    }
-};
 
 /** "1:30", "0:07": what is left of a countdown, never below zero. */
 // Rounded up: a countdown that reads "0:00" has run out, not got under a second left.

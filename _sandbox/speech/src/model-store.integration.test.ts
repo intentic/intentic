@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { waitFor } from "@intentic/testing/bun";
-import { createModelStore, type FetchLike } from "./model-store.js";
+import type { DownloadFetch } from "@intentic/base/download";
+import { createModelStore } from "./model-store.js";
 import type { SpeechModel } from "./speech-models.js";
 
 /* The speech model store over a real disk and a fake Hugging Face: the baked copy wins, a fetch counts its bytes, an
@@ -37,7 +38,7 @@ interface Asked {
 
 // Hugging Face as far as the store reads it: the file at its pinned revision, a range request answered 206.
 const huggingFace =
-    (asked: Asked[], serve: (file: string) => Uint8Array = (file) => SERVED[file] ?? new Uint8Array()): FetchLike =>
+    (asked: Asked[], serve: (file: string) => Uint8Array = (file) => SERVED[file] ?? new Uint8Array()): DownloadFetch =>
     async (url, init) => {
         const file = url.split("/").at(-1) ?? "";
         expect(url).toBe(`https://huggingface.co/example/model/resolve/abc/${file}`);
@@ -70,7 +71,7 @@ test("an absent model is fetched once however many ask, counted while it arrives
     const asked: Asked[] = [];
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => (release = resolve));
-    const fetchGated: FetchLike = async (url, init) => {
+    const fetchGated: DownloadFetch = async (url, init) => {
         await gate;
         return huggingFace(asked)(url, init);
     };
@@ -99,6 +100,35 @@ test("an interrupted fetch resumes from the bytes it already has", async () => {
     expect(asked[0]).toEqual({ file: "encoder.int8.onnx", range: `bytes=${half}-` });
     expect(readFileSync(join(cacheDir, "parakeet", "encoder.int8.onnx"))).toEqual(Buffer.from(ENCODER));
     expect(existsSync(join(cacheDir, "parakeet", "encoder.int8.onnx.part"))).toBe(false);
+});
+
+test("a fetch whose connection breaks part way goes on by itself from where it stopped", async () => {
+    const { bakedDir, cacheDir } = dirs();
+    const asked: Asked[] = [];
+    const breaking: DownloadFetch = async (url, init) => {
+        const answer = await huggingFace(asked)(url, init);
+        if (asked.length > 1) {
+            return answer;
+        }
+        const half = ENCODER.slice(0, ENCODER.length / 2);
+        let sent = false;
+        return new Response(
+            new ReadableStream({
+                pull: (controller) => {
+                    if (sent) {
+                        controller.error(new Error("the connection was reset"));
+                        return;
+                    }
+                    sent = true;
+                    controller.enqueue(half);
+                },
+            }),
+        );
+    };
+    const store = createModelStore({ bakedDir, cacheDir, fetch: breaking, log: () => {} });
+    await store.ensure(MODEL);
+    expect(asked).toEqual([{ file: "encoder.int8.onnx" }, { file: "encoder.int8.onnx", range: `bytes=${ENCODER.length / 2}-` }, { file: "tokens.txt" }]);
+    expect(readFileSync(join(cacheDir, "parakeet", "encoder.int8.onnx"))).toEqual(Buffer.from(ENCODER));
 });
 
 test("a corrupt file never takes its final name, the failure is reported, and the next ask fetches again", async () => {

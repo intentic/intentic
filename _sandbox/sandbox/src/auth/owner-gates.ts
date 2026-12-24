@@ -96,6 +96,13 @@ export const ensureOwner = (services: AuthDeps, headers: Headers): Promise<void>
 // Throws unless the bearer runs this part of the sandbox: the owner, Full access, or someone given it.
 export const ensureRight = (services: AuthDeps, headers: Headers, right: ManageRight): Promise<void> => refused(services, headers, given(right));
 
+/** Who is asking, by email, refusing nobody; undefined on a loopback daemon, whose one person has none, and for a machine credential. */
+export const callerEmail = async (services: AuthDeps, headers: Headers): Promise<string | undefined> =>
+    services.auth?.authorize(bearerOf(headers), undefined, { listener: listenerIn(headers) }).then(
+        (caller: Caller) => caller.email,
+        () => undefined,
+    );
+
 // Whether this bearer runs this part of the sandbox, refusing nobody: for a route where only some changes turn on the
 // answer (loosening a secret's guard). A loopback daemon has one person, who is the owner. A machine credential never
 // passes, whoever's session it rides.

@@ -1,7 +1,7 @@
 // The Access tab's conversation permissions: which conversation each yes belongs to and whether it can still use it, each
 // yes in words with its own Revoke, and a conversation's whole set taken back at once.
 import "@intentic/testing/dom";
-import type { GrantRevoke, StandingGrants } from "@intentic/sandbox-contract/schemas/needs";
+import type { GrantRevoke, StandingGrants } from "@intentic/sandbox-contract/schemas/standing-grants";
 import PrimeVue from "primevue/config";
 import { type App, createApp, h, nextTick, ref } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -21,6 +21,7 @@ jest.doMock(`./useStandingGrants`, () => ({
         conversations: standing,
         // The yeses that name no conversation have a group of their own (SandboxAccess.test.ts covers it); none here.
         ownerWide: ref([]),
+        stacks: ref([]),
         unreadable: ref([]),
         error: ref(undefined),
         revoke: {
@@ -61,6 +62,7 @@ const conversation = (conversationId: string, over: Partial<StandingConversation
     conversationId,
     installs: false,
     secrets: [],
+    tools: [],
     everything: false,
     autoApprove: false,
     rules: [],

@@ -22,7 +22,7 @@ import { workspacePaths } from "../../workspace/workspace.js";
 import { createExtensionBackend, type ExtensionBackend } from "../backend/backend-supervisor.js";
 import { extensionConversations } from "../runtime/extension-conversations.js";
 import { createProblems } from "./problems.js";
-import { problemsDeps } from "./problems.routes.js";
+import { pressedFix, problemsDeps } from "./problems.routes.js";
 
 /* `api.problems` end to end: an extension's real backend in a real host, its desk reaching the daemon's doors over HTTP. A
    press starts the turn as the person who pressed, held to their access; what is owed an agent is asked of the backend and
@@ -134,6 +134,23 @@ test("somebody who may not start an agent is refused in words, before the attemp
     expect(await press("viewer@example.com", { id: "broken-main", mode: "start-over" })).toMatchObject({ kind: "refused", reason: expect.any(String) });
     expect(svc.agents.entry("broken-main")?.archivedAt).toBeUndefined();
     expect(svc.agents.ids()).toEqual(["broken-main"]);
+});
+
+test("a failure the sandbox found itself gets one agent, as whoever pressed and inside their areas, on the model the job is on", async () => {
+    const { svc, specs } = await harness();
+    const press = pressedFix(svc);
+    const by = (identity: ProvenCaller) => ({ headers: new Headers(), method: "POST", url: "/apps/fix", identity });
+    const failure = { id: "app-fix-notes", title: "Fix Notes", brief: "Notes did not open", nudge: "Notes still does not open" };
+    expect(await press(by(VIEWER), failure, "nightly-fix")).toMatchObject({ kind: "refused", reason: expect.any(String) });
+    expect(svc.agents.ids()).toEqual([]);
+    expect(await press(by(DEV), failure, "nightly-fix")).toEqual({ kind: "started", conversationId: "app-fix-notes", attempt: 1 });
+    await waitFor(() => expect(specs.get("app-fix-notes")).toMatchObject({ model: "claude-sonnet-4-6", prompt: expect.stringContaining("Notes did not open") }), SETTLES);
+    expect(svc.agents.entry("app-fix-notes")?.identity).toMatchObject({ areas: ["shop-area"], startedBy: "dev@example.com" });
+    // Pressed again once it ended without settling it: the same conversation carries on.
+    await waitFor(() => expect(svc.conversations.running("app-fix-notes")).toBe(false), SETTLES);
+    expect(await press(by(DEV), failure, "nightly-fix")).toEqual({ kind: "started", conversationId: "app-fix-notes", attempt: 1 });
+    await waitFor(() => expect(specs.get("app-fix-notes")?.prompt).toContain("Notes still does not open"), SETTLES);
+    expect(svc.agents.ids()).toEqual(["app-fix-notes"]);
 });
 
 test("an extension that did not declare POST /agent puts no agent on anything, by its desk or at the door", async () => {

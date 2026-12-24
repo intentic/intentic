@@ -57,12 +57,6 @@ describe("what a command demands", () => {
         expect(operands(parseArgs(["mail", "search", "from:x@y.com", "is:unread"]), 2).positional.join(" ")).toBe("from:x@y.com is:unread");
     });
 
-    it("shares the flags, so a command that sets one is seen by the one it calls", () => {
-        const args = parseArgs(["mail", "reply", "ID"]);
-        operands(args, 2).flags.set("thread", "T1");
-        expect(flag(args, "thread")).toBe("T1");
-    });
-
     // The ceiling is what keeps a stray -n from walking a whole mailbox one page at a time.
     it("caps a count at the command's ceiling and refuses a nonsense one", () => {
         expect(limit(parseArgs([]), 20)).toBe(20);
@@ -107,7 +101,7 @@ describe("flags gw does not know", () => {
             }
         }
         // The scan itself must see the reads it guards, one from each way a flag is asked for.
-        expect(["attach", "csv", "case", "client-id", "meet", "json"].filter((name) => !read.has(name))).toEqual([]);
+        expect(["attach", "csv", "case", "port", "meet", "json"].filter((name) => !read.has(name))).toEqual([]);
         expect([...read].filter((name) => !KNOWN_FLAGS.has(name))).toEqual([]);
         // `limit()` reads -n and --limit through its own spelling, which the scan above cannot see.
         expect(["n", "limit"].filter((name) => !KNOWN_FLAGS.has(name))).toEqual([]);

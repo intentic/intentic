@@ -2,11 +2,10 @@
 <script setup lang="ts">
 import type { Automation, AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
 import { asZone, localZone, type Zone } from "@intentic/sandbox-contract/time";
-import { formatDateTime, formatWhen } from "@intentic/extension-ui";
+import { formatDateTime, formatWhen, instantOf, localInputOf, MomentField } from "@intentic/extension-ui";
 import { computed, reactive, ref } from "vue";
-import { cronOf, defaultSchedule, instantOf, localInputOf, nextIn, parseCron, previewOf } from "../cronSchedule";
+import { cronOf, defaultSchedule, nextIn, parseCron, previewOf } from "../cronSchedule";
 import { scheduleSentence } from "../detail/scheduleWords";
-import MomentField from "../schedule/MomentField.vue";
 import ScheduleFields from "../schedule/ScheduleFields.vue";
 import { useSandboxZone } from "../useAutomations";
 import PropertyPopover from "./PropertyPopover.vue";

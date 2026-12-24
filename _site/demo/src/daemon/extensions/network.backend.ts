@@ -298,7 +298,6 @@ const settings = {
     retentionDays: 30,
     maxItems: 10000,
     nostrRelays: `wss://relay.damus.io\nwss://nos.lol`,
-    autoCurate: false,
     curateBatches: 4,
     requirePasskey: false,
     authorName: ``,

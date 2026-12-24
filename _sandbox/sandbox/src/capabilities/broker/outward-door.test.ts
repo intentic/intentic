@@ -4,7 +4,6 @@ import { repoRoot } from "@intentic/constants/node";
 import { type CapabilityContribution, ExtensionManifestSchema } from "@intentic/extension-manifest";
 import type { ActivityEvent } from "@intentic/sandbox-contract/schemas/activity";
 import type { ActionApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
-import type { AdmissionRule } from "@intentic/sandbox-contract/schemas/command-admission";
 import type { Guardrails } from "@intentic/sandbox-contract/schemas/guardrails";
 import { outboundCallOf } from "../../guard/outbound-guard.js";
 import { clearTurnTaint, createTurnTaint, publishTurnTaint } from "../../guard/turn-taint.js";
@@ -12,7 +11,7 @@ import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
 import { askOutward, type DoorCard, type OutwardDoorDeps, recordOutward } from "./outward-door.js";
 
 // The outward-action door decides the owner's guardrail for what an extension's backend sends with its own card
-// (`outward.actions`, a settings.json action rule only tightening it), read against the card's declaration as the
+// (`outward.actions`), read against the card's declaration as the
 // extension ships it: here the IMAP and Microsoft 365 manifests in this repository.
 
 type CliSpec = Extract<CapabilityContribution, { kind: "cli" }>;
@@ -32,13 +31,12 @@ const M365: DoorCard = { id: "staff", spec: specOf("microsoft-365", "microsoft36
 const DIGEST = "a".repeat(64);
 
 // Comfort unless a test sets the owner's guardrails.
-const harness = (rules: Readonly<Record<string, AdmissionRule>>, cards: readonly DoorCard[] = [IMAP, M365], guardrails: Partial<Guardrails> = {}) => {
+const harness = (guardrails: Partial<Guardrails> = {}, cards: readonly DoorCard[] = [IMAP, M365]) => {
     const proposed: ActionApprovalSummary[] = [];
     const rows: Omit<ActivityEvent, "id" | "at">[] = [];
     const deps: OutwardDoorDeps = {
         card: async (id) => cards.find((card) => card.id === id),
         guardrails: guardrailsAt(guardrails),
-        actionRules: async () => rules,
         propose: async (item) => {
             proposed.push(item);
         },
@@ -56,7 +54,7 @@ const send = { id: "office", action: "message.send", conversationId: "conv-1", c
 const hold = { summary: "Send email to bob@example.com: Hello", details: "To: bob@example.com", digest: DIGEST };
 
 test("an allowed send goes ahead and is recorded only once it is answered", async () => {
-    const { deps, proposed, rows } = harness({ "imap.message.send": "allow" });
+    const { deps, proposed, rows } = harness({ posture: "secure", items: { "outward.actions:imap.message.send": "allow" } });
     expect(await askOutward(deps, "imap", { ...send, hold })).toEqual({ verdict: "allow" });
     expect(proposed).toEqual([]);
     expect(rows).toEqual([]);
@@ -77,15 +75,15 @@ test("an allowed send goes ahead and is recorded only once it is answered", asyn
     ]);
 });
 
-test("a send a settings.json deny tightens to never is refused with the guardrail's reason and recorded as refused", async () => {
-    const { deps, proposed, rows } = harness({ "imap.*": "deny" });
+test("a send set to never is refused with the guardrail's reason and recorded as refused", async () => {
+    const { deps, proposed, rows } = harness({ items: { "outward.actions:imap.*": "never" } });
     expect(await askOutward(deps, "imap", { ...send, hold })).toEqual({ verdict: "deny", reason: "imap message.send is refused by the owner's guardrails" });
     expect(proposed).toEqual([]);
     expect(rows).toMatchObject([{ provider: "imap", type: "message.send", outcome: "error", error: "imap message.send is refused by the owner's guardrails" }]);
 });
 
 test("a held send becomes an approvals-queue item the extension carries out, pinned to its digest", async () => {
-    const { deps, proposed, rows } = harness({ "imap.message.send": "hold" });
+    const { deps, proposed, rows } = harness({ items: { "outward.actions:imap.message.send": "queue" } });
     const verdict = await askOutward(deps, "imap", { ...send, hold });
     expect(verdict).toEqual({
         verdict: "hold",
@@ -99,7 +97,7 @@ test("a held send becomes an approvals-queue item the extension carries out, pin
             status: "proposed",
             summary: hold.summary,
             details: hold.details,
-            performer: { extension: "intentic.imap", digest: DIGEST },
+            performer: { extension: "intentic.imap", action: "imap.message.send", digest: DIGEST },
             createdAt: 1_700_000_000_000,
         }),
     ]);
@@ -113,7 +111,7 @@ test("under Comfort a mail send goes, and under Secure it is drafted for the own
     expect(await askOutward(comfort.deps, "imap", { ...send, hold })).toEqual({ verdict: "allow" });
     expect(await askOutward(comfort.deps, "microsoft-365", { id: "staff", action: "calendar.write", hold })).toEqual({ verdict: "allow" });
     expect(comfort.proposed).toEqual([]);
-    const secure = harness({}, [IMAP, M365], { posture: "secure" });
+    const secure = harness({ posture: "secure" });
     expect(await askOutward(secure.deps, "imap", { ...send, hold })).toMatchObject({ verdict: "hold", approvalId: expect.any(String) });
     expect(await askOutward(secure.deps, "microsoft-365", { id: "staff", action: "calendar.write", hold })).toMatchObject({ verdict: "hold" });
     expect(secure.proposed.map((item) => item.performer?.extension)).toEqual(["intentic.imap", "intentic.microsoft-365"]);
@@ -132,15 +130,14 @@ test("under Comfort a turn that took in outside content drafts the send for the 
     }
 });
 
-test("an item for one provider beats the use case, and a settings.json allow never loosens Secure", async () => {
-    const items = harness({}, [IMAP, M365], { posture: "secure", items: { "outward.actions:microsoft365.*": "allow" } });
+test("an item for one provider beats the posture", async () => {
+    const items = harness({ posture: "secure", items: { "outward.actions:microsoft365.*": "allow" } });
     expect(await askOutward(items.deps, "microsoft-365", { id: "staff", action: "files.upload", hold })).toEqual({ verdict: "allow" });
-    const legacy = harness({ "microsoft365.*": "allow" }, [IMAP, M365], { posture: "secure" });
-    expect(await askOutward(legacy.deps, "microsoft-365", { id: "staff", action: "files.upload", hold })).toMatchObject({ verdict: "hold" });
+    expect(await askOutward(items.deps, "imap", { ...send, hold })).toMatchObject({ verdict: "hold" });
 });
 
 test("an approved action asking again is answered, never drafted twice", async () => {
-    const { deps, proposed } = harness({ "imap.message.send": "hold" });
+    const { deps, proposed } = harness({ items: { "outward.actions:imap.message.send": "queue" } });
     expect(await askOutward(deps, "imap", { id: "office", action: "message.send" })).toEqual({
         verdict: "hold",
         reason: "imap message.send is queued for the owner's approval",
@@ -169,18 +166,16 @@ describe("imap send from an agent's shell", () => {
         expect(M365.spec.commandActions?.every((entry) => entry.gatedBy === "backend" && entry.unruled === "hold" && entry.selfGated === undefined)).toBe(true);
     });
 
-    test("under a hold rule it reaches the backend, whose ask becomes an approvals item", async () => {
-        const rules = { "imap.message.send": "hold" } as const;
+    test("queued, it reaches the backend, whose ask becomes an approvals item", async () => {
         expect(outboundCallOf(typed, commands)).toBeUndefined();
-        const { deps, proposed } = harness(rules);
+        const { deps, proposed } = harness({ items: { "outward.actions:imap.message.send": "queue" } });
         expect(await askOutward(deps, "imap", { ...send, hold })).toMatchObject({ verdict: "hold", approvalId: expect.any(String) });
-        expect(proposed).toEqual([expect.objectContaining({ kind: "action", status: "proposed", performer: { extension: "intentic.imap", digest: DIGEST } })]);
+        expect(proposed).toEqual([expect.objectContaining({ kind: "action", status: "proposed", performer: { extension: "intentic.imap", action: "imap.message.send", digest: DIGEST } })]);
     });
 
-    test("under a deny rule the door refuses it, and nothing is drafted", async () => {
-        const rules = { "imap.*": "deny" } as const;
+    test("set to never, the door refuses it, and nothing is drafted", async () => {
         expect(outboundCallOf(typed, commands)).toBeUndefined();
-        const { deps, proposed } = harness(rules);
+        const { deps, proposed } = harness({ items: { "outward.actions:imap.*": "never" } });
         expect(await askOutward(deps, "imap", { ...send, hold })).toEqual({ verdict: "deny", reason: "imap message.send is refused by the owner's guardrails" });
         expect(proposed).toEqual([]);
     });

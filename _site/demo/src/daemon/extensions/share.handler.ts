@@ -1,12 +1,16 @@
-import { shareCreate, shareList, shareRemove, shareTurns, shareUpdate } from "./outbox";
-import { type Doors, okAfter } from "../doors";
+import { refuse } from "@intentic/contract-serve";
+import { turnOutline } from "@intentic/sandbox-contract/share/turns";
+import { transcriptFor } from "../../fixture/transcripts";
+import { roster } from "../board/roster";
+import type { Doors } from "../doors";
 
-// Conversations published as read-only pages (daemon/outbox.ts): the chat's Share dialog with its list of turns to pick,
-// and the preview extension's list of shares with its refresh and take-down.
+// The Share dialog's list of a conversation's turns to pick from, as the sandbox's own share.turns lists them. What is
+// shared is `shareLinks`' (share-links.handler.ts); the rest of this group is older editors' (unserved.ts).
 export const shareDoors = {
-    turns: ({ id }) => shareTurns(id),
-    list: () => shareList(),
-    create: ({ conversationId, title, detail, turns }) => shareCreate(conversationId, title, detail, turns),
-    update: ({ id }) => shareUpdate(id),
-    remove: ({ id }) => okAfter(() => shareRemove(id)),
+    turns: ({ id }) => {
+        if (!roster.agents.some((agent) => agent.id === id)) {
+            refuse(`unknown conversation`, 404);
+        }
+        return { turns: turnOutline(transcriptFor(id, `shop`).messages) };
+    },
 } satisfies Doors<`share`>;

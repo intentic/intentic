@@ -38,7 +38,7 @@ export const mintsEndpointProvider = (kind: Capability["kind"]): boolean => trai
 // Resolved from the card's two fields: a curated pick is a Hugging Face path, `custom` defers to `url`, and `file` is
 // the shared cache key. Undefined is a refusal, not a fallback; no default model is substituted.
 export interface LocalModelSource {
-    // Repo + path-in-repo for @huggingface/hub's downloadFile; not a URL, its Xet bridge needs this shape.
+    // Repo and path in it on Hugging Face.
     readonly repo?: string;
     readonly path?: string;
     // A direct GGUF link (the "custom" escape hatch), fetched plainly.

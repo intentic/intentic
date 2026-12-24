@@ -1,6 +1,6 @@
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { blessedList, blessedListReadAt, forgetUpstream, lowestSatisfying, recordedSha256, targetVersion } from "./engine-channel.js";
-import { releaseArch } from "./engine-descriptors.js";
+import { grokArch, releaseArch } from "./engine-descriptors.js";
 import type { EngineState } from "./engine-store.js";
 
 // Pins channel-selection policy against stubbed network responses, not real npm; an unreachable list or registry must
@@ -173,6 +173,11 @@ test("the hash recorded for a blessed release is this machine's build's", async 
     expect(await recordedSha256("translator", "8.1.3")).toBe(HERE);
 });
 
+test("Grok Build, which xAI publishes no checksum for, has one recorded the same way", async () => {
+    stubGlobal("fetch", jest.fn().mockResolvedValue(jsonResponse({ engines: { "grok-build": { blessed: "1.0.116", sha256: { [grokArch()]: HERE, elsewhere: THERE } } } })));
+    expect(await recordedSha256("grok-build", "1.0.116")).toBe(HERE);
+});
+
 // A `latest` or `pinned` channel may name another version; the hash beside 8.1.3 is no statement about its bytes.
 test("a hash applies only to the version it was recorded beside", async () => {
     stubGlobal("fetch", jest.fn().mockResolvedValue(translatorList({ blessed: "8.1.3", sha256: { [releaseArch()]: HERE } })));
@@ -188,7 +193,7 @@ test("a blessed release with no hash recorded for this machine has none to check
     expect(await recordedSha256("translator", "8.1.3")).toBeUndefined();
 });
 
-test("an engine that publishes no release asks the list for no hash", async () => {
+test("an engine npm serves asks the list for no hash", async () => {
     stubGlobal("fetch", jest.fn());
     expect(await recordedSha256("claude", "0.3.257")).toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();

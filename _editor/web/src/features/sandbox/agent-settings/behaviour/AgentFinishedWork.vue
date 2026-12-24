@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { MANAGED_RULE_IDS } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import { Button, Notice, Row, RowGroup, RowNote, SegmentedControl, ToggleSwitch } from "@intentic/ui";
 import { useTier } from "../../../../client/sandbox/useTier";
 import { useAudience } from "../../../../app/useAudience";
 import { useSandboxMode } from "../../../../models/sandbox/mode/useSandboxMode";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
-import { autoLandRule, autoPushRule, autoVersionRule, NAMED_RULES } from "../../../../models/sandbox/environment/rules";
+import { autoLandRule, autoPushRule, autoVersionRule } from "../../../../models/sandbox/environment/rules";
 import { useRules } from "../../../../models/sandbox/environment/useRules";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -32,23 +33,23 @@ const setMyself = (): void => void switchTo(`hands-on`);
 
 // A verdict rule (allow/hold, the same vocabulary as permission rules), not a bool: the landing pass always
 // runs, the rule decides which way. No rule means held, so switching off deletes the rule rather than writing `hold`.
-const land = () => byId(NAMED_RULES.land);
+const land = () => byId(MANAGED_RULE_IDS.land);
 
 const setLand = (on: boolean): void => {
     if (!on) {
-        remove(NAMED_RULES.land);
+        remove(MANAGED_RULE_IDS.land);
         return;
     }
     upsert(autoLandRule());
 };
 
 // The versioner built-in, a rule like the land verdict above: absent means the owner commits, as a developer does.
-const version = () => byId(NAMED_RULES.version);
+const version = () => byId(MANAGED_RULE_IDS.version);
 
 // Switching the version off takes the back-up with it: with nothing committed by a land, it would push nothing.
 const setVersion = (on: boolean): void => {
     if (!on) {
-        remove(NAMED_RULES.version, NAMED_RULES.push);
+        remove(MANAGED_RULE_IDS.version, MANAGED_RULE_IDS.push);
         return;
     }
     upsert(autoVersionRule());
@@ -56,11 +57,11 @@ const setVersion = (on: boolean): void => {
 
 // The back-up built-in: what the version above committed is pushed, opt-in. Absent means the owner presses Back up.
 const versioned = computed(() => version()?.enabled === true);
-const backUp = () => byId(NAMED_RULES.push);
+const backUp = () => byId(MANAGED_RULE_IDS.push);
 
 const setBackUp = (on: boolean): void => {
     if (!on) {
-        remove(NAMED_RULES.push);
+        remove(MANAGED_RULE_IDS.push);
         return;
     }
     upsert(autoPushRule());

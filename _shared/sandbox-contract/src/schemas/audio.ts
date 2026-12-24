@@ -58,10 +58,8 @@ export type ListeningState = z.infer<typeof ListeningStateSchema>;
 export const ListeningStopReasonSchema = z.enum(["asked", "time-limit", "revoked", "lost", "error"]);
 export type ListeningStopReason = z.infer<typeof ListeningStopReasonSchema>;
 
-// How long a listening session runs before it stops by itself, unless it asked for less, and how long a session's recorded
-// sound is kept once it stopped (zero would remove it at once; a session's transcript follows the retention settings).
+// How long a listening session runs before it stops by itself, unless it asked for less.
 export const AUDIO_MAX_LISTEN_MINUTES = 240;
-export const AUDIO_KEEP_RECORDINGS_DAYS = 7;
 
 // A start's fields as they stand, for the `audio` tools' `listen`, which takes them as its arguments.
 export const ListenStartArgs = {
@@ -82,7 +80,7 @@ export const ListenStartArgs = {
         .optional()
         .describe("A phrase (case-insensitive) that, when heard, continues the conversation that started the session with the segment that held it."),
     maxMinutes: z.int().min(1).max(24 * 60).optional().describe(`Stop by itself after this long. Left out, ${AUDIO_MAX_LISTEN_MINUTES / 60} hours.`),
-    record: z.boolean().optional().describe(`Also keep the sound itself, as Ogg Opus beside the transcript, removed ${AUDIO_KEEP_RECORDINGS_DAYS} days after the session stops.`),
+    record: z.boolean().optional().describe("Also keep the sound itself, as Ogg Opus beside the transcript, for the days the retention settings give recordings."),
 };
 export const ListenStartInputSchema = z.object(ListenStartArgs);
 export type ListenStartInput = z.infer<typeof ListenStartInputSchema>;

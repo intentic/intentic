@@ -24,3 +24,5 @@ export {
     freshness,
     timeAgo,
 } from "@intentic/ui/format";
+// A moment as a `<input type="datetime-local">` spells it, and back.
+export { instantOf, localInputOf } from "@intentic/ui/clock";

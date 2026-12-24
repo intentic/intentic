@@ -580,9 +580,6 @@
         "yours": "Twój zegar",
         "every": "Wszystkie strefy czasowe"
     },
-    "momentField": {
-        "time": "Godzina"
-    },
     "endsFields": {
         "onDate": "Zakończ w wybranym dniu"
     },

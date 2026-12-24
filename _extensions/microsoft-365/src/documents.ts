@@ -4,7 +4,7 @@ import { type Json, query, segment } from "./graph.js";
 
 // OneDrive and SharePoint document libraries, as the signed-in user sees them: their own site permissions decide what
 // is reachable. Downloads land in the workspace for `fileq`; an upload puts a file where colleagues read it, so it is
-// `microsoft365.files.upload` and waits for the owner unless a rule says otherwise.
+// `microsoft365.files.upload` and waits for the owner where the guardrails ask.
 
 const ITEM_FIELDS = "id,name,size,lastModifiedDateTime,lastModifiedBy,webUrl,folder,file,parentReference";
 // Graph's simple upload takes up to 4 MiB in one request; anything larger needs an upload session.

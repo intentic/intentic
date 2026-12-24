@@ -9,6 +9,7 @@ import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import { testConfig } from "../../env.config.testing.js";
 import { createBackendHostApp } from "../../extensions/backend/backend-host.js";
+import { mintCallerAssertion } from "../../extensions/backend/caller-assertion.js";
 import { readWorkspaceFile } from "../../workspace/files/workspace-files.js";
 import { createNativeApps } from "../native-apps.js";
 import { AppRefusal, type AppSource } from "../source.js";
@@ -40,6 +41,7 @@ const BUNDLE = `export const activateServer = (api) => {
         open: () => ({ opens: "browsers", window: "0x2a" }),
         remove: () => { throw new Error("unused"); },
         cancel: () => {},
+        fix: (input, { caller }) => ({ conversation: "fix for " + caller?.email }),
     });
     return { deactivate: () => {} };
 };
@@ -176,8 +178,10 @@ test("a press reaches its handler, a file goes to it by type, and a refusal come
         const refused = await refusalOf(source.install({ listing: "nope", place: "sandbox", source: EXTENSION, build: "windows" }));
         expect(refused.kind).toBe("refused");
         expect(refused.message).toBe("Its installer is no longer published.");
-        // It serves no fix: the daemon says so rather than starting nothing.
-        expect((await refusalOf(source.fix?.({ key: `${EXTENSION}:discord` }) ?? Promise.resolve())).message).toBe("It starts no agent on its own.");
+        // It starts its own agent, told who pressed.
+        const presser = async (extension: string) => mintCallerAssertion({ config: testConfig }, extension, { kind: "person", email: "guest@example.com", tier: "writer" }, undefined);
+        const ownStart = () => Promise.reject(new Error("an extension starts its own"));
+        expect(await source.fix?.({ key: `${EXTENSION}:discord` }, ownStart, presser)).toEqual({ conversation: "fix for guest@example.com" });
     } finally {
         await stop();
     }

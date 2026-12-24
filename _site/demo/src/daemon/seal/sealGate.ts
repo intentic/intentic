@@ -40,7 +40,6 @@ const WRITES = new Set([
     `agent.queueReroute`,
     `agent.queueSchedule`,
     `agent.queueContinue`,
-    `share.create`,
 ]);
 
 // What of a body the gate reads, by the contract's own words for it: the conversation it names, and whether the message

@@ -2,7 +2,7 @@ import type { CommandContext, Commands } from "./commands.js";
 import { type GraphHeaders, type Json, query, segment } from "./graph.js";
 
 // The Outlook calendar. Every change (create, update, cancel) can land in other people's inboxes as an invitation or
-// a cancellation, so all of them are `microsoft365.calendar.write` and wait for the owner unless a rule says otherwise.
+// a cancellation, so all of them are `microsoft365.calendar.write` and wait for the owner where the guardrails ask.
 
 const EVENT_FIELDS =
     "id,subject,start,end,location,organizer,attendees,isAllDay,isCancelled,isOnlineMeeting,onlineMeeting,showAs,bodyPreview,webLink";

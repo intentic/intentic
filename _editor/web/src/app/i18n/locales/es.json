@@ -2030,11 +2030,11 @@
             "lostBeforeRestart": "Se perdió el contacto con ese dispositivo antes de que este sandbox se reiniciara. Puede que aún termine: actualiza dentro de un minuto para ver hasta dónde llegó.",
             "returnTimedOut": "Se dejó de esperar a que el sandbox volviera. Puede que el reinicio aún esté terminando: actualiza dentro de un minuto para ver hasta dónde llegó.",
             "whenIdle": "Reconstruir cuando esté inactivo | Reconstruir cuando estén inactivos",
-            "waitingForAgents": "Se reconstruye solo cuando {names} deje de trabajar. | Se reconstruye solo cuando estos dejen de trabajar: {names}.",
-            "startingOnceIdle": "Ningún agente está trabajando ahora, así que la reconstrucción está empezando.",
+            "quietMoment": "Se reconstruye solo en un momento sin actividad.",
+            "startingOnceIdle": "Ahora no hay nada que lo impida, así que la reconstrucción está empezando.",
             "stopWaiting": "Cancelar la reconstrucción",
-            "rebuildingNowIdle": "Reconstruyendo ahora que ningún agente está trabajando. Esta página lo retoma sola cuando vuelva.",
-            "idleRebuildFailed": "La reconstrucción que esperaba a los agentes no se completó en ese dispositivo.",
+            "rebuildingNowIdle": "Reconstruyendo ahora, en un momento sin actividad. Esta página lo retoma sola cuando vuelva.",
+            "idleRebuildFailed": "La reconstrucción que esperaba un momento sin actividad no se completó.",
             "waitDidntGoThrough": "No se pudo cambiar cuándo se ejecuta la reconstrucción.",
             "changingWhen": "Cambiando cuándo se ejecuta la reconstrucción",
             "didntGoThrough": "{action} no se completó en ese dispositivo.",
@@ -7325,6 +7325,7 @@
             "autoApprove": "Aprueba automáticamente cada permiso, incluidas las reglas estrictas, y también los de sus subagentes",
             "installs": "Puede instalar paquetes sin preguntar",
             "secret": "Puede enviar {what} a cualquier host, no solo al suyo",
+            "tool": "Puede usar {what} sin preguntar",
             "rule": "Puede hacer solicitudes como {what} sin preguntar",
             "release": "Puede usar {what}, liberado por {who} {when}",
             "you": "ti",
@@ -7343,6 +7344,7 @@
             "commandPolicy": "Política de seguridad: {what}",
             "hookSet": "Los hooks de Claude Code pueden ejecutar: {what}",
             "extension": "La extensión {what} puede ejecutarse",
+            "stack": "{stack} en {device} puede recibir {what}",
             "extensionPowers": "aprobada para: {what}",
             "unreadable": "Parte de lo que permitiste no se pudo leer, así que nada de ello es válido hasta que se arregle el archivo: {what}.",
             "kind": {
@@ -9598,7 +9600,6 @@
             "builtNotSwitched": "La construcción terminó {ago}, pero este sandbox sigue en su imagen anterior.",
             "builtSandboxRestartingOnto": "Construido. Tu sandbox se está reiniciando sobre la imagen nueva; este panel se actualiza cuando vuelva.",
             "couldNotStart": "No se pudo iniciar la compilación.",
-            "idleFailed": "La reconstrucción que esperaba a los agentes no empezó",
             "rebuildAgain": "Reconstruir de nuevo",
             "started": "La compilación del entorno ha empezado",
             "startedAgo": "Empezó {ago}.",
@@ -11138,11 +11139,10 @@
             "restartLabel": "Reinicio",
             "policyBuilt": "En cuanto esté construida",
             "policyBuiltHint": "El sandbox se reinicia en cuanto la imagen está lista.",
-            "policyIdle": "Cuando ningún agente esté a mitad de turno",
-            "policyIdleHint": "Espera a que terminen los turnos en curso y luego reinicia. Lo guarda el sandbox, así que puedes cerrar esta página.",
+            "policyIdle": "En un momento sin actividad",
+            "policyIdleHint": "Espera a que ningún agente esté trabajando, nadie más esté en el editor, ningún terminal esté ocupado y nada programado esté a punto de ejecutarse, y luego reinicia. Lo guarda el sandbox, así que puedes cerrar esta página.",
             "policyManual": "Cuando yo lo diga",
             "policyManualHint": "La nueva imagen espera, ya construida, hasta que pulses Reiniciar ahora.",
-            "waitingOnCount": "esperando a {count} agente | esperando a {count} agentes",
             "interruptsTurns": "interrumpe {count} turno | interrumpe {count} turnos",
             "turnsResume": "Se reanudan",
             "turnsLost": "No se reanudan",
@@ -11151,7 +11151,7 @@
             "cancelHeader": "¿Cancelar la reconstrucción?",
             "cancelBody": "La construcción se detiene donde está. Tu sandbox sigue con la imagen que tiene ahora.",
             "headingFailedExit": "La reconstrucción falló (salida {code})",
-            "headingWaitingIdle": "Construida, se reinicia cuando ningún agente esté a mitad de turno"
+            "headingWaitingIdle": "Construida, se reinicia en un momento sin actividad"
         },
         "useSandboxStorage": {
             "couldntMeasure": "No se pudo medir el disco",
@@ -12238,7 +12238,7 @@
             },
             "workflowFix": {
                 "label": "Arreglos",
-                "blurb": "El agente que inicia «Arreglar con agente» ante una sincronización, push, commit, ejecución o compilación fallidos. El sandbox también lo inicia automáticamente si no puede enviar una copia de seguridad."
+                "blurb": "El agente que inicia «Arreglar con agente» ante una sincronización, push, commit, ejecución, compilación o aplicación fallidos. El sandbox también lo inicia automáticamente si no puede enviar una copia de seguridad."
             }
         },
         "roleBounds": {
@@ -12612,6 +12612,10 @@
                 "retentionPrivacyVaultDays": "El escudo olvida valores tras",
                 "retentionCacheDays": "Borrar documentos convertidos tras",
                 "retentionRawOutputDays": "Borrar salidas completas tras",
+                "retentionActivityKeepDays": "Borrar actividad tras",
+                "retentionScreenshotKeepDays": "Borrar capturas de pantalla tras",
+                "retentionRecordingKeepDays": "Borrar grabaciones tras",
+                "retentionCameraFrameKeepDays": "Borrar imágenes de cámara tras",
                 "auditRetentionDays": "Conservar el registro de auditoría durante",
                 "auditRecordReads": "Anotar quién abrió qué",
                 "productAnalytics": "Analítica del producto",
@@ -12905,8 +12909,6 @@
         "guardrails": {
             "rule": {
                 "allow": "Permitir",
-                "hold": "Preguntar antes",
-                "deny": "Rechazar",
                 "queue": "Dejar en cola",
                 "ask": "Preguntar",
                 "never": "Nunca"
@@ -12914,11 +12916,11 @@
             "actions": {
                 "everyAction": "Cada acción",
                 "apart": "Fijadas aparte: {actions}",
-                "settingsHold": "Más estricto en los ajustes del espacio de trabajo, que siguen valiendo: {actions}",
                 "allServices": "todos los servicios"
             },
             "admission": {
-                "title": "Trabajo que inicia tu propia configuración",
+                "every": "Cualquier activador",
+                "everyFrom": "cualquier activador",
                 "listener": "Un mensaje del chat del equipo",
                 "event": "Un webhook",
                 "schedule": "Una programación",
@@ -12979,6 +12981,7 @@
                 "secrets": "Secretos y conexiones",
                 "agents": "Agentes",
                 "world": "Fuera, en el mundo",
+                "starts": "Trabajo que inicia tu propia configuración",
                 "capabilities": "Nuevas conexiones",
                 "money": "Dinero"
             },
@@ -13050,6 +13053,14 @@
                 "agentsNightQuestions": {
                     "title": "Preguntas cuando no estás",
                     "note": "Cuando nadie ha estado en el editor durante un rato. Permitido, un agente sigue su propia elección y dice qué decidió; en cola, te guarda la pregunta."
+                },
+                "workStarts": {
+                    "title": "Trabajo que inicia tu propia configuración",
+                    "note": "Una programación, un webhook, un mensaje de chat o un evento del workspace que pone en marcha a un agente. Cada tipo de activador puede tener su propia respuesta."
+                },
+                "contactsAccept": {
+                    "title": "Una automatización acepta una solicitud de contacto",
+                    "note": "Otro sandbox pide ser un contacto. Si se permite, una automatización que no haya leído nada de fuera puede aceptarla, solo para mensajes."
                 }
             },
             "cap": {
@@ -13067,9 +13078,6 @@
                 "count": "{count} excepción | {count} excepciones",
                 "useCaseNote": "{rule}, donde {posture} da {given}",
                 "itemNote": "{rule}, donde el resto da {given}",
-                "settingsNote": "{rule}, fijado en los ajustes del espacio de trabajo",
-                "night": "Una pregunta cuando no estás",
-                "nightNote": "Guardada para ti, fijado en los ajustes del espacio de trabajo",
                 "none": "Ninguna: cada respuesta sigue a {posture}.",
                 "allowed": "Síes para conversaciones concretas",
                 "allowedNote": "Vigentes ahora: {count}",
@@ -13094,6 +13102,14 @@
             "privacyVaultNote": "Datos personales que el escudo tapó.",
             "rawOutput": "Salida completa de los comandos",
             "rawOutputNote": "Salida de comandos y grabaciones de terminal.",
+            "activity": "Actividad",
+            "activityNote": "Turnos y mensajes de chat, con sus primeras palabras.",
+            "screenshots": "Capturas de pantalla",
+            "screenshotsNote": "Páginas que los agentes capturaron en el navegador.",
+            "recordings": "Grabaciones",
+            "recordingsNote": "Navegación de los agentes y sonido grabado.",
+            "cameraFrames": "Imágenes de cámara",
+            "cameraFramesNote": "Fotos e imágenes de cámaras vigiladas.",
             "restorePoints": "Puntos de restauración",
             "restorePointsNote": "Copias del trabajo para recuperar archivos.",
             "transcripts": "Conversaciones",
@@ -18045,7 +18061,6 @@
             "desktopWindow": "la ventana {id} del escritorio del sandbox",
             "details": "Detalles",
             "find": "Buscar una app",
-            "fixPrompt": "La instalación de {name} en {place} falló: {error}\n\nAverigua por qué, arréglalo y termina la instalación para que {name} se abra desde la vista Apps.",
             "for": "Para",
             "forLabel": "Dónde se ejecutaría",
             "forceQuit": "Forzar salida",
@@ -18134,7 +18149,8 @@
             "heldApp": "Una app en marcha no se puede copiar.",
             "heldNoPlatform": "Necesita este sandbox conectado a Intentic.",
             "heldNotOffered": "Las instantáneas están desactivadas en este servidor de Intentic.",
-            "heldInOutbox": "Ya está en public/, en vivo tal cual."
+            "heldInOutbox": "Ya está en public/, en vivo tal cual.",
+            "heldNoAddress": "Este sandbox aún no tiene dirección pública."
         },
         "shareLinkForm": {
             "title": "Título",
@@ -18162,7 +18178,8 @@
             "nowUntil": "Ahora, el {date}",
             "nowNever": "Ahora, nunca",
             "emailMe": "Avisarme por correo cuando se abra",
-            "emailMeNote": "Intentic conocerá entonces el título."
+            "emailMeNote": "Intentic conocerá entonces el título.",
+            "needsSnapshot": "Solo con una instantánea."
         },
         "shareLinkDialog": {
             "changeAccess": "Cambiar el acceso",

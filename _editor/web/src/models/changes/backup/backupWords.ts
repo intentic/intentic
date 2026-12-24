@@ -207,8 +207,10 @@ export const repoLine = (repo: RepoBackup, audience: Audience, clean = true): st
 
 /** One line of the Save panel's backup status: one repository's problem, or the state of all of them together. */
 export interface BackupLine {
-    // The repository a line is about; undefined for the line that speaks for every repository at once.
-    readonly repo: string | undefined;
+    // The repository a line is about, which its press is on; for the line that speaks for every repository, the speaker.
+    readonly repo: string;
+    // Whether the line says which repository: only beside others.
+    readonly named: boolean;
     readonly state: BackupState;
     readonly text: string;
     readonly action: BackupAction | undefined;
@@ -220,8 +222,9 @@ export interface BackupLine {
 // Which repository speaks for all of them when none has a problem: the one furthest from backed up.
 const LEAST_DONE: readonly BackupState[] = [`sending`, `waiting`, `not-published`, `manual`, `backed-up`];
 
-const lineOf = (repo: RepoBackup, audience: Audience, clean: boolean, own: boolean): BackupLine => ({
-    repo: own ? repo.repo : undefined,
+const lineOf = (repo: RepoBackup, audience: Audience, clean: boolean, named: boolean): BackupLine => ({
+    repo: repo.repo,
+    named,
     state: repo.state,
     text: repoLine(repo, audience, clean),
     action: backupAction(repo),

@@ -201,7 +201,7 @@ export const capabilitiesContract = {
         .meta({ panel: false })
         .input(CapabilitySecretInputSchema)
         .output(OkSchema),
-    // Called by a connector's own CLI and listener process, never by a page: a sign-in on the agent's side stores its
+    // Called by a connector's own backend, listener process or CLI, never by a page: a sign-in made there stores its
     // refresh token here rather than printing it for someone to paste.
     oauthToken: capabilityRoute
         .route({
@@ -209,12 +209,12 @@ export const capabilitiesContract = {
             path: "/capabilities/{id}/oauth-token",
             summary: "Store a delegated sign-in's refresh token",
             description:
-                "Write-only. Only for a card whose manifest declares `refreshToken`, only with the card's current token in hand, and only while the card still holds the settings the sign-in was made against. Never returns a token or changes any other setting.",
+                "Write-only. Only for a card whose manifest declares `refreshToken`, only with the card's current token in hand, and only while the card still holds the settings the sign-in was made against. Never returns a token or changes any other setting. An agent's own command reaches it only for a card whose `env` puts that token in its shell; every other card's sign-in is its extension's alone.",
         })
         .meta({ agent: true, panel: false })
         .input(CapabilityRefreshTokenInputSchema)
         .output(OkSchema),
-    // Called by a connector's own CLI and listener process: a card signed in through the platform's own OAuth client
+    // Called by a connector's own backend, listener process or CLI: a card signed in through the platform's own OAuth client
     // (a field declaring `signIn`) refreshes there, since the client secret never leaves the platform.
     oauthAccess: capabilityRoute
         .route({
@@ -222,7 +222,7 @@ export const capabilitiesContract = {
             path: "/capabilities/{id}/oauth-access",
             summary: "Mint an access token for a platform sign-in",
             description:
-                "For a card whose sign-in ran through the platform's own OAuth client. The daemon trades the card's stored refresh token at the platform and answers with an hour of access token; the caller names the card and never handles the refresh token or the client secret. An extension token reaches only the cards its extension contributes.",
+                "For a card whose sign-in ran through the platform's own OAuth client. The daemon trades the card's stored refresh token at the platform and answers with an hour of access token; the caller names the card and never handles the refresh token or the client secret. An extension token reaches only the cards its extension contributes, and an agent's own command only a card whose `env` puts the refresh token in its shell anyway.",
         })
         .meta({ agent: true, panel: false })
         .input(CapabilityIdParamSchema)

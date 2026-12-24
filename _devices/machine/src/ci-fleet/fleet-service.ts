@@ -4,19 +4,21 @@ import { errorMessage } from "@intentic/base/errors";
 import type { Log } from "@intentic/local-agent";
 import type { Rounds } from "../device/sandbox-rounds/ic-rounds.js";
 import { startRounds } from "../device/sandbox-rounds/ic-rounds.js";
+import { beginTrial } from "../agent-trial.js";
+import { sweepBin } from "../release.js";
 import { MACHINE_VERSION } from "../version.js";
 import { readFleetConfig } from "./config.js";
 import { createFleetContext, type FleetContext, keptPass } from "./context.js";
 import { runJanitorPass, startJanitor } from "./janitor/janitor.js";
 import { startKeeper } from "./keeper/fleet-keeper.js";
 import { startMemoryGuard } from "./memory/memory-guard.js";
-import { FLEET_RUN_DIR, FLEET_SOCKET } from "./paths.js";
+import { FLEET_LIB_DIR, FLEET_RUN_DIR, FLEET_SOCKET } from "./paths.js";
 import { type FleetAnswer, type FleetRequest, FleetRequestSchema, MAX_REQUEST_BYTES } from "./protocol.js";
 import { runPrunePass, startPrune } from "./prune/prune.js";
 import { registerRunner, removeRunner } from "./register.js";
 import { startSlots } from "./slots/slots.js";
 import { answered, type FleetSys, machineSys } from "./sys.js";
-import { createUpdater, startUpdates, type Updater } from "./update.js";
+import { createUpdater, fleetTrial, startUpdates, type Updater } from "./update.js";
 import { DRAIN_LOOK_MS, drainLook, runnerLogs, runnerOp } from "./units.js";
 
 /* THE CI FLEET SERVICE, `intentic-machine ci-fleet serve` as root under intentic-ci-fleet.service: the rounds that keep
@@ -132,22 +134,33 @@ export const serveFleet = async (log: Log): Promise<void> => {
     if (process.platform !== "linux" || process.getuid?.() !== 0) {
         throw new Error("`ci-fleet serve` is the root service intentic-ci-fleet.service runs on Linux; `sudo intentic-machine ci-fleet install --user <you>` sets it up.");
     }
+    // First, before anything that could stop it: this start counts toward the release's trial, and a third in a row that
+    // ended by itself puts the copy before it back, which systemd starts once this one leaves.
+    const trial = await beginTrial(log, fleetTrial());
+    if (trial === "restored") {
+        return;
+    }
+    await sweepBin(FLEET_LIB_DIR);
     const config = await readFleetConfig();
     const context = await createFleetContext(config, machineSys, log, MACHINE_VERSION);
     await mkdir(FLEET_RUN_DIR, { recursive: true, mode: 0o755 });
     let server: Server | undefined;
     const rounds: Rounds[] = [];
     const { promise: stopped, resolve } = Promise.withResolvers<void>();
+    const stopProving = trial.prove(log);
     const stop = (): void => {
+        stopProving();
         for (const round of rounds) {
             round.stop();
         }
         server?.close();
         resolve();
     };
-    process.once("SIGTERM", stop);
-    process.once("SIGINT", stop);
-    const updater = createUpdater(context, MACHINE_VERSION, stop);
+    // Asked to stop, by systemd or by an update that landed, which is no crash.
+    const leave = (): void => void trial.clean().finally(stop);
+    process.once("SIGTERM", leave);
+    process.once("SIGINT", leave);
+    const updater = createUpdater(context, MACHINE_VERSION, leave);
     void (async () => {
         server = await listenOn(context, updater, FLEET_SOCKET, await groupOf(machineSys, config.user));
     })().catch((error: Error) => {

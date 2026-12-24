@@ -1,10 +1,10 @@
 <!-- How long an automation lasts, the page's third axis ("Forever", "Until it fires", "Until Dec 4, 09:00"), changed where it is said. -->
 <script setup lang="ts">
+import { instantOf, localInputOf } from "@intentic/extension-ui";
 import { automationAxes } from "@intentic/sandbox-contract/schemas/automation-axes";
 import type { Automation, AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
 import { computed, ref } from "vue";
 import { lastsWords } from "../axes/axesWords";
-import { instantOf, localInputOf } from "../cronSchedule";
 import EndsFields from "../schedule/EndsFields.vue";
 import PropertyPopover from "./PropertyPopover.vue";
 import PropertyRow from "./PropertyRow.vue";

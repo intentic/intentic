@@ -241,6 +241,22 @@ pub fn release() {
     let _ = remove(HELD);
 }
 
+const WEDGED: &str = "wedged";
+
+/// `wedged`: the last start found the distro's keeper already running and its engine never answered, and when
+/// (ic's engine/background.rs `start_over`, which decides what the next start does about it).
+pub fn wedged_at() -> Option<u64> {
+    read(WEDGED)?.trim().parse().ok()
+}
+
+pub fn note_wedged(now_ms: u64) {
+    let _ = write(WEDGED, &now_ms.to_string());
+}
+
+pub fn forget_wedged() {
+    let _ = remove(WEDGED);
+}
+
 /// The sandboxes moved between engines, and a move in progress (ic's engine/moves.rs keeps it).
 pub const MOVES: &str = "moves.json";
 

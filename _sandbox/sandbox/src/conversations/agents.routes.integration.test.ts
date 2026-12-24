@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { unstubbed } from "@intentic/testing";
 import { waitFor, SETTLES } from "@intentic/testing/bun";
 
 import type { TranscriptRow, TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
@@ -864,7 +865,7 @@ const channelPlaceHarness = (ports: Record<string, number>, activity?: unknown[]
                 },
                 serviceProcesses: fakeServiceProcesses(ports),
                 ...(activity !== undefined
-                    ? { activity: { append: async (event: unknown) => void activity.push(event), list: async () => [] } }
+                    ? { activity: unstubbed<Services["activity"]>("activity", { append: async (event) => void activity.push(event), list: async () => [] }) }
                     : {}),
             }),
         ),

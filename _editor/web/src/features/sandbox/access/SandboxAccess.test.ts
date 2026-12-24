@@ -5,8 +5,9 @@ import { WORKSPACE_ROOT } from "@intentic/constants";
 import { SANDBOX_ROUTE_NAMES } from "@intentic/sandbox-contract";
 import "@intentic/testing/dom";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
-import type { OwnerGrant, OwnerGrantKind, StandingGrants } from "@intentic/sandbox-contract/schemas/needs";
+import type { OwnerGrant, OwnerGrantKind, StandingGrants } from "@intentic/sandbox-contract/schemas/standing-grants";
 import type { ScreenBrowserAnswer } from "@intentic/sandbox-contract/schemas/screen-browser";
+import type { StackGrant } from "@intentic/sandbox-contract/schemas/stack-grants";
 import { type OrgPolicyState, OrgPolicyStateSchema, type OrgSectionMode } from "@intentic/sandbox-contract/schemas/organisation";
 import { VueQueryPlugin } from "@tanstack/vue-query";
 import PrimeVue from "primevue/config";
@@ -197,6 +198,7 @@ const standing = ref<readonly StandingConversation[]>([]);
 // Beside them the yeses that name no conversation, and the kinds of those this sandbox could not read.
 const ownerWide = ref<readonly OwnerGrant[]>([]);
 const unreadable = ref<readonly OwnerGrantKind[]>([]);
+const stacks = ref<readonly StackGrant[]>([]);
 // Whether that list has been read; the test about the wait holds it back.
 const grantsRead = ref(true);
 const takeBackGrant = jest.fn(async (..._args: unknown[]): Promise<void> => undefined);
@@ -204,6 +206,7 @@ jest.doMock(`./useStandingGrants`, () => ({
     useStandingGrants: () => ({
         conversations: standing,
         ownerWide,
+        stacks,
         unreadable,
         error: ref(undefined),
         loaded: computed(() =>
@@ -374,6 +377,7 @@ afterEach(() => {
     ownerWide.value = [];
     unreadable.value = [];
     grantsRead.value = true;
+    stacks.value = [];
     takeBackGrant.mockReset();
     app?.unmount();
     app = undefined;
@@ -917,7 +921,7 @@ it(`lists what conversations were allowed, each with Revoke`, async () => {
     document.body.innerHTML = ``;
 
     standing.value = [
-        { conversationId: `c1`, installs: false, secrets: [`GITHUB_TOKEN`], everything: false, autoApprove: false, rules: [], releases: [] },
+        { conversationId: `c1`, installs: false, secrets: [`GITHUB_TOKEN`], tools: [], everything: false, autoApprove: false, rules: [], releases: [] },
     ];
     mount();
     await openPart(`Allowed`);
@@ -957,8 +961,8 @@ it(`does not say nothing is allowed before the list has been read`, async () => 
 });
 
 // The yeses that name no conversation sit above the conversations, in a group of their own: a policy line allowed with
-// Always, an approved hook set, an approved extension. Each is revoked by what names it, the policy line itself, the
-// set's digest, the extension's id.
+// Always, an approved hook set, an approved extension, a managed stack's secrets. Each is revoked by what names it, the
+// policy line itself, the set's digest, the extension's id, the stack on its computer.
 it(`lists the owner-wide yeses above the conversations, and takes each back by its own name`, async () => {
     const digest = `a`.repeat(64);
     ownerWide.value = [
@@ -966,10 +970,12 @@ it(`lists the owner-wide yeses above the conversations, and takes each back by i
         { kind: `command-policy`, line: `Deleting build directories under /work is fine.`, at: Date.now() - 120_000, by: `ada@acme.dev` },
         { kind: `hook-set`, digest, hooks: [`PreToolUse (Bash): ./guard.sh`], at: Date.now() - 180_000 },
     ];
-    standing.value = [{ conversationId: `c1`, installs: false, secrets: [`GITHUB_TOKEN`], everything: false, autoApprove: false, rules: [], releases: [] }];
+    stacks.value = [{ repo: `shop`, stack: `web`, device: `rog`, secrets: [`DB_URL`], grantedBy: `ada@acme.dev`, grantedAt: new Date(Date.now() - 240_000).toISOString() }];
+    standing.value = [{ conversationId: `c1`, installs: false, secrets: [`GITHUB_TOKEN`], tools: [], everything: false, autoApprove: false, rules: [], releases: [] }];
     mount();
     await openPart(`Allowed`);
 
+    expect(shown()).toContain(`web on rog may receive DB_URL`);
     expect(shown()).toContain(`Sandbox-wide permissions`);
     expect(shown()).toContain(`Conversation permissions`);
     expect(shown()).toContain(`Safety policy: Deleting build directories under /work is fine.`);
@@ -981,8 +987,8 @@ it(`lists the owner-wide yeses above the conversations, and takes each back by i
     expect(shown().indexOf(`May send GITHUB_TOKEN to any host, not only its own`)).toBeGreaterThan(shown().indexOf(`Extension acme.toolbox may run`));
 
     const revokes = [...document.body.querySelectorAll(`button`)].filter((button) => button.textContent?.trim() === `Revoke`);
-    expect(revokes).toHaveLength(4);
-    for (const button of revokes.slice(0, 3)) {
+    expect(revokes).toHaveLength(5);
+    for (const button of revokes.slice(0, 4)) {
         button.click();
         await settle();
     }
@@ -990,6 +996,7 @@ it(`lists the owner-wide yeses above the conversations, and takes each back by i
         [{ kind: `extension`, what: `acme.toolbox` }],
         [{ kind: `command-policy`, what: `Deleting build directories under /work is fine.` }],
         [{ kind: `hook-set`, what: digest }],
+        [{ kind: `stack`, repo: `shop`, stack: `web`, device: `rog` }],
     ]);
 });
 
@@ -1183,7 +1190,7 @@ it(`opens Messages from a waiting linked task's old addresses`, async () => {
 
 it(`counts what stands on the Allowed tab, so it is seen from any part`, async () => {
     ownerWide.value = [{ kind: `command-policy`, line: `Deleting build directories under /work is fine.`, at: Date.now() - 120_000, by: `ada@acme.dev` }];
-    standing.value = [{ conversationId: `c1`, installs: false, secrets: [`GITHUB_TOKEN`], everything: false, autoApprove: false, rules: [], releases: [] }];
+    standing.value = [{ conversationId: `c1`, installs: false, secrets: [`GITHUB_TOKEN`], tools: [], everything: false, autoApprove: false, rules: [], releases: [] }];
     mount();
     await settle();
     const allowed = [...document.body.querySelectorAll(`[role=tab]`)].find((button) => button.textContent?.trim().startsWith(`Allowed`));

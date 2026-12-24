@@ -85,7 +85,7 @@ export const stagingOf = (path: string): string => join(dirname(path), `.${basen
 type FileHandle = Awaited<ReturnType<typeof open>>;
 
 // A write call may take only part of its buffer; nothing is published until every byte landed.
-const writeAll = async (handle: FileHandle, bytes: Uint8Array): Promise<void> => {
+export const writeAll = async (handle: FileHandle, bytes: Uint8Array): Promise<void> => {
     for (let offset = 0; offset < bytes.byteLength; ) {
         // each write resumes where the previous one stopped
         const { bytesWritten } = await handle.write(bytes, offset, bytes.byteLength - offset);

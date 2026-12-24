@@ -99,8 +99,11 @@ export const ExtensionHealthSchema = z.object({
 // POST /extension/work/hold: work in flight, held for as long as the caller keeps the answer open. An ndjson stream of
 // heartbeats; while it is open the sandbox counts the hold as work a restart or an idle stop waits for, named by its
 // label, and closing it (or the caller dying) lets it go. Refused (403) unless the manifest declares `permissions.work`.
+// (2026-12-23) With `at` it is work promised for that moment instead: nothing waits for it, and a sandbox that sleeps is
+// started again ahead of it. A daemon from before `at` counts it as work in flight, which keeps the moment too.
 export const ExtensionWorkHoldSchema = z.object({
     label: z.string().trim().min(1).max(120).describe("What the work is, as the sandbox names it to whoever waits on it."),
+    at: z.number().int().positive().optional().describe("When the work is due, in milliseconds, for work promised for later. Absent for work in flight now."),
 });
 export type ExtensionWorkHold = z.infer<typeof ExtensionWorkHoldSchema>;
 

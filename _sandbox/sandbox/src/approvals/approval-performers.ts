@@ -8,6 +8,7 @@ import { approvalRequestBody, ApprovedActionOutcomeSchema } from "../extensions/
 import { BACKEND_HOST_HEADER } from "../extensions/backend/backend-host-config.js";
 import { backendDown, heldTarget } from "../extensions/backend/extension-mcp.js";
 import type { ExtensionHost } from "../capabilities/extension-inventory/installed-extensions.js";
+import { admissionOf } from "../guardrails/guardrail-floors.js";
 import { opt } from "../opt.js";
 import type { SpentApproval } from "./approval-decisions.js";
 
@@ -21,7 +22,7 @@ import type { SpentApproval } from "./approval-decisions.js";
 // What comes back keeps three outcomes apart: done; refused, when nothing reached the outside world and a new yes may
 // run it again; uncertain, when the request may have reached it, which the queue never retries by itself.
 
-export type PerformerDeps = Pick<Services, "extensionBackend" | "sandboxSettings"> & ExtensionHost;
+export type PerformerDeps = Pick<Services, "extensionBackend" | "guardrails" | "outwardActions"> & ExtensionHost;
 
 export type PerformedAction = ActionApprovalSummary & { readonly performer: NonNullable<ActionApprovalSummary["performer"]> };
 
@@ -62,6 +63,16 @@ const outcomeOf = async (answered: Response): Promise<ApprovedActionOutcome> => 
     return uncertain(`the extension's backend failed while carrying it out (HTTP ${answered.status}: ${text.slice(0, 300)})`);
 };
 
+// What the owner's guardrails answer now for each outward action the extension declares, in the words its backend has
+// always been handed (`ApprovedPost.actionRules`): one set to never after the yes still refuses.
+const actionRulesFor = async (deps: PerformerDeps, extensionId: string): Promise<Readonly<Record<string, string>>> => {
+    const { offered } = await deps.outwardActions();
+    const own = offered.filter((action) => action.extension === extensionId);
+    return Object.fromEntries(
+        await Promise.all(own.map(async ({ key }) => [key, admissionOf((await deps.guardrails.resolve("outward.actions", { item: key })).rule)] as const)),
+    );
+};
+
 // One authorised item to the backend host's door for the extension installed under `extensionId`, whose backend
 // answers it; `body` names what it is (`approvalRequestBody`), the action rules read here.
 const askBackend = async (
@@ -74,13 +85,12 @@ const askBackend = async (
     if (backend === undefined) {
         return refused(backendDown(deps.extensionBackend));
     }
-    // Read through the daemon's own settings, so organisation pins apply: a key set to deny after the yes still refuses.
-    const { actionRules } = await deps.sandboxSettings.get();
+    const actionRules = await actionRulesFor(deps, extensionId);
     try {
         const answered = await fetch(`http://127.0.0.1:${backend.port}/approvals/${encodeURIComponent(extensionId)}`, {
             method: "POST",
             headers: { "content-type": "application/json", [BACKEND_HOST_HEADER]: backend.hostToken },
-            body: body({ ...actionRules }),
+            body: body(actionRules),
             signal,
         });
         return await outcomeOf(answered);
@@ -96,6 +106,10 @@ export const performApprovedAction = async (deps: PerformerDeps, item: Performed
     const performer = await performerOf(deps, item.performer.extension);
     if (performer === undefined) {
         return refused(`no enabled extension "${item.performer.extension}" with a backend carries this out`);
+    }
+    const { action: act } = item.performer;
+    if (act !== undefined && (await deps.guardrails.resolve("outward.actions", { item: act })).rule === "never") {
+        return refused(`the owner's guardrails refuse ${act} now`);
     }
     return askBackend(deps, performer.id, (actionRules) => {
         const action: ApprovedAction = {

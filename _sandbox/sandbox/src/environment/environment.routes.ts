@@ -1,7 +1,7 @@
 import { environmentContract } from "@intentic/sandbox-contract/contracts/environment.contract";
 import type { Environment } from "@intentic/sandbox-contract/schemas/environment";
 import { implement, ORPCError } from "@orpc/server";
-import { ensureMaintainer } from "../auth/owner-gates.js";
+import { callerEmail, ensureMaintainer } from "../auth/owner-gates.js";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import type { RebuildWhenIdle } from "../hosts/idle/rebuild-when-idle.js";
@@ -15,7 +15,7 @@ import { nixStoreHere } from "./nix/nix-store-volume.js";
 import { approveEnvironment, decideRuntimeInstall, readEnvironment, rejectEnvironment, removeFromEnvironment } from "./environment.js";
 import { clearVersionCache } from "./version-probe.js";
 import { sandboxSlugOf } from "@intentic/sandbox-run";
-import { workingNames } from "../bootstrap/working-now.js";
+import { quietHoldsNow } from "../bootstrap/restart/quiet-now.js";
 import { heldSandboxes, manageDeviceSandbox } from "../hosts/device-reports.js";
 import { nixVolumeRefusalFor } from "../hosts/flows/nix-volume-gate.js";
 import { createRebuildWhenIdle } from "../hosts/idle/rebuild-when-idle.js";
@@ -28,11 +28,11 @@ import type { DeviceFlowLine } from "@intentic/sandbox-contract/schemas/devices"
 // approves (copies it to the approved file) or rejects (deletes the proposal). The rebuild itself runs outside the
 // container, pinned to the approved hash, so approval here never mutates the running sandbox.
 
-// `waiter` is the one rebuild waiting for this sandbox's agents to be idle; every answer below carries it, so the card
+// `waiter` is the one rebuild waiting for a quiet moment here; every answer below carries it, so the card
 // that asked, or any other page, sees it waiting, starting, or refused. Built by app.ts from the hosts' own verbs, since
 // hosts reach environment and importing them here would close a cycle.
-// `swapWaiter` is its counterpart for a rebuild from the checkout: that build's restart, held at its gate until no agent
-// is mid-turn (dev-swap-when-idle.ts), carried on every answer the same way.
+// `swapWaiter` is its counterpart for a rebuild from the checkout: that build's restart, held at its gate until a quiet
+// moment (dev-swap-when-idle.ts), carried on every answer the same way.
 const environmentReader =
     (services: Services, waiter: RebuildWhenIdle, swapWaiter: DevSwapWhenIdle) =>
     async (): Promise<Environment> => {
@@ -84,7 +84,7 @@ async function* hostedRebuild(services: Services, hash: string | undefined): Asy
 }
 
 // The agent-proposed overlay Dockerfile: members read, the owner approves, rejects, runtime-installs a line, takes
-// one tool out, or has the rebuild wait until nothing a restart would cut is in flight.
+// one tool out, or has the rebuild wait for a quiet moment.
 export const createEnvironmentRoutes = (services: Services) => {
     const i = implement(environmentContract).$context<OrpcContext>();
     // Shared with a yes the owner's guardrails gave (needs/rebuild-unasked.ts), so the card shows and cancels either's wait.
@@ -92,7 +92,7 @@ export const createEnvironmentRoutes = (services: Services) => {
     const hosted = hostedSelfChangeable(services.config);
     const waiter = sharedRebuildWaiter(services, () =>
         createRebuildWhenIdle({
-            working: () => workingNames(services, "restart"),
+            holds: (since, askedBy) => quietHoldsNow(services, since, askedBy),
             relay: (host, flow) => (hosted ? hostedRebuild(services, flow.hash) : manageDeviceSandbox(services, host, flow)),
             refusal: async (host, flow) => (hosted ? undefined : await nixVolumeRefusalFor(services, host, flow, heldSandboxes(host))),
             restartResume: fileRestartResume(services.config.historyRoot),
@@ -101,7 +101,7 @@ export const createEnvironmentRoutes = (services: Services) => {
         }),
     );
     const swapWaiter = createDevSwapWhenIdle({
-        working: () => workingNames(services, "restart"),
+        holds: (since, askedBy) => quietHoldsNow(services, since, askedBy),
         run: (host, command) => runDeviceCommand(services, { id: host, command }),
         restartResume: fileRestartResume(services.config.historyRoot),
         logger: services.logger,
@@ -161,7 +161,7 @@ export const createEnvironmentRoutes = (services: Services) => {
             }
             return environmentNow();
         }),
-        // Rebuild once nothing a restart would cut is in flight, by the device named, as its Rebuild button would; at once when none is now.
+        // Rebuild at a quiet moment, by the device named, as its Rebuild button would; at once when it is one now.
         // The same floor as that button's door (the device routes).
         rebuildWhenIdle: i.rebuildWhenIdle.handler(async ({ input, context }) => {
             await ensureMaintainer(services, context.headers);
@@ -170,7 +170,7 @@ export const createEnvironmentRoutes = (services: Services) => {
             if (input.live === true && live?.eligible !== true) {
                 throw new ORPCError("CONFLICT", { message: live?.reason ?? "nothing waits to be applied" });
             }
-            if ((await waiter.ask(input)) === "unnamed") {
+            if ((await waiter.ask({ ...input, askedBy: await callerEmail(services, context.headers) })) === "unnamed") {
                 throw new ORPCError("CONFLICT", { message: "this sandbox has no name a device could rebuild it by" });
             }
             return environmentNow();
@@ -182,12 +182,12 @@ export const createEnvironmentRoutes = (services: Services) => {
             }
             return environmentNow();
         }),
-        // A checkout rebuild's restart, held at its gate and let through once nobody is mid-turn, by this sandbox. The
+        // A checkout rebuild's restart, held at its gate and let through at a quiet moment, by this sandbox. The
         // same owner floor as the device commands that hold and release it by hand. A device that would not take the
         // hold is said in the answer's own `devSwapWhenIdle` (failed, in its words), not as an error: the ask was heard.
         devSwapWhenIdle: i.devSwapWhenIdle.handler(async ({ input, context }) => {
             await ensureMaintainer(services, context.headers);
-            await swapWaiter.ask(input);
+            await swapWaiter.ask({ ...input, askedBy: await callerEmail(services, context.headers) });
             return environmentNow();
         }),
         // Stops waiting; the hold itself is left for the page's next choice.

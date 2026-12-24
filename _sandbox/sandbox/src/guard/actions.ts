@@ -1,16 +1,17 @@
-import { type AdmissionPolicy, type AdmissionRule, type CommandClass, type CommandLocus, isOwnWakeSource, type WakeSource } from "@intentic/sandbox-contract/schemas/command-admission";
+import { type CommandClass, type CommandLocus, isOwnWakeSource, type WakeSource } from "@intentic/sandbox-contract/schemas/command-admission";
 import { COMMAND_CLASS_LABELS } from "@intentic/sandbox-contract/policy/command-classes";
 import { hardRuleClasses } from "@intentic/sandbox-contract/policy/safety-policy";
 import type { Trigger } from "@intentic/sandbox-contract/schemas/automations";
 import type { ListenerStrangers } from "@intentic/extension-manifest";
-import type { GuardrailRule } from "@intentic/sandbox-contract/schemas/guardrails";
+import type { GuardrailRule, GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
+import type { GuardrailQuery } from "@intentic/sandbox-contract/policy/guardrails/resolve";
 import { ALLOW, DENY, defineGuardedAction, HOLD } from "./guard.js";
 import { taintWords } from "./turn-taint.js";
 
 // Action catalog: every gated decision, defined once and consulted by value. Policy arrives as input rather than being
 // fetched here, so decides stay pure and a consult site can't see a different policy than it logs.
 
-// Maps a trigger to its admission-floor key. A listener whose source anyone on the internet reaches gets the floor its
+// Maps a trigger to the source its guardrail is looked up by. A listener whose source anyone on the internet reaches gets the floor its
 // declaration names (`strangers`, read off the trigger catalogue by the caller: automations/fire/wake-source.ts), since a
 // stranger can wake it without the owner wiring anything; every other listener shares `listener`. (2026-11-26) A table
 // keyed by provider name (`webchat`, `issues`) decided this before, so an extension's public source could not be held
@@ -31,7 +32,7 @@ export const wakeSourceOf = (trigger: Trigger, strangers?: ListenerStrangers): W
     }
 };
 
-// The floor each kind of stranger a source declares answers to, by the wake source it is filed under.
+// The wake source each kind of stranger a source declares is filed under.
 const STRANGER_FLOORS = { visitor: "webchat", report: "issues", contact: "contact" } as const satisfies Readonly<
     Record<ListenerStrangers, WakeSource>
 >;
@@ -43,51 +44,40 @@ const STRANGER_FLOORS = { visitor: "webchat", report: "issues", contact: "contac
 const hearsStrangers = (trigger: Extract<Trigger, { kind: "listener" }>, strangers: ListenerStrangers): boolean =>
     strangers !== "contact" || trigger.eventType === undefined || trigger.eventType === "contact.request";
 
-// The sources a stranger reaches: their floor is the owner's guardrail for `outside.strangers` (docs/architecture/
-// guardrails.md), never settings.json, which an agent can write. (2026-12-02) Their `admission` keys (`webchat`, `issues`,
-// `contact`) were retired with it.
-
 /**
- * What one source's sessions come to before an automation's own hold: for a stranger's source, the owner's guardrail for
- * `outside.strangers` (allow, ask is a hold, never is a refusal); for the owner's own sources (schedule, event, listener,
- * workspace, workflow), settings.json's `admission` key, which only ever holds back more than the guardrails' allow. Pure.
+ * Which of the owner's guardrails answers for what a source starts: `work.starts` for one of the owner's own (schedule,
+ * event, listener, workspace, workflow), `outside.strangers` for one a stranger reaches. Pure.
  */
-export const admissionFloorOf = (source: WakeSource, admission: AdmissionPolicy, strangers: GuardrailRule): AdmissionRule => {
-    if (isOwnWakeSource(source)) {
-        return admission[source];
-    }
-    return strangers === "allow" ? "allow" : strangers === "never" ? "deny" : "hold";
-};
+export const startsUnder = (source: WakeSource): readonly [useCase: GuardrailUseCase, query: GuardrailQuery] =>
+    isOwnWakeSource(source) ? ["work.starts", { item: source }] : ["outside.strangers", {}];
 
 export interface SessionStartInput {
     readonly source: WakeSource;
-    // What this source's sessions come to (admissionFloorOf): the owner's guardrail for a stranger's source, the
-    // admission key for one of the owner's own.
-    readonly floor: AdmissionRule;
+    // The owner's guardrail for this source's sessions (startsUnder): allow, ask is a hold, never is a refusal.
+    readonly rule: GuardrailRule;
     // Per-automation override; absent for doors with none (the workflow release gate).
     readonly requireApproval?: boolean;
     readonly holdForSeconds?: number;
 }
 
-// Most-restrictive-wins: deny beats hold beats the holdForSeconds countdown beats allow. Only a bare `holdForSeconds`
-// hold carries an autoRun countdown; a floor or requireApproval hold is a plain ask.
+// Most-restrictive-wins: never beats a hold beats the holdForSeconds countdown beats allow. Only a bare `holdForSeconds`
+// hold carries an autoRun countdown; a guardrail's or requireApproval's hold is a plain ask.
 export const sessionStart = defineGuardedAction<SessionStartInput>({
     action: "session.start",
-    decide: ({ source, floor, requireApproval, holdForSeconds }) => {
-        const by = isOwnWakeSource(source) ? "the admission policy" : "the owner's guardrails";
-        if (floor === "deny") {
-            return DENY(`${source} sessions are refused by ${by}`);
+    decide: ({ source, rule, requireApproval, holdForSeconds }) => {
+        if (rule === "never") {
+            return DENY(`${source} sessions are refused by the owner's guardrails`);
         }
         if (requireApproval === true) {
             return HOLD("this automation asks for approval on every wake");
         }
-        if (floor === "hold") {
-            return HOLD(`${source} sessions are held for approval by ${by}`);
+        if (rule !== "allow") {
+            return HOLD(`${source} sessions are held for approval by the owner's guardrails`);
         }
         if (holdForSeconds !== undefined) {
             return HOLD(`held for ${holdForSeconds}s unless approved or rejected first`, holdForSeconds);
         }
-        return ALLOW(`${source} sessions are allowed by ${by}`);
+        return ALLOW(`${source} sessions are allowed by the owner's guardrails`);
     },
 });
 
@@ -97,8 +87,8 @@ export interface OutboundSendInput {
     readonly provider: string;
     readonly type: string;
     // The owner's guardrail for `outward.actions` on it, resolved by the caller (guard/outbound-guard.ts outwardRule): the
-    // item `<provider>.<type>`, then `<provider>.*`, then the use case and the posture, a stricter settings.json
-    // `actionRules` key, and `outside.risky` in a turn that took in outside content.
+    // item `<provider>.<type>`, then `<provider>.*`, then the use case and the posture, and `outside.risky` in a turn that
+    // took in outside content.
     readonly rule: GuardrailRule;
 }
 

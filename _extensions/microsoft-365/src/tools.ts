@@ -90,8 +90,8 @@ export const collectingIo = (sent: ReadonlyMap<string, Buffer>): CollectingIo =>
 
 export interface ToolDeps {
     readonly graphFor: (account: Account) => Graph;
-    // Carries out one outward action for the conversation that asked (actions.ts executeAction, wired by server.ts).
-    readonly actFor: (graph: Graph, account: Account, conversationId: string | undefined) => Act;
+    // Carries out one outward action for the conversation that asked, under the owner's rules (wired by server.ts).
+    readonly actFor: (account: Account, conversationId: string | undefined) => Act;
     readonly signIns: SignIns;
 }
 
@@ -103,7 +103,7 @@ export const runTool = async (deps: ToolDeps, card: ToolCard, args: ToolArgument
     const account = accountOf(card.id, card.config);
     const graph = deps.graphFor(account);
     const collected = collectingIo(files);
-    const output = await runCommand(graph, collected.io, parse(argv), deps.actFor(graph, account, context.conversationId));
+    const output = await runCommand(graph, collected.io, parse(argv), deps.actFor(account, context.conversationId));
     return text({ output: output ?? { done: true }, files: collected.files, downloads: collected.downloads });
 };
 

@@ -9,9 +9,6 @@ export const BAD_OBJECT = `Command failed: git --no-optional-locks -C /tmp/gitca
 // `git apply --check` on a malformed patch: apply says `error:`, not `fatal:`.
 export const CORRUPT_PATCH = `Command failed: git --no-optional-locks -C /tmp/gitcap/repo apply --check /tmp/gitcap/x.patch\nerror: corrupt patch at line 7\n`;
 
-// A revision git cannot resolve: the verdict is followed by a hint, so git's last line is not its verdict.
-export const UNKNOWN_REVISION = `Command failed: git --no-optional-locks -C /tmp/gitcap/repo diff c011c54 3e03077\nfatal: ambiguous argument 'c011c54': unknown revision or path not in the working tree.\nUse '--' to separate paths from revisions, like this:\n'git <command> [<revision>...] -- [<file>...]'\n`;
-
 // `git apply --check` on a patch file that is gone.
 export const MISSING_PATCH = `Command failed: git --no-optional-locks -C /tmp/gitcap/repo apply --check /tmp/gitcap/missing.patch\nerror: can't open patch '/tmp/gitcap/missing.patch': No such file or directory\n`;
 

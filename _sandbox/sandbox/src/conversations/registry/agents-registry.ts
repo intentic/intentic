@@ -36,9 +36,10 @@ import { unfinishedOf } from "./unfinished-work.js";
 import { identityOf, peopleOfConversation, servicesOfConversation } from "../actor/identity-latch.js";
 import { activityLive, NO_USAGE } from "../actor/conversation-state.js";
 import { conversationStatus, needsUndrawn, parkedKinds, permissionAskOf } from "../actor/conversation-status.js";
-import { type AgentsStore, type AgentTitleSource, type Composition, type Ending, endingStatus, isIsolated, type Landing, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social, type StoredProfile } from "./agents-store.js";
+import { type AgentsStore, type AgentTitleSource, type Composition, type Ending, endingStatus, isIsolated, type PersistedAgent, type Postures, profileOn, type Remover, type RepoRecord, type Social, type StoredProfile } from "./agents-store.js";
 import type { LandOutcome } from "../land/land.js";
 import { countsOf, rankedModules } from "../land/change-modules.js";
+import { landFailureOnCard } from "../land/land-failure.js";
 import type { LandedPresence, LandedPresences } from "../land/landed-presence.js";
 import type { LandStanding, LandStandings } from "../land/standing.js";
 import { landingInputs, mainTreeWriters, readsMainFiles, renamedRemovers, type StandingChange, standAfterLand } from "../land/standing-probe.js";
@@ -538,13 +539,6 @@ const presenceOnCard = (
     }
     return { ...counts, removedBy: { ...removedBy, ...opt("title", entryOf(removedBy.id)?.social.title?.text) } };
 };
-
-// The failure as the card reads it: whether a check or a land broke is the record's to know, not the wire's.
-const landFailureOnCard = ({ reason, code, at }: NonNullable<Landing["failure"]>): NonNullable<AgentSummary["landFailure"]> => ({
-    reason,
-    ...opt("code", code),
-    at,
-});
 
 // The entry with what its last turn left open replaced by `next`, or taken off; undefined when `next` is what it holds.
 const withLeftOpen = ({ leftOpen: held, ...rest }: PersistedAgent, next: LeftOpen | undefined): PersistedAgent | undefined =>

@@ -189,8 +189,8 @@ you with that brief), move each block that Nix can carry, one at a time:
    version, a GPU driver), so the card stops offering it.
 
 The image changes only with the next rebuild, after the last retirement, so batch them: retire every block you moved,
-then end your turn. Under the owner's guardrails the rebuild starts by itself once no agent is mid-turn. Otherwise it is
-the owner's **Rebuild** on the Environment card: say so. If the computer running the sandbox has an Intentic agent of
+then end your turn. Under the owner's guardrails the rebuild starts by itself once no agent is mid-turn and nobody is at
+the editor. Sooner, or otherwise, it is the owner's **Rebuild** on the Environment card: say so. If the computer running the sandbox has an Intentic agent of
 1.444.0 or older, that rebuild is refused until it is updated, since it would detach the store.
 
 ## How to propose

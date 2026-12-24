@@ -58,7 +58,6 @@ export const SettingsSchema = z.object({
     maxItems: z.number().int().min(100).max(100000).default(10000),
     nostrRelays: z.string().max(2000).default("wss://relay.damus.io\nwss://nos.lol"),
     // Start a curator run by itself after a poll that brought new items; off, only a press starts one.
-    autoCurate: z.boolean().default(false),
     // How many rounds of 50 items one curator run reads at most.
     curateBatches: z.number().int().min(1).max(20).default(4),
     // Whether approving a publication needs a passkey; off, a passkey is offered and a plain yes also publishes.

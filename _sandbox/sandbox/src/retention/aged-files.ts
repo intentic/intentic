@@ -6,9 +6,9 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 // empty; `root` itself stays, since its writers create files in it without creating it first. By write time rather
 // than access time: the volume is mounted relatime, so an access time moves about once a day at best, and a copy kept
 // because something keeps reading it is still a copy of personal data past its keeping. A cache entry deleted while in
-// use is made again from its source on the next read. Symbolic links are removed as entries and never followed.
-// Answers how many files it deleted.
-export const removeAgedFiles = async (root: string, before: number): Promise<number> => {
+// use is made again from its source on the next read. Symbolic links are removed as entries and never followed. A file
+// `spared` answers for stays, asked only of those old enough to go. Answers how many files it deleted.
+export const removeAgedFiles = async (root: string, before: number, spared?: (path: string) => Promise<boolean>): Promise<number> => {
     const walk = async (dir: string): Promise<{ removed: number; empty: boolean }> => {
         const entries = (await readdir(dir, { withFileTypes: true }).catch(undefinedIfMissing)) ?? [];
         let removed = 0;
@@ -24,7 +24,7 @@ export const removeAgedFiles = async (root: string, before: number): Promise<num
                 continue;
             }
             const stats = await lstat(path).catch(undefinedIfMissing);
-            if (stats !== undefined && stats.mtimeMs < before) {
+            if (stats !== undefined && stats.mtimeMs < before && (await spared?.(path)) !== true) {
                 await rm(path, { force: true });
                 removed += 1;
                 left -= 1;

@@ -51,8 +51,8 @@ export const rootPathIsExcluded = (path: string, repoIds: readonly string[]): bo
     );
 };
 // Root scope also excludes every discovered repo dir, /.intentic/ (daemon-internal state), /refs/ (reference shelf) and
-// /public/conversations/ (the pages Share publishes, share/share-publish.ts: the daemon writes and removes them, and the
-// first one copies the page viewer's hundreds of built files in, which flooded the Changes panel, 2026-12-15); derived
+// /public/conversations/ (the pages Share published before 1.470.0, share-links/share-old-pages.ts, beside the page
+// viewer's hundreds of built files, which flooded the Changes panel, 2026-12-15); derived
 // from the live repo set since repos can appear anywhere under /work.
 export const rootExcludes = (repoIds: readonly string[]): string[] => [
     ...repoIds.map((id) => `/${id}/`),

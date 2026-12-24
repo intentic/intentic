@@ -2,7 +2,7 @@ import type { PickerOption } from "@intentic/extension-ui";
 import { FULL_ACCESS_ROLE, NO_ACCOUNTS_ROLE, isBuiltInRole } from "@intentic/sandbox-contract/schemas/roles";
 import { computed, type Ref } from "vue";
 import { t } from "../i18n.js";
-import type { SenderRuleDraft } from "../useAutomationForm";
+import type { SenderRuleDraft } from "../senderRuleDraft";
 import { useRoleReach } from "./useRoleReach";
 
 // WHO AN AUTOMATION'S WAKES ACT AS, as the editor offers it: the two built-ins every wake can wear, then the cards, for

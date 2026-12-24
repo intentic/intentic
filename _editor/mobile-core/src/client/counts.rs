@@ -2,7 +2,7 @@
 //! (`shell/rail/sectionTiles.ts`): Agents, what needs the reader (the board's Attention cards and the automation wakes
 //! held for a yes); Workspace, the files changed and not committed (`recordableTotal`); Messages, unread threads,
 //! contact requests and contacts' tasks waiting for an Allow; Run, whether something it started runs; More, what the
-//! web's "Needs you" list (`sandboxAttention.ts`) holds beside those.
+//! "Needs you" list holds beside those, which the daemon judges (`GET /system/needs-you`) for the phone and the web alike.
 //!
 //! Nothing here polls the daemon but the Apps tile's computers, every 30 s as the web does, and only while the app is
 //! in sight: each count is read once the link says hello, and again when the `/events` stream says what it stands on
@@ -17,10 +17,9 @@ use crate::net::{Auth, HttpError};
 use crate::session::SessionError;
 use crate::wire::agents::{AGENTS, AgentsList};
 use crate::wire::counts::{
-    ACCESS_REQUESTS, AccessRequests, BACKUP, Backup, DISK, DeviceRuns, DiskPressure, ENVIRONMENT,
-    EXTENSIONS, Environment, Extensions, HOSTS, Hosts, PANELS, Panels, RUN_TARGETS, RUNS_ACTIVE,
-    RunTargets, S2sTasks, S2sThreads, SETTINGS, SETTINGS_PATCH, SYNC, SettingsRead, SyncStatus,
-    TASKS, THREADS, runs_query,
+    CiDiskKind, DeviceRuns, HOSTS, Hosts, NEEDS_YOU, NeedsYou, NeedsYouRow, NeedsYouWhat, PANELS,
+    Panels, RUN_TARGETS, RUNS_ACTIVE, Removing, RunTargets, S2sTasks, S2sThreads, SETTINGS,
+    SETTINGS_PATCH, SettingsRead, TASKS, THREADS, runs_query,
 };
 use crate::wire::events::Hello;
 use crate::wire::git::{CHANGES as GIT_CHANGES, GitChanges};
@@ -36,17 +35,13 @@ pub(super) mod reads {
     pub const MESSAGES: u32 = 1 << 1;
     pub const PANELS: u32 = 1 << 2;
     pub const DEVICES: u32 = 1 << 3;
-    pub const DISK: u32 = 1 << 4;
-    /// The settings: the GPU pause, and what agents do while the owner is away (redesign area 3b).
+    /// What the sandbox needs from the reader, as the daemon judged it.
+    pub const NEEDS: u32 = 1 << 4;
+    /// The settings: what agents do while the owner is away (redesign area 3b).
     pub const SETTINGS: u32 = 1 << 5;
     pub const HOSTS: u32 = 1 << 6;
-    pub const SYNC: u32 = 1 << 7;
-    pub const BACKUP: u32 = 1 << 8;
-    pub const ENVIRONMENT: u32 = 1 << 9;
-    pub const EXTENSIONS: u32 = 1 << 10;
-    pub const ACCESS: u32 = 1 << 11;
-    pub const HELD: u32 = 1 << 12;
-    pub const ALL: u32 = (1 << 13) - 1;
+    pub const HELD: u32 = 1 << 7;
+    pub const ALL: u32 = (1 << 8) - 1;
 }
 
 /// How long a round waits for the frames after the one that asked for it, so a burst of them is one read.
@@ -56,58 +51,6 @@ pub(super) const DEVICES_EVERY: Duration = Duration::from_secs(30);
 
 fn counts_key(sandbox: &str) -> String {
     format!("counts:{sandbox}")
-}
-
-/// What the "Needs you" list holds beside the bar's own tiles, one row each as the web's Menu lists them.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-struct Needs {
-    disk: bool,
-    gpu: bool,
-    away: u32,
-    sync: bool,
-    backup: u32,
-    rebuild: bool,
-    proposal: bool,
-    extensions: bool,
-    access: bool,
-    // Redesign area 3 (shell): what More's rows say of each, beside the flags and counts the bar counts. Defaulted, so
-    // counts kept by a core from before read.
-    #[serde(default)]
-    words: NeedsWords,
-}
-
-/// What the web's sentences for the "Needs you" rows name (redesign area 3).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-struct NeedsWords {
-    /// The disk's free bytes and the percent of it free, while it presses.
-    disk_free: Option<(f64, u32)>,
-    /// Each away computer and its last connection.
-    away: Vec<(String, Option<f64>)>,
-    /// The computers whose sync watcher stopped.
-    sync_on: Vec<String>,
-    /// The repositories a problem kept from their remote.
-    backup: Vec<String>,
-    extensions: u32,
-    access: u32,
-}
-
-impl Needs {
-    fn rows(&self) -> u32 {
-        [
-            self.disk,
-            self.gpu,
-            self.sync,
-            self.rebuild,
-            self.proposal,
-            self.extensions,
-            self.access,
-        ]
-        .into_iter()
-        .map(u32::from)
-        .sum::<u32>()
-            + self.away
-            + self.backup
-    }
 }
 
 /// The counts' parts as last read, kept per sandbox.
@@ -121,12 +64,10 @@ struct Kept {
     run_shown: bool,
     panels_running: bool,
     devices_running: bool,
-    needs: Needs,
-    // Redesign area 3 (shell): the Messages count's parts that More's "Needs you" names.
+    /// More's "Needs you" rows. Defaulted, and under a name of its own: counts kept by a core from before hold rules'
+    /// answers under `needs`.
     #[serde(default)]
-    unread: u32,
-    #[serde(default)]
-    contacts: u32,
+    rows: Vec<NeedsRow>,
     // Redesign area 3b (shell): More's Devices row and the board's moon.
     #[serde(default)]
     live: Option<u32>,
@@ -144,6 +85,8 @@ pub(super) struct Tally {
     /// The daemon serves threads (its hello lists `GET /s2s/threads`); absent until it said hello.
     threads: Option<bool>,
     tasks: bool,
+    /// The daemon judges "Needs you" itself (its hello lists `GET /system/needs-you`).
+    judges: bool,
     /// Reads asked for and not made yet; a round under way takes them when it is done with its own.
     pending: u32,
     reading: bool,
@@ -175,11 +118,16 @@ impl Tally {
                 .then_some(kept.messages)
                 .flatten(),
             running: kept.run_shown && (kept.panels_running || kept.devices_running),
-            more: if self.guest() { 0 } else { kept.needs.rows() },
+            // A guest answers nothing here: every row resolves on a page the daemon refuses them.
+            more: if self.guest() {
+                0
+            } else {
+                kept.rows.iter().filter(|row| counts_on_more(row)).count() as u32
+            },
             needs: if self.guest() {
                 Vec::new()
             } else {
-                self.needs_rows()
+                kept.rows.clone()
             },
             // Devices and the moon are a maintainer's (the web's Devices floor, and `settings.set`).
             live: kept.live.filter(|_| self.at_least(MemberTier::Maintainer)),
@@ -189,104 +137,119 @@ impl Tally {
                 .filter(|_| self.at_least(MemberTier::Maintainer)),
         }
     }
+}
 
-    /// More's "Needs you" rows (redesign area 3), in the web's order (`sandboxAttention.ts`): the disk, the GPU, the
-    /// away computers, the backups, the environment, the extensions, sync, who asks for access, then the messages.
-    fn needs_rows(&self) -> Vec<NeedsRow> {
-        let kept = &self.kept;
-        let needs = &kept.needs;
-        let words = &needs.words;
-        let row = |kind: NeedsKind, count: u32| NeedsRow {
-            kind,
-            count,
-            subject: None,
-            since: None,
-            bytes: None,
-        };
-        let mut rows = Vec::new();
-        if needs.disk {
-            let (free, percent) = words.disk_free.unwrap_or((0.0, 0));
-            rows.push(NeedsRow {
-                bytes: Some(free),
-                ..row(NeedsKind::Disk, percent)
-            });
-        }
-        if needs.gpu {
-            rows.push(row(NeedsKind::Gpu, 0));
-        }
-        for (computer, since) in words.away.iter().take(needs.away as usize) {
-            rows.push(NeedsRow {
-                subject: Some(computer.clone()),
-                since: *since,
-                ..row(NeedsKind::Away, 1)
-            });
-        }
-        for repo in words.backup.iter().take(needs.backup as usize) {
-            rows.push(NeedsRow {
-                subject: Some(repo.clone()),
-                ..row(NeedsKind::Backup, 1)
-            });
-        }
-        if needs.rebuild {
-            rows.push(row(NeedsKind::Rebuild, 0));
-        }
-        if needs.proposal {
-            rows.push(row(NeedsKind::Proposal, 0));
-        }
-        if needs.extensions {
-            rows.push(row(NeedsKind::Extensions, words.extensions.max(1)));
-        }
-        if needs.sync {
-            rows.push(NeedsRow {
-                subject: Some(words.sync_on.join(", ")),
-                ..row(NeedsKind::Sync, 0)
-            });
-        }
-        if needs.access {
-            rows.push(row(NeedsKind::Access, words.access.max(1)));
-        }
-        if self.threads != Some(false) {
-            if kept.unread > 0 {
-                rows.push(row(NeedsKind::Unread, kept.unread));
-            }
-            // Contact requests are a maintainer's to answer.
-            if kept.contacts > 0 && self.at_least(MemberTier::Maintainer) {
-                rows.push(row(NeedsKind::Contacts, kept.contacts));
-            }
-        }
-        rows
+/// Whether More's badge counts the row: one somebody owes, the messages aside, which the Messages tile counts.
+fn counts_on_more(row: &NeedsRow) -> bool {
+    row.owed && !matches!(row.kind, NeedsKind::Unread | NeedsKind::Contacts)
+}
+
+/// The daemon's row for the app to word; none for a row the phone has no words for: files that exist only on the cloud
+/// machine, which only an app on a computer can mend, and a kind from a newer sandbox.
+fn needs_row(row: NeedsYouRow) -> Option<NeedsRow> {
+    let bare = |kind: NeedsKind| NeedsRow {
+        kind,
+        owed: row.owed,
+        count: 0,
+        subject: None,
+        since: None,
+        bytes: None,
+        detail: None,
+    };
+    let counted = |kind: NeedsKind, count: u32| NeedsRow {
+        count,
+        ..bare(kind)
+    };
+    let named = |kind: NeedsKind, subject: String| NeedsRow {
+        subject: Some(subject),
+        ..bare(kind)
+    };
+    Some(match row.what {
+        NeedsYouWhat::Disk { pressure } => NeedsRow {
+            bytes: Some(pressure.free_bytes),
+            ..counted(NeedsKind::Disk, pressure.free_percent())
+        },
+        NeedsYouWhat::Gpu => bare(NeedsKind::Gpu),
+        NeedsYouWhat::Away {
+            device,
+            since,
+            left,
+        } => NeedsRow {
+            since: Some(since.0 as f64),
+            detail: left.as_ref().map(|left| left.reason.clone()),
+            ..named(
+                match left.map(|left| left.removing) {
+                    None => NeedsKind::Away,
+                    Some(Removing::Agent) => NeedsKind::Uninstalled,
+                    Some(_) => NeedsKind::Unlinked,
+                },
+                device,
+            )
+        },
+        NeedsYouWhat::CiDisk { device, trouble } => NeedsRow {
+            since: Some(trouble.since.0 as f64),
+            bytes: Some(trouble.free_bytes),
+            detail: Some(trouble.drive),
+            ..named(
+                match trouble.kind {
+                    CiDiskKind::Unkept => NeedsKind::CiDiskUnkept,
+                    CiDiskKind::Stopped => NeedsKind::CiDiskStopped,
+                    CiDiskKind::Failing => NeedsKind::CiDiskFailing,
+                    CiDiskKind::Short => NeedsKind::CiDiskShort,
+                    CiDiskKind::Held => NeedsKind::CiDiskHeld,
+                    CiDiskKind::Other(_) => return None,
+                },
+                device,
+            )
+        },
+        NeedsYouWhat::Backup { repo } => named(NeedsKind::Backup, repo.repo),
+        NeedsYouWhat::NoAccount => bare(NeedsKind::NoAccount),
+        NeedsYouWhat::Rebuild => bare(NeedsKind::Rebuild),
+        NeedsYouWhat::Apply => bare(NeedsKind::Apply),
+        NeedsYouWhat::Building => bare(NeedsKind::Building),
+        NeedsYouWhat::Proposal => bare(NeedsKind::Proposal),
+        NeedsYouWhat::MovedExtension { reason } => NeedsRow {
+            detail: Some(reason),
+            ..bare(NeedsKind::MovedExtension)
+        },
+        NeedsYouWhat::Extensions { count } => counted(NeedsKind::Extensions, count),
+        NeedsYouWhat::Sync { devices } => named(NeedsKind::Sync, devices.join(", ")),
+        NeedsYouWhat::NoRemote => bare(NeedsKind::NoRemote),
+        NeedsYouWhat::Ports { count } => counted(NeedsKind::Ports, count),
+        NeedsYouWhat::Update { staged: false } => bare(NeedsKind::Update),
+        NeedsYouWhat::Update { staged: true } => bare(NeedsKind::UpdateReady),
+        NeedsYouWhat::Access { count } => counted(NeedsKind::Access, count),
+        NeedsYouWhat::Unread { count } => counted(NeedsKind::Unread, count),
+        NeedsYouWhat::Contacts { count } => counted(NeedsKind::Contacts, count),
+        NeedsYouWhat::NoCopy | NeedsYouWhat::Other => return None,
+    })
+}
+
+/// compat(daemon<1.470.0): a daemon that does not judge the list. The phone keeps no rules of its own for it, so the one
+/// thing it says is what brings the rest: that sandbox has a newer version.
+fn for_older_daemon() -> NeedsYou {
+    NeedsYou {
+        rows: vec![NeedsYouRow {
+            owed: false,
+            what: NeedsYouWhat::Update { staged: false },
+        }],
     }
 }
 
 /// The reads a `workspaceChanged` frame's `paths` make stale: the workspace's changes for a file of its own (the
-/// sandbox's unversioned state under `.intentic/` aside), and the settings, environment or extensions a file of the
-/// sandbox's configuration feeds. No paths means anything may have moved.
+/// sandbox's unversioned state under `.intentic/` aside), and the settings for theirs. No paths means anything may have
+/// moved.
 pub(super) fn for_paths(paths: &[String]) -> u32 {
     if paths.is_empty() {
-        return reads::CHANGES | reads::SETTINGS | reads::ENVIRONMENT | reads::EXTENSIONS;
+        return reads::CHANGES | reads::SETTINGS;
     }
     paths.iter().fold(0, |stale, path| {
-        let Some(state) = path.strip_prefix(".intentic/") else {
-            return stale | reads::CHANGES;
-        };
-        let mut stale = stale;
-        if state.starts_with("config/") {
-            stale |= reads::CHANGES;
-        }
-        if state == "config/settings.json" {
-            stale |= reads::SETTINGS;
-        }
-        if state.contains("environment")
-            || state.starts_with("nix/")
-            || state.contains("runtime-installs")
-            || state == "config/capabilities.json"
-        {
-            stale |= reads::ENVIRONMENT;
-        }
-        if state.contains("extension") || state == "config/capabilities.json" {
-            stale |= reads::EXTENSIONS;
-        }
         stale
+            | match path.strip_prefix(".intentic/") {
+                Some("config/settings.json") => reads::CHANGES | reads::SETTINGS,
+                Some(state) if !state.starts_with("config/") => 0,
+                _ => reads::CHANGES,
+            }
     })
 }
 
@@ -298,14 +261,8 @@ pub(super) fn for_domains(domains: &[String]) -> u32 {
                 "landings" => reads::CHANGES,
                 "messages" => reads::MESSAGES,
                 "panels" => reads::PANELS,
-                "disk" => reads::DISK,
-                "hosts" => reads::HOSTS | reads::SYNC,
-                "sync" => reads::SYNC,
-                "backup" => reads::BACKUP,
-                "gpu-pause" => reads::SETTINGS,
-                "environment" => reads::ENVIRONMENT,
-                "grants" => reads::EXTENSIONS,
-                "access-requests" => reads::ACCESS,
+                "needs-you" => reads::NEEDS,
+                "hosts" => reads::HOSTS,
                 "approvals" => reads::HELD,
                 _ => 0,
             }
@@ -315,34 +272,12 @@ pub(super) fn for_domains(domains: &[String]) -> u32 {
 /// What one read found; a read that failed finds nothing, and the count stays as it was.
 enum Found {
     Workspace(u32),
-    Messages {
-        waiting: u32,
-        unread: u32,
-        contacts: u32,
-    },
-    Panels {
-        shown: bool,
-        running: bool,
-    },
+    Messages(u32),
+    Panels { shown: bool, running: bool },
     Devices(bool),
-    /// The free bytes and percent while the disk presses.
-    Disk(Option<(f64, u32)>),
-    Settings {
-        gpu: bool,
-        when_away: Option<WhenAway>,
-    },
-    Hosts {
-        away: Vec<(String, Option<f64>)>,
-        live: u32,
-    },
-    Sync(Vec<String>),
-    Backup(Vec<String>),
-    Environment {
-        rebuild: bool,
-        proposal: bool,
-    },
-    Extensions(u32),
-    Access(u32),
+    Needs(Vec<NeedsRow>),
+    Settings(Option<WhenAway>),
+    Hosts(u32),
     Held(u32),
 }
 
@@ -351,6 +286,15 @@ struct Daemon<'a> {
     http: &'a crate::net::Http,
     base: String,
     token: String,
+}
+
+/// What a round reads: the bits asked for, for whom, and what the daemon's hello said it serves.
+struct Round {
+    wanted: u32,
+    tier: Option<MemberTier>,
+    tasks: bool,
+    threads: Option<bool>,
+    judges: bool,
 }
 
 impl Daemon<'_> {
@@ -447,6 +391,7 @@ impl Client {
         {
             tally.threads = Some(serves("GET /s2s/threads"));
             tally.tasks = serves("GET /s2s/tasks");
+            tally.judges = serves("GET /system/needs-you");
         }
         self.counts_stale(sandbox, reads::ALL);
     }
@@ -518,7 +463,13 @@ impl Client {
                 return;
             }
             let wanted = std::mem::take(&mut tally.pending);
-            (wanted, tally.tier.clone(), tally.tasks, tally.threads)
+            Round {
+                wanted,
+                tier: tally.tier.clone(),
+                tasks: tally.tasks,
+                threads: tally.threads,
+                judges: tally.judges,
+            }
         };
         let Some((base, token)) = daemon else {
             return;
@@ -538,53 +489,15 @@ impl Client {
             for found in found.into_iter().flatten() {
                 match found {
                     Found::Workspace(files) => kept.workspace = Some(files),
-                    Found::Messages {
-                        waiting,
-                        unread,
-                        contacts,
-                    } => {
-                        kept.messages = Some(waiting);
-                        kept.unread = unread;
-                        kept.contacts = contacts;
-                    }
+                    Found::Messages(waiting) => kept.messages = Some(waiting),
                     Found::Panels { shown, running } => {
                         kept.run_shown = shown;
                         kept.panels_running = running;
                     }
                     Found::Devices(up) => kept.devices_running = up,
-                    Found::Disk(low) => {
-                        kept.needs.disk = low.is_some();
-                        kept.needs.words.disk_free = low;
-                    }
-                    Found::Settings { gpu, when_away } => {
-                        kept.needs.gpu = gpu;
-                        kept.when_away = when_away;
-                    }
-                    Found::Hosts { away, live } => {
-                        kept.needs.away = away.len() as u32;
-                        kept.needs.words.away = away;
-                        kept.live = Some(live);
-                    }
-                    Found::Sync(stopped) => {
-                        kept.needs.sync = !stopped.is_empty();
-                        kept.needs.words.sync_on = stopped;
-                    }
-                    Found::Backup(problems) => {
-                        kept.needs.backup = problems.len() as u32;
-                        kept.needs.words.backup = problems;
-                    }
-                    Found::Environment { rebuild, proposal } => {
-                        kept.needs.rebuild = rebuild;
-                        kept.needs.proposal = proposal;
-                    }
-                    Found::Extensions(waiting) => {
-                        kept.needs.extensions = waiting > 0;
-                        kept.needs.words.extensions = waiting;
-                    }
-                    Found::Access(asked) => {
-                        kept.needs.access = asked > 0;
-                        kept.needs.words.access = asked;
-                    }
+                    Found::Needs(rows) => kept.rows = rows,
+                    Found::Settings(when_away) => kept.when_away = when_away,
+                    Found::Hosts(live) => kept.live = Some(live),
                     Found::Held(held) => kept.held = held,
                 }
             }
@@ -604,7 +517,13 @@ impl Client {
         &self,
         daemon: Daemon<'_>,
         sandbox: &str,
-        (wanted, tier, tasks, threads): (u32, Option<MemberTier>, bool, Option<bool>),
+        Round {
+            wanted,
+            tier,
+            tasks,
+            threads,
+            judges,
+        }: Round,
     ) -> Vec<Option<Found>> {
         let rank = tier.as_ref().map_or(0, MemberTier::rank);
         let at_least = |floor: MemberTier| rank >= floor.rank();
@@ -627,11 +546,7 @@ impl Client {
                 } else {
                     None
                 };
-                Some(Found::Messages {
-                    waiting: list.waiting(held.as_ref()),
-                    unread: list.unread_threads(),
-                    contacts: list.requests(),
-                })
+                Some(Found::Messages(list.waiting(held.as_ref())))
             }));
         }
         // Run is a maintainer's: it starts programs on the owner's computers.
@@ -658,63 +573,28 @@ impl Client {
             }));
         }
         if !guest {
-            if wants(reads::DISK) && at_least(MemberTier::Maintainer) {
+            if wants(reads::NEEDS) {
                 round.push(Box::pin(async move {
-                    let pressure: Option<DiskPressure> = daemon.get(DISK.path).await.ok();
-                    Some(Found::Disk(pressure.filter(DiskPressure::pressing).map(
-                        |pressure| (pressure.free_bytes, pressure.free_percent()),
-                    )))
+                    let needs: NeedsYou = if judges {
+                        daemon.get(NEEDS_YOU.path).await.ok()?
+                    } else {
+                        for_older_daemon()
+                    };
+                    Some(Found::Needs(
+                        needs.rows.into_iter().filter_map(needs_row).collect(),
+                    ))
                 }));
             }
             if wants(reads::SETTINGS) {
                 round.push(Box::pin(async move {
                     let settings: SettingsRead = daemon.get(SETTINGS.path).await.ok()?;
-                    Some(Found::Settings {
-                        gpu: settings.gpu_paused(),
-                        when_away: away_of(&settings),
-                    })
+                    Some(Found::Settings(away_of(&settings)))
                 }));
             }
             if wants(reads::HOSTS) {
                 round.push(Box::pin(async move {
                     let hosts: Hosts = daemon.get(HOSTS.path).await.ok()?;
-                    Some(Found::Hosts {
-                        away: hosts.away_since(),
-                        live: hosts.live(),
-                    })
-                }));
-            }
-            if wants(reads::SYNC) {
-                round.push(Box::pin(async move {
-                    let sync: SyncStatus = daemon.get(SYNC.path).await.ok()?;
-                    Some(Found::Sync(sync.stopped_on()))
-                }));
-            }
-            if wants(reads::BACKUP) {
-                round.push(Box::pin(async move {
-                    let backup: Backup = daemon.get(BACKUP.path).await.ok()?;
-                    Some(Found::Backup(backup.problem_repos()))
-                }));
-            }
-            if wants(reads::ENVIRONMENT) {
-                round.push(Box::pin(async move {
-                    let environment: Environment = daemon.get(ENVIRONMENT.path).await.ok()?;
-                    Some(Found::Environment {
-                        rebuild: environment.rebuild_needed(),
-                        proposal: environment.proposed(),
-                    })
-                }));
-            }
-            if wants(reads::EXTENSIONS) && at_least(MemberTier::Maintainer) {
-                round.push(Box::pin(async move {
-                    let extensions: Extensions = daemon.get(EXTENSIONS.path).await.ok()?;
-                    Some(Found::Extensions(extensions.waiting()))
-                }));
-            }
-            if wants(reads::ACCESS) && at_least(MemberTier::Owner) {
-                round.push(Box::pin(async move {
-                    let asked: AccessRequests = daemon.get(ACCESS_REQUESTS.path).await.ok()?;
-                    Some(Found::Access(asked.count()))
+                    Some(Found::Hosts(hosts.live()))
                 }));
             }
         }
@@ -861,20 +741,27 @@ mod tests {
             paths(&[".intentic/config/settings.json"]),
             reads::CHANGES | reads::SETTINGS
         );
-        assert_ne!(
-            paths(&[".intentic/config/capabilities.json"]) & reads::EXTENSIONS,
-            0
-        );
         assert_ne!(paths(&[]) & reads::CHANGES, 0);
         let domains =
             |list: &[&str]| for_domains(&list.iter().map(|d| (*d).to_owned()).collect::<Vec<_>>());
         assert_eq!(domains(&["messages", "ports"]), reads::MESSAGES);
-        assert_eq!(domains(&["hosts"]), reads::HOSTS | reads::SYNC);
+        assert_eq!(
+            domains(&["hosts", "needs-you"]),
+            reads::HOSTS | reads::NEEDS
+        );
         assert_eq!(domains(&["approvals"]), reads::HELD);
     }
 
     #[test]
     fn the_bar_counts_what_this_reader_is_shown() {
+        let rows: Vec<NeedsRow> = [
+            (true, NeedsYouWhat::Rebuild),
+            (false, NeedsYouWhat::Building),
+            (true, NeedsYouWhat::Unread { count: 2 }),
+        ]
+        .into_iter()
+        .filter_map(|(owed, what)| needs_row(NeedsYouRow { owed, what }))
+        .collect();
         let mut tally = Tally {
             tier: Some(MemberTier::Writer),
             kept: Kept {
@@ -884,11 +771,7 @@ mod tests {
                 messages: Some(2),
                 run_shown: true,
                 panels_running: true,
-                needs: Needs {
-                    away: 1,
-                    rebuild: true,
-                    ..Needs::default()
-                },
+                rows: rows.clone(),
                 live: Some(2),
                 when_away: Some(WhenAway {
                     carry_on: true,
@@ -908,14 +791,9 @@ mod tests {
                 workspace: Some(6),
                 messages: Some(2),
                 running: true,
-                more: 2,
-                needs: vec![NeedsRow {
-                    kind: NeedsKind::Rebuild,
-                    count: 0,
-                    subject: None,
-                    since: None,
-                    bytes: None,
-                }],
+                // The rebuild: a build under way is owed by nobody, and the threads are the Messages tile's.
+                more: 1,
+                needs: rows,
                 // A writer is shown no Devices and may not change what agents do while the owner is away.
                 live: None,
                 when_away: None,
@@ -933,5 +811,21 @@ mod tests {
         tally.tier = Some(MemberTier::Guest);
         let guest = tally.counts();
         assert_eq!((guest.messages, guest.more), (None, 0));
+        assert!(guest.needs.is_empty());
+    }
+
+    #[test]
+    fn a_daemon_that_does_not_judge_the_list_is_said_to_have_an_update() {
+        let rows: Vec<NeedsRow> = for_older_daemon()
+            .rows
+            .into_iter()
+            .filter_map(needs_row)
+            .collect();
+        assert_eq!(
+            rows.iter()
+                .map(|row| (row.kind, row.owed))
+                .collect::<Vec<_>>(),
+            [(NeedsKind::Update, false)]
+        );
     }
 }

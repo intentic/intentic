@@ -98,14 +98,14 @@ test("jobs run one at a time, and one cancelled while queued never runs", async 
     await Bun.sleep(5);
     expect(ran).toEqual(["first go"]);
     expect(jobs.read(second.id)?.phase).toBe("queued");
-    expect(jobs.cancel(third.id)).toBe(true);
+    expect(jobs.cancel(third.id)).toBe("dropped");
     expect(jobs.read(third.id)?.phase).toBe("cancelled");
     held.open();
     await jobs.idle();
     expect(ran).toEqual(["first go", "second go"]);
     expect([first, second, third].map((job) => jobs.read(job.id)?.phase)).toEqual(["done", "done", "cancelled"]);
-    expect(jobs.cancel(first.id)).toBe(false);
-    expect(jobs.cancel("job-nope")).toBe(false);
+    expect(jobs.cancel(first.id)).toBe("over");
+    expect(jobs.cancel("job-nope")).toBe("over");
 });
 
 test("cancelling a running job stops its command and ends it cancelled", async () => {
@@ -113,9 +113,59 @@ test("cancelling a running job stops its command and ends it cancelled", async (
     const jobs = createAppJobs({ runner });
     const job = start(jobs, step("flatpak"));
     await Bun.sleep(5);
-    expect(jobs.cancel(job.id)).toBe(true);
+    expect(jobs.cancel(job.id)).toBe("stopping");
     await jobs.idle();
     expect(jobs.read(job.id)?.phase).toBe("cancelled");
+});
+
+// One command that downloads and then puts files in place, as winget, apt and brew do.
+const wholeStep =
+    (command: string): JobPlan =>
+    async (io) => {
+        io.set({ phase: "download" });
+        const read = (line: string) => (line === "installing" ? { phase: "install" as const } : undefined);
+        const outcome = await io.run(command, ["go"], { read, finishes: true, timeoutMs: 1_000 });
+        if (outcome.exitCode !== 0) {
+            throw new JobFailure(`${command} was stopped`);
+        }
+    };
+
+// A package manager stopped while it puts files in place leaves the app half installed.
+test("a cancel during the download stops it, and one while files go in place waits, then undoes the install", async () => {
+    const held = gate();
+    const { runner, ran } = fakeRunner((command) => (command === "undo" ? {} : { lines: command === "late" ? ["installing"] : [], gate: held.closed }));
+    const jobs = createAppJobs({ runner });
+    const undo: JobPlan = async (io) => {
+        await io.run("undo", [], { timeoutMs: 1_000 });
+    };
+    const early = jobs.start({ op: "install", name: "Early", plan: wholeStep("early"), undo: async () => undefined });
+    await Bun.sleep(5);
+    expect(jobs.cancel(early.id)).toBe("stopping");
+    await jobs.idle();
+    expect(jobs.read(early.id)?.phase).toBe("cancelled");
+
+    const late = jobs.start({ op: "install", name: "Late", plan: wholeStep("late"), undo });
+    await Bun.sleep(5);
+    expect(jobs.cancel(late.id)).toBe("waiting");
+    await Bun.sleep(5);
+    expect(jobs.read(late.id)).toMatchObject({ phase: "install", detail: "Stopping once its installer is done" });
+    expect(ran).toEqual(["early go", "late go"]);
+    held.open();
+    await jobs.idle();
+    expect(ran).toEqual(["early go", "late go", "undo"]);
+    expect(jobs.read(late.id)?.phase).toBe("cancelled");
+});
+
+test("a removal taking files out is not stopped halfway: the cancel is refused and it ends done", async () => {
+    const held = gate();
+    const { runner } = fakeRunner(() => ({ lines: ["installing"], gate: held.closed }));
+    const jobs = createAppJobs({ runner });
+    const removal = jobs.start({ op: "remove", name: "GIMP", plan: wholeStep("winget") });
+    await Bun.sleep(5);
+    expect(jobs.cancel(removal.id)).toBe("refused");
+    held.open();
+    await jobs.idle();
+    expect(jobs.read(removal.id)?.phase).toBe("done");
 });
 
 test("a job waiting on a prompt goes back to installing once the prompt is answered", async () => {

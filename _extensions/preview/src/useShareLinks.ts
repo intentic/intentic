@@ -2,8 +2,8 @@ import type { IntenticApi } from "@intentic/extension-api";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { host } from "./host";
 
-// The sandbox's shared links, through the daemon's `shareLinks` procedures: files, folders and conversations copied,
-// encrypted, to the platform, so each link opens while the sandbox is off. The cache entry is the editor's own
+// The sandbox's shared links, through the daemon's `shareLinks` procedures: files, folders and conversations behind a link,
+// their copy kept by the platform (it opens while the sandbox is off) or by the sandbox itself. The cache entry is the editor's own
 // (`readKey`), so a link the Share dialog makes is in this list at once. Stale as soon as it lands: read again each time
 // the tab opens and when the window is looked at again, never on a timer (views, last opened and whether the platform
 // answers change elsewhere, and nothing pushes them).

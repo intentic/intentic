@@ -29,8 +29,8 @@ const viewOf = (state: GuardrailsState): GuardrailsView => ({
     effective: [...effectiveGuardrails(state.guardrails)],
 });
 
-const refuseOverride = (useCase: GuardrailUseCase, rule: GuardrailRule): void => {
-    const refusal = guardrailOverrideRefusal(useCase, rule);
+const refuseOverride = (useCase: GuardrailUseCase, rule: GuardrailRule, item?: string): void => {
+    const refusal = guardrailOverrideRefusal(useCase, rule, item);
     if (refusal !== undefined) {
         throw new ORPCError("BAD_REQUEST", { message: refusal });
     }
@@ -89,7 +89,7 @@ export const createGuardrailsRoutes = (services: GuardrailsRoutesDeps) => {
         ),
         setItem: i.setItem.handler(async ({ input }) => {
             refuseUnitemised(input.useCase);
-            refuseOverride(input.useCase, input.rule);
+            refuseOverride(input.useCase, input.rule, input.item);
             const key = guardrailItemKey(input.useCase, input.item);
             return write((current) => ({ ...current, items: { ...current.items, [key]: input.rule } }), key, { rule: input.rule });
         }),

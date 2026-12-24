@@ -41,7 +41,7 @@ export const settingsOf = (id: string): SandboxHandlerOutput<`extensions`, `sett
     };
 };
 
-export const saveSettings = (id: string, settings: Record<string, Value>) => {
+export const saveSettings = (id: string, settings: Record<string, Value>, changed: readonly string[] = Object.keys(settings)) => {
     const declared = new Set((find(id).manifest.contributes?.settings ?? []).map((setting) => setting.key));
     const undeclared = Object.keys(settings).filter((key) => !declared.has(key));
     if (undeclared.length > 0) {
@@ -49,7 +49,8 @@ export const saveSettings = (id: string, settings: Record<string, Value>) => {
     }
     return okAfter(() => {
         // Merged like the daemon's: a secret left out of the form keeps what it held.
-        settingsNow.set(id, { ...settingsNow.get(id), ...settings });
+        const written = Object.entries(settings).filter(([key]) => changed.includes(key));
+        settingsNow.set(id, { ...settingsNow.get(id), ...Object.fromEntries(written) });
         pushWorkspaceChanged(SETTINGS_FILE);
     });
 };

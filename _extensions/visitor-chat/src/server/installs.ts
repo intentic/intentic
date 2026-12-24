@@ -1,7 +1,7 @@
-import { join } from "node:path";
+import { errorMessage } from "@intentic/base/errors";
+import type { ExtensionServerApi } from "@intentic/extension-api";
 import { STATE_GROUP_DIR } from "@intentic/sandbox-contract/workspace-state";
 import { z } from "zod";
-import { jsonFile } from "./json-file.js";
 
 // Whether the widget is actually loading, per site, to tell a chat nobody pasted apart from one whose site is not on its
 // list. Kept where the daemon kept it until 2026-11-26 (`.intentic/records/webchat-installs.json`, its store/installs.ts),
@@ -30,9 +30,9 @@ export interface InstallsStore {
     readonly flush: () => Promise<void>;
 }
 
-/** The probes under the workspace root `root`. */
-export const fileInstallsStore = (root: string, log: (message: string) => void): InstallsStore => {
-    const file = jsonFile(join(root, INSTALLS_FILE), InstallsFileSchema, (): InstallsFile => ({}));
+/** The workspace's probes. A file this version cannot read is never written over: the panel then shows this run's own. */
+export const fileInstallsStore = ({ workspace, log }: Pick<ExtensionServerApi, "workspace" | "log">): InstallsStore => {
+    const file = workspace.document<InstallsFile>(INSTALLS_FILE, { parse: (raw) => InstallsFileSchema.safeParse(raw).data, fallback: () => ({}), granularity: `record` });
     let memory: InstallsFile | undefined;
     let timer: NodeJS.Timeout | undefined;
     let chain: Promise<unknown> = Promise.resolve();
@@ -55,7 +55,7 @@ export const fileInstallsStore = (root: string, log: (message: string) => void):
                 timer = undefined;
             }
             await file.update(() => ({ ...all }));
-        });
+        }).catch((error: unknown) => log(`writing the widget's install probes failed: ${errorMessage(error)}`));
 
     return {
         record: (chatId, origin, allowed, now) => {
@@ -68,12 +68,11 @@ export const fileInstallsStore = (root: string, log: (message: string) => void):
                     entries.length <= MAX_ORIGINS_PER_CHAT
                         ? origins
                         : Object.fromEntries(entries.toSorted(([, a], [, b]) => b.lastSeenAt - a.lastSeenAt).slice(0, MAX_ORIGINS_PER_CHAT));
-                const write = (): void => void flush().catch((error: Error) => log(`writing the widget's install probes failed: ${error.message}`));
                 if (news) {
-                    write();
+                    void flush();
                     return;
                 }
-                timer ??= setTimeout(write, FLUSH_MS);
+                timer ??= setTimeout(() => void flush(), FLUSH_MS);
                 timer.unref();
             });
         },

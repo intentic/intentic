@@ -5,7 +5,7 @@ import { RouterLink, useRouter } from "vue-router";
 import { here, page } from "../../../../lib/routes/links";
 import { agentById } from "../../../../models/fleet/useAgents-fleet";
 import { type BackupAction, sendForReviewLabel } from "../../../../models/changes/backup/backupWords";
-import { useBackup } from "../../../../models/changes/backup/useBackup";
+import { useBackupPress } from "../../../../models/changes/backup/useBackup";
 import FixWithAgent from "../../../../parts/fleet/FixWithAgent.vue";
 import { useVocabulary } from "../../../../workbench/views/vocabulary";
 import { useAudience } from "../../../../app/useAudience";
@@ -19,7 +19,6 @@ const words = useVocabulary();
 // A maker's word for publishing is "Back up", which beside a line saying nothing is backed up reads as the press itself.
 const { audience, maker } = useAudience();
 const router = useRouter();
-const backup = useBackup();
 
 const { action, repo, tier = `accent` } = defineProps<{
     action: BackupAction;
@@ -29,6 +28,7 @@ const { action, repo, tier = `accent` } = defineProps<{
 }>();
 // A press the surface answers itself: the Back up flow, which asks before anything leaves (usePushFlow).
 const emit = defineEmits<{ "back-up": [] }>();
+const { busy, backupNow, allow, sendAsPullRequest } = useBackupPress(() => repo);
 
 const conversationTitle = (id: string): string => agentById(id)?.title ?? id.slice(0, 8);
 
@@ -65,8 +65,8 @@ const reconnect = (capability: `github` | `gitlab` | undefined): void => {
         size="small"
         :tier="tier"
         :label="sendForReviewLabel(audience)"
-        :loading="backup.busy(repo)"
-        @click="backup.sendAsPullRequest(repo)"
+        :loading="busy"
+        @click="sendAsPullRequest"
     />
 
     <!-- Taking it out is the safe way forward, so it leads; letting it go needs the tip the finding was shown on. -->
@@ -77,8 +77,8 @@ const reconnect = (capability: `github` | `gitlab` | undefined): void => {
             size="small"
             tier="boring"
             :label="t(`workspace.backup.notASecret`)"
-            :loading="backup.busy(repo)"
-            @click="backup.allow(repo, action.through)"
+            :loading="busy"
+            @click="allow(action.through)"
         />
     </span>
 
@@ -87,8 +87,8 @@ const reconnect = (capability: `github` | `gitlab` | undefined): void => {
         size="small"
         :tier="tier"
         :label="t(`ui.action.tryAgain`)"
-        :loading="backup.busy(repo)"
-        @click="backup.backupNow(repo)"
+        :loading="busy"
+        @click="backupNow"
     />
 
     <RouterLink

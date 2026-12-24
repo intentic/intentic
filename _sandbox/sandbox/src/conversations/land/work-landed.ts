@@ -12,6 +12,21 @@ import { mainTreeRepos } from "./branch/branch-repos.js";
 
 type Readers = Pick<Services, "agents" | "conversations">;
 
+/** Why `waiter` cannot wait for conversation `id` whatever for: that one waits for it already, so neither would ever go. */
+export const alreadyWaits = (services: Pick<Services, "conversations">, id: string, waiter: string): string | undefined =>
+    // Any message of its booked for after the asker's work: each message carries its own booking.
+    services.conversations.queued(id).items.some((item) => item.after?.conversationId === waiter)
+        ? "that conversation already waits for this one: one of the two has to go first"
+        : undefined;
+
+// Whether conversation `id` is at work, or about to be with nobody pressing anything: a turn running, unwinding, landing or
+// resuming (a card parked on it included, since its turn is live while one waits), or something armed to wake it (a watch,
+// a job its turn left running, the sandbox's or an agent's words).
+const atWork = (services: Readers, id: string): boolean => {
+    const state = services.conversations.state(id);
+    return state !== undefined && (!resting(state) || state.turn.resuming || state.turn.landing || awaitingWake(state));
+};
+
 /**
  * Why conversation `waiter` cannot wait for conversation `id`, or undefined when it can: one that does not exist, is
  * archived (nothing of it will land), is a spawned child (whose work lands into the agent that started it rather than
@@ -28,11 +43,7 @@ export const unwaitable = (services: Pick<Services, "agents" | "conversations">,
     if (worktreeOf(entry)?.parent !== undefined) {
         return "that agent's work lands into the agent that started it: wait for that one instead";
     }
-    // Any message of its booked for after the asker's work: each message carries its own booking.
-    if (services.conversations.queued(id).items.some((item) => item.after?.conversationId === waiter)) {
-        return "that conversation already waits for this one's work: one of the two has to go first";
-    }
-    return undefined;
+    return alreadyWaits(services, id, waiter);
 };
 
 // When work of this conversation last reached the workspace (ms), or 0 for never: a land into a parent's checkout is not
@@ -52,11 +63,7 @@ export const workLanded = (services: Readers, id: string, since: number): boolea
     if (entry === undefined || entry.archivedAt !== undefined) {
         return false;
     }
-    const state = services.conversations.state(id);
-    if (state !== undefined && (!resting(state) || state.turn.resuming || state.turn.landing || awaitingWake(state))) {
-        return false;
-    }
-    if (services.conversations.queued(id).items.length > 0) {
+    if (atWork(services, id) || services.conversations.queued(id).items.length > 0) {
         return false;
     }
     const standing = services.agents.standingOf(id);
@@ -98,10 +105,7 @@ export const turnUnwaitable = (services: Readers, id: string, waiter: string): s
     if (!isIsolated(entry)) {
         return "that conversation works in the shared workspace, with no work of its own for a turn to leave: wait for a time instead";
     }
-    if (services.conversations.queued(id).items.some((item) => item.after?.conversationId === waiter)) {
-        return "that conversation already waits for this one: one of the two has to go first";
-    }
-    return undefined;
+    return alreadyWaits(services, id, waiter);
 };
 
 /**
@@ -119,8 +123,7 @@ export const turnRested = (services: Readers, id: string): boolean => {
     if (entry === undefined || entry.archivedAt !== undefined || !isIsolated(entry)) {
         return false;
     }
-    const state = services.conversations.state(id);
-    if (state !== undefined && (!resting(state) || state.turn.resuming || state.turn.landing || awaitingWake(state))) {
+    if (atWork(services, id)) {
         return false;
     }
     // Only the words that go as soon as it is free: one of its own booked for tomorrow is not this turn going on.
@@ -135,4 +138,20 @@ export const turnRested = (services: Readers, id: string): boolean => {
     }
     const standing = services.agents.standingOf(id);
     return standing === "ready" || standing === "conflict" || standing === "landed";
+};
+
+/**
+ * Whether conversation `id` is over for now, however it ended, so the next of a batch that runs a few at a time may go
+ * (AgentTurn.sendAfterEnd): nothing of it at work, no subagent of its either, and no words of its own still to go, booked
+ * ones included, since one that waits its own turn has not started. A failed, stopped or refused one counts, and so does
+ * one gone or archived: none of them holds a place the next could take. One a spent allowance stopped counts too: what
+ * goes next onto that account is booked for its reopen before it starts (allowance-gate.ts).
+ */
+export const isOver = (services: Readers, id: string): boolean => {
+    const entry = services.agents.entry(id);
+    return (
+        entry === undefined ||
+        entry.archivedAt !== undefined ||
+        (!atWork(services, id) && services.conversations.queued(id).items.length === 0 && subagentCountsOf(services.conversations, id).running === 0)
+    );
 };

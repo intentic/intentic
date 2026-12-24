@@ -1,10 +1,10 @@
 import { z } from "zod";
 
-// The class of thing asking to start a session, the admission policy's key space; derived daemon-side, never sent by a
+// The class of thing asking to start a session, by which its guardrail is looked up; derived daemon-side, never sent by a
 // client. Chat and loops are absent since both begin with the owner's own click.
 export const WakeSourceSchema = z.enum(["schedule", "event", "listener", "webchat", "issues", "contact", "workspace", "workflow"]);
 export type WakeSource = z.infer<typeof WakeSourceSchema>;
-// One admission verdict the owner can configure: let it run, hold it for approval, or refuse it outright.
+// Let it run, hold it for approval, or refuse it: the words the public-office preset proposes a guardrail in.
 export const AdmissionRuleSchema = z.enum(["allow", "hold", "deny"]);
 export type AdmissionRule = z.infer<typeof AdmissionRuleSchema>;
 // Where a command would run; the same string means different things on each machine (rm -rf /usr is recoverable here,
@@ -36,24 +36,13 @@ export const CommandClassSchema = z.enum([
     // Publishes outward and irreversibly: npm/pnpm/yarn/cargo publish, gh release create, docker push.
     "package.publish",
     // A network program (curl, nc, ssh, scp, …) or interpreter one-liner aimed at a non-loopback or run-time-built
-    // destination, the general exfiltration channel under the per-provider actionRules.
+    // destination, the general exfiltration channel under the per-provider guardrails.
     "network.outbound",
 ]);
 export type CommandClass = z.infer<typeof CommandClassSchema>;
-// Workspace-wide admission floor per wake source the owner's own setup starts, consulted on every such wake; composes
-// with per-automation overrides most-restrictive-wins. `workflow` is allow|deny only, since a hold there is
-// indistinguishable from a CI runner's timeout. (2026-12-02) What a stranger starts (`webchat`, `issues`, `contact`) is
-// the owner's guardrail for `outside.strangers` (schemas/guardrails.ts) instead, kept off the agent-writable settings.
-export const AdmissionPolicySchema = z.object({
-    schedule: AdmissionRuleSchema.default("allow"),
-    event: AdmissionRuleSchema.default("allow"),
-    listener: AdmissionRuleSchema.default("allow"),
-    workspace: AdmissionRuleSchema.default("allow"),
-    workflow: z.enum(["allow", "deny"]).default("allow"),
-});
-export type AdmissionPolicy = z.infer<typeof AdmissionPolicySchema>;
-/** A wake source the admission policy keys: one the owner's own setup starts. */
-export type OwnWakeSource = keyof AdmissionPolicy;
-const OWN_WAKE_SOURCES: ReadonlySet<string> = new Set(AdmissionPolicySchema.keyof().options);
-/** Whether a wake source is the owner's own (its floor an `admission` key) rather than a stranger's. Pure. */
-export const isOwnWakeSource = (source: WakeSource): source is OwnWakeSource => OWN_WAKE_SOURCES.has(source);
+// The sources the owner's own setup wakes, each an item of the guardrails' `work.starts`; every other one a stranger
+// reaches, and answers to `outside.strangers` (schemas/guardrails.ts).
+export const OWN_WAKE_SOURCES = ["listener", "event", "schedule", "workspace", "workflow"] as const satisfies readonly WakeSource[];
+export type OwnWakeSource = (typeof OWN_WAKE_SOURCES)[number];
+/** Whether a wake source is the owner's own rather than a stranger's. Pure. */
+export const isOwnWakeSource = (source: string): source is OwnWakeSource => (OWN_WAKE_SOURCES as readonly string[]).includes(source);

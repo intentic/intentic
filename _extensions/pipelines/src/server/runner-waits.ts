@@ -1,8 +1,9 @@
 import type { PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import type { RunnerFailure } from "../backendRoutes.js";
+import { bookings } from "./later.js";
 import { workflowOf } from "./main-streak.js";
 import type { RunnerWait } from "./repair-store.js";
-import { orElse, type Repair, tell } from "./repair.js";
+import { type Repair, tell } from "./repair.js";
 
 /* MAIN'S RUNS THE CI RUNNERS FAILED, UNTIL A RUNNER TAKES THEM (2026-12-22). main-fleet.ts re-runs such a run once, at once,
    and that was all: with no macOS runner free at the forge the re-run died of the same thing fifteen minutes later, and
@@ -13,33 +14,23 @@ import { orElse, type Repair, tell } from "./repair.js";
 // How long before each later re-run: a hosted runner is short for an hour or so, a machine of the owner's down for a night.
 const RERUN_AFTER_MS = [30, 60, 120, 240].map((minutes) => minutes * 60_000);
 
-// Each waiting run's clock; when it is due is on file, so a restart arms it again (resumeRunnerWaits).
-const clocks = new Map<string, ReturnType<typeof setTimeout>>();
+// Each waiting run's re-run; when it is due is on file, so a restart books it again (resumeRunnerWaits).
+const reruns = bookings();
 
 const keyOf = ({ repo, runId }: Pick<RunnerWait, "repo" | "runId">): string => `${repo}\n${runId}`;
 
-const disarm = (wait: Pick<RunnerWait, "repo" | "runId">): void => {
-    clearTimeout(clocks.get(keyOf(wait)));
-    clocks.delete(keyOf(wait));
-};
-
-const arm = (repair: Repair, wait: RunnerWait, at: number): void => {
-    disarm(wait);
+const book = (repair: Repair, wait: RunnerWait, at: number): void => {
     const { repo, runId } = wait;
-    const clock = setTimeout(
-        () => {
-            clocks.delete(keyOf(wait));
-            void orElse(repair, rerunDue(repair, repo, runId), undefined, "ci repair: a run the runners failed could not be re-run later", { repo, runId });
-        },
-        Math.max(0, at - Date.now()),
-    );
-    // The clock must not keep a stopping backend alive; the time is on file for the next activation.
-    clock.unref?.();
-    clocks.set(keyOf(wait), clock);
+    reruns.book(repair, keyOf(wait), at, {
+        label: "a CI run to re-run",
+        run: () => rerunDue(repair, repo, runId),
+        failed: "ci repair: a run the runners failed could not be re-run later",
+        where: { repo, runId },
+    });
 };
 
 const forget = async (repair: Repair, wait: RunnerWait): Promise<void> => {
-    disarm(wait);
+    reruns.drop(keyOf(wait));
     await repair.store.runnerWait(wait.repo, wait.runId, () => undefined);
 };
 
@@ -73,7 +64,7 @@ const rerunDue = async (repair: Repair, repo: string, runId: number): Promise<vo
 
 /** The runners failed the run and nothing here re-runs it any more: the board says whose move it is. */
 export const leaveToOwner = async (repair: Repair, wait: Pick<RunnerWait, "repo" | "branch" | "workflow" | "runId" | "says">): Promise<void> => {
-    disarm(wait);
+    reruns.drop(keyOf(wait));
     await repair.store.runnerWait(wait.repo, wait.runId, (current) => ({ tries: 0, ...current, ...wait, at: Date.now(), retryAt: undefined, left: true }));
 };
 
@@ -93,18 +84,19 @@ export const runnersFailedAgain = async (repair: Repair, run: PipelineRun, says:
         tell(repair, "ci.fleet_failed", `${failed} The runners need a look, not the code.`, "error");
         return;
     }
-    const booked: RunnerWait = { ...wait, tries: tries + 1, at: Date.now(), retryAt: Date.now() + after };
+    const retryAt = Date.now() + after;
+    const booked: RunnerWait = { ...wait, tries: tries + 1, at: Date.now(), retryAt };
     await repair.store.runnerWait(run.repo, run.runId, () => booked);
-    arm(repair, booked, Date.now() + after);
+    book(repair, booked, retryAt);
     tell(repair, "ci.fleet_failed", `${failed} Its failed jobs are re-run in ${after / 60_000} min.`, "error");
 };
 
-/** A run of a main line moved: one going again needs no clock; a pass, or a newer run finished, ends the waits it answers. */
+/** A run of a main line moved: one going again needs no re-run; a pass, or a newer run finished, ends the waits it answers. */
 export const runnerWaitsHeard = async (repair: Repair, run: PipelineRun): Promise<void> => {
     const going = run.status === "queued" || run.status === "running";
     for (const wait of (await repair.store.runnerWaits()).filter((each) => sameLine(each, run))) {
         if (going && wait.runId === run.runId) {
-            disarm(wait);
+            reruns.drop(keyOf(wait));
             await repair.store.runnerWait(wait.repo, wait.runId, (current) => current && { ...current, retryAt: undefined, left: undefined });
         } else if (!going && (wait.runId < run.runId || (wait.runId === run.runId && run.status === "success"))) {
             await forget(repair, wait);
@@ -120,11 +112,11 @@ export const codeFailed = async (repair: Repair, run: Pick<PipelineRun, "repo" |
     }
 };
 
-/** At activation: each re-run on file armed again for when it is due. */
+/** At activation: each re-run on file booked again for when it is due. */
 export const resumeRunnerWaits = async (repair: Repair): Promise<void> => {
     for (const wait of await repair.store.runnerWaits()) {
         if (wait.retryAt !== undefined) {
-            arm(repair, wait, wait.retryAt);
+            book(repair, wait, wait.retryAt);
         }
     }
 };
@@ -134,9 +126,4 @@ export const runnerFailures = async (repair: Pick<Repair, "store">): Promise<Run
     (await repair.store.runnerWaits()).map(({ repo, runId, says, retryAt }) => ({ repo, runId, says, retryAt }));
 
 /** Test seam, and the deactivation's: forget what only this process holds, as a restart does. */
-export const resetRunnerWaits = (): void => {
-    for (const clock of clocks.values()) {
-        clearTimeout(clock);
-    }
-    clocks.clear();
-};
+export const resetRunnerWaits = (): void => reruns.clear();

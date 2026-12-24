@@ -25,11 +25,11 @@ COPY --from=trees extensions/slack /opt/extensions/slack
 COPY --from=trees extensions/telegram /opt/extensions/telegram
 # The whatsapp-agent gateway is pure JS and fetch + JSON like telegram's (WhatsApp's Agent Platform API), with `bin/whatsapp-agent`.
 COPY --from=trees extensions/whatsapp-agent /opt/extensions/whatsapp-agent
-# google-workspace ships more than a gateway: the same tree carries `gw`, the agent's Google CLI (contributes.bin
-# → bin/gw, a launcher over the built dist/). Dependency-free like telegram — Google's APIs are fetch and JSON —
-# so its tree is its own dist plus the two workspace packages it types against.
+# google-workspace ships more than a gateway: the same tree carries the backend that holds the sign-in and `gw`, the
+# agent's Google CLI over it (contributes.bin → bin/gw, a launcher over the built dist/). Google's APIs are fetch and
+# JSON, so its tree is its own dist plus the workspace packages it runs on.
 COPY --from=trees extensions/google-workspace /opt/extensions/google-workspace
-# microsoft-365 is the same shape: `m365` (bin/m365) and the inbox watcher over its dist, fetch and JSON only.
+# microsoft-365 is the same shape: a backend, `m365` (bin/m365) and the inbox watcher over its dist, fetch and JSON only.
 COPY --from=trees extensions/microsoft-365 /opt/extensions/microsoft-365
 # EVERY AGENT CLI THESE PACKS CONTRIBUTE (contributes.bin), made runnable. The daemon prepends their directories
 # to the agent's PATH every turn, and PATH resolution skips a file with no execute bit — so all three shipped as

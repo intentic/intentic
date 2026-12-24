@@ -39,6 +39,11 @@ export interface StepOptions {
     readonly read?: ((line: string) => JobChange | undefined) | undefined;
     // Asked every few seconds while the step runs, for what no line says (Windows' administrator prompt).
     readonly look?: (() => Promise<JobChange | undefined>) | undefined;
+    // Not stopped by a cancel while the job's phase is `install`: it is putting files in place then, and stopping it there
+    // leaves the app half installed or half removed. Flatpak's are whole or not at all, so its commands never need it.
+    readonly finishes?: boolean | undefined;
+    // Its command reads the end of its stdin as the word to stop (runBounded's `stopsOnEof`).
+    readonly stopsOnEof?: boolean | undefined;
     readonly timeoutMs: number;
 }
 
@@ -138,6 +143,18 @@ export const wingetLine = (line: string): JobChange | undefined => {
     return isProgressLine(line) ? percentLine(line) : undefined;
 };
 
+// winget's lines over one install. Its bar goes missing where winget draws none, so the first plain line after a
+// download's URL (the installer's hash verified, in whatever language) also says the installer is about to run.
+export const wingetReader = (): ((line: string) => JobChange | undefined) => {
+    let downloading = false;
+    return (line) => {
+        const change = wingetLine(line);
+        const over = downloading && change === undefined && !isProgressLine(line);
+        downloading = change?.phase === "download" || (downloading && !over && change?.phase === undefined);
+        return over ? { phase: "install", progress: null } : change;
+    };
+};
+
 // Windows' administrator prompt is consent.exe, on the secure desktop; tasklist names it whatever the language.
 const consentShowing = async (): Promise<boolean> => {
     const result = await runBounded("tasklist.exe", ["/FI", "IMAGENAME eq consent.exe", "/NH"], { timeoutMs: 10_000 });
@@ -169,15 +186,15 @@ export const wingetInstall =
     (pkg: string): JobPlan =>
     async (io) => {
         const args = ["install", "--id", pkg, "--exact", "--source", wingetSource(pkg), "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"];
-        const step = { read: wingetLine, look: elevationLook, timeoutMs: STEP_MS };
+        const step = () => ({ read: wingetReader(), look: elevationLook, finishes: true, timeoutMs: STEP_MS });
         io.set({ phase: "download", detail: "winget is finding its installer" });
-        const own = await io.run("winget.exe", [...args, "--scope", "user"], step);
+        const own = await io.run("winget.exe", [...args, "--scope", "user"], step());
         if (wingetOutcome(own, pkg, "winget") === "done") {
             return;
         }
         io.note("It has no installer for one user alone: installing it for every user, which Windows asks an administrator's yes for.");
         io.set({ phase: "install", detail: "Installing for every user" });
-        if (wingetOutcome(await io.run("winget.exe", args, step), pkg, "winget") === "needs-machine-scope") {
+        if (wingetOutcome(await io.run("winget.exe", args, step()), pkg, "winget") === "needs-machine-scope") {
             throw new JobFailure(`winget has no installer of "${pkg}" for this computer.`);
         }
     };
@@ -189,6 +206,7 @@ export const wingetRemove =
         const outcome = await io.run("winget.exe", ["uninstall", "--id", pkg, "--exact", "--silent", "--accept-source-agreements", "--disable-interactivity"], {
             read: wingetLine,
             look: elevationLook,
+            finishes: true,
             timeoutMs: STEP_MS,
         });
         if (wingetOutcome(outcome, pkg, "winget") !== "done") {
@@ -224,7 +242,7 @@ export const windowsUninstaller =
         const outcome = await io.run(
             "powershell.exe",
             ["-NoProfile", "-NonInteractive", "-Command", `$p = Start-Process -FilePath ${psText(split.program)}${argumentList} -Wait -PassThru; exit $p.ExitCode`],
-            { look: quiet ? elevationLook : undefined, timeoutMs: STEP_MS },
+            { look: quiet ? elevationLook : undefined, finishes: true, timeoutMs: STEP_MS },
         );
         if (outcome.spawnError !== undefined || outcome.exitCode !== 0) {
             throw failedWith("Its uninstaller", outcome);
@@ -315,19 +333,32 @@ export const aptLine = (line: string): JobChange | undefined => {
     };
 };
 
-// The script run as root, its package passed as "$1" so no character of it is read by the shell.
-const APT_INSTALL = 'export DEBIAN_FRONTEND=noninteractive; apt-get update -q -o APT::Status-Fd=1 && apt-get install -y -q --no-remove -o APT::Status-Fd=1 -o Dpkg::Use-Pty=0 -- "$1"';
+// The script run as root, its package passed as "$1" so no character of it is read by the shell. What root runs cannot be
+// signalled by the account that asked, so the end of the script's stdin is the word to stop: `download` listens for it
+// and ends its apt, and the last apt, where dpkg is at work, does not.
+const APT_INSTALL = `export DEBIAN_FRONTEND=noninteractive
+exec 3<&0 </dev/null
+download() {
+    apt-get "$@" & apt=$!
+    { read -r _ <&3; kill "$apt"; } 2>/dev/null & ear=$!
+    wait "$apt"; code=$?
+    kill "$ear" 2>/dev/null
+    return "$code"
+}
+download update -q -o APT::Status-Fd=1 &&
+download install -y -q --no-remove --download-only -o APT::Status-Fd=1 -- "$1" &&
+apt-get install -y -q --no-remove -o APT::Status-Fd=1 -o Dpkg::Use-Pty=0 -- "$1"`;
 const APT_REMOVE = 'export DEBIAN_FRONTEND=noninteractive; apt-get remove -y -q -o APT::Status-Fd=1 -o Dpkg::Use-Pty=0 -- "$1"';
 
-const asRoot = async (io: JobIo, script: string, pkg: string, route: RootRoute | undefined): Promise<void> => {
+const asRoot = async (io: JobIo, phase: "download" | "install", script: string, pkg: string, route: RootRoute | undefined): Promise<void> => {
     if (route === undefined) {
         throw new JobFailure(
             "A Debian package needs root to install or remove, and this computer has no way to ask for it from here: no passwordless sudo, and no pkexec with a screen for its password prompt.",
         );
     }
-    io.set(route.asks ? { phase: "waiting", waiting: "password" } : { phase: "install" });
+    io.set(route.asks ? { phase: "waiting", waiting: "password" } : { phase });
     const [command = "sh", ...rest] = [...route.prefix, "sh", "-c", script, "sh", pkg];
-    const outcome = await io.run(command, rest, { read: aptLine, timeoutMs: STEP_MS });
+    const outcome = await io.run(command, rest, { read: aptLine, finishes: true, stopsOnEof: true, timeoutMs: STEP_MS });
     if (outcome.spawnError !== undefined || outcome.exitCode !== 0) {
         // pkexec's own codes: 126 is the prompt dismissed, 127 no agent to show it.
         if (route.asks && outcome.exitCode === 126) {
@@ -343,7 +374,7 @@ const asRoot = async (io: JobIo, script: string, pkg: string, route: RootRoute |
 export const aptInstall =
     (pkg: string, route: () => Promise<RootRoute | undefined> = rootRoute): JobPlan =>
     async (io) =>
-        await asRoot(io, APT_INSTALL, pkg, await route());
+        await asRoot(io, "download", APT_INSTALL, pkg, await route());
 
 // What `apt-get -s remove` would take out: every `Remv <package> [...]` line. Pure.
 export const simulatedRemovals = (lines: readonly string[]): string[] => lines.flatMap((line) => /^Remv (\S+)/.exec(line)?.[1] ?? []);
@@ -366,7 +397,7 @@ export const aptRemove =
                 `Removing "${pkg}" would also remove ${others.slice(0, 8).join(", ")}${others.length > 8 ? ` and ${others.length - 8} more` : ""}, so it was not done from here. Remove it on the computer itself if that is meant.`,
             );
         }
-        await asRoot(io, APT_REMOVE, pkg, await route());
+        await asRoot(io, "install", APT_REMOVE, pkg, await route());
     };
 
 /* HOMEBREW */
@@ -388,7 +419,7 @@ export const brewInstall =
     (pkg: string, brew: string): JobPlan =>
     async (io) => {
         io.set({ phase: "download" });
-        const outcome = await io.run(brew, ["install", "--cask", pkg], { env: { ...process.env, ...BREW_ENV }, read: brewLine, timeoutMs: STEP_MS });
+        const outcome = await io.run(brew, ["install", "--cask", pkg], { env: { ...process.env, ...BREW_ENV }, read: brewLine, finishes: true, timeoutMs: STEP_MS });
         if (outcome.spawnError !== undefined || outcome.exitCode !== 0) {
             throw failedWith("brew", outcome);
         }
@@ -398,7 +429,7 @@ export const brewRemove =
     (pkg: string, brew: string): JobPlan =>
     async (io) => {
         io.set({ phase: "install" });
-        const outcome = await io.run(brew, ["uninstall", "--cask", pkg], { env: { ...process.env, ...BREW_ENV }, read: brewLine, timeoutMs: STEP_MS });
+        const outcome = await io.run(brew, ["uninstall", "--cask", pkg], { env: { ...process.env, ...BREW_ENV }, read: brewLine, finishes: true, timeoutMs: STEP_MS });
         if (outcome.spawnError !== undefined || outcome.exitCode !== 0) {
             throw failedWith("brew", outcome);
         }

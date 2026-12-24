@@ -18,7 +18,7 @@ import { createDomainEvents } from "../../seams/domain-events.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { readWorkspaceFile } from "../../workspace/files/workspace-files.js";
 import { recordExtensionConversation } from "./extension-conversations.js";
-import { extensionHolds } from "./extension-holds.js";
+import { nextPromisedWorkAt, workHolds } from "../../seams/restart/work-holds.js";
 import { createExtensionDoors } from "./own-doors.js";
 import { createExtensionOwnRoutes, ownCaller } from "./own.routes.js";
 
@@ -212,8 +212,20 @@ describe("holding work", () => {
         // The holder dies: its connection closes, and nothing it held is left behind.
         holder.abort();
         await held.stop();
-        await waitFor(() => expect(extensionHolds()).toEqual([]));
+        await waitFor(() => expect(workHolds()).toEqual([]));
         expect(workingNow(quiet, "idle-stop")).toEqual([]);
+    });
+
+    test("a hold with a moment is work promised for then: nothing waits for it, and it goes when its holder does", async () => {
+        const { app } = setup();
+        const at = Date.now() + 1_800_000;
+        const holder = new AbortController();
+        const held = framesOf(await app.request("/extension/work/hold", as("maintenance-token", { method: "POST", body: JSON.stringify({ label: "a re-run", at }), signal: holder.signal })));
+        await waitFor(() => expect(nextPromisedWorkAt()).toBe(at));
+        expect(workingNow(quiet, "idle-stop")).toEqual([]);
+        holder.abort();
+        await held.stop();
+        await waitFor(() => expect(nextPromisedWorkAt()).toBeUndefined());
     });
 });
 

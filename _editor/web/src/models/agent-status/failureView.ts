@@ -233,9 +233,18 @@ const ownLine = (said: string, kind: FailureKind | undefined): Pick<FailureView,
     return { line: KIND_LINES[kind](), said };
 };
 
+// A command of the sandbox's own that failed under the turn (its git, most often): the command line and the tool's English
+// are for the details, never the line.
+// allow(dependency-text): execFile's own words in front of a failed command's; any other wording is said as it came.
+const COMMAND_FAILED = /^Command failed: /;
+
 // A failure nothing coded: a safeguard flag by the CLI's words for one, else what its words say, else unclassified.
-const uncoded = (said: string): Pick<FailureView, `line` | `said`> =>
-    SAFEGUARD.test(said) ? { line: KIND_LINES.flagged(), said } : (spoken(said) ?? unclassified(said));
+const uncoded = (said: string): Pick<FailureView, `line` | `said`> => {
+    if (SAFEGUARD.test(said)) {
+        return { line: KIND_LINES.flagged(), said };
+    }
+    return COMMAND_FAILED.test(said) ? unclassified(said) : (spoken(said) ?? unclassified(said));
+};
 
 /** The failure a row recorded before failures were coded says, by marks no sandbox sentence carries; undefined for any other. */
 export const legacyFailure = (text: string): FailureView | undefined =>

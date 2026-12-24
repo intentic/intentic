@@ -80,6 +80,32 @@ test("an install remembers the app it made, its package and the listing it came 
     expect((await ledger.read()).size).toBe(0);
 });
 
+// The installer finished before the cancel could stop it. What it made is taken out by that app's own removal; the app
+// the owner already had, which the same package only updated, is theirs.
+test("an install cancelled too late takes its app out again, and never one that was here before it", async () => {
+    const gimp = appOf("org.gimp.GIMP", "GIMP", { package: { manager: "flatpak", id: "org.gimp.GIMP" } });
+    for (const [start, left] of [
+        [[], []],
+        [[gimp], ["org.gimp.GIMP"]],
+    ] as const) {
+        const { platform, state } = fakePlatform([...start]);
+        const apps = createNativeApps({
+            platform: {
+                ...platform,
+                installPlan: async () => async () => {
+                    state.apps = [gimp];
+                    apps.cancel(job.id);
+                },
+            },
+            ledger: memoryLedger(),
+        });
+        const job = await apps.install({ manager: "flatpak", package: "org.gimp.GIMP", name: "GIMP" });
+        await apps.idle();
+        expect(apps.job(job.id)?.phase).toBe("cancelled");
+        expect(state.apps.map((app) => app.id)).toEqual([...left]);
+    }
+});
+
 test("an install with a manager this computer lacks, or a removal nothing here can do, is refused before it starts", async () => {
     const { platform } = fakePlatform([appOf("tarball", "Tarball app")], ["flatpak"]);
     const apps = createNativeApps({ platform, ledger: memoryLedger() });

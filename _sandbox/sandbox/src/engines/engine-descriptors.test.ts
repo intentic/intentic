@@ -73,7 +73,7 @@ test("Grok Build asks for the architecture word xAI publishes", () => {
     expect(grokArch("x64")).toBe("x86_64");
     expect(grokArch("arm64")).toBe("aarch64");
     const { source } = engineDescriptor("grok-build");
-    expect(source.kind === "download" ? [source.channel, source.artifact("1.0.52")] : undefined).toEqual([
+    expect(source.kind === "download" ? [source.channel, source.artifact("1.0.52", source.arch())] : undefined).toEqual([
         "https://x.ai/cli/stable",
         `https://x.ai/cli/grok-1.0.52-linux-${grokArch()}.gz`,
     ]);

@@ -1,10 +1,11 @@
 import type { IngressRouteName } from "@intentic/api-contract/ingress";
+import { shareStateAt } from "@intentic/api-contract/share-host";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { type IngressKit, ingressServer } from "../ingress.js";
 import type { ShareDeps } from "./share-context.js";
-import { shareLimitsOf, shareOriginOf, shareStateAt } from "./share-rules.js";
+import { shareLimitsOf, shareOriginOf } from "./share-rules.js";
 import {
     accountBytes,
     type Caller,

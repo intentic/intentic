@@ -14,7 +14,7 @@ const run = async (words: string[], answers: MockAnswer[], options: { readonly s
     const acted: Action[] = [];
     const act = async (draft: ActionDraft): Promise<ActionOutcome> => {
         acted.push(actionFor(graph.account, draft));
-        return { held: true, approvalId: "microsoft365-held" };
+        return { held: true, approvalId: "microsoft365-held", reason: "requires owner approval" };
     };
     const io = memoryIo(options.sent);
     const output = await runCommand(graph, io.io, parse(words), act);
@@ -83,7 +83,7 @@ test("mail send with attachments the CLI sent is one action, with the owner show
         sent: { "message.json": JSON.stringify(message), "pisma/odpowiedz.pdf": "%PDF-1.7 odpowiedź" },
     });
     expect(calls).toEqual([]);
-    expect(output).toEqual({ held: true, approvalId: "microsoft365-held" });
+    expect(output).toMatchObject({ held: true, approvalId: "microsoft365-held" });
     const action = acted[0]!;
     expect(action).toMatchObject({ key: "microsoft365.mail.send", path: "/me/sendMail", method: "POST", account: "office", channel: "wnioskodawca@example.org" });
     expect(action.summary).toBe('Send "Odpowiedź na wniosek" — to wnioskodawca@example.org');

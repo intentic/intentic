@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { FetchLike } from "../model-store.js";
+import type { DownloadFetch } from "@intentic/base/download";
 import { createVoiceModelStore } from "./voice-model-store.js";
 import type { LocalVoiceModel } from "./voice-models.js";
 
@@ -20,7 +20,7 @@ const model = (bytes: Uint8Array<ArrayBuffer> = ARCHIVE): LocalVoiceModel => ({
 });
 
 interface Serving {
-    readonly fetch: FetchLike;
+    readonly fetch: DownloadFetch;
     readonly urls: string[];
 }
 

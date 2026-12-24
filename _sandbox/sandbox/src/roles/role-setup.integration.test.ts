@@ -1,7 +1,7 @@
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
-import { servedModelRoles } from "../agent/models/declared-roles.js";
+import { servedModelRoles } from "../capabilities/extension-inventory/declared-roles.js";
 import { createApp } from "../app.js";
 import { memoryAutomationsStore } from "../automations/automations-slice.testing.js";
 import { clientFor, errorCode } from "../harness/route-client.testing.js";

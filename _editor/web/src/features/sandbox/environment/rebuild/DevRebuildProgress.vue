@@ -7,6 +7,8 @@ import type { Progress } from "../../../../components/progress/progress";
 import type { ProgressStatus } from "../../../../components/progress/stagedSteps";
 import { type DevRebuildStage, reweigh } from "./devRebuildStages";
 import type { TimedStep } from "./rebuildHistory";
+import type { HoldLine } from "../../../../models/sandbox/quiet/holdLines";
+import HoldLines from "../../../../parts/sandbox/HoldLines.vue";
 import type { SwapPolicy as RestartTiming } from "./devRebuildRun";
 import { type DevRebuildRun, outOfContact, rebuildRunning } from "./useDevRebuild";
 import { useT } from "@intentic/ui/i18n";
@@ -47,8 +49,8 @@ const props = defineProps<{
     policyBusy: boolean;
     /** The machine's or the sandbox's sentence when one was refused. */
     policyTrouble: string | undefined;
-    /** Who an idle-wait is waiting on, by the names the board shows. */
-    waitingOn: readonly string[];
+    /** What the sandbox waits on before it lets the restart through, a line each. */
+    waitingOn: readonly HoldLine[];
     /** Agents mid-turn right now, which the restart would cut. */
     midTurn: number;
     /** Whether a cut turn resumes by itself after a restart. */
@@ -180,18 +182,11 @@ const policyModel = computed({
 });
 
 // WHAT THE RESTART COSTS, read now rather than when it lands, said in a few words beside the choice it follows from:
-// under "as soon as it's built" the turns it will cut, under "once no agent is mid-turn" how many it waits on (their
-// names on hover, a list nobody reads inline). "When I say" costs nothing until the owner says.
+// under "as soon as it's built" the turns it will cut. "At a quiet moment" cuts nothing, and says what it waits on once
+// it is built and waiting (HoldLines below); "when I say" costs nothing until the owner says.
 const restartCost = computed((): { label: string; tip: string; warn: boolean } | undefined => {
     if (!live.value || unheard.value || swapping.value) {
         return undefined;
-    }
-    if (props.policy === `idle` && props.waitingOn.length > 0) {
-        const count = props.waitingOn.length;
-        // The hover label clamps to a few lines, so three titles and a count of the rest rather than a cut-off list.
-        const named = props.waitingOn.slice(0, 3).join(`, `);
-        const tip = count > 3 ? `${named} +${count - 3}` : named;
-        return { label: t(`sandbox.devRebuildProgress.waitingOnCount`, { count }, count), tip, warn: false };
     }
     if (props.policy === `built` && props.midTurn > 0 && !waiting.value) {
         const count = props.midTurn;
@@ -344,6 +339,7 @@ const confirmCancel = (): void => {
             <slot v-if="troubled" name="trouble" />
         </template>
 
+        <HoldLines v-if="waiting && !unheard && policy === `idle` && waitingOn.length > 0" :lines="waitingOn" />
         <p v-if="failedSaid" class="text-2xs text-warning [overflow-wrap:anywhere]">{{ failedSaid }}</p>
         <div v-if="notice" class="flex flex-col gap-1.5">
             <Notice :of="notice" class="text-2xs" />

@@ -25,10 +25,14 @@ export const RECORD_ROWS: readonly KeepingRow[] = [
     { key: `agentRetentionDays`, icon: `box`, title: `sandbox.retention.finishedAgents`, note: `sandbox.retention.finishedAgentsNote` },
 ];
 
-// Advanced: what the sandbox keeps while agents work, which nobody wrote and the engine mostly makes again: an idle
-// agent's files, what the shield remembers, converted documents and full command output.
+// Advanced: what the sandbox keeps while agents work: an idle agent's files, the record of what agents did, then what
+// nobody wrote and the engine mostly makes again.
 export const WORKING_ROWS: readonly KeepingRow[] = [
     { key: `heldCheckoutDays`, icon: `folder`, title: `sandbox.retention.heldCheckouts`, note: `sandbox.retention.heldCheckoutsNote` },
+    { key: `activityKeepDays`, icon: `wave-pulse`, title: `sandbox.retention.activity`, note: `sandbox.retention.activityNote` },
+    { key: `screenshotKeepDays`, icon: `desktop`, title: `sandbox.retention.screenshots`, note: `sandbox.retention.screenshotsNote` },
+    { key: `recordingKeepDays`, icon: `play`, title: `sandbox.retention.recordings`, note: `sandbox.retention.recordingsNote` },
+    { key: `cameraFrameKeepDays`, icon: `camera`, title: `sandbox.retention.cameraFrames`, note: `sandbox.retention.cameraFramesNote` },
     { key: `privacyVaultDays`, icon: `eye-slash`, title: `sandbox.retention.privacyVault`, note: `sandbox.retention.privacyVaultNote` },
     { key: `cacheKeepDays`, icon: `image`, title: `sandbox.retention.caches`, note: `sandbox.retention.cachesNote` },
     { key: `rawOutputKeepDays`, icon: `align-left`, title: `sandbox.retention.rawOutput`, note: `sandbox.retention.rawOutputNote` },

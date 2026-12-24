@@ -22,12 +22,11 @@ import {
 } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import SharedExplainer from "./SharedExplainer.vue";
-import { ACCESS_GLYPH, accessWords, badgeOf, expiryWords, KIND_GLYPH, noteOf, viewWords } from "./sharedLinkRows";
+import { ACCESS_GLYPH, accessWords, badgeOf, expiryWords, isPage, KIND_GLYPH, noteOf, viewWords } from "./sharedLinkRows";
 import { howOf, type SharedRow, sharedRows, updatable, urlOf } from "./sharedRows";
 import { usePorts } from "./usePorts";
 import { usePublic } from "./usePublic";
 import { useShareLinks } from "./useShareLinks";
-import { useShares } from "./useShares";
 import { t } from "./i18n.js";
 
 // The Shared tab (registered as the hub's `public` view, its address since before it held everything): EVERYTHING SHARED,
@@ -39,16 +38,15 @@ import { t } from "./i18n.js";
 // owns the Page and header.
 
 const links = useShareLinks();
-const pages = useShares();
 const outbox = usePublic();
 const ports = usePorts();
 
 // The list waits for what it is made of; the ports only add to it, so a scan that fails leaves the rest standing.
-const loaded = computed(() => allLoaded([links.loaded.value, pages.loaded.value, outbox.loaded.value] as const));
+const loaded = computed(() => allLoaded([links.loaded.value, outbox.loaded.value] as const));
+const linksList = computed(() => dataOf(links.loaded.value));
 const rows = computed(() =>
     sharedRows({
-        links: dataOf(links.loaded.value),
-        pages: dataOf(pages.loaded.value),
+        links: linksList.value,
         outbox: dataOf(outbox.loaded.value),
         ports: dataOf(ports.loaded.value),
     }),
@@ -60,8 +58,6 @@ const glyphOf = (row: SharedRow): IconName => {
     switch (row.kind) {
         case `link`:
             return KIND_GLYPH[row.link.source.kind];
-        case `page`:
-            return KIND_GLYPH.conversation;
         case `outbox`:
             return row.entry.folder ? KIND_GLYPH.folder : KIND_GLYPH.file;
         default:
@@ -73,8 +69,6 @@ const titleOf = (row: SharedRow): string => {
     switch (row.kind) {
         case `link`:
             return row.link.title;
-        case `page`:
-            return row.page.title;
         case `outbox`:
             return row.entry.path;
         default:
@@ -82,23 +76,12 @@ const titleOf = (row: SharedRow): string => {
     }
 };
 
-// After the way it is shared: who can open it (a snapshot's access), and the one fact a reader checks next.
+// After the way it is shared: who can open it (a link's access), and the one fact a reader checks next.
 const detailOf = (row: SharedRow): readonly string[] => {
     switch (row.kind) {
         case `link`:
-            return [accessWords(row.link), expiryWords(row.link), viewWords(row.link)];
-        case `page`:
-            return [
-                t(
-                    `shared.page`,
-                    {
-                        when: timeAgo(row.page.sharedAt, { days: true }),
-                        count: row.page.messages,
-                        detail: row.page.detail === `messages` ? t(`shared.messagesOnly`) : t(`shared.withAgentWork`),
-                    },
-                    row.page.messages,
-                ),
-            ];
+            // compat(daemon<1.470.0): nobody counts who opens a page.
+            return [accessWords(row.link), expiryWords(row.link), ...(isPage(row.link, linksList.value) ? [] : [viewWords(row.link)])];
         case `outbox`:
             return [
                 row.entry.folder ? `public/${row.entry.path}/` : `public/${row.entry.path}`,
@@ -139,8 +122,6 @@ const update = (row: SharedRow): Promise<void> =>
     act(row, async () => {
         if (row.kind === `link`) {
             await links.update.mutateAsync(row.link.id);
-        } else if (row.kind === `page`) {
-            await pages.update.mutateAsync(row.page.id);
         }
     });
 
@@ -154,9 +135,6 @@ const stop = async (): Promise<void> => {
         switch (row.kind) {
             case `link`:
                 await links.remove.mutateAsync(row.link.id);
-                return;
-            case `page`:
-                await pages.remove.mutateAsync(row.page.id);
                 return;
             case `outbox`:
                 await outbox.unpublish(row.entry.path);
@@ -180,7 +158,8 @@ const actionsOf = (row: SharedRow): ActionItem[] => [
               } satisfies ActionItem,
           ]
         : []),
-    ...(row.kind === `link`
+    // compat(daemon<1.470.0): a page is open to anyone with its link, and that is all it can be.
+    ...(row.kind === `link` && !isPage(row.link, linksList.value)
         ? [
               {
                   id: `access`,
@@ -286,9 +265,6 @@ const stopWords = computed(() => {
                                     {{ t(`shared.notServed`, { path: file.path, why: file.why }) }}
                                 </li>
                             </ul>
-                        </template>
-                        <template v-else-if="row.kind === `page` && !row.page.url" #below>
-                            <p class="text-2xs text-danger">{{ t(`shared.noAddress`) }}</p>
                         </template>
                     </Row>
                 </RowGroup>

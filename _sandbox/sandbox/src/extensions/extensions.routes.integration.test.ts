@@ -187,6 +187,26 @@ test("extensions.create refuses a name that is already taken, without touching w
     expect(await readFile(entry, "utf8")).toContain("edited");
 });
 
+// (2026-12-23) The form sent every value it held and the daemon dropped what was missing, so a page opened before another
+// window's change put the old value back with its next, unrelated save.
+test("a save that names what it changes leaves every other setting as another window left it", async () => {
+    const { svc } = ownHistory("ext-settings-");
+    const client = clientFor(createApp(svc));
+    const id = "intentic.network";
+    const read = async () => (await client.extensions.settings({ id })).settings;
+    await client.extensions.setSettings({ id, settings: { retentionDays: 30, maxItems: 10_000 }, changed: ["retentionDays", "maxItems"] });
+    const stale = await read();
+
+    await client.extensions.setSettings({ id, settings: { ...stale, retentionDays: 90 }, changed: ["retentionDays"] });
+    await client.extensions.setSettings({ id, settings: { ...stale, maxItems: 500 }, changed: ["maxItems"] });
+    expect(await read()).toEqual({ retentionDays: 90, maxItems: 500 });
+
+    // An editor from before `changed` still means the whole answer.
+    await client.extensions.setSettings({ id, settings: { maxItems: 700 } });
+    expect(await read()).toEqual({ maxItems: 700 });
+    expect(await errorCode(client.extensions.setSettings({ id, settings: { nope: 1 }, changed: ["nope"] }))).toBe("BAD_REQUEST");
+});
+
 test("usage is counted per declared route, accumulates across reports, and rides the list", async () => {
     const workspace = workspacePaths(mkdtempSync(join(tmpdir(), "ext-usage-")));
     const client = clientFor(createApp(services({ workspace })));

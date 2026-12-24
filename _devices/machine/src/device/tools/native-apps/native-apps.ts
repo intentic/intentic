@@ -6,6 +6,7 @@ import type {
     InstallAppArgs,
 } from "@intentic/sandbox-contract/schemas/device-apps";
 import type { AppOs } from "@intentic/sandbox-contract/schemas/native-apps";
+import type { CancelAnswer } from "@intentic/base/job-queue";
 import { deviceAppOf, isRunning, NOTHING_RUNNING, onPath, type PlatformApp, type RunningPrograms } from "./app-reading.js";
 import { type AppJobs, createAppJobs, type StepRunner } from "./app-jobs.js";
 import { type AppLedger, fileLedger, type Remembered } from "./app-ledger.js";
@@ -151,7 +152,7 @@ export interface NativeApps {
     readonly launch: (app: string) => Promise<string>;
     readonly install: (args: InstallAppArgs) => Promise<DeviceAppJob>;
     readonly uninstall: (app: string) => Promise<DeviceAppJob>;
-    readonly cancel: (id: string) => boolean;
+    readonly cancel: (id: string) => CancelAnswer;
     readonly idle: () => Promise<void>;
 }
 
@@ -183,10 +184,12 @@ const heldReading = (platform: AppsPlatform) => {
     };
 };
 
+const isOf = (app: PlatformApp, job: DeviceAppJob): boolean => app.package?.manager === job.package?.manager && app.package?.id === job.package?.id;
+
 // The app an install made: one that was not there before it and has its package, else the first new one, else one
 // that has its package (an install over an app already there).
 const madeBy = (job: DeviceAppJob, earlier: ReadonlySet<string> | undefined, after: readonly PlatformApp[]): PlatformApp | undefined => {
-    const same = (app: PlatformApp): boolean => app.package?.manager === job.package?.manager && app.package?.id === job.package?.id;
+    const same = (app: PlatformApp): boolean => isOf(app, job);
     const made = after.filter((app) => earlier !== undefined && !earlier.has(app.id));
     return made.find(same) ?? made[0] ?? after.find(same);
 };
@@ -218,11 +221,25 @@ const assertManager = (managers: readonly DeviceAppManager[], args: InstallAppAr
     }
 };
 
+// A cancelled install taken out again: only the app it put here. One that was here before it stays, and so does a new one
+// whose files do not say this package, which may be somebody else's.
+const undoOf =
+    (platform: AppsPlatform, reading: ReturnType<typeof heldReading>) =>
+    async (io: Parameters<JobPlan>[0], job: DeviceAppJob, earlier: ReadonlySet<string> | undefined): Promise<void> => {
+        reading.forget();
+        const made = (await reading.read()).find((app) => earlier?.has(app.id) === false && isOf(app, job));
+        if (made !== undefined) {
+            io.set({ detail: "Taking it out again" });
+            await platform.removePlan(made, await platform.managers())?.(io);
+        }
+    };
+
 export const createNativeApps = (deps: NativeAppsDeps): NativeApps => {
     const { platform } = deps;
     const ledger = deps.ledger ?? fileLedger();
     const reading = heldReading(platform);
     const read = reading.read;
+    const takeOut = undoOf(platform, reading);
 
     // The apps an install found before it ran, by job, to tell which one it made.
     const before = new Map<string, ReadonlySet<string>>();
@@ -296,6 +313,7 @@ export const createNativeApps = (deps: NativeAppsDeps): NativeApps => {
                     before.set(job.id, new Set((await read(true)).map((app) => app.id)));
                     await plan(io);
                 },
+                undo: async (io) => await takeOut(io, job, before.get(job.id)),
             });
             return job;
         },

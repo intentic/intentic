@@ -30,6 +30,7 @@ test("a rule's pass outlasts the store that heard it, is listed, and taken back 
             conversationId: "conv-1",
             installs: false,
             secrets: [],
+            tools: [],
             everything: false,
             autoApprove: false,
             rules: [github],
@@ -71,6 +72,7 @@ test("a file written before rule passes existed still reads, with none, and with
     expect(await grants.of("conv-1")).toEqual({
         installs: false,
         secrets: [],
+        tools: [],
         everything: false,
         autoApprove: false,
         rules: [],

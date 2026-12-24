@@ -86,8 +86,17 @@ const nextId = (live: WatcherRuntime, conversationId: string): string => {
 // Every watch of one conversation; none while no runtime is started, since none can be armed then.
 const watchesOf = (conversationId: string): readonly WatcherRecord[] => runtime?.conversations.holdings(WATCHES).of(conversationId) ?? [];
 
-// Idle-stop's probe: a machine mid-watch is not idle, stopping it is how a watch silently never fires.
-export const armedWatcherCount = (): number => runtime?.conversations.holdings(WATCHES).entries().length ?? 0;
+const everyWatch = (): readonly WatcherRecord[] => (runtime?.conversations.holdings(WATCHES).entries() ?? []).map(([, record]) => record);
+
+// Idle-stop's probe: a machine mid-watch is not idle, stopping it is how a watch silently never fires. A time an agent set
+// has nothing to check meanwhile: it is a promised wake instead (nextSetTimeAt).
+export const armedWatcherCount = (): number => everyWatch().filter((record) => record.spec.command !== undefined).length;
+
+/** The soonest time an agent set itself (`armTime`), in milliseconds; undefined with none set. */
+export const nextSetTimeAt = (): number | undefined => {
+    const times = everyWatch().flatMap((record) => (record.spec.command === undefined ? [record.deadlineAt] : []));
+    return times.length === 0 ? undefined : Math.min(...times);
+};
 
 /** When the first of a conversation's watches will have woken it at the latest, in milliseconds; undefined with none armed. */
 export const watchEndOf = (actors: Pick<ConversationActors, "holdings">, conversationId: string): number | undefined => {

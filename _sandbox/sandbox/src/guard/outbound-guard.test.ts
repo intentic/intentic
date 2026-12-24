@@ -1,7 +1,7 @@
 import type { Guardrails } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { DeclaredCommand } from "../activity/outbound.js";
 import { guardrailsAt } from "../guardrails/guardrails.testing.js";
-import { createOutwardGate, legacyActionRule, outboundCallOf, type OutwardAsk, outwardRule } from "./outbound-guard.js";
+import { createOutwardGate, outboundCallOf, type OutwardAct, type OutwardAsk, outwardRule } from "./outbound-guard.js";
 import { ASKED_IN, askHarness, personGateCases, queuedGateCases } from "./person-gate.testing.js";
 import { opt } from "../opt.js";
 import { clearTurnTaint, createTurnTaint, publishTurnTaint } from "./turn-taint.js";
@@ -28,15 +28,14 @@ describe("which command is an outward action", () => {
     });
 });
 
-// The owner's guardrail for `outward.actions`: the item `<provider>.<type>`, then
-// `<provider>.*`, then the use case and the posture; a settings.json `actionRules` key only ever tightens it; outside
-// content answers no looser than `outside.risky`.
+// The owner's guardrail for `outward.actions`: the item `<provider>.<type>`, then `<provider>.*`, then the use case and the
+// posture; outside content answers no looser than `outside.risky`. What only reads answers to its own item alone.
 describe("the outward rule", () => {
-    const SLACK_SEND = { provider: "slack", type: "message.send" };
+    const SLACK_SEND: OutwardAct = { provider: "slack", type: "message.send", reads: false, tainted: false };
 
     test("Comfort lets an outward action go, and Secure queues it", () => {
-        expect(outwardRule(guardrailsAt(), SLACK_SEND, {}, false)).toEqual({ rule: "allow", source: "posture" });
-        expect(outwardRule(guardrailsAt({ posture: "secure" }), SLACK_SEND, {}, false)).toEqual({ rule: "queue", source: "posture" });
+        expect(outwardRule(guardrailsAt(), SLACK_SEND)).toEqual({ rule: "allow", source: "posture" });
+        expect(outwardRule(guardrailsAt({ posture: "secure" }), SLACK_SEND)).toEqual({ rule: "queue", source: "posture" });
     });
 
     test("the exact item beats the provider's wildcard, which beats the use case", () => {
@@ -44,32 +43,29 @@ describe("the outward rule", () => {
             useCases: { "outward.actions": "queue" },
             items: { "outward.actions:slack.*": "never", "outward.actions:slack.message.send": "allow" },
         });
-        expect(outwardRule(guardrails, SLACK_SEND, {}, false)).toEqual({ rule: "allow", source: "item" });
-        expect(outwardRule(guardrails, { provider: "slack", type: "message.edit" }, {}, false)).toEqual({ rule: "never", source: "item" });
-        expect(outwardRule(guardrails, { provider: "discord", type: "message.send" }, {}, false)).toEqual({ rule: "queue", source: "useCase" });
+        expect(outwardRule(guardrails, SLACK_SEND)).toEqual({ rule: "allow", source: "item" });
+        expect(outwardRule(guardrails, { ...SLACK_SEND, type: "message.edit" })).toEqual({ rule: "never", source: "item" });
+        expect(outwardRule(guardrails, { ...SLACK_SEND, provider: "discord" })).toEqual({ rule: "queue", source: "useCase" });
     });
 
-    test("a settings.json action rule only tightens: deny is never, hold is queue, and allow loosens nothing", () => {
-        expect(legacyActionRule({ "slack.*": "hold" }, SLACK_SEND)).toBe("queue");
-        expect(legacyActionRule({ "slack.message.send": "deny", "slack.*": "allow" }, SLACK_SEND)).toBe("never");
-        expect(legacyActionRule({ "slack.message.send": "allow" }, SLACK_SEND)).toBeUndefined();
-        expect(outwardRule(guardrailsAt(), SLACK_SEND, { "slack.message.send": "hold" }, false)).toEqual({ rule: "queue", source: "legacy" });
-        expect(outwardRule(guardrailsAt({ posture: "secure" }), SLACK_SEND, { "slack.message.send": "allow" }, false)).toEqual({ rule: "queue", source: "posture" });
+    test("an act that only reads is held by an answer for exactly it, and by nothing wider", () => {
+        const reads: OutwardAct = { provider: "slack", type: "messages.read", reads: true, tainted: true };
+        expect(outwardRule(guardrailsAt({ posture: "secure", items: { "outward.actions:slack.*": "never" } }), reads).rule).toBe("allow");
+        expect(outwardRule(guardrailsAt({ items: { "outward.actions:slack.messages.read": "ask" } }), reads)).toEqual({ rule: "ask", source: "item" });
     });
 
     test("under Comfort a turn that took in outside content queues it", () => {
-        expect(outwardRule(guardrailsAt(), SLACK_SEND, {}, true)).toEqual({ rule: "queue", source: "outside" });
+        expect(outwardRule(guardrailsAt(), { ...SLACK_SEND, tainted: true })).toEqual({ rule: "queue", source: "outside" });
         // The owner's never stays never.
-        expect(outwardRule(guardrailsAt({ items: { "outward.actions:slack.*": "never" } }), SLACK_SEND, {}, true).rule).toBe("never");
+        expect(outwardRule(guardrailsAt({ items: { "outward.actions:slack.*": "never" } }), { ...SLACK_SEND, tainted: true }).rule).toBe("never");
     });
 });
 
 describe("the outward gate", () => {
     const h = askHarness();
-    const gateUnder = (document: Partial<Guardrails>, actionRules: Record<string, "allow" | "hold" | "deny"> = {}) =>
+    const gateUnder = (document: Partial<Guardrails>) =>
         createOutwardGate({
             guardrails: guardrailsAt(document),
-            actionRules: async () => actionRules,
             asks: h.deps,
             serviceName: async (provider) => (provider === "whatsapp" ? "WhatsApp" : undefined),
         });
@@ -188,14 +184,6 @@ describe("the outward gate", () => {
         expect(await gate.check(ask())).toEqual({ allow: true });
         expect(await gate.check(ask({ provider: "slack" }))).toMatchObject({ allow: false, reason: expect.stringContaining("The owner's guardrails do not allow the slack message.send action") });
         expect(h.raised()).toEqual([]);
-    });
-
-    test("a settings.json rule tightens Comfort but never loosens Secure", async () => {
-        expect(await gateUnder({}, { "whatsapp.*": "deny" }).check(ask())).toMatchObject({ allow: false, reason: expect.stringContaining("by a stricter rule in the workspace's settings") });
-        expect(await gateUnder({ posture: "secure" }, { "whatsapp.message.send": "allow" }).check(ask({ call: `${SEND} again` }))).toMatchObject({
-            allow: false,
-            reason: expect.stringContaining("Queued for the owner"),
-        });
     });
 
     test("with nowhere to raise a card, a queue is the approvals queue", async () => {

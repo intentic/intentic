@@ -429,4 +429,9 @@ export const SETTINGS_HISTORY = [
     at("gpu", drop("pausedFor")),
     wholeSavesPruned,
     nightHoursIntoAway,
+    // The rest of what waits for a person (2026-12-24): what an agent does out in the world, what the owner's own setup
+    // starts, a question asked while they are away, and an automation accepting a contact. Whatever held something back is
+    // carried into the guardrails by the daemon's boot step (guardrails/guardrails-from-settings-step.ts).
+    ...dropAll(["actionRules", "admission", "contacts"]),
+    at("whenAway", drop("questions")),
 ] as const;

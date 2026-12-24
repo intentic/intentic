@@ -1,5 +1,6 @@
 import "@intentic/testing/dom";
 import { homePath, insidePath, page } from "@intentic/sandbox-contract/app-routes";
+import { openAccountPartition, resetAccountPartitionForTests } from "../../app/storage/browserStorage";
 import { useRailPins } from "./railPins";
 
 // Pins the reader's overrule of the rail table: a toggle is visible to the rail immediately (localStorage isn't
@@ -7,7 +8,10 @@ import { useRailPins } from "./railPins";
 
 const KEY = `intentic.railPins.local`;
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+    localStorage.clear();
+    resetAccountPartitionForTests();
+});
 
 it(`pins and unpins a route, and the ref moves with it`, () => {
     const pins = useRailPins();
@@ -62,4 +66,16 @@ it(`keeps a tile's pin by its page, so a pin made inside the sandbox holds in Ho
 it(`keeps a pin on the Approvals tile as a pin on Asks, the tile that took its place`, () => {
     localStorage.setItem(KEY, JSON.stringify([`/ext/approvals`]));
     expect([...useRailPins().pinned.value]).toEqual([`/ext/asks`]);
+});
+
+// (2026-12-23) Kept for the whole browser until then: a second account signing in saw, and changed, the first one's rail.
+it(`are the signed-in account's own, and still there when it signs in again`, () => {
+    localStorage.setItem(KEY, JSON.stringify([`/devices`]));
+    openAccountPartition(`anna`);
+    expect([...useRailPins().pinned.value]).toEqual([`/devices`]);
+    openAccountPartition(`sam`);
+    expect([...useRailPins().pinned.value]).toEqual([]);
+    useRailPins().toggle(`/ext/drafts`);
+    openAccountPartition(`anna`);
+    expect([...useRailPins().pinned.value]).toEqual([`/devices`]);
 });

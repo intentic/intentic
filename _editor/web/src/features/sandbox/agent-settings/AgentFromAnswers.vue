@@ -4,13 +4,13 @@
      second). Each row says what is in force and links to its answer, so the one place a thing is changed stays the one
      place. Everything the page can tune (jobs, instructions, tools, every Finishing group) is its Advanced side. -->
 <script setup lang="ts">
+import { MANAGED_RULE_IDS } from "@intentic/sandbox-contract/schemas/sandbox-mode";
 import { MODE_BREAKS } from "@intentic/sandbox-contract/schemas/turn-break";
 import { Button, Row, RowGroup } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { here, page } from "../../../lib/routes/links";
-import { NAMED_RULES } from "../../../models/sandbox/environment/rules";
 import { useRules } from "../../../models/sandbox/environment/useRules";
 import { useWhenAway } from "../../../models/sandbox/guardrails/awayQuestions";
 import { useGuardrails } from "../../../models/sandbox/guardrails/useGuardrails";
@@ -31,7 +31,7 @@ const finished = computed(() => {
     if (handsOff.value) {
         return t(`sandbox.agentFromAnswers.finishedOff`);
     }
-    return byId(NAMED_RULES.land)?.enabled === true ? t(`sandbox.agentFromAnswers.finishedLands`) : t(`sandbox.agentFromAnswers.finishedOn`);
+    return byId(MANAGED_RULE_IDS.land)?.enabled === true ? t(`sandbox.agentFromAnswers.finishedLands`) : t(`sandbox.agentFromAnswers.finishedOn`);
 });
 
 // The mode's answer, and how many endings the owner answered apart from it (Advanced ▸ Finishing).

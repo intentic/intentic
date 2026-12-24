@@ -25,7 +25,7 @@ import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import { rpcPrefix } from "../../../lib/queryKeys";
 import { uuid } from "../../../lib/uuid";
-import { startAgent } from "../../../models/fleet/agentActions";
+import { startAgent, startFix } from "../../../models/fleet/agentActions";
 import { openById } from "../../../models/fleet/useAgents-actions";
 import { screenRoute } from "../../../models/sandbox/devices/deviceLinks";
 import { openScreenBeside } from "../../../models/sandbox/devices/remote/screenPlaces";
@@ -84,7 +84,12 @@ const agentPresses = (router: Router, press: Press) => ({
     // An agent on a failed install: the source's own (with its log) where it offers one, else one told the error.
     fixJob: (job: AppJob, place: AppPlaceInfo): void => {
         if (!job.fixable) {
-            ask(t(`run.apps.fixPrompt`, { name: job.name, place: place.label, error: job.error ?? `` }));
+            startFix({
+                title: `Installing ${job.name} on ${place.label} failed`,
+                reason: job.error,
+                goal: `Fixed means the install is finished and ${job.name} opens from the Apps view.`,
+                tree: `own`,
+            });
             return;
         }
         press(pressKey.fix(`${job.source}/${job.id}`), t(`run.apps.askingFix`, { name: job.name }), t(`run.apps.couldntAskFix`, { name: job.name }), async () => {

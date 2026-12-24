@@ -51,6 +51,6 @@ export const createDeviceSource = (services: DeviceSourceServices, deps: DeviceS
         open: async ({ key }) => await openOn(context, key),
         remove: async ({ key }) => await removeOn(context, key),
         cancel: async ({ id }) => await cancelOn(context, id),
-        fix: async (input) => await fixOf(context, input),
+        fix: async (input, start) => await fixOf(context, input, start),
     };
 };

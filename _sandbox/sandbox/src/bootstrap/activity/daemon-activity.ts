@@ -2,7 +2,7 @@ import { roomHolds } from "../../agent/run/turn/holds/room-holds.js";
 import type { Services } from "../../composition.js";
 import type { LoopWatchdog } from "../../system/resources/loop/loop-watchdog.js";
 import type { BootPhase } from "../boot-phase.js";
-import { onExtensionHoldsChange } from "../../extensions/runtime/extension-holds.js";
+import { onWorkHoldsChange } from "../../seams/restart/work-holds.js";
 import { followNetworkMounts, type NetworkMountsOptions } from "../../netdisk/network-mounts.js";
 import { type Activity, activityCell, anyActive } from "../../seams/gates/activity.js";
 import { connectedCount, subscribePresence } from "../../system/presence.js";
@@ -59,7 +59,7 @@ export const startDaemonActivity = (services: DaemonActivityDeps, mounts: Networ
         services.events.subscribe("run.started", soon),
         services.events.subscribe("run.began", soon),
         services.events.subscribe("run.settled", soon),
-        onExtensionHoldsChange(soon),
+        onWorkHoldsChange(soon),
         subscribePresence(() => present.set(connectedCount() > 0)),
         // A share an agent mounted or unmounted by hand during the work is read back as the work ends.
         busy.onChange(() => {

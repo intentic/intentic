@@ -101,7 +101,7 @@ const harness = async (
         senders: fileSendersStore(join(root, `${STATE_DIR}`, "records", "senders.json")),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
         transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [], append: async () => {} }),
-        activity: { append: async () => {}, list: async () => [] },
+        activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),
         // Real actors under a wake's detached run (turn-runs.ts), and a bus for its settle that nobody hears.
         conversations: memoryFleet().conversations,
         events: createDomainEvents(() => {}),
@@ -347,7 +347,7 @@ test("a gitlab delivery authenticates by token echo and normalizes the Pipeline 
         senders: fileSendersStore(join(root, `${STATE_DIR}`, "records", "senders.json")),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
         transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [], append: async () => {} }),
-        activity: { append: async () => {}, list: async () => [] },
+        activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),
         // Real actors under a wake's detached run (turn-runs.ts), and a bus for its settle that nobody hears.
         conversations: memoryFleet().conversations,
         events: createDomainEvents(() => {}),

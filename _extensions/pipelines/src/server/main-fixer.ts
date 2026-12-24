@@ -42,6 +42,7 @@ import {
 } from "./main-streak.js";
 import { opt } from "./opt.js";
 import { codeFailed, resumeRunnerWaits, runnerWaitsHeard } from "./runner-waits.js";
+import { bookings } from "./later.js";
 import { pushedShaOf } from "./owner-steps/owner-steps.js";
 import {
     ASK_MAIN,
@@ -104,9 +105,9 @@ interface Batch {
 let serially = keyedLock<string>();
 const batches = new Map<string, Batch>();
 let handoverDelayMs = HANDOVER_DELAY_MS;
-// Each branch's clock that sets its fix agent going again (retryFixer); the time it is due is on file (`retryAt`), so a
-// restart arms it again (resumeMainFixer).
-const retryClocks = new Map<string, ReturnType<typeof setTimeout>>();
+// Each branch's fix agent to set going again (retryFixer); the time it is due is on file (`retryAt`), so a restart books
+// it again (resumeMainFixer).
+const retries = bookings();
 let retryFirstMs = RETRY_FIRST_MS;
 
 const keyOf = (repo: string, branch: string): string => `${repo}\n${branch}`;
@@ -131,7 +132,7 @@ const STOPPED = "its fix agent was stopped";
 
 // A person stopped the fix agent: the failure is theirs, and nothing more is sent to it until somebody presses Fix.
 const handOver = async (repair: Repair, repo: string, branch: string, fixer: string | undefined): Promise<void> => {
-    disarmRetry(keyOf(repo, branch));
+    retries.drop(keyOf(repo, branch));
     await repair.store.failure(repo, branch, (current) => (current === undefined ? current : withoutRetry(current)));
     await decided(repair, repo, branch, {
         kind: "spent",
@@ -176,26 +177,13 @@ const readAgent = async (repair: Repair, fixer: string): Promise<{ readonly agen
     }
 };
 
-const disarmRetry = (key: string): void => {
-    clearTimeout(retryClocks.get(key));
-    retryClocks.delete(key);
-};
-
-// Arms the branch's retry clock for when it is due; a clock already armed is replaced.
-const armRetry = (repair: Repair, repo: string, branch: string, at: number): void => {
-    const key = keyOf(repo, branch);
-    disarmRetry(key);
-    const clock = setTimeout(
-        () => {
-            retryClocks.delete(key);
-            void orElse(repair, retryFixer(repair, repo, branch), undefined, "ci repair: the fix agent could not be set going again", { repo, branch });
-        },
-        Math.max(0, at - Date.now()),
-    );
-    // The clock must not keep a stopping backend alive; the time is on file for the next activation.
-    clock.unref?.();
-    retryClocks.set(key, clock);
-};
+const armRetry = (repair: Repair, repo: string, branch: string, at: number): void =>
+    retries.book(repair, keyOf(repo, branch), at, {
+        label: "a CI fix to set going again",
+        run: () => retryFixer(repair, repo, branch),
+        failed: "ci repair: the fix agent could not be set going again",
+        where: { repo, branch },
+    });
 
 // One more turn broken off in a row: the retry is booked after a wait that doubles with each, up to the cap.
 const bookRetry = async (repair: Repair, repo: string, branch: string, why: string): Promise<void> => {
@@ -252,7 +240,7 @@ const startAttempt = async (
     }
     const started = outcome.kind === "started";
     if (started) {
-        disarmRetry(keyOf(project.repo, branch));
+        retries.drop(keyOf(project.repo, branch));
     }
     await repair.store.failure(project.repo, branch, (current) =>
         current === undefined
@@ -340,7 +328,7 @@ const startFresh = (repair: Repair, project: CiProject, streak: CiFailure, branc
 // is counted when `counted`, and an agent picked up again after a hand-back kept from before is named on it once more.
 const afterWords = async (repair: Repair, repo: string, branch: string, fixer: string, started: boolean, counted: boolean): Promise<void> => {
     if (started) {
-        disarmRetry(keyOf(repo, branch));
+        retries.drop(keyOf(repo, branch));
     }
     await repair.store.failure(repo, branch, (current) => {
         if (current === undefined) {
@@ -875,7 +863,7 @@ const settleEnding = async (repair: Repair, repo: string, branch: string, streak
             armRetry(repair, repo, branch, streak.retryAt);
         }
     } else if (ending === "changed" || ending === "clean") {
-        disarmRetry(keyOf(repo, branch));
+        retries.drop(keyOf(repo, branch));
         await repair.store.failure(repo, branch, (current) =>
             current === undefined ? current : { ...withoutRetry(current), retries: 0, changed: current.changed || ending === "changed" },
         );
@@ -964,7 +952,7 @@ export const fixPressed = (
             return outcome;
         }
         const press = { jobs, conversationId: outcome.conversationId, at: Date.now() };
-        disarmRetry(keyOf(run.repo, run.branch));
+        retries.drop(keyOf(run.repo, run.branch));
         await repair.store.failure(run.repo, run.branch, (current) => (current === undefined ? current : withFixPressed(current, press)));
         unpark(run.repo, ({ job }) => jobs.some((handed) => handed.runId === job.runId && handed.jobId === job.jobId));
         return outcome;
@@ -1065,10 +1053,7 @@ export const resetMainFixer = (options: { readonly handoverDelayMs?: number; rea
         release(batch);
     }
     batches.clear();
-    for (const clock of retryClocks.values()) {
-        clearTimeout(clock);
-    }
-    retryClocks.clear();
+    retries.clear();
     handoverDelayMs = options.handoverDelayMs ?? HANDOVER_DELAY_MS;
     retryFirstMs = options.retryFirstMs ?? RETRY_FIRST_MS;
 };

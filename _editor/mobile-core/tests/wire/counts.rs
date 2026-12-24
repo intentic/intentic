@@ -1,11 +1,10 @@
-//! What the bottom bar's tiles and the "Needs you" list count, each rule pinned on samples where it reads true and
-//! where it reads false.
+//! What the bottom bar's tiles count, each rule pinned on samples where it reads true and where it reads false, and the
+//! "Needs you" list as the daemon judges it.
 
 use crate::contract::{Samples, assert_daemon_route};
 use intentic_mobile::wire::counts::{
-    self, AccessRequests, AgentsAttention, Backup, BackupState, DeviceRuns, DiskLevel,
-    DiskPressure, Environment, Extensions, Hosts, Panels, RunState, RunTargets, S2sTaskState,
-    S2sTasks, S2sThreads, SettingsRead, SyncStatus,
+    self, AgentsAttention, CiDiskKind, DeviceRuns, Hosts, NeedsYou, NeedsYouWhat, Panels, Removing,
+    RunState, RunTargets, S2sTaskState, S2sTasks, S2sThreads, SettingsRead,
 };
 use intentic_mobile::wire::git::GitChanges;
 use serde_json::Value;
@@ -86,18 +85,35 @@ fn tiles_and_needs_you() {
     assert_eq!(unsure.runs[0].state, RunState::Unknown);
     assert!(unsure.up());
 
-    // The "Needs you" list.
-    let disks = samples.checked::<DiskPressure>("DiskPressureSchema");
-    let low = named(&disks, "low, after reaping");
-    let reaping = named(&disks, "reaping by itself");
-    assert_eq!(
-        (&low.level, &reaping.level),
-        (&DiskLevel::Low, &DiskLevel::Reaping)
-    );
-    assert!(low.pressing() && !reaping.pressing());
+    // The "Needs you" list: every row with the parts its sentence names, and a kind from a newer sandbox read past.
+    let needs = samples.checked::<NeedsYou>("NeedsYouSchema");
+    let rows = &named(&needs, "every row there is").rows;
+    assert!(rows.iter().all(|row| row.what != NeedsYouWhat::Other));
+    let NeedsYouWhat::Disk { pressure } = &rows[0].what else {
+        panic!("not the disk: {:?}", rows[0]);
+    };
+    assert_eq!(pressure.free_percent(), 7);
+    let left: Vec<Option<&Removing>> = rows
+        .iter()
+        .filter_map(|row| match &row.what {
+            NeedsYouWhat::Away { left, .. } => Some(left.as_ref().map(|left| &left.removing)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(left, [None, Some(&Removing::Agent), Some(&Removing::Link)]);
+    assert!(rows.iter().any(|row| matches!(
+        &row.what,
+        NeedsYouWhat::CiDisk { trouble, .. } if trouble.kind == CiDiskKind::Stopped
+    )));
+    assert!(named(&needs, "nothing").rows.is_empty());
+    let newer: NeedsYou = serde_json::from_value(serde_json::json!({
+        "rows": [{ "kind": "printerOnFire", "owed": true, "printer": "lp0" }, { "kind": "gpu", "owed": true }]
+    }))
+    .unwrap();
+    assert_eq!(newer.rows[0].what, NeedsYouWhat::Other);
+    assert_eq!(newer.rows[1].what, NeedsYouWhat::Gpu);
+
     let hosts = samples.checked::<Hosts>("HostsListSchema");
-    assert_eq!(named(&hosts, "two computers, one away").away(), 1);
-    assert_eq!(named(&hosts, "all here").away(), 0);
     // Live: the computers whose native side answers, or any side of one seen only through a distro.
     assert_eq!(named(&hosts, "two computers, one away").live(), 1);
     assert_eq!(named(&hosts, "all here").live(), 1);
@@ -105,44 +121,6 @@ fn tiles_and_needs_you() {
         named(&hosts, "a native side asleep, its distro awake").live(),
         1
     );
-    let sync = samples.checked::<SyncStatus>("SyncStatusSchema");
-    assert!(named(&sync, "a watcher stopped on one machine").stopped());
-    let unenrolled = named(&sync, "not enrolled");
-    assert!(unenrolled.machines.is_none() && !unenrolled.stopped());
-    let backups = samples.checked::<Backup>("BackupStatusSchema");
-    let secret = named(&backups, "one repository stopped by a secret");
-    let states: Vec<&BackupState> = secret.repos.iter().map(|repo| &repo.state).collect();
-    assert_eq!(
-        states,
-        [
-            &BackupState::BackedUp,
-            &BackupState::Problem,
-            &BackupState::Waiting
-        ]
-    );
-    assert_eq!(secret.problems(), 1);
-    assert_eq!(named(&backups, "all backed up").problems(), 0);
-    let environments = samples.checked::<Environment>("EnvironmentSchema");
-    let both = named(&environments, "a rebuild waiting and a proposal to review");
-    assert!(both.rebuild_needed() && both.proposed());
-    let built = named(&environments, "built from what was approved");
-    assert!(!built.rebuild_needed() && !built.proposed());
-    let first = named(&environments, "a first proposal, nothing approved yet");
-    assert!(!first.rebuild_needed() && first.proposed());
-    // Approved but never built: no applied hash reads as a rebuild waiting.
-    let never_built = Environment {
-        applied_hash: None,
-        ..built.clone()
-    };
-    assert!(never_built.rebuild_needed());
-    let extensions = samples.checked::<Extensions>("ExtensionsListSchema");
-    assert_eq!(
-        named(&extensions, "one installed, one waiting for approval").waiting(),
-        1
-    );
-    assert_eq!(named(&extensions, "nothing waiting").waiting(), 0);
-    let requests = samples.checked::<AccessRequests>("AccessRequestsSchema");
-    assert_eq!(named(&requests, "two people asking").count(), 2);
     let attention = samples.checked::<AgentsAttention>("AgentsAttentionSchema");
     assert_eq!(
         *named(&attention, "three need you, two working"),
@@ -152,21 +130,19 @@ fn tiles_and_needs_you() {
         }
     );
 
-    // The settings hold a hundred required fields, of which the view keeps the GPU pause and what agents do while the
-    // owner is away: each sample is checked whole, read as the view, and the view written over it with its own fields taken out gives the
+    // The settings hold a hundred required fields, of which the view keeps what agents do while the owner is
+    // away: each sample is checked whole, read as the view, and the view written over it with its own fields taken out gives the
     // sample back.
     let settings = samples.checked::<Value>("ServedSettingsSchema");
-    for (label, paused, left) in [
-        ("GPU work paused after a reset", true, None),
-        ("GPU free to use", false, Some(1_765_700_000_000)),
+    for (label, left) in [
+        ("the owner at the editor", None),
+        ("the owner on their way out", Some(1_765_700_000_000)),
     ] {
         let whole = named(&settings, label);
         let view: SettingsRead = serde_json::from_value(whole.clone()).unwrap();
-        assert_eq!(view.gpu_paused(), paused, "{label}");
         let away = view.when_away.as_ref().unwrap();
         assert_eq!((away.after_minutes, away.left_at), (30, left), "{label}");
         let mut written = whole.clone();
-        written["gpu"].as_object_mut().unwrap().remove("pausedFor");
         written["whenAway"]
             .as_object_mut()
             .unwrap()
@@ -186,13 +162,8 @@ fn tiles_and_needs_you() {
         counts::PANELS,
         counts::RUN_TARGETS,
         counts::RUNS_ACTIVE,
-        counts::DISK,
+        counts::NEEDS_YOU,
         counts::HOSTS,
-        counts::SYNC,
-        counts::BACKUP,
-        counts::ENVIRONMENT,
-        counts::EXTENSIONS,
-        counts::ACCESS_REQUESTS,
         counts::ATTENTION_MINE,
         counts::SETTINGS,
         counts::SETTINGS_PATCH,

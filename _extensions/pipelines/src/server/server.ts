@@ -193,6 +193,7 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         pushBranchFixes: () => pushesOn(api, PUSH_BRANCH_FIXES),
         knownRun: memory.known,
         hold: (label) => api.work.hold(label),
+        at: (at, label, run) => api.work.at(at, label, run),
         logsRoot: ciLogsRoot(),
     };
     // Main lines' failures are this extension's while the repair job is on a rung, and every `ci` automation's while it

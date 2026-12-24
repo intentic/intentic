@@ -1,4 +1,4 @@
-import type { ConversationGrant } from "@intentic/sandbox-contract/schemas/needs";
+import type { ConversationGrant } from "@intentic/sandbox-contract/schemas/standing-grants";
 import { autoApproveOf, standingAnswers } from "./standing-answer.js";
 
 // What answers a permission card without a person: "allow everything" for its own conversation's routine cards, the
@@ -7,6 +7,7 @@ import { autoApproveOf, standingAnswers } from "./standing-answer.js";
 const grant = (fields: Partial<ConversationGrant>): ConversationGrant => ({
     installs: false,
     secrets: [],
+    tools: [],
     everything: false,
     autoApprove: false,
     rules: [],

@@ -1,18 +1,17 @@
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { Readable } from "node:stream";
+import { dirname, join } from "node:path";
 import { createGunzip } from "node:zlib";
 import { promisify } from "node:util";
 import { SingleFlight } from "@intentic/base/async";
+import { download, DownloadMismatch, type ExpectedFile } from "@intentic/base/download";
 import { errorMessage } from "@intentic/base/errors";
 import type { EngineId } from "@intentic/sandbox-contract/schemas/engines";
 import { recordedSha256 } from "./engine-channel.js";
-import { engineDescriptor, type EngineDescriptor } from "./engine-descriptors.js";
+import { engineDescriptor, type EngineDescriptor, type EngineSource } from "./engine-descriptors.js";
 import { activateVersion, collectGarbage, engineDir, engineVersionDir, installedVersions, quarantineVersion } from "./engine-store.js";
 import { forgetEngineResolution } from "./engine-resolve.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
@@ -34,10 +33,7 @@ export type EngineInstallOutcome =
     // `quarantined` separates a bad version (standing refusal) from a failed download (worth retrying).
     | { readonly ok: false; readonly version: string; readonly reason: string; readonly quarantined: boolean };
 
-const npmInstall = async (descriptor: EngineDescriptor, version: string, prefix: string): Promise<void> => {
-    if (descriptor.source.kind !== "npm") {
-        throw new Error(`${descriptor.id} is not an npm engine`);
-    }
+const npmInstall = async (packageName: string, version: string, prefix: string): Promise<void> => {
     await execFileAsync(
         "npm",
         [
@@ -49,89 +45,66 @@ const npmInstall = async (descriptor: EngineDescriptor, version: string, prefix:
             // Neither matters for a single pinned install; both cost a network round trip on the fast path.
             "--no-audit",
             "--no-fund",
-            `${descriptor.source.package}@${version}`,
+            `${packageName}@${version}`,
         ],
         { timeout: INSTALL_TIMEOUT_MS, maxBuffer: MAX_BUFFER },
     );
 };
 
-// Writes a download to disk while hashing it, so a file of hundreds of megabytes is never held in memory and its hash is
-// known before anything reads what was written.
-const writeHashed = async (body: NonNullable<Response["body"]>, target: string, mode: number): Promise<{ sha256: string; size: number }> => {
-    const hash = createHash("sha256");
-    let size = 0;
-    await pipeline(
-        async function* hashed() {
-            for await (const chunk of body) {
-                hash.update(chunk);
-                size += chunk.length;
-                yield chunk;
-            }
-        },
-        createWriteStream(target, { mode }),
-    );
-    return { sha256: hash.digest("hex"), size };
+type SourceOf<Kind extends EngineSource["kind"]> = Extract<EngineSource, { kind: Kind }>;
+
+// The one file an engine not on npm is published as.
+interface EngineBuild {
+    readonly url: string;
+    readonly expect: ExpectedFile;
+    // Why bytes that are not the ones expected are refused, as the card says it.
+    readonly refusal: (arrived: DownloadMismatch) => string;
+    // The engine out of the downloaded file, into the prefix.
+    readonly unpack: (file: string, prefix: string) => Promise<void>;
+}
+
+// A build the hash of which this repository recorded beside its version (engine-channel.ts `recordedSha256`): the
+// download is refused unless it matches, before anything reads a byte of it. GitHub's own per-asset digest would not
+// do: an asset uploaded again gets a new one, so only a hash recorded here when the version was blessed says the bytes
+// are the ones blessed. No recorded hash means a version nobody blessed with one: a `latest` or `pinned` channel naming
+// its own, which is installed unchecked. The engines check holds every blessed version to a hash for each build.
+const recordedBuild = async (descriptor: EngineDescriptor, version: string, url: string, unpack: EngineBuild["unpack"]): Promise<EngineBuild> => {
+    const sha256 = await recordedSha256(descriptor.id, version);
+    return {
+        url,
+        expect: { sha256 },
+        refusal: ({ digest }) =>
+            `${url.split("/").at(-1)} does not match the sha256 recorded for ${descriptor.id} ${version} in engines.json ` +
+            `(expected ${sha256}, downloaded ${digest}); refused, and the current copy keeps serving`,
+        unpack,
+    };
 };
 
-// The one engine published as a release asset, not npm. Downloaded whole, unpacked, and reduced to just the named
-// binary; the archive's configs and docs would otherwise sit in the store forever. `sha256` is the hash this repository
-// recorded for this very version and build (engine-channel.ts `recordedSha256`): the download is refused unless it
-// matches, and checked before tar reads a byte of it. GitHub's own per-asset digest would not do: an asset uploaded
-// again gets a new one, so only a hash recorded here when the version was blessed says the bytes are the ones blessed.
-export const releaseInstall = async (descriptor: EngineDescriptor, version: string, prefix: string, sha256?: string): Promise<void> => {
-    if (descriptor.source.kind !== "github-release") {
-        throw new Error(`${descriptor.id} is not a release engine`);
-    }
-    const { repo, arch, asset, binary } = descriptor.source;
+// Translator only, a release archive: unpacked, and reduced to just the named binary; the archive's configs and docs
+// would otherwise sit in the store forever.
+const releaseBuild = (descriptor: EngineDescriptor, { repo, arch, asset, binary }: SourceOf<"github-release">, version: string): Promise<EngineBuild> => {
     const name = asset(version, arch());
-    const url = `https://github.com/${repo}/releases/download/v${version}/${name}`;
-    const response = await fetch(url, { redirect: "follow" });
-    if (!response.ok || response.body === null) {
-        throw new Error(`${url} answered ${response.status}`);
-    }
-    const archive = join(prefix, "asset.tar.gz");
-    const downloaded = await writeHashed(response.body, archive, 0o644);
-    // No recorded hash means a version nobody blessed with one: a `latest` or `pinned` channel naming its own, which is
-    // installed unchecked, as every release was before hashes were recorded. The engines check holds every blessed
-    // release version to a hash for each build it publishes.
-    if (sha256 !== undefined && downloaded.sha256 !== sha256) {
-        // Thrown like a failed download (stage() removes the prefix and quarantines nothing): the bytes upstream serves
-        // are what is wrong, and a re-recorded hash or a newer blessing reaches the fleet within the hour, where a
-        // standing refusal would outlive both.
-        throw new Error(
-            `${name} does not match the sha256 recorded for ${descriptor.id} ${version} in engines.json ` +
-                `(expected ${sha256}, downloaded ${downloaded.sha256}); refused, and the current copy keeps serving`,
-        );
-    }
-    const unpack = join(prefix, ".unpack");
-    await mkdir(unpack, { recursive: true });
-    // Never as the archive's recorded owners: the daemon runs as root, and a release tarball's uid means nothing here.
-    await execFileAsync("tar", ["-xzf", archive, "--no-same-owner", "-C", unpack], { timeout: INSTALL_TIMEOUT_MS, maxBuffer: MAX_BUFFER });
-    const found = await findFile(unpack, binary);
-    if (found === undefined) {
-        throw new Error(`${name} contains no ${binary}`);
-    }
-    await rename(found, join(prefix, binary));
-    await chmod(join(prefix, binary), 0o755);
-    await rm(unpack, { recursive: true, force: true });
-    await rm(archive, { force: true });
+    return recordedBuild(descriptor, version, `https://github.com/${repo}/releases/download/v${version}/${name}`, async (archive, prefix) => {
+        const unpacked = join(prefix, ".unpack");
+        await mkdir(unpacked, { recursive: true });
+        // Never as the archive's recorded owners: the daemon runs as root, and a release tarball's uid means nothing here.
+        await execFileAsync("tar", ["-xzf", archive, "--no-same-owner", "-C", unpacked], { timeout: INSTALL_TIMEOUT_MS, maxBuffer: MAX_BUFFER });
+        const found = await findFile(unpacked, binary);
+        if (found === undefined) {
+            throw new Error(`${name} contains no ${binary}`);
+        }
+        await rename(found, join(prefix, binary));
+        await chmod(join(prefix, binary), 0o755);
+        await rm(unpacked, { recursive: true, force: true });
+    });
 };
 
-// An engine published as one gzipped binary (Grok Build): the download is held whole (~75 MB) and gunzipped as a stream
-// to the prefix, so the unpacked binary (~170 MB) never sits in memory.
-export const downloadInstall = async (descriptor: EngineDescriptor, version: string, prefix: string): Promise<void> => {
-    if (descriptor.source.kind !== "download") {
-        throw new Error(`${descriptor.id} is not a download engine`);
-    }
-    const url = descriptor.source.artifact(version);
-    const response = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(INSTALL_TIMEOUT_MS) });
-    if (!response.ok) {
-        throw new Error(`${url} answered ${response.status}`);
-    }
-    const target = join(prefix, descriptor.source.binary);
-    await pipeline(Readable.from([Buffer.from(await response.arrayBuffer())]), createGunzip(), createWriteStream(target, { mode: 0o755 }));
-    await chmod(target, 0o755);
-};
+// An engine published as one gzipped binary (Grok Build).
+const gzippedBuild = (descriptor: EngineDescriptor, { arch, artifact, binary }: SourceOf<"download">, version: string): Promise<EngineBuild> =>
+    recordedBuild(descriptor, version, artifact(version, arch()), async (packed, prefix) => {
+        await pipeline(createReadStream(packed), createGunzip(), createWriteStream(join(prefix, binary)));
+        await chmod(join(prefix, binary), 0o755);
+    });
 
 // One platform's binary as Meta's per-version manifest lists it; anything else in the document is ignored.
 const MetaArtifactSchema = z.object({ url: z.url(), checksum: z.string().regex(/^[0-9a-f]{64}$/), size: z.number().int().positive() });
@@ -142,13 +115,8 @@ const MetaManifestSchema = z.object({
 });
 
 // Muse Code's binary, the way Meta's own launcher fetches it: the version's manifest names this platform's file with its
-// sha256 and size, and a download either matches both or is thrown away. Streamed to disk while hashed, since the file
-// runs to ~350 MB and holding it in memory would cost the daemon that much.
-export const metaReleaseInstall = async (descriptor: EngineDescriptor, version: string, prefix: string): Promise<void> => {
-    if (descriptor.source.kind !== "meta-release") {
-        throw new Error(`${descriptor.id} is not a Meta release engine`);
-    }
-    const { manifestUrl, platform, binary } = descriptor.source;
+// sha256 and size.
+const metaBuild = async (descriptor: EngineDescriptor, { manifestUrl, platform, binary }: SourceOf<"meta-release">, version: string): Promise<EngineBuild> => {
     const manifestAt = manifestUrl(version);
     const answer = await fetch(manifestAt, { redirect: "follow", headers: { accept: "application/json" } });
     if (!answer.ok) {
@@ -162,16 +130,33 @@ export const metaReleaseInstall = async (descriptor: EngineDescriptor, version: 
     if (!artifact.success) {
         throw new Error(`${descriptor.id} ${version} has no build for ${platform}`);
     }
-    const download = await fetch(artifact.data.url, { redirect: "follow" });
-    if (!download.ok || download.body === null) {
-        throw new Error(`${descriptor.id} ${version} download answered ${download.status}`);
+    return {
+        url: artifact.data.url,
+        expect: { size: artifact.data.size, sha256: artifact.data.checksum },
+        refusal: () => `${descriptor.id} ${version} download does not match the checksum Meta published for it`,
+        unpack: async (file, prefix) => {
+            await rename(file, join(prefix, binary));
+            await chmod(join(prefix, binary), 0o755);
+        },
+    };
+};
+
+// The build downloaded to `part` and unpacked into the prefix. A download that breaks off leaves its part, which this
+// version's next install goes on from; one that arrived is gone after this, whatever unpacking made of it.
+const installBuild = async (build: EngineBuild, part: string, prefix: string): Promise<void> => {
+    try {
+        await download(build.url, part, { resume: true, expect: build.expect });
+    } catch (error) {
+        // Thrown like a failed download (stage() removes the prefix and quarantines nothing): the bytes upstream serves
+        // are what is wrong, and a re-recorded hash or a newer blessing reaches the fleet within the hour, where a
+        // standing refusal would outlive both.
+        throw error instanceof DownloadMismatch ? new Error(build.refusal(error), { cause: error }) : error;
     }
-    const target = join(prefix, binary);
-    const { sha256, size } = await writeHashed(download.body, target, 0o755);
-    if (size !== artifact.data.size || sha256 !== artifact.data.checksum) {
-        throw new Error(`${descriptor.id} ${version} download does not match the checksum Meta published for it`);
+    try {
+        await build.unpack(part, prefix);
+    } finally {
+        await rm(part, { force: true });
     }
-    await chmod(target, 0o755);
 };
 
 const findFile = async (dir: string, name: string): Promise<string | undefined> => {
@@ -245,17 +230,18 @@ const installOnce = async (id: EngineId, version: string): Promise<EngineInstall
     return { ok: true, version, reused };
 };
 
-// The one place a source kind picks its download.
-const fetchInto = (descriptor: EngineDescriptor, version: string, prefix: string): Promise<void> => {
-    switch (descriptor.source.kind) {
+/** The version into `prefix`, by way of `part` for an engine published as one file. */
+export const fetchInto = async (descriptor: EngineDescriptor, version: string, prefix: string, part: string): Promise<void> => {
+    const { source } = descriptor;
+    switch (source.kind) {
         case "npm":
-            return npmInstall(descriptor, version, prefix);
+            return npmInstall(source.package, version, prefix);
         case "github-release":
-            return recordedSha256(descriptor.id, version).then((sha256) => releaseInstall(descriptor, version, prefix, sha256));
+            return installBuild(await releaseBuild(descriptor, source, version), part, prefix);
         case "download":
-            return downloadInstall(descriptor, version, prefix);
+            return installBuild(await gzippedBuild(descriptor, source, version), part, prefix);
         case "meta-release":
-            return metaReleaseInstall(descriptor, version, prefix);
+            return installBuild(await metaBuild(descriptor, source, version), part, prefix);
     }
 };
 
@@ -266,14 +252,18 @@ const stage = async (
     version: string,
 ): Promise<{ ok: true; prefix: string } | { ok: false; version: string; reason: string; quarantined: false }> => {
     const staging = join(engineDir(descriptor.id), ".staging");
-    // Emptied first: this engine has no other install under way (`installing`), so what is here is a download a daemon
-    // that stopped mid-install left, which nothing else removes from the volume.
+    const partName = `${descriptor.id}-${version}.part`;
+    // Emptied first, but for the part of this version's own download, which this install goes on from: this engine has no
+    // other install under way (`installing`), so what is here is what a daemon that stopped mid-install left, or a
+    // download of a version nobody asks for any more, and nothing else removes it from the volume.
+    // allow(silent-catch): no staging folder yet is nothing left over, and any other failure to read it is the same to an install.
+    const left = await readdir(staging).catch(() => []);
     // allow(silent-catch): a leftover that cannot be removed costs its space, and must not cost the install.
-    await rm(staging, { recursive: true, force: true }).catch(() => undefined);
+    await Promise.all(left.filter((name) => name !== partName).map((name) => rm(join(staging, name), { recursive: true, force: true }).catch(() => undefined)));
     await mkdir(staging, { recursive: true }).catch(() => undefined);
     const prefix = await mkdtemp(join(staging, `${version}-`)).catch(() => mkdtemp(join(tmpdir(), `engine-${descriptor.id}-`)));
     try {
-        await fetchInto(descriptor, version, prefix);
+        await fetchInto(descriptor, version, prefix, join(dirname(prefix), partName));
         await descriptor.afterInstall?.(prefix);
         return { ok: true, prefix };
     } catch (error) {

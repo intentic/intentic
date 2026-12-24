@@ -1,6 +1,6 @@
 import type { IconName } from "@intentic/ui";
 import { here as linkHere, type PageLink } from "../../lib/routes/links";
-import { nameScore } from "../commands/commandSearch";
+import { nameScore } from "@intentic/ui/name-search";
 
 // FINDING A SETTING BY NAME, in either hub. The hubs' indexes (sandboxNav.ts, settingsNav.ts) name pages; a setting sits
 // further down, on a card inside a page, sometimes behind the page's own category (`?section=`), and often in the hub

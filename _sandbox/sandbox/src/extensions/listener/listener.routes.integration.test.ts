@@ -68,7 +68,7 @@ const fakeServices = (root: string, appends: ActivityEvent[] = [], config = test
         senders: fileSendersStore(join(root, "senders.json")),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
         transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [], append: async () => {} }),
-        activity: { append: async (e) => void appends.push(e as ActivityEvent), list: async () => [] },
+        activity: unstubbed<Services["activity"]>("activity", { append: async (e) => void appends.push(e as ActivityEvent), list: async () => [] }),
         workspace: unstubbed<Services["workspace"]>("workspace", { root }),
         logger: unstubbed<Services["logger"]>("logger", { error: () => {}, warn: () => {}, info: () => {} }),
     });

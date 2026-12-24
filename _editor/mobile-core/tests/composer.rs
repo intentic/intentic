@@ -1,5 +1,5 @@
-//! The composer's own calls end to end against a fake platform and daemon: a draft kept and read back, a file copied
-//! into the workspace for a message, and a first message on Auto, which asks the sandbox for its model before it goes.
+//! The composer's own calls end to end against a fake platform and daemon: a file copied into the workspace for a
+//! message, and a first message on Auto, which asks the sandbox for its model before it goes.
 //! One test per binary: the core is one per process.
 
 use intentic_mobile::Core;
@@ -53,7 +53,7 @@ fn reply(events: &Receiver<Event>, id: i32) -> Outcome {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn keeps_drafts_attaches_files_and_sends_on_auto() {
+async fn attaches_files_and_sends_on_auto() {
     let server = MockServer::start().await;
     let base = server.uri();
     let mut sandboxes = sample("platform", "sandbox.list:output");
@@ -153,29 +153,6 @@ async fn keeps_drafts_attaches_files_and_sends_on_auto() {
             }
         )
     });
-
-    // A draft, per conversation, kept until it is emptied.
-    let kept = core.call(Request::KeepDraft {
-        agent: Some("cnv_1".into()),
-        text: "Half a thought".into(),
-    });
-    assert_eq!(reply(&events, kept), Outcome::Done);
-    let read = core.call(Request::Draft {
-        agent: Some("cnv_1".into()),
-    });
-    assert_eq!(
-        reply(&events, read),
-        Outcome::Draft {
-            text: "Half a thought".into()
-        }
-    );
-    let other = core.call(Request::Draft { agent: None });
-    assert_eq!(
-        reply(&events, other),
-        Outcome::Draft {
-            text: String::new()
-        }
-    );
 
     // A picked file goes up as it is, under a folder of its own in the attachments, named by its last segment.
     let picked = dir.join("shot.png");

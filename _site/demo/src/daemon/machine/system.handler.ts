@@ -17,6 +17,7 @@ import { demoReach } from "../account/reach";
 import { events } from "../events";
 import { manifestProblems, repairManifest } from "./settingsManifests";
 import { withBrowserTools } from "./browserTools";
+import { needsYou } from "./needsYou";
 import { closeRecordedBrowser, closeRecordedPage, recordedBrowsers } from "./recordedBrowsers";
 import { roster, STARTED_AT } from "../board/roster";
 import { closeTerminal, forceQuitTerminal, killTerminal, reopenTerminal, terminalScrollback, terminalsList } from "./terminals";
@@ -70,11 +71,13 @@ const screenApps: ScreenApps = {
     browser: `_browser`,
 };
 
+// The fixture's identity, with the update state the owner's presses left (daemon/updates.ts), and the boot a move of
+// this sandbox replaces (outage.ts), by which the page tells it is back.
+const infoNow = (): Info => withUpdateState({ ...info, running: { build: { base: info.image ?? `` }, bootedAt: demoBootedAt() } });
+
 export const systemDoors = {
     events,
-    // The fixture's identity, with the update state the owner's presses left (daemon/updates.ts), and the boot a move of
-    // this sandbox replaces (outage.ts), by which the page tells it is back.
-    info: () => withUpdateState({ ...info, running: { build: { base: info.image ?? `` }, bootedAt: demoBootedAt() } }),
+    info: infoNow,
     session: () => ({ token: `demo-session`, expiresAt: Date.now() + 30 * 24 * 3_600_000, email: `ada@acme.dev` }),
     presence: () => ({ ok: true }),
     usage: () => ({ accounts: [] }),
@@ -83,6 +86,8 @@ export const systemDoors = {
     // The Overview's Disk card: a scan already on hand, a rescan on request, and a clean that frees its category.
     storage: () => demoStorageReport(),
     diskPressure: () => demoDiskPressure(),
+    needsYou: () =>
+        needsYou({ info: async () => infoNow(), diskPressure: async () => demoDiskPressure(), devices: async () => ({ devices: demoDevices(Date.now()) }) }),
     scanStorage: () => demoStorageScan(),
     cancelStorageScan: () => demoStorageCancel(),
     cleanStorage: ({ category }) => demoStorageClean(category),

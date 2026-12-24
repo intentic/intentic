@@ -1,11 +1,16 @@
-// share-link: a file, folder or conversation shared as a link that opens while the sandbox is off
+// share-link: a file, folder or conversation shared as a link, its copy encrypted
 import { z } from "zod";
 import { ShareDetailSchema, ShareTurnsSchema } from "./share.js";
 
-// A shared link is an encrypted copy (ishare/1, protocol/crypto/ishare.ts) the sandbox hands the platform to keep. The
-// link carries the key in its fragment, so the platform stores what it cannot read; the sandbox keeps the link, and
-// with it the only way to open the copy, in its own state. Unlike a conversation shared into `public/` (share.ts),
-// it does not need this sandbox to be on to open, and it can ask for a password or a sign-in.
+// A shared link is an encrypted copy (ishare/1, protocol/crypto/ishare.ts), kept by the platform or by the sandbox itself.
+// The link carries the key in its fragment, so whoever keeps the copy stores what it cannot read; the sandbox keeps the
+// link, and with it the only way to open the copy, in its own state.
+
+// Who keeps the copy. - platform: the link opens while this sandbox is off, and can ask for a sign-in and email its owner.
+// - sandbox: served from this sandbox's own public address, so it opens while the sandbox runs; a password, an expiry
+// and a view count hold there too, a sign-in and an email do not, since both take the platform.
+export const ShareLinkKeeperSchema = z.enum(["platform", "sandbox"]);
+export type ShareLinkKeeper = z.infer<typeof ShareLinkKeeperSchema>;
 
 // What was shared. A path is workspace-relative, the agent's records (`.intentic/records/artifacts/...`) included.
 export const ShareLinkSourceSchema = z.discriminatedUnion("kind", [
@@ -64,6 +69,7 @@ export const ShareLinkSchema = z.object({
     id: z.string().describe("The share's id: the path of its link, minted at random by this sandbox."),
     title: z.string().describe("What the page is headed with, and what this sandbox calls it."),
     source: ShareLinkSourceSchema,
+    keptBy: ShareLinkKeeperSchema.optional().describe("Who keeps the copy: `sandbox` for one this sandbox serves itself, open only while it runs. Absent means the platform."),
     access: ShareLinkAccessSchema,
     url: z.string().describe("The whole link, key included. Anyone holding it can open a link share, so it is shown only to the sandbox's people."),
     state: ShareLinkStateSchema,
@@ -80,14 +86,18 @@ export const ShareLinkSchema = z.object({
 });
 export type ShareLink = z.infer<typeof ShareLinkSchema>;
 
-// Why this sandbox cannot make links: no platform it is registered with (a sandbox set up without one), a platform that
+// Why the platform cannot keep a new link: no platform it is registered with (a sandbox set up without one), a platform that
 // keeps no shares, or one it cannot reach now.
 export const ShareLinksUnavailableSchema = z.enum(["no-platform", "not-offered", "unreachable"]);
 export type ShareLinksUnavailable = z.infer<typeof ShareLinksUnavailableSchema>;
 
 export const ShareLinksListSchema = z.object({
-    available: z.boolean().describe("Whether a new link can be made now."),
+    available: z.boolean().describe("Whether the platform can keep a new link now."),
     unavailable: ShareLinksUnavailableSchema.optional().describe("Why not, when it cannot."),
+    keepsHere: z
+        .boolean()
+        .optional()
+        .describe("Whether this sandbox can keep a new link itself: it needs a public address to serve it from. Absent from a sandbox that never keeps one."),
     usage: z
         .object({
             usedBytes: z.number(),
@@ -103,6 +113,7 @@ export type ShareLinksList = z.infer<typeof ShareLinksListSchema>;
 
 export const ShareLinkCreateSchema = z.object({
     source: ShareLinkSourceSchema,
+    keptBy: ShareLinkKeeperSchema.optional().describe("Who is to keep the copy. Absent, the platform does where it keeps shared links, and this sandbox where it does not."),
     title: z.string().trim().min(1).max(120).describe("What the page is headed with."),
     access: ShareLinkAccessInputSchema,
     expiry: ShareLinkExpirySchema,

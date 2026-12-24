@@ -189,16 +189,32 @@ describe(`a download that cannot be trusted`, () => {
         expect(calls).toHaveLength(2);
     });
 
-    it(`fails a download that stops sending, instead of spinning forever`, async () => {
+    // Half the archive, then silence with the connection held open.
+    const halfThenSilence = (): ReadableStream<Uint8Array> => {
         const archive = tarGzOf(source);
-        // Half the archive, then silence with the connection held open.
-        const stalling = (): ReadableStream<Uint8Array> =>
-            new ReadableStream({
-                start: (controller) => controller.enqueue(new Uint8Array(archive.subarray(0, archive.length >> 1))),
-            });
-        const bundles = store(pinFor(), serving(stalling), 50);
+        return new ReadableStream({ start: (controller) => controller.enqueue(new Uint8Array(archive.subarray(0, archive.length >> 1))) });
+    };
+
+    it(`opens a download that stops sending again, and finishes it`, async () => {
+        let first = true;
+        const served = serving(() => {
+            const body = first ? halfThenSilence() : bytes(tarGzOf(source))();
+            first = false;
+            return body;
+        });
+        const bundles = store(pinFor(), served, 50);
         await bundles.ensure();
-        expect(await bundles.settled()).toEqual({ state: `failed`, detail: `The editor could not be downloaded: the download stalled.` });
+        expect((await bundles.settled()).state).toBe(`ready`);
+        expect(served.calls).toHaveLength(2);
+    });
+
+    it(`fails a download that stops sending every time, instead of spinning forever`, async () => {
+        const bundles = store(pinFor(), serving(halfThenSilence), 50);
+        await bundles.ensure();
+        expect(await bundles.settled()).toEqual({
+            state: `failed`,
+            detail: `The editor could not be downloaded: the download stalled (no data for 0 s, 4 times).`,
+        });
         expect(await readdir(root)).toEqual([]);
     });
 });

@@ -22,7 +22,7 @@ const terminals = jest.fn();
 jest.doMock("../../client/sandbox/sandboxRpc", () => ({ sandboxRpc: fakeSandboxRpc({ system: { terminals } }) }));
 jest.doMock("../../client/sandbox/useSandbox", () => ({
     sandboxKey: (...parts: unknown[]) => [...parts, `sbx-1`],
-    useSandbox: () => ({ reachable: ref(true) }),
+    useSandbox: () => ({ reachable: ref(true), activeSandboxId: ref(`sbx-1`) }),
 }));
 
 const { queryClient } = await import("../../lib/queryPersistence");

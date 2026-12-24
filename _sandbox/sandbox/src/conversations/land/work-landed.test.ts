@@ -8,7 +8,7 @@ import { joined, NO_QUEUE, scheduled, type TurnQueue } from "../actor/conversati
 import { type ConversationState, freshRuntime, idleConversation } from "../actor/conversation-state.js";
 import type { PersistedAgent, RepoRecord } from "../registry/agents-store.js";
 import type { LandStanding } from "./standing.js";
-import { landingRepos, turnRested, turnUnwaitable, unwaitable, workLanded } from "./work-landed.js";
+import { isOver, landingRepos, turnRested, turnUnwaitable, unwaitable, workLanded } from "./work-landed.js";
 
 // Pins when a message booked to go after another conversation may go: only once that conversation has finished, nothing
 // of it is left to land, and its last turn ended clean or a person landed its work since the booking. Every case is one
@@ -109,7 +109,7 @@ describe("whether a conversation can be waited for", () => {
             until: 9_000,
         };
         expect(unwaitable(readers(finished, { queue: waitsForNext }), "first", "next")).toBe(
-            "that conversation already waits for this one's work: one of the two has to go first",
+            "that conversation already waits for this one: one of the two has to go first",
         );
         expect(unwaitable(readers(finished), "first", "next")).toBeUndefined();
     });
@@ -221,5 +221,25 @@ describe("whether a conversation's turn can be waited for", () => {
     it("lets a spawned child be waited for, whose turn ends like any other wherever its work lands", () => {
         const child = { ...work, placement: { ...work.placement, parent: "parent" } };
         expect(turnUnwaitable(turnReaders(child), "work", "review")).toBeUndefined();
+    });
+});
+
+describe("whether a conversation is over, for the next of a batch that runs a few at a time", () => {
+    it("is over however it ended, work left on its branch or none, and when it is gone or archived", () => {
+        for (const ending of [{ kind: "idle" }, { kind: "stopped" }, { kind: "failed", failure: "boom" }] as const) {
+            expect(isOver(turnReaders({ ...work, ending }, { standing: "idle" }), "work")).toBe(true);
+            expect(isOver(turnReaders({ ...work, ending }, { standing: "ready" }), "work")).toBe(true);
+        }
+        expect(isOver(turnReaders(undefined), "work")).toBe(true);
+        expect(isOver(turnReaders({ ...work, archivedAt: 1 }, { state: running }), "work")).toBe(true);
+    });
+
+    it("is not over while anything of it runs or is still to come: a turn, a wake, a child, or its own first words waiting their turn", () => {
+        expect(isOver(turnReaders(work, { state: running }), "work")).toBe(false);
+        const watched: ConversationState = { ...idleConversation(), watches: [{ id: "w1", note: "CI", intervalSeconds: 60, deadlineAt: 1 }] };
+        expect(isOver(turnReaders(work, { state: watched }), "work")).toBe(false);
+        expect(isOver(turnReaders(work, { children: ["running"] }), "work")).toBe(false);
+        const notStarted = scheduled(NO_QUEUE, workMessage("m1"), { after: { conversationId: "before", since: 1, ended: true } });
+        expect(isOver(turnReaders(work, { queue: notStarted }), "work")).toBe(false);
     });
 });

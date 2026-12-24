@@ -14,10 +14,9 @@ flowchart LR
     web --> api["Platform api"]
     web --> daemon["Sandbox daemon"]
     desktop -->|"starts a local one"| daemon
-    daemon -->|"publishes a share"| share["share-view<br/>public page"]
-    ui -.->|"compiled in"| share
     api -->|"serves a shared link"| viewer["share-viewer<br/>shared link page"]
-    share -.->|"conversations, compiled in"| viewer
+    daemon -->|"serves one it keeps itself"| viewer
+    ui -.->|"compiled in"| viewer
 ```
 
 | Package | Role |
@@ -29,5 +28,4 @@ flowchart LR
 | [ios-app](ios-app) | Capacitor shell around the hosted editor, adding native push. |
 | [android-app](android-app) | Native Android app: Kotlin views over the Rust core, the web editor in a WebView for the long tail. It also carries the phone's side of a sandbox (`_devices/android/device`), so the agent can use this phone. |
 | [mobile-core](mobile-core) | Rust core of the native app: sessions, the daemon's streams, the local store, rendered rows. |
-| [share-view](share-view) | Read-only page a shared conversation is published as. |
 | [share-viewer](share-viewer) | Page a shared link opens: decrypts the copy in the recipient's browser and shows it. |

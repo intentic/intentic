@@ -8,15 +8,15 @@ import {
     ExtensionOwedAnswerSchema,
     type ExtensionOwedAsk,
     ExtensionOwedChangedSchema,
+    type ExtensionProblem,
 } from "@intentic/sandbox-contract/protocol/raw/extension-problems";
+import { memberRefusal } from "@intentic/sandbox-contract/protocol/member-reach";
 import { EXTENSION_TOKEN_HEADER } from "@intentic/sandbox-contract/headers";
-import { withPlacements } from "@intentic/sandbox-contract/models/model-setups";
 import { AgentRunSchema } from "@intentic/sandbox-contract/schemas/agent";
-import { jobOnLadder } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
 import type { Context } from "hono";
 import type { z } from "zod";
 import { STOP_WAIT_MS } from "../../agent/run/frames/stop-grace.js";
-import { servedModelRoles } from "../../agent/models/declared-roles.js";
+import { startsUnasked } from "../../capabilities/extension-inventory/declared-roles.js";
 import { actingContext, sayAtAgentDoor } from "../../agent/routes/agent.routes.js";
 import { type AppEnv, buildOrpcContext, type OrpcContext } from "../../app-env.js";
 import { installedExtensions } from "../../capabilities/extension-inventory/installed-extensions.js";
@@ -80,7 +80,7 @@ export const problemsDeps = (services: Services): ProblemsDeps => ({
         await services.turns.stop({ conversationId, live: true });
     },
     archive: async (conversationId) => (await archiveOnPress(services, [conversationId], Date.now, STOP_WAIT_MS)).failed[0]?.reason,
-    onLadder: async (job) => jobOnLadder(withPlacements(await services.sandboxSettings.get(), await servedModelRoles(services)), job),
+    onLadder: (job) => startsUnasked(services, job),
     owed: async (source) => {
         const answer = await askSource(services, source);
         return answer === undefined ? undefined : (answer.owed ?? []);
@@ -95,6 +95,18 @@ export const problemsDeps = (services: Services): ProblemsDeps => ({
         return sayAs(services, { headers, method: "POST", url: "/agent" }, {}, turn);
     },
 });
+
+/** A person's press on a failure the sandbox found itself: an agent on it as whoever pressed, held to their access. The
+ *  press arrives at a route of its own, so the floor POST /agent is held to is asked for here. */
+export const pressedFix = (services: Services) => {
+    const problems = createProblems(problemsDeps(services));
+    return async (context: OrpcContext, problem: ExtensionProblem, job: string): Promise<ExtensionAttempt> => {
+        const refused = context.identity === undefined ? undefined : memberRefusal(context.identity, "POST", "/agent");
+        return refused === undefined
+            ? problems.start(problem, job, undefined, (turn) => sayAs(services, context, {}, turn))
+            : { kind: "refused", reason: refused.error };
+    };
+};
 
 export const problemRawRoutes = defineRawRoutes((services: Services) => {
     const problems = createProblems(problemsDeps(services));

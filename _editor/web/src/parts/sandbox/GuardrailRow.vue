@@ -3,15 +3,17 @@
      which is worded as what it gives now ("Allow · Comfort") so the closed picker always says what happens. Each pick
      saves on its own. -->
 <script setup lang="ts">
-import type { GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
+import { guardrailRulesOf, type GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
 import { Notice, Picker, Row } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useGuardrails } from "../../models/sandbox/guardrails/useGuardrails";
-import { FOLLOW, postureWord, type RuleChoice, ruleChoices, rulesOf, ruleWord, USE_CASE_ICONS, useCaseNote, useCaseTitle } from "../../models/sandbox/guardrails/guardrailWords";
+import { FOLLOW, postureWord, type RuleChoice, ruleChoices, ruleWord, USE_CASE_ICONS, useCaseNote, useCaseTitle } from "../../models/sandbox/guardrails/guardrailWords";
 
-const { useCase, note } = defineProps<{
+const { useCase, title, note } = defineProps<{
     useCase: GuardrailUseCase;
+    /** Its name in place of the use case's own, where the group it stands in already says that. */
+    title?: string;
     /** Said under the title in place of the use case's own note, where the page it stands on changes what is worth saying. */
     note?: string;
 }>();
@@ -20,6 +22,7 @@ const t = useT();
 const guardrails = useGuardrails();
 const { document, canSet, saving, refusal } = guardrails;
 
+const name = computed(() => title ?? useCaseTitle(useCase));
 const posture = computed(() => (document.value === undefined ? undefined : postureWord(document.value.posture)));
 const postureRule = computed(() => guardrails.postureRule(useCase));
 // The owner's answer for the whole use case, when there is one.
@@ -29,7 +32,7 @@ const choice = computed<RuleChoice | undefined>(() => (document.value === undefi
 const options = computed(() =>
     posture.value === undefined || postureRule.value === undefined
         ? []
-        : ruleChoices(rulesOf(useCase), {
+        : ruleChoices(guardrailRulesOf(useCase), {
               rule: postureRule.value,
               from: posture.value,
               hint: t(`sandbox.guardrails.followPostureHint`, { posture: posture.value }),
@@ -45,7 +48,7 @@ const pick = (next: RuleChoice | undefined): void => {
 </script>
 
 <template>
-    <Row :icon="USE_CASE_ICONS[useCase]" :title="useCaseTitle(useCase)" :data-guardrail="useCase">
+    <Row v-if="guardrails.knows(useCase)" :icon="USE_CASE_ICONS[useCase]" :title="name" :data-guardrail="useCase">
         <!-- In full, not clipped to a line: what each answer does here is the reason to read the row. -->
         <template #description>{{ note ?? useCaseNote(useCase) }}</template>
         <template #control>
@@ -55,8 +58,8 @@ const pick = (next: RuleChoice | undefined): void => {
                 :options="options"
                 :disabled="document === undefined || saving"
                 class="w-52 justify-between text-xs"
-                :aria-label="useCaseTitle(useCase)"
-                :header="useCaseTitle(useCase)"
+                :aria-label="name"
+                :header="name"
                 @update:model-value="pick"
             />
             <span v-else-if="chosenLabel !== undefined" class="text-xs text-muted">{{ chosenLabel }}</span>

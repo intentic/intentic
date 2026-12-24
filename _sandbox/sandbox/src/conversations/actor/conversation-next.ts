@@ -2,7 +2,7 @@ import type { AgentNext } from "@intentic/sandbox-contract/schemas/agent-next";
 import { breakArmed, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import { opt } from "../../opt.js";
 import type { Ending, PersistedAgent } from "../registry/agents-store.js";
-import { bookedItemsOf, holdOf, NO_QUEUE, type TurnQueue, waitingOf } from "./conversation-queue.js";
+import { afterTurnOf, bookedItemsOf, holdOf, NO_QUEUE, type TurnQueue, waitingOf } from "./conversation-queue.js";
 import type { ConversationState } from "./conversation-state.js";
 import { limitBooking } from "./limit-booking.js";
 
@@ -58,7 +58,7 @@ const bookedOf = (queue: TurnQueue): AgentNext | undefined => {
         return { kind: "send", at: Math.min(...instants), count: booked.length };
     }
     const after = booked.find((item) => item.after !== undefined)?.after;
-    return after === undefined ? undefined : { kind: "land", after: after.conversationId, ...opt("turn", after.turn), count: booked.length };
+    return after === undefined ? undefined : { kind: "land", after: after.conversationId, ...opt("turn", afterTurnOf(after)), count: booked.length };
 };
 
 /**

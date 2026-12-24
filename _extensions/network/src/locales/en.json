@@ -446,7 +446,7 @@
     "curation": {
         "rules": "Curation rules",
         "rulesHint": "In your own words: what matters to you, what to drop, how to label. The curator agent reads these.",
-        "autoCurate": "Curate new items after each scheduled read"
+        "job": "When it runs, and on which model"
     },
     "save": "Save"
 }

@@ -10,10 +10,9 @@ import {
 } from "../schemas/share.js";
 import { OkSchema } from "../schemas/shared.js";
 
-// Conversations published as read-only pages. Separate from `public`: a share takes a conversation id and renders it,
-// `public` copies bytes at a workspace path. No route reads a share back, the page itself is the read, on the
-// unauthenticated `public-<slot>` hostname. `turns` is the one read, of the conversation rather than a share: the Share
-// dialog's list to pick a part from, for a page here and a shared link alike.
+// `turns` is the Share dialog's list to pick a part of a conversation from. The rest is a conversation shared from the
+// sandbox's own address in the words of editors from before 1.470.0, which knew it as a page rather than a shared link:
+// the sandbox answers each from its shared links (share-links.contract.ts, `keptBy: "sandbox"`), where a new caller asks.
 export const shareContract = {
     turns: procedure
         .route({
@@ -29,29 +28,26 @@ export const shareContract = {
         .route({
             method: "GET",
             path: "/share",
-            summary: "Conversations published as pages",
-            description:
-                "Every conversation that has been turned into a read-only page, with its link. There is no call to read one back: the page itself is the read, and it answers to anyone who has the link.",
+            summary: "Conversations shared from this sandbox",
+            description: "Every conversation shared from this sandbox's own address, with its link. Kept for older editors: `shareLinks.list` lists every shared link.",
         })
         .output(ShareListSchema),
-    // Answers with the row it just wrote, link included, so the dialog can show the address without re-listing.
     create: procedure
         .route({
             method: "POST",
             path: "/share",
-            summary: "Publish a conversation",
+            summary: "Share a conversation from this sandbox",
             description:
-                "Renders a conversation into a page anybody with the link can read, without signing in. Answers with the link, so nothing has to be listed again to find it.",
+                "Shares a conversation from this sandbox's own address, open to anyone with the link and with no expiry. Kept for older editors: `shareLinks.create` does this and more.",
         })
         .input(ShareCreateSchema)
         .output(SharedConversationSchema),
-    // Re-render an existing share from the conversation as it stands now. Same id, same link, new snapshot.
     update: procedure
         .route({
             method: "POST",
             path: "/share/update",
-            summary: "Refresh a published page",
-            description: "Re-renders an existing page from the conversation as it stands now. Same link, newer contents.",
+            summary: "Refresh a shared conversation",
+            description: "Takes the copy behind the link again from the conversation as it stands now. Same link, newer contents.",
         })
         .input(ShareUpdateSchema)
         .output(SharedConversationSchema),
@@ -59,8 +55,8 @@ export const shareContract = {
         .route({
             method: "POST",
             path: "/share/remove",
-            summary: "Unpublish a conversation",
-            description: "Takes the page down, so the link stops answering.",
+            summary: "Stop sharing a conversation",
+            description: "Deletes the copy, so the link stops opening.",
         })
         .input(ShareRemoveSchema)
         .output(OkSchema),

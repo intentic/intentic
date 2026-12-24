@@ -3,7 +3,7 @@ import { z } from "zod";
 import { opt } from "../../opt.js";
 import { type FetchFn, githubHeaders, json, posted } from "../http.js";
 import type { ForgeProject } from "../projects.js";
-import { CiRefused, throwOn } from "../refusals.js";
+import { refusalOf, throwOn } from "../refusals.js";
 import { githubAlerts } from "./github-alerts.js";
 import { whileStill } from "./github-still.js";
 import { type ForgeItemsClient, ITEMS_READ, type MergeAsk } from "./items-client.js";
@@ -171,15 +171,15 @@ export const githubItems = (fetchFn: FetchFn): ForgeItemsClient => {
     // What is open, in one query.
     const queried = async (project: ForgeProject): Promise<ForgeItemsResponse> => {
         const [owner = "", name = ""] = project.project.split("/");
-        const answer = ItemsAnswerSchema.parse(
-            await json<unknown>(
-                await fetchFn(`${project.account.apiBase}/graphql`, posted(githubHeaders(project.account.token), { query: ITEMS_QUERY, variables: { owner, name, first: ITEMS_READ } })),
-                "GitHub's open issues and pull requests",
-            ),
+        const what = "GitHub's open issues and pull requests";
+        const response = await throwOn(
+            await fetchFn(`${project.account.apiBase}/graphql`, posted(githubHeaders(project.account.token), { query: ITEMS_QUERY, variables: { owner, name, first: ITEMS_READ } })),
+            what,
         );
+        const answer = ItemsAnswerSchema.parse(await response.json());
         const repository = answer.data?.repository;
         if (repository === undefined || repository === null) {
-            throw new CiRefused("GitHub's open issues and pull requests", 200, (answer.errors ?? []).map((error) => error.message).join("; ") || "no such repository");
+            throw refusalOf(response, what, (answer.errors ?? []).map((error) => error.message).join("; ") || "no such repository");
         }
         const issues = repository.issues.nodes.flatMap((node) => (node === null ? [] : [issueOf(node)]));
         const pulls = repository.pullRequests.nodes.flatMap((node) => (node === null ? [] : [pullOf(node)]));

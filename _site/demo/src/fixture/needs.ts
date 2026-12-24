@@ -1,4 +1,5 @@
-import type { ConversationGrantRevoke, GrantRevoke, Need, NeedAnswer, StandingGrants } from "@intentic/sandbox-contract/schemas/needs";
+import type { Need, NeedAnswer } from "@intentic/sandbox-contract/schemas/needs";
+import type { ConversationGrantRevoke, GrantRevoke, StandingGrants } from "@intentic/sandbox-contract/schemas/standing-grants";
 import { demoMode, demoQuiet, freshEdition } from "../mode";
 import { AWAITING_AGENT_ID, FEATURED_AGENT_ID } from "./fleet";
 import { phoneRulesAtStart } from "./phones/phoneRules";
@@ -250,6 +251,8 @@ export const provideDemoSecret = (id: string): Need =>
 let grants: StandingGrants[`conversations`] | undefined;
 // Beside them, the yes that names no conversation: a line the owner allowed with Always on a command card.
 let ownerWide: StandingGrants[`ownerWide`] | undefined;
+// And the secrets one managed stack may receive on one computer.
+let stacks: StandingGrants[`stacks`];
 
 export const demoGrants = (now: number = Date.now()): StandingGrants => {
     grants ??= [
@@ -257,6 +260,7 @@ export const demoGrants = (now: number = Date.now()): StandingGrants => {
             conversationId: FEATURED_AGENT_ID,
             installs: true,
             secrets: [`stripe/secret-key`],
+            tools: [`shell`],
             everything: false,
             autoApprove: false,
             rules: [{ capability: `github`, rule: `ask GET api.github.com/repos/*`, said: `GET api.github.com/repos/… with GitHub` }],
@@ -268,6 +272,7 @@ export const demoGrants = (now: number = Date.now()): StandingGrants => {
             conversationId: `sub-keen-moth-5r8t`,
             installs: false,
             secrets: [],
+            tools: [],
             everything: true,
             autoApprove: false,
             rules: [],
@@ -277,7 +282,10 @@ export const demoGrants = (now: number = Date.now()): StandingGrants => {
         },
     ];
     ownerWide ??= [{ kind: `command-policy`, line: `Deleting build directories under /work is fine.`, at: now - minutes(120), by: `demo@intentic.dev` }];
-    return { conversations: grants, ownerWide, unreadable: [] };
+    stacks ??= [
+        { repo: `shop`, stack: `web`, device: `studio-mac`, secrets: [`DB_URL`, `STRIPE_KEY`], grantedBy: `demo@intentic.dev`, grantedAt: new Date(now - minutes(300)).toISOString() },
+    ];
+    return { conversations: grants, ownerWide, unreadable: [], stacks };
 };
 
 type DemoGrantRow = StandingGrants[`conversations`][number];
@@ -298,6 +306,9 @@ const withoutGrant = (conversation: DemoGrantRow, grant: ConversationGrantRevoke
     if (grant.kind === `release`) {
         return { ...conversation, releases: conversation.releases.filter((release) => release.subject !== grant.what) };
     }
+    if (grant.kind === `tool`) {
+        return { ...conversation, tools: conversation.tools.filter((what) => what !== grant.what) };
+    }
     return { ...conversation, secrets: conversation.secrets.filter((what) => what !== grant.what) };
 };
 
@@ -306,6 +317,10 @@ const ownerWhat = (owned: StandingGrants[`ownerWide`][number]): string =>
     owned.kind === `command-policy` ? owned.line : owned.kind === `hook-set` ? owned.digest : owned.id;
 
 export const revokeDemoGrant = (grant: GrantRevoke): void => {
+    if (grant.kind === `stack`) {
+        stacks = demoGrants().stacks?.filter((held) => held.repo !== grant.repo || held.stack !== grant.stack || held.device !== grant.device);
+        return;
+    }
     if (!(`conversationId` in grant)) {
         ownerWide = demoGrants().ownerWide.filter((owned) => owned.kind !== grant.kind || ownerWhat(owned) !== grant.what);
         return;
@@ -317,6 +332,6 @@ export const revokeDemoGrant = (grant: GrantRevoke): void => {
                 conversation.installs ||
                 conversation.everything ||
                 conversation.autoApprove ||
-                conversation.rules.length + conversation.secrets.length + conversation.releases.length > 0,
+                conversation.rules.length + conversation.secrets.length + conversation.tools.length + conversation.releases.length > 0,
         );
 };

@@ -14,8 +14,8 @@ const TOOLING = /^(_tools\/(checks|scripts|testing|oxlint|e2e|perf|constants|ext
 const BASE_USERS = packages.filter(({ pkg }) => pkg.dependencies?.[`@intentic/base`] !== undefined).map(({ name }) => `${name}/`);
 const reachesBase = (path) => BASE_USERS.some((dir) => path.startsWith(dir));
 
-// The editor's own code, which has the kit: the web app, the kit itself, the desktop shell and the share view.
-const EDITOR_KIT = /^_editor\/(?:web|ui|desktop-app|share-view)\/src\//;
+// The editor's own code, which has the kit: the web app, the kit itself, the desktop shell and the share viewer.
+const EDITOR_KIT = /^_editor\/(?:web|ui|desktop-app|share-viewer)\/src\//;
 // The kit's own clocks: the poll, the shared readout clock, and the motion that rests a hidden loop.
 const CLOCK_HOMES = new Set([`_editor/ui/src/composables/usePoll.ts`, `_editor/ui/src/composables/useNow.ts`, `_editor/ui/src/motion/rest.ts`]);
 // The editor code that can reach an onScreen: the web app and the desktop shell each keep one, and the kit's own

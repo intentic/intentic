@@ -104,7 +104,7 @@ export const AUDITED_CHANGES = new Map<string, string>([
     ["share.create", "share.create"],
     ["share.update", "share.update"],
     ["share.remove", "share.remove"],
-    // Shared links (share-links/): the same subject, "Shared links", as a conversation published into the outbox.
+    // Shared links (share-links/): the same subject, "Shared links", as the `share` calls older editors make of them.
     ["shareLinks.create", "share.link.create"],
     ["shareLinks.update", "share.link.update"],
     ["shareLinks.settings", "share.link.settings"],

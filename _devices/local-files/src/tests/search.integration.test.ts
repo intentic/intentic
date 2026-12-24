@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Ripgrep, ripgrepWith, searchToolsIn } from "../ripgrep.js";
+import type { RgRunner } from "@intentic/text-search";
+import { ripgrepWith, searchToolsIn } from "../ripgrep.js";
 import { resolveIn, SEARCH_BOUNDS, type SearchOptions, type SearchQuery, searchFolder } from "../search.js";
 
 // Search and the lookup of a written path, over a real folder: what is read and what is left alone (ignored folders, a
@@ -13,7 +14,7 @@ const onPath = searchToolsIn(undefined);
 if (onPath.native === undefined) {
     throw new Error(`these cases need ripgrep (rg) on PATH`);
 }
-const ENGINES: { readonly engine: string; readonly rg: Ripgrep | undefined }[] = [
+const ENGINES: { readonly engine: string; readonly rg: RgRunner | undefined }[] = [
     { engine: `ripgrep`, rg: ripgrepWith(onPath) },
     { engine: `read here`, rg: undefined },
 ];
@@ -48,7 +49,7 @@ afterEach(() => rmSync(base, { recursive: true, force: true }));
 const CURSOR = /^[\w-]+\.\d+$/;
 
 // The asks every case makes, of one engine; `root` is read when they run, after beforeEach has made it.
-const asksOf = (rg: Ripgrep | undefined) => {
+const asksOf = (rg: RgRunner | undefined) => {
     const search = (query: SearchQuery, options: SearchOptions = {}) => searchFolder({ root }, query, { rg, ...options });
     const find = (query: string, options: Omit<SearchQuery, `query`> = {}) => search({ query, mode: `find`, ...options });
     const paths = async (query: string, options: Omit<SearchQuery, `query`> = {}): Promise<string[]> =>
@@ -101,6 +102,23 @@ for (const { engine, rg } of ENGINES) {
 
         it(`looks inside ignored folders when asked, and never inside a version history`, async () => {
             expect(await paths(`hello from`, { includeIgnored: true })).toEqual([`build/out.js`, `node_modules/pkg/index.js`]);
+            expect(await paths(`hello from`, { includeIgnored: true, dir: `.git` })).toEqual([]);
+        });
+
+        // The explorer reads .gitignore files alone, so a file only ripgrep's own .ignore names is one it shows.
+        it(`finds what an .ignore file names, which the explorer shows`, async () => {
+            writeFileSync(join(root, `.ignore`), `docs/\n`);
+            expect(await paths(`hello`)).toEqual([`docs/guide.md`, `src/app.ts`, `src/util/strings.ts`]);
+            expect((await search({ query: `guide`, mode: `files` })).groups.map((group) => group.path)).toEqual([`docs/guide.md`]);
+        });
+
+        // rg follows a link it is handed, though never one it meets.
+        it(`looks in no linked folder that leads outside, though asked for it by name`, async () => {
+            mkdirSync(join(base, `elsewhere`));
+            writeFileSync(join(base, `elsewhere`, `secret.md`), `hello from elsewhere\n`);
+            symlinkSync(join(base, `elsewhere`), join(root, `linked`));
+            expect(await paths(`hello`, { dir: `linked` })).toEqual([]);
+            expect(await paths(`hello`, { dir: `linked`, includeIgnored: true })).toEqual([]);
         });
 
         it(`narrows to a folder and to the files to include`, async () => {

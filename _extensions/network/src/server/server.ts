@@ -3,6 +3,7 @@ import type { ExtensionServerApi, ServerActivation } from "@intentic/extension-a
 import type { Item } from "../wire.js";
 import { createGuardedGet, txtOf } from "../net/public.js";
 import { startCurator } from "./curator.js";
+import { carryAutoCurate, curatesUnasked } from "./curator-switch.js";
 import { doorOf } from "./door.js";
 import { LogStore } from "./log-store.js";
 import { createPoller, settingsOf } from "./poller.js";
@@ -49,6 +50,8 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     if (seeded > 0) {
         api.log(`added ${seeded} starter sources`);
     }
+    // At once, so the Jobs page shows what a sandbox had before a scheduled read asks; that read tries again.
+    void carryAutoCurate(api, store).catch((error: Error) => api.log(`the autoCurate setting was not carried onto the curator's job yet: ${error.message}`));
     const settings = async () => settingsOf(await api.settings.get());
     const list = (text: string): readonly string[] => text.split(/[\s,]+/u).map((word) => word.trim()).filter((word) => word !== ``);
     const nodeNet = createNodeNet();
@@ -99,6 +102,7 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         peers: following.access,
         settings,
         startCurator: (current, caller) => startCurator(api.daemon, current, caller),
+        curatesUnasked: () => curatesUnasked(api, store),
         now: Date.now,
         log: api.log,
         verify,

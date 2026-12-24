@@ -4,9 +4,9 @@ import { crc32 } from "node:zlib";
 import type { LocalOffice } from "@intentic/ext-onlyoffice/local-office";
 import type { HostAgents } from "@intentic/host-agents";
 import { unstubbed } from "@intentic/testing";
+import type { RgRunner } from "@intentic/text-search";
 import { DerivedTexts } from "./derived.js";
 import type { Grants } from "./grants.js";
-import type { Ripgrep } from "./ripgrep.js";
 import { createLocalFilesServer, type LocalFilesServer, type ServerDeps } from "./server.js";
 import type { Ask as AppAsk } from "./tree-verbs.js";
 import { Watches } from "./watch.js";
@@ -35,7 +35,7 @@ export interface LocalServerOverrides {
     // The agents of this computer, for a suite about which windows are served them.
     readonly agents?: HostAgents;
     // What searches the folder; without it, the folder is read here.
-    readonly rg?: Ripgrep;
+    readonly rg?: RgRunner;
 }
 
 export const localServer = (grants: Grants, overrides: LocalServerOverrides = {}): LocalFilesServer =>

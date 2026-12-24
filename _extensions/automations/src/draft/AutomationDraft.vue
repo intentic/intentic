@@ -14,11 +14,11 @@ import {
     RowGroup,
     Section,
     ui,
+    localInputOf,
 } from "@intentic/extension-ui";
 import { computed, nextTick, onMounted, ref } from "vue";
 import AutomationFields from "../AutomationFields.vue";
 import { availableTemplates, type AvailableSource } from "../catalog";
-import { localInputOf } from "../cronSchedule";
 import ConditionFields from "../fields/ConditionFields.vue";
 import VisitorChatFields from "../fields/VisitorChatFields.vue";
 import { host } from "../host";

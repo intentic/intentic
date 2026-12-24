@@ -1,5 +1,5 @@
 import type { ExtensionManifest } from "@intentic/extension-manifest";
-import { GUARDRAILS_APPROVER } from "@intentic/sandbox-contract/schemas/needs";
+import { GUARDRAILS_APPROVER } from "@intentic/sandbox-contract/schemas/standing-grants";
 import { type ExtensionHold, extensionHolds, holdExtensions } from "../capabilities/extension-inventory/extension-approvals.js";
 import { extensionInventory, type PendingExtension } from "../capabilities/extension-inventory/installed-extensions.js";
 import type { Services } from "../composition.js";

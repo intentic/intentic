@@ -14,6 +14,7 @@ import { useAudience } from "../app/useAudience";
 import { effortLabelOf, effortRungOf } from "../models/providers/effortScale";
 import { modelLabelFor } from "../models/providers/providerCatalog";
 import { agentRunChoice, runAllowance, shellModelPicking } from "../models/conversations/accounts/shellModelPicking";
+import { rpcWithPages } from "../models/share-links/olderPages";
 import { askShareLink } from "../models/share-links/shareLinkAsk";
 import { summonChat } from "../models/conversations/run/summon";
 import { useChat } from "../models/conversations/run/useChat";
@@ -340,7 +341,7 @@ export const createExtensionApi = (
         settings: extensionSettingsApi(summary, fromInventory, track),
         backend: extensionBackendApi(backendPath, summary, fromInventory),
         sandbox: {
-            rpc,
+            rpc: rpcWithPages(rpc),
             request: (path, init) => {
                 guardSandbox(path, init);
                 return sandboxRequest(path, init);

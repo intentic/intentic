@@ -1,8 +1,9 @@
 //! Area 3 on the daemon: what the composer's pickers read (models, accounts, runners, roles, branches, files,
-//! commands).
+//! commands), and the unsent words the sandbox holds.
 
 use crate::contract::{Samples, assert_daemon_route, lock};
 use intentic_mobile::wire::commands::{self, AgentCommands};
+use intentic_mobile::wire::drafts::{self, ComposerDrafts, DraftClear, DraftWrite, DraftWritten};
 use intentic_mobile::wire::git::{self, GitBranches, GitChanges, GitRepos};
 use intentic_mobile::wire::providers::{
     self, AccountList, EndpointKind, ModelBadge, Models, NATIVE_PROVIDERS, ReasoningMode,
@@ -142,4 +143,27 @@ fn slash_commands() {
     assert_daemon_route(commands::COMMANDS);
     assert_eq!(commands::commands_query(Some("codex")), "?agent=codex");
     assert_eq!(commands::commands_query(None), "");
+}
+
+#[test]
+fn drafts() {
+    let mut samples = Samples::load("drafts.json");
+    let lists = samples.checked::<ComposerDrafts>("ComposerDraftsSchema");
+    let held = &lists[1].1.drafts;
+    assert_eq!(held[1].words.text, "Also cover the restore path");
+    assert_eq!(held[1].words.fork_of.as_ref().unwrap()["keep"], 4);
+    assert!(held[0].words.serves.is_some() && held[0].words.fresh_of.is_some());
+    let writes = samples.checked::<DraftWrite>("DraftWriteSchema");
+    assert_eq!(writes[0].1.base, Some(7));
+    let answers = samples.checked::<DraftWritten>("DraftWrittenSchema");
+    let conflicts: Vec<bool> = answers
+        .iter()
+        .map(|(_, answer)| answer.conflict.is_some())
+        .collect();
+    assert_eq!(conflicts, [true, false, true, false]);
+    samples.checked::<DraftClear>("DraftClearSchema");
+    samples.finish();
+    for route in [drafts::DRAFTS, drafts::WRITE_DRAFT, drafts::CLEAR_DRAFT] {
+        assert_daemon_route(route);
+    }
 }

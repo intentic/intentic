@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
+import { anonymousVisitorKey, SHARE_VIEW_EVERY_MS } from "@intentic/api-contract/share-host";
 import { HOUR_MS } from "../durations.js";
 import type { ShareDeps } from "./share-context.js";
 import { mailShareOpened } from "./share-mail.js";
-import { anonymousVisitorKey, invitedVisitorKey } from "./share-pass.js";
+import { invitedVisitorKey } from "./share-pass.js";
 
 /* HOW OFTEN A SHARED LINK WAS OPENED. An open is counted when a visitor fetches the manifest, at most once per visitor an
  * hour. A visitor is the address signed in with on an invite share, else a keyed hash of the client's address and user
@@ -43,7 +44,7 @@ const countVisitor = async (deps: ShareDeps, shareId: string, visitorKey: string
         const made = await deps.prisma.shareViewer.createMany({ data: [{ shareId, visitorKey, email, firstAt: now, lastAt: now }], skipDuplicates: true });
         return made.count === 1 ? `new` : `none`;
     }
-    if (now.getTime() - held.lastAt.getTime() < HOUR_MS) {
+    if (now.getTime() - held.lastAt.getTime() < SHARE_VIEW_EVERY_MS) {
         return `none`;
     }
     // Conditional on the open it read, so two fetches at once count one.

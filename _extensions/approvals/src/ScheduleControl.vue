@@ -1,20 +1,31 @@
-<!-- Shows an item's scheduled time as a sentence; the date input appears only once the row's hover pencil is pressed. -->
+<!-- Shows an item's scheduled time as a sentence; a press opens the day and time to change it to. -->
 <script setup lang="ts">
-import { ui, formatDateTime, formatTimestamp, formatWeekdayTime } from "@intentic/extension-ui";
-import { type ComponentPublicInstance, ref } from "vue";
+import {
+    Button,
+    formatDateTime,
+    formatTimestamp,
+    formatWeekdayTime,
+    instantOf,
+    localInputOf,
+    MomentField,
+    ResponsiveOverlay,
+    ui,
+} from "@intentic/extension-ui";
+import { computed, ref } from "vue";
 import { t } from "./i18n.js";
 
 const { at } = defineProps<{
     /** Epoch ms, or absent: an item with no date goes ahead as soon as the executor picks it up. */
     at?: number;
-    /** Names the row this belongs to, for the input's accessible label. */
+    /** Names the row this belongs to, for the control's accessible label. */
     label: string;
 }>();
 
-// undefined clears the date rather than leaving the old one in place: an emptied field is an instruction.
+// undefined clears the date rather than leaving the old one in place.
 const emit = defineEmits<{ change: [at: number | undefined] }>();
 
 const editing = ref(false);
+const trigger = ref<HTMLButtonElement | null>(null);
 
 /* A calendar date alone ("Aug 5, 2026, 14:00") is unreadable at a glance over the horizon this queue works across: the next few days. */
 const WEEK = 7 * 24 * 3_600_000;
@@ -26,59 +37,51 @@ const words = (ms: number): string => {
     return ahead < WEEK ? formatWeekdayTime(ms) : formatDateTime(ms);
 };
 
-// A datetime-local input speaks the browser's timezone; the file stores epoch ms.
-const pad = (n: number): string => String(n).padStart(2, `0`);
-const toInput = (ms?: number): string => {
-    if (ms === undefined) {
-        return ``;
-    }
-    const d = new Date(ms);
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
+// What the open panel holds, on the reader's own clock; the file stores epoch ms.
+const moment = ref(``);
+const now = ref(Date.now());
+const chosen = computed(() => instantOf(moment.value));
+// An approved item dated in the past goes out the moment it is written, so a time already gone is never taken from here.
+const passed = computed(() => chosen.value <= now.value);
 
-// The input exists only after the click, so `autofocus` (an initial-page-load attribute) would never fire.
-const focusOnMount = (el: Element | ComponentPublicInstance | null): void => {
-    if (el instanceof HTMLInputElement) {
-        el.focus();
-    }
+const toggle = (): void => {
+    now.value = Date.now();
+    moment.value = at === undefined ? `` : localInputOf(at);
+    editing.value = !editing.value;
 };
-
-const commit = (value: string): void => {
-    editing.value = false;
-    if (value === ``) {
-        emit(`change`, undefined);
+const commit = (ms: number | undefined): void => {
+    now.value = Date.now();
+    if (ms !== undefined && !(ms > now.value)) {
         return;
     }
-    const ms = new Date(value).getTime();
-    if (!Number.isNaN(ms)) {
-        emit(`change`, ms);
-    }
+    editing.value = false;
+    emit(`change`, ms);
 };
 </script>
 
 <template>
-    <input
-        v-if="editing"
-        :ref="focusOnMount"
-        type="datetime-local"
-        :value="toInput(at)"
-        :class="ui.input({ size: `sm` })"
-        :aria-label="t(`scheduleControl.goAheadAt`, { label })"
-        @change="commit(($event.target as HTMLInputElement).value)"
-        @keydown.escape="editing = false"
-        @blur="editing = false"
-    />
     <button
-        v-else
+        ref="trigger"
         type="button"
         :class="ui.textButton({ tone: `quiet` })"
+        :aria-label="t(`scheduleControl.goAheadAt`, { label })"
         v-tooltip.top="
             at === undefined ? { title: t(`scheduleControl.goesAtOnce`), note: t(`scheduleControl.clickToSchedule`) } : formatTimestamp(at)
         "
-        @click="editing = true"
+        @click="toggle"
     >
         <Icon name="clock" />
         {{ at === undefined ? t(`scheduleControl.noDate`) : words(at) }}
         <Icon name="pencil" class="text-2xs opacity-0 transition-opacity group-hover:opacity-100" />
     </button>
+    <ResponsiveOverlay v-model="editing" :anchor="trigger ?? undefined" :header="t(`scheduleControl.goAheadAt`, { label })" side="bottom" padded>
+        <div class="flex flex-col gap-3">
+            <MomentField v-model="moment" :min="now" />
+            <p v-if="passed" class="ui-field-error"><Icon name="exclamation-triangle" class="text-2xs" /> {{ t(`scheduleControl.passed`) }}</p>
+            <div class="flex items-center justify-end gap-2">
+                <Button v-if="at !== undefined" size="small" tier="boring" :label="t(`scheduleControl.noDate`)" @click="commit(undefined)" />
+                <Button size="small" tier="accent" :label="t(`scheduleControl.setTime`)" :disabled="!(chosen > now)" @click="commit(chosen)" />
+            </div>
+        </div>
+    </ResponsiveOverlay>
 </template>

@@ -63,7 +63,6 @@ export const LoopCheckSchema = z.discriminatedUnion("kind", [
                 "Put the question to a separate model with no tools, which reads the round's own report and rules on it, having done none of the work and nothing invested in its being finished.",
             ),
         rubric: z.string().min(1).describe("What that judge is asked."),
-        model: z.string().optional().describe("Which model judges. Leave it out for the cheap one the other small jobs use."),
     }),
 ]);
 export type LoopCheck = z.infer<typeof LoopCheckSchema>;

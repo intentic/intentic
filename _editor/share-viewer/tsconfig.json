@@ -5,7 +5,6 @@
         "tsBuildInfoFile": "./.cache/tsbuildinfo",
         "types": ["bun", "@intentic/testing/globals", "vite/client"],
         "paths": {
-            "@intentic/share-view/mount": ["../../_editor/share-view/src/mount.ts"],
             "@intentic/web/*": ["../../_editor/web/src/*"],
             "@intentic/ui/src/*": ["../../_editor/ui/src/*"],
             "@intentic/ui": ["../../_editor/ui/src/index.ts"],
@@ -23,7 +22,6 @@
             "@intentic/ui/time": ["../../_editor/ui/src/lib/timeWindow.ts"],
             "@intentic/code-read/langs": ["../../_tools/code-read/src/langs.ts"],
             "@intentic/sandbox-contract": ["../../_shared/sandbox-contract/src/index.ts"],
-            "@intentic/sandbox-contract/share-paths": ["../../_shared/sandbox-contract/src/ids/share-paths.ts"],
             "@intentic/sandbox-contract/*": ["../../_shared/sandbox-contract/src/*"],
             "@intentic/api-contract/ingress/share-schemas": ["../../_shared/api-contract/src/ingress/share-schemas.ts"]
         }

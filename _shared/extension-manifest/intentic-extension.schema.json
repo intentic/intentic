@@ -151,11 +151,11 @@
                     }
                 },
                 "work": {
-                    "description": "Whether your backend may hold work in flight with `api.work.hold(label)`: while held, the sandbox stays awake and an update or restart waits for it, as for an agent's turn.",
+                    "description": "Whether your backend may hold work in flight with `api.work.hold(label)`: while held, the sandbox stays awake and an update or restart waits for it, as for an agent's turn. Also whether it may promise work for a moment with `api.work.at(at, label, run)`, which a sandbox that sleeps is started again for.",
                     "type": "boolean",
                     "power": {
                         "key": "work",
-                        "sentence": "its backend keeps the sandbox awake, and a restart waiting, while it holds work in flight"
+                        "sentence": "its backend keeps the sandbox awake, and a restart waiting, while it holds work in flight, and wakes it for work it promised"
                     }
                 },
                 "exec": {
@@ -547,6 +547,10 @@
                                 "description": "The line under the control.",
                                 "type": "string"
                             },
+                            "multiline": {
+                                "description": "A `string` of several lines (one address per line, a list of names): a box of lines under the title. Meaningless otherwise.",
+                                "type": "boolean"
+                            },
                             "default": {
                                 "type": [
                                     "string",
@@ -921,7 +925,7 @@
                                                     "additionalProperties": false
                                                 },
                                                 "signIn": {
-                                                    "description": "Fill this field with a sign-in button instead of a text box, and the refresh token lands here for Save to store, with nobody pasting a token. `google`: the platform's own OAuth client runs the consent screen, and the card's CLI trades the token for access tokens through the daemon's `POST /capabilities/{id}/oauth-access`, since the client secret stays on the platform. `microsoft`: the sandbox runs the device-code sign-in the card's `refreshToken.deviceCode` declares, against the card's own app. Only on the secret field the card's `refreshToken` names.",
+                                                    "description": "Fill this field with a sign-in button instead of a text box, and the refresh token lands here for Save to store, with nobody pasting a token. `google`: the platform's own OAuth client runs the consent screen, and the extension's backend trades the token for access tokens through the daemon's `POST /capabilities/{id}/oauth-access`, since the client secret stays on the platform. `microsoft`: the sandbox runs the device-code sign-in the card's `refreshToken.deviceCode` declares, against the card's own app. Only on the secret field the card's `refreshToken` names.",
                                                     "type": "string",
                                                     "enum": [
                                                         "google",
@@ -1178,7 +1182,7 @@
                                         ]
                                     },
                                     "refreshToken": {
-                                        "description": "This card's credential is a delegated OAuth refresh token the extension's own CLI or process obtains and rotates. They store it through `POST /capabilities/{id}/oauth-token` (an extension process also needs that route in `permissions.daemon`) instead of printing it for someone to paste.",
+                                        "description": "This card's credential is a delegated OAuth refresh token the extension's own backend, process or CLI obtains and rotates. They store it through `POST /capabilities/{id}/oauth-token` (a backend or process needs that route in `permissions.daemon`; the CLI is served only where `env` puts the token in the agent's shell anyway) instead of printing it for someone to paste.",
                                         "type": "object",
                                         "properties": {
                                             "field": {
@@ -1875,7 +1879,7 @@
                                                     "additionalProperties": false
                                                 },
                                                 "signIn": {
-                                                    "description": "Fill this field with a sign-in button instead of a text box, and the refresh token lands here for Save to store, with nobody pasting a token. `google`: the platform's own OAuth client runs the consent screen, and the card's CLI trades the token for access tokens through the daemon's `POST /capabilities/{id}/oauth-access`, since the client secret stays on the platform. `microsoft`: the sandbox runs the device-code sign-in the card's `refreshToken.deviceCode` declares, against the card's own app. Only on the secret field the card's `refreshToken` names.",
+                                                    "description": "Fill this field with a sign-in button instead of a text box, and the refresh token lands here for Save to store, with nobody pasting a token. `google`: the platform's own OAuth client runs the consent screen, and the extension's backend trades the token for access tokens through the daemon's `POST /capabilities/{id}/oauth-access`, since the client secret stays on the platform. `microsoft`: the sandbox runs the device-code sign-in the card's `refreshToken.deviceCode` declares, against the card's own app. Only on the secret field the card's `refreshToken` names.",
                                                     "type": "string",
                                                     "enum": [
                                                         "google",
@@ -2248,7 +2252,7 @@
                                                     "additionalProperties": false
                                                 },
                                                 "signIn": {
-                                                    "description": "Fill this field with a sign-in button instead of a text box, and the refresh token lands here for Save to store, with nobody pasting a token. `google`: the platform's own OAuth client runs the consent screen, and the card's CLI trades the token for access tokens through the daemon's `POST /capabilities/{id}/oauth-access`, since the client secret stays on the platform. `microsoft`: the sandbox runs the device-code sign-in the card's `refreshToken.deviceCode` declares, against the card's own app. Only on the secret field the card's `refreshToken` names.",
+                                                    "description": "Fill this field with a sign-in button instead of a text box, and the refresh token lands here for Save to store, with nobody pasting a token. `google`: the platform's own OAuth client runs the consent screen, and the extension's backend trades the token for access tokens through the daemon's `POST /capabilities/{id}/oauth-access`, since the client secret stays on the platform. `microsoft`: the sandbox runs the device-code sign-in the card's `refreshToken.deviceCode` declares, against the card's own app. Only on the secret field the card's `refreshToken` names.",
                                                     "type": "string",
                                                     "enum": [
                                                         "google",
@@ -2612,7 +2616,7 @@
                                                     "additionalProperties": false
                                                 },
                                                 "signIn": {
-                                                    "description": "Fill this field with a sign-in button instead of a text box, and the refresh token lands here for Save to store, with nobody pasting a token. `google`: the platform's own OAuth client runs the consent screen, and the card's CLI trades the token for access tokens through the daemon's `POST /capabilities/{id}/oauth-access`, since the client secret stays on the platform. `microsoft`: the sandbox runs the device-code sign-in the card's `refreshToken.deviceCode` declares, against the card's own app. Only on the secret field the card's `refreshToken` names.",
+                                                    "description": "Fill this field with a sign-in button instead of a text box, and the refresh token lands here for Save to store, with nobody pasting a token. `google`: the platform's own OAuth client runs the consent screen, and the extension's backend trades the token for access tokens through the daemon's `POST /capabilities/{id}/oauth-access`, since the client secret stays on the platform. `microsoft`: the sandbox runs the device-code sign-in the card's `refreshToken.deviceCode` declares, against the card's own app. Only on the secret field the card's `refreshToken` names.",
                                                     "type": "string",
                                                     "enum": [
                                                         "google",
@@ -2981,7 +2985,7 @@
                                                     "additionalProperties": false
                                                 },
                                                 "signIn": {
-                                                    "description": "Fill this field with a sign-in button instead of a text box, and the refresh token lands here for Save to store, with nobody pasting a token. `google`: the platform's own OAuth client runs the consent screen, and the card's CLI trades the token for access tokens through the daemon's `POST /capabilities/{id}/oauth-access`, since the client secret stays on the platform. `microsoft`: the sandbox runs the device-code sign-in the card's `refreshToken.deviceCode` declares, against the card's own app. Only on the secret field the card's `refreshToken` names.",
+                                                    "description": "Fill this field with a sign-in button instead of a text box, and the refresh token lands here for Save to store, with nobody pasting a token. `google`: the platform's own OAuth client runs the consent screen, and the extension's backend trades the token for access tokens through the daemon's `POST /capabilities/{id}/oauth-access`, since the client secret stays on the platform. `microsoft`: the sandbox runs the device-code sign-in the card's `refreshToken.deviceCode` declares, against the card's own app. Only on the secret field the card's `refreshToken` names.",
                                                     "type": "string",
                                                     "enum": [
                                                         "google",
@@ -3350,7 +3354,7 @@
                                                     "additionalProperties": false
                                                 },
                                                 "signIn": {
-                                                    "description": "Fill this field with a sign-in button instead of a text box, and the refresh token lands here for Save to store, with nobody pasting a token. `google`: the platform's own OAuth client runs the consent screen, and the card's CLI trades the token for access tokens through the daemon's `POST /capabilities/{id}/oauth-access`, since the client secret stays on the platform. `microsoft`: the sandbox runs the device-code sign-in the card's `refreshToken.deviceCode` declares, against the card's own app. Only on the secret field the card's `refreshToken` names.",
+                                                    "description": "Fill this field with a sign-in button instead of a text box, and the refresh token lands here for Save to store, with nobody pasting a token. `google`: the platform's own OAuth client runs the consent screen, and the extension's backend trades the token for access tokens through the daemon's `POST /capabilities/{id}/oauth-access`, since the client secret stays on the platform. `microsoft`: the sandbox runs the device-code sign-in the card's `refreshToken.deviceCode` declares, against the card's own app. Only on the secret field the card's `refreshToken` names.",
                                                     "type": "string",
                                                     "enum": [
                                                         "google",

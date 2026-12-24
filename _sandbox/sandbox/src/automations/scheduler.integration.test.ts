@@ -8,6 +8,7 @@ import type { AgentOrigin, AgentTurn } from "@intentic/sandbox-contract/schemas/
 import type { Automation } from "@intentic/sandbox-contract/schemas/automations";
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import type { z } from "zod";
 import { UTC } from "@intentic/sandbox-contract/time/zone";
 import { WORKSPACE_ROOT_EXCLUDE_ENV } from "@intentic/sandbox-contract/policy/shell/workspace-root-exclude";
 import { unstubbed } from "@intentic/testing";
@@ -44,13 +45,12 @@ import { opt } from "../opt.js";
 // entries (mutated in place); the journal is real, since its in-flight entry is asserted on.
 const fakeServices = (
     root: string,
-    // As settings.json holds it, parsed as the store parses it: a key from before a release is dropped there too.
-    settings: unknown = {},
+    settings: z.input<typeof SandboxSettingsSchema> = {},
     live: string[] = [],
     registry: readonly PersistedAgent[] = [],
     // Where the image's extensions are baked; none unless a test bakes one.
     extensionsDir = "",
-    // The owner's guardrails (a stranger's floor is `outside.strangers`): Comfort unless a test sets its own.
+    // The owner's guardrails, which say whether a wake may start at all: Comfort unless a test sets its own.
     guardrails: Partial<Guardrails> = {},
 ): Services => {
     const services: Services = unstubbed<Services>("services", {
@@ -82,7 +82,7 @@ const fakeServices = (
         capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [] }),
         scheduleCoverage: fileScheduleCoverageStore(join(root, "automation-schedule.json")),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
-        activity: { append: async () => {}, list: async () => [] },
+        activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),
         transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [], append: async () => {} }),
         // No device subscribed, which is what a workspace that has never granted push reports.
         pushSender: unstubbed<Services["pushSender"]>("pushSender", { notifyIfAway: async () => ({ delivered: 0, failed: 0 }) }),
@@ -1072,8 +1072,8 @@ test("a successful run resets the streak", async () => {
     expect((await services.automations.get("flaky"))?.enabled).toBe(true);
 });
 
-test("an admission-floor hold parks a wake whose automation asked for nothing, and it never auto-runs", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")), { admission: { schedule: "hold" } });
+test("a trigger set to ask parks a wake whose automation asked for nothing, and it never auto-runs", async () => {
+    const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")), {}, [], [], "", { items: { "work.starts:schedule": "ask" } });
     await services.automations.upsert(automationConfig("plain"));
     const prompts: string[] = [];
     const scheduler = createAutomationsScheduler(drivenBy(services, fakeWake(prompts)));
@@ -1088,8 +1088,8 @@ test("an admission-floor hold parks a wake whose automation asked for nothing, a
     expect(prompts).toEqual(["wake:plain"]);
 });
 
-test("an admission-floor deny refuses the wake and says so on the run record", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")), { admission: { schedule: "deny" } });
+test("a trigger set to never refuses the wake and says so on the run record", async () => {
+    const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")), {}, [], [], "", { items: { "work.starts:schedule": "never" } });
     await services.automations.upsert(automationConfig("refused"));
     const prompts: string[] = [];
     const record = (await services.automations.get("refused")) as AutomationRecord;
@@ -1098,11 +1098,11 @@ test("an admission-floor deny refuses the wake and says so on the run record", a
     expect(await services.heldWakes.list()).toEqual([]);
     const run = (await services.automations.get("refused"))?.runs[0];
     expect(run?.outcome).toBe("skipped");
-    expect(run?.detail).toContain("admission policy");
+    expect(run?.detail).toBe("schedule sessions are refused by the owner's guardrails");
 });
 
-test("a deny refuses even an approved replay: approve-then-tighten does not execute", async () => {
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")), { admission: { schedule: "deny" } });
+test("a never refuses even an approved replay: approve-then-tighten does not execute", async () => {
+    const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")), {}, [], [], "", { items: { "work.starts:schedule": "never" } });
     await services.automations.upsert(automationConfig("revoked"));
     const prompts: string[] = [];
     const record = (await services.automations.get("revoked")) as AutomationRecord;
@@ -1120,9 +1120,9 @@ const bakedVisitorChat = async (): Promise<string> => {
     return baked;
 };
 
-test("the website visitor's floor keys off the Visitor chat's declared source: a listener rule does not reach it, nor vice versa", async () => {
+test("the website visitor's guardrail keys off the Visitor chat's declared source: a listener's does not reach it, nor vice versa", async () => {
     const baked = await bakedVisitorChat();
-    const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")), { admission: { listener: "hold" } }, [], [], baked);
+    const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")), {}, [], [], baked, { items: { "work.starts:listener": "ask" } });
     await services.automations.upsert(
         automationConfig("door", { trigger: { kind: "listener", provider: "webchat", allowedOrigins: ["https://a.example"] } }),
     );
@@ -1145,14 +1145,13 @@ test("the website visitor's floor keys off the Visitor chat's declared source: a
     expect((await heldServices.heldWakes.list())[0]?.automationId).toBe("door");
 });
 
-// A stranger's floor is the owner's guardrail for `outside.strangers`: Comfort lets the
-// visitor in, Secure holds them for a person, never refuses them. settings.json's `admission.webchat`, which an agent can
-// write, is no longer read in either direction.
-test("a website visitor's wake follows the owner's guardrail, never settings.json's admission.webchat", async () => {
+// A stranger answers to the owner's guardrail for `outside.strangers`: Comfort lets the visitor in, Secure holds them for a
+// person, never refuses them.
+test("a website visitor's wake follows the owner's guardrail for strangers", async () => {
     const baked = await bakedVisitorChat();
     const door = automationConfig("door", { trigger: { kind: "listener", provider: "webchat", allowedOrigins: ["https://a.example"] } });
-    const fired = async (settings: unknown, guardrails: Partial<Guardrails>) => {
-        const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")), settings, [], [], baked, guardrails);
+    const fired = async (guardrails: Partial<Guardrails>) => {
+        const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")), {}, [], [], baked, guardrails);
         await services.automations.upsert(door);
         const prompts: string[] = [];
         const record = await services.automations.get("door");
@@ -1162,12 +1161,12 @@ test("a website visitor's wake follows the owner's guardrail, never settings.jso
         await fireAutomation(drivenBy(services, fakeWake(prompts)), record, { payload: "hi" });
         return { prompts, held: await services.heldWakes.list(), run: (await services.automations.get("door"))?.runs[0] };
     };
-    const comfort = await fired({ admission: { webchat: "deny" } }, {});
+    const comfort = await fired({});
     expect(comfort.prompts).toHaveLength(1);
-    const secure = await fired({ admission: { webchat: "allow" } }, { posture: "secure" });
+    const secure = await fired({ posture: "secure" });
     expect(secure.prompts).toEqual([]);
     expect(secure.held[0]?.automationId).toBe("door");
-    const never = await fired({}, { useCases: { "outside.strangers": "never" } });
+    const never = await fired({ useCases: { "outside.strangers": "never" } });
     expect(never.prompts).toEqual([]);
     expect(never.held).toEqual([]);
     expect(never.run?.detail).toBe("webchat sessions are refused by the owner's guardrails");

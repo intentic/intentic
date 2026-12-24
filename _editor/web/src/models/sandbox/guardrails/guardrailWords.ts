@@ -1,4 +1,4 @@
-import { GUARDRAIL_ALLOWED_RULES, type GuardrailPosture, type GuardrailRule, type GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
+import { type GuardrailPosture, type GuardrailRule, type GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { IconName, PickerOption } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 
@@ -28,9 +28,6 @@ export const ruleChoices = (
     ...rules.map((rule) => ({ value: rule, label: ruleWord(rule), hint: ruleHint(rule), icon: RULE_ICONS[rule] })),
 ];
 
-/** The answers a use case takes, loosest first. */
-export const rulesOf = (useCase: GuardrailUseCase): readonly GuardrailRule[] => GUARDRAIL_ALLOWED_RULES[useCase];
-
 // A use case's id holds a dot, which a catalog key cannot: `sandbox.commands` is `sandboxCommands` there.
 const wordKey = (useCase: GuardrailUseCase): string => useCase.replace(/\.(\w)/g, (_match, letter: string) => letter.toUpperCase());
 export const useCaseTitle = (useCase: GuardrailUseCase): string => t(`sandbox.guardrails.useCase.${wordKey(useCase)}.title`);
@@ -55,6 +52,8 @@ export const USE_CASE_ICONS = {
     "capabilities.extensions": `extensions`,
     "capabilities.deviceDefaults": `desktop`,
     payments: `credit-card`,
+    "work.starts": `automations`,
+    "contacts.accept": `envelope`,
 } as const satisfies Record<GuardrailUseCase, IconName>;
 
 /** The page's groups, by the question a reader brings, each with the use cases that answer it. */
@@ -62,8 +61,9 @@ export const GUARDRAIL_GROUPS = [
     { key: `sandbox`, useCases: [`sandbox.commands`, `sandbox.installs`, `sandbox.restart`] },
     { key: `computers`, useCases: [`devices.commands`, `devices.admin`] },
     { key: `secrets`, useCases: [`secrets.newHost`, `connectors.requests`] },
-    { key: `agents`, useCases: [`agents.questions`, `agents.nightQuestions`, `agents.spawnAfterOutside`] },
+    { key: `agents`, useCases: [`agents.questions`, `agents.nightQuestions`, `agents.spawnAfterOutside`, `contacts.accept`] },
     { key: `world`, useCases: [`outward.actions`, `outside.strangers`, `outside.risky`] },
+    { key: `starts`, useCases: [`work.starts`] },
     { key: `capabilities`, useCases: [`capabilities.proposals`, `capabilities.extensions`, `capabilities.deviceDefaults`] },
     { key: `money`, useCases: [`payments`] },
 ] as const satisfies readonly { readonly key: string; readonly useCases: readonly GuardrailUseCase[] }[];

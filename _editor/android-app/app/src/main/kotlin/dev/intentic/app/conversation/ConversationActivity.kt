@@ -43,9 +43,7 @@ open class ConversationActivity : ComponentActivity(), ConversationScreen.Host {
         agent = opening
         val ui = Ui(this)
         val shown = ConversationScreen(this, ui, opening, this).also { screen = it }
-        savedInstanceState?.getString(DRAFT)?.let { shown.draft = it }
-        // Words a page offered for this conversation: added to the draft, never sent by themselves.
-        if (savedInstanceState == null) intent.getStringExtra(EXTRA_COMPOSE)?.let { offered -> shown.draft = listOf(shown.draft, offered).filter(String::isNotBlank).joinToString("\n") }
+        if (savedInstanceState == null) intent.getStringExtra(EXTRA_COMPOSE)?.let(shown::offer)
         ui.ground(this)
         setContentView(FrameLayout(this).apply {
             fitKeyboard()
@@ -71,9 +69,7 @@ open class ConversationActivity : ComponentActivity(), ConversationScreen.Host {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        val shown = screen ?: return
-        outState.putString(AGENT, agent)
-        outState.putString(DRAFT, shown.draft)
+        if (screen != null) outState.putString(AGENT, agent)
     }
 
     override fun onDestroy() {
@@ -97,7 +93,6 @@ open class ConversationActivity : ComponentActivity(), ConversationScreen.Host {
         const val EXTRA_AGENT = "agent"
         const val EXTRA_COMPOSE = "compose"
         private const val AGENT = "agent"
-        private const val DRAFT = "draft"
 
         /** [agent]'s conversation; [compose], words a page offered for it, added to its draft. */
         fun intent(context: Context, agent: String, compose: String? = null): Intent =

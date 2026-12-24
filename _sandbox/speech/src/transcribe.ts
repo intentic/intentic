@@ -2,9 +2,10 @@ import { availableParallelism } from "node:os";
 import { createRequire } from "node:module";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import type { DownloadFetch } from "@intentic/base/download";
 import { errorMessage } from "@intentic/base/errors";
 import { type SpeechEngine, speechEngineFor, speechLanguage, type SpeechStatus } from "@intentic/sandbox-contract/schemas/speech";
-import { createModelStore, type FetchLike, type ModelStore } from "./model-store.js";
+import { createModelStore, type ModelStore } from "./model-store.js";
 import type { EmbedderSpec } from "./speaker-embedding.js";
 import { createSpeechProcess, shortNow, type SpeechProcess, type VadStream } from "./speech-engine.js";
 import type { RecognizerSpec } from "./speech-recognizers.js";
@@ -177,7 +178,7 @@ export interface SpeechDeps {
     readonly log: (message: string) => void;
     // Injectable for tests: where the image bakes models, how files are fetched, the speech process, the runtime check.
     readonly bakedDir?: string;
-    readonly fetch?: FetchLike;
+    readonly fetch?: DownloadFetch;
     readonly process?: (onChange: () => void) => SpeechProcess;
     readonly provisioned?: () => boolean;
     // Whether the sandbox or its host is short of memory right now (the daemon's reading of its room). While it is, a

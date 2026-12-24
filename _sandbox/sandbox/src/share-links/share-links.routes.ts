@@ -6,26 +6,21 @@ import { noteAudit } from "../audit/audit-http.js";
 import { conversationReader, registryProvenance } from "../auth/scope/conversation-reader.js";
 import type { Services } from "../composition.js";
 import { type LinkAct, type LinkCall, linkRefusal } from "./share-links-gate.js";
-import { platformShareLinks } from "./share-links-platform.js";
 import { ShareLinkError } from "./share-links-publish.js";
-import { createShareLinksService, type ShareLinksService } from "./share-links-service.js";
-import { takeSnapshot } from "./share-links-snapshot.js";
+import type { ShareLinksService } from "./share-links-service.js";
 import type { StoredLink } from "./share-links-store.js";
 
 // Shared links (share-links-service.ts): every route is a deliberate act on one link, answered with the link itself
 // (`url`, its key in its fragment) and never with a key alone. A link's copy is a snapshot: nothing moves it but Update.
-// Who may call them is the conversation share's rule: a read for the sandbox's people, a change for maintainers; the
-// agent token reaches list, create, update and remove, for the agent's `share-links` command, and what a program asks
+// A read is for the sandbox's people, a change for maintainers; the agent token reaches list, create, update and remove, for the agent's `share-links` command, and what a program asks
 // to publish goes through the owner's guardrail first (share-links-gate.ts).
 
-export type ShareLinksRoutesDeps = Pick<
-    Services,
-    "shareLinks" | "config" | "agents" | "transcripts" | "privacyShield" | "workspace" | "outwardGate" | "activity" | "logger"
->;
+export type ShareLinksRoutesDeps = Pick<Services, "agents" | "outwardGate" | "activity" | "logger">;
 
 const asOrpc = (error: Error): Error => (error instanceof ShareLinkError ? new ORPCError(error.code, { message: error.message }) : error);
 
-const answering = <T>(work: () => Promise<T>): Promise<T> =>
+// A route's work, a refusal answered as it is worded.
+export const answering = <T>(work: () => Promise<T>): Promise<T> =>
     work().catch((error: Error) => {
         throw asOrpc(error);
     });
@@ -34,15 +29,8 @@ const answering = <T>(work: () => Promise<T>): Promise<T> =>
 const auditOf = (link: { readonly id: string; readonly source: ShareLinkSource; readonly access: { readonly kind: string } }, extra: Record<string, string> = {}): void =>
     noteAudit({ target: link.id, details: { source: link.source.kind, access: link.access.kind, ...extra } });
 
-export const createShareLinksRoutes = (services: ShareLinksRoutesDeps, service?: ShareLinksService) => {
+export const createShareLinksRoutes = (services: ShareLinksRoutesDeps, links: ShareLinksService) => {
     const i = implement(shareLinksContract).$context<OrpcContext>();
-    const links =
-        service ??
-        createShareLinksService({
-            store: services.shareLinks,
-            platform: platformShareLinks(services.config),
-            snapshot: (source, title, now) => takeSnapshot({ ...services, workspaceRoot: services.workspace.root }, source, title, now),
-        });
 
     // A conversation's link is as visible as the conversation; a file's or folder's as the workspace.
     const readable = (context: OrpcContext) => {
@@ -88,6 +76,7 @@ export const createShareLinksRoutes = (services: ShareLinksRoutesDeps, service?:
                     invitees: input.access.kind === "invite" ? input.access.emails : undefined,
                     expiry: input.expiry,
                     notify: input.notify,
+                    keptBy: input.keptBy,
                 });
                 const link = await links.create(input);
                 auditOf(link, { expiry: input.expiry, notify: String(input.notify) });

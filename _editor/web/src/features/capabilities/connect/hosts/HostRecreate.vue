@@ -20,6 +20,7 @@ import ConnectDeviceHint from "../../../../parts/sandbox/ConnectDeviceHint.vue";
 import ComposeUpdateHint from "../../../../parts/sandbox/ComposeUpdateHint.vue";
 import { desktopVersion } from "../../../../app/environments/desktop";
 import AppRecreateButton from "./AppRecreateButton.vue";
+import RebuildWait from "./RebuildWait.vue";
 import RecreateConfirmBody from "./RecreateConfirmBody.vue";
 import { quietOf, type RecreateAction, verbOf } from "./recreateWords";
 import { DESKTOP_DOWNLOADS } from "../../../../app/environments/desktopDownloads";
@@ -152,7 +153,7 @@ watch(landed, (now) => {
 // and the build interrupt nothing, the cutover every turn in flight. A turn a restart killed is recorded rather than
 // held, so nothing afterwards can run it again with one press (agent.resume answers NOT_FOUND); instead the owner says so
 // here, before the restart, and the sandbox resumes what it cut on its next boot (resumeTurns). A rebuild can also wait
-// for them instead: the sandbox holds it until nobody is mid-turn (useRebuildWhenIdle).
+// for them instead: the sandbox holds it until a quiet moment (useRebuildWhenIdle).
 const agents = useAgents();
 const { fleet } = agents;
 const { settings } = useSandboxSettings();
@@ -294,24 +295,7 @@ const command = (os: CommandOs): string => {
                 <Notice v-else-if="failure" :of="failure" />
                 <p v-else-if="done" class="text-2xs text-muted">{{ done }}</p>
 
-                <!-- A rebuild the sandbox holds until nobody is working: who it waits on, and the way out. The button above
-                     stays, as the way to rebuild now instead. -->
-                <div v-if="idleWait?.phase === `waiting`" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-muted" role="status">
-                    <Icon name="clock" class="shrink-0" aria-hidden="true" />
-                    <span>{{
-                        idleWait.waitingOn.length > 0
-                            ? t(`capabilities.hostRecreate.waitingForAgents`, { names: idleWait.waitingOn.join(`, `) }, idleWait.waitingOn.length)
-                            : t(`capabilities.hostRecreate.startingOnceIdle`)
-                    }}</span>
-                    <Button :label="t(`capabilities.hostRecreate.stopWaiting`)" size="small" tier="quiet" @click="stopWaiting" />
-                </div>
-                <p v-else-if="idleWait?.phase === `rebuilding` && !awaiting" class="text-2xs text-muted" role="status">
-                    {{ t(`capabilities.hostRecreate.rebuildingNowIdle`) }}
-                </p>
-                <div v-else-if="idleWait?.phase === `failed`" class="flex flex-col gap-1">
-                    <Notice :of="{ tone: `warning`, title: t(`capabilities.hostRecreate.idleRebuildFailed`), detail: idleWait.message }" />
-                    <Button :label="t(`ui.action.dismiss`)" size="small" tier="quiet" class="self-start" @click="stopWaiting" />
-                </div>
+                <RebuildWait :wait="idleWait" :starting="awaiting ? undefined : t(`capabilities.hostRecreate.rebuildingNowIdle`)" @stop="stopWaiting" />
             </Teleport>
 
             <!-- Not destructive: every action here keeps the sandbox's files and just moves it to another image. -->

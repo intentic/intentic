@@ -360,9 +360,9 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
         name: "share",
         shelf: "ship",
         label: "Sharing",
-        summary: "Conversations published as read-only pages",
+        summary: "A conversation's turns to pick from, and older editors' way to share one",
         description:
-            "What is currently shared, publishing a conversation, re-rendering one from how it stands now, and taking it down. As with the outbox, the page itself is the read.",
+            "Lists a conversation's turns, to share some of them. The rest shares one from this sandbox's own address in the words of older editors; Shared links does all of it and more.",
     },
     {
         name: "shareLinks",
@@ -370,7 +370,7 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
         label: "Shared links",
         summary: "Share encrypted copies of files, folders and conversations",
         description:
-            "Shared links open while the sandbox is offline. List the links, refresh their contents, change who may open them or when they expire, and revoke them.",
+            "A link the platform keeps opens while the sandbox is offline; one the sandbox keeps opens while it runs. List the links, refresh their contents, change who may open them or when they expire, and revoke them.",
     },
     {
         name: "approvals",

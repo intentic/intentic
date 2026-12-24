@@ -4,7 +4,7 @@ import { armedWatcherCount } from "../agent/verification/watchers.js";
 import type { Services } from "../composition.js";
 import { runningWorkflows } from "../workflows/workflow-runner.js";
 import { subagentRunning } from "../conversations/actor/subagent-roster.js";
-import { extensionHolds, holdName } from "../extensions/runtime/extension-holds.js";
+import { holdName, workHolds } from "../seams/restart/work-holds.js";
 
 // IS THE SANDBOX BUSY? ONE ANSWER, ASKED FOR A PURPOSE (2026-10-05). Four places each kept their own: the automatic
 // update waited for turns, lands, running subagents and workflows; idle-stop for turns, live subagents and armed
@@ -20,13 +20,14 @@ export interface WorkItem {
 }
 
 // - restart: this container restarts (an automatic update, a device rebuild, the host's keeper mending a broken
-//   tunnel). It cuts a turn, a land, a running subagent, a workflow's step and the work an extension holds in flight
-//   (`api.work.hold`, extensions/runtime/extension-holds.ts, 2026-11-26). A parked subagent (pending, blocked on a
-//   question, paused on a spent allowance) waits across a restart as it waits anyway, and an armed watch is journalled
+//   tunnel). It cuts a turn, a land, a running subagent, a workflow's step, and the work held in flight by an extension
+//   (`api.work.hold`, 2026-11-26) or an app being installed (seams/restart/work-holds.ts). A parked subagent (pending, blocked on
+//   a question, paused on a spent allowance) waits across a restart as it waits anyway, and an armed watch is journalled
 //   and restored at boot (restoreWatchers), so neither holds it.
 // - idle-stop: the machine stops until somebody visits. Everything a restart cuts, plus what only this daemon's own
 //   clock moves on: a parked subagent's booked re-run or its start when memory frees, and an armed watch's next check.
-//   Stopping under either is how it silently never happens.
+//   Stopping under either is how it silently never happens. A time an agent set itself is neither: it is a promised wake
+//   (promised-wakes.ts), so the machine may sleep until shortly before it.
 export type WorkPurpose = "restart" | "idle-stop";
 
 const RESTART: ReadonlySet<WorkKind> = new Set<WorkKind>(["turn", "land", "subagent", "workflow", "extension"]);
@@ -44,7 +45,7 @@ export interface WorkSnapshot {
     readonly subagents: readonly { readonly status: SubagentStatus; readonly name: string }[];
     readonly workflows: readonly string[];
     readonly watches: number;
-    // What extensions hold in flight, each by its extension and label.
+    // What extensions and the Apps view hold in flight, each by its holder and label.
     readonly holds: readonly string[];
 }
 
@@ -64,7 +65,7 @@ export const snapshotOf = ({ agents, conversations }: WorkingNowDeps, except?: s
             })),
         workflows: runningWorkflows().map((run) => run.name),
         watches: armedWatcherCount(),
-        holds: extensionHolds().map(holdName),
+        holds: workHolds().map(holdName),
     };
 };
 

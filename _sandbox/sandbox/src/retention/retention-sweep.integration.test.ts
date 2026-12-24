@@ -1,12 +1,13 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RetentionSettingsSchema, type RetentionSettings } from "@intentic/sandbox-contract/schemas/data-protection";
 import { unstubbed } from "@intentic/testing";
 import { createLogger } from "../logger.js";
+import { statePath } from "../state-paths.js";
 import { removeAgedFiles } from "./aged-files.js";
-import { type RetentionDeps, type RetentionPass, runRetentionSweep } from "./retention-sweep.js";
+import { removeAgedCaptures, type RetentionDeps, type RetentionPass, runRetentionSweep } from "./retention-sweep.js";
 
 // Zero disables a kind; each positive setting must reach exactly its
 // own kind with the right cut.
@@ -23,9 +24,21 @@ afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
 });
 
+const KEEPING_ALL: RetentionSettings = {
+    transcriptDays: 0,
+    restorePointKeepDays: 0,
+    privacyVaultDays: 0,
+    cacheKeepDays: 0,
+    rawOutputKeepDays: 0,
+    activityKeepDays: 0,
+    screenshotKeepDays: 0,
+    recordingKeepDays: 0,
+    cameraFrameKeepDays: 0,
+};
+
 // Every store a sweep could touch throws if reached; a test provides the ones its settings name.
 const depsWith = (retention: Partial<RetentionSettings>, provided: Partial<RetentionDeps> = {}): RetentionDeps => ({
-    settings: async () => RetentionSettingsSchema.parse({ restorePointKeepDays: 0, cacheKeepDays: 0, rawOutputKeepDays: 0, ...retention }),
+    settings: async () => ({ ...KEEPING_ALL, ...retention }),
     now: () => NOW,
     logger,
     transcripts: unstubbed<{ run: RetentionDeps["transcripts"] }>("transcripts", {}).run,
@@ -35,9 +48,10 @@ const depsWith = (retention: Partial<RetentionSettings>, provided: Partial<Reten
     cacheDirs: unstubbed<{ dirs: RetentionDeps["cacheDirs"] }>("cacheDirs", {}).dirs,
     rawOutputDirs: unstubbed<{ dirs: RetentionDeps["rawOutputDirs"] }>("rawOutputDirs", {}).dirs,
     listening: unstubbed<{ run: RetentionDeps["listening"] }>("listening", {}).run,
-    recordingDays: async () => 0,
     cameraFrames: unstubbed<{ run: RetentionDeps["cameraFrames"] }>("cameraFrames", {}).run,
-    cameraFrameDays: async () => 0,
+    browserRecordings: unstubbed<{ run: RetentionDeps["browserRecordings"] }>("browserRecordings", {}).run,
+    screenshots: unstubbed<{ run: RetentionDeps["screenshots"] }>("screenshots", {}).run,
+    activity: unstubbed<{ run: RetentionDeps["activity"] }>("activity", {}).run,
     ...provided,
 });
 
@@ -134,77 +148,93 @@ test("caches and raw output lose the files written before the cut, at any depth,
     expect(existsSync(logs)).toBe(true);
 });
 
-test("a listening session's recording goes by the audio setting's days, not a retention one", async () => {
+test("recordings, camera frames and the activity record each go by their own setting's days", async () => {
     const asked: [string, number][] = [];
+    const ask = (what: string, before: number): void => void asked.push([what, (NOW - before) / DAY]);
     const passes = await runRetentionSweep(
         depsWith(
-            {},
+            { recordingKeepDays: 7, cameraFrameKeepDays: 5, activityKeepDays: 90 },
             {
-                recordingDays: async () => 7,
                 listening: async (what, before) => {
-                    asked.push([what, (NOW - before) / DAY]);
+                    ask(`listening ${what}`, before);
                     return ["listen-a", "listen-b"];
+                },
+                browserRecordings: async (before) => {
+                    ask("browser recordings", before);
+                    return ["web-2026-10-01T08-00-00.mp4"];
+                },
+                cameraFrames: async (before) => {
+                    ask("camera frames", before);
+                    return ["watch-a"];
+                },
+                activity: async (before) => {
+                    ask("activity", before);
+                    return 12;
                 },
             },
         ),
-        ["listening", "recordings"],
     );
-    expect(asked).toEqual([["recordings", 7]]);
-    expect(passes).toEqual([{ kind: "recordings", days: 7, before: NOW - 7 * DAY, deleted: 2, ids: ["listen-a", "listen-b"] }]);
+    expect(asked).toEqual([
+        ["listening recordings", 7],
+        ["browser recordings", 7],
+        ["camera frames", 5],
+        ["activity", 90],
+    ]);
+    expect(passes).toEqual([
+        { kind: "recordings", days: 7, before: NOW - 7 * DAY, deleted: 3, ids: ["listen-a", "listen-b", "web-2026-10-01T08-00-00.mp4"] },
+        { kind: "cameraFrames", days: 5, before: NOW - 5 * DAY, deleted: 1, ids: ["watch-a"] },
+        { kind: "activity", days: 90, before: NOW - 90 * DAY, deleted: 12 },
+    ]);
 });
 
-test("camera frames go by the camera setting's days, and not at all at zero", async () => {
-    const asked: number[] = [];
-    const cameraFrames = async (before: number): Promise<string[]> => {
-        asked.push((NOW - before) / DAY);
-        return ["watch-a", "rog-default-2026-12-01T12-00-00.000Z.jpg"];
-    };
-    expect(await runRetentionSweep(depsWith({}, { cameraFrames }), ["cameraFrames"])).toEqual([]);
-    const passes = await runRetentionSweep(depsWith({}, { cameraFrameDays: async () => 7, cameraFrames }), ["cameraFrames"]);
-    expect(asked).toEqual([7]);
-    expect(passes).toEqual([{ kind: "cameraFrames", days: 7, before: NOW - 7 * DAY, deleted: 2, ids: ["watch-a", "rog-default-2026-12-01T12-00-00.000Z.jpg"] }]);
+test("browser captures past the cut go, save those a message names, the recordings below and everything else in artifacts", async () => {
+    const captures = statePath(dir, ".intentic/records/artifacts/", "browser");
+    const recording = join(captures, "conv-a", "web-2026-08-01T08-00-00.mp4");
+    const attachment = statePath(dir, ".intentic/records/artifacts/", "attachments", "report.pdf");
+    for (const path of [join(captures, "old.png"), join(captures, "named.png"), recording, attachment]) {
+        await aged(path, 40 * DAY);
+    }
+    await aged(join(captures, "fresh.png"), DAY);
+
+    expect(await removeAgedCaptures(dir, NOW - 30 * DAY, async () => new Set([".intentic/records/artifacts/browser/named.png"]))).toBe(1);
+
+    expect((await readdir(captures)).toSorted()).toEqual(["conv-a", "fresh.png", "named.png"]);
+    expect([existsSync(recording), existsSync(attachment)]).toEqual([true, true]);
+});
+
+test("the captures' sweep reads no conversation's record while nothing is old enough to go", async () => {
+    await aged(statePath(dir, ".intentic/records/artifacts/", "browser", "fresh.png"), DAY);
+    const named = jest.fn(async () => new Set<string>());
+    expect(await removeAgedCaptures(dir, NOW - 30 * DAY, named)).toBe(0);
+    expect(named).not.toHaveBeenCalled();
 });
 
 test("removeAgedFiles on a folder that does not exist removes nothing", async () => {
     expect(await removeAgedFiles(join(dir, "nowhere"), NOW)).toBe(0);
 });
 
-test("defaults age restore points at thirty days, converted documents at thirty and raw output at fourteen", async () => {
-    const cuts: number[] = [];
-    const looked: string[] = [];
+test("the setting's own defaults reach every kind but transcripts, the shield and listening", async () => {
     const deps = depsWith(
         {},
         {
-            history: {
-                prune: async (before) => {
-                    cuts.push(before);
-                    return 0;
-                },
-            },
-            cacheDirs: async () => {
-                looked.push("caches");
-                return [join(dir, "absent")];
-            },
-            rawOutputDirs: async () => {
-                looked.push("raw output");
-                return [join(dir, "absent")];
-            },
+            history: { prune: async () => 0 },
+            cacheDirs: async () => [],
+            rawOutputDirs: async () => [],
+            listening: async () => [],
+            browserRecordings: async () => [],
+            cameraFrames: async () => [],
+            screenshots: async () => 0,
+            activity: async () => 0,
         },
     );
     const passes = await runRetentionSweep({ ...deps, settings: async () => RetentionSettingsSchema.parse({}) });
-    expect(cuts).toEqual([NOW - 30 * DAY]);
-    expect(looked).toEqual(["caches", "raw output"]);
-    expect(passes).toEqual([
-        { kind: "restorePoints", days: 30, before: NOW - 30 * DAY, deleted: 0 },
-        { kind: "caches", days: 30, before: NOW - 30 * DAY, deleted: 0 },
-        { kind: "rawOutput", days: 14, before: NOW - 14 * DAY, deleted: 0 },
+    expect(passes.map(({ kind, days }) => [kind, days])).toEqual([
+        ["restorePoints", 30],
+        ["caches", 30],
+        ["rawOutput", 14],
+        ["recordings", 7],
+        ["cameraFrames", 7],
+        ["screenshots", 30],
+        ["activity", 90],
     ]);
-});
-
-test("a retention saved with zeros keeps both forever, as before the defaults", async () => {
-    const passes = await runRetentionSweep({
-        ...depsWith({}),
-        settings: async () => RetentionSettingsSchema.parse({ restorePointKeepDays: 0, cacheKeepDays: 0, rawOutputKeepDays: 0 }),
-    });
-    expect(passes).toEqual([]);
 });

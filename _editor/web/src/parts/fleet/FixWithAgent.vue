@@ -2,7 +2,8 @@
 import { AgentRunButton, type ButtonTier, type TooltipValue, useAgentRunPick } from "@intentic/ui";
 import { computed } from "vue";
 import { useT } from "@intentic/ui/i18n";
-import { type AgentFix, FIX_ROLE } from "../../models/fixes/agentFix";
+import { FIX_JOB } from "@intentic/sandbox-contract/state/fixes/job-on-ladder";
+import type { AgentFix } from "../../models/fixes/agentFix";
 import { startFix } from "../../models/fleet/agentActions";
 import { shellModelPicking } from "../../models/conversations/accounts/shellModelPicking";
 
@@ -25,7 +26,7 @@ const {
 // The conversation it opened, for a surface that retires its own card once somebody is on it.
 const emit = defineEmits<{ started: [conversationId: string] }>();
 
-const picker = useAgentRunPick(shellModelPicking, FIX_ROLE);
+const picker = useAgentRunPick(shellModelPicking, FIX_JOB);
 const shown = computed(() => label ?? t(`agents.fixWithAgent.label`));
 
 // Whose tree the run touches is the one thing a reader should know before pressing: their own checkout, planned first,
