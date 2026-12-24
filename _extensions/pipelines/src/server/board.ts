@@ -51,7 +51,7 @@ const graphJob = (job: RunJob, reported: readonly PipelineJob[]): PipelineJob =>
 
 /** A run's jobs as GitHub draws them: every declared job, the ones not reported yet (or never) included, in its order,
  *  wired by `needs`, when its workflow file can be read; else as the forge reports them. */
-export const jobsOf = async (repair: Pick<Repair, "daemon">, repo: string, runId: number): Promise<PipelineJob[]> => {
+const jobsOf = async (repair: Pick<Repair, "daemon">, repo: string, runId: number): Promise<PipelineJob[]> => {
     const [reported, workflow] = await Promise.all([repair.daemon.allJobs(repo, runId), repair.daemon.workflow(repo, runId)]);
     const graph = workflow.root === undefined ? undefined : resolveRun(workflow.root, reported, new Map(Object.entries(workflow.called)));
     return graph === undefined ? [...reported] : graph.map((job) => graphJob(job, reported));
@@ -81,7 +81,7 @@ const pressEvidence = async (repair: Repair, project: Parameters<typeof ciFailur
 };
 
 /** A press of Fix on a failed run, as whoever pressed. */
-export const fix = async (repair: Repair, input: CiFixParam, caller: ExtensionCaller): Promise<Response> => {
+const fix = async (repair: Repair, input: CiFixParam, caller: ExtensionCaller): Promise<Response> => {
     const project = await projectOf(repair, input.repo);
     if (project === undefined) {
         return json(404, { error: `no CI project mapped for repo "${input.repo}"` });

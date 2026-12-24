@@ -54,7 +54,6 @@
         "@intentic/extension-api": "workspace:*",
         "@intentic/extension-manifest": "workspace:*",
         "@intentic/fileq": "workspace:*",
-        "@intentic/issue-sdk": "workspace:*",
         "@intentic/lsp": "workspace:*",
         "@intentic/ocr": "workspace:*",
         "@intentic/output-cleaners": "workspace:*",

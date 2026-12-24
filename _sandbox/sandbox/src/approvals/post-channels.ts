@@ -27,7 +27,7 @@ export const postChannels = async (host: ExtensionHost): Promise<ReadonlyMap<str
     return channels;
 };
 
-export const channelOf = (channels: ReadonlyMap<string, PostChannel>, platform: string): PostChannel | undefined => channels.get(platform.toLowerCase());
+const channelOf = (channels: ReadonlyMap<string, PostChannel>, platform: string): PostChannel | undefined => channels.get(platform.toLowerCase());
 
 // The extension whose backend publishes this post itself, or undefined when a turn has to: no card declares it publishes
 // there, its extension has no backend, the target is not one its pattern addresses (a channel named rather than

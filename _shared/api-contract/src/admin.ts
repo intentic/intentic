@@ -89,6 +89,8 @@ export const AdminAttentionItemSchema = z.object({
         // The abuse watch struck a machine this week, and an account whose hosted lane is off (hosted-abuse.ts).
         `hosted-strike`,
         `hosted-suspended`,
+        // A plan change whose machine failed every resize it gets (hosted-plan-changes.ts).
+        `plan-change-stalled`,
     ]),
     severity: z.enum([`danger`, `warning`]),
     title: z.string(),

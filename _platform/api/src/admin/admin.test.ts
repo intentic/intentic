@@ -330,8 +330,33 @@ describe(`adminAttention`, () => {
             hostedPlan: { findMany: async () => [] },
             hostedPoolMachine: { findMany: async () => [] },
             hostedStrike: { findMany: async () => [] },
+            hostedMachine: { findMany: async () => [] },
+            hostedMigration: { findMany: async () => [] },
             user: { findMany: async () => [] },
         }) as unknown as PrismaClient;
+
+    it(`names a plan change once every try it gets has failed, and not before`, async () => {
+        const prisma = emptyPrisma();
+        const owned = { id: `sb7`, name: `studio`, owner: { email: `paid@example.com` } };
+        const change = { tier: `free`, planTo: `standard`, planAt: new Date(`2026-08-24T00:00:00Z`), sandbox: owned };
+        (prisma.hostedMachine as { findMany: unknown }).findMany = async () => [
+            { id: `gave-up`, ...change },
+            { id: `still-trying`, ...change },
+        ];
+        const failed = { startedAt: new Date(`2026-08-24T15:00:00Z`), finishedAt: new Date(`2026-08-24T15:20:00Z`) };
+        (prisma.hostedMigration as { findMany: unknown }).findMany = async (args: { where: { hostedMachineId: string }; take: number }) =>
+            Array.from({ length: args.where.hostedMachineId === `gave-up` ? args.take : args.take - 1 }, () => failed);
+        const { items } = await adminAttention(prisma, () => NOW);
+        expect(items).toEqual([
+            expect.objectContaining({
+                kind: `plan-change-stalled`,
+                severity: `danger`,
+                title: `“studio” (paid@example.com) could not be moved from the free plan to standard`,
+                at: failed.finishedAt.toISOString(),
+                sandboxId: `sb7`,
+            }),
+        ]);
+    });
 
     it(`answers empty and untruncated when nothing needs a human`, async () => {
         expect(await adminAttention(emptyPrisma(), () => NOW)).toEqual({ items: [], truncated: false });
@@ -968,6 +993,7 @@ describe(`sendAdminDigest`, () => {
             },
             hostedPoolMachine: { findMany: async () => [] },
             hostedStrike: { findMany: async () => [] },
+            hostedMachine: { findMany: async () => [] },
             user: { findMany: async () => [] },
         }) as unknown as PrismaClient;
 

@@ -21,6 +21,8 @@ Every sandbox and compose project writes to the distro's one disk. The keeper ho
 2 to 10 GiB) and deletes it when the disk is nearly full, so databases and clean-up still have room to work.
 `ic engine disk` reads the disk and can free space. It never removes a volume.
 
+WSL reads up to 8 MiB around every page a program touches. The keeper lowers that to 512 KiB on every disk of the PC's WSL.
+
 ## Logs
 
 `/var/log/intentic-engine.log` (keeper and dockerd), `/var/log/intentic-pasta.log` and

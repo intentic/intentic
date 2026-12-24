@@ -43,7 +43,7 @@ export interface JobExcerpt {
 }
 
 // The whole digest a fix agent is handed for one run: enough to name every cause, not a log.
-export const DIGEST_BYTES = 32_000;
+const DIGEST_BYTES = 32_000;
 // Errors kept per job, and the most the error list may take of the digest, so the failed steps' own words always fit.
 const ERRORS_PER_JOB = 40;
 // Endings kept per job: a fan-out whose every worker ran out of heap says so once per task, and a few name the pattern.

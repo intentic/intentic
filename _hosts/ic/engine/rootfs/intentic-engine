@@ -336,12 +336,28 @@ BALLAST_MAX_KIB=10485760
 LOW_BELOW_PERCENT=10
 CRITICAL_BELOW_PERCENT=5
 
+# WHAT ONE TOUCHED PAGE READS (2026-12-24). WSL gives every disk 8 MiB of read-ahead, so a program that touches one page
+# of a mapped file the kernel has dropped reads 7.3 MiB around it: measured on rog, about 20 ms a page, and one sandbox's
+# netd read 76 GB in a day for the 1.3 GB it asked for. At 512 KiB a touched page reads 512 KiB and a long read is as
+# fast as before (380 to 510 MB/s; 128 KiB halved it). One kernel serves every distro of the PC, and a disk is attached as
+# its distro starts, so this is looked at again on each turn of the loop below. A smaller setting is somebody's own.
+READ_AHEAD_KIB=512
+BLOCK_DEVICES="/sys/block"
+short_read_ahead() {
+  for setting in "$BLOCK_DEVICES"/sd*/queue/read_ahead_kb; do
+    if read -r kib <"$setting" && [ "$kib" -gt "$READ_AHEAD_KIB" ]; then
+      echo "$READ_AHEAD_KIB" >"$setting"
+    fi
+  done 2>/dev/null
+}
+
 keep_disk() {
   # A loop that must outlast every command in it that fails: not one of them ends it.
   set +e
   refused=""
   # allow(product-polling): free disk space has no event to wait on (no inotify for a filesystem's free blocks), and a disk filling must give its ballast back within seconds; one df every ten seconds for as long as dockerd runs.
   while :; do
+    short_read_ahead
     reading="$(df -Pk "$DATA_ROOT" 2>/dev/null | awk 'NR == 2 { print $2, $4 }')"
     total="${reading% *}"
     left="${reading#* }"

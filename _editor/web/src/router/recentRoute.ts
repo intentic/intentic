@@ -25,7 +25,7 @@ export const recentRoute = (stored: string | null, now: number, maxAgeMs: number
 
 // Launched from the home screen (the installed web app, the Android app; `navigator.standalone` is iOS's own flag for it)
 // rather than opened in a browser tab.
-export const installedApp = (): boolean =>
+const installedApp = (): boolean =>
     globalThis.matchMedia?.(`(display-mode: standalone)`).matches === true || (`standalone` in navigator && navigator.standalone === true);
 
 // The desktop app's workspace window, which the app opens at its bare start URL on every launch (windows.rs

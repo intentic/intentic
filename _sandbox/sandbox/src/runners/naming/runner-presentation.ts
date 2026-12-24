@@ -10,7 +10,7 @@ import type { RunnerIdentity } from "../runner-identity.js";
    in that same file with its parent's address and name beside it, where `ic sandbox list` reads them. */
 
 // The copy a runner keeps: the name its parent gave it, and whose it is.
-export const runnerPresentationOf = (identity: Pick<RunnerIdentity, "parentUrl">, told: RunnerPresentation, at: Date): HeldPresentation => ({
+const runnerPresentationOf = (identity: Pick<RunnerIdentity, "parentUrl">, told: RunnerPresentation, at: Date): HeldPresentation => ({
     name: told.name,
     at: at.toISOString(),
     runnerOf: { url: identity.parentUrl, ...opt("name", told.parentName) },

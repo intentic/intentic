@@ -1,4 +1,4 @@
-import { focusManager, hashKey, type QueryClient, type QueryKey } from "@tanstack/vue-query";
+import { hashKey, type QueryClient, type QueryKey } from "@tanstack/vue-query";
 import { sleep } from "@intentic/base/async";
 import { uuid } from "../uuid";
 
@@ -291,8 +291,8 @@ export const createSiblingQueries = (options: {
     readonly channel: SiblingChannel;
     // The sandbox this window is on: query keys do not name it, and two windows may be on different ones for a moment.
     readonly sandbox: () => string | undefined;
-    // Whether this window draws anything now (vue-query's own focus, which is the document's visibility).
-    readonly visible?: () => boolean;
+    // Whether this window draws anything now.
+    readonly visible: () => boolean;
     readonly id?: string;
     readonly now?: () => number;
 }): SiblingQueries => {
@@ -300,7 +300,7 @@ export const createSiblingQueries = (options: {
         client: options.client,
         channel: options.channel,
         sandbox: options.sandbox,
-        visible: options.visible ?? ((): boolean => focusManager.isFocused()),
+        visible: options.visible,
         now: options.now ?? Date.now,
         id: options.id ?? uuid(),
         others: new Set(),
@@ -330,8 +330,9 @@ export const createSiblingQueries = (options: {
 // boot), reads simply fetch.
 let shared: SiblingQueries | undefined;
 
-/** Starts sharing this window's reads with the editor's other windows; once, at boot (main.ts). */
-export const shareQueriesAcrossWindows = (client: QueryClient, sandbox: () => string | undefined): void => {
+/** Starts sharing this window's reads with the editor's other windows; once, at boot (main.ts). `visible`: whether the
+ *  window is on screen, which only the workbench knows. */
+export const shareQueriesAcrossWindows = (client: QueryClient, sandbox: () => string | undefined, visible: () => boolean): void => {
     if (shared !== undefined || globalThis.BroadcastChannel === undefined) {
         return;
     }
@@ -339,6 +340,7 @@ export const shareQueriesAcrossWindows = (client: QueryClient, sandbox: () => st
     shared = createSiblingQueries({
         client,
         sandbox,
+        visible,
         channel: {
             // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel has no targetOrigin.
             post: (note) => bus.postMessage(note),

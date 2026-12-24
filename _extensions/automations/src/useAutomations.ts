@@ -39,7 +39,7 @@ export const webhookUrl = (automation: AutomationSummary): string | undefined =>
 // A Visitor chat's embed snippet, and which sites have loaded its widget, are the visitor-chat extension's (2026-11-26,
 // this view's install dialog until then): this view opens that extension's install panel by its command, the way one
 // extension shows another's panel. Rejects when no extension answers it (switched off, or a sandbox from before).
-export const VISITOR_CHAT_INSTALL = `visitor-chat.install`;
+const VISITOR_CHAT_INSTALL = `visitor-chat.install`;
 
 export const isVisitorChat = (automation: AutomationSummary): boolean => automation.trigger.kind === `listener` && automation.trigger.provider === `webchat`;
 

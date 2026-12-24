@@ -65,9 +65,6 @@ export const unpinnedRunProvider = async (services: Services, preferred?: AgentP
     return [preferred, DEFAULT_PROVIDER].find((provider) => provider !== undefined && ready.includes(provider)) ?? ready[0];
 };
 
-// Said when a run role finds no model at all: no pin that can serve, and no provider connected to fall back to.
-export const NO_PROVIDER_CONNECTED = `No AI provider is connected to this sandbox, so there is no model to run this on. Connect one in Setup, then try again.`;
-
 // The pin a role's conversations open on: its job's setup (schemas/roles.ts roleCardLadder), consulted before the turn's
 // own job since it is more specific; undefined when the card is gone, on no setup, or every provider there is unavailable.
 export const roleRunModel = async (services: Services, actsAs: string | undefined): Promise<ModelPin | undefined> => {

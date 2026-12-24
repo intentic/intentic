@@ -198,16 +198,16 @@
             "ignore": ["public/**"]
         },
         "_extensions/discord": {
-            "entry": ["src/gateway.ts", "src/**/*.test.{ts,mts,mjs}"]
+            "entry": ["src/gateway.ts", "src/server.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
         "_extensions/imap": {
             "entry": ["src/cli.ts", "src/gateway.ts", "src/server.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
         "_extensions/slack": {
-            "entry": ["src/gateway.ts", "src/**/*.test.{ts,mts,mjs}"]
+            "entry": ["src/gateway.ts", "src/server.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
         "_extensions/telegram": {
-            "entry": ["src/gateway.ts", "src/**/*.test.{ts,mts,mjs}"]
+            "entry": ["src/gateway.ts", "src/server.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
         // The registry's extensions: what each vite.*.config.ts bundles, which nothing imports.
         "_extensions/network": {
@@ -232,6 +232,9 @@
             "entry": ["src/cli.ts", "src/gateway.ts", "src/server.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
         // The backend bundle vite.server.config.ts builds; nothing imports it, the extension host loads it.
+        "_extensions/chatgpt": {
+            "entry": ["src/server.ts", "src/**/*.test.{ts,mts,mjs}"]
+        },
         "_extensions/connectors": {
             "entry": ["src/server/server.ts", "src/**/*.test.{ts,mts,mjs}"]
         },

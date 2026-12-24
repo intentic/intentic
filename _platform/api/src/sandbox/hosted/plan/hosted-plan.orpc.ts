@@ -91,11 +91,11 @@ const hostedFor = async (context: OrpcContext, userId: string): Promise<HostedPl
         prisma.hostedPlan.findUnique({ where: { userId }, select: { status: true } }),
     ]);
     // Each machine's own week of out-of-memory kills: the machine's, not the account's. And its latest resize, while it
-    // runs or for a day after it ended unfinished, so the sandbox can say what is happening to it.
+    // runs, for a day after it ended unfinished, and for as long as the plan it was for still waits.
     const weekAgo = new Date(now.getTime() - 7 * DAY_MS);
     const [ooms, resizes] = await Promise.all([
         Promise.all(machines.map((machine) => hostedOomsSince(prisma, machine.sandbox.id, weekAgo))),
-        Promise.all(machines.map((machine) => latestResizeOf(context, machine.id, now))),
+        Promise.all(machines.map((machine) => latestResizeOf(context, machine, now))),
     ]);
     const live = isLiveSubscription(plan);
     return {
@@ -130,17 +130,24 @@ const hostedFor = async (context: OrpcContext, userId: string): Promise<HostedPl
     };
 };
 
-// A resize the sandbox's page should know of: one still running, or one that ended unfinished in the last day.
+// A resize the sandbox's page should know of: one still running, one that ended unfinished in the last day, or one whose
+// plan is still waiting, however long ago it ended: the plan-change job stops trying after a while (hosted-plan-changes.ts),
+// and without it the page reads a waiting upgrade as one under way.
 const RESIZE_SHOWN_MS = DAY_MS;
-const latestResizeOf = async (context: OrpcContext, hostedMachineId: string, now: Date): Promise<NonNullable<HostedPlanMachine[`migration`]> | undefined> => {
+const latestResizeOf = async (
+    context: OrpcContext,
+    machine: { readonly id: string; readonly planTo: string | null },
+    now: Date,
+): Promise<NonNullable<HostedPlanMachine[`migration`]> | undefined> => {
     // By the machine, whose history is indexed newest first; its rows go with it, so they are the sandbox's too.
-    const row = await context.prisma.hostedMigration.findFirst({ where: { hostedMachineId }, orderBy: { startedAt: `desc` } });
+    const row = await context.prisma.hostedMigration.findFirst({ where: { hostedMachineId: machine.id }, orderBy: { startedAt: `desc` } });
     if (row === null) {
         return undefined;
     }
     const running = row.finishedAt === null;
-    const recentFailure = !running && row.state !== `done` && now.getTime() - (row.finishedAt?.getTime() ?? 0) < RESIZE_SHOWN_MS;
-    if (!running && !recentFailure) {
+    const failed = !running && row.state !== `done`;
+    const shownFailure = failed && (row.toTier === machine.planTo || now.getTime() - (row.finishedAt?.getTime() ?? 0) < RESIZE_SHOWN_MS);
+    if (!running && !shownFailure) {
         return undefined;
     }
     const { state, toTier, startedAt, error } = migrationStateOf(row);

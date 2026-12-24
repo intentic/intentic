@@ -13,12 +13,11 @@ const Addresses = z.array(z.string().min(1).max(320)).max(500);
 
 // One attachment, its bytes carried along rather than its path: the backend cannot see the agent's checkout, and a held
 // send must go out exactly as it was when the owner read it.
-export const OutgoingAttachmentSchema = z.object({
+const OutgoingAttachmentSchema = z.object({
     name: z.string().min(1).max(255),
     contentType: z.string().min(1).max(255).optional(),
     data: z.base64(),
 });
-export type OutgoingAttachment = z.infer<typeof OutgoingAttachmentSchema>;
 
 export const OutgoingMailSchema = z.object({
     to: Addresses.min(1),

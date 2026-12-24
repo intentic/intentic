@@ -20,7 +20,7 @@ const sectionsOf = (text: string): Section[] =>
         });
 
 /** The answer's words, every text block of it. */
-export const textOf = (result: ToolResult): string => result.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+const textOf = (result: ToolResult): string => result.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
 
 /** What the page returned, or the first line of why it returned nothing: the page was replaced mid-call, or it threw. */
 export const evaluated = (result: ToolResult): { readonly value: JsonValue } | { readonly failure: string } => {

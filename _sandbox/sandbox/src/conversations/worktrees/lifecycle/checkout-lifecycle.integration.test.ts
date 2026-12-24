@@ -185,6 +185,32 @@ test("an approved archive hook that fails keeps the checkout, and revoking its a
     expect(existsSync(join(conversation.cwd, "app"))).toBe(false);
 });
 
+// 2026-12-24: the image build's `.image-out` and another build's folder were 24 of the 29 GB in a full disk's trash.
+test("a folder its own tool tagged as a cache is not kept, wherever it sits, and one that only names the tag is", async () => {
+    const { historyRoot, worktrees } = await setup({ ".gitignore": "/.image-out\n/data\n/notes\n", "index.ts": "v1\n" });
+    const conversation = await worktrees.ensure("c1", []);
+    const checkout = join(conversation.cwd, "app");
+    const write = async (path: string, text: string): Promise<void> => {
+        await mkdir(join(checkout, path, ".."), { recursive: true });
+        await writeFile(join(checkout, path), text);
+    };
+    const tag = "Signature: 8a477f597d28d172789f06886806bc55\n# any tool's\n";
+    await write(".image-out/CACHEDIR.TAG", tag);
+    await write(".image-out/layers/usr/bin/tool", "built\n");
+    await write("data/dev.db", "rows\n");
+    await write("data/thumbnails/CACHEDIR.TAG", tag);
+    await write("data/thumbnails/1.png", "drawn\n");
+    await write("notes/CACHEDIR.TAG", "how cache tags work\n");
+    await write("notes/today.md", "written\n");
+
+    await worktrees.retire("c1", conversation.repos, "t");
+
+    const [entry = ""] = await trashEntries(historyRoot);
+    // SAFETY: setAsideLocalFiles wrote this file in this shape; the assertion below reads one field of it.
+    const manifest = JSON.parse(await readFile(join(historyRoot, "trash", entry, KEPT_MANIFEST), "utf8")) as { paths: string[] };
+    expect(manifest.paths.toSorted()).toEqual(["data/dev.db", "notes/CACHEDIR.TAG", "notes/today.md"]);
+});
+
 // 2026-12-22: git names an ignored folder and, where nothing else is in it, the folder around it too, so each file was
 // moved twice, the second move found nothing, and the checkout was left standing with its files already in the trash.
 test("a folder that holds nothing but an ignored one is kept once, and the checkout goes", async () => {
@@ -198,7 +224,7 @@ test("a folder that holds nothing but an ignored one is kept once, and the check
     await worktrees.retire("c1", conversation.repos, "t");
 
     expect(existsSync(checkout)).toBe(false);
-    const [kept = ""] = (await readdir(join(historyRoot, "trash"))).filter((name) => name.includes("-local-files-"));
+    const kept = (await readdir(join(historyRoot, "trash"))).find((name) => name.includes("-local-files-")) ?? "";
     expect(await readFile(join(historyRoot, "trash", kept, "files", "app", "permissions", "generated", "a.toml"), "utf8")).toBe("a\n");
     expect(existsSync(join(historyRoot, "trash", kept, KEPT_MANIFEST))).toBe(true);
 });

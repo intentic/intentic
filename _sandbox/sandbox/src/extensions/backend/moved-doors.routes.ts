@@ -75,7 +75,7 @@ const consoleScript = (c: Context<AppEnv>, sentence: string): Response => {
     return c.body(`console.error(${JSON.stringify(`[intentic] ${sentence}`)});`, 404);
 };
 
-export const createMovedDoorRoutes = (services: Services) => {
+const createMovedDoorRoutes = (services: Services) => {
     // The public door as /door/* serves it, reached in-process with the translated request.
     const door = new Hono<AppEnv>().all("/door/*", createPublicDoorRoute(services));
     const through = (c: Context<AppEnv>, path: string, init: RequestInit): Response | Promise<Response> =>
@@ -129,7 +129,7 @@ export const createMovedDoorRoutes = (services: Services) => {
 };
 
 // The Visitor chat's old paths, onto the visitor-chat extension's door.
-export const createMovedChatRoutes = (services: Services) => {
+const createMovedChatRoutes = (services: Services) => {
     const door = new Hono<AppEnv>().all("/door/*", createPublicDoorRoute(services));
     const through = (c: Context<AppEnv>, path: string, init: RequestInit): Response | Promise<Response> =>
         door.fetch(new Request(new URL(path, c.req.url), { ...init, signal: c.req.raw.signal }), c.env);

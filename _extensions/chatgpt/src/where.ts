@@ -21,7 +21,7 @@ export interface Named {
 const coversChatgpt = (sites: readonly string[]): boolean => sites.some((site) => CHATGPT_SITE.host === site || CHATGPT_SITE.host.endsWith(`.${site}`));
 
 // The accounts this turn holds that are signed in on chatgpt.com.
-export const chatgptAccounts = (grants: ToolCallGrants): ToolGrantAccount[] => grants.accounts.filter((account) => coversChatgpt(account.sites));
+const chatgptAccounts = (grants: ToolCallGrants): ToolGrantAccount[] => grants.accounts.filter((account) => coversChatgpt(account.sites));
 
 const quoted = (names: readonly string[]): string => names.map((name) => `"${name}"`).join(" or ");
 

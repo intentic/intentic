@@ -6,9 +6,11 @@ set -euo pipefail
 . "$(dirname "$0")/../lib/repo-root.sh"
 . "$(dirname "$0")/../lib/docker-config.sh"
 . "$(dirname "$0")/../lib/buildkit-retry.sh"
+. "$(dirname "$0")/../lib/image-out.sh"
 cd "$(repo_root)"
 
 out="${1:-.image-out/netd}"
+mark_image_out "$out"
 # The `# syntax=` line and the rust base are pulls, and a credential helper docker cannot run fails both before
 # they reach the registry. dev-restart.sh runs this script on its own, so it applies the fix itself.
 docker_config_without_missing_helpers

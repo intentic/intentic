@@ -2,6 +2,7 @@ import { focusManager } from "@tanstack/vue-query";
 import { computed, type ComputedRef, ref, watch } from "vue";
 import { followClockVisibility } from "@intentic/ui/async";
 import { followPushVisibility } from "../../lib/pushInvalidation";
+import { attend, attended } from "./attended";
 
 // Whether this window's document is visible (document.visibilityState), gating the chat's "Updated" badge and idle
 // reporting to the sandbox; each window answers for itself. An occluded but not minimized window still counts as
@@ -38,20 +39,27 @@ const drawnByLocal = ref(false);
  */
 export const mirrored: ComputedRef<boolean> = computed(() => onScreen.value || drawnByLocal.value);
 
-// A push reads nothing while the window is out of sight (lib/pushInvalidation.ts); told from here, since lib may not
-// import the workbench. The kit's readout clocks (useNow) stand still out of sight on the same word.
-followPushVisibility(onScreen);
+// Bringing the window back is using the app, before anything in it is touched; said at once, so the return reads one time.
+watch(onScreen, (seen) => (seen ? attend() : undefined), { flush: `sync` });
+
+// Whether this window reads as it goes: on screen, with somebody using the app. On screen and left alone, it looks once a
+// minute instead (unattendedReads.ts).
+const reading = computed(() => onScreen.value && attended.value);
+
+// A push reads nothing while the window is out of sight or left alone (lib/pushInvalidation.ts); told from here, since
+// lib may not import the workbench. The kit's readout clocks (useNow) stand still out of sight alone: they ask nobody.
+followPushVisibility(reading);
 followClockVisibility(onScreen);
 
 // Vue Query's own idea of "seen", which gates every `refetchInterval` (no read while unfocused) and refetches what went
 // stale on the way back: by default the document's visibility alone, which a window the desktop app hid in the tray
-// never loses, so its kept polls went on reading all day. Only a change is said, so loading this module refetches
-// nothing; a window that starts hidden says so at once.
+// never loses, so its kept polls went on reading all day, and nor does one on screen that nobody uses. Only a change is
+// said, so loading this module refetches nothing; a window that starts hidden says so at once.
 focusManager.setEventListener((setFocused) => {
-    if (!onScreen.value) {
+    if (!reading.value) {
         setFocused(false);
     }
-    return watch(onScreen, (seen) => setFocused(seen));
+    return watch(reading, (now) => setFocused(now));
 });
 
 /** The app's word on whether this window is shown, and whether a window on this computer draws what it reads; exported

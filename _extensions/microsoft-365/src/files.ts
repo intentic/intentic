@@ -96,7 +96,7 @@ const STORAGE_SUFFIXES = [".sharepoint.com", ".sharepoint.us", ".sharepoint.cn",
 
 // Graph answers a file with a short-lived pre-authenticated address on Microsoft's own storage. Only such an address is
 // ever fetched, and without the card's sign-in: the credential still goes only to sign-in and Graph.
-export const storageUrl = (raw: string): URL => {
+const storageUrl = (raw: string): URL => {
     const url = new URL(raw);
     if (url.protocol !== "https:" || url.username || url.password || url.port || !STORAGE_SUFFIXES.some((suffix) => url.hostname.endsWith(suffix))) {
         throw new Error("Unsupported Microsoft storage download host");

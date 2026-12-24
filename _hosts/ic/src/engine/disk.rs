@@ -1183,6 +1183,42 @@ mod tests {
         );
     }
 
+    /// The keeper's own function, run on disks made of files: 8 MiB comes down to its limit, a smaller setting is
+    /// somebody's own and stays, and what is no disk of WSL's is not touched.
+    #[cfg(unix)]
+    #[test]
+    fn the_keeper_shortens_a_long_read_ahead_and_no_other() {
+        let keeper = include_str!("../../engine/rootfs/intentic-engine");
+        let from = keeper
+            .find("READ_AHEAD_KIB=")
+            .expect("the keeper no longer sets a read-ahead");
+        let to = from + keeper[from..].find("\n}\n").expect("the function's end") + 3;
+        let dir = std::env::temp_dir().join(format!("ic-read-ahead-{}", std::process::id()));
+        let setting = |disk: &str| dir.join(disk).join("queue/read_ahead_kb");
+        for (disk, kib) in [("sda", "8192"), ("sdb", "128"), ("loop0", "2560")] {
+            std::fs::create_dir_all(dir.join(disk).join("queue")).unwrap();
+            std::fs::write(setting(disk), format!("{kib}\n")).unwrap();
+        }
+        let script = format!(
+            "set -eu\n{}\nBLOCK_DEVICES='{}'\nshort_read_ahead || true\n",
+            &keeper[from..to],
+            dir.display()
+        );
+        let ran = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(script)
+            .status()
+            .unwrap();
+        let after =
+            ["sda", "sdb", "loop0"].map(|disk| std::fs::read_to_string(setting(disk)).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(ran.success());
+        assert_eq!(
+            after.map(|kib| kib.trim().to_string()),
+            ["512", "128", "2560"]
+        );
+    }
+
     fn omen_drive(free: u64) -> crate::engine::host_disk::HostDisk {
         crate::engine::host_disk::HostDisk {
             drive: "C:\\".into(),

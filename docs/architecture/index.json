@@ -1738,11 +1738,6 @@
     {
       "dev": false,
       "from": "_sandbox/sandbox",
-      "to": "_sandbox/issue-sdk"
-    },
-    {
-      "dev": false,
-      "from": "_sandbox/sandbox",
       "to": "_sandbox/ocr"
     },
     {

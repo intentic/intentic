@@ -1,6 +1,7 @@
 import type { AdminAttention, AdminAttentionItem, BootReport, SetupReport } from "@intentic/api-contract";
 import { Prisma, type PrismaClient } from "@intentic/prisma";
 import { DAY_MS } from "../durations.js";
+import { PLAN_CHANGE_TRIES, stalledPlanChanges } from "../sandbox/hosted/plan/hosted-plan-changes.js";
 
 // Every row that is a person's setup, plan, or machine waiting on a human, composed into sentences here. Each category
 // is capped (`truncated` says so) and the event-shaped ones are windowed; ordered severity first, then newest.
@@ -26,10 +27,28 @@ const strikeWords = (strike: { kind: string; measure: number; windowMinutes: num
         ? `${Math.round(strike.measure * 100)}% CPU over ${strike.windowMinutes} min`
         : `${strike.measure.toFixed(1)} GB/h out over ${strike.windowMinutes} min`;
 
+// Severity first, then newest.
+const worstThenNewest = (a: AdminAttentionItem, b: AdminAttentionItem): number => {
+    if (a.severity !== b.severity) {
+        return a.severity === `danger` ? -1 : 1;
+    }
+    return (b.at ?? ``).localeCompare(a.at ?? ``);
+};
+
+const stalledPlanItem = ({ sandbox, from, to, lastTriedAt }: Awaited<ReturnType<typeof stalledPlanChanges>>[number]): AdminAttentionItem => ({
+    kind: `plan-change-stalled`,
+    severity: `danger`,
+    title: `“${sandbox.name}” (${sandbox.owner.email}) could not be moved from the ${from} plan to ${to}`,
+    detail: `All ${PLAN_CHANGE_TRIES} tries failed, and nothing tries again by itself. Find out why, then have the owner press Try again on its plan.`,
+    at: lastTriedAt.toISOString(),
+    email: sandbox.owner.email,
+    sandboxId: sandbox.id,
+});
+
 export const adminAttention = async (prisma: PrismaClient, now: () => Date = () => new Date()): Promise<AdminAttention> => {
     const at = now();
     const since = new Date(at.getTime() - EVENT_WINDOW_MS);
-    const [stuckSetups, unreachable, refusals, pastDue, lingeringClaims, staleBuilds, strikes, suspended] = await Promise.all([
+    const [stuckSetups, unreachable, refusals, pastDue, lingeringClaims, staleBuilds, strikes, suspended, stalledPlans] = await Promise.all([
             // Claimed by a machine, never announced: the setup that started and died somewhere in between.
             prisma.sandbox.findMany({
                 where: { setupCodeClaimedAt: { gt: since }, lastSeenAt: null },
@@ -85,6 +104,8 @@ export const adminAttention = async (prisma: PrismaClient, now: () => Date = () 
                 take: TAKE,
                 select: { email: true, hostedSuspendedAt: true, hostedSuspendedReason: true },
             }),
+            // A plan change that failed every try it gets: an upgrade is paid for and not delivered.
+            stalledPlanChanges(prisma, at),
         ]);
 
     const items: AdminAttentionItem[] = [
@@ -180,16 +201,12 @@ export const adminAttention = async (prisma: PrismaClient, now: () => Date = () 
                 email: user.email,
             }),
         ),
+        ...stalledPlans.slice(0, TAKE).map(stalledPlanItem),
     ];
 
-    items.sort((a, b) => {
-        if (a.severity !== b.severity) {
-            return a.severity === `danger` ? -1 : 1;
-        }
-        return (b.at ?? ``).localeCompare(a.at ?? ``);
-    });
+    items.sort(worstThenNewest);
 
-    const truncated = [stuckSetups, unreachable, refusals, pastDue, lingeringClaims, staleBuilds, strikes, suspended].some((list) => list.length === TAKE);
+    const truncated = [stuckSetups, unreachable, refusals, pastDue, lingeringClaims, staleBuilds, strikes, suspended].some((list) => list.length === TAKE) || stalledPlans.length > TAKE;
 
     return { items, truncated };
 };

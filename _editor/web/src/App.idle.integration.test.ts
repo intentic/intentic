@@ -123,13 +123,14 @@ const VISIBLE_TIMERS = new Map<string, Allowed>([
             pragma: `_editor/web/src/models/providers/capacity/verdictClock.ts`,
         },
     ],
-    [`interval _editor/ui/src/composables/usePoll.ts`, { most: 4, why: `what is deployed (app/appUpdate.ts), every 15 min: the platform pushes nothing to a page; paused while hidden`, pragma: `_editor/web/src/app/appUpdate.ts` }],
+    [`interval _editor/ui/src/composables/usePoll.ts`, { most: 4 + 60, why: `what is deployed (app/appUpdate.ts), every 15 min: the platform pushes nothing to a page; and, once nobody has touched the app for half an hour, one look a minute in place of every other timed or pushed read (unattendedReads.ts); both stop while hidden`, pragma: `_editor/web/src/workbench/window/unattendedReads.ts` }],
     [`timeout _editor/web/src/app/perf/requestRate.ts`, { most: 6, why: `the call-rate report's period, armed by its first call`, pragma: `_editor/web/src/app/perf/requestRate.ts` }],
     [`timeout _editor/web/src/lib/queryPersistence.ts`, { most: 60, why: SNAPSHOT_FOLLOWS }],
     [`idle _editor/web/src/lib/whenIdle.ts`, { most: 60, why: SNAPSHOT_FOLLOWS }],
     [`timeout _editor/web/src/extension-host/sandboxUsage.ts`, { most: 6, why: `the usage note's flush after an extension's calls` }],
     [`timeout _editor/web/src/app/clientDiagnostics.ts`, { most: 6, why: `delivering the call-rate report` }],
     [`timeout _editor/web/src/workbench/presence/usePresence.ts`, { most: 1, why: `the idle presence's debounce` }],
+    [`timeout _editor/web/src/workbench/window/attended.ts`, { most: 1, why: `the moment the app has gone untouched for half an hour, once (workbench/window/attended.ts)` }],
 ]);
 
 // What the first GOODBYE_MS out of sight may still do: finish what was in flight and say goodbye, once each, in answer

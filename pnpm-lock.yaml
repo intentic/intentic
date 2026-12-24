@@ -3158,9 +3158,6 @@ importers:
       '@intentic/fileq':
         specifier: workspace:*
         version: link:../../_agent-tools/fileq
-      '@intentic/issue-sdk':
-        specifier: workspace:*
-        version: link:../issue-sdk
       '@intentic/lsp':
         specifier: workspace:*
         version: link:../../_agent-tools/lsp

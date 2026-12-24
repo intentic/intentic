@@ -14,7 +14,8 @@ const refreshes = new WeakMap<Query, Refresh>();
    again: every push used to cost every open window a read, hidden ones included, and the reads each push sets off were
    most of an editor's ~57 daemon requests a minute (2026-11-06). Vue Query refetches a stale observed read on a
    visibility change by itself, but not one that opted out of refetchOnWindowFocus, nor on the desktop app's word alone,
-   so the reads held back are named here and read once more unless one is already under way. */
+   so the reads held back are named here and read once more unless one is already under way. A window on screen that nobody
+   is using holds them back the same way, and reads them once a minute. */
 const heldBack = new Map<QueryClient, Set<Query>>();
 
 const holdBack = (client: QueryClient, query: Query): void => {
@@ -23,21 +24,32 @@ const holdBack = (client: QueryClient, query: Query): void => {
     heldBack.set(client, held);
 };
 
-// Whether this window is seen, as the workbench says it (workbench/window/onScreen.ts hands its signal in here, since this
-// layer sits below it). Until it does, and in a window nothing tells, every window reads as seen: the old behaviour.
+// Whether this window reads as pushes come, as the workbench says it (workbench/window/onScreen.ts hands its signal in
+// here, since this layer sits below it). Until it does, and in a window nothing tells, every window reads as seen: the
+// old behaviour.
 // allow(module-state): this window's one visibility source
 let seen: Readonly<Ref<boolean>> = ref(true);
 // allow(module-state): the watch on that source, replaced when another is handed in
 let following: WatchStopHandle | undefined;
 
-const readHeldBack = (): void => {
+/** Reads what is on screen of `query` now, unless a read of it is under way. One that failed while nobody was looking stands
+ *  paused until the window has the focus, which is how Vue Query retries: asked here, it starts over instead. */
+export const readNow = (client: QueryClient, query: Query): void => {
+    if (query.state.fetchStatus !== `fetching`) {
+        void client.refetchQueries({ queryKey: query.queryKey, exact: true, type: `active` });
+    }
+};
+
+/** Reads what pushes named while nobody was looking: on the way back, and at each look of a window left on screen
+ *  (workbench/window/unattendedReads.ts). */
+export const readHeldBack = (): void => {
     const due = [...heldBack];
     heldBack.clear();
     for (const [client, queries] of due) {
         const cache = client.getQueryCache();
         for (const query of queries) {
-            if (cache.get(query.queryHash) === query && query.state.isInvalidated && query.state.fetchStatus === `idle` && query.isActive()) {
-                void client.refetchQueries({ queryKey: query.queryKey, exact: true, type: `active` }, { cancelRefetch: false });
+            if (cache.get(query.queryHash) === query && query.state.isInvalidated && query.isActive()) {
+                readNow(client, query);
             }
         }
     }

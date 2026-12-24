@@ -3,7 +3,8 @@ import { formatWhen } from "@intentic/ui/format";
 import { adoptSandboxMode } from "../../../../app/useAudience";
 import { attentionReason, changesToRead, drillTarget, landFailure, retryLand, reviewAction, verbNamesReason, workspaceOverlap } from "../../../../models/agent-status/agentStatus-attention";
 import { providerAccounts } from "../../../../models/providers/providerAccounts";
-import { cardFailure, cardLine, standingChip, unfinishedMark } from "../../../../models/agent-status/agentStatus-chips";
+import { cardFailure, cardLine, standingChip } from "../../../../models/agent-status/agentStatus-chips";
+import { unfinishedMark } from "../../../../models/changes/unfinishedMark";
 import { cardServingAccount } from "../../board/cards/cardServingAccount";
 import { attentionCalls, attentionCards } from "@intentic/sandbox-contract/models/board/places";
 import { callsOwner } from "@intentic/sandbox-contract/models/agent-lanes";
@@ -389,7 +390,7 @@ describe("attentionReason · every park names itself", () => {
     // verb leaves the reason out, nor where a word that outranks the park holds the corner.
     it("lets the press stand for the corner only where its verb names the park", () => {
         const parked = (flag: string, over: Partial<AgentStanding> = {}): AgentStanding => ({ status: `awaiting`, attention: { ...none, [flag]: true }, ...over });
-        expect([`question`, `leftOpen`, `plan`, `capability`, `need`, `permission`].map((flag) => verbNamesReason(parked(flag)))).toEqual(Array(6).fill(true));
+        expect([`question`, `leftOpen`, `plan`, `capability`, `need`, `permission`].map((flag) => verbNamesReason(parked(flag)))).toEqual(Array.from({ length: 6 }, () => true));
         expect(verbNamesReason(parked(`credential`))).toBe(false);
         expect(verbNamesReason({ status: `conflict`, attention: none })).toBe(false);
         // A spent allowance says "Limit" in the corner while the press still answers the question behind it.

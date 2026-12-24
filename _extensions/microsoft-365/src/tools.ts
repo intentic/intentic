@@ -39,7 +39,7 @@ export interface RunArguments {
 // A JSON string is its own String(): the check needs no representation test.
 const isText = (value: ToolArgument): value is string => value === String(value);
 
-export const runArgumentsOf = (args: ToolArguments): RunArguments => {
+const runArgumentsOf = (args: ToolArguments): RunArguments => {
     const argv = args["argv"];
     if (!Array.isArray(argv) || argv.length === 0 || !argv.every(isText)) {
         throw new Error("argv takes the command's words after `m365`, as strings");
@@ -98,7 +98,7 @@ export interface ToolDeps {
 const text = (value: RunAnswer | { readonly state: string; readonly message: string } | Readonly<Record<string, string | boolean>>): string =>
     JSON.stringify(value, null, 2);
 
-export const runTool = async (deps: ToolDeps, card: ToolCard, args: ToolArguments, context: Pick<ToolCallContext, "conversationId">): Promise<string> => {
+const runTool = async (deps: ToolDeps, card: ToolCard, args: ToolArguments, context: Pick<ToolCallContext, "conversationId">): Promise<string> => {
     const { argv, files } = runArgumentsOf(args);
     const account = accountOf(card.id, card.config);
     const graph = deps.graphFor(account);

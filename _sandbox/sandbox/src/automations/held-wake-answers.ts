@@ -21,7 +21,7 @@ const approvalResolved = (automationId: string): PushNotification & { readonly t
 
 // The words the sender hears when their request is turned down: they were told a person would review it, so they are
 // told the outcome rather than left waiting for an answer that never comes.
-export const HELD_WAKE_DECLINED = "A person reviewed your request and declined it, so nothing more will happen with it here.";
+const HELD_WAKE_DECLINED = "A person reviewed your request and declined it, so nothing more will happen with it here.";
 
 // Withdraws the automation's approval push, once no other wake of it is still held: the push is one per automation,
 // so taking it down while another waits would hide that one. Never throws: a push that stays up is a stale ask on a

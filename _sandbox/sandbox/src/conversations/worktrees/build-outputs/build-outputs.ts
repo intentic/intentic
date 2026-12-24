@@ -49,20 +49,26 @@ const MAX_DEPTH = 8;
 const CACHEDIR_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55";
 const CARGO_TAG = /created by cargo/i;
 
-// Whether Cargo tagged this folder as its target directory; the first bytes are all the tag holds.
-export const cargoTagged = async (dir: string): Promise<boolean> => {
+// The start of a folder's cache tag, all a tag holds; undefined where there is none, or a file that only has its name.
+const cacheTagOf = async (dir: string): Promise<string | undefined> => {
     const handle = await open(join(dir, "CACHEDIR.TAG"), "r").catch(undefinedIfMissing);
     if (handle === undefined) {
-        return false;
+        return undefined;
     }
     try {
         const { buffer, bytesRead } = await handle.read(Buffer.alloc(256), 0, 256, 0);
         const head = buffer.subarray(0, bytesRead).toString("utf8");
-        return head.startsWith(CACHEDIR_SIGNATURE) && CARGO_TAG.test(head);
+        return head.startsWith(CACHEDIR_SIGNATURE) ? head : undefined;
     } finally {
         await handle.close();
     }
 };
+
+// Whether the tool that made this folder tagged it as a cache, whichever tool that is: everything in it can be made again.
+export const cacheTagged = async (dir: string): Promise<boolean> => (await cacheTagOf(dir)) !== undefined;
+
+// Whether Cargo tagged this folder as its target directory.
+export const cargoTagged = async (dir: string): Promise<boolean> => CARGO_TAG.test((await cacheTagOf(dir)) ?? "");
 
 // Whether `dir`, an entry of a folder whose plain files are `siblings`, is a build tool's output by name and marker or by
 // Cargo's tag. Read by the sweep and by the Storage scan, so the two cannot disagree about what one is.

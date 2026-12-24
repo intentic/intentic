@@ -60,7 +60,7 @@ export const extensionFiresDocument = defineDocument({
 type Owed = Readonly<Record<string, OwedFire>>;
 
 // How long a fire is owed before it is given up: a clock's fire that old has been overtaken by the clock.
-export const OWED_FIRE_TTL_MS = 24 * 60 * 60_000;
+const OWED_FIRE_TTL_MS = 24 * 60 * 60_000;
 // How long the door may take: a handler that does more holds work (`api.work.hold`) and returns.
 const DOOR_DEADLINE_MS = 10 * 60_000;
 const BACKOFF_FIRST_MS = 2_000;
@@ -230,7 +230,7 @@ const drainerOf = (deps: Pick<Services, "automations">): Drainer => {
 };
 
 /** Tries what is owed now and keeps trying until nothing is. Never rejects: a failed pass is logged and tried again. */
-export const drainOwedFires = (deps: FireDeps): Promise<void> => {
+const drainOwedFires = (deps: FireDeps): Promise<void> => {
     const drainer = drainerOf(deps);
     if (drainer.running !== undefined) {
         drainer.again = true;

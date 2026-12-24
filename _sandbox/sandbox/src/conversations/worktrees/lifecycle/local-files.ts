@@ -6,15 +6,17 @@ import type { Logger } from "pino";
 import { gitDirOf } from "../../../store/git/git-dir.js";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { MIRRORED_DIRS } from "@intentic/constants/mirror-roots";
+import { cacheTagged } from "../build-outputs/build-outputs.js";
 
 /* WHAT A CHECKOUT HOLDS THAT ITS BRANCH NEVER WILL (2026-11-24). Retiring a checkout commits what `git status` shows and
  * then runs `git worktree remove --force`, which deletes every git-ignored file with it: an `.env.local` an agent wrote,
  * a dev database, a local config. Those exist nowhere else. So before the removal, the ignored files are listed, the
- * ones a fresh checkout regenerates (dependency and build output, caches) and the ones identical to the main checkout's
- * copy (a `.worktreeinclude` copy left unchanged, worktree-include.ts) are passed over, and what is left is moved into
- * the history volume's trash, where the Storage card lists it and the trash sweep clears it once it has sat its while
- * (system/resources/storage/trash-sweep.ts). The scan is bounded by time and by entries: what it had no time to judge
- * is set aside whole rather than lost, and the manifest beside it says the scan was cut short.
+ * ones a fresh checkout regenerates (dependency and build output, caches, by name or by the CACHEDIR.TAG the tool that
+ * made a folder put in it) and the ones identical to the main checkout's copy (a `.worktreeinclude` copy left unchanged,
+ * worktree-include.ts) are passed over, and what is left is moved into the history volume's trash, where the Storage card
+ * lists it and the trash sweep clears it once it has sat its while (system/resources/storage/trash-sweep.ts). The scan is
+ * bounded by time and by entries: what it had no time to judge is set aside whole rather than lost, and the manifest
+ * beside it says the scan was cut short.
  * The idea is Orca's (src/main/git/worktrees/removal/worktree-at-risk-local-files.ts); Orca warns and asks, while a
  * retire here runs unattended, so nothing asks and the files are kept instead. */
 
@@ -142,6 +144,11 @@ const judge = async (worktree: string, main: string, rel: string, budget: Budget
     const names = (await readdir(path).catch(undefinedIfMissing)) ?? [];
     // Another repository's checkout or clone: its own retire (or the conversation's own `.git` handling) answers for it.
     if (names.includes(".git")) {
+        return "judged";
+    }
+    // Output under a name no table knows, by its own tool's word. This repository's own `.blood` and `.image-out` were 24
+    // of the 29 GB in the trash, kept two weeks each, on the day the disk filled (2026-12-24).
+    if (await cacheTagged(path)) {
         return "judged";
     }
     const below: string[] = [];

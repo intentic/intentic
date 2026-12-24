@@ -8,11 +8,13 @@ set -euo pipefail
 . "$(dirname "$0")/../lib/repo-root.sh"
 . "$(dirname "$0")/../lib/docker-config.sh"
 . "$(dirname "$0")/../lib/buildkit-retry.sh"
+. "$(dirname "$0")/../lib/image-out.sh"
 cd "$(repo_root)"
 # The castd build below is a docker build, as netd's is: the same fix for a credential helper this shell cannot run.
 docker_config_without_missing_helpers
 
 out=.image-out
+mark_image_out "$out"
 
 # What the image carries compiled (payload.mjs, which reads each extension's delivery from _extensions/delivery.json):
 # TREES deploy production dependencies, one `<package>:<path under $out>` each; BUNDLES copy an extension's

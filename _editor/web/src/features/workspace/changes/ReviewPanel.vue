@@ -59,7 +59,7 @@ import {
     YOURS,
 } from "./changeOrigins";
 import { draftRunning } from "../../../models/changes/landedDraft";
-import { unfinishedMark } from "../../../models/agent-status/agentStatus-chips";
+import { unfinishedMark } from "../../../models/changes/unfinishedMark";
 import { currentAction } from "../../../models/agent-status/agentStatus-meta";
 import { vSelectionBlade } from "../../../models/fleet/board/selectionBlade";
 import { diffRawUrls } from "../../../models/workspace/changes/diffRaw";

@@ -36,7 +36,9 @@ import { type ReportFields, startRequestRateReports } from "./app/perf/requestRa
 import { takeCarriedCount } from "./client/transport/muxCarrier";
 import { startStreamMux } from "./client/endpoint/useEndpoint";
 import { windowLabel } from "./lib/windows/windowRole";
+import { attended } from "./workbench/window/attended";
 import { onScreen } from "./workbench/window/onScreen";
+import { startUnattendedReads } from "./workbench/window/unattendedReads";
 import { shareQueriesAcrossWindows, siblingWindows } from "./lib/windows/siblingQueries";
 import { installRenderTrace } from "./app/perf/renderTrace";
 import { queryClient, readPersistedQueriesEarly } from "./lib/queryPersistence";
@@ -174,7 +176,13 @@ watchDragFrames();
 watchStalledQueries(queryClient);
 // A read this window and another editor window both show is fetched by one of them (lib/windows/siblingQueries.ts); before
 // mount, so the first reads already go through it.
-shareQueriesAcrossWindows(queryClient, () => activeSandboxId.value);
+shareQueriesAcrossWindows(
+    queryClient,
+    () => activeSandboxId.value,
+    () => onScreen.value,
+);
+// On screen with nobody using the app, the window reads once a minute (workbench/window/unattendedReads.ts).
+startUnattendedReads(queryClient);
 // Where the browser speaks HTTP/1.1 to the daemon, its streams and calls ride one WebSocket (client/transport/muxCarrier.ts);
 // before mount, so the first reads already can.
 startStreamMux();
@@ -185,7 +193,7 @@ const requestRates = startRequestRateReports(
     windowLabel,
     (): ReportFields => {
         const carried = takeCarriedCount();
-        const context = { visible: onScreen.value, siblings: siblingWindows() };
+        const context = { visible: onScreen.value, attended: attended.value, siblings: siblingWindows() };
         return carried === 0 ? context : { ...context, carried };
     },
     (fields) => reportClient(`perf.requests`, `daemon calls per window`, { level: `warn`, fields }),

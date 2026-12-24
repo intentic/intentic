@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 use tauri::menu::MenuItem;
@@ -30,6 +30,11 @@ const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// Cheaper than shortening `CHECK_EVERY` and it covers the case the interval cannot: a laptop that spent the
 /// night asleep with this app in the tray wakes with a timer that has not fired.
 const RECHECK_ON_SHOW_AFTER: Duration = Duration::from_secs(60 * 60);
+
+/// How long a download waiting for its restart is offered before a newer release takes its place. A release comes out most
+/// days, so an app left running fetched a hundred megabytes a day to swap one waiting update for the next, and nobody ran
+/// any of them. A restart installs the one that waits, and the check after it finds the newest.
+const WAITS_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// After this many consecutive failures that a retry cannot fix ([`lasting`]) the app stops trying and says so. The
 /// population this exists for is not having a bad afternoon — it is holding a pubkey that can never verify another
@@ -120,6 +125,8 @@ pub struct UpdateState {
 struct Staged {
     update: Update,
     file: PathBuf,
+    /// When this run first offered it, by the wall clock: a monotonic one stands still while a laptop sleeps.
+    since: SystemTime,
 }
 
 /// The update row before anything is known, which lib.rs builds the tray with.
@@ -365,10 +372,19 @@ async fn check_now(app: &AppHandle) {
         }
     };
 
-    // Already holding this one: a check that fires while the same version sits staged must not download it
-    // again, and must not drop the `Update` those staged bytes belong to.
-    if settled.ready_version() == Some(found.version.as_str()) {
-        return set(app, settled);
+    // Already holding this one, or one staged lately: the check must not download again, and must not drop the `Update`
+    // the staged bytes belong to.
+    if let Some(waiting) = settled.ready_version() {
+        let since = app
+            .state::<UpdateState>()
+            .ready
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|staged| staged.since);
+        if still_offered(waiting, since, &found.version, SystemTime::now()) {
+            return set(app, settled);
+        }
     }
 
     let version = found.version.clone();
@@ -470,6 +486,15 @@ async fn check_now(app: &AppHandle) {
     }
 }
 
+/// Whether the download of `waiting`, offered `since`, stays the offer now that `found` is out: it is the same release, or
+/// has waited less than [`WAITS_FOR`]. One offered in the future (the clock was set back) does not. Pure.
+fn still_offered(waiting: &str, since: Option<SystemTime>, found: &str, now: SystemTime) -> bool {
+    waiting == found
+        || since
+            .and_then(|since| now.duration_since(since).ok())
+            .is_some_and(|waited| waited < WAITS_FOR)
+}
+
 /// The release's post-quantum signature over `bytes`, the download of `update` (update/pq.rs).
 fn pq_checked(update: &Update, bytes: &[u8]) -> Result<(), String> {
     let version = &update.version;
@@ -489,7 +514,11 @@ fn pq_checked(update: &Update, bytes: &[u8]) -> Result<(), String> {
 fn offer(app: &AppHandle, update: Update, file: PathBuf) {
     let version = update.version.clone();
     *app.state::<UpdateState>().failures.lock().unwrap() = 0;
-    *app.state::<UpdateState>().ready.lock().unwrap() = Some(Staged { update, file });
+    *app.state::<UpdateState>().ready.lock().unwrap() = Some(Staged {
+        update,
+        file,
+        since: SystemTime::now(),
+    });
     set(app, Stage::Ready { version });
 }
 
@@ -801,6 +830,27 @@ mod tests {
             "pc-setup (pid 42, running for 9 s), a project change in /home/me/app"
         );
         assert!(held_by(&[], &[]).contains("could not name"));
+    }
+
+    /// One download a week at most for an app left running, whatever comes out meanwhile.
+    #[test]
+    fn a_waiting_download_stays_the_offer_for_a_week_of_newer_releases() {
+        let now = SystemTime::now();
+        let offered = |ago: Duration| Some(now - ago);
+        let minute = Duration::from_secs(60);
+        assert!(still_offered("1.2.3", offered(minute), "1.2.4", now));
+        assert!(still_offered(
+            "1.2.3",
+            offered(WAITS_FOR - minute),
+            "1.2.9",
+            now
+        ));
+        assert!(!still_offered("1.2.3", offered(WAITS_FOR), "1.2.10", now));
+        // The release it holds already is never fetched twice, however long it waits.
+        assert!(still_offered("1.2.3", offered(WAITS_FOR * 9), "1.2.3", now));
+        // A clock set back, or an offer with no time to it, holds nothing up.
+        assert!(!still_offered("1.2.3", Some(now + minute), "1.2.4", now));
+        assert!(!still_offered("1.2.3", None, "1.2.4", now));
     }
 
     /* WHAT EACH STATE OFFERS. */

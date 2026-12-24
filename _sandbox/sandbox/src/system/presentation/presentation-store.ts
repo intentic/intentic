@@ -23,7 +23,7 @@ const presentationFile = (historyRoot: string): string => join(historyRoot, "pre
 // (2026-11-21) Whose runner this sandbox is, on a runner alone: its parent's address and name. A runner has no platform
 // row, so its name is the one its parent gave it (runners/runner-presentation.ts), and `ic sandbox list` reads both
 // from here as it reads a person's sandbox's name (ic's loopback.rs), so the machine says whose runner it is.
-export const RunnerOfSchema = z.object({ url: z.string(), name: z.string().optional() });
+const RunnerOfSchema = z.object({ url: z.string(), name: z.string().optional() });
 
 export const HeldPresentationSchema = z.object({
     name: z.string(),

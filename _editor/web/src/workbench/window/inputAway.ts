@@ -41,6 +41,9 @@ export const touchWindow = (at: number = Date.now()): void => {
     timer ??= setTimeout(look, UNTOUCHED_AFTER_MS);
 };
 
+/** When somebody last touched the window; the time it loaded until then. */
+export const windowTouchedAt = (): number => lastInputAt;
+
 /** True once the window has gone untouched for UNTOUCHED_AFTER_MS. */
 export const awayFromWindow: Readonly<Ref<boolean>> = readonly(away);
 

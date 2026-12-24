@@ -160,7 +160,7 @@ const pictureType = (bytes: Uint8Array, claimed: string): string => {
 const MemorySchema = z.record(z.string(), z.json());
 type Memory = Readonly<Record<string, JsonValue>>;
 
-export const memoryOf = (api: Pick<ExtensionServerApi, "document">, account: string): ServerDocument<Memory> =>
+const memoryOf = (api: Pick<ExtensionServerApi, "document">, account: string): ServerDocument<Memory> =>
     api.document<Memory>(`memory/${encodeURIComponent(account)}.json`, { parse: (raw) => MemorySchema.safeParse(raw).data, fallback: () => ({}) });
 
 // ---- the host -------------------------------------------------------------------------------------------------------

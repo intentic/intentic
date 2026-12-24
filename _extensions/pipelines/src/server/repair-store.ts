@@ -148,7 +148,7 @@ const takenUnder = (state: RepairState, taken: CiRepairHandOver): RepairState =>
     handedOver: true,
 });
 
-export const REPAIR_DOCUMENT = "repair.json";
+const REPAIR_DOCUMENT = "repair.json";
 
 export const repairStore = (api: Pick<ExtensionServerApi, "document">): RepairStore => {
     const file = api.document<RepairState>(REPAIR_DOCUMENT, {

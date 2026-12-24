@@ -7,9 +7,11 @@ set -euo pipefail
 . "$(dirname "$0")/../lib/repo-root.sh"
 . "$(dirname "$0")/../lib/docker-config.sh"
 . "$(dirname "$0")/../lib/buildkit-retry.sh"
+. "$(dirname "$0")/../lib/image-out.sh"
 cd "$(repo_root)"
 
 out="${1:-.image-out/castd}"
+mark_image_out "$out"
 docker_config_without_missing_helpers
 if ! docker buildx version >/dev/null 2>&1; then
     echo "docker buildx is missing or broken (docker buildx version fails), and castd is built with it." >&2
