@@ -180,7 +180,7 @@
     "_editor/web/src/features/sandbox/access/accessGrant.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/sandbox/access/useStandingGrants.ts": "standing when the check arrived (2026-10-16)",
     "_editor/web/src/features/sandbox/agent-settings/behaviour/agentVoice.ts": {
-        "count": 9,
+        "count": 8,
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_editor/web/src/features/sandbox/audit/auditRows.ts": {
