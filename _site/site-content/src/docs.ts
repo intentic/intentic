@@ -8,7 +8,7 @@ import type { MapDoc, MapGroup, MapPart } from "../../../docs/architecture/map.m
 // group with a page per part and the part's guides under it, and the three reference pages that are looked things up in.
 // A page here is changed in those files, never in this one.
 
-const map = mapJson as unknown as MapDoc & { readonly title: string; readonly start: readonly string[] };
+const map = mapJson as unknown as MapDoc & { readonly title: string; readonly oneLiner: string; readonly start: readonly string[] };
 const guides = new Map((indexJson as unknown as { guides: { id: string; title: string; oneLiner: string }[] }).guides.map((guide) => [guide.id, guide]));
 
 export const docsMap = map;
