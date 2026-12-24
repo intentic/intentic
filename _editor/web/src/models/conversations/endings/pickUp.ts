@@ -1,10 +1,11 @@
 import type { HandoffMode, HandoffOffer } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import type { HeldEnding, RetryLadder, TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
-import type { QueuedMessage } from "@intentic/sandbox-contract/schemas/agent";
+import type { AgentProvider, QueuedMessage } from "@intentic/sandbox-contract/schemas/agent";
 import type { TurnEnding } from "@intentic/sandbox-contract/events/transcript";
 import { type ChatState, offerOf } from "@intentic/sandbox-contract/schemas/chat-state";
 import { formatClock, formatWeekdayTime } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
+import { accountName } from "../../providers/accountName";
 import { formatReset, formatWait } from "../../providers/usage/usageStatus";
 
 // One state for every turn ending that leaves finished work behind a live session. `reason` is the wall, `readyAt` a
@@ -271,10 +272,11 @@ const limitStatus = (pickUp: PickUp, now: number): string => {
  * selected chip already says that, and a line repeating it is the second strip all over again. Reads the answer rather
  * than the frame, so it changes the instant the reader changes their mind.
  */
-export const pickUpNext = (pickUp: PickUp, policy: TurnBreakPolicy, now: number = Date.now()): string | undefined => {
-    // A booked move fires on the next pass and names its destination instead of an hour.
+export const pickUpNext = (pickUp: PickUp, policy: TurnBreakPolicy, now: number = Date.now(), provider?: AgentProvider): string | undefined => {
+    // A booked move fires on the next pass and names its destination, an account of `provider`, instead of an hour.
     if (pickUp.held?.moving !== undefined) {
-        return t(`chat.turnBreak.movingNow`, { account: pickUp.held.moving });
+        const account = provider === undefined ? undefined : accountName(provider, pickUp.held.moving);
+        return account === undefined ? t(`chat.turnBreak.movingNowAnother`) : t(`chat.turnBreak.movingNow`, { account });
     }
     // Held for a press alone, nothing goes by itself whatever the answer says.
     if (policy === `wait` || pressOnlyStop(pickUp)) {

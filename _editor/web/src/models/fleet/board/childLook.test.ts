@@ -2,6 +2,7 @@ import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
 import { NO_ATTENTION } from "../../agent-status/agentStatus-lanes";
 import type { FleetAgent } from "../useAgents-fleet";
+import { providerAccounts } from "../../providers/providerAccounts";
 import { childLook, runLook } from "./childLook";
 
 // Pins what a child says it runs on: the model by name and the tier on that model's own ladder, drawn in words on the
@@ -56,9 +57,21 @@ describe(`what a child says it runs on`, () => {
     });
 
     it(`names the account that pays: a spawned child its own, an in-process one its parent's`, () => {
-        expect(childLook(spawned({ model: `claude-custom-model`, account: `acct-1` }), `claude`).run?.account).toBe(`acct-1`);
-        expect(childLook(spawned({ model: `claude-custom-model` }), `claude`, `parent-acct`).run?.account).toBeUndefined();
-        expect(childLook(inProcess({ model: `claude-custom-model` }), `claude`, `parent-acct`).run?.account).toBe(`parent-acct`);
+        const none = providerAccounts.value;
+        const run = { model: `claude-custom-model` };
+        // An id this window has no name for is left out: it would name nothing to a person.
+        expect(childLook(spawned({ ...run, account: `acct-1` }), `claude`).run?.account).toBeUndefined();
+        providerAccounts.value = {
+            ...none,
+            claude: [
+                { id: `acct-1`, label: `Work`, connectedAt: 1 },
+                { id: `parent-acct`, label: `Home`, connectedAt: 2 },
+            ],
+        };
+        expect(childLook(spawned({ ...run, account: `acct-1` }), `claude`).run?.account).toBe(`Work`);
+        expect(childLook(spawned(run), `claude`, `parent-acct`).run?.account).toBeUndefined();
+        expect(childLook(inProcess(run), `claude`, `parent-acct`).run?.account).toBe(`Home`);
+        providerAccounts.value = none;
     });
 
     it(`names only a chosen subagent type, and only in the title's hover`, () => {

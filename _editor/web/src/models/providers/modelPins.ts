@@ -1,10 +1,9 @@
 import { type ModelChoice, pinnedAccount } from "@intentic/sandbox-contract/models/model-pins";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
-import { KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import { accessKnown, providerReady } from "./access";
+import { accountName, connectedAccounts } from "./accountName";
 import { modelLabelFor, providerDisplayLabel } from "./providerCatalog";
 import { t } from "@intentic/ui/i18n";
-import { providerAccounts, translatorAccounts } from "./providerAccounts";
 import { shortLineLabel, shortModelLabel } from "./shortModelLabel";
 
 // Naming a stored pin, shared by the settings rows that keep one (Quick model, Agent runs, the automatic tier's
@@ -19,23 +18,13 @@ export const modelChoiceLabel = (choice: ModelChoice): string => `${providerDisp
 export const latestWords = (label: string): string =>
     shortLineLabel(label) === shortModelLabel(label) ? t(`chat.modelPicker.latest`) : t(`chat.modelPicker.latestNow`, { model: shortModelLabel(label) });
 
-// A provider's connected accounts, by the id a pin names and the name every account row shows (PickerAccounts): its own
-// sign-ins, and a routed provider's subscriptions, as the daemon lists both (serviceability.ts accountFactsOf).
-const connectedAccounts = (provider: AgentProvider): readonly { readonly id: string; readonly label: string }[] => {
-    const keyed = KeyedProviderSchema.safeParse(provider);
-    return [
-        ...(providerAccounts.value[provider] ?? []).map((account) => ({ id: account.id, label: account.label })),
-        ...(keyed.success ? translatorAccounts.value[keyed.data].map((account) => ({ id: account.name, label: account.label })) : []),
-    ];
-};
-
 /** A provider's connected account ids, for the ladder to step over an entry whose account is gone (contract readyChain). */
 export const connectedAccountIds = (provider: AgentProvider): readonly string[] => connectedAccounts(provider).map((account) => account.id);
 
 /** The name of the account a pin names, where it names one this sandbox still has. */
 export const pinAccountLabel = (choice: ModelChoice): string | undefined => {
     const account = pinnedAccount(choice);
-    return account === undefined ? undefined : connectedAccounts(choice.provider).find((connected) => connected.id === account)?.label;
+    return account === undefined ? undefined : accountName(choice.provider, account);
 };
 
 // Whether a pin names an account this sandbox no longer has. Never before the accounts have been read: an account

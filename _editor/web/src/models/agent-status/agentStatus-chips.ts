@@ -3,9 +3,11 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { formatWhen } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { useVocabulary } from "../../workbench/views/vocabulary";
+import { accountName } from "../providers/accountName";
 import { attentionReason, endingReason, landFailure } from "./agentStatus-attention";
 import { failureKind, failureTone, failureWord } from "./agentStatus-failure";
 import { failureView } from "./failureView";
+import { movingTitle } from "./agentStatus-clock";
 import { laneOf } from "./agentStatus-lanes";
 import { agentDisplayTitle } from "./agentStatus-meta";
 import { type AgentStanding, limited, memoryHeld, turnInFlight, watching } from "./agentStatus-standing";
@@ -24,8 +26,8 @@ const withoutFollowUps = (agent: AgentStanding): AgentStanding => ({
 // counts as done here (2026-12-22): the dot used to call landed work unfinished for a "left open" line in the chat. A
 // static dot, not the running spinner or a per-status icon: this is a filter control, and a chip per landed session would
 // make the legend the busiest thing on the panel. `undefined` agent means it left the roster (archived or retired), which
-// counts as finished.
-export const unfinishedMark = (card: AgentStanding | undefined): { dot: string; label: string } | undefined => {
+// counts as finished. `provider` is whose account a booked move goes to.
+export const unfinishedMark = (card: (AgentStanding & { readonly provider?: AgentProvider }) | undefined): { dot: string; label: string } | undefined => {
     if (card === undefined) {
         return undefined;
     }
@@ -35,7 +37,7 @@ export const unfinishedMark = (card: AgentStanding | undefined): { dot: string; 
         return undefined;
     }
     return lane === `active`
-        ? { dot: `bg-link ring-2 ring-link/30`, label: activeLabel(agent) }
+        ? { dot: `bg-link ring-2 ring-link/30`, label: activeLabel(agent, card.provider) }
         : /* Named by the same reason the board's chip wears — including the bare `awaiting` this used to name
            * for itself. That fallback was the only place in the app that said something for a turn parked with
            * no flag raised, which is why it read as this mark's own quirk rather than as the hole it was; it
@@ -49,11 +51,11 @@ export const unfinishedMark = (card: AgentStanding | undefined): { dot: string; 
 // "Working" would be wrong for the three Active cards that aren't: one is waiting on the world, one on a spent
 // allowance's reset, one is being carried to another account. All restart themselves, so the label says which kind of
 // unfinished rather than claiming work.
-const activeLabel = (agent: AgentStanding): string => {
+const activeLabel = (agent: AgentStanding, provider: AgentProvider | undefined): string => {
     const next = agent.next;
     // A booked move names its destination.
     if (next?.kind === `rerun`) {
-        return next.onto === undefined ? t(`agents.agentCard.resendBooked`) : t(`agents.agentStatus.movingTo`, { account: next.onto });
+        return next.onto === undefined ? t(`agents.agentCard.resendBooked`) : movingTitle(provider === undefined ? undefined : accountName(provider, next.onto));
     }
     if (turnInFlight(agent)) {
         return t(`agents.agentStatus.stillWorking`);

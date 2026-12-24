@@ -1045,7 +1045,8 @@ it(`offers no Send again once a resend is booked, and says when it goes`, () => 
 
 // A booked move goes on the resume pass's next beat, so the refused account's reset is not when anything happens.
 it(`names where a booked move is taking the turn, not the refused account's reset`, () => {
-    const card = mount(stranded({ next: { kind: `rerun`, at: Date.now(), onto: `Work` } }));
+    providerAccounts.value = { ...NO_ACCOUNTS, claude: [{ id: `acct-2`, label: `Work`, connectedAt: 1 }] };
+    const card = mount(stranded({ next: { kind: `rerun`, at: Date.now(), onto: `acct-2` } }));
     expect(resendButton(card)).toBeUndefined();
     expect(card.textContent).toContain(`moving to Work`);
     expect(card.textContent).not.toContain(`in a moment`);

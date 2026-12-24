@@ -54,23 +54,30 @@ export const limitBack = (clock: LimitClock): string =>
  * carries it on: a spent allowance's corner says when it is back, for the press the card still owes.
  */
 export type SelfStart =
-    | { readonly kind: `moving`; readonly text: string; readonly account: string }
+    | { readonly kind: `moving`; readonly text: string; readonly account: string | undefined }
     | { readonly kind: `resend`; readonly text: string; readonly clock?: LimitClock }
     | { readonly kind: `back`; readonly text: string; readonly clock: LimitClock }
     | { readonly kind: `room`; readonly text: string }
     | { readonly kind: `send`; readonly text: string; readonly count: number; readonly clock?: LimitClock; readonly after?: string; readonly turn?: true };
 
+/** The names a corner says in place of the ids `next` carries: another agent's title, and an account of the card's provider. */
+export interface CornerNames {
+    readonly titleOf?: ((conversationId: string) => string | undefined) | undefined;
+    readonly accountOf?: ((account: string) => string | undefined) | undefined;
+}
+
 // The few characters of a title a corner names another agent by; past them the hover has it whole.
 const CORNER_TITLE = 24;
 const cornerTitle = (title: string): string => (title.length > CORNER_TITLE ? `${title.slice(0, CORNER_TITLE - 1).trimEnd()}…` : title);
 
-// A held turn's re-run: where a move takes it, else when it goes, "in a moment" once that instant has passed (the pass
-// lets it go on its next beat). A resend's text is its time alone ("in 62m", "02:00"): the corner draws it beside the
-// card's own Send again glyph (AgentCardClock), which says "resends" in the room "resends " took from a tight card, and
-// its hover names it.
-const rerunCorner = (next: Extract<AgentNext, { kind: `rerun` }>, now: number): SelfStart => {
+// A held turn's re-run: where a move takes it ("another account" while its name is unknown, never its id), else when it
+// goes, "in a moment" once that instant has passed (the pass lets it go on its next beat). A resend's text is its time
+// alone ("in 62m", "02:00"): the corner draws it beside the card's own Send again glyph (AgentCardClock), which says
+// "resends" in the room "resends " took from a tight card, and its hover names it.
+const rerunCorner = (next: Extract<AgentNext, { kind: `rerun` }>, now: number, accountOf: CornerNames[`accountOf`]): SelfStart => {
     if (next.onto !== undefined) {
-        return { kind: `moving`, account: next.onto, text: t(`agents.agentCard.movingTo`, { account: next.onto }) };
+        const account = accountOf?.(next.onto);
+        return { kind: `moving`, account, text: account === undefined ? t(`agents.agentCard.movingToAnother`) : t(`agents.agentCard.movingTo`, { account }) };
     }
     const clock = countdownTo(next.at, now);
     if (clock === undefined) {
@@ -81,7 +88,7 @@ const rerunCorner = (next: Extract<AgentNext, { kind: `rerun` }>, now: number): 
 
 // Messages booked for later, in the resend's grammar: "sends in 12m", "sends 14:05", "sends after <agent> lands", and
 // "sends in a moment" once the instant has passed. The soonest booking speaks; `count` is how many wait, for the hover.
-const sendCorner = (next: Extract<AgentNext, { kind: `send` | `land` }>, now: number, titleOf?: (conversationId: string) => string | undefined): SelfStart => {
+const sendCorner = (next: Extract<AgentNext, { kind: `send` | `land` }>, now: number, titleOf: CornerNames[`titleOf`]): SelfStart => {
     if (next.kind === `land`) {
         const title = titleOf?.(next.after);
         const after = title ?? t(`chat.sendLater.anotherAgent`);
@@ -96,16 +103,16 @@ const sendCorner = (next: Extract<AgentNext, { kind: `send` | `land` }>, now: nu
     return { kind: `send`, count: next.count, clock, text: clock.wait ? t(`chat.chatHeld.sendsIn`, { wait: clock.text }) : t(`agents.agentCard.sends`, { at: clock.text }) };
 };
 
-export const selfStart = (agent: AgentStanding, now: number, titleOf?: (conversationId: string) => string | undefined): SelfStart | undefined => {
+export const selfStart = (agent: AgentStanding, now: number, names: CornerNames = {}): SelfStart | undefined => {
     const next = agent.next;
     switch (next?.kind) {
         case `rerun`:
-            return rerunCorner(next, now);
+            return rerunCorner(next, now, names.accountOf);
         case `room`:
             return { kind: `room`, text: t(`agents.agentCard.sendsWhenRoom`) };
         case `send`:
         case `land`:
-            return sendCorner(next, now, titleOf);
+            return sendCorner(next, now, names.titleOf);
         default: {
             const clock = limitCountdown(agent, now);
             return clock === undefined ? undefined : { kind: `back`, clock, text: limitBack(clock) };
@@ -124,6 +131,10 @@ export const SELF_START_GLYPHS = { resend: `refresh`, moving: `arrow-right`, bac
     SelfStart[`kind`],
     IconName
 >;
+
+/** A booked move, by the name of the account it goes to; "another account" while this window has no name for it. */
+export const movingTitle = (account: string | undefined): string =>
+    account === undefined ? t(`agents.agentStatus.movingToAnother`) : t(`agents.agentStatus.movingTo`, { account });
 
 // A self-start's hover, from the facts the card holds (whose limit, when it reopens, when a message goes) rather than the
 // provider's refusal sentence, which was true when the turn was refused and goes stale while it waits; the slot says the
@@ -151,7 +162,7 @@ export const selfStartTip = (corner: SelfStart, now: number, provider: string): 
     }
     const at = corner.kind === `resend` && corner.clock !== undefined ? [{ label: t(`agents.agentCard.resendsAt`), value: formatWhen(corner.clock.at, now) }] : [];
     return {
-        title: corner.kind === `moving` ? t(`agents.agentStatus.movingTo`, { account: corner.account }) : t(`agents.agentCard.resendBooked`),
+        title: corner.kind === `moving` ? movingTitle(corner.account) : t(`agents.agentCard.resendBooked`),
         tone: `info`,
         rows: [providerRow, ...at],
         note: noPress,

@@ -6,6 +6,7 @@ import { NO_ATTENTION } from "../../models/agent-status/agentStatus-lanes";
 import type { FleetAgent } from "../../models/fleet/useAgents-fleet";
 import { adoptSandboxMode } from "../../app/useAudience";
 import { resetSandboxClock } from "../../models/agent-status/sandboxClock";
+import { providerAccounts } from "../../models/providers/providerAccounts";
 import ChildRow from "./ChildRow.vue";
 
 let app: App | undefined;
@@ -127,4 +128,18 @@ it(`says when a child held behind a spent allowance goes again, not how long ago
     await nextTick();
     expect(root.querySelector(`[data-goes]`)).toBeNull();
     expect(root.textContent).toContain(`36m`);
+});
+
+// The daemon names the account by its id, which a tray once drew whole ("moving to 90ec576e-…").
+it(`names the account a held child moves to, and never its id`, async () => {
+    const id = `90ec576e-323f-4e21-894d-c3237358dc85`;
+    const none = providerAccounts.value;
+    const { root } = mount({ ...child(`error`), failureCode: `rate_limit`, limitHeld: true, next: { kind: `rerun`, at: Date.now(), onto: id } });
+    expect(root.querySelector(`[data-goes]`)?.textContent).toContain(`moving to another account`);
+    expect(root.textContent).not.toContain(id);
+
+    providerAccounts.value = { ...none, codex: [{ id, label: `Work`, connectedAt: 1 }] };
+    await nextTick();
+    expect(root.querySelector(`[data-goes]`)?.textContent).toContain(`moving to Work`);
+    providerAccounts.value = none;
 });

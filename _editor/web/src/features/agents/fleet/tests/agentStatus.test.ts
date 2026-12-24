@@ -2,6 +2,7 @@ import type { AgentJob, AgentStatus, AgentWatch } from "@intentic/sandbox-contra
 import { formatWhen } from "@intentic/ui/format";
 import { adoptSandboxMode } from "../../../../app/useAudience";
 import { attentionReason, changesToRead, drillTarget, landFailure, retryLand, reviewAction, verbNamesReason, workspaceOverlap } from "../../../../models/agent-status/agentStatus-attention";
+import { providerAccounts } from "../../../../models/providers/providerAccounts";
 import { cardFailure, cardLine, standingChip, unfinishedMark } from "../../../../models/agent-status/agentStatus-chips";
 import { cardServingAccount } from "../../board/cards/cardServingAccount";
 import { attentionCalls, attentionCards } from "@intentic/sandbox-contract/models/board/places";
@@ -549,10 +550,15 @@ describe("a spent allowance", () => {
     // The one spent allowance already under way: the policy is carrying the held turn to another account on the resume
     // pass's next beat, seconds out, so filing it in Attention would flash a card nobody needs to touch.
     it("leaves attention only while a move to another account is booked", () => {
-        const moving: AgentStanding = { status: `error`, attention: none, ...SHUT, next: { kind: `rerun`, at: NOW, onto: `Work` } };
+        const moving: AgentStanding = { status: `error`, attention: none, ...SHUT, next: { kind: `rerun`, at: NOW, onto: `acct-2` } };
         expect(blocked(moving)).toBe(false);
         expect(laneOf(moving)).toBe(`active`);
-        expect(unfinishedMark(moving)?.label).toBe(`Moving to Work`);
+        const unread = providerAccounts.value;
+        providerAccounts.value = { ...unread, claude: [{ id: `acct-2`, label: `Work`, connectedAt: 1 }] };
+        expect(unfinishedMark({ ...moving, provider: `claude` })?.label).toBe(`Moving to Work`);
+        providerAccounts.value = unread;
+        // An account this window has no name for is said in words, never by its id.
+        expect(unfinishedMark({ ...moving, provider: `claude` })?.label).toBe(`Moving to another account`);
     });
 
     // The chip does the work: the card carries no other sentence about the wall, and both halves of the wait name the
@@ -614,7 +620,9 @@ describe("a spent allowance", () => {
         // Past its instant a booked resend goes on the pass's next beat: said so, not dropped for a date that makes a
         // card resting in Active look stuck.
         expect(selfStart({ status: `error`, attention: none, ...OPEN, next: { kind: `rerun`, at: NOW - 1_000 } }, NOW)?.text).toBe(`in a moment`);
-        expect(selfStart({ ...soon, next: { kind: `rerun`, at: NOW, onto: `Work` } }, NOW)).toEqual({ kind: `moving`, account: `Work`, text: `moving to Work` });
+        const moving: AgentStanding = { ...soon, next: { kind: `rerun`, at: NOW, onto: `acct-2` } };
+        expect(selfStart(moving, NOW, { accountOf: () => `Work` })).toEqual({ kind: `moving`, account: `Work`, text: `moving to Work` });
+        expect(selfStart(moving, NOW)).toEqual({ kind: `moving`, account: undefined, text: `moving to another account` });
     });
 
     // Nothing carrying it on and the window open: the corner is the ordinary date's again. And a real failure never gets one.
@@ -1308,7 +1316,7 @@ describe("a conversation with messages booked for later", () => {
         // Past its instant the sandbox's deadline is due: said so, never the date it was last active.
         expect(selfStart(timed, at + 1_000)).toEqual({ kind: `send`, count: 1, text: `sends in a moment` });
         // Waiting on a land names the agent, clipped to the corner; the hover carries the whole title.
-        expect(selfStart(waiting, NOW, titleOf)).toEqual({
+        expect(selfStart(waiting, NOW, { titleOf })).toEqual({
             kind: `send`,
             count: 1,
             after: `Fix the login bug in the settings page`,

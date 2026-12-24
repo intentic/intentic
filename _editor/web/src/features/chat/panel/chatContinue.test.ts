@@ -646,7 +646,7 @@ it(`names a wait that has outlasted the busy threshold`, async () => {
 const twoAccounts = (spentPercent: number, roomPercent: number): void => {
     const rows = [
         { id: `acc-1`, email: `first@b.c` },
-        { id: `acc-2`, email: `second@b.c` },
+        { id: `acc-2`, label: `second`, email: `second@b.c` },
     ] as never;
     providerAccounts.value = { ...providerAccounts.value, claude: rows };
     setAccountUsage(`claude`, `acc-1`, {
@@ -1004,7 +1004,7 @@ it(`reports a booked move by name instead of a countdown`, async () => {
     ended({
         reason: `limit`,
         resetsAt: inSeconds(3_600_000),
-        held: { ran: true, contextTokens: 85_000, moving: `second` },
+        held: { ran: true, contextTokens: 85_000, moving: `acc-2` },
     });
     await mountPanel();
 

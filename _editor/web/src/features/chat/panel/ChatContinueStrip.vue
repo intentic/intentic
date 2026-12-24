@@ -275,7 +275,7 @@ const fallbackName = computed(() => (fallback.value === undefined ? undefined : 
 
 // What an answer will actually do, and when, for its pill's hover: the countdown the owner reads on demand, not a line.
 const describeNext = (policy: TurnBreakPolicy): string | undefined =>
-    pickUp.value === undefined ? undefined : pickUpNext(pickUp.value, policy, now.value);
+    pickUp.value === undefined ? undefined : pickUpNext(pickUp.value, policy, now.value, provider.value);
 
 // What only this card can do once an answer is saved.
 const chosen = (next: TurnBreakPolicy): void => {

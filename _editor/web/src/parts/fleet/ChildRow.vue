@@ -9,6 +9,7 @@ import { childLook } from "../../models/fleet/board/childLook";
 import { formatElapsed, StatusBadge } from "@intentic/ui";
 import RunFacts from "./RunFacts.vue";
 import { useT } from "@intentic/ui/i18n";
+import { accountName } from "../../models/providers/accountName";
 import { SELF_START_GLYPHS, selfStart, selfStartTicks, selfStartTip } from "../../models/agent-status/agentStatus-clock";
 import { sandboxNow } from "../../models/agent-status/sandboxClock";
 
@@ -56,7 +57,9 @@ const now = computed(() => sandboxNow(look.value.working ? working.value : count
 // judges). Not while it works, whose clock speaks, nor in the archive, where nothing goes by itself.
 const goes = computed(() => {
     const child = spawned.value;
-    return child === undefined || look.value.working || child.archivedAt !== undefined ? undefined : selfStart(child, now.value);
+    return child === undefined || look.value.working || child.archivedAt !== undefined
+        ? undefined
+        : selfStart(child, now.value, { accountOf: (id) => accountName(child.provider, id) });
 });
 const goesTip = computed(() => (goes.value === undefined || spawned.value === undefined ? undefined : selfStartTip(goes.value, now.value, spawned.value.provider)));
 // Where it runs, when that is another machine: the board card's own fact.

@@ -1,3 +1,4 @@
+import { providerAccounts } from "../../providers/providerAccounts";
 import { t } from "@intentic/ui/i18n";
 import { formatClock, formatWeekdayTime } from "@intentic/ui/format";
 import type { ChatState } from "@intentic/sandbox-contract/schemas/chat-state";
@@ -223,7 +224,12 @@ describe(`pickUpNext`, () => {
     });
 
     it(`reports a booked move instead of an hour`, () => {
-        expect(pickUpNext({ reason: `limit`, held: { ran: true, moving: `alice` } }, `wait`, NOW)).toBe(`Moving to alice now`);
+        const moving = { reason: `limit`, held: { ran: true, moving: `acct-2` } } as const;
+        const none = providerAccounts.value;
+        providerAccounts.value = { ...none, claude: [{ id: `acct-2`, label: `alice`, connectedAt: 1 }] };
+        expect(pickUpNext(moving, `wait`, NOW, `claude`)).toBe(`Moving to alice now`);
+        providerAccounts.value = none;
+        expect(pickUpNext(moving, `wait`, NOW, `claude`)).toBe(`Moving to another account now`);
     });
 
     // The daemon's pass goes later than the reset where the account it goes on is still spent then: the line names the

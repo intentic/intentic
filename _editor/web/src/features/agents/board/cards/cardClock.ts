@@ -8,6 +8,7 @@ import { turnInFlight, watching } from "../../../../models/agent-status/agentSta
 import { promptLine, selfStart, selfStartTicks, selfStartTip, watchLine } from "../../../../models/agent-status/agentStatus-clock";
 import { answeredAt } from "../../../../models/agent-status/answeredAt";
 import { cacheCooling, cacheWarm, warmMark } from "../../../../models/fleet/promptCache";
+import { accountName } from "../../../../models/providers/accountName";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 
 // AN AGENT CARD'S "WHEN", decided once for the two seats that draw it: the header's corner (AgentCardWhen: the running
@@ -35,7 +36,7 @@ export const useCardClock = (agentOf: () => FleetAgent, workingOf: () => boolean
     // or move, or when it is back when nothing carries it on; a message held for memory sent once memory frees; messages
     // booked for a time or another agent's land. The chip says why it waits, this says what goes and when, which is also why
     // a card resting in Active is there.
-    const goes = computed(() => selfStart(agentOf(), now.value, titleOf));
+    const goes = computed(() => selfStart(agentOf(), now.value, { titleOf, accountOf: (id) => accountName(agentOf().provider, id) }));
     // A held turn or held message takes the slot from the watch, the cache and the date: a watch firing into a shut window
     // or a full sandbox runs nothing (turn-admission holds its words back), so the hold's end is the next moment the card
     // can move. A message booked for later does not: a watch's wake would run before it, and a live turn's readout speaks

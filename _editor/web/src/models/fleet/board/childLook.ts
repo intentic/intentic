@@ -11,7 +11,7 @@ import { limited, onlyOwnerCanAnswer, turnWorking, watching } from "../../agent-
 import { answeredAt } from "../../agent-status/answeredAt";
 import { subagentLive } from "../subagentRoster";
 import { modelLabelFor } from "../../providers/providerCatalog";
-import { providerAccounts } from "../../providers/providerAccounts";
+import { accountName } from "../../providers/accountName";
 import { clampEffort, effortsFor } from "../../providers/effortScale";
 import { inProcess, startingChild, subagentTitle, type TrayChild, waiting } from "./childFold";
 import { waitLine } from "../launches/childWait";
@@ -119,12 +119,9 @@ export const runLook = (
         model: modelLabelFor(provider, model),
         modelId: model,
         effort: effortLook(provider, model, effort, thinking),
-        account: accountLabel(provider, account),
+        account: accountName(provider, account),
     };
 };
-
-const accountLabel = (provider: AgentProvider, account: string | undefined): string | undefined =>
-    account === undefined || account === `` ? undefined : ((providerAccounts.value[provider] ?? []).find((entry) => entry.id === account)?.label ?? account);
 
 // A tier off the model's scale is drawn as the one it runs at (clampEffort); a provider with no ladder names it bare.
 const effortLook = (provider: AgentProvider, model: string, effort: string | undefined, thinking: boolean | undefined): EffortLook | undefined => {
