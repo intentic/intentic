@@ -36,14 +36,21 @@ export const openAnyway = (path: string): void => void openedAnyway.add(path);
 const waitsForWord = (viewer: RegisteredViewer, path: string, size: number | undefined): boolean =>
     viewer.fetch === `blob` && size !== undefined && size > BLOB_CONFIRM_BYTES && !openedAnyway.has(path);
 
+// The viewer claiming `path`, unless its text is what was asked for and text is what that viewer is handed.
+const drawingViewer = (path: string, asText: boolean): RegisteredViewer | undefined => {
+    const viewer = viewerForExtension(extensionOf(path));
+    return asText && viewer?.fetch === `text` ? undefined : viewer;
+};
+
 // Resolve how to open `path` given its byte size; undefined (unknown, cap, or stat failure) proceeds optimistically,
 // leaving the post-read NUL check / daemon 413 to catch bad cases.
-export const resolveOpenFile = (path: string, size: number | undefined): OpenFile => {
+// `asText`: a line of the file was asked for, which a rendering of its text (a drawing of its markup) has none of.
+export const resolveOpenFile = (path: string, size: number | undefined, asText = false): OpenFile => {
     // Answered from the path alone, before anything else, so a locked file never opens a tab and closes it again.
     if (isLockedWorkspacePath(path)) {
         return { kind: `locked` };
     }
-    const viewer = viewerForExtension(extensionOf(path));
+    const viewer = drawingViewer(path, asText);
     if (viewer !== undefined) {
         // Checked before the viewer gets the file, so every format reports empty the same way.
         if (size === 0) {
@@ -67,10 +74,10 @@ export const resolveOpenFile = (path: string, size: number | undefined): OpenFil
 // its registration object, which every activation builds anew (an extension activated again on a language change is the
 // same viewer, and must not reload every tab it draws), and whether it still waits for the reader's word on a large
 // file, so the answer opens it; `pending` while a viewer may still register, else nothing.
-export const claimOf = (path: string, size: number | undefined): string | undefined => {
-    const viewer = viewerForExtension(extensionOf(path));
+export const claimOf = (path: string, size: number | undefined, asText = false): string | undefined => {
+    const viewer = drawingViewer(path, asText);
     if (viewer === undefined) {
-        return resolveOpenFile(path, size).kind === `pending` ? `pending` : undefined;
+        return resolveOpenFile(path, size, asText).kind === `pending` ? `pending` : undefined;
     }
     return JSON.stringify([viewer.owner, viewer.id, viewer.fetch, viewer.edit, waitsForWord(viewer, path, size)]);
 };

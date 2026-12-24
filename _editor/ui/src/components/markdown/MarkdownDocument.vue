@@ -26,7 +26,6 @@ const {
     maxChars,
     readOnlyReason,
     decorate,
-    caretAt,
     draftKey,
     write,
     failure,
@@ -56,8 +55,6 @@ const {
     readOnlyReason?: string;
     /** A pass over the rendered DOM before it lands: the app uses it to linkify file mentions. */
     decorate?: MarkdownDecorator;
-    /** Where to put the caret when the editing surface mounts, as a source offset. */
-    caretAt?: number;
     /**
      * Names the document (`automations/<id>/prompt`), so that under `auto` its writes are the kit's, not this surface's
      * (markdownDocument.ts): they go through `write` from module scope, leaving or closing the page sends the last of
@@ -164,7 +161,10 @@ const surface = ref<InstanceType<typeof MarkdownDocumentSurface>>();
 /** The text as the surface currently holds it, which is ahead of the model only mid-keystroke. */
 const text = (): string => surface.value?.text() ?? doc.value;
 
-defineExpose({ text, commit, focus: (): void => surface.value?.focus(), dirty, status });
+/** Where the source between two offsets is drawn, while the document is one to type in; undefined otherwise. */
+const placeOf = (start: number, end: number): ReturnType<NonNullable<typeof surface.value>[`placeOf`]> | undefined => surface.value?.placeOf(start, end);
+
+defineExpose({ text, commit, placeOf, focus: (): void => surface.value?.focus(), dirty, status });
 </script>
 
 <template>
@@ -179,7 +179,6 @@ defineExpose({ text, commit, focus: (): void => surface.value?.focus(), dirty, s
                 ref="surface"
                 class="min-w-0 flex-1"
                 :source="doc"
-                :caret-at="caretAt"
                 :decorate="decorate"
                 :placeholder="placeholder"
                 :aria-label="label ?? t(`ui.markdownDocument.document`)"

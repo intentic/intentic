@@ -260,7 +260,7 @@ const openFirstMatch = (): void => {
     const [group] = searchGroups.value;
     const [hit] = group?.hits ?? [];
     if (group !== undefined && hit !== undefined) {
-        openAtLine(group.path, hit.line, `keep`);
+        openAtLine(group.path, hit.line, `keep`, hit);
     }
 };
 

@@ -10,6 +10,7 @@ import {
     type EditorStrip,
     emptyPane,
     type LineJump,
+    type LineMatch,
     moveTab,
     type OpenMode,
     otherPane,
@@ -49,9 +50,12 @@ const focused = sandboxRef<EditorPane>(() => `main`);
 // Whether a split may open at all; false on a phone or a pane too narrow, set by the layout surface.
 // allow(module-state): whether the layout has room for two panes, set by the surface
 const splitAllowed = ref(false);
-// Line to scroll to from a search match, cleared on a plain open; seq++ makes a repeat click re-trigger too.
-const openLine = sandboxRef<LineJump | undefined>(() => undefined);
+// Line to scroll to from a search match, cleared on a plain open; seq++ makes a repeat click re-trigger too. It names its
+// file, so a pane showing another one never takes it.
+const openLine = sandboxRef<(LineJump & { readonly path: string }) | undefined>(() => undefined);
 let jumpSeq = 0;
+// The jump asked for in the file a pane shows, if any.
+const jumpIn = (path: string | undefined): LineJump | undefined => (openLine.value?.path === path ? openLine.value : undefined);
 
 const pane = (which: EditorPane): PaneState => strip.value[which];
 const setPane = (which: EditorPane, next: PaneState): void => {
@@ -188,9 +192,10 @@ const openFile = (path: string, mode: OpenMode = `keep`, target?: EditorPane): v
     }
 };
 
-const openAtLine = (path: string, line: number, mode: OpenMode = `keep`): void => {
+const openAtLine = (path: string, line: number, mode: OpenMode = `keep`, match?: LineMatch): void => {
     openFile(path, mode);
-    openLine.value = { line, seq: ++jumpSeq };
+    const jump = { path, line, seq: ++jumpSeq };
+    openLine.value = match === undefined ? jump : { ...jump, match };
 };
 
 // Changed-file diff opens or refreshes in place, never stacking a duplicate. A row click previews, replacing the
@@ -382,7 +387,7 @@ export function useWorkspaceTabs() {
         tabs,
         activeId,
         activeTab,
-        openLine,
+        jumpIn,
         previewId,
         openFile,
         openAtLine,

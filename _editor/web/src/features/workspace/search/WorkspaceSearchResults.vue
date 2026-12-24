@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { WorkspaceSearchGroup, WorkspaceSearchHit } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { formatCount, iconForEntry, Notice, uniformRows, useRowWindow } from "@intentic/ui";
 import { codeLangForPath } from "@intentic/code-read";
 import { type SnippetPiece, snippetPieces, snippetTokens, snippetWindow } from "./searchSnippet";
-import type { OpenMode } from "../../../models/workspace/tabs/workspaceTabs";
+import { warmFileWindow } from "../../../models/workspace/files/fileWindow";
+import type { LineMatch, OpenMode } from "../../../models/workspace/tabs/workspaceTabs";
 import { basename, parentDir } from "@intentic/ui/path";
 import { useT } from "@intentic/ui/i18n";
 
@@ -32,7 +33,7 @@ const { groups, total, files, partial, truncated, searching, pending, loadingMor
     query: string;
 }>();
 // Mode follows the gesture: click previews, double-click keeps the tab.
-const emit = defineEmits<{ openMatch: [path: string, line: number, mode: OpenMode]; loadMore: [] }>();
+const emit = defineEmits<{ openMatch: [path: string, line: number, mode: OpenMode, match: LineMatch]; loadMore: [] }>();
 
 const ROW_H = 22;
 // How far the Load-more control extends the scroll surface past the last row.
@@ -110,12 +111,29 @@ const activate = (row: ResultRow, mode: OpenMode): void => {
     if (row.kind === `file`) {
         const [hit] = row.group.hits;
         if (hit !== undefined) {
-            emit(`openMatch`, row.group.path, hit.line, mode);
+            emit(`openMatch`, row.group.path, hit.line, mode, hit);
         }
         return;
     }
-    emit(`openMatch`, row.path, row.hit.line, mode);
+    emit(`openMatch`, row.path, row.hit.line, mode, row.hit);
 };
+
+// ---- the read ahead ----
+// The pointer resting on a row, or the keyboard, says which file is probably next: its read starts then, so the press
+// finds it here or nearly. A pointer passing down the list rests on nothing, and a press waits for no rest.
+const REST_MS = 60;
+let resting: ReturnType<typeof setTimeout> | undefined;
+const passOn = (): void => clearTimeout(resting);
+const restOn = (row: ResultRow, event?: PointerEvent): void => {
+    passOn();
+    const path = row.kind === `file` ? row.group.path : row.path;
+    if (event?.type === `pointerdown`) {
+        warmFileWindow(path);
+        return;
+    }
+    resting = setTimeout(() => warmFileWindow(path), REST_MS);
+};
+onBeforeUnmount(passOn);
 
 // ---- focus ----
 const setRowEl = (key: string, el: unknown): void => {
@@ -132,6 +150,7 @@ const focusIndex = async (index: number): Promise<void> => {
         return;
     }
     lead.value = row.key;
+    restOn(row);
     await show(index);
     rowEls.get(row.key)?.focus();
 };
@@ -178,6 +197,9 @@ const onKeydown = (event: KeyboardEvent): void => {
                         @click="activate(painted.row, 'preview')"
                         @dblclick="activate(painted.row, 'keep')"
                         @focus="lead = painted.row.key"
+                        @pointerenter="restOn(painted.row, $event)"
+                        @pointerdown="restOn(painted.row, $event)"
+                        @pointerleave="passOn"
                     >
                         <Icon :name="iconForEntry(basename(painted.row.group.path), 'file', false)" class="shrink-0 text-2xs text-muted" />
                         <span class="min-w-0 truncate text-content/90">{{ basename(painted.row.group.path) }}</span>
@@ -199,6 +221,9 @@ const onKeydown = (event: KeyboardEvent): void => {
                         @click="activate(painted.row, 'preview')"
                         @dblclick="activate(painted.row, 'keep')"
                         @focus="lead = painted.row.key"
+                        @pointerenter="restOn(painted.row, $event)"
+                        @pointerdown="restOn(painted.row, $event)"
+                        @pointerleave="passOn"
                     >
                         <span class="w-7 shrink-0 text-right font-mono text-2xs text-subtle">{{ painted.row.hit.line }}</span>
                         <!-- One span per colour token; the matched run is a `<mark>` (see searchSnippet.ts). -->

@@ -93,7 +93,7 @@ const treeNotice = computed<NoticeModel | undefined>(() =>
 const { enqueue } = useUploadQueue();
 const { say } = useNotifications();
 // Open file lives in the URL, synced by useWorkspaceRoute; this view keeps only its own state (dir, diff).
-const { tabs, activeId, activeTab, openLine, openFile, openAtLine, openDiff } = useWorkspaceTabs();
+const { tabs, activeId, activeTab, jumpIn, openFile, openAtLine, openDiff } = useWorkspaceTabs();
 useWorkspaceRoute();
 
 // Route-driven navigation. The browser's floor is the open project when there is one (workspaceDir), the way the
@@ -372,7 +372,7 @@ const onPick = (event: Event): void => {
                     v-else-if="openPath"
                     :path="openPath"
                     :meta="openMeta"
-                    :line="openLine"
+                    :line="jumpIn(openPath)"
                     @gone="router.replace({ path: here(page.workspace()), query: route.query })"
                 />
             </div>
@@ -529,7 +529,7 @@ const onPick = (event: Event): void => {
                         :error="searchError"
                         :note="searchNote"
                         :query="filter"
-                        @open-match="(path, line) => openAtLine(path, line)"
+                        @open-match="(path, line, _mode, match) => openAtLine(path, line, `keep`, match)"
                         @load-more="searchLoadMore"
                     />
                 </div>

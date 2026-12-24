@@ -2,7 +2,7 @@
 import { primaryHeld } from "@intentic/ui/keys";
 import { Button, ui, Icon, MarkdownDocument, ResponsiveOverlay, useNarrow, useTheme } from "@intentic/ui";
 import { type MarkdownDecorator, offsetOfLine } from "@intentic/ui/markdown";
-import { computed, inject, nextTick, onMounted, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { blockTexts, markChanged, newBlocks } from "@intentic/ext-viewers/live-swap";
 import { fileLinkDecorator } from "../../../lib/markdown/renderMarkdown";
 import { useLayout } from "../../../workbench/window/useLayout";
@@ -17,6 +17,10 @@ import { toggleTaskCheckbox } from "./markdownTasks";
 import { useMarkdownOutline } from "./markdownOutline";
 import { CHROME_SCOPE, viewerActionsTarget } from "../files/viewerChrome";
 import { takeCaret } from "../files/caretRequest";
+import { flashElement } from "@intentic/ui/motion";
+import { light, unlight } from "../../../models/messages/rich/litWords";
+import { onceShown } from "../files/editorLayout";
+import { glides, owedJump, restingTop, spendJump, spotOf, untilReaderMoves } from "./landing";
 import { useT } from "@intentic/ui/i18n";
 
 // Markdown surface: one document (kit's <MarkdownDocument>), typeable wherever the host lets this reader write the file,
@@ -36,8 +40,6 @@ const scope = inject(CHROME_SCOPE, `main`);
 // Held, not watched, like the editable CodeView: `source` seeds it, and this surface owns the text after mount. One
 // nobody types into follows it instead (below), the way a read-only CodeView does.
 const doc = ref(source);
-// Where to put the caret when the editing surface mounts: a content-search hit, or nothing.
-const landing = ref<number | undefined>(undefined);
 
 // Past this, the synchronous render pipeline doesn't scale; source view (Monaco) renders only visible lines.
 const PROSE_MAX_CHARS = 256 * 1024;
@@ -99,6 +101,7 @@ const surface = ref<InstanceType<typeof MarkdownDocument>>();
 const sourceView = ref<InstanceType<typeof CodeView>>();
 
 const onChange = (value: string): void => {
+    unlight();
     doc.value = value;
     emit(`change`, value);
 };
@@ -168,23 +171,110 @@ const onEditingClick = (event: MouseEvent): void => {
     }
 };
 
-// A search hit is a line: while editing that's a caret offset, but rendered prose has no stable line mapping,
-// so it lands in source view instead.
+// ---- a jump ----
+// A search hit is a line of the source. A document that can be typed in is drawn from that source, so the hit has a place
+// in it; rendered prose has no stable line mapping, so there it lands in source view instead. A reader already in the
+// source stays there, where CodeView lands it. Held in sight until they move, as there (landing.ts): the document is
+// first drawn under its region's placeholder, and pictures and figures take their height after it.
+const LEAD_PX = 60;
+let landing: { readonly jump: LineJump; readonly start: number; readonly end: number } | undefined;
+let stopLanding = (): void => {};
+
+const letGo = (event?: Event): void => {
+    stopLanding();
+    if (landing !== undefined) {
+        spendJump(landing.jump);
+        landing = undefined;
+    }
+    // Scrolling leaves the words lit, to come back to; a press or a key has gone on to something else.
+    if (event?.type === `pointerdown` || event?.type === `keydown`) {
+        unlight();
+    }
+};
+
+const showLanding = (glide: boolean): void => {
+    const pane = scroller.value;
+    const place = landing === undefined ? undefined : surface.value?.placeOf(landing.start, landing.end);
+    if (pane === undefined || place === undefined || pane.clientHeight === 0) {
+        return;
+    }
+    // Words inside something drawn (a table's source, a figure's) have no box of their own; the drawing does.
+    const words = place.range.getBoundingClientRect?.();
+    const box = words === undefined || words.height === 0 ? place.block.getBoundingClientRect() : words;
+    const top = restingTop(
+        { top: box.top - pane.getBoundingClientRect().top + pane.scrollTop, height: Math.min(box.height, pane.clientHeight) },
+        { top: pane.scrollTop, height: pane.clientHeight },
+        LEAD_PX,
+    );
+    if (top !== undefined) {
+        pane.scrollTo({ top, behavior: glide && glides(pane.scrollTop, top, pane.clientHeight) ? `smooth` : `instant` });
+    }
+};
+
+const landInDocument = (jump: LineJump, glide: boolean): void => {
+    const pane = scroller.value;
+    if (pane === undefined) {
+        return;
+    }
+    stopLanding();
+    const lines = doc.value.split(`\n`);
+    const spot = spotOf(jump, lines.length, (at) => lines[at - 1] ?? ``);
+    const from = offsetOfLine(doc.value, spot.line);
+    landing = { jump, start: from + spot.start, end: from + spot.end };
+    showLanding(glide);
+    const place = surface.value?.placeOf(landing.start, landing.end);
+    // The row, item or paragraph holding it: one block of the source is a whole list or table.
+    const holder = place?.range.startContainer;
+    const lit = (holder instanceof Element ? holder : holder?.parentElement)?.closest(`[data-md-row], li, tr`);
+    const stopSeeing = onceShown(pane, () =>
+        flashElement(lit !== null && lit !== undefined && place?.block.contains(lit) === true ? lit : place?.block),
+    );
+    if (place !== undefined && spot.end > spot.start) {
+        const { startContainer, startOffset, endContainer, endOffset } = place.range;
+        light([], { root: place.block, startContainer, startOffset, endContainer, endOffset });
+    }
+    const stopWaiting = untilReaderMoves(pane, letGo);
+    const resized = `ResizeObserver` in globalThis ? new ResizeObserver(() => showLanding(false)) : undefined;
+    for (const node of [pane, pane.firstElementChild]) {
+        if (node !== null) {
+            resized?.observe(node);
+        }
+    }
+    stopLanding = () => {
+        stopWaiting();
+        stopSeeing();
+        resized?.disconnect();
+    };
+};
+
+if (owedJump(line) !== undefined && (editable !== true || heavy)) {
+    view.value = `source`;
+}
+onMounted(() => {
+    const jump = owedJump(line);
+    if (jump !== undefined && view.value === `document`) {
+        landInDocument(jump, false);
+    }
+});
 watch(
     () => line,
     (next) => {
         if (next === undefined) {
             return;
         }
-        if (editable === true && !heavy) {
-            view.value = `document`;
-            landing.value = offsetOfLine(doc.value, next.line);
-            return;
+        if (editable !== true) {
+            view.value = `source`;
+        } else if (view.value === `document`) {
+            landInDocument(next, true);
         }
-        view.value = `source`;
     },
-    { immediate: true },
 );
+onBeforeUnmount(() => {
+    stopLanding();
+    if (landing !== undefined) {
+        unlight();
+    }
+});
 
 // Below three sections the first screen already shows the whole table of contents; a rail would repeat it.
 const OUTLINE_MIN = 3;
@@ -287,7 +377,6 @@ watch([() => current.value === undefined, () => path], () => (overlayOpen.value 
                         v-model="doc"
                         :editable="editing"
                         save="none"
-                        :caret-at="landing"
                         :decorate="decorate"
                         :label="path"
                         :placeholder="editing ? t(`workspace.markdownViewer.startTyping`) : t(`workspace.markdownViewer.emptyFile`)"

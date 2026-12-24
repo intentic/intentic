@@ -6,17 +6,19 @@ const viewStates = new Map<string, Monaco.editor.ICodeEditorViewState>();
 
 <script setup lang="ts">
 import { primaryHeld } from "@intentic/ui/keys";
-import { useDevice } from "@intentic/ui";
-import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { useDevice, useLoadingReveal } from "@intentic/ui";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { modelLineOf } from "@intentic/code-read";
 import { changedLines, followsEdits } from "@intentic/ext-viewers/live-swap";
 import { requestCodeAnalysis } from "../health/codeAnalysisClient";
 import { takeCaret } from "../files/caretRequest";
 import { normalizationEdits } from "../files/normalizeOnSave";
 import { useEditorSelection } from "../../../models/workspace/files/useEditorSelection";
-import { followHostSize } from "../files/editorLayout";
+import { followHostSize, onceShown, roomFor } from "../files/editorLayout";
 import { bindEditorKey, editorType, useMonaco, watchEditorType } from "../files/useMonaco";
 import type { LineJump } from "../../../models/workspace/tabs/workspaceTabs";
+import { glides, owedJump, restingTop, spendJump, type Spot, spotOf, untilReaderMoves } from "./landing";
+import DiffSkeleton from "./DiffSkeleton.vue";
 
 // Single Monaco editor for both read-only preview and (with `editable`) editing, coloured by Shiki; no lang or
 // over the highlight cap opens as plaintext. `hideComments` removes (not folds) comments, keeping the file's own
@@ -48,11 +50,14 @@ const host = ref<HTMLElement>();
 let stopFollowing = (): void => {};
 let saveKey: Monaco.IDisposable | undefined;
 const editor = shallowRef<Monaco.editor.IStandaloneCodeEditor>();
+const slowToOpen = useLoadingReveal(
+    computed(() => editor.value === undefined),
+    computed(() => path ?? ``),
+);
 let monaco: typeof Monaco | undefined;
 let model: Monaco.editor.ITextModel | undefined;
 // Grammar Monaco loaded; undefined on a failed chunk, so editor and stripper share one plaintext fallback.
 let modelLang: string | undefined;
-let flashTimer: ReturnType<typeof setTimeout> | undefined;
 let disposed = false;
 // File line each model line came from, while comments are out; undefined when model equals file.
 let sourceLines: number[] | undefined;
@@ -67,45 +72,122 @@ const display = async (text: string): Promise<{ text: string; lines?: number[] }
         return { text };
     }
     const analysis = await requestCodeAnalysis(text, modelLang);
-    if (analysis === undefined || analysis.code.text.trim() === ``) {
+    if (analysis === undefined || analysis.code.text.trim() === `` || (asked !== undefined && leavesOut(analysis.code, asked))) {
         return { text };
     }
     return analysis.code;
 };
 
-// Lands a content-search jump: cursor + centered scroll + a 1.5s highlight. `line` is the file's, so with
-// comments stripped it lands on whatever code took that line's place.
-const jumpTo = (line: number): void => {
-    if (monaco === undefined || editor.value === undefined) {
+// ---- a jump ----
+// The line asked for last, until the reader sets comments themselves: a match inside a comment is shown with them in.
+let asked: LineJump | undefined;
+// Whether taking the comments out takes the jump's line, or the words found on it, with them.
+const leavesOut = (stripped: { text: string; lines: number[] }, jump: LineJump): boolean => {
+    const at = stripped.lines.indexOf(jump.line);
+    const span = jump.match?.spans?.[0];
+    return at === -1 || (span !== undefined && !(stripped.text.split(`\n`)[at] ?? ``).includes(jump.match?.text.slice(span.start, span.end) ?? ``));
+};
+
+// The jump on screen and where its text stands in the model, held in sight until the reader moves (landing.ts).
+let landing: { readonly jump: LineJump; readonly spot: Spot } | undefined;
+let stopWaiting = (): void => {};
+// The line lit for a moment, and the matched words lit until the caret goes somewhere else.
+let flash: Monaco.editor.IEditorDecorationsCollection | undefined;
+let mark: Monaco.editor.IEditorDecorationsCollection | undefined;
+let stopFlash = (): void => {};
+const FLASH_MS = 1500;
+
+const spotIn = (jump: LineJump, held: Monaco.editor.ITextModel): Spot =>
+    spotOf(
+        { line: sourceLines === undefined ? jump.line : modelLineOf(sourceLines, jump.line), match: jump.match },
+        held.getLineCount(),
+        (line) => held.getLineContent(line),
+    );
+
+const letGo = (): void => {
+    stopWaiting();
+    if (landing !== undefined) {
+        spendJump(landing.jump);
+        landing = undefined;
+    }
+};
+
+// Rows of the file kept readable above and below the match before the page is moved for it.
+const LEAD_ROWS = 3;
+// Scrolls to the landing by the row its words are on, since a long line wraps to many rows and the line's own top can be
+// screens above them. Run again whenever the text moves under the reader: at once then, never as a second glide.
+const showLanding = (glide: boolean): void => {
+    const view = editor.value;
+    if (landing === undefined || view === undefined || monaco === undefined) {
         return;
     }
-    const view = editor.value;
-    const target = sourceLines === undefined ? line : modelLineOf(sourceLines, line);
-    view.setPosition({ lineNumber: target, column: 1 });
-    view.revealLineInCenter(target);
-    // Re-asserts the reveal until it lands: revealLineInCenter can silently fail against a pane Monaco hasn't
-    // measured yet. Retries every frame while off-screen, bounded to about half a second.
-    let attempts = 0;
-    let lastTop = view.getScrollTop();
-    const onScreen = (): boolean => view.getVisibleRanges().some((range) => range.startLineNumber <= target && target <= range.endLineNumber);
-    const settle = (): void => {
-        if (disposed || editor.value !== view || onScreen() || ++attempts > 30) {
-            return;
-        }
-        const top = view.getScrollTop();
-        // Only re-asks while scroll is stuck; re-revealing into a live smooth-scroll animation would make it crawl.
-        if (top === lastTop) {
-            view.revealLineInCenter(target);
-        }
-        lastTop = top;
-        requestAnimationFrame(settle);
+    const { line, start } = landing.spot;
+    const row = view.getOption(monaco.editor.EditorOption.lineHeight);
+    const pane = { top: view.getScrollTop(), height: view.getLayoutInfo().height };
+    const top = restingTop({ top: view.getTopForPosition(line, start + 1), height: row }, pane, LEAD_ROWS * row);
+    if (top !== undefined) {
+        view.setScrollTop(top, glide && glides(pane.top, top, pane.height) ? monaco.editor.ScrollType.Smooth : monaco.editor.ScrollType.Immediate);
+    }
+};
+
+const markLanding = (): void => {
+    if (landing === undefined || monaco === undefined) {
+        return;
+    }
+    const { line, start, end } = landing.spot;
+    mark?.set(end > start ? [{ range: new monaco.Range(line, start + 1, line, end + 1), options: { inlineClassName: `ws-match-mark` } }] : []);
+};
+
+// Lights a stretch for FLASH_MS of being seen: a pane still under its placeholder starts counting once it is shown.
+const flashOn = (lit: Monaco.editor.IModelDeltaDecoration): void => {
+    if (monaco === undefined || host.value === undefined) {
+        return;
+    }
+    stopFlash();
+    flash?.set([lit]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stopLooking = onceShown(host.value, () => {
+        timer = setTimeout(() => flash?.clear(), FLASH_MS);
+    });
+    stopFlash = () => {
+        stopLooking();
+        clearTimeout(timer);
     };
-    requestAnimationFrame(settle);
-    const marks = view.createDecorationsCollection([
-        { range: new monaco.Range(target, 1, target, 1), options: { isWholeLine: true, className: `ws-line-flash` } },
-    ]);
-    clearTimeout(flashTimer);
-    flashTimer = setTimeout(() => marks.clear(), 1500);
+};
+
+const wholeLines = (m: typeof Monaco, first: number, last: number): Monaco.editor.IModelDeltaDecoration => ({
+    range: new m.Range(first, 1, last, 1),
+    options: { isWholeLine: true, className: `ws-line-flash` },
+});
+
+// A line longer than this wraps to more rows than an eye takes in at once: only the text around its match is lit, or a
+// minified file would light the whole pane and point at nothing.
+const FLASH_LINE = 480;
+const FLASH_AROUND = 80;
+const flashLanding = (m: typeof Monaco, held: Monaco.editor.ITextModel, { line, start, end }: Spot): void => {
+    const length = held.getLineLength(line);
+    flashOn(
+        length <= FLASH_LINE
+            ? wholeLines(m, line, line)
+            : {
+                  range: new m.Range(line, Math.max(1, start + 1 - FLASH_AROUND), line, Math.min(length, end + FLASH_AROUND) + 1),
+                  options: { inlineClassName: `ws-line-flash` },
+              },
+    );
+};
+
+// Shows a jump's place: caret, scroll, and light. `glide` where the file was already on screen, so a short way is seen.
+const land = (jump: LineJump, glide: boolean): void => {
+    if (editor.value === undefined || monaco === undefined || model === undefined || host.value === undefined) {
+        return;
+    }
+    stopWaiting();
+    landing = { jump, spot: spotIn(jump, model) };
+    stopWaiting = untilReaderMoves(host.value, letGo);
+    editor.value.setPosition({ lineNumber: landing.spot.line, column: landing.spot.start + 1 });
+    showLanding(glide);
+    markLanding();
+    flashLanding(monaco, model, landing.spot);
 };
 
 let rendered = 0;
@@ -127,6 +209,12 @@ const render = async (text: string): Promise<void> => {
     model.setValue(next.text);
     if (anchor !== undefined) {
         view.setScrollTop(view.getTopForLineNumber(next.lines === undefined ? anchor : modelLineOf(next.lines, anchor)));
+    }
+    // A match the reader has not moved from yet is what they are looking at, wherever the new text puts it.
+    if (landing !== undefined) {
+        landing = { jump: landing.jump, spot: spotIn(landing.jump, model) };
+        showLanding(false);
+        markLanding();
     }
 };
 
@@ -165,6 +253,7 @@ const appendText = (text: string): void => {
 // Scroll the last line into view: how a tail-follow lands its newly appended bytes.
 const revealEnd = (): void => {
     if (model !== undefined) {
+        letGo();
         editor.value?.revealLine(model.getLineCount());
     }
 };
@@ -179,6 +268,7 @@ onMounted(async () => {
         return; // unmounted (fast file-switch) while Monaco/grammar loaded
     }
     monaco = m;
+    asked = owedJump(scrollToLine);
     // Stripped before the model exists, so comments-off never flashes them first.
     const first = await display(code);
     if (disposed || host.value === undefined) {
@@ -192,6 +282,8 @@ onMounted(async () => {
     const mono = getComputedStyle(document.documentElement).getPropertyValue(`--font-mono`).trim() || `monospace`;
     const view = m.editor.create(host.value, {
         model,
+        // Out of sight behind its region's placeholder, the pane it will fill, so every line wraps where it will.
+        dimension: roomFor(host.value),
         readOnly: !editable,
         domReadOnly: !editable,
         ...pointerOptions(),
@@ -212,6 +304,8 @@ onMounted(async () => {
         fixedOverflowWidgets: true,
     });
     editor.value = view;
+    flash = view.createDecorationsCollection();
+    mark = view.createDecorationsCollection();
     // Laid out to its host as it resizes, held while a resize handle is dragged (editorLayout.ts).
     stopFollowing = followHostSize(host.value, view);
 
@@ -251,15 +345,26 @@ onMounted(async () => {
         });
     }
 
-    // A content-search jump wins over the remembered position (first open has none); jumpTo re-asserts the reveal
-    // until the freshly created pane is measured.
-    if (scrollToLine !== undefined) {
-        jumpTo(scrollToLine.line);
-        return;
-    }
+    // Whatever moves the text while a landing is held (the pane taking its size, a face loading, a fold opening for the
+    // caret) puts it back in sight in the same frame, before that frame is drawn.
+    view.onDidLayoutChange(() => showLanding(false));
+    view.onDidContentSizeChange(() => showLanding(false));
+    // The caret put somewhere by the reader takes the mark off the words it was drawn to.
+    view.onDidChangeCursorPosition((event) => {
+        if (event.source !== `api`) {
+            mark?.clear();
+        }
+    });
+
+    // Where the reader left the file, then over it the line they asked for: placed before the editor's first frame, so
+    // the file opens at the match rather than at its top on the way there.
     const saved = path !== undefined ? viewStates.get(path) : undefined;
     if (saved !== undefined) {
         view.restoreViewState(saved);
+    }
+    const jump = owedJump(scrollToLine);
+    if (jump !== undefined) {
+        land(jump, false);
     }
 });
 
@@ -267,9 +372,17 @@ onMounted(async () => {
 // jumps). A fresh object (seq) re-reveals even the same line.
 watch(
     () => scrollToLine,
-    (next) => {
-        if (next !== undefined) {
-            jumpTo(next.line);
+    async (next) => {
+        if (next === undefined) {
+            return;
+        }
+        asked = next;
+        // With comments out, a match in one needs them back before there is a line to land on.
+        if (sourceLines !== undefined) {
+            await render(code);
+        }
+        if (!disposed && asked === next) {
+            land(next, true);
         }
     },
 );
@@ -284,9 +397,9 @@ const markLanded = (before: string, after: string): void => {
     }
     const first = sourceLines === undefined ? range.first : modelLineOf(sourceLines, range.first);
     const last = sourceLines === undefined ? range.last : modelLineOf(sourceLines, range.last);
-    const marks = view.createDecorationsCollection([{ range: new monaco.Range(first, 1, last, 1), options: { isWholeLine: true, className: `ws-line-flash` } }]);
-    setTimeout(() => marks.clear(), 1500);
+    flashOn(wholeLines(monaco, first, last));
     if (followsEdits(host.value)) {
+        letGo();
         view.revealLineInCenterIfOutsideViewport(first);
     }
 };
@@ -305,7 +418,10 @@ watch(
 // Toggles comments in place, no remount; the setting persists (useLayout) as the reader moves between files.
 watch(
     () => hideComments,
-    () => void render(code),
+    () => {
+        asked = undefined;
+        void render(code);
+    },
 );
 
 // Same for text size: the open file re-types live instead of waiting to be reopened.
@@ -313,7 +429,8 @@ watchEditorType((type) => editor.value?.updateOptions(type));
 
 onBeforeUnmount(() => {
     disposed = true;
-    clearTimeout(flashTimer);
+    stopWaiting();
+    stopFlash();
     if (path !== undefined) {
         editorSelection.clear(path);
     }
@@ -332,6 +449,10 @@ onBeforeUnmount(() => {
 
 <template>
 <!-- Every press here is the editor's: its gutter selects lines under an arrow cursor (workbench/window/windowGesture.ts). -->
-    <!-- Monaco keeps its old width during a seam drag; clip it until followHostSize catches up. -->
-    <div ref="host" class="h-full w-full overflow-hidden bg-canvas" data-window-no-drag></div>
+    <div class="relative h-full w-full bg-canvas" data-window-no-drag>
+        <!-- Monaco keeps its old width during a seam drag; clip it until followHostSize catches up. -->
+        <div ref="host" class="absolute inset-0 overflow-hidden"></div>
+        <!-- The session's first file waits for the editor itself, after its text has arrived: said as the lines it will be. -->
+        <DiffSkeleton v-if="editor === undefined && slowToOpen" single class="absolute inset-0" />
+    </div>
 </template>

@@ -43,10 +43,13 @@ export const allDirtyPaths = computed(() => new Set([...buffers.value]
 export function useEditBuffers(view: MaybeRefOrGetter<ViewScope> = SHARED_SCOPE) {
     const keyOf = (path: string): string => `${scopeKey(toValue(view))}\0${path}`;
     const isDirty = (path: string): boolean => buffers.value.has(keyOf(path)) && buffers.value.get(keyOf(path)) !== baseline.value.get(keyOf(path));
-    // Records on-disk text (first load or external refresh) without clobbering an in-progress edit.
+    // Records on-disk text (first load or external refresh) without clobbering an in-progress edit. A buffer nobody has
+    // typed in follows it: kept, a file rewritten while its tab was behind another came back as its old text, marked
+    // unsaved, with a search's lines pointing into text that was not on screen.
     const setBaseline = (path: string, text: string): void => {
+        const typed = isDirty(path);
         baseline.value.set(keyOf(path), text);
-        if (!buffers.value.has(keyOf(path))) {
+        if (!typed) {
             buffers.value.set(keyOf(path), text);
         }
     };

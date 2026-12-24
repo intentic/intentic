@@ -16,6 +16,14 @@ it(`is dirty from the first edit until its save, whatever is read from disk mean
     expect([edit.baselineOf(`a.ts`), edit.isDirty(`a.ts`)]).toEqual([`two\n`, false]);
 });
 
+// An agent rewrites a file whose tab is open behind another: what it reads on coming back is what the file is.
+it(`a buffer nobody typed in follows the file on disk, and stays clean`, () => {
+    const edit = useEditBuffers();
+    edit.setBaseline(`a.ts`, `one\n`);
+    edit.setBaseline(`a.ts`, `rewritten\n`);
+    expect([edit.bufferOf(`a.ts`), edit.isDirty(`a.ts`)]).toEqual([`rewritten\n`, false]);
+});
+
 // A path names a file in one sandbox's /work; the next sandbox's file at the same path is another file.
 it(`a sandbox switch leaves no buffer behind, unsaved edits included`, () => {
     const edit = useEditBuffers();

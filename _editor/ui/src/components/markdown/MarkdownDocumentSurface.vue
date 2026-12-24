@@ -16,12 +16,10 @@ import { alignContainers, createRenderedDrawing, sourceOffsetOfPress } from "./r
 const t = useT();
 const {
     source,
-    caretAt,
     placeholder = ``,
     decorate,
 } = defineProps<{
     source: string;
-    caretAt?: number;
     placeholder?: string;
     /** The rendered document's pass over its DOM (file links, a picture's path), applied to the blocks drawn rendered at rest. */
     decorate?: MarkdownDecorator;
@@ -743,12 +741,8 @@ onMounted(() => {
     }
     render(source);
     document.addEventListener(`selectionchange`, onSelectionChange);
-    if (caretAt !== undefined) {
-        host.value?.focus({ preventScroll: true });
-        putCaret(caretAt);
-    }
     markActive();
-    history.reset({ text: source, caret: caretAt ?? 0 });
+    history.reset({ text: source, caret: 0 });
 });
 
 // A new document replaces the screen; the surface's own edits are ignored there, unchanged; history resets too.
@@ -764,7 +758,22 @@ watch(
 
 onBeforeUnmount(() => document.removeEventListener(`selectionchange`, onSelectionChange));
 
-defineExpose({ text, focus: (): void => host.value?.focus() });
+// What a stretch of the source is drawn as: its block, and its own text where the block draws it. Asked of a document
+// nobody is in yet (a search landing), so it moves neither the caret nor the focus.
+const placeOf = (start: number, end: number): { readonly block: HTMLElement; readonly range: Range } | undefined => {
+    const from = domPointAt(start);
+    const to = domPointAt(end);
+    const block = from === undefined ? undefined : blockElements().find((element) => element.contains(from.node));
+    if (from === undefined || to === undefined || !(block instanceof HTMLElement)) {
+        return undefined;
+    }
+    const range = document.createRange();
+    range.setStart(from.node, from.offset);
+    range.setEnd(to.node, to.offset);
+    return { block, range };
+};
+
+defineExpose({ text, placeOf, focus: (): void => host.value?.focus() });
 </script>
 
 <template>

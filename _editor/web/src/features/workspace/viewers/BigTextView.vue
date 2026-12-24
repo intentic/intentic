@@ -6,6 +6,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { FILE_WINDOW_BYTES, readFileWindow } from "../../../models/workspace/files/fileWindow";
 import { changeEpochOf } from "../../../models/workspace/changes/useWorkspaceLive";
 import { useViewScope } from "../../../app/workspaceScope";
+import type { LineJump } from "../../../models/workspace/tabs/workspaceTabs";
 import CodeView from "./CodeView.vue";
 import { useT } from "@intentic/ui/i18n";
 
@@ -16,7 +17,8 @@ import { useT } from "@intentic/ui/i18n";
 // `first`: window the dispatcher already fetched for the file's size; reusing it saves a second read.
 const t = useT();
 
-const { path, first, lang } = defineProps<{ path: string; first: WorkspaceFileWindow; lang?: string }>();
+// `line`: a reference's line, landed on where the window read so far holds it.
+const { path, first, lang, line } = defineProps<{ path: string; first: WorkspaceFileWindow; lang?: string; line?: LineJump }>();
 // Whose copy the windows are read from: the surface's, like the first window its parent read.
 const viewScope = useViewScope();
 const emit = defineEmits<{ download: [] }>();
@@ -186,7 +188,7 @@ watch(
             </Button>
         </div>
         <div class="min-h-0 flex-1">
-            <CodeView ref="view" :path="path" :code="seed" :lang="lang" />
+            <CodeView ref="view" :path="path" :code="seed" :lang="lang" :scroll-to-line="line" />
         </div>
     </div>
 </template>

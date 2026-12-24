@@ -38,7 +38,7 @@ const emit = defineEmits<{
     pick: [];
 }>();
 
-const { strip, focusedPane, openLine, focusPane, collapseSplit } = useWorkspaceTabs();
+const { strip, focusedPane, jumpIn, focusPane, collapseSplit } = useWorkspaceTabs();
 const { entry } = useWorkspaceTree();
 
 // Teleport seats are named after this pane, so the companion's breadcrumb can't land in the wrong one.
@@ -47,11 +47,12 @@ provide(CHROME_SCOPE, pane);
 const state = computed(() => strip.value[pane]);
 const activeTab = computed(() => state.value.tabs.find((tab) => tab.id === state.value.active));
 const focused = computed(() => focusedPane.value === pane);
-// Line jump belongs to the pane the click came from; only the focused pane gets it.
-const line = computed(() => (focused.value ? openLine.value : undefined));
 
 const activeFile = computed(() => (activeTab.value?.kind === `file` ? activeTab.value : undefined));
 const openPath = computed(() => activeFile.value?.path);
+// By file, not by focus: the pane holding the file has the jump whichever pane the reader is in, so moving between the
+// two neither lands one pane's line in the other's file nor lands it again on the way back.
+const line = computed(() => jumpIn(openPath.value));
 const openMeta = computed(() => entry(openPath.value));
 
 // A directory declares its UI at <dir>/.intentic/ui/index.html; opening it renders the sandboxed UI, not raw HTML.

@@ -1,4 +1,5 @@
 import type { DiffPayload } from "@intentic/extension-api";
+import type { WorkspaceSearchHit } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
 
 // Open items in the Workspace editor area, rendered by FileTabs.vue and owned by useWorkspaceTabs (list + active id):
 // file → the path is its identity.
@@ -7,11 +8,17 @@ import type { DiffPayload } from "@intentic/extension-api";
 // document → open-ended: whatever an extension's document provider says about a directory (architecture, git
 // history), rendered beside the code it explains (documentRegistry.ts).
 
-// Jump to a line in the open file, from a content-search match. `seq` gives every jump a fresh identity, so
-// re-clicking the same hit still re-reveals it.
+// What a content search matched on a line: the text it reported and where in it the matches are. A long line's text is a
+// window around the match, not the line, so its spans are offsets into `text` and never columns of the file.
+export type LineMatch = Pick<WorkspaceSearchHit, "text" | "spans">;
+
+// Jump to a line in the open file, from a content-search match or a reference naming one. `seq` gives every jump a fresh
+// identity, so re-clicking the same hit still re-reveals it.
 export interface LineJump {
     readonly line: number;
     readonly seq: number;
+    // The matched text, where a search asked: the match itself is what is shown, and found again if its line has moved.
+    readonly match?: LineMatch;
 }
 
 export type WorkspaceTab =

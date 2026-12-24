@@ -12,9 +12,15 @@
         background-position: 0 0, 0 10px, 10px -10px, -10px 0;
     }
 
-/* The decoration is removed after 1.5s by CodeView; keeping its paint still avoids making navigation start a CSS animation. */
+/* The decoration is removed 1.5s after it is first seen by CodeView; keeping its paint still avoids making navigation start a CSS animation. */
     .monaco-editor .ws-line-flash {
         background: color-mix(in srgb, var(--color-primary-500) 20%, transparent);
+    }
+
+/* The words a search found, until the caret goes elsewhere: the tint they carry in the results (WorkspaceSearchResults). */
+    .monaco-editor .ws-match-mark {
+        background: color-mix(in srgb, var(--color-primary-500) 36%, transparent);
+        border-radius: 2px;
     }
 
 /* The seam between two changed regions of a file too big to diff whole (DiffView → diffPatch.ts). */

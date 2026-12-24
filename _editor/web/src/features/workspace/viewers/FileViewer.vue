@@ -45,6 +45,7 @@ import { highlightLangFor } from "@intentic/code-read";
 import { TEXT_EDIT_MAX_BYTES } from "../../../models/workspace/tree/fileType";
 import type { LineJump } from "../../../models/workspace/tabs/workspaceTabs";
 import MarkdownViewer from "./MarkdownViewer.vue";
+import { owedJump } from "./landing";
 import { claimOf, openAnyway, resolveOpenFile, type OpenFile } from "./openFile";
 import HtmlPreview from "../../../parts/workspace/HtmlPreview.vue";
 import { printRendered } from "../../../parts/workspace/printRendered";
@@ -305,9 +306,12 @@ const refreshViewer = viewerRefresh({
 const redrawsInPlace = (current: OpenFile): boolean =>
     current.kind === `viewer` && (current.viewer.fetch === `blob` || current.viewer.fetch === `text`) && viewerComponent.value !== undefined && viewerContent.value !== undefined;
 
+// A line of a file a viewer draws from its text (an .svg) is in the text: opened as code while a search hit points into it,
+// and for as long as an edit made there is unsaved, which the drawing would leave out of sight.
+const asText = computed(() => line !== undefined || edit.isDirty(path));
 // Which viewer claims this file, read where the watch below tracks it (claimOf, openFile.ts): a viewer registering after
 // the tab opened (an extension activating late, a restored tab, a local window's one document) re-resolves it.
-const claimed = computed(() => claimOf(path, meta?.size));
+const claimed = computed(() => claimOf(path, meta?.size, asText.value));
 
 type Trigger = readonly [string, unknown, string | undefined, string | undefined, boolean];
 // Whether a refire is the same file in the same scope, claimed by the same viewer, changing on disk, rather than another
@@ -346,7 +350,7 @@ const refiredInPlace = (previous: Trigger | undefined, currentPath: string): boo
 
 // Clears everything the last file left and answers how the next one opens.
 const resetFor = (currentPath: string): OpenFile => {
-    const resolution = resolveOpenFile(currentPath, meta?.size);
+    const resolution = resolveOpenFile(currentPath, meta?.size, asText.value);
     staleOnDisk.value = false;
     textWanted.value = false;
     lossy.value = false;
@@ -615,6 +619,16 @@ const saveNow = (): void => (markdownHere.value ? markdownView.value?.save() : e
 // (htmlPreviewed.ts); the choice sticks to the path for the session. Its text is the editor's, unsaved edits included.
 const previewOffered = computed(() => open.value.kind === `code` && text.value !== null && deliverableKindOf(path) === `html`);
 const previewing = computed(() => previewOffered.value && htmlPreviewed(path));
+// A line is of the source, so asking for one turns a rendered page back to it; the Preview chip brings the page back.
+watch(
+    () => [path, line] as const,
+    ([target, asked]) => {
+        if (owedJump(asked) !== undefined) {
+            setHtmlPreviewed(target, false);
+        }
+    },
+    { immediate: true },
+);
 // What the rendered page left out or put back, drawn in this bar beside the Preview chip rather than as a band over
 // the page; empty whenever no preview is mounted.
 const htmlView = ref<InstanceType<typeof HtmlPreview>>();
@@ -844,7 +858,7 @@ const onEditorSave = (value: string): void =>
                     @save="onEditorSave"
                 />
                 <!-- Over the editable cap: windowed, read-only, seeded with the window the read above already got. -->
-                <BigTextView v-else-if="open.kind === 'big-text' && firstWindow" :path="path" :first="firstWindow" @download="download" />
+                <BigTextView v-else-if="open.kind === 'big-text' && firstWindow" :path="path" :first="firstWindow" :line="line" @download="download" />
                 <!-- Extension-contributed viewer: gets the path plus exactly one content prop (the manifest's `fetch` kind, never the others as undefined); a `path` viewer gets the scope, `readOnly` and `unsaved` instead (pathViewerProps). -->
                 <!-- It may show the file's derived text through the `text` slot while it can't draw the file. -->
                 <component :is="viewerComponent" v-else-if="viewerComponent" :path="path" v-bind="viewerContent" @download="download">

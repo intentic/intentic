@@ -44,6 +44,9 @@ const {
     splitAllowed,
     openToSide,
     collapseSplit,
+    openAtLine,
+    jumpIn,
+    focusPane,
 } = useWorkspaceTabs();
 const diffPayload = (path: string) => ({
     key: `working:root`,
@@ -337,4 +340,24 @@ it(`follows every file under a folder that moved, and leaves other tabs alone`, 
     renameOpenPaths(`src/api`, `src/http`);
 
     expect(strip.value.main.tabs.map((tab) => tab.id)).toEqual([`src/http/routes.ts`, `docs/readme.md`]);
+});
+
+// With two panes open, whichever had the focus took the jump: a press in the other pane sent its file to a line asked of
+// this one, and coming back sent this one there again.
+it(`keeps a jump with its file, whichever pane the reader is in, until that file is opened plainly`, () => {
+    startFresh();
+    splitAllowed.value = true;
+    openFile(`docs/readme.md`);
+    openToSide(`docs/readme.md`);
+    openFile(`src/main.ts`, `keep`, `main`);
+    openAtLine(`src/main.ts`, 40, `keep`, { text: `needle`, spans: [] });
+    const asked = jumpIn(`src/main.ts`);
+    expect([asked?.line, asked?.match?.text]).toEqual([40, `needle`]);
+    focusPane(`side`);
+    expect([jumpIn(`docs/readme.md`), jumpIn(undefined)]).toEqual([undefined, undefined]);
+    expect(jumpIn(`src/main.ts`)).toBe(asked);
+    openAtLine(`src/main.ts`, 40);
+    expect(jumpIn(`src/main.ts`)).not.toBe(asked);
+    openFile(`src/main.ts`);
+    expect(jumpIn(`src/main.ts`)).toBeUndefined();
 });

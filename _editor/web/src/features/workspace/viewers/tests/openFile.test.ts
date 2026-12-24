@@ -67,6 +67,13 @@ it(`gives a claimed extension to its viewer, text ones included, never an empty 
     expect(opens(`logo.png`)).toBe(`binary`);
 });
 
+it(`opens the text of a drawing whose line was asked for, and leaves a viewer of bytes its file`, () => {
+    register(`svg`, `svg`, `text`);
+    register(`image`, `png`, `blob`);
+    expect([resolveOpenFile(`icon.svg`, 1000, true).kind, claimOf(`icon.svg`, 1000, true)]).toEqual([`code`, undefined]);
+    expect(resolveOpenFile(`logo.png`, 1000, true).kind).toBe(`viewer`);
+});
+
 it(`prefers an editing viewer whichever registered first, and passes it over for a surface holding bytes, not a path`, () => {
     const office = register(`office`, `docx`, `path`, true);
     expect(renderViewerForExtension(`docx`)).toBeUndefined();
