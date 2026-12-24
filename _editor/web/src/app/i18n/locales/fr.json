@@ -17002,7 +17002,8 @@
             "outgoingPush": "{count} commit pas encore poussé | {count} commits pas encore poussés",
             "outgoingPull": "{count} nouveau commit sur le distant | {count} nouveaux commits sur le distant",
             "outgoingSync": "{behind} à récupérer, {ahead} à pousser",
-            "outgoingPublish": "Pas encore sur le distant"
+            "outgoingPublish": "Pas encore sur le distant",
+            "ownEdits": "Your own edits"
         },
         "rowActions": {
             "changedSinceOn": "Modifiés depuis l'activation",
@@ -17012,44 +17013,6 @@
             "manage": "Gérer",
             "roles": "{count} rôle | {count} rôles",
             "runTargets": "Son app, dans le sandbox ou sur un ordinateur | Ses {count} apps, dans le sandbox ou sur un ordinateur"
-        },
-        "savePanel": {
-            "allChanges": "{count} changement au total | les {count} changements",
-            "andMoreFiles": "…et {count} fichier de plus, trop nombreux pour être listés. Enregistrer les prend aussi. | …et {count} fichiers de plus, trop nombreux pour être listés. Enregistrer les prend aussi.",
-            "backingUp": "Sauvegarde en cours…",
-            "backToLastVersion": "Retour à la dernière version",
-            "canGoBack": "Retour possible",
-            "changes": "{discard} les changements",
-            "couldntReadWhatChanged": "Impossible de lire ce qui a changé. {error}",
-            "everythingSaved": "Tout est enregistré",
-            "fileCount": "{count} fichier | {count} fichiers",
-            "filesGoBack": "{count} fichier revient à la dernière version enregistrée. | {count} fichiers reviennent à la dernière version enregistrée.",
-            "keep": "Le garder",
-            "looking": "Recherche…",
-            "moreChangesHereThan": "Il y a ici plus de changements que la liste n'en montre, et ceci les couvre tous. Les chiffres ci-dessous comptent ceux qui sont listés.",
-            "newFilesDeleted": "{count} nouveau fichier est supprimé : aucune version ne le contient, il n'y a donc pas de copie où revenir. | {count} nouveaux fichiers sont supprimés : aucune version ne les contient, il n'y a donc pas de copie où revenir.",
-            "notBackedUp": "Non sauvegardées",
-            "notBackedUpYet": "Pas encore sauvegardé",
-            "oneVersion": "Une version",
-            "ownEdits": "Your own edits",
-            "saveChanges": "Enregistrer {count} changement | Enregistrer {count} changements",
-            "saving": "Enregistrement…",
-            "seeChanges": "Voir les changements",
-            "statusChanged": "modifié",
-            "statusClashes": "entre en conflit",
-            "statusNew": "nouveau",
-            "statusRenamed": "renommé",
-            "twoEditsToSame": "Deux modifications du même fichier entrent en conflit. Demandez à votre {agent} de trancher, ou annulez les changements ci-dessous.",
-            "versionCount": "{count} version | {count} versions",
-            "versionHowThingsNow": "Une copie de l'état actuel est d'abord gardée, sous",
-            "writingDescriptionSWork": "Rédaction d'une description du travail de {describing}…",
-            "modelDescribing": "{model} rédige une description…",
-            "describeVersion": "Décrivez cette version (facultatif)",
-            "versionName": "Nom de cette version",
-            "savedAs": "Enregistré sous",
-            "changesFrom": "le {count} changement de {who} | les {count} changements de {who}",
-            "deriving": "Écriture des fichiers générés pour le travail intégré… L’enregistrement les attend.",
-            "versionsNotBackedUp": "{count} version pas encore sauvegardée | {count} versions pas encore sauvegardées"
         },
         "scratchFolder": {
             "hidden": "A new hidden folder",
@@ -17064,10 +17027,7 @@
             "deleteLabel": "Delete {path}",
             "deleteQuestion": "Delete {files} file ({size}) in {path}? | Delete {files} files ({size}) in {path}?",
             "deleteWhole": "Delete {path}?",
-            "alsoDeletes": "It also deletes {count} folder left out of saves ({size}). | It also deletes {count} folders left out of saves ({size}).",
-            "leftOutTitle": "Left out of saves",
-            "leftOutHint": "Saving leaves these out. Delete them if you don't need them.",
-            "fileTag": "not saved"
+            "alsoDeletes": "It also deletes {count} folder left out of saves ({size}). | It also deletes {count} folders left out of saves ({size})."
         },
         "specialPaths": {
             "noSearchSetupSync": "Ni recherche, ni installation, ni sync",
@@ -17598,7 +17558,8 @@
             "reviewBranch": "Pull request depuis {branch}",
             "openPullRequest": "Ouvrir une pull request",
             "bannerTitle": "Push automatique arrêté dans {repo}",
-            "setUp": "Configurer la sauvegarde"
+            "setUp": "Configurer la sauvegarde",
+            "notBackedUp": "Non sauvegardées"
         }
     },
     "gettingStarted": {

@@ -583,7 +583,7 @@
     <string name="sandbox_sandbox_attention_ci_disk_failing">L\'entretien du disque CI sur %1$s échoue, %2$s libres sur %3$s</string>
     <string name="sandbox_sandbox_attention_ci_disk_short">Le disque CI de %1$s reste à court d\'espace, %2$s libres sur %3$s</string>
     <string name="sandbox_sandbox_attention_ci_disk_held">Les runners CI sur %1$s sont arrêtés, son disque est plein : %2$s libres sur %3$s</string>
-    <string name="workspace_save_panel_not_backed_up">Non sauvegardées</string>
+    <string name="workspace_backup_not_backed_up">Non sauvegardées</string>
     <string name="sandbox_sandbox_attention_no_ai_account_connected">Aucun compte d\'IA connecté, l\'agent ne peut pas exécuter de tour</string>
     <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Une reconstruction est nécessaire pour finir d\'installer vos nouvelles connexions</string>
     <string name="sandbox_sandbox_attention_apply_to_finish">Les modifications d\'environnement approuvées sont prêtes à être appliquées</string>

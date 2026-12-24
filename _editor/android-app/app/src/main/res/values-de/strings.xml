@@ -565,7 +565,7 @@
     <string name="sandbox_sandbox_attention_ci_disk_failing">Die Pflege der CI-Festplatte auf %1$s schlägt fehl, %2$s frei auf %3$s</string>
     <string name="sandbox_sandbox_attention_ci_disk_short">Die CI-Festplatte von %1$s bleibt knapp, %2$s frei auf %3$s</string>
     <string name="sandbox_sandbox_attention_ci_disk_held">Die CI-Runner auf %1$s sind angehalten, die Festplatte ist voll: %2$s frei auf %3$s</string>
-    <string name="workspace_save_panel_not_backed_up">Nicht gesichert</string>
+    <string name="workspace_backup_not_backed_up">Nicht gesichert</string>
     <string name="sandbox_sandbox_attention_no_ai_account_connected">Kein KI-Konto verbunden, der Agent kann keinen Zug ausführen</string>
     <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Ein Neubau ist nötig, um Ihre neuen Verbindungen fertig einzurichten</string>
     <string name="sandbox_sandbox_attention_apply_to_finish">Genehmigte Umgebungsänderungen sind bereit zum Anwenden</string>

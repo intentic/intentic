@@ -11,7 +11,8 @@ import { definePreference } from "@intentic/ui/preference";
 // diff, cost, context and cache are drawn alike in both: a sandbox that lands work by itself still has a reader who asks
 // who did it. They were hidden from a maker until then, so switching to hands-off emptied the board's cards. The review
 // and its diff are one of those facts too: a maker had a page of the documents a conversation made in their place, which
-// on a conversation that wrote code said only that it had made none.
+// on a conversation that wrote code said only that it had made none. So is the Changes panel: the same one in both, offered
+// to a maker only while it needs a look (models/changes/needsLook.ts).
 //
 // THE SANDBOX'S MODE DECIDES IT, for everyone on it (2026-12-20): a hands-off sandbox speaks plain words, a hands-on one
 // git's. Nobody picks their own any more; a choice kept from before (the daemon's member-audience.json) is not read.

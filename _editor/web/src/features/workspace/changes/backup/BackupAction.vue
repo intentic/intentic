@@ -11,8 +11,8 @@ import { useVocabulary } from "../../../../workbench/views/vocabulary";
 import { useAudience } from "../../../../app/useAudience";
 import { PUBLISH_ANCHOR } from "../../../../models/sandbox/publishAnchor";
 
-// THE ONE PRESS A REPOSITORY'S BACKUP ASKS FOR (backupWords.ts backupAction), wherever its status is shown: the Save
-// panel's line and the developer's banner draw the same press for the same kind. A secret's two presses stand together.
+// THE ONE PRESS A REPOSITORY'S BACKUP ASKS FOR (backupWords.ts backupAction), wherever its status is shown: the line over
+// the restore points and the Changes panel's banner draw the same press for the same kind. A secret's two presses stand together.
 
 const t = useT();
 const words = useVocabulary();
@@ -26,8 +26,6 @@ const { action, repo, tier = `accent` } = defineProps<{
     // Accent where it is the one way forward from the failure the surface reports; a list of several keeps them boring.
     tier?: ButtonTier;
 }>();
-// A press the surface answers itself: the Back up flow, which asks before anything leaves (usePushFlow).
-const emit = defineEmits<{ "back-up": [] }>();
 const { busy, backupNow, allow, sendAsPullRequest } = useBackupPress(() => repo);
 
 const conversationTitle = (id: string): string => agentById(id)?.title ?? id.slice(0, 8);
@@ -98,5 +96,5 @@ const reconnect = (capability: `github` | `gitlab` | undefined): void => {
         >{{ maker ? t(`workspace.backup.setUp`) : words.publish }}</RouterLink
     >
 
-    <Button v-else-if="action.kind === `back-up`" size="small" :tier="tier" :label="words.push" @click="emit(`back-up`)" />
+    <Button v-else-if="action.kind === `back-up`" size="small" :tier="tier" :label="words.push" :loading="busy" @click="backupNow" />
 </template>

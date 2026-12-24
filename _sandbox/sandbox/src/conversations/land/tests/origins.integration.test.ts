@@ -171,6 +171,15 @@ test("identify names an ARCHIVED agent: the roster the client mirrors no longer 
     });
 });
 
+test("identify says when the work last landed, so a saver can tell stuck work from work on its way", async () => {
+    const { worktrees, conversation } = await setup();
+    await writeFile(join(conversation.cwd, "app.ts"), edited(1));
+    const before = Date.now();
+    const landed = await landAgent(worktrees, isolatedAgent(conversation.repos));
+    const entry = isolatedAgent(landed.repos);
+    expect(originsOf(registryOf(entry)).identify([entry.id])[entry.id]?.landedAt).toBeGreaterThanOrEqual(before);
+});
+
 test("a re-land after a rebase claims only the new delta, not the main-line commits the rebase pulled in", async () => {
     const { work, worktrees, conversation } = await setup();
     await writeFile(join(conversation.cwd, "app.ts"), edited(1));

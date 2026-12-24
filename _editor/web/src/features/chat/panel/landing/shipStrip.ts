@@ -19,7 +19,7 @@ import { ahead, behind, syncable, unpublished } from "../../../../models/workspa
 export interface ShipReader {
     // A maintainer: the daemon refuses a commit or a push from anyone below, so nobody else is offered one.
     readonly canShip: boolean;
-    // Plain words, whose saves are never partial (the save panel has no index), so a commit of one chat's files is not theirs.
+    // Plain words: a hands-off sandbox commits and pushes each land by itself, so there is no press to offer.
     readonly maker: boolean;
     // The turn is streaming in this window, which a roster frame may not have caught up with yet.
     readonly streaming: boolean;

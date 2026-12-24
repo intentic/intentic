@@ -1,4 +1,4 @@
-# Land, Accept, Save changes, Back up, Rebuild: what each does, in order
+# Land, Accept, Commit, Back up, Rebuild: what each does, in order
 
 The words follow how the sandbox runs (Overview ▸ **How it runs**): git's own on a hands-on sandbox, plain ones on a
 hands-off one, for everyone on it.
@@ -11,9 +11,10 @@ hands-off one, for everyone on it.
 | **Land now** | **Accept** | apply that work to the workspace, uncommitted |
 | **Landed** / **Couldn't land** | **Accepted** / **Couldn't accept** | how that press went |
 | **Land again** | **Accept again** | apply it once more after it was taken out |
-| **Commit** | **Save N changes** | a git commit of the workspace |
+| **Commit** | **Commit** (made by itself) | a git commit of the workspace |
 | Restore points | History | the snapshots a change can be undone to |
 | **Push** / **Sync** / **Publish** | **Back up** | send commits to the remote (GitHub, GitLab…) |
+| **Changes** | **What changed** (only while it needs a look) | what is not committed yet |
 | Discard | Throw away | drop an agent's work |
 | uncommitted change | unsaved change | |
 
@@ -36,8 +37,8 @@ hands-off one, for everyone on it.
      they stay in the conversation's copy, listed on its review, until the owner includes or deletes them. A land that
      changes an ignore file keeps what the main tree's old rules ignored hidden (moved with a renamed folder, or held
      through `info/exclude`) and says so on Activity (`land.unhidden`).
-3. **Save changes / Commit** makes it a version. Until then the landed work is uncommitted and isolated agents, which
-   start from the last commit, do not see it. The plain-words **Save** panel commits the whole tree. Every
+3. **Commit** makes it a version. Until then the landed work is uncommitted and isolated agents, which
+   start from the last commit, do not see it. With nothing staged, **Commit all** takes the whole tree. Every
    stage-everything in the main tree leaves out scratch and any new folder over 2,000 files or 256 MB (one "Left out of
    saves" row in Changes), and a nested git repository unless `.gitmodules` declares it (an older recorded one shows as
    a "repository" row with **Stop tracking**). With **Save a version of accepted work** on (**Commit landed work** in
@@ -79,6 +80,10 @@ and Back up stand on whatever a setting says. Switching back changes no rule.
    no new commit, a minute after the sandbox starts, and at once after keeping up brought something in. A branch with
    no remote branch is published and tracked. Keep up with the remote is on. Pushes never force. **Back up** and
    `backup now` skip the wait.
+   The Workspace shows **What changed**, and its tile a count, only for what this did not finish: landed work not saved
+   within 2 minutes, edits no conversation landed (after 10 seconds, until they are saved), a conflict, a repository
+   off its main line or halted mid-merge, a refused backup. It is the hands-on Changes panel. **History** says whether
+   everything is backed up.
 5. **What looks like a credential is held.** An untracked `.env`, `.env.local` or `.env.production` is scratch in every
    sandbox. A template (`.env.example`, `.sample`, `.template`, `.dist`) is work. A secret check then reads the lines
    each push would add. One that looks like a password, token or key is held here as a `secret` problem naming the

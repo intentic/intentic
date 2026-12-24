@@ -15,7 +15,7 @@ import type { AgentFix } from "../../fixes/agentFix";
 
 // WHETHER THE WORK IS BACKED UP, SAID (schemas/git/backup.ts). The daemon keeps one status per repository; this turns it
 // into the sentence a reader reads, in plain words for a maker and git's for a developer, and into the ONE thing each
-// state asks for. Pure, so every surface (the Save panel, the developer's banner, the attention list) says the same.
+// state asks for. Pure, so every surface (the restore points, the Changes panel's banner, the attention list) says the same.
 
 /** The one press a repository's backup asks for; undefined when it asks for nothing. */
 export type BackupAction =
@@ -205,7 +205,7 @@ const DEVELOPER_STATE = {
 const repoLine = (repo: RepoBackup, audience: Audience, clean = true): string =>
     (audience === `maker` ? MAKER_STATE : DEVELOPER_STATE)[repo.state](repo, clean);
 
-/** One line of the Save panel's backup status: one repository's problem, or the state of all of them together. */
+/** One line of the backup status over the restore points: one repository's problem, or the state of all of them together. */
 export interface BackupLine {
     // The repository a line is about, which its press is on; for the line that speaks for every repository, the speaker.
     readonly repo: string;
@@ -233,7 +233,7 @@ const lineOf = (repo: RepoBackup, audience: Audience, clean: boolean, named: boo
 });
 
 /**
- * The Save panel's status: one line per repository with a problem, or else one line for them all. `clean` is whether
+ * The backup status: one line per repository with a problem, or else one line for them all. `clean` is whether
  * nothing is waiting to be saved, which decides whether "everything" is true. Empty when there is nothing the panel
  * should say: an unknown status, or a sandbox that does not back up by itself, where the Back up press says it.
  * `pressed` names repositories whose problem a press already reports (a push a person pressed), so it is said once.

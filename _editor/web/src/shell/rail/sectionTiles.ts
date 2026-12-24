@@ -14,6 +14,7 @@ import { pushBadge } from "../../features/workspace/push/pushBadge";
 import { here, page } from "../../lib/routes/links";
 import { usePushFlow } from "../../models/changes/usePushFlow";
 import { useCapabilities } from "../../models/capabilities/useCapabilities";
+import { useNeedsLook } from "../../models/changes/needsLook";
 import { useChanges } from "../../models/changes/useChanges";
 import { usePanels } from "../../models/extensions/usePanels";
 import { agentsBadge } from "../../models/fleet/board/agentsTile";
@@ -73,8 +74,10 @@ const extensionTile = (active: ActiveExtension): SectionTile => {
 
 // The Workspace tile's badge, mirroring the panel's own priority: uncommitted count (size matters) before an outgoing
 // push (a glyph, since size doesn't); a push in flight comes first, being this tile's only sign of it outside the panel.
+// Hands-off, work the sandbox is saving and backing up by itself is no count: only what needs a look is (needsLook.ts).
 function useWorkspaceBadge(): ComputedRef<ViewBadge | undefined> {
     const changes = useChanges();
+    const needsLook = useNeedsLook();
     const pushFlow = usePushFlow();
     const words = useVocabulary();
     return computed<ViewBadge | undefined>(() => {
@@ -84,6 +87,9 @@ function useWorkspaceBadge(): ComputedRef<ViewBadge | undefined> {
         const push = pushBadge(pushFlow.running.value, pushFlow.question.value, pushFlow.held.value);
         if (push !== undefined) {
             return { ...push, ...landing };
+        }
+        if (!needsLook.value) {
+            return changes.landing.value === undefined ? undefined : landing;
         }
         if (changes.count.value > 0) {
             return {

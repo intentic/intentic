@@ -9,7 +9,7 @@ import { useBackupPress } from "../../../../models/changes/backup/useBackup";
 import BackupAction from "./BackupAction.vue";
 import SecretFindings from "./SecretFindings.vue";
 
-// ONE LINE OF WHETHER THE WORK IS BACKED UP, on the Save panel (backupWords.ts backupLines): the state, or the problem
+// ONE LINE OF WHETHER THE WORK IS BACKED UP, over the restore points (BackupStanding.vue, backupWords.ts backupLines): the state, or the problem
 // in one sentence with its one press, git's own words folded under Details, and the review link while backups go as a
 // pull request. Drawn in the panel's own grid: the glyph in the 10px lead slot, the words beside it.
 
@@ -21,7 +21,6 @@ const { line, actionable = true } = defineProps<{
     // False below maintainer: the line still says where the work stands, and the presses the daemon would refuse go.
     actionable?: boolean;
 }>();
-const emit = defineEmits<{ "back-up": [] }>();
 
 interface Mark {
     readonly icon: IconName;
@@ -73,7 +72,7 @@ const LEAD = `flex w-2.5 shrink-0 items-center justify-center`;
         <SecretFindings v-if="findings.length > 0" :findings="findings" class="pl-5" />
 
         <div v-if="(actionable && line.action) || details !== ``" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 pl-5">
-            <BackupAction v-if="actionable && line.action" :action="line.action" :repo="line.repo" @back-up="emit(`back-up`)" />
+            <BackupAction v-if="actionable && line.action" :action="line.action" :repo="line.repo" />
             <button
                 v-if="details !== ``"
                 type="button"

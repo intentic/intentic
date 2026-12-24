@@ -583,7 +583,7 @@
     <string name="sandbox_sandbox_attention_ci_disk_failing">El mantenimiento del disco de CI en %1$s está fallando, %2$s libres en %3$s</string>
     <string name="sandbox_sandbox_attention_ci_disk_short">El disco de CI de %1$s sigue con poco espacio, %2$s libres en %3$s</string>
     <string name="sandbox_sandbox_attention_ci_disk_held">Los runners de CI en %1$s están detenidos, su disco está lleno: %2$s libres en %3$s</string>
-    <string name="workspace_save_panel_not_backed_up">Sin copia</string>
+    <string name="workspace_backup_not_backed_up">Sin copia</string>
     <string name="sandbox_sandbox_attention_no_ai_account_connected">No hay ninguna cuenta de IA conectada, el agente no puede ejecutar un turno</string>
     <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Hace falta reconstruir para terminar de preparar tus nuevas conexiones</string>
     <string name="sandbox_sandbox_attention_apply_to_finish">Los cambios de entorno aprobados están listos para aplicarse</string>

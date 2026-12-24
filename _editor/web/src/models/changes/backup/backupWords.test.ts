@@ -73,7 +73,7 @@ test(`a problem an agent was handed shows who is on it instead of a second press
     expect(backupAction(failing(`hook`, { fixing: { conversation: `c-42`, at: 3 } }))).toEqual({ kind: `fixing`, conversation: `c-42` });
 });
 
-test(`the Save panel says one line for every repository, or one per repository with a problem`, () => {
+test(`the status says one line for every repository, or one per repository with a problem`, () => {
     expect(backupLines(undefined, `maker`, { clean: true })).toEqual([]);
 
     // The least-done repository speaks for all of them.

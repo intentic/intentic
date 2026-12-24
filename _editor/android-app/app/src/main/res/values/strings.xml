@@ -565,7 +565,7 @@
     <string name="sandbox_sandbox_attention_ci_disk_failing">CI disk upkeep on %1$s is failing, %2$s free on %3$s</string>
     <string name="sandbox_sandbox_attention_ci_disk_short">The CI disk of %1$s stays short of space, %2$s free on %3$s</string>
     <string name="sandbox_sandbox_attention_ci_disk_held">CI runners on %1$s are stopped, its disk is full: %2$s free on %3$s</string>
-    <string name="workspace_save_panel_not_backed_up">Not backed up</string>
+    <string name="workspace_backup_not_backed_up">Not backed up</string>
     <string name="sandbox_sandbox_attention_no_ai_account_connected">No AI account connected, the agent can\'t run a turn</string>
     <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Rebuild needed to finish setting up your new connections</string>
     <string name="sandbox_sandbox_attention_apply_to_finish">Approved environment changes are ready to apply</string>

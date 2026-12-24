@@ -23,7 +23,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { type SidebarPanel, useLayout } from "../../../workbench/window/useLayout";
 import { reportOpenPath } from "../../../workbench/presence/usePresence";
-import { useChangesChip } from "./sidebarParts";
+import { useChangesChip, useChangesTab } from "./sidebarParts";
 import { useDiffStat } from "../changes/useDiffStat";
 import { useChanges } from "../../../models/changes/useChanges";
 import { warmMonaco } from "../files/useMonaco";
@@ -58,7 +58,6 @@ import { useEmptyDirs } from "../explorer/useEmptyDirs";
 import FileViewer from "../viewers/FileViewer.vue";
 import HistoryPanel from "../changes/history/HistoryPanel.vue";
 import ReviewPanel from "../changes/ReviewPanel.vue";
-import SavePanel from "../changes/save/SavePanel.vue";
 import BringProjectButton from "../explorer/BringProjectButton.vue";
 import WorkspaceDirChip from "../explorer/WorkspaceDirChip.vue";
 import WorkspaceScopeChip from "../explorer/WorkspaceScopeChip.vue";
@@ -172,10 +171,13 @@ const segment = computed<SidebarPanel>({
     },
 });
 const changesChip = useChangesChip(changes);
+const changesTab = useChangesTab(() => segment.value === `changes`);
 const segmentOptions = computed(() => [
     // Touch has no hover; `markTitle` reaches the reader via the pill's accessible name (nameOf), not a tooltip.
     { label: t(`shared.files`), value: `files` as const },
-    { label: words.value.changes, value: `changes` as const, ...changesChip.value },
+    ...(changesTab.value ? [{ label: words.value.changes, value: `changes` as const, ...changesChip.value }] : []),
+    // Hands-off, Changes is there only while it needs a look, so restore points stand in the switch rather than beside it.
+    ...(maker.value ? [{ label: words.value.restorePoints, value: `history` as const }] : []),
 ]);
 
 // Same search state as desktop; match switches get their own row here, since a row is a better touch target.
@@ -391,6 +393,7 @@ const onPick = (event: Event): void => {
                 <div class="ml-auto flex items-center gap-1">
                     <WorkspaceScopeChip />
                     <button
+                        v-if="!maker"
                         type="button"
                         :class="ui.iconButton({ on: segment === `history`, size: `xl` })"
                         :aria-pressed="segment === 'history'"
@@ -416,10 +419,7 @@ const onPick = (event: Event): void => {
             </div>
             <NoticeStack :of="[actionError, treeNotice]" class="shrink-0 px-3 py-1.5" />
 
-            <template v-if="segment === 'changes'">
-                <SavePanel v-if="maker" :key="scopeKey(workspaceView)" @open-diff="openDiffNav" />
-                <ReviewPanel v-else :key="scopeKey(workspaceView)" @open-diff="openDiffNav" />
-            </template>
+            <ReviewPanel v-if="segment === 'changes'" :key="scopeKey(workspaceView)" @open-diff="openDiffNav" />
             <HistoryPanel v-else-if="segment === 'history'" @open-diff="openDiffNav" />
 
             <template v-else>

@@ -534,7 +534,7 @@ sandbox.sandboxAttention.ciDiskStopped
 sandbox.sandboxAttention.ciDiskFailing
 sandbox.sandboxAttention.ciDiskShort
 sandbox.sandboxAttention.ciDiskHeld
-workspace.savePanel.notBackedUp
+workspace.backup.notBackedUp
 sandbox.sandboxAttention.noAiAccountConnected
 sandbox.sandboxAttention.rebuildNeededToFinish
 sandbox.sandboxAttention.applyToFinish

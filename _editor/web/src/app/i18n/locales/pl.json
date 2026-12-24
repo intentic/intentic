@@ -16077,7 +16077,8 @@
             "outgoingPush": "{count} commit jeszcze niewypchnięty | {count} commity jeszcze niewypchnięte | {count} commitów jeszcze niewypchniętych",
             "outgoingPull": "{count} nowy commit na zdalnym | {count} nowe commity na zdalnym | {count} nowych commitów na zdalnym",
             "outgoingSync": "{behind} do pobrania, {ahead} do wypchnięcia",
-            "outgoingPublish": "Jeszcze nie ma tego na zdalnym"
+            "outgoingPublish": "Jeszcze nie ma tego na zdalnym",
+            "ownEdits": "Twoje zmiany"
         },
         "rowActions": {
             "changedSinceOn": "Zmienione od włączenia",
@@ -16087,44 +16088,6 @@
             "manage": "Zarządzaj",
             "roles": "{count} rola | {count} role | {count} ról",
             "runTargets": "Jego aplikacja, w sandboxie lub na komputerze | Jego {count} aplikacje, w sandboxie lub na komputerze | Jego {count} aplikacji, w sandboxie lub na komputerze"
-        },
-        "savePanel": {
-            "allChanges": "wszystkie zmiany ({count}) | wszystkie zmiany ({count}) | wszystkie zmiany ({count})",
-            "andMoreFiles": "…i {count} plik więcej, za dużo, żeby je wypisać. Zapis bierze je też. | …i {count} pliki więcej, za dużo, żeby je wypisać. Zapis bierze je też. | …i {count} plików więcej, za dużo, żeby je wypisać. Zapis bierze je też.",
-            "backingUp": "Tworzenie kopii zapasowej…",
-            "backToLastVersion": "Powrót do ostatniej wersji",
-            "canGoBack": "Możesz wrócić",
-            "changes": "{discard} zmiany",
-            "couldntReadWhatChanged": "Nie udało się odczytać, co się zmieniło. {error}",
-            "everythingSaved": "Wszystko jest zapisane",
-            "fileCount": "{count} plik | {count} pliki | {count} plików",
-            "filesGoBack": "{count} plik wraca do ostatnio zapisanej wersji. | {count} pliki wracają do ostatnio zapisanej wersji. | {count} plików wraca do ostatnio zapisanej wersji.",
-            "keep": "Zostaw",
-            "looking": "Szukamy…",
-            "moreChangesHereThan": "Jest tu więcej zmian, niż pokazuje lista, a to obejmuje je wszystkie. Liczby poniżej liczą te wypisane.",
-            "newFilesDeleted": "{count} nowy plik zostaje usunięty: żadna wersja go nie trzyma, więc nie ma kopii, do której można wrócić. | {count} nowe pliki zostają usunięte: żadna wersja ich nie trzyma, więc nie ma kopii, do której można wrócić. | {count} nowych plików zostaje usuniętych: żadna wersja ich nie trzyma, więc nie ma kopii, do której można wrócić.",
-            "notBackedUp": "Bez kopii",
-            "notBackedUpYet": "Jeszcze bez kopii zapasowej",
-            "oneVersion": "Jedna wersja",
-            "ownEdits": "Twoje zmiany",
-            "saveChanges": "Zapisz {count} zmianę | Zapisz {count} zmiany | Zapisz {count} zmian",
-            "saving": "Zapisywanie…",
-            "seeChanges": "Zobacz zmiany",
-            "statusChanged": "zmienione",
-            "statusClashes": "koliduje",
-            "statusNew": "nowe",
-            "statusRenamed": "zmieniono nazwę",
-            "twoEditsToSame": "Dwie zmiany w tym samym pliku kolidują. Niech {agent} to uporządkuje albo cofnij zmiany poniżej.",
-            "versionCount": "{count} wersja | {count} wersje | {count} wersji",
-            "versionHowThingsNow": "Najpierw zachowujemy kopię obecnego stanu, w",
-            "writingDescriptionSWork": "Pisanie opisu pracy: {describing}…",
-            "modelDescribing": "{model} pisze opis…",
-            "describeVersion": "Opisz tę wersję (opcjonalnie)",
-            "versionName": "Nazwa tej wersji",
-            "savedAs": "Zapisane jako",
-            "changesFrom": "{count} zmianę od: {who} | {count} zmiany od: {who} | {count} zmian od: {who}",
-            "deriving": "Zapisywanie wygenerowanych plików dla wprowadzonej pracy… Zapisywanie na nie czeka.",
-            "versionsNotBackedUp": "{count} wersja jeszcze bez kopii zapasowej | {count} wersje jeszcze bez kopii zapasowej | {count} wersji jeszcze bez kopii zapasowej"
         },
         "scratchFolder": {
             "hidden": "A new hidden folder",
@@ -16139,10 +16102,7 @@
             "deleteLabel": "Delete {path}",
             "deleteQuestion": "Delete {files} file ({size}) in {path}? | Delete {files} files ({size}) in {path}?",
             "deleteWhole": "Delete {path}?",
-            "alsoDeletes": "It also deletes {count} folder left out of saves ({size}). | It also deletes {count} folders left out of saves ({size}).",
-            "leftOutTitle": "Left out of saves",
-            "leftOutHint": "Saving leaves these out. Delete them if you don't need them.",
-            "fileTag": "not saved"
+            "alsoDeletes": "It also deletes {count} folder left out of saves ({size}). | It also deletes {count} folders left out of saves ({size})."
         },
         "specialPaths": {
             "noSearchSetupSync": "Bez wyszukiwania, instalacji, sync",
@@ -16692,7 +16652,8 @@
             "reviewBranch": "Pull request z {branch}",
             "openPullRequest": "Otwórz pull request",
             "bannerTitle": "Automatyczny push zatrzymany w {repo}",
-            "setUp": "Skonfiguruj kopię zapasową"
+            "setUp": "Skonfiguruj kopię zapasową",
+            "notBackedUp": "Bez kopii"
         }
     },
     "needs": {

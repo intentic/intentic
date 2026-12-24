@@ -11,10 +11,7 @@ import { t } from "@intentic/ui/i18n";
 import { overdue, progressShare } from "../../../../components/progress/progress";
 import { draftProgress, paceSamples } from "./draftPace";
 
-// The box at the top of the Changes sidebar, shared by both halves of it: the developer's commit message
-// (ReviewPanel.vue) and the maker's version name (save/SavePanel.vue). The two used to grow apart, one a field with
-// its draft report on a line under it, the other a button with a sentence under it; one component is what keeps them
-// one design.
+// The box at the top of the Changes sidebar: the commit message, and the presses that act on it (ReviewPanel.vue).
 //
 // It is a composer, as the chat's is: one frame around the message and the caller's bar of presses (`#bar`), so the
 // line that reports a commit, a push or a refusal starts on the message's own column instead of 9px left of it, under

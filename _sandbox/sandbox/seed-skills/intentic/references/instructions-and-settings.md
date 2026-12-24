@@ -55,7 +55,7 @@ conversation, open ones included. A running turn keeps what it started with:
 - Grants given to or taken from a conversation, and a switch of role from a grant card.
 - Each repository's `.intentic/checks.json`.
 - `AGENTS.md`, read from the turn's own tree: an isolated conversation works in a worktree rebased onto the main tree's
-  last COMMIT, so the owner's uncommitted edit reaches it only once committed (**Commit** / **Save changes**), or by
+  last COMMIT, so the owner's uncommitted edit reaches it only once committed (**Commit**), or by
   itself where **Save a version of accepted work** commits the owner's edits before each isolated turn. The owner's
   live copy is under `/mnt/intentic-main/` during an isolated turn.
 

@@ -348,6 +348,12 @@ export const OriginAgentSchema = z.object({
     landedMessage: LandedMessageSchema.optional().describe(
         "What the merged work did, drafted by the conversation itself. Carried here as well as on its card, because merged lines outlive the card: archiving a finished conversation does not uncommit its work.",
     ),
+    landedAt: z
+        .number()
+        .optional()
+        .describe(
+            "When its work last reached the workspace (ms epoch). A sandbox that saves landed work by itself does so within seconds, so work still listed long after this is stuck. Absent when no landing time was kept.",
+        ),
 });
 export type OriginAgent = z.infer<typeof OriginAgentSchema>;
 // Sandbox-wide and read at response time, not from the memoized scan: a discard waits on its restore point, and a

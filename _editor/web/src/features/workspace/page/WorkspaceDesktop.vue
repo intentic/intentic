@@ -58,7 +58,6 @@ import DirectoryRoles from "../directory-ui/DirectoryRoles.vue";
 import EditorPane from "../files/EditorPane.vue";
 import HistoryPanel from "../changes/history/HistoryPanel.vue";
 import ReviewPanel from "../changes/ReviewPanel.vue";
-import SavePanel from "../changes/save/SavePanel.vue";
 import WorkspaceDirChip from "../explorer/WorkspaceDirChip.vue";
 import WorkspaceScopeNote from "../explorer/WorkspaceScopeNote.vue";
 import WorkspaceScopeChip from "../explorer/WorkspaceScopeChip.vue";
@@ -697,10 +696,7 @@ const homeTooltip = computed((): Tip => ({
                     :aria-label="words.workspace"
                     class="-ml-1 mt-3 shrink-0 pl-4 pr-2"
                 />
-                <template v-if="layout.sidebarPanel.value === 'changes'">
-                    <SavePanel v-if="maker" :key="scopeKey(workspaceView)" @open-diff="openDiff" />
-                    <ReviewPanel v-else :key="scopeKey(workspaceView)" @open-diff="openDiff" />
-                </template>
+                <ReviewPanel v-if="layout.sidebarPanel.value === 'changes'" :key="scopeKey(workspaceView)" @open-diff="openDiff" />
                 <HistoryPanel v-else-if="layout.sidebarPanel.value === 'history'" ref="historyPanel" :heading="false" @open-diff="openDiff" />
                 <!-- The search box over the Files list, the same one a folder of this computer shows (ExplorerSearchBar.vue). -->
                 <ExplorerSearchBar

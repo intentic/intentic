@@ -23,7 +23,7 @@ If one file cannot apply, nothing lands. The card moves to **Attention** with **
 
 - Landing does not move your branch. Your commit is what puts the work in history.
 - Checks and reviews report on the work. They never block a land.
-- A hands-off sandbox (**Intentic does**) accepts, saves and backs up clean work by itself. It says **Accept** for land and **Save** for commit.
+- A hands-off sandbox (**Intentic does**) accepts, saves and backs up clean work by itself. It says **Accept** for land, and **What changed** appears in the workspace only when something did not save by itself.
 - To keep one chat out of that, turn on **Keep separate** under **More options** beside the message box. Its card says **Kept separate**, and **Accept** still brings the work in.
 - Someone below maintainer sees **Request land** and waits for a maintainer.
 - Finished agents are archived after 3 days. Nothing is deleted, and a new message brings one back. Change the time under **Sandbox ▸ Privacy & safety ▸ Keeping**.

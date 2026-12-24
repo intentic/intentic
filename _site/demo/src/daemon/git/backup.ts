@@ -3,7 +3,7 @@ import { REPOS } from "../../fixture/workspace";
 import { pushRuntime } from "../runtimePush";
 
 // Whether the work is backed up (`git.backup`), acted out per tab. Without a scenario the sandbox backs up by hand (the
-// demo is hands-on) and nothing is waiting, so the Save panel keeps its Back up press as it always did.
+// demo is hands-on) and nothing is waiting, so nothing about it is said.
 //
 // `?backup=<scenario>` (kept in `sessionStorage['intentic.demo.backup']`, `?backup=none` clears it) serves a sandbox that
 // backs up by itself, with its first repository in that state: `backed-up`, `waiting`, `sending`, `not-published`,

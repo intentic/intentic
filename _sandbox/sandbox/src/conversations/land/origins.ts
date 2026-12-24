@@ -8,7 +8,7 @@ import { mainLineUnder } from "./agent-changes.js";
 import { materializedPaths } from "../../git/changes/changes-porcelain.js";
 import { opt } from "../../opt.js";
 import type { AgentsRegistry } from "../registry/agents-registry.js";
-import { reposOf, worktreeOf } from "../registry/agents-store.js";
+import { type PersistedAgent, reposOf, worktreeOf } from "../registry/agents-store.js";
 import { branchOf } from "./branch/branch-repos.js";
 import { createPathLists, type ExpiryTracker } from "../registry/expiry.js";
 import { derivedChanges, UNDERIVED } from "./rederive.js";
@@ -18,6 +18,12 @@ import { derivedChanges, UNDERIVED } from "./rederive.js";
 // a rebase would inflate. A path expires from the claim once the user commits it. A file the repository derives is no
 // branch's: no land carries it, the land writes it again in the tree (rederive.ts), and while it differs from HEAD it is
 // the newest landing's, so it rides the next commit of landed work, whose sources it was derived from.
+
+// When this conversation's work last reached a main checkout; undefined for one that never landed.
+const lastLandedAt = (entry: PersistedAgent): number | undefined => {
+    const times = reposOf(entry).flatMap((composed) => composed.landedAt ?? []);
+    return times.length === 0 ? undefined : Math.max(...times);
+};
 
 // One landing identified by what it did, not who did it: the same agent landing twice makes two claims, both measured.
 const landingKey = (repo: string, head: string, tip: string): string => `${repo} ${head} ${tip}`;
@@ -193,6 +199,7 @@ export const createAgentOrigins = (
                     ...opt("title", sharedTitleOf(entry)),
                     // Written at land time from the diff, describing the change, not the ask the title names.
                     ...opt("landedMessage", entry.landing.message),
+                    ...opt("landedAt", lastLandedAt(entry)),
                 };
             }
             return identities;

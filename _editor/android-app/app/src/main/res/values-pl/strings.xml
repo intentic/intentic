@@ -601,7 +601,7 @@
     <string name="sandbox_sandbox_attention_ci_disk_failing">Utrzymanie dysku CI na %1$s kończy się błędem, %2$s wolnego na %3$s</string>
     <string name="sandbox_sandbox_attention_ci_disk_short">Na dysku CI na %1$s wciąż brakuje miejsca, %2$s wolnego na %3$s</string>
     <string name="sandbox_sandbox_attention_ci_disk_held">Runnery CI na %1$s są zatrzymane, dysk jest pełny: %2$s wolnego na %3$s</string>
-    <string name="workspace_save_panel_not_backed_up">Bez kopii</string>
+    <string name="workspace_backup_not_backed_up">Bez kopii</string>
     <string name="sandbox_sandbox_attention_no_ai_account_connected">Nie podłączono konta AI, agent nie może wykonać tury</string>
     <string name="sandbox_sandbox_attention_rebuild_needed_to_finish">Potrzebna przebudowa, żeby dokończyć konfigurację nowych połączeń</string>
     <string name="sandbox_sandbox_attention_apply_to_finish">Zatwierdzone zmiany środowiska są gotowe do zastosowania</string>

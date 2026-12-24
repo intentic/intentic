@@ -17002,7 +17002,8 @@
             "outgoingPush": "{count} commit sin enviar | {count} commits sin enviar",
             "outgoingPull": "{count} commit nuevo en el remoto | {count} commits nuevos en el remoto",
             "outgoingSync": "{behind} por traer, {ahead} por enviar",
-            "outgoingPublish": "Todavía no está en el remoto"
+            "outgoingPublish": "Todavía no está en el remoto",
+            "ownEdits": "Your own edits"
         },
         "rowActions": {
             "changedSinceOn": "Cambiados desde que se activaron",
@@ -17012,44 +17013,6 @@
             "manage": "Gestionar",
             "roles": "{count} rol | {count} roles",
             "runTargets": "Su app, en el sandbox o en un ordenador | Sus {count} apps, en el sandbox o en un ordenador"
-        },
-        "savePanel": {
-            "allChanges": "{count} cambio en total | los {count} cambios",
-            "andMoreFiles": "…y {count} archivo más, demasiados para listarlos. Guardar también se los lleva. | …y {count} archivos más, demasiados para listarlos. Guardar también se los lleva.",
-            "backingUp": "Haciendo copia de seguridad…",
-            "backToLastVersion": "Vuelve a la última versión",
-            "canGoBack": "Puedes volver",
-            "changes": "{discard} los cambios",
-            "couldntReadWhatChanged": "No se pudo leer qué cambió. {error}",
-            "everythingSaved": "Todo está guardado",
-            "fileCount": "{count} archivo | {count} archivos",
-            "filesGoBack": "{count} archivo vuelve a la última versión guardada. | {count} archivos vuelven a la última versión guardada.",
-            "keep": "Conservarlo",
-            "looking": "Buscando…",
-            "moreChangesHereThan": "Aquí hay más cambios de los que muestra la lista, y esto los cubre todos. Las cifras de abajo cuentan los listados.",
-            "newFilesDeleted": "{count} archivo nuevo se elimina: ninguna versión lo guarda, así que no hay copia a la que volver. | {count} archivos nuevos se eliminan: ninguna versión los guarda, así que no hay copia a la que volver.",
-            "notBackedUp": "Sin copia",
-            "notBackedUpYet": "Todavía sin copia de seguridad",
-            "oneVersion": "Una versión",
-            "ownEdits": "Your own edits",
-            "saveChanges": "Guardar {count} cambio | Guardar {count} cambios",
-            "saving": "Guardando…",
-            "seeChanges": "Ver cambios",
-            "statusChanged": "cambiado",
-            "statusClashes": "choca",
-            "statusNew": "nuevo",
-            "statusRenamed": "renombrado",
-            "twoEditsToSame": "Dos ediciones del mismo archivo chocan. Pide a tu {agent} que lo resuelva, o deshaz los cambios de abajo.",
-            "versionCount": "{count} versión | {count} versiones",
-            "versionHowThingsNow": "Primero se guarda una copia de cómo están las cosas ahora, en",
-            "writingDescriptionSWork": "Escribiendo una descripción del trabajo de {describing}…",
-            "modelDescribing": "{model} está escribiendo una descripción…",
-            "describeVersion": "Describe esta versión (opcional)",
-            "versionName": "Nombre de esta versión",
-            "savedAs": "Guardado como",
-            "changesFrom": "el {count} cambio de {who} | los {count} cambios de {who}",
-            "deriving": "Escribiendo los archivos generados del trabajo integrado… Guardar espera a que terminen.",
-            "versionsNotBackedUp": "{count} versión todavía sin copia de seguridad | {count} versiones todavía sin copia de seguridad"
         },
         "scratchFolder": {
             "hidden": "A new hidden folder",
@@ -17064,10 +17027,7 @@
             "deleteLabel": "Delete {path}",
             "deleteQuestion": "Delete {files} file ({size}) in {path}? | Delete {files} files ({size}) in {path}?",
             "deleteWhole": "Delete {path}?",
-            "alsoDeletes": "It also deletes {count} folder left out of saves ({size}). | It also deletes {count} folders left out of saves ({size}).",
-            "leftOutTitle": "Left out of saves",
-            "leftOutHint": "Saving leaves these out. Delete them if you don't need them.",
-            "fileTag": "not saved"
+            "alsoDeletes": "It also deletes {count} folder left out of saves ({size}). | It also deletes {count} folders left out of saves ({size})."
         },
         "specialPaths": {
             "noSearchSetupSync": "Sin búsqueda, instalación ni sync",
@@ -17598,7 +17558,8 @@
             "reviewBranch": "Pull request desde {branch}",
             "openPullRequest": "Abrir un pull request",
             "bannerTitle": "El push automático se detuvo en {repo}",
-            "setUp": "Configurar la copia de seguridad"
+            "setUp": "Configurar la copia de seguridad",
+            "notBackedUp": "Sin copia"
         }
     },
     "gettingStarted": {

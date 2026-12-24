@@ -4,7 +4,7 @@ The app is **https://app.intentic.dev**, from any browser or phone (`remote-acce
 (`/home`): every sandbox the person has. Going into a sandbox opens its **Agents** board. Every page of a sandbox is at
 `/s/<sandbox>/…`. The short forms used below (`/agents`, `/connections`, `/sandbox/<page>`) open the same page in the
 sandbox open last. The sandbox's mode sets the words for everyone on it: git's own while it runs hands-on, plain ones
-while hands-off (**Accept** for Land, **Save N changes** for Commit, **History** for restore points). The table is in
+while hands-off (**Accept** for Land, **Back up** for Push, **History** for restore points). The table is in
 `land-save-rebuild.md`. Nobody picks their own.
 
 ## The rail
@@ -13,7 +13,7 @@ while hands-off (**Accept** for Land, **Save N changes** for Commit, **History**
 |---|---|
 | **Chat** | one conversation, docked beside the other views (full screen at `/chat`, on a phone its own screen) |
 | **Agents** | the board: every conversation as a card in the lanes **Attention**, **Active**, **Finished** (`agents-board.md`) |
-| **Workspace** | the file tree, and the Changes panel where work is committed (**Commit**, or the **Save** panel in plain words) |
+| **Workspace** | the file tree, and the Changes panel where work is committed (hands-off: **What changed**, there only while something needs a look) |
 | **Messages** | the sandbox's contacts and a thread with each (**Contacts**, its **Public card**) |
 | **Apps** (`/ext/run`) | every app the repositories declare and every server the sandbox runs, one lane for the sandbox and one per computer, each with Run, Stop, Preview, its address, Share and ports |
 | **Inbox** (`/ext/inbox`) | problems found in the work, below |

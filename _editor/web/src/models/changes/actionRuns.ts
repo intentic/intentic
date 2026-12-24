@@ -13,7 +13,7 @@ import { dismissOperation, operationAt, operationRunning, operationsUnder, runOp
 import type { AgentFix } from "../fixes/agentFix";
 import { PushRefused } from "../workspace/push/refusalSummary";
 
-// THE GIT ACTIONS' RUNS, AND THE FAILURES THEY LEAVE. Every git verb of the Changes and Save panels (fetch, pull, push,
+// THE GIT ACTIONS' RUNS, AND THE FAILURES THEY LEAVE. Every git verb of the Changes panel (fetch, pull, push,
 // discard, stage, commit…) runs as a batch of per-repository tasks under one busy span, each failing on its own. Each task
 // is a run in the operations ledger under `changes/git/<copy>/<scope>`, where `scope` is its repository (or COMMIT_SCOPE),
 // so what it leaves is every window's: another window holds its presses while one goes and shows the same failure on the
@@ -232,7 +232,7 @@ const runTasks = async (tasks: readonly ScopedTask[], settle: () => Promise<read
         dismissFailure(scope, view);
     }
     // A member below maintainer tier is refused here, before anything is sent, filed as an ordinary per-scope failure in
-    // the words every access refusal uses. The save panel offers them none of these presses (SavePanel.vue).
+    // the words every access refusal uses. The panel offers them none of these presses (ReviewPanel.vue).
     if (!canShip.value) {
         const note = accessWords({ kind: `tier`, floor: `maintainer` }).note;
         await Promise.all(

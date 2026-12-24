@@ -1,6 +1,8 @@
 import { useT } from "@intentic/ui/i18n";
-import { computed, type Ref } from "vue";
+import { computed, onBeforeUnmount, type Ref } from "vue";
 import { useAudience } from "../../../app/useAudience";
+import { workspaceView } from "../../../app/workspaceScope";
+import { useNeedsLook } from "../../../models/changes/needsLook";
 import type { useChanges } from "../../../models/changes/useChanges";
 import { outgoingMark, outgoingSummary } from "../../../models/workspace/push/outgoingWork";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
@@ -26,6 +28,21 @@ export const useChangesChip = ({ count, outgoing }: Pick<ReturnType<typeof useCh
         return { badge: count.value, ...mark };
     });
 
+/**
+ * Whether the Changes part has a tab: while it needs a look (always, hands-on), and for as long as the reader has it open,
+ * so it never goes from under them. Leaving the workspace closes one that no longer needs a look.
+ */
+export const useChangesTab = (open: () => boolean): Readonly<Ref<boolean>> => {
+    const layout = useLayout();
+    const needsLook = useNeedsLook(workspaceView);
+    onBeforeUnmount(() => {
+        if (!needsLook.value && layout.sidebarPanel.value === `changes`) {
+            layout.setSidebarPanel(`files`);
+        }
+    });
+    return computed(() => needsLook.value || open());
+};
+
 export const useSidebarParts = (options: {
     readonly changes: ReturnType<typeof useChanges>;
     readonly refetchTree: () => Promise<object>;
@@ -39,15 +56,14 @@ export const useSidebarParts = (options: {
     const { changes } = options;
 
     const changesChip = useChangesChip(changes);
+    const changesTab = useChangesTab(() => layout.sidebarPanel.value === `changes`);
     const sidebarMode = computed<SidebarPanel>({ get: () => layout.sidebarPanel.value, set: (value) => layout.setSidebarPanel(value) });
     // Changes shows its count, then the outgoing mark once zero, never empty.
     const sidebarModeOptions = computed(() => [
         // No hint on Files/Changes, the label already says it; Changes gets one only while the mark shows. A maker's
         // column is itself called Files, so its first part is "All files" rather than the heading said again.
         { label: maker.value ? t(`workspace.homeCover.allFiles`) : t(`shared.files`), value: `files` as const },
-        // Both audiences get the panel, since the rail badges this count at both and a badge with nowhere to press is
-        // only a nag; what differs is the panel behind it (SavePanel has no index and writes its own message).
-        { label: words.value.changes, value: `changes` as const, ...changesChip.value },
+        ...(changesTab.value ? [{ label: words.value.changes, value: `changes` as const, ...changesChip.value }] : []),
         // Last and unbadged, so it stays the quiet one; its hint says what a restore point is, which its name does not.
         { label: words.value.restorePoints, value: `history` as const, title: words.value.restorePointsHint },
     ]);

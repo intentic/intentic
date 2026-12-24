@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { SnapshotChange, SnapshotTrigger, Snapshot } from "@intentic/sandbox-contract/schemas/history";
 import { computed, ref } from "vue";
+import { useAudience } from "../../../../app/useAudience";
+import BackupStanding from "../backup/BackupStanding.vue";
 import { useVocabulary } from "../../../../workbench/views/vocabulary";
 import { diffRawUrls } from "../../../../models/workspace/changes/diffRaw";
 import { useHistory } from "../../../../models/changes/useHistory";
@@ -23,6 +25,8 @@ const { snapshots, error, isLoading, refetch, diff, fileDiff, restore, busy, act
 // What the host's refresh needs: the re-read, and whether this part is working (a read, or a restore under way).
 defineExpose({ refresh: (): void => void refetch(), loading: computed(() => isLoading.value || busy.value) });
 const words = useVocabulary();
+// A hands-off sandbox backs these up by itself, and says here how far it got.
+const { maker } = useAudience();
 // Click opens a preview tab (replaced by the next file looked at); double-click keeps it, see OpenMode.
 const emit = defineEmits<{ "open-diff": [payload: DiffPayload, mode: OpenMode] }>();
 // The body lands in the tabs store directly, not through the host: on a phone the host swaps this panel out for the
@@ -108,6 +112,8 @@ const confirmRestore = (id: string): void => {
 
         <p v-if="error" class="shrink-0 truncate px-3 py-1 text-2xs text-danger" v-tooltip.right.overflow="error">{{ error }}</p>
         <Notice v-if="actionError" :of="actionError" class="mx-2 shrink-0" />
+
+        <BackupStanding v-if="maker" />
 
         <!-- Under a host's tab strip, 8px down like every part's first block; under its own heading, 4px. -->
         <div class="min-h-0 flex-1 overflow-auto" :class="heading ? `py-1` : `pt-2 pb-1`">

@@ -2,7 +2,7 @@ import type { LandedMessageDraft } from "@intentic/sandbox-contract/schemas/agen
 import { modelLabelFor } from "../providers/providerCatalog";
 
 // Where a landing's commit message stands while a model writes it (the roster's `landedMessageDraft`), read the same way
-// by every surface that waits on it: the Changes panel's box and chips, the maker's save panel, and a chat's own strip.
+// by every surface that waits on it: the Changes panel's box and chips, and a chat's own strip.
 
 // True while a draft has no outcome yet — the state every wait-related surface keys on.
 export const draftRunning = (draft: LandedMessageDraft | undefined): boolean => draft !== undefined && draft.outcome === undefined;

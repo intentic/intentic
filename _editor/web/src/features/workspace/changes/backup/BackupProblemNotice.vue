@@ -4,12 +4,13 @@ import { Notice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { useAudience } from "../../../../app/useAudience";
+import { useTier } from "../../../../client/sandbox/useTier";
 import { backupAction, problemDetails, problemSentence } from "../../../../models/changes/backup/backupWords";
 import { useBackupPress } from "../../../../models/changes/backup/useBackup";
 import BackupAction from "./BackupAction.vue";
 import SecretFindings from "./SecretFindings.vue";
 
-// A PROBLEM AN AUTOMATIC PUSH MET, on the developer's Changes panel, in GitFailureNotice's shape: which repository, the
+// A PROBLEM AN AUTOMATIC PUSH MET, on the Changes panel, in GitFailureNotice's shape: which repository, the
 // sentence, git's own reason, and the one press (BackupAction). Not dismissable: it stands while the daemon says it.
 
 const t = useT();
@@ -17,6 +18,7 @@ const { audience } = useAudience();
 
 const { repo } = defineProps<{ repo: RepoBackup }>();
 
+const { canShip } = useTier();
 const action = computed(() => backupAction(repo));
 const sentence = computed(() => (repo.problem === undefined ? `` : problemSentence(repo, repo.problem, audience.value)));
 const details = computed(() => (repo.problem === undefined ? `` : problemDetails(repo.problem)));
@@ -38,7 +40,7 @@ const { refusal } = useBackupPress(() => repo.repo);
         <SecretFindings v-if="findings.length > 0" :findings="findings" class="mt-1" />
         <span v-if="refusal" class="block break-words text-danger">{{ refusal }}</span>
         <!-- A secret's two presses wrap under what was found; the actions slot holds one press beside the text. -->
-        <BackupAction v-if="action && below" :action="action" :repo="repo.repo" tier="boring" class="mt-1.5" />
-        <template v-if="action && !below" #actions><BackupAction :action="action" :repo="repo.repo" tier="boring" /></template>
+        <BackupAction v-if="canShip && action && below" :action="action" :repo="repo.repo" tier="boring" class="mt-1.5" />
+        <template v-if="canShip && action && !below" #actions><BackupAction :action="action" :repo="repo.repo" tier="boring" /></template>
     </Notice>
 </template>

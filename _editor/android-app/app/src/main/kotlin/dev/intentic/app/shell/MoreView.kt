@@ -322,7 +322,7 @@ class MoreView(
             NeedsKind.CiDiskFailing -> activity.getString(R.string.sandbox_sandbox_attention_ci_disk_failing, name, free, detail)
             NeedsKind.CiDiskShort -> activity.getString(R.string.sandbox_sandbox_attention_ci_disk_short, name, free, detail)
             NeedsKind.CiDiskHeld -> activity.getString(R.string.sandbox_sandbox_attention_ci_disk_held, name, free, detail)
-            NeedsKind.Backup -> listOfNotNull(activity.getString(R.string.workspace_save_panel_not_backed_up), row.subject).joinToString(" · ")
+            NeedsKind.Backup -> listOfNotNull(activity.getString(R.string.workspace_backup_not_backed_up), row.subject).joinToString(" · ")
             NeedsKind.NoAccount -> activity.getString(R.string.sandbox_sandbox_attention_no_ai_account_connected)
             NeedsKind.Rebuild -> activity.getString(R.string.sandbox_sandbox_attention_rebuild_needed_to_finish)
             NeedsKind.Apply -> activity.getString(R.string.sandbox_sandbox_attention_apply_to_finish)

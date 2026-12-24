@@ -142,7 +142,7 @@ const RUNTIME_DOMAINS = [
     { domain: "git-runs", invalidates: [["git-runs"]] },
 
     // Whether the work is backed up moved (git/remote/backup/backup-status.ts): a push started or settled, versions began waiting,
-    // a problem was met, handed to an agent or cleared. The Save panel, the attention list and `backup status` read it.
+    // a problem was met, handed to an agent or cleared. The restore points, the attention list and `backup status` read it.
     { domain: "backup", invalidates: [["git-backup"]] },
 
     // GPU work paused after a GPU reset on the computer this sandbox runs on, or resumed: read with the settings

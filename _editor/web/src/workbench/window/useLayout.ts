@@ -1,6 +1,6 @@
 import { sandboxRef } from "@intentic/extension-api";
 import { computed, readonly, shallowRef } from "vue";
-import { boolPreference, enumPreference, numberPreference } from "@intentic/ui/preference";
+import { boolPreference, definePreference, enumPreference, numberPreference } from "@intentic/ui/preference";
 import { useAudience } from "../../app/useAudience";
 import { activeSandboxId } from "../../app/storage/activeSandbox";
 import type { ExplorerFilters } from "../../features/workspace/explorer/explorerFilter";
@@ -195,7 +195,13 @@ const reviewListWidth = numberPreference(REVIEW_LIST_WIDTH_KEY, clampReviewListW
 const sidePaneWidth = numberPreference(SIDE_PANE_WIDTH_KEY, clampSidePaneWidth, () => DEFAULT_SIDE_PANE_WIDTH);
 const besideWidth = numberPreference(BESIDE_WIDTH_KEY, clampBesideWidth, defaultBesideWidth);
 const sidebarCollapsed = boolPreference(SIDEBAR_COLLAPSED_KEY);
-const sidebarPanel = enumPreference(SIDEBAR_PANEL_KEY, [`files`, `changes`, `history`] as const, `files`);
+// A hands-off sandbox shows Changes only while something there needs a person (models/changes/needsLook.ts), so it is
+// opened by a press and never by having been open last time.
+const sidebarPanel = definePreference<SidebarPanel>({
+    key: SIDEBAR_PANEL_KEY,
+    read: (raw) => (raw === `history` || (raw === `changes` && !useAudience().maker.value) ? raw : `files`),
+    write: (value) => value,
+});
 const showIgnored = boolPreference(SHOW_IGNORED_KEY);
 const hideTests = boolPreference(HIDE_TESTS_KEY);
 const hideTechnicalChoice = enumPreference(HIDE_TECHNICAL_KEY, [`auto`, `on`, `off`] as const, `auto`);

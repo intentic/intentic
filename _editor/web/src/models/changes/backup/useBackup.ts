@@ -21,8 +21,8 @@ import { useSandboxSettings } from "../../sandbox/useSandboxSettings";
 
 const FLOOR_MS = 15_000;
 
-export function useBackup() {
-    const served = computed(() => supportsRoute(`git.backup`));
+export function useBackup(wanted: () => boolean = () => true) {
+    const served = computed(() => supportsRoute(`git.backup`) && wanted());
     const { query } = useSandboxQuery({
         ...rpcQuery(`git.backup`),
         enabled: served,

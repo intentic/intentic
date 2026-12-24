@@ -84,6 +84,8 @@ import { useModules } from "../health/useModules";
 import ChangeRowName from "../../../components/ChangeRowName.vue";
 import MainLineBanner from "./MainLineBanner.vue";
 import ScratchLeftOut from "./ScratchLeftOut.vue";
+import AccessNote from "../../../components/access/AccessNote.vue";
+import { useTier } from "../../../client/sandbox/useTier";
 import DiscardCard from "./DiscardCard.vue";
 import type { DiscardTarget } from "./discardTarget";
 import ModuleLabel from "../../../components/ModuleLabel.vue";
@@ -99,6 +101,9 @@ import { useHome } from "../../../models/workspace/home/useHome";
 import { useNotifications } from "../../../workbench/notifications/notifications";
 import { formatChord, isApplePlatform } from "../../../workbench/commands/keybindings";
 
+// One panel for every reader: a hands-off sandbox had a second, plainer one until 2026-12-24, which fell behind this one
+// (no line counts, no diff weight). What differs there is when it is offered at all (models/changes/needsLook.ts).
+//
 // VSCode's SCM pattern over the real repos: uncommitted work grouped by repo, then by git's staged/unstaged
 // sides (a path can be on both with different content). Staging IS the selection — no checkboxes; git already
 // has one selection mechanism (the index), so Commit records it. Built for a ~270px sidebar: one primary button per
@@ -108,6 +113,9 @@ const t = useT();
 
 const changes = useChanges(workspaceView);
 const words = useVocabulary();
+// Every press that changes the tree, the index or a remote is a maintainer's: below that the list is to read, and one
+// line says why.
+const { canShip } = useTier();
 // The push, started here but owned above this panel, so leaving the view doesn't lose the run or its question.
 const pushFlow = usePushFlow();
 // Ticks while a push is in flight, each second for its "running 12s", and while a verdict stands unanswered below, twice a
@@ -232,6 +240,10 @@ const toggleOrigin = async (id: string): Promise<void> => {
     const was = originFilter.value;
     const next = was === id ? undefined : id;
     originFilter.value = next;
+    // Below maintainer a chip only narrows the list: its staging would be refused.
+    if (!canShip.value) {
+        return;
+    }
     nameCommitAfter(next === YOURS ? undefined : next);
     // Clearing asks every listed repo, since the daemon alone knows where the chip staged; one with no memory of it
     // answers with a no-op. Lighting asks only the repos holding that origin's work.
@@ -746,7 +758,7 @@ const rowMenuItems = computed<MenuItem[]>(() => {
         deleted: change.status === `deleted`,
         // Any acting row in a nested repo: a root repo's paths are already workspace paths.
         nested: all.some((candidate) => candidate.repo !== `root`),
-        busy: changes.actionBusy.value,
+        busy: !canShip.value || changes.actionBusy.value,
         verbs: {
             openChanges: () => openDiff(row.repo, row.side, change, `keep`),
             openFile: () => openFile(workspacePath(row), `keep`),
@@ -1043,6 +1055,8 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
         <!-- No header row of its own: the mode switch above already reads "Changes" with the count. -->
         <MainLineBanner :repos="changes.repos.value" />
 
+        <AccessNote v-if="!canShip" :reason="{ kind: `tier`, floor: `maintainer` }" :place="words.changes" class="shrink-0 px-2 py-1.5" />
+
         <!-- The one genuinely panel-wide failure: the review set itself couldn't be read, so nothing below is trustworthy. -->
         <Notice v-if="changes.error.value" tone="danger" size="sm" class="mx-2 mt-2 shrink-0">
             <span class="block font-medium">{{ t(`workspace.reviewPanel.couldntReadChanges`) }}</span>
@@ -1054,7 +1068,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
              and every line the bar says starts on the message's own column. A container, so the bar thins against its
              own width (sidebar, phone or pop-out) rather than the window's. Every block stands 8px under the one above,
              boxes on the panel's 8px edge, loose text (bare bar, empty list) on the header tabs' 12px column. -->
-        <div v-if="actionBar || clean" class="@container flex shrink-0 flex-col gap-2 px-2 pt-2">
+        <div v-if="(canShip && actionBar) || clean" class="@container flex shrink-0 flex-col gap-2 px-2 pt-2">
             <!-- The lit chip's message being written, or why none was, reports inside the field it is filling. With nothing
                  to commit there is no field: the clean line and the bar are two status rows, the press on the one it acts on. -->
             <div class="flex flex-col gap-0.5">
@@ -1062,7 +1076,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                     <span :class="LEAD"><Icon name="check" class="text-2xs text-success" /></span>{{ t(`workspace.reviewPanel.noUncommittedChanges`) }}
                 </p>
                 <CommitField
-                    v-if="actionBar"
+                    v-if="canShip && actionBar"
                     v-model="commitMessage"
                     :bare="!boxStands"
                     :placeholder="(saidInBox ? queuedWords : chipNotice) ?? commitPlaceholder"
@@ -1284,7 +1298,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                 :disabled="changes.actionBusy.value || commitRunning"
                 :aria-pressed="originFilter === YOURS"
                 @click="schedule.press(YOURS)"
-                v-tooltip.right="{ title: t(`workspace.savePanel.ownEdits`), note: t(`workspace.reviewPanel.alsoTerminalChats`) }"
+                v-tooltip.right="{ title: t(`workspace.reviewPanel.ownEdits`), note: t(`workspace.reviewPanel.alsoTerminalChats`) }"
             >
                 <span class="flex items-baseline gap-1">
                     <span>{{ t(`workspace.reviewPanel.you`) }}</span>
@@ -1355,7 +1369,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
 
                     <!-- The sole side's own verb, hoisted onto this row; with two sides it moves back to each side's own header. -->
                     <button
-                        v-if="soleSide(group)"
+                        v-if="canShip && soleSide(group)"
                         type="button"
                         :class="rowGlyph()"
                         :disabled="changes.actionBusy.value"
@@ -1368,7 +1382,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                     <!-- Two sides carry their verbs on their own headers; the column stays, so the count ends where a side's label would. -->
                     <span v-else :class="GLYPH_GAP" aria-hidden="true"></span>
                     <button
-                        v-if="discardable(group)"
+                        v-if="canShip && discardable(group)"
                         type="button"
                         :class="rowGlyph(`muted`, ROW_ACTION, DISCARD_GAP)"
                         :disabled="changes.actionBusy.value || discardingIn(group.repo)"
@@ -1404,6 +1418,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                         <!-- Finishing it is the fix; aborting throws the half-done work away, so it is the quieter press. -->
                         <FixWithAgent :label="t(`workspace.reviewPanel.resolveWithAgent`)" tier="accent" :fix="operationFixOf(group, group.operation)" />
                         <Button
+                            v-if="canShip"
                             size="small" tier="boring"
                             tone="warning"
                             class="shrink-0"
@@ -1423,7 +1438,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                 <ScratchLeftOut
                     v-if="group.scratch !== undefined"
                     :scratch="group.scratch"
-                    :busy="changes.actionBusy.value || discardingIn(group.repo)"
+                    :busy="!canShip || changes.actionBusy.value || discardingIn(group.repo)"
                     @delete="askDiscardFolder(group, $event)"
                 />
 
@@ -1448,6 +1463,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                 <span class="flex items-center gap-1">
                                     <!-- Always drawn: what moves a row across the index stays on screen, what destroys work waits for a hover. -->
                                     <button
+                                        v-if="canShip"
                                         type="button"
                                         :class="rowGlyph()"
                                         :disabled="changes.actionBusy.value"
@@ -1524,6 +1540,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                     </button>
                                     <!-- Index verbs stay quieter than file names so repeated rows read as texture. -->
                                     <button
+                                        v-if="canShip"
                                         type="button"
                                         :class="rowGlyph(`subtle`, `self-center`)"
                                         :disabled="changes.actionBusy.value"
@@ -1536,7 +1553,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                                     <!-- Touch spacing keeps Discard separate from the unconfirmed Stage action. None on an
                                          embedded repository's row, which no discard reaches: its own glyph is the way out. -->
                                     <button
-                                        v-if="!stopsTracking(section.side, change)"
+                                        v-if="canShip && !stopsTracking(section.side, change)"
                                         type="button"
                                         :class="
                                             rowGlyph(
