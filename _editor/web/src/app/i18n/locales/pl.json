@@ -3665,7 +3665,6 @@
             "unavailable": "Niedostępne",
             "verifyOnAgentTab": "zweryfikuj w zakładce Agent",
             "resets": "odnowienie {when}",
-            "unusableUntil": "niedostępne, dopóki {name} się nie odnowi",
             "within": "w ramach {name}",
             "accountsHaveRoom": "Konta z zapasem: {ready} z {total}",
             "moreCantServe": "Konta, które w ogóle nie obsłużą tury: jeszcze {count}",

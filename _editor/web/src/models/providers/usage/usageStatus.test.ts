@@ -1310,17 +1310,17 @@ describe(`poolGroups`, () => {
             })),
         ).toEqual([
             {
+                id: GOOGLE_GEMINI_GROUP,
+                heading: undefined,
+                rows: [[`gemini`, `Gemini models`, 0]],
+            },
+            {
                 id: GOOGLE_THIRD_PARTY_GROUP,
                 heading: `Claude and GPT models`,
                 rows: [
                     [`3p:7d`, `Weekly`, 0],
                     [`3p:5h`, `5-hour session`, 1],
                 ],
-            },
-            {
-                id: GOOGLE_GEMINI_GROUP,
-                heading: undefined,
-                rows: [[`gemini`, `Gemini models`, 0]],
             },
         ]);
     });

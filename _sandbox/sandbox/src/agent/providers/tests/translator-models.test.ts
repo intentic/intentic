@@ -1,5 +1,5 @@
 import type { JsonFile } from "../../../store/json-file.js";
-import { createCredentialModels, type KnownLists, REFUSED_FOR_MS, type RefusedModels, UNREAD_RETRY_MS } from "../translator-models.js";
+import { createCredentialModels, type KnownLists, meteredModels, REFUSED_FOR_MS, type RefusedModels, retiredIn, UNREAD_RETRY_MS } from "../translator-models.js";
 
 // What each credential's plan includes, kept between reads of the account rows: read once, handed out as held, re-read
 // in the background once old, and at once when the translator turned a request away from it.
@@ -251,4 +251,17 @@ test("a store that cannot be read or written leaves the refusal held in memory",
 
     await models.refused("free", "gpt-6.1-terra");
     expect((await models.of(["free"])).get("free")).not.toContain("gpt-6.1-terra");
+});
+
+test("a reading is checked against each model once, and on Google only against the ones it meters", () => {
+    const google = ["gemini-helium", "ic-0123456789/gemini-helium", "claude-opus-5-5-high", "tab_flash_lite_preview", "paper-volcano-eap", "ic-0123456789/paper-volcano-eap"];
+    expect(meteredModels("gemini", google)).toEqual([{ id: "gemini-helium" }, { id: "claude-opus-5-5-high" }]);
+    expect(meteredModels("codex", ["gpt-6-luna", "ic-0123456789/gpt-6-luna"])).toEqual([{ id: "gpt-6-luna" }]);
+});
+
+test("a provider's retired models are the ones any of its own readings names, each once", () => {
+    const reading = (retiredModels?: string[]) => ({ groups: [], measuredAt: 0, ...(retiredModels === undefined ? {} : { retiredModels }) });
+    const readings = { "gemini:a.json": reading(["paper-volcano-eap"]), "gemini:b.json": reading(["paper-volcano-eap"]), "gemini:c.json": reading(), "codex:d.json": reading(["gpt-5"]) };
+    expect(retiredIn(readings, "gemini:")).toEqual(["paper-volcano-eap"]);
+    expect(retiredIn(readings, "grok:")).toEqual([]);
 });

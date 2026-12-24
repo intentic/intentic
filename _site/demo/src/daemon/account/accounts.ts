@@ -61,7 +61,7 @@ export const demoClaudeAccountSecond = (): OauthAccount => seatOff({
     connectedAt: STARTED_AT - 12 * 24 * 3_600_000,
     // Signed in by a colleague, so a reader with AI accounts of their own (`?manages=ownAccounts`) sees it but cannot change it.
     connectedBy: `jo@acme.dev`,
-    // A spent week with a fresh session inside it: the session's room is drawn, faded, as waiting on the week.
+    // A spent week with a fresh session inside it: the rail leaves the session out, the hover card and the Usage tab show it waiting on the week.
     usage: {
         measuredAt: STARTED_AT - 4 * 60_000,
         groups: allowanceGroups([

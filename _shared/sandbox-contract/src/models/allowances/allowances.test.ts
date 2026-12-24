@@ -1,6 +1,7 @@
 import { AccountUsageWireSchema, type AccountUsage, type AllowanceGroup } from "../../schemas/providers/plan-limits.js";
 import {
     allowanceGroups,
+    byGroup,
     type GroupSpec,
     legacyUsage,
     legacyWindowId,
@@ -40,6 +41,10 @@ test("a window is named by its group, its stated length and the models it narrow
     expect(windowId("3p", 5 * HOUR, { models: ["GPT", "Claude"] }, THIRD_PARTY.gates)).toBe("3p:5h");
     // Nothing states its length: the group names it.
     expect(windowId("gemini", undefined, { models: ["gemini"] }, { models: ["gemini"] })).toBe("gemini");
+});
+
+test("groups are listed the plan's first, then Google's own models before the ones it resells, the rest by name", () => {
+    expect(["refused:x", "3p", "code-review", "gemini", "plan"].toSorted(byGroup)).toEqual(["plan", "gemini", "3p", "code-review", "refused:x"]);
 });
 
 test("a reader's windows are grouped, ordered longest first, and each sits within the window it spends into", () => {

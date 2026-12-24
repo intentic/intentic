@@ -3665,7 +3665,6 @@
             "unavailable": "No disponible",
             "verifyOnAgentTab": "verifícala en la pestaña Agente",
             "resets": "se restablece {when}",
-            "unusableUntil": "inutilizable hasta que {name} se reabra",
             "within": "dentro de {name}",
             "accountsHaveRoom": "{ready} de {total} cuentas tienen margen",
             "moreCantServe": "{count} más no pueden atender ningún turno",

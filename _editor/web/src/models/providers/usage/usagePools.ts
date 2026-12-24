@@ -1,6 +1,7 @@
 import type { AccountUsage, AllowanceGroup, UsageWindow, WindowGates } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import {
     bindingWindow,
+    byGroup,
     groupOfWindow,
     type ModelRef,
     namedPeriod,
@@ -144,7 +145,10 @@ const orderGroupWindows = (group: AllowanceGroup): UsageWindow[] => {
     return ordered;
 };
 
-export const orderedWindows = (usage: AccountUsage): UsageWindow[] => usage.groups.flatMap(orderGroupWindows);
+// A reading's groups as every surface lists them, whatever order its reader found them in.
+const orderedGroups = (usage: AccountUsage): readonly AllowanceGroup[] => usage.groups.toSorted((left, right) => byGroup(left.id, right.id));
+
+export const orderedWindows = (usage: AccountUsage): UsageWindow[] => orderedGroups(usage).flatMap(orderGroupWindows);
 
 export interface PlanLimitPool {
     readonly id: string;
@@ -176,7 +180,7 @@ export interface PlanLimitPool {
 
 // One reading as its pools: grouped, ordered, and placed under `within` — the shared basis for every plan-limit display.
 export const usagePools = (usage: AccountUsage): readonly PlanLimitPool[] =>
-    usage.groups.flatMap((group) =>
+    orderedGroups(usage).flatMap((group) =>
         orderGroupWindows(group).map((window): PlanLimitPool => {
             const above = windowsAbove(group, window);
             return {
@@ -240,7 +244,8 @@ export interface PlacedPool<T> {
     readonly heldBy: T | undefined;
 }
 
-const isProvenSpent = (pool: Pick<PlanLimitPool, `percent` | `rounded`>): boolean =>
+/** Whether a pool is proven spent: at the contract's spent line, which a provider's rounded 100 does not prove. */
+export const poolSpent = (pool: Pick<PlanLimitPool, `percent` | `rounded`>): boolean =>
     pool.percent >= SPENT_UTILIZATION && pool.rounded !== true;
 
 const poolKey = (pool: Pick<PlanLimitPool, `group` | `id`>): string => `${pool.group}\0${pool.id}`;
@@ -279,7 +284,7 @@ export const walkPools = <T>(
         }
         seen.add(item);
         const above = ancestorsOf(item);
-        const heldBy = above.findLast((ancestor) => isProvenSpent(poolOf(ancestor)));
+        const heldBy = above.findLast((ancestor) => poolSpent(poolOf(ancestor)));
         placed.push({ item, depth: above.length, parent: parentOf.get(item), capped: heldBy !== undefined, heldBy });
         for (const child of items.filter((candidate) => parentOf.get(candidate) === item)) {
             visit(child);

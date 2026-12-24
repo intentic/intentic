@@ -13,6 +13,19 @@ export const PLAN_GROUP = "plan";
 export const GOOGLE_THIRD_PARTY_GROUP = "3p";
 export const GOOGLE_GEMINI_GROUP = "gemini";
 
+// The groups every surface lists first, in this order: the plan's whole allowance, then Google's own models before the
+// ones it resells.
+const LEADING_GROUPS: readonly string[] = [PLAN_GROUP, GOOGLE_GEMINI_GROUP, GOOGLE_THIRD_PARTY_GROUP];
+const groupPlace = (id: string): number => (LEADING_GROUPS.includes(id) ? LEADING_GROUPS.indexOf(id) : LEADING_GROUPS.length);
+
+/**
+ * The order allowance groups are listed in, by id, the same on every surface and every reading. Never the order a
+ * provider's answer named them, nor how full each is: Google's summary leaves a family out on some accounts, so its order
+ * differs from one account to the next, and sorting windows by length alone put Claude's week between Gemini's week and
+ * Gemini's five hours (2026-12-24).
+ */
+export const byGroup = (left: string, right: string): number => groupPlace(left) - groupPlace(right) || left.localeCompare(right);
+
 const DAY_SECONDS = 86_400;
 const HOUR_SECONDS = 3_600;
 // A month as the plans sell it: ChatGPT states its monthly window anywhere from 28 to 31 days, and it is one window.

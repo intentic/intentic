@@ -186,6 +186,32 @@ test("a swept reading names the models no window covers, and says each gap once"
     expect(unlisted).not.toHaveProperty("uncovered");
 });
 
+// 2026-12-24: every Google account listed `paper-volcano-eap`, so one with its whole allowance spent read as one a turn
+// might still run on.
+test("a swept reading keeps what the provider retired, counts none of it as uncovered, and drops it once the provider does", async () => {
+    const { logger } = capture();
+    const stored = new Map<string, AccountUsage>();
+    const swept = sweptReadings({ store: { read: async () => Object.fromEntries(stored) }, logger });
+    const served = target({ served: async () => [{ id: "gemini-3.8-flash-high" }, { id: "paper-volcano-eap" }] });
+    const { groups } = reading([GEMINI]);
+
+    const first = await swept(served, { groups, retiredModels: ["paper-volcano-eap"] });
+    expect(first).not.toHaveProperty("uncovered");
+    const kept = continueReading(undefined, first, true, NOW);
+    expect(kept.retiredModels).toEqual(["paper-volcano-eap"]);
+
+    // The model list went unread: what it last said stands, here and in what the reading is checked against.
+    stored.set("gemini:a.json", kept);
+    const unread = await swept(served, { groups });
+    expect(unread).not.toHaveProperty("uncovered");
+    expect(continueReading(kept, unread, true, NOW).retiredModels).toEqual(["paper-volcano-eap"]);
+
+    // Read, and naming none.
+    const cleared = await swept(served, { groups, retiredModels: [] });
+    expect(cleared.uncovered).toEqual(["paper-volcano-eap"]);
+    expect(continueReading(kept, cleared, true, NOW)).not.toHaveProperty("retiredModels");
+});
+
 // 2026-12-23: the readers named the credits and the sweep dropped them, so no stored reading ever carried the mark.
 test("a swept reading keeps that paid credits stand behind the plan", async () => {
     const { logger } = capture();

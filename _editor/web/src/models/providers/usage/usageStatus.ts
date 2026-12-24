@@ -40,6 +40,7 @@ export {
     poolGroups,
     poolPeriod,
     poolScope,
+    poolSpent,
     usageWindowLabel,
     walkPools,
 } from "./usagePools";

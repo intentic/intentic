@@ -56,8 +56,21 @@ export const GoogleModelsSchema = z.object({
             .optional()
             .catch(undefined),
     ),
+    // Keyed by the retired id, each naming what replaces it.
+    deprecatedModelIds: z.record(z.string(), z.unknown()).optional().catch(undefined),
 });
 export type GoogleModels = z.infer<typeof GoogleModelsSchema>;
+
+/**
+ * Whether Google meters this model in one of its families, so a reading with no window for it is missing one. The editor's
+ * tab completion (`tab_flash_lite_preview`) and early-access codenames (`paper-volcano-eap`) name neither family. Counted
+ * as models of unknown room until 2026-12-24, they kept every Google account with its Gemini week spent reading as one a
+ * turn might still run on.
+ */
+export const metersGoogleModel = (id: string): boolean => googleGates(id) !== "all";
+
+/** The models Google lists as retired (`deprecatedModelIds`), which the translator goes on listing. */
+export const retiredGoogleModels = ({ deprecatedModelIds }: GoogleModels): string[] => Object.keys(deprecatedModelIds ?? {}).toSorted();
 
 export const isThirdPartyGooglePool = (gates: WindowGates): boolean => sameGates(gates, GOOGLE_THIRD_PARTY_GATES);
 

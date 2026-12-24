@@ -25,7 +25,6 @@ import type { Config } from "../../env.config.js";
 import type { CliProxyClient } from "../../agent/providers/translator.js";
 import { createGeminiCatalog, type GeminiCatalog } from "./gemini-catalog.js";
 import { sharedServerRefusal } from "../../privacy/harness-route.js";
-import { opt } from "../../opt.js";
 import { requireRootAgentExecution } from "../../workload/agent-execution.js";
 
 // Everything Gemini contributes, listed in runtimes/runtime-table.ts: the OpenCode loop Grok runs on, on its own backend.
@@ -43,8 +42,9 @@ export const createGeminiSlice = (input: {
     readonly config: Config;
     readonly authRoot: string;
     readonly geminiAgent: GeminiSlice["geminiAgent"];
-    // Where each model's thinking scale is read, the translator's management catalog; absent offers no effort.
-    readonly cliProxy?: Pick<CliProxyClient, "models">;
+    // Where each model's thinking scale is read, the translator's management catalog, and which models Google retired;
+    // absent offers no effort and every model listed.
+    readonly cliProxy?: Pick<CliProxyClient, "models" | "retiredModels">;
 }): GeminiSlice => ({
     geminiModels: createGeminiCatalog(input.config, join(input.authRoot, "gemini", "models.json"), fetch, input.cliProxy),
     geminiAgent: input.geminiAgent,

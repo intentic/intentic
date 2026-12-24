@@ -1,4 +1,4 @@
-import { GoogleModelsSchema, googleModelsUsage, thirdPartyGoogleAccess } from "./model-pools.js";
+import { GoogleModelsSchema, googleModelsUsage, metersGoogleModel, retiredGoogleModels, thirdPartyGoogleAccess } from "./model-pools.js";
 
 // Google's per-model view as `fetchAvailableModels` answered it on 2026-10-19, trimmed to the fields a pool reads: every
 // Gemini model shares one fraction, Claude and GPT-OSS carry a reset and no fraction (proto3 drops the zero), and the
@@ -129,4 +129,17 @@ test("skips a model whose quota is malformed or unmetered, and answers nothing f
     ).toBeUndefined();
     expect(read({ groups: [] })).toBeUndefined();
     expect(read("not a payload")).toBeUndefined();
+});
+
+// As answered on 2026-12-24: the retired model still stands in the account's list, and is an image model's codename.
+test("reads the models Google lists as retired, and none off a shape it cannot read", () => {
+    const deprecatedModelIds = { "paper-volcano-eap": { newModelId: "gemini-3.1-flash-image", oldModelEnum: "MODEL_PLACEHOLDER_M469" } };
+    expect(retiredGoogleModels(GoogleModelsSchema.parse({ ...PER_MODEL, deprecatedModelIds }))).toEqual(["paper-volcano-eap"]);
+    expect(retiredGoogleModels(GoogleModelsSchema.parse(PER_MODEL))).toEqual([]);
+    expect(retiredGoogleModels(GoogleModelsSchema.parse({ ...PER_MODEL, deprecatedModelIds: "none" }))).toEqual([]);
+});
+
+test("only a model naming one of Google's families is metered", () => {
+    const listed = ["gemini-4-hydrogen-xhigh", "claude-opus-5-5-high", "gpt-oss-120b-medium", "tab_flash_lite_preview", "tab_jump_flash_lite_preview", "paper-volcano-eap", "chat_20706"];
+    expect(listed.filter(metersGoogleModel)).toEqual(["gemini-4-hydrogen-xhigh", "claude-opus-5-5-high", "gpt-oss-120b-medium"]);
 });

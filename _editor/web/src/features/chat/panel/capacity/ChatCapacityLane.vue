@@ -65,10 +65,8 @@ watch(
     },
 );
 
-// Inline the capped neutral as well as naming its utility: a re-read must not leave the previous green tint on a lane
-// whose holder has just spent its allowance.
-const tint = computed(() => (props.lane.capped ? { color: `var(--color-subtle)` } : meterTint(shown.value)));
-const tone = computed(() => (props.lane.capped ? `text-subtle` : usageTone(shown.value)));
+const tint = computed(() => meterTint(shown.value));
+const tone = computed(() => usageTone(shown.value));
 const fill = computed(() => meterFill(shown.value));
 const figure = computed(() => remainingFigure(shown.value, props.row.stale));
 
@@ -100,7 +98,7 @@ const laneReset = (lane: CapacityLane, now: number = Date.now()): string | undef
     }
     return t(`chat.chatCapacityLane.inDays`, { days: diffDays });
 };
-const reset = computed(() => (props.lane.capped ? undefined : laneReset(props.lane)));
+const reset = computed(() => laneReset(props.lane));
 </script>
 
 <template>
@@ -118,8 +116,7 @@ const reset = computed(() => (props.lane.capped ? undefined : laneReset(props.la
     </span>
     <!-- Drains as turns spend it: the fill is what is left. A spent pool draws no fill and tints its
          track instead, since an empty neutral track reads as "no reading". A nested lane draws thinner,
-         since the lane holding it is the headline; and turns neutral when that one is spent, since its
-         room can't be used until the holder reopens (green would claim room that isn't spendable). -->
+         since the lane holding it is the headline. -->
     <span class="relative block">
         <span
             class="relative block overflow-hidden rounded-full transition-colors duration-500 motion-reduce:transition-none"
@@ -143,7 +140,6 @@ const reset = computed(() => (props.lane.capped ? undefined : laneReset(props.la
         <span class="shrink-0 text-2xs font-medium tabular-nums" :class="tone" :style="tint">
             {{ figure }}
         </span>
-        <!-- A held lane's own reset is moot: it opens when its holder does, dated on the holder's line. -->
         <span v-if="reset" class="min-w-0 truncate text-3xs text-subtle" :title="reset">·&nbsp;{{ reset }}</span>
     </span>
 </template>

@@ -1,5 +1,5 @@
 import { setLocale } from "@intentic/ui/i18n";
-import type { AccountUsage, TranslatorAccount, TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, ProviderRefusal, TranslatorAccount, TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { allowanceGroups, GOOGLE_GEMINI_GROUP, GOOGLE_THIRD_PARTY_GROUP, type GroupSpec, legacyUsage, type MeterSpec, PLAN_GROUP } from "@intentic/sandbox-contract/models/allowances";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { chatCapacity, hasCapacity } from "./chatCapacity";
@@ -560,8 +560,8 @@ describe(`a pool nobody picks among`, () => {
 
         const lanes = chatCapacity([], NOW).providers[0]?.rows[0]?.lanes ?? [];
         expect(lanes.map((lane) => [lane.id, lane.percent, lane.resetsAt])).toEqual([
-            [`3p:7d`, 75, after(400_000)],
             [`gemini:7d`, 40, after(500_000)],
+            [`3p:7d`, 75, after(400_000)],
         ]);
     });
 
@@ -590,9 +590,9 @@ describe(`a pool nobody picks among`, () => {
         const lanesOf = () => chatCapacity([], NOW).providers.find((entry) => entry.provider === `codex`)?.rows[0]?.lanes ?? [];
 
         translatorAccounts.value = { ...NO_ROUTED, codex: [free(1, 100), free(2, 100), plus] };
-        expect(lanesOf().map((lane) => [lane.id, lane.percent, lane.depth, lane.capped])).toEqual([
-            [`plan:7d`, 27, 0, false],
-            [`plan:5h`, 26, 1, false],
+        expect(lanesOf().map((lane) => [lane.id, lane.percent, lane.depth])).toEqual([
+            [`plan:7d`, 27, 0],
+            [`plan:5h`, 26, 1],
         ]);
 
         // A Free account with room keeps its month, drawn beside the Plus's week rather than holding it.
@@ -604,22 +604,115 @@ describe(`a pool nobody picks among`, () => {
         ]);
     });
 
-    it(`leaves out a refused model's own pool where a spent pool already gates that model, and draws it where none does`, () => {
+    // 2026-12-24: the owner's rail. Google's free accounts meter Gemini by the week, the paid one by five hours, and four of
+    // the spent ones still held a refusal of an early-access model no allowance covers. It read "wk · Gemini 0%", then Claude's
+    // two windows, then "5h · Gemini 100%", then "Paper Volcano 0%".
+    it(`draws what the accounts with room carry, each family together, and never the spent plans' windows or a refused model`, () => {
+        const spentWeek = (index: number, over: Partial<AccountUsage> = {}): TranslatorAccount => ({
+            name: `gemini-${index}`,
+            label: `free${index}@gmail.com`,
+            usage: {
+                measuredAt: NOW - 60_000,
+                unavailableModels: { models: [`claude`, `gpt`] },
+                groups: allowanceGroups([{ group: GEMINI, label: `Gemini Models · Weekly Limit Remaining`, periodSeconds: WEEK, utilization: 100, resetsAt: after(30_000) }]),
+                ...over,
+            },
+        });
+        const paid = (gemini: number): TranslatorAccount => ({
+            name: `gemini-paid`,
+            label: `paid@gmail.com`,
+            usage: {
+                measuredAt: NOW - 60_000,
+                unavailableModels: `none`,
+                groups: allowanceGroups([
+                    { group: THIRD_PARTY, periodSeconds: WEEK, utilization: 0 },
+                    { group: THIRD_PARTY, periodSeconds: 5 * HOUR, utilization: 0 },
+                    { group: GEMINI, periodSeconds: 5 * HOUR, utilization: gemini, resetsAt: after(17_000) },
+                ]),
+            },
+        });
+        const volcano = (account: string): ProviderRefusal => ({
+            at: NOW - 86_400_000,
+            kind: `limit`,
+            message: `You have exhausted your capacity on this model.`,
+            account,
+            model: `paper-volcano-eap`,
+            resetsAt: after(80_000),
+        });
+        providerRefusals.value = { gemini: [volcano(`gemini-1`), volcano(`gemini-2`), volcano(`gemini-paid`)] };
+        const drawn = () => {
+            const entry = chatCapacity([], NOW).providers.find(({ provider }) => provider === `gemini`);
+            return entry?.rows[0]?.lanes.map((lane) => [lane.id, lane.percent, lane.depth]);
+        };
+
+        translatorAccounts.value = { ...NO_ROUTED, gemini: [spentWeek(1), spentWeek(2), paid(6)] };
+        expect(drawn()).toEqual([
+            [`gemini:5h`, 6, 0],
+            [`3p:7d`, 0, 0],
+            [`3p:5h`, 0, 1],
+        ]);
+        expect(chatCapacity([], NOW).providers[0]).toMatchObject({ ready: 1, total: 3 });
+
+        // A reading that names a model no window covers leaves its account's verdict unknown, not its Gemini week open.
+        translatorAccounts.value = { ...NO_ROUTED, gemini: [spentWeek(1, { uncovered: [`paper-volcano-eap`] }), spentWeek(2), paid(6)] };
+        expect(drawn()?.map(([id]) => id)).toEqual([`gemini:5h`, `3p:7d`, `3p:5h`]);
+
+        // With no Gemini left anywhere, the family says when the account that still serves gets it back.
+        translatorAccounts.value = { ...NO_ROUTED, gemini: [spentWeek(1), spentWeek(2), paid(100)] };
+        expect(drawn()?.[0]).toEqual([`gemini:5h`, 100, 0]);
+
+        // A free account whose week has room is drawn beside the paid one's five hours, in one family.
+        translatorAccounts.value = { ...NO_ROUTED, gemini: [spentWeek(1, { groups: allowanceGroups([{ group: GEMINI, periodSeconds: WEEK, utilization: 50 }]) }), spentWeek(2), paid(6)] };
+        expect(drawn()).toEqual([
+            [`gemini:7d`, 75, 0],
+            [`gemini:5h`, 6, 0],
+            [`3p:7d`, 0, 0],
+            [`3p:5h`, 0, 1],
+        ]);
+    });
+
+    it(`counts a session inside a spent week as spent, since no turn can use what it has left`, () => {
+        const plus = (index: number, week: number, session: number): TranslatorAccount => ({
+            name: `codex-${index}`,
+            label: `plus${index}@example.com`,
+            usage: {
+                measuredAt: NOW - 60_000,
+                groups: allowanceGroups([
+                    { group: PLAN, periodSeconds: WEEK, utilization: week, resetsAt: after(400_000) },
+                    { group: PLAN, periodSeconds: 5 * HOUR, utilization: session, resetsAt: after(1_000) },
+                ]),
+            },
+        });
+        translatorAccounts.value = { ...NO_ROUTED, codex: [plus(1, 100, 0), plus(2, 50, 80)] };
+        const lanes = chatCapacity([], NOW).providers[0]?.rows[0]?.lanes ?? [];
+        expect(lanes.map((lane) => [lane.id, lane.percent, lane.resetsAt])).toEqual([
+            [`plan:7d`, 75, after(400_000)],
+            [`plan:5h`, 90, after(1_000)],
+        ]);
+    });
+
+    it(`draws a refused model's own pool only where the account publishes no allowance`, () => {
         const refusedId = `refused:claude-opus-4-6-thinking`;
         const opusGroup: GroupSpec = { id: refusedId, label: `Claude Opus 4.6 Thinking`, gates: { models: [`claude-opus-4-6-thinking`] } };
-        const reading = (claudeUse: number): AccountUsage => ({
-            measuredAt: NOW - 60_000,
-            groups: allowanceGroups([
-                { group: THIRD_PARTY, label: `Claude and GPT models · Weekly Limit Remaining`, utilization: claudeUse, periodSeconds: WEEK, resetsAt: after(400_000) },
-                { group: GEMINI, label: `Gemini models`, utilization: 10, periodSeconds: WEEK, resetsAt: after(500_000) },
-                { group: opusGroup, id: refusedId, label: `Claude Opus 4.6 Thinking`, utilization: 100, resetsAt: after(450_000) },
-            ]),
-        });
-        translatorAccounts.value = { ...NO_ROUTED, gemini: [{ name: `gemini-1`, label: `one@gmail.com`, usage: reading(100) }] };
-        expect(chatCapacity([], NOW).providers[0]?.rows[0]?.lanes.map((lane) => lane.id)).toEqual([`3p:7d`, `gemini:7d`]);
+        const refused: MeterSpec = { group: opusGroup, id: refusedId, label: `Claude Opus 4.6 Thinking`, utilization: 100, resetsAt: after(450_000) };
+        const lanesOf = (...meters: readonly MeterSpec[]) => {
+            const reading: AccountUsage = { measuredAt: NOW - 60_000, uncovered: [`gemini-unmeasured`], groups: allowanceGroups([...meters, refused]) };
+            translatorAccounts.value = { ...NO_ROUTED, gemini: [{ name: `gemini-1`, label: `one@gmail.com`, usage: reading }] };
+            const capacity = chatCapacity([], NOW, { provider: `gemini`, account: undefined });
+            return capacity.providers[0]?.rows[0]?.lanes.map((lane) => lane.id);
+        };
+        const gemini: MeterSpec = { group: GEMINI, label: `Gemini models`, utilization: 10, periodSeconds: WEEK, resetsAt: after(500_000) };
+        const thirdParty = (utilization: number): MeterSpec => ({ group: THIRD_PARTY, utilization, periodSeconds: WEEK, resetsAt: after(400_000) });
 
-        translatorAccounts.value = { ...NO_ROUTED, gemini: [{ name: `gemini-1`, label: `one@gmail.com`, usage: reading(30) }] };
-        expect(chatCapacity([], NOW).providers[0]?.rows[0]?.lanes.map((lane) => lane.id)).toContain(refusedId);
+        expect(lanesOf(gemini, thirdParty(100))).toEqual([`gemini:7d`, `3p:7d`]);
+        expect(lanesOf(gemini, thirdParty(30))).toEqual([`gemini:7d`, `3p:7d`]);
+
+        // Devin and Cursor publish nothing, so a refused model is all there is to say about one of their accounts.
+        providerAccounts.value = {
+            devin: [{ id: `d`, label: `devin@example.com`, connectedAt: 0, usage: { measuredAt: NOW - 60_000, groups: allowanceGroups([refused]), uncovered: [`swe-2`] } }],
+        };
+        translatorAccounts.value = NO_ROUTED;
+        expect(chatCapacity([], NOW, { provider: `devin`, account: `d` }).out.map((entry) => [entry.provider, entry.reopensAt])).toEqual([[`devin`, after(450_000)]]);
     });
 
     it(`leaves a credential that needs a person and an account with no reading out of the pool's figure`, () => {
@@ -911,9 +1004,9 @@ describe(`the allowances behind one account`, () => {
 
         const [row] = chatCapacity([], NOW).providers[0]?.rows ?? [];
         expect(row?.lanes.map((lane) => [lane.id, lane.short, lane.scope, lane.depth, lane.within, lane.pace])).toEqual([
+            [`gemini`, `Gemini models`, undefined, 0, undefined, undefined],
             [`3p:7d`, `wk`, `Claude and GPT`, 0, undefined, expect.anything()],
             [`3p:5h`, `5h`, undefined, 1, `Weekly · Claude and GPT models`, expect.anything()],
-            [`gemini`, `Gemini models`, undefined, 0, undefined, undefined],
         ]);
     });
 });

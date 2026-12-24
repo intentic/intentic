@@ -54,17 +54,22 @@ export const createGeminiCatalog = (
     config: Config,
     persistPath: string,
     fetchImpl: typeof fetch = fetch,
-    cliProxy?: Pick<CliProxyClient, "models">,
+    cliProxy?: Pick<CliProxyClient, "models" | "retiredModels">,
 ): GeminiCatalog => {
     const catalog = discoveredCatalog({
         ttlMs: MODELS_TTL_MS,
-        discover: () =>
-            config.translator.url !== ""
-                ? discoverGeminiModels(config.translator.url, config.translator.token, fetchImpl, translatorEfforts(cliProxy)).then(
-                      (models) => models ?? [],
-                      (): GeminiModel[] => [],
-                  )
-                : Promise.resolve<GeminiModel[]>([]),
+        // Less the models Google itself lists as retired, by their exact ids: the translator's table goes on naming them,
+        // and an agent offered `paper-volcano-eap` as a model nothing meters ran a turn on it (2026-12-18).
+        discover: async () => {
+            if (config.translator.url === "") {
+                return [];
+            }
+            const [listed, retired] = await Promise.all([
+                discoverGeminiModels(config.translator.url, config.translator.token, fetchImpl, translatorEfforts(cliProxy)).catch((): GeminiModel[] => []),
+                cliProxy?.retiredModels("gemini").catch((): string[] => []),
+            ]);
+            return (listed ?? []).filter((model) => retired?.includes(model.id) !== true);
+        },
         idOf: (model) => model.id,
         store: cacheFile<GeminiModel[]>(persistPath, {
             parse: (raw) => (Array.isArray(raw) ? raw.filter(isGeminiModel) : undefined),

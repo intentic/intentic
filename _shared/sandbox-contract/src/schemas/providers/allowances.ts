@@ -109,6 +109,12 @@ export type UsageContradiction = z.infer<typeof UsageContradictionSchema>;
 const accountFacts = {
     measuredAt: z.number(),
     unavailableModels: WindowGatesSchema.optional().describe("Models explicitly disabled for this account. `none` clears an earlier restriction."),
+    retiredModels: z
+        .array(z.string())
+        .optional()
+        .describe(
+            "Models the provider lists as retired, by exact id, though the account's model list may still name them. None can run a turn, and a refusal of one is no allowance of the account's. Absent: none, or the provider does not say.",
+        ),
     unread: UsageUnreadSchema.optional().describe(
         "Present while re-reading this account keeps failing: these windows are the last reading that succeeded, and `measuredAt` will not move until a read succeeds again.",
     ),

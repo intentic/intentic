@@ -1,6 +1,6 @@
 import { poolPace, type PoolPace } from "../../../../models/providers/capacity/usagePace";
-import type { AccountFix, WindowGates } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
-import { gatesModel, PLAN_GROUP, sameGates, SPENT_UTILIZATION } from "@intentic/sandbox-contract/models/plan-pools";
+import type { AccountFix } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { byGroup, PLAN_GROUP, sameGates } from "@intentic/sandbox-contract/models/plan-pools";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { PlanLimitsHeld } from "@intentic/sandbox-contract/contracts/usage.contract";
 import { t } from "@intentic/ui/i18n";
@@ -20,12 +20,14 @@ import {
     planLimitRows,
     poolPeriod,
     poolScope,
+    poolSpent,
     refusalsAmong,
     remainingPercent,
     servesTurn,
     unreadGroups,
     walkPools,
 } from "../../../../models/providers/usage/usageStatus";
+import { drawnPools, pooledPools, sameAccounts } from "./pooledAllowances";
 
 // Projection behind ChatCapacityRail.vue for the popped-out chat: not the Usage tab's full reconciliation, but what has
 // room to start the next task right now. Reads module state, not the current conversation's provider.
@@ -49,11 +51,9 @@ export interface CapacityLane {
     readonly depth: number;
     // The allowance holding this one ("Weekly · all models"), for the sentence; undefined at the top.
     readonly within: string | undefined;
-    // A holding allowance is spent, so this one's room can't be used until that reopens.
-    readonly capped: boolean;
     // Proven full at the contract's spent line; a provider's rounded 100 is not proof.
     readonly spent: boolean;
-    // Where an even spend would have it by now (usagePace.ts); none for a held lane, which can't be spent at any pace.
+    // Where an even spend would have it by now (usagePace.ts); none on a pool's row, whose windows opened apart.
     readonly pace: PoolPace | undefined;
 }
 
@@ -199,34 +199,15 @@ const ambiguousLabels = (rows: readonly PlanLimitRow[]): ReadonlySet<string> => 
     return new Set([...seen].filter(([, count]) => count > 1).map(([label]) => label));
 };
 
-// One lane per pool that gates something, longest window first, tightest first within a window, each nested under the
-// allowance it spends into. No cap: plans publish few enough pools that summarizing one would hide the one about to
-// gate a turn. The week leads because the top lane is
-// read as the account's room: a roomy 5-hour lane above a spent week read as capacity that isn't there, while the week
-// is never overruled by the session nested inside it.
+// One lane per pool that gates something and can be spent, group by group (byGroup), longest window first, tightest first
+// within a window, each nested under the allowance it spends into. No cap: plans publish few enough pools that summarizing
+// one would hide the one about to gate a turn. The week leads because the top lane is read as the account's room.
+// A lane inside a spent one is not drawn: a 5-hour session with 100% left inside a week at 0% is room no turn can use, and
+// in grey (2026-12-18) it still read as room (the owner, 2026-12-24). The hover card and the Usage tab keep it.
 // A model's own pool with nothing spent says nothing the all-models pool above it doesn't, so it is left out. Only when
 // such a pool exists: a plan metered per model alone (Google's families) has nothing else to draw.
 const untouchedSlice = (pool: PlanLimitPool, metersAll: boolean): boolean =>
     metersAll && pool.gates !== `all` && Math.round(remainingPercent(pool.percent)) >= 100;
-
-// A pool the rule made of its own for a limit refusal whose instant no published pool resets at (plan-pools.ts
-// refusedPool). Beside a spent pool that already gates every model it names, it says nothing a reader can use: the rail
-// drew "Claude Opus 4.6 · 0%" under "wk · Claude and GPT · 0%" on 28 Google accounts, one allowance read twice, from the
-// translator's nameless "all credentials cooling down" (2026-11-22). Left out of the drawing only: the verdict still
-// judges it, and it is drawn wherever it is the only word on its model.
-const REFUSED_ID = `refused:`;
-
-const holdsGates = (outer: WindowGates, inner: WindowGates): boolean =>
-    outer === `all` || (outer !== `none` && inner !== `all` && inner !== `none` && inner.models.every((name) => gatesModel(outer, { id: name })));
-
-const saidAlready = (pool: PlanLimitPool, pools: readonly PlanLimitPool[]): boolean =>
-    pool.id.startsWith(REFUSED_ID) &&
-    pools.some(
-        (other) =>
-            !other.id.startsWith(REFUSED_ID) && other.percent >= SPENT_UTILIZATION && other.rounded !== true && holdsGates(other.gates, pool.gates),
-    );
-
-const drawnPools = (pools: readonly PlanLimitPool[]): readonly PlanLimitPool[] => pools.filter((pool) => !saidAlready(pool, pools));
 
 const laneScope = (pool: PlanLimitPool, parent: PlanLimitPool | undefined, period: ReturnType<typeof poolPeriod>): string | undefined => {
     if (period === undefined) {
@@ -248,14 +229,17 @@ const capacityLanes = (row: PlanLimitRow, paced = true): readonly CapacityLane[]
         .map((pool) => ({ pool, period: poolPeriod(pool) }))
         .toSorted(
             (left, right) =>
+                byGroup(left.pool.group, right.pool.group) ||
                 // Unknown periods sort last, not as the longest.
                 (right.period?.seconds ?? Number.NEGATIVE_INFINITY) - (left.period?.seconds ?? Number.NEGATIVE_INFINITY) ||
                 right.pool.percent - left.pool.percent ||
                 left.pool.label.localeCompare(right.pool.label),
         );
     // Walk each window's `within` (same group, and same carriers when pooled across accounts) so the session draws inside its week.
-    return walkPools(sorted, (entry) => entry.pool, (outer, inner) => sameAccounts(outer.pool, inner.pool)).map(
-        ({ item: { pool, period }, depth, parent, capped, heldBy }) => ({
+    const placed = walkPools(sorted, (entry) => entry.pool, (outer, inner) => sameAccounts(outer.pool, inner.pool));
+    return placed
+        .filter(({ capped }) => !capped)
+        .map(({ item: { pool, period }, depth, parent }) => ({
             id: pool.id,
             // Falls back to the pool's own label when the length is unknown; the column truncates it without inventing `wk`.
             short: period?.short ?? pool.label,
@@ -264,96 +248,10 @@ const capacityLanes = (row: PlanLimitRow, paced = true): readonly CapacityLane[]
             percent: pool.percent,
             resetsAt: pool.resetsAt,
             depth,
-            within: (capped ? heldBy : parent)?.pool.label,
-            capped,
-            spent: pool.percent >= SPENT_UTILIZATION && pool.rounded !== true,
-            pace: capped || !paced ? undefined : poolPace(pool),
-        }),
-    );
-};
-
-// Which allowance a pool is, across accounts: its contract-assigned id (`plan:7d`, `3p:7d`, `gemini`). Endpoints that
-// read one allowance under different shapes assign the same id once at read time (`models/allowances/ids.ts`).
-const allowanceOf = (pool: PlanLimitPool): string => pool.id;
-
-// One account's pools, one per allowance id: where two readings somehow share an id, the fuller reading wins.
-const accountAllowances = (row: PlanLimitRow): ReadonlyMap<string, PlanLimitPool> => {
-    const own = new Map<string, PlanLimitPool>();
-    for (const pool of drawnPools(row.pools)) {
-        const key = allowanceOf(pool);
-        const held = own.get(key);
-        if (held === undefined || pool.percent > held.percent) {
-            own.set(key, pool);
-        }
-    }
-    return own;
-};
-
-// The label most of the accounts give an allowance, so the lane reads the way the provider usually words it.
-const usualPool = (all: readonly PlanLimitPool[]): PlanLimitPool | undefined => {
-    const counts = new Map<string, number>();
-    for (const pool of all) {
-        counts.set(pool.label, (counts.get(pool.label) ?? 0) + 1);
-    }
-    return all.reduce<PlanLimitPool | undefined>(
-        (usual, pool) => (usual === undefined || (counts.get(pool.label) ?? 0) > (counts.get(usual.label) ?? 0) ? pool : usual),
-        undefined,
-    );
-};
-
-// Which accounts a pooled row's allowance was summed from, so a lane nests only inside one the same accounts carry.
-const carriersOf = new WeakMap<PlanLimitPool, ReadonlySet<string>>();
-
-const sameAccounts = (outer: PlanLimitPool, inner: PlanLimitPool): boolean => {
-    const [holding, held] = [carriersOf.get(outer), carriersOf.get(inner)];
-    return holding === undefined || held === undefined || [...held].every((id) => holding.has(id));
-};
-
-// A pool's allowances as one: each allowance's use is the mean of what its accounts have used of it, so thirty fresh
-// sign-ins and one spent read as about 3% gone, never as the roomiest one's 100% left nor the tightest one's 0%. Every
-// account the provider counts goes in, spent ones too: they are part of the total the turns spend. A credential that
-// needs a person sits outside `total`, so it sits outside the figure; an account with no reading says nothing and is
-// left out rather than counted as unused. A window resets account by account, so the date carried is the soonest one
-// that hands spent room back.
-// AN ALLOWANCE ONLY ACCOUNTS THAT CANNOT SERVE CARRY IS LEFT OUT. Plans differ inside one pool: ChatGPT Free publishes
-// one 30-day window, Plus and Team a week and its 5 hours. With two Free sign-ins spent for the month beside one Plus with
-// room, the month (0% left, carried only by the spent two) headed the row, the Plus's week and session drawn inside it,
-// and the folded rail read "Codex 0%" while every turn still ran (2026-11-25). The accounts it holds are counted with the
-// rest of what can't serve; the row is about the room a turn can start in.
-const pooledPools = (rows: readonly PlanLimitRow[], serving: ReadonlySet<string>): readonly PlanLimitPool[] => {
-    const byAllowance = new Map<string, { readonly pools: PlanLimitPool[]; readonly carriers: string[] }>();
-    for (const row of rows.filter((entry) => !needsAPerson(entry))) {
-        for (const [key, pool] of accountAllowances(row)) {
-            const held = byAllowance.get(key) ?? { pools: [], carriers: [] };
-            held.pools.push(pool);
-            held.carriers.push(row.id);
-            byAllowance.set(key, held);
-        }
-    }
-    const allowances = [...byAllowance.values()];
-    const usable = allowances.filter((entry) => entry.carriers.some((id) => serving.has(id)));
-    // Only where something is left: a serving account with no reading of its own must not empty the row of every figure.
-    return (usable.length > 0 ? usable : allowances).flatMap(({ pools: all, carriers }) => {
-        const usual = usualPool(all);
-        if (usual === undefined) {
-            return [];
-        }
-        const resets = (all.some((pool) => pool.percent > 0) ? all.filter((pool) => pool.percent > 0) : all).flatMap((pool) =>
-            pool.resetsAt === undefined ? [] : [pool.resetsAt],
-        );
-        const within = all.find((entry) => entry.within !== undefined)?.within ?? usual.within;
-        const summed: PlanLimitPool = {
-            ...usual,
-            within,
-            percent: all.reduce((sum, entry) => sum + entry.percent, 0) / all.length,
-            resetsAt: resets.length === 0 ? undefined : Math.min(...resets),
-            rounded: all.some((entry) => entry.rounded === true),
-            lapsedAt: undefined,
-            missingSince: undefined,
-        };
-        carriersOf.set(summed, new Set(carriers));
-        return [summed];
-    });
+            within: parent?.pool.label,
+            spent: poolSpent(pool),
+            pace: paced ? poolPace(pool) : undefined,
+        }));
 };
 
 // A credential no turn runs on until someone acts: named by what it is missing, never dated by a figure.
@@ -447,10 +345,10 @@ const capacityProvider = (group: PlanLimitGroup, ready: readonly PlanLimitRow[],
     };
 };
 
-// All published top-level allowances are full. A capped child may still show room, but cannot spend it; an unmeasured
-// model may leave the account's service verdict unknown, but must not keep a ladder of spent bars on screen. A rounded
-// 100 is not proof, and an unread row keeps the provider here rather than claiming every allowance is gone. Asked of the
-// rows a turn can start on: the chat's own spent account says nothing about the rest.
+// All published top-level allowances are full, and the windows inside them go with them. An unmeasured model may leave the
+// account's service verdict unknown, but must not keep a ladder of spent bars on screen. A rounded 100 is not proof, and an
+// unread row keeps the provider here rather than claiming every allowance is gone. Asked of the rows a turn can start on:
+// the chat's own spent account says nothing about the rest.
 const allPublishedSpent = (entry: CapacityProvider): boolean => {
     const serving = entry.rows.filter((row) => row.serves);
     return (
@@ -481,7 +379,7 @@ const outReason = (group: PlanLimitGroup, publishedSpent = false): string => {
 };
 
 // Soonest instant an account that is waiting comes back: a spent account's reopening, a bench's own retry instant, or
-// the next full top-level allowance's reset. A capped child's earlier reset is no promise: its holder still gates it.
+// the next full top-level allowance's reset. An earlier reset inside it is no promise: its holder still gates it.
 const reopensAt = (group: PlanLimitGroup, now: number, published?: CapacityProvider): number | undefined => {
     const upcoming = [
         ...group.rows.flatMap((row) => {

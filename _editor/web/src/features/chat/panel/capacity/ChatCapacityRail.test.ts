@@ -380,11 +380,12 @@ it(`draws unknown-length windows without a weekly token beside nested family lan
         ],
     });
 
-    expect(lanes(el)).toEqual([`wk · Claude and GPT`, `5h`, `Gemini models`]);
-    expect(barWidths(el)).toEqual([`75%`, `60%`, `90%`]);
+    expect(lanes(el)).toEqual([`Gemini models`, `wk · Claude and GPT`, `5h`]);
+    expect(barWidths(el)).toEqual([`90%`, `75%`, `60%`]);
 });
 
-it(`paints a session capped by its spent week neutral, not the green of spendable room`, () => {
+// Drawn in grey from 2026-12-18 until the owner said it is irrelevant beside a week at 0% (2026-12-24).
+it(`leaves out a session inside a spent week, whose room no turn can use`, () => {
     const THIRD_PARTY = { id: GOOGLE_THIRD_PARTY_GROUP, label: `Claude and GPT models`, gates: { models: [`claude`, `gpt`] } };
     const GEMINI = { id: GOOGLE_GEMINI_GROUP, label: `Gemini models`, gates: { models: [`gemini`] } };
     const el = mount([], {
@@ -405,15 +406,9 @@ it(`paints a session capped by its spent week neutral, not the green of spendabl
         ],
     });
 
-    const bars = [...el.querySelectorAll<HTMLElement>(`.ui-meter-fill`)];
-    expect(bars.map((bar) => bar.style.width)).toEqual([`0%`, `100%`, `80%`]);
-    expect(bars[1]?.className).toContain(`text-subtle`);
-    expect(bars[1]?.className).not.toContain(`text-success`);
-    expect(bars[1]?.style.color).toBe(`var(--color-subtle)`);
-    expect(lanes(el)).toContain(`5h`);
-    // The holder's reset is the only useful date; the child's earlier one cannot reopen it.
-    expect(drawn(el)).not.toContain(`in 1h`);
-    expect(spoken(el).join(` `)).toContain(`unusable until`);
+    expect(lanes(el).filter((said) => !said.startsWith(`·`))).toEqual([`wk · Gemini`, `wk · Claude and GPT`]);
+    expect(barWidths(el)).toEqual([`80%`, `0%`]);
+    expect(spoken(el).join(` `)).not.toContain(`5-hour`);
 });
 
 it(`displays remaining minutes on 5h window and remaining time on weekly window when not exhausted`, () => {

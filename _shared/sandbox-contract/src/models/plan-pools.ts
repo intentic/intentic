@@ -225,11 +225,25 @@ const outlivedBy = (judged: AccountUsage, refusal: ProviderRefusal, pinned: Usag
     return contradicted !== undefined && refusal.at > contradicted.at && gatesModel(pinned.gates, { id: contradicted.model }) ? rest : judged;
 };
 
+/**
+ * Whether a reading says itself that its account runs no turn on this model: a family disabled for it
+ * (`unavailableModels`), or a model the provider retired (`retiredModels`). Retired ones match by exact id, since a gate's
+ * words would take `gemini-2.5-flash-lite` away with a retired `gemini-2.5-flash`.
+ */
+export const ruledOut = (usage: AccountUsage | undefined, model: ModelRef): boolean =>
+    gatesModel(usage?.unavailableModels ?? "none", model) || usage?.retiredModels?.includes(model.id) === true;
+
 // One limit refusal laid on a reading: the pool it was refused in (refusedIn) read full, since a polled reading freezes
 // the moment a pool actually empties, and reopening when the provider said to try again, where it said, over whatever
 // the polled pool last said. Never another model's allowance.
 const pinRefusal = (usage: AccountUsage | undefined, refusal: ProviderRefusal, model: ModelRef | undefined, polled: AccountUsage | undefined): AccountUsage => {
     const refused = refusedIn(usage, refusal, model, polled);
+    // A retired model's refusal names no allowance anyone spends. 2026-12-18: one agent's turn on `paper-volcano-eap`, an
+    // image model Google had retired, was refused on five accounts and drawn as "Paper Volcano 0%" beside Gemini's own
+    // allowance for a week. Refused in a pool the reading does publish, it still proves that pool full.
+    if (refused === "own" && refusal.model !== undefined && usage?.retiredModels?.includes(refusal.model) === true) {
+        return usage;
+    }
     if (usage === undefined || refused === "own") {
         const own = refusedPool(refusal);
         return outlivedBy(withWindows(usage ?? { groups: [], measuredAt: refusal.at }, [own]), refusal, own.window);
@@ -381,7 +395,7 @@ export const serviceJudge = (accounts: readonly ServiceFacts[], refusals: Refusa
         return new Map(
             current.map((facts) => [
                 facts.account,
-                model !== undefined && (excluded(facts) || gatesModel(facts.usage?.unavailableModels ?? "none", model))
+                model !== undefined && (excluded(facts) || ruledOut(facts.usage, model))
                     ? offPlanState(model)
                     : stateOf(facts, standing(facts.account), model, now),
             ]),

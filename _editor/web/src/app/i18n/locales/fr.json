@@ -3665,7 +3665,6 @@
             "unavailable": "Indisponible",
             "verifyOnAgentTab": "à vérifier dans l'onglet Agent",
             "resets": "se réinitialise {when}",
-            "unusableUntil": "inutilisable jusqu'à la réouverture de {name}",
             "within": "dans {name}",
             "accountsHaveRoom": "{ready} comptes sur {total} ont de la marge",
             "moreCantServe": "{count} autres ne peuvent servir aucun tour",

@@ -5,7 +5,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
-import type { AccountUsage, TranslatorAccount, TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { AccountUsage, TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { bindingWindow, SPENT_UTILIZATION } from "@intentic/sandbox-contract/models/plan-pools";
 import { cliProxyIdOf, providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import { type KeyedProvider, KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
@@ -27,12 +27,12 @@ import { onRuntimeChange } from "../../seams/runtime-feed.js";
 import { engineBinary, engineReady, engineServing, onEngineCarryOver, resolveEngine } from "../../engines/engine-resolve.js";
 import type { AccountUsageStore } from "../../usage/account-usage.js";
 import type { HeadroomSource } from "../../usage/headroom.js";
-import { authFileCooling, fetchTranslatorUsage, modelCooldowns, type TranslatorAuthFile } from "../../usage/translator-usage.js";
+import { authFileCooling, fetchTranslatorUsage, type TranslatorAuthFile } from "../../usage/translator-usage.js";
 import type { AnswerWatch } from "../../usage/drift/answer-vocabulary.js";
 import { superviseTranslator, swapOnEngineMoves } from "./translator-supervisor.js";
-import { authFilesOnDisk, cliProxyAuthDir, connectedTranslatorProviders, enabledNames, providerFiles } from "./translator-auth-files.js";
+import { accountRow, authFilesOnDisk, cliProxyAuthDir, connectedTranslatorProviders, enabledNames, providerFiles } from "./translator-auth-files.js";
 import { createAccountPinning, logPins, type PinReport } from "./translator-prefixes.js";
-import { createCredentialModels, knownListsFile, refusedModelsFile } from "./translator-models.js";
+import { createCredentialModels, knownListsFile, meteredModels, refusedModelsFile, retiredIn } from "./translator-models.js";
 import { translatorWindows } from "./routes/translator-windows.js";
 import { tableModels } from "./translator-table.js";
 import { type AwaitingVerification, createAccountVerification, verificationLedgerFile } from "./translator-verification.js";
@@ -251,6 +251,9 @@ export interface CliProxyClient {
     readonly refuseModel: (name: string, model: string) => Promise<void>;
     // What the provider refused on enabled credentials and none of their lists carries, which /v1/models still offers.
     readonly refusedModels: (provider: KeyedProvider) => Promise<string[]>;
+    // The models a reading of any of this provider's accounts says it retired (AccountUsage.retiredModels), which the
+    // translator's own listing goes on offering.
+    readonly retiredModels: (provider: KeyedProvider) => Promise<string[]>;
     // Lets every such refusal go, for a press asking whether a plan changed (translator-models.ts `forgetRefused`).
     readonly forgetRefusedModels: () => Promise<readonly string[]>;
     // The provider refused a request on this credential until its owner verifies it (the gateway's refusal text): kept
@@ -636,7 +639,7 @@ export const createCliProxyClient = (params: {
                 // Each provider's reader names every pool its endpoint publishes, and the proxy knows what this credential
                 // serves: a model the reading covers with no pool is said, never read as covered.
                 whole: true,
-                served: async () => (await credentialModels(fetchFn, managementUrl, auth, entry.name)).map((id) => ({ id })),
+                served: async () => meteredModels(entry.provider, await credentialModels(fetchFn, managementUrl, auth, entry.name)),
                 read: async () => {
                     const [read] = await Promise.all([
                         fetchTranslatorUsage({
@@ -656,7 +659,7 @@ export const createCliProxyClient = (params: {
                     if (stale !== undefined) {
                         await resetQuota(stale);
                     }
-                    return { groups: read.usage.groups, unavailableModels: read.usage.unavailableModels, paidCredits: read.usage.paidCredits };
+                    return read.usage;
                 },
             }));
         },
@@ -686,25 +689,13 @@ export const createCliProxyClient = (params: {
             const routedNames = KeyedProviderSchema.options.flatMap((provider) => providerFiles(files, provider).map((file) => file.name));
             const lists = await credentialLists.of(routedNames);
             const of = (provider: KeyedProvider) =>
-                providerFiles(files, provider).map((file) => {
-                    const usage = stored[usageKey(provider, file.name)];
-                    const cooling = benched(provider, file, awaiting[file.name]);
-                    const row: TranslatorAccount = {
-                        name: file.name,
-                        label: file.email ?? file.label ?? file.name,
-                        ...(usage === undefined ? {} : { usage }),
-                        ...(cooling === undefined ? {} : { cooling }),
-                    };
-                    const cooldowns = modelCooldowns(file);
-                    if (cooldowns.length > 0) {
-                        row.cooldowns = cooldowns;
-                    }
-                    const models = lists.get(file.name);
-                    if (models !== undefined) {
-                        row.models = [...models];
-                    }
-                    return row;
-                });
+                providerFiles(files, provider).map((file) =>
+                    accountRow(file, {
+                        usage: stored[usageKey(provider, file.name)],
+                        cooling: benched(provider, file, awaiting[file.name]),
+                        models: lists.get(file.name),
+                    }),
+                );
             return Object.fromEntries(KeyedProviderSchema.options.map((provider) => [provider, of(provider)])) as TranslatorAccounts;
         },
         headroom,
@@ -731,6 +722,7 @@ export const createCliProxyClient = (params: {
         refuseModel: credentialLists.refused,
         refusedModels: async (provider) => credentialLists.withdrawn(enabledNames(await listFiles(), provider)),
         forgetRefusedModels: () => credentialLists.forgetRefused(),
+        retiredModels: async (provider) => retiredIn(await usageStore.read(), usageKey(provider, "")),
         verificationWanted: verification.wanted,
         putEndpoints: endpointsPut(fetchFn, managementUrl, auth),
     };

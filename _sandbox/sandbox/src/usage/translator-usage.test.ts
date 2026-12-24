@@ -644,7 +644,7 @@ test("Google's disabled Claude rows rule out the full third-party week and sessi
                 "gemini-4-hydrogen-sonar": { quotaInfo: { remainingFraction: 0 } },
                 "claude-sonnet-5-5-disabled": { disabled: true, tagTitle: "Paid Pro" },
                 "claude-opus-5-5-disabled": { disabled: true, tagTitle: "Paid Pro", quotaInfo: { remainingFraction: 1 } },
-            } } },
+            }, deprecatedModelIds: { "paper-volcano-eap": { newModelId: "gemini-3.1-flash-image" } } } },
         }, []),
         managementUrl: "http://proxy",
         managementToken: "t",
@@ -655,6 +655,7 @@ test("Google's disabled Claude rows rule out the full third-party week and sessi
         usage: expect.objectContaining({
             groups: [expect.objectContaining({ id: "gemini", windows: [expect.objectContaining({ id: "gemini:7d", utilization: 100 })] })],
             unavailableModels: { models: ["claude", "gpt"] },
+            retiredModels: ["paper-volcano-eap"],
         }),
     });
 });

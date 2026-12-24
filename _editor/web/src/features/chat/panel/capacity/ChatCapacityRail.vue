@@ -129,16 +129,14 @@ useRowReveal(column, { key: drawnRows, arrivals: true });
 
 // Full row as one sentence (hover + screen reader): every lane in drawn order, reset in parentheses per lane.
 // Provider name omitted — already said by the heading above.
-// A nested lane says which allowance holds it, and that its room waits on that one when the holder is spent.
+// A nested lane says which allowance holds it.
 const laneDetail = (lane: CapacityLane, row: CapacityRow): string =>
     `${lane.label} ${formatRemaining(lane.percent, row.stale)}${
         lane.pace?.runsOutAt === undefined ? `` : `, ${t(`common.usageRing.runsOut`, { when: formatRunOut(lane.pace.runsOutAt) })}`
     }${
         lane.resetsAt === undefined ? `` : ` (${t(`chat.chatCapacityRail.resets`, { when: formatReset(lane.resetsAt) })})`
     }${
-        lane.within === undefined
-            ? ``
-            : `, ${lane.capped ? t(`chat.chatCapacityRail.unusableUntil`, { name: lane.within }) : t(`chat.chatCapacityRail.within`, { name: lane.within })}`
+        lane.within === undefined ? `` : `, ${t(`chat.chatCapacityRail.within`, { name: lane.within })}`
     }`;
 
 const rowDetail = (row: CapacityRow, entry: CapacityProvider): string =>

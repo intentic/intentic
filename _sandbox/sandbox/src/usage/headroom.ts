@@ -19,6 +19,8 @@ export interface HeadroomReading {
     readonly groups: readonly AllowanceGroup[];
     // Models the provider explicitly disabled for this account. Retires their saved windows even without a new quota figure.
     readonly unavailableModels?: WindowGates | undefined;
+    // Models the provider lists as retired (AccountUsage.retiredModels). Empty says none is; absent, that it was not read.
+    readonly retiredModels?: readonly string[] | undefined;
     // Paid credits stand behind the plan, so a turn answered past it may have been billed (AccountUsage.paidCredits).
     readonly paidCredits?: boolean | undefined;
     // Endpoint's own stay-away on a 429, in ms; must not be retried on the next trigger while it holds.

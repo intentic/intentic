@@ -29,9 +29,12 @@
    plan the provider widens is tried again. Kept on disk, since the translator's table comes back unchanged with every
    restart, and so would the failed turn that taught it. */
 
+import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import type { KeyedProvider } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
 import { z } from "zod";
 import type { JsonFile } from "../../store/json-file.js";
 import { cacheFile } from "../../store/open-document.js";
+import { metersGoogleModel } from "../../usage/google/model-pools.js";
 import { PINNED_MODEL_ID } from "./translator-prefixes.js";
 
 // How long a credential's list stands before the next read of the rows asks again, in the background.
@@ -70,6 +73,18 @@ export const knownListsFile = (path: string): JsonFile<KnownLists> =>
         },
         fallback: () => ({}),
     });
+
+/**
+ * The models of a credential's list a reading of its allowance should cover: each once, its bare id, and on Google only
+ * those one of its metered families names (metersGoogleModel).
+ */
+export const meteredModels = (provider: KeyedProvider, listed: readonly string[]): readonly { readonly id: string }[] =>
+    listed.filter((id) => !PINNED_MODEL_ID.test(id) && (provider !== "gemini" || metersGoogleModel(id))).map((id) => ({ id }));
+
+/** Every model the readings filed under `keyPrefix` say the provider retired, each once. */
+export const retiredIn = (readings: Readonly<Record<string, AccountUsage>>, keyPrefix: string): string[] => [
+    ...new Set(Object.entries(readings).flatMap(([key, usage]) => (key.startsWith(keyPrefix) ? (usage.retiredModels ?? []) : []))),
+];
 
 const sameList = (one: readonly string[] | undefined, other: readonly string[]): boolean =>
     one !== undefined && one.length === other.length && one.every((id, index) => id === other[index]);

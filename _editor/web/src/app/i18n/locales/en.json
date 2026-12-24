@@ -3665,7 +3665,6 @@
             "unavailable": "Unavailable",
             "verifyOnAgentTab": "verify on the Agent tab",
             "resets": "resets {when}",
-            "unusableUntil": "unusable until {name} reopens",
             "within": "within {name}",
             "accountsHaveRoom": "{ready} of {total} accounts have room",
             "moreCantServe": "{count} more can't serve a turn at all",

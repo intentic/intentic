@@ -13,7 +13,7 @@ import {
     windowsOf,
 } from "@intentic/sandbox-contract/models/plan-pools";
 import {
-    GOOGLE_THIRD_PARTY_GATES, GoogleModelsSchema, googleModelsUsage, isThirdPartyGooglePool, thirdPartyGoogleAccess,
+    GOOGLE_THIRD_PARTY_GATES, GoogleModelsSchema, googleModelsUsage, isThirdPartyGooglePool, retiredGoogleModels, thirdPartyGoogleAccess,
 } from "./google/model-pools.js";
 import { asNumber, asRecord, asString, clampPercent, readFailure, resetFromIso, statedPeriod } from "./payload.js";
 import { type JsonValue, parseJsonOr } from "@intentic/base/json";
@@ -512,6 +512,9 @@ const readGoogleUsage = async (read: GoogleRead): Promise<TranslatorUsageRead> =
     const usage: AccountUsage = { groups, measuredAt: read.measuredAt };
     if (access !== undefined) {
         usage.unavailableModels = access ? "none" : GOOGLE_THIRD_PARTY_GATES;
+    }
+    if (models !== undefined) {
+        usage.retiredModels = retiredGoogleModels(models);
     }
     if (windowsOf(usage).length > 0 || usage.unavailableModels !== undefined) {
         return { usage };

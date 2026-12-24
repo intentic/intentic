@@ -3665,7 +3665,6 @@
             "unavailable": "Nicht verfügbar",
             "verifyOnAgentTab": "auf dem Agenten-Tab bestätigen",
             "resets": "wird {when} zurückgesetzt",
-            "unusableUntil": "unbenutzbar, bis {name} wieder öffnet",
             "within": "innerhalb von {name}",
             "accountsHaveRoom": "{ready} von {total} Konten haben Kontingent",
             "moreCantServe": "{count} weitere können gar keinen Zug bedienen",

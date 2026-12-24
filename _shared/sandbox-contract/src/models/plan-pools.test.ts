@@ -745,6 +745,31 @@ test("Google's disabled models stay off the account's plan when it has no quota 
     expect(serviceStates([facts], [], { id: "gemini-4-hydrogen" }, now).get("free")).toEqual({ kind: "unknown" });
 });
 
+// 2026-12-18: one agent's turn on `paper-volcano-eap`, an image model Google had retired, was refused on five accounts.
+test("a model the provider retired is nobody's to serve, and its refusal is no allowance of the account's", () => {
+    const now = Date.parse("2026-12-24T14:00:00Z");
+    const reset = now / 1_000 + 80_000;
+    const read: AccountUsage = {
+        ...at(now, meter({ group: GEMINI, periodSeconds: WEEK, utilization: 40, resetsAt: now / 1_000 + WEEK })),
+        retiredModels: ["paper-volcano-eap", "gemini-2.5-flash"],
+    };
+    const volcano = refusal({ kind: "limit", account: "a", at: now - DAY * 1_000, model: "paper-volcano-eap", resetsAt: reset });
+    expect(windowsOf(judgedReading(read, [volcano])).map((entry) => entry.id)).toEqual(["gemini:7d"]);
+    // Where the provider has not said so, the refusal still stands as that model's own.
+    const { retiredModels: _retired, ...unsaid } = read;
+    expect(windowsOf(judgedReading(unsaid, [volcano])).map((entry) => entry.id)).toEqual(["gemini:7d", "refused:paper-volcano-eap"]);
+
+    const state = (id: string) => serviceStates([{ account: "a", usage: read }], [volcano], { id }, now).get("a");
+    expect(state("paper-volcano-eap")).toMatchObject({ kind: "blocked", fix: "plan" });
+    // By exact id: the words of a retired model run through a live one's name too.
+    expect(state("gemini-2.5-flash")).toMatchObject({ kind: "blocked", fix: "plan" });
+    expect(state("gemini-2.5-flash-lite")).toMatchObject({ kind: "ready" });
+
+    // Refused in the pool the reading does publish, it still proves that pool full for every model it gates.
+    const inPool = refusal({ kind: "limit", account: "a", at: now + 1, model: "gemini-2.5-flash", resetsAt: reset, pool: "gemini:7d" });
+    expect(windowById(judgedReading(read, [inPool]), "gemini:7d")).toMatchObject({ utilization: 100, resetsAt: reset });
+});
+
 test("an unnamed turn takes the most room, then an unmeasured account, then a spent one, and a blocked one only when that is all", () => {
     const entry = (id: string, state: AccountState) => ({ id, state });
     const blocked: AccountState = { kind: "blocked", fix: "admin", reason: "no seat" };

@@ -4,7 +4,8 @@ import { z } from "zod";
 import { parseJsonOr } from "@intentic/base/json";
 import { cliProxyIdOf } from "@intentic/sandbox-contract/models/provider-specs";
 import { type KeyedProvider, KeyedProviderSchema } from "@intentic/sandbox-contract/schemas/providers/provider-subscriptions";
-import type { TranslatorAuthFile } from "../../usage/translator-usage.js";
+import type { TranslatorAccount } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
+import { modelCooldowns, type TranslatorAuthFile } from "../../usage/translator-usage.js";
 import { opt } from "../../opt.js";
 
 // The translator's credential files as they sit in its auth dir, read without asking the proxy: who holds which
@@ -90,3 +91,19 @@ export const providerFiles = (files: readonly TranslatorAuthFile[], provider: Ke
 // The names of a provider's credentials the proxy may hand a turn to: connected and not switched off.
 export const enabledNames = (files: readonly TranslatorAuthFile[], provider: KeyedProvider): string[] =>
     providerFiles(files, provider).flatMap((file) => (file.disabled === true ? [] : [file.name]));
+
+/** One credential as the account list shows it: its name on file, with whatever is known of it beside the file. */
+export const accountRow = (
+    file: TranslatorAuthFile & { readonly name: string },
+    known: Pick<TranslatorAccount, "usage" | "cooling"> & { readonly models: readonly string[] | undefined },
+): TranslatorAccount => {
+    const cooldowns = modelCooldowns(file);
+    return {
+        name: file.name,
+        label: file.email ?? file.label ?? file.name,
+        ...opt("usage", known.usage),
+        ...opt("cooling", known.cooling),
+        ...opt("cooldowns", cooldowns.length > 0 ? cooldowns : undefined),
+        ...opt("models", known.models === undefined ? undefined : [...known.models]),
+    };
+};

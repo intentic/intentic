@@ -5,6 +5,7 @@ import {
     mapWindows,
     placedWindows,
     provenFull,
+    ruledOut,
     sameGates,
     uncoveredModels,
     windowLive,
@@ -120,13 +121,17 @@ export const continueReading = (
                   window: { ...window, missingSince: window.missingSince ?? Math.floor(next.measuredAt / 1000) },
               }))
             : [];
-    const { uncovered: _stated, ...rest } = withWindows(placed, carried);
+    const { uncovered: _stated, retiredModels: _listed, ...rest } = withWindows(placed, carried);
     const windows = windowsOf(rest);
     const uncovered = (whole ? next.uncovered : (next.uncovered ?? previous?.uncovered))?.filter(
         (id) => !windows.some((window) => gatesModel(window.gates, { id })),
     );
     const unavailableModels = next.unavailableModels ?? previous?.unavailableModels;
+    const retiredModels = next.retiredModels ?? previous?.retiredModels;
     const usage: AccountUsage = { ...rest };
+    if (retiredModels !== undefined && retiredModels.length > 0) {
+        usage.retiredModels = retiredModels;
+    }
     if (uncovered !== undefined && uncovered.length > 0) {
         usage.uncovered = uncovered;
     }
@@ -201,11 +206,14 @@ export const sweptReadings = (deps: {
         if (stated !== undefined) {
             usage.unavailableModels = stated;
         }
+        if (reading.retiredModels !== undefined) {
+            usage.retiredModels = [...reading.retiredModels];
+        }
         if (reading.paidCredits === true) {
             usage.paidCredits = true;
         }
-        const unavailableModels = stated ?? previous?.unavailableModels ?? "none";
-        const served = (await servedModels(target, deps.logger)).filter((model) => !gatesModel(unavailableModels, model));
+        const known: AccountUsage = { ...usage, unavailableModels: stated ?? previous?.unavailableModels, retiredModels: usage.retiredModels ?? previous?.retiredModels };
+        const served = (await servedModels(target, deps.logger)).filter((model) => !ruledOut(known, model));
         const uncovered = uncoveredModels(windowsOf(usage), served);
         sayUncovered(target, uncovered);
         // Only a pool newly gone: one already marked missing was said when it went, unless this read lets it go.
