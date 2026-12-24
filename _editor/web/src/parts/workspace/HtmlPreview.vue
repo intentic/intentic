@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pageByItself } from "@intentic/sandbox-contract/text/pages";
 import { PreviewGuideSayingSchema } from "@intentic/sandbox-contract/text/preview-guide";
 import { EmptyState } from "@intentic/ui";
 import type { IconName, Tip, TipRow } from "@intentic/ui";
@@ -107,7 +108,7 @@ watch([() => props.path, () => props.source], () => (strays.value = 0));
 
 const build = (): void => {
     const isLatest = latest();
-    buildPreviewDocument(props.source, props.path, props.load).then(
+    buildPreviewDocument(pageByItself(props.source), props.path, props.load).then(
         (document) => {
             if (isLatest()) {
                 failed.value = false;

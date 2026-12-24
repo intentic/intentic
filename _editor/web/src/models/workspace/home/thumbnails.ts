@@ -50,7 +50,7 @@ const decodesAvif = (): Promise<boolean> => {
 export const drawnEncodings = async (): Promise<string> => ((await decodesAvif()) ? `image/avif,image/webp` : `image/webp`);
 
 // The sandbox's own state is one directory every checkout shares, so a picture in it is read unscoped.
-const scopeAt = (scope: ViewScope, path: string): ViewScope => (path.startsWith(`${STATE_DIR}/`) ? SHARED_SCOPE : scope);
+export const scopeAt = (scope: ViewScope, path: string): ViewScope => (path.startsWith(`${STATE_DIR}/`) ? SHARED_SCOPE : scope);
 
 const queryOf = (scope: ViewScope, path: string, size?: PictureSize): string => {
     const query = scopeQuery(new URLSearchParams({ path }), scopeAt(scope, path));

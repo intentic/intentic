@@ -2,6 +2,7 @@ import { type RawRoutes, refuse } from "@intentic/contract-serve";
 import { json } from "../../transport";
 import { workspaceRaw, workspaceThumb } from "./rawFile";
 import { landArchive, landUpload } from "./uploads";
+import { pagePicture } from "./pagePicture";
 import { previewAnswer } from "./previewPage";
 import { workspaceDownload, workspaceMedia } from "./served";
 import { keptFramePicture } from "../camera/camera.routes";
@@ -19,6 +20,8 @@ export const workspaceRoutes = {
     "GET /workspace/raw": ({ url }) => keptFramePicture(url.searchParams.get(`path`) ?? ``) ?? workspaceRaw(url.searchParams.get(`path`) ?? ``),
     // A picture at tile size, answered as the daemon answers it: SVG is refused (415) for the client to draw the file.
     "GET /workspace/thumb": ({ url }) => keptFramePicture(url.searchParams.get(`path`) ?? ``) ?? workspaceThumb(url.searchParams.get(`path`) ?? ``),
+    // A web page as a picture of its first screen, for the tile a chat shows it by.
+    "GET /pages/picture": ({ url }) => pagePicture(url),
     // A media file's bytes in ranges for a <video> or <audio>, or as an attachment for a one-file download.
     "GET /workspace/media": ({ request, url }) => workspaceMedia(request, url),
     // A selection as one ZIP, its name and contents fixed by the ticket.

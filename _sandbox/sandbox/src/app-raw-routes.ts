@@ -7,6 +7,7 @@ import type { Services } from "./composition.js";
 import { mergeRawRoutes, type RawRouteTable } from "./http/raw-route-server.js";
 import { contactBootstrapRawRoutes } from "./account-routing/messages/contact-bootstrap.routes.js";
 import { pageMediaRawRoutes } from "./agent/pages/page-media.routes.js";
+import { pagePictureRawRoutes } from "./agent/pages/picture/page-picture.routes.js";
 import { translatorGatewayRawRoutes } from "./agent/providers/translator-gateway.routes.js";
 import { childrenRawRoutes } from "./agent/subagents/children.routes.js";
 import { accessRawRoutes } from "./auth/access.routes.js";
@@ -75,6 +76,7 @@ export const appRawRoutes = (services: Services) =>
     mergeRawRoutes(
         contactBootstrapRawRoutes(services),
         pageMediaRawRoutes(services),
+        pagePictureRawRoutes(services),
         translatorGatewayRawRoutes(services),
         childrenRawRoutes(services),
         accessRawRoutes(services),

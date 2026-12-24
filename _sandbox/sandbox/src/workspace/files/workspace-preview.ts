@@ -6,7 +6,7 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import { pathExists } from "@intentic/base/fs";
 import type { Fence } from "@intentic/sandbox-contract/policy/fence-paths";
 import { PREVIEW_GUIDE_SCRIPT } from "@intentic/sandbox-contract/text/preview-guide";
-import { intoHead } from "@intentic/sandbox-contract/text/pages";
+import { intoHead, pageByItself } from "@intentic/sandbox-contract/text/pages";
 import type { AppEnv } from "../../app-env.js";
 import type { MediaTickets } from "../../auth/tokens/media-tickets.js";
 import { fenceOpens } from "../layout/workspace-fence.js";
@@ -233,7 +233,7 @@ const DECLARED_CHARSET = /<meta\s[^>]*charset\s*=\s*["']?\s*([\w-]+)/i;
 // The guide first in the head, after a declared charset so that still opens the document; and, for a page with modules
 // and no import map of its own, a map sending root-absolute specifiers where the markup's addresses went.
 const preparePage = (html: string, ticketPrefix: string, sitePrefix: string): string => {
-    const rewritten = rewriteRootAbsolute(html, sitePrefix);
+    const rewritten = rewriteRootAbsolute(pageByItself(html), sitePrefix);
     const modules = /<script[^>]*\stype\s*=\s*["']?module/i.test(rewritten) && !/<script[^>]*\stype\s*=\s*["']?importmap/i.test(rewritten);
     const map = modules ? `<script type="importmap">${JSON.stringify({ imports: { "/": sitePrefix, [ticketPrefix]: ticketPrefix } })}</script>` : ``;
     const inner = `<script>${PREVIEW_GUIDE_SCRIPT}</script>${map}`;
@@ -302,7 +302,8 @@ const serveText = async (c: Context<AppEnv>, file: string, opened: OpenedWorkspa
     if (opened.size > MAX_RAW_BYTES) {
         return plain(c, 413, `This file is too large to preview.`);
     }
-    const tag = `${opened.tag.slice(0, -1)}-p"`;
+    // Raised whenever what a page is given here changes, or a browser holding the page keeps the old one.
+    const tag = `${opened.tag.slice(0, -1)}-p2"`;
     if (heldTag(c, tag)) {
         return c.body(null, 304, { ...baseHeaders(), ETag: tag });
     }

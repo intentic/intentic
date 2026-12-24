@@ -49,6 +49,9 @@ export const RAW_ROUTES = {
     // A shown page's video or audio, streamed in ranges to a player inside the page's sealed frame, which sends no header:
     // the ticket (pages.mediaTicket) is checked in the handler, against the files the page named when it was shown.
     "GET /pages/media/{ticket}/{index}": { auth: "door", guest: true, lane: "bulk" },
+    // A web page file drawn as a picture, for the tile a chat shows it by. Not a guest's: the page carries files beside
+    // it, which a fence over the page's own path says nothing about.
+    "GET /pages/picture": {},
     // An attachment is part of the message it rides with; any other target edits the shared tree.
     "POST /workspace/upload": { floor: "writer", attachmentFloor: "collaborator", lane: "bulk" },
     "POST /workspace/upload-diff": {},

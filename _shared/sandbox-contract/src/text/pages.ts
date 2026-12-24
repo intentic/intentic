@@ -375,6 +375,27 @@ const STANDALONE_SCRIPT =
 export const standalonePage = (html: string): string =>
     intoHead(html, `<style id="intentic-page-defaults">${pageDefaultsCss()}</style><script>${STANDALONE_SCRIPT}</script>`);
 
+// Whether a page is written in the chat's colours without carrying them: it reads one of the theme's variables bare, no
+// fallback beside it, and declares it nowhere. A page with a stylesheet of its own to load may declare it in there, so
+// it is taken at its word.
+const LINKED_SHEET = /<link\b[^>]*\bstylesheet\b/i;
+export const readsChatTheme = (html: string): boolean =>
+    !LINKED_SHEET.test(html) &&
+    PAGE_THEME_VARIABLES.some((name) => new RegExp(`var\\(\\s*${name}\\s*\\)`).test(html) && !new RegExp(`${name}\\s*:`).test(html));
+
+/**
+ * A page file drawn by itself, in a frame that is not the chat's (the file viewer, a page's picture): one written in the
+ * chat's colours gets them and a margin, since on its own it would draw dark on white against the window's edge; any
+ * other comes back as it is.
+ */
+export const pageByItself = (html: string): string =>
+    readsChatTheme(html)
+        ? intoHead(
+              html,
+              `<style id="intentic-page-defaults">${pageDefaultsCss()}:where(body){padding:24px}</style><script>${STANDALONE_SCRIPT}</script>`,
+          )
+        : html;
+
 // A stored page as a published conversation carries it (share-publish.ts): sealed off the network, its scripted
 // scrolling kept to itself (CONTAINED_SCROLL), and saying its own height to the page around it, in the bridge's own
 // words, so the shared transcript fits its frame. It keeps the theme it was stored with (standalonePage), which follows

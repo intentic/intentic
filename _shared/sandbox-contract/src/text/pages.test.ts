@@ -7,11 +7,13 @@ import {
     PAGE_FALLBACK_THEMES,
     PAGE_THEME_GUIDE,
     PAGE_THEME_VARIABLES,
+    pageByItself,
     pageMediaScript,
     pageMediaSigned,
     pageThemeCss,
     placePageMedia,
     readPageMedia,
+    readsChatTheme,
     sealedPagePolicy,
     withoutPageMedia,
     publishedPage,
@@ -92,6 +94,25 @@ describe("standalonePage", () => {
         expect(stored).toContain(`@media (prefers-color-scheme: light)`);
         expect(stored).not.toMatch(/(^|[^(]):root\{/);
         expect(stored).toContain(`if(!window.intentic)`);
+    });
+});
+
+describe("a page file drawn by itself", () => {
+    const inChatColours = `<html><head></head><body><p style="color: var(--foreground)">x</p></body></html>`;
+
+    it("gets the chat's colours when it was written in them", () => {
+        expect(readsChatTheme(inChatColours)).toBe(true);
+        expect(pageByItself(inChatColours)).toContain(`id="intentic-page-defaults"`);
+    });
+
+    it("is left as it is when it brings its own", () => {
+        const own = [
+            `<style>:root{--foreground:#111}p{color:var(--foreground)}</style><p>x</p>`,
+            `<p style="color:var(--foreground, #111)">x</p>`,
+            `<link rel="stylesheet" href="site.css"><p style="color:var(--foreground)">x</p>`,
+            `<p>x</p>`,
+        ];
+        expect(own.map(pageByItself)).toEqual(own);
     });
 });
 

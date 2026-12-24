@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import type { Browser, Page } from "playwright";
 import { oneLine } from "@intentic/base/one-line";
 import {
@@ -11,6 +10,7 @@ import {
     sizedFirst,
 } from "@intentic/sandbox-contract/text/pages";
 import { PAGE_MAX_HEIGHT } from "@intentic/sandbox-contract/events/requests";
+import { withPageBrowser } from "./page-browser.js";
 
 // The agent's look at its own page before anyone else's: the page laid out in the sandbox's own headless Chromium the
 // way the chat draws it, sealed and themed, inside a sandboxed frame across a column of the chat's width, written in
@@ -40,10 +40,6 @@ const PROBE_MS = 250;
 const LOAD_TIMEOUT_MS = 15_000;
 // How long the page gets to say its height: a page with none to say (a blank chart) says nothing, and is measured.
 const HEIGHT_WAIT_MS = 3_000;
-// A browser kept warm between checks, so iterating on a page costs a render rather than a launch each time.
-const IDLE_CLOSE_MS = 90_000;
-// Each check opens its own context; more at once mostly costs memory.
-const MAX_AT_ONCE = 2;
 // Lines a page's console may hand back; a page logging in a loop is cut, and says so.
 const MAX_MESSAGES = 40;
 const MAX_MESSAGE_CHARS = 600;
@@ -68,61 +64,6 @@ export interface PageCheck {
 }
 
 export type PageCheckResult = { readonly ok: true; readonly check: PageCheck } | { readonly ok: false; readonly reason: string };
-
-let browser: Promise<Browser | undefined> | undefined;
-let idle: ReturnType<typeof setTimeout> | undefined;
-let running = 0;
-const queue: (() => void)[] = [];
-
-// One Chromium for every check, launched on the first and closed after a quiet spell; undefined where the image has none.
-const browserOf = (): Promise<Browser | undefined> => {
-    if (browser === undefined) {
-        browser = (async () => {
-            const { chromium } = await import("playwright").catch(() => ({ chromium: undefined }));
-            if (chromium === undefined || !existsSync(chromium.executablePath())) {
-                return undefined;
-            }
-            const launched = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
-            launched.on("disconnected", () => {
-                browser = undefined;
-            });
-            return launched;
-        })().catch(() => {
-            browser = undefined;
-            return undefined;
-        });
-    }
-    return browser;
-};
-
-const keepWarm = (): void => {
-    if (idle !== undefined) {
-        clearTimeout(idle);
-    }
-    idle = setTimeout(() => {
-        idle = undefined;
-        if (running > 0) {
-            return;
-        }
-        const closing = browser;
-        browser = undefined;
-        // allow(silent-catch): an idle browser that fails to close is already gone or going; nothing waits on it.
-        void closing?.then((open) => open?.close()).catch(() => undefined);
-    }, IDLE_CLOSE_MS);
-    idle.unref?.();
-};
-
-const slot = async (): Promise<() => void> => {
-    if (running >= MAX_AT_ONCE) {
-        await new Promise<void>((resolve) => queue.push(resolve));
-    }
-    running += 1;
-    return () => {
-        running -= 1;
-        queue.shift()?.();
-        keepWarm();
-    };
-};
 
 const clip = (text: string): string => oneLine(text, MAX_MESSAGE_CHARS);
 
@@ -211,77 +152,84 @@ const measuredInFrame = async (page: Page): Promise<number> => {
 const harmlessPageError = (message: string): boolean =>
     /^(?:Error: )?ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)\.?(?: \(.*\))*$/.test(message.trim());
 
+interface Layout {
+    readonly width: number;
+    readonly appearance: PageAppearance;
+    readonly cap: number;
+}
+
+const laidOut = async (browser: Browser, html: string, { width, appearance, cap }: Layout): Promise<PageCheckResult> => {
+    const theme = PAGE_FALLBACK_THEMES[appearance];
+    // Offline as well as sealed: a page reaching for the network is caught here as it would fail in the chat.
+    const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 1, colorScheme: appearance, offline: true });
+    try {
+        const page = await context.newPage();
+        const messages: PageMessage[] = [];
+        const errors: string[] = [];
+        let dropped = 0;
+        page.on("console", (message) => {
+            const level = levelOf(message.type());
+            if (level === undefined) {
+                return;
+            }
+            if (messages.length >= MAX_MESSAGES) {
+                dropped += 1;
+                return;
+            }
+            messages.push({ level, text: clip(message.text()) });
+        });
+        page.on("pageerror", (error) => {
+            if (!harmlessPageError(error.message) && errors.length < MAX_MESSAGES) {
+                errors.push(clip(error.stack?.split("\n").slice(0, 2).join(" ") ?? error.message));
+            }
+        });
+        await page.setContent(hostDocument(sizedFirst(sealedPage(html, theme)), theme, cap), { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
+        // The page's first word on its height, then its scripts' settling time, as the chat gives it.
+        await page
+            .waitForFunction(() => (window.pageReport?.height ?? 0) > 0, undefined, { timeout: HEIGHT_WAIT_MS })
+            // allow(silent-catch): a page that never says its height is measured in its frame below instead.
+            .catch(() => undefined);
+        const settled = await settledReport(page, 0, SETTLE_MS);
+        // A page that never said its height is measured in its frame directly.
+        const contentHeight = settled.height > 0 ? settled.height : await measuredInFrame(page);
+        // Made taller for a moment: a page whose height follows its frame's grows with it, and the chat cannot fit it.
+        const held = Math.min(cap, Math.max(32, contentHeight));
+        const grown = await settledReport(page, await resizeFrame(page, held + PROBE_PX), PROBE_MS);
+        const followsFrame = grown.height >= contentHeight + PROBE_PX - 8;
+        await settledReport(page, await resizeFrame(page, held), PROBE_MS);
+        const capturedHeight = Math.max(1, Math.min(held, MAX_CAPTURE));
+        const png = await page.screenshot({ type: "png", fullPage: true, clip: { x: 0, y: 0, width, height: capturedHeight } });
+        // What the page's own bridge caught, beside what the browser saw thrown; each said once.
+        for (const error of (await reportedOf(page)).errors) {
+            if (!harmlessPageError(error) && !errors.includes(error) && errors.length < MAX_MESSAGES) {
+                errors.push(clip(error));
+            }
+        }
+        if (dropped > 0) {
+            messages.push({ level: "info", text: `(${dropped} more console messages not shown)` });
+        }
+        return { ok: true, check: { png: png.toString("base64"), width, contentHeight, capturedHeight, followsFrame, messages, errors } };
+    } finally {
+        // allow(silent-catch): the check has its answer; a context that fails to close dies with the browser.
+        await context.close().catch(() => undefined);
+    }
+};
+
+const NO_BROWSER: PageCheckResult = { ok: false, reason: "this sandbox has no browser to check the page with, so it was shown unchecked" };
+
 // The page laid out and pictured, or why it could not be. `cap` is the tallest the agent let the frame grow.
 export const checkPage = async (
     html: string,
     options: { readonly width?: number; readonly appearance?: PageAppearance; readonly cap?: number | undefined } = {},
 ): Promise<PageCheckResult> => {
-    const width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(options.width ?? PAGE_COLUMN_WIDTH)));
-    const appearance = options.appearance ?? "dark";
-    const theme = PAGE_FALLBACK_THEMES[appearance];
-    const cap = Math.min(PAGE_MAX_HEIGHT, Math.max(32, Math.round(options.cap ?? PAGE_MAX_HEIGHT)));
-    const release = await slot();
+    const layout: Layout = {
+        width: Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(options.width ?? PAGE_COLUMN_WIDTH))),
+        appearance: options.appearance ?? "dark",
+        cap: Math.min(PAGE_MAX_HEIGHT, Math.max(32, Math.round(options.cap ?? PAGE_MAX_HEIGHT))),
+    };
     try {
-        const open = await browserOf();
-        if (open === undefined) {
-            return { ok: false, reason: "this sandbox has no browser to check the page with, so it was shown unchecked" };
-        }
-        // Offline as well as sealed: a page reaching for the network is caught here as it would fail in the chat.
-        const context = await open.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: 1, colorScheme: appearance, offline: true });
-        try {
-            const page = await context.newPage();
-            const messages: PageMessage[] = [];
-            const errors: string[] = [];
-            let dropped = 0;
-            page.on("console", (message) => {
-                const level = levelOf(message.type());
-                if (level === undefined) {
-                    return;
-                }
-                if (messages.length >= MAX_MESSAGES) {
-                    dropped += 1;
-                    return;
-                }
-                messages.push({ level, text: clip(message.text()) });
-            });
-            page.on("pageerror", (error) => {
-                if (!harmlessPageError(error.message) && errors.length < MAX_MESSAGES) {
-                    errors.push(clip(error.stack?.split("\n").slice(0, 2).join(" ") ?? error.message));
-                }
-            });
-            await page.setContent(hostDocument(sizedFirst(sealedPage(html, theme)), theme, cap), { waitUntil: "load", timeout: LOAD_TIMEOUT_MS });
-            // The page's first word on its height, then its scripts' settling time, as the chat gives it.
-            await page
-                .waitForFunction(() => (window.pageReport?.height ?? 0) > 0, undefined, { timeout: HEIGHT_WAIT_MS })
-                // allow(silent-catch): a page that never says its height is measured in its frame below instead.
-                .catch(() => undefined);
-            const settled = await settledReport(page, 0, SETTLE_MS);
-            // A page that never said its height is measured in its frame directly.
-            const contentHeight = settled.height > 0 ? settled.height : await measuredInFrame(page);
-            // Made taller for a moment: a page whose height follows its frame's grows with it, and the chat cannot fit it.
-            const held = Math.min(cap, Math.max(32, contentHeight));
-            const grown = await settledReport(page, await resizeFrame(page, held + PROBE_PX), PROBE_MS);
-            const followsFrame = grown.height >= contentHeight + PROBE_PX - 8;
-            await settledReport(page, await resizeFrame(page, held), PROBE_MS);
-            const capturedHeight = Math.max(1, Math.min(held, MAX_CAPTURE));
-            const png = await page.screenshot({ type: "png", fullPage: true, clip: { x: 0, y: 0, width, height: capturedHeight } });
-            // What the page's own bridge caught, beside what the browser saw thrown; each said once.
-            for (const error of (await reportedOf(page)).errors) {
-                if (!harmlessPageError(error) && !errors.includes(error) && errors.length < MAX_MESSAGES) {
-                    errors.push(clip(error));
-                }
-            }
-            if (dropped > 0) {
-                messages.push({ level: "info", text: `(${dropped} more console messages not shown)` });
-            }
-            return { ok: true, check: { png: png.toString("base64"), width, contentHeight, capturedHeight, followsFrame, messages, errors } };
-        } finally {
-            // allow(silent-catch): the check has its answer; a context that fails to close dies with the browser.
-            await context.close().catch(() => undefined);
-        }
+        return await withPageBrowser(async (browser) => (browser === undefined ? NO_BROWSER : laidOut(browser, html, layout)));
     } catch (error) {
         return { ok: false, reason: `the check could not lay the page out (${error instanceof Error ? error.message.split("\n")[0] : String(error)})` };
-    } finally {
-        release();
     }
 };

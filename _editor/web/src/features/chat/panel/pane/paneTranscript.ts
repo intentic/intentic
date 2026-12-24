@@ -1,6 +1,6 @@
 import { useLoadingReveal } from "@intentic/ui/loading-reveal";
 import { computed, type Ref } from "vue";
-import { type ChatDeliverable, deliverablesByTurn, markdownWritesOf } from "../../transcript/deliverables/deliverables";
+import { type ChatDeliverable, deliverablesByTurn, markdownWritesOf, pathsBeingWritten, withFilesStreaming, type WritingDraft } from "../../transcript/deliverables/deliverables";
 import type { TranscriptRefresh } from "../../../../models/conversations/session/transcriptView";
 import { attachedPathsOf, type ChatShot, shotsByTurn } from "../../transcript/shots/shots";
 import {
@@ -42,6 +42,8 @@ export interface PaneTranscriptHost {
     readonly rowsOwed: Readonly<Ref<boolean>>;
     // How the last read of this chat went, when it has not answered (TranscriptView.refresh).
     readonly refresh: Readonly<Ref<TranscriptRefresh | undefined>>;
+    // The files streaming into the live turn's calls right now (TurnClient.fileDrafts).
+    readonly fileDrafts: Readonly<Ref<ReadonlyMap<string, WritingDraft>>>;
     // Whether a notice's wait still runs (noticeWait.ts): such a row stays in the column, off its turn's receipt.
     readonly pending: (row: ChatMessage) => boolean;
 }
@@ -72,6 +74,23 @@ const finishedMarkdownOf = (turn: ChatTurn, writing: ChatTurn[`id`] | undefined)
     return written.length === 0 ? undefined : written;
 };
 
+// What the live turn is writing: which of its files this moment, and its list with the ones still streaming in, each
+// handed back as the same object while it says the same thing, since a draft moves with every word written.
+const useLiveFiles = (
+    writingTurn: Readonly<Ref<ChatTurn | undefined>>,
+    deliverables: Readonly<Ref<ReadonlyMap<number, readonly ChatDeliverable[]>>>,
+    drafts: PaneTranscriptHost["fileDrafts"],
+) => {
+    const files = computed<readonly ChatDeliverable[]>((previous) => {
+        const turn = writingTurn.value;
+        return turn === undefined ? [] : withFilesStreaming(deliverables.value.get(turn.id) ?? [], drafts.value.values(), turn.id, previous);
+    });
+    const writing = computed<ReadonlySet<string> | undefined>((previous) =>
+        writingTurn.value === undefined ? undefined : pathsBeingWritten(writingTurn.value, drafts.value.values(), previous),
+    );
+    return { files, writing };
+};
+
 export const usePaneTranscript = (pane: PaneTranscriptHost) => {
     const { messages, ending, awaitingDecision } = pane;
     // Whether the live turn is still writing, read off its rows as well as its stream: a failure that ended the turn is
@@ -100,7 +119,8 @@ export const usePaneTranscript = (pane: PaneTranscriptHost) => {
     // Same reuse for each turn's documents (deliverablesByTurn).
     const turnDeliverables = computed<ReadonlyMap<number, readonly ChatDeliverable[]>>((previous) => deliverablesByTurn(turns.value, previous));
     // The turn still being written, if any; a card it parked on is the reader's move, so its documents read as settled.
-    const writingTurn = computed(() => (streaming.value && ending.value === undefined && !awaitingDecision.value ? turns.value.at(-1)?.id : undefined));
+    const writingTurn = computed(() => (streaming.value && ending.value === undefined && !awaitingDecision.value ? turns.value.at(-1) : undefined));
+    const live = useLiveFiles(writingTurn, turnDeliverables, pane.fileDrafts);
     const repeatedChecklists = computed(() => repeatedChecklistIds(messages.value));
     // One row per refusal however often it was tried (chatIncidents.ts): the rows it folds are not drawn, and the row
     // drawn for it carries every attempt.
@@ -149,12 +169,13 @@ export const usePaneTranscript = (pane: PaneTranscriptHost) => {
         // write it. Drawn folded or unfolded, since a card names a file where it was written and this is the turn's
         // whole list.
         deliverablesOf: (turn: ChatTurn): readonly ChatDeliverable[] | undefined => {
-            const deliverables = turnDeliverables.value.get(turn.id);
+            const deliverables = turn.id === writingTurn.value?.id ? live.files.value : turnDeliverables.value.get(turn.id);
             return deliverables === undefined || deliverables.length === 0 ? undefined : deliverables;
         },
-        markdownOf: (turn: ChatTurn): readonly string[] | undefined => finishedMarkdownOf(turn, writingTurn.value),
-        // Whether the turn is still writing its documents, for their chips to say so.
-        writesNow: (turn: ChatTurn): boolean => turn.id === writingTurn.value,
+        markdownOf: (turn: ChatTurn): readonly string[] | undefined => finishedMarkdownOf(turn, writingTurn.value?.id),
+        // The files a turn still at work is writing this moment, none or more; undefined for one that has finished, whose
+        // files are all there is going to be.
+        writingIn: (turn: ChatTurn): ReadonlySet<string> | undefined => (turn.id === writingTurn.value?.id ? live.writing.value : undefined),
         // How each surviving checklist snapshot draws: the list once per turn, then only what moved.
         checklistViews: computed<Map<number, ChecklistView>>((previous) => checklistViewsOf(turns.value, repeatedChecklists.value, previous)),
         // The date named above the first turn sent on a given day, so each prompt's own stamp shrinks to the clock.

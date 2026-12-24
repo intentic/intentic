@@ -3,6 +3,7 @@ import { REVEAL_DELAY_MS } from "@intentic/ui/loading-reveal";
 import { nextTick, ref } from "vue";
 import type { TranscriptRefresh } from "../../../../../models/conversations/session/transcriptView";
 import type { ChatMessage } from "../../../../../models/conversations/transcript/transcript";
+import type { WritingDraft } from "../../../transcript/deliverables/deliverables";
 import { usePaneTranscript } from "../paneTranscript";
 
 // Pins what a pane draws of its transcript beyond the rows: which bubble is live, when the working line stands in for
@@ -35,6 +36,7 @@ const paneOf = (rows: readonly ChatMessage[] = ROWS, streaming = false) => {
         conversationId: ref(`c1`),
         rowsOwed: ref(false),
         refresh: ref<TranscriptRefresh>(),
+        fileDrafts: ref<ReadonlyMap<string, WritingDraft>>(new Map()),
         pending: () => false,
     };
     const pane = usePaneTranscript(state);
@@ -107,6 +109,23 @@ it(`strips a turn's pictures while its calls are folded, and only those no card 
     expect(strips()).toEqual([[SHOT, made], undefined]);
     state.showToolCalls.value = true;
     expect(strips()).toEqual([[made], undefined]);
+});
+
+// Every file of a turn still at work used to say it was being written.
+it(`says which files the live turn is writing now, a new one from its first word, and nothing of a finished turn`, () => {
+    const wrote: ChatMessage = { id: 4, role: `assistant`, text: `on it`, tools: [{ id: `t2`, name: `Write`, category: `edit`, status: `completed`, locations: [{ path: `one.docx` }] }] };
+    const { state, pane } = paneOf([...ASKED, wrote], true);
+    const now = () => {
+        const turn = pane.turns.value.at(-1)!;
+        const writing = pane.writingIn(turn);
+        return [pane.deliverablesOf(turn)?.map((entry) => entry.path), writing === undefined ? undefined : [...writing]];
+    };
+    expect(now()).toEqual([[`one.docx`], []]);
+    state.fileDrafts.value = new Map([[`t3`, { path: `two.html`, op: `write` }]]);
+    expect(now()).toEqual([[`one.docx`, `two.html`], [`two.html`]]);
+    expect(pane.writingIn(pane.turns.value[0]!)).toBeUndefined();
+    state.streaming.value = false;
+    expect(now()).toEqual([[`one.docx`], undefined]);
 });
 
 it(`cuts a fork below each turn at the rows above the line`, () => {

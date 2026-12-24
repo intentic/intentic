@@ -88,7 +88,7 @@ const {
     stripOf,
     deliverablesOf,
     markdownOf,
-    writesNow,
+    writingIn,
     checklistViews,
     dayMarks,
     forkCuts,
@@ -110,6 +110,7 @@ const {
         return card !== undefined && (turnInFlight(card) || awaitingUser(card));
     }),
     refresh,
+    fileDrafts: computed(() => conversation.value.turn.fileDrafts.value),
     pending: (row) => waitOf(row) !== undefined,
 });
 // How long the reconnect has been going, beside the line that says so once it outlasts a blip (useElapsedWords).
@@ -328,7 +329,12 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                         :home="home"
                     />
                     <!-- The documents the turn made or changed, for a person to open (ChatTurnDeliverables). -->
-                    <ChatTurnDeliverables v-if="deliverablesOf(turn)" :deliverables="deliverablesOf(turn)!" :live="writesNow(turn)" />
+                    <ChatTurnDeliverables
+                        v-if="deliverablesOf(turn)"
+                        :deliverables="deliverablesOf(turn)!"
+                        :writing="writingIn(turn)"
+                        :agent="conversation.scope.value"
+                    />
                     <!-- What it wrote down for later turns to read, with the way to take it back (ChatTurnNotes). -->
                     <ChatTurnNotes v-if="!isGuest && markdownOf(turn)" :paths="markdownOf(turn)!" />
                     <!-- The pictures the turn's tools showed the agent, where its answer is read (ChatTurnShots). -->

@@ -49,7 +49,7 @@ const refusal = (error: unknown): { error: string; status: 400 | 403 | 404 | 412
 // The same two questions the oRPC reads ask first — whose copy, and whether this caller may look there — since these
 // routes carry the bytes and would otherwise be the way around the fence the typed routes apply. The scope rides the
 // query string here (`agent`, or `branch` with `repo`), read as the typed routes read their input.
-const scopedFileTarget = async (
+export const scopedFileTarget = async (
     services: Pick<Services, "workspaceScope" | "areas" | "agents">,
     path: string,
     c: Context<AppEnv>,

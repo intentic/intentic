@@ -13,6 +13,7 @@ import { SUPPORT_SWEEP_PATH } from "./browserShots";
 import { KEY_EXPIRE_PROGRAM, SOFT_DELETES_JOBS, SOFT_E2E_JOB, SOFT_TYPECHECK_JOB } from "./fleet";
 import { queuedCard, queuedDelete } from "./needs";
 import { PAYOUTS_PAGE } from "./pages";
+import { SPECIMEN_PAGES_TURN } from "./specimenPages";
 
 
 // THE TRANSCRIPT SPECIMEN: one conversation holding every row, card, notice and fold the chat column can draw, in an
@@ -547,6 +548,7 @@ const messages: TranscriptRow[] = [
         tools: [{ id: `tc_spec_page`, name: `Show page`, category: `other`, status: `completed` }, screenshot, docx],
         page: { ...PAYOUTS_PAGE },
     },
+    ...SPECIMEN_PAGES_TURN,
     {
         role: `assistant`,
         text: ``,

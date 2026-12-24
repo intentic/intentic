@@ -1,4 +1,5 @@
-import { deskEdition, freshEdition } from "../../mode";
+import { deskEdition, freshEdition, photographed } from "../../mode";
+import { SPECIMEN_PAGES } from "../../fixture/specimenPages";
 import { workspaceEntries } from "../../fixture/workspace";
 
 // The shop's static pages: what the storefront shows while the API is down, with its stylesheet and picture beside it,
@@ -53,6 +54,8 @@ export const seedPages = (): void => {
         [`web/public/offline.html`, OFFLINE_HTML],
         [`web/public/offline.css`, OFFLINE_CSS],
         [`web/public/logo.svg`, LOGO_SVG],
+        // What the transcript specimen's turn of pages hands over, there where the specimen is (openChats.ts).
+        ...(import.meta.env.DEV && !photographed ? SPECIMEN_PAGES : []),
     ] as const) {
         if (!table.has(path)) {
             table.set(path, body);

@@ -1,7 +1,8 @@
 import "@intentic/testing/dom";
 import { ARTIFACTS_DIR } from "@intentic/sandbox-contract/text/files/artifacts-dir";
 import PrimeVue from "primevue/config";
-import { nextTick } from "vue";
+import { defineComponent, h, nextTick, type Ref, ref } from "vue";
+import type { ViewScope } from "../../../../app/workspaceScope";
 import { CHAT_SURFACE, type ChatSurface } from "../../../../models/conversations/tools/chatToolSurface";
 import { htmlPreviewed, setHtmlPreviewed } from "../../../../models/workspace/viewers/htmlPreviewed";
 import { provided } from "../../../../testing/inSetup";
@@ -14,6 +15,15 @@ import type { ChatDeliverable } from "./deliverables";
 const read = jest.fn(async (_id: string, _path: string, _at?: string): Promise<Blob> => new Blob([`%PDF`], { type: `application/pdf` }));
 const saved = jest.fn(async (_id: string, _path: string, _at?: string): Promise<void> => undefined);
 jest.doMock(`../../../../models/workspace/viewers/resultFiles`, () => ({ readResult: read, saveResult: saved }));
+// A tile's picture and title come from the sandbox (pageTiles.test.ts); here only which pages are asked for.
+const forgotten = jest.fn<(scope: ViewScope, path: string) => void>();
+jest.doMock(`../../../../models/workspace/viewers/pageTiles`, () => ({
+    pageHeading: () => undefined,
+    pagePicture: () => ({ url: undefined }),
+    forgetPageTile: forgotten,
+}));
+// Which turn is near enough to draw is the observer's to judge, which this DOM has none of.
+jest.doMock(`../../../../models/workspace/home/nearViewport`, () => ({ whenNear: (_el: Element, near: () => void) => near(), stopWaiting: () => undefined }));
 const { default: ChatTurnDeliverables } = await import(`./ChatTurnDeliverables.vue`);
 const { settleShareLink, shareLinkAsk } = await import(`../../../../models/share-links/shareLinkAsk`);
 
@@ -23,11 +33,15 @@ const OWNER: ChatSurface = { ...PUBLISHED, openFile: opened, resultConversation:
 const GUEST: ChatSurface = { ...OWNER, resultsInPlace: () => true };
 
 const mount = mounting();
+// A menu hung off something with no size closes itself (AnchoredOverlay), and nothing here is laid out.
+const size = jest.spyOn(HTMLElement.prototype, `getBoundingClientRect`).mockReturnValue(new DOMRect(0, 0, 24, 24));
+afterAll(() => size.mockRestore());
 const PDF: ChatDeliverable = { path: `board/minutes.pdf`, kind: `pdf`, turnId: 1 };
-const draw = (deliverables: readonly ChatDeliverable[], surface: ChatSurface) => {
-    const element = mount(ChatTurnDeliverables, { deliverables }, { provides: [provided(CHAT_SURFACE, surface)], plugins: [(app) => app.use(PrimeVue)] });
+const draw = (deliverables: readonly ChatDeliverable[], surface: ChatSurface, writing?: Ref<ReadonlySet<string> | undefined>) => {
+    const Host = defineComponent(() => () => h(ChatTurnDeliverables, { deliverables, writing: writing?.value }));
+    const element = mount(Host, {}, { provides: [provided(CHAT_SURFACE, surface)], plugins: [(app) => app.use(PrimeVue)] });
     const buttons = (): HTMLButtonElement[] => [...element.querySelectorAll(`button`)];
-    // What the presses on it do, in order, by the first word of each.
+    // What stands on it to press, in order, by the first word of each.
     const offers = (): (string | undefined)[] => buttons().filter((button) => !button.disabled).map((button) => button.getAttribute(`aria-label`)?.split(` `)[0]);
     const press = async (offer: string): Promise<HTMLButtonElement> => {
         const button = buttons().find((candidate) => candidate.getAttribute(`aria-label`)?.startsWith(offer))!;
@@ -35,11 +49,27 @@ const draw = (deliverables: readonly ChatDeliverable[], surface: ChatSurface) =>
         await nextTick();
         return button;
     };
-    return { element, buttons, offers, press };
+    // What its ⋯ holds, opened, and the press on one of them.
+    const menu = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(`[role="menuitem"]`)];
+    const choose = async (offer: string): Promise<HTMLButtonElement> => {
+        const more = await press(`More`);
+        menu()
+            .find((item) => item.textContent?.trim() === offer)!
+            .click();
+        await nextTick();
+        return more;
+    };
+    const held = async (): Promise<(string | undefined)[]> => {
+        await press(`More`);
+        const words = menu().map((item) => item.textContent?.trim());
+        await press(`More`);
+        return words;
+    };
+    return { element, buttons, offers, press, choose, held };
 };
 
 afterEach(() => {
-    for (const calls of [opened, read, saved]) {
+    for (const calls of [opened, read, saved, forgotten]) {
         calls.mockClear();
     }
     settleShareLink();
@@ -48,33 +78,34 @@ afterEach(() => {
 
 it(`opens a document in the viewer by its path, a web page rendered rather than as its source`, async () => {
     await draw([PDF], OWNER).press(`Open`);
-    await draw([{ path: `site/index.html`, kind: `html`, turnId: 1 }], OWNER).press(`Open`);
+    await draw([{ path: `site/index.html`, kind: `html`, whole: true, turnId: 1 }], OWNER).press(`Open`);
     expect(opened.mock.calls).toEqual([[PDF.path], [`site/index.html`]]);
     expect([htmlPreviewed(PDF.path), htmlPreviewed(`site/index.html`)]).toEqual([false, true]);
 });
 
-it(`downloads it from the conversation and box it is in, and shares it from the shell's panel hung off its own press`, async () => {
-    const { offers, press } = draw([PDF], OWNER);
-    expect(offers()).toEqual([`Open`, `Share`, `Download`, `Print`]);
-    await press(`Download`);
+it(`downloads it from the conversation and box it is in, and shares it from the shell's panel hung off its own ⋯`, async () => {
+    const { offers, held, choose } = draw([PDF], OWNER);
+    expect(offers()).toEqual([`Open`, `More`]);
+    expect(await held()).toEqual([`Share`, `Download`, `Print`]);
+    await choose(`Download`);
     expect(saved.mock.calls).toEqual([[`c1`, PDF.path, `box`]]);
-    const share = await press(`Share`);
+    const share = await choose(`Share`);
     expect(shareLinkAsk.value).toMatchObject({ target: { source: { kind: `file`, path: PDF.path } } });
     expect(shareLinkAsk.value?.anchor).toBe(share);
 });
 
 it(`says a download that failed`, async () => {
     saved.mockRejectedValueOnce(new Error(`gone`));
-    const { element, press } = draw([PDF], OWNER);
-    await press(`Download`);
+    const { element, choose } = draw([PDF], OWNER);
+    await choose(`Download`);
     await nextTick();
     expect(element.querySelector(`[role="alert"]`)).not.toBeNull();
 });
 
 // A guest has the conversation and no workspace to open or share from.
 it(`gives a guest the document over the chat, and no share`, async () => {
-    const { offers, press } = draw([PDF], GUEST);
-    expect(offers()).toEqual([`Open`, `Download`, `Print`]);
+    const { held, press } = draw([PDF], GUEST);
+    expect(await held()).toEqual([`Download`, `Print`]);
     await press(`Open`);
     expect(opened).not.toHaveBeenCalled();
     expect(read.mock.calls[0]?.slice(0, 2)).toEqual([`c1`, PDF.path]);
@@ -100,4 +131,45 @@ it(`stands six of a longer list, and a press shows the rest`, async () => {
     buttons().at(-1)!.click();
     await nextTick();
     expect(buttons()).toHaveLength(9);
+});
+
+const SITE: ChatDeliverable[] = [
+    { path: `${ARTIFACTS_DIR}audit/index.html`, kind: `html`, turnId: 1 },
+    { path: `${ARTIFACTS_DIR}ideas/page.html`, kind: `html`, turnId: 1 },
+];
+
+// Three chips read `page.html`, `page.html`, `index.html` (2026-12-24, the owner).
+it(`names pages that go by \`index.html\` and \`page.html\` for the folder each is about`, () => {
+    const { element } = draw(SITE, OWNER);
+    expect([...element.querySelectorAll(`button[aria-label^="Open"]`)].map((button) => button.getAttribute(`aria-label`))).toEqual([
+        `Open audit, Web page`,
+        `Open ideas, Web page`,
+    ]);
+});
+
+it(`says "Writing" of the one page being written, offers nothing of it but to watch, and draws it again once it is done`, async () => {
+    const writing = ref<ReadonlySet<string> | undefined>(new Set([SITE[1]!.path]));
+    const { element, offers } = draw(SITE, OWNER, writing);
+    expect(element.textContent?.match(/Writing/gu)).toHaveLength(1);
+    expect(offers()).toEqual([`Open`, `More`, `Open`]);
+    writing.value = new Set();
+    await nextTick();
+    expect(element.textContent).not.toContain(`Writing`);
+    expect(forgotten.mock.calls.map(([, path]) => path)).toEqual([SITE[1]!.path]);
+    // The turn's end may have brought a stylesheet for either.
+    writing.value = undefined;
+    await nextTick();
+    expect(forgotten).toHaveBeenCalledTimes(3);
+});
+
+it(`folds the project's own pages to one line, and a press lists them there`, async () => {
+    const shells: ChatDeliverable[] = [`web/index.html`, `docs/index.html`].map((path) => ({ path, kind: `html`, turnId: 1 }));
+    const { element, buttons, offers } = draw([...shells, PDF], OWNER);
+    expect(offers().filter((offer) => offer === `Open`)).toHaveLength(1);
+    expect(element.textContent).toContain(`2 HTML files changed`);
+    buttons()
+        .find((button) => button.textContent?.trim() === `Show`)!
+        .click();
+    await nextTick();
+    expect(offers().filter((offer) => offer === `Open`)).toHaveLength(3);
 });

@@ -1,5 +1,5 @@
 import { PREVIEW_GUIDE_SCRIPT } from "@intentic/sandbox-contract/text/preview-guide";
-import { intoHead } from "@intentic/sandbox-contract/text/pages";
+import { intoHead, pageByItself } from "@intentic/sandbox-contract/text/pages";
 import { bytesOf } from "./bytes";
 import { typeOf } from "./rawFile";
 import { rangedAnswer } from "./served";
@@ -68,7 +68,7 @@ export const previewAnswer = (request: Request, url: URL): Response => {
         }
         const headers = baseHeaders();
         headers.set(`Content-Type`, `text/html; charset=utf-8`);
-        return new Response(withGuide(text), { status: 200, headers });
+        return new Response(withGuide(pageByItself(text)), { status: 200, headers });
     }
     const bytes = bytesOf(file);
     if (bytes === undefined) {
@@ -100,6 +100,28 @@ const STYLESHEET = /<link\b[^>]*\brel\s*=\s*["']?stylesheet["']?[^>]*>/giu;
 const SCRIPT_SRC = /<script\b([^>]*)\bsrc\s*=\s*["']([^"']+)["']([^>]*)>\s*<\/script>/giu;
 const MEDIA_SRC = /(<(?:img|source|video|audio|input)\b[^>]*\b(?:src|poster)\s*=\s*)(["'])([^"']+)\2/giu;
 
+/** A page's text with the stylesheets, scripts and pictures it names in the workspace inside it. */
+export const carriedPage = (file: string, text: string): string => {
+    const read = (reference: string): { readonly path: string; readonly bytes: Uint8Array } | undefined => {
+        const path = besideOf(file, reference);
+        const bytes = path === undefined ? undefined : bytesOf(path);
+        return path === undefined || bytes === undefined ? undefined : { path, bytes };
+    };
+    return text
+        .replace(STYLESHEET, (tag) => {
+            const found = read(/\bhref\s*=\s*["']?([^"'\s>]+)/iu.exec(tag)?.[1] ?? ``);
+            return found === undefined ? tag : `<style>${new TextDecoder().decode(found.bytes)}</style>`;
+        })
+        .replace(SCRIPT_SRC, (tag, before: string, reference: string, after: string) => {
+            const found = read(reference);
+            return found === undefined ? tag : `<script${before}${after}>${new TextDecoder().decode(found.bytes).replaceAll(`</script`, `<\\/script`)}</script>`;
+        })
+        .replace(MEDIA_SRC, (tag, lead: string, quote: string, reference: string) => {
+            const found = read(reference);
+            return found === undefined ? tag : `${lead}${quote}${dataUrl(found.path, found.bytes)}${quote}`;
+        });
+};
+
 /** The page at `url` as one document, its stylesheets, scripts and pictures inside it; undefined for an address no
  * ticket serves. Links between pages keep their real addresses (`<base>`), which the frame's guide hands the editor. */
 export const previewDocument = (url: URL): string | undefined => {
@@ -113,23 +135,6 @@ export const previewDocument = (url: URL): string | undefined => {
     if (text === undefined) {
         return undefined;
     }
-    const read = (reference: string): { readonly path: string; readonly bytes: Uint8Array } | undefined => {
-        const path = besideOf(file, reference);
-        const bytes = path === undefined ? undefined : bytesOf(path);
-        return path === undefined || bytes === undefined ? undefined : { path, bytes };
-    };
-    const carried = text
-        .replace(STYLESHEET, (tag) => {
-            const found = read(/\bhref\s*=\s*["']?([^"'\s>]+)/iu.exec(tag)?.[1] ?? ``);
-            return found === undefined ? tag : `<style>${new TextDecoder().decode(found.bytes)}</style>`;
-        })
-        .replace(SCRIPT_SRC, (tag, before: string, reference: string, after: string) => {
-            const found = read(reference);
-            return found === undefined ? tag : `<script${before}${after}>${new TextDecoder().decode(found.bytes).replaceAll(`</script`, `<\\/script`)}</script>`;
-        })
-        .replace(MEDIA_SRC, (tag, lead: string, quote: string, reference: string) => {
-            const found = read(reference);
-            return found === undefined ? tag : `${lead}${quote}${dataUrl(found.path, found.bytes)}${quote}`;
-        });
+    const carried = carriedPage(file, pageByItself(text));
     return intoHead(carried, `<base href="${url.href.replaceAll(`"`, `&quot;`)}"><script>${PREVIEW_GUIDE_SCRIPT}</script>`);
 };
