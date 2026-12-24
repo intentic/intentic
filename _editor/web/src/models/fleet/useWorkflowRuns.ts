@@ -48,10 +48,15 @@ export const insideRun = (agent: FleetAgent, ledger: ReadonlySet<string>): boole
     agent.workflow !== undefined && ledger.has(agent.workflow.runId);
 
 // Whether a run answers a search, since its steps can't answer for themselves. Matches on the run's name, its
-// request text, or any step via the board's own agent predicate.
-export const runMatches = (run: WorkflowRun, needle: string, fleet: readonly FleetAgent[], agentMatches: (agent: FleetAgent) => boolean): boolean =>
-    indexOfTerm(run.workflow.name.toLowerCase(), needle) !== -1 ||
-    (run.request !== undefined && indexOfTerm(run.request.toLowerCase(), needle) !== -1) ||
+// request text, or any step via the board's own agent predicate. `needle` comes folded to the filter's own case rule.
+export const runMatches = (
+    run: WorkflowRun,
+    needle: string,
+    fleet: readonly FleetAgent[],
+    agentMatches: (agent: FleetAgent) => boolean,
+    matchCase = false,
+): boolean =>
+    [run.workflow.name, run.request ?? ``].some((words) => indexOfTerm(matchCase ? words : words.toLowerCase(), needle) !== -1) ||
     fleet.some((agent) => agent.workflow?.runId === run.runId && agentMatches(agent));
 
 // Runs in a lane, shared by the board and rail. Finished is capped by the caller: a capped run hides its steps

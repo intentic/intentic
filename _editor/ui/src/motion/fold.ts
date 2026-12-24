@@ -84,14 +84,21 @@ const keepInSight = (opened: HTMLElement, behavior: ScrollBehavior, height = ope
 // below the box are the host's to slide (useFoldFlip, the board's laneMotion). Shutting, the box leaves the flow in the
 // same render, pinned where it stood, so the column closes up at once and what stood below slides up over it while its
 // rows slide back under the card. The box's parent is its containing block (`relative`).
-export const trayFold = {
-    enter: (box: Element, done: () => void): void => {
+//
+// `enter` is a tray the reader pressed open, brought into sight. `arrive` is one that opened for another reason (a query
+// matching rows in it), and leaves the reader where they are: a phone's board scrolled 706px down its own results, the
+// three trays opening for the first match each asking to be seen (2026-12-24).
+const trayOpens =
+    (pressed: boolean) =>
+    (box: Element, done: () => void): void => {
         const rows = box.firstElementChild;
         if (!canAnimate(box) || !canAnimate(rows)) {
             done();
             return;
         }
-        keepInSight(box, lessMotion() ? `instant` : `smooth`);
+        if (pressed) {
+            keepInSight(box, lessMotion() ? `instant` : `smooth`);
+        }
         // A reader who asked for less motion gets the rows faded in where they stand: the column made room at once.
         const frames = lessMotion()
             ? [{ opacity: 0 }, { opacity: 1 }]
@@ -109,7 +116,10 @@ export const trayFold = {
             },
             () => {},
         );
-    },
+    };
+export const trayFold = {
+    enter: trayOpens(true),
+    arrive: trayOpens(false),
     leave: (box: Element, done: () => void): void => {
         const rows = box.firstElementChild;
         // With less motion nothing below slides, so rows lingering there would be drawn over what closed up on them.

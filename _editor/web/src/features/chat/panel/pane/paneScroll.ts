@@ -1,4 +1,5 @@
 import { computed, getCurrentInstance, provide, type Ref, watch } from "vue";
+import { useFoundInChat } from "../../transcript/foundInChat";
 import { TRANSCRIPT_HOLD, useStickToBottom } from "../../transcript/useStickToBottom";
 import { useTranscriptWarmup } from "../../transcript/useTranscriptWarmup";
 import { TRANSCRIPT_PARKED } from "./paneWindow";
@@ -20,7 +21,7 @@ export interface PaneScrollHost {
 }
 
 export const usePaneScroll = (pane: PaneScrollHost) => {
-    const { pin, follow, hold, parked } = useStickToBottom(pane.scroller, pane.content);
+    const { pin, follow, leave, hold, parked } = useStickToBottom(pane.scroller, pane.content);
     // The row window (paneWindow.ts, in the turns below) takes rows above it down only while the reader is here, and a
     // fold the reader presses in them holds its place through this scroller. A host that is no component (a test's
     // scope) has no turns below it to tell.
@@ -57,5 +58,7 @@ export const usePaneScroll = (pane: PaneScrollHost) => {
     // On length and streaming rather than on resize observations, which the browser can coalesce past the layout that
     // produced them.
     watch([pane.messageCount, pane.streaming], follow, { flush: `post` });
+    // After the watches above, so a chat opened from a search has gone to its newest message before it goes to what was found.
+    useFoundInChat({ scroller: pane.scroller, content: pane.content, conversationId: pane.conversationId, leave });
     return { pin };
 };

@@ -210,7 +210,7 @@ describe(`folding`, () => {
 
     it(`scrolls what opens into sight, by its first rows and never past the card it opens under`, () => {
         // A tray 400 tall that opens 260 down a port 300 tall, under a card standing at `cardTop`.
-        const scrolledFor = (cardTop: number): number[] => {
+        const scrolledFor = (cardTop: number, open: (box: Element, done: () => void) => void = trayFold.enter): number[] => {
             const { box } = trayBox();
             const port = document.createElement(`div`);
             const card = document.createElement(`div`);
@@ -224,13 +224,15 @@ describe(`folding`, () => {
             card.append(box);
             port.append(card);
             document.body.append(port);
-            trayFold.enter(box, () => {});
+            open(box, () => {});
             return by;
         };
 
         // Its first 190px end 150 below the port's foot.
         expect(scrolledFor(220)).toEqual([150]);
         expect(scrolledFor(80)).toEqual([80]);
+        // One that opened for a query's match, and not at a press, leaves the reader where they are.
+        expect(scrolledFor(220, trayFold.arrive)).toEqual([]);
     });
 
     it(`slides the column's units from where they stood, a unit inside another by its own move alone`, async () => {

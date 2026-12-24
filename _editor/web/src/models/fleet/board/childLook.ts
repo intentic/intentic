@@ -64,6 +64,9 @@ export interface FreshLook {
 }
 
 const freshLabel = (kind: FreshKind): string => t(`agents.childRows.kind.${kind}`);
+// What a review's or a test's row is named by, its own title being its origin's name after the kind (spawnedTitle).
+export const kindTitle = (agent: Pick<FleetAgent, `fresh`>): string | undefined =>
+    agent.fresh === undefined || agent.fresh.kind === `ask` ? undefined : freshLabel(agent.fresh.kind);
 
 const freshLook = (child: Pick<FleetAgent, "fresh" | "review">): FreshLook | undefined => {
     if (child.fresh === undefined) {
@@ -216,8 +219,9 @@ const spawnedGlyph = (child: FleetAgent, lane: ReturnType<typeof laneOf>): Child
 // name after the kind ("Code review: …"), so it rides the hover instead. The reader's own ask keeps its title, and any
 // other child names its provider in the hover when that is not its parent's.
 const spawnedTitle = (child: FleetAgent, provider: AgentProvider): Pick<ChildLook, `title` | `titleHint`> => {
-    if (child.fresh !== undefined && child.fresh.kind !== `ask`) {
-        return { title: freshLabel(child.fresh.kind), titleHint: { title: agentDisplayTitle(child), note: t(`agents.childRows.kindTip`) } };
+    const kind = kindTitle(child);
+    if (kind !== undefined) {
+        return { title: kind, titleHint: { title: agentDisplayTitle(child), note: t(`agents.childRows.kindTip`) } };
     }
     return { title: agentDisplayTitle(child), titleHint: child.provider === provider ? undefined : { title: providerLabel(child.provider) } };
 };

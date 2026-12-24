@@ -47,9 +47,10 @@ const words = useVocabulary();
         </button>
         <!-- The archive's door: a bare glyph, its count in the hover and the label. The count was a figure nobody acts on (4738
              or 4739), and a pill round it read as a status tag rather than a way in. It lights while a card lands in it
-             (archiveDoor.ts), the one moment the door has news. xs (20px), the chip beside it's height, so the row stays one set. -->
+             (archiveDoor.ts), the one moment the door has news. xs (20px), the chip beside it's height, so the row stays one set.
+             Not under a query, whose matches in the archive are listed under the lanes already (BeyondResults). -->
         <button
-            v-if="archiveSize > 0"
+            v-if="archiveSize > 0 && !filtering"
             type="button"
             :aria-label="t(`agents.agentsView.openArchive`, { archiveSize })"
             v-tooltip.bottom="{ title: t(`shared.archived`), rows: [{ label: words.agents, value: archiveSize }], note: t(`agents.words.allKept`) }"

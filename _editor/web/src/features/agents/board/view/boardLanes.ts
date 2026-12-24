@@ -1,5 +1,6 @@
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
+import { indexOfTerm } from "@intentic/sandbox-contract/schemas/agent-search";
 import { t } from "@intentic/ui/i18n";
 import { useVocabulary } from "../../../../workbench/views/vocabulary";
 import { computerAgents } from "../../../../client/sandbox/useDaemonRoutes";
@@ -12,6 +13,7 @@ import type { DropTarget } from "../laneDrop";
 import { type BoardView, windowedIn } from "./boardView";
 import { useBoardTrays } from "../../../../models/fleet/board/boardTrays";
 import { firstRun } from "./firstScreen";
+import { type HitRanks, leadWith, useLaneHits } from "./laneHits";
 import type { ActiveReading } from "../../../../models/fleet/board/activePhase";
 import { type FoldKey, isRoutine, LANE_ORDER, type LaneGroupsHost, useLaneGroups } from "./laneGroups";
 import { cardKey } from "../../../../models/fleet/board/childFold";
@@ -67,17 +69,9 @@ export const dropClass = (
     return drop.over === lane ? `min-h-24 bg-primary-600/5 ring-2 ring-primary-500/60` : `min-h-24 ring-1 ring-line-strong/60`;
 };
 
-// A card a query names by its id, or one a named child rides under, leads whatever list holds it: a pasted id is looking
-// for that card, and the conversations that merely mention it follow. Stable otherwise, so the lanes keep their order.
-export const leadWith = (
-    cards: FleetAgent[],
-    exact: (agent: FleetAgent) => boolean,
-    childrenOf: (card: FleetAgent) => readonly FleetAgent[],
-): FleetAgent[] => {
-    const named = (card: FleetAgent): boolean => exact(card) || childrenOf(card).some(exact);
-    const lead = cards.filter(named);
-    return lead.length === 0 ? cards : [...lead, ...cards.filter((card) => !named(card))];
-};
+// Whether a held wake answers a query, by the two things its card shows of it: what it is called and what fired it.
+const wakeMatches = (entry: AutomationApproval, needle: string, matchCase: boolean): boolean =>
+    [entry.title ?? entry.automationId, entry.payload ?? ``].some((text) => indexOfTerm(matchCase ? text : text.toLowerCase(), needle) !== -1);
 
 export interface LanesHost {
     readonly view: Readonly<Ref<BoardView>>;
@@ -102,6 +96,9 @@ export interface LanesHost {
         readonly matches: (agent: FleetAgent) => boolean;
         // The query is this agent's id whole (idMatch.ts).
         readonly exact: (agent: FleetAgent) => boolean;
+        // The query is in the title, and `wears`: in the name a stack's card goes by (useAgentFilter).
+        readonly titled: (agent: FleetAgent) => boolean;
+        readonly wears?: (card: FleetAgent) => boolean;
         readonly archivedMatches: Readonly<Ref<readonly FleetAgent[]>>;
         readonly sessionMatches: Readonly<Ref<readonly unknown[]>>;
         readonly partial: Readonly<Ref<boolean>>;
@@ -168,13 +165,16 @@ const useBoardGroups = (
         scope: host.scope,
     });
 
-export const useBoardLanes = (host: LanesHost) => {
-    const { view, scope, filter, agents, drag } = host;
-    const windowed = computed(() => windowedIn(view.value, filter.active.value));
+// The workflow runs each lane draws above its cards, and what a query found in one.
+const useLaneRuns = ({ view, scope, filter, agents }: LanesHost, windowed: Readonly<Ref<boolean>>) => {
     // Read from the fleet, not the ledger: "blocked" is a live fact about a conversation, and the ledger knows the scheduler.
     const needingYou = computed(() => runsNeedingYou(agents.fleet.value));
     // A run under a query answers for its steps, since they have no cards of their own to answer with (runMatches).
-    const runKept = (run: WorkflowRun): boolean => !filter.active.value || runMatches(run, filter.needle.value, agents.fleet.value, filter.matches);
+    const runKept = (run: WorkflowRun): boolean =>
+        !filter.active.value || runMatches(run, filter.needle.value, agents.fleet.value, filter.matches, filter.matchCase.value);
+    // The step a query was found in, for a run whose own name and request do not say why it is here.
+    const foundStep = (run: WorkflowRun): FleetAgent | undefined =>
+        filter.active.value ? agents.fleet.value.find((agent) => agent.workflow?.runId === run.runId && filter.matches(agent)) : undefined;
     const liveRuns = computed(() => scope.boardRunRows.value.filter(runKept));
     const archivedRuns = computed(() => scope.archivedRunRows.value.filter(runKept));
     // The archive is a different list wearing Finished's shape, the other lanes empty while it is open; otherwise the
@@ -185,14 +185,31 @@ export const useBoardLanes = (host: LanesHost) => {
         }
         return runsInLane(liveRuns.value, lane, windowed.value ? FINISHED_WINDOW : Number.POSITIVE_INFINITY, needingYou.value);
     };
+    // The runs Finished's window capped.
+    const hiddenRuns = (): number => runsInLane(liveRuns.value, `finished`, Number.POSITIVE_INFINITY, needingYou.value).length - runsFor(`finished`).length;
+    return { needingYou, foundStep, runsFor, hiddenRuns };
+};
+
+export const useBoardLanes = (host: LanesHost) => {
+    const { view, scope, filter, agents, drag } = host;
+    const windowed = computed(() => windowedIn(view.value, filter.active.value));
+    const { needingYou, foundStep, runsFor, hiddenRuns } = useLaneRuns(host, windowed);
     // The children riding under the cards, and the archive with its own filed children under their filed parents.
     const trays = useBoardTrays({ scope, archived: agents.archived, filter, roster: host.roster, selected: host.selected });
     const { archivedCards, answers } = trays;
+    const wears = (card: FleetAgent): boolean => filter.wears?.(card) === true;
+    const ranks: HitRanks = { exact: filter.exact, titled: (agent) => filter.titled(agent) || wears(agent) };
+    // The wakes Attention draws, which a query narrows as it does the cards under them.
+    const held = computed(() =>
+        filter.active.value
+            ? scope.scopedHeld.value.filter((entry) => wakeMatches(entry, filter.needle.value, filter.matchCase.value))
+            : scope.scopedHeld.value,
+    );
     // How many rows the archive would draw: a run with four steps counts as one row there, not five.
     const archiveSize = computed(() => archivedCards.value.length + scope.archivedRunRows.value.length);
     // Filters the whole pile first, then pages the result, never the reverse, or a match nine hundred rows down reads as none.
     const archiveRows = computed(() =>
-        filter.active.value ? leadWith(archivedCards.value.filter(answers), filter.exact, trays.childrenOf) : archivedCards.value,
+        filter.active.value ? leadWith(archivedCards.value.filter(answers), ranks, trays.childrenOf) : archivedCards.value,
     );
     const archiveHidden = computed(() => Math.max(0, archiveRows.value.length - view.value.shown));
     const { routine, finishedWindow } = useFinishedWindow(scope, () => (windowed.value ? trays.selectedCard.value : undefined));
@@ -204,25 +221,26 @@ export const useBoardLanes = (host: LanesHost) => {
         }
         const source =
             lane !== `finished` ? scope.boardLanes.value[lane] : windowed.value ? finishedWindow.value.shown : scope.boardLanes.value.finished;
-        return filter.active.value ? leadWith(source.filter(answers), filter.exact, trays.childrenOf) : source;
+        return filter.active.value ? leadWith(source.filter(answers), ranks, trays.childrenOf) : source;
     };
     // Each lane's runs of cards in drawing order (laneGroups.ts), and the order a Shift+click range walks through them.
     const groups = useBoardGroups(host, cardsFor, routine, trays.trayFor);
-    // Rows the filter kept, not rows drawn: the archive draws only a page of its matches, and the pager is not the answer.
-    const keptIn = (lane: FleetLane): number =>
-        (lane === `finished` && view.value.archive ? archiveRows.value.length : cardsFor(lane).length) + runsFor(lane).length;
+    const { foundAs, keptIn, hits } = useLaneHits({
+        filtering: filter.active,
+        order: LANE_ORDER,
+        matches: filter.matches,
+        wears,
+        childrenOf: trays.childrenOf,
+        cards: (lane) => (lane === `finished` && view.value.archive ? archiveRows.value : cardsFor(lane)),
+        others: (lane) => runsFor(lane).length + (lane === `attention` && !view.value.archive ? held.value.length : 0),
+    });
     // What Finished's tail row folds away: the window's own count, plus the runs the same window capped.
-    const hiddenFinished = computed(
-        () =>
-            finishedWindow.value.hidden +
-            runsInLane(liveRuns.value, `finished`, Number.POSITIVE_INFINITY, needingYou.value).length -
-            runsFor(`finished`).length,
-    );
+    const hiddenFinished = computed(() => finishedWindow.value.hidden + hiddenRuns());
     // What a query found off the board, lest a filter answer "nothing" for a hit one click away; a filed run lists its steps.
     const archivedHits = computed(() =>
         leadWith(
             filter.archivedMatches.value.filter((agent) => !insideRun(agent, scope.ledgerRunIds.value)),
-            filter.exact,
+            ranks,
             trays.childrenOf,
         ),
     );
@@ -237,13 +255,6 @@ export const useBoardLanes = (host: LanesHost) => {
             .filter((part) => part !== ``)
             .join(` · `),
     );
-    // What is on screen: a run's steps count once, as its row, and a held wake counts, so a hold alone is not an empty board.
-    const total = computed(
-        () =>
-            LANE_ORDER.reduce((sum, lane) => sum + scope.boardLanes.value[lane].length, 0) +
-            scope.boardRunRows.value.length +
-            scope.scopedHeld.value.length,
-    );
     // Whether anything ever happened here: an untouched draft has not, an archive has (a history, not an empty workspace).
     const started = computed(
         () =>
@@ -254,10 +265,10 @@ export const useBoardLanes = (host: LanesHost) => {
             0,
     );
     const kept = computed(() => LANE_ORDER.reduce((sum, lane) => sum + keptIn(lane), 0));
-    // Never claims more than it knows: "n of 40" asserts all forty were checked, false while the daemon's half is out.
-    const matchTally = computed(() =>
-        filter.partial.value ? t(`agents.boardLanes.searchingRest`) : t(`agents.boardLanes.keptOfTotal`, { kept: kept.value, total: total.value }),
-    );
+    // Not "n of 84" any more (2026-12-24): how many cards do not match is nothing a search is asked. The field's own spinner
+    // says the count may still grow (`partial`), and none is said by the board itself (`noMatches`, `beyondOnly`), never by a
+    // zero that the daemon's half may yet turn into forty.
+    const matchTally = computed(() => (!filter.active.value || kept.value === 0 ? `` : t(`agents.boardLanes.matches`, { count: kept.value }, kept.value)));
     const beyondOnly = computed(() => beyondVisible.value && !filter.partial.value && kept.value === 0);
     // The filter's own empty state (cards exist, none matched), never while its answer is still partial.
     const noMatches = computed(
@@ -282,6 +293,11 @@ export const useBoardLanes = (host: LanesHost) => {
         familyIds: trays.familyIds,
         withFamilies: trays.withFamilies,
         runsFor,
+        foundStep,
+        foundAs,
+        keptIn,
+        hits,
+        held,
         needingYou,
         finishedWindow,
         archivedCards,

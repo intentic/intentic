@@ -613,7 +613,6 @@
             "noAgentMentions": "Aucun agent ne mentionne «",
             "noAgentYoursMentions": "Aucun de vos agents ne mentionne « {trim} ». La recherche porte sur les titres et sur ce que les deux côtés ont dit dans le chat.",
             "noAgentsWorkingStart": "Aucun agent au travail. Lancez-en un et déléguez.",
-            "noMatchesInLane": "Aucune correspondance dans ce couloir.",
             "needYouElsewhere": "On a besoin de vous dans d'autres projets",
             "waitingInSandbox": "{count} en attente dans {name} | {count} en attente dans {name}",
             "waitingInSandboxes": "{count} en attente dans {sandboxes} sandboxes | {count} en attente dans {sandboxes} sandboxes",
@@ -1134,8 +1133,10 @@
         "boardLanes": {
             "inArchive": "{count} dans l'archive",
             "inEarlierChats": "{count} dans des chats précédents",
-            "keptOfTotal": "{kept} sur {total}",
-            "searchingRest": "recherche dans le reste…"
+            "matchAt": "{at} sur {count}",
+            "matches": "{count} résultat | {count} résultats",
+            "nextMatch": "Ouvrir le résultat suivant",
+            "previousMatch": "Le précédent"
         },
         "boardPresses": {
             "couldntArchiveRun": "Impossible d'archiver cette exécution.",
@@ -6192,6 +6193,7 @@
         },
         "matchLine": {
             "agent": "Agent :",
+            "more": "+{count} de plus",
             "you": "Vous :"
         },
         "netdiskMounts": {

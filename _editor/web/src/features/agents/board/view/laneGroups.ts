@@ -59,7 +59,7 @@ export interface LaneGroup {
     // Its cards are drawn as rows (AgentCard `dense`) wherever the board is wide enough for the bigger card: only work in
     // flight wears that, so what waits to go by itself and a draft read a step down from the turns under way.
     readonly rows: boolean;
-    // The head folds it: never under a query, whose matches must all be on screen.
+    // The head folds it. Under a query a lane is one headless run, so nothing folds: its matches must all be on screen.
     readonly foldable: boolean;
     readonly folded: boolean;
     // Up next's soonest instant (goesAt), which its folded head names: ANY_MOMENT reads as due now, Infinity as no time.
@@ -111,33 +111,8 @@ export interface LaneGroupsHost {
 export const useLaneGroups = (host: LaneGroupsHost) => {
     const folded = host.folds ?? folds;
     const readingOf = (card: FleetAgent): ActiveReading => host.scope?.boardFamilies.value.get(cardKey(card)) ?? ownReading(card);
-    // Headed only when it holds more than one phase (a lane of one kind needs no heads to say so) and either is long
-    // enough to want folding or has a group the reader folded: a fold they made keeps its head as the lane shrinks, so
-    // the cards they put away don't spring back open when a turn under way finishes. Under a query nothing is folded,
-    // so only the length counts.
-    const active = computed((): readonly LaneGroup[] => {
-        const all = host.cardsFor(`active`);
-        const groups = activeGroups(all, (card) => readingOf(card).phase);
-        const keptFold = !host.filtering.value && groups.some(({ phase }) => phase !== `working` && folded.value.has(phase));
-        const split = groups.length > 1 && (all.length >= HEADS_FROM || keptFold);
-        return groups.map(({ phase, cards }) => {
-            // Working takes no head, so it has no fold either: it is always first, right under the lane's header, and the
-            // turns under way are what the folds give the screen back to.
-            const headed = split && phase !== `working`;
-            const foldable = headed && !host.filtering.value;
-            const shut = foldable && folded.value.has(phase);
-            return {
-                key: phase,
-                cards,
-                shown: shut ? cards.filter((card) => card.id === host.selected.value) : cards,
-                headed,
-                rows: phase !== `working`,
-                foldable,
-                folded: shut,
-                goesAt: phase === `next` ? Math.min(...cards.map((card) => readingOf(card).goesAt)) : Number.POSITIVE_INFINITY,
-            };
-        });
-    });
+    // A lane drawn as one run. Under a query every lane is: a list of matches has no phases or routines to set apart, and
+    // the hits the lane leads with (laneHits.leadWith) would otherwise sit under whichever group they happen to be in.
     const whole = (cards: readonly FleetAgent[]): LaneGroup => ({
         key: `lane`,
         cards,
@@ -148,20 +123,48 @@ export const useLaneGroups = (host: LaneGroupsHost) => {
         folded: false,
         goesAt: Number.POSITIVE_INFINITY,
     });
+    // Headed only when it holds more than one phase (a lane of one kind needs no heads to say so) and either is long
+    // enough to want folding or has a group the reader folded: a fold they made keeps its head as the lane shrinks, so
+    // the cards they put away don't spring back open when a turn under way finishes.
+    const active = computed((): readonly LaneGroup[] => {
+        const all = host.cardsFor(`active`);
+        if (host.filtering.value) {
+            // Under the key of the run Active always leads with, so the turns under way stay mounted as a query comes and goes.
+            return all.length === 0 ? [] : [{ ...whole(all), key: `working` }];
+        }
+        const groups = activeGroups(all, (card) => readingOf(card).phase);
+        const keptFold = groups.some(({ phase }) => phase !== `working` && folded.value.has(phase));
+        const split = groups.length > 1 && (all.length >= HEADS_FROM || keptFold);
+        return groups.map(({ phase, cards }) => {
+            // Working takes no head, so it has no fold either: it is always first, right under the lane's header, and the
+            // turns under way are what the folds give the screen back to.
+            const headed = split && phase !== `working`;
+            const shut = headed && folded.value.has(phase);
+            return {
+                key: phase,
+                cards,
+                shown: shut ? cards.filter((card) => card.id === host.selected.value) : cards,
+                headed,
+                rows: phase !== `working`,
+                foldable: headed,
+                folded: shut,
+                goesAt: phase === `next` ? Math.min(...cards.map((card) => readingOf(card).goesAt)) : Number.POSITIVE_INFINITY,
+            };
+        });
+    });
     const routine = host.routine ?? isRoutine;
     // Finished's own order, then its routines under their head. Folded, the routines keep only the one wearing the ring,
-    // as a folded group of Active's does; never under a query, whose matches must all be on screen.
+    // as a folded group of Active's does.
     const finished = computed((): readonly LaneGroup[] => {
         const all = host.cardsFor(`finished`);
-        if (host.archive?.value === true) {
+        if (host.archive?.value === true || host.filtering.value) {
             return [whole(all)];
         }
         const routines = all.filter(routine);
         if (routines.length === 0) {
             return [whole(all)];
         }
-        const foldable = !host.filtering.value;
-        const shut = foldable && folded.value.has(`routines`);
+        const shut = folded.value.has(`routines`);
         return [
             whole(all.filter((card) => !routine(card))),
             {
@@ -170,7 +173,7 @@ export const useLaneGroups = (host: LaneGroupsHost) => {
                 shown: shut ? routines.filter((card) => card.id === host.selected.value) : routines,
                 headed: true,
                 rows: true,
-                foldable,
+                foldable: true,
                 folded: shut,
                 goesAt: Number.POSITIVE_INFINITY,
             },

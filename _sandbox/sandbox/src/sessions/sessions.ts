@@ -15,7 +15,7 @@ import { SdkCallFrames } from "./vocabulary/sdk-call-frames.js";
 import { browserOutputDir } from "../browser/cast/browser-artifacts.js";
 import { rootRelative } from "./turn-transcript.js";
 import type { SearchIndex } from "./search/search-index.js";
-import { matchLines, sessionOverlay } from "./search/transcript-search.js";
+import { evidenceOf, matchLines, sessionOverlay } from "./search/transcript-search.js";
 import { flatSpokenWords, parsePromptEnvelope, storedPromptTitle } from "./vocabulary/prompt-envelope.js";
 
 // The index's own search, passed in rather than imported, since this module knows how to ask what a session said, not
@@ -159,11 +159,8 @@ export const searchWorkspaceSessions = async (
         if (indexOfTerm(caseSensitive ? session.title : session.title.toLowerCase(), needle) !== -1) {
             return [session];
         }
-        const indexed = hits.get(session.id);
         // The write-lag overlay: a prompt sent since boot with no settled turn yet, so it isn't in the index.
-        const pending = matchLines(sessionOverlay(session.id), needle, caseSensitive);
-        // The user's own words win, oldest first, the same ordering rule the index itself applies.
-        const snippet = indexed?.speaker === "user" ? indexed : pending?.speaker === "user" ? pending : (indexed ?? pending);
+        const snippet = evidenceOf(hits.get(session.id), matchLines(sessionOverlay(session.id), needle, caseSensitive));
         return snippet === undefined ? [] : [{ ...session, snippet }];
     });
 };

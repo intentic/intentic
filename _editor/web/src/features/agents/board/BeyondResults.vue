@@ -6,7 +6,7 @@ import { computed, ref, watch } from "vue";
 import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-search";
 import { useAuth } from "../../../client/auth/useAuth";
 import { presenceOthers } from "../../../workbench/presence/usePresence";
-import MatchLine from "../../../components/MatchLine.vue";
+import MatchEvidence from "../../../components/match/MatchEvidence.vue";
 import OwnerMark from "./session/OwnerMark.vue";
 import { markSegments } from "../../../lib/markSegments";
 import { sessionMark } from "../../../models/agent-status/ownership";
@@ -15,7 +15,7 @@ import { sandboxNow } from "../../../models/agent-status/sandboxClock";
 import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
 import type { ChatSession } from "../../../models/conversations/run/useChat-sessions";
 import type { IdMatch } from "./idMatch";
-import { byDay, newestFirst } from "./beyondDays";
+import { byDay, filedAt, newestFirst } from "./beyondDays";
 
 // What the board's filter found OFF the board, docked under the lanes: the archive's hits and conversations no agent
 // carries. A search result list, not a second board, read as an agenda: one column, newest first, each calendar day
@@ -74,7 +74,7 @@ watch(
 // hits sorts cheaply and only the page on screen is read for its facts.
 const found = computed(() =>
     newestFirst([
-        ...props.agents.map((agent) => ({ kind: `agent` as const, at: agent.updatedAt || (agent.archivedAt ?? 0), agent })),
+        ...props.agents.map((agent) => ({ kind: `agent` as const, at: filedAt(agent), agent })),
         ...props.sessions.map((session) => ({ kind: `session` as const, at: session.updatedAt, session })),
     ]),
 );
@@ -89,7 +89,6 @@ const rows = computed(() =>
         const { agent } = hit;
         const meta = agentStandingMeta(agent);
         const title = agentDisplayTitle(agent);
-        const id = props.idMatchOf(agent);
         return {
             ...hit,
             key: agent.id,
@@ -98,7 +97,7 @@ const rows = computed(() =>
             standing: { ...meta, class: cornerInk(meta.class) },
             owner: sessionMark(agent, user.value?.email, presenceOthers.value),
             snippet: props.snippetOf(agent),
-            idRuns: id === undefined ? undefined : markSegments(id.text, id.mark),
+            idMatch: props.idMatchOf(agent),
             ringed: props.ringed(agent.id),
             busy: props.busy(agent),
         };
@@ -124,7 +123,6 @@ const ROW = `ui-row-select group relative flex min-w-0 items-start gap-2.5 round
 // The title is the row's press, stretched over the whole row; the row's own presses sit above it (`relative`).
 const PRESS = `min-w-0 truncate rounded-sm text-left text-xs font-medium text-content outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-primary-500/60`;
 const HIT = `rounded-sm bg-primary-600/30 text-content`;
-const WHY = `block truncate pb-0.5 text-2xs leading-4 text-muted`;
 // The bar the panel folds into: one slim line under the lanes.
 const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs`;
 </script>
@@ -185,10 +183,7 @@ const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs
                                     </button>
                                     <OwnerMark v-if="row.owner !== undefined" :mark="row.owner" class="relative ml-auto shrink-0 text-2xs text-subtle" />
                                 </div>
-                                <MatchLine v-if="row.snippet !== undefined" :snippet="row.snippet" :needle="needle" :match-case="matchCase" :class="WHY" />
-                                <span v-else-if="row.idRuns !== undefined" :class="[WHY, 'font-mono']">
-                                    <span v-for="(run, at) in row.idRuns" :key="at" :class="run.hit ? HIT : ''">{{ run.text }}</span>
-                                </span>
+                                <MatchEvidence :id-match="row.idMatch" :snippet="row.snippet" :needle="needle" :match-case="matchCase" :lines="1" class="pb-0.5" />
                             </div>
                             <!-- Repeated down every row, so quiet, and only under the pointer where there is one. -->
                             <span class="relative flex size-6 shrink-0 items-center justify-center">
@@ -217,7 +212,7 @@ const BAR = `flex h-8 w-full shrink-0 items-center gap-2 px-4 text-left text-2xs
                                         <span v-for="(run, at) in row.titleRuns" :key="at" :class="run.hit ? HIT : ''">{{ run.text }}</span>
                                     </button>
                                 </div>
-                                <MatchLine v-if="row.snippet !== undefined" :snippet="row.snippet" :needle="needle" :match-case="matchCase" :class="WHY" />
+                                <MatchEvidence :snippet="row.snippet" :needle="needle" :match-case="matchCase" :lines="1" class="pb-0.5" />
                             </div>
                             <!-- The restore press's seat, so every row's right edge holds. -->
                             <span class="size-6 shrink-0" aria-hidden="true"></span>

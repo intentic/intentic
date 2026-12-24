@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ChatSession } from "../../../models/conversations/run/useChat-sessions";
-import MatchLine from "../../../components/MatchLine.vue";
+import MatchLine from "../../../components/match/MatchLine.vue";
 import { viewersOfSession } from "../../../workbench/presence/usePresence";
 import PresenceAvatars from "../../../workbench/presence/PresenceAvatars.vue";
 import { useT } from "@intentic/ui/i18n";

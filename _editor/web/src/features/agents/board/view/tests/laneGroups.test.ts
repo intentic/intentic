@@ -94,13 +94,10 @@ describe(`the Active lane's groups`, () => {
         expect(ids(groupsFor(`active`)[1]?.shown ?? [])).toEqual([`b`]);
     });
 
-    it(`never folds under a query, whose matches must all be on screen`, () => {
-        const { groupsFor, filtering } = boardOf({ active: [card(`r`), booked(`b`, 9)] }, [`next`]);
+    it(`draws one run with no head under a query, in the order the lane hands over, whatever is folded`, () => {
+        const { groupsFor, filtering } = boardOf({ active: [booked(`b`, 9), card(`r`)] }, [`next`]);
         filtering.value = true;
-        expect(groupsFor(`active`).map((group) => [group.foldable, group.folded, ids(group.shown)])).toEqual([
-            [false, false, [`r`]],
-            [false, false, [`b`]],
-        ]);
+        expect(groupsFor(`active`).map((group) => [group.headed, group.rows, group.folded, ids(group.shown)])).toEqual([[false, false, false, [`b`, `r`]]]);
     });
 
     it(`walks a Shift+click range through what is drawn, not through a folded group`, () => {
@@ -151,7 +148,7 @@ describe(`Finished's routines`, () => {
         expect(groups.groupsFor(`finished`).map((group) => [group.key, ids(group.shown)])).toEqual([[`lane`, [`a`, `x`]]]);
     });
 
-    it(`folds the routines to their head, keeping the one wearing the ring, and never under a query`, () => {
+    it(`folds the routines to their head, keeping the one wearing the ring; under a query they are cards among the rest`, () => {
         const folds = shallowRef<ReadonlySet<FoldKey>>(new Set([`routines`]));
         const filtering = ref(false);
         const selected = ref<string | undefined>(undefined);
@@ -161,7 +158,7 @@ describe(`Finished's routines`, () => {
         selected.value = `y`;
         expect(ids(routines()?.shown ?? [])).toEqual([`y`]);
         filtering.value = true;
-        expect([routines()?.foldable, ids(routines()?.shown ?? [])]).toEqual([false, [`x`, `y`]]);
+        expect(groups.groupsFor(`finished`).map((group) => [group.key, group.rows, ids(group.shown)])).toEqual([[`lane`, false, [`a`, `x`, `y`]]]);
     });
 
     it(`reads a stored routines fold back with Active's`, () => {

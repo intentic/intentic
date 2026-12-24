@@ -1,5 +1,5 @@
 import type { AgentStopAnswer, AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
-import { type AgentSearchResult, indexOfTerm, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
+import { type AgentSearchResult, indexOfTerm, type MatchSnippet, quoteOf, searchTermOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import { isTurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import type { SandboxHandlerInput, SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { refuse } from "@intentic/contract-serve";
@@ -7,10 +7,12 @@ import { reopen } from "../git/gitIndex";
 import { inTime, PACE, paced } from "../git/pace";
 import { discardReview, refuseWhileRunning, settleReview } from "./review";
 import { landAgentDelta, landedPaths, sessions } from "../../fixture/workspace";
+import type { HomeSandbox } from "../../fixture/home/sandboxes";
 import { withChat } from "../../fixture/chats/chatFacts";
 import { agentAnswer, broadcastRoster, listeners, OWNER, patchAgent, roster } from "./roster";
 import { releaseAfter } from "./queue";
 import { sealedFromCaller } from "../seal/sealWorld";
+import { editedTranscript } from "./transcriptEdits";
 
 // The card verbs: the mutations the board's menu, the chat's controls and the search field make on one agent's card.
 
@@ -265,15 +267,29 @@ export const stopFamily = ({ id, run }: SandboxHandlerInput<`agents`, `stopFamil
 // Honors the search field's case-sensitivity switch, matching the browser's own tier.
 const folded = (text: string, caseSensitive: boolean): string => (caseSensitive ? text : text.toLowerCase());
 
-export const searchAgents = (query: string, caseSensitive: boolean): AgentSearchResult => {
+// What a conversation's record says of the words, quoted as the daemon quotes it (sessions/search/search-store.ts): the
+// person's own message where one has them, else the agent's, and how many messages do.
+const quoted = (id: string, sandbox: HomeSandbox, needle: string, caseSensitive: boolean): MatchSnippet | undefined => {
+    const said = editedTranscript(id, sandbox)
+        .messages.map((row) => ({ speaker: row.role === `user` ? (`user` as const) : (`agent` as const), text: row.text.replace(/\s+/gu, ` `).trim() }))
+        .filter(({ text }) => indexOfTerm(folded(text, caseSensitive), needle) !== -1);
+    const best = said.find(({ speaker }) => speaker === `user`) ?? said[0];
+    return best === undefined ? undefined : { text: quoteOf(best.text, needle, caseSensitive), speaker: best.speaker, messages: said.length };
+};
+
+export const searchAgents = (query: string, caseSensitive: boolean, sandbox: HomeSandbox): AgentSearchResult => {
     const needle = folded(searchTermOf(query), caseSensitive);
     const matches =
         needle.trim() === ``
             ? []
             : [...roster.agents, ...archived]
-                  // A conversation sealed from the reader is never found by its title (seal/sealWorld.ts), as the daemon finds none.
-                  .filter((agent) => !sealedFromCaller(agent.id) && indexOfTerm(folded(agent.title ?? ``, caseSensitive), needle) !== -1)
-                  .map((agent) => ({ id: agent.id }));
+                  // A conversation sealed from the reader is never found (seal/sealWorld.ts), as the daemon finds none.
+                  .filter((agent) => !sealedFromCaller(agent.id))
+                  .flatMap((agent) => {
+                      const snippet = quoted(agent.id, sandbox, needle, caseSensitive);
+                      const titled = indexOfTerm(folded(agent.title ?? ``, caseSensitive), needle) !== -1;
+                      return snippet === undefined ? (titled ? [{ id: agent.id }] : []) : [{ id: agent.id, snippet }];
+                  });
     // No phrase index behind this; nothing is ever still being indexed. The archive is searched with the live board.
     return { matches, scanned: roster.agents.length + archived.length, indexing: false };
 };

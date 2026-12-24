@@ -4,6 +4,7 @@ import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
 import { type EffectScope, effectScope, nextTick, reactive, ref, shallowRef } from "vue";
 import type { LocationQuery, RouteLocationRaw, Router } from "vue-router";
+import { lookedFor } from "../../../../../models/conversations/panel/lookedFor";
 import { chatTucked, setChatTucked } from "../../../../../models/conversations/panel/chatPanelLayout";
 import { agentTabOf } from "../../../../../models/conversations/panel/useChat-reveal";
 import type { Summons } from "../../../../../models/conversations/run/summon";
@@ -145,6 +146,9 @@ describe(`a press on a card`, () => {
                 active: ref(false),
                 matches: (agent: FleetAgent) => agent.id !== `hidden`,
                 query: ref(`log`),
+                needle: ref(`log`),
+                matchCase: ref(false),
+                snippetOf: (agent: FleetAgent) => (agent.id === `said` ? { text: `read the log first` } : undefined),
                 sessionMatches: shallowRef([{ id: `s1`, title: `Old chat` }]),
             },
             agents: {
@@ -178,6 +182,32 @@ describe(`a press on a card`, () => {
             [a1, `peek`],
         ]);
         expect(board.push.mock.calls).toEqual([[agentAt(`a1`)]]);
+    });
+
+    it(`tells the chat what was looked for when a query found the card, until the query is over`, async () => {
+        const said = card(`said`);
+        const board = boardOf([a1, said]);
+        board.focus.focusAgent(said);
+        expect(lookedFor.value).toBeUndefined();
+
+        board.filter.active.value = true;
+        await nextTick();
+        board.focus.focusAgent(said);
+        expect(lookedFor.value).toEqual({ conversationId: `said`, words: `log`, matchCase: false, quote: `read the log first` });
+        // Found by its title: the words are lit there, and there is no line to open at.
+        board.focus.focusAgent(a1);
+        expect(lookedFor.value).toEqual({ conversationId: `a1`, words: `log`, matchCase: false, quote: undefined });
+
+        // The words of the last query are not lit under the next one.
+        board.filter.needle.value = `logs`;
+        await nextTick();
+        expect(lookedFor.value).toBeUndefined();
+        board.focus.focusAgent(a1);
+        expect(lookedFor.value?.words).toBe(`logs`);
+
+        board.filter.active.value = false;
+        await nextTick();
+        expect(lookedFor.value).toBeUndefined();
     });
 
     it(`does nothing for the click a drag's release lands on its own card`, () => {
@@ -320,7 +350,7 @@ describe(`a link to a card`, () => {
             useCardFocus({
                 ring,
                 lanes: { paneOrder: shallowRef([]), finishedWindow: shallowRef({ shown: roster.slice(0, 1) }), cardOf: (agent: FleetAgent) => agent },
-                filter: { active: ref(over.filtering ?? false), matches: () => false, query, sessionMatches: shallowRef([]) },
+                filter: { active: ref(over.filtering ?? false), matches: () => false, query, needle: query, matchCase: ref(false), snippetOf: () => undefined, sessionMatches: shallowRef([]) },
                 agents: { open, markSeen: () => undefined, agentById: (id: string) => cards.value.find((agent) => agent.id === id) },
                 drag: { consumeSuppressedOpen: () => false },
                 move,

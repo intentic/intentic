@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { formatAge, formatMoney, Icon, StatusBadge, toneWash, ui, useDevice } from "@intentic/ui";
+import { indexOfTerm, type MatchSnippet, quoteOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import type { WorkflowRun } from "@intentic/sandbox-contract/schemas/workflows";
 import { computed } from "vue";
 import { laneOfRun, runningTitles, spentOn } from "../../../../models/fleet/useWorkflowRuns";
 import { liveSessions } from "../../../../models/conversations/run/chatRun";
 import { useT } from "@intentic/ui/i18n";
+import MatchEvidence from "../../../../components/match/MatchEvidence.vue";
+import { markSegments } from "../../../../lib/markSegments";
 import { vSelectionBlade } from "../../../../models/fleet/board/selectionBlade";
 import { runCardKey } from "../../../../models/sandbox/liveMetrics";
 import SessionMetrics from "../../metrics/SessionMetrics.vue";
@@ -21,13 +24,20 @@ import type { CardFit } from "../view/boardGrid";
 const t = useT();
 
 // `fit`: how much of the card the board's width leaves room for (boardGrid.ts `CardFit`), as for an agent card.
-const { run, dense, selected, fit = `full` } = defineProps<{
+const { run, dense, selected, fit = `full`, query = ``, matchCase = false, step, stepMatch } = defineProps<{
     run: WorkflowRun;
     dense?: boolean;
     selected?: boolean;
     needsYou?: boolean;
     stopping?: boolean;
     fit?: CardFit;
+    // The board's filter while there is one: the run then draws the search face an agent card does (AgentCard), its name and
+    // its request marked, or the step the words were found in, and not what it is made of.
+    query?: string;
+    matchCase?: boolean;
+    // The step whose conversation the words were found in, by its title, and the line they were found on.
+    step?: string;
+    stepMatch?: MatchSnippet;
 }>();
 const emit = defineEmits<{ open: []; stop: []; graph: []; archive: []; restore: [] }>();
 
@@ -35,7 +45,19 @@ const lane = computed(() => laneOfRun(run));
 const live = computed(() => liveSessions(run));
 const doing = computed(() => runningTitles(run));
 const spent = computed(() => spentOn(run));
-const done = computed(() => run.steps.filter((step) => step.state === `done`).length);
+const done = computed(() => run.steps.filter(({ state }) => state === `done`).length);
+
+const found = computed(() => query !== ``);
+const marks = (text: string) => markSegments(text, query, matchCase);
+const HIT = `rounded-sm bg-primary-600/30 text-content`;
+// Under a query, the request where the words were found, or nothing of it where they are elsewhere.
+const request = computed(() => {
+    const words = run.request;
+    if (words === undefined || !found.value) {
+        return words;
+    }
+    return indexOfTerm(matchCase ? words : words.toLowerCase(), query) === -1 ? undefined : quoteOf(words.replace(/\s+/gu, ` `).trim(), query, matchCase);
+});
 
 // State word in the board's own vocabulary.
 // Only `running` gets its own color here; the other "look at this" states already have the lane bar.
@@ -129,7 +151,7 @@ const TONE: Record<WorkflowRun["state"], string> = {
                 :class="slim ? 'line-clamp-3 basis-[calc(100%-2.375rem)] break-words text-xs leading-snug' : bigLane ? 'line-clamp-2 break-words text-xs leading-snug' : 'truncate text-xs'"
                 @click.stop="emit(`open`)"
             >
-                {{ run.workflow.name }}
+                <span v-for="(part, at) in marks(run.workflow.name)" :key="at" :class="part.hit ? HIT : ''">{{ part.text }}</span>
             </button>
             <!-- Waiting runs use the agent card's attention chip. -->
             <StatusBadge
@@ -197,9 +219,17 @@ const TONE: Record<WorkflowRun["state"], string> = {
         </div>
 
         <!-- What it was asked to do; absent for a run started on the workflows page, with no composer to read one from. -->
-        <p v-if="run.request && !slim" class="line-clamp-2 text-2xs italic leading-4 text-muted">{{ run.request }}</p>
+        <p v-if="request && !slim" class="line-clamp-2 text-2xs leading-4 text-muted" :class="found ? '' : 'italic'">
+            <span v-for="(part, at) in marks(request)" :key="at" :class="part.hit ? HIT : ''">{{ part.text }}</span>
+        </p>
+        <div v-if="found && step !== undefined && !slim" class="flex min-w-0 flex-col">
+            <span class="truncate text-2xs leading-4 text-muted">
+                <span v-for="(part, at) in marks(step)" :key="at" :class="part.hit ? HIT : ''">{{ part.text }}</span>
+            </span>
+            <MatchEvidence :snippet="stepMatch" :needle="query" :match-case="matchCase" :lines="2" />
+        </div>
 
-        <div v-if="fit === `full` || fit === `compact`" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-2xs text-muted">
+        <div v-if="!found && (fit === `full` || fit === `compact`)" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-2xs text-muted">
             <span :class="TONE[run.state]">{{ run.state === `running` ? t(`agents.workflowRunCard.live`, { count: live.length }) : run.state }}</span>
             <span>{{ t(`agents.workflowRunCard.steps`, { done, count: run.steps.length }) }}</span>
             <template v-if="!slim">
@@ -213,11 +243,11 @@ const TONE: Record<WorkflowRun["state"], string> = {
         </div>
 
         <!-- Usage reports the active work, not only the completed step count. -->
-        <p v-if="doing.length > 0 && (fit === `full` || fit === `compact`)" class="flex min-w-0 items-center gap-1.5 text-2xs text-subtle">
+        <p v-if="!found && doing.length > 0 && (fit === `full` || fit === `compact`)" class="flex min-w-0 items-center gap-1.5 text-2xs text-subtle">
             <Icon name="spinner" spin class="shrink-0 text-2xs text-link" />
             <span class="truncate">{{ doing.join(` · `) }}</span>
         </p>
-        <p v-else-if="run.detail && fit === `full`" class="line-clamp-2 text-2xs leading-4" :class="lane === `attention` ? `text-warning` : `text-subtle`">
+        <p v-else-if="!found && run.detail && fit === `full`" class="line-clamp-2 text-2xs leading-4" :class="lane === `attention` ? `text-warning` : `text-subtle`">
             {{ run.detail }}
         </p>
     </div>

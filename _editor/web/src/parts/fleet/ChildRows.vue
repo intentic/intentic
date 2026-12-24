@@ -23,7 +23,7 @@ import ChildStartingRow from "./ChildStartingRow.vue";
 import ScriptRunRow from "./ScriptRunRow.vue";
 import { isRemote } from "../../models/fleet/fleetScope";
 import { pressStopFamily } from "../../models/fleet/presses/familyStop";
-import { CHILD_ROWS } from "../../models/fleet/board/childRows";
+import { CHILD_ROWS, type ChildFind } from "../../models/fleet/board/childRows";
 
 // Show spawned conversations and runtime subagents in a card's unboxed tray: reader asks, active work, grouped stopped reasons, then folded history.
 // Active work includes spawned children still starting (no conversation yet), each a dashed stand-in (ChildStartingRow)
@@ -57,8 +57,10 @@ const children = computed(() => board?.childrenOf(props.agent) ?? []);
 const subagents = computed(() => board?.subagentsOf(props.agent) ?? []);
 const tray = computed(() => (board === undefined ? undefined : trayOf(children.value, board.stateOf(props.agent), subagents.value)));
 const title = computed(() => agentDisplayTitle(props.agent));
-// Its runs, where its Stop reaches them: another sandbox's card is that sandbox's to stop, from its own board.
-const runs = computed(() => (isRemote(props.agent) ? [] : (props.agent.scriptRuns ?? [])));
+const filtering = computed(() => board?.stateOf(props.agent).filtering ?? false);
+// Its runs, where its Stop reaches them: another sandbox's card is that sandbox's to stop, from its own board. Not among a
+// query's results, which a run is none of.
+const runs = computed(() => (isRemote(props.agent) || filtering.value ? [] : (props.agent.scriptRuns ?? [])));
 // An automation's or an extension's earlier runs are named for it, not as agents its latest run started.
 const automation = computed(() => (children.value.length > 0 && stackedRuns(children.value).length === children.value.length ? stackNameOf(props.agent) : undefined));
 // Who started each rider that its card did not: a grandchild rides the card its parent rides, and must not read as the card's.
@@ -75,6 +77,15 @@ const lineOf = (child: TrayChild): { depth?: number; starter?: string; via?: boo
     const line = tray.value?.lines.get(child.id);
     return line === undefined ? {} : { depth: line.depth, starter: agentDisplayTitle(line.starter), via: line.via };
 };
+// Why a query kept a row, as ChildRow's props: an empty find for one it kept by its title, nothing while there is no query.
+const foundOf = (child: TrayChild): { found?: ChildFind } => {
+    if (!filtering.value) {
+        return {};
+    }
+    return { found: inProcess(child) ? {} : { idMatch: board?.idMatchOf(child), snippet: board?.snippetOf?.(child) } };
+};
+// Everything a row wears for where it stands and why it is here.
+const wornBy = (child: TrayChild) => ({ ...lineOf(child), ...foundOf(child) });
 // Whom a stop group's children report to, by name: the card, and any rider that started some of them.
 const startersOf = (group: TrayGroup): readonly string[] => reportsTo(group.members, starters.value, props.agent).map((agent) => agentDisplayTitle(agent));
 // Whether one of the rows is on screen: its chat in a pane, or its transcript in this card's column.
@@ -85,7 +96,9 @@ const childOnScreen = computed(
 );
 // Drawn as `data-tray` over a `data-tray-fold` box, by which Finished's fit leaves an open tray out of which cards it draws
 // (cornerCut.ts).
-const shown = computed(() => props.focused || childOnScreen.value || (board?.stateOf(props.agent).filtering ?? false));
+const shown = computed(() => props.focused || childOnScreen.value || filtering.value);
+// A tray that opens for a query's matches brings nothing into sight: the reader is at the top of the results.
+const openTray = (box: Element, done: () => void): void => (filtering.value ? trayFold.arrive : trayFold.enter)(box, done);
 
 // A conversation's row answers the card's own presses for itself; an in-process subagent's shows its transcript in this
 // card's chat, and joins no motion, being no card that could fly to a lane of its own.
@@ -151,14 +164,14 @@ const inset = computed(() => (props.rail || props.compact ? `ml-9.25` : props.li
                 :needle="board.needle.value"
                 :match-case="board.matchCase.value"
                 :menus="board.menu !== undefined"
-                v-bind="lineOf(child)"
+                v-bind="wornBy(child)"
                 @open="(event) => open(child, event)"
                 @review="review(child)"
                 @menu="(event) => menu(child, event)"
             />
         </div>
         <!-- The rest folds open and shut (trayFold): the box takes its height at once and the rows slide out from under the card, on the compositor. -->
-        <Transition :css="false" @enter="trayFold.enter" @leave="trayFold.leave">
+        <Transition :css="false" @enter="openTray" @leave="trayFold.leave">
             <div v-if="shown" data-tray-fold>
                 <div class="flex flex-col" :class="tray.asks.length === 0 && runs.length === 0 ? `pt-1` : ``">
                     <ListFill :pitch="ROW_PX" :least="leastOf(tray.lead)">
@@ -172,6 +185,7 @@ const inset = computed(() => (props.rail || props.compact ? `ml-9.25` : props.li
                                 :provider="agent.provider"
                                 :needle="board.needle.value"
                                 :match-case="board.matchCase.value"
+                                :found="filtering"
                                 @open="board.openSubagent(agent, child)"
                             />
                             <ChildRow
@@ -183,7 +197,7 @@ const inset = computed(() => (props.rail || props.compact ? `ml-9.25` : props.li
                                 :needle="board.needle.value"
                                 :match-case="board.matchCase.value"
                                 :menus="board.menu !== undefined"
-                                v-bind="lineOf(child)"
+                                v-bind="wornBy(child)"
                                 @open="(event) => open(child, event)"
                                 @review="review(child)"
                                 @menu="(event) => menu(child, event)"
@@ -205,7 +219,7 @@ const inset = computed(() => (props.rail || props.compact ? `ml-9.25` : props.li
                                     :needle="board.needle.value"
                                     :match-case="board.matchCase.value"
                                     :menus="board.menu !== undefined"
-                                    v-bind="lineOf(child)"
+                                    v-bind="wornBy(child)"
                                     @open="(event) => open(child, event)"
                                     @review="review(child)"
                                     @menu="(event) => menu(child, event)"
@@ -237,7 +251,7 @@ const inset = computed(() => (props.rail || props.compact ? `ml-9.25` : props.li
                                 :needle="board.needle.value"
                                 :match-case="board.matchCase.value"
                                 :menus="board.menu !== undefined"
-                                v-bind="lineOf(child)"
+                                v-bind="wornBy(child)"
                                 @open="(event) => open(child, event)"
                                 @review="review(child)"
                                 @menu="(event) => menu(child, event)"

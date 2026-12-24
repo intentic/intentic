@@ -20,6 +20,10 @@ export interface PaneFocusHost {
     readonly grow: () => void;
 }
 
+// A chat connecting is nobody's ask for the caret, so it leaves a search being typed: the board's filter walks its
+// matches with Enter, opening a chat at each, and the third Enter was landing in that chat's composer (2026-12-24).
+const searching = (): boolean => document.activeElement?.getAttribute(`role`) === `searchbox`;
+
 export const usePaneFocus = (pane: PaneFocusHost) => {
     // The ask names no conversation, and the tab it opened took the focus, so only the focused pane answers it.
     watch(pane.composerFocus, () => {
@@ -42,7 +46,7 @@ export const usePaneFocus = (pane: PaneFocusHost) => {
             }
             void nextTick(() => {
                 pane.grow();
-                if (!pane.mobile.value && pane.focused()) {
+                if (!pane.mobile.value && pane.focused() && !searching()) {
                     pane.input.value?.focus();
                 }
             });

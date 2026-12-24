@@ -2,9 +2,9 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { immediateTransaction, IN_MEMORY, openSqlite } from "@intentic/base/sqlite";
-import { indexOfTerm, type MatchSnippet, type Speaker } from "@intentic/sandbox-contract/schemas/agent-search";
+import { quoteOf, type Speaker } from "@intentic/sandbox-contract/schemas/agent-search";
 import type { FoundLine, SearchIndexMetrics, SearchKind } from "./search-index.js";
-import type { LineVia, SpokenLine } from "./transcript-search.js";
+import { type LineVia, speakerOf, type SpokenLine } from "./transcript-search.js";
 
 // The phrase index's SQLite connection and its SQL, synchronous by nature, so it runs only inside the index's worker
 // thread (search-index-worker.ts). A pure cache: a schema bump deletes and rebuilds it from the records. Trigram
@@ -50,9 +50,6 @@ CREATE TABLE IF NOT EXISTS said_rows (
 ) WITHOUT ROWID;
 `;
 
-// Snippet width: wide enough for the sentence around a hit, short enough to fit the card.
-const SNIPPET_CHARS = 120;
-
 export interface SearchStore {
     // Drops a source and its lines, as one transaction; a put's first step as well as a purge.
     readonly forget: (key: string) => void;
@@ -63,24 +60,12 @@ export interface SearchStore {
     // Appends a settled turn's lines and bumps its source, as one transaction.
     readonly extend: (key: string, kind: SearchKind, version: string, lines: readonly SpokenLine[]) => void;
     readonly versions: (kind: SearchKind) => Map<string, string>;
-    // One row per source: the oldest user line, else the agent's, else (with `deeds`) a question card, a tool call, a
-    // notice or a run, in that order; folds `needle` to match the ingest fold.
+    // One row per source, with how many of its lines matched: the oldest user line, else the agent's, else (with `deeds`) a
+    // question card, a tool call, a notice or a run, in that order; folds `needle` to match the ingest fold.
     readonly search: (needle: string, kind: SearchKind, caseSensitive: boolean, deeds?: boolean) => Map<string, FoundLine>;
     readonly metrics: () => SearchIndexMetrics;
     readonly close: () => void;
 }
-
-// The card's window centered on the hit, then clamped to the text's ends, so a match near an edge keeps full context
-// instead of a padded, empty ellipsis.
-const windowed = (text: string, at: number, length: number): string => {
-    if (text.length <= SNIPPET_CHARS) {
-        return text;
-    }
-    const centred = Math.round(at + length / 2 - SNIPPET_CHARS / 2);
-    const start = Math.max(0, Math.min(text.length - SNIPPET_CHARS, centred));
-    const end = start + SNIPPET_CHARS;
-    return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`;
-};
 
 // Never escaped: sqlite offers fts5 only a two-argument LIKE, so an ESCAPE clause turns the trigram index into a scan.
 // The needle's spaces at either end are left to the re-check below: a line's own ends read as a space
@@ -92,24 +77,28 @@ const likePattern = (folded: string): string => `%${folded.trim()}%`;
 const literalNeedle = (folded: string): string => (/[%_]/u.test(folded) || folded !== folded.trim() ? folded : "");
 
 // Oldest user line per source, else oldest agent's, else a deed by the rank below, via a partition ordered by that rank
-// then rowid. Binds: kind, likePattern, literalNeedle, then the raw needle when case-sensitive or "" when not, since
-// `instr(x, '')` is always 1, then 1 to admit deeds or 0 for speech only.
+// then rowid; `messages` is how many of the source's lines matched, over the same partition so the two share one sort. A
+// note the sandbox put to the agent is no user's line (transcript-search.ts speakerOf), however it was stored. Binds: kind,
+// likePattern, literalNeedle, then the raw needle when case-sensitive or "" when not, since `instr(x, '')` is always 1,
+// then 1 to admit deeds or 0 for speech only.
 export const SEARCH_SQL = `
-    SELECT key, speaker, via, text FROM (
+    SELECT key, speaker, via, text, messages FROM (
         SELECT key, speaker, via, text,
-            row_number() OVER (
-                PARTITION BY key
-                ORDER BY CASE
-                    WHEN via = '' AND speaker = 'user' THEN 0
-                    WHEN via = '' THEN 1
-                    WHEN via = 'asked' THEN 2
-                    WHEN via = 'ran' THEN 3
-                    WHEN via = 'notice' THEN 4
-                    ELSE 5
-                END, rowid
-            ) AS rn
+            row_number() OVER ranked AS rn,
+            count(*) OVER (ranked ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS messages
         FROM said
         WHERE kind = ? AND fold LIKE ? AND instr(' ' || fold || ' ', ?) > 0 AND instr(' ' || text || ' ', ?) > 0 AND (? OR via = '')
+        WINDOW ranked AS (
+            PARTITION BY key
+            ORDER BY CASE
+                WHEN via = '' AND speaker = 'user' AND text NOT LIKE '[sandbox: %' AND text NOT LIKE '[watch %' THEN 0
+                WHEN via = '' THEN 1
+                WHEN via = 'asked' THEN 2
+                WHEN via = 'ran' THEN 3
+                WHEN via = 'notice' THEN 4
+                ELSE 5
+            END, rowid
+        )
     ) WHERE rn = 1
 `;
 
@@ -120,6 +109,23 @@ const isSpeaker = (value: unknown): value is Speaker => value === "user" || valu
 
 const VIAS: ReadonlySet<string> = new Set<LineVia>(["ran", "asked", "notice", "run"]);
 const isVia = (value: unknown): value is LineVia => typeof value === "string" && VIAS.has(value);
+
+// One answer of SEARCH_SQL's, and what it says to the card; `needle` folded unless the case counts. Undefined for a
+// speaker this build does not know.
+interface FoundRow {
+    readonly key: string;
+    readonly speaker: string;
+    readonly via: string;
+    readonly text: string;
+    readonly messages: number;
+}
+const foundIn = (row: FoundRow, needle: string, caseSensitive: boolean): FoundLine | undefined => {
+    if (!isSpeaker(row.speaker)) {
+        return undefined;
+    }
+    const snippet = { text: quoteOf(row.text, needle, caseSensitive), speaker: speakerOf(row.text, row.speaker), messages: row.messages };
+    return isVia(row.via) ? { ...snippet, via: row.via } : snippet;
+};
 
 // `IN_MEMORY` for a store with the same schema and SQL as a real one, so tests exercise the real query.
 export const openSearchStore = (dir: string): SearchStore => {
@@ -190,22 +196,13 @@ export const openSearchStore = (dir: string): SearchStore => {
         },
         search: (needle, kind, caseSensitive, deeds = false) => {
             const folded = needle.toLowerCase();
-            const rows = query.all(kind, likePattern(folded), literalNeedle(folded), caseSensitive ? needle : "", deeds ? 1 : 0) as {
-                key: string;
-                speaker: string;
-                via: string;
-                text: string;
-            }[];
+            const rows = query.all(kind, likePattern(folded), literalNeedle(folded), caseSensitive ? needle : "", deeds ? 1 : 0) as unknown as FoundRow[];
             const found = new Map<string, FoundLine>();
             for (const row of rows) {
-                if (!isSpeaker(row.speaker)) {
-                    continue;
+                const line = foundIn(row, caseSensitive ? needle : folded, caseSensitive);
+                if (line !== undefined) {
+                    found.set(row.key, line);
                 }
-                // Recomputed here, not from sqlite's instr, since that answers in bytes and a slice needs UTF-16 code
-                // units.
-                const at = indexOfTerm(caseSensitive ? row.text : row.text.toLowerCase(), caseSensitive ? needle : folded);
-                const snippet: MatchSnippet = { text: windowed(row.text, at === -1 ? 0 : at, needle.length), speaker: row.speaker };
-                found.set(row.key, isVia(row.via) ? { ...snippet, via: row.via } : snippet);
             }
             return found;
         },

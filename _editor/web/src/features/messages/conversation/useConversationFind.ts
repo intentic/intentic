@@ -2,6 +2,7 @@ import type { Disposable } from "@intentic/extension-api";
 import { flashElement } from "@intentic/ui/motion";
 import { computed, customRef, nextTick, onBeforeUnmount, onMounted, type Ref, ref, shallowRef, watch } from "vue";
 import { type FoundWords, foundWords } from "../../../models/messages/rich/foundWords";
+import { bringTo, canLight, light, unlight } from "../../../models/messages/rich/litWords";
 import { registerBuiltin } from "../../../workbench/commands/builtinCommands";
 import { publishContextKey } from "../../../workbench/commands/contextKeys";
 
@@ -10,45 +11,8 @@ import { publishContextKey } from "../../../workbench/commands/contextKeys";
 // the newest match, as a chat is read, and Enter goes back through the older ones; the matches stay lit and counted while
 // the bar is open, through messages that arrive and code that takes its colours meanwhile.
 
-const ALL = `message-find`;
-const CURRENT = `message-find-current`;
 // Where a message's words are: what it says, and the names of its files.
 const WORDS = `[data-message-body], [data-file-name], [data-topic]`;
-
-// Painted by the browser over the text as it stands (styles.css `::highlight`), so no element is wrapped and nothing moves.
-const lit = (): HighlightRegistry | undefined => (typeof Highlight === `undefined` ? undefined : CSS.highlights);
-const paint = (found: readonly FoundWords[], current: FoundWords | undefined): void => {
-    const registry = lit();
-    if (registry === undefined) {
-        return;
-    }
-    const all = new Highlight();
-    for (const match of found) {
-        all.add(new StaticRange(match));
-    }
-    registry.set(ALL, all);
-    const one = new Highlight(...(current === undefined ? [] : [new StaticRange(current)]));
-    one.priority = 1;
-    registry.set(CURRENT, one);
-};
-const unpaint = (): void => {
-    lit()?.delete(ALL);
-    lit()?.delete(CURRENT);
-};
-
-// Brings a match to the middle of the pane at once, through a wide table or code block that scrolls by itself.
-const bring = (pane: HTMLElement, match: FoundWords): void => {
-    (match.startContainer.parentElement ?? match.root).scrollIntoView({ block: `nearest`, inline: `nearest` });
-    const range = match.root.ownerDocument.createRange();
-    range.setStart(match.startContainer, match.startOffset);
-    range.setEnd(match.endContainer, match.endOffset);
-    // A test DOM lays nothing out.
-    const at = range.getBoundingClientRect?.();
-    if (at !== undefined) {
-        const top = pane.getBoundingClientRect().top;
-        pane.scrollTo({ top: pane.scrollTop + at.top - top - pane.clientHeight / 2 });
-    }
-};
 
 // Mod+F while the conversation is on screen (builtinCommands.ts); anywhere else it stays the browser's.
 const useFindCommand = (scroller: ConversationFindHost[`scroller`], open: () => Promise<void>): void => {
@@ -86,14 +50,14 @@ export const useConversationFind = ({ scroller, settle, done }: ConversationFind
 
     const show = (): void => {
         const current = currentOf(found.value);
-        paint(found.value, current);
+        light(found.value, current);
         const pane = scroller.value;
         if (current === undefined || pane === null) {
             return;
         }
         settle();
-        bring(pane, current);
-        if (lit() === undefined) {
+        bringTo(pane, current);
+        if (!canLight()) {
             flashElement(current.root);
         }
     };
@@ -106,7 +70,7 @@ export const useConversationFind = ({ scroller, settle, done }: ConversationFind
         found.value = read();
         const same = found.value.filter((match) => match.root === current?.root)[place];
         at.value = same === undefined ? Math.min(at.value, Math.max(0, found.value.length - 1)) : found.value.length - 1 - found.value.indexOf(same);
-        paint(found.value, currentOf(found.value));
+        light(found.value, currentOf(found.value));
     };
     let frame: number | undefined;
     const observer = new MutationObserver(() => {
@@ -132,7 +96,7 @@ export const useConversationFind = ({ scroller, settle, done }: ConversationFind
         frame = undefined;
         observer.disconnect();
         found.value = [];
-        unpaint();
+        unlight();
     };
     const close = (): void => {
         finding.value = false;

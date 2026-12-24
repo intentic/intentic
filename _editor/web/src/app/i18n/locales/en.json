@@ -613,7 +613,6 @@
             "noAgentMentions": "No agent mentions \"",
             "noAgentYoursMentions": "No agent of yours mentions \"{trim}\". This searches the titles and what either side said in the chat.",
             "noAgentsWorkingStart": "No agents working. Start one and delegate.",
-            "noMatchesInLane": "No matches in this lane.",
             "needYouElsewhere": "Needs you in other projects",
             "waitingInSandbox": "{count} waiting in {name} | {count} waiting in {name}",
             "waitingInSandboxes": "{count} waiting in {sandboxes} sandboxes | {count} waiting in {sandboxes} sandboxes",
@@ -1134,8 +1133,10 @@
         "boardLanes": {
             "inArchive": "{count} in the archive",
             "inEarlierChats": "{count} in earlier chats",
-            "keptOfTotal": "{kept} of {total}",
-            "searchingRest": "searching the rest…"
+            "matchAt": "{at} of {count}",
+            "matches": "{count} match | {count} matches",
+            "nextMatch": "Open the next match",
+            "previousMatch": "The one before"
         },
         "boardPresses": {
             "couldntArchiveRun": "Couldn't archive that run.",
@@ -6192,6 +6193,7 @@
         },
         "matchLine": {
             "agent": "Agent:",
+            "more": "+{count} more",
             "you": "You:"
         },
         "netdiskMounts": {

@@ -27,6 +27,8 @@ const props = defineProps<{
     provider: AgentProvider;
     needle: string;
     matchCase: boolean;
+    // One of a query's results, which names no model (ChildRow's `found`).
+    found?: boolean;
 }>();
 const emit = defineEmits<{ open: [] }>();
 
@@ -49,10 +51,10 @@ const titleRuns = computed(() => markSegments(look.value.title, props.matchCase 
         data-starting-child
         @click="emit(`open`)"
     >
-        <span class="min-w-0 flex-1 truncate text-xs text-muted" v-tooltip.top="look.titleHint">
+        <span class="min-w-0 flex-1 text-xs text-muted" :class="found ? 'line-clamp-2 py-1' : 'truncate'" v-tooltip.top="look.titleHint">
             <span v-for="(part, at) in titleRuns" :key="at" :class="part.hit ? 'rounded-sm bg-primary-600/30 text-content' : ''">{{ part.text }}</span>
         </span>
-        <span v-if="look.run !== undefined" class="flex shrink-0 items-center text-2xs text-subtle">
+        <span v-if="look.run !== undefined && !found" class="flex shrink-0 items-center text-2xs text-subtle">
             <RunFacts :run="look.run" columns />
         </span>
         <!-- What it starts on, and the figures behind it: the clock's hover, as a working row's says what it does. -->

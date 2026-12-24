@@ -1,5 +1,5 @@
 import { sdk } from "../../engines/claude-sdk.js";
-import { indexOfTerm, type MatchSnippet, type Speaker } from "@intentic/sandbox-contract/schemas/agent-search";
+import { indexOfTerm, type MatchSnippet, quoteOf, type Speaker } from "@intentic/sandbox-contract/schemas/agent-search";
 import type { TranscriptRow, TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import { oneLine } from "@intentic/base/one-line";
 import { parsePromptEnvelope } from "../vocabulary/prompt-envelope.js";
@@ -67,12 +67,19 @@ const spoken = (text: string, speaker: Speaker): SpokenLine[] => {
     return [{ text: Buffer.from(collapsed, "utf8").toString("utf8"), speaker }];
 };
 
+// What the sandbox puts to a working agent as a message of its own (a background job's progress, a watch that fired), which
+// the record keeps among the user's: quoted under "You", it read as something the reader had typed.
+const SANDBOX_NOTE = /^\[(?:sandbox: |watch )/u;
+
+/** Whose words a line is, whatever side of the record it was stored on. */
+export const speakerOf = (text: string, stored: Speaker): Speaker => (SANDBOX_NOTE.test(text) ? "agent" : stored);
+
 // A stored user message as its turn was queued, a re-run's note included; a runtime handoff's history unfolds into its own lines.
 const userMessageLines = (text: string): SpokenLine[] => {
     const { queued, handoff } = parsePromptEnvelope(text);
     return [
         ...(handoff?.history ?? []).flatMap((message) => spoken(message.text, message.role === "user" ? "user" : "agent")),
-        ...spoken(queued, "user"),
+        ...spoken(queued, speakerOf(queued.trimStart(), "user")),
     ];
 };
 
@@ -194,37 +201,18 @@ export const readSessionLines = async (dir: string, sessionId: string): Promise<
 // Write-lag overlay for a runtime session, the counterpart of `conversationLines` on the fleet side.
 export const sessionOverlay = (sessionId: string): readonly SpokenLine[] => routed.get(sessionId) ?? [];
 
-// Snippet window width; must match search-index.ts's or a hit gets a different cut depending on which found it.
-const SNIPPET_CHARS = 120;
-
-const windowed = (line: SpokenLine, needle: string, caseSensitive: boolean): MatchSnippet | undefined => {
+// Evidence for a filtered card, from the write-lag overlay alone, not the durable index, by the index's own rule: the
+// user's own words win over the agent's when both match, the oldest first, with how many of the lines matched.
+export const matchLines = (lines: readonly SpokenLine[], needle: string, caseSensitive: boolean): MatchSnippet | undefined => {
     // Already collapsed by `spoken` at construction; nothing to normalize here.
-    const text = line.text;
-    const at = indexOfTerm(caseSensitive ? text : text.toLowerCase(), needle);
-    if (at === -1) {
-        return undefined;
-    }
-    if (text.length <= SNIPPET_CHARS) {
-        return { text, speaker: line.speaker };
-    }
-    // Centres on the hit, then clamps to the ends, so an edge hit keeps context on the side with room.
-    const centred = Math.round(at + needle.length / 2 - SNIPPET_CHARS / 2);
-    const start = Math.max(0, Math.min(text.length - SNIPPET_CHARS, centred));
-    const end = start + SNIPPET_CHARS;
-    return { text: `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`, speaker: line.speaker };
+    const hits = lines.filter((line) => indexOfTerm(caseSensitive ? line.text : line.text.toLowerCase(), needle) !== -1);
+    const quoted = hits.find((line) => line.speaker === "user") ?? hits[0];
+    return quoted === undefined ? undefined : { text: quoteOf(quoted.text, needle, caseSensitive), speaker: quoted.speaker, messages: hits.length };
 };
 
-// Evidence for a filtered card: the matched line windowed around the hit. Runs only over the write-lag overlay, not the
-// durable index; the user's own words win over the agent's when both match.
-export const matchLines = (lines: readonly SpokenLine[], needle: string, caseSensitive: boolean): MatchSnippet | undefined => {
-    const said = (speaker: Speaker): MatchSnippet | undefined => {
-        for (const line of lines) {
-            const hit = line.speaker === speaker ? windowed(line, needle, caseSensitive) : undefined;
-            if (hit !== undefined) {
-                return hit;
-            }
-        }
-        return undefined;
-    };
-    return said("user") ?? said("agent");
+// The evidence a hit is shown by, of what the index holds and what the overlay does: a recorded user line beats a prompt
+// just sent, which beats the agent's. Counted as the fuller of the two, since the index catches the overlay up.
+export const evidenceOf = (indexed: MatchSnippet | undefined, pending: MatchSnippet | undefined): MatchSnippet | undefined => {
+    const quoted = indexed?.speaker !== "user" && pending?.speaker === "user" ? pending : (indexed ?? pending);
+    return quoted === undefined ? undefined : { ...quoted, messages: Math.max(indexed?.messages ?? 0, pending?.messages ?? 0) };
 };

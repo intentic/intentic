@@ -97,4 +97,21 @@ describe(`the caret`, () => {
         await nextTick();
         expect(document.activeElement).toBe(desk.input);
     });
+
+    it(`stays in a search the reader is typing when a chat connects, and comes when the shell asks`, async () => {
+        const search = document.createElement(`input`);
+        search.setAttribute(`role`, `searchbox`);
+        document.body.append(search);
+        search.focus();
+        const { state, input } = paneOf();
+        state.connected.value = true;
+        await nextTick();
+        await nextTick();
+        expect(document.activeElement).toBe(search);
+
+        state.composerFocus.value += 1;
+        await nextTick();
+        await nextTick();
+        expect(document.activeElement).toBe(input);
+    });
 });

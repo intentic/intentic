@@ -1,6 +1,7 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { IN_MEMORY } from "@intentic/base/sqlite";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import { SNIPPET_CHARS } from "@intentic/sandbox-contract/schemas/agent-search";
 import { openSearchIndex } from "./search-index.js";
 import { type SpokenLine, spokenLinesOf } from "./transcript-search.js";
 
@@ -13,8 +14,8 @@ test("finds a source by a phrase either side said, and reports whose words match
     await index.put("c1", "conversation", "1", said(["fix the login redirect", "user"], ["landAgent lives in laneDrop.ts", "agent"]));
     await index.put("c2", "conversation", "1", said(["tidy the changelog", "user"]));
 
-    expect((await index.search("login", "conversation", false)).get("c1")).toEqual({ text: "fix the login redirect", speaker: "user" });
-    expect((await index.search("laneDrop", "conversation", false)).get("c1")).toEqual({ text: "landAgent lives in laneDrop.ts", speaker: "agent" });
+    expect((await index.search("login", "conversation", false)).get("c1")).toEqual({ text: "fix the login redirect", speaker: "user", messages: 1 });
+    expect((await index.search("laneDrop", "conversation", false)).get("c1")).toEqual({ text: "landAgent lives in laneDrop.ts", speaker: "agent", messages: 1 });
     expect([...(await index.search("changelog", "conversation", false)).keys()]).toEqual(["c2"]);
     expect((await index.search("nothing here", "conversation", false)).size).toBe(0);
 });
@@ -39,7 +40,7 @@ test("a space at either end of the query is matched, the line's own ends countin
     expect([...(await index.search("ui", "conversation", false)).keys()].sort()).toEqual(["c1", "c2", "c3"]);
     expect([...(await index.search(" ui ", "conversation", false)).keys()].sort()).toEqual(["c2", "c3"]);
     expect([...(await index.search(" UI ", "conversation", true)).keys()]).toEqual(["c3"]);
-    expect((await index.search("the ui ", "conversation", false)).get("c2")).toEqual({ text: "make the ui calmer", speaker: "user" });
+    expect((await index.search("the ui ", "conversation", false)).get("c2")).toEqual({ text: "make the ui calmer", speaker: "user", messages: 1 });
 });
 
 test("prefers the oldest user line, falling back to the agent's", async () => {
@@ -50,10 +51,23 @@ test("prefers the oldest user line, falling back to the agent's", async () => {
         "1",
         said(["the agent said worktree first", "agent"], ["my own worktree question", "user"], ["a later worktree question", "user"]),
     );
-    expect((await index.search("worktree", "conversation", false)).get("c1")).toEqual({ text: "my own worktree question", speaker: "user" });
+    expect((await index.search("worktree", "conversation", false)).get("c1")).toEqual({ text: "my own worktree question", speaker: "user", messages: 3 });
 
     await index.put("c2", "conversation", "1", said(["only the agent mentions worktree", "agent"]));
-    expect((await index.search("worktree", "conversation", false)).get("c2")).toEqual({ text: "only the agent mentions worktree", speaker: "agent" });
+    expect((await index.search("worktree", "conversation", false)).get("c2")).toEqual({ text: "only the agent mentions worktree", speaker: "agent", messages: 1 });
+});
+
+// A background job's progress is steered to the agent as a message, so the record keeps it on the user's side.
+test("a note the sandbox put to the agent is never quoted as the user's words", async () => {
+    const index = fresh();
+    const note = "[sandbox: background job j1 still running after 40s; automatic progress, not the user's words] browser test 1 ok";
+    // As an index filled before the note was told apart holds it, and as a record is read now.
+    await index.put("c1", "conversation", "1", said([note, "user"], ["the browser half reads it", "agent"]));
+    await index.put("c2", "conversation", "1", spokenLinesOf([{ role: "user", text: note }, { role: "user", text: "why does the browser refuse" }]));
+
+    const found = await index.search("browser", "conversation", false);
+    expect(found.get("c1")).toMatchObject({ speaker: "agent", messages: 2 });
+    expect(found.get("c2")).toEqual({ text: "why does the browser refuse", speaker: "user", messages: 2 });
 });
 
 // sqlite's own case-folding is ASCII-only; the index stores a JS-folded column and folds the needle the same way so
@@ -73,7 +87,7 @@ test("case-insensitive matching covers non-ASCII, and the Aa switch is exact", a
 test("case-sensitive search still finds a hit that only a later line spells correctly", async () => {
     const index = fresh();
     await index.put("c1", "conversation", "1", said(["landagent in lower case", "user"], ["landAgent as written", "user"]));
-    expect((await index.search("landAgent", "conversation", true)).get("c1")).toEqual({ text: "landAgent as written", speaker: "user" });
+    expect((await index.search("landAgent", "conversation", true)).get("c1")).toEqual({ text: "landAgent as written", speaker: "user", messages: 1 });
 });
 
 // SQL LIKE's own wildcards (%, _) must be escaped, or a query containing one would silently match everything.
@@ -106,7 +120,7 @@ test("a long line comes back windowed around the hit, not cut from the start", a
     expect(snippet).toContain("the needle");
     expect(snippet.startsWith("…")).toBe(true);
     expect(snippet.endsWith("…")).toBe(true);
-    expect(snippet.length).toBeLessThanOrEqual(122);
+    expect(snippet.length).toBeLessThanOrEqual(SNIPPET_CHARS + 2);
 });
 
 test("kinds are separate: a conversation's words never answer a session query", async () => {
@@ -157,7 +171,7 @@ test("forget removes exactly that source's lines and leaves the others searchabl
 
     expect([...(await index.search("shared phrase", "conversation", false)).keys()]).toEqual(["c2"]);
     expect((await index.search("only one said", "conversation", false)).size).toBe(0);
-    expect((await index.search("only two said", "conversation", false)).get("c2")).toEqual({ text: "only two said this", speaker: "agent" });
+    expect((await index.search("only two said", "conversation", false)).get("c2")).toEqual({ text: "only two said this", speaker: "agent", messages: 1 });
     expect([...(await index.search("shared phrase", "session", false)).keys()]).toEqual(["s1"]);
     expect(index.metrics()).toEqual({ conversations: 1, sessions: 1, lines: 3 });
 
@@ -250,15 +264,15 @@ test("deeds are found only when asked for, each saying what kind of line it was"
 
     expect((await index.search("front.sock", "conversation", false)).size).toBe(0);
     const found = async (needle: string) => (await index.search(needle, "conversation", false, true)).get("c1");
-    expect(await found("front.sock")).toEqual({ text: "Bash curl --unix-socket /run/intentic/front.sock http://x/", speaker: "agent", via: "ran" });
+    expect(await found("front.sock")).toEqual({ text: "Bash curl --unix-socket /run/intentic/front.sock http://x/", speaker: "agent", via: "ran", messages: 1 });
     expect(await found("manage_sandbox")).toMatchObject({ via: "ran" });
     expect(await found("land queue")).toMatchObject({ text: "Agent Map the land queue", via: "ran" });
     expect(await found("queue-run.ts")).toMatchObject({ via: "ran" });
-    expect(await found("restart the daemon")).toEqual({ text: "Restart the daemon now? → Later", speaker: "agent", via: "asked" });
+    expect(await found("restart the daemon")).toEqual({ text: "Restart the daemon now? → Later", speaker: "agent", via: "asked", messages: 1 });
     expect(await found("picked up where")).toMatchObject({ via: "notice" });
-    expect(await found("run-1")).toEqual({ text: "run run-1", speaker: "agent", via: "run" });
+    expect(await found("run-1")).toEqual({ text: "run run-1", speaker: "agent", via: "run", messages: 1 });
     // What was said still wins over what was done when both match.
-    expect(await found("socket")).toEqual({ text: "Looking at the socket.", speaker: "agent" });
+    expect(await found("socket")).toMatchObject({ text: "Looking at the socket.", speaker: "agent" });
 });
 
 // A command is found by its opening; a heredoc kept whole would make deeds several times the size of everything said.

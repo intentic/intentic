@@ -16,7 +16,7 @@ import { cancelWatchersFor } from "../agent/verification/watchers.js";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { deliverToListenerChannel } from "../extensions/listener/listener-deliver.js";
-import { conversationLines, matchLines } from "../sessions/search/transcript-search.js";
+import { conversationLines, evidenceOf, matchLines } from "../sessions/search/transcript-search.js";
 import { resolveRealWithin, resolveWithin } from "../workspace/files/workspace-files-paths.js";
 import { copyIntoMain, ignoredSkipOf, namedIgnoredOutputs } from "../git/changes/ignored-outputs.js";
 import { anchorOf } from "./land/agent-changes.js";
@@ -134,11 +134,8 @@ export const createAgentsRoutes = (services: Services) => {
                 if (title !== undefined && indexOfTerm(title, needle) !== -1) {
                     return [{ id: agent.id }];
                 }
-                const indexed = said.get(agent.id);
                 // Write-lag overlay: prompts routed but not settled stay searchable before the index catches up.
-                const pending = matchLines(conversationLines(agent.id, []), needle, caseSensitive);
-                // A recorded user line beats a just-sent prompt, beats the agent's; ties go to the older line.
-                const snippet = indexed?.speaker === "user" ? indexed : pending?.speaker === "user" ? pending : (indexed ?? pending);
+                const snippet = evidenceOf(said.get(agent.id), matchLines(conversationLines(agent.id, []), needle, caseSensitive));
                 return snippet === undefined ? [] : [{ id: agent.id, snippet }];
             });
             // `indexing`: true means the backfill hasn't indexed everything yet, so this result can still grow.

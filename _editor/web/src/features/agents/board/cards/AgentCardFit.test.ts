@@ -1,6 +1,8 @@
 // jsdom: the subject is what each fit of the card draws (boardGrid.ts `CardFit`), which only a render can show.
 // Pins what a squeezed board keeps of a card: compact and mini keep the whole title and the standing's word, compact keeps
 // the one press the card asks for, and a tile keeps the ring, its initials and a dot for the reader, the title in its name.
+// And the search face a full or compact card wears on a filtered board: what a conversation is recognised by and why it
+// matched, none of what the board is run by.
 import "@intentic/testing/dom";
 import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
@@ -45,10 +47,10 @@ const ready = (): FleetAgent => ({
 const asking = (): FleetAgent => ({ ...ready(), status: `awaiting`, attention: { ...NO_ATTENTION, permission: true } });
 
 const apps: App[] = [];
-const mount = (agent: FleetAgent, fit: CardFit): HTMLElement => {
+const mount = (agent: FleetAgent, fit: CardFit, query: Record<string, unknown> = {}): HTMLElement => {
     const el = document.createElement(`div`);
     document.body.append(el);
-    const app = createApp({ render: () => h(AgentCard, { agent, fit }) });
+    const app = createApp({ render: () => h(AgentCard, { agent, fit, ...query }) });
     apps.push(app);
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
@@ -102,4 +104,37 @@ it(`draws a tile card as its ring, named for the agent, with the title's initial
     expect(card.querySelector(`[data-initials]`)?.textContent).toBe(`FT`);
     expect(card.querySelector(`[data-tile-ask]`)).not.toBeNull();
     expect(mount(ready(), `tile`).querySelector(`[data-tile-ask]`)).toBeNull();
+});
+
+const FOUND = { found: `hit`, query: `payment`, match: { text: `the payment form is flaky`, speaker: `user`, messages: 4 } };
+
+it(`draws a card a query found as its title, its standing and the line it was found in, and nothing it is run by`, () => {
+    for (const fit of [`full`, `compact`] as const) {
+        const el = mount({ ...asking(), branch: `agent/a1` }, fit, FOUND);
+        expect(titleButton(el)).not.toBeUndefined();
+        expect(el.querySelector(`[data-match]`)?.textContent).toBe(`You:the payment form is flaky+3 more`);
+        // What it asks is a lamp whose word is its name, so the title keeps the row.
+        expect([el.querySelector(`.ui-tag`), el.querySelector(`[role="img"][aria-label="Permission"]`) !== null]).toEqual([null, true]);
+        expect(el.textContent).not.toContain(providerLabel(`claude`));
+        expect(el.querySelector(`[data-card-footer]`)).toBeNull();
+        expect(landButton(mount(ready(), fit, FOUND))).toBeUndefined();
+    }
+});
+
+it(`marks a hit in the title there, with no second line saying it again`, () => {
+    const el = mount(ready(), `full`, { found: `hit`, query: `signup` });
+    expect([...el.querySelectorAll(`span`)].filter((span) => span.className.includes(`bg-primary-600/30`)).map((span) => span.textContent)).toEqual([`signup`]);
+    expect(el.querySelector(`[data-match]`)).toBeNull();
+});
+
+it(`steps a card back that is kept only for a child in its tray`, () => {
+    expect(titleButton(mount(ready(), `full`, { ...FOUND, found: `hit` }))?.className).toContain(`text-content`);
+    expect(titleButton(mount(ready(), `full`, { found: `kin`, query: `payment` }))?.className).toContain(`text-muted`);
+});
+
+it(`shows the run's own title where the query is in it and the card goes by its stack's name`, () => {
+    const run = { ...ready(), origin: { automationId: `nightly-audit`, provider: `schedule` } };
+    const el = mount(run, `full`, { found: `hit`, query: `signup` });
+    expect(titleButton(el)).toBeUndefined();
+    expect(el.querySelector(`[data-match]`)?.textContent?.trim()).toBe(TITLE);
 });

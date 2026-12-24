@@ -44,13 +44,18 @@ export const stackTitleOf = (
     return (card.extension.job === undefined ? undefined : jobLabel(card.extension.job)) ?? extensionNameOf(card.extension);
 };
 
-/** `stackTitleOf` with the jobs this sandbox serves, for a card's title. */
-export const useStackTitle = (card: () => Pick<AgentSummary, "id" | "origin" | "extension" | "startedBy">): ComputedRef<string | undefined> => {
+/** What a job is called, by its id; undefined until the jobs are read, or for one this sandbox does not serve. */
+export const useJobLabel = (): ((job: string) => string | undefined) => {
     const { roles } = useModelRoles();
-    const jobLabel = (job: string): string | undefined => {
+    return (job) => {
         const role = roles.value?.find((entry) => entry.id === job);
         return role === undefined ? undefined : roleLabel(role);
     };
+};
+
+/** `stackTitleOf` with the jobs this sandbox serves, for a card's title. */
+export const useStackTitle = (card: () => Pick<AgentSummary, "id" | "origin" | "extension" | "startedBy">): ComputedRef<string | undefined> => {
+    const jobLabel = useJobLabel();
     return computed(() => stackTitleOf(card(), jobLabel));
 };
 

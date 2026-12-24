@@ -39,6 +39,8 @@ export interface TraysHost {
         readonly needle: Readonly<Ref<string>>;
         readonly matchCase: Readonly<Ref<boolean>>;
         readonly matches: (agent: FleetAgent) => boolean;
+        // The query is in the name a stack's card goes by, which none of its runs carries (useAgentFilter); never when absent.
+        readonly wears?: (card: FleetAgent) => boolean;
     };
     // The sandbox's subagent roster: the rows each conversation's card carries from it (rowsOf).
     readonly roster: Pick<SubagentRoster, "rowsOf">;
@@ -92,7 +94,7 @@ export const useBoardTrays = (host: TraysHost) => {
     // A card stays under a query when it or anything riding under it matched, as a run answers for its steps: a child
     // has no card of its own to answer with, and its parent's is where the reader goes looking for it.
     const answers = (card: FleetAgent): boolean =>
-        filter.matches(card) || childrenOf(card).some(filter.matches) || subagentsOf(card).some(subagentMatches);
+        filter.matches(card) || filter.wears?.(card) === true || childrenOf(card).some(filter.matches) || subagentsOf(card).some(subagentMatches);
     // The ring on a child keeps the card it rides under in Finished's window, or the ring would be on nothing drawn.
     const selectedCard = computed(() => {
         const id = host.selected.value;

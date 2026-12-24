@@ -7,7 +7,7 @@ import { createApp, h } from "vue";
 
 // The marking helper lives beside the filter, which reaches the app shell and its media queries on import.
 
-import MatchLine from "../MatchLine.vue";
+import MatchLine from "./MatchLine.vue";
 
 const render = (props: { snippet: { text: string; speaker: `user` | `agent` }; needle?: string }): HTMLElement => {
     const host = document.createElement(`div`);

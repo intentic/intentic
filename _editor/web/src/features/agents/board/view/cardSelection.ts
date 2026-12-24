@@ -5,6 +5,7 @@ import type { LocationQuery, Router } from "vue-router";
 import { clickIntent, rangeSelect } from "../../../../lib/multiSelect";
 import { afterPaint } from "../../../../lib/afterPaint";
 import { uuid } from "../../../../lib/uuid";
+import { lookedFor } from "../../../../models/conversations/panel/lookedFor";
 import { showChat } from "../../../../models/conversations/panel/chatPanelLayout";
 import { focusComposer } from "../../../../models/conversations/tabs/useChat-tabs";
 import { agentTabOf } from "../../../../models/conversations/panel/useChat-reveal";
@@ -114,7 +115,11 @@ export interface FocusHost {
         readonly active: Readonly<Ref<boolean>>;
         readonly matches: (agent: FleetAgent) => boolean;
         readonly query: Ref<string>;
-        readonly sessionMatches: Readonly<Ref<readonly { readonly id: string; readonly title: string }[]>>;
+        // What the filter reads, its case rule, and the line it found a card by: what a chat opened from the results opens at.
+        readonly needle: Readonly<Ref<string>>;
+        readonly matchCase: Readonly<Ref<boolean>>;
+        readonly snippetOf: (agent: FleetAgent) => { readonly text: string } | undefined;
+        readonly sessionMatches: Readonly<Ref<readonly { readonly id: string; readonly title: string; readonly snippet?: { readonly text: string } | undefined }[]>>;
     };
     readonly agents: {
         readonly open: (agent: FleetAgent, mode?: `peek` | `keep`) => void;
@@ -143,11 +148,72 @@ const enterChat = (agent: FleetAgent, open: (agent: FleetAgent) => void, keep: (
     focusComposer();
 };
 
+// Tells the chat a press opens what the query was after (foundInChat.ts). Said before the chat opens, so its pane mounts
+// knowing what to go to; a chat opened with no query is not looked in.
+const useLookFor = ({ filter, mobile }: FocusHost): ((conversationId: string, quote: string | undefined) => void) => {
+    const lookNoMore = (): void => {
+        lookedFor.value = undefined;
+    };
+    // Another query, or none: what is lit in the open chat answers the one it was opened with.
+    watch([filter.needle, filter.matchCase, filter.active], lookNoMore);
+    // The field goes with the board, and with it the way to put the words out. On a phone the board gives way to the very chat
+    // that was opened, which puts them out itself when it is left (foundInChat.ts).
+    onScopeDispose(() => {
+        if (!mobile.value) {
+            lookNoMore();
+        }
+    });
+    return (conversationId, quote) => {
+        lookedFor.value = filter.active.value ? { conversationId, words: filter.needle.value, matchCase: filter.matchCase.value, quote } : undefined;
+    };
+};
+
+// What a link to a card does.
+const followFocusLink = (host: FocusHost): void => {
+    const { ring, agents, filter, router, route, mobile } = host;
+    // Another surface hands a just-started agent over as `?focus=<id>`, a fresh turn having no diff yet to review.
+    const requestedFocus = ref<string | undefined>(undefined);
+    watch(
+        () => route.query[`focus`],
+        (value) => {
+            if (typeof value === `string` && value !== ``) {
+                requestedFocus.value = value;
+            }
+        },
+        { immediate: true },
+    );
+    // Waits for the card, which can arrive after its id; one-shot, so a reload or Back doesn't re-focus a card left since.
+    watch(
+        () => (requestedFocus.value === undefined ? undefined : agents.agentById(requestedFocus.value)),
+        async (agent) => {
+            if (agent === undefined) {
+                return;
+            }
+            requestedFocus.value = undefined;
+            void router.replace({ query: { ...route.query, focus: undefined } });
+            // Uncovers the card: the window lifts itself only for a ring, which a phone loses with the flash.
+            if (filter.active.value && !filter.matches(agent)) {
+                filter.query.value = ``;
+            }
+            if (agent.archivedAt !== undefined) {
+                host.move({ kind: `uncover`, into: `archive` });
+            } else if (mobile.value && !host.lanes.finishedWindow.value.shown.some((candidate) => candidate.id === host.lanes.cardOf(agent).id)) {
+                host.move({ kind: `uncover`, into: `lane` });
+            }
+            agents.open(agent);
+            ring.flash(agent.id);
+            // Here, not through the selection watch: a link may name the card the chat already points at, moving no ring.
+            await host.reveal(agent.id);
+        },
+        { immediate: true },
+    );
+};
+
 // What a press on a card does, and what a link to one does. A click focuses rather than navigates: it points the chat at
 // the card, shows its turns and rings it, cheap and reversible, so clicking down a lane is skimming; a phone has no dock
 // and navigates.
 export const useCardFocus = (host: FocusHost) => {
-    const { ring, agents, filter, router, route, mobile, strip, summon } = host;
+    const { ring, agents, filter, router, mobile, strip, summon } = host;
     // The card a Shift+click range runs from: the last one clicked here, else the chat's own.
     let paneAnchor: string | undefined;
     // A selection this board made itself, so the reveal below stands down for the card already under the cursor.
@@ -198,6 +264,7 @@ export const useCardFocus = (host: FocusHost) => {
     };
     // Another box's card has no chat here, so its page, where its click went too.
     const enterAgent = (agent: FleetAgent): void => (isRemote(agent) ? reviewAgent(agent) : enterChat(agent, agents.open, keepAgent));
+    const lookFor = useLookFor(host);
     const focusAgent = (agent: FleetAgent, event?: MouseEvent): void => {
         if (host.drag.consumeSuppressedOpen()) {
             return;
@@ -210,6 +277,7 @@ export const useCardFocus = (host: FocusHost) => {
         // The reader is pointing the board somewhere themselves, so whatever a link was ringing is over.
         ring.flashId.value = undefined;
         selectedHere = agent.id;
+        lookFor(agent.id, filter.snippetOf(agent)?.text);
         // The head of the focus trace (focusTrace.ts): the click itself, before anything downstream can move it.
         traceFocus(`board-click`, { id: agent.id, status: agent.status });
         if (event !== undefined && !mobile.value && paneGesture(agent, event)) {
@@ -278,10 +346,12 @@ export const useCardFocus = (host: FocusHost) => {
     // A conversation no card stands for opens as an ordinary tab.
     const openSession = (id: string): void => {
         const conversationId = uuid();
+        const found = filter.sessionMatches.value.find((session) => session.id === id);
+        lookFor(conversationId, found?.snippet?.text);
         summon({
             kind: `reveal`,
             verb: `show`,
-            entries: [{ conversationId, sessionRef: id, title: filter.sessionMatches.value.find((session) => session.id === id)?.title }],
+            entries: [{ conversationId, sessionRef: id, title: found?.title }],
             focus: conversationId,
             caret: false,
         });
@@ -298,42 +368,7 @@ export const useCardFocus = (host: FocusHost) => {
         void host.reveal(id);
     });
 
-    // Another surface hands a just-started agent over as `?focus=<id>`, a fresh turn having no diff yet to review.
-    const requestedFocus = ref<string | undefined>(undefined);
-    watch(
-        () => route.query[`focus`],
-        (value) => {
-            if (typeof value === `string` && value !== ``) {
-                requestedFocus.value = value;
-            }
-        },
-        { immediate: true },
-    );
-    // Waits for the card, which can arrive after its id; one-shot, so a reload or Back doesn't re-focus a card left since.
-    watch(
-        () => (requestedFocus.value === undefined ? undefined : agents.agentById(requestedFocus.value)),
-        async (agent) => {
-            if (agent === undefined) {
-                return;
-            }
-            requestedFocus.value = undefined;
-            void router.replace({ query: { ...route.query, focus: undefined } });
-            // Uncovers the card: the window lifts itself only for a ring, which a phone loses with the flash.
-            if (filter.active.value && !filter.matches(agent)) {
-                filter.query.value = ``;
-            }
-            if (agent.archivedAt !== undefined) {
-                host.move({ kind: `uncover`, into: `archive` });
-            } else if (mobile.value && !host.lanes.finishedWindow.value.shown.some((candidate) => candidate.id === host.lanes.cardOf(agent).id)) {
-                host.move({ kind: `uncover`, into: `lane` });
-            }
-            agents.open(agent);
-            ring.flash(agent.id);
-            // Here, not through the selection watch: a link may name the card the chat already points at, moving no ring.
-            await host.reveal(agent.id);
-        },
-        { immediate: true },
-    );
+    followFocusLink(host);
 
     return { focusAgent, focusSubagent, reviewAgent, enterAgent, drillIn, keepAgent, closeAgent, agentHref, openSession };
 };

@@ -32,7 +32,7 @@ export const agentsDoors = {
     // `held` mirrors /automations/pending's approval queue, projected onto the board.
     list: (_input, call) => ({ agents: boardAgents(homeSandboxOf(call.url)), rev: roster.rev, held: heldApprovals() }),
     archived: () => ({ agents: archivedAgents(), rev: roster.rev, held: [] }),
-    search: ({ query, caseSensitive }) => searchAgents(query, caseSensitive === true),
+    search: ({ query, caseSensitive }, call) => searchAgents(query, caseSensitive === true, homeSandboxOf(call.url)),
     seenAll: () => ({ agents: boardAgents(), rev: roster.rev, held: heldApprovals() }),
     // The recorded delta with this page load's presses on it: scratch carried or deleted, settled work absorbed.
     diff: ({ id }) => reviewOf(id),

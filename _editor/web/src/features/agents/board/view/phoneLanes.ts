@@ -37,11 +37,13 @@ export interface PhoneLanesHost {
     readonly lanes: {
         readonly cardsFor: (lane: FleetLane) => readonly unknown[];
         readonly runsFor: (lane: FleetLane) => readonly unknown[];
+        // The held wakes Attention draws, a query's matches among them while there is one.
+        readonly held: Readonly<Ref<readonly unknown[]>>;
         readonly hiddenFinished: Readonly<Ref<number>>;
         readonly archiveSize: Readonly<Ref<number>>;
         readonly first: Readonly<Ref<boolean>>;
     };
-    readonly scope: { readonly scopedHeld: Readonly<Ref<readonly unknown[]>>; readonly attentionElsewhere: Readonly<Ref<number>> };
+    readonly scope: { readonly attentionElsewhere: Readonly<Ref<number>> };
     readonly dragging: Readonly<Ref<boolean>>;
     readonly filtering: Readonly<Ref<boolean>>;
     // Agents a press elsewhere is starting, drawn at the head of Active (boardLaunches.ts): rows of that lane.
@@ -57,7 +59,8 @@ export const usePhoneLanes = (host: PhoneLanesHost) => {
     const launched = (key: FleetLane): number => (key === `active` ? (host.launching?.value.length ?? 0) : 0);
     const rows = (key: FleetLane): number => lanes.cardsFor(key).length + lanes.runsFor(key).length + launched(key);
     const content = (key: FleetLane): LaneContent => {
-        const held = key === `attention` && !view.value.archive && (scope.scopedHeld.value.length > 0 || scope.attentionElsewhere.value > 0);
+        const elsewhere = !filtering.value && scope.attentionElsewhere.value > 0;
+        const held = key === `attention` && !view.value.archive && (lanes.held.value.length > 0 || elsewhere);
         const tail = key === `finished` && (view.value.archive || (!filtering.value && lanes.hiddenFinished.value > 0));
         if (held || tail || rows(key) > 0) {
             return `rows`;
@@ -68,6 +71,6 @@ export const usePhoneLanes = (host: PhoneLanesHost) => {
     const drawnLanes = computed(() => (mobile.value ? phoneLanes(host.heads.value, (head) => content(head.key), facts.value) : host.heads.value));
     const bareLane = (key: FleetLane): boolean => mobile.value && !lanes.first.value && !dragging.value && content(key) === `header`;
     const saysEmpty = (key: FleetLane): boolean =>
-        !bareLane(key) && rows(key) === 0 && !(key === `attention` && scope.scopedHeld.value.length > 0);
+        !bareLane(key) && rows(key) === 0 && !(key === `attention` && lanes.held.value.length > 0);
     return { drawnLanes, bareLane, saysEmpty, content };
 };

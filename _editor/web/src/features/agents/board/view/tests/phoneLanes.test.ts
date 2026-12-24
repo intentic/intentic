@@ -47,11 +47,12 @@ describe(`usePhoneLanes`, () => {
             lanes: {
                 cardsFor: (lane: FleetLane) => (lane === `finished` ? [`done`] : []),
                 runsFor: () => [],
+                held: ref([]),
                 hiddenFinished: ref(0),
                 archiveSize: ref(0),
                 first: ref(false),
             },
-            scope: { scopedHeld: ref([]), attentionElsewhere: ref(0) },
+            scope: { attentionElsewhere: ref(0) },
             dragging: ref(false),
             filtering: ref(false),
             launching,

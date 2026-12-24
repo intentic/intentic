@@ -1,21 +1,27 @@
 <!-- The board's filter field, in its header (AgentsView). On a slim board (boardGrid.ts `CardFit`) it folds to its glyph,
      since a field squeezed beside the owner filter showed "Filt" and nothing more: pressed, or reached by its command, it
      opens and takes the header's row (`open`, which the header hides its other groups by), and it folds again on leaving
-     it with nothing typed. With a query in it, it stays open. -->
+     it with nothing typed. With a query in it, it stays open.
+     How many matches the board holds is said inside the field, as a find bar says it (2026-12-24: it was "49 of 84" at the
+     header's far end, past the metrics), and Enter or the arrows walk them from it (foundCard.ts). -->
 <script setup lang="ts">
 import { SearchBar, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, useTemplateRef } from "vue";
+import { formatChord, isApplePlatform } from "../../../workbench/commands/keybindings";
 
-const { folds, busy = false } = defineProps<{
+const { folds, busy = false, tally = `` } = defineProps<{
     // Whether the board is slim enough to fold it.
     folds: boolean;
     busy?: boolean;
     dense: boolean;
     // Where the open field sits in the header row.
     fieldClass: string;
+    // How many matches there are, or which of them the reader stands on; empty while there is nothing to say.
+    tally?: string;
 }>();
-const emit = defineEmits<{ enter: [event: KeyboardEvent] }>();
+// A key that walks the matches: on to the next, or back to the one before.
+const emit = defineEmits<{ step: [event: KeyboardEvent, by: 1 | -1] }>();
 const query = defineModel<string>({ required: true });
 const matchCase = defineModel<boolean>("matchCase", { required: true });
 const open = defineModel<boolean>("open", { default: false });
@@ -34,6 +40,12 @@ const leave = (): void => {
     }
 };
 defineExpose({ focus });
+const apple = isApplePlatform();
+const tallyTip = computed(() => ({
+    title: t(`agents.boardLanes.nextMatch`),
+    keys: formatChord(`enter`, apple),
+    rows: [{ label: t(`agents.boardLanes.previousMatch`), value: formatChord(`shift+enter`, apple) }],
+}));
 </script>
 
 <template>
@@ -59,7 +71,13 @@ defineExpose({ focus });
         :aria-label="t(`agents.agentsView.filterAgentsByMessages`)"
         :placeholder="t(`agents.words.filterByMessages`)"
         :class="folds ? 'min-w-0 flex-1' : fieldClass"
-        @keydown.enter="(event: KeyboardEvent) => emit(`enter`, event)"
+        @keydown.enter="(event: KeyboardEvent) => emit(`step`, event, event.shiftKey ? -1 : 1)"
+        @keydown.down="(event: KeyboardEvent) => emit(`step`, event, 1)"
+        @keydown.up="(event: KeyboardEvent) => emit(`step`, event, -1)"
         @focusout="leave"
-    />
+    >
+        <template v-if="tally !== ``" #controls>
+            <span role="status" v-tooltip.bottom="tallyTip" class="mr-1 whitespace-nowrap text-2xs tabular-nums text-subtle" data-tally>{{ tally }}</span>
+        </template>
+    </SearchBar>
 </template>

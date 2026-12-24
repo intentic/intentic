@@ -1,3 +1,4 @@
+import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
 import { formatDate, formatDayHeading, formatDayMonth, formatWeekdayLong } from "@intentic/ui/format";
 
 // What the board's filter found off the board, as BeyondResults draws it: one list, newest first, cut into calendar days
@@ -23,6 +24,13 @@ const midnight = (at: number): number => new Date(at).setHours(0, 0, 0, 0);
 
 /** Newest first, ties left in the order they came (the archive's own). */
 export const newestFirst = <T extends Dated>(rows: readonly T[]): T[] => [...rows].sort((a, b) => b.at - a.at);
+
+/** When a filed card last meant something to its reader, which is where the list puts it. */
+export const filedAt = (agent: Pick<FleetAgent, "updatedAt" | "archivedAt">): number => agent.updatedAt || (agent.archivedAt ?? 0);
+
+/** The archive's matches in the order the list draws them. */
+export const filedOrder = (agents: readonly FleetAgent[]): FleetAgent[] =>
+    newestFirst(agents.map((agent) => ({ at: filedAt(agent), agent }))).map(({ agent }) => agent);
 
 /**
  * The two lines naming the day `at` falls on, seen at `now`. A time ahead of `now` (a clock that disagrees) is today's:

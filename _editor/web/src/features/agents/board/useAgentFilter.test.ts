@@ -90,7 +90,7 @@ let scope: EffectScope | undefined;
 let current: ReturnType<typeof useAgentFilter> | undefined;
 const filterIn = (): ReturnType<typeof useAgentFilter> => {
     scope = effectScope();
-    current = scope.run(() => useAgentFilter()) as ReturnType<typeof useAgentFilter>;
+    current = scope.run(() => useAgentFilter((job) => (job === `docs` ? `Documentation runs` : undefined))) as ReturnType<typeof useAgentFilter>;
     return current;
 };
 
@@ -218,7 +218,7 @@ describe(`useAgentFilter`, () => {
         expect(filter.matches(target)).toBe(true);
         // Both sides said "landAgent" here, and the line shown is the user's own, since a query is typed from memory of
         // one's own phrasing.
-        expect(filter.snippetOf(target)).toEqual({ text: `actually make it use landAgent instead`, speaker: `user` });
+        expect(filter.snippetOf(target)).toEqual({ text: `actually make it use landAgent instead`, speaker: `user`, messages: 2 });
     });
 
     // A reply quoted under a card reads as the user's unless the row says whose words they were.
@@ -236,7 +236,7 @@ describe(`useAgentFilter`, () => {
         await nextTick();
         const target = useAgents().fleet.value[0] as FleetAgent;
         expect(filter.matches(target)).toBe(true);
-        expect(filter.snippetOf(target)).toEqual({ text: `landAgent is defined in laneDrop.ts`, speaker: `agent` });
+        expect(filter.snippetOf(target)).toEqual({ text: `landAgent is defined in laneDrop.ts`, speaker: `agent`, messages: 1 });
     });
 
     // A notice is neither side speaking: something happened to the turn, so it's not searchable.
@@ -277,7 +277,7 @@ describe(`useAgentFilter`, () => {
         const filter = filterIn();
         filter.query.value = `landagent`;
         await settle();
-        expect(filter.snippetOf(useAgents().fleet.value[0] as FleetAgent)).toEqual({ text: `the landAgent bug`, speaker: `user` });
+        expect(filter.snippetOf(useAgents().fleet.value[0] as FleetAgent)).toEqual({ text: `the landAgent bug`, speaker: `user`, messages: 1 });
     });
 
     // The Aa switch, on the tier that answers first: off, letters don't matter and both cards stay; on, the query
@@ -341,7 +341,7 @@ describe(`useAgentFilter`, () => {
         await nextTick();
         const target = useAgents().fleet.value[0] as FleetAgent;
         const first = filter.snippetOf(target);
-        expect(first).toEqual({ text: `the landAgent bug`, speaker: `user` });
+        expect(first).toEqual({ text: `the landAgent bug`, speaker: `user`, messages: 1 });
 
         // The board asks about seven times per render; every one has to get the same answer, not a new object.
         expect(filter.snippetOf(target)).toBe(first);
@@ -357,7 +357,7 @@ describe(`useAgentFilter`, () => {
     });
 
     // ...but a rename is a real change of input, and the memo must not keep answering for the name it cached under.
-    it(`matches the model a card runs on, by its id or the name the card shows, with no snippet`, async () => {
+    it(`matches the model a card runs on, by its id or the name the card shows, and says which`, async () => {
         setAgents(
             [
                 agent(`a1`, { title: `fix the login bug`, model: `claude-opus-4-5` }),
@@ -372,11 +372,29 @@ describe(`useAgentFilter`, () => {
         await nextTick();
         expect(matching()).toEqual([`a1`]);
         expect(useAgents().fleet.value.map((card) => filter.snippetOf(card))).toEqual([undefined, undefined, undefined]);
+        expect(filter.idMatchOf(useAgents().fleet.value[0] as FleetAgent)).toMatchObject({ mark: `opus`, exact: false });
 
         // No model recorded: the card names its provider, so that's what matches.
         filter.query.value = `codex`;
         await nextTick();
         expect(matching()).toEqual([`a3`]);
+    });
+
+    it(`knows a stack's card by the name it wears, which no run's title says, and tells a title's hit from a mention`, async () => {
+        setAgents(
+            [
+                agent(`a1`, { title: `Execute the job`, extension: { id: `acme.docs`, job: `docs` } }),
+                agent(`a2`, { title: `Documentation for the parser` }),
+            ],
+            1,
+        );
+        const filter = filterIn();
+        const [run, own] = [useAgents().agentById(`a1`) as FleetAgent, useAgents().agentById(`a2`) as FleetAgent];
+        expect(filter.wears(run)).toBe(false);
+        filter.query.value = `Documentation`;
+        await nextTick();
+        expect([filter.matches(run), filter.wears(run), filter.titled(run)]).toEqual([false, true, false]);
+        expect([filter.matches(own), filter.wears(own), filter.titled(own)]).toEqual([true, false, true]);
     });
 
     it(`stops matching a title the user has renamed away from the query`, async () => {
@@ -417,5 +435,33 @@ describe(`useAgentFilter`, () => {
         filter.query.value = `landagent`;
         await settle();
         expect(filter.sessionMatches.value.map((session) => session.id)).toEqual([`sess-9`]);
+    });
+
+    it(`counts a review of a conversation once, under the name it repeats, and by what it said for itself`, async () => {
+        const fresh = { of: `a1`, kind: `review` as const, at: 1 };
+        setAgents([agent(`a1`, { title: `Draft the release notes` }), agent(`r1`, { title: `Code review: Draft the release notes`, fresh })], 1);
+        const filter = filterIn();
+        const [origin, review] = [`a1`, `r1`].map((id) => useAgents().agentById(id) as FleetAgent) as [FleetAgent, FleetAgent];
+
+        filter.query.value = `release`;
+        await settle();
+        expect([filter.matches(origin), filter.matches(review)]).toEqual([true, false]);
+
+        // The kind is what its row is named by, so asking for reviews finds it.
+        filter.query.value = `code review`;
+        await settle();
+        expect([filter.matches(origin), filter.matches(review), filter.titled(review)]).toEqual([false, true, true]);
+
+        answers.agents = { matches: [{ id: `r1`, snippet: { text: `The release date is wrong.`, speaker: `agent`, messages: 1 } }], indexing: false };
+        filter.query.value = `release `;
+        await settle();
+        expect([filter.matches(review), filter.snippetOf(review)?.text]).toEqual([true, `The release date is wrong.`]);
+
+        // Its origin renamed: the review is the one place the old name still stands.
+        answers.agents = undefined;
+        setAgents([agent(`a1`, { title: `Ship 2.4` }), agent(`r1`, { title: `Code review: Draft the release notes`, fresh })], 2);
+        filter.query.value = `release`;
+        await settle();
+        expect(filter.matches(useAgents().agentById(`r1`) as FleetAgent)).toBe(true);
     });
 });

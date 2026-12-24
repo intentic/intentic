@@ -613,7 +613,6 @@
             "noAgentMentions": "Żaden agent nie wspomina „",
             "noAgentYoursMentions": "Żaden Twój agent nie wspomina „{trim}”. To przeszukuje tytuły i to, co obie strony powiedziały na czacie.",
             "noAgentsWorkingStart": "Żaden agent nie pracuje. Uruchom jednego i deleguj.",
-            "noMatchesInLane": "Brak trafień na tym torze.",
             "needYouElsewhere": "Sprawy czekają na Ciebie w innych projektach",
             "waitingInSandbox": "{count} czeka w {name} | {count} czekają w {name} | {count} czeka w {name}",
             "waitingInSandboxes": "{count} czeka w {sandboxes} sandboxach | {count} czekają w {sandboxes} sandboxach | {count} czeka w {sandboxes} sandboxach",
@@ -1134,8 +1133,10 @@
         "boardLanes": {
             "inArchive": "{count} w archiwum",
             "inEarlierChats": "{count} we wcześniejszych czatach",
-            "keptOfTotal": "{kept} z {total}",
-            "searchingRest": "przeszukiwanie reszty…"
+            "matchAt": "{at} z {count}",
+            "matches": "{count} trafienie | {count} trafienia | {count} trafień",
+            "nextMatch": "Otwórz następne trafienie",
+            "previousMatch": "Poprzednie"
         },
         "boardPresses": {
             "couldntArchiveRun": "Nie udało się zarchiwizować tego przebiegu.",
@@ -6192,6 +6193,7 @@
         },
         "matchLine": {
             "agent": "Agent:",
+            "more": "+{count} więcej",
             "you": "Ty:"
         },
         "netdiskMounts": {

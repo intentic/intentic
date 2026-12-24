@@ -91,11 +91,12 @@ const observeBoxes = (element: HTMLElement | null, wrapper: HTMLElement | null, 
 };
 
 // Both refs are template refs: null is what Vue writes into one once its element is gone, and every read here can
-// land after that (a resize observation, a post-flush follow, an unmounting pane).
+// land after that (a resize observation, a post-flush follow, an unmounting pane). `leave`: somewhere else in the transcript
+// is shown on purpose (foundInChat.ts), and it stops following as a scroll of the reader's stops it.
 export const useStickToBottom = (
     scroller: Ref<HTMLElement | null>,
     content: Ref<HTMLElement | null>,
-): { pin: () => void; follow: () => void; hold: TranscriptHold; parked: Readonly<Ref<boolean>> } => {
+): { pin: () => void; follow: () => void; leave: () => void; hold: TranscriptHold; parked: Readonly<Ref<boolean>> } => {
     // Closure state, not refs: reads happen inside DOM callbacks where reactivity buys nothing.
     let pinned = true;
     // The same, for a reader outside the DOM callbacks (the row window, paneWindow.ts, which may take rows above down
@@ -198,5 +199,5 @@ export const useStickToBottom = (
         listening = undefined;
     });
 
-    return { pin, follow, hold, parked };
+    return { pin, follow, leave: () => park(false), hold, parked };
 };

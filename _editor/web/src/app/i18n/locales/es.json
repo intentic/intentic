@@ -613,7 +613,6 @@
             "noAgentMentions": "Ningún agente menciona «",
             "noAgentYoursMentions": "Ningún agente tuyo menciona «{trim}». Esto busca en los títulos y en lo que dijo cada parte en el chat.",
             "noAgentsWorkingStart": "Ningún agente trabajando. Inicia uno y delega.",
-            "noMatchesInLane": "Sin coincidencias en este carril.",
             "needYouElsewhere": "Te necesitan en otros proyectos",
             "waitingInSandbox": "{count} esperando en {name} | {count} esperando en {name}",
             "waitingInSandboxes": "{count} esperando en {sandboxes} sandboxes | {count} esperando en {sandboxes} sandboxes",
@@ -1134,8 +1133,10 @@
         "boardLanes": {
             "inArchive": "{count} en el archivo",
             "inEarlierChats": "{count} en chats anteriores",
-            "keptOfTotal": "{kept} de {total}",
-            "searchingRest": "buscando en el resto…"
+            "matchAt": "{at} de {count}",
+            "matches": "{count} coincidencia | {count} coincidencias",
+            "nextMatch": "Abrir la siguiente coincidencia",
+            "previousMatch": "La anterior"
         },
         "boardPresses": {
             "couldntArchiveRun": "No se pudo archivar esa ejecución.",
@@ -6192,6 +6193,7 @@
         },
         "matchLine": {
             "agent": "Agente:",
+            "more": "+{count} más",
             "you": "Tú:"
         },
         "netdiskMounts": {

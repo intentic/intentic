@@ -79,6 +79,7 @@ const boardOf = (
         matchCase: ref(false),
         matches: (agent: FleetAgent): boolean => !active.value || (agent.title ?? ``).includes(needle.value) || agent.id === needle.value,
         exact: (agent: FleetAgent): boolean => active.value && agent.id === needle.value,
+        titled: (agent: FleetAgent): boolean => active.value && (agent.title ?? ``).startsWith(needle.value),
         archivedMatches: shallowRef<readonly FleetAgent[]>([]),
         sessionMatches: shallowRef<readonly unknown[]>([]),
         partial,
@@ -120,11 +121,13 @@ describe(`Finished's window`, () => {
         const { lanes, view, filterBy } = boardOf(finished(8));
         view.value = { ...VIEW_START, all: true };
         expect(lanes.cardsFor(`finished`)).toHaveLength(8);
+        // Nothing asked, nothing counted: a board at rest is not "8 matches".
+        expect(lanes.matchTally.value).toBe(``);
 
         view.value = VIEW_START;
         filterBy(`agent f`);
         expect(lanes.cardsFor(`finished`)).toHaveLength(8);
-        expect(lanes.matchTally.value).toBe(`8 of 8`);
+        expect(lanes.matchTally.value).toBe(`8 matches`);
     });
 
     it(`leads with the card a query names by its id, the cards that mention it following in the lane's own order`, () => {
@@ -134,6 +137,17 @@ describe(`Finished's window`, () => {
         expect(ids(lanes.cardsFor(`finished`))).toEqual([`f5`, `m0`, `m1`]);
         filterBy(`wait`);
         expect(ids(lanes.cardsFor(`finished`))).toEqual([`m0`, `m1`]);
+    });
+
+    it(`puts the cards titled with the words ahead of the ones that only mention them`, () => {
+        const { lanes, filterBy } = boardOf([
+            card(`says`, { title: `the wallet, and checkout`, updatedAt: 3 }),
+            card(`about`, { title: `checkout wallet`, updatedAt: 2 }),
+            card(`also`, { title: `a checkout`, updatedAt: 1 }),
+        ]);
+        expect(ids(lanes.cardsFor(`finished`))).toEqual([`says`, `about`, `also`]);
+        filterBy(`checkout`);
+        expect(ids(lanes.cardsFor(`finished`))).toEqual([`about`, `says`, `also`]);
     });
 
     it(`caps the lane's runs with its cards, and counts the ones it capped in the tail row`, () => {
@@ -190,8 +204,7 @@ describe(`the archive in Finished's place`, () => {
         filterBy(`even`);
         expect(lanes.cardsFor(`finished`)).toHaveLength(ARCHIVE_PAGE);
         expect(lanes.archiveHidden.value).toBe(5);
-        // Out of the board's own rows, whichever list stands in Finished.
-        expect(lanes.matchTally.value).toBe(`35 of 2`);
+        expect(lanes.matchTally.value).toBe(`35 matches`);
     });
 
     it(`files a run's steps with their run: one row in the archive, not one per step`, () => {
@@ -217,15 +230,30 @@ describe(`what the board says it holds`, () => {
         expect(cleared.lanes.first.value).toBe(false);
     });
 
-    it(`says the tally is incomplete while the daemon's half is out, and claims no empty result until it is in`, () => {
+    it(`never says none: the board says that, and only once the daemon's half is in`, () => {
         const { lanes, filter, filterBy } = boardOf(finished(3));
         filterBy(`nothing like it`);
-        expect(lanes.matchTally.value).toBe(`0 of 3`);
-        expect(lanes.noMatches.value).toBe(true);
-
+        expect([lanes.matchTally.value, lanes.noMatches.value]).toEqual([``, true]);
         filter.partial.value = true;
-        expect(lanes.matchTally.value).toBe(`searching the rest…`);
-        expect(lanes.noMatches.value).toBe(false);
+        expect([lanes.matchTally.value, lanes.noMatches.value]).toEqual([``, false]);
+    });
+
+    it(`narrows the held wakes with the cards, by what they are called and what fired them`, () => {
+        const wake = (id: string, over: Partial<AutomationApproval>): AutomationApproval => ({ id, automationId: `nightly`, createdAt: 1, ...over });
+        const { lanes, filterBy } = boardOf([card(`a`)], {
+            held: [wake(`w1`, { title: `Answer the Checkout form` }), wake(`w2`, { payload: `first line\nabout checkout` }), wake(`w3`, {})],
+        });
+        expect(lanes.held.value).toHaveLength(3);
+        filterBy(`checkout`);
+        expect(ids(lanes.held.value)).toEqual([`w1`, `w2`]);
+        expect([lanes.keptIn(`attention`), lanes.keptIn(`finished`), lanes.matchTally.value]).toEqual([2, 0, `2 matches`]);
+    });
+
+    it(`names the step a run was kept for`, () => {
+        const step = card(`s1`, { title: `write the parser`, workflow: { runId: `r1`, name: `x`, step: `s`, index: 0, total: 1 } });
+        const { lanes, filterBy } = boardOf([step], { runs: [run(`r1`)] });
+        filterBy(`parser`);
+        expect([runIds(lanes.runsFor(`finished`)), lanes.foundStep(run(`r1`))?.id]).toEqual([[`r1`], `s1`]);
     });
 
     it(`names what a query found off the board, leaving out a filed run's steps, and hides it while the archive is open`, () => {
@@ -260,7 +288,6 @@ describe(`children riding under their parent`, () => {
         expect(lanes.cardsFor(`finished`)).toEqual([]);
         expect(ids(lanes.childrenOf(parent))).toEqual([`h1`, `h2`, `h3`]);
         expect(lanes.cardOf(helper(`h2`)).id).toBe(`p`);
-        expect(lanes.matchTally.value).toBe(`1 of 1`);
     });
 
     it(`keeps a parent under a query one of its children answered, with that child alone in its tray`, () => {
@@ -269,6 +296,10 @@ describe(`children riding under their parent`, () => {
         expect(ids(lanes.cardsFor(`active`))).toEqual([`p`]);
         expect(ids(lanes.cardsFor(`finished`))).toEqual([]);
         expect(ids(lanes.trayFor(parent)?.lead ?? [])).toEqual([`h1`]);
+        // The parent is where the match is, not the match: the child is what is counted and walked to.
+        expect([lanes.foundAs(parent), lanes.matchTally.value, ids(lanes.hits.value)]).toEqual([`kin`, `1 match`, [`h1`]]);
+        filterBy(`release`);
+        expect([lanes.foundAs(parent), ids(lanes.hits.value)]).toEqual([`hit`, [`p`]]);
     });
 
     it(`leads its lane with the card a child named by its id rides under, and the archive's matches with a filed one named`, () => {

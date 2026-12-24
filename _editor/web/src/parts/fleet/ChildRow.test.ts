@@ -70,6 +70,34 @@ it(`names the model and the machine a subagent runs on, on a hands-off sandbox t
     expect(root.textContent).toContain(`rig`);
 });
 
+it(`says why a query kept it, in place of what it runs on`, () => {
+    const root = document.createElement(`div`);
+    const props = { child: { ...child(), provider: `claude`, model: `claude-opus-4-8`, runner: `rig` } as FleetAgent, provider: `codex` as const, selected: false, needle: `timer`, matchCase: false, menus: false };
+    app = createApp({ render: () => h(ChildRow, { ...props, found: { snippet: { text: `the timer drifts`, speaker: `agent`, messages: 2 } } }) });
+    app.component(`Icon`, IconStub);
+    app.directive(`tooltip`, {});
+    app.mount(root);
+    expect(root.querySelector(`[data-match]`)?.textContent).toBe(`Agent:the timer drifts+1 more`);
+    expect(root.textContent).not.toContain(`Opus`);
+    expect(root.textContent).not.toContain(`rig`);
+});
+
+it(`shows a review found by its own title under that title, its kind naming nothing the query asked for`, () => {
+    const review = { ...child(), title: `Code review: Draft the release notes`, fresh: { of: `origin`, kind: `review`, at: 1 } } as FleetAgent;
+    const titleOf = (found: object | undefined): string | null | undefined => {
+        const root = document.createElement(`div`);
+        app = createApp({ render: () => h(ChildRow, { child: review, provider: `claude`, selected: false, needle: `release`, matchCase: false, menus: false, found }) });
+        app.component(`Icon`, IconStub);
+        app.directive(`tooltip`, {});
+        app.mount(root);
+        const title = root.querySelector(`[data-select-title]`)?.textContent;
+        app.unmount();
+        app = undefined;
+        return title;
+    };
+    expect([titleOf(undefined), titleOf({})]).toEqual([`Code review`, `Code review: Draft the release notes`]);
+});
+
 it(`advances a settled subagent's age without redrawing its row or parent`, async () => {
     const updated = jest.fn();
     const { root } = mount(child(), updated);

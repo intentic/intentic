@@ -3,13 +3,16 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { useNow } from "@intentic/ui/async";
 import { computed } from "vue";
 import AgentCardDate from "./AgentCardDate.vue";
+import MatchEvidence from "../../components/match/MatchEvidence.vue";
 import { markSegments } from "../../lib/markSegments";
 import { inProcess, type TrayChild } from "../../models/fleet/board/childFold";
 import { childLook } from "../../models/fleet/board/childLook";
+import type { ChildFind } from "../../models/fleet/board/childRows";
 import { formatElapsed, StatusBadge } from "@intentic/ui";
 import RunFacts from "./RunFacts.vue";
 import { useT } from "@intentic/ui/i18n";
 import { accountName } from "../../models/providers/accountName";
+import { agentDisplayTitle } from "../../models/agent-status/agentStatus-meta";
 import { SELF_START_GLYPHS, selfStart, selfStartTicks, selfStartTip } from "../../models/agent-status/agentStatus-clock";
 import { sandboxNow } from "../../models/agent-status/sandboxClock";
 
@@ -38,6 +41,9 @@ const props = defineProps<{
     // no step shows it, and to a screen reader alone where its row sits a step in under the starter's.
     starter?: string;
     via?: boolean;
+    // Set while the surface is a query's results: the row then says why it matched, and not what it runs on, as the card
+    // above it does (AgentCard's search face).
+    found?: ChildFind;
 }>();
 const emit = defineEmits<{ open: [event: MouseEvent]; review: []; menu: [event: MouseEvent] }>();
 
@@ -64,7 +70,13 @@ const goes = computed(() => {
 const goesTip = computed(() => (goes.value === undefined || spawned.value === undefined ? undefined : selfStartTip(goes.value, now.value, spawned.value.provider)));
 // Where it runs, when that is another machine: the board card's own fact.
 const runner = computed(() => look.value.runner);
-const titleRuns = computed(() => markSegments(look.value.title, props.matchCase ? props.needle : props.needle.toLowerCase(), props.matchCase));
+const marked = (title: string) => markSegments(title, props.matchCase ? props.needle : props.needle.toLowerCase(), props.matchCase);
+// A review found by its own title shows it whole: its row is named by its kind (childLook), which would leave the word out.
+const titleRuns = computed(() => {
+    const runs = marked(look.value.title);
+    const own = props.found === undefined || props.found.idMatch !== undefined || props.found.snippet !== undefined ? undefined : spawned.value;
+    return own === undefined || runs.some((run) => run.hit) ? runs : marked(agentDisplayTitle(own));
+});
 // A fresh session's word: the reader's own ask, what its review found, or both.
 const freshWords = computed(() => {
     const fresh = look.value.fresh;
@@ -89,86 +101,98 @@ const menu = (event: MouseEvent): void => {
 <template>
     <button
         type="button"
-        class="ui-row-select @container flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left max-md:min-h-10"
+        class="ui-row-select @container flex w-full min-w-0 flex-col rounded-md px-2 text-left"
         :class="{ 'ui-row-select-on': selected }"
         @click="emit(`open`, $event)"
         @dblclick="review"
         @contextmenu="menu"
     >
-        <!-- One guide per step in, under the text of the row above it, so a starter's rows hang off one line. -->
-        <span v-for="step in depth ?? 0" :key="step" aria-hidden="true" class="ml-1 w-px shrink-0 self-stretch bg-content/15" data-nest-guide />
-        <span class="flex min-w-0 flex-1 items-baseline gap-1.5">
-            <span class="min-w-0 truncate text-xs" :class="look.quiet ? 'text-muted' : 'text-content'" v-tooltip.top="look.titleHint" data-select-title>
-                <span v-for="(run, at) in titleRuns" :key="at" :class="run.hit ? 'rounded-sm bg-primary-600/30 text-content' : ''">{{ run.text }}</span>
+        <span class="flex min-h-7 w-full min-w-0 items-center gap-2 max-md:min-h-10">
+            <!-- One guide per step in, under the text of the row above it, so a starter's rows hang off one line. -->
+            <span v-for="step in depth ?? 0" :key="step" aria-hidden="true" class="ml-1 w-px shrink-0 self-stretch bg-content/15" data-nest-guide />
+            <span class="flex min-w-0 flex-1 items-baseline gap-1.5">
+                <!-- A result's title takes a second line, as its card's does: the word it was found by may stand past the cut. -->
+                <span class="min-w-0 text-xs" :class="[look.quiet ? 'text-muted' : 'text-content', found === undefined ? 'truncate' : 'line-clamp-2 py-1']" v-tooltip.top="look.titleHint" data-select-title>
+                    <span v-for="(run, at) in titleRuns" :key="at" :class="run.hit ? 'rounded-sm bg-primary-600/30 text-content' : ''">{{ run.text }}</span>
+                </span>
+                <!-- Who started it, when its card did not: the title gives way first, so the starter stays readable. -->
+                <span
+                    v-if="starter !== undefined"
+                    :class="via ? 'max-w-2/5 shrink-0 truncate text-2xs text-subtle' : 'sr-only'"
+                    v-tooltip.top="via ? { title: t(`agents.childRows.viaTitle`), rows: [{ label: t(`agents.childRows.parent`, {}, 1), value: starter }] } : undefined"
+                    data-via
+                    >{{ ` ${t(`agents.childRows.via`, { title: starter })}` }}</span
+                >
             </span>
-            <!-- Who started it, when its card did not: the title gives way first, so the starter stays readable. -->
+            <!-- A fresh session on the parent's work: what its review found, or that it is the reader's own ask (its kind titles a
+                 review's or a test's row already), told apart from a child the parent spawned. -->
+            <StatusBadge
+                v-if="look.fresh !== undefined && freshWords !== ``"
+                :variant="look.fresh.tone"
+                :icon="look.fresh.icon"
+                size="xs"
+                :label="freshWords"
+                class="shrink-0"
+                v-tooltip.top="{ title: t(`agents.childRows.freshTitle`), note: t(`agents.childRows.kindTip`) }"
+                data-fresh-kind
+            />
+            <!-- Right of the title; the title gives way first. The ladder and the clock keep fixed widths, so the model names,
+                 ladders and clocks of a tray's rows end on one edge rather than each hugging its own title. Under a compact board
+                 card's 13rem the row keeps its title and standing, which the model and ladder had squeezed to nothing. -->
+            <span v-if="look.run !== undefined && found === undefined" class="hidden shrink-0 items-center text-2xs text-subtle @[13rem]:flex">
+                <RunFacts :run="look.run" columns />
+            </span>
             <span
-                v-if="starter !== undefined"
-                :class="via ? 'max-w-2/5 shrink-0 truncate text-2xs text-subtle' : 'sr-only'"
-                v-tooltip.top="via ? { title: t(`agents.childRows.viaTitle`), rows: [{ label: t(`agents.childRows.parent`, {}, 1), value: starter }] } : undefined"
-                data-via
-                >{{ ` ${t(`agents.childRows.via`, { title: starter })}` }}</span
+                v-if="runner !== undefined && found === undefined"
+                class="flex shrink-0 items-center gap-1 text-2xs text-subtle @md:w-16"
+                v-tooltip.top="{ title: t(`agents.agentCard.runner`), rows: [{ label: t(`agents.agentCard.machine`), value: runner }] }"
             >
-        </span>
-        <!-- A fresh session on the parent's work: what its review found, or that it is the reader's own ask (its kind titles a
-             review's or a test's row already), told apart from a child the parent spawned. -->
-        <StatusBadge
-            v-if="look.fresh !== undefined && freshWords !== ``"
-            :variant="look.fresh.tone"
-            :icon="look.fresh.icon"
-            size="xs"
-            :label="freshWords"
-            class="shrink-0"
-            v-tooltip.top="{ title: t(`agents.childRows.freshTitle`), note: t(`agents.childRows.kindTip`) }"
-            data-fresh-kind
-        />
-        <!-- Right of the title; the title gives way first. The ladder and the clock keep fixed widths, so the model names,
-             ladders and clocks of a tray's rows end on one edge rather than each hugging its own title. Under a compact board
-             card's 13rem the row keeps its title and standing, which the model and ladder had squeezed to nothing. -->
-        <span v-if="look.run !== undefined" class="hidden shrink-0 items-center text-2xs text-subtle @[13rem]:flex">
-            <RunFacts :run="look.run" columns />
-        </span>
-        <span
-            v-if="runner !== undefined"
-            class="flex shrink-0 items-center gap-1 text-2xs text-subtle @md:w-16"
-            v-tooltip.top="{ title: t(`agents.agentCard.runner`), rows: [{ label: t(`agents.agentCard.machine`), value: runner }] }"
-        >
-            <Icon name="desktop" class="shrink-0" />
-            <span class="hidden min-w-0 truncate @md:inline">{{ runner }}</span>
-        </span>
-        <!-- The card's own tag for an ask, so the reader meets the same word here as on any card that asks. -->
-        <StatusBadge v-if="look.ask !== undefined" variant="warning" loud size="xs" :label="look.ask" class="shrink-0" />
-        <!-- Its standing, at the row's end as on a session's card: a working child's clock in the working ink, else its glyph
-             beside when it settled, so no column of glyphs takes the title's room on the left. -->
-        <span
-            v-if="look.working && look.since !== undefined"
-            role="img"
-            :aria-label="look.glyph.label"
-            v-tooltip.top="look.doing"
-            class="min-w-12 shrink-0 text-right text-2xs font-medium tabular-nums text-link"
-            >{{ formatElapsed((now - look.since) / 1000) }}</span
-        >
-        <!-- When it goes again by itself, in the glyph and the date's seat: what goes, and when. -->
-        <span
-            v-else-if="look.ask === undefined && goes !== undefined"
-            class="flex min-w-12 shrink-0 items-center justify-end gap-1 text-2xs text-subtle tabular-nums"
-            v-tooltip.top="goesTip"
-            data-goes
-        >
-            <Icon :name="SELF_START_GLYPHS[goes.kind]" role="img" :aria-label="look.glyph.label" class="shrink-0 text-2xs" />
-            <span class="max-w-32 truncate">{{ goes.text }}</span>
-        </span>
-        <span v-else-if="look.ask === undefined" class="flex min-w-12 shrink-0 items-center justify-end gap-1.5 text-2xs text-subtle">
-            <Icon
-                :name="look.glyph.icon"
-                :spin="look.glyph.spin"
+                <Icon name="desktop" class="shrink-0" />
+                <span class="hidden min-w-0 truncate @md:inline">{{ runner }}</span>
+            </span>
+            <!-- The card's own tag for an ask, so the reader meets the same word here as on any card that asks. -->
+            <StatusBadge v-if="look.ask !== undefined" variant="warning" loud size="xs" :label="look.ask" class="shrink-0" />
+            <!-- Its standing, at the row's end as on a session's card: a working child's clock in the working ink, else its glyph
+                 beside when it settled, so no column of glyphs takes the title's room on the left. -->
+            <span
+                v-if="look.working && look.since !== undefined"
                 role="img"
                 :aria-label="look.glyph.label"
-                v-tooltip.top="look.hint"
-                class="shrink-0 text-2xs"
-                :class="look.glyph.class"
-            />
-            <AgentCardDate v-if="look.at > 0" :at="look.at" />
+                v-tooltip.top="look.doing"
+                class="min-w-12 shrink-0 text-right text-2xs font-medium tabular-nums text-link"
+                >{{ formatElapsed((now - look.since) / 1000) }}</span
+            >
+            <!-- When it goes again by itself, in the glyph and the date's seat: what goes, and when. -->
+            <span
+                v-else-if="look.ask === undefined && goes !== undefined"
+                class="flex min-w-12 shrink-0 items-center justify-end gap-1 text-2xs text-subtle tabular-nums"
+                v-tooltip.top="goesTip"
+                data-goes
+            >
+                <Icon :name="SELF_START_GLYPHS[goes.kind]" role="img" :aria-label="look.glyph.label" class="shrink-0 text-2xs" />
+                <span class="max-w-32 truncate">{{ goes.text }}</span>
+            </span>
+            <span v-else-if="look.ask === undefined" class="flex min-w-12 shrink-0 items-center justify-end gap-1.5 text-2xs text-subtle">
+                <Icon
+                    :name="look.glyph.icon"
+                    :spin="look.glyph.spin"
+                    role="img"
+                    :aria-label="look.glyph.label"
+                    v-tooltip.top="look.hint"
+                    class="shrink-0 text-2xs"
+                    :class="look.glyph.class"
+                />
+                <AgentCardDate v-if="look.at > 0" :at="look.at" />
+            </span>
         </span>
+        <MatchEvidence
+            v-if="found !== undefined"
+            :id-match="found.idMatch"
+            :snippet="found.snippet"
+            :needle="matchCase ? needle : needle.toLowerCase()"
+            :match-case="matchCase"
+            :lines="1"
+            class="w-full pb-1.5"
+        />
     </button>
 </template>

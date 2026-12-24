@@ -14,7 +14,7 @@ import { vSelectionBlade } from "../../../models/fleet/board/selectionBlade";
 import IdentityTile from "../../../parts/capabilities/IdentityTile.vue";
 import AgentCardDate from "../../../parts/fleet/AgentCardDate.vue";
 import type { SessionFacts } from "../../../models/agent-status/sessionKind";
-import MatchLine from "../../../components/MatchLine.vue";
+import MatchLine from "../../../components/match/MatchLine.vue";
 import { useT } from "@intentic/ui/i18n";
 
 const t = useT();

@@ -1,4 +1,5 @@
 import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
+import { markSegments } from "../../../lib/markSegments";
 
 // The filter's id tier: a query that is one token is read as a handle as well as words, since that is the shape of every
 // id (`crisp-basin-z86j`), branch (`agent/crisp-basin-z86j`), session id (a UUID) and link
@@ -13,7 +14,7 @@ export interface Handle {
     readonly tail: string;
 }
 
-// What a handle found on one agent, as the card draws it.
+// What a handle found on one agent, or a name for the model it runs on, as the card draws it.
 export interface IdMatch {
     // The identifier it matched, as the card spells it.
     readonly text: string;
@@ -21,6 +22,8 @@ export interface IdMatch {
     readonly mark: string;
     // The query named this agent whole, not a piece of its id.
     readonly exact: boolean;
+    // `text` is a name in words (the model it runs on), not an identifier, and is set in the words' own face.
+    readonly words?: true;
 }
 
 // Shorter pieces of an id match too much to mean anything (`-b` is in most of them).
@@ -58,3 +61,9 @@ export const idMatchOf = (agent: Pick<FleetAgent, `id` | `branch` | `sessionId`>
     }
     return undefined;
 };
+
+// A title the card does not wear, going by its stack's name instead, where the query is in it: the match nothing else there shows.
+export const hiddenTitleMatch = (title: string | undefined, needle: string, matchCase: boolean): IdMatch | undefined =>
+    title !== undefined && needle !== `` && markSegments(title, needle, matchCase).some((run) => run.hit)
+        ? { text: title, mark: needle, exact: false, words: true }
+        : undefined;

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { composingKey } from "@intentic/ui/keys";
 import {
     Button,
     ConfirmDialog,
@@ -30,6 +29,7 @@ import { computerAgents } from "../../../client/sandbox/useDaemonRoutes";
 import { useVocabulary } from "../../../workbench/views/vocabulary";
 import { listedViewMissing, WORKFLOWS } from "../../../workbench/views/listedViews";
 import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
+import { useJobLabel } from "../../../models/agent-status/extensionRuns";
 import { pendingOn } from "../../../models/fleet/useAgents-provisional";
 import { useWorkflowRuns } from "../../../models/fleet/useWorkflowRuns";
 import { useSubagentRoster } from "../../../models/fleet/subagentRoster";
@@ -76,7 +76,7 @@ import { useCornerFit } from "./view/cornerFit";
 import { useCardMenu } from "./view/cardMenu";
 import { useFamilyArchive } from "./view/familyArchive";
 import { useCardFocus, useCardRing } from "./view/cardSelection";
-import { useFoundCard } from "./view/foundCard";
+import { useBoardSearch } from "./view/boardSearch";
 import { useRowReveal } from "@intentic/ui/motion";
 import { laneOrder, useFlickerReport, useLaneMotion } from "./view/laneMotion";
 import { useT } from "@intentic/ui/i18n";
@@ -105,8 +105,8 @@ const resolveTarget = computed(() => (pendingResolve.value === undefined ? undef
 const hint = computed(() => dropHint(action.value, dragged.value, over.value));
 const pendingFor = (agent: FleetAgent) => pendingOf(agent, pendingOn(agent.id, agent.sandboxId), agents.busyIds.value);
 // Its field is always on the header, not behind a glyph, so nobody has to learn the board is searchable.
-const filter = useAgentFilter();
-const { query, needle, matchCase, active: filtering, snippetOf, idMatchOf, sessionMatches, searching, partial: searchPartial } = filter;
+const filter = useAgentFilter(useJobLabel());
+const { query, needle, matchCase, active: filtering, snippetOf, idMatchOf, sessionMatches, partial: searchPartial } = filter;
 const filterField = ref<InstanceType<typeof BoardSearch> | undefined>(undefined);
 const { view, move } = useBoardView(needle);
 const workflows = useWorkflowRuns();
@@ -116,7 +116,7 @@ const { user } = useAuth();
 const othersArchived = computed(() => foreignShare(archived.value, user.value?.email, presenceOthers.value));
 const { sharedAccess } = useSandboxSharedAccess();
 const scope = useBoardScope({ agents, runs: workflows.runs, roles, me: computed(() => user.value?.email), sharedAccess });
-const { ownerOptions, ownerScope, projectHidden, attentionElsewhere, scopedHeld } = scope;
+const { ownerOptions, ownerScope, projectHidden, attentionElsewhere } = scope;
 const ring = useCardRing({ mobile, strip: chatStrip, wide: chatWide, runs: workflows.runs });
 const { highlightId, inPane } = ring;
 // The subagent this window's chat is stepped into, while its parent's column is still what the chat shows. The view is
@@ -138,8 +138,8 @@ const { connection } = useSandbox();
 const waiting = computed(() => !agents.rosterKnown.value && connection.value.phase !== `blocked` && !view.value.archive);
 const lanes = useBoardLanes({ view, scope, filter, drag, agents, roster, selected: highlightId, waiting });
 const { cardsFor, runsFor, needingYou, archivedCards, archiveSize, archiveHidden, hiddenFinished, archivedHits, laneDropClass } = lanes;
-const { childrenOf, subagentsOf, callOf, familyOf, familyIds } = lanes;
-const { beyondVisible, beyondLabel, beyondOnly, matchTally, noMatches, clearable, first } = lanes;
+const { childrenOf, subagentsOf, callOf, familyOf, familyIds, held, keptIn, foundAs } = lanes;
+const { beyondVisible, beyondLabel, beyondOnly, noMatches, clearable, first } = lanes;
 // A restored hit lands on the board and so ends `beyondOnly`; the list the reader is going through stays open rather than folding under them.
 const restoreFound = (agent: FleetAgent): void => {
     if (beyondOnly.value) {
@@ -169,18 +169,6 @@ const focus = useCardFocus({
     summon: summonChat,
 });
 const { focusAgent, focusSubagent, drillIn, reviewAgent, enterAgent, closeAgent, openSession } = focus;
-// The card the filter names by its id: the lanes lead with it, it is scrolled to, and Enter in the field opens it as a
-// click would; with nothing named, Enter does what it always did, which is nothing.
-const { openFound, announcement: foundAnnouncement } = useFoundCard({ filter, lanes, move, reveal: fill.reveal, open: (agent) => focusAgent(agent) });
-const onFieldEnter = (event: KeyboardEvent): void => {
-    // Enter that confirms an IME composition is the composition's, not a request to open anything.
-    if (composingKey(event)) {
-        return;
-    }
-    if (openFound()) {
-        event.preventDefault();
-    }
-};
 // A card's archive and restore take the children riding under it (boardTrays.familyOf), from the card and its menu alike;
 // an archive that takes any asks first, with the count (familyArchive.ts).
 const withFamilies = (ids: readonly string[]): string[] => lanes.withFamilies(ids, agents.agentById);
@@ -229,6 +217,7 @@ provide(CHILD_ROWS, {
     needle,
     matchCase,
     idMatchOf,
+    snippetOf,
     open: (child, event) => focusAgent(child, event),
     openSubagent: focusSubagent,
     review: drillIn,
@@ -277,13 +266,13 @@ useAttentionAsk({
     },
     inArchive: computed(() => view.value.archive),
     leaveArchive: toggleArchive,
-    rows: () => ({ cards: cardsFor(`attention`), runs: runsFor(`attention`), wakes: scopedHeld.value.length }),
+    rows: () => ({ cards: cardsFor(`attention`), runs: runsFor(`attention`), wakes: held.value.length }),
     openCard: (agent) => focusAgent(agent),
     openRun,
 });
 // What a first run's slot offers to press (models/starters/starters.ts), off facts the rail already fetched.
 const starters = useStarters();
-const launching = useBoardLaunches(computed(() => view.value.archive));
+const launching = useBoardLaunches(computed(() => view.value.archive || filtering.value));
 // A phone draws only the lanes with something in them (phoneLanes.ts).
 const { drawnLanes, bareLane, saysEmpty, content } = usePhoneLanes({ mobile, heads: LANES, view, lanes, scope, dragging, filtering, launching, waiting });
 // The lanes' grid at the board's width and by which in-flight lanes are empty, and Finished's fold (boardGrid.ts).
@@ -296,8 +285,12 @@ const slim = computed(() => fit.value !== `full` && !mobile.value);
 const sliver = computed(() => fit.value === `mini` || fit.value === `tile`);
 const searchOpen = ref(false);
 const searchRow = computed(() => slim.value && (searchOpen.value || query.value !== ``));
-const { scroller: scrollerEl, grid: gridEl, active: cornered, attach: attachCorner, lane: cornerLane, gap: cornerGap, cards: cornerCards, bleed: cornerBleed, earlier, tailed, crowded: cornerCrowded } = useCornerFit({ drawn: () => withCorner, narrow, view, filtering, hiddenFinished, tailRow: () => fit.value === `tile`, beside: () => chatStrip.value.active });
-useFlickerReport(() => ({ layout: `${laneGrid.value} fit=${fit.value} corner=${withCorner}/${cornered.value}`, lanes: scope.boardLanes.value, ring: highlightId.value, trays: lanes.trayFor }));
+// Under a query the corner stands aside: the lane it is taken from is full of matches, and none of them is a usage reading.
+const cornerShown = computed(() => withCorner && !filtering.value);
+const { scroller: scrollerEl, grid: gridEl, active: cornered, attach: attachCorner, lane: cornerLane, gap: cornerGap, cards: cornerCards, bleed: cornerBleed, earlier, tailed, crowded: cornerCrowded } = useCornerFit({ drawn: () => cornerShown.value, narrow, view, filtering, hiddenFinished, tailRow: () => fit.value === `tile`, beside: () => chatStrip.value.active });
+// What the field says and its keys do, what the rows that are no agent's card mark, and the scroll around a query (boardSearch.ts).
+const { tally, announcement: foundAnnouncement, marked, stepOf, onFieldStep } = useBoardSearch({ filter, lanes, move, unfolded: computed(() => view.value.beyond || beyondOnly.value), selected: highlightId, reveal: fill.reveal, open: focusAgent, scroller: scrollerEl, mobile });
+useFlickerReport(() => ({ layout: `${laneGrid.value} fit=${fit.value} corner=${cornerShown.value}/${cornered.value}`, lanes: scope.boardLanes.value, ring: highlightId.value, trays: lanes.trayFor }));
 
 // Being here is what the getting-started board moment asks for: once the reader has seen the board, it stops pointing.
 onMounted(() => markHinted(`board`, `visited`));
@@ -312,7 +305,7 @@ onMounted(() => markHinted(`board`, `visited`));
 // Each card sits in its own <Transition>, which only plays an entrance with `appear`, so `appear` turns on once the
 // opening has played (`boardDrawn`); before then a card is part of the opening, not news.
 const boardRows = (): string =>
-    [laneOrder(scope.boardLanes.value), LANES.value.map((lane) => runsFor(lane.key).map((run) => run.runId)), scopedHeld.value.map((entry) => entry.id)].join(`#`);
+    [laneOrder(scope.boardLanes.value), LANES.value.map((lane) => runsFor(lane.key).map((run) => run.runId)), held.value.map((entry) => entry.id)].join(`#`);
 const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows()}#${opening.key()}`, more: opening.opening });
 </script>
 <!-- `relative` positions what the board holds outside its scroller only (the scroller is its own containing block); the fixed drag ghost and the app's notification lane need no containing block here. -->
@@ -356,18 +349,17 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                 v-model:open="searchOpen"
                 :folds="slim"
                 :dense="!mobile"
-                :busy="searching"
-                :field-class="mobile ? 'order-last basis-full' : narrow ? 'min-w-24 flex-1' : 'col-start-2 mx-auto w-72 max-w-full shrink-0'"
-                @enter="onFieldEnter"
+                :busy="searchPartial"
+                :tally="tally"
+                :field-class="mobile ? 'order-last basis-full' : narrow ? 'min-w-24 flex-1' : 'col-start-2 mx-auto w-80 max-w-full shrink-0'"
+                @step="onFieldStep"
             />
             <!-- One row, never two: what is here gives way inside it rather than pushing New agent under the rest. -->
             <div v-show="!searchRow" class="col-start-3 flex min-w-0 items-center justify-end gap-2" :class="mobile ? 'flex-auto' : ''">
-                <!-- Filtering shows a searching state while lane counts are partial. -->
-                <span v-if="filtering && !sliver" class="shrink-0 text-2xs text-muted" :aria-busy="searchPartial">{{ matchTally }}</span>
                 <!-- The geek metrics, while the reader opted in: one line beside night and New agent, three small meters or the
                      one thing running short, the full readout a popover off it (BoardMetrics.vue). In the header, so they
-                     take none of the board's height; the one control here that shrinks, its notes giving way first. -->
-                <BoardMetrics v-if="!mobile && !sliver && liveMetrics !== undefined" :metrics="liveMetrics" />
+                     take none of the board's height; the one control here that shrinks, its notes giving way first. Not under a query. -->
+                <BoardMetrics v-if="!mobile && !sliver && !filtering && liveMetrics !== undefined" :metrics="liveMetrics" />
                 <!-- Appears exactly when two or more chats sit side by side (the panes are the selection); opens a draft composed from their transcripts but not sent. -->
                 <Button
                     v-if="chatStrip.panes.length >= 2"
@@ -434,8 +426,12 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                         <template v-if="lane.key === 'finished' && view.archive && archiveLoading" #info>
                             <Icon name="spinner" spin class="text-2xs text-muted" />
                         </template>
-                        <template v-else-if="sayInHeader(lane.key)" #info>
-                            <span class="ml-2 min-w-0 truncate text-2xs text-subtle">{{ filtering ? t(`agents.agentsView.noMatchesInLane`) : lane.empty }}</span>
+                        <!-- A lane's matches; a 0 once the search has answered, not the sentence three lanes said over the board's own. -->
+                        <template v-else-if="filtering && fit !== `tile` && (keptIn(lane.key) > 0 || !searchPartial)" #info>
+                            <span class="ml-2 text-2xs tabular-nums text-subtle" data-lane-kept>{{ keptIn(lane.key) }}</span>
+                        </template>
+                        <template v-else-if="!filtering && sayInHeader(lane.key)" #info>
+                            <span class="ml-2 min-w-0 truncate text-2xs text-subtle">{{ lane.empty }}</span>
                         </template>
                         <template v-if="lane.key === 'finished'" #actions>
                             <FinishedLaneActions
@@ -457,16 +453,17 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                         </template>
                     </LaneHeader>
                     <div :ref="lane.key === 'finished' ? attachCorner : undefined" :class="lane.key === 'finished' ? cornerCards : 'contents'" :style="lane.key === 'finished' ? cornerBleed : undefined">
-                    <AttentionElsewhere v-if="lane.key === 'attention' && !view.archive && attentionElsewhere > 0" />
+                    <AttentionElsewhere v-if="lane.key === 'attention' && !view.archive && !filtering && attentionElsewhere > 0" />
                     <!-- Held wakes lead the lane, since a hold is wholly waiting on the user, more than anything running below it; Attention lane only. -->
-                    <div v-if="lane.key === 'attention' && !view.archive && scopedHeld.length > 0" class="flex flex-col gap-3.5 pb-2.5">
+                    <div v-if="lane.key === 'attention' && !view.archive && held.length > 0" class="flex flex-col gap-3.5 pb-2.5">
                         <HeldWakeCard
-                            v-for="entry in scopedHeld"
+                            v-for="entry in held"
                             :key="entry.id"
                             data-reveal
                             :entry="entry"
                             :dense="narrow"
                             :fit="fit"
+                            v-bind="marked"
                             @approve="releaseWake(entry.id, `approve`)"
                             @reject="releaseWake(entry.id, `reject`)"
                         />
@@ -484,6 +481,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                             :selected="chatStrip.run?.runId === run.runId"
                             :needs-you="needingYou.has(run.runId)"
                             :stopping="stoppingRuns.has(run.runId)"
+                            v-bind="{ ...marked, ...stepOf(run) }"
                             @open="openRun(run)"
                             @graph="openRunGraph(run)"
                             @stop="stopRun(run)"
@@ -514,8 +512,8 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                     </div>
                     <!-- An emptied lane keeps its header; where its column went to the others, its sentence rides that header (boardGrid.ts). -->
                     <template v-else-if="saysEmpty(lane.key)">
-                        <p v-if="!sayInHeader(lane.key) && fit !== `tile`" class="px-1 pb-3 text-2xs text-subtle">
-                            {{ filtering ? t(`agents.agentsView.noMatchesInLane`) : first ? lane.first : lane.empty }}
+                        <p v-if="!filtering && !sayInHeader(lane.key) && fit !== `tile`" class="px-1 pb-3 text-2xs text-subtle">
+                            {{ first ? lane.first : lane.empty }}
                         </p>
                     </template>
                     <!-- A lane spanning the board (boardGrid's ledger) takes two columns of cards rather than one line each. -->
@@ -539,6 +537,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                                     lane.key,
                                     pendingFor(agent),
                                     ringed(agent.id),
+                                    foundAs(agent),
                                     snippetOf(agent),
                                     idMatchOf(agent),
                                     needle,
@@ -569,6 +568,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                                             :pending="pendingFor(agent)"
                                             :selected="ringed(agent.id)"
                                             :still="agent.id !== highlightId"
+                                            :found="foundAs(agent)"
                                             :match="snippetOf(agent)"
                                             :id-match="idMatchOf(agent)"
                                             :query="needle"
@@ -634,7 +634,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                     </div>
                     <!-- Its top padding is the board's own under it, so the corner stands with the same air above and below (cornerFit.ts `gap`).
                          `crowded`: Finished scrolls past its window above it, so the corner may give it the height (cornerFit.ts). -->
-                    <div v-if="withCorner && lane.key === 'finished'" class="mt-auto flex min-h-0 flex-col pt-6" :class="CORNER_PAD[fit]" :style="cornerGap"><slot name="corner" :crowded="cornerCrowded" /></div>
+                    <div v-if="cornerShown && lane.key === 'finished'" class="mt-auto flex min-h-0 flex-col pt-6" :class="CORNER_PAD[fit]" :style="cornerGap"><slot name="corner" :crowded="cornerCrowded" /></div>
                 </section>
             </div>
             <NoMatchesNote v-if="noMatches" v-model:query="query" v-model:match-case="matchCase" />

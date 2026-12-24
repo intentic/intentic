@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { Button, Icon, StatusBadge, timeAgo, toneWash, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
+import { indexOfTerm, quoteOf } from "@intentic/sandbox-contract/schemas/agent-search";
 import type { AutomationApproval } from "@intentic/sandbox-contract/schemas/automations";
 import { computed } from "vue";
 import OriginMark from "../../../../parts/fleet/OriginMark.vue";
 import { useT } from "@intentic/ui/i18n";
+import { markSegments } from "../../../../lib/markSegments";
 import type { CardFit } from "../view/boardGrid";
 
 // Approvals-queue row drawn on the board, a sibling of an agent card, not one: no conversation exists until Approve is
@@ -19,13 +21,30 @@ const t = useT();
 
 // `fit`, the board's room for a card (boardGrid.ts `CardFit`): slim, the title takes its line whole and the rest wraps under
 // it; a tile is the pause glyph over its two presses, since releasing the hold is the card's whole point.
-const { entry, dense, fit = `full` } = defineProps<{ entry: AutomationApproval; dense?: boolean; fit?: CardFit }>();
+const { entry, dense, fit = `full`, query = ``, matchCase = false } = defineProps<{
+    entry: AutomationApproval;
+    dense?: boolean;
+    fit?: CardFit;
+    // The board's filter, folded to its own case rule, while there is one: marked in the title and in what fired it.
+    query?: string;
+    matchCase?: boolean;
+}>();
 const emit = defineEmits<{ approve: []; reject: [] }>();
 
-// First line of what fired: distinguishes two holds of the same automation (which otherwise share no payload).
-const snippet = computed(() => entry.payload?.split("\n", 1)[0] ?? undefined);
+// First line of what fired: distinguishes two holds of the same automation (which otherwise share no payload). Under a
+// query found further down, the stretch it was found in.
+const snippet = computed(() => {
+    const payload = entry.payload;
+    if (payload === undefined) {
+        return undefined;
+    }
+    const found = query !== `` && indexOfTerm(matchCase ? payload : payload.toLowerCase(), query) !== -1;
+    return found ? quoteOf(payload.replace(/\s+/gu, ` `).trim(), query, matchCase) : payload.split("\n", 1)[0];
+});
 const slim = computed(() => fit !== `full`);
 const title = computed(() => entry.title ?? entry.automationId);
+const marks = (text: string) => markSegments(text, query, matchCase);
+const HIT = `rounded-sm bg-primary-600/30 text-content`;
 
 // The shared clock rather than a timer of this card's own, armed only while a countdown shows, and quantized to the
 // 5s the label is coarse to: a finer tick would redraw the card for words that had not changed.
@@ -95,12 +114,14 @@ const autoRunLabel = computed(() => {
             <span
                 class="min-w-0 flex-1 font-semibold text-content"
                 :class="slim ? 'line-clamp-3 basis-[calc(100%-2.375rem)] break-words text-xs leading-snug' : dense ? 'truncate text-xs' : 'line-clamp-2 break-words text-xs leading-snug'"
-                >{{ title }}</span
+                ><span v-for="(run, at) in marks(title)" :key="at" :class="run.hit ? HIT : ''">{{ run.text }}</span></span
             >
             <!-- Loud: it waits on the reader's approve or reject. -->
             <StatusBadge variant="warning" loud size="xs" :label="t(`agents.heldWakeCard.held`)" class="shrink-0" />
         </div>
-        <div v-if="snippet !== undefined && fit !== `tile` && fit !== `mini`" class="truncate text-2xs text-muted">{{ snippet }}</div>
+        <div v-if="snippet !== undefined && fit !== `tile` && fit !== `mini`" class="truncate text-2xs text-muted">
+            <span v-for="(run, at) in marks(snippet)" :key="at" :class="run.hit ? HIT : ''">{{ run.text }}</span>
+        </div>
         <div v-if="fit !== `tile`" class="flex items-center gap-2.5" :class="slim ? 'flex-wrap gap-y-2' : ''">
             <OriginMark :origin="entry.origin" />
             <span class="min-w-0 flex-1 truncate text-2xs text-subtle" :class="slim ? 'basis-full' : ''">

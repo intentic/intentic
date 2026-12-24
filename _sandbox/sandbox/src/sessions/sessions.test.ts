@@ -1,6 +1,7 @@
 import { IN_MEMORY } from "@intentic/base/sqlite";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { RESUME_NOTES, withResumeNote } from "@intentic/sandbox-contract/events/resume";
+import { SNIPPET_CHARS } from "@intentic/sandbox-contract/schemas/agent-search";
 import { withRuntimeHistory } from "./vocabulary/runtime-history.js";
 import { withAttachmentNote } from "./vocabulary/attachment-note.js";
 import { LANDING_CHECKS_NOTE } from "../agent/prompt/checks-note.js";
@@ -68,7 +69,7 @@ test("a prompt match is found and reports the line it hit, and whose it was", as
     seed("p", 3);
     const hits = await searchSessions(WORKSPACE_ROOT, "body p2", false);
     expect(hits.map((s) => s.id)).toEqual(["p2"]);
-    expect(hits[0]?.snippet).toEqual({ text: "body p2", speaker: "user" });
+    expect(hits[0]?.snippet).toEqual({ text: "body p2", speaker: "user", messages: 1 });
 });
 
 // recent() caches its list for 400ms, sharing summary objects across queries in that window; a written snippet leaked
@@ -79,7 +80,7 @@ test("a snippet from one query never rides along on the next", async () => {
     const said = index.search;
 
     const first = await searchWorkspaceSessions(recent, "body p1", false, said);
-    expect(first[0]?.snippet).toEqual({ text: "body p1", speaker: "user" });
+    expect(first[0]?.snippet).toEqual({ text: "body p1", speaker: "user", messages: 1 });
 
     const byTitle = await searchWorkspaceSessions(recent, "chat 1", false, said);
     expect(byTitle.map((session) => session.id)).toEqual(["p1"]);
@@ -87,7 +88,7 @@ test("a snippet from one query never rides along on the next", async () => {
 
     const second = await searchWorkspaceSessions(recent, "body p2", false, said);
     expect(second.map((session) => session.id)).toEqual(["p2"]);
-    expect(second[0]?.snippet).toEqual({ text: "body p2", speaker: "user" });
+    expect(second[0]?.snippet).toEqual({ text: "body p2", speaker: "user", messages: 1 });
 });
 
 test("a prompt match past the tenth-newest session is still found", async () => {
@@ -113,7 +114,7 @@ test("assistant prose matches as the agent's; thinking and tool output never mat
         { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "grep found landAgent 214 times" }] } },
     ]);
     expect((await searchSessions("/work", "landAgent", false)).map((s) => s.snippet)).toEqual([
-        { text: "landAgent lives in laneDrop.ts", speaker: "agent" },
+        { text: "landAgent lives in laneDrop.ts", speaker: "agent", messages: 1 },
     ]);
     expect((await searchSessions("/work", "check the config", false)).map((s) => s.id)).toEqual(["r0"]);
     expect(await searchSessions("/work", "readWorkspaceSession", false)).toEqual([]);
@@ -126,7 +127,7 @@ test("the user's own words are the snippet when both sides said the term", async
         { type: "assistant", message: { content: [{ type: "text", text: "the lane drop is in laneDrop.ts" }] } },
         { type: "user", message: { content: "explain the lane drop" } },
     ]);
-    expect((await searchSessions("/work", "lane drop", false))[0]?.snippet).toEqual({ text: "explain the lane drop", speaker: "user" });
+    expect((await searchSessions("/work", "lane drop", false))[0]?.snippet).toEqual({ text: "explain the lane drop", speaker: "user", messages: 2 });
 });
 
 // The daemon staples a readiness preamble onto a prompt's front and an attachment note onto its end (agent.routes.ts);
@@ -159,6 +160,7 @@ test("match case narrows both the title and the transcript", async () => {
     expect((await searchSessions(WORKSPACE_ROOT, "landAgent", true))[0]?.snippet).toEqual({
         text: "the landAgent bug",
         speaker: "user",
+        messages: 1,
     });
 });
 
@@ -173,7 +175,7 @@ test("a long prompt is windowed around the hit rather than cut from the start", 
     expect(snippet).not.toContain("\n");
     expect(snippet.startsWith("…")).toBe(true);
     expect(snippet.endsWith("…")).toBe(true);
-    expect(snippet.length).toBeLessThanOrEqual(122);
+    expect(snippet.length).toBeLessThanOrEqual(SNIPPET_CHARS + 2);
 });
 
 // The SDK stores a turn's prose/tool_use blocks on one assistant message, with their results on the synthetic user
@@ -720,6 +722,7 @@ test("runtime-handoff search indexes what both sides said before the switch, but
     expect((await searchSessions("/work", "replayStoredSession", false))[0]?.snippet).toEqual({
         text: "I will inspect replayStoredSession.",
         speaker: "agent",
+        messages: 1,
     });
     expect(await searchSessions("/work", "another AI runtime", false)).toEqual([]);
 });

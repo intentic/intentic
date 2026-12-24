@@ -3,7 +3,6 @@ import {
     type ActionItem,
     Button,
     formatMoney,
-    OverflowActions,
     ResponsiveOverlay,
     type Tip,
     type TooltipValue,
@@ -36,9 +35,9 @@ import type { CardOwnPresses } from "../view/cardMenu";
 import type { CardFit } from "../view/boardGrid";
 import CardRing from "./face/CardRing.vue";
 import CardTitle from "./face/CardTitle.vue";
+import CardTouchPresses from "./face/CardTouchPresses.vue";
 import CardStanding from "./face/CardStanding.vue";
 import CardDrill from "./face/CardDrill.vue";
-import CardEvidence from "./face/CardEvidence.vue";
 import CardFailure from "./face/CardFailure.vue";
 import CardNotices from "./face/CardNotices.vue";
 import CardPushed from "./face/CardPushed.vue";
@@ -46,7 +45,7 @@ import CardResend from "./face/CardResend.vue";
 import CardFacts from "./face/CardFacts.vue";
 import CardStackFigures from "./face/CardStackFigures.vue";
 import { useStackSetupRows } from "./face/stackSetupRows";
-import type { IdMatch } from "../idMatch";
+import { hiddenTitleMatch, type IdMatch } from "../idMatch";
 import { attentionReason, changesToRead, retryLand, reviewAction, verbNamesReason, workspaceOverlap } from "../../../../models/agent-status/agentStatus-attention";
 import { archiveTip, barFiling as barFilingOf, closeTip, type ReactionsStrip, restoreTip, toolPresses } from "./cardPresses";
 import { useAccess } from "../../../../client/sandbox/access/useAccess";
@@ -68,6 +67,7 @@ import type { MatchSnippet } from "@intentic/sandbox-contract/schemas/agent-sear
 import { useOriginSources } from "../../../../models/agent-status/originSources";
 import { sessionKind, sessionModule } from "../../../../models/agent-status/sessionKind";
 import { useChildCount } from "../../../../parts/fleet/childCount";
+import MatchEvidence from "../../../../components/match/MatchEvidence.vue";
 import { useStackTitle } from "../../../../models/agent-status/extensionRuns";
 import { blockersOf, settingsPagesOf, userBlockers } from "../../../../models/conversations/review/conflictResolution";
 import { previewOf } from "../../../../models/conversations/panel/useChat-strip";
@@ -98,10 +98,13 @@ const props = defineProps<{
     // This agent's chat is on screen at one weight; `still` when another column has focus: the ring, no blade's sweep.
     selected?: boolean;
     still?: boolean;
-    // Evidence for why the board's filter matched; absent when the hit was the title, marked there instead.
+    // Evidence for why the board's filter matched (MatchEvidence); absent when the hit was the title, marked there instead.
     match?: MatchSnippet;
     // The filter named this card by its id, or a piece of it (idMatch.ts); whole, the card wears the found halo.
     idMatch?: IdMatch;
+    // The board is a query's results, and this card one of them: a match, or kept only because a child riding under it is
+    // (`kin`). Where a card has room for words it then wears its search face (`searchFace`).
+    found?: "hit" | "kin";
     query?: string;
     // Filter's case-sensitivity switch, so marks are struck under the rule search actually used.
     matchCase?: boolean;
@@ -191,7 +194,7 @@ const activityText = computed(() => activityLine({ activity: props.agent.activit
 // Land, discard, and stop differ: those address the agent by id through the daemon directly, so they cross sandboxes
 // intact.
 const localOnly = computed(() => props.agent.sandboxId === undefined);
-// On a phone the header's presses fold behind one ⋯ (OverflowActions), so Archive is a deliberate second step there: its
+// On a phone the header's presses fold behind one ⋯ (CardTouchPresses), so Archive is a deliberate second step there: its
 // icon's 44px target once reached into the card body, and one tap filed away an agent and its seven children.
 const archivable = computed(() => localOnly.value && canArchive(props.agent));
 // The only exit for a card with no daemon entry (a draft, a refused send, an unfiled turn): archive, discard, land, and
@@ -406,8 +409,17 @@ const provenanceShown = computed(() => stack.value === undefined || props.agent.
 // Renaming renames the run, whose title the card does not show.
 const renamable = computed(() => localOnly.value && stack.value === undefined);
 // The filter's term, case-folded to match its own rule unless `Aa` (matchCase) is on: the title marks it (CardTitle),
-// and the matched line names its speaker (CardEvidence).
+// and the matched line names its speaker (MatchEvidence).
 const needle = computed(() => (props.matchCase === true ? (props.query ?? ``) : (props.query?.toLowerCase() ?? ``)));
+
+// THE SEARCH FACE (2026-12-24): the ring, the title and the corner where the working card has them, so a board under a
+// query is still the board, and under the title why it matched. Nothing else. A reader looking for a conversation knows it
+// by what it is called, when it was, how it stands and what was said in it; its model, branch, diff, stamps and presses are
+// what the board is run by, and beside a query they were six quiet facts to one clamped line of answer. They are a hover
+// (CardHoverBar), a click or a cleared field away. A mini or tile card has no such facts to drop and keeps its one face.
+const searchFace = computed(() => props.found !== undefined && worded.value);
+// Why it matched, where the card has no quote of it: its id or model, else the run's own title under its stack's name.
+const foundBy = computed(() => props.idMatch ?? (stack.value === undefined || props.match !== undefined ? undefined : hiddenTitleMatch(props.agent.title, needle.value, props.matchCase === true)));
 
 const edit = createInlineRename(
     () => props.agent.title,
@@ -444,12 +456,6 @@ const openPage = (): void => {
         emit(`enter`);
     }
 };
-
-// The header's touch-screen icon presses (a phone's ⋯ or lone press, a tablet's ⋯; no hover for CardHoverBar): 20px ink,
-// a 44px hit (`touch-target`), an ink-tint hover, since `bg-overlay` vanishes on a selected card and in the light scheme.
-const HOVER_ACTION = `touch-target flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition hover:bg-content/10 hover:text-content`;
-// Always drawn, quieter than the ink around it: with no hover to reveal it on, a hidden press is one nobody finds.
-const actionClass = `${HOVER_ACTION} opacity-60`;
 
 // What the card leads somewhere with (cardPresses.toolPresses).
 const { can } = useAccess();
@@ -491,7 +497,7 @@ const cardActions = computed((): ActionItem[] => {
     if (props.agent.archivedAt !== undefined) {
         actions.push({ id: `restore`, label: t(`agents.agentCard.restoreAgent`), icon: `undo`, hint: restoreTip(props.family ?? 0), disabled: busy.value, run: () => emit(`restore`) });
     }
-    if (reactable.value) {
+    if (reactable.value && !searchFace.value) {
         actions.push({ id: `react`, label: t(`agents.agentReactions.addReaction`), icon: `face-smile`, run: (from) => reactionsStrip.value?.open(from) });
     }
     actions.push(...toolActions.value);
@@ -502,10 +508,12 @@ const cardActions = computed((): ActionItem[] => {
 // on a card about 300px wide (three lanes on a small laptop) the title kept some 60px. With a fine pointer every press
 // floats over the card's top edge on hover instead (CardHoverBar), so the title keeps the whole row (2026-11-04). A touch
 // screen with the room of a tablet has no hover and swipes a card to file it (cardSwipe.ts), so there the ⋯ opening the
-// board's menu alone stays, drawn. A phone folds the presses into its own sheet (OverflowActions).
+// board's menu alone stays, drawn. A phone folds the presses into its own sheet (CardTouchPresses).
 const hoverBar = computed(() => !mobile.value && !coarse.value);
 const menuFolds = computed(() => props.menus === true && !mobile.value);
 const headerActions = computed((): ActionItem[] => (menuFolds.value ? [] : cardActions.value));
+// The header's presses on a touch screen (CardTouchPresses), while there are any and its title is not being edited.
+const touchPresses = computed(() => !hoverBar.value && !edit.editing && (headerActions.value.length > 0 || menuFolds.value));
 const barFiling = computed(() => barFilingOf(cardActions.value, props.menus === true));
 const barReactions = computed(() =>
     reactable.value ? { quick: BAR_EMOJI, worn: reactionsStrip.value?.worn ?? new Set<string>(), busy: reactionsStrip.value?.busy ?? false } : undefined,
@@ -520,15 +528,15 @@ const fit = computed<CardFit>(() => (props.row === true ? `full` : (props.fit ??
 // nor from a routine's row, which draws no strip.
 const worded = computed(() => (fit.value === `full` || fit.value === `compact`) && props.row !== true);
 // What floats over the top edge. A compact card's bar keeps the tools and the filing but drops the quick marks, which
-// made it wider than the card; a mini or tile card keeps the ⋯ alone, whose menu holds every press the card had.
+// made it wider than the card, as does the search face's, which draws no marks; a mini or tile card keeps the ⋯ alone, whose menu holds every press the card had.
 const bar = computed(() => {
     if (props.row === true) {
         return { shown: true, reactions: undefined, tools: toolActions.value, filing: barFiling.value };
     }
-    if (fit.value === `full`) {
+    if (fit.value === `full` && !searchFace.value) {
         return { shown: true, reactions: barReactions.value, tools: toolActions.value, filing: barFiling.value };
     }
-    if (fit.value === `compact`) {
+    if (fit.value === `compact` || searchFace.value) {
         return { shown: true, reactions: undefined, tools: toolActions.value, filing: barFiling.value };
     }
     return { shown: props.menus === true, reactions: undefined, tools: [], filing: [] };
@@ -540,7 +548,7 @@ const pad = computed(() => {
         return `px-2 py-1`;
     }
     if (fit.value === `full`) {
-        return live.value ? `gap-2.5 p-3.5` : `gap-2 p-3.5`;
+        return live.value && !searchFace.value ? `gap-2.5 p-3.5` : `gap-2 p-3.5`;
     }
     return SLIM_PAD[fit.value];
 });
@@ -557,7 +565,7 @@ const reactQuick = (emoji: string): void => void reactionsStrip.value?.toggle(em
 const ownPresses = computed(
     (): CardOwnPresses => ({
         rename: renamable.value && !busy.value && worded.value ? () => edit.begin() : undefined,
-        react: reactable.value && worded.value
+        react: reactable.value && worded.value && !searchFace.value
             ? (from) => {
                   const anchor = from ?? cardRoot.value;
                   if (anchor !== null) {
@@ -641,7 +649,28 @@ const grab = (event: PointerEvent): void => {
             @pick="openPicker"
             @menu="openMenu"
         />
-        <template v-if="fit === `full`">
+        <!-- FOUND BY A QUERY (`searchFace`), one face for a full card and a compact one. The evidence hangs under the title, so a
+             lane of results reads down one edge: title, line, title, line. A card kept only for a child in its tray steps back,
+             since it is where the match is and not the match. -->
+        <template v-if="searchFace">
+            <div class="flex items-start gap-x-2.5">
+                <CardRing :agent="agent" :rim="rim" :family="family" :stacked="stack !== undefined" :hint="tileHint" />
+                <div class="flex min-w-0 flex-1 flex-col gap-1">
+                    <div class="flex min-h-5.5 items-center gap-x-2.5">
+                        <CardTitle :edit="edit" :title="displayTitle" :needle="needle" :match-case="matchCase === true" :lines="2" :quiet="found === `kin`" @open="openCard" @enter="openPage" />
+                        <span class="flex min-h-5.5 shrink-0 items-center gap-2.5 self-start">
+                            <!-- The card's own presses, where no pointer hovers to raise the bar. -->
+                            <CardTouchPresses v-if="touchPresses" :actions="headerActions" :menu="menuFolds" :title="displayTitle" @menu="openMenu" />
+                            <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
+                            <CardStanding wordless :chip="chip" :status="statusShown ? statusMeta : undefined" />
+                        </span>
+                    </div>
+                    <MatchEvidence :id-match="foundBy" :snippet="match" :needle="needle" :match-case="matchCase === true" :lines="2" />
+                    <p v-if="edit.error !== undefined" class="text-2xs text-danger">{{ edit.error }}</p>
+                </div>
+            </div>
+        </template>
+        <template v-else-if="fit === `full`">
             <!-- THE CORNER NEVER WRAPS: the time, the badges and the chip stay on the title's row, top-right, on every card, so a
                  column of cards scans down one edge. In a narrow column the title gives way (wraps to its two lines, then cuts)
                  rather than pushing the corner onto a line of its own. -->
@@ -651,26 +680,8 @@ const grab = (event: PointerEvent): void => {
                 <CardTitle :edit="edit" :title="displayTitle" :needle="needle" :match-case="matchCase === true" :lines="live ? 2 : 1" :hug="stacked" @open="openCard" @enter="openPage" />
                 <CardStackFigures v-if="stacked" :agent="agent" :receipt="receipt" />
                 <span class="ml-auto flex min-h-5.5 shrink-0 items-center gap-2.5 self-start">
-                    <!-- The card's own presses (headerActions), revealed on hover where there is a pointer and folded behind one ⋯ on a
-                         phone. Clustered tight where a pointer is fine; a touch target is 44px, so a coarse one keeps the gap. -->
-                    <span
-                        v-if="!hoverBar && !edit.editing && (headerActions.length > 0 || menuFolds)"
-                        class="flex shrink-0 items-center"
-                        :class="coarse ? 'gap-2.5' : 'gap-0.5'"
-                    >
-                        <OverflowActions :actions="headerActions" :button-class="actionClass" :header="displayTitle" />
-                        <button
-                            v-if="menuFolds"
-                            type="button"
-                            :class="actionClass"
-                            :aria-label="t(`ui.action.moreActions`)"
-                            aria-haspopup="menu"
-                            v-tooltip.top="t(`ui.action.moreActions`)"
-                            @click.stop="openMenu"
-                        >
-                            <Icon name="ellipsis" class="text-sm" />
-                        </button>
-                    </span>
+                    <!-- The card's own presses, where no pointer hovers to raise the bar. -->
+                    <CardTouchPresses v-if="touchPresses" :actions="headerActions" :menu="menuFolds" :title="displayTitle" @menu="openMenu" />
                     <!-- What vouches for its work, one badge per check that ran (CardStamps), left of the standing so the standing keeps
                          the card's right edge on every card. At the standing's own size: a badge's cut-out symbol needs the room. -->
                     <!-- Words waiting in the composer: a pencil in the stamp list, whether or not anything was ever sent. A card that never
@@ -693,8 +704,6 @@ const grab = (event: PointerEvent): void => {
                  it: every block below draws its content in something other than a bare div, so only empty wrappers are left.
                  Never on a routine's row (`row`), which is that title row whatever its run left to say. -->
             <div v-if="!row" :class="[dense ? 'flex flex-wrap items-center gap-x-3.5 gap-y-1.5' : 'flex flex-col gap-2', '[&:not(:has(:not(div)))]:hidden']">
-                <CardEvidence :id-match="idMatch" :match="match" :needle="needle" :match-case="matchCase === true" :dense="dense" />
-
                 <!-- Its notices, one at a time by priority (CardNotices). -->
                 <CardNotices :agent="agent" :failure="failure" :reach="reach" :away="away" :dense="dense" :busy="busy" :relanding="relanding" @reland="emit('reland')" />
 
@@ -857,20 +866,10 @@ const grab = (event: PointerEvent): void => {
                 <AutoApproveMark v-if="agent.autoApprove" :mark="agent.autoApprove" class="text-sm" />
                 <CardStamps :stamps="stamps" :agent="agent" :quiet="receipt" below class="text-base" />
                 <span class="ml-auto flex min-w-0 items-center gap-1.5 empty:hidden">
-                    <button
-                        v-if="!hoverBar && menuFolds"
-                        type="button"
-                        :class="actionClass"
-                        :aria-label="t(`ui.action.moreActions`)"
-                        aria-haspopup="menu"
-                        @click.stop="openMenu"
-                    >
-                        <Icon name="ellipsis" class="text-sm" />
-                    </button>
+                    <CardTouchPresses v-if="!hoverBar && menuFolds" :actions="[]" menu :title="displayTitle" @menu="openMenu" />
                     <CardStanding :chip="chip" :status="statusShown ? statusMeta : undefined" />
                 </span>
             </div>
-            <CardEvidence :id-match="idMatch" :match="match" :needle="needle" :match-case="matchCase === true" />
             <CardFailure v-if="failure !== undefined" :failure="failure" />
             <span v-if="clockRow" class="flex min-w-0 flex-wrap items-center gap-2 text-2xs text-subtle">
                 <AgentCardClock
