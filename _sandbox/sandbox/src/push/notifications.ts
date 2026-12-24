@@ -248,7 +248,7 @@ export const ciDiskTrouble = (id: string, trouble: CiDiskTrouble, leftAlone: rea
     const space = `${trouble.drive} has ${gigabytes(trouble.freeBytes)} free (${String(percent)}%).`;
     const hours = Math.max(1, Math.round((now - trouble.since) / 3_600_000));
     const why = {
-        unkept: `Run \`sudo intentic-machine ci-fleet install\` where its runners are.`,
+        unkept: `Run \`sudo $(command -v intentic-machine) ci-fleet install --user $USER\` where its runners are.`,
         stopped: `Its last report is ${String(hours)} hours old.`,
         failing: trouble.problem ?? "Every pass ends with an error.",
         short: "Everything CI can fetch again is gone already.",

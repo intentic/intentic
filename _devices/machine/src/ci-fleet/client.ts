@@ -14,7 +14,7 @@ export class FleetUnavailable extends Error {
 
 const unavailableWords = (code: string | undefined, path: string): string => {
     if (code === "ENOENT" || code === "ECONNREFUSED") {
-        return `The CI fleet service is not running on this computer (no ${path}): \`sudo intentic-machine ci-fleet install --user $USER\` sets it up, \`systemctl status intentic-ci-fleet\` says why one that is installed stopped.`;
+        return `The CI fleet service is not running on this computer (no ${path}): \`sudo $(command -v intentic-machine) ci-fleet install --user $USER\` sets it up, \`systemctl status intentic-ci-fleet\` says why one that is installed stopped.`;
     }
     if (code === "EACCES" || code === "EPERM") {
         return `This account may not ask the CI fleet service (${path} is for the account it was installed for, and that account's group).`;

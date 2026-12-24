@@ -35,7 +35,7 @@ export const readFleetConfig = async (path: string = FLEET_CONFIG_PATH): Promise
     try {
         text = await readFile(path, "utf8");
     } catch (error) {
-        throw new Error(`could not read ${path} (${errorMessage(error)}): \`sudo intentic-machine ci-fleet install --user <you>\` writes it`, { cause: error });
+        throw new Error(`could not read ${path} (${errorMessage(error)}): \`sudo $(command -v intentic-machine) ci-fleet install --user <you>\` writes it`, { cause: error });
     }
     let raw: unknown;
     try {

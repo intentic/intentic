@@ -132,7 +132,7 @@ const groupOf = async (sys: FleetSys, user: string): Promise<number> => {
 /** The service's whole life: until systemd stops it, or an update replaced its binary. */
 export const serveFleet = async (log: Log): Promise<void> => {
     if (process.platform !== "linux" || process.getuid?.() !== 0) {
-        throw new Error("`ci-fleet serve` is the root service intentic-ci-fleet.service runs on Linux; `sudo intentic-machine ci-fleet install --user <you>` sets it up.");
+        throw new Error("`ci-fleet serve` is the root service intentic-ci-fleet.service runs on Linux; `sudo $(command -v intentic-machine) ci-fleet install --user <you>` sets it up.");
     }
     // First, before anything that could stop it: this start counts toward the release's trial, and a third in a row that
     // ended by itself puts the copy before it back, which systemd starts once this one leaves.

@@ -44,7 +44,7 @@ In the app: Pipelines, Runners, Add a runner.
 The fleet service `intentic-ci-fleet` cleans up and keeps the disk. It never removes sandboxes, named volumes that are not CI's, or images a Compose stack on the host names, started or not.
 
 ```sh
-sudo intentic-machine ci-fleet install --user <account> [--prune]   # --prune: all of Docker is CI's
+sudo $(command -v intentic-machine) ci-fleet install --user <account> [--prune]   # --prune: all of Docker is CI's
 intentic-machine ci-fleet status
 intentic-machine ci-fleet prune --dry-run
 ```

@@ -64,7 +64,7 @@ const linuxTools = (): McpTool<DeviceScopes>[] => [
     deviceTool({
         name: "ci_runner_action",
         description:
-            "Start, stop, drain or restart one runner on this computer, through its fleet service, by its name from ci_runners; answers with what was done, in a sentence. `stop` refuses a runner running a job; `drain` stops it the moment its job ends (at once when idle); `restart` is a drain then a start. A runner stopped or drained here stays down (the keeper leaves it) until a `start`. Needs the fleet service (`sudo intentic-machine ci-fleet install`). Requires the 'Run commands' permission.",
+            "Start, stop, drain or restart one runner on this computer, through its fleet service, by its name from ci_runners; answers with what was done, in a sentence. `stop` refuses a runner running a job; `drain` stops it the moment its job ends (at once when idle); `restart` is a drain then a start. A runner stopped or drained here stays down (the keeper leaves it) until a `start`. Needs the fleet service (`sudo $(command -v intentic-machine) ci-fleet install --user $USER`). Requires the 'Run commands' permission.",
         input: z.object({ name: NAME, op: CiRunnerOpSchema.describe("start, stop, drain or restart.") }),
         run: async ({ name, op }, scopes) => textResult(await said({ verb: "unit", name, op }, OP_MS, scopes)),
     }),

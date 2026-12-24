@@ -9,7 +9,7 @@ import { FleetConfigSchema } from "./config.js";
 import { FLEET_BINARY, FLEET_CONFIG_DIR, FLEET_CONFIG_PATH, FLEET_LIB_DIR, FLEET_RUN_DIR, FLEET_UNIT, FLEET_UNIT_PATH, RETIRED_UNITS } from "./paths.js";
 import { answered, type FleetSys, machineSys } from "./sys.js";
 
-/* SETTING THE FLEET SERVICE UP, once per computer, as root (`sudo intentic-machine ci-fleet install --user <you>`, or
+/* SETTING THE FLEET SERVICE UP, once per computer, as root (`sudo $(command -v intentic-machine) ci-fleet install --user <you>`, or
    the runner setup scripts, which already run as root). The binary root runs is a release's own, downloaded here and
    checked against its signed SHA256SUMS, never the copy in the person's home that they (and whatever runs as them)
    can write. A build from source has no release to check against and must name a binary (`--binary`), which is then
