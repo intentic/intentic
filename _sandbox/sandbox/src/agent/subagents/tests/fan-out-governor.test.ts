@@ -135,6 +135,29 @@ test("a start the budget still holds goes back to the head of its lane, and goes
     governor.reset();
 });
 
+test("a line names the starts behind the one being asked, oldest first", async () => {
+    const governor = createFanOutGovernor(now);
+    governor.served(OPUS);
+    const behind: (readonly string[])[] = [];
+    governor.hold({
+        childId: "first",
+        lane: OPUS,
+        start: async () => {
+            behind.push(governor.waiting(OPUS));
+            return { wait: true };
+        },
+        abandon: async () => undefined,
+        cancel: () => undefined,
+    });
+    held(governor, "second");
+    held(governor, "third");
+    governor.reconsider(OPUS.provider);
+    await settle();
+    expect(behind).toEqual([["second", "third"]]);
+    expect(governor.waiting(OPUS)).toEqual(["first", "second", "third"]);
+    governor.reset();
+});
+
 test("a new reading during the last waiter's budget check is not lost", async () => {
     const governor = createFanOutGovernor(now);
     governor.served(OPUS);

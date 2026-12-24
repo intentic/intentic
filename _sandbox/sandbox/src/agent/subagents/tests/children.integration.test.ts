@@ -3413,6 +3413,27 @@ describe("the fan-out budget", () => {
         expect(turns[1]?.account).toEqual(expect.any(String));
     });
 
+    it("tells a start behind another in the line its place and what the first waits for now, once the first is asked again", async () => {
+        const gate = Promise.withResolvers<void>();
+        const services = budgeted(async function* (): AsyncGenerator<AgentEvent> {
+            await gate.promise;
+            yield { kind: "delta", text: "On it." };
+            yield { kind: "done" };
+        });
+        FAN_OUT.served(opus);
+        const spawned = [await spawnChild(services, parent, { prompt: "one", ...opus }), await spawnChild(services, parent, { prompt: "two", ...opus }), await spawnChild(services, parent, { prompt: "three", ...opus })];
+        const ids = spawned.map((child) => (child.ok ? child.id : ""));
+        const said = (id: string | undefined): string | undefined => listSubagentSessions(actors).find((row) => row.id === id)?.summary;
+        expect(said(ids[2])).not.toContain("ahead of it in line");
+        FAN_OUT.reconsider("claude");
+        await waitFor(() => expect(said(ids[2])).toContain("Held: 1 start is ahead of it in line, and the first waits: it waits for room"), SETTLES);
+        expect(said(ids[1])).toStartWith("Held: it waits for room");
+        gate.resolve();
+        for (const id of ids) {
+            await settled(id);
+        }
+    });
+
     it("keeps a queued assignment and its dependent under their original IDs across an allowance reset", async () => {
         const turns: string[] = [];
         const gate = Promise.withResolvers<void>();

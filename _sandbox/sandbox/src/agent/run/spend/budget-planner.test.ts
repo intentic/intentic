@@ -15,7 +15,7 @@ import { POOL_ACCOUNT } from "./burn-rates.js";
 
 /* 2026-10-20, 15:45: ten Opus children spawned in four minutes onto two Claude accounts that both read five-hour 84%
    left. Two agents ran on radarsu, the parent on artur. With what the sandbox had learned of a point's cost, the plan
-   is to spread them and hold what the two cannot carry. */
+   is to spread them, and to hold what the two cannot give a good start. */
 
 const NOW = Date.parse("2026-10-20T15:45:00Z");
 const S = Math.floor(NOW / 1000);
@@ -81,27 +81,37 @@ afterEach(() => {
 });
 
 describe("the fan-out planner", () => {
-    it("spreads ten children claimed at once across both accounts and holds the one they cannot carry", async () => {
+    it("spreads children claimed at once across both accounts and holds the ones they cannot give a good start", async () => {
         const claims = await Promise.all(
-            Array.from({ length: 10 }, (_, index) =>
+            Array.from({ length: 22 }, (_, index) =>
                 claimBudget(deps(), { provider: "claude", model: OPUS, accounts: judged(READINGS), childId: `sub-${index}`, childrenRunning: index }, () => NOW),
             ),
         );
         const placed = claims.flatMap((claim) => (claim.go ? [claim.account] : []));
-        expect(placed).toHaveLength(9);
-        expect(placed.filter((account) => account === "radarsu")).toHaveLength(4);
-        expect(placed.filter((account) => account === "artur")).toHaveLength(5);
+        expect(placed).toHaveLength(21);
+        expect(placed.filter((account) => account === "radarsu")).toHaveLength(10);
+        expect(placed.filter((account) => account === "artur")).toHaveLength(11);
+        // The first ten, what was asked for that day, went on both rather than all on one.
+        expect(new Set(placed.slice(0, 10)).size).toBe(2);
         const held = claims.find((claim) => !claim.go);
         // Asked again once radarsu's five-hour window reopens, a minute past it.
         expect(held?.go === false ? held.retryAt : undefined).toBe(NOW + 2.7 * 3_600_000 + 60_000);
     });
 
     it("frees a claim's place when its start fails", async () => {
-        for (let index = 0; index < 9; index += 1) {
+        for (let index = 0; index < 21; index += 1) {
             await claimBudget(deps(), { provider: "claude", model: OPUS, accounts: judged(READINGS), childId: `sub-${index}`, childrenRunning: index }, () => NOW);
         }
         dropClaim("sub-0");
-        expect((await claimBudget(deps(), { provider: "claude", model: OPUS, accounts: judged(READINGS), childId: "sub-9", childrenRunning: 8 }, () => NOW)).go).toBe(true);
+        expect((await claimBudget(deps(), { provider: "claude", model: OPUS, accounts: judged(READINGS), childId: "sub-21", childrenRunning: 20 }, () => NOW)).go).toBe(true);
+    });
+
+    it("counts a turn past its estimate as having half of it to go, not as much as a new child", async () => {
+        // Weekly alone binds, 3 usable points: an Opus turn's hour and a half costs 1.45 of them.
+        const target = { provider: "claude", model: OPUS, accounts: judged([claude("late", 10, 4, 87)]) } as const;
+        beginPulse({ conversationId: "overdue", turnId: "t-overdue", provider: "claude", harness: "native", model: OPUS, account: "late", startedAt: NOW - 4 * 3_600_000 });
+        expect((await forecastBudget(deps(), target, NOW))?.projections[0]?.binding?.need).toBeCloseTo((9 * 1.5 + 9 * 0.75) / 9.3, 3);
+        endPulse("overdue", "t-overdue");
     });
 
     it("lets the first child go even where no account carries it, on the one that holds out longest", async () => {
@@ -120,8 +130,8 @@ describe("the fan-out planner", () => {
     it("keeps the cost of a long Opus assignment when estimating a short Sonnet assignment", async () => {
         const planner = deps();
         const burnRates = { ...planner.burnRates, modelPace: (_: string, model: string) => ({ tokensPerHour: 9 * M, childHours: model === OPUS ? 1.5 : 0.25 }) };
-        // After the owner reserve, 13 points fit the Opus turn by itself or several Sonnet turns on their own.
-        const target = { provider: "claude", accounts: judged([claude("mix", 77, 4, 10)]) } as const;
+        // After the owner reserve, 1.5 weekly points fit the Opus turn by itself or several Sonnet turns on their own.
+        const target = { provider: "claude", accounts: judged([claude("mix", 10, 4, 88.5)]) } as const;
         const plan = { ...planner, burnRates };
         expect((await claimBudget(plan, { ...target, model: OPUS, childId: "long", childrenRunning: 0 }, () => NOW)).go).toBe(true);
         const short = { ...target, model: "sonnet" };
@@ -153,6 +163,9 @@ describe("the fan-out planner", () => {
         expect((await forecastBudget(plan, target, NOW))?.more).toBe(1);
         expect((await forecastBudget(plan, { ...target, accounts: judged([claude("other", 5, 5, 10)]) }, NOW))?.more).toBeGreaterThan(2);
         expect((await forecastBudget(plan, target, NOW + 5 * 3_600_000))?.more).toBeGreaterThan(2);
+        // A window that lasted most of its five hours was used, not overrun.
+        const used = { ...plan, runOuts: { ...plan.runOuts, read: async () => ({ "claude:plan:5h": { ...last, at: (last.reopensAt - 1_800) * 1000, openedAt: (last.reopensAt - 18_000) * 1000 } }) } };
+        expect((await forecastBudget(used, target, NOW))?.more).toBeGreaterThan(2);
     });
 
     it("judges a routed provider's ready accounts as one pool, placing nothing", async () => {
@@ -164,7 +177,7 @@ describe("the fan-out planner", () => {
 
     it("forecasts how many more children fit and picks where a moved turn lands", async () => {
         const forecast = await forecastBudget(deps(), { provider: "claude", model: OPUS, accounts: judged(READINGS) }, NOW);
-        expect(forecast?.more).toBe(9);
+        expect(forecast?.more).toBe(21);
         // A moved turn is asked among the accounts it may land on: the one it leaves is not among them.
         expect(await pickAccount(deps(), { provider: "claude", model: OPUS, accounts: judged(READINGS).filter((account) => account.id !== "artur") })).toBe("radarsu");
     });

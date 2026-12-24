@@ -56,6 +56,9 @@ const MID_MODEL = /sonnet|terra|medium/iu;
 // How long a child is expected to run where nothing was learned of its model: those children ran about an hour and a half.
 const PRIOR_CHILD_HOURS = 1.5;
 const CHILD_HOURS_BOUNDS = { least: 0.25, most: 4 };
+// A turn past its model's estimate is still running, for nobody knows how long: it is planned as having this share of the
+// estimate to go. Counted as the whole of a new child's, each nearly finished turn once held room for three more hours.
+const OUTLASTED_SHARE = 0.5;
 // Below this, a running turn's measured rate is a burst (its opening cache write), and its model's pace stands in.
 const MEASURED_AFTER_MS = 10 * 60_000;
 // A placed child counts on its account until its turn's pulse appears, at most this long.
@@ -198,7 +201,7 @@ const loadByAccount = (deps: Pick<PlannerDeps, "burnRates">, provider: string, n
         const elapsed = Math.max(0, now - pulse.startedAt) / 3_600_000;
         add(pulse.account, {
             tokensPerHour: measured !== undefined && measured.observedMs >= MEASURED_AFTER_MS ? measured.tokensPerHour : estimate.tokensPerHour,
-            hours: Math.max(0, estimate.hours - elapsed),
+            hours: Math.max(estimate.hours * OUTLASTED_SHARE, estimate.hours - elapsed),
         });
     }
     for (const claim of placed) {
@@ -242,10 +245,15 @@ export const notePlaced = (
     });
 };
 
-// A short window that interrupted several turns gets one recovery period. On 2026-12-19 the
+// A short window that interrupted several turns early gets one recovery period. On 2026-12-19 the
 // forecast offered 18 more children after a reset. The next two windows lasted 34 and 42 minutes.
+// One spent over most of its period was used, not overrun: 2026-12-23 an account whose window had
+// lasted all five hours was still held to two agents for the next five.
 const recoveryLimit = (last: RunOut | undefined, seconds: number | undefined, now: number): number | undefined => {
     if (last?.reopensAt === undefined || seconds === undefined || seconds > 5 * 3_600) {
+        return undefined;
+    }
+    if (last.openedAt !== undefined && last.at - last.openedAt >= (seconds * 1000) / 2) {
         return undefined;
     }
     const sinceReset = now / 1000 - last.reopensAt;

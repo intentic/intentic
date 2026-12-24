@@ -180,7 +180,8 @@ them, so "spawn the cheap work on model X" in `AGENTS.md` is followed, not enfor
   all per conversation (past it, refused), nesting 3 deep. They also bound an engine's in-process subagents (Claude
   Code's Agent tool), which the spawn guardrail does not cover.
 - **Allowance and memory.** A spawn starts only where an account can carry it, leaving 10 points in 100 of each window
-  for the owner's own chats, and only once the sandbox has memory for it (counting the computer under it down to its
+  for the owner's own chats: for about 45 minutes with all that runs there, where the window reopens within six hours (a
+  subagent it cuts off goes on by itself at the reset), else to the subagent's end. And only once the sandbox has memory for it (counting the computer under it down to its
   1.5 GiB floor). Until then it waits, pending, with its place in line, and work people send goes first. It waits up to
   six hours, then ends unstarted and its parent is woken. One refused for a spent allowance waits up to six hours for
   the reset (90 minutes when spawned with fallbacks, then moves to them). `agents show <id>` says where a pending one

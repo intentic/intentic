@@ -92,6 +92,8 @@ export interface FanOutGovernor {
     readonly adopt: (childId: string, lane: Lane) => void;
     // Queues a start the admission held back; its lane asks again by itself before long, as well as on every release.
     readonly hold: (held: HeldStart) => void;
+    // The starts waiting on a lane, oldest first; one being asked right now is not among them.
+    readonly waiting: (lane: Lane) => readonly string[];
     // Takes a held start back off its lane (a cancel), giving back what it kept; answers whether it was held.
     readonly withdraw: (childId: string) => boolean;
     // The child was answered: its lane is proven, and what waited on it goes.
@@ -319,6 +321,7 @@ export const createFanOutGovernor = (now: () => number = Date.now): FanOutGovern
             // asks again for nothing, its lane still unproven.
             retryLater(governor, state, now() + BUDGET_RECHECK_MS);
         },
+        waiting: (lane) => stateOf(governor, lane).held.map((held) => held.childId),
         withdraw: (childId) => withdraw(governor, childId),
         answered: (childId) => {
             const lane = governor.running.get(childId);

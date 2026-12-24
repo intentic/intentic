@@ -77,7 +77,7 @@
     "closures": [
       {
         "value": [],
-        "since": "unreleased"
+        "since": "v1.469.0"
       }
     ]
   },
@@ -303,7 +303,7 @@
     "opened": [
       {
         "value": false,
-        "since": "unreleased"
+        "since": "v1.469.0"
       }
     ]
   },
@@ -925,7 +925,7 @@
           "carryOn": true,
           "questions": "decide"
         },
-        "since": "unreleased"
+        "since": "v1.469.0"
       }
     ],
     "workspaceMap": [

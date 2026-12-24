@@ -1,7 +1,16 @@
+import { CHILD_RERUN_HORIZON_HOURS } from "../../subagents/starting/limits.js";
+
 /* Pure account-capacity projection: usable = points left - owner reserve; burn includes running agents plus the proposed child.
- * Each reservation runs to its own estimated end or the proposed child's, whichever is later, bounded by reset.
- * Resets refill windows, so capacity only needs to last until reset. Estimates that do not fit cause waiting, not refusal.
- * A short window that just cut off several agents also limits concurrency for its next period.
+ * Each reservation runs to its own estimated end, bounded by reset: resets refill windows, so capacity only needs to last
+ * until then. Estimates that do not fit cause waiting, not refusal.
+ *
+ * A WINDOW THE SANDBOX WAITS OUT ONLY HAS TO GIVE A CHILD A GOOD START. A child cut off by a window that reopens within
+ * its re-run horizon goes on by itself at the reset, where it stopped, so nothing is lost but the wait it would have had
+ * anyway. Such a window carries a child while everything on it can run LEAST_RUN_HOURS; one that reopens later (a weekly
+ * one, most of the time) must carry the child to its end. On 2026-12-23 three children were held for hours beside a
+ * five-hour window at 90%, then at 58%, because it could not carry each of them for the three hours it was expected to run.
+ * The bound keeps out what this planner was built against: thirteen agents on one account emptied it in 41 minutes
+ * (2026-10-20), and two refilled windows lasted 34 and 42 (2026-12-19).
  *
  * Among the accounts that carry it, a child goes on the one whose allowance renews first (`choose`): what is left of a
  * pool at its reset is lost, so the pool that resets first is the one to spend, and the fit above already keeps it from
@@ -60,6 +69,9 @@ export interface ChildCost {
     readonly hours: number;
 }
 
+/** How long everything on a window the sandbox waits out must be able to run for one more child to go. */
+export const LEAST_RUN_HOURS = 0.75;
+
 export interface WindowProjection {
     readonly window: BudgetWindow;
     readonly usable: number;
@@ -87,10 +99,8 @@ const projectWindow = (window: BudgetWindow, account: BudgetAccount, child: Chil
     const price = Math.max(1, window.tokensPerPoint);
     const burn = account.load.reduce((total, turn) => total + turn.tokensPerHour, child.tokensPerHour) / price;
     const untilReset = Math.max(0, window.resetsInHours ?? Number.POSITIVE_INFINITY);
-    const horizon = Math.min(untilReset, child.hours);
-    // Keep at least the old projection for turns that have already outlasted their estimate.
-    const existing = account.load.reduce((sum, turn) => sum + turn.tokensPerHour * Math.min(untilReset, Math.max(horizon, turn.hours)), 0);
-    const need = (child.tokensPerHour * horizon + existing) / price;
+    const horizon = Math.min(untilReset, untilReset <= CHILD_RERUN_HORIZON_HOURS ? LEAST_RUN_HOURS : Number.POSITIVE_INFINITY);
+    const need = [...account.load, child].reduce((sum, turn) => sum + turn.tokensPerHour * Math.min(horizon, turn.hours), 0) / price;
     const full = window.maxAgents !== undefined && account.load.length >= window.maxAgents;
     return { window, usable, burn, need, lastsHours: burn > 0 ? usable / burn : undefined, full, fits: need <= usable && !full };
 };

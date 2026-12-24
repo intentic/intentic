@@ -115,13 +115,19 @@ export const recheckStart = (services: Services, childId: string, spec: ChildSpa
     return budgetGate(services, childId, spec);
 };
 
-/** A held start the governor released, asked of the budget again: placed, or still waiting, its row saying why. */
+/** A held start the governor released, asked of the budget again: placed, or still waiting, its row saying why. Only the
+ *  first of a line is asked, so the rows behind it are told what it waits for now, and their place: on 2026-12-23 three
+ *  starts behind another conversation's still read "90% left" once the account was at 58%. */
 export const releasedGate = async (services: Services, childId: string, spec: ChildSpawnSpec): Promise<Placed | HeldWait | Refused> => {
     const gate = await budgetGate(services, childId, spec);
     if (!("held" in gate)) {
         return gate;
     }
     noteSpawnedChild(services.conversations, childId, { status: "pending", summary: `Held: ${gate.held}.`, waits: gate.waits });
+    for (const [index, behind] of FAN_OUT.waiting({ provider: spec.provider, model: spec.model }).entries()) {
+        const place = index === 0 ? "1 start is" : `${String(index + 1)} starts are`;
+        noteSpawnedChild(services.conversations, behind, { status: "pending", summary: `Held: ${place} ahead of it in line, and the first waits: ${gate.held}.`, waits: gate.waits });
+    }
     return { wait: true, retryAt: gate.retryAt };
 };
 

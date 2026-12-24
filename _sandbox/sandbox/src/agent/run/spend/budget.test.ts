@@ -1,4 +1,4 @@
-import { type BudgetAccount, capacity, choose, leastShort, project, renewsInHours } from "./budget.js";
+import { type BudgetAccount, capacity, choose, LEAST_RUN_HOURS, leastShort, project, renewsInHours } from "./budget.js";
 
 /* 2026-10-20, 15:37: radarsu and artur both read five-hour 84% left; radarsu's weekly read 45%, artur's 29%. Two agents
    ran on radarsu and the parent on artur. One point of a five-hour window cost about 1.1M meter units, a weekly one
@@ -21,10 +21,28 @@ const radarsu = account("radarsu", 84, 2.7, 45, 2);
 const artur = account("artur", 84, 3.3, 29, 1);
 
 describe("whether an account carries one more agent", () => {
-    it("carries nine of the ten children between the two accounts, and the tenth waits", () => {
-        expect(capacity([radarsu, artur], OPUS, RESERVE)).toBe(9);
-        // Every one of them on radarsu alone, as the room-by-weekly pick sent them: four fit.
-        expect(capacity([radarsu], OPUS, RESERVE)).toBe(4);
+    it("carries the ten children between the two accounts, and never as many on one as emptied it in 41 minutes", () => {
+        expect(capacity([radarsu, artur], OPUS, RESERVE)).toBeGreaterThanOrEqual(10);
+        // Twelve on radarsu with the two already there; the thirteenth is what emptied it.
+        expect(capacity([radarsu], OPUS, RESERVE)).toBe(10);
+    });
+
+    // 2026-12-23: 58 points of a five-hour window left for nearly four hours, four agents on it, each spending about 7
+    // points an hour and expected to run three hours. A child was held although the window ran all five for 81 minutes,
+    // and one it cut off would have gone on by itself at the reset.
+    it("lets a child go on a window that gives it a good start and reopens within its re-run horizon", () => {
+        const long = { tokensPerHour: 7.1 * M, hours: 3.17 };
+        const tonight = (resetsInHours: number): BudgetAccount => ({
+            id: "artur",
+            windows: [{ id: "plan:5h", pool: "five-hour", leftPoints: 58, resetsInHours, tokensPerPoint: M, periodHours: 5 }],
+            load: Array.from({ length: 4 }, () => long),
+        });
+        const projection = project(tonight(3.8), long, RESERVE);
+        expect(projection.fits).toBe(true);
+        expect(projection.binding?.lastsHours).toBeGreaterThan(LEAST_RUN_HOURS);
+        expect(capacity([tonight(3.8)], long, RESERVE)).toBe(5);
+        // One that reopens past the horizon leaves a cut-off child stopped, so it must carry it to its end.
+        expect(project(tonight(20), long, RESERVE).fits).toBe(false);
     });
 
     it("places the next child, between accounts renewing together, where the most room is left after it: artur, by the five-hour window", () => {
@@ -41,7 +59,7 @@ describe("whether an account carries one more agent", () => {
     });
 
     it("asks a window that reopens before the child would finish to last only until then", () => {
-        const nearReset = account("soon", 20, 0.25, 90, 0);
+        const nearReset = account("soon", 14, 0.25, 90, 0);
         expect(project(nearReset, OPUS, RESERVE).fits).toBe(true);
         expect(project({ ...nearReset, windows: [{ ...nearReset.windows[0]!, resetsInHours: 3 }] }, OPUS, RESERVE).fits).toBe(false);
     });
