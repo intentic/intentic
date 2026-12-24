@@ -206,6 +206,9 @@ export interface LiveRun {
     readonly push: (event: AgentEvent) => void;
     // A row the daemon writes on the turn's behalf.
     readonly note: (row: TranscriptRow) => void;
+    // Ends its turn wherever it has got to: from the instant the run is claimed, before the turn has begun and lent the
+    // actor an abort of its own (ConversationActors.abort). Absent on a stand-in.
+    readonly cancel?: () => void;
     // Resolves once the run has fully unwound.
     readonly waitUntilFinished: () => Promise<void>;
     // `signal` is the follower's connection: its abort lets the follower go.

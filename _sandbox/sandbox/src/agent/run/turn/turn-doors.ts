@@ -59,6 +59,9 @@ const stopTurn = async (
         daemon.logger.info(said, "turn stop requested: it named no live turn, so nothing was stopped");
         return { stopped: false, ...opt("running", live?.id) };
     }
+    // Both, since a turn still deciding what it runs on has lent the actor no abort yet: told only of the actor's, a stop
+    // pressed right after the send cancelled nothing, waited the whole turn out and answered that it had stopped it.
+    live?.cancel?.();
     const stopped = conversations.abort(conversationId);
     // A run can look gone while its pump still finishes cleanup; joining it avoids a race.
     if (!stopped && live === undefined) {

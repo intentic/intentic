@@ -326,6 +326,41 @@ test("acquisition precedes late preflight, and a settings failure releases the l
     expectReleased(turn);
 });
 
+// A stop during the setup, which can take many seconds, ends the turn at the next step: the runtime it was being set up
+// for never starts, so nothing reaches the provider, and what was leased for it goes back.
+test.each(["settings", "plan"] as const)("a stop pressed during the %s step ends the turn before its runtime starts", async (step) => {
+    const stop = new AbortController();
+    let released = 0;
+    const turn = fixture({
+        settings: async () => {
+            if (step === "settings") {
+                stop.abort();
+            }
+            return SandboxSettingsSchema.parse({});
+        },
+        plan: async (context) => {
+            stop.abort();
+            return {
+                ...armPlan(
+                    (request) => {
+                        turn.ran.push(request);
+                        return answered();
+                    },
+                    { ...context.base, credential: { kind: "container" } },
+                ),
+                release: () => void (released += 1),
+                briefing: briefingOf(undefined),
+                experiments: {},
+            };
+        },
+    });
+    await expect(collect(streamAgent(turn.services, input, stop.signal))).rejects.toMatchObject({ name: "AbortError" });
+    expect(turn.ran).toEqual([]);
+    expect(turn.planned).toHaveLength(step === "plan" ? 1 : 0);
+    expect(released).toBe(step === "plan" ? 1 : 0);
+    expectReleased(turn);
+});
+
 test.each(["consume", "return"] as const)("a planner refusal releases its acquired context when callers %s", async (ending) => {
     const turn = fixture({ plan: async (context) => {
         expect(context.base.execution).toBe(turn.context());

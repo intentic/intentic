@@ -78,7 +78,7 @@ import { performFailureWrites, recordFrame, settleAnswered, turnActivity } from 
 import { recordQueries } from "./frames/failure-queries.js";
 import { throttleAsOutage } from "./frames/limits/limit-cause.js";
 import { createTurnFrames, type TurnFrames } from "./frames/frame-reducers.js";
-import { endedAfterStop } from "./frames/stop-grace.js";
+import { dropIfStopped, endedAfterStop } from "./frames/stop-grace.js";
 import { performSettlement } from "./settle/settle-turn.js";
 import { plannedOf, settleProvenTurn } from "./settle/turn-settlement.js";
 import {
@@ -89,6 +89,7 @@ import {
     refusedBegin,
     runnerPlacement,
     unpairedRunner,
+    mainTreeCheckpoint,
 } from "./placement/turn-placement.js";
 import { type WorktreeRun, worktreePlacement } from "./placement/worktree-placement.js";
 import { jailedPlacementOf } from "./placement/jail-placement.js";
@@ -283,11 +284,17 @@ async function* runConversationTurn(
         yield* refusedBegin(began);
         return;
     }
+    const stoppedEarly = signal?.aborted === true;
+    if (stoppedEarly) {
+        // The stop was said to a conversation with no turn to mark, so its card and queue are told of it now.
+        services.conversations.send(conversationId, { kind: "stop", ending: "stopped" });
+    }
     // Acquire before dispatch and worktree composition, not after the helper's asynchronous gates: the title owns
     // its view independently until its whole detached call settles, even if this turn closes admission first.
     // A plain workspace placement refuses unprivileged execution until a helper-domain placement exists.
-    // A spawned child is named by its parent's words already (its spawn's description): no side call names it (2026-12-01).
-    (spawnDepthOf(services.conversations, conversationId) > 0 ? Promise.resolve() : withAdmittedAgentExecution(services.agentExecution, admission, { localCwd: services.workspace.root },
+    // A spawned child is named by its parent's words already (its spawn's description): no side call names it (2026-12-01),
+    // nor a turn stopped before it began.
+    (stoppedEarly || spawnDepthOf(services.conversations, conversationId) > 0 ? Promise.resolve() : withAdmittedAgentExecution(services.agentExecution, admission, { localCwd: services.workspace.root },
         (execution) => nameAgentTitle(services, execution, conversationId, input.prompt),
     )).catch((error: unknown) => services.logger.warn({ err: error }, "agents: title naming failed"));
     // Read once above the placement, so every placement checkpoints under the same index.
@@ -533,6 +540,7 @@ const preflight = async (
     // Ownership begins immediately on acquisition, before probes, history, settings or planning can fail.
     const execution = executionScope.acquire({ localCwd, ...opt("isolation", isolation) });
     clock.mark("isolation");
+    signal?.throwIfAborted();
     const effectiveCwd = execution.cwd;
     // Kicked off early to overlap setup; opposite the pre-turn rebase, into the user's checkout.
     const repoSync =
@@ -638,25 +646,6 @@ const wireOf = (
     return { request: { ...plan.request, spec: { ...spec, prompt: composeWirePrompt(notes, spec.prompt) } }, notes, trim };
 };
 
-// This turn's start checkpoint on the main tree, for a rewind or fork to name: the fence capture if any, else the
-// newest one. Written down as well as streamed, since the frame alone reaches only today's browser.
-async function* mainTreeCheckpoint(services: Services, turn: SnapshotTurn): AsyncGenerator<AgentEvent> {
-    const checkpointId = await services.history
-        .snapshot("user")
-        .then(async (id) => id ?? (await services.history.list())[0]?.id)
-        .catch((error: unknown) => {
-            services.logger.warn({ err: error }, "history: turn-start snapshot failed");
-            return undefined;
-        });
-    if (checkpointId === undefined) {
-        return;
-    }
-    await services.turnCheckpoints
-        .record(turn.conversationId, turn.index, { kind: "tree", snapshot: checkpointId })
-        .catch((error: unknown) => services.logger.warn({ err: error }, "anchors: recording the turn's checkpoint failed"));
-    yield { kind: "checkpoint", id: checkpointId, index: turn.index };
-}
-
 // A planned turn, ready to run: the plan, the request as the runtime gets it, and where it runs.
 interface PreparedTurn {
     // The turn as the model is asked it (withUnsentWords), which a failure holds, so a press sends all of it again.
@@ -715,6 +704,7 @@ async function* prepareTurn(
     if (ready.repaired !== undefined) {
         yield { kind: "workspace_repaired", layers: ready.repaired };
     }
+    signal?.throwIfAborted();
     const planned = await planTurn(services, asked, ready.context);
     const plan = planned.ok ? { ...planned, experiments: { ...planned.experiments, ...ready.coldTrimStamps } } : planned;
     if (!plan.ok) {
@@ -724,6 +714,7 @@ async function* prepareTurn(
         return undefined;
     }
     clock.mark("plan");
+    dropIfStopped(plan, signal);
     // Fast-forwards repos with a remote before the agent reads them; pulled files count as user-authored.
     const advisory = ready.repoSync === undefined ? undefined : syncAdvisory(await ready.repoSync);
     clock.mark("repoSync");
@@ -873,6 +864,7 @@ async function* runTurn(
         if (prepared === undefined) {
             return;
         }
+        dropIfStopped(prepared.plan, signal);
         yield* runPreparedTurn(services, prepared.asked, signal, worktree, prepared, reach);
     } catch (error) {
         if (!(error instanceof AgentDomainRefusedError)) { throw error; }

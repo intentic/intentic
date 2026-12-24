@@ -67,6 +67,8 @@ export class TurnRun implements LiveRun {
     private readonly recorded = new Promise<void>((resolve) => {
         this.markRecorded = resolve;
     });
+    // Aborted by a stop, whatever the turn has got to; the turn runs under its signal.
+    private readonly cancelling = new AbortController();
 
     constructor(
         // The user's message the turn opens with, or the notice standing in for a repeated one; for a run carried on
@@ -87,6 +89,14 @@ export class TurnRun implements LiveRun {
     begunBy(speaker: TurnSpeaker | undefined, journalled: boolean): void {
         this.speaker = speaker;
         this.journalled = journalled;
+    }
+
+    get signal(): AbortSignal {
+        return this.cancelling.signal;
+    }
+
+    cancel(): void {
+        this.cancelling.abort();
     }
 
     get done(): boolean {
@@ -514,7 +524,7 @@ export function startTurnRun(
         try {
             await before;
             await routed();
-            for await (const frame of turnFn(input, undefined)) {
+            for await (const frame of turnFn(input, run.signal)) {
                 const event = kept(frame);
                 // Every provider republishes its slash commands each turn; cache the latest (agent-commands.ts).
                 if (event.kind === "commands") {

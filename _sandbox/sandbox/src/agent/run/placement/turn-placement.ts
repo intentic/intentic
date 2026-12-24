@@ -205,6 +205,28 @@ export async function* anchorIsolatedTurn(
     yield { kind: "checkpoint", id: `worktree:${turn.index}`, index: turn.index };
 }
 
+// This turn's start checkpoint on the main tree, for a rewind or fork to name: the fence capture if any, else the
+// newest one. Written down as well as streamed, since the frame alone reaches only today's browser.
+export async function* mainTreeCheckpoint(
+    services: Pick<Services, "history" | "logger" | "turnCheckpoints">,
+    turn: SnapshotTurn,
+): AsyncGenerator<AgentEvent> {
+    const checkpointId = await services.history
+        .snapshot("user")
+        .then(async (id) => id ?? (await services.history.list())[0]?.id)
+        .catch((error: unknown) => {
+            services.logger.warn({ err: error }, "history: turn-start snapshot failed");
+            return undefined;
+        });
+    if (checkpointId === undefined) {
+        return;
+    }
+    await services.turnCheckpoints
+        .record(turn.conversationId, turn.index, { kind: "tree", snapshot: checkpointId })
+        .catch((error: unknown) => services.logger.warn({ err: error }, "anchors: recording the turn's checkpoint failed"));
+    yield { kind: "checkpoint", id: checkpointId, index: turn.index };
+}
+
 export type WorktreeFrame = Extract<AgentEvent, { kind: "worktree" }>;
 
 // Where the branch stands, for a worktree and a runner's mirror alike: `base` always names where it sits now,

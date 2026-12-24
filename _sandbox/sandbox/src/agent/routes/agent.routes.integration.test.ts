@@ -22,6 +22,7 @@ import { FIRST_RECHECK_MS, type SeatProbe } from "../providers/claude/claude-sea
 import { BACK_ON, memorySeats, scriptedSeatCheck, seededRefusals, STILL_OFF } from "../providers/claude/claude-seat-check.testing.js";
 import { fleetCapacityOf } from "../../usage/serviceability/serviceability.js";
 import { RESET_GRACE_MS } from "../../conversations/actor/limit-booking.js";
+import { createAgentExecutionService } from "../../workload/agent-execution.js";
 import { withHoldouts } from "../run/decide/experiments.testing.js";
 
 // Exercises the agent routes over the daemon's HTTP surface, as the browser does. Shared fakes and client live in
@@ -119,6 +120,50 @@ test("a stop that cannot name its turn cancels whatever runs", async () => {
 
     expect(await client.agent.stop({ conversationId: "conv-live", live: true })).toEqual({ stopped: true });
     expect(await client.agent.stop({ conversationId: "conv-live", live: true })).toEqual({ stopped: false });
+});
+
+// Pressed in the same breath as the send (the wrong account picked), while the turn is still on its way to begin and has no
+// abort of its own yet: the stop used to find nothing to cancel, wait the whole turn out, and answer that it had
+// stopped it, with every token spent (2026-12-23).
+test("a stop pressed before the turn has begun keeps it from ever reaching its provider", async () => {
+    const asked: string[] = [];
+    // Holds the turn at its admission, the last thing it waits for before it begins.
+    const held = Promise.withResolvers<void>();
+    const reached = Promise.withResolvers<void>();
+    const agentExecution = createAgentExecutionService(async () => ({ agentDomain: "root" }));
+    const client = clientFor(
+        createApp(
+            services({
+                async *agent(request) {
+                    asked.push(request.spec.prompt);
+                    yield { kind: "done" };
+                },
+                agentExecution: {
+                    ...agentExecution,
+                    admit: async () => {
+                        reached.resolve();
+                        await held.promise;
+                        return agentExecution.admit();
+                    },
+                },
+            }),
+        ),
+    );
+    const run = await startedRun(client, { prompt: "on the wrong account", conversationId: "conv-early", isolated: true, messageId: "m-early" });
+
+    await reached.promise;
+    const stopping = client.agent.stop({ conversationId: "conv-early", messageId: "m-early" });
+    // Let go only once the stop has marked the run, as a press that lands mid-setup does.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    held.resolve();
+
+    expect(await stopping).toEqual({ stopped: true });
+    const rows = attachedRows(await collect(await client.agent.attach({ conversationId: "conv-early" })));
+    expect(asked).toEqual([]);
+    expect(rows.at(-1)).toMatchObject({ role: "notice", noticeCode: { code: "stopped" }, run });
+    // Stopped as any stopped turn is: the conversation is free, and the next message runs.
+    await runAgentTurn(client, { prompt: "on the right one", conversationId: "conv-early", isolated: true });
+    expect(asked).toHaveLength(1);
 });
 
 // Another window rewound and a turn ran since this one read the transcript, so position 0 now holds a different

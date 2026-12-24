@@ -61,3 +61,20 @@ export async function* endedAfterStop<T>(
         }
     }
 }
+
+// One step of a turn's setup, waited out whole and then ended there if the turn was stopped meanwhile: a stop lands
+// between steps, never inside one that is writing to a checkout, and only once the checkout its close reads exists.
+export const unlessStopped = async <T>(signal: AbortSignal | undefined, step: Promise<T>): Promise<T> => {
+    const done = await step;
+    signal?.throwIfAborted();
+    return done;
+};
+
+// Ends a stopped turn before its runtime starts, so nothing of it reaches the provider; what the plan leased for the
+// loop that will now never run goes back with it.
+export const dropIfStopped = (plan: { readonly release?: () => void }, signal: AbortSignal | undefined): void => {
+    if (signal?.aborted === true) {
+        plan.release?.();
+        signal.throwIfAborted();
+    }
+};

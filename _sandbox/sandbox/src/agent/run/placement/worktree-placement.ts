@@ -23,6 +23,7 @@ import { anchorIsolatedTurn, type Placement, worktreeFrame } from "./turn-placem
 import { settleCheckout } from "./settle-checkouts.js";
 import type { ReachWatch } from "./turn-reach.js";
 import { composeWithChildDiskRoom } from "./child-disk-room.js";
+import { unlessStopped } from "../frames/stop-grace.js";
 
 // An isolated conversation's own worktree: composed and rebased onto today's main line before the model reads it,
 // rebased again whenever a parked card settles, after a tool call where the main line moved nothing it changed and at
@@ -330,14 +331,14 @@ export const worktreePlacement = (
             const entry = deps.agents.entry(conversationId);
             // A fork wanting the files as they were starts at the source's own commit, for comparability.
             const openingBase = input.worktreeBase ?? (await forkWorktreeBase(deps.turnCheckpoints, input.forkOf));
-            const worktree = await composeWithChildDiskRoom(deps, conversationId, turn.signal, () => steps.compose(openingBase));
+            const worktree = await unlessStopped(turn.signal, composeWithChildDiskRoom(deps, conversationId, turn.signal, () => steps.compose(openingBase)));
             const onto = new Map<string, string>();
             rebase = pinned ? rebase : rebaser(deps, conversationId, worktree, onto, books);
             // Reported per turn, not once at boot: it depends on how the container launched. A fenced checkout is
             // enforced by its sandbox, and a turn without one is refused before it runs (stream-agent.ts).
             const enforced = worktree.fence !== undefined ? await deps.turnIsolation.sandboxAvailable() : await deps.turnIsolation.available();
             await steps.versionMain(worktree.repos.map(({ repo }) => repo));
-            const synced = await rebaseLeased();
+            const synced = await unlessStopped(turn.signal, rebaseLeased());
             await carrySkills(deps, conversationId, worktree.fence);
             opened = { repos: worktree.repos, refs: await snapshotRefs(deps.agentWorktrees, worktree.repos) };
             void turn.reach?.open();
