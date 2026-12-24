@@ -111,6 +111,14 @@ jobs:
                   }
                   printf 'Fetched %s at %s for read-only deterministic scanning.\n' "$name" "$sha"
 
+            # DS-0002 asks a Dockerfile to end as a non-root user. The layer an extension adds to the sandbox's image cannot:
+            # intentic accepts only RUN, ENV and ARG there. The rule is skipped for every Dockerfile, so one that builds a
+            # container of its own is not asked either. Written here, outside sources/: an extension's own ignore file is
+            # never read.
+            - name: List the scan rules that do not apply to an extension
+              if: needs.prepare.outputs.targets != '0'
+              run: echo "DS-0002" > skipped-rules.txt
+
             # Pinned after Aqua's 2026 credential incident, exact scanner version, no cache shared with trusted
             # jobs. Even a future parser exploit lands in this disposable job with no registry credentials.
             - name: Scan dependencies, secrets, and configuration with Trivy
@@ -127,6 +135,7 @@ jobs:
                   timeout: 10m
                   cache: "false"
                   skip-dirs: sources/0/.git
+                  trivyignores: skipped-rules.txt
 
     admission:
         needs: [prepare, deterministic]

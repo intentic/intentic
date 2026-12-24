@@ -32,7 +32,10 @@ import type { GuardOutcome } from "../guard/command-guard.js";
 // Such a sandbox lands, versions and backs up finished work itself, for people who never push, so a push from a
 // conversation's own branch puts work on the remote before anyone accepted it. The main tree is where a turn the sandbox
 // handed a backup problem to works, and pushes; a person's terminal never meets this gate; the git shim
-// (bin/guard-shims/git) refuses the same push to whatever reaches git past it in a turn's shell.
+// (bin/guard-shims/git) refuses the same push to whatever reaches git past it in a turn's shell. Only a push that runs in
+// the workspace or a conversation's checkout is that one. A repository elsewhere (a clone in /tmp) is none the sandbox
+// lands or backs up, so nothing would ever send its work: until 2026-12-24 a push there was refused too, and told it
+// happens as the turn ends. The rest of the gate still judges it, as in a hands-on sandbox.
 //
 // Read off the words a shell would run (safety/shell-words.ts): a walk, a stash or a push quoted as an argument, in a
 // heredoc or behind `echo` is not one, while one behind `sudo`, `nice`, `timeout`, `bash -c '…'`, `eval`, inside
@@ -44,8 +47,8 @@ const HOMES: ReadonlySet<string> = new Set(["/root", AGENT_HOME, path.posix.dirn
 // the same.
 const HOME = "/root";
 
-// What a search looks for beyond the walk and the stash every turn is refused: a `git push`, for a turn in its own
-// checkout of a hands-off sandbox.
+// What a search looks for beyond the walk and the stash every turn is refused: a `git push` of the sandbox's own
+// repositories, for a turn in its own checkout of a hands-off sandbox.
 export interface HazardScope {
     readonly push: boolean;
 }
@@ -386,17 +389,43 @@ const GIT_VALUED: ReadonlySet<string> = new Set(["-C", "-c", "--git-dir", "--wor
 // The stash verbs that leave the stack as it is.
 const STASH_READS: ReadonlySet<string> = new Set(["list", "show", "create"]);
 
-// A push, but not one asking only for its help.
-const pushOf = (rest: readonly string[], scope: HazardScope): SharedHazard | undefined =>
-    scope.push && !rest.some((arg) => arg === "-h" || arg === "--help") ? { kind: "push" } : undefined;
+// Where the sandbox keeps the repositories it lands and backs up: the workspace, and every conversation's checkout and
+// git dir.
+const KEPT_ROOTS = [WORKSPACE_ROOT, HISTORY_ROOT];
+// A place the text does not give away (a variable, `cd -`) counts as kept.
+const isKept = (place: string | undefined): boolean => place === undefined || KEPT_ROOTS.some((root) => place === root || place.startsWith(`${root}/`));
 
-const gitHazard = (args: readonly string[], scope: HazardScope): SharedHazard | undefined => {
+// The options naming the repository outright, rather than leaving git to find it from where it stands.
+const GIT_NAMES_REPO = /^--(?:git-dir|work-tree)(?:=(.*))?$/s;
+
+// Every place git's own options, the words before its verb, send it: where it ends up standing (each `-C` read from the
+// one before), and a repository named outright.
+const gitPlaces = (options: readonly string[], cwd: string | undefined): (string | undefined)[] => {
+    let standing = cwd;
+    const named: (string | undefined)[] = [];
+    for (let index = 0; index < options.length; index += GIT_VALUED.has(options[index] ?? "") ? 2 : 1) {
+        const option = options[index] ?? "";
+        const repo = GIT_NAMES_REPO.exec(option);
+        if (option === "-C") {
+            standing = resolvedPath(options[index + 1] ?? "", standing);
+        } else if (repo !== null) {
+            named.push(resolvedPath(repo[1] ?? options[index + 1] ?? "", standing));
+        }
+    }
+    return [standing, ...named];
+};
+
+// A push of a repository the sandbox keeps, but not one asking only for its help.
+const pushOf = (options: readonly string[], rest: readonly string[], cwd: string | undefined): SharedHazard | undefined =>
+    !rest.some((arg) => arg === "-h" || arg === "--help") && gitPlaces(options, cwd).some(isKept) ? { kind: "push" } : undefined;
+
+const gitHazard = (args: readonly string[], cwd: string | undefined, scope: HazardScope): SharedHazard | undefined => {
     let index = 0;
     for (let option = args[index]; option?.startsWith("-") === true; option = args[index]) {
         index += GIT_VALUED.has(option) ? 2 : 1;
     }
     if (args[index] === "push") {
-        return pushOf(args.slice(index + 1), scope);
+        return scope.push ? pushOf(args.slice(0, index), args.slice(index + 1), cwd) : undefined;
     }
     if (args[index] !== "stash") {
         return undefined;
@@ -480,7 +509,7 @@ function invocationHazard(words: readonly string[], cwd: string | undefined, pip
         return commandHazard(args.join(" "), cwd, nesting + 1, scope);
     }
     if (program === "git") {
-        return gitHazard(args, scope);
+        return gitHazard(args, cwd, scope);
     }
     if (program === "fuser") {
         return fuserHazard(args, cwd);
@@ -522,13 +551,14 @@ function commandHazard(command: string, cwd: string | undefined, nesting: number
 
 /**
  * The first walk of a shared root, change to the shared stash or kill of everything running that `command` makes, run
- * from `cwd`, else undefined; with `scope.push`, a `git push` too.
+ * from `cwd`, else undefined; with `scope.push`, a `git push` of a repository the sandbox keeps too.
  */
 export const sharedHazardOf = (command: string, cwd?: string, scope: HazardScope = EVERY_TURN): SharedHazard | undefined => commandHazard(command, cwd, 0, scope);
 
 /**
  * A refusal for a shell command that walks a shared root, changes the shared stash or kills everything running, else
- * undefined; with `scope.push` (a turn in its own checkout of a hands-off sandbox), for a `git push` too.
+ * undefined; with `scope.push` (a turn in its own checkout of a hands-off sandbox), for a `git push` of a repository the
+ * sandbox keeps too.
  */
 export const sharedSandboxOutcome = (command: string, cwd: string | undefined, scope: HazardScope = EVERY_TURN): GuardOutcome | undefined => {
     const hazard = sharedHazardOf(command, cwd, scope);

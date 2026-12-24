@@ -351,6 +351,44 @@ describe("push", () => {
         }
     });
 
+    // On 2026-12-24 a clone in /tmp of a repository this sandbox does not keep, whose push the owner had approved, was
+    // refused and told the push happens as the turn ends. Nothing would have sent it.
+    test("a push of a repository the sandbox does not keep is none", () => {
+        for (const command of [
+            "cd /tmp/clone && git push origin HEAD:main",
+            "git -C /tmp/clone push origin main",
+            "git -C /tmp -C clone push",
+            "(cd /tmp/clone && git -c http.extraheader=x push)",
+            "git clone -q https://github.com/o/r.git /tmp/r && cd /tmp/r && git commit -qm x && git push",
+            "bash -c 'cd /tmp/clone && git push'",
+            "cd /tmp && git --git-dir=clone/.git --work-tree clone push",
+            // Not the workspace, only spelled like it.
+            `cd ${WORKSPACE_ROOT}-copy && git push`,
+        ]) {
+            expect(sharedHazardOf(command, WORK, HANDS_OFF_CHECKOUT), command).toBeUndefined();
+        }
+    });
+
+    test("a push that comes back to a kept repository, or does not say where it runs, is one", () => {
+        for (const command of [
+            "cd /tmp/clone && git status; cd /work/intentic && git push",
+            "(cd /tmp/clone && git push); git push",
+            "cd /tmp && git -C /work/intentic push",
+            "git -C /tmp -C /work push",
+            "git -C /tmp/../work push",
+            `git -C ${WORKTREES}/other/intentic push`,
+            "cd /tmp && git --git-dir=/work/intentic/.git push",
+            "cd /tmp && git --git-dir /history/gits/root push",
+            "cd /tmp && git --work-tree /work push",
+            'cd "$CLONE" && git push',
+            'git -C "$CLONE" push',
+            "cd /tmp && cd - && git push",
+        ]) {
+            expect(pushed(command), command).toBe(true);
+        }
+        expect(sharedHazardOf("git push", undefined, HANDS_OFF_CHECKOUT)?.kind).toBe("push");
+    });
+
     test("a push only named, or asked for its help, is none", () => {
         for (const command of ["git push -h", "git push --help", "git help push", "echo git push", "git log --grep=push", "git commit -m 'git push'", "rg 'git push' src", "git stash list"]) {
             expect(sharedHazardOf(command, WORK, HANDS_OFF_CHECKOUT), command).toBeUndefined();
@@ -369,7 +407,7 @@ describe("push", () => {
     test("a refused push is told the sandbox backs up by itself, and where to see how it stands", () => {
         const outcome = sharedSandboxOutcome("git push origin HEAD", WORK, HANDS_OFF_CHECKOUT);
         expect(outcome).toEqual({ allow: false, reason: HANDS_OFF_PUSH_REFUSAL });
-        for (const said of ["backs up by itself when your turn ends", "before it is accepted", "`backup status`"]) {
+        for (const said of ["backs up by itself when your turn ends", "before it is accepted", "`backup status`", "`git -C /tmp/<clone> push`"]) {
             expect(HANDS_OFF_PUSH_REFUSAL).toContain(said);
         }
     });

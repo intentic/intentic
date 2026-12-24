@@ -106,9 +106,10 @@ Retries back off from 2 minutes to an hour. A problem handed to an agent goes, o
 conversation of its own working in the shared workspace, which sends with `backup now --repo <repo> --wait`. Met again,
 it waits for a person in Changes, which offers its fix.
 
-A turn on a hands-off sandbox is told its work ships as the turn ends, so it never commits or pushes, even when asked.
-`git push` from a conversation's checkout is refused by the command gate and the git wrapper
-(`INTENTIC_SANDBOX_MODE=hands-off`). From any shell:
+A turn on a hands-off sandbox is told its work ships as the turn ends, so it never commits or pushes the workspace's
+repositories, even when asked. `git push` from a conversation's checkout is refused by the command gate and the git
+wrapper (`INTENTIC_SANDBOX_MODE=hands-off`). A repository outside the workspace (a clone in `/tmp`) is not backed up, and
+pushes as in a hands-on sandbox. From any shell:
 
 - `backup status` (or bare `backup`): each repository's state, versions waiting, the problem and its reason, the
   conversation fixing it, a pull request's link (`--json` for the daemon's answer).

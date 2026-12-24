@@ -13,7 +13,7 @@ flowchart LR
 
 - [.claude-plugin/marketplace.json](.claude-plugin/marketplace.json) is the curated list. The scan commits derived facts to `.claude-plugin/registry.generated.json` on the default branch without review.
 - [scan.yml](.github/workflows/scan.yml) runs nightly or by hand and opens one pull request per newly found extension. Entries arrive as `trust: "listed"`; `verified` is a later human edit. A closed proposal returns the next night, so keep an entry out by listing it as `blocked` with a reason.
-- [extension-admission.yml](.github/workflows/extension-admission.yml) is the `admission` check on every pull request. It never checks out or runs pull request code. Trivy scans the exact source in a job with no secrets, the intentic gate audits it, and a pass is committed back onto the pull request so the check runs again on the attested head.
+- [extension-admission.yml](.github/workflows/extension-admission.yml) is the `admission` check on every pull request. It never checks out or runs pull request code. Trivy scans the exact source in a job with no secrets (all but its rule against root containers, which a layer of the sandbox's image cannot meet), the intentic gate audits it, and a pass is committed back onto the pull request so the check runs again on the attested head.
 - The gate is an intentic sandbox built from [.intentic/registry-gate.sandbox.toml](.intentic/registry-gate.sandbox.toml). It clones this repository, runs the `extension-security-gate` workflow in [.intentic/config/workflows.json](.intentic/config/workflows.json), and holds no connection but its model.
 
 ## Setup

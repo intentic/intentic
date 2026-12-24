@@ -40,7 +40,7 @@ export interface TurnGateInput {
     // Whether that cwd is a copy of this conversation's own. Absent reads as the owner's shared tree, the fail-safe
     // side: a runtime that doesn't set it gets the guard rather than a hole.
     readonly ownCheckout?: boolean;
-    // The sandbox runs hands-off: with `ownCheckout`, a `git push` is refused (CommandGuardOptions.handsOff).
+    // The sandbox runs hands-off: with `ownCheckout`, a push of its own repositories is refused (CommandGuardOptions.handsOff).
     readonly handsOff?: boolean;
     readonly signal: AbortSignal;
     // Where a held command's card is parked.

@@ -71,6 +71,7 @@ export const HANDS_OFF_PUSH_REFUSAL = [
     "pushing from your branch would put work on the remote before it is accepted.",
     "Do not look for another way to push; it happens as your turn ends.",
     "`backup status` shows where things stand.",
+    "For a repository outside the workspace, name its folder in the command: `git -C /tmp/<clone> push`.",
 ].join(" ");
 
 /** What a refused command is told, whichever hazard it was. */

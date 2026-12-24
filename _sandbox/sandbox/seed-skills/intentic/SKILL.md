@@ -20,9 +20,9 @@ from it.
   review boundary, which is why you commit only when asked. A land that will not apply is refused whole, with a card
   naming the paths.
 - **A hands-off sandbox ships by itself** (Overview ▸ **How it runs**, settings `mode`): a clean turn's work is
-  accepted, saved and backed up with no press, so there you never commit or push, even when asked, and `git push` from
-  your checkout is refused. Its editor uses plain words for everyone instead of git's
-  (`references/land-save-rebuild.md`).
+  accepted, saved and backed up with no press, so there you never commit or push this workspace, even when asked, and
+  `git push` from your checkout is refused. A repository outside it (a clone in `/tmp`) is not backed up: push there when
+  asked. Its editor uses plain words for everyone instead of git's (`references/land-save-rebuild.md`).
 - **Nothing holds your work back.** No check gates a land, a commit or a push. CI checks what is pushed. Run checks
   scoped to what you changed, never the whole repository (`pnpm test`, `pnpm typecheck`, `pnpm verify`, an unfiltered
   `turbo run`): conversations share the machine. A failure in code you did not touch may be main's own
@@ -136,7 +136,7 @@ tool answers which symptom, and ANOTHER sandbox's records (`--on <contact>`, `in
 
 ## Hard invariants
 
-- You commit only when asked. Hands-off, never, unless the sandbox handed you a backup problem to fix.
+- You commit only when asked. Hands-off, never in this workspace, unless the sandbox handed you a backup problem to fix.
 - A secret is a reference, never a value: not in a file, not in chat, not in a log. A refused credential is somebody's
   decision, not an obstacle to route around.
 - `public/` is public. `refs/` is cloned into, never edited. `/history` is the daemon's record, not yours to edit.
