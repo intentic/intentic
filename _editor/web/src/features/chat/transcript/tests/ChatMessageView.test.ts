@@ -552,6 +552,14 @@ describe(`ChatMessageView loader`, () => {
         expect(mount().textContent).toContain(`Edit src/guard.ts…`);
     });
 
+    // The directory is on every line of a session; the row is short enough without it. The card over the line names it.
+    it(`says a command past the cd it leads with`, () => {
+        roster.activity = { tool: `Bash`, target: `cd /work/intentic && pnpm test src/guard.ts` };
+        const text = mount().textContent ?? ``;
+        expect(text).toContain(`Bash pnpm test src/guard.ts…`);
+        expect(text).not.toContain(`/work/intentic`);
+    });
+
     it(`falls back to the checklist item, then to Thinking when the roster knows nothing yet`, () => {
         roster.activity = { todo: `write tests` };
         expect(mount().textContent).toContain(`write tests…`);

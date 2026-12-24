@@ -139,6 +139,9 @@ const familyOf = ({ name, category }: ToolWordsInput): Family => {
     return (lower.includes(`search`) ? `search` : undefined) ?? (category === undefined ? undefined : CATEGORY_FAMILIES.get(category)) ?? `other`;
 };
 
+/** Whether a tool by this name runs a shell command, so that what it reached for is a command line. */
+export const namesCommand = (name: string): boolean => familyOf({ name }) === `command`;
+
 /**
  * The call as a short phrase in plain words. `file` says whether a file's name belongs in the phrase ("Reading app.ts"):
  * the live status line wants it, while a card that shows the path beside the phrase does not.

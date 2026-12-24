@@ -17,6 +17,8 @@ import { useStepGroups } from "../../transcript/steps/useStepGroups";
 import ChatTranscriptSkeleton from "../../transcript/ChatTranscriptSkeleton.vue";
 import { QUIET_TRANSCRIPT_WAIT } from "../../../../models/conversations/transcript/transcriptWait";
 import ChatTurnStatus from "../../transcript/ChatTurnStatus.vue";
+import LiveStepPeek from "../../transcript/liveStep/LiveStepPeek.vue";
+import { provideLiveStepPeek } from "../../transcript/liveStep/useLiveStepPeek";
 import NoticeReceipt from "../../transcript/notices/NoticeReceipt.vue";
 import { useNoticeWait } from "../../transcript/notices/noticeWait";
 import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
@@ -188,6 +190,9 @@ provide(CHAT_SURFACE, viewingIn(useChatSurface(), viewer));
 const ChatPageDrafts = defineAsyncComponent(() => loadChunk(() => import(`../../transcript/pages/ChatPageDrafts.vue`)));
 const drafting = computed(() => streaming.value && conversation.value.turn.pageDrafts.value.size > 0);
 
+// The card the status line below raises on its step, whichever row that line stands under.
+const livePeek = provideLiveStepPeek(() => conversation.value.conversationId);
+
 // The column whose `path:line` links raise a preview of the file (FileRefPeek).
 const column = ref<HTMLElement>();
 // What this conversation's next wait draws (ChatTranscriptSkeleton): its turns as they last stood, kept per conversation.
@@ -200,6 +205,7 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
     <div ref="column" class="chat-turns flex flex-1 flex-col pt-4">
         <!-- One preview for every file link in the column, hanging off whichever link the pointer or focus is on. -->
         <FileRefPeek :host="column" />
+        <LiveStepPeek :peek="livePeek" />
         <!-- A private conversation's head: who reads it (the pill a reader changes it from), and every time it was opened without asking (ChatSealHead). -->
         <ChatSealHead v-if="!props.subagent" />
         <!-- The rest of the conversation, above the window it opened on (a long chat starts mid-history); drawn only where more exists. -->
