@@ -23,6 +23,7 @@ import { nixDriftLine, parentNixPackages } from "../environment/nix/nix-runner-g
 import { runnerEnrollmentsDocument, runnerPairConsumedDocument } from "../peers/enrollment.js";
 import { pushRunnerPresentation } from "./naming/runner-label.js";
 import { followRunnerFeed } from "./live/runner-feed.js";
+import { pushNixDeclaration } from "./runner-nix.js";
 
 // A runner is a peer door (peers/): this sandbox's own execution container elsewhere, dialling in with its durable
 // token and serving runnerContract. Every pairing is minted replayable, since it ends up immortal once burned into a
@@ -177,9 +178,10 @@ export const runnerPeerRoutes = (services: Services) =>
     createPeerRoutes(services, RUNNER_PEER, {
         store: services.runners,
         hub: services.runnerHub,
-        // Fire-and-forget by the door's contract: a connect never waits on a name.
+        // Fire-and-forget by the door's contract: a connect never waits on a name, or on the packages it is to build.
         onConnected: (id) => {
             void pushRunnerPresentation(services, id);
+            void pushNixDeclaration(services, id);
             // Its conversations' jobs and watches, and word of its browsers and desktop, for as long as this socket holds.
             const client = services.runnerHub.client(id);
             if (client !== undefined) {

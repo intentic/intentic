@@ -299,6 +299,15 @@ export type RunnerLabel = z.infer<typeof RunnerLabelSchema>;
 export const RunnerPresentationSchema = z.object({ name: z.string().min(1), parentName: z.string().optional() });
 export type RunnerPresentation = z.infer<typeof RunnerPresentationSchema>;
 
+// What a runner did with the Nix declaration its parent sent (runnerContract.declareNix): its profile has every declared
+// package, it is building them now, it already tried this declaration since it started and the build did not bring them,
+// or its disk has no room for them (`detail` says so, and the next send asks again).
+export const RunnerNixOutcomeSchema = z.object({
+    state: z.enum(["current", "building", "tried", "no-room"]),
+    detail: z.string().optional(),
+});
+export type RunnerNixOutcome = z.infer<typeof RunnerNixOutcomeSchema>;
+
 // The name a person reads a runner by: its label, else its id. Pure.
 export const runnerTitle = (runner: { readonly id: string; readonly label?: string | undefined }): string =>
     runner.label === undefined || runner.label.trim() === "" ? runner.id : runner.label;

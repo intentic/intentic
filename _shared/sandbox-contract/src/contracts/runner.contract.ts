@@ -11,6 +11,7 @@ import {
     RunnerDefinitionAppliedSchema,
     RunnerFactsSchema,
     RunnerHeldTurnSchema,
+    RunnerNixOutcomeSchema,
     RunnerFeedFrameSchema,
     RunnerPresentationSchema,
     RunnerRevokeSchema,
@@ -133,6 +134,13 @@ export const runnerContract = {
     // keeps it where its machine's `ic sandbox list` reads a sandbox's name. An older runner lacks it (NOT_FOUND), and
     // stays listed by its slug.
     present: oc.input(RunnerPresentationSchema).output(OkSchema),
+    // The parent's Nix declaration (`.intentic/config/nix/`, by path inside that folder), which no pull carries: it is
+    // untracked. Said on every connect and when it changes; the runner keeps it and builds the packages its profile
+    // lacks, where its disk has room for `profileBytes`, what the parent's own profile takes. An older runner lacks the
+    // procedure (NOT_FOUND) and gets no work nobody placed while its profile lacks packages.
+    declareNix: oc
+        .input(z.object({ files: RunnerFilesSchema, profileBytes: z.number().int().nonnegative().optional() }))
+        .output(RunnerNixOutcomeSchema),
     // Stop the running turn; the parent's stop button reaching through.
     interrupt: oc.input(RunnerTurnSchema.pick({ conversationId: true })).output(OkSchema),
     // One shell line the parent offloaded (settings `offload`), run against a snapshot of the parent's tree; its output

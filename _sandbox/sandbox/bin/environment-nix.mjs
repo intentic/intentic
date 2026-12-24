@@ -336,7 +336,7 @@ const refuseDetached = (place = storePlace()) => (place.kind === "detached" ? di
 // workspace's declaration, so a store that arrived empty (a move that left it behind, a volume made again) or holding
 // another processor's binaries (a move between an x86 computer and an ARM one) is rebuilt rather than left without the
 // tools the declaration names. So is a profile behind its declaration: a runner's (src/environment/nix/nix-catch-up.ts), whose
-// declaration arrives by a pull from its parent after it booted, and moves on whenever the parent adds a package. Only
+// parent sends the declaration once it has booted and connected, and again whenever a package is added. Only
 // a declared attribute missing from the profile counts; one the profile carries beyond the declaration is harmless.
 const restoreReason = (config) => {
     const path = join(definitionDir(config), "packages.nix");

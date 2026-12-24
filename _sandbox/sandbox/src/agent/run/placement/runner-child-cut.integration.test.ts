@@ -170,6 +170,7 @@ const runner = async (identity: RunnerIdentity) => {
         steer: os.steer.handler(notHere),
         applyDefinition: os.applyDefinition.handler(notHere),
         present: os.present.handler(notHere),
+        declareNix: os.declareNix.handler(notHere),
         runCommand: os.runCommand.handler(notHere),
         cancelCommand: os.cancelCommand.handler(notHere),
         attachCommand: os.attachCommand.handler(notHere),

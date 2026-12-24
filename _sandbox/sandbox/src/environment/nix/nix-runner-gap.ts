@@ -5,8 +5,8 @@ import { nixProfilePackages } from "./nix-profile.js";
 /* NO WORK NOBODY PLACED GOES TO A RUNNER WITHOUT THIS SANDBOX'S NIX PACKAGES (2026-12-15). A runner is built from this
    sandbox's image and approved overlay (hosts/flows/runner-up-flow.ts), and parity compares those two. The Nix profile
    (`environment nix`, environment/nix/nix-profile.ts) is neither: its store is a volume of the container's own (which
-   `ic runner up` did not mount before 2026-12-15) that a recreate mounts empty, built from the workspace's declaration
-   after a pull brings one the profile is behind (nix-catch-up.ts).
+   `ic runner up` did not mount before 2026-12-15), built there from the declaration this sandbox sends when the runner
+   connects and whenever it changes (runners/runner-nix.ts, nix-catch-up.ts).
    On shinobi-society the parent moved its image blocks, Rust among them, into its profile on 12-13. On 12-14 its runner
    on omen was updated at 18:15 and came back with the overlay that no longer carried them and with no /nix, reading
    "current" since its overlay now matched. Three subagents placed there at 19:10 met `cargo: command not found`, were
@@ -59,7 +59,7 @@ export const nixDriftLine = (parent: readonly string[] | undefined, facts: Pick<
               subject: NIX_DRIFT_SUBJECT,
               detail:
                   `The runner ${lack}, so its turns would not find their tools: no work is placed there automatically until it has them. ` +
-                  "A runner builds its profile from the workspace's declaration (.intentic/config/nix/, as committed on main) when it starts with a Nix volume of its own, which its machine gives it when it next recreates the runner (an update or a rebuild).",
+                  "A runner is sent this sandbox's package list each time it connects and builds the packages itself, in the background, when its disk has room for them. One that goes on lacking them is too old to take the list (update it), has no room on its disk, or could not build them.",
           };
 };
 

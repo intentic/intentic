@@ -4,6 +4,7 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 import { pathExists, readTextIfExists } from "@intentic/base/fs";
 import type { EnvironmentItem, RuntimeInstall } from "@intentic/sandbox-contract/schemas/environment";
 import { statePath } from "../../state-paths.js";
+import { runCheck } from "../../workload/run-check.js";
 
 /* THE SANDBOX'S OWN NIX PROFILE, as the daemon reads it (2026-12, prototype). `environment nix` (bin/environment-nix.mjs)
    builds it: packages from nixpkgs in a store at /nix on storage of the sandbox's own, so an image update leaves them
@@ -133,6 +134,27 @@ export const nixProfileState = async (profile: string = nixProfilePath()): Promi
 export const nixProfilePackages = async (profile: string = nixProfilePath()): Promise<string[] | undefined> => {
     const carried = await readTextIfExists(join(profile, CARRIED_PACKAGES));
     return carried === undefined ? undefined : declaredNixPackages(carried);
+};
+
+const SIZE_QUERY_MS = 20_000;
+
+/**
+ * What the profile's current generation takes on disk with everything it needs, in bytes: undefined while there is no
+ * profile or Nix cannot say. Nix's own record of its store, so no folder is walked.
+ */
+export const nixProfileBytes = async (profile: string = nixProfilePath()): Promise<number | undefined> => {
+    if ((await readlink(profile).catch(undefinedIfMissing)) === undefined) {
+        return undefined;
+    }
+    const ran = await runCheck({
+        argv: [join(NIX_TOOL_BIN, "nix"), "--extra-experimental-features", "nix-command", "path-info", "--closure-size", profile],
+        timeoutMs: SIZE_QUERY_MS,
+        workload: { class: "command" },
+        kind: "probe",
+        captureBytes: 4096,
+    });
+    const bytes = ran.exitCode === 0 ? Number(ran.stdout.trim().split(/\s+/).at(-1)) : Number.NaN;
+    return Number.isSafeInteger(bytes) && bytes > 0 ? bytes : undefined;
 };
 
 /**

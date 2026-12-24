@@ -6,6 +6,7 @@ import {
     type RunnerAttach,
     type RunnerCommandAttach,
     type RunnerCommandFrame,
+    type RunnerNixOutcome,
     type RunnerSync,
     type RunnerSyncLine,
     type RunnerSyncWork,
@@ -26,6 +27,7 @@ import { opt } from "../opt.js";
 import type { ConversationTurn } from "../seams/turn-starter.js";
 import { machineFacts } from "./machine-facts.js";
 import { createNixCatchUp } from "../environment/nix/nix-catch-up.js";
+import { nixDeclarationRefusal } from "../environment/nix/nix-declaration.js";
 import { holdTurnGrowth, type TurnGrowthDeps } from "./held-turns/turn-growth.js";
 import { forParent } from "./held-turns/parent-frames.js";
 import { growthBookAt } from "../system/resources/storage/disk-room/job-growth.js";
@@ -177,22 +179,16 @@ async function* runHeldTurn(services: Services, input: RunnerTurn): AsyncGenerat
 // A pull resets the conversation's checkout, so it waits for the turn still working in it; the parent collects that turn
 // first (runner-dispatch.ts), and anything else it never received is kept before the reset (runner-sync.ts). A push
 // waits for a turn that said `done` to finish unwinding, and once delivered the turn is let go.
-// `afterPull` runs once a pull has landed the parent's main here: the Nix profile catching up with the declaration it
-// brought (environment/nix/nix-catch-up.ts). It must not hold the pull, which the turn waits on.
 export const syncHeld = (
     remoteTurns: Pick<RemoteTurns, "held" | "settle" | "delivered">,
     deps: RunnerSyncDeps,
     identity: RunnerIdentity,
     input: RunnerSync,
-    afterPull: () => Promise<void> = async () => {},
 ): AsyncGenerator<RunnerSyncLine> => {
     if (input.op === "pull") {
         return remoteTurns.held(input.conversationId).state === "live"
             ? refusedPull()
-            : narrated(async (onLine) => {
-                  await syncFromParent(deps, identity, input, onLine);
-                  void afterPull();
-              });
+            : narrated((onLine) => syncFromParent(deps, identity, input, onLine));
     }
     return narrated(async (onLine) => {
         await remoteTurns.settle(input.conversationId);
@@ -255,6 +251,19 @@ export const steerHere = async (services: Services, input: ContractInput<"steer"
     return typeof steered === "object" ? { applied: false, invalid: steered.invalid } : { applied: steered };
 };
 
+// Refused whole when a path leaves the folder or no packages.nix is among them, before a file is touched.
+export const declareNixHere = async (
+    workspaceRoot: string,
+    catchUp: ReturnType<typeof createNixCatchUp>,
+    input: ContractInput<"declareNix">,
+): Promise<RunnerNixOutcome> => {
+    const refusal = nixDeclarationRefusal(workspaceRoot, input.files);
+    if (refusal !== undefined) {
+        throw new ORPCError("BAD_REQUEST", { message: refusal });
+    }
+    return await catchUp(input);
+};
+
 export const createRunnerService = (services: Services, identity: RunnerIdentity, stops?: RunnerCardStops) => {
     const { remoteTurns } = services;
     const deps: RunnerSyncDeps = {
@@ -292,7 +301,7 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
         // Measured on every ask, by the same ruler the parent measures itself with, so its fleet advice compares like with like.
         describe: os.describe.handler(async () => await machineFacts(services.workspace.root, { budget: services.resources })),
         ping: os.ping.handler(() => ({ ok: true })),
-        syncWorkspace: os.syncWorkspace.handler(({ input }) => syncHeld(remoteTurns, deps, identity, input as RunnerSync, nixCatchUp)),
+        syncWorkspace: os.syncWorkspace.handler(({ input }) => syncHeld(remoteTurns, deps, identity, input as RunnerSync)),
         runTurn: os.runTurn.handler(({ input }) => runHeldTurn(services, input)),
         attachTurn: os.attachTurn.handler(({ input }) => followHeld(remoteTurns, input)),
         heldTurn: os.heldTurn.handler(({ input }) => remoteTurns.held(input.conversationId)),
@@ -319,6 +328,8 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
             await keepRunnerPresentation(presentation, identity, input);
             return { ok: true };
         }),
+        // The parent's Nix declaration, which no pull carries: kept, and the profile built from it (runner-nix.ts sends it).
+        declareNix: os.declareNix.handler(({ input }) => declareNixHere(services.workspace.root, nixCatchUp, input)),
         interrupt: os.interrupt.handler(({ input }) => {
             remoteTurns.interrupt(input.conversationId);
             return { ok: true };

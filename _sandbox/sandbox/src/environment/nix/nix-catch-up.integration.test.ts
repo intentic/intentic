@@ -1,30 +1,44 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { createNixCatchUp } from "./nix-catch-up.js";
+import { waitFor } from "@intentic/testing/bun";
+import { diskLedger, type DiskPromise } from "../../system/resources/storage/disk-room/disk-ledger.js";
+import type { DiskVerdict } from "../../system/resources/storage/disk-room/disk-room.js";
+import { createNixCatchUp, nixBuildBytes } from "./nix-catch-up.js";
+import { nixDeclarationRefusal, type NixDeclarationFile, readNixDeclaration, writeNixDeclaration } from "./nix-declaration.js";
 import { nixPackagesPath } from "./nix-profile.js";
 
-const declaring = (root: string, ...attrs: string[]): void => {
-    mkdirSync(dirname(nixPackagesPath(root)), { recursive: true });
-    writeFileSync(
-        nixPackagesPath(root),
+const GIB = 1024 ** 3;
+const file = (path: string, text: string): NixDeclarationFile => ({ path, bytesBase64: Buffer.from(text).toString("base64") });
+const packages = (...attrs: string[]): NixDeclarationFile =>
+    file(
+        "packages.nix",
         `{ pkgs }: with pkgs; [\n  # intentic:packages:begin\n${attrs.map((attr) => `  ${attr}\n`).join("")}  # intentic:packages:end\n]\n`,
     );
-};
+const declaring = (...attrs: string[]) => ({ files: [packages(...attrs)] });
+const scratch = (): string => mkdtempSync(join(tmpdir(), "nix-catch-up-"));
+const inFolder = (root: string, path: string): string => join(dirname(nixPackagesPath(root)), path);
 
-const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-
-describe("a runner's Nix profile catching up after a pull", () => {
+describe("a runner's Nix profile catching up with the declaration its parent sent", () => {
     const setup = (profile: readonly string[] | undefined) => {
-        const root = mkdtempSync(join(tmpdir(), "nix-catch-up-"));
+        const root = scratch();
         const restores: string[] = [];
         let finish: () => void = () => {};
-        const state = { profile };
+        const state: { profile: readonly string[] | undefined; verdict: DiskVerdict; judged: number[] } = {
+            profile,
+            verdict: { allowed: true },
+            judged: [],
+        };
         const catchUp = createNixCatchUp({
             workspaceRoot: root,
             profile: async () => state.profile,
+            profileBytes: async () => undefined,
+            judge: async (bytes) => {
+                state.judged.push(bytes);
+                return state.verdict;
+            },
             restore: (at) => {
-                restores.push(at);
+                restores.push(readFileSync(nixPackagesPath(at), "utf8"));
                 return new Promise((resolve) => {
                     finish = resolve;
                 });
@@ -32,45 +46,104 @@ describe("a runner's Nix profile catching up after a pull", () => {
         });
         return { root, restores, state, catchUp, finish: () => finish() };
     };
+    const nixPromises = (): DiskPromise[] => diskLedger.standing().filter((promise) => promise.what === "Nix profile");
 
-    it("starts a rebuild when the pulled declaration names a package the profile lacks, and none while it has them all", async () => {
-        const { root, restores, catchUp, state, finish } = setup(["ripgrep"]);
-        await catchUp();
-        expect(restores).toEqual([]);
-        declaring(root, "ripgrep");
-        await catchUp();
-        expect(restores).toEqual([]);
-        declaring(root, "ripgrep", "rustc");
-        await catchUp();
-        expect(restores).toEqual([root]);
+    it("builds a fresh runner's profile from the first declaration it is sent, which it keeps", async () => {
+        const { root, restores, catchUp, finish } = setup(undefined);
+        expect(await catchUp(declaring("cargo"))).toEqual({ state: "building" });
+        expect(restores).toHaveLength(1);
+        expect(readFileSync(nixPackagesPath(root), "utf8")).toContain("cargo");
         finish();
-        await settled();
-        state.profile = ["ripgrep", "rustc"];
-        declaring(root, "rustc");
-        await catchUp();
-        expect(restores).toEqual([root]);
     });
 
-    it("builds a fresh runner's profile, which has none until its first pull brings the declaration", async () => {
-        const { root, restores, catchUp } = setup(undefined);
-        declaring(root, "cargo");
-        await catchUp();
-        expect(restores).toEqual([root]);
+    it("builds nothing while the profile has every declared package", async () => {
+        const { restores, catchUp } = setup(["ripgrep", "fd"]);
+        expect(await catchUp(declaring("ripgrep"))).toEqual({ state: "current" });
+        expect(restores).toEqual([]);
     });
 
-    it("never runs two at once, and tries one declaration once, so a build that fails is not retried on every pull", async () => {
-        const { root, restores, catchUp, finish } = setup([]);
-        declaring(root, "cargo");
-        await Promise.all([catchUp(), catchUp()]);
-        expect(restores).toHaveLength(1);
-        await catchUp();
+    it("never runs two at once, and tries one declaration once, so a build that fails is not retried on every connect", async () => {
+        const { restores, catchUp, finish } = setup([]);
+        await Promise.all([catchUp(declaring("cargo")), catchUp(declaring("cargo"))]);
         expect(restores).toHaveLength(1);
         finish();
-        await settled();
-        await catchUp();
+        await waitFor(async () => expect((await catchUp(declaring("cargo"))).state).toBe("tried"));
         expect(restores).toHaveLength(1);
-        declaring(root, "cargo", "jq");
-        await catchUp();
+        expect((await catchUp(declaring("cargo", "jq"))).state).toBe("building");
         expect(restores).toHaveLength(2);
+        finish();
+    });
+
+    it("takes the newest declaration that arrived during a build only once it ended, files and all", async () => {
+        const { root, restores, catchUp, finish } = setup([]);
+        await catchUp(declaring("cargo"));
+        await catchUp(declaring("cargo", "jq"));
+        expect(await catchUp(declaring("cargo", "jq", "fd"))).toEqual({ state: "building" });
+        expect(readFileSync(nixPackagesPath(root), "utf8")).not.toContain("jq");
+        finish();
+        await waitFor(() => expect(restores).toHaveLength(2));
+        expect(restores[1]).toContain("fd");
+        finish();
+    });
+
+    it("does not build on a disk without room, says why, and asks again at the next send", async () => {
+        const { restores, state, catchUp, finish } = setup(undefined);
+        state.verdict = { allowed: false, code: "no-room", reason: "its disk has 9 GB free", leftBytes: 9 * GIB };
+        expect(await catchUp({ ...declaring("cargo"), profileBytes: 17 * GIB })).toEqual({ state: "no-room", detail: "its disk has 9 GB free" });
+        expect(state.judged).toEqual([17 * GIB]);
+        expect(restores).toEqual([]);
+        state.verdict = { allowed: true };
+        expect((await catchUp({ ...declaring("cargo"), profileBytes: 17 * GIB })).state).toBe("building");
+        expect(nixPromises().map((promise) => promise.bytes)).toContain(17 * GIB);
+        finish();
+        await waitFor(() => expect(nixPromises().map((promise) => promise.bytes)).not.toContain(17 * GIB));
+    });
+
+    it("asks the disk for what the parent's profile takes beyond its own, and never less than any job needs", () => {
+        expect(nixBuildBytes(17 * GIB, undefined)).toBe(17 * GIB);
+        expect(nixBuildBytes(17 * GIB, 7 * GIB)).toBe(10 * GIB);
+        expect(nixBuildBytes(17 * GIB, 16 * GIB)).toBe(5 * GIB);
+        expect(nixBuildBytes(undefined, undefined)).toBe(5 * GIB);
+    });
+});
+
+describe("the declaration as files", () => {
+    it("reaches the other side whole, folders included, and takes away what is no longer sent", async () => {
+        const parent = scratch();
+        const runner = scratch();
+        const sent = [file("config.nix", "{ allowUnfree = true; }"), packages("fd"), file("sdk/android.nix", "{ }")];
+        await writeNixDeclaration(parent, sent);
+        await writeNixDeclaration(runner, [packages("jq"), file("old.nix", "{ }")]);
+        const read = await readNixDeclaration(parent);
+        expect(read).toEqual(sent);
+        await writeNixDeclaration(runner, read ?? []);
+        expect(await readNixDeclaration(runner)).toEqual(sent);
+        expect(existsSync(inFolder(runner, "old.nix"))).toBe(false);
+    });
+
+    it("leaves a lock the runner's own image wrote while nothing else changed", async () => {
+        const root = scratch();
+        await writeNixDeclaration(root, [packages("fd"), file("flake.lock", "runner")]);
+        await writeNixDeclaration(root, [packages("fd"), file("flake.lock", "parent")]);
+        expect(readFileSync(inFolder(root, "flake.lock"), "utf8")).toBe("runner");
+        await writeNixDeclaration(root, [packages("fd", "jq"), file("flake.lock", "parent")]);
+        expect(readFileSync(inFolder(root, "flake.lock"), "utf8")).toBe("parent");
+    });
+
+    it("is none without a packages.nix, and too large a folder is refused", async () => {
+        const root = scratch();
+        expect(await readNixDeclaration(root)).toBeUndefined();
+        mkdirSync(dirname(nixPackagesPath(root)), { recursive: true });
+        writeFileSync(inFolder(root, "keep-in-image.json"), "[]");
+        expect(await readNixDeclaration(root)).toBeUndefined();
+        writeFileSync(nixPackagesPath(root), "x".repeat(1024 * 1024 + 1));
+        await expect(readNixDeclaration(root)).rejects.toThrow("too much for a Nix declaration");
+    });
+
+    it("may not be put down when a path leaves its folder or it names no packages.nix", () => {
+        expect(nixDeclarationRefusal("/w", [packages("fd"), file("sdk/a.nix", "")])).toBeUndefined();
+        expect(nixDeclarationRefusal("/w", [packages("fd"), file("../settings.json", "")])).toContain("../settings.json");
+        expect(nixDeclarationRefusal("/w", [packages("fd"), file(".", "")])).toContain("outside its folder");
+        expect(nixDeclarationRefusal("/w", [file("config.nix", "")])).toContain("packages.nix");
     });
 });

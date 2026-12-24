@@ -13,6 +13,7 @@ import { onListenerStatusMoved } from "../capabilities/status/listener-status.js
 import { settingsDocument } from "../settings/settings-store.js";
 import { startRefWatch, subscribeRefChanges } from "../git/remote/ref-watch.js";
 import { ignoreFileMode } from "../git/remote/repo-git-dirs.js";
+import { nixDeclarationFollower } from "../runners/runner-nix.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
 import { batchMatters, gitMatters } from "../workspace/watch/batch-relevance.js";
 import { startRepoWatch, subscribeRepoChanges } from "../workspace/watch/repo-watch.js";
@@ -92,6 +93,8 @@ export const startChangeReactions = ({ logger, role, services, shutdown, traits 
             }
         }),
     );
+    // A package added to this sandbox's Nix declaration reaches its runners now, not at their next connect.
+    shutdown.push(subscribeWorkspaceChanges(nixDeclarationFollower(services)));
     if (role.container) {
         startShadowKeeper({ logger, services, shutdown });
         // A hands-off sandbox saves the owner's own edits once the main tree has gone quiet (conversations/land/saves/quiet-save.ts).
