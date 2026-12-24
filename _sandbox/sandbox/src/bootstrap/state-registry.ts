@@ -10,7 +10,6 @@ import { dropsIntoThreadsStep } from "../account-routing/messages/drop-threads.j
 import { activityLogDocument } from "../activity/activity-store.js";
 import { claudeSeatsDocument } from "../agent/providers/claude/claude-seats.js";
 import { burnRatesDocument } from "../agent/run/spend/burn-rates.js";
-import { readingsLogDocument } from "../agent/run/spend/readings-log.js";
 import { subagentReceiptsDocument } from "../agent/subagents/retries/mutation-receipts.js";
 import { spawnedChildrenDocument } from "../agent/subagents/spawned-children.js";
 import { scriptRunsDocument } from "../agent/subagents/workflows/script-run-store.js";
@@ -175,6 +174,7 @@ import { workspaceIdentityDocument } from "../system/workspace-identity.js";
 import { accountUsageDocument } from "../usage/account-usage.js";
 import { providerAnswersDocument } from "../usage/drift/answer-vocabulary.js";
 import { entitlementRefusalsDocument } from "../usage/entitlement-history.js";
+import { readingsLogDocument } from "../usage/pace/readings-log.js";
 import { providerRefusalsDocument } from "../usage/provider-refusals.js";
 import { runOutsDocument } from "../usage/run-outs.js";
 import { refusalEndsStep } from "../usage/steps/refusal-ends-step.js";
@@ -193,7 +193,6 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     activityLogDocument,
     claudeSeatsDocument,
     burnRatesDocument,
-    readingsLogDocument,
     subagentReceiptsDocument,
     spawnedChildrenDocument,
     scriptRunsDocument,
@@ -251,10 +250,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     engineStateDocument,
     runtimeInstallsDocument,
     extensionFiresDocument,
+    extensionSettingsDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
-    extensionSettingsDocument,
     extensionUpdatePolicyDocument,
     extensionUpdatesDocument,
     extensionUsageDocument,
@@ -316,10 +315,10 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     identityAttestationsDocument,
     identityDomainsDocument,
     sandboxIdentityDocument,
+    s2sOutboxDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
-    s2sOutboxDocument,
     s2sThreadsDocument,
     s2sSeenIdsDocument,
     s2sImportedDocument,
@@ -369,6 +368,7 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     accountUsageDocument,
     providerAnswersDocument,
     entitlementRefusalsDocument,
+    readingsLogDocument,
     providerRefusalsDocument,
     runOutsDocument,
     usageParksDocument,

@@ -47,6 +47,7 @@ export const demoClaudeAccount = (): OauthAccount => seatOff({
                 label: `Opus`,
                 utilization: 64,
                 resetsAt: Math.round(STARTED_AT / 1000) + 3 * DAY_S,
+                runsOutAt: Math.round(STARTED_AT / 1000) + 30 * HOUR_S,
             },
         ]),
     },

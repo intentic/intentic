@@ -5,7 +5,6 @@ import { z } from "zod";
 import { defineDocument } from "../../../store/evolution/documents.js";
 import { openDocument } from "../../../store/open-document.js";
 import { type Anchor, averaged, MIN_PACE_MS, type PoolAnchor, stepAnchor, stepPool } from "./burn-learning.js";
-import type { ReadingsLog } from "./readings-log.js";
 import { accountTokensBetween, METER_RETAIN_MS, providerTokensBetween } from "./token-meter.js";
 import { opt } from "../../../opt.js";
 
@@ -14,8 +13,7 @@ import { opt } from "../../../opt.js";
    - per account and window: what one point of the window costs in the meter's unit (burn-learning.ts); for a routed
      provider, whose turns no account is filed under, the same for its pool as a whole, under POOL_ACCOUNT;
    - per provider and model: what a turn on it spends an hour, and how long a child's turn on it runs.
-   The fan-out planner (fan-out-budget.ts) projects from these, and from its priors where nothing was learned yet.
-   Every reading also goes to the readings history (readings-log.ts), which is what these were learned from. */
+   The fan-out planner (fan-out-budget.ts) projects from these, and from its priors where nothing was learned yet. */
 
 const AverageSchema = z.object({ value: z.number(), samples: z.number().int().nonnegative(), at: z.number() });
 
@@ -64,7 +62,7 @@ export interface BurnRates {
     // What one point of this account's window costs, where learned.
     readonly tokensPerPoint: (provider: string, account: string, windowId: string) => number | undefined;
     readonly modelPace: (provider: string, model: string) => ModelPace | undefined;
-    // A reading landed: kept in the history, and each window's interval stepped on.
+    // A reading landed: each window's interval stepped on.
     readonly reading: (provider: string, account: string, usage: AccountUsage) => Promise<void>;
     readonly turnEnded: (turn: EndedTurn) => Promise<void>;
 }
@@ -101,7 +99,6 @@ const empty = (): BurnRatesValue => ({ points: {}, models: {} });
 
 export interface BurnRatesDeps {
     readonly path: string;
-    readonly log: ReadingsLog;
     // What the meter saw on an account in [from, to); the live meter by default.
     readonly metered?: (provider: string, account: string, from: number, to: number) => number;
     // What the meter saw on the provider as a whole in [from, to), for its pool; the live meter by default.
@@ -111,7 +108,7 @@ export interface BurnRatesDeps {
     readonly now?: () => number;
 }
 
-export const createBurnRates = ({ path, log, metered = accountTokensBetween, providerMetered = providerTokensBetween, pooled = routedProvider, now = Date.now }: BurnRatesDeps): BurnRates => {
+export const createBurnRates = ({ path, metered = accountTokensBetween, providerMetered = providerTokensBetween, pooled = routedProvider, now = Date.now }: BurnRatesDeps): BurnRates => {
     const file = openDocument(burnRatesDocument, path, { fallback: empty });
     let value: BurnRatesValue = empty();
     // allow(silent-catch): an unreadable file starts the learning afresh; nothing it held is load-bearing.
@@ -150,8 +147,6 @@ export const createBurnRates = ({ path, log, metered = accountTokensBetween, pro
         },
         reading: async (provider, account, usage) => {
             await loading;
-            // allow(silent-catch): the history is for reading back; a failed append costs it one line, never the rates.
-            await log.append(provider, account, usage).catch(() => false);
             let learned = false;
             const key = pointsKey(provider, account);
             const poolKey = pointsKey(provider, POOL_ACCOUNT);

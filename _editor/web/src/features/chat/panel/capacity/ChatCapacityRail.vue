@@ -16,6 +16,7 @@ import {
     chatCapacity,
 } from "./chatCapacity";
 import { accountsLoaded } from "../../../../models/providers/providerAccounts";
+import { formatRunOut } from "../../../../models/providers/capacity/usagePace";
 import { formatAge, formatRemaining, formatReset, meterTint, remainingFigure, usageTone } from "../../../../models/providers/usage/usageStatus";
 import { heldAccounts, refreshConnections } from "../../../../models/conversations/accounts/useChat-accounts";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
@@ -131,7 +132,7 @@ useRowReveal(column, { key: drawnRows, arrivals: true });
 // A nested lane says which allowance holds it, and that its room waits on that one when the holder is spent.
 const laneDetail = (lane: CapacityLane, row: CapacityRow): string =>
     `${lane.label} ${formatRemaining(lane.percent, row.stale)}${
-        lane.pace?.runsOutAt === undefined ? `` : `, ${t(`common.usageRing.runsOut`, { when: formatReset(lane.pace.runsOutAt) })}`
+        lane.pace?.runsOutAt === undefined ? `` : `, ${t(`common.usageRing.runsOut`, { when: formatRunOut(lane.pace.runsOutAt) })}`
     }${
         lane.resetsAt === undefined ? `` : ` (${t(`chat.chatCapacityRail.resets`, { when: formatReset(lane.resetsAt) })})`
     }${

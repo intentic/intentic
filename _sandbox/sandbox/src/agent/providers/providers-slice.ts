@@ -28,7 +28,6 @@ import { poolSignalDepsOf, sharingRunOuts } from "./accounts/pool-signals.js";
 import { accountFactsOf } from "../../usage/serviceability/serviceability.js";
 import { fileUsageStore, type UsageStore, usageLedgerDocument } from "../../usage/usage-store.js";
 import { type BurnRates, burnRatesDocument, createBurnRates } from "../run/spend/burn-rates.js";
-import { fileReadingsLog, readingsLogDocument } from "../run/spend/readings-log.js";
 import { type HarnessRequest, runAgent } from "../run/harness/claude-code-runner.js";
 import { judgeCommand, type JudgeFacts } from "../tools/command-judge.js";
 import { drawPicture, type PictureAsk, type PictureEnd } from "../run/images/picture-job.js";
@@ -161,7 +160,7 @@ export const createProvidersSlice = ({ historyRoot, conversations, whole, ...bui
             () => poolSignalDepsOf(whole()),
         ),
         runOuts: fileRunOutStore(join(historyRoot, runOutsDocument.path)),
-        burnRates: createBurnRates({ path: join(historyRoot, burnRatesDocument.path), log: fileReadingsLog(join(historyRoot, readingsLogDocument.path)) }),
+        burnRates: createBurnRates({ path: join(historyRoot, burnRatesDocument.path) }),
         providerCatalogs: providerCatalogsOf(built.providerModules, whole),
         providerReadiness: () => providerReadiness(whole()),
         providerAccounts: (provider) => providerAccountsOf(whole(), provider),

@@ -8,7 +8,7 @@ import { turnSpend } from "./token-meter.js";
    unsubscribe, and neither throws: a reading or a turn that cannot be learned from costs the rates one sample. Both may
    also free the room a child the fan-out budget holds is waiting for, so the governor asks its held starts again. */
 
-/** Every reading is kept and learned from (burn-rates.ts): what one point of the account's window cost. */
+/** Every reading is learned from (burn-rates.ts): what one point of the account's window cost. */
 const learnFromReadings = (services: Pick<Services, "headroom" | "burnRates">): (() => void) =>
     services.headroom.onChange((provider, account, usage) => {
         if (usage !== undefined) {

@@ -1,16 +1,19 @@
 import type { AccountUsage } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { windowsOf } from "@intentic/sandbox-contract/models/plan-pools";
 import { z } from "zod";
-import { defineDocument } from "../../../store/evolution/documents.js";
-import { openLedger } from "../../../store/open-document.js";
-import { opt } from "../../../opt.js";
+import { defineDocument } from "../../store/evolution/documents.js";
+import { openLedger } from "../../store/open-document.js";
+import { opt } from "../../opt.js";
+import { resetOnlyRestated } from "../drift/continuity.js";
 
 /* EVERY READING OF AN ACCOUNT'S WINDOWS, AS A HISTORY, at <historyRoot>/usage-readings.jsonl. The snapshot store
    (account-usage.json) keeps each account's latest reading and nothing before it, and the log keeps only an account's
    change of state ("ready → spent"), so how fast a window moved under a fan-out could be read off nothing afterwards
-   (2026-10-20). One line per reading that moved something: a window's figure or its reset. A reading that only repeats
-   the last one says nothing a rate could use, and a sandbox with two dozen benched accounts would write one every
-   sweep. Pruned to its newest lines past a few megabytes: it is a week of history for reading back, not a ledger. */
+   (2026-10-20). spend-pace.ts picks each window's pace up from it after a restart. One line per reading that moved
+   something: a window's figure or its reset. A reading that only repeats the last one says nothing a rate could use, and
+   neither does an unspent window whose reset stays one length ahead of every read: two dozen idle Gemini accounts wrote
+   95% of the log that way, and it held four days (2026-12-24). Pruned to its newest lines past a few megabytes: it is
+   weeks of history for reading back, not a ledger. */
 
 const WindowLineSchema = z.object({
     // Window id (`plan:5h`, `3p:7d`), or a pre-group pool key on earlier lines.
@@ -60,24 +63,34 @@ const lineOf = (provider: string, account: string, usage: AccountUsage): Reading
     windows: windowsOf(usage).map((window) => ({ kind: window.id, utilization: window.utilization, ...opt("resetsAt", window.resetsAt) })),
 });
 
-// What a line says, without when it was read: two readings saying the same are one line.
-const sayingOf = (line: ReadingLine): string => JSON.stringify(line.windows);
+// Whether a line says only what the account's last one did, at a later time.
+const repeats = (last: ReadingLine, line: ReadingLine): boolean =>
+    last.windows.length === line.windows.length &&
+    line.windows.every((window, index) => {
+        const was = last.windows[index];
+        return (
+            was !== undefined &&
+            was.kind === window.kind &&
+            was.utilization === window.utilization &&
+            resetOnlyRestated(was, window, (line.at - last.at) / 1000)
+        );
+    });
 
 export const fileReadingsLog = (path: string): ReadingsLog => {
     const ledger = openLedger(readingsLogDocument, path, { cap: { overBytes: MAX_BYTES, keepBytes: KEEP_BYTES } });
-    // What each account's last line said, as this process wrote it; a restart writes each account's first reading again.
-    const last = new Map<string, string>();
+    // Each account's last line, as this process wrote it; a restart writes each account's first reading again.
+    const lines = new Map<string, ReadingLine>();
     return {
         append: async (provider, account, usage) => {
             if (windowsOf(usage).length === 0) {
                 return false;
             }
             const line = lineOf(provider, account, usage);
-            const saying = sayingOf(line);
-            if (last.get(account) === saying) {
+            const last = lines.get(account);
+            if (last !== undefined && repeats(last, line)) {
                 return false;
             }
-            last.set(account, saying);
+            lines.set(account, line);
             await ledger.append(line);
             return true;
         },

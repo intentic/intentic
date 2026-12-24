@@ -6231,7 +6231,7 @@
             "missing": "sin informar desde {since}, se muestra la última cifra",
             "ranOutElsewhere": "Se agotó en otra sandbox con la sesión iniciada en esta cuenta {when}.",
             "resets": "se reinicia {resetsAt}",
-            "runsOut": "a este ritmo se agota {when}",
+            "runsOut": "a este ritmo se agota hacia {when}",
             "uncovered": "No se informa ninguna asignación para {models}: se desconoce cuánto les queda."
         },
         "vpnConnections": {

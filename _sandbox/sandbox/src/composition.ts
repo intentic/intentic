@@ -36,7 +36,7 @@ import type { EnvironmentSources } from "./seams/environment-sources.js";
 import { accountUsageDocument, fileAccountUsageStore } from "./usage/account-usage.js";
 import { fileAnswerWatch, providerAnswersDocument } from "./usage/drift/answer-vocabulary.js";
 import { createHeadroomService } from "./usage/headroom.js";
-import { fileUsageParkStore, usageParksDocument } from "./usage/usage-parks.js";
+import { headroomFiles } from "./usage/headroom-files.js";
 import { filePeerTools, type PeerToolMemory } from "./peers/peer-tool-memory.js";
 import { askPresentation } from "./system/platform-client.js";
 import { daemonPresentation, type PresentationMirror } from "./system/presentation/presentation-mirror.js";
@@ -297,7 +297,7 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
     // Every way 'what each account has left' can be polled. Where nothing is published (Cursor, Devin), the refusals on file are the whole measurement.
     const headroom = createHeadroomService({
         store: accountUsage,
-        parks: fileUsageParkStore(join(config.historyRoot, usageParksDocument.path)),
+        ...headroomFiles(config.historyRoot),
         sources: [claudeHeadroom(claude, answers), ...grokHeadroom(grok, openCode, answers), mintedHeadroom(minted, answers), cliProxy.headroom],
         logger,
     });

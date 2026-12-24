@@ -3,12 +3,15 @@ import { pino } from "pino";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { AccountUsageStore } from "./account-usage.js";
 import { createHeadroomService, FRESH_MS, type HeadroomReading, type HeadroomSource, type HeadroomTarget } from "./headroom.js";
+import type { SpendPace } from "./pace/spend-pace.js";
 import { memoryUsageParkStore, type UsageParkStore } from "./usage-parks.js";
 
 /* WHEN A READING IS TAKEN, which is the whole of what this service decides: the readers are stood up as counting stubs. */
 
 const silent = pino({ level: "silent" });
 const NOW = 1_700_000_000_000;
+// Leaves each reading as its reader placed it; what a pace adds is spend-pace.integration.test.ts's.
+const UNPACED: SpendPace = { noted: async (_provider, _account, usage) => usage };
 
 const memoryStore = (stored: Record<string, AccountUsage> = {}): { store: AccountUsageStore; recorded: Record<string, AccountUsage> } => {
     const recorded = { ...stored };
@@ -79,7 +82,7 @@ test("reads every target in scope, records what it found, and announces each wri
             { key: "a", provider: "claude" },
             { key: "gemini:g.json", provider: "gemini" },
         ]);
-        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [claude], logger: silent });
+        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), pace: UNPACED, sources: [claude], logger: silent });
         const announced: string[] = [];
         service.onChange((provider, account) => announced.push(`${provider}/${account}`));
 
@@ -104,7 +107,7 @@ test("a reading within the freshness bound is not retaken, unless the caller say
         const fresh: AccountUsage = { groups: [...WINDOWS.groups], measuredAt: NOW - FRESH_MS / 2 };
         const { store } = memoryStore({ a: fresh });
         const { source: claude, reads } = source([{ key: "a", provider: "claude" }]);
-        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [claude], logger: silent });
+        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), pace: UNPACED, sources: [claude], logger: silent });
 
         await service.refresh();
         expect(reads).toEqual({});
@@ -127,7 +130,7 @@ test("two triggers landing together cost one read, and a failed read leaves the 
         answer = () => resolve({ groups: [] });
     });
     const { source: claude, reads } = source([{ key: "a", provider: "claude", answer: () => held }]);
-    const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [claude], logger: silent });
+    const service = createHeadroomService({ store, parks: memoryUsageParkStore(), pace: UNPACED, sources: [claude], logger: silent });
 
     const first = service.refresh({ maxAgeMs: 0 });
     const second = service.refresh({ maxAgeMs: 0 });
@@ -154,7 +157,7 @@ test("two sweeps that meet read each due account once, and each waits for the re
               });
     const keys = ["a", "b", "c", "d", "e", "f"];
     const { source: claude, reads } = source(keys.map((key) => ({ key, provider: "claude" as const, answer: gated(key) })));
-    const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [claude], logger: silent });
+    const service = createHeadroomService({ store, parks: memoryUsageParkStore(), pace: UNPACED, sources: [claude], logger: silent });
     const tick = (): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, 5));
 
     const first = service.refresh();
@@ -189,7 +192,7 @@ test("a target's own read budget outranks any freshness a trigger asks for, and 
             { key: "budgeted", provider: "claude", minAgeMs: budget },
             { key: "gemini:g.json", provider: "gemini" },
         ]);
-        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [mixed], logger: silent });
+        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), pace: UNPACED, sources: [mixed], logger: silent });
 
         // Both are past the service's own bound; only the one with no budget of its own is read.
         await service.refresh();
@@ -225,7 +228,7 @@ test("honours the endpoint's own stay-away, even for a press someone is watching
                 },
             },
         ]);
-        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [claude], logger: silent });
+        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), pace: UNPACED, sources: [claude], logger: silent });
 
         await service.refresh({ maxAgeMs: 0, watched: true });
         await service.refresh({ maxAgeMs: 0, watched: true });
@@ -263,7 +266,7 @@ test("a press a park held off reads the account once the park lifts, without ano
                 },
             },
         ]);
-        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [claude], logger: silent });
+        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), pace: UNPACED, sources: [claude], logger: silent });
         // The first read earns the park; an unwatched trigger while it holds owes nobody a read.
         await service.refresh({ maxAgeMs: 0 });
         await service.refresh({ maxAgeMs: 0 });
@@ -297,13 +300,13 @@ test("a park outlives the process that earned it, so a restart cannot spend the 
             source([{ key: "a", provider: "claude", answer: async () => ({ groups: [], retryAfterMs: 3_600_000 }) }]);
 
         const before = reader();
-        const first = createHeadroomService({ store: memoryStore().store, parks, sources: [before.source], logger: silent });
+        const first = createHeadroomService({ store: memoryStore().store, parks, pace: UNPACED, sources: [before.source], logger: silent });
         await first.refresh({ maxAgeMs: 0, watched: true });
         expect(before.reads).toEqual({ a: 1 });
 
         // Same box, new process: fresh service, fresh maps, the same park file.
         const after = reader();
-        const restarted = createHeadroomService({ store: memoryStore().store, parks, sources: [after.source], logger: silent });
+        const restarted = createHeadroomService({ store: memoryStore().store, parks, pace: UNPACED, sources: [after.source], logger: silent });
         await restarted.refresh({ maxAgeMs: 0, watched: true });
         expect(after.reads).toEqual({});
         // And the new process can say what it is waiting on, without having earned the refusal itself.
@@ -322,7 +325,7 @@ test("disconnecting an account lifts its park too, so a reconnect is not held of
     const parks = memoryUsageParkStore();
     const { store } = memoryStore();
     const { source: claude } = source([{ key: "a", provider: "claude", answer: async () => ({ groups: [], retryAfterMs: 600_000 }) }]);
-    const service = createHeadroomService({ store, parks, sources: [claude], logger: silent });
+    const service = createHeadroomService({ store, parks, pace: UNPACED, sources: [claude], logger: silent });
 
     await service.refresh({ maxAgeMs: 0, watched: true });
     expect(await service.parked("a")).toBe(true);
@@ -338,7 +341,7 @@ test("answers a caller on time even when the endpoint is not, and the reading st
         answer = () => resolve(WINDOWS);
     });
     const { source: claude } = source([{ key: "a", provider: "claude", answer: () => held }]);
-    const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [claude], logger: silent });
+    const service = createHeadroomService({ store, parks: memoryUsageParkStore(), pace: UNPACED, sources: [claude], logger: silent });
 
     await service.refresh({ withinMs: 1 });
     expect(recorded).toEqual({});
@@ -349,7 +352,7 @@ test("answers a caller on time even when the endpoint is not, and the reading st
 
 test("a reading handed in from elsewhere is recorded and announced like a swept one, and a clear is announced too", async () => {
     const { store, recorded } = memoryStore();
-    const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [], logger: silent });
+    const service = createHeadroomService({ store, parks: memoryUsageParkStore(), pace: UNPACED, sources: [], logger: silent });
     const announced: [string, string, AccountUsage | undefined][] = [];
     service.onChange((provider, account, usage) => announced.push([provider, account, usage]));
 
@@ -378,7 +381,7 @@ test("a watched re-measure of a whole reader asks the store to take its answer a
             },
         };
         const whole: HeadroomSource = { targets: async () => [{ key: "a", provider: "claude", whole: true, read: async () => WINDOWS }] };
-        const service = createHeadroomService({ store: recording, parks: memoryUsageParkStore(), sources: [whole], logger: silent });
+        const service = createHeadroomService({ store: recording, parks: memoryUsageParkStore(), pace: UNPACED, sources: [whole], logger: silent });
         const replaced: (AccountUsage | undefined)[] = [];
         service.onChange((_provider, _account, _usage, previous) => replaced.push(previous));
 
@@ -400,7 +403,7 @@ test("a read that gives no pools keeps the last snapshot", async () => {
     const { store, recorded } = memoryStore();
     let answer: HeadroomReading = WINDOWS;
     const { source: cursor } = source([{ key: "a", provider: "cursor", answer: async () => answer }]);
-    const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [cursor], logger: silent });
+    const service = createHeadroomService({ store, parks: memoryUsageParkStore(), pace: UNPACED, sources: [cursor], logger: silent });
     const announced: (AccountUsage | undefined)[] = [];
     service.onChange((_provider, _account, usage) => announced.push(usage));
 
@@ -432,7 +435,7 @@ test("any failed re-read is marked on the snapshot with the provider's words, on
             // A reader that says nothing about why is marked all the same: the words are optional, the mark is not.
             { key: "codex:c.json", provider: "codex", answer: async () => ({ groups: [] }) },
         ]);
-        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [routed], logger: silent });
+        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), pace: UNPACED, sources: [routed], logger: silent });
         const announced: string[] = [];
         service.onChange((_provider, account, usage) => announced.push(`${account}:${usage?.unread?.reason ?? "read"}`));
 
@@ -462,7 +465,7 @@ test("a rate-limit park is marked on the snapshot too, so no screen has to learn
     try {
         const { store, recorded } = memoryStore({ a: { groups: [...WINDOWS.groups], measuredAt: NOW - 60 * 60_000 } });
         const { source: claude } = source([{ key: "a", provider: "claude", answer: async () => ({ groups: [], retryAfterMs: 600_000 }) }]);
-        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [claude], logger: silent });
+        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), pace: UNPACED, sources: [claude], logger: silent });
 
         await service.refresh({ maxAgeMs: 0, watched: true });
         expect(recorded["a"]?.unread).toEqual({ since: NOW, reason: "the provider is rate-limiting reads" });
@@ -484,7 +487,7 @@ test("an account flapping between two refusals writes each one once per outage, 
         const refused = (failure: string): HeadroomReading => ({ groups: [], failure });
         const answers = [refused("OAuth is not allowed"), refused("rate-limited"), refused("OAuth is not allowed"), refused("rate-limited"), WINDOWS];
         const { source: claude } = source([{ key: "a", provider: "claude", answer: async () => answers.shift() ?? refused("OAuth is not allowed") }]);
-        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [claude], logger });
+        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), pace: UNPACED, sources: [claude], logger });
         for (let pass = 0; pass < 6; pass += 1) {
             jest.setSystemTime(NOW + pass * 10 * 60_000);
             // Watched, so every pass reads past the backoff and only the log's own rule is under test.
@@ -518,7 +521,7 @@ test("a failing account's background reads back off, doubling, while a watched r
                 },
             },
         ]);
-        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), sources: [codex], logger: silent });
+        const service = createHeadroomService({ store, parks: memoryUsageParkStore(), pace: UNPACED, sources: [codex], logger: silent });
         // Midpoint draws on the first three rungs give waits of 90, 150 and 270 seconds.
         for (let pass = 0; pass < 20; pass += 1) {
             jest.setSystemTime(NOW + pass * 30_000);
@@ -555,7 +558,7 @@ test("the idle floor runs only while a sweep lists an account to read", async ()
                 }));
             },
         };
-        const service = createHeadroomService({ store: memoryStore().store, parks: memoryUsageParkStore(), sources: [accounts], logger: silent });
+        const service = createHeadroomService({ store: memoryStore().store, parks: memoryUsageParkStore(), pace: UNPACED, sources: [accounts], logger: silent });
         const stop = service.start(15 * 60_000);
         await advanceTimersByTimeAsync(60 * 60_000);
         // The boot sweep listed nothing, and nothing followed it.

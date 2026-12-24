@@ -6231,7 +6231,7 @@
             "missing": "plus signalé depuis {since}, dernier chiffre affiché",
             "ranOutElsewhere": "Épuisé dans une autre sandbox connectée à ce compte {when}.",
             "resets": "réinitialisation {resetsAt}",
-            "runsOut": "à ce rythme, épuisé {when}",
+            "runsOut": "à ce rythme, épuisé vers {when}",
             "uncovered": "Aucun quota signalé pour {models} : ce qu'il leur reste est inconnu."
         },
         "vpnConnections": {

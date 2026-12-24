@@ -92,6 +92,9 @@ const stated = (reading: UsageWindow): UsageWindow => {
     if (reading.resetsAt !== undefined) {
         window.resetsAt = reading.resetsAt;
     }
+    if (reading.runsOutAt !== undefined) {
+        window.runsOutAt = reading.runsOutAt;
+    }
     if (reading.periodSeconds !== undefined) {
         window.periodSeconds = reading.periodSeconds;
     }

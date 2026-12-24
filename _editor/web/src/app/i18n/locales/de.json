@@ -6231,7 +6231,7 @@
             "missing": "seit {since} nicht mehr gemeldet, letzter Wert angezeigt",
             "ranOutElsewhere": "In einer anderen Sandbox, die bei diesem Konto angemeldet ist, aufgebraucht {when}.",
             "resets": "setzt sich zurück {resetsAt}",
-            "runsOut": "bei diesem Tempo leer {when}",
+            "runsOut": "bei diesem Tempo etwa {when} leer",
             "uncovered": "Kein Kontingent gemeldet für {models}: wie viel bleibt, ist unbekannt."
         },
         "vpnConnections": {

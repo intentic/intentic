@@ -6231,7 +6231,7 @@
             "missing": "niezgłaszane od {since}, pokazano ostatnią wartość",
             "ranOutElsewhere": "Wyczerpane w innym sandboksie zalogowanym na to konto {when}.",
             "resets": "reset {resetsAt}",
-            "runsOut": "w tym tempie skończy się {when}",
+            "runsOut": "w tym tempie skończy się około {when}",
             "uncovered": "Brak zgłoszonego przydziału dla {models}: nie wiadomo, ile im zostało."
         },
         "vpnConnections": {

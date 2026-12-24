@@ -4,6 +4,7 @@ import type { ModelRef } from "@intentic/sandbox-contract/models/plan-pools";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { Logger } from "pino";
 import type { AccountUsageStore } from "./account-usage.js";
+import type { SpendPace } from "./pace/spend-pace.js";
 import type { ParkedRead, UsageParkStore } from "./usage-parks.js";
 import { sweptReadings } from "./drift/continuity.js";
 import { createFailureTracker } from "../retry/failure-backoff.js";
@@ -208,22 +209,26 @@ const parkWakes = (read: (target: HeadroomTarget) => void) => {
     };
 };
 
-// Writes a reading and announces what the store now holds, which it may have added to (drift/continuity.ts), beside
-// what it held. `pressed`: somebody pressed for this read, so it is the provider's answer as it stands now.
+// Writes a reading, each window with when it would run out at its pace (pace/spend-pace.ts), and announces what the store now
+// holds, which it may have added to (drift/continuity.ts), beside what it held. `pressed`: somebody pressed for this read, so it is the provider's answer as it stands now.
 const recorder =
-    (store: AccountUsageStore, announce: ChangeListener) =>
+    (store: AccountUsageStore, pace: SpendPace, announce: ChangeListener) =>
     async (provider: AgentProvider, account: string, usage: AccountUsage, options: { readonly whole?: boolean; readonly pressed?: boolean } = {}): Promise<void> => {
         const replaced = (await store.read())[account];
-        await store.record(account, usage, options);
-        announce(provider, account, (await store.read())[account] ?? usage, replaced);
+        const paced = await pace.noted(provider, account, usage);
+        await store.record(account, paced, options);
+        announce(provider, account, (await store.read())[account] ?? paced, replaced);
     };
 
-export const createHeadroomService = (deps: {
+export interface HeadroomDeps {
     readonly store: AccountUsageStore;
     readonly parks: UsageParkStore;
+    readonly pace: SpendPace;
     readonly sources: readonly HeadroomSource[];
     readonly logger: Logger;
-}): HeadroomService => {
+}
+
+export const createHeadroomService = (deps: HeadroomDeps): HeadroomService => {
     // When each target was last asked, not answered; bounds retries of a failing read the store can't cache.
     const attemptedAt = new Map<string, number>();
     // Endpoint's stay-away per target, honoured even by a watched trigger. Mirrors the park store so `held` can answer
@@ -252,7 +257,7 @@ export const createHeadroomService = (deps: {
         await deps.parks.record(account, { provider, until });
     };
 
-    const record = recorder(deps.store, announce);
+    const record = recorder(deps.store, deps.pace, announce);
     const wakes = parkWakes((target) => void refresh({ scope: { providers: [target.provider], account: target.key }, maxAgeMs: 0, watched: true }));
 
     const swept = sweptReadings(deps);

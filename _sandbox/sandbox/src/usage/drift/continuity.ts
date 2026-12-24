@@ -140,7 +140,12 @@ export const continueReading = (
 // the reading is stamped once the answer has landed.
 const RESTATED_SLACK_S = 15;
 
-const resetOnlyRestated = (before: UsageWindow, after: UsageWindow, elapsedS: number): boolean => {
+/** Whether a window's reset says what it said `elapsedS` before: the same instant, or one length ahead of each read. */
+export const resetOnlyRestated = (
+    before: Pick<UsageWindow, "utilization" | "resetsAt">,
+    after: Pick<UsageWindow, "utilization" | "resetsAt">,
+    elapsedS: number,
+): boolean => {
     if (before.resetsAt === undefined || after.resetsAt === undefined) {
         return before.resetsAt === after.resetsAt;
     }
@@ -155,7 +160,7 @@ export const onlyClockMoved = (previous: AccountUsage | undefined, next: Account
     const unclocked = (usage: AccountUsage) => ({
         ...usage,
         measuredAt: 0,
-        groups: usage.groups.map((group) => ({ ...group, windows: group.windows.map(({ resetsAt: _resetsAt, ...window }) => window) })),
+        groups: usage.groups.map((group) => ({ ...group, windows: group.windows.map(({ resetsAt: _resetsAt, runsOutAt: _runsOutAt, ...window }) => window) })),
     });
     if (previous === undefined || !isDeepStrictEqual(unclocked(previous), unclocked(next))) {
         return false;

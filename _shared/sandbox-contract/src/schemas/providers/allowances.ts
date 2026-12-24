@@ -41,6 +41,12 @@ export const UsageWindowSchema = z.object({
         .describe(
             "How long the window runs, in seconds, where the provider's answer says: 18000 for five hours, 604800 for a week. Absent where it says nothing: never guessed.",
         ),
+    runsOutAt: z
+        .number()
+        .optional()
+        .describe(
+            "When it would run dry at the pace the account has been spending it, in epoch seconds: the sandbox's estimate as of the reading, off by hours on a week. Absent where the window lasts to its reset, or where it has not been watched long enough to have a pace.",
+        ),
     gates: WindowGatesSchema.describe("Which models spend it: its group's models, or fewer."),
     within: z
         .string()

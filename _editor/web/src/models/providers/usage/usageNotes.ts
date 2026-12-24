@@ -1,6 +1,6 @@
 import { t } from "@intentic/ui/i18n";
 import { formatAge, formatRemaining, formatReset, type PlanHeadroom, type PlanLimitPool } from "./usageStatus";
-import { poolPace } from "../capacity/usagePace";
+import { formatRunOut, poolPace } from "../capacity/usagePace";
 
 // The words a plan-limit reading is read out in, beside its meters: when each pool moves, and the whole reading as one
 // sentence for a screen reader.
@@ -25,7 +25,7 @@ export const usageDetail = (headroom: PlanHeadroom): string =>
         ...headroom.pools.map(
             (pool) => {
                 const runsOutAt = poolPace(pool)?.runsOutAt;
-                const notes = [runsOutAt === undefined ? undefined : t(`common.usageRing.runsOut`, { when: formatReset(runsOutAt) }), poolResetNote(pool)]
+                const notes = [runsOutAt === undefined ? undefined : t(`common.usageRing.runsOut`, { when: formatRunOut(runsOutAt) }), poolResetNote(pool)]
                     .filter((note) => note !== undefined)
                     .join(`, `);
                 return `${pool.label} ${formatRemaining(pool.percent, headroom.stale)}${notes === `` ? `` : ` (${notes})`}`;

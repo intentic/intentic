@@ -4,7 +4,6 @@ import { computed, type CSSProperties, nextTick, onBeforeUnmount, ref } from "vu
 import {
     formatAge,
     formatRemaining,
-    formatReset,
     meterFill,
     meterTint,
     meterTrack,
@@ -15,7 +14,7 @@ import {
 } from "../../../models/providers/usage/usageStatus";
 import { poolResetNote, usageDetail } from "../../../models/providers/usage/usageNotes";
 import type { AccountHeadroom } from "../../../models/providers/capacity/heardRunOut";
-import { poolPace, type PoolPace } from "../../../models/providers/capacity/usagePace";
+import { formatRunOut, poolPace, type PoolPace } from "../../../models/providers/capacity/usagePace";
 import PaceMark from "../../../parts/providers/PaceMark.vue";
 import { useT } from "@intentic/ui/i18n";
 
@@ -206,13 +205,13 @@ onBeforeUnmount(hide);
                                 </div>
                                 <PaceMark :pace="paces.get(pool.id)" />
                             </div>
-                            <!-- Said before the reset, when the rate so far would empty it first: the one pace a reader must act on. -->
+                            <!-- Said before the reset, when its pace would empty it first: the one pace a reader must act on. -->
                             <span
                                 v-if="paces.get(pool.id)?.runsOutAt !== undefined"
                                 class="text-2xs text-warning"
                                 :style="depth > 0 ? { marginLeft: `${depth * 0.75}rem` } : undefined"
                             >{{
-                                t(`common.usageRing.runsOut`, { when: formatReset(paces.get(pool.id)?.runsOutAt ?? 0) })
+                                t(`common.usageRing.runsOut`, { when: formatRunOut(paces.get(pool.id)?.runsOutAt ?? 0) })
                             }}</span>
                             <!-- Held: when the holder reopens is the only reset that matters, and it's printed on the holder already. -->
                             <span

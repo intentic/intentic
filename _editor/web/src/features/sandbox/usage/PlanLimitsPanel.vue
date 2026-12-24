@@ -33,7 +33,7 @@ import {
 } from "../../../models/providers/usage/usageStatus";
 import { planRows } from "../../../models/providers/usage/planRows";
 import { poolResetNote } from "../../../models/providers/usage/usageNotes";
-import { poolPace } from "../../../models/providers/capacity/usagePace";
+import { formatRunOut, poolPace } from "../../../models/providers/capacity/usagePace";
 import PaceMark from "../../../parts/providers/PaceMark.vue";
 import PlanLimitsSkeleton, { SPLIT } from "./PlanLimitsSkeleton.vue";
 import { useT } from "@intentic/ui/i18n";
@@ -126,7 +126,7 @@ const groupState = (group: PlanLimitGroup): string => {
 // An account's pools grouped by allowance family and placed under `within`, so the 5-hour session draws inside its week.
 const groupedPools = (row: PlanLimitRow) => poolGroups(row.pools);
 
-// A pool's bar says, on hover, what its look alone can't: that its room waits on a spent holder, or that the rate so far
+// A pool's bar says, on hover, what its look alone can't: that its room waits on a spent holder, or that its pace
 // empties it before it resets (the pace tick shows it is ahead; this says by when).
 const poolTip = (pool: PlanLimitPool, holder: PlanLimitPool | undefined): Tip | undefined => {
     if (holder !== undefined) {
@@ -139,7 +139,7 @@ const poolTip = (pool: PlanLimitPool, holder: PlanLimitPool | undefined): Tip | 
               title: t(`sandbox.planLimitsPanel.aheadOfPace`),
               tone: `warning`,
               rows: [
-                  { label: t(`sandbox.planLimitsPanel.runsOut`), value: formatReset(runsOutAt) },
+                  { label: t(`sandbox.planLimitsPanel.runsOut`), value: formatRunOut(runsOutAt) },
                   { label: t(`sandbox.planLimitsPanel.resetsLabel`), value: formatReset(pool.resetsAt) },
               ],
           };

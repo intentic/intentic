@@ -221,7 +221,7 @@ test("a pool whose window closed since its reading stays on the account, at the 
     // The case that lost the five-hour row: re-reads failing for hours, the weekly pools still current.
     const stale = at(
         NOW - 8 * HOUR_MS,
-        meter({ periodSeconds: 5 * HOUR, utilization: 63, resetsAt: (NOW - 5 * HOUR_MS) / 1_000, rounded: true }),
+        meter({ periodSeconds: 5 * HOUR, utilization: 63, resetsAt: (NOW - 5 * HOUR_MS) / 1_000, rounded: true, runsOutAt: (NOW - 6 * HOUR_MS) / 1_000 }),
         meter({ periodSeconds: WEEK, utilization: 42, resetsAt: NOW / 1_000 + 100 * 3_600 }),
         meter({ periodSeconds: WEEK, label: "Fable", utilization: 0, resetsAt: NOW / 1_000 + 100 * 3_600, gates: { models: ["Fable"] } }),
     );

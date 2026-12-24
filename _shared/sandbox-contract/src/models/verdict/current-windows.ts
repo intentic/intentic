@@ -22,7 +22,7 @@ export const windowLive = (window: UsageWindow, measuredAt: number, now: number)
 // A window whose reading belongs to a window that has since closed: still the account's window, at the floor any new
 // window starts from, and marked with when the old window closed so a surface can say it has not been re-read since.
 const lapsedWindow = (window: UsageWindow, measuredAt: number): UsageWindow => {
-    const { resetsAt, rounded: _rounded, utilization: _utilization, ...pool } = window;
+    const { resetsAt, runsOutAt: _runsOutAt, rounded: _rounded, utilization: _utilization, ...pool } = window;
     // Only reached for a window windowLive retired, so with no published reset its length is known.
     const closedAt = resetsAt ?? Math.floor((measuredAt + (windowPeriod(window)?.seconds ?? 0) * 1000) / 1000);
     return { ...pool, utilization: 0, lapsedAt: closedAt };

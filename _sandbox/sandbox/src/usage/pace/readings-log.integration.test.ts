@@ -61,3 +61,23 @@ test("past its cap the log is cut once to the newest 3 MB, and the readings afte
     expect(after.ino).toBe(cut.ino);
     expect((await log.read()).length).toBe(kept.length + 100);
 });
+
+// 2026-12-24: two dozen idle Gemini accounts, whose reset stays a week ahead of every read, wrote 95% of the log.
+test("a reading that moved nothing is not logged, an unspent window's reset sliding along with the clock included", async () => {
+    const log = fileReadingsLog(join(dir, "usage-readings.jsonl"));
+    const idle = (minute: number): AccountUsage => {
+        const measuredAt = 1_798_000_000_000 + minute * 60_000;
+        return {
+            groups: allowanceGroups([{ group: { id: PLAN_GROUP, gates: "all" }, periodSeconds: 604_800, utilization: 0, resetsAt: measuredAt / 1000 + 604_800 }]),
+            measuredAt,
+        };
+    };
+    expect(await log.append("gemini", "gemini:ada", idle(0))).toBe(true);
+    expect(await log.append("gemini", "gemini:ada", idle(15))).toBe(false);
+    expect(await log.append("gemini", "gemini:ada", idle(300))).toBe(false);
+
+    expect(await log.append("claude", "ada", usage(10, 1))).toBe(true);
+    expect(await log.append("claude", "ada", usage(10, 2))).toBe(false);
+    expect(await log.append("claude", "ada", usage(11, 3))).toBe(true);
+    expect(await log.read()).toHaveLength(3);
+});

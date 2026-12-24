@@ -161,6 +161,8 @@ export interface PlanLimitPool {
     // Unrounded: any utilization below the spent line still has room.
     readonly percent: number;
     readonly resetsAt: number | undefined;
+    // When it would be empty at the pace it is being spent (UsageWindow.runsOutAt), where that comes before its reset.
+    readonly runsOutAt?: number | undefined;
     // Which models this pool gates; a percentage alone can't say whether it blocks anything you run.
     readonly gates: WindowGates;
     readonly groupGates?: WindowGates | undefined;
@@ -189,6 +191,7 @@ export const usagePools = (usage: AccountUsage): readonly PlanLimitPool[] =>
                 periodSeconds: window.periodSeconds,
                 percent: window.utilization,
                 resetsAt: window.resetsAt,
+                runsOutAt: window.runsOutAt,
                 gates: window.gates,
                 groupGates: group.gates,
                 rounded: window.rounded,
@@ -366,6 +369,8 @@ export interface ModelAllowance {
     readonly name: string;
     readonly percent: number;
     readonly resetsAt: number | undefined;
+    // When it would be empty at the pace it is being spent (UsageWindow.runsOutAt), where that comes before its reset.
+    readonly runsOutAt?: number | undefined;
 }
 
 // The model's own pool, or undefined when the plan doesn't meter it separately, or nothing has been read yet.
