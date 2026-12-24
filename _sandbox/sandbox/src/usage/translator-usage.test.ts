@@ -412,8 +412,8 @@ test("a family the quota summary leaves out is read off the per-model view, and 
     ]);
 });
 
-// 2026-12-24: a paid account's card showed a five-hour Gemini window and no week. Google sends the summary's Gemini group
-// only to a client new enough to know it, and the per-model view has one window a model, whichever is tighter.
+// 2026-12-24: a paid account's card showed a five-hour Gemini window and no week, the summary having left the Gemini group
+// out. Argon's own week is the shape paid Pro had until 2026-11-23, the one time Google metered a Gemini model apart.
 test("a paid Google plan reads Gemini's week and five hours, and a model metered apart on a pool of its own", async () => {
     const asked: string[] = [];
     const omitted: string[] = [];
@@ -453,12 +453,17 @@ test("a paid Google plan reads Gemini's week and five hours, and a model metered
         ["3p:5h", "3p:7d", undefined, 0, { models: ["claude", "gpt"] }],
     ]);
     expect(omitted).toEqual([]);
-    // The version Google starts sending the Gemini group at.
+    // The version other clients report Google sends the Gemini group from.
     expect(agent.localeCompare("1.2", undefined, { numeric: true })).toBeGreaterThanOrEqual(0);
 
     // Left out by the summary again, it is said: the per-model view alone reads as if its one window were the only limit.
     const without = proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: SUMMARY_WITHOUT_GEMINI }, fetchAvailableModels: { status: 200, body: models } }, asked);
     await readGoogle(without, watch);
+    expect(omitted).toEqual(["gemini"]);
+
+    // Untouched, the family is left out as a matter of course, and nothing is said.
+    const untouched = { models: { "gemini-4-hydrogen-sonar": { quotaInfo: { remainingFraction: 1, resetTime: futureIso(7 * 86_400) } } } };
+    await readGoogle(proxiedGoogle({ retrieveUserQuotaSummary: { status: 200, body: SUMMARY_WITHOUT_GEMINI }, fetchAvailableModels: { status: 200, body: untouched } }, asked), watch);
     expect(omitted).toEqual(["gemini"]);
 });
 

@@ -7,9 +7,11 @@ import { asNumber, asRecord, asString, clampPercent, resetFromIso } from "../pay
 // and the window it meters. Each bucket is filed under the allowance group its words gate (the Gemini models, the
 // third-party ones, else a group of its own named after it); the per-model view (model-pools.ts) fills in what it omits.
 
-// The model a Gemini pool is set aside for, where its group's name and its bucket's id both name one: "Gemini 4 Argon"
-// over `gemini-argon-wtu-weekly` is Argon's own week, which Pro plans meter beside the week and five hours every other
-// Gemini model shares ("Gemini Models" over `gemini-weekly`, which agree on no word but the family's).
+// The model a Gemini pool is set aside for, where its group's name and its bucket's id both name one. Every Gemini model
+// shares one quota ("Gemini Models" over `gemini-weekly`) on a personal plan. The one exception so far was "Gemini 4 Argon" over
+// `gemini-argon-wtu-weekly`: a week of its own on paid Pro alone, from 2026-10-13 until Google withdrew it on 2026-11-23.
+// Argon is on no personal plan since 2026-11-30, so a spent Gemini week holds every Gemini model, Argon too. This only keeps
+// such a pool, should Google send one again, from being read as the shared quota.
 const setAsideFor = (groupName: string, bucketId: string): string | undefined => {
     const inId = new Set(wordsOf(bucketId));
     return wordsOf(groupName).find((word) => word !== "gemini" && !/^\d+$/u.test(word) && inId.has(word));
@@ -21,7 +23,7 @@ const googleSummaryGroup = (groupName: string, bucketName: string | undefined, b
     const gates = googleGates(groupName, bucketName, bucketId);
     if (sameGates(gates, GEMINI_GROUP.gates)) {
         const model = setAsideFor(groupName, bucketId);
-        // Filed as Gemini's, a spent Argon week read as every Gemini model's.
+        // Filed as Gemini's, one model's spent week would read as every Gemini model's.
         return model === undefined ? GEMINI_GROUP : { id: `google:${idWords(groupName)}`, label: groupName, gates: { models: [model] } };
     }
     if (sameGates(gates, THIRD_PARTY_GROUP.gates)) {

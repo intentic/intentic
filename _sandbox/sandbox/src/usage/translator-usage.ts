@@ -408,10 +408,10 @@ export const GOOGLE_HOSTS = [
     "https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal",
     "https://cloudcode-pa.googleapis.com/v1internal",
 ] as const;
-// Google answers by the client's version: a CLI older than 1.2.0 is sent no Gemini group in the quota summary, only Claude
-// and GPT's. As 1.0.13, until 2026-12-24, a paid account's Gemini week was never sent, and its card showed the one window
-// the per-model view has (whichever is tighter) as if it were the only limit. The answer
-// watch says when the summary leaves the family out again (`omits`), which most likely means this has gone stale.
+// Other clients report that Google leaves the Gemini group out of the quota summary for a CLI older than 1.2.0. Here, as
+// 1.0.13 on 2026-12-24, it was sent for each of 13 accounts with a Gemini week under way, and left out for 17 untouched ones
+// and for the one paid account, in use, whose card then showed the one window the per-model view has as if it were the only
+// limit. The answer watch says when the summary leaves out a family in use (`omits`): this may then have gone stale.
 export const GOOGLE_USER_AGENT = "antigravity/cli/1.5.20 (aidev_client; os_type=darwin; arch=arm64)";
 
 /** One quota read: the reading, or the provider's reason there is none. */
@@ -511,7 +511,9 @@ const readGoogleUsage = async (read: GoogleRead): Promise<TranslatorUsageRead> =
     const setApart = namedGroups.filter((group) => group.id !== GEMINI_GROUP.id && group.id !== THIRD_PARTY_GROUP.id && group.gates !== "all");
     const perModelGroups = models === undefined ? [] : (googleModelsUsage(models, read.measuredAt, setApart.map((group) => group.gates))?.groups ?? []);
     compareSources(namedWindows, windowsOf({ groups: perModelGroups }), read.watch);
-    if ("value" in summary && perModelGroups.some((group) => group.id === GEMINI_GROUP.id) && !namedGroups.some((group) => group.id === GEMINI_GROUP.id)) {
+    // An untouched family is left out as a matter of course, and costs no figure.
+    const geminiInUse = perModelGroups.some((group) => group.id === GEMINI_GROUP.id && group.windows.some((window) => window.utilization > 0));
+    if ("value" in summary && geminiInUse && !namedGroups.some((group) => group.id === GEMINI_GROUP.id)) {
         read.watch?.omits("gemini:retrieveUserQuotaSummary", GEMINI_GROUP.id);
     }
 
