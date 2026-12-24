@@ -3,12 +3,12 @@ import { mkdir, readFile, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { SingleFlight } from "@intentic/base/async";
 import { writeFileAtomic } from "@intentic/base/fs";
-import { parseJsonOr } from "@intentic/base/json";
 import { intoHead, type PageAppearance, pageByItself, SEALED_PAGE_POLICY, sizedFirst } from "@intentic/sandbox-contract/text/pages";
 import type { Browser } from "playwright";
 import sharp from "sharp";
 import { z } from "zod";
 import { statePath } from "../../../state-paths.js";
+import { cacheFile } from "../../../store/open-document.js";
 import { readRegularFile } from "../../../store/plain-files/regular-file.js";
 import { pool } from "../../../workspace/files/dir-reads.js";
 import { encodedPicture } from "../../../workspace/files/workspace-thumbnail.js";
@@ -169,13 +169,14 @@ const drawing = new SingleFlight<string, Drawn | undefined>();
 export const pagePicture = async (ask: PagePictureAsk, size: PagePictureSize): Promise<PagePicture | undefined> => {
     const dir = statePath(ask.root, ".intentic/local/cache/", "thumbnails");
     const key = keyOf(ask.target, ask.appearance);
-    const record = join(dir, `${key}.json`);
+    const record = cacheFile<Kept | undefined>(join(dir, `${key}.json`), {
+        parse: (raw) => KeptSchema.safeParse(raw).data,
+        fallback: () => undefined,
+    });
     const fileAt = (at: PagePictureSize): string => join(dir, `${key}-${at}.webp`);
     const answer = (kept: Kept, bytes: Uint8Array): PagePicture => ({ bytes, type: "image/webp", etag: etagOf(key, size, kept) });
 
-    // allow(silent-catch): a page not drawn yet, or a record that cannot be read, is what a miss here means
-    const written = await readFile(record, "utf8").catch(() => undefined);
-    const kept = written === undefined ? undefined : KeptSchema.safeParse(parseJsonOr(written, undefined)).data;
+    const kept = await record.read();
     if (kept !== undefined && (await isCurrent(kept))) {
         if (!kept.drawn) {
             return undefined;
@@ -195,7 +196,7 @@ export const pagePicture = async (ask: PagePictureAsk, size: PagePictureSize): P
             const files = [...fresh.pictures].map(([at, bytes]) => writeFileAtomic(fileAt(at), bytes));
             // The record last: read back, it says the pictures beside it are the ones it was written for.
             await Promise.all(files)
-                .then(() => writeFileAtomic(record, JSON.stringify({ from: fresh.from, drawn: fresh.drawn } satisfies Kept)))
+                .then(() => record.update(() => ({ from: fresh.from, drawn: fresh.drawn })))
                 // allow(silent-catch): as above
                 .catch(() => undefined);
         }
