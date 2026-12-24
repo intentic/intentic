@@ -7,6 +7,7 @@ import {
     HISTORY_LIMIT,
     type ListenerHistoryEntry,
     type ListenerMessage,
+    listenerSender,
     paintReply,
     recentKeys,
     tablesToCode,
@@ -124,6 +125,8 @@ const payloadOf = ({ connection, message, name, history, quoted }: PayloadInput)
         content: contentOf(message),
         timestamp: isoOf(message.timestamp),
         mentioned: true,
+        // WhatsApp lets nobody but the agent's owner write to it.
+        parameters: [listenerSender("whatsapp-agent", "WhatsApp", { id: message.from, shown: name, trusted: "the owner of this WhatsApp agent" })],
         extra,
     };
     return history.length > 0 ? { ...payload, history: [...history] } : payload;

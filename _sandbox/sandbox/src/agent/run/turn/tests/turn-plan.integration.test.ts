@@ -28,6 +28,7 @@ import { RUNTIME_ADAPTERS } from "../../../../runtimes/runtime-table.js";
 import { parkedCards } from "../../../../conversations/actor/parked-cards.js";
 import { privacySliceFake } from "../../../../privacy/privacy-slice.testing.js";
 import { translatorGatewayFake } from "../../../providers/translator-gateway.testing.js";
+import { memoryBlocks } from "../../../../blocks/blocks-slice.testing.js";
 
 // Where a turn here parks its cards: one fleet's actors.
 const cards = parkedCards(memoryFleet().conversations);
@@ -102,6 +103,7 @@ const servicesIn = (root: string, overrides: Partial<Services> = {}): Services =
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
         // The owner's guardrails as a fresh sandbox has them (Comfort), read on every turn for its posture and questions.
         guardrails: guardrailsAt(),
+        blocks: memoryBlocks(),
         // Every turn resolves a role now; an empty list is the open, attended posture these tests assume.
         roles: unstubbed<Services["roles"]>("roles", { list: async () => [] }),
         // No areas: the unfenced workspace, which is what a turn an owner started carries.

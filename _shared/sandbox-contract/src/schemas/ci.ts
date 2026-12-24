@@ -1,6 +1,7 @@
 // ci: pipeline runs on the workspace repos' github/gitlab remotes
 import { isInfraStep } from "@intentic/constants/ci-infra-steps";
 import { z } from "zod";
+import { InputParametersSchema } from "../protocol/doors/input-parameters.js";
 import { AgentRunPickSchema } from "./agent.js";
 import { CiItemFrameSchema, CiJobFailureSchema } from "./ci-feed-frames.js";
 import { CiFixPushSchema, CiOwnerStepSchema } from "./ci-fix-closings.js";
@@ -59,6 +60,8 @@ export const PipelineRunSchema = z.object({
         .boolean()
         .optional()
         .describe("True when the commit came from another repository: a pull request from a fork. Absent means it is the project's own commit, or the forge did not say."),
+    // (2026-12-24) Who set it off and whose fork its commit is in, by the forge's own numbers, for the sandbox's blocks.
+    parameters: InputParametersSchema.optional().describe("What it came in as: who set it off, whose fork it runs and its repository, which the sandbox compares with its blocks."),
     sha: z.string().describe("Which commit."),
     status: PipelineStatusSchema.describe(
         "How it is going. Queued means the forge has accepted it and nothing is executing it yet, which is a different thing to wait on than a run actually in progress.",

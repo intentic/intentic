@@ -648,5 +648,27 @@
         "lastRound": "Última ronda",
         "couldntStop": "No se pudo detener.",
         "callOff": "Cancelarlo"
+    },
+    "blocked": {
+        "shelf": "Bloqueados",
+        "filter": "Filtrar por nombre o motivo",
+        "newcomers": "Remitentes nuevos en {service}",
+        "within": "{what}, solo en {place}",
+        "stopped": "{count} detenido | {count} detenidos",
+        "stoppedSince": "Detenido desde entonces",
+        "ends": "Termina {at}",
+        "kept": "Fijo",
+        "lift": "Levantar",
+        "letIn": "Admitir a los nuevos",
+        "liftAndStart": "Levantar y atenderlos",
+        "keep": "Mantener",
+        "byAgent": "Marcado por un agente",
+        "byPerson": "Bloqueado por una persona",
+        "bySandbox": "Bloqueado por la sandbox",
+        "couldntChange": "No se pudo cambiar el bloqueo.",
+        "kind": {
+            "spam": "Spam",
+            "harmful": "Dañino"
+        }
     }
 }

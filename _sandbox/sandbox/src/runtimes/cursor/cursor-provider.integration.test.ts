@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { CURSOR_HOOKS_HELD_NOTE } from "../../guard/hooks/cursor-project-hooks.js";
 import { createGuardrailsService } from "../../guardrails/guardrails-service.js";
 import { memoryGuardrails } from "../../guardrails/guardrails.testing.js";
+import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
 
 // Where a turn here parks its cards: one fleet's actors, which also say whether the turn is a spawned child owing a result.
 const actors = memoryFleet();
@@ -67,6 +68,7 @@ const services = (overrides: Partial<Services> = {}): Services =>
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
         // The daemon's own door servers (daemon-servers.ts): no conversation here is a spawned child, and nothing has run.
         agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }),
+        blocks: memoryBlocks(),
         usage: unstubbed<Services["usage"]>("usage", { turns: async () => [] }),
         dependencies: unstubbed<Services["dependencies"]>("dependencies", {}),
         // The `audio` door server reads each granted device's last facts (harness-servers.ts audioServerFor): none has

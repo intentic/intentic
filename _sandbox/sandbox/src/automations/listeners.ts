@@ -14,7 +14,8 @@ import { CHANNEL_SESSION_TTL_MS, THREAD_SESSION_TTL_MS } from "../sessions/threa
 import { threadKey } from "../seams/thread-key.js";
 import { FIRE_DAILY_MAX_DEFAULT } from "@intentic/sandbox-contract/schemas/automations";
 import { sessionStart, startsUnder } from "../guard/actions.js";
-import { wakeSourceFor } from "./fire/wake-source.js";
+import { historyAuthor, messageInput, messageLine } from "../blocks/inputs.js";
+import { declaredListener, wakeSourceFor } from "./fire/wake-source.js";
 import { guard } from "../guard/guard.js";
 import { doorMinute, overDailyCeiling } from "./fire/door-admission.js";
 import { mintConversationId } from "./fire/fire-sessions.js";
@@ -48,6 +49,8 @@ export interface MessageContext {
     // The durable inbox rows (durable/inbox-store.ts) this message, or batch, stands for: let go once a fire journalled them,
     // the running turn took them, or they were dropped on purpose.
     readonly inboxIds?: readonly string[];
+    // The recorded inputs it stands for (blocks/inputs-store.ts), every message's of a batch.
+    readonly inputs?: readonly string[];
     readonly origin: AgentOrigin;
     readonly title: string;
     // Thread-sessions key for this message's thread (or channel) and lane, computed at push time; a batch's key is its
@@ -120,13 +123,14 @@ export const createMessageBatcher = (
         pending.push(line);
         // The batch stands for every message folded into it, whichever context wins.
         const inboxIds = [...(pendingContext?.inboxIds ?? []), ...(context.inboxIds ?? [])];
+        const inputs = [...(pendingContext?.inputs ?? []), ...(context.inputs ?? [])];
         const carried = pendingContext?.stream;
         if (context.stream !== undefined) {
             // Ends the superseded sink so its held-open response isn't left hanging on a stream that won't fire.
             carried?.end();
         }
         // Reply sink carries from the newest message with one; a follow-up can't drop an earlier held-open response.
-        pendingContext = { ...context, inboxIds, ...opt("stream", context.stream ?? carried) };
+        pendingContext = { ...context, inboxIds, inputs, ...opt("stream", context.stream ?? carried) };
         void quiet.trigger(flush);
     };
     // Into the running turn, when its runtime takes words and the sender needs nobody's release; a message the turn did
@@ -232,9 +236,17 @@ const listenerBatcher = (services: Services, id: string, provider: ListenerMessa
         },
         debounceMs,
         {
-            steer: async (conversationId, line, context) =>
-                (await admittedUnheld(services, id, context.lane)) &&
-                (await services.turns.steer(conversationId, { text: steerText(line, provider), voice: "sandbox", outside: provider })) === true,
+            // One blocked while the messages before it were going in waits for the next fire, which leaves it out.
+            steer: async (conversationId, line, context) => {
+                const steered =
+                    (await services.blocks.still(context.inputs ?? [], line)).stoppedBy === undefined &&
+                    (await admittedUnheld(services, id, context.lane)) &&
+                    (await services.turns.steer(conversationId, { text: steerText(line, provider), voice: "sandbox", outside: provider })) === true;
+                if (steered) {
+                    await services.blocks.taken(context.inputs ?? [], conversationId);
+                }
+                return steered;
+            },
             onIdle: () => batchersOf.of(services).delete(key),
             consumed: (context) => consumeInbox(services, context.inboxIds ?? []),
         },
@@ -291,6 +303,7 @@ const fireBatch = async (services: Services, id: string, payload: string, contex
         {
             payload,
             inboxIds: context.inboxIds ?? [],
+            inputs: context.inputs ?? [],
             accepted: () => consumeInbox(services, context.inboxIds ?? []),
             // Queues rather than drops: the blocking run may be an approved wake or a restart's re-fire, not the batcher's.
             overlap: "queue",
@@ -313,7 +326,8 @@ export const listenerOriginOf = (message: ListenerMessage, automationId: string)
 });
 
 // What one message brings to the thread it fires on, for one automation and the lane its sender resolved to.
-const messageContext = (message: ListenerMessage, automationId: string, thread: string, lane: SenderLane, stream: TurnStream | undefined): MessageContext => ({
+const messageContext = (message: ListenerMessage, automationId: string, input: string, thread: string, lane: SenderLane, stream: TurnStream | undefined): MessageContext => ({
+    inputs: [input],
     origin: listenerOriginOf(message, automationId),
     title: titleOf(message),
     thread,
@@ -321,6 +335,29 @@ const messageContext = (message: ListenerMessage, automationId: string, thread: 
     lane,
     ...opt("stream", stream),
 });
+
+// The message as an input from outside: recorded, held against the blocks, and read into the line its agent is given, less
+// what blocked people said before it in the channel. Undefined for one a block stops.
+const admittedInput = async (services: Services, message: ListenerMessage): Promise<{ readonly line: string; readonly input: string } | undefined> => {
+    const declared = await declaredListener(services, message.provider);
+    const input = messageInput(message, titleOf(message), declared, Date.now());
+    if ((await services.blocks.arrive(input)) !== undefined) {
+        return undefined;
+    }
+    if (message.history === undefined) {
+        return { line: messageLine(message), input: input.id };
+    }
+    const heard: NonNullable<ListenerMessage["history"]> = [];
+    for (const entry of message.history) {
+        const author = historyAuthor(message.provider, declared, entry);
+        // Newcomers kept out by the day are no reason to leave out what one of them said before.
+        const block = author === undefined ? undefined : await services.blocks.stops([author]);
+        if (block === undefined || block.kind === "newcomers") {
+            heard.push(entry);
+        }
+    }
+    return { line: messageLine({ ...message, history: heard }), input: input.id };
+};
 
 // Routes one event to every matching enabled listener automation's batcher. Matching re-reads automations so an edit,
 // disable or delete is honored immediately; the fire re-reads once more at wake time.
@@ -333,8 +370,8 @@ export const dispatchListenerMessage = async (
     // The sender's own say over which automations may hear it, asked after the trigger's filters admit the message.
     hears: (trigger: Extract<Trigger, { kind: "listener" }>) => boolean = () => true,
 ): Promise<string[]> => {
-    // The aliases are for the filters below alone: the woken agent reads the one name each goes by now.
-    const line = JSON.stringify({ ...message, channelAliases: undefined, author: { ...message.author, aliases: undefined } });
+    // What the woken agent reads and what the message is recorded as, made once some automation would take it.
+    let given: { readonly line: string; readonly input: string } | undefined;
     const matched: string[] = [];
     // Whether the message reached any automation's filters, admitted or not: the roster records who tried, once.
     let reached = false;
@@ -363,12 +400,18 @@ export const dispatchListenerMessage = async (
             services.logger.warn({ automation: automation.id, provider: message.provider, author: message.author.id }, "listener: sender over the minute's limit, message dropped");
             continue;
         }
+        given ??= await admittedInput(services, message);
+        // Blocked: nobody is woken, whichever automations would have been.
+        if (given === undefined) {
+            break;
+        }
+        const { line, input } = given;
         const key = threadKey(message.provider, automation.id, roomOf(message), lane.actsAs, lane.runAs);
-        const context = messageContext(message, automation.id, key, lane, makeStream?.(automation.id));
+        const context = messageContext(message, automation.id, input, key, lane, makeStream?.(automation.id));
         // Durable before the sender is answered: what waits in the debounce or behind a running fire survives a restart.
         const inboxId = randomUUID();
         const { stream: _live, ...saved } = context;
-        await addListenerMessage(services, { id: inboxId, automationId: automation.id, line, context: saved });
+        await addListenerMessage(services, { id: inboxId, automationId: automation.id, line, context: { ...saved, inputs: [input] } });
         pushListener(services, automation.id, message.provider, debounceMs, key, line, { ...context, inboxIds: [inboxId] });
         matched.push(automation.id);
     }
@@ -471,6 +514,7 @@ export const resumeListenerInbox = async (services: Services, rows: readonly Lis
         const sink = channelAnswerSink(services, origin);
         pushListener(services, entry.automationId, origin.provider, DEBOUNCE_MS, thread, entry.line, {
             ...entry.context,
+            inputs: entry.context.inputs ?? [],
             lane: { actsAs: lane.actsAs, ...opt("runAs", lane.runAs), requireApproval: lane.requireApproval },
             inboxIds: [entry.id],
             ...opt("stream", sink?.stream),

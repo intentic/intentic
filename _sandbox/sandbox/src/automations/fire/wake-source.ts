@@ -15,18 +15,33 @@ import { CORE_TRIGGER_SOURCES } from "../catalog.js";
 // the provider's listener (listener-state.ts), the one whose gateway or doors actually fire it: the issues extension's
 // bug reports and the visitor-chat extension's chats since 2026-11-26.
 
-/** What the provider's source declares about strangers, or undefined for a source only the owner's people reach. */
-export const strangersOf = async (services: ExtensionHost, provider: string): Promise<ListenerStrangers | undefined> => {
+/** What a listener source says of whoever sends on it, as its declaration has it. */
+export interface DeclaredListener {
+    readonly label: string;
+    // The kind of stranger that reaches it; undefined for one only the owner's people do.
+    readonly strangers: ListenerStrangers | undefined;
+    // Whether it promises that `author.id` is an identity its service vouches for.
+    readonly vouchesSender: boolean;
+}
+
+export const declaredListener = async (services: ExtensionHost, provider: string): Promise<DeclaredListener | undefined> => {
     const core = CORE_TRIGGER_SOURCES.find((source) => source.provider === provider);
     if (core !== undefined) {
-        return core.strangers;
+        return { label: core.label, strangers: core.strangers, vouchesSender: core.sender !== undefined };
     }
     const owner = (await listenerOwnership(services)).owners.get(provider);
     if (owner === undefined) {
         return undefined;
     }
-    return (await cachedEnabledExtensions(services)).find((extension) => extension.id === owner)?.manifest.contributes?.listener?.strangers;
+    const listener = (await cachedEnabledExtensions(services)).find((extension) => extension.id === owner)?.manifest.contributes?.listener;
+    return listener === undefined
+        ? undefined
+        : { label: listener.automation.label, strangers: listener.strangers, vouchesSender: listener.automation.sender !== undefined };
 };
+
+/** What the provider's source declares about strangers, or undefined for a source only the owner's people reach. */
+export const strangersOf = async (services: ExtensionHost, provider: string): Promise<ListenerStrangers | undefined> =>
+    (await declaredListener(services, provider))?.strangers;
 
 /** The guardrails' key a wake of `trigger` is held to. */
 export const wakeSourceFor = async (services: ExtensionHost, trigger: Trigger): Promise<WakeSource> =>

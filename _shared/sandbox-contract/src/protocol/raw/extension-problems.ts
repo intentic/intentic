@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ModelRoleSchema } from "../../models/model-roles.js";
 import { AgentRunPickSchema, ConversationIdSchema } from "../../schemas/agent.js";
+import { InputParametersSchema } from "../doors/input-parameters.js";
 import { rawRouteUrl } from "./raw-routes.js";
 
 /* (2026-12-21) A PROBLEM AN EXTENSION FOUND, AND THE AGENT ON IT (`api.problems` in @intentic/extension-api): a failed
@@ -14,6 +15,9 @@ export const ExtensionProblemSchema = z.object({
     brief: z.string().min(1).describe("What a fresh attempt is told."),
     nudge: z.string().min(1).describe("What an attempt that ended without settling it is told, in the conversation it already has."),
     outside: z.string().min(1).optional().describe("Whose words from outside the brief carries (`GitHub`), when it carries any: the turn is held as one that read them."),
+    parameters: InputParametersSchema.optional().describe("What the problem came in as, where somebody outside brought it: compared with the sandbox's blocks before an agent starts on it without a press."),
+    others: InputParametersSchema.optional().describe("Others whose words the brief carries, such as an issue's commenters."),
+    url: z.string().optional().describe("The problem's own page, where it has one."),
 });
 export type ExtensionProblem = z.infer<typeof ExtensionProblemSchema>;
 
@@ -49,7 +53,11 @@ export const ExtensionOwedChangedSchema = z.object({ job: ModelRoleSchema });
 export const ExtensionOwedAskSchema = z.object({ job: ModelRoleSchema, open: z.string().optional() });
 export type ExtensionOwedAsk = z.infer<typeof ExtensionOwedAskSchema>;
 export const ExtensionOwedAnswerSchema = z.object({
-    owed: z.array(z.object({ id: ConversationIdSchema, since: z.number() })).optional(),
+    // `parameters` and `title` (2026-12-24): what each came in as, so a blocked one is passed over without its brief being
+    // asked for, and what the list of what was stopped calls it.
+    owed: z
+        .array(z.object({ id: ConversationIdSchema, since: z.number(), title: z.string().optional(), url: z.string().optional(), parameters: InputParametersSchema.optional() }))
+        .optional(),
     problem: ExtensionProblemSchema.optional(),
 });
 export type ExtensionOwedAnswer = z.infer<typeof ExtensionOwedAnswerSchema>;

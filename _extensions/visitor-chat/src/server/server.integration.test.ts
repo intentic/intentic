@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type FakeExtension, fakeExtensionApi } from "@intentic/extension-api/testing";
+import { InputParametersSchema } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import { z } from "zod";
 import { manifest } from "../manifest.js";
 import { INSTALLS_FILE } from "./installs.js";
@@ -83,6 +84,25 @@ test(`a visitor's message wakes the chat's own automation through the listener a
         content: `Do you ship to Poland?`,
         extra: { unverifiedDisplayName: `Ann` },
     });
+});
+
+test(`a visitor came in as this browser's thread on its network, a signed-in one also by the address Google signed, a member as somebody who works here`, async () => {
+    const who = (body: Dispatched[`body`] | undefined) => InputParametersSchema.parse(body?.[`parameters`] ?? []).map(({ name, value, trusted }) => `${name}=${value}${trusted === undefined ? `` : ` trusted`}`);
+    const anonymous = await start();
+    await (await send(anonymous.extension, { conversationId: `c1`, content: `hi`, displayName: `Ann` }, `message`, { network: `ab12cd` })).text();
+    // The name they typed is nobody.
+    expect(who(anonymous.dispatched[0]?.body)).toEqual([`webchat.visitor=c1`, `web.network=ab12cd`]);
+    await anonymous.extension.dispose();
+    extension = undefined;
+    const google = { access: `google`, googleClientId: `site-client` };
+    const signed = await start({ webchat: google, identity: Response.json({ email: `ann@shop.example`, name: `Ann`, member: false }) });
+    await (await send(signed.extension, { conversationId: `c2`, content: `hi`, idToken: `t` })).text();
+    expect(who(signed.dispatched[0]?.body)).toEqual([`mail.address=ann@shop.example`, `mail.domain=shop.example`, `webchat.visitor=c2`]);
+    await signed.extension.dispose();
+    extension = undefined;
+    const member = await start({ webchat: google, identity: Response.json({ email: `ann@shop.example`, name: `Ann`, member: true }) });
+    await (await send(member.extension, { conversationId: `c3`, content: `hi`, idToken: `t` })).text();
+    expect(who(member.dispatched[0]?.body)).toEqual([`mail.address=ann@shop.example trusted`, `mail.domain=shop.example`, `webchat.visitor=c3 trusted`]);
 });
 
 test(`a wake held for a person tells the visitor so, and a stream that ends with nothing said is a failure`, async () => {

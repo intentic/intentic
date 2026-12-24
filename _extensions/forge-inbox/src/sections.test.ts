@@ -19,6 +19,7 @@ describe(`sections`, () => {
             anIssue({ number: 5, agent: anAgent(`needs-you`) }),
             anIssue({ number: 6 }),
             anIssue({ number: 7, lane: `closed`, closedAt: NOW, actions: [`reopen`] }),
+            anIssue({ number: 8, blocked: `b1` }),
         ];
         expect(sectionsOf(items).map((section) => [section.id, section.items.map((item) => item.number)])).toEqual([
             [`fix`, [6]],
@@ -27,6 +28,7 @@ describe(`sections`, () => {
             [`merge`, [2]],
             [`working`, [3]],
             [`others`, [1]],
+            [`blocked`, [8]],
             [`closed`, [7]],
         ]);
     });

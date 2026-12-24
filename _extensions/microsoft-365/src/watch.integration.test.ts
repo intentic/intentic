@@ -18,6 +18,8 @@ afterEach(async () => {
 
 const link = (name: string): string => `https://graph.microsoft.com/v1.0/${name}`;
 const PROFILE = { body: { mail: "me@example.org" } };
+// What Graph answers of one mail's own headers, read before the mail is told.
+const HEADERS = { body: { internetMessageHeaders: [] } };
 
 // One watcher over a queue of Graph answers, its first poll run at once; `refuse` names a message the daemon turns away.
 const watching = async (answers: Parameters<typeof httpQueue>[0], refuse: (id: string) => boolean) => {
@@ -56,13 +58,13 @@ test("a message the daemon turned away is told on the next poll, and the ones be
     baseline.watcher.stop();
     expect(baseline.heard).toEqual([]);
 
-    const failing = await watching([PROFILE, { body: { value: mails, "@odata.deltaLink": link("c2") } }], (id) => id === "second");
+    const failing = await watching([PROFILE, { body: { value: mails, "@odata.deltaLink": link("c2") } }, HEADERS, HEADERS], (id) => id === "second");
     await waitFor(() => expect(failing.warned).toHaveLength(1), SETTLES);
     failing.watcher.stop();
     expect(failing.heard).toEqual(["first"]);
     expect(await marked()).toEqual({ cursor: link("c1"), told: ["first"] });
 
-    const again = await watching([PROFILE, { body: { value: mails, "@odata.deltaLink": link("c2") } }], () => false);
+    const again = await watching([PROFILE, { body: { value: mails, "@odata.deltaLink": link("c2") } }, HEADERS, HEADERS], () => false);
     await waitFor(async () => expect(await marked()).toEqual({ cursor: link("c2") }), SETTLES);
     again.watcher.stop();
     expect(again.heard).toEqual(["second", "third"]);

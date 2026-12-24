@@ -8,6 +8,7 @@ import { remoteIpOf } from "../http/remote-ip.js";
 import { doorMinute, overDailyCeiling } from "./fire/door-admission.js";
 import { fireAutomation } from "./fire/automation-fire.js";
 import { PAYLOAD_MAX } from "./fire/run-fire.js";
+import { webhookInput } from "./fire/webhook-input.js";
 import { deliveryIdOf, isPingDelivery, redactPayload, verifyWebhookSignature } from "./fire/webhook-signature.js";
 import { claimDelivery, deliverySeen } from "./durable/delivery-ledger.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
@@ -19,7 +20,7 @@ import type { AutomationRecord } from "./automations-store.js";
 // AUTOMATION_PAYLOAD; the route responds immediately while the agent turn runs detached.
 // A trigger with a `signature` also needs the provider's own signature over the body (the token alone no longer
 // fires it), and a redelivery of a call it already took answers `duplicate` without waking anything. Every answer that
-// accepts a call says what became of it: `queued`, `duplicate`, or `ignored` (a provider's ping). Credential-named keys
+// accepts a call says what became of it: `queued`, `duplicate`, or `ignored` (a provider's ping, a blocked sender's call). Credential-named keys
 // in a JSON body, and the signing secret anywhere in it, are masked before the payload is handed on.
 
 // Arrivals per minute, per automation and caller, before 429; generous for bursts, tight against a loop.
@@ -127,10 +128,15 @@ const createAutomationFireRoute =
             return c.json({ ok: true, receipt: "duplicate" });
         }
         const payload = redactPayload(body, signingSecret);
+        const input = webhookInput(automation, trigger, payload, deliveryId, now);
+        if (input !== undefined && (await services.blocks.arrive(input)) !== undefined) {
+            return c.json({ ok: true, receipt: "ignored" });
+        }
         // Webhook wakes surface like a Discord mention; origin has no author or channel since the sender is a system.
         void fireAutomation(services, automation, {
             ...(payload === "" ? {} : { payload }),
             origin: { automationId: automation.id, provider: "webhook" },
+            ...opt("inputs", input === undefined ? undefined : [input.id]),
             title: `Webhook: ${automation.id}`,
         }).catch((error: unknown) => services.logger.error({ err: error, automation: automation.id }, "automation run failed"));
         return c.json({ ok: true, receipt: "queued" });

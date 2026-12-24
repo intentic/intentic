@@ -13,6 +13,7 @@ import { cameraSamples } from "./camera.samples.ts";
 import { auditSamples } from "./audit.samples.ts";
 import { browserSamples } from "./browser.samples.ts";
 import { automationsSamples } from "./automations.samples.ts";
+import { blocksSamples } from "./blocks.samples.ts";
 import { capabilitiesSamples } from "./capabilities.samples.ts";
 import { ciSamples } from "./ci.samples.ts";
 import { complianceSamples } from "./compliance.samples.ts";
@@ -112,6 +113,7 @@ export const samplesOf = (fixtures: SampleFixtures, now: number): Samples => {
         nativeApps: nativeAppsSamples(context),
         ci: ciSamples(context),
         automations: automationsSamples(context),
+        blocks: blocksSamples(context),
         workflows: workflowsSamples(context),
         loops: loopsSamples(context),
         capabilities: capabilitiesSamples(context),

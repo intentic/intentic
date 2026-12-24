@@ -19,6 +19,7 @@ import { createTurnTaint } from "../../guard/turn-taint.js";
 import { opt } from "../../opt.js";
 import { turnRole } from "../../roles/roles.js";
 import { type DaemonServersDeps, daemonServersFor } from "../daemon-tools/daemon-servers.js";
+import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
 import { CURSOR_MCP_CALL_CEILING_MS, cursorCustomTools } from "./cursor-tools.js";
 import type { CursorOwner } from "./turn/cursor-approvals.js";
 
@@ -36,6 +37,7 @@ const deps = unstubbed<DaemonServersDeps>("deps", {
     dependencies: unstubbed<DaemonServersDeps["dependencies"]>("dependencies", {}),
     agents: unstubbed<DaemonServersDeps["agents"]>("agents", { entry: () => undefined }),
     logger: pino({ level: "silent" }),
+    blocks: memoryBlocks(),
     // Not a runner: its children are its own.
     runnerParent: {},
 });

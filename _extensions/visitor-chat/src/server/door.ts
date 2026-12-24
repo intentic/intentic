@@ -177,6 +177,7 @@ const messageRoute =
                 conversationId: body.conversationId,
                 generation: thread.generation,
                 visitor,
+                network: verified.network,
                 content: body.content,
                 // The widget sends its transcript with every message after the first; only a conversation starting needs it.
                 history: thread.live ? undefined : body.history,

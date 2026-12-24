@@ -1,3 +1,4 @@
+import { sandboxContact } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import type { S2sContactScope } from "@intentic/sandbox-contract/schemas/s2s";
 import { opt } from "../opt.js";
@@ -110,6 +111,13 @@ export const listenerMessageOf = (heard: S2sHeard, contacts: readonly ContactRow
     author: { id: heard.contact.address, name: heard.contact.name ?? heard.contact.document.name, aliases: namesOf(heard.contact, contacts) },
     content: contentOf(heard),
     branch: scopeWord(heard.contact.scope),
+    parameters: [
+        sandboxContact({
+            id: heard.contact.id,
+            shown: `${heard.contact.name ?? heard.contact.document.name} (${heard.contact.address})`,
+            trusted: heard.contact.state === "accepted" ? "a contact you accepted" : undefined,
+        }),
+    ],
     timestamp: new Date(heard.at).toISOString(),
     extra: extraOf(heard),
 });

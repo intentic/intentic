@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Problem } from "@intentic/extension-api";
+import { type InputParameter, posthogFinding } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import { owedOf } from "../owed.js";
 import type { Finding } from "../wire.js";
@@ -26,6 +27,10 @@ export const PRODUCT_HEALTH_FIX = `product-health-fix`;
 export const startsUnasked = (finding: Finding, now: number): boolean =>
     finding.source !== `report` && finding.actions.includes(`fix`) && owedOf(finding, now) === `unowned`;
 
+// PostHog's project key is public, so anybody can send it a made-up error: the finding is what an agent can flag, its sender
+// being nobody PostHog names.
+export const cameInAs = (finding: Finding): InputParameter[] => [posthogFinding({ id: finding.id, shown: titleOf(finding) })];
+
 /** A finding as its agent is handed it, always marked as carrying outside words: part of every brief came from users'
  *  browsers. */
 export const problemOf = (finding: Finding, ctx: BriefContext): Problem => ({
@@ -34,6 +39,8 @@ export const problemOf = (finding: Finding, ctx: BriefContext): Problem => ({
     brief: briefOf(finding, ctx),
     nudge: nudgeOf(finding),
     outside: `PostHog`,
+    parameters: cameInAs(finding),
+    url: finding.link,
 });
 
 /** The message that wakes whichever automation listens on what PostHog found, through this extension's own listener source
@@ -49,6 +56,8 @@ export const wakeMessageOf = (finding: Finding, transition: Transition, ctx: Bri
     author: { id: finding.connection, name: `PostHog` },
     content: finding.title,
     timestamp: new Date(ctx.now).toISOString(),
+    parameters: cameInAs(finding),
+    item: { id: finding.id, url: finding.link },
     extra: {
         findingId: finding.id,
         kind: finding.source,

@@ -47,7 +47,8 @@ needs exactly those models: it goes on the rung that holds just them, made and n
 `/automations/<id>/fire` with its token (shown on the Automations view once approved). `--signed <scheme>:<SECRET_NAME>`
 (`github`, `linear`, `sentry`, `stripe`, `standard-webhooks`) also requires a valid, recent signature made with that
 stored secret (ask for it with `secrets ask` first). A redelivery answers `duplicate` and wakes nothing, and
-credential-named keys in the body are masked. The webhook answers `receipt`: `queued`, `duplicate` or `ignored`.
+credential-named keys in the body are masked. `--sender <path>` says where the body names who caused the call (GitHub's
+own calls say it already). The webhook answers `receipt`: `queued`, `duplicate` or `ignored`.
 
 **Something out in the world, later** (a package version ships, a repository releases, a page changes):
 
@@ -65,6 +66,22 @@ what a source sees today. `automations` lists what runs, `automations show <id>`
 
 A watch on something inside a day (a CI run, a deploy) is `mcp__watch__start` with a cheap check command, then end the
 turn.
+
+### Blocked senders
+
+Everything that arrives from outside (an issue, a pull request, a mail, a chat message, a CI run, a webhook's call) is
+recorded with what it came in as: `github.account=123`, `mail.address=…`, `webchat.visitor=…`. A **block** names such a
+value, and the sandbox then starts no agent by itself on anything that carries it, comparing the values with no model.
+What a person presses still runs.
+
+- A conversation started on such an input has the tool `mcp__blocks__flag`, which blocks one of its own input's values as
+  `spam` or `harmful`.
+- `blocks` lists what stands, `blocks input` what this conversation was given, `blocks add <name=value> --spam|--harmful
+  --why "…"`, `blocks lift <id> [--hand-over]`, `blocks check <name=value>` for a script that reads its own input.
+- An agent's block on one sender ends after 30 days, on a value many share (a domain, a network) after 24 hours. It never
+  holds somebody who works here: the owner, a member, a contact, whoever writes to the repository, a sender an automation
+  names. Five new senders of one service flagged within an hour stop every new sender there for a day.
+- The owner sees them all in the Automations view, on **Blocked**, and keeps, lifts or hands over from there.
 
 ### Loops, fan-outs and chains of steps
 

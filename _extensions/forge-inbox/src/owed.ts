@@ -42,6 +42,10 @@ export const owedOf = (item: Item): Owed | undefined => {
     if (stance === `ready`) {
         return `held`;
     }
+    // Blocked: nobody is asked to look at what somebody was blocked for. Pressing an agent onto it stays in its row.
+    if (item.blocked !== undefined) {
+        return undefined;
+    }
     if (item.kind !== `pull`) {
         if (item.fixedBy !== undefined) {
             return item.fixedBy.pushed ? `close` : `ship`;
@@ -107,7 +111,7 @@ export const agentFree = (item: Item): boolean => item.agent === undefined || it
 /** Whether the agent press is the one an item's state asks for: an open issue nobody has fixed, a pull request to review
  *  or whose checks fail, and no agent in play on it. The row's button and the Inbox's read it alike. */
 export const agentAsked = (item: Item): boolean => {
-    if (item.lane === `closed` || !agentFree(item)) {
+    if (item.lane === `closed` || item.blocked !== undefined || !agentFree(item)) {
         return false;
     }
     return item.kind !== `pull` ? item.lane === `fix` && item.fixedBy === undefined : item.lane === `review` || item.lane === `checks`;

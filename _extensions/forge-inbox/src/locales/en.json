@@ -26,6 +26,7 @@
         "merge": "Ready to merge",
         "working": "Agent on it",
         "others": "Waiting on others",
+        "blocked": "Blocked",
         "closed": "Closed from here"
     },
     "kind": {
@@ -40,6 +41,7 @@
     },
     "describe": {
         "closedHere": "closed from here",
+        "blocked": "blocked",
         "malware": "{count} malware alert | {count} malware alerts",
         "codeScanning": "{count} code scanning alert | {count} code scanning alerts",
         "fixedPushed": "fixed in {sha}, pushed",

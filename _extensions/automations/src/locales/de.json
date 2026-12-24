@@ -648,5 +648,27 @@
         "lastRound": "Letzte Runde",
         "couldntStop": "Konnte nicht gestoppt werden.",
         "callOff": "Absagen"
+    },
+    "blocked": {
+        "shelf": "Blockiert",
+        "filter": "Nach Name oder Grund filtern",
+        "newcomers": "Neue Absender auf {service}",
+        "within": "{what}, nur in {place}",
+        "stopped": "{count} gestoppt | {count} gestoppt",
+        "stoppedSince": "Seitdem gestoppt",
+        "ends": "Endet {at}",
+        "kept": "Bleibt",
+        "lift": "Aufheben",
+        "letIn": "Neue Absender zulassen",
+        "liftAndStart": "Aufheben und bearbeiten lassen",
+        "keep": "Behalten",
+        "byAgent": "Von einem Agenten gemeldet",
+        "byPerson": "Von einer Person blockiert",
+        "bySandbox": "Von der Sandbox blockiert",
+        "couldntChange": "Die Blockierung konnte nicht geändert werden.",
+        "kind": {
+            "spam": "Spam",
+            "harmful": "Schädlich"
+        }
     }
 }

@@ -26,6 +26,7 @@
         "merge": "Gotowe do scalenia",
         "working": "Agent przy pracy",
         "others": "Czeka na innych",
+        "blocked": "Zablokowane",
         "closed": "Zamknięte stąd"
     },
     "kind": {
@@ -40,6 +41,7 @@
     },
     "describe": {
         "closedHere": "zamknięte stąd",
+        "blocked": "zablokowane",
         "malware": "{count} alert o malware | {count} alerty o malware | {count} alertów o malware",
         "codeScanning": "{count} alert skanowania kodu | {count} alerty skanowania kodu | {count} alertów skanowania kodu",
         "fixedPushed": "naprawione w {sha}, wypchnięte",

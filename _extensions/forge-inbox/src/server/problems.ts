@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Problem } from "@intentic/extension-api";
+import { distinctParameters, sameParameter } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import type { ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import { agentAsked } from "../owed.js";
 import type { Item } from "../wire.js";
@@ -37,6 +38,14 @@ const WRITERS: ReadonlySet<string> = new Set([`OWNER`, `MEMBER`, `COLLABORATOR`]
 export const startsUnasked = (item: Item): boolean =>
     item.agent === undefined && agentAsked(item) && (item.own || item.alerts !== undefined || WRITERS.has(item.association ?? ``));
 
+// Who brought it, and the others whose words its agent is given: an agent that meets abuse flags one of these, and the
+// sandbox then starts none on what comes in as it.
+const cameInAs = (item: Item, detail: ForgeItem | undefined): Pick<Problem, `parameters` | `others`> => {
+    const parameters = item.parameters ?? [];
+    const others = distinctParameters((detail?.comments ?? []).flatMap((comment) => comment.parameters ?? [])).filter((other) => !parameters.some((one) => sameParameter(one, other)));
+    return { parameters, ...(others.length === 0 ? {} : { others }) };
+};
+
 /** An item as its agent is handed it, `detail` being the item whole, as the forge holds it now. Always marked as carrying
  *  outside words: whoever can open an issue wrote part of the brief. */
 export const problemOf = (item: Item, detail: ForgeItem | undefined, ctx: BriefContext): Problem => ({
@@ -45,6 +54,8 @@ export const problemOf = (item: Item, detail: ForgeItem | undefined, ctx: BriefC
     brief: briefOf(item, detail, ctx),
     nudge: nudgeOf(item),
     outside: hostName(item),
+    ...cameInAs(item, detail),
+    url: item.url,
 });
 
 export type Transition = `issue_new` | `pull_new` | `checks_failing`;
@@ -63,6 +74,9 @@ export const wakeMessageOf = (item: Item, transition: Transition, detail: ForgeI
     author: { id: item.author ?? item.host, name: item.author ?? item.host },
     content: `${refOf(item)} ${item.title}`,
     timestamp: new Date(ctx.now).toISOString(),
+    // Said even where it is empty: an item whose author's account is gone came from nobody, not from the host above.
+    ...cameInAs(item, detail),
+    item: { id: item.id, url: item.url },
     extra: {
         itemId: item.id,
         repo: item.repo,

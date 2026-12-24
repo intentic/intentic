@@ -19,6 +19,7 @@ import { fileHeldWakesStore } from "../held-wakes-store.js";
 import { fileScheduleCoverageStore } from "../schedule-coverage.js";
 import { type AutomationRecord, fileAutomationsStore, WATCH_VALUE_MAX } from "../automations-store.js";
 import { automationIdle, fireAutomation, runHeldWake } from "../fire/automation-fire.js";
+import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
 
 // A watch's fires end to end, through the real store, shell and held-wakes queue: what it compares, when it starts over,
 // how two approved holds are told apart, and that an end date is said once.
@@ -41,6 +42,7 @@ const fakeServices = (root: string, registry: readonly PersistedAgent[] = []): S
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
         guardrails: guardrailsAt(),
         heldWakes: fileHeldWakesStore(join(root, "history")),
+        blocks: memoryBlocks(),
         scheduleCoverage: fileScheduleCoverageStore(join(root, "automation-schedule.json")),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
         activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),

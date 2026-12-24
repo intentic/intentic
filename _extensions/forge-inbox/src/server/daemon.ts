@@ -27,6 +27,14 @@ export const itemRefOf = (item: Pick<Item, "repo" | "kind" | "number">): ItemRef
     return { repo: item.repo, kind: item.kind, number: item.number };
 };
 
+type CameInAs = Item["parameters"];
+export interface Blocked {
+    readonly block: string;
+    readonly kind: "spam" | "harmful" | "newcomers";
+}
+// How many inputs one question about blocks may name (the contract's BlockCheckSchema).
+const CHECKED_AT_ONCE = 500;
+
 export interface ForgeDaemon {
     readonly repos: () => Promise<readonly ForgeRepo[]>;
     readonly items: (repo: string) => Promise<ForgeItems>;
@@ -40,6 +48,8 @@ export interface ForgeDaemon {
     // The runs the Pipelines board shows, from the daemon's cache.
     readonly ciRuns: () => Promise<readonly PipelineRun[]>;
     readonly roster: () => Promise<readonly AgentSummary[]>;
+    // Which of these a block keeps agents off, by what each came in as: its place in the list asked, and the block.
+    readonly blocked: (inputs: readonly CameInAs[]) => Promise<ReadonlyMap<number, Blocked>>;
 }
 
 export const daemonOf = ({ rpc }: Pick<ExtensionServerApi["daemon"], "rpc">): ForgeDaemon => ({
@@ -59,4 +69,19 @@ export const daemonOf = ({ rpc }: Pick<ExtensionServerApi["daemon"], "rpc">): Fo
     merge: (repo, number, sha) => rpc.forge.merge(sha === undefined ? { repo, number } : { repo, number, sha }),
     ciRuns: async () => (await rpc.ci.runs()).runs,
     roster: async () => (await rpc.agents.list()).agents,
+    blocked: async (inputs) => {
+        const known = inputs.flatMap((parameters, at) => (parameters === undefined || parameters.length === 0 ? [] : [{ at, parameters }]));
+        const found = new Map<number, Blocked>();
+        for (let from = 0; from < known.length; from += CHECKED_AT_ONCE) {
+            const asked = known.slice(from, from + CHECKED_AT_ONCE);
+            const { blocked } = await rpc.blocks.check({ inputs: asked.map(({ parameters }) => parameters) });
+            for (const { input, block, kind } of blocked) {
+                const at = asked[input]?.at;
+                if (at !== undefined) {
+                    found.set(at, { block, kind });
+                }
+            }
+        }
+        return found;
+    },
 });

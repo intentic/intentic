@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { callerNetwork, chatVisitor, type InputParameter, mailSender } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import type { ListenerHistoryEntry, ListenerMessage } from "@intentic/sandbox-contract/protocol/doors/listener-protocol";
 import type { WebchatMessage } from "@intentic/sandbox-contract/schemas/automations";
 import { z } from "zod";
@@ -37,6 +38,8 @@ export interface Wake {
     readonly conversationId: string;
     readonly generation: number;
     readonly visitor: VisitorIdentity;
+    // The network they came from, as the door's keyed hash.
+    readonly network?: string | undefined;
     readonly content: string;
     // The widget's transcript, handed on only when this message starts a conversation.
     readonly history?: WebchatMessage[`history`] | undefined;
@@ -50,6 +53,18 @@ const historyOf = (history: NonNullable<WebchatMessage[`history`]>, visitor: Vis
             ? { author: { id: `agent`, name: `agent` }, content: entry.content, timestamp: at, self: true }
             : { author: { id: `visitor`, name: visitor.displayName ?? entry.author }, content: entry.content, timestamp: at },
     );
+
+// What the message came in as, for the sandbox's blocks: the address Google signed, this browser's thread, its network. A
+// typed name is nobody.
+const cameInAs = ({ visitor, conversationId, network }: Wake): InputParameter[] => {
+    const trusted = visitor.member === true ? `a member of this sandbox` : undefined;
+    const signed = visitor.verified === undefined ? [] : mailSender({ address: visitor.verified.email, name: visitor.verified.name, verified: true });
+    return [
+        ...signed.map((parameter) => (trusted === undefined || parameter.size !== `one` ? parameter : { ...parameter, trusted })),
+        chatVisitor({ id: conversationId, shown: visitor.author, trusted }),
+        ...(network === undefined ? [] : [callerNetwork(network)]),
+    ];
+};
 
 // The message's `extra`: the visitor's identity in fields of its own, the agent's prompt naming each.
 interface VisitorClaims {
@@ -85,6 +100,7 @@ export const listenerMessageOf = (wake: Wake): ListenerMessage => {
         author: { id: wake.conversationId, name: visitor.author },
         content: wake.content,
         timestamp: at,
+        parameters: cameInAs(wake),
     };
     if (wake.history !== undefined && wake.history.length > 0) {
         message.history = historyOf(wake.history, visitor, at);

@@ -12,6 +12,7 @@ import { automationPending, automationQuarantined, turnFinished } from "../../pu
 import { pinnedAccount } from "@intentic/sandbox-contract/models/model-pins";
 import { sessionFor } from "../../conversations/registry/routing.js";
 import { type AutomationRecord, consecutiveFailures } from "../automations-store.js";
+import { blockWords } from "../../blocks/blocks-service.js";
 import { opt } from "../../opt.js";
 import { TITLE_MAX } from "../../seams/conversation-title.js";
 import { tellConversation } from "../watch/assistant-target.js";
@@ -115,13 +116,14 @@ const heldWakeSnapshot = (
     automationId: string,
     // Only a pure-countdown hold carries autoRunAfterS; an "ask me" hold never auto-runs.
     autoRunAfterS: number | undefined,
-    fire: Pick<AutomationApproval, "payload" | "observed" | "origin" | "title" | "conversationId" | "sessionId" | "thread" | "actsAs" | "runAs">,
+    fire: Pick<AutomationApproval, "payload" | "observed" | "origin" | "inputs" | "title" | "conversationId" | "sessionId" | "thread" | "actsAs" | "runAs">,
 ): Omit<AutomationApproval, "id"> => ({
     automationId,
     ...(autoRunAfterS !== undefined ? { autoRunAt: Date.now() + autoRunAfterS * 1_000 } : {}),
     ...(fire.payload !== undefined ? { payload: fire.payload } : {}),
     ...(fire.observed !== undefined ? { observed: fire.observed } : {}),
     ...(fire.origin !== undefined ? { origin: fire.origin } : {}),
+    ...opt("inputs", fire.inputs),
     ...(fire.title !== undefined ? { title: fire.title } : {}),
     ...(fire.conversationId !== undefined ? { conversationId: fire.conversationId } : {}),
     ...(fire.sessionId !== undefined ? { sessionId: fire.sessionId } : {}),
@@ -228,6 +230,16 @@ const announceHeld = (services: Pick<Services, "config">, stream: TurnStream | u
     stream?.held?.(HELD_NOTICE, { id, ...opt("conversationId", conversationId), ...opt("link", link) });
 };
 
+// A wake now waits for a person: said in the activity feed, to the channel, and to whoever can release it, the sandbox's
+// owner and maintainers, while they are away.
+const tellHeld = (services: Services, { id, trigger, prompt }: AutomationRecord, stream: TurnStream | undefined, wakeId: string, conversationId: string | undefined): void => {
+    void services.activity
+        .append({ direction: "system", type: "automation.pending", automationIds: [id], ...(trigger.kind === "listener" ? { provider: trigger.provider } : {}) })
+        .catch((error: unknown) => services.logger.warn({ err: error }, "activity append failed"));
+    announceHeld(services, stream, wakeId, conversationId);
+    void services.pushSender.notifyIfAway(automationPending(id, prompt), OPERATORS);
+};
+
 // The channel learns which conversation answers it, and where a person opens that, before any of the work.
 const announceOpened = (services: Pick<Services, "config">, stream: TurnStream | undefined, conversationId: string): void => {
     stream?.opened?.({ conversationId, ...opt("link", conversationLink(services.config, conversationId)) });
@@ -275,6 +287,26 @@ const standingOrSkip = async (
     return "skipped";
 };
 
+// The inputs a fire still stands for and the payload it keeps of them; or `skipped`, recorded, when whoever sent it is
+// blocked. They may have been since it began to wait, for its turn, for a person or for a restart, so it is asked here,
+// where every road to a wake ends.
+const stillWantedOrSkip = async (
+    services: Pick<Services, "automations" | "blocks">,
+    automationId: string,
+    broughtBy: readonly string[] | undefined,
+    payload: string | undefined,
+    stream: TurnStream | undefined,
+): Promise<{ readonly inputs: string[] | undefined; readonly capped: string | undefined } | "skipped"> => {
+    const wanted = await services.blocks.still(broughtBy ?? [], payload);
+    if (wanted.stoppedBy === undefined) {
+        return { inputs: wanted.inputs.length === 0 ? undefined : [...wanted.inputs], capped: wanted.payload?.slice(0, PAYLOAD_MAX) };
+    }
+    await services.automations.recordRun(automationId, { at: Date.now(), outcome: "skipped", detail: `Whoever sent it is blocked: ${blockWords(wanted.stoppedBy)}.` });
+    // Whoever waits on a live reply is told it ended, not why.
+    stream?.end();
+    return "skipped";
+};
+
 // Guard, then wake, then record the run; reached only through fireAutomation, which guarantees no two runs on one
 // conversation overlap here, and none at all of an automation whose fire runs alone (FireLanes).
 export const runFire = async (
@@ -291,6 +323,7 @@ export const runFire = async (
         allowedTools: narrowedTools,
         stream,
         origin,
+        inputs: broughtBy,
         title,
         late,
         observed: replayedObservation,
@@ -310,7 +343,12 @@ export const runFire = async (
         if (await endedInstead(services, automation, cleared, stream)) {
             return {};
         }
-        let capped = payload?.slice(0, PAYLOAD_MAX);
+        const wanted = await stillWantedOrSkip(services, automation.id, broughtBy, payload, stream);
+        if (wanted === "skipped") {
+            return {};
+        }
+        const { inputs } = wanted;
+        let { capped } = wanted;
         // What the check saw, worded for the wake, and where its words came from when that was outside the sandbox. A
         // replay carries the check that ran when it was held; it does not run again.
         let observed = replayedObservation;
@@ -382,6 +420,7 @@ export const runFire = async (
                         payload: capped,
                         observed,
                         origin,
+                        inputs,
                         title,
                         conversationId: resumedConversationId,
                         sessionId: resumedSessionId,
@@ -391,17 +430,7 @@ export const runFire = async (
                     }),
                     admissionEntry?.id,
                 );
-                void services.activity
-                    .append({
-                        direction: "system",
-                        type: "automation.pending",
-                        automationIds: [automation.id],
-                        ...(automation.trigger.kind === "listener" ? { provider: automation.trigger.provider } : {}),
-                    })
-                    .catch((error: unknown) => services.logger.warn({ err: error }, "activity append failed"));
-                announceHeld(services, stream, heldWake.id, resumedConversationId);
-                // A held wake waits on whoever can release it, the sandbox's owner and maintainers, while they are away.
-                void services.pushSender.notifyIfAway(automationPending(automation.id, automation.prompt), OPERATORS);
+                tellHeld(services, automation, stream, heldWake.id, resumedConversationId);
                 return {};
             }
         }
@@ -427,7 +456,7 @@ export const runFire = async (
         await services.turnJournal
             .recordFire({
                 ...admissionEntry,
-                ...journalledFire(automation.id, conversationId, attempts, { payload: capped, origin, title, lane, thread, sessionId: resumedSessionId }),
+                ...journalledFire(automation.id, conversationId, attempts, { payload: capped, origin, inputs, title, lane, thread, sessionId: resumedSessionId }),
                 state: "running", checked: true, ...opt("observed", observed), ...opt("observedValue", observedValue),
             });
         const body = wakeBody(automation, capped, late, observed);
@@ -491,6 +520,9 @@ export const runFire = async (
         // conversation, so a window opening it attaches to the live rows instead of waiting on a record written only
         // at the end, then opened, folded and recorded by the run itself. Unjournalled: the fire journal above is what
         // a restart re-fires from, and a turn entry beside it could resume the same wake twice.
+        // On the record before the turn starts, since its tools are put together from it: what it was given is what its
+        // agent may flag.
+        await services.blocks.taken(inputs ?? [], conversationId);
         const run = services.turns.run(turn);
         if (run === "busy" || run === "archived") {
             failure = run === "busy" ? "A turn was already running on this conversation." : "The conversation is archived, and only a person reopens it.";

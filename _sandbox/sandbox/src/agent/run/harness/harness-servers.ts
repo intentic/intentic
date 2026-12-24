@@ -15,6 +15,7 @@ import type { Services } from "../../../composition.js";
 import { createDiagnosticsServer } from "../../../logs/diagnostics-tools.js";
 import { audioDevicesOf, createAudioServer } from "../../../hosts/audio/audio-tools.js";
 import { cameraDevicesOf, createCameraServer } from "../../../hosts/camera/camera-tools.js";
+import { createBlocksServer } from "../../../blocks/blocks-tools.js";
 import { principalsOf } from "../../../access/principal-chain.js";
 import { phoneReadersOf } from "../../../phones/rules/phone-reach.js";
 import { createPhonesServer } from "../../../phones/rules/phone-rules-tools.js";
@@ -50,6 +51,7 @@ export type HarnessServersDeps = Pick<
     | "accountSignInUrls"
     | "agents"
     | "audio"
+    | "blocks"
     | "camera"
     | "cameraSnapshots"
     | "capabilities"
@@ -446,6 +448,11 @@ export const phonesServerFor = (
     });
 };
 
+// Flagging whoever sent what the conversation was started on (blocks/blocks-tools.ts): only where the sandbox recorded an
+// input it was given, so an ordinary chat carries no tool about strangers.
+export const blocksServerFor = (deps: HarnessServersDeps, { input: { conversationId } }: Pick<DaemonServerTurn, "input">): McpSdkServerConfigWithInstance | undefined =>
+    conversationId === undefined || !deps.blocks.carries(conversationId) ? undefined : createBlocksServer({ blocks: deps.blocks, conversationId });
+
 // Pictures drawn by a model of this sandbox that can (agent/run/images/): only while one can, judged from the runtimes' health
 // sweep so building the turn waits on nothing (`ready`); never for a turn whose own loop draws (a native Codex turn has its
 // own picture tool), nor a core-tools turn, nor a `none` card, since a picture lands in the workspace.
@@ -489,6 +496,7 @@ export const harnessServers = (
     const sight = cameraServerFor(deps, turn);
     const pictures = imagesServerFor(deps, turn);
     const phoneRules = phonesServerFor(deps, turn);
+    const flagging = blocksServerFor(deps, turn);
     return {
         ...(typist === undefined ? {} : { secrets: typist }),
         subagents: subagentsServerFor(deps, turn),
@@ -499,6 +507,7 @@ export const harnessServers = (
         ...(sight === undefined ? undefined : { camera: sight }),
         ...opt("images", pictures),
         ...(phoneRules === undefined ? undefined : { phones: phoneRules }),
+        ...(flagging === undefined ? undefined : { blocks: flagging }),
     };
 };
 

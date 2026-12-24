@@ -1,4 +1,5 @@
 import type { ForgeChecks, ForgeComment, ForgeDiffStat, ForgeIssue, ForgeItemsResponse, ForgeMergeable, ForgeMergeResponse, ForgePull, ForgeReview } from "@intentic/sandbox-contract/schemas/forge";
+import { forgeAccount, forgeForkOwner, forgeRepository, type InputParameter } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import { z } from "zod";
 import { opt } from "../../opt.js";
 import { type FetchFn, githubHeaders, json, posted } from "../http.js";
@@ -15,7 +16,10 @@ import { type ForgeItemsClient, ITEMS_READ, type MergeAsk } from "./items-client
 
 const ms = (iso: string): number => Date.parse(iso);
 
-const LoginSchema = z.object({ login: z.string() }).nullable();
+// An account as GraphQL gives it (`databaseId`, the number REST calls `id`) and as REST does. An account of a kind without
+// a number is known by its login alone, which is no identity to block.
+const ActorSchema = z.object({ login: z.string(), kind: z.string().optional(), databaseId: z.number().nullable().optional() }).nullable();
+const UserSchema = z.object({ login: z.string(), id: z.number().optional(), type: z.string().optional() }).nullable();
 const NodesOf = <T extends z.ZodType>(node: T) => z.object({ nodes: z.array(node.nullable()) });
 
 const itemNode = {
@@ -25,7 +29,7 @@ const itemNode = {
     body: z.string().nullable().optional(),
     createdAt: z.string(),
     updatedAt: z.string(),
-    author: LoginSchema,
+    author: ActorSchema,
     authorAssociation: z.string().nullable().optional(),
     labels: NodesOf(z.object({ name: z.string() })).nullable(),
     assignees: NodesOf(z.object({ login: z.string() })),
@@ -37,6 +41,8 @@ const IssueNodeSchema = z.object(itemNode);
 const PullNodeSchema = z.object({
     ...itemNode,
     isDraft: z.boolean(),
+    isCrossRepository: z.boolean().optional(),
+    headRepositoryOwner: ActorSchema.optional(),
     headRefName: z.string(),
     headRefOid: z.string(),
     baseRefName: z.string(),
@@ -59,10 +65,11 @@ const ItemsAnswerSchema = z.object({
     errors: z.array(z.object({ message: z.string(), type: z.string().optional() })).optional(),
 });
 
-const ITEM_FIELDS = `number title url body createdAt updatedAt author{login} authorAssociation labels(first:20){nodes{name}} assignees(first:10){nodes{login}} comments{totalCount}`;
+const ACCOUNT_FIELDS = `login kind:__typename ... on User{databaseId} ... on Organization{databaseId}`;
+const ITEM_FIELDS = `number title url body createdAt updatedAt author{${ACCOUNT_FIELDS} ... on Bot{databaseId} ... on Mannequin{databaseId}} authorAssociation labels(first:20){nodes{name}} assignees(first:10){nodes{login}} comments{totalCount}`;
 const ITEMS_QUERY = `query($owner:String!,$name:String!,$first:Int!){repository(owner:$owner,name:$name){
 issues(states:OPEN,first:$first,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{${ITEM_FIELDS}}}
-pullRequests(states:OPEN,first:$first,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{${ITEM_FIELDS} isDraft headRefName headRefOid baseRefName mergeable mergeStateStatus reviewDecision reviewRequests(first:10){nodes{requestedReviewer{... on User{login} ... on Bot{login} ... on Mannequin{login}}}} commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}}`;
+pullRequests(states:OPEN,first:$first,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{${ITEM_FIELDS} isDraft isCrossRepository headRepositoryOwner{${ACCOUNT_FIELDS}} headRefName headRefOid baseRefName mergeable mergeStateStatus reviewDecision reviewRequests(first:10){nodes{requestedReviewer{... on User{login} ... on Bot{login} ... on Mannequin{login}}}} commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}}`;
 
 // Every check on the head commit, as GitHub's rollup says it: a failure or an error fails it, anything still expected
 // or running holds it, and no check at all is none.
@@ -86,7 +93,38 @@ const githubMergeable = (state: string): ForgeMergeable => (state === "MERGEABLE
 export const githubReview = (decision: string | null): ForgeReview =>
     decision === "APPROVED" ? "approved" : decision === "CHANGES_REQUESTED" ? "changes-requested" : decision === "REVIEW_REQUIRED" ? "required" : "none";
 
-const issueOf = (node: z.infer<typeof IssueNodeSchema>): ForgeIssue => ({
+// How GitHub says somebody may write to the repository, on whatever they wrote there. A member who keeps that private
+// reads as a contributor, so a pull request on the repository's own branch says it too (writersOf).
+const WRITES: ReadonlySet<string> = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+export const githubTrust = (kind: string | undefined, writes: boolean): string | undefined =>
+    kind === "Bot" ? "an app installed on the repository" : writes ? "writes to the repository" : undefined;
+export const githubWrites = (association: string | null | undefined): boolean => WRITES.has(association ?? "");
+
+type Actor = z.infer<typeof ActorSchema>;
+type Writers = ReadonlySet<number>;
+const accountOf = (login: string, id: number | null | undefined, trusted: string | undefined): InputParameter[] =>
+    id === undefined || id === null ? [] : [forgeAccount("github", { id: String(id), shown: login, trusted })];
+
+// Everybody the open items show writing to the repository.
+const writersOf = (issues: readonly z.infer<typeof IssueNodeSchema>[], pulls: readonly z.infer<typeof PullNodeSchema>[]): Writers =>
+    new Set(
+        [...issues.filter((node) => githubWrites(node.authorAssociation)), ...pulls.filter((node) => githubWrites(node.authorAssociation) || node.isCrossRepository === false)].flatMap(
+            ({ author }) => author?.databaseId ?? [],
+        ),
+    );
+
+// What an issue came in as, and what a pull request's branch adds: whose fork it is on, which its author may not own.
+const itemParameters = (project: string, author: Actor, writers: Writers, fork?: Actor): InputParameter[] => {
+    const trustOf = (actor: NonNullable<Actor>): string | undefined => githubTrust(actor.kind, writers.has(actor.databaseId ?? -1));
+    const owner = fork?.databaseId ?? undefined;
+    const people = [
+        ...(author === null ? [] : accountOf(author.login, author.databaseId, trustOf(author))),
+        ...(fork === undefined || fork === null || owner === undefined ? [] : [forgeForkOwner("github", { id: String(owner), shown: fork.login, trusted: trustOf(fork) })]),
+    ];
+    return people.length === 0 ? [] : [...people, forgeRepository("github", project)];
+};
+
+const issueOf = (project: string, node: z.infer<typeof IssueNodeSchema>, writers: Writers): ForgeIssue => ({
     number: node.number,
     title: node.title,
     url: node.url,
@@ -98,10 +136,12 @@ const issueOf = (node: z.infer<typeof IssueNodeSchema>): ForgeIssue => ({
     updatedAt: ms(node.updatedAt),
     comments: node.comments.totalCount,
     body: node.body ?? "",
+    parameters: itemParameters(project, node.author, writers),
 });
 
-const pullOf = (node: z.infer<typeof PullNodeSchema>): ForgePull => ({
-    ...issueOf(node),
+const pullOf = (project: string, node: z.infer<typeof PullNodeSchema>, writers: Writers): ForgePull => ({
+    ...issueOf(project, node, writers),
+    parameters: itemParameters(project, node.author, writers, node.isCrossRepository === true ? node.headRepositoryOwner : undefined),
     draft: node.isDraft,
     head: node.headRefName,
     base: node.baseRefName,
@@ -119,7 +159,7 @@ const pullOf = (node: z.infer<typeof PullNodeSchema>): ForgePull => ({
 // ---- REST: an item whole, and the writes -------------------------------------------------------------------------------
 
 const CommentSchema = z.object({
-    user: LoginSchema,
+    user: UserSchema,
     author_association: z.string().optional(),
     body: z.string().nullable().optional(),
     created_at: z.string(),
@@ -137,6 +177,7 @@ const commentOf = (comment: z.infer<typeof CommentSchema>): ForgeComment => ({
     body: comment.body ?? "",
     createdAt: ms(comment.created_at),
     ...opt("url", comment.html_url),
+    ...(comment.user === null ? {} : { parameters: accountOf(comment.user.login, comment.user.id, githubTrust(comment.user.type, githubWrites(comment.author_association))) }),
 });
 
 // The first way of merging the repository allows, in the order GitHub's own button offers them; a token that may not
@@ -181,8 +222,11 @@ export const githubItems = (fetchFn: FetchFn): ForgeItemsClient => {
         if (repository === undefined || repository === null) {
             throw refusalOf(response, what, (answer.errors ?? []).map((error) => error.message).join("; ") || "no such repository");
         }
-        const issues = repository.issues.nodes.flatMap((node) => (node === null ? [] : [issueOf(node)]));
-        const pulls = repository.pullRequests.nodes.flatMap((node) => (node === null ? [] : [pullOf(node)]));
+        const issueNodes = repository.issues.nodes.filter((node) => node !== null);
+        const pullNodes = repository.pullRequests.nodes.filter((node) => node !== null);
+        const writers = writersOf(issueNodes, pullNodes);
+        const issues = issueNodes.map((node) => issueOf(project.project, node, writers));
+        const pulls = pullNodes.map((node) => pullOf(project.project, node, writers));
         return { issues, pulls, truncated: repository.issues.totalCount > issues.length || repository.pullRequests.totalCount > pulls.length };
     };
 

@@ -388,4 +388,11 @@
 // ended, where `sendAfter` alone waits for its work to land, so an extension can open sessions a few at a time.
 // `api.workspace.document(path, options)` is `api.document` for a record kept among the workspace's own files, which an
 // extension otherwise writes by hand. An extension that relies on any of it raises its `engines.intentic` floor to here.
-export const extensionApiVersion = "2.95.0";
+// 2.96.0 (2026-12-24) lets an extension say what it handed the sandbox came in as, for the owner's blocks: a problem
+// (`api.problems`) and an owed row take optional `parameters` (an account, an address, a fork, each by the service's own
+// permanent id), a problem also `others` (whose words its brief carries) and `url`, an owed row `title` and `url`. A
+// listener message takes the same (`parameters`, `others`, `item`). An agent that meets abuse flags one of them, and the
+// sandbox then starts no agent by itself on what comes in as it. The shapes and their builders are the wire subpath
+// `protocol/doors/input-parameters`. Additive: an older host ignores them, and a message without them is known by its
+// author where its listener declares the author's id as one the service vouches for (`sender`).
+export const extensionApiVersion = "2.96.0";

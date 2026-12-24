@@ -648,5 +648,27 @@
         "lastRound": "Dernier tour",
         "couldntStop": "Impossible de l’arrêter.",
         "callOff": "Annuler"
+    },
+    "blocked": {
+        "shelf": "Bloqués",
+        "filter": "Filtrer par nom ou motif",
+        "newcomers": "Nouveaux expéditeurs sur {service}",
+        "within": "{what}, seulement dans {place}",
+        "stopped": "{count} arrêté | {count} arrêtés",
+        "stoppedSince": "Arrêtés depuis",
+        "ends": "Se termine {at}",
+        "kept": "Gardé",
+        "lift": "Lever",
+        "letIn": "Laisser entrer les nouveaux",
+        "liftAndStart": "Lever et les traiter",
+        "keep": "Garder",
+        "byAgent": "Signalé par un agent",
+        "byPerson": "Bloqué par une personne",
+        "bySandbox": "Bloqué par la sandbox",
+        "couldntChange": "Impossible de modifier le blocage.",
+        "kind": {
+            "spam": "Spam",
+            "harmful": "Nuisible"
+        }
     }
 }

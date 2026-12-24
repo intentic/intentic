@@ -90,6 +90,8 @@ export const JournalledFireSchema = z.object({
     conversationId: z.string(),
     // Trigger inputs snapshotted like a held wake in the approvals queue; a re-fire without them would run blind.
     payload: z.string().optional(),
+    // (2026-12-24) The recorded inputs it stands for (blocks/inputs-store.ts), so one blocked while it waited starts nothing.
+    inputs: z.array(z.string()).optional(),
     origin: AgentOriginSchema.optional(),
     title: z.string().optional(),
     // What the sender's rule decided (automations/senders.ts): a re-fire without it would wear the automation's own

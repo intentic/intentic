@@ -63,6 +63,20 @@ test("waiting for a runner is queued, not running", () => {
     expect(gitlabStatus("some_new_phase")).toBe("running");
 });
 
+// What an agent on a failed run may flag: whoever set it off, unless only somebody who writes here could have.
+test("a run came in as its actor, trusted for what only a writer sets off on the repository's own code, and as whose fork it is", () => {
+    const of = (over: Partial<Parameters<typeof githubRun>[1]>) =>
+        (githubRun(githubProject, { id: 5, head_branch: "b", head_sha: "a", status: "completed", conclusion: "failure", html_url: "u", created_at: "2026-12-24T00:00:00Z", updated_at: "2026-12-24T00:00:00Z", actor: { login: "mallory", id: 66 }, ...over }).parameters ?? [])
+            .map(({ name, value, trusted }) => `${name}=${value}${trusted === undefined ? "" : " trusted"}`);
+    const own = { full_name: githubProject.project, owner: { login: "o", id: 1 } };
+    const fork = { full_name: "mallory/app", owner: { login: "mallory", id: 66 } };
+    const repository = `github.repository=${githubProject.project}`;
+    expect(of({ event: "push", head_repository: own })).toEqual(["github.account=66 trusted", repository]);
+    expect(of({ event: "pull_request", head_repository: fork })).toEqual(["github.account=66", "github.fork-owner=66", repository]);
+    // Anybody's comment or issue sets a workflow off on the repository's own code.
+    expect(of({ event: "issue_comment", head_repository: own })).toEqual(["github.account=66", repository]);
+});
+
 // A fork's pull request runs a stranger's commit: nothing starts an agent on it unasked (the pipelines extension).
 test("a run whose commit is in another repository is a fork's, and one in the project's own is not", () => {
     const of = (head_repository?: { readonly full_name?: string } | null) =>

@@ -37,6 +37,7 @@ const refireOptions = (entry: JournalledFire): ThreadFireOptions => {
         ...opt("allowedTools", entry.allowedTools),
         ...opt("payload", entry.payload),
         ...opt("origin", entry.origin),
+        ...opt("inputs", entry.inputs),
         ...opt("title", entry.title),
         ...opt(
             "lane",

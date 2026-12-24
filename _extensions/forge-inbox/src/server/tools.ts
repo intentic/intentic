@@ -69,7 +69,7 @@ export const toolsOf = (service: Service, now: () => number): readonly ToolDefin
             }
             const login = await service.login(item.repo);
             try {
-                return briefOf(item, await service.whole(item), { login, now: now() });
+                return briefOf(item, await service.given(item), { login, now: now() });
             } catch (error) {
                 return `${briefOf(item, undefined, { login, now: now() })}\n\n(The forge would not give its description and comments just now: ${errorMessage(error)}.)`;
             }

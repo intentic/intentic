@@ -53,6 +53,8 @@ A webhook instead (--webhook): woken when something POSTs to /automations/<id>/f
   --signed <scheme>:<SECRET_NAME> also require the sender's signature: scheme is github, linear, sentry, stripe or
                                   standard-webhooks, and SECRET_NAME the sandbox secret holding its signing secret
                                   (\`secrets ask SECRET_NAME\` first). A redelivery of a call already taken wakes nothing.
+  --sender <path>                 where the call's JSON names who caused it, like data.user.id, so an agent can flag
+                                  them (\`blocks --help\`). A call signed as github says it by itself.
 
 Options for propose:
   --every <15m|2h|6h|1d|1w>       how often it checks (default 6h); or --cron '<expr>' [--tz <Zone/Name>]
@@ -495,8 +497,12 @@ const SIGNATURE_SCHEMES = ["github", "linear", "sentry", "stripe", "standard-web
 // An event trigger, signed when --signed names a scheme and the secret holding its key; the key itself never leaves
 // the sandbox's secrets store.
 const webhookOf = (flags) => {
+    if (flags.sender !== undefined && !/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){0,5}$/.test(flags.sender)) {
+        return die(COMMAND, "--sender takes a path into the call's JSON, like data.user.id");
+    }
+    const sender = flags.sender === undefined ? {} : { sender: flags.sender };
     if (flags.signed === undefined) {
-        return { kind: "event" };
+        return { kind: "event", ...sender };
     }
     const at = flags.signed.indexOf(":");
     const scheme = flags.signed.slice(0, Math.max(at, 0));
@@ -504,7 +510,7 @@ const webhookOf = (flags) => {
     if (at < 0 || !SIGNATURE_SCHEMES.includes(scheme) || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(secret)) {
         return die(COMMAND, `--signed takes <scheme>:<SECRET_NAME>, scheme one of ${SIGNATURE_SCHEMES.join(", ")}, like github:GITHUB_WEBHOOK_SECRET`);
     }
-    return { kind: "event", signature: { scheme, secret } };
+    return { kind: "event", signature: { scheme, secret }, ...sender };
 };
 
 const propose = async (args) => {
@@ -526,6 +532,7 @@ const propose = async (args) => {
             "why",
             "wait",
             "signed",
+            "sender",
             "rung",
         ],
         switches: ["mentioned", "webhook"],
@@ -542,6 +549,9 @@ const propose = async (args) => {
     }
     if (flags.signed !== undefined && flags.webhook !== true) {
         return die(COMMAND, "--signed applies to a webhook: give --webhook with it");
+    }
+    if (flags.sender !== undefined && flags.webhook !== true) {
+        return die(COMMAND, "--sender names who caused a webhook's call: give --webhook with it (--from narrows a listener)");
     }
     if (flags.webhook === true && (listens || source !== undefined || flags.every !== undefined || flags.cron !== undefined)) {
         return die(COMMAND, "--webhook fires when called, so it takes no --on, source, --every or --cron");

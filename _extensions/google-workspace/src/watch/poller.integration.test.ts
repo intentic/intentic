@@ -130,6 +130,26 @@ test("a meeting already told is not told again when a later one fails", async ()
     await pass(again, () => expect(again.told).toEqual(["e2"]));
 });
 
+test("a new mail came in as the address Gmail vouched for, and as a claim where it did not", async () => {
+    await writeWatermark(watermarkPath(stateDir, connection.name), { historyId: "100" });
+    const results: Record<string, string> = {
+        real: "mx.google.com; dkim=pass header.i=@acme.dev; dmarc=pass header.from=acme.dev",
+        forged: "mx.google.com; dkim=pass header.i=@evil.example; dmarc=fail header.from=acme.dev",
+    };
+    gmail(Object.keys(results), (id) =>
+        json({ ...mail(id), payload: { headers: [{ name: "Authentication-Results", value: results[id] }, { name: "From", value: "Ada <ada@acme.dev>" }] } }),
+    );
+    const cameInAs: Record<string, string[]> = {};
+    const heard = listening(({ id, parameters = [] }) => {
+        cameInAs[id] = parameters.map(({ name, value }) => `${name}=${value}`);
+    });
+    await pass(heard, () => expect(heard.told).toEqual(["real", "forged"]));
+    expect(cameInAs).toEqual({
+        real: ["mail.address=ada@acme.dev", "mail.domain=acme.dev"],
+        forged: ["mail.claimed-address=ada@acme.dev", "mail.claimed-domain=acme.dev"],
+    });
+});
+
 test("a mail poll slower than its interval is never overlapped by the next tick", async () => {
     await writeWatermark(watermarkPath(stateDir, connection.name), { historyId: "100" });
     let historyCalls = 0;

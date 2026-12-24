@@ -19,6 +19,7 @@
                 "secrets",
                 "guard",
                 "guardrails",
+                "blocks",
                 "git",
                 "workspace",
                 "derived",

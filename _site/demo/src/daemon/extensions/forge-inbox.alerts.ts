@@ -1,4 +1,4 @@
-import type { DemoItem } from "./forge-inbox.backend";
+import type { DemoItem } from "./forge-inbox.items";
 
 // A day's code scanning alerts of one repository as the forge-inbox backend cuts them (its src/server/alerts.ts): one
 // item on the board, under one agent.

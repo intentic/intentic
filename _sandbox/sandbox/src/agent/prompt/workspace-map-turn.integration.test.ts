@@ -30,6 +30,7 @@ import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { privacySliceFake } from "../../privacy/privacy-slice.testing.js";
 import { translatorGatewayFake } from "../providers/translator-gateway.testing.js";
 import { LANDING_CHECKS_NOTE_TITLE, preambleNotes, stripTurnPreamble } from "../../sessions/vocabulary/prompt-envelope.js";
+import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
 
 // Where a turn here parks its cards: one fleet's actors.
 const cards = parkedCards(memoryFleet().conversations);
@@ -75,6 +76,7 @@ const servicesIn = (root: string, settings: Partial<Record<string, unknown>>, ov
         // Off, as a fresh sandbox has it: every turn plans as it would without a shield.
         privacyShield: privacySliceFake().privacyShield,
         guardrails: guardrailsAt({ posture: "secure" }),
+        blocks: memoryBlocks(),
         translatorGateway: translatorGatewayFake(),
         tools: [],
         // The real table: which arm a (provider, harness) pair reaches is part of what a plan is.

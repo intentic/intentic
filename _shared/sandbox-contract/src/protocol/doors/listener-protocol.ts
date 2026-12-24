@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ToolKind } from "../../events/requests.js";
 import { ActivityStatusSchema } from "../../schemas/activity.js";
 import { rawRouteUrl } from "../raw/raw-routes.js";
+import { InputParametersSchema } from "./input-parameters.js";
 
 // Wire between the daemon and an extension's realtime-listener gateway (ext-discord, ext-slack, ext-telegram,
 // the whatsapp extension, ext-whatsapp-agent, ext-imap, ext-google-workspace, ext-microsoft-365): the five /listeners/:provider
@@ -69,6 +70,17 @@ export const ListenerMessageSchema = z.object({
     // owner's floor): a source with one automation per door (an intake) names the one the message came through, so
     // another listening to everything is not woken too. Absent, every automation whose filters admit it.
     automationId: z.string().min(1).optional(),
+    // (2026-12-24) What it came in as, compared with the sandbox's blocks before any agent starts on it
+    // (protocol/doors/input-parameters.ts). Absent, the daemon reads `author.id` as the sender where the listener's
+    // manifest declares `sender`, which promises the service vouches for that id; a source whose author is anything else
+    // (a website, a host, an address nobody verified) says here what it does know. Never shown to a model.
+    parameters: InputParametersSchema.optional(),
+    // Others whose words it carries beside its sender's, a thread's commenters: an agent may flag them too, and a blocked
+    // one's words are left out of what the source hands over.
+    others: InputParametersSchema.optional(),
+    // The thing it is about where that outlives the message (an issue, a pull request), and its page: two messages about
+    // one item count once.
+    item: z.object({ id: z.string().min(1), url: z.string().optional() }).optional(),
     // Provider-specific fields, for example:
     // - discord message: guildId, attachments
     // - slack message: threadTs, teamId, attachments

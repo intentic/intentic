@@ -83,3 +83,16 @@ test("an unsigned webhook still fires on its token alone", async () => {
     expect(await answer.json()).toEqual({ ok: true, receipt: "queued" });
     await waitFor(async () => expect((await store.get("plain"))?.runs).toHaveLength(1), SETTLES);
 });
+
+test("a signed call from a blocked account wakes nothing and is answered `ignored`; anybody else's still wakes", async () => {
+    const { fire, store, composed } = await setup();
+    const call = (id: number, login: string) =>
+        JSON.stringify({ action: "opened", sender: { id, login, type: "User" }, repository: { id: 1, full_name: "acme/web" }, issue: { title: `From ${login}`, user: { id, login, type: "User" }, author_association: "NONE" } });
+    const sent = async (delivery: string, body: string) =>
+        (await fire("signed", body, { "x-hub-signature-256": sign(body), "x-github-delivery": delivery, "x-github-event": "issues" })).json();
+    const { id } = await composed.blocks.add({ kind: "person" }, { all: [{ name: "github.account", value: "66" }], kind: "spam", why: "Only links." });
+    expect(await sent("delivery-1", call(66, "mallory"))).toEqual({ ok: true, receipt: "ignored" });
+    expect(await sent("delivery-2", call(1, "ada"))).toEqual({ ok: true, receipt: "queued" });
+    await waitFor(async () => expect((await store.get("signed"))?.runs).toHaveLength(1), SETTLES);
+    expect(await composed.blocks.inputsSeen({ block: id, limit: 5 })).toMatchObject([{ title: "From mallory", source: "webhook" }]);
+});

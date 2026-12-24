@@ -13,6 +13,7 @@ import { fileAutomationsStore } from "../automations/automations-store.js";
 import { fileCapabilitiesStore } from "../capabilities/capabilities-store.js";
 import { automationConfig } from "../harness/route-stores.testing.js";
 import type { Services } from "../composition.js";
+import { memoryBlocks } from "../blocks/blocks-slice.testing.js";
 import { fileSendersStore } from "../automations/senders-store.js";
 import { fileThreadSessionsStore } from "../sessions/thread-sessions.js";
 import { unstubbed } from "@intentic/testing";
@@ -99,6 +100,7 @@ const harness = async (
         ciRuns: createRunsCache(60_000),
         threadSessions: fileThreadSessionsStore(join(root, `${STATE_DIR}`, "records", "thread-sessions.json"), () => false),
         senders: fileSendersStore(join(root, `${STATE_DIR}`, "records", "senders.json")),
+        blocks: memoryBlocks(),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
         transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [], append: async () => {} }),
         activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),
@@ -346,6 +348,7 @@ test("a gitlab delivery authenticates by token echo and normalizes the Pipeline 
         ciRuns: createRunsCache(60_000),
         threadSessions: fileThreadSessionsStore(join(root, `${STATE_DIR}`, "records", "thread-sessions.json"), () => false),
         senders: fileSendersStore(join(root, `${STATE_DIR}`, "records", "senders.json")),
+        blocks: memoryBlocks(),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
         transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [], append: async () => {} }),
         activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),

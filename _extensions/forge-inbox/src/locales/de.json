@@ -26,6 +26,7 @@
         "merge": "Bereit zum Mergen",
         "working": "Agent dran",
         "others": "Wartet auf andere",
+        "blocked": "Blockiert",
         "closed": "Von hier geschlossen"
     },
     "kind": {
@@ -40,6 +41,7 @@
     },
     "describe": {
         "closedHere": "von hier geschlossen",
+        "blocked": "blockiert",
         "malware": "{count} Malware-Warnung | {count} Malware-Warnungen",
         "codeScanning": "{count} Code-Scanning-Warnung | {count} Code-Scanning-Warnungen",
         "fixedPushed": "behoben in {sha}, gepusht",

@@ -7,10 +7,10 @@ import { type Item, refOf } from "./wire";
    the order they ask, and the one line under a row's title. Pure, so the order that decides what a reader sees first is
    tested without a browser. */
 
-export type SectionId = `fix` | `waiting` | `review` | `merge` | `working` | `others` | `closed`;
+export type SectionId = `fix` | `waiting` | `review` | `merge` | `working` | `others` | `blocked` | `closed`;
 
 // Owed first (something to start, an agent waiting on the reader, a review asked of them, a merge), then what needs nobody.
-const SECTION_ORDER: readonly SectionId[] = [`fix`, `waiting`, `review`, `merge`, `working`, `others`, `closed`];
+const SECTION_ORDER: readonly SectionId[] = [`fix`, `waiting`, `review`, `merge`, `working`, `others`, `blocked`, `closed`];
 
 export const sectionOf = (item: Item): SectionId => {
     switch (owedOf(item)) {
@@ -33,7 +33,10 @@ export const sectionOf = (item: Item): SectionId => {
     if (item.lane === `closed`) {
         return `closed`;
     }
-    return item.agent?.stance === `working` || item.agent?.stance === `waiting` ? `working` : `others`;
+    if (item.agent?.stance === `working` || item.agent?.stance === `waiting`) {
+        return `working`;
+    }
+    return item.blocked === undefined ? `others` : `blocked`;
 };
 
 const byOrder = (left: Item, right: Item): number =>
@@ -75,6 +78,9 @@ export const telling = (item: Item, inView: readonly Item[]): readonly string[] 
 export const factOf = (item: Item): string | undefined => {
     if (item.lane === `closed`) {
         return t(`describe.closedHere`);
+    }
+    if (item.blocked !== undefined) {
+        return t(`describe.blocked`);
     }
     if (item.fixedBy !== undefined) {
         return item.fixedBy.pushed ? t(`describe.fixedPushed`, { sha: item.fixedBy.sha.slice(0, 7) }) : t(`describe.fixedLocal`, { sha: item.fixedBy.sha.slice(0, 7) });

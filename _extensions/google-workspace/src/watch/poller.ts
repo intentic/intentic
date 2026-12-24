@@ -1,6 +1,7 @@
 import { serialLock, SingleFlight } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
-import { catchUp, type GatewayCtx, type ListenerMessage } from "@intentic/connector-runtime";
+import { catchUp, type GatewayCtx, type ListenerMessage, receivedFrom } from "@intentic/connector-runtime";
+import { type InputParameter, mailSender } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import type { Connection } from "../google/accounts.js";
 import { type GmailMessage, addressOf, nameOf, parseMessage } from "../google/gmail-message.js";
 import { GoogleApiError, call } from "../google/request.js";
@@ -71,6 +72,13 @@ export const addressedTo = (email: string, to: string): boolean =>
         .map((entry) => addressOf(entry).toLowerCase())
         .includes(email.toLowerCase());
 
+// Who invited the account: a claim, since an invitation names whichever organizer its sender wrote. Its own events came from
+// nobody else.
+const organizerOf = (event: WatchedEvent, own: string): InputParameter[] => {
+    const address = event.organizer?.email;
+    return address === undefined || address.toLowerCase() === own.toLowerCase() ? [] : mailSender({ address, verified: false });
+};
+
 // A message deleted, or moved out of reach, since Gmail listed it has nothing left to tell, and a cursor Gmail aged out
 // answers the same; every other failure is the next poll's to try again.
 const undefinedIfGone = (error: unknown): undefined => {
@@ -82,15 +90,17 @@ const undefinedIfGone = (error: unknown): undefined => {
 
 const mailMessage = (connection: Connection, raw: GmailMessage): ListenerMessage => {
     const message = parseMessage(raw);
+    const sender = { address: addressOf(message.from), name: nameOf(message.from) };
     return {
         provider: "google",
         type: "mail",
         id: message.id,
         channelId: "INBOX",
-        author: { id: addressOf(message.from), name: nameOf(message.from) },
+        author: { id: sender.address, name: sender.name },
         content: `${message.subject === "" ? "(no subject)" : message.subject}\n\n${(raw.snippet ?? message.text).slice(0, EXCERPT)}`,
         mentioned: addressedTo(connection.email, message.to),
         timestamp: new Date(Number(raw.internalDate ?? Date.now())).toISOString(),
+        parameters: receivedFrom(sender, "google", raw.payload?.headers ?? []),
         extra: {
             account: connection.name,
             messageId: message.id,
@@ -117,6 +127,7 @@ const eventMessage = (connection: Connection, event: WatchedEvent, start: string
         ...(event.hangoutLink === undefined ? [] : [event.hangoutLink]),
     ].join(" — "),
     timestamp: new Date(now).toISOString(),
+    parameters: organizerOf(event, connection.email),
     extra: {
         account: connection.name,
         eventId: event.id,
@@ -192,7 +203,7 @@ export const startWatcher = (
     const tellMail = async (id: string): Promise<void> => {
         const raw = await call<GmailMessage>(session, {
             url: `${GMAIL}/messages/${encodeURIComponent(id)}`,
-            query: { format: "metadata", metadataHeaders: ["From", "To", "Subject", "Date"] },
+            query: { format: "metadata", metadataHeaders: ["From", "To", "Subject", "Date", "Authentication-Results"] },
         }).catch(undefinedIfGone);
         if (raw !== undefined) {
             await ctx.daemon.dispatch(mailMessage(connection, raw));

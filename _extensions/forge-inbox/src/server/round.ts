@@ -17,6 +17,22 @@ import { pruned, type State, type StateDocument } from "./state.js";
 
 // Most wakes one round hands on: a repository whose issues arrive by the dozen does not open a dozen conversations at once.
 const WAKES_PER_ROUND = 10;
+// Blocked items handed on beside them, which the sandbox counts and starts nobody on: a flood of one blocked account's must
+// not take the place of everybody else's.
+const BLOCKED_PER_ROUND = 100;
+
+/** Items with the block that keeps agents off each, as the sandbox holds them now. A sandbox that would not say leaves
+ *  them unmarked: it compares each again itself before any agent starts. */
+export const withBlocks = async ({ daemon, log }: { readonly daemon: Pick<ForgeDaemon, `blocked`>; readonly log: (message: string) => void }, items: readonly Item[]): Promise<Item[]> => {
+    const blocked = await daemon.blocked(items.map((item) => item.parameters)).catch((error: Error) => {
+        log(`could not ask which items are blocked, so none is marked: ${errorMessage(error)}`);
+        return new Map<number, { readonly block: string }>();
+    });
+    return items.map(({ blocked: _before, ...item }, at) => {
+        const block = blocked.get(at)?.block;
+        return block === undefined ? item : { ...item, blocked: block };
+    });
+};
 
 // How long a listing that still shows an item a person just closed from here is read as the forge being behind.
 const CLOSE_SETTLES_MS = 60_000;
@@ -26,7 +42,7 @@ const CLOSE_SETTLES_MS = 60_000;
 const ALERTS_EVERY_MS = 15 * 60_000;
 
 export interface RoundDeps {
-    readonly daemon: Pick<ForgeDaemon, `repos` | `items` | `alerts` | `ciRuns`>;
+    readonly daemon: Pick<ForgeDaemon, `repos` | `items` | `alerts` | `ciRuns` | `blocked`>;
     // When each repository's alerts were last asked for (ms); an entry taken out is asked for on the next round.
     readonly alertsAskedAt: Map<string, number>;
     readonly state: StateDocument;
@@ -189,8 +205,14 @@ export const runRound = async (deps: RoundDeps, only?: string): Promise<RoundOut
         });
     }
     await deps.state.update((state) => pruned(only === undefined ? forgetGone(state, live) : state, deps.now()));
-    if (transitions.length > WAKES_PER_ROUND) {
-        deps.log(`${transitions.length} issues and pull requests appeared or started failing at once; the first ${WAKES_PER_ROUND} are handed to the listener, the rest only shown`);
+    const marked = await withBlocks(deps, transitions.map(([item]) => item));
+    const turned = transitions.flatMap(([, transition], at): [Item, Transition][] => {
+        const item = marked[at];
+        return item === undefined ? [] : [[item, transition]];
+    });
+    const open = turned.filter(([item]) => item.blocked === undefined);
+    if (open.length > WAKES_PER_ROUND) {
+        deps.log(`${open.length} issues and pull requests appeared or started failing at once; the first ${WAKES_PER_ROUND} are handed to the listener, the rest only shown`);
     }
-    return { repos: reading.length, failing, transitions: transitions.slice(0, WAKES_PER_ROUND) };
+    return { repos: reading.length, failing, transitions: [...open.slice(0, WAKES_PER_ROUND), ...turned.filter(([item]) => item.blocked !== undefined).slice(0, BLOCKED_PER_ROUND)] };
 };

@@ -101,6 +101,9 @@ export const itemsOf = ({ repo, issues, pulls, runs, fixedBy }: RoundRead): Item
         if (from.association !== undefined) {
             item.association = from.association;
         }
+        if (from.parameters !== undefined) {
+            item.parameters = from.parameters;
+        }
         return item;
     };
     const issueItems = issues.map((issue): Item => {

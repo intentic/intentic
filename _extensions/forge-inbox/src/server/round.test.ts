@@ -1,6 +1,6 @@
 import { anAlert, anIssue, aPull, NOW } from "../item.testing.js";
 import type { ForgeRepo } from "./daemon.js";
-import { keptRead, transitionsOf } from "./round.js";
+import { keptRead, transitionsOf, withBlocks } from "./round.js";
 import { freshState, type State } from "./state.js";
 
 /* What one repository's read makes of the kept state: what it lists, what is new for the listener, and what a person
@@ -21,6 +21,30 @@ describe(`transitionsOf`, () => {
         const seen = { [issue.id]: 1, [failing.id]: 1 };
         expect(transitionsOf([issue, failing], seen, {}, false).map(([, transition]) => transition)).toEqual([`checks_failing`]);
         expect(transitionsOf([issue, failing], seen, { [failing.id]: failing.pull!.headSha }, false)).toEqual([]);
+    });
+});
+
+describe(`withBlocks`, () => {
+    const mallory = [{ name: `github.account`, value: `66`, what: `GitHub account`, shown: `mallory`, size: `one` as const }];
+
+    it(`marks an item the sandbox keeps agents off, and takes the mark off once it does not`, async () => {
+        const items = [anIssue({ parameters: mallory }), anIssue({ number: 73, blocked: `b0` })];
+        const asked: unknown[] = [];
+        const blocked = async (inputs: readonly unknown[]) => {
+            asked.push(...inputs);
+            return new Map([[0, { block: `b1`, kind: `spam` as const }]]);
+        };
+        expect((await withBlocks({ daemon: { blocked }, log: () => {} }, items)).map((item) => item.blocked)).toEqual([`b1`, undefined]);
+        expect(asked).toEqual([mallory, undefined]);
+    });
+
+    it(`marks none when the sandbox would not say, since it asks again itself before any agent starts`, async () => {
+        const said: string[] = [];
+        const blocked = async () => {
+            throw new Error(`offline`);
+        };
+        expect(await withBlocks({ daemon: { blocked }, log: (line) => said.push(line) }, [anIssue({ parameters: mallory })])).toEqual([anIssue({ parameters: mallory })]);
+        expect(said).toEqual([expect.stringContaining(`offline`)]);
     });
 });
 

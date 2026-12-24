@@ -7,6 +7,7 @@ import { translatorGatewaySlice, type TranslatorGatewaySlice } from "../../agent
 import { alertsSlice, type AlertsSlice } from "../../alerts/alerts-slice.js";
 import { appStateSlice, type AppStateSlice } from "../../app-state/app-state-slice.js";
 import { approvalsSlice, type ApprovalsSlice } from "../../approvals/approvals-slice.js";
+import { blocksSlice, type BlocksSlice } from "../../blocks/blocks-slice.js";
 import { speechSlice, type SpeechSlice } from "../../bootstrap/speech/speech-slice.js";
 import { gitSlice, type GitSlice } from "../../git/git-slice.js";
 import { guardrailsSlice, type GuardrailsSlice } from "../../guardrails/guardrails-slice.js";
@@ -33,6 +34,7 @@ export type LeafMembers = TranslatorGatewaySlice &
     AlertsSlice &
     AppStateSlice &
     ApprovalsSlice &
+    BlocksSlice &
     SpeechSlice &
     GitSlice &
     GuardrailsSlice &
@@ -62,6 +64,7 @@ export const buildLeafSlices = (core: CompositionCore): LeafMembers => {
         alertsSlice: alertsSlice.build(core),
         appStateSlice: appStateSlice.build(core),
         approvalsSlice: approvalsSlice.build(core),
+        blocksSlice: blocksSlice.build(core),
         speechSlice: speechSlice.build(core),
         gitSlice: gitSlice.build(core),
         guardrailsSlice: guardrailsSlice.build(core),
@@ -93,6 +96,7 @@ export const buildLeafSlices = (core: CompositionCore): LeafMembers => {
         ...built.alertsSlice,
         ...built.appStateSlice,
         ...built.approvalsSlice,
+        ...built.blocksSlice,
         ...built.speechSlice,
         ...built.gitSlice,
         ...built.guardrailsSlice,
@@ -123,6 +127,7 @@ export const leafTeardown = (services: Services): readonly (() => SliceStopped)[
     ...stopsOf(alertsSlice, services),
     ...stopsOf(appStateSlice, services),
     ...stopsOf(approvalsSlice, services),
+    ...stopsOf(blocksSlice, services),
     ...stopsOf(speechSlice, services),
     ...stopsOf(gitSlice, services),
     ...stopsOf(guardrailsSlice, services),

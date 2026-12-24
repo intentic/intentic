@@ -177,6 +177,10 @@ const RUNTIME_DOMAINS = [
     // An alert was raised, answered, ran out of time or heard what came of it (alerts/alerts-store.ts): in memory, worth a
     // person's hand for minutes, so a window must draw it the moment it stands and drop it the moment it does not.
     { domain: "alerts", invalidates: [["alerts"]] },
+
+    // A block was made, kept, lifted or ended, or stopped something (blocks/blocks-service.ts): the Blocked list, and the
+    // mark on what it stopped.
+    { domain: "blocks", invalidates: [["blocks"]] },
 ] as const satisfies readonly RuntimeDomainBinding[];
 
 export const RUNTIME_DOMAIN_BINDINGS: readonly RuntimeDomainBinding[] = RUNTIME_DOMAINS;

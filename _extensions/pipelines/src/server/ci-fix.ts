@@ -6,6 +6,7 @@ import { type BranchPush, branchPushNote } from "./branch-fixer/branch-push.js";
 import { digestOf, excerptOf } from "./failure-digest.js";
 import { jobVerdict } from "./fleet-verdict.js";
 import { jobLogPath, keepJobLog, keptJobLog } from "./job-logs.js";
+import { opt } from "./opt.js";
 import type { CiProject, Repair } from "./repair.js";
 
 // One way to put an agent on a failed run, whoever asks: the Pipelines board's Fix press, main's one fix agent with the
@@ -269,6 +270,8 @@ export const ciProblem = async (repair: Repair, request: CiFixRequest): Promise<
         title: ciFixTitle({ title: run?.title, repo: project.repo }),
         brief: promptOf(request, where),
         nudge,
+        ...opt("parameters", run?.parameters),
+        ...opt("url", run?.url),
     };
 };
 

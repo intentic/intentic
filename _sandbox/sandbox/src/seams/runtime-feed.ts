@@ -91,6 +91,8 @@ const THROTTLE_MS: Record<RuntimeDomain, number> = {
     "needs-you": 1000,
     // An alert raised, answered, ended: always a milestone, since somebody is waiting on it.
     alerts: 250,
+    // A flood under a block counts up on every message it stops; a second folds them.
+    blocks: 1000,
 };
 
 /**

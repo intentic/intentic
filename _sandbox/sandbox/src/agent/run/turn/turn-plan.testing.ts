@@ -22,6 +22,7 @@ import type { ConversationTurn, RoutedTurn } from "../../../seams/turn-starter.j
 import { translatorGatewayFake } from "../../providers/translator-gateway.testing.js";
 import { createGuardrailsService } from "../../../guardrails/guardrails-service.js";
 import { memoryGuardrails } from "../../../guardrails/guardrails.testing.js";
+import { memoryBlocks } from "../../../blocks/blocks-slice.testing.js";
 
 // Shared fixture both turn-plan suites build on, as a `*.testing.ts` module (not copied) so the integration-budget
 // checker can follow the import and judge each suite by what it uses. Mocks nothing here: `jest.mock` is global to
@@ -159,6 +160,8 @@ export const servicesWith = (overrides: Partial<Services> = {}): Services =>
         // The owner's guardrails as Secure with nothing set, read on every turn: what every gate asked before they existed, so
         // a suite about something else plans as it always did. A suite about the posture passes its own.
         guardrails: createGuardrailsService({ store: memoryGuardrails({ posture: "secure" }) }),
+        // Nothing given from outside: a planned turn carries no tool for flagging a sender.
+        blocks: memoryBlocks(),
         // Read once per turn, above the provider split like settings; the shipped default, what an ungoverned workspace
         // reads.
         safetyPolicy: unstubbed<Services["safetyPolicy"]>("safetyPolicy", { text: async () => DEFAULT_SAFETY_POLICY }),

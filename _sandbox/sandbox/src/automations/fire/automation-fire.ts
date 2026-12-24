@@ -220,6 +220,7 @@ const heldWakeOptions = (held: AutomationApproval, sink: OutboxSink | undefined)
     ...(held.payload !== undefined ? { payload: held.payload } : {}),
     ...(held.observed !== undefined ? { observed: held.observed } : {}),
     ...(held.origin !== undefined ? { origin: held.origin } : {}),
+    ...opt("inputs", held.inputs),
     ...(held.title !== undefined ? { title: held.title } : {}),
     ...(sink !== undefined ? { stream: sink.stream } : {}),
 });

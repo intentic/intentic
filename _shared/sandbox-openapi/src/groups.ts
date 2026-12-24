@@ -83,6 +83,14 @@ export const SPEC_GROUPS: readonly SpecGroup[] = [
         description:
             "Scheduled and triggered work: what can trigger one here, what is configured, and switching one on or off, deleting it or firing it by hand. The other half is the approval queue — an automation set to ask first lands there each time it would have run.",
     },
+    {
+        name: "blocks",
+        shelf: "agents",
+        label: "Blocks",
+        summary: "Whose input starts no agent, who decided so, and what each block stopped",
+        description:
+            "An agent that meets spam or an attack flags whoever sent it, and from then on nothing that comes in from them starts an agent by itself: not an issue, a message, a mail, a webhook or a failed run. Reading the blocks and what they stopped, asking whether a block would stop an input, adding one, keeping one past its end and lifting one. An agent's block ends by itself; only a person keeps one or blocks somebody the sandbox never heard from.",
+    },
 
     // The workspace
     {

@@ -1,6 +1,7 @@
 import { legacyPathOf, page, topPath } from "@intentic/sandbox-contract/app-routes";
 import { commandRunOutcome } from "@intentic/sandbox-contract/policy/command-run";
 import type { Alert } from "@intentic/sandbox-contract/schemas/alerts";
+import type { Block } from "@intentic/sandbox-contract/schemas/blocks";
 import type { ParkKind } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
@@ -281,6 +282,15 @@ export const automationPending = (automationId: string, prompt: string): PushNot
     url: AUTOMATIONS_URL,
     tag: `approval-${automationId}`,
     requireInteraction: true,
+});
+
+// Many new senders of one service flagged within an hour, so the sandbox starts no agent on anybody new there for a day
+// (blocks/blocks-service.ts): said because it also keeps out whoever writes for the first time in good faith.
+export const newcomersBlocked = (block: Pick<Block, "id" | "why">, service: string): PushNotification => ({
+    title: `New senders on ${service} are paused`,
+    body: `${block.why} Nobody new there starts an agent for 24 hours. Open Automations to let them in.`,
+    url: AUTOMATIONS_URL,
+    tag: `block-${block.id}`,
 });
 
 // A watch whose whole answer is this notification (target `notify`): what it watched for, and what its check saw. One tag

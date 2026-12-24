@@ -55,6 +55,18 @@ export const declineHeldWake = async (
     }
 };
 
+// The holds that stood only for senders blocked since: off the queue and off the lock screen, with the run history saying
+// why. Nobody is told in the channel, since a block says nothing to whoever it is on.
+export const dropBlockedWakes = async (services: Pick<Services, "heldWakes" | "pushSender" | "automations" | "blocks" | "logger">): Promise<void> => {
+    for (const { id, automationId, inputs = [], payload } of await services.heldWakes.list()) {
+        if (inputs.length === 0 || (await services.blocks.still(inputs, payload)).stoppedBy === undefined || !(await services.heldWakes.remove(id))) {
+            continue;
+        }
+        await services.automations.recordRun(automationId, { at: Date.now(), outcome: "skipped", detail: "Whoever sent it was blocked while it waited for approval, so it did not run." });
+        await withdrawApprovalPush(services, automationId);
+    }
+};
+
 // Said where the request came from, through the delivery a channel's answer takes; a channel that cannot take it is
 // logged, since the decline itself already stands.
 const tellOrigin = async (services: Parameters<typeof oweToListenerChannel>[0], origin: AgentOrigin, automationId: string): Promise<void> => {

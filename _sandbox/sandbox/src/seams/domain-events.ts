@@ -87,6 +87,11 @@ export interface DomainEventMap {
     // Conversations left the registry for good, discarded or purged (conversations/registry/archive.ts): whatever waited
     // on one of them, or on its copy of the workspace, waits for nothing now.
     readonly "conversations.forgotten": { readonly ids: readonly string[] };
+    // A block was made (blocks/blocks-service.ts): work that waits for whoever it is on may be nobody's to do any more.
+    readonly "block.made": { readonly block: string };
+    // Somebody lifted a block (blocks/blocks-service.ts): what a source of problems was passed over for may be owed an
+    // agent again.
+    readonly "block.lifted": { readonly block: string };
     // A phone reported something its rules made it watch for (phones/rules/phone-rules.ts), as the automations listening to
     // phones read it. Published once it is on record, so a reaction that fails costs the wake and never the signal.
     readonly "phone.reported": ListenerMessage;
@@ -121,6 +126,8 @@ export const createDomainEvents = (failed: (name: DomainEventName, error: unknow
         "landing.described": new Set(),
         "conversations.forgotten": new Set(),
         "phone.reported": new Set(),
+        "block.made": new Set(),
+        "block.lifted": new Set(),
     };
     return {
         // A subscriber added or removed during delivery waits for the next announcement.

@@ -648,5 +648,27 @@
         "lastRound": "Last round",
         "couldntStop": "Could not stop it.",
         "callOff": "Call it off"
+    },
+    "blocked": {
+        "shelf": "Blocked",
+        "filter": "Filter by name or reason",
+        "newcomers": "New senders on {service}",
+        "within": "{what}, only in {place}",
+        "stopped": "{count} stopped | {count} stopped",
+        "stoppedSince": "Stopped since",
+        "ends": "Ends {at}",
+        "kept": "Kept",
+        "lift": "Lift",
+        "letIn": "Let newcomers in",
+        "liftAndStart": "Lift and start on them",
+        "keep": "Keep",
+        "byAgent": "Flagged by an agent",
+        "byPerson": "Blocked by a person",
+        "bySandbox": "Blocked by the sandbox",
+        "couldntChange": "Could not change the block.",
+        "kind": {
+            "spam": "Spam",
+            "harmful": "Harmful"
+        }
     }
 }

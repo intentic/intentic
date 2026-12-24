@@ -19,6 +19,7 @@ import type { CliParts } from "./vendor-cli-slice.js";
 import type { StoredCliAccount } from "./vendor-cli-store.js";
 import type { CliTurnDeps } from "./vendor-cli-turn.js";
 import * as vendorCliOriginal from "./vendor-cli.js";
+import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
 
 /* How a turn on a vendor CLI's loop is planned: which account's home serves, which model, and what a dead sign-in says. */
 
@@ -71,6 +72,7 @@ const harness = (accounts: StoredCliAccount[], replies: AgentEvent[] = [{ kind: 
         usage: unstubbed("usage", { turns: async () => [] }),
         dependencies: unstubbed("dependencies", {}),
         agents: unstubbed("agents", { entry: () => undefined }),
+        blocks: memoryBlocks(),
         logger: createLogger(testConfig),
         // The one rule a turn naming no account is placed by (placement.ts unnamedPlacement): the CLI's own accounts
         // as their door lists them, no translator subscription, and the refusals on file.

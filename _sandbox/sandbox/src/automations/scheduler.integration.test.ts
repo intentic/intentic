@@ -40,6 +40,7 @@ import { createDomainEvents } from "../seams/domain-events.js";
 import { liveRunOf } from "../conversations/actor/conversation-holdings.js";
 import { drivenBy } from "../seams/turn-starter.testing.js";
 import { opt } from "../opt.js";
+import { memoryBlocks } from "../blocks/blocks-slice.testing.js";
 
 // Touches automations/heldWakes/activity/turnJournal/workspace/logger/sandboxSettings, plus liveSessionIds and registry
 // entries (mutated in place); the journal is real, since its in-flight entry is asserted on.
@@ -74,6 +75,7 @@ const fakeServices = (
         }),
         guardrails: guardrailsAt(guardrails),
         heldWakes: fileHeldWakesStore(join(root, "history")),
+        blocks: memoryBlocks(),
         // The automation inboxes (durable/inbox-store.ts) live beside the holds.
         // No extension installed unless a test bakes one: a listener wake's admission floor reads its declaration off the
         // inventory (wake-source.ts).

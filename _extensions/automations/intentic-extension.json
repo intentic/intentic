@@ -7,7 +7,7 @@
     "version": "1.0.0",
     "category": "work",
     "icon": "clock",
-    "engines": { "intentic": "^2.95.0" },
+    "engines": { "intentic": "^2.96.0" },
     "permissions": {
         "sandbox": [
             "GET /automations",
@@ -19,6 +19,8 @@
             "GET /access/profiles",
             "GET /settings",
             "GET /ci/runs",
+            "GET /blocks",
+            "GET /blocks/inputs",
             "GET /members",
             "POST /automations",
             "POST /automations/check",
@@ -27,7 +29,9 @@
             "POST /automations/*/run",
             "POST /automations/*/rotate-token",
             "POST /agents/*/stop-watching",
-            "POST /loops/*/stop"
+            "POST /loops/*/stop",
+            "POST /blocks/*/keep",
+            "POST /blocks/*/lift"
         ]
     },
     "contributes": {

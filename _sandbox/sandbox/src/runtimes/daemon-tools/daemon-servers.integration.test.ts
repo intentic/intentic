@@ -30,6 +30,7 @@ import { type DaemonServersDeps, daemonServersFor, type DaemonServersTurn } from
 import { tmuxRunEnabled } from "../../agent/tools/agent-terminals.js";
 import { createTurnMounts } from "../../agent/tools/turn-mounts.js";
 import { createTurnMountRoute, daemonEndpoint, type MountEndpoints } from "../../agent/tools/turn-mounts.routes.js";
+import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
 
 // The daemon's own servers as a non-Claude runtime reaches them: built for one turn, mounted on its lease, called over
 // HTTP through the door with the turn's bearer, and held to the role decisions the Claude loop's in-process servers are.
@@ -47,6 +48,7 @@ const depsWith = (over: Partial<DaemonServersDeps> = {}): DaemonServersDeps => u
     dependencies: unstubbed<DaemonServersDeps["dependencies"]>("dependencies", {}),
     agents: unstubbed<DaemonServersDeps["agents"]>("agents", { entry: () => undefined }),
     logger: pino({ level: "silent" }),
+    blocks: memoryBlocks(),
     ...over,
 });
 const deps = depsWith();

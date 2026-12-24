@@ -6,8 +6,9 @@ import type { Detail, FixRequest, Item, Snapshot } from "../wire.js";
 import { type ForgeDaemon, type ForgeItem, itemRefOf } from "./daemon.js";
 import type { Git } from "./fixed-by.js";
 import { closedItem } from "./lanes.js";
+import { titleOf } from "./brief.js";
 import { FORGE_FIX, problemOf, startsUnasked, type Transition, wakeMessageOf } from "./problems.js";
-import { type RoundOutcome, runRound } from "./round.js";
+import { type RoundOutcome, runRound, withBlocks } from "./round.js";
 import { fixBase, itemIn, snapshotOf } from "./snapshot.js";
 import type { StateDocument } from "./state.js";
 
@@ -46,6 +47,8 @@ export interface Service {
     // The item whole: its description, comments and, for a pull request, what it changes; as the forge says it, and as
     // the view shows it.
     readonly whole: (item: Item) => Promise<ForgeItem>;
+    // The same as an agent is given it: the words of whoever is blocked left out.
+    readonly given: (item: Item) => Promise<ForgeItem>;
     readonly detail: (item: Item) => Promise<Detail>;
     // The connected account's login on a repository's forge.
     readonly login: (repo: string) => Promise<string | undefined>;
@@ -73,6 +76,20 @@ const healthOf = (round: RoundOutcome | undefined): ExtensionHealth => {
     }
     return { state: `ok` };
 };
+
+// What stands in a blocked person's words.
+const LEFT_OUT = `(Left out: whoever wrote this is blocked in this sandbox.)`;
+
+// An item whole as an agent is given it. Somebody new kept out by a flood of new accounts is still read: only one blocked
+// by name is not.
+const givenReader =
+    (daemon: ForgeDaemon, whole: (item: Item) => Promise<ForgeItem>): ((item: Item) => Promise<ForgeItem>) =>
+    async (item) => {
+        const read = await whole(item);
+        const blocked = await daemon.blocked(read.comments.map((comment) => comment.parameters));
+        const leaves = (at: number): boolean => blocked.has(at) && blocked.get(at)?.kind !== `newcomers`;
+        return { ...read, comments: read.comments.map((comment, at) => (leaves(at) ? { ...comment, body: LEFT_OUT } : comment)) };
+    };
 
 // A batch of alerts carries all the forge says of it, so there is nothing more to read.
 const NOTHING_MORE: ForgeItem = { state: `open`, body: ``, comments: [] };
@@ -186,10 +203,10 @@ interface AgentDesk {
 
 // The agents on items, through the sandbox's own service for them (`api.problems`): a press, what an agent may start on
 // without one, and the wake that hands an item to whichever automation listens.
-const agentDesk = (deps: ServiceDeps, snapshot: Service[`snapshot`], readWhole: Service[`whole`], login: Service[`login`]): AgentDesk => {
+const agentDesk = (deps: ServiceDeps, snapshot: Service[`snapshot`], given: Service[`given`], login: Service[`login`]): AgentDesk => {
     // An item as its agent is told it, from its title alone when the forge will not give the rest just now.
     const told = async (item: Item) => {
-        const detail = await readWhole(item).catch((error: Error) => {
+        const detail = await given(item).catch((error: Error) => {
             deps.log(`could not read ${item.id} whole, so its agent is told its title alone: ${errorMessage(error)}`);
             return undefined;
         });
@@ -205,12 +222,14 @@ const agentDesk = (deps: ServiceDeps, snapshot: Service[`snapshot`], readWhole: 
         owed: async () =>
             (await snapshot()).items
                 .filter((item) => !turned.has(item.id) && startsUnasked(item))
-                .map((item) => ({ id: fixBase(item.id), since: item.updatedAt, problem: () => problem(item) })),
+                .map((item) => ({ id: fixBase(item.id), since: item.updatedAt, title: titleOf(item), url: item.url, parameters: item.parameters ?? [], problem: () => problem(item) })),
     });
 
     // The conversation the wake opened is kept by item, so the row shows that agent too.
     const wake = async (item: Item, transition: Transition): Promise<void> => {
-        const woken = await desk.wake(wakeMessageOf(item, transition, ...(await told(item))));
+        // A blocked one wakes nobody, so the forge is not asked for the rest of it; the sandbox still hears it came.
+        const words: Awaited<ReturnType<typeof told>> = item.blocked === undefined ? await told(item) : [undefined, { login: undefined, now: deps.now() }];
+        const woken = await desk.wake(wakeMessageOf(item, transition, ...words));
         if (woken !== undefined) {
             await deps.state.update((state) => ({ ...state, woken: { ...state.woken, [item.id]: woken } }));
         }
@@ -236,19 +255,22 @@ export const createService = (deps: ServiceDeps): Service => {
     let periodic: Periodic | undefined;
     const nudges = new Delayer<void>(NUDGE_MS, { maxWaitMs: NUDGE_CEILING_MS, unref: true });
     const readWhole = wholeReader(deps.daemon);
+    const given = givenReader(deps.daemon, readWhole);
     let heads = new Set<string>();
     const alertsAskedAt = new Map<string, number>();
 
     const login = async (repo: string): Promise<string | undefined> => (await deps.state.read()).repos[repo]?.login;
 
-    const snapshot = async (): Promise<Snapshot> =>
-        snapshotOf(
+    const snapshot = async (): Promise<Snapshot> => {
+        const board = snapshotOf(
             await deps.state.read(),
             await deps.daemon.roster(),
             (await deps.daemon.repos()).map((repo) => repo.repo),
         );
+        return { ...board, items: await withBlocks(deps, board.items) };
+    };
 
-    const desk = agentDesk(deps, snapshot, readWhole, login);
+    const desk = agentDesk(deps, snapshot, given, login);
 
     const round = async (only?: string): Promise<void> => {
         const outcome = await runRound({ ...deps, alertsAskedAt }, only);
@@ -285,6 +307,7 @@ export const createService = (deps: ServiceDeps): Service => {
         snapshot,
         item: async (id) => itemIn(await deps.state.read(), await deps.daemon.roster(), id),
         whole: readWhole,
+        given,
         detail: async (item) => detailOf(await readWhole(item), await login(item.repo)),
         login,
         refresh: () => {

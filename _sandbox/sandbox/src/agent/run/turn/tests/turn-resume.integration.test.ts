@@ -51,6 +51,7 @@ import { conversationUnit } from "../../../../store/conversation-units.js";
 import { parkedCards } from "../../../../conversations/actor/parked-cards.js";
 import { opt } from "../../../../opt.js";
 import { restartResume } from "../recovery/restart-resume-policy.js";
+import { memoryBlocks } from "../../../../blocks/blocks-slice.testing.js";
 
 // SAFETY: a matcher standing in for a row's id, which the run or the record mints; compared only by toEqual.
 const ROW_ID = expect.any(String) as string;
@@ -1032,6 +1033,7 @@ const journalServices = async (root: string, autoResumeOnRestart = true): Promis
         automations: fileAutomationsStore(join(root, "automations.json"), join(root, "automation-runs.json")),
         heldWakes: fileHeldWakesStore(join(root, "history")),
         activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),
+        blocks: memoryBlocks(),
         workspace: unstubbed<Services["workspace"]>("workspace", { root }),
         // The provider's session store holds nothing to recover, so an interrupted turn records from its prompt.
         sessions: unstubbed<Services["sessions"]>("sessions", { readTail: async () => [] }),

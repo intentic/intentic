@@ -48,6 +48,9 @@ export {
 } from "./gateway.js";
 export { type ChatRings, chatRings, type RecentKeys, recentKeys, type TypingHeartbeat, typingHeartbeat } from "./listener-memory.js";
 export { createLog, type Logger } from "./log.js";
+export { type MailHeader, mailHeadersOf, type MailReceiver, mailVerified, receivedFrom, receiverAt } from "./mail/received-mail.js";
+// Who a listener's own service says wrote, for a gateway whose manifest names no sender.
+export { listenerSender } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 export { deliverChunked, HISTORY_LIMIT, paintReply, RECENT_KEYS_MAX, type ReplyOptions, type ReplySurface, TYPING_MAX_MS } from "./reply.js";
 export {
     type RefreshTokenDaemon,

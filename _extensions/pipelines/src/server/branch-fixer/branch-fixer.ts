@@ -153,6 +153,9 @@ export const branchFixer = (repair: Repair): BranchFixer => {
             return branchCandidates({ runs, lines, roster, archivedIds, notCode: (run) => notCode.has(runKey(run)) }).map((failure) => ({
                 id: failure.id,
                 since: failure.since,
+                title: failure.run.title ?? `${failure.run.repo} ${failure.run.branch}`,
+                url: failure.run.url,
+                parameters: failure.run.parameters,
                 problem: () => problem(failure),
             }));
         },

@@ -63,7 +63,7 @@ const GRAPHQL_ANSWER = {
                         body: "## Summary",
                         createdAt: "2026-12-15T12:28:15Z",
                         updatedAt: "2026-12-15T12:28:15Z",
-                        author: { login: "radarsu" },
+                        author: { login: "radarsu", kind: "User", databaseId: 9 },
                         authorAssociation: "MEMBER",
                         labels: { nodes: [{ name: "bug" }] },
                         assignees: { nodes: [] },
@@ -123,6 +123,10 @@ describe("github", () => {
                 updatedAt: Date.parse("2026-12-15T12:28:15Z"),
                 comments: 0,
                 body: "## Summary",
+                parameters: [
+                    { name: "github.account", value: "9", what: "GitHub account", shown: "radarsu", size: "one", trusted: "writes to the repository" },
+                    { name: "github.repository", value: "intentic/intentic", what: "GitHub repository", size: "place" },
+                ],
             },
         ]);
         expect(listed.pulls[0]).toMatchObject({
@@ -143,6 +147,33 @@ describe("github", () => {
         expect(listed.truncated).toBe(true);
     });
 
+    // What an agent may flag, and whom nobody may: by the account's number, which a new login does not change.
+    it("names whose fork a pull request is on, and trusts a bot and whoever has a branch in the repository itself", async () => {
+        const [pull] = GRAPHQL_ANSWER.data.repository.pullRequests.nodes;
+        const by = (login: string, databaseId: number, kind = "User") => ({ login, databaseId, kind });
+        const pulls = [
+            { ...pull, number: 1, author: by("mallory", 66), isCrossRepository: true, headRepositoryOwner: by("link-farm", 77, "Organization") },
+            { ...pull, number: 2, author: by("dependabot", 5, "Bot"), isCrossRepository: false, headRepositoryOwner: by("intentic", 1, "Organization") },
+            { ...pull, number: 3, author: by("new-hire", 8), isCrossRepository: false, headRepositoryOwner: by("intentic", 1, "Organization") },
+            // The same new hire from a fork: the branch above says they write here.
+            { ...pull, number: 4, author: by("new-hire", 8), isCrossRepository: true, headRepositoryOwner: by("new-hire", 8) },
+            // An account that is gone names nobody.
+            { ...pull, number: 5, author: null, isCrossRepository: true, headRepositoryOwner: null },
+        ];
+        const body = { data: { repository: { issues: { totalCount: 0, nodes: [] }, pullRequests: { totalCount: pulls.length, nodes: pulls } } } };
+        const listed = await forgeItemsFor("github", scriptedFetch([["POST /graphql", { body }]], [])).list(githubProject);
+        const who = Object.fromEntries(
+            listed.pulls.map(({ number, parameters }) => [number, (parameters ?? []).filter(({ size }) => size === "one").map(({ name, value, trusted }) => `${name}=${value}${trusted === undefined ? "" : " trusted"}`)]),
+        );
+        expect(who).toEqual({
+            1: ["github.account=66", "github.fork-owner=77"],
+            2: ["github.account=5 trusted"],
+            3: ["github.account=8 trusted"],
+            4: ["github.account=8 trusted", "github.fork-owner=8 trusted"],
+            5: [],
+        });
+    });
+
     it("says why when GitHub answers the query with errors and no repository", async () => {
         const refused = { data: { repository: null }, errors: [{ type: "NOT_FOUND", message: "Could not resolve to a Repository" }] };
         await expect(forgeItemsFor("github", scriptedFetch([["POST /graphql", { body: refused }]], [])).list(githubProject)).rejects.toThrow("Could not resolve to a Repository");
@@ -151,7 +182,7 @@ describe("github", () => {
     it("reads a pull request whole: its comments, its state and what it changes", async () => {
         const fetchFn = scriptedFetch(
             [
-                ["GET /issues/70/comments", { body: [{ user: { login: "drive-by" }, author_association: "NONE", body: "nice", created_at: "2026-12-14T00:00:00Z", html_url: "c1" }, { user: null, body: null, created_at: "2026-12-14T01:00:00Z" }] }],
+                ["GET /issues/70/comments", { body: [{ user: { login: "drive-by", id: 66, type: "User" }, author_association: "NONE", body: "nice", created_at: "2026-12-14T00:00:00Z", html_url: "c1" }, { user: null, body: null, created_at: "2026-12-14T01:00:00Z" }] }],
                 ["GET /pulls/70/files", { body: [{ filename: "a.ts", additions: 3, deletions: 1, status: "modified" }] }],
                 ["GET /pulls/70", { body: { state: "closed", merged: true, body: "why", changed_files: 1, additions: 3, deletions: 1 } }],
             ],
@@ -161,7 +192,7 @@ describe("github", () => {
             state: "merged",
             body: "why",
             comments: [
-                { author: "drive-by", association: "NONE", body: "nice", createdAt: Date.parse("2026-12-14T00:00:00Z"), url: "c1" },
+                { author: "drive-by", association: "NONE", body: "nice", createdAt: Date.parse("2026-12-14T00:00:00Z"), url: "c1", parameters: [{ name: "github.account", value: "66", what: "GitHub account", shown: "drive-by", size: "one" }] },
                 { body: "", createdAt: Date.parse("2026-12-14T01:00:00Z") },
             ],
             diff: { files: 1, additions: 3, deletions: 1, changed: [{ path: "a.ts", additions: 3, deletions: 1, status: "modified" }] },
@@ -444,7 +475,9 @@ describe("gitlab", () => {
         description: "desc",
         created_at: "2026-12-10T00:00:00Z",
         updated_at: "2026-12-11T00:00:00Z",
-        author: { username: "dev" },
+        author: { username: "dev", id: 40 },
+        source_project_id: 900,
+        target_project_id: 7,
         labels: ["feature"],
         assignees: [],
         user_notes_count: 2,
@@ -466,6 +499,7 @@ describe("gitlab", () => {
                     ["GET /issues?", { body: [{ ...request, iid: 3, title: "Broken", description: null }], headers: { "x-next-page": "2" } }],
                     ["GET /merge_requests?", { body: [request] }],
                     ["GET /merge_requests/9", { body: { head_pipeline: { status: "failed" } } }],
+                    ["GET /members/all?", { body: [{ id: 41, access_level: 40 }] }],
                 ],
                 calls,
             ),
@@ -483,8 +517,14 @@ describe("gitlab", () => {
                 updatedAt: Date.parse("2026-12-11T00:00:00Z"),
                 comments: 2,
                 body: "",
+                // A merge request's fields on an issue: only a merge request is read for a fork.
+                parameters: [
+                    { name: "gitlab.account", value: "40", what: "GitLab account", shown: "dev", size: "one" },
+                    { name: "gitlab.repository", value: "group/app", what: "GitLab repository", size: "place" },
+                ],
             },
         ]);
+        expect(listed.pulls[0]?.parameters?.map(({ name, value }) => `${name}=${value}`)).toEqual(["gitlab.account=40", "gitlab.fork=900", "gitlab.repository=group/app"]);
         expect(listed.pulls[0]).toMatchObject({ number: 9, head: "feature/x", base: "main", headSha: "abc", mergeable: "mergeable", review: "required", reviewers: ["owner"], checks: "failure" });
         expect(listed.truncated).toBe(true);
     });
@@ -497,19 +537,20 @@ describe("gitlab", () => {
                     {
                         body: [
                             { id: 1, body: "assigned to @owner", author: { username: "dev" }, created_at: "2026-12-10T00:00:00Z", system: true },
-                            { id: 2, body: "Looks good", author: { username: "owner" }, created_at: "2026-12-10T01:00:00Z", system: false },
+                            { id: 2, body: "Looks good", author: { username: "owner", id: 41 }, created_at: "2026-12-10T01:00:00Z", system: false },
                         ],
                     },
                 ],
                 ["GET /merge_requests/9/diffs", { body: [{ new_path: "a.ts", new_file: true, diff: "@@ -0,0 +1,2 @@\n+one\n+two\n" }] }],
                 ["GET /merge_requests/9", { body: { ...request, state: "opened" } }],
+                ["GET /members/all?", { body: [{ id: 41, access_level: 40 }, { id: 40, access_level: 20 }] }],
             ],
             [],
         );
         expect(await forgeItemsFor("gitlab", fetchFn).read(gitlabProject, "pull", 9)).toEqual({
             state: "open",
             body: "desc",
-            comments: [{ author: "owner", body: "Looks good", createdAt: Date.parse("2026-12-10T01:00:00Z"), url: `${request.web_url}#note_2` }],
+            comments: [{ author: "owner", body: "Looks good", createdAt: Date.parse("2026-12-10T01:00:00Z"), url: `${request.web_url}#note_2`, parameters: [{ name: "gitlab.account", value: "41", what: "GitLab account", shown: "owner", size: "one", trusted: "writes to the repository" }] }],
             diff: { files: 1, additions: 2, deletions: 0, changed: [{ path: "a.ts", additions: 2, deletions: 0, status: "added" }] },
         });
     });

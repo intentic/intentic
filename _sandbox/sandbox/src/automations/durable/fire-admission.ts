@@ -55,6 +55,7 @@ export const journalledFire = (
     carried: {
         readonly payload: string | undefined;
         readonly origin: AgentOrigin | undefined;
+        readonly inputs: readonly string[] | undefined;
         readonly title: string | undefined;
         readonly lane: SenderLane | undefined;
         readonly thread: string | undefined;
@@ -66,6 +67,7 @@ export const journalledFire = (
         ...row,
         ...opt("payload", carried.payload),
         ...opt("origin", carried.origin),
+        ...opt("inputs", carried.inputs === undefined ? undefined : [...carried.inputs]),
         ...opt("title", carried.title),
         ...opt(
             "lane",
@@ -82,7 +84,7 @@ export const journalledFire = (
 // conversation. `conversationId` is the caller's, or one minted for it (`minted`, so a replay still mints its own seat).
 export const queuedFire = (automationId: string, conversationId: string, options: FireOptions): JournalledFire => ({
     ...journalledFire(automationId, options.conversationId ?? conversationId, options.attempts ?? 0, {
-        payload: options.payload, origin: options.origin, title: options.title, lane: options.lane, thread: options.thread, sessionId: options.sessionId,
+        payload: options.payload, origin: options.origin, inputs: options.inputs, title: options.title, lane: options.lane, thread: options.thread, sessionId: options.sessionId,
     }),
     id: options.held === undefined ? randomUUID() : heldFireId(options.held),
     state: "queued",

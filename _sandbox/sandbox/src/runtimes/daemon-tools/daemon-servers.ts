@@ -16,6 +16,7 @@ import type { TurnHooks, TurnTools } from "../../agent/providers/agent-request.j
 import {
     accountsFactoryFor,
     audioServerFor,
+    blocksServerFor,
     cameraServerFor,
     phonesServerFor,
     depsServerFor,
@@ -228,6 +229,7 @@ export const daemonServersFor = (deps: DaemonServersDeps, turn: DaemonServersTur
         camera: cameraServerFor(deps, turn),
         images: imagesServerFor(deps, turn),
         phones: phonesServerFor(deps, turn),
+        blocks: blocksServerFor(deps, turn),
         code: codeServer(turn, relay, secrets),
         terminal: terminalServer(turn, relay),
         gate:

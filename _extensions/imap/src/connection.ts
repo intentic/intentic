@@ -1,7 +1,7 @@
-import { CATCH_UP_MAX, type ConnectorEntry, type GatewayCtx, type ListenerMessage } from "@intentic/connector-runtime";
+import { CATCH_UP_MAX, type ConnectorEntry, type GatewayCtx, type ListenerMessage, mailHeadersOf, receiverAt } from "@intentic/connector-runtime";
 import { ImapFlow, type FetchMessageObject } from "imapflow";
 import { simpleParser } from "mailparser";
-import { expungeMessage, flagsMessage, htmlText, mailMessage } from "./normalize.js";
+import { expungeMessage, flagsMessage, htmlText, type MailMessageInput, mailMessage } from "./normalize.js";
 import { type OAuthSettings, OAuthRefusedError, providerOf } from "./oauth.js";
 import { readWatermark, resumePoint, watermarkPath, writeWatermark } from "./watermark.js";
 
@@ -175,6 +175,16 @@ const connectClient = async (
     return client;
 };
 
+// What a fetched message says of itself, as `mailMessage` reads it.
+const mailOf = async (msg: FetchMessageObject): Promise<Pick<MailMessageInput, "uid" | "envelope" | "internalDate" | "bodyStructure" | "text" | "headers">> => ({
+    uid: msg.uid,
+    envelope: msg.envelope,
+    internalDate: msg.internalDate instanceof Date ? msg.internalDate : undefined,
+    bodyStructure: msg.bodyStructure,
+    text: await textOf(msg.source),
+    headers: msg.source === undefined ? [] : mailHeadersOf(msg.source),
+});
+
 export const openImapConnection = async (
     ctx: GatewayCtx,
     capabilityId: string,
@@ -232,18 +242,7 @@ export const openImapConnection = async (
             mark,
             {
                 capabilityId,
-                payloadOf: async (msg) =>
-                    mailMessage({
-                        capabilityId,
-                        username: config.username,
-                        mailbox,
-                        uidValidity,
-                        uid: msg.uid,
-                        envelope: msg.envelope,
-                        internalDate: msg.internalDate instanceof Date ? msg.internalDate : undefined,
-                        bodyStructure: msg.bodyStructure,
-                        text: await textOf(msg.source),
-                    }),
+                payloadOf: async (msg) => mailMessage({ capabilityId, username: config.username, mailbox, uidValidity, receiver: receiverAt(config.host), ...(await mailOf(msg)) }),
                 dispatch: ctx.daemon.dispatch,
                 // Persists per message; a crash mid-catch-up re-delivers at most the in-flight message.
                 save: (lastUid) => writeWatermark(path, { mailbox, uidValidity, lastUid }),

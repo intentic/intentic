@@ -15,6 +15,7 @@ import type { AgentTool } from "../../agent/tools/agent-tools.js";
 import { createTurnMounts } from "../../agent/tools/turn-mounts.js";
 import { createTurnMountRoute, daemonEndpoint, type MountEndpoints } from "../../agent/tools/turn-mounts.routes.js";
 import type { AppEnv } from "../../app-env.js";
+import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
 import type { BrowserTurnTools } from "../../browser/tools/browser-tools.js";
 import type { ParkedCards } from "../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
@@ -38,6 +39,7 @@ const doorDeps = (historyRoot: string): DaemonServersDeps =>
         dependencies: unstubbed<DaemonServersDeps["dependencies"]>("dependencies", {}),
         agents: unstubbed<DaemonServersDeps["agents"]>("agents", { entry: () => undefined }),
         logger: pino({ level: "silent" }),
+        blocks: memoryBlocks(),
     });
 
 export interface Door {

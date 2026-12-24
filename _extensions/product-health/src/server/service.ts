@@ -2,12 +2,12 @@ import { errorMessage } from "@intentic/base/errors";
 import type { ExtensionCaller, ExtensionHealth, ExtensionServerApi, ProblemAttempt, RunSettled } from "@intentic/extension-api";
 import type { Finding, FixRequest, Snapshot } from "../wire.js";
 import { dismissFinding, resolveFinding, snoozeFinding, wireAlerts } from "./actions.js";
-import { ownerStepOf } from "./brief.js";
+import { ownerStepOf, titleOf } from "./brief.js";
 import type { HealthDaemon } from "./daemon.js";
 import type { Workspace } from "./joins.js";
 import { forgetGone, pollConnection, type Transition } from "./poller.js";
 import type { PostHogClient, PostHogConnection } from "./posthog.js";
-import { PRODUCT_HEALTH_FIX, problemOf, startsUnasked, wakeMessageOf } from "./problems.js";
+import { cameInAs, PRODUCT_HEALTH_FIX, problemOf, startsUnasked, wakeMessageOf } from "./problems.js";
 import { roundScheduler } from "./scheduler.js";
 import { findingIn, fixBase, snapshotOf } from "./snapshot.js";
 import type { State, StateDocument } from "./state.js";
@@ -117,6 +117,9 @@ export const createService = (deps: ServiceDeps): Service => {
                     id: fixBase(finding.id),
                     // When PostHog last saw it: an error still happening is fresh however long ago it first appeared.
                     since: finding.lastSeen ?? finding.since ?? 0,
+                    title: titleOf(finding),
+                    url: finding.link,
+                    parameters: cameInAs(finding),
                     problem: async () => problemOf(finding, await context(finding)),
                 }));
         },

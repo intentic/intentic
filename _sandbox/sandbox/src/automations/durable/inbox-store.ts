@@ -18,6 +18,8 @@ const listenerEntry = z.object({
     line: z.string(),
     context: z.object({
         origin: AgentOriginSchema,
+        // (2026-12-24) The input it was recorded as (blocks/inputs-store.ts), absent on a row kept before inputs were.
+        inputs: z.array(z.string()).optional(),
         title: z.string(),
         thread: z.string(),
         ttlMs: z.number(),

@@ -58,7 +58,9 @@ describe(`which findings start an agent without a press`, () => {
 });
 
 test(`a finding is told to the sandbox under its derived conversation, always as carrying outside words`, () => {
-    expect(problemOf(finding(), { project: `shop`, now: NOW })).toMatchObject({ id: fixBase(`c:error:e`), title: `Fix: TypeError`, outside: `PostHog` });
+    expect(problemOf(finding(), { project: `shop`, now: NOW })).toMatchObject({ id: fixBase(`c:error:e`), title: `Fix: TypeError`, outside: `PostHog`, url: `https://us.posthog.com/project/1/error_tracking/e` });
+    // Flagged, it is this finding alone that starts nobody: the project's key is public, so what is behind it is anybody.
+    expect(problemOf(finding(), { project: `shop`, now: NOW }).parameters).toMatchObject([{ name: `posthog.finding`, value: `c:error:e`, size: `one` }]);
     // Derived, never drawn, so agents already on findings when the attempts moved to the sandbox's service still join.
     expect(fixBase(`c:error:e`)).toMatch(/^health-[a-z0-9]{14}$/u);
 });

@@ -348,7 +348,7 @@ const admitted = async (services: Services, c: Context<AppEnv>, overMinute: Retu
 };
 
 // What the backend is told was checked.
-const verificationOf = (c: Context<AppEnv>, route: PublicRouteContribution, passed: Admitted, now: number): PublicDoorVerification => ({
+const verificationOf = (c: Context<AppEnv>, route: PublicRouteContribution, passed: Admitted, network: string | undefined, now: number): PublicDoorVerification => ({
     route: route.path,
     at: now,
     ...opt("automationId", passed.scoped?.automation.id),
@@ -358,6 +358,7 @@ const verificationOf = (c: Context<AppEnv>, route: PublicRouteContribution, pass
     ...opt("proofOfWork", passed.powCaller === undefined ? undefined : { caller: passed.powCaller }),
     ...opt("turnstile", passed.turnstile),
     ...opt("remoteIp", passed.ip),
+    ...opt("network", network),
 });
 
 export const createPublicDoorRoute = (services: Services) => {
@@ -377,11 +378,12 @@ export const createPublicDoorRoute = (services: Services) => {
         if (target === undefined) {
             return json(c, { error: `extension backends are ${services.extensionBackend.status().state}` }, 503);
         }
+        const network = passed.ip === undefined ? undefined : await services.callerNetwork(passed.ip);
         return forwardToBackend(
             c,
             {
                 port: target.port,
-                headers: { [BACKEND_HOST_HEADER]: target.hostToken, [PUBLIC_DOOR_HEADER]: encodeVerification(verificationOf(c, at.route, passed, now)) },
+                headers: { [BACKEND_HOST_HEADER]: target.hostToken, [PUBLIC_DOOR_HEADER]: encodeVerification(verificationOf(c, at.route, passed, network, now)) },
                 body: passed.body === undefined ? undefined : handedOn(passed.body, passed.signed?.secret),
             },
             forwardedUrl(c),

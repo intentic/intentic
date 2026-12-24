@@ -637,13 +637,15 @@
             "oneLiner": "Starts agents without you, on a schedule or an event.",
             "tasks": [
                 "schedule-work",
-                "autonomous-employees"
+                "autonomous-employees",
+                "blocked-senders"
             ],
             "packages": [
                 "_extensions/automations"
             ],
             "areas": [
                 "_sandbox/sandbox/src/automations",
+                "_sandbox/sandbox/src/blocks",
                 "_sandbox/sandbox/src/workflows",
                 "_sandbox/sandbox/src/loops"
             ],

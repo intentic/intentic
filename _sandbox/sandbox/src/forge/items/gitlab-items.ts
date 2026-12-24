@@ -1,4 +1,5 @@
 import type { ForgeChecks, ForgeComment, ForgeIssue, ForgeMergeable, ForgeMergeResponse, ForgePull, ForgeReview } from "@intentic/sandbox-contract/schemas/forge";
+import { forgeAccount, forgeRepository, gitlabFork, type InputParameter } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import { z } from "zod";
 import { opt } from "../../opt.js";
 import { type FetchFn, gitlabHeaders, json, posted } from "../http.js";
@@ -13,7 +14,7 @@ import { type ForgeItemsClient, ITEMS_READ, type MergeAsk } from "./items-client
 
 const ms = (iso: string): number => Date.parse(iso);
 
-const UserSchema = z.object({ username: z.string() }).nullable().optional();
+const UserSchema = z.object({ username: z.string(), id: z.number().optional() }).nullable().optional();
 
 const itemFields = {
     iid: z.number(),
@@ -34,6 +35,8 @@ const MergeRequestSchema = z.object({
     work_in_progress: z.boolean().optional(),
     source_branch: z.string(),
     target_branch: z.string(),
+    source_project_id: z.number().nullable().optional(),
+    target_project_id: z.number().optional(),
     sha: z.string().nullable().optional(),
     has_conflicts: z.boolean().optional(),
     merge_status: z.string().optional(),
@@ -87,7 +90,33 @@ export const gitlabMergeable = (request: Pick<z.infer<typeof MergeRequestSchema>
 export const gitlabReview = (detailed: string | undefined): ForgeReview =>
     detailed === "not_approved" ? "required" : detailed === "requested_changes" ? "changes-requested" : "none";
 
-const issueOf = (item: z.infer<typeof IssueSchema>): ForgeIssue => ({
+// The accounts that may write to a project, by number: GitLab says nothing of that beside what somebody wrote.
+type Writers = ReadonlySet<number>;
+const MemberSchema = z.object({ id: z.number(), access_level: z.number() });
+// GitLab's Developer, the first level that may push.
+const WRITES_FROM = 30;
+// How long a project's members are believed.
+const WRITERS_KEPT_MS = 10 * 60_000;
+
+interface MembersRead {
+    readonly at: number;
+    readonly writers: Promise<Writers>;
+}
+// Kept past one client, which lives for one read of the board.
+const membersRead = new WeakMap<FetchFn, Map<string, MembersRead>>();
+
+const accountOf = (user: z.infer<typeof UserSchema>, writers: Writers): InputParameter[] =>
+    user?.id === undefined
+        ? []
+        : [forgeAccount("gitlab", { id: String(user.id), shown: user.username, ...opt("trusted", writers.has(user.id) ? "writes to the repository" : undefined) })];
+
+// What an issue came in as, and what a merge request adds: the fork its branch is on.
+const itemParameters = (project: string, author: z.infer<typeof UserSchema>, writers: Writers, fork?: number): InputParameter[] => {
+    const from = [...accountOf(author, writers), ...(fork === undefined ? [] : [gitlabFork(fork)])];
+    return from.length === 0 ? [] : [...from, forgeRepository("gitlab", project)];
+};
+
+const issueOf = (project: string, item: z.infer<typeof IssueSchema>, writers: Writers): ForgeIssue => ({
     number: item.iid,
     title: item.title,
     url: item.web_url,
@@ -98,10 +127,15 @@ const issueOf = (item: z.infer<typeof IssueSchema>): ForgeIssue => ({
     updatedAt: ms(item.updated_at),
     comments: item.user_notes_count ?? 0,
     body: item.description ?? "",
+    parameters: itemParameters(project, item.author, writers),
 });
 
-const pullOf = (request: z.infer<typeof MergeRequestSchema>, pipeline: string | undefined): ForgePull => ({
-    ...issueOf(request),
+const forkOf = ({ source_project_id: from, target_project_id: into }: z.infer<typeof MergeRequestSchema>): number | undefined =>
+    from === undefined || from === null || from === into ? undefined : from;
+
+const pullOf = (project: string, request: z.infer<typeof MergeRequestSchema>, pipeline: string | undefined, writers: Writers): ForgePull => ({
+    ...issueOf(project, request, writers),
+    parameters: itemParameters(project, request.author, writers, forkOf(request)),
     draft: request.draft === true || request.work_in_progress === true,
     head: request.source_branch,
     base: request.target_branch,
@@ -113,11 +147,12 @@ const pullOf = (request: z.infer<typeof MergeRequestSchema>, pipeline: string | 
     checks: gitlabChecks(pipeline),
 });
 
-const noteOf = (note: z.infer<typeof NoteSchema>, page: string): ForgeComment => ({
+const noteOf = (note: z.infer<typeof NoteSchema>, page: string, writers: Writers): ForgeComment => ({
     ...opt("author", note.author?.username),
     body: note.body,
     createdAt: ms(note.created_at),
     ...opt("url", note.id === undefined ? undefined : `${page}#note_${note.id}`),
+    parameters: accountOf(note.author, writers),
 });
 
 interface LineCounts {
@@ -151,7 +186,8 @@ const MERGE_REFUSALS: ReadonlySet<number> = new Set([401, 405, 406, 409, 422]);
 // The open merge requests read once more each for their head pipeline, most recently moved first, at most this many.
 const PIPELINES_READ = 30;
 
-export const gitlabItems = (fetchFn: FetchFn): ForgeItemsClient => {
+// How this client asks one account's GitLab.
+const gitlabCalls = (fetchFn: FetchFn) => {
     const api = (project: ForgeProject, path: string): string => `${project.account.apiBase}/projects/${encodeURIComponent(project.project)}${path}`;
     const fetched = (project: ForgeProject, path: string): Promise<Response> => fetchFn(api(project, path), { headers: gitlabHeaders(project.account.token) });
     const get = async <T extends z.ZodType>(project: ForgeProject, path: string, schema: T, what: string): Promise<z.infer<T>> => schema.parse(await json<unknown>(await fetched(project, path), what));
@@ -164,11 +200,39 @@ export const gitlabItems = (fetchFn: FetchFn): ForgeItemsClient => {
     const send = async (project: ForgeProject, method: "POST" | "PUT", path: string, body: Record<string, string | boolean>, what: string): Promise<void> => {
         await throwOn(await fetchFn(api(project, path), { ...posted(gitlabHeaders(project.account.token), body), method }), what);
     };
+    return { api, get, page, send };
+};
+
+// Who may write to a project. A token GitLab does not tell leaves the board without that word, never without its items.
+const writersReader = (fetchFn: FetchFn, get: ReturnType<typeof gitlabCalls>["get"]): ((project: ForgeProject) => Promise<Writers>) => {
+    const projects = membersRead.get(fetchFn) ?? new Map<string, MembersRead>();
+    membersRead.set(fetchFn, projects);
+    return (project) => {
+        const key = `${project.account.apiBase}\n${project.project}`;
+        const known = projects.get(key);
+        if (known !== undefined && known.at > Date.now() - WRITERS_KEPT_MS) {
+            return known.writers;
+        }
+        const writers = get(project, `/members/all?per_page=${ITEMS_READ}`, z.array(MemberSchema), "GitLab's project members").then(
+            (members): Writers => new Set(members.filter(({ access_level: level }) => level >= WRITES_FROM).map(({ id }) => id)),
+            (): Writers => new Set(),
+        );
+        projects.set(key, { at: Date.now(), writers });
+        return writers;
+    };
+};
+
+export const gitlabItems = (fetchFn: FetchFn): ForgeItemsClient => {
+    const { api, get, page, send } = gitlabCalls(fetchFn);
     const kindPath = (kind: "issue" | "pull", number: number): string => `/${kind === "issue" ? "issues" : "merge_requests"}/${number}`;
-    const notes = async (project: ForgeProject, kind: "issue" | "pull", number: number, web: string): Promise<ForgeComment[]> =>
-        (await get(project, `${kindPath(kind, number)}/notes?sort=asc&order_by=created_at&per_page=${ITEMS_READ}`, z.array(NoteSchema), "GitLab's notes"))
-            .filter((note) => note.system !== true)
-            .map((note) => noteOf(note, web));
+    const writersOf = writersReader(fetchFn, get);
+    const notes = async (project: ForgeProject, kind: "issue" | "pull", number: number, web: string): Promise<ForgeComment[]> => {
+        const [read, writers] = await Promise.all([
+            get(project, `${kindPath(kind, number)}/notes?sort=asc&order_by=created_at&per_page=${ITEMS_READ}`, z.array(NoteSchema), "GitLab's notes"),
+            writersOf(project),
+        ]);
+        return read.filter((note) => note.system !== true).map((note) => noteOf(note, web, writers));
+    };
     const squashes = new Map<string, Promise<boolean>>();
     const squashByDefault = (project: ForgeProject): Promise<boolean> => {
         const key = `${project.account.apiBase}\n${project.project}`;
@@ -201,9 +265,10 @@ export const gitlabItems = (fetchFn: FetchFn): ForgeItemsClient => {
                         : (await get(project, `/merge_requests/${request.iid}`, MergeRequestDetailSchema, "GitLab's merge request")).head_pipeline?.status,
                 ),
             );
+            const writers = await writersOf(project);
             return {
-                issues: issues.items.map(issueOf),
-                pulls: requests.items.map((request, index) => pullOf(request, pipelines[index])),
+                issues: issues.items.map((item) => issueOf(project.project, item, writers)),
+                pulls: requests.items.map((request, index) => pullOf(project.project, request, pipelines[index], writers)),
                 truncated: issues.more || requests.more,
             };
         },

@@ -8,7 +8,7 @@
     "category": "work",
     "icon": "pull-request",
     "engines": {
-        "intentic": "^2.92.0"
+        "intentic": "^2.96.0"
     },
     "server": "dist/server.js",
     "permissions": {
@@ -23,7 +23,8 @@
             "POST /forge/pulls/merge",
             "GET /ci/runs",
             "POST /agent",
-            "GET /agents"
+            "GET /agents",
+            "POST /blocks/check"
         ],
         "events": ["ci"]
     },

@@ -33,6 +33,8 @@ export const EXTENSION_WIRE = [
     "@intentic/sandbox-contract/policy/command-run",
     "@intentic/sandbox-contract/policy/keyring-origins",
     "@intentic/sandbox-contract/policy/role-capability",
+    // (2026-12-24) What an input came in as, for the sandbox's blocks: a listener message's and a problem's `parameters`.
+    "@intentic/sandbox-contract/protocol/doors/input-parameters",
     "@intentic/sandbox-contract/protocol/doors/listener-protocol",
     // (2026-11-28, 2.60.0) The s2s primitives and shapes, so an extension verifies a foreign sandbox's identity document
     // and the records it signed (`verifyIdentity`, `verifyExtensionPayload`) without the daemon.
@@ -50,6 +52,8 @@ export const EXTENSION_WIRE = [
     // refused with, so the automations extension saves a setting onto the copy the daemon holds rather than over it.
     "@intentic/sandbox-contract/schemas/automation-revisions",
     "@intentic/sandbox-contract/schemas/automations",
+    // (2026-12-24, 2.96.0) Whom no agent is started on by itself (`BlockView`), as the automations extension lists them.
+    "@intentic/sandbox-contract/schemas/blocks",
     "@intentic/sandbox-contract/schemas/ci",
     "@intentic/sandbox-contract/schemas/git/git",
     "@intentic/sandbox-contract/schemas/git/git-history",

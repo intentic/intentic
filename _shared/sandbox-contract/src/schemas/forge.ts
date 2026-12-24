@@ -3,6 +3,7 @@
 // forgeAccounts). The daemon only reads and passes a person's press along; what an item owes and the agent put on it are
 // the forge-inbox extension's (_extensions/forge-inbox), which reads these through its `permissions.daemon`.
 import { z } from "zod";
+import { InputParametersSchema } from "../protocol/doors/input-parameters.js";
 import { CiHostSchema } from "./ci.js";
 
 // An issue, or a pull request (a merge request on GitLab): the two have one number space on GitHub, and their own on GitLab.
@@ -44,6 +45,9 @@ const itemFields = {
     updatedAt: z.number().describe("When it last moved, in milliseconds."),
     comments: z.number().int().nonnegative().describe("How many comments it has, a forge's own notes about it left out."),
     body: z.string().describe("Its description as its author wrote it, empty when there is none."),
+    parameters: InputParametersSchema.optional().describe(
+        "What it came in as: its author's account by number, the fork its branch is on, the repository. An agent starts on none a block stands on.",
+    ),
 };
 
 export const ForgeIssueSchema = z.object(itemFields);
@@ -117,6 +121,7 @@ export const ForgeCommentSchema = z.object({
     body: z.string().describe("What it says, as its author wrote it."),
     createdAt: z.number().describe("When it was written, in milliseconds."),
     url: z.string().optional().describe("Its own link on the forge, where it has one."),
+    parameters: InputParametersSchema.optional().describe("Who wrote it, by the account's number."),
 });
 export type ForgeComment = z.infer<typeof ForgeCommentSchema>;
 

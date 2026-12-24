@@ -70,9 +70,12 @@ test("the retention passes are periodic chores, scoped by role", () => {
     const dataRetention = [hourly("data-retention"), ["data-retention-restore-points", 24 * HOUR_MS] as const, ["data-retention-settings", 5 * 60_000] as const];
     // Notes nobody opened in a long while (notes/unopened-notes.ts), looked at daily: they are the root's workspace files.
     const unopenedNotes = ["unopened-notes", 24 * HOUR_MS] as const;
+    // What arrived from outside (blocks/inputs-store.ts), let go daily once it is thirty days old.
+    const oldInputs = ["blocks-inputs", 24 * HOUR_MS] as const;
     expect(cadenceOf(phaseOf({ roots: true, container: true }))).toEqual([
         ...dataRetention,
         unopenedNotes,
+        oldInputs,
         hourly("agents-aged-archive"),
         quarterHourly("agents-build-outputs"),
         quarterHourly("settled-child-checkouts"),
@@ -92,6 +95,7 @@ test("the retention passes are periodic chores, scoped by role", () => {
     expect(cadenceOf(phaseOf({ roots: true, container: false }))).toEqual([
         ...dataRetention,
         unopenedNotes,
+        oldInputs,
         hourly("agents-aged-archive"),
         quarterHourly("agents-build-outputs"),
         quarterHourly("settled-child-checkouts"),

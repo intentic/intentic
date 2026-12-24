@@ -16,6 +16,9 @@ import {
     ui,
 } from "@intentic/extension-ui";
 import { computed, nextTick, reactive, ref, watch } from "vue";
+import BlockRow from "./blocked/BlockRow.vue";
+import { blockMatches } from "./blocked/blockWords";
+import { useBlocks } from "./blocked/useBlocks";
 import AutomationCalendar from "./calendar/AutomationCalendar.vue";
 import AutomationDraft from "./draft/AutomationDraft.vue";
 import AutomationRail, { type RailShelf } from "./shelves/AutomationRail.vue";
@@ -43,6 +46,7 @@ import { t } from "./i18n.js";
 
 const { automations, loaded, save, setEnabled, remove, run } = useAutomations();
 const { standing, stop: stopStanding, ending, open: openStanding } = useStanding();
+const { blocks, mayChange: mayChangeBlocks, keep: keepBlock, lift: liftBlock } = useBlocks();
 // A list that never answered says so in its own place; up here, only one whose last answer still stands.
 const listError = computed(() => (loaded.value.state === `ready` ? loaded.value.refreshError : undefined));
 const { sources, templates, error: catalogError } = useCatalog();
@@ -122,7 +126,14 @@ const standingShelf = computed<RailShelf | undefined>(() =>
         ? undefined
         : { key: CONVERSATIONS_SHELF, label: t(`standing.shelf`), kind: `conversation`, total: standing.value.length, on: standing.value.length, failing: 0 },
 );
-const railed = computed(() => shelves.value.length + (standingShelf.value === undefined ? 0 : 1) > 1);
+// Whom no agent is started on by itself (blocked/), last, there while anybody is: none of it is work that runs, so it is in
+// no other shelf and no count of them.
+const BLOCKED_SHELF = `@blocked`;
+const blockedShelf = computed<RailShelf | undefined>(() =>
+    blocks.value.length === 0 ? undefined : { key: BLOCKED_SHELF, label: t(`blocked.shelf`), kind: `blocked`, total: blocks.value.length, on: 0, failing: 0 },
+);
+const ownShelves = computed<RailShelf[]>(() => [standingShelf.value, blockedShelf.value].filter((shelf) => shelf !== undefined));
+const railed = computed(() => shelves.value.length + ownShelves.value.length > 1 || blockedShelf.value !== undefined);
 const shelfParam = computed<string>({
     get: () => host().route.query()[`shelf`] ?? ``,
     set: (value) => host().route.setQuery({ shelf: value === `` ? undefined : value }),
@@ -130,13 +141,14 @@ const shelfParam = computed<string>({
 // A linked shelf that is gone (its last automation deleted or refiled, the last watch fired) falls back to everything.
 const activeShelf = computed(() => (railed.value ? shelves.value.find((shelf) => shelf.key === shelfParam.value) : undefined));
 const onStanding = computed(() => railed.value && standingShelf.value !== undefined && shelfParam.value === CONVERSATIONS_SHELF);
+const onBlocked = computed(() => blockedShelf.value !== undefined && shelfParam.value === BLOCKED_SHELF);
 const railShelf = computed<string>({
-    get: () => (onStanding.value ? CONVERSATIONS_SHELF : (activeShelf.value?.key ?? ``)),
+    get: () => (onBlocked.value ? BLOCKED_SHELF : onStanding.value ? CONVERSATIONS_SHELF : (activeShelf.value?.key ?? ``)),
     set: (value) => (shelfParam.value = value),
 });
 const railShelves = computed<RailShelf[]>(() => [
     ...shelves.value.map((shelf) => ({ key: shelf.key, label: shelf.label, kind: shelf.kind, total: shelf.automations.length, on: shelf.on, failing: shelf.failing })),
-    ...(standingShelf.value === undefined ? [] : [standingShelf.value]),
+    ...ownShelves.value,
 ]);
 const allShelf = computed<RailShelf>(() => ({
     key: ``,
@@ -191,6 +203,8 @@ const shown = computed(() =>
 
 // Its own shelf has no on and off to filter by, so it hides the state filter and shows every one it holds.
 const shownStanding = computed(() => (onStanding.value || view.value === `all` || view.value === `on` ? searchedStanding.value : []));
+
+const shownBlocks = computed(() => blocks.value.filter((block) => blockMatches(block, search.value)));
 
 // The rows as the page lays them out: one group per shelf, in the shelves' own order, each keeping the fixed row order
 // above. A heading only where there is more than one shelf on the page; a picked shelf is named by the rail beside it.
@@ -307,6 +321,16 @@ const stopArmed = async (armed: Standing): Promise<void> => {
     }
 };
 
+// A block ended or kept, from its row.
+const changeBlock = async (change: () => Promise<unknown>): Promise<void> => {
+    actionError.value = undefined;
+    try {
+        await change();
+    } catch (err) {
+        actionError.value = err instanceof Error ? err.message : t(`blocked.couldntChange`);
+    }
+};
+
 const toggleDetail = (id: string): void => {
     if (!expanded.delete(id)) {
         expanded.add(id);
@@ -317,7 +341,7 @@ const toggleDetail = (id: string): void => {
 <template>
     <SplitView :title="t(`automationsView.automations`)" width="wide" scroll="page" :scroll-key="railShelf">
         <template #actions>
-            <SegmentedControl v-model="lens" :options="lensOptions" />
+            <SegmentedControl v-if="!onBlocked" v-model="lens" :options="lensOptions" />
             <PageAction icon="plus" :label="t(`automationsView.newAutomation`)" primary @click="openNew" />
         </template>
 
@@ -373,8 +397,35 @@ const toggleDetail = (id: string): void => {
                     </RowGroup>
                 </div>
 
+                <div v-if="onBlocked" class="flex flex-col gap-6">
+                    <SearchBar
+                        v-if="blocks.length >= FILTER_FROM"
+                        v-model="search"
+                        variant="field"
+                        clearable
+                        :aria-label="t(`blocked.filter`)"
+                        :placeholder="t(`blocked.filter`)"
+                        class="w-56 max-w-sm"
+                    />
+                    <RowGroup v-if="shownBlocks.length > 0" class="@container">
+                        <BlockRow
+                            v-for="block in shownBlocks"
+                            :key="block.id"
+                            :block="block"
+                            :may-change="mayChangeBlocks"
+                            :busy="keepBlock.isPending.value || liftBlock.isPending.value"
+                            :open="expanded.has(block.id)"
+                            @update:open="toggleDetail(block.id)"
+                            @keep="changeBlock(() => keepBlock.mutateAsync(block.id))"
+                            @lift="(handOver: boolean) => changeBlock(() => liftBlock.mutateAsync({ id: block.id, handOver }))"
+                        />
+                    </RowGroup>
+                    <p v-else :class="ui.emptyState('py-5')">{{ t(`automationsView.nothingMatchesFilter`) }}</p>
+                </div>
+
                 <!-- Skeletons distinguish the pending list from a true empty state. -->
                 <Await
+                    v-else
                     :of="loaded"
                     :imprint="lens === `calendar` ? `automations.calendar` : `automations.list`"
                     :label="t(`automationsView.readingAutomations`)"
@@ -491,7 +542,7 @@ const toggleDetail = (id: string): void => {
 
                 <!-- What else could run here, offered on the everything shelf only: a picked shelf is a place to work, not to browse. -->
                 <section
-                    v-if="lens === `list` && activeShelf === undefined && !onStanding && (availableChores.length > 0 || availableSuggestions.length > 0)"
+                    v-if="lens === `list` && activeShelf === undefined && !onStanding && !onBlocked && (availableChores.length > 0 || availableSuggestions.length > 0)"
                     class="@container"
                 >
                     <Section class="mb-2.5 px-1" :label="t(`automationsView.addAutomation`)" />

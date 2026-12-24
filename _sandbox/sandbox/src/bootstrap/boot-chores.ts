@@ -173,6 +173,8 @@ export const retentionChores = (phase: BootPhase): Chore[] => {
         ...(role.roots ? dataRetentionChores(phase) : []),
         // Notes no conversation opened in a long while (notes/note-life.ts); a runner keeps none of its own.
         ...(role.roots ? [unopenedNotesChore(services)] : []),
+        // What arrived from outside, let go once no agent could still flag it (blocks/).
+        ...(role.roots ? [{ name: "blocks-inputs", everyMs: DAY_MS, run: () => services.blocks.expire() }] : []),
         ...(role.roots
             ? [
                   {

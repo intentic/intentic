@@ -29,6 +29,9 @@ export const AUTH_STATE_FILES: readonly StateFile[] = [
     // (2026-12-02) What the sandbox stops for: the posture and the owner's answers per use case and per item (the daemon's
     // guardrails/guardrails-store.ts). Carried: left behind, a Secure sandbox would arrive in Comfort, the loosest reading.
     { path: "guardrails.json", portability: "carry" },
+    // (2026-12-24) Whom no agent is started on by itself, and until when (the daemon's blocks/blocks-store.ts): left behind,
+    // a sender flagged for abuse would start agents on the target.
+    { path: "blocks.json", portability: "carry" },
     // The privacy shield's policy: whether it masks, what it looks for, which providers it trusts.
     { path: "privacy-shield.json", portability: "carry" },
     // The execution boundary agents run in (workload/domain/agent-domain-policy.ts).

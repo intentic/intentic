@@ -1,12 +1,13 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ExtensionProblem } from "@intentic/sandbox-contract/protocol/raw/extension-problems";
+import type { ExtensionOwedAnswer, ExtensionProblem } from "@intentic/sandbox-contract/protocol/raw/extension-problems";
 import { fixAttemptId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { MessageReceipt } from "@intentic/sandbox-contract/schemas/agent";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { unstubbed } from "@intentic/testing";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
+import { account, memoryBlocks } from "../../blocks/blocks-slice.testing.js";
 import type { Services } from "../../composition.js";
 import { recordExtensionConversation } from "../runtime/extension-conversations.js";
 import { type AttemptTurn, createProblems, type ProblemSource } from "./problems.js";
@@ -22,21 +23,29 @@ const problem = (id: string, over: Partial<ExtensionProblem> = {}): ExtensionPro
 const FORGE: ProblemSource = { id: "intentic.forge-inbox", extension: "intentic.forge-inbox", job: "forge-fix" };
 const HEALTH: ProblemSource = { id: "intentic.product-health", extension: "intentic.product-health", job: "product-health-fix" };
 
+const minutesAgo = (minutes: number): number => Date.now() - minutes * 60_000;
+
+type OwedRow = NonNullable<ExtensionOwedAnswer["owed"]>[number];
+
 const world = (options: { readonly historyRoot?: string } = {}) => {
     const historyRoot = options.historyRoot ?? mkdtempSync(join(tmpdir(), "problems-"));
     const live = new Map<string, AgentSummary>();
     const archived: string[] = [];
     const calls: string[] = [];
     const said: AttemptTurn[] = [];
-    const owed: Record<string, { readonly id: string; readonly since: number }[] | undefined> = {};
+    const owed: Record<string, OwedRow[] | undefined> = {};
+    const blocks = memoryBlocks();
     const offLadder = new Set<string>();
     const settled: (() => void)[] = [];
     // What a start answers with instead of opening the conversation, by id; undefined opens it after all.
     const answers: Record<string, () => Promise<MessageReceipt | undefined>> = {};
     const needsNone = new Set<string>();
+    // What a source says of a problem beyond its id, once asked for it whole.
+    const known: Record<string, Partial<ExtensionProblem>> = {};
     let keepsAttempt: string | undefined;
     const services = unstubbed<Services>("services", {
         agents: unstubbed<Services["agents"]>("agents", { list: () => [...live.values()], ids: () => [...live.keys(), ...archived] }),
+        blocks,
         config: { historyRoot } as Services["config"],
         events: unstubbed<Services["events"]>("events", { subscribe: ((_kind: string, listener: () => void) => settled.push(listener)) as never }),
         logger: { info: () => undefined, warn: () => undefined } as never,
@@ -54,7 +63,7 @@ const world = (options: { readonly historyRoot?: string } = {}) => {
         },
         onLadder: async (job) => !offLadder.has(job),
         owed: async (source) => owed[source.job],
-        open: async (_source, id) => (needsNone.has(id) ? undefined : problem(id)),
+        open: async (_source, id) => (needsNone.has(id) ? undefined : problem(id, known[id])),
         say: async (source, turn) => {
             const answer = await answers[turn.conversationId]?.();
             if (answer !== undefined) {
@@ -73,6 +82,7 @@ const world = (options: { readonly historyRoot?: string } = {}) => {
     };
     return {
         problems,
+        blocks,
         historyRoot,
         live,
         archived,
@@ -82,6 +92,7 @@ const world = (options: { readonly historyRoot?: string } = {}) => {
         offLadder,
         answers,
         needsNone,
+        known,
         press: (of: ExtensionProblem, mode?: "continue" | "start-over", as = say) => problems.start(of, "forge-fix", mode, as),
         keep: (why: string) => (keepsAttempt = why),
         settle: () => settled.forEach((listener) => listener()),
@@ -160,8 +171,6 @@ describe("a press", () => {
 });
 
 describe("the starts nobody pressed for", () => {
-    const minutesAgo = (minutes: number): number => Date.now() - minutes * 60_000;
-
     test("the newest across every source, three at once between them all, the next once one ends", async () => {
         const { problems, owed, live, started, settle } = world();
         owed[FORGE.job] = [
@@ -272,5 +281,48 @@ describe("the starts nobody pressed for", () => {
         problems.owedChanged(FORGE);
         await problems.pass();
         expect(started()).toEqual(["forge-3", "forge-4", "forge-5"]);
+    });
+});
+
+describe("a problem somebody blocked brought", () => {
+    const mallory = account(66, { shown: "mallory" });
+    const block = (blocks: ReturnType<typeof world>["blocks"]) => blocks.add({ kind: "person" }, { all: [{ name: mallory.name, value: mallory.value }], kind: "spam", why: "Only links." });
+
+    test("starts no agent by itself and takes nobody's room; lifting the block owes it one again", async () => {
+        const { problems, owed, started, blocks } = world();
+        const { id } = await block(blocks);
+        const since = minutesAgo(1);
+        owed[FORGE.job] = [
+            ...[1, 2, 3, 4].map((each) => ({ id: `forge-${each}`, since, title: `Links ${each}`, parameters: [mallory] })),
+            { id: "forge-9", since: minutesAgo(9), title: "A bug", parameters: [account(1)] },
+        ];
+        problems.owedChanged(FORGE);
+        await problems.pass();
+        expect(started()).toEqual(["forge-9"]);
+        expect((await blocks.list())[0]).toMatchObject({ id, stopped: 4 });
+        // Asked again on the next look, each is still one input stopped once.
+        await problems.pass();
+        expect((await blocks.list())[0]).toMatchObject({ stopped: 4 });
+        await blocks.lift({ kind: "person" }, id);
+        await problems.pass();
+        expect(started()).toEqual(["forge-9", "forge-1", "forge-2"]);
+    });
+
+    test("is caught where its source says who brought it only with the whole of it", async () => {
+        const { problems, owed, started, known, blocks } = world();
+        await block(blocks);
+        known["forge-1"] = { parameters: [mallory] };
+        owed[FORGE.job] = [{ id: "forge-1", since: minutesAgo(1) }];
+        problems.owedChanged(FORGE);
+        await problems.pass();
+        expect(started()).toEqual([]);
+    });
+
+    test("is still a person's to press on, and the agent they put on it may flag whoever brought it", async () => {
+        const { press, started, blocks } = world();
+        await block(blocks);
+        expect(await press(problem("forge-1", { parameters: [mallory, account(1)] }))).toMatchObject({ kind: "started" });
+        expect(started()).toEqual(["forge-1"]);
+        expect((await blocks.flaggable("forge-1")).map(({ value }) => value)).toEqual(["66", "1"]);
     });
 });

@@ -53,6 +53,9 @@ export interface FireOptions {
     readonly stream?: TurnStream;
     // Set by dispatchers on an outside message; provenance only, for the board and guard layer, not where it runs.
     readonly origin?: AgentOrigin;
+    // (2026-12-24) The inputs from outside it stands for, as recorded (blocks/inputs-store.ts): asked about again when it
+    // starts, since whoever sent one may have been blocked while it waited. Absent for a fire nobody sent.
+    readonly inputs?: readonly string[];
     // Card/tab title, since the prompt repeats across fires and can't tell two apart; derived below if absent.
     readonly title?: string;
     // Said under the prompt when this fire is a schedule's moment the sandbox slept through (the catch-up at start), so

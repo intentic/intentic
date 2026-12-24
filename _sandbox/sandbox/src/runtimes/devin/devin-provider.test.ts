@@ -15,6 +15,7 @@ import type { AcpLaunch } from "../acp/acp-spawn.js";
 import type { StoredDevinAccount } from "./accounts/devin-credentials.js";
 import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/refusals";
 import * as devinCliOriginal from "./devin-cli.js";
+import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
 
 /* How a Devin turn is planned: which account serves, which model the session is put on, and what a dead key says. */
 
@@ -46,6 +47,7 @@ const harness = (accounts: StoredDevinAccount[], replies: AgentEvent[] = [{ kind
         usage: unstubbed("usage", { turns: async () => [] }),
         dependencies: unstubbed("dependencies", {}),
         agents: unstubbed("agents", { entry: () => undefined }),
+        blocks: memoryBlocks(),
         logger: createLogger(testConfig),
         devinSessionsDir: "/agent-auth/devin/sessions",
         // What the account pick reads (usage/serviceability.ts): the accounts as Devin's door lists them, and the refusals on file.

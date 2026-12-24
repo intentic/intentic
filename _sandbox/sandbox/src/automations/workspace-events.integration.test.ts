@@ -17,6 +17,7 @@ import { drivenBy } from "../seams/turn-starter.testing.js";
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
 import { createDomainEvents } from "../seams/domain-events.js";
 import { guardrailsAt } from "../guardrails/guardrails.testing.js";
+import { memoryBlocks } from "../blocks/blocks-slice.testing.js";
 
 // Chore queues and the turn chain are process-wide singletons; each test gets a fresh module so one test's unfinished
 // pump can't swallow the next test's event.
@@ -36,6 +37,7 @@ const fakeServices = (root: string): Services =>
         // The owner's guardrails as a fresh sandbox has them (Comfort): a wake's gate reads `outside.strangers`.
         guardrails: guardrailsAt(),
         heldWakes: fileHeldWakesStore(join(root, "history")),
+        blocks: memoryBlocks(),
         // The automation inboxes (durable/inbox-store.ts) live beside the holds.
         config: unstubbed<Services["config"]>("config", { historyRoot: join(root, "history") }),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),

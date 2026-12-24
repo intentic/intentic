@@ -28,8 +28,20 @@ test("mailMessage maps an email to the listener envelope", () => {
         content: "Subject: Hello\n\nHi there",
         mentioned: true,
         timestamp: "2026-07-17T10:00:00.000Z",
+        // Nobody vouches for the From line here, so it is only a claim.
+        parameters: [
+            { name: "mail.claimed-address", value: "alice@example.com", what: "Mail address (not verified)", shown: "Alice <alice@example.com>", size: "one" },
+            { name: "mail.claimed-domain", value: "example.com", what: "Mail domain (not verified)", size: "shared" },
+        ],
         extra: { capabilityId: "work", uid: 7, messageId: "<abc@mail>", to: ["ME@example.com"], cc: ["bob@example.com"] },
     });
+});
+
+test("an address the mailbox's own provider vouches for is a sender; an event on the mailbox came in as nobody", () => {
+    const headers = [{ name: "Authentication-Results", value: "mx.google.com; dmarc=pass header.from=example.com" }];
+    expect(mailMessage({ ...base, receiver: "google", headers }).parameters?.map(({ name, value }) => `${name}=${value}`)).toEqual(["mail.address=alice@example.com", "mail.domain=example.com"]);
+    expect(mailMessage({ ...base, envelope: undefined }).parameters).toEqual([]);
+    expect(flagsMessage({ capabilityId: "work", username: "me@example.com", mailbox: "INBOX", uidValidity: "1", seq: 1, uid: 1, flags: [] }).parameters).toEqual([]);
 });
 
 test("mentioned only when the account address is in To: cc-only mail and host-style logins never set it", () => {

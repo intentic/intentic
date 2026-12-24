@@ -108,7 +108,7 @@ const processes = `"processes": [
             <tr>
                 <td><code>engines.<wbr />intentic</code></td>
                 <td>yes</td>
-                <td>Semver range over the host's extension API version, checked before activation. Current API: <strong>2.95.0</strong>. Its floor must be the version that added the newest field or API you use.</td>
+                <td>Semver range over the host's extension API version, checked before activation. Current API: <strong>2.96.0</strong>. Its floor must be the version that added the newest field or API you use.</td>
             </tr>
             <tr><td><code>title</code></td><td>no</td><td>What people read as its name, at most 60 characters: <code>"Incidents"</code>. Left out, <code>name</code> is read in words, so set it when that is not how you spell it.</td></tr>
             <tr><td><code>description</code></td><td>no</td><td>One plain sentence on what it does for whoever installs it, at most 200 characters. Its tile shows it on Installed and on Browse, and search reads it.</td></tr>
@@ -452,7 +452,7 @@ const processes = `"processes": [
             <tr><td><code>listener.<wbr />automation.<wbr />channel</code></td><td>The main filter (a channel, a room, a repo): <code>label</code>, <code>placeholder</code>, <code>hint</code>.</td></tr>
             <tr><td><code>listener.<wbr />automation.<wbr />mentionLabel</code></td><td>Wording for a mention-only filter, for a source whose messages can address the agent. Absent: no such filter.</td></tr>
             <tr><td><code>listener.<wbr />automation.<wbr />branchField</code></td><td>A second filter, for events that carry a git ref.</td></tr>
-            <tr><td><code>listener.<wbr />automation.<wbr />sender</code></td><td>How the source names a sender. Declaring it promises the sender id is one the service vouches for. Absent: no sender rules.</td></tr>
+            <tr><td><code>listener.<wbr />automation.<wbr />sender</code></td><td>How the source names a sender. Declaring it promises the sender id is one the service vouches for. Absent: no sender rules, and nobody can be blocked but by what a message names in its own <code>parameters</code>.</td></tr>
             <tr><td><code>listener.<wbr />automation.<wbr />senderGroup</code></td><td>How the source names a sender's group (a Discord role). Absent: rules match ids only.</td></tr>
             <tr><td><code>listener.<wbr />automation.<wbr />starterPrompt</code></td><td>The prompt a new automation on this source starts with. You own the payload, so you own the prompt that explains it.</td></tr>
         </tbody>

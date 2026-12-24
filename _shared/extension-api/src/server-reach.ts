@@ -1,10 +1,11 @@
 import type { ExtensionSignPayload } from "@intentic/sandbox-contract/s2s";
+import type { WebhookSignatureScheme } from "@intentic/sandbox-contract/schemas/automations";
 import type { CiFeedEvent } from "@intentic/sandbox-contract/schemas/ci";
 import type { S2sSignature, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Disposable } from "./disposable.js";
 
 // What a backend (and a declared process) hears, holds, runs and writes beside its routes (`ExtensionServerApi`'s
-// `events`, `exec`, `activity`, `sleep` and `identity`, server.ts), split from server.ts to keep each file one reading.
+// `events`, `exec`, `activity`, `sleep`, `identity` and `publicRoutes`, server.ts), split from server.ts to keep each file one reading.
 
 // (2026-11-26) A run ending in a conversation this extension started (POST /agent with its own token), as
 // `api.events.onRunSettled` hears it. `stopped`: a person's stop or a parent's cancel ended it, not the turn itself.
@@ -161,4 +162,31 @@ export interface IdentityReach {
     // characters, dots and dashes inside (`log.entry`); the payload is at most 256 KiB of canonical JSON, and the daemon
     // answers 600 signatures a minute (429 past it). Answers the current document, whose keys verify the signature.
     sign(purpose: string, payload: IdentityPayload): Promise<IdentitySigned>;
+}
+
+// (2026-11-26) What the daemon checked of a call through one of this extension's public routes before handing it over
+// (`contributes.publicRoutes`), as `api.publicRoutes.serve` hears it.
+export interface PublicRouteVerification {
+    // The declared route it landed on, as the manifest spells its path.
+    readonly route: string;
+    // The automation an automation-scoped route is for: on this extension's own listener provider, and switched on.
+    readonly automationId?: string | undefined;
+    // The browser's Origin, on the automation's allowed origins when the route checks them.
+    readonly origin?: string | undefined;
+    // Admitted by the automation's door key in place of a listed Origin; the key itself is not handed on.
+    readonly keyed?: boolean | undefined;
+    // Signed by the provider with the route's secret under this scheme, and the provider's id for the delivery, which no
+    // earlier call the door took carried.
+    readonly signature?: { readonly scheme: WebhookSignatureScheme; readonly deliveryId?: string | undefined } | undefined;
+    // The caller id a solved proof-of-work challenge was signed to.
+    readonly proofOfWork?: { readonly caller: string } | undefined;
+    // (2026-11-26) A Cloudflare Turnstile token passed, verified by the daemon with Cloudflare under the route's secret.
+    readonly turnstile?: true | undefined;
+    // The caller's address as the edge forwarded it: advisory, never an identity.
+    readonly remoteIp?: string | undefined;
+    // (2.96.0) The network it came from as this sandbox's keyed hash of it, the same on every door here: what a listener
+    // message says it came in as (`callerNetwork` of the wire's `protocol/doors/input-parameters`), never the address.
+    readonly network?: string | undefined;
+    // When the daemon took it (ms).
+    readonly at: number;
 }

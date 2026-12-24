@@ -460,6 +460,7 @@ COPY --chmod=755 \
     _sandbox/sandbox/bin/messages \
     _sandbox/sandbox/bin/contacts \
     _sandbox/sandbox/bin/automations \
+    _sandbox/sandbox/bin/blocks \
     _sandbox/sandbox/bin/instructions \
     _sandbox/sandbox/bin/share-links \
     _sandbox/sandbox/bin/wallet \

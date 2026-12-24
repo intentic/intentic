@@ -26,6 +26,7 @@
         "merge": "Lista para fusionar",
         "working": "Un agente está en ello",
         "others": "Esperando a otros",
+        "blocked": "Bloqueados",
         "closed": "Cerrada desde aquí"
     },
     "kind": {
@@ -40,6 +41,7 @@
     },
     "describe": {
         "closedHere": "cerrada desde aquí",
+        "blocked": "bloqueado",
         "malware": "{count} alerta de malware | {count} alertas de malware",
         "codeScanning": "{count} alerta de análisis de código | {count} alertas de análisis de código",
         "fixedPushed": "arreglada en {sha}, subida",

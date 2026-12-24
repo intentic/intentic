@@ -1,0 +1,126 @@
+#!/usr/bin/env node
+// The in-sandbox blocks command: what this sandbox starts no agent on by itself, what came in from outside and as what,
+// and the changes an agent or a script makes to either (src/blocks/). The daemon holds an agent to its own turn's input
+// and to what it may lift; this words the asks and prints the answers.
+
+import { call, die, parseArgs, refusalOf } from "./needs-cli.mjs";
+
+const COMMAND = "blocks";
+
+const USAGE = `blocks — what this sandbox starts no agent on by itself
+
+  blocks                      the blocks that stand: who, why, who made each, how much it stopped, when it ends
+  blocks input [--all]        what this conversation was given from outside, with the values each input came in as;
+                              --all: every conversation's, the newest first (--limit <n>, --block <id>)
+  blocks add <name=value>… (--spam | --harmful) --why "…"
+                              start no agent on what comes in as that value; several values must all match
+  blocks lift <id> [--hand-over]
+                              take a block back; --hand-over also hands over the newest 20 messages it stopped
+  blocks check <name=value>…  whether a block would stop what came in as those values: exit 0 none would, 1 one would
+
+An agent's own block on one sender ends after 30 days, on a value many share after 24 hours. Only a person blocks a
+whole repository or channel, or somebody who works here.`;
+
+const send = async (method, path, body) => {
+    const { status, text } = await call(COMMAND, method, path, body === undefined ? undefined : JSON.stringify(body));
+    if (status < 200 || status >= 300) {
+        return die(COMMAND, refusalOf(text));
+    }
+    return JSON.parse(text);
+};
+
+const refsOf = (words) => {
+    if (words.length === 0) {
+        return die(COMMAND, "name at least one value, like github.account=123 (`blocks input` lists what arrived)");
+    }
+    return words.map((word) => {
+        const at = word.indexOf("=");
+        return at < 1 || at === word.length - 1 ? die(COMMAND, `"${word}" is not a name=value, like github.account=123`) : { name: word.slice(0, at), value: word.slice(at + 1) };
+    });
+};
+
+const day = (ms) => new Date(ms).toISOString().slice(0, 16).replace("T", " ");
+const known = ({ what, shown, value }) => `${what} ${shown ?? value}`;
+const by = (author) => ({ agent: () => `agent ${author.conversationId}`, person: () => author.email ?? "a person", sandbox: () => "the sandbox" })[author.kind]();
+
+const blockLines = (block) => {
+    const who = block.newcomers === undefined ? block.all.map(known).join(", in ") : `everybody new on ${block.newcomers.service}`;
+    const until = block.endsAt === undefined ? "until lifted" : `until ${day(block.endsAt)} UTC`;
+    return [
+        `${block.id}  ${block.kind.padEnd(9)} ${who}, ${until}`,
+        `         ${block.why} (${by(block.by)}, ${day(block.at)}${block.on === undefined ? "" : `, on "${block.on.title}"`}; stopped ${block.stopped})`,
+    ];
+};
+
+const list = async () => {
+    const { blocks } = await send("GET", "/blocks");
+    process.stdout.write(blocks.length === 0 ? "Nothing is blocked.\n" : `${blocks.flatMap(blockLines).join("\n")}\n`);
+};
+
+const input = async (args) => {
+    const { flags } = parseArgs(COMMAND, args, { values: ["limit", "block"], switches: ["all"] });
+    const mine = process.env.INTENTIC_TURN_OWNER ?? "";
+    const query = new URLSearchParams({ ...(flags.limit === undefined ? {} : { limit: flags.limit }), ...(flags.block === undefined ? {} : { block: flags.block }) });
+    if (flags.all !== true && flags.block === undefined) {
+        if (mine === "") {
+            return die(COMMAND, "no conversation runs this shell: `blocks input --all` lists every conversation's");
+        }
+        query.set("conversationId", mine);
+    }
+    const { inputs } = await send("GET", `/blocks/inputs?${query}`);
+    if (inputs.length === 0) {
+        process.stdout.write(flags.all === true || flags.block !== undefined ? "Nothing arrived from outside in the last 30 days.\n" : "This conversation was given nothing from outside.\n");
+        return;
+    }
+    const lines = inputs.flatMap(({ at, source, title, url, parameters, others = [], stoppedBy, conversationId }) => [
+        `${day(at)}  ${source}  ${title}${stoppedBy === undefined ? "" : `  [stopped by ${stoppedBy}]`}${flags.all === true && conversationId !== undefined ? `  [${conversationId}]` : ""}`,
+        ...(url === undefined ? [] : [`    ${url}`]),
+        ...parameters.map((parameter) => `    ${parameter.name}=${parameter.value}  (${known(parameter)}${parameter.trusted === undefined ? "" : `; ${parameter.trusted}`})`),
+        ...others.map((parameter) => `    ${parameter.name}=${parameter.value}  (${known(parameter)}, who wrote on it${parameter.trusted === undefined ? "" : `; ${parameter.trusted}`})`),
+    ]);
+    process.stdout.write(`${lines.join("\n")}\n`);
+};
+
+const add = async (args) => {
+    const { flags, rest } = parseArgs(COMMAND, args, { values: ["why"], switches: ["spam", "harmful"] });
+    if ((flags.spam === true) === (flags.harmful === true)) {
+        return die(COMMAND, "say which it is: --spam (unwanted, no harm meant) or --harmful (meant to do damage)");
+    }
+    if (flags.why === undefined || flags.why.trim() === "") {
+        return die(COMMAND, "--why is required: one sentence for the person who reads the list");
+    }
+    const block = await send("POST", "/blocks", { all: refsOf(rest), kind: flags.spam === true ? "spam" : "harmful", why: flags.why });
+    const until = block.endsAt === undefined ? "until somebody lifts it" : `until ${day(block.endsAt)} UTC`;
+    process.stdout.write(`Blocked as ${block.id}: ${block.all.map(known).join(", in ")}, ${until}. \`blocks lift ${block.id}\` takes it back.\n`);
+};
+
+const lift = async (args) => {
+    const { flags, rest } = parseArgs(COMMAND, args, { switches: ["hand-over"] });
+    const [id] = rest;
+    if (id === undefined) {
+        return die(COMMAND, "name the block to lift, as `blocks` lists it");
+    }
+    const { handedOver } = await send("POST", `/blocks/${encodeURIComponent(id)}/lift`, flags["hand-over"] === true ? { handOver: true } : {});
+    process.stdout.write(`${id} is lifted.${flags["hand-over"] === true ? ` ${handedOver} of the messages it stopped were handed over.` : ""}\n`);
+};
+
+const check = async (args) => {
+    const { rest } = parseArgs(COMMAND, args);
+    const { blocked } = await send("POST", "/blocks/check", { inputs: [refsOf(rest)] });
+    const [found] = blocked;
+    process.stdout.write(found === undefined ? "No block would stop it.\n" : `${found.block} would stop it (${found.kind}).\n`);
+    process.exit(found === undefined ? 0 : 1);
+};
+
+const VERBS = { list, input, add, lift, check };
+
+const main = async () => {
+    const [verb = "list", ...args] = process.argv.slice(2);
+    if (Object.hasOwn(VERBS, verb)) {
+        return VERBS[verb](args);
+    }
+    process.stdout.write(`${USAGE}\n`);
+    process.exit(verb === "--help" || verb === "-h" ? 0 : 2);
+};
+
+main().catch((error) => die(COMMAND, error?.message ?? String(error)));

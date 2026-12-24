@@ -9,7 +9,9 @@ import { ZoneSchema } from "../time/zone.js";
 import { jobIdFor } from "../models/job-ids.js";
 import { WorkspaceEventKindSchema } from "./automation-events.js";
 import { WatchKindSchema, WatchSourceSchema } from "./watch-sources.js";
+import { WebhookSenderPathSchema, WebhookSignatureSchema } from "./webhook-calls.js";
 export { WorkspaceEventKindSchema, WorkspaceEventSchema, type WorkspaceEventKind, type WorkspaceEvent } from "./automation-events.js";
+export { WEBHOOK_SIGNATURE_SCHEMES, type WebhookSignature, WebhookSignatureSchema, type WebhookSignatureScheme, WebhookSignatureSchemeSchema } from "./webhook-calls.js";
 // An automation wakes the agent: the daemon fires each enabled one on its trigger, runs the optional guard command
 // (non-zero exit skips the wake), then runs one turn with the prompt. The manifest is user config; run history is
 // daemon-recorded.
@@ -30,21 +32,6 @@ export { WorkspaceEventKindSchema, WorkspaceEventSchema, type WorkspaceEventKind
 // ci: the daemon's own pipeline receiver; `channelId` is the workspace repo, `branch` narrows further since a fleet
 // pushes one branch per agent
 // workspace: fires from the sandbox's own codebase (WorkspaceEventKindSchema)
-
-// How a webhook's sender signs what it sends, by the provider's own scheme: github (X-Hub-Signature-256), linear
-// (Linear-Signature), sentry (Sentry-Hook-Signature), stripe (Stripe-Signature) and standard-webhooks
-// (webhook-id/webhook-timestamp/webhook-signature, what Svix, Clerk, Resend and others send).
-export const WEBHOOK_SIGNATURE_SCHEMES = ["github", "linear", "sentry", "stripe", "standard-webhooks"] as const;
-export const WebhookSignatureSchemeSchema = z.enum(WEBHOOK_SIGNATURE_SCHEMES);
-export type WebhookSignatureScheme = z.infer<typeof WebhookSignatureSchemeSchema>;
-export const WebhookSignatureSchema = z.object({
-    scheme: WebhookSignatureSchemeSchema.describe("Which provider's signing scheme the sender uses."),
-    secret: z
-        .string()
-        .regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/)
-        .describe("The name of the sandbox secret holding the signing secret the provider showed, like GITHUB_WEBHOOK_SECRET. The value itself is never stored here."),
-});
-export type WebhookSignature = z.infer<typeof WebhookSignatureSchema>;
 
 export const TriggerSchema = z.discriminatedUnion("kind", [
     z.object({
@@ -90,6 +77,8 @@ export const TriggerSchema = z.discriminatedUnion("kind", [
         signature: WebhookSignatureSchema.optional().describe(
             "Require the sender's own signature on every call, on top of the webhook's token, and drop redeliveries of a call already taken. Absent accepts any call that carries the token.",
         ),
+        // Added 2026-12-24, optional: a call signed by GitHub's scheme names its account without it.
+        sender: WebhookSenderPathSchema.optional().describe("Where in the JSON body whoever caused the call is named, dots between the keys (`actor.email`), so one of them can be blocked. Absent for a call that names nobody."),
     }),
     z.object({
         kind: z.literal("listener").describe("When a message arrives from somewhere outside."),
@@ -502,6 +491,9 @@ export const AutomationApprovalSchema = z.object({
     actsAs: entryId.optional().describe("Which role the approved run speaks as, decided when it was held."),
     // The service the fire resolved to (a sender rule's, or the automation's), snapshotted beside the role.
     runAs: entryId.optional().describe("Which service the approved run acts as, decided when it was held."),
+    // (2026-12-24) The inputs from outside it stands for (schemas/blocks.ts), asked about again when it is released: a
+    // sender blocked while it waited starts nothing.
+    inputs: z.array(z.string()).optional().describe("The recorded inputs it stands for, so one whose sender was blocked while it waited does not run."),
     createdAt: z.number().describe("When it started waiting, in milliseconds."),
     // When the daemon may run this itself, for a `holdForSeconds` hold; absent for a `requireApproval` hold, which only
     // the owner releases.

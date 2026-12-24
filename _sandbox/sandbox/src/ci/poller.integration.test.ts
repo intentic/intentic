@@ -12,6 +12,7 @@ import { conversationsDbPath, openConversationsDb } from "../store/conversations
 import { fileAutomationsStore } from "../automations/automations-store.js";
 import { fileCapabilitiesStore } from "../capabilities/capabilities-store.js";
 import type { Services } from "../composition.js";
+import { memoryBlocks } from "../blocks/blocks-slice.testing.js";
 import { fileSendersStore } from "../automations/senders-store.js";
 import { fileThreadSessionsStore } from "../sessions/thread-sessions.js";
 import { fileCiStore } from "./ci-store.js";
@@ -109,6 +110,7 @@ const harness = async (warned: boolean, narrow: { branch?: string } = {}, hooks 
         ciHooks: unstubbed<Services["ciHooks"]>("ciHooks", { warnings: hooks.warnings, onPass: hooks.onPass }),
         threadSessions: fileThreadSessionsStore(join(root, `${STATE_DIR}`, "records", "thread-sessions.json"), () => false),
         senders: fileSendersStore(join(root, `${STATE_DIR}`, "records", "senders.json")),
+        blocks: memoryBlocks(),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
         transcripts: unstubbed<Services["transcripts"]>("transcripts", { read: async () => [], append: async () => {} }),
         activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),

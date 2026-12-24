@@ -3,6 +3,7 @@ import type { sandboxContract } from "@intentic/sandbox-contract";
 import type { OrpcContext } from "./app-env.js";
 import { createActivityRoutes } from "./activity/activity.routes.js";
 import { createAlertsRoutes } from "./alerts/alerts.routes.js";
+import { createBlocksRoutes } from "./blocks/blocks.routes.js";
 import { createAuditRoutes } from "./audit/audit.routes.js";
 import { servedModelRoles } from "./capabilities/extension-inventory/declared-roles.js";
 import { createAgentRoutes } from "./agent/routes/agent.routes.js";
@@ -285,6 +286,25 @@ const pairedRoutes = (services: Services) => ({
     desktopSync: createDesktopSyncRoutes(services),
 });
 
+// A need is as visible as the conversation that raised it.
+const needsRoutes = (services: Services) =>
+    createNeedsRoutes({
+        needs: services.needs,
+        grants: {
+            conversationGrants: services.conversationGrants,
+            credentialGrants: services.credentialGrants,
+            ownerGrants: services.ownerGrants,
+            approvals: ownerApprovals(services.config.historyRoot, (id) => unapproveExtension(services, id)),
+            stackGrants: services.stackGrants,
+        },
+        visible: (caller, conversationId) => {
+            const entry = services.agents.entry(conversationId);
+            return entry === undefined || visibleTo(caller, provenanceOf(entry));
+        },
+        maintains: (headers) => isMaintainerBearer(services, headers),
+        keepsSecrets: (headers) => holdsRightBearer(services, headers, "secrets"),
+    });
+
 // `router` is what this answers, for the one route read off the others (system/needs-you/needs-you.routes.ts).
 const proceduresOf = (services: Services, router: () => SandboxRouter): SandboxRouter => ({
     accessProfiles: createAccessProfilesRoutes(services),
@@ -359,25 +379,10 @@ const proceduresOf = (services: Services, router: () => SandboxRouter): SandboxR
     translator: createTranslatorRoutes(services),
     undertakings: createUndertakingsRoutes(services),
     alerts: createAlertsRoutes(services),
+    blocks: createBlocksRoutes(services),
     secrets: createSecretsRoutes(services, () => providerSecretEntries(services)),
-    // A need is as visible as the conversation that raised it.
     nativeApps: createNativeAppsRoutes(services),
-    needs: createNeedsRoutes({
-        needs: services.needs,
-        grants: {
-            conversationGrants: services.conversationGrants,
-            credentialGrants: services.credentialGrants,
-            ownerGrants: services.ownerGrants,
-            approvals: ownerApprovals(services.config.historyRoot, (id) => unapproveExtension(services, id)),
-            stackGrants: services.stackGrants,
-        },
-        visible: (caller, conversationId) => {
-            const entry = services.agents.entry(conversationId);
-            return entry === undefined || visibleTo(caller, provenanceOf(entry));
-        },
-        maintains: (headers) => isMaintainerBearer(services, headers),
-        keepsSecrets: (headers) => holdsRightBearer(services, headers, "secrets"),
-    }),
+    needs: needsRoutes(services),
     // Device, browsing and storage procedures live beside what they act on; merged here so no subsystem imports another.
     system: { ...systemRoutes(services), ...createNeedsYouRoutes(services, router) },
     usage: createUsageRoutes(services),

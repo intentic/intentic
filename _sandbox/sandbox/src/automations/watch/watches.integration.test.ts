@@ -25,6 +25,7 @@ import { type AutomationRecord, fileAutomationsStore } from "../automations-stor
 import { automationIdle, fireAutomation } from "../fire/automation-fire.js";
 import { createAutomationsScheduler } from "../scheduler.js";
 import { guardStateFile } from "./watch-condition.js";
+import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
 
 // Watches: an automation whose check decides, with no model, whether anything happened, remembers what it saw, retires
 // when it has done its job, and goes where it was pointed. Every check here is a guard command, so nothing reaches the
@@ -53,6 +54,7 @@ const fakeServices = (root: string, registry: readonly PersistedAgent[] = [], pu
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
         guardrails: guardrailsAt(),
         heldWakes: fileHeldWakesStore(join(root, "history")),
+        blocks: memoryBlocks(),
         scheduleCoverage: fileScheduleCoverageStore(join(root, "automation-schedule.json")),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),
         activity: unstubbed<Services["activity"]>("activity", { append: async () => {}, list: async () => [] }),

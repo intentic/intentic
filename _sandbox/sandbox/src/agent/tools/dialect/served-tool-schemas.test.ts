@@ -6,6 +6,7 @@ import { packageRoot } from "@intentic/constants/node";
 import { projectedOutsideSubset, type ServedTool } from "@intentic/sandbox-contract/protocol/tool-schemas/served-tools";
 import { unstubbed } from "@intentic/testing";
 import { z } from "zod";
+import { createBlocksServer } from "../../../blocks/blocks-tools.js";
 import { accountsServer } from "../../../browser/tools/accounts-tools.js";
 import { secretsServer } from "../../../browser/tools/secrets-tools.js";
 import { desktopRouter } from "../../../desktop/desktop-tools.js";
@@ -113,6 +114,7 @@ const BUILT = {
         const loader = (await devicesOnDemand({ devices: { type: "http", url: "http://127.0.0.1:1/mcp/devices" } }, unread("session"), undefined)).servers[REACH_SERVER];
         return loader?.type === "sdk" && "instance" in loader ? sdkListed(loader) : [];
     },
+    "blocks/blocks-tools.ts": () => sdkListed(createBlocksServer({ blocks: unread("blocks"), conversationId: "c" })),
     "agent/run/harness/prune/context-prune.ts": () =>
         sdkListed(new ContextPruneTurn({ sessionStore: WORKSPACE_ROOT, conversationId: undefined, conversations: unread("conversations"), signal }).server),
     "agent/subagents/waiting/subagent-wait.ts": () =>

@@ -27,6 +27,7 @@ automations propose morning-brief --cron '0 9 * * *' --guard 'true' --target new
 ## Good to know
 
 - Schedules use the clock under **Sandbox ▸ Agent ▸ Finishing** (switch the page to **Advanced**), unless the automation names its own zone.
+- Mail, chat and issues can carry spam. An agent that meets it [blocks the sender](blocked-senders.md).
 - A failing automation keeps firing and is listed under **Errors**. To have it switched off after repeated failures, use **Stop a failing automation** in the same place.
 - A new agent from an automation uses the models listed under **Medium**. Change them under [Choose a model](models.md).
 - Your own computer must be awake at the set time. A free hosted machine wakes for it while it has awake hours left.

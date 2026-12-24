@@ -93,6 +93,8 @@ test("the owner's message is dispatched addressed to us, on the card's channel, 
         author: { id: "user:509", name: "Alex" },
         content: "deploy please",
         mentioned: true,
+        // Only the owner writes to their own agent: nobody to block.
+        parameters: [{ name: "whatsapp-agent.sender", value: "user:509", trusted: expect.any(String) }],
         extra: { agentId: "42", messageId: "wamid.IN" },
     });
     // Read and typing at once; the answer to whoever wrote, `**bold**` made WhatsApp's `*bold*`.

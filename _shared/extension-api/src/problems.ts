@@ -12,6 +12,7 @@ import {
     extensionOwedUrl,
     type ExtensionProblem,
 } from "@intentic/sandbox-contract/protocol/raw/extension-problems";
+import type { InputParameter } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import {
     LISTENER_DISPATCH_KEY_HEADER,
     type ListenerDispatchFrame,
@@ -41,6 +42,11 @@ export interface OwedProblem {
     readonly id: string;
     // When it appeared or last moved (ms): the newest starts first, and one three days old waits for a press.
     readonly since: number;
+    // (2.96.0) What it is called and its page, for the list of what a block stopped, and what it came in as where somebody
+    // outside brought it: one a block names is passed over without being asked what its agent would be told.
+    readonly title?: string | undefined;
+    readonly url?: string | undefined;
+    readonly parameters?: readonly InputParameter[] | undefined;
     // What its agent is told, asked only once there is room for one; undefined for a problem that needs none after all.
     problem(): Promise<Problem | undefined>;
 }
@@ -128,6 +134,14 @@ const answeredOr = async (answered: Response): Promise<Response> => {
     return answered;
 };
 
+const owedRow = ({ id, since, title, url, parameters }: OwedProblem): NonNullable<ExtensionOwedAnswer["owed"]>[number] => ({
+    id,
+    since,
+    ...(title === undefined ? {} : { title }),
+    ...(url === undefined ? {} : { url }),
+    ...(parameters === undefined ? {} : { parameters: [...parameters] }),
+});
+
 // A source that stands, and what it last said was owed, by id, for the one the daemon then opens.
 interface Standing {
     readonly source: ProblemSource;
@@ -176,7 +190,7 @@ export const createProblems = (id: string, daemon: Daemon, permissions: readonly
                 }
                 const owed = (await standing.source.owed?.()) ?? [];
                 standing.listed = new Map(owed.map((problem) => [problem.id, problem]));
-                return { owed: owed.map((problem) => ({ id: problem.id, since: problem.since })) };
+                return { owed: owed.map(owedRow) };
             };
             return answer();
         },

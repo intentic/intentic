@@ -51,6 +51,9 @@ const ciMessageOf = (run: PipelineRun, type: string, author: { id: string; name:
     author,
     content: contentOf(run, type),
     timestamp: new Date().toISOString(),
+    // Empty where the forge named nobody: the host standing in as the author is no sender anybody could block.
+    parameters: run.parameters ?? [],
+    item: { id: `${run.host}:${run.project}:${run.runId}`, url: run.url },
     extra: {
         host: run.host,
         repo: run.repo,

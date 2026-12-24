@@ -2,13 +2,12 @@ import type { sandboxContract } from "@intentic/sandbox-contract";
 import type { Conversion, Granularity } from "@intentic/sandbox-contract/documents";
 import type { ToolEffect } from "@intentic/sandbox-contract/peer-mcp-server";
 import type { PasskeyCosign } from "@intentic/sandbox-contract/s2s";
-import type { WebhookSignatureScheme } from "@intentic/sandbox-contract/schemas/automations";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { ContractRouterClient } from "@orpc/contract";
 import type { AppsHandlers } from "./apps.js";
 import type { Disposable } from "./disposable.js";
 import type { ProblemDesk, ProblemSource } from "./problems.js";
-import type { ActivityRow, ExecOptions, ExecResult, IdentityReach, ServerEvents, SleepBoot, SleepHandler, SleepHeardMessage } from "./server-reach.js";
+import type { ActivityRow, ExecOptions, ExecResult, IdentityReach, PublicRouteVerification, ServerEvents, SleepBoot, SleepHandler, SleepHeardMessage } from "./server-reach.js";
 
 // The effect vocabulary the daemon's own tools and every device's tools declare, re-exported so a tool here says what it
 // does in the same words.
@@ -191,29 +190,8 @@ export type ExtensionCaller = ExtensionCallerWho & {
     readonly assertion: string;
 };
 
-// (2026-11-26) What the daemon checked of a call through one of this extension's public routes before handing it over
-// (`contributes.publicRoutes`), as `api.publicRoutes.serve` hears it.
-export interface PublicRouteVerification {
-    // The declared route it landed on, as the manifest spells its path.
-    readonly route: string;
-    // The automation an automation-scoped route is for: on this extension's own listener provider, and switched on.
-    readonly automationId?: string | undefined;
-    // The browser's Origin, on the automation's allowed origins when the route checks them.
-    readonly origin?: string | undefined;
-    // Admitted by the automation's door key in place of a listed Origin; the key itself is not handed on.
-    readonly keyed?: boolean | undefined;
-    // Signed by the provider with the route's secret under this scheme, and the provider's id for the delivery, which no
-    // earlier call the door took carried.
-    readonly signature?: { readonly scheme: WebhookSignatureScheme; readonly deliveryId?: string | undefined } | undefined;
-    // The caller id a solved proof-of-work challenge was signed to.
-    readonly proofOfWork?: { readonly caller: string } | undefined;
-    // (2026-11-26) A Cloudflare Turnstile token passed, verified by the daemon with Cloudflare under the route's secret.
-    readonly turnstile?: true | undefined;
-    // The caller's address as the edge forwarded it: advisory, never an identity.
-    readonly remoteIp?: string | undefined;
-    // When the daemon took it (ms).
-    readonly at: number;
-}
+// (2026-11-26) What `api.publicRoutes.serve` hears of a call (server-reach.ts).
+export type { PublicRouteVerification } from "./server-reach.js";
 
 // (2026-11-27) What `api.sleep` hands its callers (server-reach.ts).
 export type { SleepBoot, SleepHandler, SleepHeardMessage, SleepNotice } from "./server-reach.js";

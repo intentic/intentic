@@ -12,7 +12,7 @@ import { areasDoors } from "./account/areas.handler";
 import { audioDoors } from "./audio/audio.handler";
 import { cameraDoors } from "./camera/camera.handler";
 import { auditDoors } from "./account/audit.handler";
-import { automationsDoors } from "./board/automations.handler";
+import { automationsDoors, blocksDoors } from "./board/automations.handler";
 import { capabilitiesDoors } from "./account/capabilities.handler";
 import { ciDoors } from "./board/ci.handler";
 import { complianceDoors } from "./account/compliance.handler";
@@ -112,6 +112,8 @@ export const procedures = {
     nativeApps: nativeAppsDoors,
     ci: ciDoors,
     automations: automationsDoors,
+    // Whom no agent is started on by itself, kept and lifted for real (board/automations.handler.ts).
+    blocks: blocksDoors,
     workflows: workflowsDoors,
     loops: loopsDoors,
     capabilities: capabilitiesDoors,

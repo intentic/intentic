@@ -117,7 +117,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
         </li>
         <li>
             <strong>Floor at the newest member.</strong> Set <code>engines.<wbr>intentic</code> to the version that added the newest member you
-            use. The current API is 2.95.0. Feature-detect the optional members.
+            use. The current API is 2.96.0. Feature-detect the optional members.
         </li>
         <li>
             <strong>Five modules come from the host.</strong> Mark <code>vue</code>, <code>@tanstack/<wbr>vue-query</code>,{" "}
@@ -1072,7 +1072,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
                 <td>
                     Answers your <code>contributes.<wbr>publicRoutes</code> at <code>/door/&lt;id&gt;/&lt;path&gt;</code>, for anyone on the
                     internet, only once the daemon's own checks passed. The handler gets <code>(request, verified)</code>, what the daemon
-                    checked. Since 2.53.0.
+                    checked. Since 2.53.0; <code>verified.<wbr>network</code>, the caller's network as a hash, since 2.96.0.
                 </td>
             </tr>
         </tbody>
@@ -1145,7 +1145,8 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
                     Puts agents on the problems you find. <code>&#123; job, owed? &#125;</code> names the job they run as, each job a source of its own, and
                     answers the problems one may start on without a press; the desk it hands back has <code>start(<wbr>problem, press?)</code>,{" "}
                     <code>owedChanged()</code> and <code>wake(<wbr>message)</code>, for the automations on your own listener. A problem is{" "}
-                    <code>&#123; id, title, brief, nudge, outside? &#125;</code>. The sandbox continues or replaces an earlier attempt, and
+                    <code>&#123; id, title, brief, nudge, outside? &#125;</code>, and since 2.96.0 also <code>parameters?</code>: who and where it
+                    came from, which is what a block stops it by. The sandbox continues or replaces an earlier attempt, and
                     starts at most three agents at a time and twelve a day unasked, over every source together. <code>start</code> needs{" "}
                     <code>POST /<wbr>agent</code> in <code>permissions.<wbr>daemon</code>. Since 2.92.0.
                 </td>
@@ -1308,7 +1309,7 @@ export const activateServer = (api: ExtensionServerApi, context: ExtensionServer
     <h2>Versioning</h2>
     <p>
         <code>api.<wbr>apiVersion</code> is the host's extension API version, checked against your manifest's <code>engines.<wbr>intentic</code>{" "}
-        before your code is loaded. The current API is <strong>2.95.0</strong>. A new member is a minor version, a breaking change a major one.
+        before your code is loaded. The current API is <strong>2.96.0</strong>. A new member is a minor version, a breaking change a major one.
     </p>
     <ul>
         <li>

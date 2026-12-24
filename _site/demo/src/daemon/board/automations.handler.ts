@@ -1,8 +1,11 @@
+import { refuse } from "@intentic/contract-serve";
 import { roleSetupId, withJobsPlaced } from "@intentic/sandbox-contract/models/model-setups";
 import { type Automation, automationJob, type AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
 import { automationApprovals, automationCatalog, automationsList, checkDemoSource, deleteAutomation, resolveApproval, saveAutomation } from "../../fixture/automations";
+import { addDemoBlock, demoBlocks, demoInputs, keepDemoBlock, liftDemoBlock } from "../../fixture/automations/blocks";
 import { approveWake, rotateAutomationToken, runAutomation, sendersOf, setAutomationEnabled } from "./wakes";
 import { type Doors, okAfter } from "../doors";
+import { pushRuntime } from "../runtimePush";
 import { currentLadder, currentSettings, writeSettings } from "../account/preferences";
 
 // The rung each automation's job is on is the settings' to say, as the daemon's list reads it, so a job moved on the
@@ -38,3 +41,26 @@ export const automationsDoors = {
     approve: ({ id }) => okAfter(() => approveWake(id)),
     reject: ({ id }) => okAfter(() => resolveApproval(Date.now(), id)),
 } satisfies Doors<`automations`>;
+
+// Whom no agent is started on by itself, over the fixture (fixture/automations/blocks.ts): kept and lifted for real, so the shelf in
+// Automations moves. Nothing the demo's board shows came from a blocked sender, so a check stops nothing.
+export const blocksDoors = {
+    list: () => ({ blocks: demoBlocks(Date.now()) }),
+    inputs: ({ block, limit }) => ({ inputs: demoInputs(Date.now(), block).slice(0, limit) }),
+    add: (block) => {
+        const added = addDemoBlock(Date.now(), block);
+        pushRuntime(`blocks`);
+        return added;
+    },
+    keep: ({ id }) => {
+        const kept = keepDemoBlock(Date.now(), id) ?? refuse(`No standing block is named "${id}".`, 404);
+        pushRuntime(`blocks`);
+        return kept;
+    },
+    lift: ({ id, handOver }) => {
+        const block = liftDemoBlock(Date.now(), id) ?? refuse(`No standing block is named "${id}".`, 404);
+        pushRuntime(`blocks`);
+        return { block, handedOver: handOver === true ? block.stopped : 0 };
+    },
+    check: () => ({ blocked: [] }),
+} satisfies Doors<`blocks`>;

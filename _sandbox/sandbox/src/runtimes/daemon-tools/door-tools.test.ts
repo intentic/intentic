@@ -12,6 +12,7 @@ import { testConfig } from "../../env.config.testing.js";
 import { createLogger } from "../../logger.js";
 import { rootExecution } from "../../workload/agent-execution.testing.js";
 import { type DoorArm, doorServed, type DoorToolsDeps } from "./door-tools.js";
+import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
 
 /* What every adapter's turn gets from the one place that mounts it, whatever its arm decided: driven by a made-up arm. */
 
@@ -51,6 +52,7 @@ const servicesWith = (over: Partial<DoorToolsDeps> = {}) => {
         usage: unstubbed("usage", {}),
         dependencies: unstubbed("dependencies", {}),
         agents: unstubbed("agents", { entry: () => undefined }),
+        blocks: memoryBlocks(),
         logger: createLogger(testConfig),
         ...over,
     });

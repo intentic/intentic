@@ -34,6 +34,7 @@ import { readWorkspaceFile } from "../../workspace/files/workspace-files.js";
 import type { ExtensionGrant } from "../../auth/grants.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { createDomainEvents } from "../../seams/domain-events.js";
+import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
 
 // The per-extension tokens the fake backend resolves: the shipped discord extension's own gateway, the slack one, and a
 // stranger naming discord as its listener without contributing the discord card.
@@ -63,6 +64,7 @@ const fakeServices = (root: string, appends: ActivityEvent[] = [], config = test
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
         guardrails: guardrailsAt(),
         heldWakes: fileHeldWakesStore(join(root, "history")),
+        blocks: memoryBlocks(),
         pushSender: unstubbed<Services["pushSender"]>("pushSender", { notifyIfAway: async () => ({ delivered: 0, failed: 0 }) }),
         capabilities: fileCapabilitiesStore(join(root, "capabilities.json")),
         threadSessions: fileThreadSessionsStore(join(root, "thread-sessions.json"), () => false),

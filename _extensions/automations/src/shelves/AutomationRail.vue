@@ -3,11 +3,11 @@
 import type { ShelfKind } from "./grouping";
 
 // What the rail draws for a shelf, counted; the `all` row is one of these with the key ``, and `conversation` is what
-// conversations armed on themselves (standing/).
+// conversations armed on themselves (standing/), `blocked` whom no agent is started on by itself (blocked/).
 export interface RailShelf {
     readonly key: string;
     readonly label: string;
-    readonly kind: ShelfKind | `all` | `conversation`;
+    readonly kind: ShelfKind | `all` | `conversation` | `blocked`;
     readonly total: number;
     readonly on: number;
     readonly failing: number;
@@ -38,6 +38,7 @@ const SHELF_ICON = {
     role: `user`,
     other: `boxes`,
     conversation: `comments`,
+    blocked: `ban`,
 } as const satisfies Record<RailShelf[`kind`], IconName>;
 
 // Last shelf worked, kept across visits, checked against the shelves there are now so an emptied one won't reopen blank.
@@ -52,7 +53,7 @@ const countTip = (shelf: RailShelf) => ({
     title: shelf.label,
     rows: [
         { label: t(`automationRail.failing`), value: shelf.failing > 0 ? shelf.failing : ``, tone: `danger` as const },
-        { label: t(`automationRail.on`), value: shelf.on },
+        { label: t(`automationRail.on`), value: shelf.kind === `blocked` ? `` : shelf.on },
         { label: t(`automationRail.total`), value: shelf.total },
     ],
 });

@@ -1,3 +1,4 @@
+import { InputParametersSchema } from "@intentic/sandbox-contract/protocol/doors/input-parameters";
 import { AgentRunPickSchema } from "@intentic/sandbox-contract/schemas/agent";
 import { z } from "zod";
 
@@ -104,6 +105,11 @@ export const ItemSchema = z.object({
     url: z.string(),
     author: z.string().optional(),
     association: z.string().optional(),
+    // What it came in as (its author's account, the fork its branch is on, the repository), which the sandbox compares
+    // with its blocks; absent on one kept from before 2026-12-24.
+    parameters: InputParametersSchema.optional(),
+    // The block that keeps agents off it (Automations ▸ Blocked), read with each look at the board.
+    blocked: z.string().optional(),
     // Written by the connected account itself: its words are the owner's, everything else is somebody else's.
     own: z.boolean(),
     labels: z.array(z.string()),

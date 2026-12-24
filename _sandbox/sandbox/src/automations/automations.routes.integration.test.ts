@@ -10,6 +10,7 @@ import { call } from "@orpc/server";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { fileDoorTokens } from "../auth/tokens/door-tokens.js";
 import type { Services } from "../composition.js";
+import { memoryBlocks } from "../blocks/blocks-slice.testing.js";
 import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 import type { OrpcContext } from "../app-env.js";
 import { testConfig } from "../env.config.testing.js";
@@ -88,6 +89,7 @@ const deniedServices = (root: string): Services =>
             get: async () => SandboxSettingsSchema.parse({}),
         }),
         guardrails: guardrailsAt({ items: { "work.starts:schedule": "never" } }),
+        blocks: memoryBlocks(),
         turnJournal: unstubbed<Services["turnJournal"]>("turnJournal", { recordFire: async () => {}, clearFire: async () => {} }),
     });
 

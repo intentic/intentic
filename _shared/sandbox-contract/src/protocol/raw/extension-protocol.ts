@@ -424,6 +424,8 @@ export const PublicDoorVerificationSchema = z.object({
     // (2026-11-26) A Cloudflare Turnstile token the daemon verified with Cloudflare under the route's secret.
     turnstile: z.literal(true).optional(),
     remoteIp: z.string().optional(),
+    // (2026-12-24) The network it came from as a keyed hash, equal on every door of this sandbox (blocks).
+    network: z.string().optional(),
     at: z.number(),
 });
 export type PublicDoorVerification = z.infer<typeof PublicDoorVerificationSchema>;

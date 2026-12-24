@@ -38,6 +38,8 @@ import { listenerInboxDocument, workspaceInboxDocument } from "../automations/du
 import { heldWakesDocument, heldWakesOffWorkspaceStep } from "../automations/held-wakes-store.js";
 import { scheduleCoverageDocument } from "../automations/schedule-coverage.js";
 import { sendersDocument } from "../automations/senders-store.js";
+import { blocksDocument } from "../blocks/blocks-store.js";
+import { inputsDocument } from "../blocks/inputs-store.js";
 import { bookmarksDocument } from "../browser/bookmarks/bookmarks-store.js";
 import { browsingHistoryDocument } from "../browser/history/browsing-store.js";
 import { browserPermissionsDocument } from "../browser/permissions/permission-store.js";
@@ -222,6 +224,8 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     heldWakesDocument,
     scheduleCoverageDocument,
     sendersDocument,
+    blocksDocument,
+    inputsDocument,
     bookmarksDocument,
     browsingHistoryDocument,
     browserPermissionsDocument,
@@ -247,10 +251,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     engineStateDocument,
     runtimeInstallsDocument,
     extensionFiresDocument,
-    extensionSettingsDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
+    extensionSettingsDocument,
     extensionUpdatePolicyDocument,
     extensionUpdatesDocument,
     extensionUsageDocument,

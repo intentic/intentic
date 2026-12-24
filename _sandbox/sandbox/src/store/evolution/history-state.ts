@@ -186,6 +186,8 @@ export const HISTORY_FILES_WITHOUT_DOCUMENT: readonly StateFile[] = [
         portability: "identity",
         note: "Account-deletion retirement belongs to the source sandbox; the imported copy starts with fresh browser access.",
     },
+    // Hashes the networks anonymous callers came from (blocks/caller-network.ts).
+    { path: "caller-network.key", portability: "identity", note: "A block on a network a visitor came from holds only here: make it again there." },
     { path: "automation-holds.key", portability: "identity", note: "A held wake that was counting down arrives waiting for your yes instead." },
     // Each connected computer's uplink token and media key (hosts/remote/remote-keys.ts), kept so its remoted is let back
     // in after a container restart. Bound to this sandbox's netd: the target mints a pair the first time a screen opens.

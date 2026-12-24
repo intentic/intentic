@@ -12,6 +12,7 @@ import { testTurnMounts } from "../../agent/tools/turn-mounts.testing.js";
 import { rootExecution } from "../../workload/agent-execution.testing.js";
 import type { AcpTurnOptions } from "./acp-agent.js";
 import { type AcpAdapterDeps, planAcpTurn } from "./acp-adapter.js";
+import { memoryBlocks } from "../../blocks/blocks-slice.testing.js";
 
 /* How a turn on an installed ACP agent is planned: which model its session is asked to run. */
 
@@ -32,6 +33,7 @@ const harness = () => {
         usage: unstubbed("usage", { turns: async () => [] }),
         dependencies: unstubbed("dependencies", {}),
         agents: unstubbed("agents", { entry: () => undefined }),
+        blocks: memoryBlocks(),
         logger: createLogger(testConfig),
         async *acpAgent(_id, _launch, _request, options) {
             ran.push(options);

@@ -18,6 +18,7 @@ import { audioContract } from "./contracts/audio.contract.js";
 import { auditContract } from "./contracts/audit.contract.js";
 import { automationsContract } from "./contracts/automations.contract.js";
 import { basesContract } from "./contracts/bases.contract.js";
+import { blocksContract } from "./contracts/blocks.contract.js";
 import { bookmarksContract } from "./contracts/bookmarks.contract.js";
 import { browserContract } from "./contracts/browser.contract.js";
 import { bundlesContract } from "./contracts/bundles.contract.js";
@@ -110,6 +111,7 @@ export const sandboxContract: {
     audit: typeof auditContract;
     automations: typeof automationsContract;
     bases: typeof basesContract;
+    blocks: typeof blocksContract;
     bookmarks: typeof bookmarksContract;
     browser: typeof browserContract;
     bundles: typeof bundlesContract;
@@ -196,6 +198,7 @@ export const sandboxContract: {
     audit: auditContract,
     automations: automationsContract,
     bases: basesContract,
+    blocks: blocksContract,
     bookmarks: bookmarksContract,
     browser: browserContract,
     bundles: bundlesContract,
