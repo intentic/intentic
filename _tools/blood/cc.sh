@@ -13,6 +13,8 @@ for arg in "$@"; do
     --target=*) target="${arg#--target=}" ;;
   esac
 done
+# Blood names no target while it links for the machine it runs on.
+[ -n "$target" ] || [ "$(uname -m)" != aarch64 ] || target=aarch64-linux-gnu
 
 # AWS-LC's and ngtcp2's static libraries for this target, where _shared/awslc/build.sh and _shared/quic/build.sh made them.
 case "$target" in
