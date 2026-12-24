@@ -31,11 +31,11 @@
     },
     "engines": {
         "claude": {
-            "blessed": "0.3.356",
+            "blessed": "0.3.357",
             "notes": "npm @anthropic-ai/claude-agent-sdk; ships as Claude Code 2.1.x sharing this version's last component, which is the number the API states its floors in."
         },
         "codex": {
-            "blessed": "0.179.0",
+            "blessed": "0.180.0",
             "notes": "npm @openai/codex, pinned to @openai/codex-sdk's own dependency."
         },
         "cursor": {
@@ -55,7 +55,7 @@
             "notes": "npm @moonshot-ai/kimi-code, Moonshot's Kimi Code CLI (MIT); spawned as `kimi acp` for Kimi turns on its own loop."
         },
         "muse": {
-            "blessed": "1.5.1-R11278.1",
+            "blessed": "1.5.4-R11531.1",
             "notes": "Meta's Muse Code CLI from its own download host, spawned as `muse serve` for Muse turns; its build number pairs with @muse-code/sdk 1.4.6. Never baked into a published image: Meta grants no redistribution."
         },
         "opencode": {
