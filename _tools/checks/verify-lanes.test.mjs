@@ -6,7 +6,7 @@ import { repoRoot } from "../constants/src/node.mjs";
 import { workingTree } from "./lib/tree.mjs";
 import { readWorkspaceGraph } from "./lib/workspace-graph.mjs";
 
-// The verify groups are lanes written out as turbo filters and shard numbers (ci.yml). A filter that leaves a package
+// The verify groups are lanes written out as turbo filters and shard numbers (checks.yml). A filter that leaves a package
 // out, or a part no lane runs, is a suite that silently never runs: this reads the lanes back and counts what they hold.
 
 const root = repoRoot(import.meta.url);
@@ -14,10 +14,10 @@ const workflow = (name) => readFileSync(join(root, ".github/workflows", name), "
 const { packages } = readWorkspaceGraph(workingTree(root));
 const scriptsOf = ({ dir }) => JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8")).scripts ?? {};
 
-/** The `lanes:` JSON of a job in ci.yml. */
+/** The `lanes:` JSON of a job in checks.yml. */
 const lanesOf = (job) => {
-    const text = new RegExp(`^  ${job}:\\n(?:(?!^  \\S)[^])*?^      lanes: >-\\n((?:^        .*\\n)+)`, "mu").exec(workflow("ci.yml"))?.[1];
-    assert.ok(text, `ci.yml's ${job} passes no \`lanes\``);
+    const text = new RegExp(`^  ${job}:\\n(?:(?!^  \\S)[^])*?^      lanes: >-\\n((?:^        .*\\n)+)`, "mu").exec(workflow("checks.yml"))?.[1];
+    assert.ok(text, `checks.yml's ${job} passes no \`lanes\``);
     return JSON.parse(text);
 };
 

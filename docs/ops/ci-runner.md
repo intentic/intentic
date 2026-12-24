@@ -11,6 +11,12 @@ The fleet is eight runners on omen, in WSL2. Six carry `intentic,desktop`. The t
 
 Before you put a job on the fleet, ask whether it needs the warm disk. A job that would do as well on GitHub's runners takes a place from one that would not.
 
+## How main's pushes queue
+
+Main runs one set of checks at a time (`checks.yml`). A set that started always finishes. Of the pushes that arrive meanwhile only the newest runs next, so the others show as cancelled. Nothing is lost: each check compares with the last commit it passed at (`passed-bases.mjs`), so the next push answers for them too. Platform deploys queue the same way. Releases don't hold up the checks.
+
+A pull request's newer push still cancels the older one.
+
 ## What GitHub's runners keep
 
 They start empty, so CI saves what it needs in GitHub's cache, 10 GB for the whole repository:
@@ -62,6 +68,8 @@ sudo RUNNER_TOKEN=<token> ./setup-linux-runner.sh --name z440 --workers 3 --ligh
 Check the network first. Every job downloads its container and its artifacts. From 2026-12-17 to 12-22 omen was on a slow Wi-Fi network and a release's `publish` took 72 minutes instead of 5. On omen, `netsh wlan show interfaces` names the network and its speed.
 
 ## When jobs sit queued
+
+A run whose `checks` waits is in main's queue, behind the run before it. If that one is stuck, say because the fleet is off, cancel it and the newest push starts.
 
 1. Check the Pipelines view or `ci-fleet status`.
 2. On Windows: `setup-wsl-fleet.ps1 -Check`; the log is `%LOCALAPPDATA%\intentic\ci-fleet\fleet.log`.

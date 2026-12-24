@@ -132,7 +132,7 @@ jobs:
           _tools/blood/libs.sh linux-x64 _editor/mobile-core
           _tools/blood/blood.sh pkg fetch
           _tools/blood/blood.sh test _editor/mobile-core
-      # Reported, not failed, as ci.yml's desktop-check comment says: rustfmt's diff and clippy's warn-by-default lints
+      # Reported, not failed, as checks.yml's desktop-check comment says: rustfmt's diff and clippy's warn-by-default lints
       # become annotations, and clippy still fails on a compile error or a lint it denies by default. The hosted image's
       # own node runs the wrapper; it needs nothing installed.
       - name: The Rust core's formatting

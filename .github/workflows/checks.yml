@@ -1,0 +1,1161 @@
+# Every check a push or a pull request gets, as one unit. Called from ci.yml, whose `checks` job says how main queues it.
+#
+# A FILE OF ITS OWN BECAUSE ONE JOB CAN HOLD ONE QUEUE SLOT. Main lets a running set of checks finish and keeps only the
+# newest push waiting. With a slot per job the sets would drift apart, verify-core on one push and verify-shared on the
+# next, and no push would be sure to get every answer. What publishes stays in ci.yml, outside the slot, so a release
+# never holds the next push's checks up.
+#
+# `ci-base` and `ci-desktop` are in here too: outside, a push that rebuilds an image would join the queue after a newer
+# push that does not, and replace it.
+#
+# Independent core/platform/desktop verification groups gate only their artifacts; verification runs even when other checks fail.
+# A fork's code never gets here: ci.yml's `checks` guards the call, and no job in here has another way to start.
+name: checks
+
+on:
+  workflow_call:
+    inputs:
+      before:
+        description: The commit a dispatched run measures main from (ci.yml's input of the same name). Empty on a push.
+        type: string
+        default: ''
+    outputs:
+      # What moved (`changes`), then how each check a publisher waits on went (`verdict`).
+      images:
+        value: ${{ jobs.changes.outputs.images }}
+      platform:
+        value: ${{ jobs.changes.outputs.platform }}
+      devices-windows:
+        value: ${{ jobs.changes.outputs.devices-windows }}
+      changes:
+        value: ${{ jobs.verdict.outputs.changes }}
+      preflight:
+        value: ${{ jobs.verdict.outputs.preflight }}
+      migrations:
+        value: ${{ jobs.verdict.outputs.migrations }}
+      ci-base:
+        value: ${{ jobs.verdict.outputs.ci-base }}
+      ci-desktop:
+        value: ${{ jobs.verdict.outputs.ci-desktop }}
+      verify-core:
+        value: ${{ jobs.verdict.outputs.verify-core }}
+      verify-shared:
+        value: ${{ jobs.verdict.outputs.verify-shared }}
+      verify-platform:
+        value: ${{ jobs.verdict.outputs.verify-platform }}
+      verify-providers:
+        value: ${{ jobs.verdict.outputs.verify-providers }}
+      verify-machine:
+        value: ${{ jobs.verdict.outputs.verify-machine }}
+      blood-check:
+        value: ${{ jobs.verdict.outputs.blood-check }}
+      e2e-platform:
+        value: ${{ jobs.verdict.outputs.e2e-platform }}
+
+# Read on both counts; the two image builds name `packages: write` themselves, and `changes` the reading of runs.
+permissions:
+  contents: read
+  packages: read
+
+env:
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+  # The two heavy stores live on the host directory the runner mounts at /ci-cache (docs/ops/ci-runner.md), NOT in
+  # an Actions cache. Both are content-addressed stores that every job reads and appends to — exactly what a
+  # shared directory is for, and exactly what a per-job archive is worst at. If the mount is absent both fall
+  # back to the container's own filesystem: cold, never broken.
+  # pnpm ignores PNPM_STORE_PATH/PNPM_STORE_DIR, so the store is selected by --store-dir in the composite
+  # action; this variable is deliberately named so it cannot be mistaken for one pnpm reads on its own.
+  PNPM_STORE: /ci-cache/pnpm-store
+  PNPM_METADATA: /ci-cache/pnpm-metadata
+  TURBO_CACHE_DIR: /ci-cache/turbo
+  # A turbo remote cache, when the repository names one: TURBO_API and TURBO_TEAM
+  # are variables, TURBO_TOKEN a secret. Empty, turbo reads them as unset and uses /ci-cache/turbo alone.
+  TURBO_API: ${{ vars.TURBO_API }}
+  TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+  # A remote is an optimization, never a runner-wide stall: every Turbo invocation in the job gives up on a remote request
+  # after 10 s and on an artifact upload after 30 s (turbo times uploads separately), then carries on without it.
+  TURBO_REMOTE_CACHE_TIMEOUT: "10"
+  TURBO_REMOTE_CACHE_UPLOAD_TIMEOUT: "30"
+  # SIX RUNNER PROCESSES SHARE ONE BOX (docs/ops/ci-runner.md), and nothing in a container can discover that: these
+  # jobs are started without `--memory`, so each reads the whole machine's RAM and no cgroup ceiling. test-workers.mjs
+  # divides the memory budget by this before sizing a `bun test` fan-out. Kept at workflow level so a job added later
+  # inherits it rather than having to remember it — the one that forgets is the one that takes the fleet down.
+  CI_HOST_JOBS: "6"
+  # THE HOST'S TEST MEMORY POOL: one-GiB slots every job on the box draws its test workers from
+  # (_tools/scripts/lib/test-memory-pool.mjs), so a big suite spreads out when the box is quiet and runs on one worker
+  # when it is not. 16 of the WSL VM's 26 GB; the rest is for typechecks, builds and Docker. docs/ops/ci-runner.md says
+  # when to change it.
+  TEST_SLOTS_DIR: /ci-cache/test-slots
+  TEST_TIMINGS_DIR: /ci-cache/test-timings
+  TEST_SLOTS: "16"
+  # The first six slots are the gates' alone (verify-providers, verify-machine and blood-check set
+  # TEST_SLOTS_PRIORITY=gate), so a job that gates nothing cannot leave one of them a single worker.
+  # A gate's suite that would spread over three workers or more and finds less than half of them free waits up to 90 s
+  # for room, holding what it got; any other job takes what is free and starts (test-memory-pool.mjs).
+  TEST_SLOTS_RESERVED: "6"
+  TEST_SLOTS_WAIT: "90"
+  # Where a passing vue-tsc check leaves its build info for the next one on any runner (seed-buildinfo.mjs).
+  TSBUILDINFO_SHARE_DIR: /ci-cache/tsbuildinfo
+
+jobs:
+  # Which parts of the tree moved. Actions has no per-job `changes:` key, so the answer is computed once
+  # here and downstream jobs gate on these outputs.
+  #
+  # Written in bash against git rather than with a marketplace action on purpose: this repo digest-pins its
+  # base images and publishes with provenance, and a third-party action in the critical path of every pipeline
+  # is a supply-chain surface that buys nothing a `git diff --name-only` cannot.
+  changes:
+    # ON GITHUB'S RUNNERS, AND ON NO CONTAINER, because every other job waits for this answer. On the fleet it waited its
+    # turn: 7.5 minutes behind the previous push's jobs (run 37694899281), then on two runner processes kept for the
+    # roots alone, and for as long as the one computer behind them all was off (2026-12-22, nine hours of pushes). What it
+    # needs is git, node and `docker manifest inspect`, which a hosted runner has, so pulling ci-base would only add to it.
+    runs-on: ubuntu-24.04
+    # Every job in this file carries a timeout, because the Actions default is 360 MINUTES.
+    timeout-minutes: 10
+    # Reads which of main's earlier runs passed what (passed-bases.mjs).
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    outputs:
+      migrations-base: ${{ steps.bases.outputs.migrations }}
+      preflight-base: ${{ steps.bases.outputs.preflight }}
+      ci-base: ${{ steps.filter.outputs.ci-base }}
+      ci-desktop: ${{ steps.filter.outputs.ci-desktop }}
+      desktop: ${{ steps.filter.outputs.desktop }}
+      ic: ${{ steps.filter.outputs.ic }}
+      blood: ${{ steps.filter.outputs.blood }}
+      images: ${{ steps.filter.outputs.images }}
+      platform: ${{ steps.filter.outputs.platform }}
+      local-face: ${{ steps.filter.outputs.local-face }}
+      signin: ${{ steps.filter.outputs.signin }}
+      advisories: ${{ steps.filter.outputs.advisories }}
+      devices-windows: ${{ steps.filter.outputs.devices-windows }}
+      agents-aot: ${{ steps.filter.outputs.agents-aot }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Depth 1; fetch-base.sh below fetches as far back as the base the diff needs, and says why not everything.
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+      - name: Fetch the history back to the base
+        shell: bash
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && '--merged-into' || github.event.before || inputs.before }}
+        run: bash _tools/scripts/ci/fetch-base.sh "$BASE"
+      # ON MAIN, EACH CHECK COMPARES WITH THE LAST COMMIT IT PASSED AT, not with the push before: that one may have been
+      # replaced in the queue, or have failed (passed-bases.mjs). The two bases other jobs take are outputs, the rest goes
+      # to affected.mjs below.
+      - id: bases
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.before != '')
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BEFORE: ${{ github.event.before || inputs.before }}
+        run: |
+          set -euo pipefail
+          node _tools/scripts/ci/passed-bases.mjs --before "$BEFORE" > "$RUNNER_TEMP/bases.json"
+          for base in $(jq -r '[.[]] | unique[]' "$RUNNER_TEMP/bases.json"); do
+            bash _tools/scripts/ci/fetch-base.sh "$base"
+          done
+          jq -r '"migrations=\(.migrations)", "preflight=\(.preflight)"' "$RUNNER_TEMP/bases.json" >> "$GITHUB_OUTPUT"
+
+      # For the `missing` probe below — the CI images are private packages, so reading a manifest needs the
+      # same credential pulling one does. Guarded on the same branch the probe is, so the one pipeline that cannot use
+      # a registry credential — a pull request from a fork, whose GITHUB_TOKEN is downgraded to read — never
+      # has to present one.
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        if: github.ref == 'refs/heads/main'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # EVERY CONTEXT VALUE ARRIVES THROUGH THE ENVIRONMENT, none interpolated into the script. `${{ }}` inside
+      # a `run:` block is textual substitution BEFORE the shell parses the line, so a value containing shell
+      # syntax becomes script rather than data — `github.ref` is the one below that a person can choose the
+      # text of, by naming a branch. The fork boundary means only this repository's own branches reach here, so
+      # this is hardening rather than a hole; the shape is what matters, because this block is the one people
+      # copy when they add a job that needs the base SHA.
+      - id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_PUSH: ${{ github.event.before || inputs.before }}
+          HEAD_SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base="$(git rev-parse 'HEAD^1')"
+          else
+            base="$BASE_PUSH"
+          fi
+          # affected.mjs derives product triggers from workspace dependency edges and the image payload list (_tools/scripts/image/payload.mjs).
+          # Path regexes miss transitive edges such as extensions -> extension-ui -> editor UI; keep one dependency-graph decision.
+          # With no usable base, treat everything as changed. --explain writes reasoning to stderr and job outputs alone to stdout.
+          own=()
+          if [ -s "$RUNNER_TEMP/bases.json" ]; then own=(--bases "$RUNNER_TEMP/bases.json"); fi
+          node _tools/scripts/verify/affected.mjs "$base" "$HEAD_SHA" --explain "${own[@]}" >> "$GITHUB_OUTPUT"
+
+          # THE TWO CI IMAGES, which the graph cannot answer: they are Dockerfiles for the containers the jobs
+          # run in, so nothing in the workspace depends on them, and they have a SECOND trigger — the tag they
+          # publish is not in the registry at all. A path filter alone answers "has this image's recipe
+          # changed", and every consumer then assumes the answer to a different question — "is the image
+          # there" — is yes. It was not: ci-desktop had never been published, because the only pipelines whose
+          # diff touched _tools/ci-desktop were ones where ci-base failed first, and every release since died
+          # in `Initialize containers` on `manifest unknown` for an image no pipeline had ever had cause to
+          # build. A tag deleted from the registry reads the same way.
+          #
+          # Probed only on main. A pull request must not move these tags — the push step in those jobs is
+          # main-only — so a missing image is not something a pull request could fix by building one it has to
+          # throw away.
+          missing() {
+            if [ "$REF" != 'refs/heads/main' ]; then echo false; return; fi
+            docker manifest inspect "$1" >/dev/null 2>&1 && echo false || echo true
+          }
+          any() { if [ "$1" = true ] || [ "$2" = true ]; then echo true; else echo false; fi; }
+          # The path halves come from the same script, so there is one place that reads the diff.
+          changed_ci_base="$(grep '^ci-base-changed=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)"
+          changed_ci_desktop="$(grep '^ci-desktop-changed=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)"
+          echo "ci-base=$(any "$changed_ci_base" "$(missing ghcr.io/intentic/ci-base:latest)")" >> "$GITHUB_OUTPUT"
+          echo "ci-desktop=$(any "$changed_ci_desktop" "$(missing ghcr.io/intentic/ci-desktop:latest)")" >> "$GITHUB_OUTPUT"
+
+  # The invariants that need no build: the checks manifest, the workflow lint, the scripts' own suites, and what the push
+  # changed (verify-push.mjs). Their verdict gates publication, while independent verification still reports failures.
+  # Every publisher must explicitly require preflight success; verify groups no longer propagate that verdict.
+  preflight:
+    # After `changes`, for the commit to compare with, and whatever it said: without one it finds its own (`base` below).
+    needs: changes
+    if: ${{ !cancelled() }}
+    # Hosted for `changes`' reason; in ci-base because the scripts' own suites use what it carries.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      # Hardcoded rather than an `env` reference: workflow-level `env` is not one of the contexts available to
+      # `jobs.<id>.container`, so this string is repeated per job by the language's rules, not by choice.
+      image: ghcr.io/intentic/ci-base:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      # Where the hosted runner's pnpm store is restored to, as verify.yml says.
+      PNPM_STORE: /__w/_cache/pnpm-store
+      PNPM_METADATA: /__w/_cache/pnpm-metadata
+    # EVERY STEP AFTER THE CHECKOUT RUNS WHATEVER THE ONE BEFORE IT SAID. They are separate questions about the same
+    # checkout, and a failed step used to skip the rest: across September 2026 the checks failing hid the workflow lint
+    # and the scripts' own suites 31 times. So one run names every failure here and the job still fails on any of them.
+    steps:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the history back to the base
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && '--merged-into' || needs.changes.outputs.preflight-base || github.event.before || inputs.before }}
+        run: bash _tools/scripts/ci/fetch-base.sh "$BASE"
+      # THROUGH THE ENVIRONMENT, for the reason the `changes` job's filter step spells out. A first push names the
+      # all-zero sha, a force push can name a commit this clone no longer holds, and a dispatch names none: each of
+      # those measures what the checked-out commit adds over main instead (its merge base with origin/main, or on
+      # main itself the commit before it). With no base at all the step says so and the push check is skipped.
+      - id: base
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_PUSH: ${{ needs.changes.outputs.preflight-base || github.event.before || inputs.before }}
+        run: |
+          set -euo pipefail
+          case "$EVENT_NAME" in
+            pull_request) base="$(git rev-parse 'HEAD^1')" ;;
+            push | workflow_dispatch) base="$BASE_PUSH" ;;
+            *) base="" ;;
+          esac
+          if [ -z "$base" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            base="$(git merge-base origin/main HEAD 2>/dev/null || true)"
+            if [ -n "$base" ] && [ "$base" = "$(git rev-parse HEAD)" ]; then
+              base="$(git rev-parse --verify --quiet 'HEAD^' || true)"
+            fi
+          fi
+          if [ -z "$base" ]; then
+            echo "nothing to measure this commit against, so the push check is skipped"
+          else
+            echo "measuring what $(git rev-parse --short HEAD) changed since $(git rev-parse --short "$base")"
+          fi
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+      # Before the checks, so the ones that read templates or run knip measure too. The checks still run if it fails.
+      - id: setup
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: ./.github/actions/pnpm-setup
+        with:
+          lockfile-drift: measure
+      # EVERY CHECK THE MANIFEST LISTS, side by side (_tools/checks/manifest.mjs says what each is for): the
+      # lockfile against the manifests, every test file in a type-check program and under a budget, the workflow
+      # policy (fork boundary, permission ceilings, provenance runners, tag triggers), the byte scan, the
+      # daemon's structural gates, the publish set, the UI tiers and the rest. One list, read by this job and
+      # by the sandbox after each file an agent writes, so a check cannot again be right
+      # and unrun: five of these had been failing for weeks inside a `pnpm check` chain that no job and no hook ran. Run after the
+      # install: the checks that need node_modules say "not measured" without one.
+      #
+      # `--report`: ONLY A BLOCKING CHECK FAILS THIS STEP. manifest.mjs's CI_BLOCKING names them, each with its reason
+      # (the lockfile, the workflow policy, the release's inputs, the wire contract, generated files against their
+      # source, shell quoting, templates that compile); every other check's findings print as warnings, become
+      # annotations on the lines they name and a block in the step summary, and the step passes. Over main's pushes
+      # 2026-10-23..11-05 this step failed first in 10 of 134 failed runs, i18n-keys 7 of them and the tidy rules the
+      # rest, none a broken product, and since this job gates publication each of those also held a release back.
+      # `--tidy=warn` came before it, added when a run failed here on ghost directories while this job still gated
+      # the verify groups and the type error and two broken tests underneath it took two more rounds of fixes to find.
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: node _tools/checks/run.mjs --report
+      # actionlint + zizmor over .github/ — the workflows checked by tools that parse them, rather than by the
+      # line scanners the checkout gate was growing to approximate a fraction of the same ground. The script says what
+      # each tool is for, why they are pinned by sha256 rather than baked into ci-base, and which findings this
+      # repository suppresses on purpose (.github/zizmor.yml, each with its reason and what would retire it).
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        shell: bash
+        run: bash _tools/scripts/verify/lint-workflows.sh
+      # THE CHECKS' OWN SUITES, and the scripts': the node:test files under _tools/checks and
+      # _tools/scripts, which pin what each check refuses (a template-joined route, an extension's manifest, an editor
+      # import cycle) and what verify, the fixers and the release scripts decide. They are plumbing rather than workspace packages, so `turbo run test` never reaches them; `pnpm
+      # verify` runs the same command by hand (_tools/scripts/verify/verify.mjs). Node's own runner with node's builtins,
+      # git, tar and bash: no node_modules, a few seconds. The globs are quoted for node to expand: the shell
+      # reads `**` as `*` and would skip the suites at the top of _tools/checks.
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: node --test "_tools/scripts/**/*.test.mjs" "_tools/checks/**/*.test.mjs"
+      # What the push itself brought: a weakened assertion and lint findings on the files it changed, both reported.
+      - if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.base.outputs.sha != '' }}
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: node _tools/scripts/verify/verify-push.mjs --report --base "$BASE"
+
+  # Prove append-only applied migrations, safe additions to populated tables, and replay parity with schema.prisma.
+  # Fresh databases cannot expose edits to already-applied SQL or NOT NULL additions without defaults; check-migrations.sh reads both.
+  # Use Git history back to the base (fetch-base.sh) and an empty disposable Postgres service; Actions services share this job's network, unlike host-socket docker run.
+  migrations:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.platform == 'true' }}
+    runs-on: [self-hosted, intentic]
+    timeout-minutes: 15
+    container:
+      image: ghcr.io/intentic/ci-base:latest
+      volumes:
+        - /ci-cache:/ci-cache
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    services:
+      # Reachable at `postgres:5432` — the service's name on the network Actions puts both containers on, so
+      # there is no port to publish and nothing on the host to collide with a developer's own compose stack.
+      # The SAME pin the platform's own compose file runs (_tools/selfhost/platform/docker-compose.yml): a
+      # migration replayed against a different major is a migration checked against a different database.
+      postgres:
+        image: postgres:18.6-alpine3.24@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: app
+          # `initdb` ends by fsyncing the whole new cluster, and that is the single slowest thing this job
+          # waits on. It measures a couple of seconds on an idle machine and MINUTES on these runners, where
+          # six runner processes and the image builds share one disk — 2026-08-19 the container was still
+          # inside that fsync when the health gate gave up, and the job died with a postgres that was
+          # perfectly healthy thirty seconds later. Nothing here outlives the job (the database is created
+          # empty, replayed into, and thrown away), so durability of a cluster that cannot survive its own
+          # container is a cost with no buyer.
+          POSTGRES_INITDB_ARGS: --no-sync
+        # `-h 127.0.0.1`, because the socket answers too early to mean anything. During `initdb` the entrypoint
+        # runs a TEMPORARY server on the unix socket alone (listen_addresses is empty) to create the database —
+        # a plain `pg_isready -U app` sees THAT and reports ready, while the port this job's DATABASE_URL dials
+        # is still closed. Asking over TCP is asking the question the job actually has.
+        #
+        # And a start period on top: with `--no-sync` the init is seconds, but a runner busy enough to have
+        # caused the failure above is busy enough to be slow again, and a first-minute refusal is a database
+        # still starting, not a broken one. Retries alone cannot say that — they count from the first probe.
+        options: >-
+          --health-cmd "pg_isready -U app -d app -h 127.0.0.1" --health-interval 5s --health-timeout 5s
+          --health-retries 10 --health-start-period 60s
+    env:
+      MIGRATION_CHECK_DATABASE_URL: postgresql://app:app@postgres:5432/app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: false
+      # The immutability half diffs against the base: on a pull request, main as it was merged into (fetch-base.sh).
+      - name: Fetch the history back to the base
+        shell: bash
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && '--merged-into' || needs.changes.outputs.migrations-base || github.event.before || inputs.before }}
+        run: bash _tools/scripts/ci/fetch-base.sh "$BASE"
+      - uses: ./.github/actions/pnpm-setup
+        with:
+          lockfile-drift: measure
+      # THE COMMIT THIS CHECK LAST PASSED AT, spelled out, because work lands on main by direct push here and not only through
+      # pull requests. Left to its own default the script would compare against `origin/main` — which on a push
+      # to main IS the commit being pushed, so every migration would be diffed against itself and the check
+      # would pass by construction on exactly the event it exists to police. The answer the `changes`
+      # job computes, and the same zero-SHA fallback for a first push or a force-push, which has nothing behind
+      # it to compare with; the script says so and still runs the half that needs no history.
+      # Through the environment, for the reason the `changes` job's filter step spells out.
+      - shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_PUSH: ${{ needs.changes.outputs.migrations-base || github.event.before || inputs.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base="$(git rev-parse 'HEAD^1')"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -z "$BASE_PUSH" ]; then
+            base=$(git merge-base origin/main HEAD)
+            if [ "$base" = "$(git rev-parse HEAD)" ]; then
+              base=$(git rev-parse HEAD^)
+            fi
+          else
+            base="$BASE_PUSH"
+          fi
+          bash _tools/scripts/verify/check-migrations.sh "$base"
+
+  # The CI job image itself. Runs only when _tools/ci-base changes (or its tag is gone from the registry) — every other
+  # pipeline skips it. It cannot run inside ci-base (building that is the point), so it runs on the runner itself.
+  #
+  # HOSTED, because the image leaves for the registry whichever machine builds it. On the fleet it had to hand a
+  # workspace container jobs had written as root back to the runner's user first, and every build of it (eleven in the
+  # week of 2026-12-16, 11 minutes at the median, 46 at worst) sat in front of verify-core and verify-machine.
+  # build-ci-image.sh takes the layers whose steps did not change from the published image, so a bumped tool rebuilds
+  # from its own step down.
+  #
+  # `latest` is pushed ONLY from main: a pull request touching this dir still builds the image to prove it
+  # compiles, but must not move the tag every other pipeline pulls. Consequence: a PR that needs a NEW tool in
+  # the base image cannot use it until the change lands on main.
+  ci-base:
+    needs: changes
+    if: needs.changes.outputs.ci-base == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # Pushes ci-base:latest, so it needs the write the workflow default withholds.
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ghcr-login
+        with:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build the image and publish it from main
+        env:
+          PUSH: ${{ github.ref == 'refs/heads/main' }}
+        run: bash _tools/scripts/image/build-ci-image.sh ci-base
+
+  # Separate heavy desktop toolchain image; rebuild when it or ci-base changes because its base tag is mutable.
+  # Downstream consumers must guard both builds: skipped ci-desktop can mean its base failed, not that its toolchain is current.
+  # Use !cancelled() to tolerate skipped needs without continuing image builds or deployments after an explicit run cancellation.
+  ci-desktop:
+    needs: [changes, ci-base]
+    # Wrapped in ${{ }} because a bare leading `!` is a YAML tag indicator, not an operator.
+    if: ${{ !cancelled() && needs.changes.outputs.ci-desktop == 'true' && needs.ci-base.result != 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # Pushes ci-desktop:latest — same reason as ci-base.
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ghcr-login
+        with:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build the image and publish it from main
+        env:
+          PUSH: ${{ github.ref == 'refs/heads/main' }}
+        run: bash _tools/scripts/image/build-ci-image.sh ci-desktop
+
+  # Verify one release group per job, in lanes side by side (verify.yml says what a lane is and why they are hosted).
+  # Compare turbo --dry=json closures when changing groups or lanes so every package's typecheck/build/test remains
+  # covered: verify-lanes.test.mjs does, for the lanes below.
+  # Desktop owns its two packages, verify-platform the web's own tasks, and verify-shared the packages both groups ship.
+  # Wait for this push's ci-base build, but run even if it skips/fails; otherwise newly added tools are tested against an older image.
+  #
+  # THE DAEMON'S SUITE HAS THREE LANES OF ITS OWN. Its 2,000 files were 8.5 minutes of this group's 10 at the median and
+  # missed the cache in 19 runs of 20, since nearly every push touches the daemon: everything else waited behind the one
+  # suite that always runs. `daemon-1` also carries its typecheck and build.
+  verify-core:
+    needs: ci-base
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/verify.yml
+    with:
+      lanes: >-
+        [
+          {"name": "core", "tasks": "typecheck build test", "concurrency": 3,
+           "filters": "--filter=@intentic/*... --filter=!@intentic/desktop-app --filter=!@intentic/desktop-smoke --filter=!@intentic/sandbox --filter=!./_platform/*... --filter=!@intentic/web... --filter=!@intentic/api-contract... --filter=!@intentic/capability-catalog... --filter=!@intentic/e2e... --filter=!@intentic/localhost-https... --filter=!@intentic/onboarding..."},
+          {"name": "daemon-1", "tasks": "typecheck build test", "concurrency": 2, "filters": "--filter=@intentic/sandbox", "shard": "1/3"},
+          {"name": "daemon-2", "tasks": "test", "concurrency": 2, "filters": "--filter=@intentic/sandbox", "shard": "2/3"},
+          {"name": "daemon-3", "tasks": "test", "concurrency": 2, "filters": "--filter=@intentic/sandbox", "shard": "3/3"}
+        ]
+    secrets: inherit
+
+  # The packages both release groups ship: the platform's closure without the web itself, which is also part of what the
+  # sandbox image carries. Until 2026-12-24 verify-core and verify-platform each ran all of it, ten minutes of machine time
+  # twice a push. A group of its own, so that a gate can ask for these packages without waiting on the other product's.
+  verify-shared:
+    uses: ./.github/workflows/verify.yml
+    with:
+      # @intentic/ingress is among them because this group gates the production roll, and the edge is part of what rolls.
+      lanes: >-
+        [
+          {"name": "shared", "tasks": "typecheck build test", "concurrency": 3,
+           "filters": "--filter=./_platform/*... --filter=@intentic/web... --filter=@intentic/api-contract... --filter=@intentic/capability-catalog... --filter=@intentic/e2e... --filter=@intentic/localhost-https... --filter=@intentic/onboarding... --filter=!@intentic/web"}
+        ]
+    secrets: inherit
+
+  # The hosted platform — api, web, prisma, api-contract, capability-catalog, e2e — and their closure, which
+  # reaches every extension, because web declares their UI bundles as workspace dependencies and compiles them
+  # in. Gates images-platform, which rolls the api and the edge, and the release, which ships the hosted editor.
+  #
+  # THE ONE JOB THAT RUNS THE WEB'S SUITE (1,600 files). It used to run in five jobs a push:
+  # here, verify-site, desktop-check and both verify-clocks legs, at 19 to 25 minutes each on one worker, which was half
+  # of every pipeline's runner-minutes (2026-10-07). verify-core subtracts web, desktop-check tests only the desktop
+  # packages, verify-clocks (nightly.yml now) runs only the web files that can see a clock, and verify-site is gone.
+  # Its own two lanes here, for the reason the daemon's suite has three in verify-core.
+  verify-platform:
+    uses: ./.github/workflows/verify.yml
+    with:
+      lanes: >-
+        [
+          {"name": "web-1", "tasks": "typecheck build test", "concurrency": 2, "filters": "--filter=@intentic/web", "shard": "1/2"},
+          {"name": "web-2", "tasks": "test", "concurrency": 2, "filters": "--filter=@intentic/web", "shard": "2/2"}
+        ]
+    secrets: inherit
+
+  # THE PROVIDER CONFORMANCE GATE: every provider's REAL CLI, driven by the real adapter, against a local
+  # scripted model. It is the answer to "never release a version where some provider is broken", and it is
+  # separate from verify-core because it needs a provisioning verify-core does not: the provider CLIs, at the
+  # versions the packs pin.
+  #
+  # IT GATES THE RELEASE, and it can, because it is hermetic. Every turn here talks to @intentic/fake-model on
+  # loopback instead of to a vendor, so there is no token to expire, no quota to exhaust and no outage to
+  # fail on — the failure modes that make a real-model test unfit to block a release. The tiers that DO
+  # spend real tokens run nightly and alert instead (nightly.yml, provider-smoke).
+  #
+  # It does not stand down quietly: with the switch on and a CLI missing, the suite FAILS naming the pack, on
+  # the principle that a release gate which skips itself is not a gate.
+  verify-providers:
+    runs-on: [self-hosted, intentic]
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/intentic/ci-base:latest
+      volumes:
+        - /ci-cache:/ci-cache
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      PNPM_STORE: /ci-cache/pnpm-store
+      TURBO_CACHE_DIR: /ci-cache/turbo
+      # The release waits on this job, so it draws from the slots kept for the gates (TEST_SLOTS_RESERVED above).
+      TEST_SLOTS_PRIORITY: gate
+      # The daemon resolves @cursor/sdk from here (cursor/cursor-sdk.ts); the pack's own prefix is not writable
+      # in this container and the licence keeps it out of the image anyway.
+      INTENTIC_CURSOR_SDK_DIR: /ci-cache/cursor-sdk
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: false
+      - uses: ./.github/actions/pnpm-setup
+        with:
+          lockfile-drift: measure
+      # At the PACK's pins, never `@latest`: the tier's claim is that it exercises the shipped article, and the
+      # newest CLI is by definition not what the image runs. The canary that does ask for latest is nightly.
+      - run: bash _tools/scripts/ci/install-provider-clis.sh
+      - run: pnpm e2e:providers
+
+  # Machine-lane suites require privileged namespaces/overlay mounts, an exec-capable /history tmpfs, browser and template inputs.
+  # INTENTIC_CI_LANE=machine makes missing requirements fail here; other jobs stand down with the lane named.
+  # Run only these test files because their other package suites already run in verify-core; keep workflow-policy's lane coverage intact.
+  # Wait for ci-base, and require this proof before publishing sandbox images/releases.
+  verify-machine:
+    needs: ci-base
+    if: ${{ !cancelled() }}
+    runs-on: [self-hosted, intentic]
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/intentic/ci-base:latest
+      options: --privileged --tmpfs /history:rw,exec,size=2g
+      volumes:
+        - /ci-cache:/ci-cache
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      PNPM_STORE: /ci-cache/pnpm-store
+      TURBO_CACHE_DIR: /ci-cache/turbo
+      INTENTIC_CI_LANE: machine
+      # As verify-providers: a gate's share of the test memory pool.
+      TEST_SLOTS_PRIORITY: gate
+      # Not $HOME, which a job container maps to a throwaway /github/home (images-platform says what a browser left
+      # there cost).
+      PLAYWRIGHT_BROWSERS_PATH: /ci-cache/ms-playwright
+      # ponytail: the template commit inject-template is proved against; move it when the injector needs a newer
+      # template (git ls-remote https://github.com/radarsu/00-canonical-repo main).
+      CANONICAL_REPO: https://github.com/radarsu/00-canonical-repo
+      CANONICAL_COMMIT: 1ddb300d7f0c5dcaaf105255ab7e29ed0df4907d
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: false
+      - uses: ./.github/actions/pnpm-setup
+        with:
+          lockfile-drift: measure
+      - name: Install Chromium
+        shell: bash
+        run: |
+          # ci-base carries the system libraries and proves Chromium launches during its build. Only the
+          # browser download belongs here; apt's mirrors need not be reachable from the job container.
+          for attempt in 1 2 3; do
+            if pnpm --filter @intentic/webq exec playwright install chromium; then
+              exit 0
+            fi
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep "$((attempt * 15))"
+          done
+      # On a branch named `main`, because the suite hands the checkout's own branch to the generator as the ref it
+      # clones.
+      - name: The canonical template checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/canonical"
+          rm -rf "$dir"
+          git init -q -b main "$dir"
+          # A DNS or connection hiccup must not discard the lane before its suites run. Keep the ref pinned.
+          delay=2
+          for attempt in 1 2 3 4 5; do
+            if output=$(git -C "$dir" fetch -q --depth 1 "$CANONICAL_REPO" "$CANONICAL_COMMIT" 2>&1); then
+              break
+            else
+              status=$?
+            fi
+            printf '%s\n' "$output" >&2
+            if [ "$attempt" -eq 5 ] || ! grep -qiE 'Could not resolve (host|proxy)|Failed to connect|Connection timed out|Connection reset' <<<"$output"; then
+              exit "$status"
+            fi
+            echo "::warning::template fetch could not connect (attempt $attempt/5); retrying in ${delay}s" >&2
+            sleep "$delay"
+            delay=$((delay * 2))
+          done
+          git -C "$dir" checkout -q -B main FETCH_HEAD
+          echo "INTENTIC_CANONICAL_DIR=$dir" >> "$GITHUB_ENV"
+      # One step, every package run whatever the one before it did, so a failed run names every failure at once.
+      - name: The suites this lane exists for
+        shell: bash
+        run: |
+          set -uo pipefail
+          failed=0
+          pnpm --filter @intentic/sandbox exec suites src/agent/verification/watch-check.integration.test.ts src/conversations/worktrees/isolation.integration.test.ts src/conversations/worktrees/turn-sandbox.integration.test.ts src/runtimes/cursor/cursor-host.integration.test.ts src/runtimes/claude/claude-policy.integration.test.ts || failed=1
+          pnpm --filter @intentic/webq exec suites src/cli.integration.test.ts || failed=1
+          pnpm --filter @intentic/scaffold exec suites src/inject-template.integration.test.ts || failed=1
+          exit "$failed"
+
+  # The desktop app's local face, the editor a window on a folder shows (_tools/e2e/local-face): built, then booted in
+  # Chromium over the real intentic-files sidecar granted a temp folder, with no Tauri. It fails on what an editor
+  # change breaks there without touching the app: the boot, the tree, a save reaching the disk, and any read of a route
+  # the sidecar does not serve. On `local-face` (affected.mjs), whose graph from @intentic/desktop-app is everything the
+  # face is built from: the editor, the UI kit, the sidecar and the sandbox contract; and the tier's own files.
+  local-face:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.local-face == 'true' }}
+    runs-on: [self-hosted, intentic]
+    timeout-minutes: 20
+    container:
+      image: ghcr.io/intentic/ci-base:latest
+      volumes:
+        - /ci-cache:/ci-cache
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      PNPM_STORE: /ci-cache/pnpm-store
+      TURBO_CACHE_DIR: /ci-cache/turbo
+      # Not $HOME, which a job container maps to a throwaway /github/home.
+      PLAYWRIGHT_BROWSERS_PATH: /ci-cache/ms-playwright
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: false
+      - uses: ./.github/actions/pnpm-setup
+        with:
+          lockfile-drift: measure
+      - name: Install Chromium and its system dependencies
+        shell: bash
+        run: |
+          # A runner can briefly lose its route to the apt mirrors. Retry the complete install so a failed update
+          # with an empty package index does not become a permanent "Unable to locate package" failure.
+          for attempt in 1 2 3; do
+            if pnpm --filter @intentic/e2e exec playwright install --with-deps chromium; then
+              exit 0
+            fi
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep "$((attempt * 15))"
+          done
+      # The sidecar the installer ships, compiled ahead of time as stage-local-files.sh compiles it, so the tier drives
+      # what Bun's compiler made of it rather than its source (local-stack.ts reads INTENTIC_FILES_BIN).
+      - name: Compile intentic-files ahead of time
+        shell: bash
+        run: bash _tools/scripts/build/compile-agent.sh _devices/local-files native "$RUNNER_TEMP/intentic-files"
+      - run: INTENTIC_FILES_BIN="$RUNNER_TEMP/intentic-files" pnpm e2e:local
+        shell: bash
+      - uses: ./.github/actions/upload-artifact-retry
+        if: failure()
+        with:
+          name: local-face-results
+          path: _tools/e2e/.cache/local-face-results/
+          retention-days: 7
+
+  # The agents that ship as executables Bun compiled ahead of time (compile-agent.sh): intentic-machine, intentic-keyring
+  # and the desktop app's intentic-files, with the host-agents it serves. Their suites run compiled the same way (`bun
+  # test --aot` compiles each test and everything it imports, then runs the machine code) and refused what the shipped
+  # ones are refused, eval, so a construct Bun's compiler handles differently from its JIT fails here and not on a
+  # person's computer; then the machine and keyring binaries are built as the release builds them and asked their version.
+  # What it cannot see is what an agent does with its own executable: a test's is Bun, a shipped agent's is not. On
+  # `agents-aot` (affected.mjs): those packages and what they import, or the scripts that compile them. The other
+  # platforms' builds are compiled and asked on their own runners by release.yml.
+  agents-aot:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.agents-aot == 'true' }}
+    runs-on: [self-hosted, intentic]
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/intentic/ci-base:latest
+      volumes:
+        - /ci-cache:/ci-cache
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      PNPM_STORE: /ci-cache/pnpm-store
+      TURBO_CACHE_DIR: /ci-cache/turbo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: false
+      - uses: ./.github/actions/pnpm-setup
+        with:
+          lockfile-drift: measure
+      # The compiler reads the workspace's types from dist/ where there is one, and this runner's is whatever its last job
+      # left (compile-agent.sh).
+      - run: pnpm turbo run build --filter=@intentic/machine^... --filter=@intentic/keyring^... --filter=@intentic/host-agents^... --filter=@intentic/local-files^...
+      # One step, every package run whatever the one before it did, so a failed run names every failure at once. Through
+      # `suites` like every other test run, for its throwaway home (these write under ~/.intentic), its share of the
+      # runner's memory and its stall watch.
+      - name: The agents' suites, compiled ahead of time
+        shell: bash
+        run: |
+          set -uo pipefail
+          failed=0
+          for pkg in _devices/machine _devices/keyring _devices/host-agents _devices/local-files; do
+            echo "::group::$pkg"
+            (cd "$pkg" && node ../../_tools/testing/bin/suites.mjs --aot --disallow-code-generation-from-strings) || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
+      - name: The release's Linux binaries, compiled ahead of time and asked their version
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash _tools/scripts/build/build-agent-binaries.sh _devices/machine intentic-machine linux-x64
+          bash _tools/scripts/build/build-agent-binaries.sh _devices/keyring intentic-keyring linux-x64
+
+  # Known security advisories against what pnpm-lock.yaml and every Cargo.lock pin (dependency-advisories.sh says how
+  # and why osv-scanner). On `advisories` (affected.mjs): a lockfile, an osv-scanner.toml exception or the scan
+  # changed. REPORTED, NOT FAILED: nothing `needs` it and its scan step continues on error, so a match is a warning
+  # and a table in the step summary while the job passes (a failing job on main wakes the CI fix agent, and an
+  # advisory published against a pinned version is not the push's doing). nightly.yml runs the same scan over main
+  # every night, for the advisories published against versions nobody touched.
+  advisories:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.advisories == 'true' }}
+    runs-on: [self-hosted, intentic]
+    timeout-minutes: 10
+    container:
+      image: ghcr.io/intentic/ci-base:latest
+      volumes:
+        - /ci-cache:/ci-cache
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: false
+      - run: bash _tools/scripts/verify/dependency-advisories.sh
+        continue-on-error: true
+
+  # NO verify-site. The marketing site's closure (`./_site/*...`) is wholly inside verify-core's, which typechecks,
+  # builds and tests every site package already; the one task it held that verify-core did not was the web's suite,
+  # which verify-platform owns. The site publishes from Cloudflare's own git integration and nothing here gated it, so
+  # a future site-deploy job hangs off verify-core.
+
+  # The desktop app: Rust fmt/clippy/tests + the launcher UI build. Runs only when the desktop tree changes —
+  # on pull requests as the gate, and on main so a broken desktop surfaces before the release cross-builds the
+  # same crate. clippy compiles against real webkit2gtk, covering the Linux target; the Windows msvc target is
+  # covered by that release cross-build.
+  #
+  # RUST STYLE IS REPORTED, NOT FAILED, here and in ic-check and mobile.yml. Every fmt and clippy step goes
+  # through report-step.mjs: `cargo fmt --check` annotates the lines rustfmt would change and passes (the `autofix` job
+  # writes them on main), and clippy runs without `-D warnings`, so it still fails on a compile error and on the lints
+  # clippy denies by default (its `correctness` group), while its style, complexity, perf and suspicious warnings are
+  # annotated and pass. Over main's pushes 2026-10-23..11-05 fmt failed this job 3 times and blood-check once, and
+  # `-D warnings` failed ic-check once, none of them on code that was wrong.
+  desktop-check:
+    needs: [changes, ci-base, ci-desktop]
+    if: ${{ !cancelled() && needs.changes.outputs.desktop == 'true' && needs.ci-base.result != 'failure' && needs.ci-desktop.result != 'failure' }}
+    runs-on: [self-hosted, intentic, desktop]
+    container:
+      image: ghcr.io/intentic/ci-desktop:latest
+      volumes:
+        - /ci-cache:/ci-cache
+        - /var/run/docker.sock:/var/run/docker.sock
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    # A debug cargo build off the shared registry, not the release-profile one desktop-verify runs — 60
+    # minutes was never close to binding here, and this keeps it that way.
+    timeout-minutes: 60
+    env:
+      # The registry, shared. Overriding CARGO_HOME does not hide the baked toolchain: rustup's proxies live in
+      # the image's own /usr/local/cargo/bin, which is on PATH, and they find toolchains through RUSTUP_HOME.
+      CARGO_HOME: /ci-cache/cargo
+      # A target dir per job, never one shared: cargo holds an EXCLUSIVE file lock on a target directory for
+      # the length of a build, so two jobs pointed at one directory serialize instead of running beside each
+      # other. And a build's fingerprint includes the stamped version, so jobs sharing a directory invalidate
+      # each other's leaf crate and each pays a fresh LTO.
+      CARGO_TARGET_DIR: /ci-cache/desktop-check-target
+      # The ic it stages is built from this checkout (stage-desktop-ic.sh), with the compiler every Blood job shares.
+      BLOOD_HOME: /ci-cache/blood
+    # EACH STEP NEEDS WHAT IT READS AND NOTHING ELSE, so a failure in one does not hide the next. The launcher UI's
+    # turbo step failing used to skip every cargo step after it: 21 runs in September 2026 never ran the crate's fmt,
+    # clippy or tests at all, and what those would have said waited for the next push.
+    steps:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: false
+      - id: setup
+        uses: ./.github/actions/pnpm-setup
+        with:
+          lockfile-drift: measure
+
+      # The launcher UI first: `tauri build` would run it anyway, and a Vue error is said in seconds rather than
+      # after a cargo build. Through turbo rather than a bare `pnpm --filter … build` because this job OWNS the
+      # desktop packages — the verify matrix subtracts them, so their build happens HERE or nowhere. No separate
+      # typecheck: desktop-app's build IS `vue-tsc --noEmit && vite build`.
+      #
+      # THE TWO DESKTOP PACKAGES' OWN TESTS, NOT THEIR CLOSURE'S. The filter used to end in `...`, which made every
+      # dependency a target too, and desktop-app depends on the web: this job ran the web's 875-file suite (19 minutes on
+      # 2026-10-07) beside verify-platform running the same one. Every dependency's tests belong to verify-core or
+      # verify-platform; `test`'s `^build` still builds the dependencies these two need.
+      - run: pnpm turbo run build test --filter=@intentic/desktop-app --filter=@intentic/desktop-smoke --continue=dependencies-successful
+      # The launcher scripts, staged out of the commit (stage-desktop-scripts.sh). tauri-build resolves the
+      # resource glob while CARGO builds, so clippy and test below need it as much as a bundle does — and the
+      # desktop-app `build` above, which stages on its own, is a turbo task that a cache hit skips. `git archive`
+      # of the checkout is all it reads.
+      - id: stage-scripts
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: bash _tools/scripts/desktop/stage-desktop-scripts.sh
+      # The intentic-files sidecar and the ONLYOFFICE editor page, for the same reason: tauri-build refuses an
+      # `externalBin` that isn't there and checks the resource glob, on clippy and test as on a bundle. It builds
+      # what it stages with the install, not with the turbo step above.
+      - id: stage-files
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash _tools/scripts/desktop/stage-local-files.sh
+      # The ic CLI, the app's second `externalBin`, for the same reason. Nothing here bundles, so this is a debug cargo
+      # build of _hosts/ic, or a placeholder the script says it staged (stage-desktop-ic.sh).
+      - id: stage-ic
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: bash _tools/scripts/desktop/stage-desktop-ic.sh
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (desktop-app)" -- cargo fmt --manifest-path _editor/desktop-app/src-tauri/Cargo.toml --all --check
+      - if: ${{ !cancelled() && steps.stage-scripts.outcome == 'success' && steps.stage-files.outcome == 'success' && steps.stage-ic.outcome == 'success' }}
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (desktop-app)" --keep-status -- cargo clippy --manifest-path _editor/desktop-app/src-tauri/Cargo.toml --all-targets
+      - if: ${{ !cancelled() && steps.stage-scripts.outcome == 'success' && steps.stage-files.outcome == 'success' && steps.stage-ic.outcome == 'success' }}
+        run: cargo test --manifest-path _editor/desktop-app/src-tauri/Cargo.toml
+
+  # The Rust that stays beside the desktop app: ic for Intel Macs, which Blood cannot build for yet
+  # (_tools/scripts/build/build-ic.sh), with the crates the desktop app shares with it, and the two others the app builds
+  # by path (terminals, pq-suite). Same cargo gate as the desktop crate — fmt and clippy reported as desktop-check's
+  # comment says, tests — in the same image; no webkit/tauri in any, so all are seconds off a warm registry.
+  ic-check:
+    needs: [changes, ci-base, ci-desktop]
+    if: ${{ !cancelled() && needs.changes.outputs.ic == 'true' && needs.ci-base.result != 'failure' && needs.ci-desktop.result != 'failure' }}
+    runs-on: [self-hosted, intentic, desktop]
+    container:
+      image: ghcr.io/intentic/ci-desktop:latest
+      volumes:
+        - /ci-cache:/ci-cache
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    timeout-minutes: 30
+    env:
+      CARGO_HOME: /ci-cache/cargo
+      # Its own target dir, for the same lock-and-fingerprint reasons desktop-check has its own.
+      CARGO_TARGET_DIR: /ci-cache/ic-check-target
+      # For the Windows half below (cargo-xwin) — the same shared MSVC splat every other cross-build uses.
+      XWIN_CACHE_DIR: /ci-cache/xwin
+    # Every cargo step needs the checkout and nothing else (each compiles what it reads), so each runs whatever the
+    # one before it said: a clippy finding in ic used to skip the Windows check and ic's tests.
+    steps:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: false
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (ic)" -- cargo fmt --manifest-path _hosts/ic/Cargo.toml --all --check
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (ic)" --keep-status -- cargo clippy --manifest-path _hosts/ic/Cargo.toml --all-targets
+      # THE WINDOWS TARGET, because half of what this crate does for Windows is not compiled on Linux at all.
+      # `prepare/` — the WSL2 + Docker Desktop setup, the largest single thing ic does on the platform it does
+      # the most for — is one `#[cfg(windows)]` block, so the three steps above type-check straight past it. On
+      # 2026-08-19 a `String` passed where a `&str` was wanted sat inside that block: fmt, clippy and the tests
+      # all passed, the commit landed on main, and the FIRST thing that ever compiled the line was the
+      # release's own cross-build — which failed, so the release did not happen. A gate that cannot see the code
+      # is a gate the release is standing in for, and the release is the worst possible place to find out.
+      #
+      # `check`, not `clippy`: this target carries warnings the Linux one does not (code that is
+      # dead on Windows and live on unix, and vice versa), and silencing each with a cfg attribute would be a
+      # steady tax for no defect caught. The compile error is what this is here for, and check catches it in
+      # about the time clippy took.
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: cargo xwin check --manifest-path _hosts/ic/Cargo.toml --target x86_64-pc-windows-msvc
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: cargo test --manifest-path _hosts/ic/Cargo.toml
+      # A shell on a pseudo-terminal, as the desktop app has it (_devices/remoted/crates/terminals).
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (terminals)" -- cargo fmt --manifest-path _devices/remoted/crates/terminals/Cargo.toml --all --check
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (terminals)" --keep-status -- cargo clippy --manifest-path _devices/remoted/crates/terminals/Cargo.toml --all-targets
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: cargo xwin check --manifest-path _devices/remoted/crates/terminals/Cargo.toml --all-targets --target x86_64-pc-windows-msvc
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: cargo test --manifest-path _devices/remoted/crates/terminals/Cargo.toml
+      # The crypto suites' Rust port; its golden test reads the contract's golden/crypto-suites.json, the bytes the TypeScript
+      # suites make. --all-features takes in `root` (hsig-root/1, the release key's suite, which only the desktop updater
+      # builds), so its golden vector is checked here too.
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (pq-suite)" -- cargo fmt --manifest-path _shared/pq-suite/Cargo.toml --all --check
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (pq-suite)" --keep-status -- cargo clippy --manifest-path _shared/pq-suite/Cargo.toml --all-targets --all-features --locked
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: cargo test --manifest-path _shared/pq-suite/Cargo.toml --locked --all-features
+
+  # Everything written in Blood (workspace.blood): netd, the edge, castd, intentic-remoted, ic, the Windows launcher, the
+  # Explorer menu entry, the phone's core and what they share. The compiler has no type check for another platform, so
+  # what is only compiled for Windows is built for it here: found by the release's own cross-build, a mistake there stops
+  # the release (2026-08-19, in the Rust ic). images-platform waits on this job, since the edge it rolls is only tested here.
+  # It ends by running the daemon's suites against the netd and intentic-remoted it built (the `netd` lane), which is why
+  # the sandbox image and the release wait on it too, and why `blood` also fires on the daemon's end of netd's socket
+  # (affected.mjs).
+  blood-check:
+    needs: [changes, ci-base, ci-desktop]
+    if: ${{ !cancelled() && needs.changes.outputs.blood == 'true' && needs.ci-base.result != 'failure' && needs.ci-desktop.result != 'failure' }}
+    runs-on: [self-hosted, intentic, desktop]
+    container:
+      image: ghcr.io/intentic/ci-desktop:latest
+      volumes:
+        - /ci-cache:/ci-cache
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    timeout-minutes: 45
+    env:
+      # The compiler, and the C libraries under the programs, each kept by the version it is pinned to. What Blood itself
+      # compiled stays in the checkout's .blood, which `clean: false` keeps for this runner's next run.
+      BLOOD_HOME: /ci-cache/blood
+      # One of the box's jobs (CI_HOST_JOBS), like the test runner's workers.
+      BLOOD_JOBS: "8"
+      # The Windows SDK the cross-builds link against — the same shared MSVC splat every other one uses.
+      XWIN_CACHE_DIR: /ci-cache/xwin
+      # As verify-providers: a gate's share of the test memory pool.
+      TEST_SLOTS_PRIORITY: gate
+    # Each step needs what it reads and nothing else, so a failure in one does not hide the next.
+    steps:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: false
+      - id: libs
+        run: _tools/blood/libs.sh linux-x64 && _tools/blood/blood.sh pkg fetch
+      - if: ${{ !cancelled() && steps.libs.outcome == 'success' }}
+        run: node _tools/scripts/verify/report-step.mjs --title "blood lint" -- _tools/blood/blood.sh lint
+      # The TypeScript the wire packages write is held by their own tests, which write a stale file again and fail.
+      - if: ${{ !cancelled() && steps.libs.outcome == 'success' }}
+        run: _tools/blood/blood.sh test
+      - if: ${{ !cancelled() && steps.libs.outcome == 'success' }}
+        run: |
+          bash _tools/scripts/build/build-ic.sh windows-x64
+          bash _tools/scripts/build/build-win-launcher.sh windows-x64
+          _tools/blood/build.sh windows-x64 _editor/desktop-app/explorer-menu "$RUNNER_TEMP/intentic_explorer_menu.dll" --emit cdylib
+      # THE DAEMON'S END OF THE NETD'S SOCKET, against the binaries built here: checkout-feed-netd needs netd, and
+      # remote-terminal-netd intentic-remoted too (a person's terminal on a connected computer, end to end through this
+      # netd, that remoted and a real shell). This is the one job that has them, so they run here as the `netd` lane
+      # (requires(…, { lane: "netd" }) fails here without the binaries and stands down in every other job).
+      - id: netd-build
+        if: ${{ !cancelled() && steps.libs.outcome == 'success' }}
+        run: |
+          _tools/blood/build.sh linux-x64 netd.main _sandbox/netd/dist-bin/intentic-netd
+          bash _tools/scripts/build/build-remoted.sh linux-x64 windows-x64
+      - id: setup
+        if: ${{ !cancelled() && steps.netd-build.outcome == 'success' }}
+        uses: ./.github/actions/pnpm-setup
+        with:
+          lockfile-drift: measure
+      - if: ${{ !cancelled() && steps.netd-build.outcome == 'success' && steps.setup.outcome == 'success' }}
+        run: pnpm --filter @intentic/sandbox exec suites src/git/feed/checkout-feed-netd.integration.test.ts src/hosts/remote/remote-terminal-netd.integration.test.ts
+        env:
+          INTENTIC_CI_LANE: netd
+
+  # THE PLATFORM'S END-TO-END TIERS, ONE JOB. Three tiers gate the platform deploy (images-platform), and they used to be
+  # three jobs with the same container, checkout, install and Chromium, each starting its own testcontainer Postgres and
+  # two of them building the web: 1.1 + 5.0 + 3.2 minutes of median work behind three runner slots on every platform
+  # push (2026-10-16..11-23, 410 pushes), on a fleet whose six omen workers pause for every release's Windows smoke.
+  # As steps they share one setup and one web build (turbo replays signin's for compat), and each still runs whatever
+  # the one before it said, so a failed tier names itself and hides nothing.
+  #
+  # - billing: the paid-checkout -> webhook -> plan -> entitlement/wake chain against the real API and a migrated
+  #   Postgres, Stripe stubbed at its client seam. On `platform` only: it is the api's chain, and the sign-in harness
+  #   changing says nothing about it.
+  # - signin: web and desktop sign-in as one chain on the shipping web build, the API harness and migrated Postgres;
+  #   only Google's browser/JWKS edges are stubbed (_tools/e2e/signin says the scope).
+  # - compat: today's editor against the released stable daemon; same-checkout tests cannot see a new RPC call the
+  #   released daemon refuses. It walks board/files/chat/Sandbox and rejects errors or the too-old page.
+  #
+  # Run on platform as well as signin changes so images-platform always has every proof before deploying the editor.
+  e2e-platform:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.outputs.platform == 'true' || needs.changes.outputs.signin == 'true') }}
+    runs-on: [self-hosted, intentic]
+    # The three jobs' 20 + 25 + 25, less the setup they no longer repeat.
+    timeout-minutes: 45
+    container:
+      image: ghcr.io/intentic/ci-base:latest
+      volumes:
+        - /ci-cache:/ci-cache
+        # Postgres and the released daemon come up through the host's daemon; testcontainers resolves the address each
+        # answers on.
+        - /var/run/docker.sock:/var/run/docker.sock
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    env:
+      # Not $HOME, which a job container maps to a throwaway /github/home.
+      PLAYWRIGHT_BROWSERS_PATH: /ci-cache/ms-playwright
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: false
+      - id: setup
+        uses: ./.github/actions/pnpm-setup
+        with:
+          lockfile-drift: measure
+      - id: billing
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.changes.outputs.platform == 'true' }}
+        run: pnpm turbo run e2e:hermetic --filter=@intentic/api
+        env:
+          DEBUG: testcontainers
+      # The released image is public; the login is for the pull's rate limit, client-side, since the host daemon behind
+      # the mounted socket holds no registry credential (nightly.yml's e2e job says the same). Whatever billing said.
+      - uses: ./.github/actions/ghcr-login
+        if: ${{ !cancelled() }}
+        with:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: chromium
+        name: Install Chromium and its system dependencies
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        shell: bash
+        run: |
+          # A runner can briefly lose its route to the apt mirrors. Retry the complete install so a failed update
+          # with an empty package index does not become a permanent "Unable to locate package" failure.
+          for attempt in 1 2 3; do
+            if pnpm --filter @intentic/e2e exec playwright install --with-deps chromium; then
+              exit 0
+            fi
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep "$((attempt * 15))"
+          done
+      # Builds the web first (turbo.json `e2e:signin` depends on `@intentic/web#build`), so the tier serves this commit.
+      - id: signin
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
+        run: pnpm e2e:signin
+      # The same web build, replayed from the step above by turbo (`e2e:compat` depends on it too).
+      - id: compat
+        if: ${{ !cancelled() && steps.chromium.outcome == 'success' }}
+        run: pnpm e2e:compat
+        env:
+          # Include container IDs and cleanup-helper selection when setup fails before Playwright records a trace.
+          DEBUG: testcontainers
+      - uses: ./.github/actions/upload-artifact-retry
+        if: ${{ !cancelled() && steps.signin.outcome == 'failure' }}
+        with:
+          name: signin-results
+          path: |
+            _tools/e2e/.cache/signin-results/
+            _tools/e2e/.cache/signin/api.log
+          retention-days: 7
+      - uses: ./.github/actions/upload-artifact-retry
+        if: ${{ !cancelled() && steps.compat.outcome == 'failure' }}
+        with:
+          name: compat-results
+          path: |
+            _tools/e2e/.cache/compat-results/
+            _tools/e2e/.cache/signin/api.log
+          retention-days: 7
+
+  # HOW EACH CHECK WENT, FOR THE PUBLISHERS, which ask for the ones that cover what they ship and no others: ci.yml sees
+  # this whole file as one job, so a failed desktop check would otherwise hold back a platform deploy. As this job's own
+  # outputs, because reading `jobs.<id>.result` in `workflow_call.outputs` has come back empty (actions/runner#2495).
+  # It succeeds whatever it reports.
+  verdict:
+    needs: [changes, preflight, migrations, ci-base, ci-desktop, verify-core, verify-shared, verify-platform, verify-providers, verify-machine, local-face, agents-aot, advisories, desktop-check, ic-check, blood-check, e2e-platform]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      changes: ${{ needs.changes.result }}
+      preflight: ${{ needs.preflight.result }}
+      migrations: ${{ needs.migrations.result }}
+      ci-base: ${{ needs.ci-base.result }}
+      ci-desktop: ${{ needs.ci-desktop.result }}
+      verify-core: ${{ needs.verify-core.result }}
+      verify-shared: ${{ needs.verify-shared.result }}
+      verify-platform: ${{ needs.verify-platform.result }}
+      verify-providers: ${{ needs.verify-providers.result }}
+      verify-machine: ${{ needs.verify-machine.result }}
+      blood-check: ${{ needs.blood-check.result }}
+      e2e-platform: ${{ needs.e2e-platform.result }}
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq -r '"| check | result |", "| --- | --- |", (to_entries[] | "| \(.key) | \(.value.result) |")' <<<"$NEEDS" | tee -a "$GITHUB_STEP_SUMMARY"

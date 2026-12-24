@@ -1,4 +1,4 @@
-# One verify group: typecheck, build and test a part of what ships. Called from ci.yml by verify-core, verify-shared and
+# One verify group: typecheck, build and test a part of what ships. Called from checks.yml by verify-core, verify-shared and
 # verify-platform, each with lanes of its own.
 #
 # A GROUP IS A CALL, A LANE IS A RUNNER. Actions reports a matrix job's result as one aggregate across every leg, so one

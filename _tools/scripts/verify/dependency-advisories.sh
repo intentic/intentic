@@ -6,7 +6,7 @@
 # audit plus cargo-deny was the other option: two tools, one of them compiled by `cargo install` on a cold runner,
 # and cargo-deny resolving every one of the twelve crates' metadata before it can read an advisory.
 #
-# REPORTED, NOT FAILED, for now: ci.yml's `advisories` job and nightly.yml's run it with continue-on-error, so a new
+# REPORTED, NOT FAILED, for now: checks.yml's `advisories` job and nightly.yml's run it with continue-on-error, so a new
 # advisory against a pinned version is a red line in the run and a table in its step summary, never a blocked merge.
 # Exit 0 when nothing matched, 1 when something did, 2 when the scan itself could not run.
 #

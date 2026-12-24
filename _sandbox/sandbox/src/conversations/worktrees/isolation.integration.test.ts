@@ -476,7 +476,7 @@ afterAll(() => {
         rmSync(OVERLAY_SCRATCH, { recursive: true, force: true });
     }
 });
-// CI's verify-machine job runs it, in a privileged container with a tmpfs at /history (ci.yml).
+// CI's verify-machine job runs it, in a privileged container with a tmpfs at /history (checks.yml).
 const overlay = requires(OVERLAY_SCRATCH !== undefined, `CAP_SYS_ADMIN (an overlay mount) and the history volume at ${HISTORY_ROOT}`, {
     lane: "machine",
 });

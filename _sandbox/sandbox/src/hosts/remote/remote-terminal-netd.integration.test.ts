@@ -32,7 +32,7 @@ import { remotedControl, socketOf } from "./remoted-control.js";
 
    Both binaries are the checkout's builds by default; INTENTIC_NETD_BINARY and INTENTIC_REMOTED_BINARY name others,
    remoted's still an unstamped one: the 4002 check shortens its token grace through INTENTIC_REMOTED_TOKEN_GRACE_MS,
-   which a release ignores. CI's blood-check job builds both and runs this file as its `netd` lane (ci.yml). */
+   which a release ignores. CI's blood-check job builds both and runs this file as its `netd` lane (checks.yml). */
 
 const ROOT = repoRoot(import.meta.url);
 const NETD = process.env["INTENTIC_NETD_BINARY"] ?? join(ROOT, "_sandbox/netd/dist-bin/intentic-netd");

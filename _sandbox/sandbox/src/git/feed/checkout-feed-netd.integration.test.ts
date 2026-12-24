@@ -18,7 +18,7 @@ import { checkoutGeneration, netdCheckoutFeed, useCheckoutFeed } from "./checkou
 
 const exec = promisify(execFile);
 // The netd built in the checkout, or the one INTENTIC_NETD_BINARY names. CI's blood-check job builds it and runs this
-// file as its `netd` lane (ci.yml); the verify jobs build no Blood, so there it stands down.
+// file as its `netd` lane (checks.yml); the verify jobs build no Blood, so there it stands down.
 const NETD = process.env["INTENTIC_NETD_BINARY"] ?? join(repoRoot(import.meta.url), "_sandbox/netd/dist-bin/intentic-netd");
 const built = requires(existsSync(NETD), `netd's build at ${NETD} (_tools/blood/build.sh linux-x64 netd.main _sandbox/netd/dist-bin/intentic-netd)`, { lane: "netd" });
 

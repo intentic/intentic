@@ -28,7 +28,7 @@ if [ "${PUSH:-false}" = true ]; then
     output=(--push --cache-to type=inline)
 fi
 
-# One plain manifest, no attestations: `docker manifest inspect` (ci.yml's `changes`) and every runner's pull read it as is.
+# One plain manifest, no attestations: `docker manifest inspect` (checks.yml's `changes`) and every runner's pull read it as is.
 # ci-desktop starts FROM ci-base:latest, and a BuildKit container always asks the registry which image that is now.
 buildkit_retry registry_retry docker buildx build --builder "$builder" --provenance=false --sbom=false \
     --cache-from "type=registry,ref=$ref" -t "$ref" "${output[@]}" "$(repo_root)/_tools/$name"

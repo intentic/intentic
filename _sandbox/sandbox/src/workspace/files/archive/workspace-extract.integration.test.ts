@@ -8,7 +8,7 @@ import { extractArchive, UnknownArchiveError } from "./workspace-extract.js";
 
 // Drives the real tar/gzip/unzip the daemon spawns, over real archives. The rules are covered with tar and gzip,
 // which every Debian base carries, so the suite guards them wherever it runs; the zip pair is asserted separately
-// because a CI image gains a new tool only after the image change lands (.github/workflows/ci.yml, the ci-base job).
+// because a CI image gains a new tool only after the image change lands (.github/workflows/checks.yml, the ci-base job).
 // ci-base carries zip and unzip (_tools/ci-base/Dockerfile), so CI always runs the zip case.
 const zipTools = requires(spawnSync(`sh`, [`-c`, `command -v zip && command -v unzip`]).status === 0, `zip and unzip on PATH`);
 

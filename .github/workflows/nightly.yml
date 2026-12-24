@@ -67,7 +67,7 @@ env:
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
   PNPM_STORE: /ci-cache/pnpm-store
   TURBO_CACHE_DIR: /ci-cache/turbo
-  # The same six-runners-one-box fact ci.yml states: `suites` divides the machine's memory by this before sizing its
+  # The same six-runners-one-box fact checks.yml states: `suites` divides the machine's memory by this before sizing its
   # bun fan-out, and a container reports no cgroup ceiling to discover it from.
   CI_HOST_JOBS: "6"
 
@@ -123,7 +123,7 @@ jobs:
       - run: pnpm build:sandbox
       - run: pnpm e2e
 
-  # TODAY'S EDITOR AGAINST THE SANDBOX OWNERS RUN (_tools/e2e/compat), the same check ci.yml's `e2e-compat` runs before
+  # TODAY'S EDITOR AGAINST THE SANDBOX OWNERS RUN (_tools/e2e/compat), the same check checks.yml's `e2e-platform` runs before
   # the platform deploys. Here as well because `stable` moves on its own: a release, or `rollback-stable.sh`, changes what
   # owners run without a push to main, and the hosted editor then meets it untested until the next platform push. Once a
   # night, main's editor is held against whatever `stable` names by then.
@@ -862,7 +862,7 @@ jobs:
       - run: node _tools/checks/run.mjs --gate=tidy --report
 
   # Known security advisories against main's lockfiles (dependency-advisories.sh), every night: an advisory is published
-  # against a version nobody touched, which ci.yml's `advisories` job, run when a lockfile changes, never sees. REPORTED,
+  # against a version nobody touched, which checks.yml's `advisories` job, run when a lockfile changes, never sees. REPORTED,
   # NOT FAILED, as there: the scan step continues on error, so a match is a warning and a table in the step summary,
   # and the job passes rather than waking the CI fix agent for something no commit did.
   advisories:
@@ -902,7 +902,7 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     env:
-      # THE HOST'S TEST MEMORY POOL, the values ci.yml sets (docs/ops/ci-runner.md says when to
+      # THE HOST'S TEST MEMORY POOL, the values checks.yml sets (docs/ops/ci-runner.md says when to
       # change them): a nightly runs beside whatever main's pipeline is doing on the same box, so its suites draw from the
       # same pool instead of sizing themselves against a sixth of the machine.
       TEST_SLOTS_DIR: /ci-cache/test-slots
@@ -929,7 +929,7 @@ jobs:
   # night. Three nights passed in a row release it, and one failure alone puts it back in the gate's verdict at once and
   # fails this job, since a test that fails with the box to itself is not a flake. It gates nothing.
   #
-  # One leg per lane of ci.yml's verify groups (verify-lanes.test.mjs holds the two lists together), because each lane
+  # One leg per lane of checks.yml's verify groups (verify-lanes.test.mjs holds the two lists together), because each lane
   # keeps its own list in GitHub's cache. A leg whose list is empty ends there, before the install. A push of main saving
   # its lane's list between this leg's restore and its save loses to it: the next failure lists the test again.
   quarantine:

@@ -3,7 +3,7 @@
 // regex, so a moved or newly-dependent package is affected by construction. Not `turbo --affected`: this runs before
 // install, and turbo lives in node_modules. The regexes below only cover what the graph can't answer.
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { workingTree } from "../../checks/lib/tree.mjs";
 import { affectedBy, readWorkspaceGraph } from "../../checks/lib/workspace-graph.mjs";
@@ -14,38 +14,51 @@ const root = repoRoot(import.meta.url);
 const [base, head, ...flags] = process.argv.slice(2);
 const explain = flags.includes("--explain");
 if (!head) {
-    console.error("usage: affected.mjs <base-sha> <head-sha> [--explain]");
+    console.error("usage: affected.mjs <base-sha> <head-sha> [--explain] [--bases <file>]");
     process.exit(2);
 }
+// On main each trigger has a base of its own, the last commit its check passed at (_tools/scripts/ci/passed-bases.mjs); a
+// trigger the file leaves out keeps <base-sha>.
+const bases = flags.includes("--bases") ? JSON.parse(readFileSync(flags[flags.indexOf("--bases") + 1], "utf8")) : {};
 
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 const note = (line) => explain && console.error(line);
 
 // No usable base (first push, force-push, manual dispatch): treat every tracked path as changed rather than skip the
 // jobs that decide what gets checked.
-const usable =
-    base &&
-    !/^0+$/.test(base) &&
-    (() => {
-        try {
-            git("cat-file", "-e", `${base}^{commit}`);
-            return true;
-        } catch {
-            return false;
-        }
-    })();
-const changed = (usable ? git("diff", "--name-only", base, head) : git("ls-files")).split("\n").filter(Boolean);
-note(usable ? `base ${base} → head ${head}: ${changed.length} changed paths` : `no usable base (${base}), treating every tracked path as changed`);
+const isUsable = (from) => {
+    if (!from || /^0+$/.test(from)) {
+        return false;
+    }
+    try {
+        git("cat-file", "-e", `${from}^{commit}`);
+        return true;
+    } catch {
+        return false;
+    }
+};
 
 const graph = readWorkspaceGraph(workingTree(root));
 note(`workspace: ${graph.packages.size} packages`);
-const { global, seeds, affected } = affectedBy(graph, changed);
-if (global !== undefined) {
-    note(`${global} changed: every package is affected`);
-} else {
-    note(`directly changed packages (${seeds.size}): ${[...seeds].sort().join(", ") || "none"}`);
-    note(`affected including dependents (${affected.size}): ${[...affected].sort().join(", ") || "none"}`);
-}
+
+const measured = new Map();
+/** What moved between `from` and head: the paths, and the packages they reach. Once per base, since triggers share them. */
+const movedSince = (from) => {
+    if (!measured.has(from)) {
+        const usable = isUsable(from);
+        const changed = (usable ? git("diff", "--name-only", from, head) : git("ls-files")).split("\n").filter(Boolean);
+        note(usable ? `base ${from} → head ${head}: ${changed.length} changed paths` : `no usable base (${from}), treating every tracked path as changed`);
+        const { global, seeds, affected } = affectedBy(graph, changed);
+        if (global !== undefined) {
+            note(`${global} changed: every package is affected`);
+        } else {
+            note(`directly changed packages (${seeds.size}): ${[...seeds].sort().join(", ") || "none"}`);
+            note(`affected including dependents (${affected.size}): ${[...affected].sort().join(", ") || "none"}`);
+        }
+        measured.set(from, { changed, affected });
+    }
+    return measured.get(from);
+};
 
 // The list prepare-image-trees.sh builds from.
 const { trees, bundles } = readImagePayload(root);
@@ -74,23 +87,23 @@ note(`image payload (${imagePayload.size}): ${[...imagePayload].sort().join(", "
 // across families (the engine's rootfs rides in the Windows desktop artifact its smoke tier runs).
 const LOOSE = {
     desktop:
-        /^(_hosts\/(ic|os\/base)\/|_editor\/desktop-app\/explorer-menu\/|_tools\/blood\/|_devices\/remoted\/crates\/|_site\/site\/public\/scripts\/|_tools\/ci-desktop\/|_tools\/scripts\/(desktop\/|build\/build-ic\.sh|build\/build-intentic-engine\.sh|lib\/desktop-artifacts\.sh)|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|nightly|release|windows-smoke)\.yml))/,
-    ic: /^(_hosts\/ic\/|_devices\/remoted\/crates\/terminals\/|_shared\/pq-suite\/|_shared\/sandbox-(contract\/golden|run)\/|_site\/site\/public\/scripts\/|\.github\/workflows\/ci\.yml)/,
-    blood: /^(workspace\.blood$|package\.lock$|_tools\/blood\/|_sandbox\/(netd|castd)\/|_sandbox\/sandbox\/(golden|src\/(netd|git\/feed|hosts\/remote))\/|_platform\/ingress\/|_devices\/(remoted|win-launcher)\/|_editor\/(mobile-core|desktop-app\/explorer-menu)\/|_hosts\/(ic|os-image|os\/base)\/|_shared\/(awslc|fetch|jsonx|pq-suite|quic|reactor|relay|rtc|vt100)\/|_shared\/(sandbox-contract\/(golden\/|contract\.lock\.json$|src\/(netd|ids|protocol)\/)|sandbox-run\/|api-contract\/src\/(schemas\.ts$|ingress\/))|\.github\/workflows\/ci\.yml)/,
-    images: /^(_extensions\/delivery\.json$|_sandbox\/sandbox\/(Dockerfile|packs\/)|_sandbox\/(netd|castd)\/|_shared\/(awslc|jsonx|quic|reactor|relay|rtc)\/|_tools\/blood\/|package\.lock$|_tools\/scripts\/image\/|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|release)\.yml))/,
-    platform: /^(_tools\/scripts\/platform\/|_sandbox\/netd\/crates\/(tunnel|browser-wire)\/|_shared\/(awslc|jsonx|pq-suite|quic|reactor|relay)\/|_tools\/blood\/|package\.lock$|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|release)\.yml))/,
+        /^(_hosts\/(ic|os\/base)\/|_editor\/desktop-app\/explorer-menu\/|_tools\/blood\/|_devices\/remoted\/crates\/|_site\/site\/public\/scripts\/|_tools\/ci-desktop\/|_tools\/scripts\/(desktop\/|build\/build-ic\.sh|build\/build-intentic-engine\.sh|lib\/desktop-artifacts\.sh)|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|checks|nightly|release|windows-smoke)\.yml))/,
+    ic: /^(_hosts\/ic\/|_devices\/remoted\/crates\/terminals\/|_shared\/pq-suite\/|_shared\/sandbox-(contract\/golden|run)\/|_site\/site\/public\/scripts\/|\.github\/workflows\/checks\.yml)/,
+    blood: /^(workspace\.blood$|package\.lock$|_tools\/blood\/|_sandbox\/(netd|castd)\/|_sandbox\/sandbox\/(golden|src\/(netd|git\/feed|hosts\/remote))\/|_platform\/ingress\/|_devices\/(remoted|win-launcher)\/|_editor\/(mobile-core|desktop-app\/explorer-menu)\/|_hosts\/(ic|os-image|os\/base)\/|_shared\/(awslc|fetch|jsonx|pq-suite|quic|reactor|relay|rtc|vt100)\/|_shared\/(sandbox-contract\/(golden\/|contract\.lock\.json$|src\/(netd|ids|protocol)\/)|sandbox-run\/|api-contract\/src\/(schemas\.ts$|ingress\/))|\.github\/workflows\/checks\.yml)/,
+    images: /^(_extensions\/delivery\.json$|_sandbox\/sandbox\/(Dockerfile|packs\/)|_sandbox\/(netd|castd)\/|_shared\/(awslc|jsonx|quic|reactor|relay|rtc)\/|_tools\/blood\/|package\.lock$|_tools\/scripts\/image\/|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|checks|release)\.yml))/,
+    platform: /^(_tools\/scripts\/platform\/|_sandbox\/netd\/crates\/(tunnel|browser-wire)\/|_shared\/(awslc|jsonx|pq-suite|quic|reactor|relay)\/|_tools\/blood\/|package\.lock$|\.github\/(actions\/pnpm-setup\/|workflows\/(ci|checks|release)\.yml))/,
     // The tier's own spec and harness live in @intentic/e2e, which nothing of the face depends on.
-    "local-face": /^(_tools\/e2e\/local-face\/|\.github\/workflows\/ci\.yml)/,
+    "local-face": /^(_tools\/e2e\/local-face\/|\.github\/workflows\/checks\.yml)/,
     // The sign-in gate's spec, fakes and stack live in @intentic/e2e, which neither the api nor the web depends on. The
     // N-1 check (`e2e-compat`) is built on that stack and runs on the same trigger, so its own harness is named too.
-    signin: /^(_tools\/e2e\/(signin|compat)\/|\.github\/workflows\/ci\.yml)/,
+    signin: /^(_tools\/e2e\/(signin|compat)\/|\.github\/workflows\/checks\.yml)/,
     // The lockfiles the advisory scan reads, its exceptions (osv-scanner.toml beside a lockfile), and the scan itself.
     advisories: /(?:^|\/)(?:pnpm-lock\.yaml|Cargo\.lock|osv-scanner\.toml)$|^_tools\/blood\/pins\.env$|^_tools\/scripts\/verify\/dependency-advisories\.sh$/,
     // Every _devices package by the graph (ROOTS below); by path, the runner the lane runs the suites with and the script
     // that reads its verdict.
     "devices-windows": /^_tools\/(testing\/bin\/suites|scripts\/verify\/suites-verdict)\.mjs$/,
     // The agents compiled ahead of time for a person's computer (ROOTS below); by path, the scripts that compile them.
-    "agents-aot": /^(_tools\/scripts\/build\/(compile-agent|build-agent-binaries)\.sh|\.github\/workflows\/(ci|release)\.yml)$/,
+    "agents-aot": /^(_tools\/scripts\/build\/(compile-agent|build-agent-binaries)\.sh|\.github\/workflows\/(checks|release)\.yml)$/,
     "ci-base-changed": /^_tools\/ci-base\//,
     // ci-desktop's FROM is ci-base's mutable `latest`; a ci-base change forces a rebuild here too.
     "ci-desktop-changed": /^_tools\/ci-(desktop|base)\//,
@@ -128,7 +141,7 @@ const ROOTS = {
     // The packages that run on a person's own computer, Windows among them: ci.yml's devices-windows lane runs their unit
     // suites on the Windows runner. Read from the graph by directory, as that job's `./_devices/*` filter is.
     "devices-windows": [...graph.packages.values()].filter(({ dir }) => dir.startsWith("_devices/")).map(({ name }) => name),
-    // What ships as a standalone executable compiled by Bun ahead of time (compile-agent.sh): ci.yml's agents-aot job runs
+    // What ships as a standalone executable compiled by Bun ahead of time (compile-agent.sh): checks.yml's agents-aot job runs
     // their suites compiled the same way and builds the release's binaries.
     "agents-aot": ["@intentic/machine", "@intentic/keyring", "@intentic/local-files"],
 };
@@ -143,6 +156,7 @@ for (const [trigger, names] of Object.entries(ROOTS)) {
 // Driven off LOOSE rather than a list of its own, so adding a trigger is one entry and not two.
 const answers = {};
 for (const trigger of Object.keys(LOOSE)) {
+    const { changed, affected } = movedSince(bases[trigger] ?? base);
     const viaGraph = (ROOTS[trigger] ?? []).filter((name) => affected.has(name));
     const viaPath = changed.filter((path) => LOOSE[trigger].test(path));
     answers[trigger] = viaGraph.length > 0 || viaPath.length > 0;

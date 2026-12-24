@@ -53,7 +53,7 @@ test("an isolated conversation whose worktree is gone is a broken check", async 
 const namespace = requires(
     existsSync(HISTORY_ROOT) && spawnSync("unshare", ["--mount", "--propagation", "private", "true"], { timeout: 10_000 }).status === 0,
     `CAP_SYS_ADMIN (unshare --mount) and the history volume at ${HISTORY_ROOT}`,
-    // CI's verify-machine job runs it, in a privileged container with a tmpfs at /history (ci.yml).
+    // CI's verify-machine job runs it, in a privileged container with a tmpfs at /history (checks.yml).
     { lane: "machine" },
 );
 

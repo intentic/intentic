@@ -15,7 +15,7 @@ import {
 
 // Drives the real unzip/tar the daemon spawns, over real archives, since what a listing says about an archive is only
 // as true as the tool that unpacked it.
-// zip is asserted separately: a CI image gains a new tool only after the image change lands (ci.yml, the ci-base job).
+// zip is asserted separately: a CI image gains a new tool only after the image change lands (checks.yml, the ci-base job).
 // ci-base carries zip and unzip (_tools/ci-base/Dockerfile), so CI always runs the zip case.
 const zipTools = requires(spawnSync(`sh`, [`-c`, `command -v zip && command -v unzip`]).status === 0, `zip and unzip on PATH`);
 
