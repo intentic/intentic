@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { REACH_CHECK as CHECK, HostReachSchema } from "@intentic/sandbox-contract/schemas/host-reach";
 import { WindowsAnswerSchema, windowsReadingFrom } from "../power/windows-reading.js";
+import { virtualDisplayInstallScript } from "./virtual-display.js";
 import { windowsReachFindings } from "./windows-reach-findings.js";
 
 const at = Date.parse("2026-12-06T16:00:00Z");
@@ -51,4 +52,21 @@ test("on a desktop, a disconnected display is a risk and an active display is fi
         );
     expect(check(1)?.state).toBe("ok");
     expect(check(0)).toMatchObject({ state: "risk", fix: "driver" });
+});
+
+test("two pointers are a risk only on a virtual display this agent set up with its earlier settings", () => {
+    const reach = reading.reach!;
+    const [now, earlier] = virtualDisplayInstallScript()!.match(/^<vdd_settings>[^]*?^<\/vdd_settings>/gmu)!;
+    const check = (virtualDisplaySettings: string | null, displayHardwareIds: string[]) =>
+        windowsReachFindings(
+            { ...reading, reach: { ...reach, settings: { ...reach.settings, virtualDisplaySettings, displayHardwareIds } } },
+            restart,
+            service,
+        ).checks.find(({ id }) => id === CHECK.screenPointer);
+    const installed = ["Root\\MttVDD"];
+    expect(check(earlier!, installed)).toMatchObject({ state: "risk", fix: "admin" });
+    expect(check(now!, installed)?.state).toBe("ok");
+    expect(check("<vdd_settings></vdd_settings>", installed)).toBeUndefined();
+    expect(check(null, installed)).toBeUndefined();
+    expect(check(earlier!, ["PCI\\VEN_10DE&DEV_2C59"])).toBeUndefined();
 });

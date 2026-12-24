@@ -25,6 +25,9 @@ export const REACH_CHECK = {
     // Windows: with the lid closed (or every monitor off or unplugged) no display is left, so a remote screen has nothing
     // to show. A virtual display gives Windows one that is always there.
     lidScreen: "lid-screen",
+    // Windows: a virtual display set up before 2026-12-24 paints the mouse pointer into its picture, so a person sees it
+    // beside their own. It cuts nobody off, so a risk here names no impact.
+    screenPointer: "screen-pointer",
     // Windows: a sign-in is asked for once the screen has been off for a while ("require sign-in on wakeup",
     // "If you've been away"). Linux: the desktop's screen lock after it goes idle.
     wakeLock: "wake-lock",

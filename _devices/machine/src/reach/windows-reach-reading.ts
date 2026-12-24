@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { VIRTUAL_DISPLAY_SETTINGS_PATH } from "./virtual-display.js";
 
 export const CONSOLE_LOCK = { sub: "fea3413e-7e05-4911-9a71-700331f1c294", setting: "0e796bdb-100d-47d6-a2d5-f7d2daa51f51" };
 export const VIDEO_IDLE = { sub: "7516b95f-f776-4464-8c53-06167f40cc99", setting: "3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e" };
@@ -36,6 +37,7 @@ export const WindowsReachAnswerSchema = z.object({
     helloVersion: z.number().int().nullable().catch(null),
     activeDisplays: z.number().int().nonnegative().nullable().catch(null),
     displayHardwareIds: z.array(z.string()).nullable().catch(null),
+    virtualDisplaySettings: z.string().nullable().catch(null),
     userSid: z
         .string()
         .regex(/^S-1-\d+(?:-\d+)+$/)
@@ -105,4 +107,5 @@ try {
     $adapters = Get-CimInstance -ClassName Win32_PnPEntity -Filter "PNPClass = 'Display'"
     $reach.displayHardwareIds = @($adapters | Where-Object Present | ForEach-Object HardwareID | Sort-Object -Unique)
 } catch { $reach.displayHardwareIds = $null }
+try { $reach.virtualDisplaySettings = [IO.File]::ReadAllText(${psLiteral(VIRTUAL_DISPLAY_SETTINGS_PATH)}) } catch { $reach.virtualDisplaySettings = $null }
 `;

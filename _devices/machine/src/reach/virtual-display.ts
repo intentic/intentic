@@ -1,4 +1,4 @@
-const MTT_HARDWARE_ID = "root\\mttvdd";
+export const MTT_HARDWARE_ID = "root\\mttvdd";
 
 /** Hardware ids from the adapters' INF files, in the lowercase form used by the reach check. */
 export const VIRTUAL_DISPLAY_HARDWARE_IDS: readonly string[] = [
@@ -21,6 +21,43 @@ const DRIVER_URL = "https://github.com/VirtualDrivers/Virtual-Display-Driver/rel
 const DRIVER_SHA256 = "9238068c6288e05445381e7bfb111d71e1a554d44f5f9293d5156d181c83c066";
 const DRIVER_VERSION = "26.12.3.103";
 const CATALOG_SIGNER = "3CF8CF26D8BA266C3A483AB7D26D4A818E317D76";
+
+/** Where the driver reads its settings, on every computer the fix set it up on. */
+export const VIRTUAL_DISPLAY_SETTINGS_PATH = String.raw`C:\VirtualDisplayDriver\vdd_settings.xml`;
+
+const settingsXml = (cursor: string): string => `<vdd_settings>
+    <monitors><count>1</count></monitors>
+    <gpu><friendlyname>default</friendlyname></gpu>
+    <resolutions>
+        <resolution><width>1920</width><height>1080</height><refresh_rate>60</refresh_rate></resolution>
+    </resolutions>${cursor}
+</vdd_settings>`;
+
+// Without a hardware cursor Windows paints the pointer into the picture and tells a capture that it is hidden, so a
+// viewer sees that one beside their own. The driver has no usable default for the rest: a size left out is read as -1,
+// and pointers with transparency (every standard one) stay in the picture unless AlphaCursorSupport says otherwise.
+const SETTINGS = settingsXml(`
+    <cursor>
+        <HardwareCursor>true</HardwareCursor>
+        <CursorMaxX>128</CursorMaxX>
+        <CursorMaxY>128</CursorMaxY>
+        <AlphaCursorSupport>true</AlphaCursorSupport>
+    </cursor>`);
+
+/** What the fix wrote until 2026-12-24, with the pointer left in the picture. */
+const EARLIER_SETTINGS = settingsXml("");
+
+/** Which of the fix's own settings these are; undefined for somebody else's. */
+export const virtualDisplaySettings = (text: string): "current" | "earlier" | undefined => {
+    switch (text.trim()) {
+        case SETTINGS:
+            return "current";
+        case EARLIER_SETTINGS:
+            return "earlier";
+        default:
+            return undefined;
+    }
+};
 
 // SetupAPI registers the root device, and NewDev binds it to the staged driver. SetDisplayConfig applies the same
 // internal-only topology as DisplaySwitch /internal and reports any error directly.
@@ -92,17 +129,17 @@ public static class IntenticVirtualDisplay {
 }
 `;
 
-const INSTALL_SCRIPT = String.raw`
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-$WarningPreference = 'SilentlyContinue'
+// What both scripts below know of the installed display.
+const DISPLAY_FUNCTIONS = String.raw`
 $hardwareId = '${MTT_HARDWARE_ID}'
-$result = [ordered]@{ ok = $false; changed = $false; reason = '' }
-$work = $null
-$publisherStore = $null
-$temporaryPublisher = $null
-$mutex = [System.Threading.Mutex]::new($false, 'IntenticVirtualDisplayInstall')
-$locked = $false
+$pnputil = Join-Path $env:SystemRoot 'System32\pnputil.exe'
+$settings = '${VIRTUAL_DISPLAY_SETTINGS_PATH}'
+$xml = @'
+${SETTINGS}
+'@
+$earlierXml = @'
+${EARLIER_SETTINGS}
+'@
 
 function Find-IntenticVdd {
     Get-PnpDevice -Class Display -PresentOnly -ErrorAction SilentlyContinue | Where-Object {
@@ -110,6 +147,30 @@ function Find-IntenticVdd {
         $ids -contains $hardwareId
     } | Select-Object -First 1
 }
+
+# The release's default EDID reports manufacturer MTT, product 1337.
+function Wait-IntenticMonitor {
+    for ($i = 0; $i -lt 40; $i++) {
+        $monitor = Get-PnpDevice -Class Monitor -PresentOnly -ErrorAction SilentlyContinue |
+            Where-Object InstanceId -like 'DISPLAY\MTT1337\*' | Select-Object -First 1
+        if ($monitor -and (Find-IntenticVdd).Status -eq 'OK') { return $true }
+        Start-Sleep -Milliseconds 250
+    }
+    return $false
+}
+`;
+
+const INSTALL_SCRIPT = String.raw`
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$WarningPreference = 'SilentlyContinue'
+${DISPLAY_FUNCTIONS}
+$result = [ordered]@{ ok = $false; changed = $false; reason = '' }
+$work = $null
+$publisherStore = $null
+$temporaryPublisher = $null
+$mutex = [System.Threading.Mutex]::new($false, 'IntenticVirtualDisplayInstall')
+$locked = $false
 
 function Test-IntenticInternalPanel {
     # Internal, embedded DisplayPort, LVDS and embedded UDI output technologies.
@@ -149,18 +210,8 @@ try {
     if ($custom -and $custom -ne $folder) {
         throw 'Virtual Display Driver already has a custom settings location.'
     }
-    $settings = Join-Path $folder 'vdd_settings.xml'
-    $xml = @'
-<vdd_settings>
-    <monitors><count>1</count></monitors>
-    <gpu><friendlyname>default</friendlyname></gpu>
-    <resolutions>
-        <resolution><width>1920</width><height>1080</height><refresh_rate>60</refresh_rate></resolution>
-    </resolutions>
-</vdd_settings>
-'@
     if (Test-Path -LiteralPath $settings) {
-        if ((Get-Content -LiteralPath $settings -Raw).Trim() -cne $xml.Trim()) {
+        if (@($xml, $earlierXml) -cnotcontains (Get-Content -LiteralPath $settings -Raw).Trim()) {
             throw 'Virtual Display Driver already has custom settings.'
         }
     }
@@ -179,15 +230,12 @@ ${WINDOWS_API}
         $temporaryPublisher = $catalog.SignerCertificate
     }
     $inf = Join-Path $package 'MttVDD.inf'
-    $pnputil = Join-Path $env:SystemRoot 'System32\pnputil.exe'
     $stage = & $pnputil /add-driver $inf 2>&1
     if ($LASTEXITCODE -ne 0) { throw ("Staging Virtual Display Driver failed ($LASTEXITCODE): " + ($stage -join ' ')) }
     $result.changed = $true
 
-    if (-not (Test-Path -LiteralPath $settings)) {
-        New-Item -ItemType Directory -Path $folder -Force | Out-Null
-        New-Item -ItemType File -Path $settings -Value $xml | Out-Null
-    }
+    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    [System.IO.File]::WriteAllText($settings, $xml)
     if (-not $existing) {
         [IntenticVirtualDisplay]::Register($hardwareId)
     }
@@ -207,15 +255,9 @@ ${WINDOWS_API}
     }
     if ($restart) { throw 'Windows requires a restart before the virtual display works.' }
 
-    # The release's default EDID reports manufacturer MTT, product 1337. Wait for the actual monitor
-    # before saving internal-only, or Windows can extend the desktop when the virtual one arrives later.
-    $ready = $false
-    for ($i = 0; $i -lt 40; $i++) {
-        $monitor = Get-PnpDevice -Class Monitor -PresentOnly -ErrorAction SilentlyContinue |
-            Where-Object InstanceId -like 'DISPLAY\MTT1337\*' | Select-Object -First 1
-        if ($monitor -and (Find-IntenticVdd).Status -eq 'OK') { $ready = $true; break }
-        Start-Sleep -Milliseconds 250
-    }
+    # Wait for the actual monitor before saving internal-only, or Windows can extend the desktop when the virtual one
+    # arrives later.
+    $ready = Wait-IntenticMonitor
     try {
         if ($internal -and (Test-IntenticInternalPanel)) { [IntenticVirtualDisplay]::UseInternalPanel() }
     } catch {
@@ -243,3 +285,19 @@ ${WINDOWS_API}
 
 /** PowerShell for an administrator in the console session. Its one output line is the reach fix result. */
 export const virtualDisplayInstallScript = (): string | undefined => INSTALL_SCRIPT;
+
+/**
+ * PowerShell for an administrator that gives an installed display the settings a new one gets, which throws why it could
+ * not. The driver reads them only as it loads, so its device is restarted; Windows brings back the display arrangement.
+ */
+export const VIRTUAL_DISPLAY_POINTER_SCRIPT = String.raw`
+${DISPLAY_FUNCTIONS}
+$device = Find-IntenticVdd
+if (-not $device) { throw 'The virtual display is no longer installed.' }
+if ((Get-Content -LiteralPath $settings -Raw).Trim() -cne $earlierXml) { throw 'Virtual Display Driver already has custom settings.' }
+[System.IO.File]::WriteAllText($settings, $xml)
+$restart = & $pnputil /restart-device $device.InstanceId 2>&1
+if ($LASTEXITCODE -eq 3010) { throw 'Restart Windows to finish. The virtual display picks up its new settings then.' }
+if ($LASTEXITCODE -ne 0) { throw ("Restarting the virtual display failed ($LASTEXITCODE): " + ($restart -join ' ')) }
+if (-not (Wait-IntenticMonitor)) { throw 'The virtual display did not come back after its restart. Restart Windows.' }
+`;

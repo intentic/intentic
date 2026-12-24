@@ -12857,6 +12857,11 @@
                     "ok": "Ekran działa przy zamkniętej pokrywie.",
                     "risk": "Ekran gaśnie przy zamkniętej pokrywie."
                 },
+                "screen-pointer": {
+                    "title": "Wskaźnik myszy na wirtualnym ekranie",
+                    "ok": "Pokazuje jeden wskaźnik.",
+                    "risk": "Pokazuje dwa wskaźniki."
+                },
                 "wake-lock": {
                     "title": "Logowanie po wyłączeniu ekranu",
                     "ok": "Ekran budzi się bez logowania.",

@@ -62,7 +62,7 @@ test("credential staging restricts access before writing ciphertext and consumes
     expect(script.indexOf("if (status != 0) return Refusal(")).toBeLessThan(script.indexOf("return LsaStorePrivateData"));
     expect(script.indexOf("ValidateAndStore($name")).toBeLessThan(script.indexOf("-Name AutoAdminLogon"));
     expect(script).toContain("Windows rejected the password for the signed-in account");
-    expect(script).toContain("case 0xC000015B: return \"refused\";");
+    expect(script).toContain('case 0xC000015B: return "refused";');
     expect(script).toContain("turn off Passwordless account");
     expect(script).toContain("MicrosoftAccount");
     expect(script).toContain("Remove-ItemProperty -LiteralPath $winlogon -Name DefaultPassword");
@@ -88,6 +88,7 @@ test("every Windows fix at once, the display driver included, fits one elevated 
         [CHECK.helloOnly]: "admin",
         [CHECK.autoSignIn]: "password",
         [CHECK.lidScreen]: "driver",
+        [CHECK.screenPointer]: "admin",
     } as const;
     const checks = Object.entries(fixes).map(([id, fix]) => risk(id, fix));
     const work = buildReachPlan({ ...base, requested: Object.keys(fixes), checks });

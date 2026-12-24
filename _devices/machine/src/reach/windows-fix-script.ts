@@ -1,5 +1,6 @@
 import { REACH_CHECK as CHECK } from "@intentic/sandbox-contract/schemas/host-reach";
 import { gzipSync } from "node:zlib";
+import { VIRTUAL_DISPLAY_POINTER_SCRIPT } from "./virtual-display.js";
 import { AUTO_SIGN_IN_NATIVE } from "./windows-password.js";
 import { CONSOLE_LOCK, DESKTOP, DESKTOP_POLICY, HELLO, SYSTEM_POLICY, USER_WINLOGON, WINLOGON, psLiteral } from "./windows-reach-reading.js";
 
@@ -153,6 +154,7 @@ export const windowsFixScripts = ({
         [CHECK.helloOnly]: setHello,
         [CHECK.autoSignIn]: userSid === null ? undefined : autoSignIn(userSid),
         [CHECK.lidScreen]: driverScript === undefined ? undefined : installDisplay(driverScript),
+        [CHECK.screenPointer]: VIRTUAL_DISPLAY_POINTER_SCRIPT,
     };
     const prepare = "$ErrorActionPreference = 'Stop'\n$ProgressPreference = 'SilentlyContinue'\n";
     const passwordRead = admin.includes(CHECK.autoSignIn)

@@ -13763,6 +13763,11 @@
                     "ok": "L’écran reste disponible capot fermé.",
                     "risk": "L’écran devient noir capot fermé."
                 },
+                "screen-pointer": {
+                    "title": "Pointeur de la souris sur l’écran virtuel",
+                    "ok": "Affiche un seul pointeur.",
+                    "risk": "Affiche deux pointeurs."
+                },
                 "wake-lock": {
                     "title": "Ouverture de session après l’extinction de l’écran",
                     "ok": "L’écran se rallume sans connexion.",

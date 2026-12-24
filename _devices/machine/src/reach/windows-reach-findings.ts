@@ -3,7 +3,7 @@ import { REACH_CHECK as CHECK, type HostReach, type ReachCheck } from "@intentic
 import type { RestartReading } from "../power/windows-findings.js";
 import type { WindowsPowerReading } from "../power/windows-reading.js";
 import { durationWords } from "../power/words.js";
-import { VIRTUAL_DISPLAY_HARDWARE_IDS } from "./virtual-display.js";
+import { MTT_HARDWARE_ID, VIRTUAL_DISPLAY_HARDWARE_IDS, virtualDisplaySettings } from "./virtual-display.js";
 
 const NEVER_LOCK = 0xff_ff_ff_ff;
 const AUTO_SIGN_IN_NOTE = "Anyone who opens this computer after a restart can use it.";
@@ -73,6 +73,29 @@ const lidScreen = ({ lid, battery, reach }: WindowsPowerReading): ReachCheck => 
     return active === 0
         ? risk(CHECK.lidScreen, "screen", "driver", "Windows has no active display for the remote screen.")
         : ok(CHECK.lidScreen, "Windows has an active display.");
+};
+
+// Only for a display this agent set up: how another one treats the pointer is its owner's choice.
+const screenPointer = ({ reach }: WindowsPowerReading): ReachCheck[] => {
+    const settings = reach?.settings.virtualDisplaySettings;
+    if (settings == null || reach?.settings.displayHardwareIds?.some((id) => id.toLowerCase() === MTT_HARDWARE_ID) !== true) {
+        return [];
+    }
+    switch (virtualDisplaySettings(settings)) {
+        case "current":
+            return [ok(CHECK.screenPointer, "The virtual display leaves the mouse pointer out of its picture.")];
+        case "earlier":
+            return [
+                {
+                    id: CHECK.screenPointer,
+                    state: "risk",
+                    fix: "admin",
+                    text: "The virtual display paints the mouse pointer into its picture, so a remote screen shows two.",
+                },
+            ];
+        case undefined:
+            return [];
+    }
 };
 
 const wakeLock = (reading: WindowsPowerReading): ReachCheck => {
@@ -202,6 +225,7 @@ export const windowsReachFindings = (
         sleep(reading),
         ...lidAction(reading),
         lidScreen(reading),
+        ...screenPointer(reading),
         wakeLock(reading),
         idleLock(reading.reach?.settings.inactivitySeconds),
         screenSaverLock(reading),

@@ -13763,6 +13763,11 @@
                     "ok": "Screen works with the lid closed.",
                     "risk": "Screen goes black with the lid closed."
                 },
+                "screen-pointer": {
+                    "title": "Mouse pointer on the virtual display",
+                    "ok": "Shows one mouse pointer.",
+                    "risk": "Shows two mouse pointers."
+                },
                 "wake-lock": {
                     "title": "Sign-in after the screen turns off",
                     "ok": "Screen wakes without a sign-in.",

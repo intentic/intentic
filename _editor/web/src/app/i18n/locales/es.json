@@ -13763,6 +13763,11 @@
                     "ok": "Hay pantalla con la tapa cerrada.",
                     "risk": "La pantalla queda negra con la tapa cerrada."
                 },
+                "screen-pointer": {
+                    "title": "Puntero del ratón en la pantalla virtual",
+                    "ok": "Muestra un solo puntero.",
+                    "risk": "Muestra dos punteros."
+                },
                 "wake-lock": {
                     "title": "Inicio de sesión al encender la pantalla",
                     "ok": "La pantalla se enciende sin iniciar sesión.",

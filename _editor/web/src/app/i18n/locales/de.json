@@ -13763,6 +13763,11 @@
                     "ok": "Bild bleibt bei geschlossenem Deckel.",
                     "risk": "Bild wird bei geschlossenem Deckel schwarz."
                 },
+                "screen-pointer": {
+                    "title": "Mauszeiger auf dem virtuellen Bildschirm",
+                    "ok": "Zeigt einen Mauszeiger.",
+                    "risk": "Zeigt zwei Mauszeiger."
+                },
                 "wake-lock": {
                     "title": "Anmeldung nach Ausschalten des Bildschirms",
                     "ok": "Bildschirm wacht ohne Anmeldung auf.",
