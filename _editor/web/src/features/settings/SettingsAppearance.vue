@@ -49,15 +49,14 @@ const { diffOpen, setDiffOpen } = useLayout();
 const t = useT();
 
 // The sandbox's mode decides the words (useAudience.ts): plain on a hands-off sandbox, git's own on a hands-on one. A
-// maker's page keeps the look and the words; the file tree's code preview, its ignore and test filters, how a diff opens,
-// tool calls and the status bar's gauges are a developer's, and leave the page with the words that hide them.
+// maker's page keeps the look, the words and how a review reads, which is the same review in either; the file tree's code
+// preview, tool calls and the status bar's gauges are a developer's, and leave the page with the words that hide them.
 const { maker } = useAudience();
 
 // ONE SIMPLE | ADVANCED SWITCH FOR THE PAGE (parts/sandbox/pageDetail.ts). Simple is the look, what nearly everyone sets
-// once; Advanced adds a developer's reading preferences (the file tree, the review list, tool calls, the
-// status bar's gauges), which a maker's page leaves out, so a maker is offered no switch.
+// once; Advanced adds how a review reads and, for a developer, the file tree, tool calls and the status bar's gauges.
 const ADVANCED_CARDS: readonly string[] = [`file-tree`, `changes-list`, `tool-calls`, `status-bar`];
-const detail = usePageDetail(`appearance`, () => t(`settings.section.appearance`), ADVANCED_CARDS, { shown: () => !maker.value });
+const detail = usePageDetail(`appearance`, () => t(`settings.section.appearance`), ADVANCED_CARDS);
 const { advanced, level } = detail;
 
 // Where each gauge shows, behind the (i) beside the switch's name; the row itself says one line.
@@ -220,7 +219,7 @@ const pickLanguage = (locale: Locale | undefined): void => {
         </RowGroup>
 
         <!-- How a review reads: its file list and where each diff opens. -->
-        <RowGroup v-if="advanced && !maker" data-setting="changes-list" :label="t(`shared.changes`)">
+        <RowGroup v-if="advanced" data-setting="changes-list" :label="t(`shared.changes`)">
             <Row
                 as="label"
                 icon="box"

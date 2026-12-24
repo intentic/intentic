@@ -332,9 +332,10 @@ const resolveSeats = (): boolean => {
 /** Whether every Claude account on this page load is turned off by its organization, resolved once before boot. */
 export const seatsOff = resolveSeats();
 
-// The standalone documents recording keeps its original light look and simplified wording.
+// The standalone documents recording keeps its original light look and simplified wording, and its letters' diffs read as
+// prose, as its reader left them.
 // index.html sets them before paint. Switching recordings restores the reader's preferences.
-const DESK_LOOK: Record<string, string> = { "ui-color-scheme": `light`, "ui-skin": `none`, "ui-audience": `maker` };
+const DESK_LOOK: Record<string, string> = { "ui-color-scheme": `light`, "ui-skin": `none`, "ui-audience": `maker`, "ui-diff-prose": `on` };
 
 const applyLook = (desk: boolean): void => {
     for (const [key, value] of Object.entries(DESK_LOOK)) {

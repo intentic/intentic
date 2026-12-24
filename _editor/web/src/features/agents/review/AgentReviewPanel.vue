@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import PlainResultReview from "./results/PlainResultReview.vue";
-import { useAudience } from "../../../app/useAudience";
 import {
     Await,
     Button,
@@ -60,7 +58,7 @@ import { REVIEW_MARK, REVIEW_MARK_GROUP, REVIEW_NEXT, REVIEW_PREVIOUS, useReview
 import { NARROW_REVIEW_REM, type ReviewFilter, reviewListMode } from "./reviewRoom";
 
 // One agent's work as a review: file list on the left, that file's diff on the right, the shape every code review
-// has. Replaces the old panel's mistakes:
+// has, the same however the sandbox runs (useAudience.ts). Replaces the old panel's mistakes:
 // - the diff renders here instead of navigating to /workspace
 // - each column (list, diff) carries its own bar instead of one shared strip
 // - the list shows what still differs from main, landed or not, not just the unlanded remainder
@@ -71,7 +69,6 @@ import { NARROW_REVIEW_REM, type ReviewFilter, reviewListMode } from "./reviewRo
 // heading's rows and advances past them.
 
 const t = useT();
-const { maker } = useAudience();
 
 // The review pass's hovers: its one-key peers as key caps, read off the registry (reviewKeys.ts) so a remapped key
 // shows as it is bound.
@@ -603,8 +600,7 @@ const seamWidth = computed<number>({
 </script>
 
 <template>
-    <PlainResultReview v-if="maker" :agent-id="agentId" :changes="changes" :at="at" />
-    <div v-else ref="panel" class="flex min-h-0 flex-1 flex-col">
+    <div ref="panel" class="flex min-h-0 flex-1 flex-col">
         <!-- Everything said above the review, in one box that stops short of the screen. -->
         <ReviewNotes
             :agent-id="agentId"

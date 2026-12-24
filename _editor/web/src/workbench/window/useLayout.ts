@@ -108,8 +108,8 @@ const HIDE_FILE_COMMENTS_KEY = `ui-file-hide-comments`;
 // control). Ignored on mobile, where two panes don't fit.
 const DIFF_LAYOUT_KEY = `ui-diff-layout`;
 
-// Whether a document's diff reads as tracked changes rather than code, for every markdown diff at once. Three-valued:
-// `auto` follows the audience (a maker reads prose, a developer code), and a press either way records an override.
+// Whether a markdown or text diff reads as tracked changes rather than code, for every such diff at once. Code until a
+// press on the diff's own bar says otherwise, however the sandbox runs: a diff opens alike hands-on and hands-off.
 const DIFF_PROSE_KEY = `ui-diff-prose`;
 
 // How a document's diff (a .docx, a .pdf, a deck) reads, for every such diff at once: `changes` is tracked changes over
@@ -211,8 +211,8 @@ const explorerFilters = computed<ExplorerFilters>(() => ({
 const showComments = boolPreference(SHOW_COMMENTS_KEY);
 const hideFileComments = boolPreference(HIDE_FILE_COMMENTS_KEY);
 const diffLayout = enumPreference(DIFF_LAYOUT_KEY, [`split`, `unified`] as const, `split`);
-const diffProseChoice = enumPreference(DIFF_PROSE_KEY, [`auto`, `on`, `off`] as const, `auto`);
-const diffProse = computed<boolean>(() => (diffProseChoice.value === `auto` ? useAudience().maker.value : diffProseChoice.value === `on`));
+const diffProseChoice = enumPreference(DIFF_PROSE_KEY, [`on`, `off`] as const, `off`);
+const diffProse = computed<boolean>(() => diffProseChoice.value === `on`);
 const diffDocument = enumPreference(DIFF_DOCUMENT_KEY, [`changes`, `text`, `sides`] as const, `changes`);
 const diffOpen = enumPreference(DIFF_OPEN_KEY, [`top`, `imports`, `biggest`] as const, `imports`);
 const markdownOutline = boolPreference(MARKDOWN_OUTLINE_KEY, true);

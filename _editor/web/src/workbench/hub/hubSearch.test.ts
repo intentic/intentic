@@ -205,6 +205,8 @@ describe(`what people type`, () => {
         const maker: HubReader = { ...MAINTAINER, maker: true };
         expect(ask(`file tree`).some((result) => result.setting === `file-tree`)).toBe(true);
         expect(ask(`file tree`, maker).some((result) => result.setting === `file-tree`)).toBe(false);
+        // How a review reads is a maker's setting too, since the review is the same page for both.
+        expect(ask(`where a diff opens`, maker).some((result) => result.setting === `changes-list`)).toBe(true);
         const phone: HubReader = { ...MAINTAINER, phone: true };
         expect(ask(`icon rail`, phone).some((result) => result.setting === `icon-rail`)).toBe(false);
     });

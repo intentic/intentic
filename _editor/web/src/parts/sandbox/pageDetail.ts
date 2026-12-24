@@ -10,7 +10,7 @@ import { type AdvancedAnchors, type DetailLevel, PAGE_DETAIL, storedDetail } fro
 // `<DetailSwitch v-model="level" page />` near its own title.
 //
 // ONE RULE ON EVERY PAGE THAT HAS ONE: Simple is the few answers most owners change; Advanced adds every other switch,
-// tool and record. A page whose Advanced would add nothing for this reader (a member's Activity, a maker's Appearance)
+// tool and record. A page whose Advanced would add nothing for this reader (a member's Activity)
 // says so with `shown`, and no switch is drawn: a press that changes nothing on screen is not offered.
 
 export interface PageDetailModel {

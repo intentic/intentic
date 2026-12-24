@@ -418,7 +418,7 @@ export const DESK_AGENT_DELTAS: Record<string, AgentRepoChanges[]> = {
     ],
 };
 
-// Keyed `repo/path`, like workspace.ts's own table; a prose file's diff reads as tracked changes for a maker.
+// Keyed `repo/path`, like workspace.ts's own table; a prose file's diff reads as tracked changes here (mode.ts DESK_LOOK).
 export const DESK_DIFFS: Record<string, FileDiff> = {
     "newsletter/september.md": { before: SEPTEMBER_BEFORE, after: SEPTEMBER_AFTER },
     "newsletter/october.md": { before: OCTOBER_BEFORE, after: OCTOBER_AFTER },

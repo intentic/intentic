@@ -9,7 +9,9 @@ import { definePreference } from "@intentic/ui/preference";
 //
 // WORDS AND PRESSES, NEVER A SESSION'S FACTS (2026-12-24). Which model, login, machine and branch a session ran on, its
 // diff, cost, context and cache are drawn alike in both: a sandbox that lands work by itself still has a reader who asks
-// who did it. They were hidden from a maker until then, so switching to hands-off emptied the board's cards.
+// who did it. They were hidden from a maker until then, so switching to hands-off emptied the board's cards. The review
+// and its diff are one of those facts too: a maker had a page of the documents a conversation made in their place, which
+// on a conversation that wrote code said only that it had made none.
 //
 // THE SANDBOX'S MODE DECIDES IT, for everyone on it (2026-12-20): a hands-off sandbox speaks plain words, a hands-on one
 // git's. Nobody picks their own any more; a choice kept from before (the daemon's member-audience.json) is not read.

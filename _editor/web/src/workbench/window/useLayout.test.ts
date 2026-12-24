@@ -23,6 +23,7 @@ const activeSandboxId = ref<string | undefined>(`sb1`);
 jest.doMock("../../app/storage/activeSandbox", () => ({ activeSandboxId }));
 
 const { MIN_CHAT_WIDTH, MIN_PANE_PX, maxChatWidth, roomBesideRail, useLayout } = await import("./useLayout");
+const { adoptSandboxMode } = await import("../../app/useAudience");
 
 beforeEach(() => {
     local.clear();
@@ -90,16 +91,14 @@ describe(`sandbox-scoped terminal open state`, () => {
 // The technical filter follows the words until a press records an override, and the words follow the sandbox: a
 // hands-off one speaks a maker's, so its tree opens with the tooling out of the way until the reader presses for it.
 describe(`technical files follow the audience until a press says otherwise`, () => {
-    it(`hides them for a maker with nothing pressed, and shows them for a developer`, async () => {
-        const { adoptSandboxMode } = await import("../../app/useAudience");
+    it(`hides them for a maker with nothing pressed, and shows them for a developer`, () => {
         adoptSandboxMode(`hands-off`);
         expect(useLayout().hideTechnical.value).toBe(true);
         adoptSandboxMode(`hands-on`);
         expect(useLayout().hideTechnical.value).toBe(false);
     });
 
-    it(`keeps a press over the audience changing under it`, async () => {
-        const { adoptSandboxMode } = await import("../../app/useAudience");
+    it(`keeps a press over the audience changing under it`, () => {
         adoptSandboxMode(`hands-off`);
         const layout = useLayout();
         layout.toggleHideTechnical();
@@ -109,6 +108,21 @@ describe(`technical files follow the audience until a press says otherwise`, () 
         layout.toggleHideTechnical();
         expect(layout.hideTechnical.value).toBe(true);
     });
+});
+
+// A diff opens alike however the sandbox runs: its reading is the reader's own press, never the mode's.
+it(`reads a prose diff as code on either kind of sandbox until a press asks for tracked changes`, () => {
+    const layout = useLayout();
+    for (const mode of [`hands-on`, `hands-off`] as const) {
+        adoptSandboxMode(mode);
+        expect(layout.diffProse.value).toBe(false);
+    }
+    layout.setDiffProse(true);
+    for (const mode of [`hands-on`, `hands-off`] as const) {
+        adoptSandboxMode(mode);
+        expect(layout.diffProse.value).toBe(true);
+    }
+    layout.setDiffProse(false);
 });
 
 // The chat's edge stops where the page beside it keeps a pane (past that it covers the page, SidePanel.vue); a window

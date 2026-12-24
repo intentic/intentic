@@ -7,6 +7,7 @@ import { VueQueryPlugin } from "@tanstack/vue-query";
 import { type App, createApp, h, nextTick, ref, type Ref } from "vue";
 import { CONFLICT_ICON } from "../../../models/conversations/review/conflictResolution";
 import { useAgentChanges } from "./useAgentChanges";
+import { adoptSandboxMode } from "../../../app/useAudience";
 import { useKeybindings } from "../../../workbench/commands/useKeybindings";
 import { queryClient } from "../../../lib/queryPersistence";
 import { rpcKey } from "../../../lib/queryKeys";
@@ -132,6 +133,7 @@ afterEach(() => {
         toggleShowComments();
     }
     largestFirst.value = false;
+    adoptSandboxMode(undefined);
 });
 
 // File rows, by container class; substring-matched to sidestep escaping Tailwind's `/`.
@@ -234,6 +236,48 @@ it(`shows work the user has committed, under the commit that carries it`, async 
 
 // One commit is named once above the list; several must be told apart on the rows themselves, since the summary
 // can't answer for a single file.
+// A hands-off sandbox once drew a page of the conversation's documents here instead, so code it had landed by itself read
+// as "no recorded documents". The review is one page: the same rows, headings and open diff, whichever way it runs.
+it(`draws a hands-off sandbox the same review, before its work lands and after`, async () => {
+    const drawn = async (mode: `hands-on` | `hands-off`, seed?: AgentChanges, history?: AgentHistory): Promise<{ rows: string[]; bar: string; text: string }> => {
+        adoptSandboxMode(mode);
+        const el = await mount(MODULES, seed, history);
+        const read = { rows: rowNames(el), bar: diffBar(el), text: el.textContent ?? `` };
+        app?.unmount();
+        app = undefined;
+        document.body.innerHTML = ``;
+        queryClient.clear();
+        return read;
+    };
+    const waiting = await drawn(`hands-off`);
+    expect(waiting.rows).toHaveLength(5);
+    expect(waiting).toEqual(await drawn(`hands-on`));
+
+    const landed: AgentHistory = {
+        repos: [
+            {
+                repo: `root`,
+                commits: [
+                    {
+                        sha: `a3f9c21ddb3f4e0b8a1c2d3e4f5a6b7c8d9e0f1a`,
+                        short: `a3f9c21`,
+                        subject: `fix: tighten the land anchor`,
+                        author: `Radarsu`,
+                        at: Date.now(),
+                        changes: [{ path: `src/config.ts`, status: `modified`, additions: 2, deletions: 1 }],
+                    },
+                ],
+                modules: [],
+            },
+        ],
+        unaccounted: 0,
+    };
+    const saved = await drawn(`hands-off`, { repos: [], absorbed: 1 }, landed);
+    expect(saved.rows).toEqual([`config.ts`]);
+    expect(saved.bar).toContain(`config.ts`);
+    expect(saved).toEqual(await drawn(`hands-on`, { repos: [], absorbed: 1 }, landed));
+});
+
 it(`stamps each row with its own commit only when the work arrived in more than one`, async () => {
     const commit = (short: string, path: string) => ({
         sha: `${short}0000000000000000000000000000000000`,

@@ -10,13 +10,14 @@ import { REVEAL_DELAY_MS } from "@intentic/ui/loading-reveal";
 import * as actualVueRouter from "vue-router";
 import { RouterLinkStub } from "../../../testing/routerLinkStub";
 import { activeSandboxId } from "../../../app/storage/activeSandbox";
+import { adoptSandboxMode } from "../../../app/useAudience";
 import * as actualUi from "@intentic/ui";
 import * as actualAgentActions from "../../../models/fleet/agentActions";
 import * as actualNativeApp from "../../../app/environments/nativeApp";
 
 // What the second test turns: the form factor (a desktop page is the review, where a phone's is the chat) and whether
 // either half of the fleet has answered for this id yet. Defaults are the first test's world, restored after each.
-const { knobs } = { knobs: { mobile: true, known: true, query: {} as Record<string, string>, inApp: false } };
+const { knobs } = { knobs: { mobile: true, known: true, query: {} as Record<string, string>, inApp: false, pending: [] as string[] } };
 // What the page asked the router for, read by the cases about where a press goes.
 const routerCalls = { push: jest.fn(), replace: jest.fn() };
 
@@ -43,8 +44,6 @@ jest.doMock("@intentic/ui", () => {
     return {
         ...realUi,
         ui: { iconButton: () => `` },
-        // Button comes from the kit, not PrimeVue; this mount only cares where buttons are, not what they do.
-        Button: empty(`Button`),
         Modal: empty(`Modal`),
         Notice: empty(`Notice`),
         ResponsiveOverlay: empty(`ResponsiveOverlay`),
@@ -130,7 +129,7 @@ jest.doMock("./useAgentChanges", () => {
             actionBusy: ref(false),
             actionError: ref(undefined),
             fixable: ref(0),
-            pending: ref([]),
+            pending: ref(knobs.pending),
             count: ref(0),
             loading: ref(false),
             land: jest.fn(),
@@ -141,7 +140,7 @@ jest.doMock("./useAgentChanges", () => {
 });
 
 jest.doMock("../../../models/fleet/agentActions", () => ({ ...realAgentActions, requestLandAgent: jest.fn(async () => {}), startAgent: jest.fn() }));
-jest.doMock("../../../client/sandbox/useTier", () => ({ useTier: () => ({ canDrive: true, canReview: true, canShip: true }) }));
+jest.doMock("../../../client/sandbox/useTier", () => ({ useTier: () => ({ canDrive: ref(true), canReview: ref(true), canShip: ref(true) }) }));
 // Whether the page is the Android app's WebView, which the page reads once as it is set up.
 jest.doMock("../../../app/environments/nativeApp", () => ({ ...realNativeApp, embedded: () => knobs.inApp }));
 
@@ -157,6 +156,8 @@ afterEach(() => {
     knobs.known = true;
     knobs.query = {};
     knobs.inApp = false;
+    knobs.pending = [];
+    adoptSandboxMode(undefined);
     routerCalls.push.mockClear();
     routerCalls.replace.mockClear();
     // Only the wait test fakes them; left on, they would freeze every timer after it.
@@ -238,6 +239,30 @@ const mountDetail = async (): Promise<HTMLElement> => {
     await nextTick();
     return el;
 };
+
+// The review is the same page however the sandbox runs, its press included: in the header on a desktop, under the review
+// on a phone.
+it.each([
+    [`hands-on`, `Land now`],
+    [`hands-off`, `Accept`],
+] as const)(`keeps the land press in one place on a %s sandbox`, async (mode, word) => {
+    const presses = (within: Element | null): number =>
+        [...(within?.querySelectorAll(`button`) ?? [])].filter((button) => button.textContent?.trim() === word).length;
+    adoptSandboxMode(mode);
+    knobs.pending = [`src/a.ts`];
+    knobs.mobile = false;
+    const desktop = await mountDetail();
+    expect(presses(desktop)).toBe(1);
+    expect(presses(desktop.querySelector(`.view-header`))).toBe(1);
+    app?.unmount();
+    document.body.innerHTML = ``;
+
+    knobs.mobile = true;
+    knobs.query = { view: `changes` };
+    const phone = await mountDetail();
+    expect(presses(phone)).toBe(1);
+    expect(presses(phone.querySelector(`.view-header`))).toBe(0);
+});
 
 // Which of a phone's two pages is in front: the one out of view is inert (SwipePages).
 const pageInFront = (el: HTMLElement): string | undefined =>

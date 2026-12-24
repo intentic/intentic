@@ -39,6 +39,7 @@
                         localStorage.setItem(drawer + "ui-color-scheme", "light");
                         localStorage.setItem(drawer + "ui-skin", "none");
                         localStorage.setItem(drawer + "ui-audience", "maker");
+                        localStorage.setItem(drawer + "ui-diff-prose", "on");
                     }
                     var uiScheme = setting("ui-color-scheme");
                     var dark = uiScheme === "dark" || (uiScheme !== "light" && !!window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);

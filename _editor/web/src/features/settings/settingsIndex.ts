@@ -87,7 +87,6 @@ export const SETTINGS_CARDS: readonly SettingEntry[] = [
             t(`settings.appearance.changes.diffOpen`),
             t(`settings.search.changesList`),
         ],
-        shown: (reader) => !reader.maker,
     },
     {
         id: `tool-calls`,

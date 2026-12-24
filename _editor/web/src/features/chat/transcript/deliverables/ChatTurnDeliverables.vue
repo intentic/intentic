@@ -18,9 +18,8 @@ import { type ChatDeliverable, deliverableName, headliners } from "./deliverable
 
 const t = useT();
 
-// `label` names the row where it is not one turn's (a conversation's whole results, PlainResultReview). `live` is a turn
-// still writing them: each chip says so, and one opened then follows the agent's writes as they land.
-const props = defineProps<{ deliverables: readonly ChatDeliverable[]; label?: string; live?: boolean }>();
+// `live` is a turn still writing them: each chip says so, and one opened then follows the agent's writes as they land.
+const props = defineProps<{ deliverables: readonly ChatDeliverable[]; live?: boolean }>();
 
 // Absent where nothing can be opened (a card mounted outside a chat); the chips still say what the turn made.
 const surface = useChatSurface();
@@ -113,7 +112,7 @@ const ACTION = `flex shrink-0 items-center gap-1 px-2 text-2xs text-muted transi
 
 <template>
     <!-- Inset like the answer's own prose, as the turn's pictures are (ChatTurnShots). -->
-    <section v-if="chips.length > 0" class="flex flex-wrap gap-1.5 px-3.5" :aria-label="label ?? t(`chat.chatTurnDeliverables.region`)">
+    <section v-if="chips.length > 0" class="flex flex-wrap gap-1.5 px-3.5" :aria-label="t(`chat.chatTurnDeliverables.region`)">
         <div
             v-for="chip in chips"
             :key="chip.deliverable.path"

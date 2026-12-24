@@ -275,9 +275,7 @@ const pendingDocuments = computed(() => maker.value && [...changes.ignored.value
 // Whichever of the three land presses this reader gets, they all answer the same condition: in the header on a desktop,
 // under the review on a phone, where the header's width is the title's and the thumb is at the bottom of the screen.
 const landPending = computed(() => reviewable.value && (changes.pending.value.length > 0 || pendingDocuments.value) && (canShip.value || canDrive.value));
-// In plain words the press is never the header's: it closes the review instead, under the documents it accepts, as on a
-// phone.
-const landOffered = computed(() => !mobile.value && !maker.value && landPending.value);
+const landOffered = computed(() => !mobile.value && landPending.value);
 // A refused land the agent can clear turns the press into the fix: landing again would only be refused again, so the
 // retry moves to the session menu. Local only, since the ask is a turn in this sandbox's conversation.
 const fixPress = computed(() =>
@@ -677,10 +675,10 @@ const confirmHandOver = async (): Promise<void> => {
                     class="min-h-0 flex-1"
                     @chat="view = 'chat'"
                 />
-                <!-- In plain words the review ends in its press, where the header would have carried it (landOffered). -->
-                <div v-if="maker && landPending" class="shrink-0 border-t border-line bg-card px-4 py-3">
+                <!-- A phone's review ends in its press, as the paged one above does; a desktop's is the header's (landOffered). -->
+                <div v-if="mobile && landPending" class="shrink-0 border-t border-line bg-card px-4 py-3">
                     <AgentLandPress
-                        :block="mobile"
+                        block
                         :can-ship="canShip"
                         :agent="fleetAgent"
                         :land-disabled="!canLand"
