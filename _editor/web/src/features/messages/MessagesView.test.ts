@@ -135,11 +135,29 @@ it(`opens a conversation ready to write in while the contacts are unread, and ke
     await nextTick();
 
     answer([DESK]);
-    await waitFor(() => expect(find(`[data-conversation] header`)?.textContent).toContain(`desk.example.com`));
+    await waitFor(() => expect(find(`[data-partner="c-desk"]`)).not.toBeNull());
     // The very field, not one like it: its caret and focus are the reader's.
     expect(find(`[data-composer] textarea`)).toBe(field);
     expect(field.value).toBe(`On it`);
-    expect(find(`[data-partner="c-desk"]`)).not.toBeNull();
+});
+
+it(`says only the name over a conversation, and the rest of who it is in Info, a press on the name away`, async () => {
+    const { api, answer } = fake();
+    answer([{ ...DESK, scope: { kind: `person`, person: `sam@example.com` }, lastSeenAt: NOW }]);
+    await mount(api);
+    await conversationDrawn();
+    await waitFor(() => expect(find(`[data-partner="c-desk"]`)).not.toBeNull());
+    // The name over the plain disc's initials, and nothing beside it.
+    expect(find(`[data-conversation-who] > :last-child`)?.textContent?.trim()).toBe(`desk`);
+    expect(find(`[data-conversation-bar]`)?.textContent).not.toContain(`desk.example.com`);
+    expect(find(`[data-contact]`)).toBeNull();
+
+    find(`[data-conversation-who]`)?.click();
+    await waitFor(() => expect(find(`[data-contact-address]`)?.textContent).toBe(`desk.example.com`));
+    expect(find(`[data-contact-standing]`)?.textContent).toContain(`for sam@example.com`);
+
+    find(`[data-close-info]`)?.click();
+    await waitFor(() => expect(find(`[data-contact]`)).toBeNull());
 });
 
 it(`says nothing can be sent once the contacts are read without it, and not before`, async () => {

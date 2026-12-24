@@ -4,8 +4,7 @@ import { ref } from "vue";
 
 // A DOCUMENT PANE THAT IS READ DOWN rather than talked in (adding a contact, answering a request): its head stands still
 // and everything under it scrolls, with the scrollbar at the pane's own edge and the last row running to the pane's
-// foot. It is the whole of a <SplitView> pane that bleeds (`detailBleeds`), so it pads and caps its own column: the
-// width and place the conversation's header has, so the title does not move between the two.
+// foot. It is the whole of a <SplitView> pane that bleeds (`detailBleeds`), so it pads and caps its own column.
 
 const { scrollKey = undefined } = defineProps<{
     /** What is shown: another one starts at the top. */

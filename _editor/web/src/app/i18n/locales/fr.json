@@ -14208,7 +14208,6 @@
                 }
             },
             "contacts": {
-                "asSandbox": "en tant que sandbox",
                 "forPerson": "pour {person}",
                 "state": {
                     "pendingOut": "En attente d'acceptation",
@@ -14596,7 +14595,6 @@
             "chat": {
                 "back": "Contacts",
                 "info": "Infos",
-                "forPerson": "pour {person}",
                 "heard": "dernières nouvelles {ago}",
                 "anAgent": "un agent",
                 "byAgent": "Envoyé par {name}",

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { S2sContactNotice, S2sThreadSummary } from "@intentic/sandbox-contract/schemas/s2s";
-import { Await, Button, ConfirmDialog, Notice, RowNote, StatusBadge, ui } from "@intentic/ui";
-import { formatDate } from "@intentic/ui/format";
+import { Avatar, Await, Button, ConfirmDialog, Notice, RowNote, StatusBadge, ui } from "@intentic/ui";
+import { formatDate, timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import Fingerprint from "../../../parts/messages/Fingerprint.vue";
@@ -9,12 +9,14 @@ import type { ChatPartner } from "../../../models/messages/conversations";
 import { grantsLine } from "../../../models/messages/grantWords";
 import { useContactWrite } from "../../../models/messages/contactWrites";
 import { noticeTone, unseenNotices, withGrants } from "../../../models/messages/messagesView";
+import { partnerAvatar } from "../../../models/messages/sandboxFace";
 import { attestationsServed, useContacts } from "../../../models/messages/useMessages";
 import GrantsEditor from "./GrantsEditor.vue";
 import TheirFiles from "./TheirFiles.vue";
 import VouchForm from "./VouchForm.vue";
 
-// A CONTACT'S INFO, opened from its conversation's header as a chat app opens one: who it is and whom it speaks for, what
+// A CONTACT'S INFO, opened from its conversation's bar as a chat app opens one, the pane's full height: who it is in full,
+// where the bar has room for a name alone (its address, whom it speaks for, when it was last heard from), what
 // is true of it now that asks for a look (a key that changed with no proof, held both ways until a person compares the new
 // fingerprint and trusts it; the notices not yet read: a rotation, a recovery, a key vouched for only by DNS, a move, a
 // removal), what it may do here (each grant changed where it is shown, a maintainer's) and what it lets this sandbox do
@@ -40,9 +42,13 @@ const contact = computed(() => {
     return held === undefined || change === undefined ? held : { ...held, grants: withGrants(held.grants, change) };
 });
 
-const scopeWord = computed(() => {
-    const scope = contact.value?.scope;
-    return scope === undefined ? undefined : scope.kind === `person` ? t(`sandbox.messages.contacts.forPerson`, { person: scope.person }) : t(`sandbox.messages.contacts.asSandbox`);
+// Whom it speaks for, when that is a person rather than the sandbox itself, and when anything last came from it.
+const standing = computed(() => {
+    const { scope, lastSeenAt } = contact.value ?? {};
+    return [
+        ...(scope?.kind === `person` ? [t(`sandbox.messages.contacts.forPerson`, { person: scope.person })] : []),
+        ...(lastSeenAt === undefined ? [] : [t(`sandbox.messages.chat.heard`, { ago: timeAgo(lastSeenAt, { days: true }) })]),
+    ].join(` · `);
 });
 const STATES = {
     "pending-out": { variant: `info`, label: () => t(`sandbox.messages.contacts.state.pendingOut`) },
@@ -91,13 +97,15 @@ const clear = async (): Promise<void> => {
 </script>
 
 <template>
-    <aside class="flex flex-col gap-5" :data-contact="partner.id">
-        <!-- Its face and name are the conversation's header, right above: here, only what that header has no room for. -->
-        <header class="flex items-start gap-3">
-            <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                <h3 class="text-sm font-semibold text-content">{{ t(`sandbox.messages.chat.info`) }}</h3>
-                <p v-if="contact" class="break-all text-xs text-muted">{{ contact.address }}</p>
-                <p v-if="scopeWord" class="text-xs text-muted">{{ scopeWord }}</p>
+    <!-- With no bar along its top it keeps the desktop window's buttons clear itself (`--window-band`, controlsReserve.ts). -->
+    <aside class="flex min-h-0 flex-col pt-(--window-band)" data-window-band :data-contact="partner.id">
+        <!-- Its close stands on the bar's line, in the corner Info was opened from. -->
+        <header class="flex shrink-0 items-start gap-3 pt-1 pr-2 pb-4 pl-(--ui-page-padding) @3xl:pl-4">
+            <Avatar :size="44" :name="partner.name" v-bind="partnerAvatar(partner)" class="mt-2" aria-hidden="true" />
+            <div class="flex min-w-0 flex-1 flex-col gap-0.5 pt-2">
+                <h3 class="truncate text-sm font-semibold text-content" v-tooltip.bottom.overflow="partner.name">{{ partner.name }}</h3>
+                <p v-if="contact" class="text-xs break-all text-muted" data-contact-address>{{ contact.address }}</p>
+                <p v-if="standing" class="text-xs text-subtle" data-contact-standing>{{ standing }}</p>
                 <StatusBadge
                     v-if="state"
                     class="mt-1 self-start"
@@ -107,69 +115,72 @@ const clear = async (): Promise<void> => {
                     size="xs"
                 />
             </div>
-            <button type="button" :class="ui.iconButton({ size: `sm` }, `shrink-0`)" :aria-label="t(`ui.action.close`)" @click="emit(`close`)">
+            <button type="button" :class="ui.iconButton({ size: `md` })" :aria-label="t(`ui.action.close`)" v-tooltip.bottom="t(`ui.action.close`)" data-close-info @click="emit(`close`)">
                 <Icon name="times" />
             </button>
         </header>
 
-        <RowNote v-if="partner.gone" variant="empty">{{ t(`sandbox.messages.info.noContact`) }}</RowNote>
-        <Await v-else-if="contact === undefined" :of="contactsRead" />
-        <template v-else>
-            <!-- A held key first: nothing goes either way until a person compares the new one and trusts it. -->
-            <div v-if="contact.state === `key-changed`" class="flex flex-col gap-2" data-key-changed>
-                <p class="text-xs text-danger">{{ t(`sandbox.messages.contacts.keyChanged`, { name: contact.name }) }}</p>
-                <div v-if="contact.pendingKey" class="flex flex-col gap-1">
-                    <span class="text-2xs text-subtle">{{ t(`sandbox.messages.contacts.newKey`) }}</span>
-                    <Fingerprint :fingerprint="contact.pendingKey" />
+        <!-- On a desktop its switches stop short of the bookmark on the window's edge (SideBookmark.vue), which takes no width. -->
+        <div class="ui-softscroll flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto pr-2 pb-(--ui-page-padding) pl-(--ui-page-padding) md:pr-9 @3xl:pl-4">
+            <RowNote v-if="partner.gone" variant="empty">{{ t(`sandbox.messages.info.noContact`) }}</RowNote>
+            <Await v-else-if="contact === undefined" :of="contactsRead" />
+            <template v-else>
+                <!-- A held key first: nothing goes either way until a person compares the new one and trusts it. -->
+                <div v-if="contact.state === `key-changed`" class="flex flex-col gap-2" data-key-changed>
+                    <p class="text-xs text-danger">{{ t(`sandbox.messages.contacts.keyChanged`, { name: contact.name }) }}</p>
+                    <div v-if="contact.pendingKey" class="flex flex-col gap-1">
+                        <span class="text-2xs text-subtle">{{ t(`sandbox.messages.contacts.newKey`) }}</span>
+                        <Fingerprint :fingerprint="contact.pendingKey" />
+                    </div>
+                    <div>
+                        <Button tier="accent" tone="danger" size="small" :label="t(`sandbox.messages.contacts.trustKey`)" :disabled="busy || !contact.pendingKey" @click="trusting = true">
+                            <template #icon><Icon name="key" /></template>
+                        </Button>
+                    </div>
                 </div>
-                <div>
-                    <Button tier="accent" tone="danger" size="small" :label="t(`sandbox.messages.contacts.trustKey`)" :disabled="busy || !contact.pendingKey" @click="trusting = true">
-                        <template #icon><Icon name="key" /></template>
+                <ul v-if="notices.length > 0" class="flex flex-col gap-1.5">
+                    <li
+                        v-for="each in notices"
+                        :key="`${each.kind}-${each.at}`"
+                        class="flex items-start gap-2 text-xs"
+                        :class="noticeTone(each) === `warning` ? `text-warning` : `text-muted`"
+                        :data-notice="each.kind"
+                    >
+                        <Icon :name="noticeTone(each) === `warning` ? `exclamation-triangle` : `key`" class="size-3 shrink-0" />
+                        <span>{{ noticeText(each) }}</span>
+                    </li>
+                </ul>
+
+                <div class="flex flex-col gap-1.5">
+                    <span class="text-2xs text-subtle">{{ t(`sandbox.messages.contacts.mayHere`) }}</span>
+                    <GrantsEditor :grants="contact.grants" :personal="contact.scope.kind === `person`" :disabled="!manages || busy" @change="changeGrants" />
+                </div>
+                <div v-if="contact.theirGrants" class="flex flex-col gap-1">
+                    <span class="text-2xs text-subtle">{{ t(`sandbox.messages.info.theyLet`) }}</span>
+                    <p class="text-xs text-content">{{ grantsLine(contact.theirGrants) }}</p>
+                </div>
+                <TheirFiles v-if="contact.theirGrants?.files || contact.mirror" :files="contact.theirGrants?.files" :mirror="contact.mirror" />
+                <div class="flex flex-col gap-1">
+                    <span class="text-2xs text-subtle">{{ t(`sandbox.messages.contacts.pinnedKey`) }}</span>
+                    <Fingerprint :fingerprint="contact.fingerprint" />
+                </div>
+                <VouchForm v-if="vouching" :contact="contact.id" :contact-name="contact.name" @done="vouching = false" @cancel="vouching = false" />
+                <div v-else-if="vouchable">
+                    <Button :label="t(`sandbox.messages.attestations.vouch`)" size="small" tier="boring" :disabled="busy" @click="vouching = true">
+                        <template #icon><Icon name="shield" /></template>
                     </Button>
                 </div>
-            </div>
-            <ul v-if="notices.length > 0" class="flex flex-col gap-1.5">
-                <li
-                    v-for="each in notices"
-                    :key="`${each.kind}-${each.at}`"
-                    class="flex items-start gap-2 text-xs"
-                    :class="noticeTone(each) === `warning` ? `text-warning` : `text-muted`"
-                    :data-notice="each.kind"
-                >
-                    <Icon :name="noticeTone(each) === `warning` ? `exclamation-triangle` : `key`" class="size-3 shrink-0" />
-                    <span>{{ noticeText(each) }}</span>
-                </li>
-            </ul>
+            </template>
 
-            <div class="flex flex-col gap-1.5">
-                <span class="text-2xs text-subtle">{{ t(`sandbox.messages.contacts.mayHere`) }}</span>
-                <GrantsEditor :grants="contact.grants" :personal="contact.scope.kind === `person`" :disabled="!manages || busy" @change="changeGrants" />
-            </div>
-            <div v-if="contact.theirGrants" class="flex flex-col gap-1">
-                <span class="text-2xs text-subtle">{{ t(`sandbox.messages.info.theyLet`) }}</span>
-                <p class="text-xs text-content">{{ grantsLine(contact.theirGrants) }}</p>
-            </div>
-            <TheirFiles v-if="contact.theirGrants?.files || contact.mirror" :files="contact.theirGrants?.files" :mirror="contact.mirror" />
-            <div class="flex flex-col gap-1">
-                <span class="text-2xs text-subtle">{{ t(`sandbox.messages.contacts.pinnedKey`) }}</span>
-                <Fingerprint :fingerprint="contact.fingerprint" />
-            </div>
-            <VouchForm v-if="vouching" :contact="contact.id" :contact-name="contact.name" @done="vouching = false" @cancel="vouching = false" />
-            <div v-else-if="vouchable">
-                <Button :label="t(`sandbox.messages.attestations.vouch`)" size="small" tier="boring" :disabled="busy" @click="vouching = true">
-                    <template #icon><Icon name="shield" /></template>
+            <Notice v-if="notice" :of="notice" />
+            <div class="flex flex-col items-start gap-1 border-t border-line-subtle pt-3">
+                <Button v-if="threads.length > 0" :label="t(`sandbox.messages.info.clear`)" size="small" tier="quiet" tone="danger" :disabled="busy" data-clear-history @click="clearing = true">
+                    <template #icon><Icon name="trash" /></template>
+                </Button>
+                <Button v-if="removable" :label="t(`sandbox.messages.contacts.remove`)" size="small" tier="quiet" tone="danger" :disabled="busy" data-remove-contact @click="removing = true">
+                    <template #icon><Icon name="times" /></template>
                 </Button>
             </div>
-        </template>
-
-        <Notice v-if="notice" :of="notice" />
-        <div class="flex flex-col items-start gap-1 border-t border-line-subtle pt-3">
-            <Button v-if="threads.length > 0" :label="t(`sandbox.messages.info.clear`)" size="small" tier="quiet" tone="danger" :disabled="busy" data-clear-history @click="clearing = true">
-                <template #icon><Icon name="trash" /></template>
-            </Button>
-            <Button v-if="removable" :label="t(`sandbox.messages.contacts.remove`)" size="small" tier="quiet" tone="danger" :disabled="busy" data-remove-contact @click="removing = true">
-                <template #icon><Icon name="times" /></template>
-            </Button>
         </div>
 
         <ConfirmDialog

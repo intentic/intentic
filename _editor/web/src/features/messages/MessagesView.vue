@@ -43,10 +43,9 @@ const adding = computed(() => route.query[`add`] !== undefined);
 const request = computed(() => list.value.requests.find((contact) => contact.id === picked.value));
 const partner = computed(() => list.value.partners.find((each) => each.id === picked.value));
 const detailOpen = computed(() => adding.value || picked.value !== undefined);
-// Every pane heads itself; only the note about a contact that is gone does not.
+// Every pane heads itself, and has the whole of its side to lay out: a conversation's bar stands on the pane's top edge and
+// the panes read down (DetailPane.vue) scroll to its sides. Only the note about a contact that is gone does neither.
 const detailHeads = computed(() => adding.value || (request.value ?? partner.value) !== undefined);
-// The panes read down (DetailPane.vue) scroll to the pane's edges; a conversation lays out its own.
-const detailBleeds = computed(() => adding.value || request.value !== undefined);
 
 // Picking a contact and Add contact are links (the list's rows, the buttons below). A pane that is finished (added,
 // declined, blocked, closed) takes its own entry's place, so Back never returns to a pane that is done.
@@ -68,7 +67,7 @@ watch([picked, () => selectedWork.value?.state], ([id, state], [was, before]) =>
 </script>
 
 <template>
-    <SplitView :title="t(`sandbox.messages.view.title`)" mobile="swap" :detail-open="detailOpen" :detail-heads="detailHeads" :detail-bleeds="detailBleeds" width="wide" scroll="panes">
+    <SplitView :title="t(`sandbox.messages.view.title`)" mobile="swap" :detail-open="detailOpen" :detail-heads="detailHeads" :detail-bleeds="detailHeads" width="wide" scroll="panes">
         <template #info>
             <Button :label="t(`sandbox.messages.view.add`)" size="small" tier="boring" data-add-contact :as="RouterLink" :to="addLink">
                 <template #icon><Icon name="plus" /></template>
