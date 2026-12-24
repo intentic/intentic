@@ -15809,6 +15809,7 @@
         "files": "Files",
         "finished": "Finished",
         "folders": "Folders",
+        "generatedFiles": "Generated files, not counted",
         "hereNow": "Here now",
         "menu": "Menu",
         "model": "Model",

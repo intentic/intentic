@@ -12,7 +12,7 @@ import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
-const { code, additions, deletions, of, whole = false } = defineProps<{
+const { code, additions, deletions, of, whole = false, generated = 0 } = defineProps<{
     // Comments-stripped diff, as the daemon counted it; absent when there's no such reading, so git's numbers apply.
     code?: LineStat;
     // Git's own, comments included.
@@ -23,6 +23,8 @@ const { code, additions, deletions, of, whole = false } = defineProps<{
     // A whole body of work's total, which a board card also counts: said in git's reading whatever the diff shows, so the
     // card's +N/−M and the review's header are one number. The code-only reading moves to the hover.
     whole?: boolean;
+    // With `whole`: how many lockfiles and built files the total leaves out, named in the hover.
+    generated?: number;
 }>();
 
 const { showComments } = useLayout();
@@ -40,11 +42,12 @@ const full = computed(() => [additions ? `+${additions}` : ``, deletions ? `−$
 const hint = computed<Tip | undefined>(() => (whole ? wholeHint.value : strippedHint.value));
 // A total said in git's reading names the code-only one in its hover, while the diff beneath shows code alone.
 const wholeHint = computed<Tip | undefined>(() => {
+    const uncounted = generated === 0 ? [] : [{ label: t(`shared.generatedFiles`), value: generated }];
     if (showComments.value || code === undefined || (code.additions === (additions ?? 0) && code.deletions === (deletions ?? 0))) {
-        return undefined;
+        return uncounted.length === 0 ? undefined : { title: t(`shared.changes`), rows: uncounted };
     }
     const codeOnly = [code.additions ? `+${code.additions}` : ``, code.deletions ? `−${code.deletions}` : ``].filter(Boolean).join(` `) || `0`;
-    return { title: t(`common.reviewStat.withComments`), rows: [{ label: t(`common.reviewStat.codeOnly`), value: codeOnly }] };
+    return { title: t(`common.reviewStat.withComments`), rows: [{ label: t(`common.reviewStat.codeOnly`), value: codeOnly }, ...uncounted] };
 });
 const strippedHint = computed<Tip | undefined>(() => {
     if (!stripped.value || code === undefined || (code.additions === (additions ?? 0) && code.deletions === (deletions ?? 0))) {

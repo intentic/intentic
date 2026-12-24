@@ -23,6 +23,21 @@ test("a file no package claims counts toward its repository, except a loose file
     expect(diffStatOf([change("notes.md")], [], "root").modules).toBeUndefined();
 });
 
+test("leaves the lines of lockfiles and built files out, and says how many files that was", () => {
+    const stat = diffStatOf(
+        [change("src/server.ts", 12, 4), change("dist/server.js", 16_635, 15_330), change("pnpm-lock.yaml", 86, 155), change("scripts/build/emit.mjs", 3)],
+        [],
+        "root",
+    );
+    expect(stat).toEqual({ files: 4, insertions: 15, deletions: 4, generated: 2 });
+    expect(sumDiffStats([stat, diffStatOf([change("dist/extension.js", 95, 12)], [], "root"), diffStatOf([change("a.ts")], [], "root")])).toEqual({
+        files: 6,
+        insertions: 16,
+        deletions: 4,
+        generated: 3,
+    });
+});
+
 test("sums repositories into one conversation's stat", () => {
     const sum = sumDiffStats([
         diffStatOf([change("_editor/web/src/a.ts")], MODULES, "intentic"),
@@ -40,5 +55,6 @@ test("names at most three packages, most-changed first, a tie by name", () => {
 
 test("the wire's diff carries the counts alone", () => {
     expect(countsOf({ files: 1, insertions: 2, deletions: 3, modules: { web: 1 } })).toEqual({ files: 1, insertions: 2, deletions: 3 });
+    expect(countsOf({ files: 2, insertions: 2, deletions: 3, generated: 1 })).toEqual({ files: 2, insertions: 2, deletions: 3, generated: 1 });
     expect(countsOf(undefined)).toBeUndefined();
 });

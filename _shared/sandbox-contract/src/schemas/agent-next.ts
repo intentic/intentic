@@ -38,3 +38,7 @@ export type AgentNext = z.infer<typeof AgentNextSchema>;
 
 /** Whether a conversation carries on by itself, with nobody pressing anything: the one reading of `next`. */
 export const goesBySelf = (agent: { readonly next?: AgentNext | undefined }): boolean => agent.next !== undefined;
+
+// Whether a conversation runs again by itself: the daemon's own reading, never guessed from its armed watches. Here and
+// not in agents.ts, so a reader of how an agent stands (state/fix-stance.ts) does not carry every card schema.
+export const awaitsWake = (agent: { readonly awaitingWake?: boolean | undefined }): boolean => agent.awaitingWake === true;

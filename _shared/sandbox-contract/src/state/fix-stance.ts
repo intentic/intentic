@@ -1,5 +1,6 @@
 import { turnedAwayCode } from "../policy/failure-codes.js";
-import { type AgentSummary, awaitsWake } from "../schemas/agents.js";
+import type { AgentSummary } from "../schemas/agents.js";
+import { awaitsWake } from "../schemas/agent-next.js";
 
 /* WHAT BECAME OF THE AGENT A SURFACE SENT AFTER A FAILURE — a failed pipeline row, a refused push. */
 

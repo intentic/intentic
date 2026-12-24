@@ -1,4 +1,4 @@
-import { isTestPath, rankRefCandidates, referenceTails } from "./path-refs.js";
+import { isGeneratedPath, isTestPath, rankRefCandidates, referenceTails } from "./path-refs.js";
 
 describe("referenceTails", () => {
     test("offers the reference itself first, then shorter tails of it", () => {
@@ -63,5 +63,24 @@ test("isTestPath: test files, fixture dirs and runner configs: never product cod
         `docs/testing.md`,
     ]) {
         expect(isTestPath(path), path).toBe(false);
+    }
+});
+
+test("isGeneratedPath: lockfiles, snapshots and committed output, never a folder of sources named build or out", () => {
+    for (const path of [
+        "pnpm-lock.yaml",
+        "_editor/mobile-core/Cargo.lock",
+        "app/yarn.lock",
+        "go.sum",
+        "dist/server.js",
+        "packages/ui/dist/bin/saldeo",
+        "vendor/issue-sdk.js",
+        "src/__snapshots__/view.test.ts.snap",
+        "public/app.min.js",
+    ]) {
+        expect(isGeneratedPath(path), path).toBe(true);
+    }
+    for (const path of ["_tools/scripts/build/emit-declarations.mjs", "src/hosted/build/hosted-build.ts", "src/out/writer.ts", "src/dist.ts", "src/lock.ts", "src/distributed/queue.ts"]) {
+        expect(isGeneratedPath(path), path).toBe(false);
     }
 });

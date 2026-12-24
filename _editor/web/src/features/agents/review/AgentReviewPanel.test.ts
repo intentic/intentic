@@ -193,3 +193,13 @@ it(`says which work no land carries, and nothing about copies that were carried`
     expect(el.textContent).toContain(`Work in registry, intent isn't on the agent's branch, so it won't land.`);
     expect(el.textContent).toContain(`118 files in office are outside this conversation's checkout, so they won't land.`);
 });
+
+// The header says the board card's number (change-modules.ts), so a rebuilt bundle is in the list and not in the total.
+it(`leaves a built file's lines out of the review's total, and lists the file`, async () => {
+    const built = { path: `dist/server.js`, status: `modified` as const, additions: 16_635, deletions: 15_330, landed: false };
+    const el = await mount({ ...changes, repos: [...changes.repos, { repo: `issues`, branch: `agent/a1`, changes: [built], modules: [] }] });
+    expect(rows(el).some((row) => row.textContent?.includes(`server.js`) === true && row.textContent.includes(`16635`))).toBe(true);
+    const total = [...el.querySelectorAll(`span`)].find((span) => span.textContent?.trim().endsWith(`0/6`) === true);
+    expect(total?.textContent).toContain(`+50`);
+    expect(total?.textContent).toContain(`−5`);
+});

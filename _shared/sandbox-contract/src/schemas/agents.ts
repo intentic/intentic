@@ -650,8 +650,12 @@ export const AgentSummarySchema = z.object({
     diff: z
         .object({
             files: z.number().describe("Files touched."),
-            insertions: z.number().describe("Lines added."),
-            deletions: z.number().describe("Lines removed."),
+            insertions: z.number().describe("Lines added, leaving out lockfiles, snapshots and committed build output."),
+            deletions: z.number().describe("Lines removed, leaving out the same files."),
+            generated: z
+                .number()
+                .optional()
+                .describe("How many of the files are lockfiles, snapshots or committed build output, whose lines are not counted here. Absent for none."),
         })
         .optional()
         .describe("Everything it has written, measured from where it started. Independent of how much has been merged."),
@@ -747,8 +751,6 @@ export const AgentSummarySchema = z.object({
         ),
 });
 export type AgentSummary = z.infer<typeof AgentSummarySchema>;
-// Whether a conversation runs again by itself: the daemon's own reading, never guessed from its armed watches.
-export const awaitsWake = (agent: { readonly awaitingWake?: boolean | undefined }): boolean => agent.awaitingWake === true;
 // One armed watch as a card carries it; derived from AgentSummarySchema.watches so the two shapes can't drift apart.
 export type AgentWatch = NonNullable<AgentSummary["watches"]>[number];
 // One background job as a card carries it.

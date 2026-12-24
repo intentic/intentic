@@ -6,6 +6,7 @@ import { ModelRoleSchema, RunRoleSchema } from "../models/model-roles.js";
 import { NATIVE_PROVIDERS } from "../models/provider-specs.js";
 import { AgentPlacementSchema } from "../protocol/doors/runner-protocol.js";
 import { MENTION_LIMIT } from "../text/mentions.js";
+import { type AgentHarness, AgentHarnessSchema } from "./agent-run-pick.js";
 import { entryId } from "./internal.js";
 import { freshOfIssues, fromBranchIssues, workStartFields } from "./conversation-links.js";
 import { continueFields, StartFreshSchema } from "./providers/handoff.js";
@@ -18,14 +19,6 @@ export type AgentProvider = z.infer<typeof AgentProviderSchema>;
 // Provider naming a catalog in providers.contract.ts; an enum, not the open string above, since only native providers
 // have a daemon-held catalog to look up. An unknown id is a 400 here, not an empty list.
 export const NativeProviderParamSchema = z.object({ provider: z.enum(NATIVE_PROVIDERS) });
-// The harness (agentic loop) a turn runs on, orthogonal to the provider. `native` is an alias for whichever loop the
-// provider runs by default; every other value names a loop outright. `vendor` is the provider's own agent where that is
-// none of the named host loops (Cursor's SDK, the Devin CLI, an installed ACP agent). Which loops a provider offers is
-// its row's `loops` (models/provider-specs.ts); values are only ever appended, since stored turns and pins carry them.
-export const AgentHarnessSchema = z.enum(["native", "claude-code", "codex", "opencode", "pi", "muse", "vendor"]);
-export type AgentHarness = z.infer<typeof AgentHarnessSchema>;
-// A loop named outright, as a provider row offers it; `native` only ever resolves to one of these (loopOf).
-export type AgentLoop = Exclude<AgentHarness, "native">;
 // One repo at one immutable commit; used both as the checkout instruction and as handoffs' comparison base, so a
 // multi-repo run has one provenance record instead of a hard-coded branch name.
 export const RepoBaseSchema = z.object({ repo: z.string(), base: z.string().min(1) });
@@ -76,6 +69,7 @@ export type AgentOrigin = z.infer<typeof AgentOriginSchema>;
 export const PermissionModeSchema = z.enum(["default", "plan", "bypassPermissions"]);
 export type PermissionMode = z.infer<typeof PermissionModeSchema>;
 // How one conversation relates to another (a fork's cut, a fresh session's origin): conversation-links.ts.
+export * from "./agent-run-pick.js";
 export * from "./conversation-links.js";
 // The turn's fields before the cross-field refinements below, so a subset (TurnProfileSchema) can be picked from them.
 // How many files one turn may carry. A batch of a person's queued messages joins their files, so the admission splits a
@@ -397,48 +391,6 @@ export const profileOf = (turn: TurnProfile): TurnProfile =>
             return value === undefined || (TRUE_ONLY.has(key) && value !== true) ? [] : [[key, value]];
         }),
     ) as TurnProfile;
-/* A MODEL CHOSEN FOR ONE SURFACE-STARTED RUN, what the caret on the shared run button (<AgentRunButton>) sends along with the click that starts it. */
-export const AgentRunPickSchema = z
-    .object({
-        agent: z.string().min(1).describe("Which provider."),
-        model: z
-            .string()
-            .min(1)
-            .describe("Which of its models. Both or neither, because a model name only means anything to the provider that serves it."),
-        account: z
-            .string()
-            .optional()
-            .describe(
-                "Which connected account of that provider pays, by its daemon-minted id. Leave it out to take whichever account can serve with the most room.",
-            ),
-        harness: AgentHarnessSchema.optional().describe("Which agentic loop runs it. Leave it out to use the provider's own."),
-        effort: z
-            .string()
-            .optional()
-            .describe("How hard that model should think, where it offers a choice. Leave it out to take the model's own default."),
-        thinking: z.boolean().optional().describe("Whether this model reasons before it answers, where that is a choice it offers."),
-        fast: z.boolean().optional().describe("Ask for this model's work at a higher rate for a higher price. A request rather than a promise."),
-    })
-    .optional();
-export type AgentRunPick = z.infer<typeof AgentRunPickSchema>;
-/* THE PICK A RUN BUTTON HOLDS, AS THE WIRE SPELLS IT. */
-export const runPickOf = (choice: {
-    readonly provider: string;
-    readonly model: string;
-    readonly account?: string | undefined;
-    readonly harness?: string | undefined;
-    readonly effort?: string | undefined;
-    readonly thinking?: boolean | undefined;
-    readonly fast?: boolean | undefined;
-}): NonNullable<AgentRunPick> => ({
-    agent: choice.provider,
-    model: choice.model,
-    ...(choice.account === undefined ? {} : { account: choice.account }),
-    ...(choice.harness === undefined ? {} : { harness: choice.harness as AgentHarness }),
-    ...(choice.effort === undefined ? {} : { effort: choice.effort }),
-    ...(choice.thinking === undefined ? {} : { thinking: choice.thinking }),
-    ...(choice.fast === undefined ? {} : { fast: choice.fast }),
-});
 /* ONE ENTRY OF ONE SETUP'S MODEL LIST (settings.modelSetups): the standing version of the pick above, and not merely which model but HOW it is to be run. */
 export const ModelPinSchema = z.object({
     provider: AgentProviderSchema.describe("Which provider serves this work."),

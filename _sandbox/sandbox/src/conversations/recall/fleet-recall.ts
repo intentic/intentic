@@ -5,6 +5,7 @@ import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript
 import { readableProviderText } from "../../engines/provider-error-text.js";
 import type { Services } from "../../composition.js";
 import { agentRepoChanges } from "../land/agent-changes.js";
+import { diffStatOf } from "../land/change-modules.js";
 import type { FoundLine } from "../../sessions/search/search-index.js";
 import { transcriptFile } from "../../sessions/transcript-record.js";
 import { type FleetNow, fleetNow } from "./fleet-now.js";
@@ -268,15 +269,17 @@ export interface FleetRepo {
     readonly files?: number;
     readonly additions?: number;
     readonly deletions?: number;
+    // How many of `files` are lockfiles or built files, whose lines the two counts leave out.
+    readonly generated?: number;
     // Reason git could not answer, when the counts above are absent.
     readonly unavailable?: string;
 }
 
-const statOf = (changes: readonly GitChange[]): Pick<FleetRepo, "files" | "additions" | "deletions"> => ({
-    files: changes.length,
-    additions: changes.reduce((total, change) => total + (change.additions ?? 0), 0),
-    deletions: changes.reduce((total, change) => total + (change.deletions ?? 0), 0),
-});
+// Counted by the card's own totaller, so a recall and the board say one number; its package tally is not asked for.
+const statOf = (changes: readonly GitChange[]): Pick<FleetRepo, "files" | "additions" | "deletions" | "generated"> => {
+    const { files, insertions, deletions, generated } = diffStatOf(changes, [], "root");
+    return { files, additions: insertions, deletions, ...present({ generated }) };
+};
 
 const repoStates = async (deps: FleetRecallDeps, entry: PersistedAgent, diff: boolean): Promise<readonly FleetRepo[]> =>
     Promise.all(

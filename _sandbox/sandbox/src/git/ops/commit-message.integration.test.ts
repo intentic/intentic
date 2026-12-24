@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -225,6 +225,16 @@ test("names generated files without spending the budget on them", async () => {
     expect(prompt).toContain("package-lock.json: generated file");
     expect(prompt).not.toContain(`"resolved":"noise"`);
     expect(prompt).toContain("the reason for the lockfile change");
+});
+
+// Until 2026-12-24 any folder named `build` read as output, so a change to a build script was named and never shown.
+test("shows a source file kept in a folder named build", async () => {
+    const dir = await tempRepo();
+    await mkdir(join(dir, "scripts", "build"), { recursive: true });
+    await writeFile(join(dir, "scripts", "build", "emit.mjs"), "the build script this commit is about\n");
+    await sh(dir, "add", "-A");
+
+    expect(commitMessagePrompt([await collectRepoDiff("root", dir, {})])).toContain("the build script this commit is about");
 });
 
 test("marks a clipped diff as clipped, so a truncated hunk does not read as the whole change", async () => {

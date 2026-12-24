@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { readWorkspaceFile, statWorkspaceFileSize } from "../../workspace/files/workspace-files.js";
 import { BULLET, FENCE } from "@intentic/sandbox-contract/text/model-answer";
+import { isGeneratedPath } from "@intentic/sandbox-contract/text/path-refs";
 
 // Drafts a commit message from what a commit WOULD record, not what the repo contains; the diff is the only source
 // used, no session title or other context. Scope decides the base:
@@ -72,16 +73,6 @@ const splitPatch = (patch: string): PatchBlock[] => {
     flush();
     return blocks;
 };
-
-// Generated files (lockfiles, snapshots, build output); not dropped, just sorted last and shown as a one-line stub so
-// the budget reaches real code first.
-const GENERATED = [
-    /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|composer\.lock|Gemfile\.lock|go\.sum)$/,
-    /(^|\/)(dist|build|out|vendor|node_modules|__snapshots__|__generated__)\//,
-    /\.(min\.js|min\.css|map|snap|lock)$/,
-];
-
-const isGenerated = (path: string): boolean => GENERATED.some((pattern) => pattern.test(path));
 
 // Synthetic "new file" blocks for untracked paths (`--exclude-standard` matches what `git add -A` would stage); names
 // and contents are bounded separately, so every new path is listed even when only a few are read.
@@ -175,11 +166,11 @@ const allocate = (sizes: readonly number[], budget: number): number[] => {
     return shares;
 };
 
-// Orders blocks by signal, not path: real changes first (and whole where possible), generated files last as a named
-// stub that costs no budget.
+// Orders blocks by signal, not path: real changes first (and whole where possible), generated files (the contract's
+// isGeneratedPath) last as a named stub that costs no budget.
 const renderBlocks = (blocks: readonly PatchBlock[], budget: number): string => {
-    const signal = blocks.filter((block) => !isGenerated(block.path));
-    const generated = blocks.filter((block) => isGenerated(block.path));
+    const signal = blocks.filter((block) => !isGeneratedPath(block.path));
+    const generated = blocks.filter((block) => isGeneratedPath(block.path));
     const shares = allocate(
         signal.map((block) => block.text.length),
         budget,

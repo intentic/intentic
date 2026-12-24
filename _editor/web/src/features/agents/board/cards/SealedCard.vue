@@ -52,7 +52,8 @@ const { canReview, canShip } = useTier();
 const landPresses = computed(() => (props.agent.status === `ready` || props.agent.status === `landing`) && (canShip.value || canReview.value));
 const diff = computed(() => {
     const changed = props.agent.diff;
-    return changed !== undefined && (changed.insertions > 0 || changed.deletions > 0) ? changed : undefined;
+    // The count is this card's only way to the review, so work of generated files alone, whose lines are not counted, keeps it.
+    return changed !== undefined && (changed.insertions > 0 || changed.deletions > 0 || changed.generated !== undefined) ? changed : undefined;
 });
 
 // Dragged from its body as any card is, to land it by dropping it on Finished; a press on a button inside is that button's.

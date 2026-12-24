@@ -294,11 +294,6 @@ const statsOf = (files: readonly AgentReviewFile[]): GroupStats => ({
     blocked: files.filter((file) => file.blocked !== undefined).length,
     order: sumShown(files.map(readingOfRow)),
 });
-// The whole body of work for the header, not the filtered rows: every file, exactly as git counted it.
-const totals = computed(() => {
-    const { code, additions, deletions } = statsOf(bodyFiles.value);
-    return { code, additions, deletions, viewed: viewed.value.size, total: bodyFiles.value.length };
-});
 
 interface RepoGroup extends GroupStats {
     // What folding and the module views key on: the repo, or CONFLICTS for the pinned group.
@@ -653,7 +648,7 @@ const seamWidth = computed<number>({
                             </span>
                             <span v-if="changes.fetching.value" class="inline-flex items-center"><Icon name="spinner" class="text-2xs text-muted" spin /></span>
                             <!-- Totals for the whole review; the code/tests split is carried by the filter options instead. -->
-                            <ReviewTotals class="ml-auto" v-bind="totals" />
+                            <ReviewTotals class="ml-auto" :files="bodyFiles" :viewed="viewed.size" />
                         </div>
                     </div>
 
@@ -848,7 +843,7 @@ const seamWidth = computed<number>({
                         :changed="changedSince"
                         @pick="select"
                     >
-                        <ReviewTotals v-bind="totals" />
+                        <ReviewTotals :files="bodyFiles" :viewed="viewed.size" />
                     </ReviewFileSwitcher>
                     <template v-if="selected !== undefined">
                         <!-- The same toolbar the workspace tab renders, so Split|Unified and Comments sit in the same place everywhere. -->

@@ -34,12 +34,14 @@ export const closeTip = (agent: Pick<FleetAgent, "status" | "unsent">): Tip => (
 // Archive and restore say how many children ride along, when any do; archive also that nothing is lost by it.
 const familyRows = (family: number): Tip[`rows`] => (family > 0 ? [{ label: t(`agents.words.childAgents`), value: family }] : []);
 
-// The diff count's hover: the card shows it compacted ("+16.6K −7.5K"), the tip names the exact lines.
-export const diffTip = (diff: { readonly insertions: number; readonly deletions: number }): Tip => ({
+// The diff count's hover: the card shows it compacted ("+16.6K −7.5K"), the tip names the exact lines, and how many
+// lockfiles and built files the sandbox left out of them.
+export const diffTip = (diff: { readonly insertions: number; readonly deletions: number; readonly generated?: number | undefined }): Tip => ({
     title: t(`agents.agentStatus.viewChanges`),
     rows: [
         { label: t(`agents.agentCard.linesAdded`), value: formatCount(diff.insertions), tone: `success` },
         { label: t(`agents.agentCard.linesRemoved`), value: formatCount(diff.deletions), tone: `danger` },
+        ...(diff.generated === undefined ? [] : [{ label: t(`shared.generatedFiles`), value: formatCount(diff.generated) }]),
     ],
 });
 

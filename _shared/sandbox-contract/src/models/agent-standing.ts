@@ -1,15 +1,6 @@
-import {
-    type AgentAttention,
-    type AgentJob,
-    type AgentScriptRun,
-    type AgentStatus,
-    type AgentWatch,
-    awaitsWake,
-    type LandConflictReason,
-    type LandFailure,
-} from "../schemas/agents.js";
+import type { AgentAttention, AgentJob, AgentScriptRun, AgentStatus, AgentWatch, LandConflictReason, LandFailure } from "../schemas/agents.js";
 import type { BoardPlace } from "../schemas/agent-board.js";
-import { type AgentNext, goesBySelf } from "../schemas/agent-next.js";
+import { type AgentNext, awaitsWake, goesBySelf } from "../schemas/agent-next.js";
 import type { AgentPress } from "../schemas/agent-press.js";
 import type { ChatState } from "../schemas/chat-state.js";
 

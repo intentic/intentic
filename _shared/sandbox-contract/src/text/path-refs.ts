@@ -37,3 +37,11 @@ const TEST_FILE =
     /(?:^|\/)(?:[^/]+\.(?:test|spec)\.[^/.]+|[^/]*\.e2e\.[^/]+|e2e-harness\.[^/]+|(?:vitest|jest|playwright)(?:\.[\w-]+)*\.config\.[^/]+)$/;
 
 export const isTestPath = (path: string): boolean => TEST_FILE.test(path) || path.split(`/`).some((segment) => TEST_DIRS.has(segment));
+
+// The one "nobody wrote these lines" rule: lockfiles, snapshots, and the build output or third-party code a repository
+// commits. A conversation's line count leaves them out, and a commit message's writer is not shown their content. Never
+// a bare `build` or `out`: both also name folders of sources (a repository's build scripts, the build feature's module).
+const GENERATED_DIR = /(?:^|\/)(?:dist|vendor|node_modules|__snapshots__|__generated__)\//;
+const GENERATED_FILE = /(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|bun\.lockb|go\.sum|[^/]+\.(?:min\.js|min\.css|map|snap|lock))$/;
+
+export const isGeneratedPath = (path: string): boolean => GENERATED_DIR.test(path) || GENERATED_FILE.test(path);

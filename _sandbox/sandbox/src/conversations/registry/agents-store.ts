@@ -239,7 +239,7 @@ export type Remover = z.infer<typeof RemoverSchema>;
 const LandingSchema = z.object({
     message: LandedMessageSchema.optional(),
     conflicts: z.array(LandConflictSchema).optional(),
-    diff: z.object({ files: z.number(), insertions: z.number(), deletions: z.number(), modules: z.record(z.string(), z.number()).optional() }).optional(),
+    diff: z.object({ files: z.number(), insertions: z.number(), deletions: z.number(), generated: z.number().optional(), modules: z.record(z.string(), z.number()).optional() }).optional(),
     failure: z.object({ reason: z.string(), code: z.string().optional(), at: z.number(), check: z.boolean().optional() }).optional(),
     removedBy: RemoverSchema.optional(),
     delivery: LandingDeliverySchema.optional(),

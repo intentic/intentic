@@ -571,7 +571,7 @@ const repoLine = (repo) => {
               ? "delta not read"
               : repo.files === 0
                 ? "clean"
-                : `${repo.files} files +${repo.additions ?? 0} −${repo.deletions ?? 0}`;
+                : `${repo.files} files +${repo.additions ?? 0} −${repo.deletions ?? 0}${repo.generated === undefined ? "" : ` (${repo.generated} generated, lines not counted)`}`;
     return `${repo.repo} @${repo.base.slice(0, 8)} · ${delta} · ${repo.landed ? `landed ${ago(repo.landedAt)} ago` : "not landed"}`;
 };
 
