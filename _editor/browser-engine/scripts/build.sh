@@ -123,7 +123,8 @@ package() {
   (cd "$src/cef/tools" && CEF_ARCHIVE_FORMAT=tar.bz2 python3 make_distrib.py --output-dir="$work/distrib" --ninja-build --x64-build --minimal --no-symbols --no-docs)
   made="$(find "$work/distrib" -maxdepth 1 -name '*_minimal.tar.bz2')"
   [[ -f "$made" ]] || fail "CEF packaged nothing"
-  tar -tjf "$made" | grep -q '/Release/libffmpeg.so$' || fail "libffmpeg.so is not in the engine"
+  # Not grep -q: it stops reading at the first match, tar fails on the closed pipe, and pipefail calls that not found.
+  tar -tjf "$made" | grep '/Release/libffmpeg.so$' > /dev/null || fail "libffmpeg.so is not in the engine"
   mv "$made" "$ENGINE_OUT/${NAME:?}.tar.bz2"
   cp "$out/args.gn" "$ENGINE_OUT/args.gn"
   (cd "$ENGINE_OUT" && sha256sum "$NAME.tar.bz2" > "$NAME.tar.bz2.sha256")

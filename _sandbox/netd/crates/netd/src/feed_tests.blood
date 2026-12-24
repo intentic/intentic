@@ -473,7 +473,9 @@ test "a queue that overflows has every checkout gone over again" {
             assert (try std.sys.Fs.remove("$dir/src/o$i")) is .Ok(_)
         }
         make("$dir/src/unseen")
-        assert was is .Some(_) && count(mut f, dir) is .None && f.inotify is .None
+        // The queue says so last, and a slow computer reads that far in more time than a count may take.
+        settle(mut f)
+        assert f.inotify is .None && was is .Some(_) && count(mut f, dir) is .None
         assert f.due() is .Some(at) && at > std.sys.Clock.now() + 500 * MS
         f.again = 0
         settle(mut f)

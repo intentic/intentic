@@ -185,7 +185,10 @@ priv fn exact_by_tiles(hub: cast.hub.Hub, v: Viewer) needs { std.sys.Clock, Ease
     for x in 2..40u32 {
         let drawn: u64 = std.sys.Clock.now()
         Easel.draw(WHOLE, .Text { x, y: 0 })
-        c.for_ms(hub, v, false, cast.packed.STILL / MS - 10)
+        // Nearer to the copies on a computer that keeps up, sooner on one that does not, and always by less than CLEAR.
+        let early: u64 = 10 + (x.to_u64() - 2) % 4 * 10
+        let press: u64 = drawn + cast.packed.STILL - early * MS
+        c.for_ms(hub, v, false, press.saturating_sub(std.sys.Clock.now()) / MS)
         c.tiles = []
         hub.note_press()
         // On a busy computer the press may come too late for a page. Another one then shows it.
