@@ -4,6 +4,8 @@ import type { GroupSamples } from "./context.ts";
 export const systemSamples: GroupSamples<`system`> = ({ host }) => ({
     events: { clientId: `smoke` },
     info: undefined,
+    presentation: undefined,
+    presentationRefresh: undefined,
     session: undefined,
     presence: { clientId: `smoke`, idle: false },
     usage: undefined,
