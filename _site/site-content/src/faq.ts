@@ -92,7 +92,7 @@ export const faqGroups: FaqGroup[] = [
                 id: "do-i-need-cloudflare",
                 question: "Do I need a Cloudflare account?",
                 answer: [
-                    "No. intentic provides the private connection by default. You can use your own Cloudflare domain instead; the setup token is used once to find the domain and is not stored.",
+                    "No. intentic provides the private connection and the address your sandbox is reached at.",
                 ],
             },
             {

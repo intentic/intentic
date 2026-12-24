@@ -13,7 +13,7 @@ import { RouterLinkStub } from "../../../testing/routerLinkStub";
 // read, as the app's WebView loads it, so the flag is set before anything here is imported.
 sessionStorage.setItem(`intentic.embed`, `native`);
 // SAFETY: the note's links pass a string `to`, which the stub renders as the anchor RouterLink would.
-jest.doMock(`vue-router`, () => ({ ...vueRouterOriginal, RouterLink: RouterLinkStub as never, useRoute: () => ({ fullPath: `/start` }) }));
+jest.doMock(`vue-router`, () => ({ ...vueRouterOriginal, RouterLink: RouterLinkStub as never, useRoute: () => ({ fullPath: `/start`, query: {} }) }));
 
 const { default: SetupNeedsGoogle } = await import("../SetupNeedsGoogle.vue");
 const { hostedWaitView } = await import("../hostedWait");

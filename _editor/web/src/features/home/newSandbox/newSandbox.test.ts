@@ -1,9 +1,10 @@
 import type { SandboxHosted } from "@intentic/api-contract";
 import { ref } from "vue";
 import { askNewSandbox, closeNewSandbox } from "../../../models/sandbox/addSandbox";
-import { finishOnHome } from "../../../models/sandbox/finishOnHome";
+import { finishOnHome, setUpAgainOnHome } from "../../../models/sandbox/finishOnHome";
 import { sandboxSummary } from "../../../testing/sandboxSummary";
 import {
+    againAskedBy,
     closesBackTo,
     finishAskedBy,
     followedSetup,
@@ -113,6 +114,14 @@ describe(`finishing a setup left unfinished on Home`, () => {
         expect(finishAskedBy({ name: `home`, query: { add: `sandbox` } })).toBeUndefined();
         expect(finishAskedBy({ name: `home`, query: { finish: `row1` } })).toBeUndefined();
         expect(finishAskedBy({ name: `home`, query: { add: `sandbox`, finish: `` } })).toBeUndefined();
+    });
+
+    it(`says apart a connected sandbox whose setup its owner pressed to run again`, () => {
+        const again = { name: `home`, query: setUpAgainOnHome(`row1`).query };
+        expect(finishAskedBy(again)).toBe(`row1`);
+        expect(againAskedBy(again)).toBe(true);
+        // The setup mail's link, opened once its sandbox came up, must not run a working sandbox's setup.
+        expect(againAskedBy(finish)).toBe(false);
     });
 
     it(`names a machine of ours, and its tier, only where the address does`, () => {

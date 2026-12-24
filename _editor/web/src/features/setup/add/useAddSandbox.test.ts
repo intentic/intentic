@@ -58,6 +58,8 @@ const stage = (world: World = {}) => {
         return sandboxSummary({ id, token: `tok`, hosted: { region: `iad`, warm: true } });
     });
     let minted = 0;
+    const hostedRelease = jest.fn(async (id: string) => sandboxSummary({ id, name: id, token: `tok` }));
+    const refresh = jest.fn(async () => sandboxes.value);
     const platform = {
         hostedOffer: jest.fn(async () => world.hosted ?? { enabled: true, remaining: 1 }),
         addressOffer: jest.fn(async () => world.address ?? { enabled: true }),
@@ -90,8 +92,8 @@ const stage = (world: World = {}) => {
                 select,
                 remove,
                 hostedProvision,
-                hostedRelease: jest.fn(),
-                refresh: jest.fn(async () => sandboxes.value),
+                hostedRelease,
+                refresh,
                 attach,
             }),
             platform: unstubbed<Parameters<typeof useAddSandbox>[0][`platform`]>(`platform`, platform),
@@ -108,7 +110,7 @@ const stage = (world: World = {}) => {
             listHere,
         }),
     )!;
-    return { add, create, remove, hostedProvision, platform, openDesktopLink, enter, sandboxes, attach, probe, listHere };
+    return { add, create, remove, hostedProvision, hostedRelease, refresh, platform, openDesktopLink, enter, sandboxes, attach, probe, listHere };
 };
 
 const rog = listedDevice({ key: `rog`, label: `rog`, hostId: `rog`, online: true, manages: true, sandboxes: [] });
@@ -346,6 +348,50 @@ describe(`finishing a setup left unfinished`, () => {
         }).toEqual({ made: 0, started: `here`, created: `old`, sandbox: `old`, name: `targowisko`, code: `code-old` });
     });
 
+    // "Check setup" on a sandbox that went quiet: its computer may only be off, so this one is not handed its install.
+    it(`shows the command for one that has connected before, rather than starting a second copy on this computer`, async () => {
+        const quiet = sandboxSummary({ id: `old`, name: `targowisko`, token: `tok`, lastSeenAt: `2026-12-01T08:00:00Z` });
+        const { add, create, openDesktopLink } = stage({ inApp: true, rows: [quiet] });
+        await add.resume(quiet);
+        expect({
+            made: create.mock.calls.length,
+            started: add.started.value?.kind,
+            command: add.command.step.selectedCommand.value.includes(`code-old`),
+            handed: openDesktopLink.mock.calls.length,
+        }).toEqual({ made: 0, started: `command`, command: true, handed: 0 });
+    });
+
+    it(`still hands this computer's app the one its machine reported removed`, async () => {
+        const removed = sandboxSummary({ id: `old`, name: `targowisko`, token: `tok`, lastSeenAt: `2026-12-01T08:00:00Z`, removedAt: `2026-12-02T08:00:00Z` });
+        const { add, openDesktopLink } = stage({ inApp: true, rows: [removed] });
+        await add.resume(removed);
+        expect({ started: add.started.value?.kind, handed: openDesktopLink.mock.calls.length }).toEqual({ started: `here`, handed: 1 });
+    });
+
+    // Asked for by name (the failure mail's "start on our servers"), so a refusal is said and pressed again, never
+    // answered with a command for a terminal.
+    it(`starts one of ours where that was asked for, and asks for it again after the fleet was full`, async () => {
+        const { add, hostedProvision, platform } = stage({ rows: [unfinished] });
+        hostedProvision.mockRejectedValueOnce(Object.assign(new Error(`full`), { code: `SERVICE_UNAVAILABLE` }));
+        await add.resume(unfinished, `hosted`);
+        expect({ started: add.started.value, error: add.error.value !== null }).toEqual({ started: undefined, error: true });
+
+        await add.resume(unfinished, `hosted`);
+        expect({ started: add.started.value?.kind, provisioned: hostedProvision.mock.calls.length, codes: platform.setupCode.mock.calls.length }).toEqual({
+            started: `hosted`,
+            provisioned: 2,
+            codes: 0,
+        });
+    });
+
+    it(`says the fleet is full where one of ours was asked for and none is left`, async () => {
+        const { add, hostedProvision, platform } = stage({ rows: [unfinished], hosted: { enabled: true, remaining: 1, full: true } });
+        await add.resume(unfinished, `hosted`);
+        expect(add.started.value).toBeUndefined();
+        expect(add.error.value).toMatchObject({ tone: `warning` });
+        expect({ provisioned: hostedProvision.mock.calls.length, codes: platform.setupCode.mock.calls.length }).toEqual({ provisioned: 0, codes: 0 });
+    });
+
     it(`keeps the row, and says why, when no code could be minted for it`, async () => {
         const { add, remove } = stage({ inApp: true, rows: [unfinished], setupCode: new Error(`down`) });
         await add.resume(unfinished);
@@ -356,6 +402,55 @@ describe(`finishing a setup left unfinished`, () => {
             created: `old`,
         });
     });
+});
+
+// The wait's "Start over" on a machine made with a wrong address hands it back and asks for another. Refused, the page
+// stood on "Starting the machine" with nothing starting and nothing to press.
+describe(`a machine of ours started over that the platform will not give again`, () => {
+    it(`says why and leaves the press to try again, keeping the row`, async () => {
+        jest.useFakeTimers();
+        try {
+            const wrong = sandboxSummary({
+                id: `old`,
+                name: `targowisko`,
+                token: `tok`,
+                hosted: { region: `iad`, warm: true },
+                announceRefusal: { announced: `other.example.dev`, expected: `sandbox-abc.sbx.test` },
+            });
+            const { add, hostedProvision, hostedRelease, remove } = stage({ rows: [wrong], provision: new Error(`down`) });
+            await add.resume(wrong);
+            await advanceTimersByTimeAsync(3_000);
+            expect(add.hostedWait.value.failure?.action).toBe(`remake`);
+
+            await add.restartHosted();
+            expect({
+                released: hostedRelease.mock.calls.length,
+                provisioned: hostedProvision.mock.calls.length,
+                started: add.started.value,
+                error: add.error.value !== null,
+                removed: remove.mock.calls.length,
+            }).toEqual({ released: 1, provisioned: 1, started: undefined, error: true, removed: 0 });
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+});
+
+// Every wait ends on the platform saying the row reported in; offline, the page only span.
+it(`says while the platform cannot be asked about the row, and stops once it answers`, async () => {
+    jest.useFakeTimers();
+    try {
+        const { add, refresh } = stage({ machines: [rog] });
+        await add.read();
+        await add.create();
+        refresh.mockRejectedValueOnce(new Error(`offline`));
+        await advanceTimersByTimeAsync(3_000);
+        expect(add.unheard.value).toContain(`Can't reach the platform`);
+        await advanceTimersByTimeAsync(3_000);
+        expect(add.unheard.value).toBeUndefined();
+    } finally {
+        jest.useRealTimers();
+    }
 });
 
 describe(`a command for a server`, () => {

@@ -347,6 +347,23 @@ describe(`the per-address gate, ahead of Better Auth`, () => {
         expect(mailed[1]?.html).not.toContain(`evil.example`);
     });
 
+    // Better Auth only logs a sender that threw: the form said a code was on its way, and so did the press after it,
+    // which had no allowance left to send one.
+    it(`says the mail did not go out, and lets the next press send one at once`, async () => {
+        const platform = testAuth();
+        jest.mocked(globalThis.fetch).mockImplementationOnce(
+            Object.assign(async () => new Response(`{"message":"down"}`, { status: 500 }), { preconnect: globalThis.fetch.preconnect }),
+        );
+
+        const refused = await platform.send(`ada@example.org`);
+        expect(refused).toEqual({ status: 502, body: expect.objectContaining({ code: `CODE_NOT_MAILED` }) });
+        expect(mailed).toHaveLength(0);
+
+        later(1000);
+        expect(await platform.send(`ada@example.org`)).toEqual({ status: 200, body: { success: true } });
+        expect((await platform.signIn(`ada@example.org`, codeIn(mailed[0]))).status).toBe(200);
+    });
+
     it(`takes no allowance for a send the endpoint refuses`, async () => {
         const platform = testAuth();
 

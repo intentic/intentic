@@ -5,12 +5,22 @@ import { vAction } from "@intentic/ui";
 import { waitFor } from "@intentic/testing/bun";
 import { type App, createApp, h, nextTick, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
+import * as actualVueRouter from "vue-router";
 import { page, toHome } from "../../lib/routes/links";
 
 const user = ref<{ name: string; image: string | null; email?: string; signInMethods?: (`google` | `email`)[] } | undefined>({
     name: `Artur Kurowski`,
     image: null,
 });
+// What Google's own page comes back with is read off the address (client/auth/googleReturn.ts).
+const query = ref<Record<string, string>>({});
+jest.doMock(`vue-router`, () => ({
+    ...actualVueRouter,
+    // SAFETY: the page reads nothing of the router but this.
+    useRouter: () => ({ replace: jest.fn() }) as never,
+    // SAFETY: as above.
+    useRoute: () => ({ query: query.value, hash: `` }) as never,
+}));
 const updateProfile = jest.fn<(input: { name?: string; image?: string }) => Promise<void>>().mockResolvedValue(undefined);
 jest.doMock(`../../client/auth/useAccount`, () => ({
     useAccount: () => ({ user, updateProfile }),
@@ -62,6 +72,7 @@ beforeEach(() => {
     updateProfile.mockClear();
     fileToSquareDataUrl.mockClear();
     linkGoogle.mockClear();
+    query.value = {};
 });
 
 afterEach(() => {
@@ -175,4 +186,12 @@ describe(`an account that signs in by email code`, () => {
         expect(el.textContent).not.toContain(`Email code`);
         expect(linkButton()).toBeUndefined();
     });
+});
+
+// Google's page comes back here whatever happened on it: another address picked there linked nothing, and said nothing.
+it(`says why Google's page linked nothing, naming the account it has to match`, () => {
+    user.value = { name: `Ana`, image: null, email: `ana@corp.example`, signInMethods: [`email`] };
+    query.value = { error: `email_does_not_match` };
+    expect(mount().querySelector(`[data-setting="sign-in"]`)?.textContent).toContain(`ana@corp.example`);
+    expect(document.body.querySelector(`p.text-danger`)?.textContent).toContain(`ana@corp.example`);
 });

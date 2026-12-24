@@ -8,7 +8,7 @@ import { useSandboxSession } from "../../../client/session/sandboxSession";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useGoogleIdentity } from "../../../client/auth/useGoogleIdentity";
 import { ADD_SANDBOX_HOME_PATH } from "../../../models/sandbox/addSandbox";
-import { finishOnHome } from "../../../models/sandbox/finishOnHome";
+import { setUpAgainOnHome } from "../../../models/sandbox/finishOnHome";
 import { justSetUp } from "../../../models/sandbox/live/justSetUp";
 import { restartExpected } from "../../../models/sandbox/live/sandboxRestart";
 import { type ConnectionNotice, connectionNotice, stalledBody } from "./connectionNotice";
@@ -157,8 +157,9 @@ const dim = computed(() => {
     return scene.value?.waking === true ? 0.78 - 0.68 * (scene.value.share ?? 0) : 0.5;
 });
 
-// Finishes this sandbox's setup on Home, in its tile and page, rather than offering a blank create form.
-const setupTo = computed(() => (active.value === undefined ? ADD_SANDBOX_HOME_PATH : finishOnHome(active.value.id)));
+// Runs this sandbox's setup on Home, in its tile and page, rather than offering a blank create form: it has mostly
+// connected before by the time it stands here, so the press asks for that by name.
+const setupTo = computed(() => (active.value === undefined ? ADD_SANDBOX_HOME_PATH : setUpAgainOnHome(active.value.id)));
 // Drops both credentials so re-establishing goes through a fresh Google proof with the account chooser.
 const signIn = async (): Promise<void> => {
     clearCredential();
@@ -213,9 +214,10 @@ const signIn = async (): Promise<void> => {
                         <Button v-else :as="RouterLink" :to="here(page.account(`billing`))" :label="notice.action.label" icon-pos="right" tier="loud">
                             <template #icon><Icon name="arrow-right" /></template>
                         </Button>
-                        <Button :as="RouterLink" :to="setupTo" :label="t(`sandbox.words.runOnMyComputer`)" tier="boring" />
+                        <Button :as="RouterLink" :to="ADD_SANDBOX_HOME_PATH" :label="t(`sandbox.words.runOnMyComputer`)" tier="boring" />
                     </template>
-                    <Button v-else-if="notice.action?.kind === `ownComputer`" :as="RouterLink" :to="setupTo" :label="notice.action.label" tier="accent" />
+                    <!-- A new sandbox, on Home: this one's machine is ours and keeps its files, so its own setup only waits on it. -->
+                    <Button v-else-if="notice.action?.kind === `ownComputer`" :as="RouterLink" :to="ADD_SANDBOX_HOME_PATH" :label="notice.action.label" tier="accent" />
                 </template>
                 <PlanDialog v-if="nextPlan && active" v-model:open="planOpen" :sandbox-id="active.id" :initial="nextPlan.id" />
                 <template v-if="recovering || explained" #below>

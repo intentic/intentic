@@ -24,6 +24,7 @@ export const unfinishedSandboxes = (rows: readonly SandboxSummary[]): readonly S
 // container its machine reported deleted (`removedAt`). The second is the removed notice's "Set it up again"
 // (connectionNotice.ts): it has checked in before, so it is not unfinished, and Home used to find nothing to finish and
 // put its own chat back, which left the press doing nothing. Its row is resumed like an unfinished one, a fresh setup
-// code under the same name and address (the platform mints one for any row its owner holds, removed or not).
-export const finishableSandboxes = (rows: readonly SandboxSummary[]): readonly SandboxSummary[] =>
-    rows.filter((entry) => entry.tier === `owner` && (entry.lastSeenAt === null || (entry.removedAt ?? null) !== null));
+// code under the same name and address (the platform mints one for any row its owner holds, removed or not). `again`: the
+// reader pressed to run a connected sandbox's setup again (finishOnHome.ts `setUpAgainOnHome`), so any row of theirs is one.
+export const finishableSandboxes = (rows: readonly SandboxSummary[], again = false): readonly SandboxSummary[] =>
+    rows.filter((entry) => entry.tier === `owner` && (again || entry.lastSeenAt === null || (entry.removedAt ?? null) !== null));

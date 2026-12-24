@@ -11,6 +11,7 @@ import * as actualVueRouter from "vue-router";
 const query = ref<Record<string, string>>({ state: `nonce-1`, challenge: `chal-1` });
 jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
+    useRouter: () => ({ replace: jest.fn() }) as never,
     useRoute: () =>
         ({
             get query() {
@@ -43,10 +44,12 @@ const user = ref<{ email: string; signInMethods?: (`google` | `email`)[] } | nul
 const refresh = jest.fn<() => Promise<{ email: string } | null>>().mockResolvedValue(null);
 const signInWithGoogleCredential = jest.fn<(idToken: string) => Promise<void>>().mockResolvedValue(undefined);
 jest.doMock(`../../client/auth/useAuth`, () => ({ useAuth: () => ({ user, refresh, signInWithGoogle, signInWithGoogleCredential }) }));
+// The ways in the platform offers (signInOptions.ts).
+const signInOptions = jest.fn<() => Promise<{ google: boolean; email: boolean }>>();
 const handoff = jest.fn();
 // The credential the platform already holds; undefined means it holds nothing usable.
 const googleIdToken = jest.fn<() => Promise<{ idToken?: string }>>().mockResolvedValue({});
-jest.doMock(`../../lib/useApi`, () => ({ apiClient: { desktop: { handoff, googleIdToken } } }));
+jest.doMock(`../../lib/useApi`, () => ({ apiClient: { desktop: { handoff, googleIdToken }, me: { signInOptions } } }));
 
 // A Google credential shaped like idTokenClaims actually reads one, so the page's freshness check and its identity
 // check both run for real, not against a stub.
@@ -88,6 +91,7 @@ beforeEach(() => {
     handoff.mockReset();
     googleIdToken.mockReset().mockResolvedValue({});
     cancelSignIn.mockReset();
+    signInOptions.mockReset().mockResolvedValue({ google: true, email: false });
     refusedCredentials.value = 0;
     track.mockReset();
     // A browser with FedCM, as on /login's tests; a test that wants one without it leaves this out.
@@ -320,6 +324,45 @@ it(`asks Google's chooser and skips the platform's credential when the app asked
     expect(getIdToken).toHaveBeenCalledWith({ gate: false, usableFor: expect.any(Number), pick: true });
     expect(handoff).not.toHaveBeenCalled();
     expect(el.textContent).toContain(`Pick the Google account`);
+});
+
+// The app's "Add another account" from a browser signed in by email alone: that session is the account being left, and the
+// page handed it over again, unasked, every time.
+it(`asks for another account on a switch from an email-only one, by Google or by a code`, async () => {
+    query.value = { state: `nonce-1`, challenge: `chal-1`, switch: `1` };
+    user.value = { email: `ana@corp.example`, signInMethods: [`email`] };
+    signInOptions.mockResolvedValue({ google: true, email: true });
+
+    const el = await mount();
+
+    expect(handoff).not.toHaveBeenCalled();
+    expect(renderButton).toHaveBeenCalledTimes(1);
+    // The code signs in beside this browser's account, and comes back with nothing left to pick.
+    const link = new URL(el.querySelector<HTMLAnchorElement>(`a.escape`)?.href ?? ``, `https://app.test`);
+    expect({ page: link.pathname, add: link.searchParams.get(`add`), returnTo: link.searchParams.get(`returnTo`) }).toEqual({
+        page: `/login`,
+        add: `1`,
+        returnTo: `/desktop-auth?state=nonce-1&challenge=chal-1`,
+    });
+});
+
+it(`says a cancel on Google's own page, and waits for the reader instead of starting over`, async () => {
+    query.value = { state: `nonce-1`, challenge: `chal-1`, error: `access_denied` };
+
+    const el = await mount();
+
+    expect(el.textContent).toContain(`You left Google's page before it finished.`);
+    expect(getIdToken).not.toHaveBeenCalled();
+});
+
+it(`says so when Google's own page could not be opened`, async () => {
+    const el = await mount();
+    signInWithGoogle.mockRejectedValueOnce(new Error(`Couldn't start Google's sign-in.`));
+
+    [...el.querySelectorAll(`button`)].find((button) => button.classList.contains(`escape`))?.click();
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(el.textContent).toContain(`Couldn't start Google's sign-in.`);
 });
 
 it(`asks Google for nothing when the link is missing its handoff values`, async () => {

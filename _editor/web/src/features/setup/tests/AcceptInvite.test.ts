@@ -10,23 +10,26 @@ import * as actualDesktop from "../../../app/environments/desktop";
 
 // Mounting reads matchMedia (ui) and window.env (environment.ts) at module scope; see Setup.test.ts.
 
+const query = ref<Record<string, string>>({});
 jest.doMock(`vue-router`, () => ({
     ...actualVueRouter,
     // SAFETY: the page reads nothing of the router but push/replace, and nothing of the route but its token.
-    useRouter: () => ({ push: jest.fn(), replace: jest.fn() }) as never,
-    // SAFETY: as above, the token alone.
-    useRoute: () => ({ params: { token: `tok-1` }, fullPath: `/invite/tok-1` }) as never,
+    useRouter: () => ({ push: jest.fn(), replace: jest.fn(), resolve: (to: string) => ({ href: to }) }) as never,
+    // SAFETY: as above, the token and the query Google's own page comes back with.
+    useRoute: () => ({ params: { token: `tok-1` }, query: query.value, fullPath: `/invite/tok-1` }) as never,
 }));
 const preview = jest.fn(async () => ({ status: `pending`, invitedEmail: `ana@corp.example`, sandboxName: `notes`, tier: `collaborator` }));
 jest.doMock(`../../../lib/useApi`, () => ({ apiClient: { invite: { preview: () => preview(), accept: jest.fn() } } }));
-const signInWithGoogle = jest.fn<(path?: string) => Promise<void>>().mockResolvedValue(undefined);
+const signInWithGoogle = jest.fn<(path?: string, options?: { chooseAccount?: boolean }) => Promise<void>>().mockResolvedValue(undefined);
+const user = ref<{ email: string } | null>(null);
+const signOut = jest.fn<() => Promise<void>>().mockResolvedValue(undefined);
 const sendEmailCode = jest.fn<(email: string, options?: { returnTo?: string | undefined }) => Promise<void>>().mockResolvedValue(undefined);
 jest.doMock(`../../../client/auth/useAuth`, () => ({
     useAuth: () => ({
-        user: ref(null),
+        user,
         refresh: jest.fn(async () => null),
         signInWithGoogle,
-        signOut: jest.fn(),
+        signOut,
         sendEmailCode,
         signInWithEmailCode: jest.fn(),
     }),
@@ -62,6 +65,9 @@ beforeEach(() => {
     readSignInOptions.mockReset().mockResolvedValue({ google: true, email: true });
     signInWithGoogle.mockClear();
     sendEmailCode.mockClear();
+    signOut.mockClear();
+    user.value = null;
+    query.value = {};
 });
 
 afterEach(() => {
@@ -98,4 +104,38 @@ it(`keeps Google's own words where Google is the only way in`, async () => {
 
     expect(el.textContent).toContain(`Sign in with Google as ana@corp.example to continue.`);
     expect(button(`Email me a sign-in code`)).toBeUndefined();
+});
+
+// A browser with one Google session answers with it unasked, which for this invite may be the wrong account.
+it(`has Google ask which account, and says so when its page could not be opened`, async () => {
+    const el = await mount();
+    signInWithGoogle.mockRejectedValueOnce(new Error(`Couldn't start Google's sign-in.`));
+
+    button(`Continue with Google`)?.click();
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(signInWithGoogle).toHaveBeenCalledWith(`/invite/tok-1`, { chooseAccount: true });
+    expect(el.textContent).toContain(`Couldn't start Google's sign-in.`);
+});
+
+it(`says a cancel on Google's page, on the invite it was pressed from`, async () => {
+    query.value = { error: `access_denied` };
+    const el = await mount();
+
+    expect(el.textContent).toContain(`You left Google's page before it finished.`);
+    expect(button(`Continue with Google`)).toEqual(expect.any(HTMLButtonElement));
+});
+
+// A page its account has left asks the platform for nothing more: stayed on, neither way of signing in did anything.
+it(`leaves by a full load to switch account, back to this invite`, async () => {
+    user.value = { email: `me@gmail.com` };
+    await mount();
+    const assign = jest.spyOn(globalThis.location, `assign`).mockImplementation(() => undefined);
+
+    button(`Switch account`)?.click();
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith(`/invite/tok-1`);
+    assign.mockRestore();
 });

@@ -405,8 +405,12 @@ pub fn setup_running() -> bool {
     SETUP_RUNNING.load(Ordering::SeqCst)
 }
 
-/// A folder's setup's consent on a PC that still needs Docker/WSL: run the PC setup instead of a sandbox connect.
+/// A folder's setup's consent on a PC that still needs Docker/WSL: run the PC setup instead of a sandbox connect. Windows
+/// only: elsewhere `ic docker prepare` looks and installs nothing, and the connect script puts Docker there itself.
 pub fn start_pc_setup_if_needed(app: &AppHandle, consent: bool) -> bool {
+    if cfg!(not(windows)) {
+        return false;
+    }
     let needs = check_snapshot()
         .is_some_and(|check| matches!(check.state.as_str(), "needsSetup" | "unknown" | "checking"))
         && !scripts::engine_listening();
@@ -447,6 +451,8 @@ fn mark_setup_started(app: &AppHandle, resumed: Option<Option<u64>>) {
     SETUP_LAST_LINE_MS.store(now_ms(), Ordering::SeqCst);
     write_running_ledger(started_at, None);
     emit(app);
+    // A folder waiting on this setup says it is under way from here, not at the supervisor's next slow round.
+    crate::folder_setup::kick();
 }
 
 /// Start the read-only check and the first-launch prefetch (lib.rs setup).
@@ -741,7 +747,16 @@ fn wait_until_stopped(
 fn cancel_scheduled_restart(app: &AppHandle) {
     RESTART_GENERATION.fetch_add(1, Ordering::SeqCst);
     notice::withdraw(app, RESTART_NOTICE_KEY);
-    lock_store(|store| store.restart_scheduled_at = None);
+    lock_store(forget_restart);
+}
+
+/// The restart called off: its time goes from the setup that waits for it too, which is where the card reads it (until
+/// 2026-12-24 the card went on counting down to a restart that was not coming, with "Cancel" still under it). Pure.
+fn forget_restart(store: &mut Store) {
+    store.restart_scheduled_at = None;
+    if let Setup::Waiting { restart_at, .. } = &mut store.setup {
+        *restart_at = None;
+    }
 }
 
 /// The restart the setup waits for: `now`, `in10Minutes` or `later`.
@@ -2105,6 +2120,24 @@ mod tests {
         assert!(parks_setup("signOut"));
         assert!(!parks_setup("admin"));
         assert!(!parks_setup("user"));
+    }
+
+    #[test]
+    fn a_restart_called_off_takes_its_time_off_the_card() {
+        let mut store = Store {
+            restart_scheduled_at: Some(1_700_000_000),
+            setup: Setup::Waiting {
+                for_: "restart".into(),
+                restart_at: Some(1_700_000_000),
+            },
+            ..Store::default()
+        };
+        forget_restart(&mut store);
+        assert_eq!(store.restart_scheduled_at, None);
+        assert_eq!(
+            setup_json(&store.setup),
+            json!({ "state": "waiting", "for": "restart" })
+        );
     }
 
     #[test]

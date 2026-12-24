@@ -592,8 +592,10 @@ as_root() {
         as_root_said=1
     fi
     kit_suspend
-    sudo "$@"
+    as_root_code=0
+    sudo "$@" || as_root_code=$?
     kit_resume
+    return "$as_root_code"
 }
 ROOT_WHY="Installing Docker changes the system, so sudo asks for your password once."
 
@@ -614,7 +616,9 @@ install_docker_linux() {
     docker_script="$(mktemp)"
     curl -fsSL https://get.docker.com -o "$docker_script" ||
         kit_stop "Docker could not be installed." "get.docker.com did not answer from this device." "check the network, then run the same command again."
-    as_root "$ROOT_WHY" sh "$docker_script"
+    # get.docker.com knows the common distributions and gives up on the rest (Arch), in one line of its own and no way on.
+    as_root "$ROOT_WHY" sh "$docker_script" ||
+        kit_stop "Docker could not be installed." "its own installer stopped, and says why above." "install Docker as your system does (https://docs.docker.com/engine/install/), start it, then run the same command again."
     rm -f "$docker_script"
     if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
         as_root "$ROOT_WHY" systemctl enable --now docker >/dev/null 2>&1 || true

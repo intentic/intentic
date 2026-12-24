@@ -105,13 +105,14 @@ export const useEmailCodeEvents = (options: EventOptions, untouched: () => boole
         },
         // Spends the code through `work`, counting the sign-in or its refusal. Rethrows.
         verify: async (work: () => Promise<void>): Promise<void> => {
+            // A code entered, right or wrong, is a mail that arrived: the field cleared after a refusal is no empty inbox.
+            stopWaiting();
             try {
                 await work();
             } catch (error) {
                 failed(`verify`, error instanceof Error ? error : undefined);
                 throw error;
             }
-            stopWaiting();
             report(`signin_completed`, { method: `email`, via: `code`, surface, help_shown: waitedLong.value });
         },
     };

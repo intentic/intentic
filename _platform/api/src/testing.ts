@@ -468,5 +468,11 @@ export const memoryAllowances = (): CodeAllowances => {
                 rows.set(key, { ...held, count: held.count + 1 });
             }
         },
+        giveBack: async (key) => {
+            const held = rows.get(key);
+            if (held !== undefined && held.count > 0) {
+                rows.set(key, { ...held, count: held.count - 1 });
+            }
+        },
     };
 };

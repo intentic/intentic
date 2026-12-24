@@ -45,10 +45,10 @@ export const refusalOf = (error: AuthClientError): EmailCodeRefusal => {
 };
 
 // Words are built when they are read, so this runs at the refusal, not at import.
-const sentenceFor = (refusal: EmailCodeRefusal, error: AuthClientError, fallback: string): string => {
+const sentenceFor = (refusal: EmailCodeRefusal, error: AuthClientError, fallback: string, slowDown: string): string => {
     switch (refusal) {
         case `rate-limited`: {
-            return t(`auth.emailCode.rateLimited`);
+            return slowDown;
         }
         case `invalid`: {
             return t(`auth.emailCode.invalid`);
@@ -60,14 +60,17 @@ const sentenceFor = (refusal: EmailCodeRefusal, error: AuthClientError, fallback
             return t(`auth.emailCode.tooManyAttempts`);
         }
         default: {
-            return error.message ?? fallback;
+            // The platform's mail provider turned it away (its sign-in.ts): the caller's words, in the reader's language.
+            return error.code === `CODE_NOT_MAILED` ? fallback : (error.message ?? fallback);
         }
     }
 };
 
-export const emailCodeError = (error: AuthClientError, fallback: string): EmailCodeError => {
+// `slowDown`: what a rate limit is of. Entering codes too fast is refused with the same status as asking for them, and
+// was answered with "Too many codes asked for at once" when none had been asked for (2026-12-24).
+export const emailCodeError = (error: AuthClientError, fallback: string, slowDown = t(`auth.emailCode.rateLimited`)): EmailCodeError => {
     const refusal = refusalOf(error);
-    return new EmailCodeError(refusal, sentenceFor(refusal, error, fallback));
+    return new EmailCodeError(refusal, sentenceFor(refusal, error, fallback, slowDown));
 };
 
 // Whether a refusal used the code up (it ran out, or was guessed at too often), so the screen puts mailing a fresh one

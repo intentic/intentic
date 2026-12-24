@@ -3,6 +3,7 @@ import { Avatar, Button, InlineRename, Row, RowGroup, RowNote, StatusBadge } fro
 import { messageOr } from "@intentic/ui/async";
 import { computed, ref } from "vue";
 import { fileToSquareDataUrl } from "../../lib/imageDataUrl";
+import { useGoogleReturn } from "../../client/auth/googleReturn";
 import { useAccount } from "../../client/auth/useAccount";
 import { signsInByEmail, signsInWithGoogle } from "../../client/auth/signInMethods";
 import { onOsScreen } from "../../client/auth/waysIn";
@@ -66,7 +67,8 @@ const googleLinked = computed(() => signsInWithGoogle(methods.value));
 // the row still says whether Google is linked, and offers no press there.
 const canLinkGoogle = !onOsScreen();
 const linking = ref(false);
-const linkError = ref<string | undefined>(undefined);
+// Said from the first frame to a reader Google's page sent back without a link.
+const linkError = ref<string | undefined>(useGoogleReturn(() => user.value?.email));
 const linkGoogle = async (): Promise<void> => {
     linking.value = true;
     linkError.value = undefined;

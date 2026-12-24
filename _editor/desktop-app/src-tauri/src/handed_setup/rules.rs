@@ -478,7 +478,7 @@ mod tests {
 
     #[test]
     fn a_refused_claim_is_told_by_ics_own_sentence() {
-        assert!(claim_refused("error: the setup code is invalid or expired — refresh the platform's setup page and copy a fresh command."));
+        assert!(claim_refused("error: the setup code is invalid or expired — codes last 30 minutes. Copy a fresh command from where you got this one."));
         for other in [
             "error: Docker Desktop is not running.",
             "error: could not reach the platform at https://api.intentic.dev to redeem the setup code.",

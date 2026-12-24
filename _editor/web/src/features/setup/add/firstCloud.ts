@@ -1,6 +1,6 @@
 import type { SandboxSummary } from "@intentic/api-contract";
 import type { HostedTierId } from "@intentic/constants";
-import { type AddOption, HOSTED } from "./useAddSandbox";
+import { type AddOption, COMMAND, HOSTED } from "./useAddSandbox";
 
 /* THE FIRST CLOUD SANDBOX IS MADE WITHOUT A FORM (2026-12-21). "Start in your browser" on intentic.dev is the whole ask, and
    its visitor was then asked five more things after signing in (a name, who handles the code, how careful agents are,
@@ -22,3 +22,15 @@ export const firstCloudAsked = (ask: CloudAsk, rows: readonly SandboxSummary[] |
 
 /** Whether a machine of ours can start in one press right now, once the platform's offers were read. */
 export const cloudOffered = (options: readonly AddOption[]): boolean => options.some((option) => option.value === HOSTED);
+
+/**
+ * The pick an address asks for by name (`machine=`): a machine of ours, or the command for one of the reader's own, which is
+ * what the site's "Get the command" buttons ask for. The app installs on its own computer itself, so there `mine` is
+ * left to the first pick on offer.
+ */
+export const pickAsked = (machine: unknown, inApp: boolean): string | undefined => {
+    if (machine === `hosted`) {
+        return HOSTED;
+    }
+    return machine === `mine` && !inApp ? COMMAND : undefined;
+};

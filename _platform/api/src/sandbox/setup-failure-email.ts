@@ -16,12 +16,14 @@ export const SETUP_FAILURE_QUIET_MS = 10 * MINUTE_MS;
 export const SETUP_FAILURE_MAX_AGE_MS = DAY_MS;
 // Puts the mail within two minutes of the quiet period ending, at one small query a pass.
 const SWEEP_EVERY_MS = 2 * MINUTE_MS;
-// A failure's problem can carry a Docker log tail of up to 2000 characters; the mail stays short, and the setup page
-// has the whole of it.
+// A failure's problem can carry a Docker log tail of up to 2000 characters; the mail stays short.
 export const PROBLEM_CHARS = 600;
+// The others, each a line of its own under the first: said here because nowhere else does. The page the mail opens mints a
+// fresh code, which clears the report (setup-code.ts), so "the setup page lists more" sent its reader to nothing.
+export const OTHER_PROBLEM_CHARS = 200;
 // The fix for a failure whose report carried none: retrying is the remedy for most of them, and Docker keeps the layers
 // it already pulled, so a retry does not start the download over.
-export const FALLBACK_REMEDY = `Open intentic and press "Set it up now" again. What already downloaded is kept, so it carries on from where it stopped.`;
+export const FALLBACK_REMEDY = `Open setup below and run it again. What already downloaded is kept, so it carries on from where it stopped.`;
 
 // Where the run stopped, said as the subject finishes "Your intentic setup stopped at …".
 const STOPPED_AT = {
@@ -124,20 +126,25 @@ export interface SetupFailureMailInput {
 const LABEL = `color: #1a1a1a; font-weight: 600; margin: 1.25rem 0 0.35rem;`;
 const TEXT = `color: #555; line-height: 1.5; margin: 0; white-space: pre-wrap;`;
 
-/** The mail: what stopped, the report's own fix (or the generic retry), the way back to the setup page, and the
+/** The mail: what stopped, the report's own fix (or the generic retry), the way back to its setup, and the
  * hosted alternative where there is one. Pure. */
 export const setupFailureMail = (config: Config, input: SetupFailureMailInput): Omit<Mail, `to`> => {
     const link = setupLink(config, input.sandboxId);
     const stoppedAt = STOPPED_AT[input.report.stage];
     const remedy = input.first.remedy.trim() === `` ? FALLBACK_REMEDY : input.first.remedy.trim();
-    const others = input.report.failed.length - 1;
-    const more = others > 0 ? ` The setup page lists ${others === 1 ? `one more thing` : `${others} more things`} it found.` : ``;
+    const others = input.report.failed.filter((failure) => failure !== input.first);
+    const also =
+        others.length === 0
+            ? ``
+            : `
+        <p style="${LABEL}">It also found</p>${others.map((failure) => `
+        <p style="${TEXT}">${escapeHtml(clip(failure.problem.trim(), OTHER_PROBLEM_CHARS))}</p>`).join(``)}`;
     const name = escapeHtml(input.sandboxName);
     const details = `
         <p style="${LABEL}">What stopped it</p>
         <p style="${TEXT} background: #f5f5f7; padding: 0.6rem 0.8rem; border-radius: 0.5rem; font-size: 0.9rem;">${escapeHtml(clip(input.first.problem.trim(), PROBLEM_CHARS))}</p>
         <p style="${LABEL}">What to do</p>
-        <p style="${TEXT}">${escapeHtml(remedy)}${more}</p>`;
+        <p style="${TEXT}">${escapeHtml(remedy)}</p>${also}`;
     // Finishes the same sandbox on our servers (Home's `?machine=`), so nothing is redone.
     const aside = input.offerHosted
         ? `

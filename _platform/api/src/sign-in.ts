@@ -5,7 +5,7 @@ import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { publicKeyPemOf } from "@intentic/sandbox-contract/owner-ticket";
 import { returnPath, topPath } from "@intentic/sandbox-contract/app-routes";
 import type { BetterAuthPlugin } from "better-auth";
-import { createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import type { Logger } from "pino";
 import { z } from "zod";
 import type { Config } from "./config.js";
@@ -77,6 +77,8 @@ export interface CodeAllowances {
     readonly read: (key: string) => Promise<CodeAllowanceRow | null>;
     readonly restart: (key: string, windowStart: Date) => Promise<void>;
     readonly increment: (key: string) => Promise<void>;
+    // One taken for something that then did not happen, put back; never below none.
+    readonly giveBack: (key: string) => Promise<void>;
 }
 
 export const prismaCodeAllowances = (prisma: Pick<PrismaClient, "signInCodeAllowance">): CodeAllowances => ({
@@ -87,7 +89,16 @@ export const prismaCodeAllowances = (prisma: Pick<PrismaClient, "signInCodeAllow
     increment: async (key) => {
         await prisma.signInCodeAllowance.update({ where: { key }, data: { count: { increment: 1 } } });
     },
+    giveBack: async (key) => {
+        await prisma.signInCodeAllowance.updateMany({ where: { key, count: { gt: 0 } }, data: { count: { decrement: 1 } } });
+    },
 });
+
+// One address's rows, one a window: keyed by a digest, so the table holds nobody's address.
+const allowanceKeys = (email: string, windows: readonly CodeWindow[]): string[] => {
+    const address = sha256Hex(email.trim().toLowerCase());
+    return windows.map((window) => `${window.name}:${address}`);
+};
 
 export const takeCodeAllowance = async (
     allowances: CodeAllowances,
@@ -95,8 +106,7 @@ export const takeCodeAllowance = async (
     now = new Date(),
     windows: readonly CodeWindow[] = CODE_WINDOWS,
 ): Promise<boolean> => {
-    const address = sha256Hex(email.trim().toLowerCase());
-    const keys = windows.map((window) => `${window.name}:${address}`);
+    const keys = allowanceKeys(email, windows);
     const rows = await Promise.all(keys.map((key) => allowances.read(key)));
     const current = windows.map((window, index) => {
         const row = rows[index];
@@ -112,6 +122,9 @@ export const takeCodeAllowance = async (
 // Rows whose every window has passed, for the retention sweep.
 export const sweepCodeAllowances = (prisma: PrismaClient, now = new Date()): Promise<{ count: number }> =>
     prisma.signInCodeAllowance.deleteMany({ where: { windowStart: { lt: new Date(now.getTime() - Math.max(...CODE_WINDOWS.map((window) => window.ms))) } } });
+
+const windowsFor = (config: Config, email: string): readonly CodeWindow[] =>
+    reviewCodeFor(config, email) === undefined ? CODE_WINDOWS : REVIEW_CODE_WINDOWS;
 
 type CodeDeps = { readonly config: Config; readonly allowances: CodeAllowances; readonly logger: Logger };
 
@@ -131,8 +144,7 @@ export const maySendSignInCode = async (deps: CodeDeps, rawEmail: string): Promi
         deps.logger.warn({ address }, `sign-in code: refused for the canary's address, which nobody signs in as`);
         return false;
     }
-    const windows = reviewCodeFor(deps.config, email) === undefined ? CODE_WINDOWS : REVIEW_CODE_WINDOWS;
-    if (!(await takeCodeAllowance(deps.allowances, email, new Date(), windows))) {
+    if (!(await takeCodeAllowance(deps.allowances, email, new Date(), windowsFor(deps.config, email)))) {
         deps.logger.warn({ address }, `sign-in code: this address was sent its share of codes for now; not minting another`);
         return false;
     }
@@ -145,6 +157,16 @@ export const SEND_CODE_PATH = `/email-otp/send-verification-otp`;
 // the gate takes no allowance for a request the endpoint goes on to refuse. Password and change-of-address codes are
 // never mailed here, so they pass through untaken.
 const SendCodeBodySchema = z.object({ email: z.string().toLowerCase().pipe(z.email()), type: z.enum([`sign-in`, `email-verification`]) });
+
+// THE SENDS WHOSE MAIL WAS REFUSED, by their request. Better Auth awaits the sender but only logs what it throws, and
+// answers success: the form said a code was on its way, and asking again inside the minute said so once more and sent
+// nothing, the allowance being spent (2026-12-24). The gate's `after` half reads this and answers for the mail instead.
+const unmailed = new WeakSet<Request>();
+export const noteUnmailed = (request: Request | undefined): void => {
+    if (request !== undefined) {
+        unmailed.add(request);
+    }
+};
 
 // The gate in front of Better Auth's send endpoint: a refused address gets the answer a sent code gets (so the form says
 // nothing about which addresses exist or were asked for), and no code is minted, so the one already mailed still works.
@@ -161,6 +183,20 @@ export const signInCodeGate = (deps: CodeDeps) =>
                             return;
                         }
                         return ctx.json({ success: true });
+                    }),
+                },
+            ],
+            // The same answer whoever holds the address, so it still says nothing about which exist.
+            after: [
+                {
+                    matcher: (context) => context.path === SEND_CODE_PATH && context.request !== undefined && unmailed.has(context.request),
+                    handler: createAuthMiddleware(async (ctx) => {
+                        const body = SendCodeBodySchema.safeParse(ctx.body);
+                        if (body.success) {
+                            const email = body.data.email.trim().toLowerCase();
+                            await Promise.all(allowanceKeys(email, windowsFor(deps.config, email)).map((key) => deps.allowances.giveBack(key)));
+                        }
+                        throw new APIError(`BAD_GATEWAY`, { code: `CODE_NOT_MAILED`, message: `The code could not be mailed.` });
                     }),
                 },
             ],

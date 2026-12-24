@@ -6,9 +6,8 @@ import { useRunStep } from "../flow/useRunStep";
 import type { SetupRow } from "../flow/useSetupRow";
 
 // THE COMMAND TO RUN ON A SERVER, as Home's new sandbox draws it once its code is minted (AddSandboxCommand.vue): the
-// shell's command or the compose file, the reader's own Cloudflare zone riding it when they choose one, and the wait for
-// the machine that runs it (a redeemed code, its own account of the run, the check-in that hands the row over). The
-// flows are the ones /setup ran (flow/useRunStep.ts, flow/useCommandWait.ts), held by the run so leaving its page loses
+// shell's command or the compose file, and the wait for the machine that runs it (a redeemed code, its own account of
+// the run, the check-in that hands the row over). The flows are the ones /setup ran (flow/useRunStep.ts, flow/useCommandWait.ts), held by the run so leaving its page loses
 // nothing. Nothing here is handed to the desktop app: a server is somewhere else, so the command is always on screen.
 
 export interface AddCommandHost {
@@ -21,9 +20,6 @@ export interface AddCommandHost {
 export const useAddCommand = ({ setup, started, row, mobile }: AddCommandHost) => {
     // The shell the reader last chose, wherever they chose it.
     const { cmdOs } = useOsPreference();
-    // Reachable at the address the platform mints, or under the reader's own Cloudflare zone, whose token rides the command.
-    const mode = ref<`intentic` | `own`>(`intentic`);
-    const cfToken = ref(``);
     const commandReady = computed(() => started.value?.kind === `command` && setup.value !== null);
     const copied = ref(false);
     // Never handed to the app: a command run on a server is not this computer's to run.
@@ -34,8 +30,6 @@ export const useAddCommand = ({ setup, started, row, mobile }: AddCommandHost) =
         row,
         reader,
         cmdOs,
-        mode,
-        cfToken,
         project: undefined,
         openDesktopLink: () => undefined,
     });
@@ -52,6 +46,6 @@ export const useAddCommand = ({ setup, started, row, mobile }: AddCommandHost) =
         desktopHeardAt: ref(undefined),
         desktopPcSetup: ref(false),
     });
-    return { mode, cfToken, commandReady, step, wait };
+    return { commandReady, step, wait };
 };
 

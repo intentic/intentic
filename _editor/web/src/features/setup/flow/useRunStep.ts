@@ -39,14 +39,12 @@ export interface RunStepHost {
     readonly reader: SetupReader;
     // The preferred shell, persisted across screens.
     readonly cmdOs: Ref<`unix` | `windows`>;
-    readonly mode: Readonly<Ref<`intentic` | `own`>>;
-    readonly cfToken: Readonly<Ref<string>>;
     // The folder the app is setting this sandbox up for, fixed for the visit.
     readonly project: SetupProject | undefined;
     readonly openDesktopLink: (link: string) => void;
 }
 
-export const useRunStep = ({ command, row, reader, cmdOs, mode, cfToken, project, openDesktopLink }: RunStepHost) => {
+export const useRunStep = ({ command, row, reader, cmdOs, project, openDesktopLink }: RunStepHost) => {
     const { mobile, inApp, installer } = reader;
     // Set up by the app's button: in the app, and for a project wherever this page is, whose link reaches the app by the
     // OS from a browser too.
@@ -96,8 +94,6 @@ export const useRunStep = ({ command, row, reader, cmdOs, mode, cfToken, project
     const syncOffered = computed(() => command.commandReady.value && !composeShown.value && (commandVisible.value || throughApp.value));
     // Only the path form, run from a checkout, has a repo to build the dev image from.
     const buildsFromCheckout = computed(() => platformUrl !== undefined && scriptSource.value === `checkout`);
-    // The reader's own Cloudflare token rides the command on the own-zone path only.
-    const ownToken = (): string | undefined => (mode.value === `own` ? cfToken.value.trim() : undefined);
 
     const selectedCommand = computed(() => {
         const code = command.setup.value?.code;
@@ -107,7 +103,6 @@ export const useRunStep = ({ command, row, reader, cmdOs, mode, cfToken, project
         return installCommand({
             os: cmdOs.value,
             code,
-            cfToken: ownToken(),
             platformUrl,
             fromCheckout: buildsFromCheckout.value,
             webOrigin,
@@ -139,15 +134,13 @@ export const useRunStep = ({ command, row, reader, cmdOs, mode, cfToken, project
         if (code === undefined || target === null) {
             return;
         }
-        track(`desktop_setup_started`, { mode: mode.value, inApp: inApp.value, sync: syncRides.value, project: project !== undefined });
+        track(`desktop_setup_started`, { inApp: inApp.value, sync: syncRides.value, project: project !== undefined });
         command.launched.value = true;
-        const token = ownToken();
         openDesktopLink(
             desktopSetupLink({
                 code,
                 sandboxId: target.id,
                 name: target.name,
-                ...(token === undefined ? {} : { cfToken: token }),
                 syncDir: syncRides.value ? syncDir.value : undefined,
                 project: project?.dirName,
                 profile: arrivingProfile(),

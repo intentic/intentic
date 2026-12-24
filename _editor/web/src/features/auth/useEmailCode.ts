@@ -49,6 +49,35 @@ const useResendCountdown = () => {
     return { seconds, hold: (): void => void (until.value = Date.now() + RESEND_AFTER_MS) };
 };
 
+// The code's field, and what a refusal does to what is in it.
+const useCodeField = (submit: () => Promise<void>) => {
+    const code = ref(``);
+    // Six digits typed or pasted are the whole of what this step asks, so the last one submits it.
+    const typeCode = (value: string): void => {
+        const digits = codeDigits(value);
+        // A key past the sixth changes nothing, and sends nothing again.
+        if (digits === code.value) {
+            return;
+        }
+        code.value = digits;
+        if (code.value.length === CODE_LENGTH) {
+            void submit();
+        }
+    };
+    // Whether the refusal spent the code. A wrong one is cleared for the next try: left in the field, the right one added
+    // after it was cut back to the same six digits, which every further key sent again until the platform refused the lot
+    // (2026-12-24). One the platform never judged (a dropped connection, a rate limit) stays, to be sent again.
+    const refused = (error: unknown): boolean => {
+        const refusal = error instanceof EmailCodeError ? error.refusal : undefined;
+        const spent = refusal !== undefined && codeSpent(refusal);
+        if (spent || refusal === `invalid`) {
+            code.value = ``;
+        }
+        return spent;
+    };
+    return { code, typeCode, refused };
+};
+
 export const useEmailCode = (options: EmailCodeOptions) => {
     const t = useT();
     const { sendEmailCode, signInWithEmailCode } = options.auth ?? useAuth();
@@ -60,7 +89,7 @@ export const useEmailCode = (options: EmailCodeOptions) => {
     // The address the code went to, kept apart from the field so editing it after sending cannot pair the code with
     // another address.
     const sentTo = ref<string>();
-    const code = ref(``);
+    const { code, typeCode, refused } = useCodeField(() => verify());
     const sending = ref(false);
     const verifying = ref(false);
     const notice = ref<NoticeModel>();
@@ -123,17 +152,9 @@ export const useEmailCode = (options: EmailCodeOptions) => {
             await options.onSignedIn();
         } catch (error) {
             notice.value = noticeFrom(error, t(`auth.emailCode.signInFailed`), { tone: `warning` });
-            needsNewCode.value = error instanceof EmailCodeError && codeSpent(error.refusal);
+            needsNewCode.value = refused(error);
         } finally {
             verifying.value = false;
-        }
-    };
-
-    // Six digits typed or pasted are the whole of what this step asks, so the last one submits it.
-    const typeCode = (value: string): void => {
-        code.value = codeDigits(value);
-        if (code.value.length === CODE_LENGTH) {
-            void verify();
         }
     };
 

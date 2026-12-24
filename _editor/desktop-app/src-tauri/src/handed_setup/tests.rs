@@ -12,7 +12,7 @@ use super::*;
 use crate::onboarding::Setup as PcSetup;
 use crate::setup_bar::tests::reading;
 
-const REFUSED: &str = "error: the setup code is invalid or expired — refresh the platform's setup page and copy a fresh command.";
+const REFUSED: &str = "error: the setup code is invalid or expired — codes last 30 minutes. Copy a fresh command from where you got this one.";
 const SANDBOX: &str = "cmsandbox0001";
 const ID: &str = "sandbox-setup:cmsandbox0001";
 const MINUTE: u64 = 60;

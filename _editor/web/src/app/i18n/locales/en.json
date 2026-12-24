@@ -1372,7 +1372,15 @@
             "profileUpdateFailed": "Profile update failed.",
             "sessionCheckFailed": "Couldn't check your session.",
             "signOutFailed": "Sign out failed.",
-            "linkGoogleFailed": "Couldn't link your Google account."
+            "linkGoogleFailed": "Couldn't link your Google account.",
+            "googleUnreachable": "Couldn't start Google's sign-in. Try again in a moment."
+        },
+        "googleReturn": {
+            "cancelled": "You left Google's page before it finished.",
+            "otherAddress": "That Google account has a different email address from this account's.",
+            "otherAddressThan": "That Google account has another email address. Only the one for {email} can be linked here.",
+            "linkedElsewhere": "That Google account already belongs to another Intentic account.",
+            "didntFinish": "Google's sign-in didn't finish. Try again."
         },
         "useGoogleIdentity": {
             "loadFailed": "Google Identity Services failed to load"
@@ -1395,7 +1403,8 @@
             "expired": "That code has run out. Send a new one.",
             "tooManyAttempts": "Too many wrong tries for that code. Send a new one.",
             "sendFailed": "Couldn't send the code.",
-            "signInFailed": "Couldn't sign in with that code."
+            "signInFailed": "Couldn't sign in with that code.",
+            "tooManyTries": "Too many tries at once. Wait a minute, then enter the code again."
         },
         "emailSignIn": {
             "addressLabel": "Email address",
@@ -1882,17 +1891,6 @@
         "tiles": {
             "standalone": "Standalone",
             "noConnection": "None"
-        },
-        "cloudflareTokenField": {
-            "apiToken": "API token",
-            "checkingCloudflareZonesToken": "Checking which Cloudflare zones this token can use…",
-            "cloudflareZone": "Cloudflare zone",
-            "couldntReadCloudflareZones": "Couldn't read your Cloudflare zones.",
-            "createToken": "Create a token",
-            "doesntLookLikeCloudflare": "That doesn't look like a Cloudflare API token. Double-check for copy/paste slips.",
-            "pickDomainToUse": "Pick the domain to use",
-            "scopesZoneReadDns": "Scopes: Zone:Read · DNS:Edit · Cloudflare Tunnel:Edit",
-            "tokenReachSeveralDomains": "This token can reach several domains. Choose which one to use."
         },
         "connections": {
             "answersWhileAppOpen": "answers only while its app is open",
@@ -6634,10 +6632,6 @@
                 "unlisted": "unlisted"
             }
         },
-        "useCloudflareZones": {
-            "couldntCheck": "Couldn't check this token's Cloudflare zones.",
-            "noZones": "This token can't see any Cloudflare zones: add a domain to the account or broaden its Zone:Read scope."
-        },
         "useExtensionList": {
             "blockedByRegistry": "Blocked by its registry: {reason}",
             "updateRolledBack": "update rolled back",
@@ -8679,7 +8673,7 @@
             "silentOnOwnersComputer": "It has been silent for a while. This sandbox runs on its owner's computer, which may be asleep or have its container stopped. The workspace opens here by itself as soon as it answers.",
             "silentWhileSandboxRuns": "It has been silent for a while. This sandbox runs on a computer of your own: check that computer is awake and its container is running. The workspace opens here by itself as soon as it answers.",
             "usedHoursMonth": "\"{name}\" has used its hours for this month",
-            "weWontStartMachine": "We won't start this machine: the email we sent says why and where to write if we have it wrong. Your files are still on it, and nothing else about your account changes. The same sandbox runs on your own computer, free and without limits, from its setup screen.",
+            "weWontStartMachine": "We won't start this machine: the email we sent says why and where to write if we have it wrong. Your files are still on it, and nothing else about your account changes. A sandbox on your own computer is free and without limits.",
             "yourSandbox": "your sandbox"
         },
         "connectionHub": {
@@ -15583,7 +15577,6 @@
             "nothingAnswered": "Nothing answered at that address.",
             "nothingToForwardTo": "with nothing to forward to. Start the sandbox container",
             "outMachinesRightNow": "We're out of machines right now — every one we run is in use.",
-            "ownCloudflareZone": "your own Cloudflare zone",
             "pasteIntoTerminalComputer": "Paste it into a terminal: this computer, or any server you have a shell on.",
             "pasteIntoTerminalPress": "Paste it into that terminal and press Enter.",
             "pickedUpNoSandbox": "Picked up a while ago, still no sandbox. Check {where} for an error. It's safe to re-run.",
@@ -15598,15 +15591,14 @@
             "thatTerminal": "that terminal",
             "toClaimYours": "to claim it as yours.",
             "tunnelReverseProxyAnswered": "Its tunnel or reverse proxy answered",
-            "useIntenticsDomain": "← Use intentic's domain",
             "usedOnceToClaim": "Used once to claim the sandbox. The daemon stops asking once you're bound, so intentic never stores it.",
             "waitingToClaimedConnection": "It's waiting to be claimed with the connection token it was started with. Paste that",
             "waitingToRunCommand": "Waiting for you to run the command.",
             "webOriginMustName": "The daemon's {variable} also has to name {origin}. Otherwise your browser blocks the call before it's sent.",
             "wellConnectTo": "We'll connect to",
             "wellNoticeMomentSandbox": "We'll notice the moment your sandbox starts.",
-            "needsGoogleDetail": "The free cloud sandbox needs a Google account linked to yours. A machine you buy, or your own computer, doesn't.",
-            "needsGoogleNoPlans": "The free cloud sandbox needs a Google account linked to yours. Your own computer doesn't.",
+            "needsGoogleDetail": "The free cloud sandbox needs the Google account for {email} linked. A machine you buy, or your own computer, doesn't.",
+            "needsGoogleNoPlans": "The free cloud sandbox needs the Google account for {email} linked. Your own computer doesn't.",
             "linkGoogle": "Link your Google account",
             "buyMachine": "Buy a machine",
             "runOnThisComputer": "Run it on your own computer"
@@ -15696,17 +15688,6 @@
             "connectFailed": "Could not connect your sandbox.",
             "connecting": "Connecting {host}"
         },
-        "commandHandoff": {
-            "addressless": "This platform doesn't hand out addresses, so there's no install command to run. Connect a sandbox you're already running instead.",
-            "checkingZones": "Checking which Cloudflare zones this token can use…",
-            "chooseZone": "Choose which Cloudflare zone to use to reveal your command.",
-            "enterToken": "Enter your Cloudflare API token to reveal your install command.",
-            "fixToken": "Fix the Cloudflare token issue above to continue.",
-            "invalidSubdomain": "Enter a valid subdomain (letters, numbers, hyphens) to reveal your command.",
-            "preparingCommand": "Preparing your install command…",
-            "preparingDomain": "Preparing your intentic domain…",
-            "tokenValid": "Your install command appears once the token above looks valid."
-        },
         "useCommandLane": {
             "couldntPrepare": "Couldn't prepare your install command. Try again."
         },
@@ -15754,25 +15735,13 @@
             "hostedOccupied": "Your free machine is already in use.",
             "hostedOccupiedBy": "Your free machine runs {name}.",
             "openCloud": "Open {name}",
-            "ownZoneNote": "Used once to look up your Cloudflare zones, then it rides the command to your server, never stored by intentic.",
             "connected": "Connected. Opening it…",
-            "hereNote": "Docker here, synced to a folder",
+            "hereNote": "Runs in Docker here",
             "machineNote": "Connected machine",
             "hostedNote": "Runs in our cloud",
             "hostedHoursNote": "In our cloud · {hours} hour left this month | In our cloud · {hours} hours left this month",
             "wayCommandNote": "Run one command on your server",
             "wayAttachNote": "Connect it by its address",
-            "tokenExplainer": {
-                "title": "Your server dials out, nothing dials in",
-                "browser": "Your browser",
-                "tunnel": "Tunnel",
-                "dialsOut": "dials out",
-                "server": "Your server",
-                "tokenMay": "The token lets it",
-                "findsZone": "find your domain",
-                "namesAddress": "point the address at the tunnel",
-                "opensTunnel": "open the tunnel"
-            },
             "moreAnswers": "Name and how agents work"
         }
     },
@@ -16433,7 +16402,6 @@
             "workspaceRoot": "the workspace root",
             "setUp": "Set up",
             "neverOnPlatform": ": never on the platform.",
-            "pasteCloudflareApiToken": "Paste your Cloudflare API token",
             "whyCloudflareApiToken": "Why the Cloudflare API token is required"
         },
         "plain": {

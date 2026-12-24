@@ -32,6 +32,11 @@ describe(`emailCodeError`, () => {
         });
     });
 
+    // Entering codes too fast is the same status as asking for them too fast, and another sentence.
+    it(`says a rate limit as what the caller was doing`, () => {
+        expect(emailCodeError({ status: 429 }, `Couldn't sign in.`, `Too many tries at once.`).message).toBe(`Too many tries at once.`);
+    });
+
     it(`says any other in the platform's words, or the caller's when it gave none`, () => {
         expect(emailCodeError({ status: 500, message: `mail is down` }, `Couldn't send the code.`).message).toBe(`mail is down`);
         expect(emailCodeError({ status: 500 }, `Couldn't send the code.`).message).toBe(`Couldn't send the code.`);

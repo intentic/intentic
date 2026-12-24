@@ -295,7 +295,7 @@ fn console(input: impl BufRead, shared: &Shared, codes: &Sender<String>) {
             continue;
         }
         match code::setup_code(&line) {
-            None => say("That is not a setup code. Type the letters and digits the setup page shows, or paste its command."),
+            None => say("That is not a setup code. Type the code at the end of the setup command, or paste the whole command."),
             Some(code) => match claim(shared, &code, codes, "the console") {
                 Claim::Accepted => {}
                 Claim::Busy => say("A code is being tried already; wait for it to finish."),

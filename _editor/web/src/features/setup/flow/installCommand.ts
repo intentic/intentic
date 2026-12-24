@@ -5,18 +5,15 @@ import { bashCommand, oneLiner, psCommand } from "../../../app/environments/scri
 
 // The install command a reader pastes on their own device. Almost always the one-liner, `…/setup/<code>` (plus the
 // sync folder's leaf, `…/setup/<code>/<leaf>`, while sync is on with a folder under ~/intentic). Only what that URL
-// cannot carry keeps the older form with the values as environment: the own-zone Cloudflare token, the local-dev
-// platform, a page origin other than the default, a sync folder somewhere else. Everything between the pipe and `sh`
+// cannot carry keeps the older form with the values as environment: the local-dev platform, a page origin other than the default, a sync folder somewhere else. Everything between the pipe and `sh`
 // on unix; `$env:` assignments ahead of the script on Windows. Never `sudo`: connect.sh asks for root itself, at the
 // one step that needs it. Every value is quoted by its shell's one quoter (@intentic/sandbox-run/quote, which imports
-// nothing and so bundles for the browser): a folder or a token holding a quote stays one value, and PowerShell's
+// nothing and so bundles for the browser): a folder holding a quote stays one value, and PowerShell's
 // typographic quotes ‘ ’ ‚ ‛ cannot end its literal either.
 
 export interface CommandInput {
     readonly os: `unix` | `windows`;
     readonly code: string;
-    // The reader's own Cloudflare token, on the own-zone path only; it rides the command and is never stored.
-    readonly cfToken: string | undefined;
     // The local-dev platform origin (`platformUrlOf`), which also brings the shared agent-auth volume.
     readonly platformUrl: string | undefined;
     // A dev build invoked by path, the only form with a checkout to build the dev image from; without that image
@@ -55,7 +52,6 @@ const devEnvPs = ({ platformUrl, fromCheckout }: CommandInput): string =>
 // Everything between the pipe and `sh`: the runner, then one `env` carrying every assignment.
 export const unixPrefix = (input: CommandInput): string => {
     const envs = [
-        input.cfToken === undefined ? `` : ` CF_TOKEN=${shellQuote(input.cfToken)}`,
         devEnv(input),
         input.webOrigin === undefined ? `` : ` WEB_ORIGIN=${shellQuote(input.webOrigin)}`,
         input.syncDir === undefined ? `` : ` SYNC_DIR=${shellQuote(input.syncDir)}`,
@@ -68,7 +64,6 @@ export const windowsEnv = (input: CommandInput): string =>
     [
         devEnvPs(input),
         input.webOrigin === undefined ? `` : `$env:WEB_ORIGIN=${powershellQuote(input.webOrigin)}; `,
-        input.cfToken === undefined ? `` : `$env:CF_TOKEN=${powershellQuote(input.cfToken)}; `,
         input.syncDir === undefined ? `` : `$env:SYNC_DIR=${powershellQuote(input.syncDir)}; `,
         `$env:SETUP_CODE=${powershellQuote(input.code)}; `,
     ].join(``);
@@ -76,7 +71,7 @@ export const windowsEnv = (input: CommandInput): string =>
 // The one-liner's arguments, or undefined where something rides that the URL cannot carry. The sync folder rides as its
 // leaf only, and only under ~/intentic: the folder itself never goes through the platform.
 export const setupOneLinerArgs = (input: CommandInput): readonly string[] | undefined => {
-    if (input.cfToken !== undefined || input.platformUrl !== undefined || input.webOrigin !== undefined) {
+    if (input.platformUrl !== undefined || input.webOrigin !== undefined) {
         return undefined;
     }
     const leaf = input.syncDir?.startsWith(`${DEFAULT_SYNC_ROOT}/`) === true ? input.syncDir.slice(DEFAULT_SYNC_ROOT.length + 1) : undefined;

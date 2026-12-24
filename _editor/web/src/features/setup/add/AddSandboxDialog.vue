@@ -15,8 +15,10 @@ import { Button, Modal, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { desktopVersion } from "../../../app/environments/desktop";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
-import { unfinishedSandboxes } from "../../../models/sandbox/live/roster";
+import { AGAIN_VALUE } from "../../../models/sandbox/finishOnHome";
+import { finishableSandboxes } from "../../../models/sandbox/live/roster";
 import { addSandboxAsked, closeAddSandbox, endAddSandbox, keepAddSandbox } from "../../../models/sandbox/addSandbox";
 import { landOnAfterSwitch } from "../../../models/sandbox/sandboxScreen";
 import { masterRail } from "../../../models/home/masterRail";
@@ -24,7 +26,7 @@ import { page, toHome, toInside } from "../../../lib/routes/links";
 import AddSandboxForm from "./AddSandboxForm.vue";
 import AddSandboxRun from "./AddSandboxRun.vue";
 import { keptOnClose } from "./addSandboxKept";
-import { cloudOffered, firstCloudAsked } from "./firstCloud";
+import { cloudOffered, firstCloudAsked, pickAsked } from "./firstCloud";
 import { ATTACH, HOSTED } from "./useAddSandbox";
 import { useAddSandboxHere } from "./useAddSandboxHere";
 
@@ -36,7 +38,7 @@ const opening = ref(false);
 const route = useRoute();
 const router = useRouter();
 const { sandboxes, list } = useSandbox();
-const asked = { finish: route.query[`finish`], machine: route.query[`machine`], tier: route.query[`tier`], plan: route.query[`plan`] };
+const asked = { finish: route.query[`finish`], again: route.query[`again`], machine: route.query[`machine`], tier: route.query[`tier`], plan: route.query[`plan`] };
 const here = useAddSandboxHere({
     appStays: false,
     tier: isHostedTierId(asked.tier) ? asked.tier : undefined,
@@ -92,8 +94,9 @@ const create = async (): Promise<void> => {
 // A machine of ours on a paid plan: the press carries its price, and is the dialog's one paid step.
 const paidPlan = computed(() => (pick.value === HOSTED ? plan.offer.value : undefined));
 const cloudAsk = { machine: asked.machine === `hosted` ? asked.machine : undefined, tier: isHostedTierId(asked.tier) ? asked.tier : undefined } as const;
-if (cloudAsk.machine === `hosted`) {
-    pick.value = HOSTED;
+const named = pickAsked(asked.machine, desktopVersion() !== undefined);
+if (named !== undefined) {
+    pick.value = named;
 }
 // An account's first cloud sandbox asks nothing: the dialog says it is getting ready until the press made for the reader
 // went somewhere, and is the form again when it could not (firstCloud.ts).
@@ -101,7 +104,7 @@ const atOnce = ref(firstCloudAsked(cloudAsk, sandboxes.value));
 onMounted(async () => {
     // What the address named is taken from it, so a reload asks nothing again.
     if (asked.finish !== undefined || asked.machine !== undefined || asked.tier !== undefined) {
-        const { finish: _finish, machine: _machine, tier: _tier, ...rest } = route.query;
+        const { finish: _finish, again: _again, machine: _machine, tier: _tier, ...rest } = route.query;
         void router.replace({ query: rest });
     }
     const [rows] = await Promise.all([
@@ -113,10 +116,12 @@ onMounted(async () => {
         await create();
     }
     atOnce.value = false;
-    const row = unfinishedSandboxes(sandboxes.value).find((entry) => entry.id === asked.finish);
+    // The rows Home finishes, on the machine the address asked for, as Home does it (features/home/newSandbox/NewSandboxHost.vue):
+    // the failure mail's "start on our servers" and a removed sandbox's "Set it up again" are pressed on phones too.
+    const row = finishableSandboxes(sandboxes.value, asked.again === AGAIN_VALUE).find((entry) => entry.id === asked.finish);
     if (row !== undefined) {
         keepAddSandbox();
-        await here.add.resume(row);
+        await here.add.resume(row, cloudAsk.machine);
     }
 });
 // Added from inside a sandbox, the new one opens on the full-screen chat, where its first session starts, rather than on

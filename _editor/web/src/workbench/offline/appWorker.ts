@@ -23,10 +23,15 @@ export interface WorkerPlace {
      * no `/sw.js` to keep: the daemon being down is the one outage it cannot outlast anyway.
      */
     readonly localWindow: boolean;
+    /**
+     * Where the build is served from (`import.meta.env.BASE_URL`). The worker is the root's; the public demo, under
+     * `/demo/` on the site, has none, and every visit to it logged the failed registration (2026-12-24).
+     */
+    readonly base: string;
 }
 
 /**
- * Whether this load keeps the editor's offline copy: a production build served over the web, never the desktop app's
+ * Whether this load keeps the editor's offline copy: a production build served from its origin's root over the web, never the desktop app's
  * own bundle (`tauri://localhost`, `http(s)://tauri.localhost`), which is the copy already and has no network to fall
  * back from. Pure.
  */
@@ -34,6 +39,7 @@ export const keepsOfflineCopy = (place: WorkerPlace): boolean =>
     place.production &&
     place.secure &&
     !place.localWindow &&
+    place.base === `/` &&
     (place.protocol === `https:` || place.protocol === `http:`) &&
     place.hostname !== `tauri.localhost`;
 
@@ -66,6 +72,7 @@ const placeOfThisPage = (): WorkerPlace => ({
     secure: window.isSecureContext,
     production: import.meta.env.PROD === true,
     localWindow: window.__INTENTIC_LOCAL__ !== undefined || window.__INTENTIC_SANDBOX_FACE__ === true,
+    base: import.meta.env.BASE_URL,
 });
 
 const prefersReducedData = (): boolean => {

@@ -1372,7 +1372,15 @@
             "profileUpdateFailed": "Aktualizacja profilu nie powiodła się.",
             "sessionCheckFailed": "Nie udało się sprawdzić Twojej sesji.",
             "signOutFailed": "Wylogowanie nie powiodło się.",
-            "linkGoogleFailed": "Nie udało się połączyć konta Google."
+            "linkGoogleFailed": "Nie udało się połączyć konta Google.",
+            "googleUnreachable": "Nie udało się uruchomić logowania przez Google. Spróbuj ponownie za chwilę."
+        },
+        "googleReturn": {
+            "cancelled": "Strona Google została zamknięta, zanim logowanie się skończyło.",
+            "otherAddress": "To konto Google ma inny adres e-mail niż to konto.",
+            "otherAddressThan": "To konto Google ma inny adres e-mail. Tutaj można połączyć tylko konto dla {email}.",
+            "linkedElsewhere": "To konto Google należy już do innego konta Intentic.",
+            "didntFinish": "Logowanie przez Google nie zostało dokończone. Spróbuj ponownie."
         },
         "useGoogleIdentity": {
             "loadFailed": "Nie udało się wczytać usług Google Identity"
@@ -1395,7 +1403,8 @@
             "expired": "Ten kod już wygasł. Wyślij nowy.",
             "tooManyAttempts": "Zbyt wiele błędnych prób z tym kodem. Wyślij nowy.",
             "sendFailed": "Nie udało się wysłać kodu.",
-            "signInFailed": "Nie udało się zalogować tym kodem."
+            "signInFailed": "Nie udało się zalogować tym kodem.",
+            "tooManyTries": "Za dużo prób naraz. Odczekaj minutę i wpisz kod ponownie."
         },
         "emailSignIn": {
             "addressLabel": "Adres e-mail",
@@ -1878,17 +1887,6 @@
             "couldNotSave": "Nie udało się zapisać tego połączenia.",
             "walletCapsNotSaved": "Kafelek został zapisany, ale platforma nie przyjęła jego limitów wydatków, więc usługa podpisująca nadal stosuje poprzednie limity. Zapisz kafelek ponownie, aby spróbować jeszcze raz.",
             "walletOwnerOnly": "Tylko właściciel tego sandboxa może zmienić limity wydatków jego portfela: płaci jego portfel."
-        },
-        "cloudflareTokenField": {
-            "apiToken": "Token API",
-            "checkingCloudflareZonesToken": "Sprawdzanie, których stref Cloudflare może używać ten token…",
-            "cloudflareZone": "Strefa Cloudflare",
-            "couldntReadCloudflareZones": "Nie udało się odczytać Twoich stref Cloudflare.",
-            "createToken": "Utwórz token",
-            "doesntLookLikeCloudflare": "To nie wygląda na token API Cloudflare. Sprawdź, czy nic nie umknęło przy kopiowaniu.",
-            "pickDomainToUse": "Wybierz domenę do użycia",
-            "scopesZoneReadDns": "Zakresy: Zone:Read · DNS:Edit · Cloudflare Tunnel:Edit",
-            "tokenReachSeveralDomains": "Ten token sięga do kilku domen. Wybierz, której użyć."
         },
         "connections": {
             "answersWhileAppOpen": "odpowiada tylko, gdy jego aplikacja jest otwarta",
@@ -6634,10 +6632,6 @@
                 "unlisted": "spoza listy"
             }
         },
-        "useCloudflareZones": {
-            "couldntCheck": "Nie udało się sprawdzić stref Cloudflare dla tego tokena.",
-            "noZones": "Ten token nie widzi żadnej strefy Cloudflare: dodaj domenę do konta albo rozszerz jego zakres Zone:Read."
-        },
         "useExtensionList": {
             "blockedByRegistry": "Zablokowane przez jego rejestr: {reason}",
             "updateRolledBack": "aktualizacja cofnięta",
@@ -7773,7 +7767,7 @@
             "silentOnOwnersComputer": "Od jakiegoś czasu jest cicho. Ten sandbox działa na komputerze swojego właściciela, który może spać albo mieć zatrzymany kontener. Przestrzeń robocza otworzy się tutaj sama, gdy tylko odpowie.",
             "silentWhileSandboxRuns": "Od jakiegoś czasu jest cicho. Ten sandbox działa na Twoim komputerze: sprawdź, czy ten komputer nie śpi i czy jego kontener działa. Przestrzeń robocza otworzy się tutaj sama, gdy tylko odpowie.",
             "usedHoursMonth": "„{name}” wyczerpał swoje godziny na ten miesiąc",
-            "weWontStartMachine": "Nie uruchomimy tej maszyny: e-mail, który wysłaliśmy, mówi dlaczego i gdzie napisać, jeśli się mylimy. Twoje pliki wciąż na niej są, a poza tym nic w Twoim koncie się nie zmienia. Ten sam sandbox działa na Twoim własnym komputerze, za darmo i bez limitów, z jego ekranu konfiguracji.",
+            "weWontStartMachine": "Nie uruchomimy tej maszyny: e-mail, który wysłaliśmy, mówi dlaczego i gdzie napisać, jeśli się mylimy. Twoje pliki wciąż na niej są, a poza tym nic w Twoim koncie się nie zmienia. Sandbox na Twoim własnym komputerze jest darmowy i bez limitów.",
             "yourSandbox": "Twój sandbox"
         },
         "connectionHub": {
@@ -14677,7 +14671,6 @@
             "nothingAnswered": "Pod tym adresem nic nie odpowiedziało.",
             "nothingToForwardTo": "i nie ma dokąd przekierowywać. Uruchom kontener sandboxa",
             "outMachinesRightNow": "Właśnie skończyły nam się maszyny — każda, którą mamy, jest w użyciu.",
-            "ownCloudflareZone": "własną strefę Cloudflare",
             "pasteIntoTerminalComputer": "Wklej to w terminalu: na tym komputerze albo na dowolnym serwerze, do którego masz powłokę.",
             "pasteIntoTerminalPress": "Wklej to w tamtym terminalu i naciśnij Enter.",
             "pickedUpNoSandbox": "Podjęte jakiś czas temu, a sandboxa wciąż nie ma. Sprawdź {where} pod kątem błędu. Ponowne uruchomienie jest bezpieczne.",
@@ -14692,15 +14685,14 @@
             "thatTerminal": "tamtym terminalu",
             "toClaimYours": "żeby zgłosić go jako swój.",
             "tunnelReverseProxyAnswered": "Jego tunel albo odwrotne proxy odpowiedziało",
-            "useIntenticsDomain": "← Użyj domeny intentic",
             "usedOnceToClaim": "Używany raz, żeby zgłosić sandbox jako swój. Demon przestaje o niego pytać, gdy tylko jesteś związany, więc intentic nigdy go nie przechowuje.",
             "waitingToClaimedConnection": "Czeka, aż ktoś zgłosi go tokenem połączenia, z którym został uruchomiony. Wklej to",
             "waitingToRunCommand": "Czekamy, aż uruchomisz polecenie.",
             "webOriginMustName": "{variable} demona musi też wskazywać {origin}. Inaczej przeglądarka zablokuje wywołanie, zanim zostanie wysłane.",
             "wellConnectTo": "Połączymy się z",
             "wellNoticeMomentSandbox": "Zauważymy to w chwili, gdy Twój sandbox wystartuje.",
-            "needsGoogleDetail": "Darmowy sandbox w chmurze wymaga konta Google połączonego z twoim. Kupiona maszyna albo własny komputer nie.",
-            "needsGoogleNoPlans": "Darmowy sandbox w chmurze wymaga konta Google połączonego z twoim. Własny komputer nie.",
+            "needsGoogleDetail": "Darmowy sandbox w chmurze wymaga połączonego konta Google dla {email}. Kupiona maszyna albo własny komputer nie.",
+            "needsGoogleNoPlans": "Darmowy sandbox w chmurze wymaga połączonego konta Google dla {email}. Własny komputer nie.",
             "linkGoogle": "Połącz konto Google",
             "buyMachine": "Kup maszynę",
             "runOnThisComputer": "Uruchom na własnym komputerze"
@@ -14790,17 +14782,6 @@
             "connectFailed": "Nie udało się połączyć twojego sandboxa.",
             "connecting": "Łączenie z {host}"
         },
-        "commandHandoff": {
-            "addressless": "Ta platforma nie przydziela adresów, więc nie ma polecenia instalacyjnego do uruchomienia. Zamiast tego podłącz sandbox, który już uruchomiłeś.",
-            "checkingZones": "Sprawdzamy, których stref Cloudflare może używać ten token…",
-            "chooseZone": "Wybierz strefę Cloudflare, żeby zobaczyć polecenie.",
-            "enterToken": "Wpisz swój token API Cloudflare, żeby zobaczyć polecenie instalacyjne.",
-            "fixToken": "Napraw problem z tokenem Cloudflare powyżej, żeby kontynuować.",
-            "invalidSubdomain": "Wpisz prawidłową subdomenę (litery, cyfry, myślniki), żeby zobaczyć polecenie.",
-            "preparingCommand": "Przygotowujemy Twoje polecenie instalacyjne…",
-            "preparingDomain": "Przygotowujemy Twoją domenę intentic…",
-            "tokenValid": "Polecenie instalacyjne pojawi się, gdy token powyżej będzie wyglądał na prawidłowy."
-        },
         "useCommandLane": {
             "couldntPrepare": "Nie udało się przygotować polecenia instalacyjnego. Spróbuj ponownie."
         },
@@ -14848,25 +14829,13 @@
             "hostedOccupied": "Twoja darmowa maszyna jest już zajęta.",
             "hostedOccupiedBy": "Twoja darmowa maszyna obsługuje {name}.",
             "openCloud": "Otwórz {name}",
-            "ownZoneNote": "Użyty raz, by odczytać Twoje strefy Cloudflare, potem jedzie z poleceniem na Twój serwer; intentic go nie przechowuje.",
             "connected": "Połączono. Otwieram…",
-            "hereNote": "Docker tutaj, z synchronizowanym folderem",
+            "hereNote": "Działa tutaj w Dockerze",
             "machineNote": "Połączona maszyna",
             "hostedNote": "Działa w naszej chmurze",
             "hostedHoursNote": "W naszej chmurze · została {hours} godzina w tym miesiącu | W naszej chmurze · zostały {hours} godziny w tym miesiącu | W naszej chmurze · zostało {hours} godzin w tym miesiącu",
             "wayCommandNote": "Uruchom jedno polecenie na serwerze",
             "wayAttachNote": "Połącz przez jego adres",
-            "tokenExplainer": {
-                "title": "Twój serwer łączy się na zewnątrz, nic nie wchodzi",
-                "browser": "Twoja przeglądarka",
-                "tunnel": "Tunel",
-                "dialsOut": "na zewnątrz",
-                "server": "Twój serwer",
-                "tokenMay": "Token pozwala mu",
-                "findsZone": "znaleźć twoją domenę",
-                "namesAddress": "skierować adres na tunel",
-                "opensTunnel": "otworzyć tunel"
-            },
             "moreAnswers": "Nazwa i sposób pracy agentów"
         }
     },
@@ -15527,7 +15496,6 @@
             "workspaceRoot": "katalog główny przestrzeni roboczej",
             "setUp": "Skonfiguruj",
             "neverOnPlatform": ": nigdy na platformie.",
-            "pasteCloudflareApiToken": "Wklej swój token API Cloudflare",
             "whyCloudflareApiToken": "Dlaczego token API Cloudflare jest wymagany"
         },
         "plain": {

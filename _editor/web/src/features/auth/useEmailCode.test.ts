@@ -110,6 +110,26 @@ it(`names a request that got no answer as network, and a wrong code as invalid`,
     expect(onSignedIn).toHaveBeenCalledTimes(0);
 });
 
+// The right code added after a refused one was cut back to the six wrong digits, and every key past them sent those again.
+it(`clears a wrong code for the next try, and sends no code twice for a key past the sixth`, async () => {
+    const block = start();
+    block.typed.value = `ana@corp.example`;
+    await block.send();
+    signInWithEmailCode.mockRejectedValueOnce(new EmailCodeError(`invalid`, `That code is not right.`));
+    block.typeCode(`654312`);
+    await advanceTimersByTimeAsync(0);
+    expect({ code: block.code.value, said: block.notice.value?.detail }).toEqual({ code: ``, said: `That code is not right.` });
+
+    // One the platform never judged stays, for the press beside it.
+    signInWithEmailCode.mockRejectedValueOnce(new EmailCodeError(`rate-limited`, `Too many tries at once.`));
+    block.typeCode(`654321`);
+    await advanceTimersByTimeAsync(0);
+    block.typeCode(`6543210`);
+    await advanceTimersByTimeAsync(0);
+    expect(block.code.value).toBe(`654321`);
+    expect(signInWithEmailCode.mock.calls.map(([, otp]) => otp)).toEqual([`654312`, `654321`]);
+});
+
 it(`offers help and counts the wait once, a minute after the code went out with nothing typed`, async () => {
     const block = start();
     block.typed.value = `ana@corp.example`;

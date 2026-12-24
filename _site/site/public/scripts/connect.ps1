@@ -802,9 +802,20 @@ Invoke-IntenticScript {
         Complete-IntenticStep
     } else {
         Suspend-IntenticLine
-        & $Ic docker prepare
-        if ($LASTEXITCODE -ne 0) {
-            Set-IntenticExit $LASTEXITCODE
+        # A prepare that stops for a Windows restart prints the command to paste after it, with the code it reads from
+        # SETUP_CODE. The one-liner hands the code in as a parameter, so that command came out without one (2026-12-24).
+        # Put back after it: under irm | iex this is the person's own session.
+        $hadCode = Test-Path Env:SETUP_CODE
+        $codeBefore = $env:SETUP_CODE
+        if ($code) { $env:SETUP_CODE = $code }
+        try {
+            & $Ic docker prepare
+            $prepared = $LASTEXITCODE
+        } finally {
+            if ($hadCode) { $env:SETUP_CODE = $codeBefore } else { Remove-Item Env:SETUP_CODE -ErrorAction SilentlyContinue }
+        }
+        if ($prepared -ne 0) {
+            Set-IntenticExit $prepared
             return
         }
     }

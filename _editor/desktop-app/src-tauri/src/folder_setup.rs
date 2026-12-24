@@ -250,6 +250,9 @@ pub enum Pc {
     Unknown,
     /// The PC cannot run a sandbox at all (no virtualization, too little memory, S mode).
     CantRun,
+    /// A Linux computer, which has no setup of its own: the connect script installs Docker where there is none, once the
+    /// system's own password prompt is answered (commands.rs `setup_script`, `elevate`).
+    ScriptInstalls,
     /// The PC still needs its own setup, which waits for the reader's one consent.
     NeedsSetup,
     /// The PC's own setup is running now: the folder's waits for it.
@@ -259,6 +262,9 @@ pub enum Pc {
 impl Pc {
     /// What onboarding.rs knows now: its last check, and whether its setup is running.
     fn now() -> Pc {
+        if cfg!(not(windows)) {
+            return Pc::ScriptInstalls;
+        }
         let Some(check) = crate::onboarding::check_snapshot() else {
             return Pc::Unknown;
         };
@@ -359,6 +365,7 @@ pub fn decide(record: &Record, facts: &Facts) -> Decision {
         }
         // The reader's go-ahead on the card: the consented run (or this PC's own setup) sees to Docker itself.
         (Standing::Waiting { .. }, Some(true)) => return Decision::Create { consent: true },
+        (Standing::Waiting { .. }, None) if follows_the_pc(record) => {}
         (Standing::Waiting { .. } | Standing::Failed { .. } | Standing::Stopped, None) => {
             return Decision::Keep
         }
@@ -393,7 +400,12 @@ pub fn decide(record: &Record, facts: &Facts) -> Decision {
                     },
                 );
             }
-            Pc::SettingUp | Pc::Unknown => {}
+            // As a setup handed over from the browser goes ahead there (handed_setup/rules.rs `pc_gate`). Until 2026-12-24
+            // this waited for "this PC's own setup", which on Linux only looks at Docker again: an endless question.
+            Pc::ScriptInstalls if reason == DockerReason::NotInstalled => {
+                return Decision::Create { consent: true };
+            }
+            Pc::ScriptInstalls | Pc::SettingUp | Pc::Unknown => {}
         }
         if !matches!(record.standing, Standing::Waiting { .. }) {
             return become_(record, Standing::NeedsDocker { reason });
@@ -439,10 +451,22 @@ pub fn discards_row(record: &Record, container: Container) -> bool {
         && (record.slug.is_none() || container == Container::Missing)
 }
 
+/// Whether the folder waits on this PC's own setup, which its card sends the reader to Devices for ("and the sandbox
+/// follows"), rather than on a yes to what its own run found (those are its `requirements`). Such a one is looked at every
+/// round: until 2026-12-24 it stayed on that card after the PC was set up. Pure.
+fn follows_the_pc(record: &Record) -> bool {
+    record.requirements.is_empty()
+        && record.standing
+            == Standing::Waiting {
+                waiting_for: WaitingFor::Consent,
+            }
+}
+
 /// Whether a round needs Docker's answer for this folder: not for a stop that waits on the reader, nor for a folder
 /// whose sandbox is made.
 fn asks_the_machine(record: &Record, asked: Option<Ask>, launch: bool) -> bool {
     match record.standing {
+        Standing::Waiting { .. } if follows_the_pc(record) => true,
         Standing::Waiting { .. } => asked.is_some() || (record.resume_on_launch && launch),
         Standing::Failed { .. } | Standing::Stopped => asked.is_some(),
         Standing::Copying | Standing::Ready => false,
@@ -2568,6 +2592,68 @@ mod tests {
             decide(&record(Standing::default()), &cant),
             Decision::Become(Standing::Failed { .. })
         ));
+    }
+
+    #[test]
+    fn a_folder_sent_to_devices_follows_this_pcs_setup_from_there() {
+        let waiting = record(Standing::Waiting {
+            waiting_for: WaitingFor::Consent,
+        });
+        assert!(asks_the_machine(&waiting, None, false));
+        let setting_up = Facts {
+            docker: Err(DockerReason::NotInstalled),
+            pc: Pc::SettingUp,
+            ..facts()
+        };
+        assert_eq!(
+            decide(&waiting, &setting_up),
+            Decision::Become(pc_setting_up())
+        );
+        // Set up between two rounds, or Docker installed by hand: the engine answers, and the folder goes on.
+        assert_eq!(
+            decide(&waiting, &facts()),
+            Decision::Create { consent: false }
+        );
+        // A yes to what its own run found is the reader's alone, whatever this PC is doing.
+        let asked = Record {
+            requirements: vec![Requirement {
+                id: "docker".into(),
+                ..Requirement::default()
+            }],
+            ..waiting
+        };
+        assert!(!asks_the_machine(&asked, None, false));
+        assert_eq!(decide(&asked, &setting_up), Decision::Keep);
+        assert_eq!(decide(&asked, &facts()), Decision::Keep);
+    }
+
+    #[test]
+    fn a_linux_computer_without_docker_goes_straight_to_the_script_that_installs_it() {
+        let none = Facts {
+            docker: Err(DockerReason::NotInstalled),
+            pc: Pc::ScriptInstalls,
+            ..facts()
+        };
+        assert_eq!(
+            decide(&record(Standing::default()), &none),
+            Decision::Create { consent: true }
+        );
+        // One that is installed and stopped is started on the reader's press, and said as that.
+        let stopped = Facts {
+            docker: Err(DockerReason::NotRunning),
+            ..none.clone()
+        };
+        assert_eq!(
+            decide(&record(Standing::default()), &stopped),
+            Decision::Become(Standing::NeedsDocker {
+                reason: DockerReason::NotRunning
+            })
+        );
+        // The password prompt turned down is a failure, not another prompt.
+        assert_eq!(
+            decide(&record(Standing::Failed { reason: "x".into() }), &none),
+            Decision::Keep
+        );
     }
 
     #[test]

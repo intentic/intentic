@@ -1372,7 +1372,15 @@
             "profileUpdateFailed": "La mise à jour du profil a échoué.",
             "sessionCheckFailed": "Impossible de vérifier votre session.",
             "signOutFailed": "La déconnexion a échoué.",
-            "linkGoogleFailed": "Impossible d'associer votre compte Google."
+            "linkGoogleFailed": "Impossible d'associer votre compte Google.",
+            "googleUnreachable": "Impossible de lancer la connexion Google. Réessayez dans un instant."
+        },
+        "googleReturn": {
+            "cancelled": "Vous avez quitté la page de Google avant la fin.",
+            "otherAddress": "Ce compte Google a une autre adresse e-mail que ce compte.",
+            "otherAddressThan": "Ce compte Google a une autre adresse e-mail. Seul celui de {email} peut être associé ici.",
+            "linkedElsewhere": "Ce compte Google appartient déjà à un autre compte Intentic.",
+            "didntFinish": "La connexion Google ne s'est pas terminée. Réessayez."
         },
         "useGoogleIdentity": {
             "loadFailed": "Le chargement de Google Identity Services a échoué"
@@ -1395,7 +1403,8 @@
             "expired": "Ce code a expiré. Demandez-en un nouveau.",
             "tooManyAttempts": "Trop d'essais erronés pour ce code. Demandez-en un nouveau.",
             "sendFailed": "Impossible d'envoyer le code.",
-            "signInFailed": "Impossible de se connecter avec ce code."
+            "signInFailed": "Impossible de se connecter avec ce code.",
+            "tooManyTries": "Trop d'essais d'un coup. Attendez une minute, puis saisissez le code à nouveau."
         },
         "emailSignIn": {
             "addressLabel": "Adresse e-mail",
@@ -1882,17 +1891,6 @@
         "tiles": {
             "standalone": "Autonome",
             "noConnection": "Aucune"
-        },
-        "cloudflareTokenField": {
-            "apiToken": "Jeton d'API",
-            "checkingCloudflareZonesToken": "Vérification des zones Cloudflare que ce jeton peut utiliser…",
-            "cloudflareZone": "Zone Cloudflare",
-            "couldntReadCloudflareZones": "Impossible de lire vos zones Cloudflare.",
-            "createToken": "Créer un jeton",
-            "doesntLookLikeCloudflare": "Cela ne ressemble pas à un jeton d'API Cloudflare. Vérifiez qu'il n'y a pas eu d'accroc au copier-coller.",
-            "pickDomainToUse": "Choisissez le domaine à utiliser",
-            "scopesZoneReadDns": "Portées : Zone:Read · DNS:Edit · Cloudflare Tunnel:Edit",
-            "tokenReachSeveralDomains": "Ce jeton atteint plusieurs domaines. Choisissez lequel utiliser."
         },
         "connections": {
             "answersWhileAppOpen": "ne répond que lorsque son application est ouverte",
@@ -6634,10 +6632,6 @@
                 "unlisted": "non répertoriée"
             }
         },
-        "useCloudflareZones": {
-            "couldntCheck": "Impossible de vérifier les zones Cloudflare de ce jeton.",
-            "noZones": "Ce jeton ne voit aucune zone Cloudflare : ajoutez un domaine au compte ou élargissez sa portée Zone:Read."
-        },
         "useExtensionList": {
             "blockedByRegistry": "Bloquée par son registre : {reason}",
             "updateRolledBack": "mise à jour annulée",
@@ -8679,7 +8673,7 @@
             "silentOnOwnersComputer": "Il est silencieux depuis un moment. Ce sandbox tourne sur un ordinateur de son propriétaire, qui est peut-être en veille ou dont le conteneur est arrêté. L'espace de travail s'ouvrira ici tout seul dès qu'il répondra.",
             "silentWhileSandboxRuns": "Il est silencieux depuis un moment. Ce sandbox tourne sur un ordinateur à vous : vérifiez que cet ordinateur est réveillé et que son conteneur tourne. L'espace de travail s'ouvrira ici tout seul dès qu'il répondra.",
             "usedHoursMonth": "« {name} » a épuisé ses heures pour ce mois",
-            "weWontStartMachine": "Nous ne démarrerons pas cette machine : l'e-mail que nous avons envoyé dit pourquoi et où écrire si nous nous trompons. Vos fichiers y sont toujours, et rien d'autre ne change dans votre compte. Le même sandbox tourne sur votre propre ordinateur, gratuitement et sans limites, depuis son écran d'installation.",
+            "weWontStartMachine": "Nous ne démarrerons pas cette machine : l'e-mail que nous avons envoyé dit pourquoi et où écrire si nous nous trompons. Vos fichiers y sont toujours, et rien d'autre ne change dans votre compte. Un sandbox sur votre propre ordinateur est gratuit et sans limites.",
             "yourSandbox": "votre sandbox"
         },
         "connectionHub": {
@@ -15583,7 +15577,6 @@
             "nothingAnswered": "Rien n'a répondu à cette adresse.",
             "nothingToForwardTo": "sans rien vers quoi transférer. Démarrez le conteneur du sandbox",
             "outMachinesRightNow": "Nous n'avons plus de machines pour l'instant — toutes celles que nous faisons tourner sont prises.",
-            "ownCloudflareZone": "votre propre zone Cloudflare",
             "pasteIntoTerminalComputer": "Collez-la dans un terminal : cet ordinateur, ou n'importe quel serveur où vous avez un shell.",
             "pasteIntoTerminalPress": "Collez-la dans ce terminal et appuyez sur Entrée.",
             "pickedUpNoSandbox": "Pris en charge il y a un moment, toujours pas de sandbox. Regardez dans {where} s'il y a une erreur. On peut relancer sans risque.",
@@ -15598,15 +15591,14 @@
             "thatTerminal": "ce terminal",
             "toClaimYours": "pour le revendiquer comme le vôtre.",
             "tunnelReverseProxyAnswered": "Son tunnel ou son proxy inverse a répondu",
-            "useIntenticsDomain": "← Utiliser le domaine d'intentic",
             "usedOnceToClaim": "Utilisé une fois pour revendiquer le sandbox. Le daemon cesse de le demander une fois que vous êtes lié, donc intentic ne le conserve jamais.",
             "waitingToClaimedConnection": "Il attend d'être revendiqué avec le jeton de connexion avec lequel il a démarré. Collez ce",
             "waitingToRunCommand": "En attente que vous lanciez la commande.",
             "webOriginMustName": "Le {variable} du daemon doit aussi nommer {origin}. Sinon votre navigateur bloque l'appel avant qu'il ne parte.",
             "wellConnectTo": "Nous nous connecterons à",
             "wellNoticeMomentSandbox": "Nous le verrons dès l'instant où votre sandbox démarre.",
-            "needsGoogleDetail": "Le sandbox cloud gratuit nécessite un compte Google lié au vôtre. Une machine achetée, ou votre propre ordinateur, non.",
-            "needsGoogleNoPlans": "Le sandbox cloud gratuit nécessite un compte Google lié au vôtre. Votre propre ordinateur, non.",
+            "needsGoogleDetail": "Le sandbox cloud gratuit nécessite d'associer le compte Google de {email}. Une machine achetée, ou votre propre ordinateur, non.",
+            "needsGoogleNoPlans": "Le sandbox cloud gratuit nécessite d'associer le compte Google de {email}. Votre propre ordinateur, non.",
             "linkGoogle": "Lier votre compte Google",
             "buyMachine": "Acheter une machine",
             "runOnThisComputer": "L'exécuter sur votre propre ordinateur"
@@ -15696,17 +15688,6 @@
             "connectFailed": "Impossible de connecter votre sandbox.",
             "connecting": "Connexion à {host}"
         },
-        "commandHandoff": {
-            "addressless": "Cette plateforme ne distribue pas d'adresses : il n'y a donc pas de commande d'installation à exécuter. Connectez plutôt un sandbox que vous faites déjà tourner.",
-            "checkingZones": "Vérification des zones Cloudflare que ce jeton peut utiliser…",
-            "chooseZone": "Choisissez la zone Cloudflare à utiliser pour afficher votre commande.",
-            "enterToken": "Saisissez votre jeton d'API Cloudflare pour afficher votre commande d'installation.",
-            "fixToken": "Corrigez le problème de jeton Cloudflare ci-dessus pour continuer.",
-            "invalidSubdomain": "Saisissez un sous-domaine valide (lettres, chiffres, tirets) pour afficher votre commande.",
-            "preparingCommand": "Préparation de votre commande d'installation…",
-            "preparingDomain": "Préparation de votre domaine intentic…",
-            "tokenValid": "Votre commande d'installation apparaît dès que le jeton ci-dessus semble valide."
-        },
         "useCommandLane": {
             "couldntPrepare": "Impossible de préparer votre commande d'installation. Réessayez."
         },
@@ -15754,25 +15735,13 @@
             "hostedOccupied": "Votre machine gratuite est déjà utilisée.",
             "hostedOccupiedBy": "Votre machine gratuite fait tourner {name}.",
             "openCloud": "Ouvrir {name}",
-            "ownZoneNote": "Utilisé une fois pour lister vos zones Cloudflare, puis il voyage avec la commande jusqu'à votre serveur ; intentic ne le conserve jamais.",
             "connected": "Connectée. Ouverture…",
-            "hereNote": "Docker ici, avec un dossier synchronisé",
+            "hereNote": "Fonctionne ici, dans Docker",
             "machineNote": "Machine connectée",
             "hostedNote": "Tourne dans notre cloud",
             "hostedHoursNote": "Dans notre cloud · {hours} heure restante ce mois-ci | Dans notre cloud · {hours} heures restantes ce mois-ci",
             "wayCommandNote": "Lancez une commande sur votre serveur",
             "wayAttachNote": "La connecter par son adresse",
-            "tokenExplainer": {
-                "title": "Votre serveur appelle vers l'extérieur, rien n'entre",
-                "browser": "Votre navigateur",
-                "tunnel": "Tunnel",
-                "dialsOut": "sortant",
-                "server": "Votre serveur",
-                "tokenMay": "Le token lui permet de",
-                "findsZone": "trouver votre domaine",
-                "namesAddress": "faire pointer l'adresse vers le tunnel",
-                "opensTunnel": "ouvrir le tunnel"
-            },
             "moreAnswers": "Nom et façon de travailler des agents"
         }
     },
@@ -16433,7 +16402,6 @@
             "workspaceRoot": "la racine de l'espace de travail",
             "setUp": "Installer",
             "neverOnPlatform": " : jamais sur la plateforme.",
-            "pasteCloudflareApiToken": "Collez votre jeton d'API Cloudflare",
             "whyCloudflareApiToken": "Pourquoi le jeton d'API Cloudflare est nécessaire"
         },
         "plain": {

@@ -6,6 +6,7 @@ import type { Config } from "../config.js";
 import { DAY_MS, MINUTE_MS } from "../durations.js";
 import {
     FALLBACK_REMEDY,
+    OTHER_PROBLEM_CHARS,
     mailUnwatchedSetupFailures,
     ownerBackSince,
     PROBLEM_CHARS,
@@ -182,14 +183,20 @@ describe(`the mail`, () => {
         expect(mail.html).not.toContain(`x`.repeat(PROBLEM_CHARS));
     });
 
-    it(`points at the setup page for anything past the first failure`, () => {
+    // The page the mail opens mints a fresh code, which clears the report: what is not said here is said nowhere.
+    it(`names what else the run found, clipped, under the first failure`, () => {
         const two = failedReport({
             failed: [
                 { check: `pull-image`, problem: DOWNLOAD_PROBLEM, remedy: `` },
                 { check: `disk-space`, problem: `Low on disk space.`, remedy: `Free some space.` },
+                { check: `network`, problem: `y`.repeat(2000), remedy: `` },
             ],
         });
-        expect(mailFor(two).html).toContain(`The setup page lists one more thing it found.`);
+        const { html } = mailFor(two);
+        expect(html).toContain(`It also found`);
+        expect(html).toContain(`Low on disk space.`);
+        expect(html).not.toContain(`y`.repeat(OTHER_PROBLEM_CHARS));
+        expect(mailFor(failedReport()).html).not.toContain(`It also found`);
     });
 });
 

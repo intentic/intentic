@@ -11,6 +11,8 @@ import { z } from "zod";
 //   /setup                              → /home?add=sandbox
 //   /setup?sandbox=<id>                 → /home?add=sandbox&finish=<id> (and `machine=hosted`: on a machine of ours)
 //   /setup?machine=hosted (elsewhere=1) → /home?add=sandbox&machine=hosted
+//   /setup?machine=mine                 → /home?add=sandbox&machine=mine (the site's "Get the command"; dropped until
+//                                         2026-12-24, so its reader met a form with the cloud picked and no command in it)
 //   /start/hosted?tier=<id>             → /home?add=sandbox&machine=hosted&tier=<id>, once the cloud entry
 //                                         (router/hostedEntry.ts) found no cloud sandbox of the reader's own to open
 //   …&plan=welcome (checkout's way back) → the same, with `plan=welcome`: the dialog waits for the plan just bought
@@ -28,7 +30,7 @@ const single = (value: LocationQuery[string] | undefined): string | undefined =>
 type HomeAsk = {
     add: `sandbox`;
     finish?: string;
-    machine?: `hosted`;
+    machine?: `hosted` | `mine`;
     tier?: string;
     plan?: `welcome`;
     found?: string;
@@ -61,6 +63,8 @@ export const homeForSetup = (path: string, query: LocationQuery): HomeForSetup =
                 asked.plan = `welcome`;
             }
         }
+    } else if (single(query[`machine`]) === `mine`) {
+        asked.machine = `mine`;
     }
     if (found !== undefined) {
         asked.found = found;

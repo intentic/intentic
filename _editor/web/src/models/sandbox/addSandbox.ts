@@ -30,9 +30,10 @@ export const ADD_SANDBOX_QUERY = `add`;
 export const ADD_SANDBOX_VALUE = `sandbox`;
 export const ADD_SANDBOX_PATH = `/?${ADD_SANDBOX_QUERY}=${ADD_SANDBOX_VALUE}`;
 export const ADD_SANDBOX_HOME_PATH = `${toHome()}?${new URLSearchParams({ [ADD_SANDBOX_QUERY]: ADD_SANDBOX_VALUE }).toString()}`;
-// What Home's ask may carry besides itself: a row to finish, a machine of ours and its tier, the AI tools the desktop app
-// found signed in here (features/home/newSandbox/newSandbox.ts reads each back).
-const HOME_ASK_KEYS = [`finish`, `machine`, `tier`, `found`] as const;
+// What Home's ask may carry besides itself: a row to finish (one that has connected before, where `again`), a machine of
+// ours, its tier and that it was just paid for, the AI tools the desktop app found signed in here
+// (features/home/newSandbox/newSandbox.ts reads each back).
+const HOME_ASK_KEYS = [`finish`, `again`, `machine`, `tier`, `plan`, `found`] as const;
 const AskValue = z.string().min(1);
 
 /**

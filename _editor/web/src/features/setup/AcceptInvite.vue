@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { AppBrand, Button, Notice, type NoticeModel, ui } from "@intentic/ui";
-import { noticeFrom } from "@intentic/ui/async";
+import { noticeFrom, noticeOf } from "@intentic/ui/async";
+import { noteReload } from "@intentic/ui/reload-reason";
 import type { InvitePreview, SignInOptions } from "@intentic/api-contract";
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { apiClient } from "../../lib/useApi";
+import { useGoogleReturn } from "../../client/auth/googleReturn";
 import { useAuth } from "../../client/auth/useAuth";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { sandboxEntryPath } from "../../models/sandbox/sandboxScreen";
@@ -33,7 +35,9 @@ const preview = ref<InvitePreview>();
 const loading = ref(true);
 const previewFailed = ref(false);
 const busy = ref(false);
-const error = ref<NoticeModel>();
+// Said from the first frame to a reader Google's own page sent back without a sign-in.
+const googleSaid = useGoogleReturn();
+const error = ref<NoticeModel | undefined>(googleSaid === undefined ? undefined : noticeOf(googleSaid, { tone: `warning` }));
 // Which ways in the platform offers: an invited address on a domain Google holds no account for signs in with a code. On
 // Intentic OS's screen, which has no browser to finish Google in, Google through the reader's phone and the code
 // (client/auth/waysIn.ts).
@@ -107,7 +111,16 @@ const view = computed(() => {
     return emailMatches.value ? `accept` : `wrong-account`;
 });
 
-const signIn = (): Promise<void> => signInWithGoogle(toTop(`invite`, { token }));
+// Google is asked which account: the invite is for one address, and a browser with one Google session would answer with
+// that one unasked, the wrong account again for a reader who came here to switch from it.
+const signIn = async (): Promise<void> => {
+    error.value = undefined;
+    try {
+        await signInWithGoogle(toTop(`invite`, { token }), { chooseAccount: true });
+    } catch (err) {
+        error.value = noticeFrom(err, t(`auth.useAuth.googleUnreachable`));
+    }
+};
 
 const accept = async (): Promise<void> => {
     if (busy.value) {
@@ -131,16 +144,19 @@ const accept = async (): Promise<void> => {
 // id ("idempotent once accepted"): a plain link to `/` opened whichever sandbox this browser had open last, so a member
 // with a sandbox of their own landed there rather than in the one the invite names.
 
-// With a code on offer the reader is brought back to this page signed out, to pick either way in as the invited address;
-// otherwise Google's own page is the one road, as before.
+// Signed out, the reader is brought back to this invite to pick a way in as the invited address. By a full load, as every
+// sign-out leaves (afterSignOut.ts): a page an account has left asks the platform for nothing more, so on the same one
+// the code could not be sent ("Your account changed in another window") and Google's button did nothing (2026-12-24).
 const switchAccount = async (): Promise<void> => {
-    await signOut();
-    if (options.value.email) {
-        // Signing out sends a stale shell to /login (App.vue); the invite is still the page this reader is on.
-        await router.replace(toTop(`invite`, { token }));
+    error.value = undefined;
+    try {
+        await signOut();
+    } catch (err) {
+        error.value = noticeFrom(err, t(`auth.useAuth.signOutFailed`));
         return;
     }
-    await signIn();
+    noteReload(`sign-out`);
+    globalThis.location.assign(router.resolve(toTop(`invite`, { token })).href);
 };
 </script>
 

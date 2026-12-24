@@ -291,7 +291,7 @@ fn connect(
     let log = Log::create("connect")?;
 
     if connect_token.is_empty() {
-        bail!("CONNECT_TOKEN is required (via the setup code or env) — copy the one-liner from the platform's setup screen.");
+        bail!("CONNECT_TOKEN is required (via the setup code or env) — copy the command from https://app.intentic.dev (Add sandbox, More ways, A command for a server).");
     }
     /* A grant is what makes a sandbox reachable from anywhere; it is NOT what makes it run. */
     if let Some(warning) = reachability_warning(&sandbox_hostname, &sandbox_grant, &ingress_url) {
@@ -1052,7 +1052,7 @@ pub(crate) fn remove_made(made: &[String]) -> String {
 fn reachability_warning(hostname: &str, grant: &str, ingress: &str) -> Option<String> {
     if hostname.is_empty() {
         return Some(
-            "no public address — this sandbox will answer on this machine only (loopback).\nRe-open its setup screen for a command that carries one, or publish it behind your own domain."
+            "no public address — this sandbox will answer on this machine only (loopback).\nTake its setup command from https://app.intentic.dev again for one that carries it, or publish it behind your own domain."
                 .to_string(),
         );
     }
@@ -1063,7 +1063,7 @@ fn reachability_warning(hostname: &str, grant: &str, ingress: &str) -> Option<St
         (false, true) => "no edge to dial",
     };
     Some(format!(
-        "{missing} — this sandbox will answer on this machine only, and https://{hostname} will answer 502 for as long as that is true.\nRe-open its setup screen for a fresh command, unless you front that address yourself."
+        "{missing} — this sandbox will answer on this machine only, and https://{hostname} will answer 502 for as long as that is true.\nTake its setup command from https://app.intentic.dev again, unless you front that address yourself."
     ))
 }
 

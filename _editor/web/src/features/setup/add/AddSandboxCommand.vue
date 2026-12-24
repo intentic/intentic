@@ -1,82 +1,40 @@
 <!-- THE COMMAND TO RUN ON A SERVER, on the new sandbox's page once its code is minted (useAddCommand.ts): the shell's
-     command or the compose file, copied from here; the reader's own Cloudflare zone when they would rather not use the
-     address the platform minted; and the wait for the machine that runs it, which says what it is doing and, when it
-     fails, exactly what broke. The row opens by itself once that machine reports in (the registry watch). -->
+     command or the compose file, copied from here, and the wait for the machine that runs it, which says what it is
+     doing and, when it fails, exactly what broke. The row opens by itself once that machine reports in (the registry
+     watch).
+     ITS ADDRESS IS THE ONE THE PLATFORM MINTED (2026-12-24). "Your own Cloudflare zone" stood here, took a token that
+     can edit DNS and showed the zone as the address, and did nothing: a sandbox dials out to our own fabric since
+     2026-08-31, so the zone was never sent and every one of them came up on the minted address. -->
 <script setup lang="ts">
-import { Button, Code, CopyButton, Notice, SegmentedControl, toneRim, ui } from "@intentic/ui";
+import { Button, Code, CopyButton, Notice, SegmentedControl, toneRim } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, watch } from "vue";
 import { useAuth } from "../../../client/auth/useAuth";
-import CloudflareTokenField from "../../capabilities/connect/CloudflareTokenField.vue";
-import { useCloudflareZones } from "../../extensions/useCloudflareZones";
-import { lockedReasonOf } from "../flow/commandHandoff";
 import SetupCompose from "../SetupCompose.vue";
 import SetupHandoff from "../SetupHandoff.vue";
 import SetupNudge from "../SetupNudge.vue";
-import CloudflareTokenExplainer from "./CloudflareTokenExplainer.vue";
 import type { AddSandboxHere } from "./useAddSandboxHere";
 
 const { add } = defineProps<{ add: AddSandboxHere[`add`] }>();
 
 const t = useT();
 const { user } = useAuth();
-const { command, created, renewal } = add;
+const { command, created, minted, renewal } = add;
 const { stale, renewing, renewError, renew } = renewal;
-const { mode, cfToken, step, wait } = command;
+const { step, wait } = command;
 const { runTab, runTabOptions, selectedCommand, selectedCommandLang, composeArgs } = step;
 const { handoff, reportFailures, buildStage, nudging, stalled, nudgeVariant, nudgeCopyable, slowBuild, onCopied, onEmailed } = wait;
 const { mobile } = add;
-
-// The reader's own zone: its token rides the command, read here so leaving the page asks for it again.
-const cf = useCloudflareZones();
-watch(
-    () => [mode.value, cf.cfToken.value, cf.selectedZone.value] as const,
-    ([chosen, token, zone]) => {
-        cfToken.value = chosen === `own` && zone !== undefined ? token : ``;
-    },
-    { immediate: true },
-);
-// Why the command is not on screen yet: the own zone still wants its token or its zone.
-const locked = computed(() =>
-    mode.value === `own`
-        ? lockedReasonOf({
-              addressless: false,
-              mode: `own`,
-              mintError: undefined,
-              cfToken: cf.cfToken.value,
-              cfTokenValid: cf.cfTokenValid.value,
-              zonesLoading: cf.zonesLoading.value,
-              zonesError: cf.zonesError.value,
-              zone: cf.selectedZone.value,
-              subdomainValid: true,
-          })
-        : undefined,
-);
-const hostname = computed(() => (mode.value === `own` && cf.selectedZone.value !== undefined ? cf.selectedZone.value : add.minted.value?.hostname));
 </script>
 
 <template>
     <div class="flex flex-col gap-3" data-add-sandbox-command>
         <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs">
             <span class="text-muted">{{ t(`shared.address`) }}</span>
-            <span class="min-w-0 font-mono break-all text-content">{{ hostname }}</span>
-            <button type="button" :class="ui.textButton({ size: `xs` })" @click="mode = mode === `own` ? `intentic` : `own`">
-                {{ mode === `own` ? t(`setup.setup.useIntenticsDomain`) : t(`setup.setup.ownCloudflareZone`) }}
-            </button>
+            <span class="min-w-0 font-mono break-all text-content">{{ minted?.hostname }}</span>
         </div>
 
-        <!-- The reader's own Cloudflare zone: the token is read once for its zones, then rides the command, never kept by us. -->
-        <template v-if="mode === `own`">
-            <CloudflareTokenExplainer />
-            <CloudflareTokenField :cf="cf" :storage-note="t(`setup.addSandbox.ownZoneNote`)" />
-        </template>
-
-        <div v-if="locked" class="ui-card ui-card-dashed flex items-start gap-2 rounded-none p-3 text-xs text-muted">
-            <Icon name="lock" class="shrink-0" />
-            <span>{{ locked }}</span>
-        </div>
         <!-- The code ran out with no run holding it: no command to copy until its replacement is in (useCodeRenewal.ts). -->
-        <div v-else-if="stale" class="flex flex-col gap-2 text-xs" data-setup-code-renewal>
+        <div v-if="stale" class="flex flex-col gap-2 text-xs" data-setup-code-renewal>
             <template v-if="renewError !== null && !renewing">
                 <Notice :of="renewError" class="rounded-none" />
                 <Button :label="t(`setup.addSandbox.codeRenewRetry`)" tier="boring" class="self-start" @click="renew" />

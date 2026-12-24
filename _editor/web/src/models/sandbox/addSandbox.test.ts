@@ -39,6 +39,9 @@ it(`asks a signed-out reader to sign in and return to the same ask on home`, () 
 it(`keeps everything Home's ask named for the sign-in to come back to, and nothing else`, () => {
     expect(homeAskPath({ add: `sandbox`, machine: `hosted`, tier: `standard`, utm_source: `site` })).toBe(`/home?add=sandbox&machine=hosted&tier=standard`);
     expect(homeAskPath({ add: `sandbox`, finish: `sbx_7`, found: `claude,codex` })).toBe(`/home?add=sandbox&finish=sbx_7&found=claude%2Ccodex`);
+    expect(homeAskPath({ add: `sandbox`, finish: `sbx_7`, again: `1` })).toBe(`/home?add=sandbox&finish=sbx_7&again=1`);
+    // Dropped, a machine just paid for was offered its payment again.
+    expect(homeAskPath({ add: `sandbox`, machine: `hosted`, tier: `standard`, plan: `welcome` })).toBe(`/home?add=sandbox&machine=hosted&tier=standard&plan=welcome`);
     expect(homeAskPath({ add: `sandbox`, machine: [`hosted`, `mine`] })).toBe(ADD_SANDBOX_HOME_PATH);
 });
 

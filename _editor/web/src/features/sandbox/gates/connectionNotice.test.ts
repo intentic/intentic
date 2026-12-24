@@ -99,7 +99,8 @@ describe(`a machine the platform will not start for its owner`, () => {
         expect(shown.waiting).toBe(false);
         expect(shown.title).toContain(`switched off`);
         expect(shown.body).toContain(`own computer`);
-        expect(shown.action).toEqual({ kind: `setup`, label: `Run it on my computer` });
+        // A sandbox of their own, not this one's setup, which only waits on the machine that will not start.
+        expect(shown.action).toEqual({ kind: `ownComputer`, label: `Run it on my computer` });
     });
 
     it(`tells a guest it is the owner's account, with nothing to press`, () => {

@@ -79,7 +79,7 @@ export const ANALYTICS_EVENTS = {
     setup_on_machine_started: z.strictObject({ machines: num }),
     setup_slow_download_offered: slowDownload,
     setup_slow_download_hosted: slowDownload,
-    desktop_setup_started: z.strictObject({ mode: token, inApp: flag, sync: flag, project: flag }),
+    desktop_setup_started: z.strictObject({ inApp: flag, sync: flag, project: flag }),
     desktop_setup_report: z.strictObject({
         state: token,
         percent: num,

@@ -3,6 +3,7 @@
 import { AppBrand, Button, vAction } from "@intentic/ui";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { useGoogleReturn } from "../../client/auth/googleReturn";
 import { useAuth } from "../../client/auth/useAuth";
 import type { SignInOptions } from "@intentic/api-contract";
 import { useBrowserHandoff } from "./browserHandoff";
@@ -20,6 +21,7 @@ import { desktopInstaller } from "../../app/environments/desktopDownloads";
 import { inNativeShell } from "../../workbench/window/capacitor";
 import { toTop } from "../../lib/routes/links";
 import { returnPath } from "../../lib/routes/signIn";
+import { messageOr } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
@@ -78,7 +80,8 @@ const steps = computed<readonly string[]>(() => {
 const googleButton = ref<HTMLElement>();
 // Whether Google's button shows; true so the container exists to render into, false once refused or rejected.
 const googleReady = ref(true);
-const error = ref<string>();
+// Said from the first frame to a reader Google's own page sent back without a sign-in.
+const error = ref<string | undefined>(useGoogleReturn());
 
 // A press on Google's button that comes back with no answer (googlePress.ts).
 const press = useGooglePress(googleButton, `login`);
@@ -107,11 +110,12 @@ const redirectSignIn = async (): Promise<void> => {
         handoff.start(destination.value);
         return;
     }
-    if (addAsked.value) {
-        await signInWithGoogle(destination.value, { chooseAccount: true });
-        return;
+    error.value = undefined;
+    try {
+        await (addAsked.value ? signInWithGoogle(destination.value, { chooseAccount: true }) : signInWithGoogle(destination.value));
+    } catch (refusal) {
+        error.value = messageOr(refusal, t(`auth.useAuth.googleUnreachable`));
     }
-    await signInWithGoogle(destination.value);
 };
 
 // Started on mount so a click has something to resolve, and a returning user needs none at all (Google's silent

@@ -149,9 +149,9 @@ pub fn claim(platform_url: &str, code: &str) -> Result<Claim> {
         // web app (app.*) instead of the API (api.*); a 4xx means the code really is bad or expired.
         405 => bail!("{url} returned HTTP 405 — PLATFORM_URL must be the platform's API origin (e.g. https://api.intentic.dev), not the web app."),
         400 | 401 | 403 | 404 | 410 => {
-            bail!("the setup code is invalid or expired — refresh the platform's setup page and copy a fresh command.")
+            bail!("the setup code is invalid or expired — codes last 30 minutes. Copy a fresh command from where you got this one.")
         }
-        status => bail!("the platform returned HTTP {status} redeeming the setup code — refresh the setup page and try again."),
+        status => bail!("the platform returned HTTP {status} redeeming the setup code — run the same command again in a minute."),
     }
     let lookup = kv_lines(&body);
     Ok(Claim {

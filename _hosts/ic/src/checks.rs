@@ -208,21 +208,13 @@ pub fn check_docker() -> Outcome {
             docker::Engine::Up(os) => docker::wrong_container_platform(Some(os)),
             _ => None,
         },
-        socket_needs_group: socket_needs_group(),
+        // Docker's own word that it turned this account away: the socket's file outlives a stopped engine under systemd's
+        // socket activation, and whoever is not root was told to join a group they may already be in (2026-12-24).
+        socket_needs_group: cfg!(unix) && matches!(engine, docker::Engine::Denied(_)),
         daemon_silent: engine == docker::Engine::Silent,
         user: std::env::var("USER").unwrap_or_else(|_| "$USER".to_string()),
     };
     docker_outcome(&facts)
-}
-
-#[cfg(unix)]
-fn socket_needs_group() -> bool {
-    std::path::Path::new("/var/run/docker.sock").exists() && !docker::is_root()
-}
-
-#[cfg(not(unix))]
-fn socket_needs_group() -> bool {
-    false
 }
 
 //

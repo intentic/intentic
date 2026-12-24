@@ -252,7 +252,9 @@ fn classify_container(inspect: Option<&str>, container: &str) -> Verdict {
     let Some(inspect) = inspect else {
         return Verdict::Settled(Outcome::Fail {
             problem: format!("no container named {container} on this machine."),
-            remedy: "run the connect one-liner from the platform's setup screen.".to_string(),
+            remedy:
+                "open this sandbox at https://app.intentic.dev and set it up again on this machine."
+                    .to_string(),
         });
     };
     let mut parts = inspect.split_whitespace();
@@ -465,7 +467,7 @@ fn classify_public(
                     "the edge answers HTTP {status} for {host} — this container carries no {}, so its daemon dials no tunnel.",
                     missing_reach.join(" and ")
                 ),
-                remedy: "re-run the setup command from this sandbox's setup screen — what the container is missing rides in with it.".to_string(),
+                remedy: "open this sandbox at https://app.intentic.dev, take its setup command again and run it here — what the container is missing rides in with it.".to_string(),
             })
         }
 /* The edge's own "I am up, nothing is registered for this name" answers. */
@@ -511,9 +513,11 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_container_names_the_connect_one_liner() {
+    fn a_missing_container_names_where_to_set_it_up_again() {
         match outcome(classify_container(None, "intentic-sandbox-x")) {
-            Outcome::Fail { remedy, .. } => assert!(remedy.contains("connect one-liner")),
+            Outcome::Fail { remedy, .. } => {
+                assert!(remedy.contains("set it up again on this machine"))
+            }
             _ => panic!("missing container must fail"),
         }
     }
@@ -680,7 +684,7 @@ mod tests {
             Verdict::Settled(Outcome::Fail { problem, remedy }) => {
                 assert!(problem.contains("SANDBOX_GRANT and INGRESS_URL"));
                 assert!(problem.contains("dials no tunnel"));
-                assert!(remedy.contains("re-run the setup command"));
+                assert!(remedy.contains("take its setup command again"));
             }
             _ => panic!("a container that cannot dial is a settled failure, not a pending one"),
         }

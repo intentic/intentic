@@ -10,6 +10,7 @@ import { environment } from "../../app/environments/environment";
 import { localFace } from "../../app/environments/local";
 import { useSandboxSession } from "../session/sandboxSession";
 import { emailCodeError } from "./emailCode";
+import { googleErrorReturn } from "./googleReturn";
 import { accountWaysIn } from "./signInMethods";
 import { invalidatePlatformAuth, onPlatformAuthInvalidated } from "../../lib/authLifecycle";
 import { apiClient } from "../../lib/useApi";
@@ -211,11 +212,17 @@ setAccountReconciler(async () => {
 // session in this browser it would otherwise answer with that one again, the account already here.
 const signInWithGoogle = async (callbackPath = `/`, options: { readonly chooseAccount?: boolean } = {}): Promise<void> => {
     const callbackURL = `${globalThis.location.origin}${callbackPath}`;
+    // Cancelled or refused there, the reader is back on the page they pressed it on, which says so (googleReturn.ts).
+    const errorCallbackURL = googleErrorReturn(globalThis.location.href);
     if (options.chooseAccount !== true) {
-        await client.signIn.social({ provider: `google`, callbackURL });
+        const { error } = await client.signIn.social({ provider: `google`, callbackURL, errorCallbackURL });
+        // Said by the caller: a platform that refused or could not be reached left the press doing nothing at all.
+        if (error) {
+            throw new Error(error.message ?? t(`auth.useAuth.googleUnreachable`));
+        }
         return;
     }
-    const { data, error } = await client.signIn.social({ provider: `google`, callbackURL, disableRedirect: true });
+    const { data, error } = await client.signIn.social({ provider: `google`, callbackURL, errorCallbackURL, disableRedirect: true });
     if (error || data?.url === undefined) {
         throw new Error(error?.message ?? t(`auth.useAuth.googleRefused`));
     }
@@ -278,7 +285,7 @@ const sendEmailCode = async (email: string, options: { readonly returnTo?: strin
 const signInWithEmailCode = async (email: string, otp: string, options: { readonly adding?: boolean } = {}): Promise<void> => {
     const { error } = await client.signIn.emailOtp({ email: email.trim(), otp });
     if (error) {
-        throw emailCodeError(error, t(`auth.emailCode.signInFailed`));
+        throw emailCodeError(error, t(`auth.emailCode.signInFailed`), t(`auth.emailCode.tooManyTries`));
     }
     await afterSignIn(options.adding === true);
 };
@@ -286,7 +293,16 @@ const signInWithEmailCode = async (email: string, otp: string, options: { readon
 // Adds a Google sign-in to the account signed in now (the platform trusts Google for linking), returning to
 // `callbackPath`: what the free hosted machine asks of an account that signs in by email.
 const linkGoogle = async (callbackPath = `/`): Promise<void> => {
-    const { error } = await client.linkSocial({ provider: `google`, callbackURL: `${globalThis.location.origin}${callbackPath}` });
+    const callbackURL = `${globalThis.location.origin}${callbackPath}`;
+    // A Google account that cannot be linked (another address than this account's) comes back to the same page, to say so.
+    // Google is told which account that is, since only the one with this account's own address can be linked.
+    const loginHint = user.value?.email;
+    const { error } = await client.linkSocial({
+        provider: `google`,
+        callbackURL,
+        errorCallbackURL: googleErrorReturn(callbackURL),
+        ...(loginHint === undefined ? {} : { loginHint }),
+    });
     if (error) {
         throw new Error(error.message ?? t(`auth.useAuth.linkGoogleFailed`));
     }

@@ -32,8 +32,13 @@ describe(`an old setup address`, () => {
         expect(homeForSetup(`/start/hosted`, { plan: `welcome` })).toEqual({ path: `/home`, query: { add: `sandbox`, machine: `hosted` } });
     });
 
+    it(`carries the site's "Get the command", which asks for a machine of the reader's own`, () => {
+        expect(homeForSetup(`/setup`, { machine: `mine` })).toEqual({ path: `/home`, query: { add: `sandbox`, machine: `mine` } });
+        expect(homeForSetup(`/setup`, { machine: `something-else` })).toEqual({ path: `/home`, query: { add: `sandbox` } });
+    });
+
     it(`carries what the desktop app found signed in on this computer`, () => {
-        expect(homeForSetup(`/setup`, { found: `claude,codex`, machine: `mine` })).toEqual({ path: `/home`, query: { add: `sandbox`, found: `claude,codex` } });
+        expect(homeForSetup(`/setup`, { found: `claude,codex` })).toEqual({ path: `/home`, query: { add: `sandbox`, found: `claude,codex` } });
     });
 
     it(`keeps the setup page's name, so a link naming it still lands`, () => {

@@ -80,6 +80,14 @@ watch(step, async (now) => {
     }
 });
 
+// Refused, the field was cleared for the next try, and gets the keyboard back: it is out of reach while a code is checked.
+watch(verifying, async (now) => {
+    if (!now && step.value === `code` && notice.value !== undefined) {
+        await nextTick();
+        codeInput.value?.focus();
+    }
+});
+
 const onCode = (event: Event): void => typeCode(event.target instanceof HTMLInputElement ? event.target.value : ``);
 </script>
 

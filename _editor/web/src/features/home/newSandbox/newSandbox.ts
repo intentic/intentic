@@ -6,7 +6,7 @@ import { ref, shallowRef, type Ref } from "vue";
 import type { HistoryState, LocationQuery } from "vue-router";
 import { z } from "zod";
 import { ADD_SANDBOX_QUERY, ADD_SANDBOX_VALUE, newSandboxAsked } from "../../../models/sandbox/addSandbox";
-import { FINISH_QUERY } from "../../../models/sandbox/finishOnHome";
+import { AGAIN_QUERY, AGAIN_VALUE, FINISH_QUERY } from "../../../models/sandbox/finishOnHome";
 import { unfinishedSandboxes } from "../../../models/sandbox/live/roster";
 import { toTop } from "../../../lib/routes/links";
 import type { AddSandboxHere } from "../../setup/add/useAddSandboxHere";
@@ -41,7 +41,8 @@ import { gaugePercent, type NewSandboxGauge } from "./newSandboxGauge";
 // to the app, and the app swapped This computer in over the workspace for as long as it ran; /setup is gone since, and
 // every address of it lands here (router/setupRoutes.ts).
 //
-// HOME'S ADDRESS FOR IT: `/home?add=sandbox` asks for the dialog; `finish=<id>` finishes that row instead; `machine=hosted`
+// HOME'S ADDRESS FOR IT: `/home?add=sandbox` asks for the dialog; `finish=<id>` finishes that row instead, and `again=1`
+// beside it runs the setup of one that has connected before (finishOnHome.ts `setUpAgainOnHome`); `machine=hosted`
 // picks a machine of ours (`tier=<id>` names its tier, the pricing page's); `found=<ids>` names the AI tools the desktop app
 // found signed in here, offered once the sandbox is open (lib/foundOnComputer.ts).
 
@@ -75,6 +76,9 @@ export const closesBackTo = (back: HistoryState[`back`]): boolean => {
     }
     return new URLSearchParams(search).get(ADD_SANDBOX_QUERY) !== ADD_SANDBOX_VALUE;
 };
+
+/** Whether the row to finish may be one that has connected before: the reader pressed to run its setup again. */
+export const againAskedBy = (route: HomeAddress): boolean => route.query[AGAIN_QUERY] === AGAIN_VALUE;
 
 /** The rung Home's address asks for (`machine=hosted`), and the tier asked of it (`tier=`); undefined where none is named. */
 export const machineAskedBy = (route: HomeAddress): `hosted` | undefined => (route.query[`machine`] === `hosted` ? `hosted` : undefined);

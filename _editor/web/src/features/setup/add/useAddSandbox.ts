@@ -33,7 +33,7 @@ import { type AddPlan, type AddPlans, plansSold, useAddPlan } from "./useAddPlan
 
 // THE NEW SANDBOX, MADE IN PLACE (Home's dialog and page; a phone's dialog). One press for what starts in one press: this
 // computer in the app, a connected machine, a machine of ours. "More ways" in the same form, never another page: a command
-// to run on a server (with the reader's own Cloudflare zone if they want), or an address a sandbox already answers on.
+// to run on a server, or an address a sandbox already answers on.
 // The row is made only on the press (an address's only once it let this account in), deleted if refused before any
 // machine got its code, kept once one did. A setup left unfinished is finished here too (`resume`): a machine of ours
 // already on its row is waited on, this computer runs it in the app, and anywhere else its command is shown again.
@@ -307,6 +307,13 @@ const useAddStarts = (flows: Flows, onMachine: SetupOnMachineApi) => {
         await row.discardDraft(false);
     };
 
+    // Why a machine of ours did not start: the platform's own words, else what it was refused for.
+    const hostedRefusal = (): NoticeModel =>
+        hosted.hostedError.value ?? {
+            tone: `warning`,
+            title: hosted.hostedFull.value ? t(`setup.setup.outMachinesRightNow`) : t(`setup.addSandbox.hostedNeedsGoogle`),
+        };
+
     const startHosted = async (): Promise<void> => {
         hosted.machine.value = `hosted`;
         started.value = { kind: `hosted` };
@@ -314,8 +321,7 @@ const useAddStarts = (flows: Flows, onMachine: SetupOnMachineApi) => {
             void host.warmCredential();
             return;
         }
-        const title = hosted.hostedFull.value ? t(`setup.setup.outMachinesRightNow`) : t(`setup.addSandbox.hostedNeedsGoogle`);
-        await refused(hosted.hostedError.value ?? { tone: `warning`, title });
+        await refused(hostedRefusal());
     };
 
     const startWithCode = async (target: string, sandboxId: string, sandboxName: string): Promise<void> => {
@@ -348,7 +354,17 @@ const useAddStarts = (flows: Flows, onMachine: SetupOnMachineApi) => {
         await onMachine.setUpOn();
     };
 
-    return { started, error, startHosted, startWithCode };
+    // The wait's "Start over". A machine made with a wrong address is handed back and another asked for; one the platform
+    // then would not give left the row with no machine at all, and the page on "Starting the machine" with nothing starting
+    // and nothing to press (2026-12-24). Said as any refused start is, so "Try again" is there.
+    const restartHosted = async (): Promise<void> => {
+        await hosted.restartHosted();
+        if (started.value?.kind === `hosted` && hosted.hostedRow.value === null && !hosted.hostedBusy.value) {
+            await refused(hostedRefusal());
+        }
+    };
+
+    return { started, error, refused, startHosted, startWithCode, restartHosted };
 };
 
 type AddOffers = ReturnType<typeof useAddOffers>;
@@ -372,6 +388,28 @@ const pressOnce = async (task: () => Promise<void>, error: Ref<NoticeModel | nul
     }
 };
 
+// A setup finished on a machine of ours, where one was asked for by name: true once that is settled, started or refused with
+// why. Out of machines a moment ago is asked again, and said if it still is: a reader who pressed for one of ours, or pressed
+// "Try again" on it, is not handed a command for a terminal instead.
+const finishOnOurs = async ({ hosted }: Flows, offers: AddOffers, starts: AddStarts): Promise<boolean> => {
+    if (offers.hostedProblem.value === `full`) {
+        await hosted.recheckCapacity();
+        if (hosted.hostedFull.value) {
+            await starts.refused({ tone: `warning`, title: t(`setup.setup.outMachinesRightNow`) });
+            return true;
+        }
+    }
+    if (!hosted.hostedOffered.value || offers.hostedProblem.value !== undefined) {
+        return false;
+    }
+    track(`sandbox_add_started`, { target: `hosted`, resumed: true });
+    await starts.startHosted();
+    return true;
+};
+
+// A sandbox that has connected and was not removed may still live on another computer that is only off.
+const mayLiveElsewhere = (row: SandboxSummary): boolean => row.lastSeenAt !== null && (row.removedAt ?? null) === null;
+
 // The presses on what the form holds: make it, finish one left unfinished, or take the app's run to a machine of ours.
 const useAddPresses = (flows: Flows, offers: AddOffers, form: AddForm, starts: AddStarts, attach: ReturnType<typeof useAddAttach>) => {
     const { host, row, hosted } = flows;
@@ -388,7 +426,6 @@ const useAddPresses = (flows: Flows, offers: AddOffers, form: AddForm, starts: A
             (pick.value === HOSTED && flows.plan.confirming.value),
     );
     const busy = computed(() => creating.value || attach.attaching.value);
-
 
     // The row is made only on the press, under the typed name, then started where it was picked. An address makes it
     // only once the sandbox there let this account in.
@@ -429,7 +466,8 @@ const useAddPresses = (flows: Flows, offers: AddOffers, form: AddForm, starts: A
     // has, never another. A machine of ours already on it is waited on, and one is started on it where it was asked for
     // (`machine=hosted`, the failure mail's second link) and can start; anything else gets a fresh code, run by the app on
     // this computer where there is one, else shown as the command to run. A refusal keeps the row, which was never this
-    // press's to discard (`createdHere`), and says why.
+    // press's to discard (`createdHere`), and says why. The app is never handed the code of one that may live elsewhere
+    // unasked: that would start a second copy here.
     const resume = async (existing: SandboxSummary, asked?: `hosted`): Promise<void> => {
         if (creating.value || started.value !== undefined) {
             return;
@@ -450,12 +488,10 @@ const useAddPresses = (flows: Flows, offers: AddOffers, form: AddForm, starts: A
                 void host.warmCredential();
                 return;
             }
-            if (asked === `hosted` && hosted.hostedOffered.value && offers.hostedProblem.value === undefined) {
-                track(`sandbox_add_started`, { target: `hosted`, resumed: true });
-                await startHosted();
+            if (asked === `hosted` && (await finishOnOurs(flows, offers, starts))) {
                 return;
             }
-            const target = offers.codeOffered.value && host.inApp() ? HERE : COMMAND;
+            const target = offers.codeOffered.value && host.inApp() && !mayLiveElsewhere(existing) ? HERE : COMMAND;
             track(`sandbox_add_started`, { target, resumed: true });
             await startWithCode(target, existing.id, existing.name);
         }, error);
@@ -497,7 +533,7 @@ export const useAddSandbox = (host: AddSandboxHost) => {
     const hosted = useHostedLane({ platform, sandbox, row, project: undefined, appTakesProjects: () => false, tier: plan.laneTier, mode: () => mode.value });
     const flows: Flows = { host, row, hosted, setup: ref<SetupCode | null>(null), mintedFor: ref<string | undefined>(undefined), mode, posture, plan };
     // Opens the workspace once the row reports in (and, for a machine of ours, once it is ready to be used).
-    useRegistryWatch({ sandbox, row, hosted, mintedFor: flows.mintedFor });
+    const watching = useRegistryWatch({ sandbox, row, hosted, mintedFor: flows.mintedFor });
     const offers = useAddOffers(flows);
     const form = useAddForm(sandbox.sandboxes, offers);
     const starts = useAddStarts(flows, offers.onMachine);
@@ -546,7 +582,9 @@ export const useAddSandbox = (host: AddSandboxHost) => {
         hostedWait: hosted.hostedWait,
         hostedRow: hosted.hostedRow,
         hostedBusy: hosted.hostedBusy,
-        restartHosted: hosted.restartHosted,
+        restartHosted: starts.restartHosted,
+        // Why nothing is heard about the row, while the platform cannot be asked; undefined otherwise.
+        unheard: watching.status,
         command,
         renewal,
         attach,

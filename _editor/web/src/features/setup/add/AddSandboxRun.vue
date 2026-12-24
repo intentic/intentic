@@ -23,7 +23,7 @@ const { here, opening, inPlace = false } = defineProps<{ here: AddSandboxHere; o
 const emit = defineEmits<{ shown: [] }>();
 
 const t = useT();
-const { started, created, hostedWait, hostedRow, hostedBusy, hostedInstead, onMachine } = here.add;
+const { started, created, hostedWait, hostedRow, hostedBusy, hostedInstead, onMachine, unheard } = here.add;
 const { desktop, desktopReport } = here;
 // Out of hours: the way on is a bigger plan for this sandbox, pressed here, where the account's plans list its machine
 // and one can be bought.
@@ -108,5 +108,11 @@ const takeHostedForSlowDownload = (): void => {
             </p>
             <PlanDialog v-if="nextPlan && created" v-model:open="planOpen" :sandbox-id="created.id" :initial="nextPlan.id" />
         </template>
+        <!-- Every run ends on the platform saying the row reported in: while it cannot be asked, a wait that will not end by
+             itself says why instead of spinning on. -->
+        <p v-if="unheard && !opening" class="flex items-center gap-2 text-xs text-warning" role="status" data-add-sandbox-unheard>
+            <Icon name="exclamation-circle" />
+            {{ unheard }}
+        </p>
     </div>
 </template>

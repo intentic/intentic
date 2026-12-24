@@ -8,17 +8,17 @@ import { idTokenClaims } from "../../client/auth/googleToken";
 import { hasFedCm, useGooglePress } from "./googlePress";
 import { countHandoffSent, handoffSpent, markHandoffSpent } from "./handoffSpent";
 import { apiClient } from "../../lib/useApi";
+import { useGoogleReturn } from "../../client/auth/googleReturn";
 import { useAuth } from "../../client/auth/useAuth";
 import { emailOnly } from "../../client/auth/signInMethods";
 import { useGoogleIdentity } from "../../client/auth/useGoogleIdentity";
-import { readSignInOptions } from "./signInOptions";
+import { useOtherWays } from "./desktopOtherWays";
 import DesktopAuthRail from "./DesktopAuthRail.vue";
 import { openedOnPhone } from "./phone/phoneLink";
 import { desktopAuthLinkParts } from "./redeemHandoff";
 import { desktopAuthLink, signInThroughBrowser } from "../../app/environments/desktop";
 import { arrivingProfile } from "../../app/useProfile";
 import { useT } from "@intentic/ui/i18n";
-import { toTop } from "../../lib/routes/links";
 
 // Runs in the user's real browser, not the app's webview (Google refuses OAuth there; see environments/desktop.ts).
 // Session handling is this page's own job, not a route guard's: bouncing a signed-out window to /login would sign
@@ -35,17 +35,13 @@ import { toTop } from "../../lib/routes/links";
 const t = useT();
 
 const route = useRoute();
-const { user, refresh, signInWithGoogle, signInWithGoogleCredential } = useAuth();
+const { user, refresh, signInWithGoogleCredential } = useAuth();
 const { getIdToken, renderButton, adoptIdToken, refusedCredentials, cancelSignIn } = useGoogleIdentity();
 
-// A signed-out browser can sign in by emailed code and come straight back here to run the hand-off; where codes are mailed.
-const emailOffered = ref(false);
-const emailSignInLink = computed(() => toTop(`login`, {}, { returnTo: route.fullPath }));
-onMounted(async () => {
-    emailOffered.value = (await readSignInOptions()).email;
-});
-
-const error = ref<NoticeModel | undefined>(undefined);
+// Said from the first frame to a reader Google's own page sent back without a sign-in, in place of the hand-off that
+// would start by itself: it would only put the same button up again.
+const googleSaid = useGoogleReturn();
+const error = ref<NoticeModel | undefined>(googleSaid === undefined ? undefined : noticeOf(googleSaid, { tone: `warning` }));
 const working = ref(false);
 // Which wait the user is in; only `signin` (Google) can need a click, so only then does the button show.
 const stage = ref<`checking` | `signin` | `handing` | `done`>(`checking`);
@@ -57,6 +53,10 @@ const onPhone = openedOnPhone(route.query);
 // The app's press said "not that account" (`intentic://signin?switch=1`), so every road that answers without asking
 // is refused here and Google's chooser is what this page puts up. The fork below turns it on too.
 const picking = ref(route.query[`switch`] === `1`);
+const { emailOffered, emailSignInLink, useGooglesOwnPage } = useOtherWays({
+    picking,
+    failed: (err) => void (error.value = noticeFrom(err, t(`auth.useAuth.googleUnreachable`))),
+});
 
 // The pair that would not name one person, held for the reader to settle rather than handed over.
 const disagreement = ref<{ readonly google: string; readonly intentic: string; readonly idToken: string } | undefined>(undefined);
@@ -129,12 +129,6 @@ const platformSession = async (): Promise<boolean> => {
     }
 };
 
-// Last resort: a full-page redirect works even where Google's in-page frame won't run. Returns to this same URL
-// with fresh tokens stored, so the check above then succeeds on its own.
-const useGooglesOwnPage = async (): Promise<void> => {
-    await signInWithGoogle(route.fullPath);
-};
-
 // Whether this credential may cross as this browser's own sign-in. A browser with no Intentic session takes the
 // credential as one (the trade the login screen makes), equal addresses hand over, and anything else stops at the
 // fork: the app has no way to reconcile two people, and shipping both is what made "Switch Google account" loop.
@@ -185,8 +179,9 @@ const hand = async (): Promise<void> => {
     try {
         const session = await platformSession();
         // An account with no Google sign-in: nothing to mint and nothing to agree, so the mint the router started on
-        // arrival is called off and the session crosses alone.
-        if (session && emailOnly(user.value?.signInMethods)) {
+        // arrival is called off and the session crosses alone. Not on a switch: that session is the account being left, and
+        // "Add another account" answered with it, over and over (2026-12-24).
+        if (session && !picking.value && emailOnly(user.value?.signInMethods)) {
             cancelSignIn();
             await deliver(undefined);
             return;
@@ -279,6 +274,9 @@ onMounted(() => {
     if (link !== undefined && handoffSpent(link.state)) {
         spent.value = true;
         stage.value = `done`;
+        return;
+    }
+    if (googleSaid !== undefined) {
         return;
     }
     void hand();
@@ -445,7 +443,7 @@ onMounted(() => {
                         </button>
                     </template>
                     <!-- No Google account for this sign-in: an emailed code on /login, which brings the reader back here. -->
-                    <a v-if="emailOffered && !picking" class="escape" :href="emailSignInLink">{{ t(`auth.desktopAuth.useEmailCode`) }}</a>
+                    <a v-if="emailOffered" class="escape" :href="emailSignInLink">{{ t(`auth.desktopAuth.useEmailCode`) }}</a>
                 </template>
             </section>
 

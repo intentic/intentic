@@ -15,7 +15,7 @@ import { machineKeyOf } from "../../../../models/sandbox/devices/work/deviceWork
 import { doorsHolding, type MachineDoor } from "../../live/sandboxDoors";
 import { useDeviceRelays } from "../../live/useDeviceRelays";
 import { useT } from "@intentic/ui/i18n";
-import { finishOnHome } from "../../../../models/sandbox/finishOnHome";
+import { setUpAgainOnHome } from "../../../../models/sandbox/finishOnHome";
 
 const t = useT();
 
@@ -174,12 +174,12 @@ const repair = async (): Promise<void> => {
                         />
                         <Button v-if="!busy" :label="t(`ui.action.cancel`)" size="small" tier="quiet" @click="confirming = false" />
                     </template>
-                    <!-- The same repair by hand, for the owner with no machine connected: its setup finished again on Home. Never
+                    <!-- The same repair by hand, for the owner with no machine connected: its setup run again on Home. Never
                          a member's, whose setup is not theirs to run. -->
                     <Button
                         v-else-if="isOwner && active"
                         :as="RouterLink"
-                        :to="finishOnHome(active.id)"
+                        :to="setUpAgainOnHome(active.id)"
                         size="small"
                         tier="boring"
                         :label="t(`sandbox.containerHealthCard.openSetupScreen`)"

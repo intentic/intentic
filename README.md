@@ -43,7 +43,7 @@ You hand out tasks, agents plan and work in parallel, and you review the result.
 ## Get started
 
 1. **[Sign in](https://app.intentic.dev)** with Google or a code sent to your email. No card, no password.
-2. **Paste one command** on the computer that will run your sandbox. The setup page fills in your code.
+2. **Paste one command** on the computer that will run your sandbox. The app shows it with your code filled in.
 
    ```sh
    curl -fsSL https://intentic.dev/connect | sh -s -- <SETUP_CODE>

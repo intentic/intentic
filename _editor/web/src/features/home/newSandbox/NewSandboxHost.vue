@@ -6,7 +6,7 @@
      were; a first sandbox, with no screen of its own to go back to, is shown its page. An address
      asking to finish a setup left unfinished (`?finish=<id>`) is that press, made for the reader: no dialog, the row's
      own run. `?machine=hosted` (and its `tier=`) picks a machine of ours in the dialog, and for an account's first
-     sandbox is the press itself, with no dialog either (setup/add/firstCloud.ts); `?found=` is where its reader lands
+     sandbox is the press itself, with no dialog either (setup/add/firstCloud.ts); `?machine=mine` picks the command; `?found=` is where its reader lands
      once it is open (lib/foundOnComputer.ts).
      A SETUP STILL UNDER WAY AS THE PAGE LOADS is taken up again (2026-12-17, newSandbox.ts `setupToTakeUp`): a reload
      had left it only "Finish setting up" in the checklist.
@@ -17,12 +17,12 @@
 import type { SandboxSummary } from "@intentic/api-contract";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { desktopVersion } from "../../../app/environments/desktop";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { FOUND_QUERY, foundAfterSetup, landingAfterSetup } from "../../../lib/foundOnComputer";
 import { HOME_PATH } from "../../../lib/routes/firstScreens";
 import { finishableSandboxes, switchableSandboxes } from "../../../models/sandbox/live/roster";
-import { cloudOffered, firstCloudAsked } from "../../setup/add/firstCloud";
-import { HOSTED } from "../../setup/add/useAddSandbox";
+import { cloudOffered, firstCloudAsked, pickAsked } from "../../setup/add/firstCloud";
 import { useAddSandboxHere } from "../../setup/add/useAddSandboxHere";
 import { useSetupRunProgress } from "../../setup/progress/useSetupRunProgress";
 import { useT } from "@intentic/ui/i18n";
@@ -32,6 +32,7 @@ import { useNotifications } from "../../../workbench/notifications/notifications
 import NewSandboxDialog from "./NewSandboxDialog.vue";
 import { desktopGauge, hostedGauge, machineGauge, type NewSandboxGauge } from "./newSandboxGauge";
 import {
+    againAskedBy,
     finishAskedBy,
     followedSetup,
     followedSetups,
@@ -58,8 +59,9 @@ const watching = computed(() => newSandboxShownBy(route));
 const pressed = ref(false);
 const opening = ref(false);
 const resumed = ref(false);
-// The row being finished, kept for a press again after its code was refused.
-let finished: SandboxSummary | undefined;
+// The row being finished and the machine it was asked to be finished on, kept for a press again after its start was refused:
+// "Try again" on a machine of ours asked for by name used to answer with a command for a terminal (2026-12-24).
+let finished: { readonly row: SandboxSummary; readonly asked: `hosted` | undefined } | undefined;
 // How the run ended, decided once: whatever answers after that (a navigation this host made, a late report) is not news.
 let settled = false;
 
@@ -132,10 +134,11 @@ const here = useAddSandboxHere({
         readyUnseen(sandboxId);
     },
 });
-// A machine of ours asked for by the address is the dialog's pick, while one can start; the form says why when not.
+// What the address asked for by name is the dialog's pick, while it is on offer; the form says why a machine of ours is not.
 const cloudAsk = { machine: machineAskedBy(route), tier: tierAskedBy(route) };
-if (cloudAsk.machine === `hosted`) {
-    here.add.pick.value = HOSTED;
+const named = pickAsked(route.query[`machine`], desktopVersion() !== undefined);
+if (named !== undefined) {
+    here.add.pick.value = named;
 }
 // An account's first, asked for by name, needs no form: its page stands while the list and the offers are read, then the
 // press is made for the reader. Refused, or with no machine to be had, the dialog comes up instead and says so.
@@ -248,7 +251,8 @@ const run: NewSandboxRun = {
         if (busy.value || here.add.started.value !== undefined) {
             return;
         }
-        finished = row;
+        // One waited on because it already had a machine of ours is a machine of ours to press for again, had it since or not.
+        finished = { row, asked: asked ?? ((row.hosted ?? null) === null ? undefined : `hosted`) };
         resumed.value = true;
         pressed.value = true;
         newSandboxBusy.value = true;
@@ -256,7 +260,9 @@ const run: NewSandboxRun = {
     },
     retry: () => {
         if (resumed.value && here.add.started.value === undefined && finished !== undefined) {
-            void run.resume(finished);
+            const { row, asked } = finished;
+            // As the list has it now: a start that was refused may have left the row changed (a machine handed back).
+            void run.resume(sandbox.sandboxes.value.find((entry) => entry.id === row.id) ?? row, asked);
             return;
         }
         void here.add.retry();
@@ -300,14 +306,16 @@ const stopHolding = notifications.hold(`new-sandbox`, () => {
 });
 
 // Asked by the address to finish a row: pressed for the reader once the account's list names it as theirs and unfinished,
-// or as theirs and removed from its machine (the removed notice's "Set it up again"). A row the list does not offer (a stale link, someone else's) asks nothing, and Home's chat comes back.
+// or as theirs and removed from its machine (the removed notice's "Set it up again"), or, where the press said so
+// (`again`), as any sandbox of theirs. A row the list does not offer (a stale link, someone else's) asks nothing, and
+// Home's chat comes back.
 watch(
     () => [finishAskedBy(route), sandbox.sandboxes.value] as const,
     ([asked, rows]) => {
         if (asked === undefined || pressed.value) {
             return;
         }
-        const row = finishableSandboxes(rows).find((entry) => entry.id === asked);
+        const row = finishableSandboxes(rows, againAskedBy(route)).find((entry) => entry.id === asked);
         if (row !== undefined) {
             void run.resume(row, machineAskedBy(route));
         } else {

@@ -24,7 +24,7 @@ export const sendInviteEmail = async (config: Config, logger: Logger, invite: In
         html: linkEmail({
             heading: `${invite.inviterName} invited you to a sandbox`,
             body: `You've been invited to open and work in the <strong>${invite.sandboxName}</strong> sandbox on intentic.
-            Accept below and sign in with your Google account (${invite.to}).`,
+            Accept below and sign in as ${invite.to}.`,
             action: `Accept invitation`,
             link: invite.link,
         }),

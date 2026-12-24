@@ -854,7 +854,7 @@ enum DockerCommand {
 enum SandboxCommand {
     /// Run a sandbox on this device and expose it to your browser (the setup one-liner's flow)
     Connect {
-        /// The short-lived code from the platform's setup screen (or SETUP_CODE / CONNECT_TOKEN env)
+        /// The short-lived code from the setup command (or SETUP_CODE / CONNECT_TOKEN env)
         #[arg(env = "SETUP_CODE")]
         setup_code: Option<String>,
         /// Start without prompting even if other sandboxes are already running

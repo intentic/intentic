@@ -1,5 +1,5 @@
 import { sandboxSummary } from "../../../testing/sandboxSummary";
-import { cloudOffered, firstCloudAsked } from "./firstCloud";
+import { cloudOffered, firstCloudAsked, pickAsked } from "./firstCloud";
 import { COMMAND, HOSTED } from "./useAddSandbox";
 
 // When "Start in your browser" is answered by making the sandbox, and when by the form.
@@ -18,4 +18,17 @@ it(`asks first where this account cannot have a machine of ours right now`, () =
     const hosted = { value: HOSTED, label: `Intentic`, icon: `cloud` as const };
     const command = { value: COMMAND, label: `A command`, icon: `terminal` as const };
     expect([cloudOffered([hosted, command]), cloudOffered([command]), cloudOffered([])]).toEqual([true, false, false]);
+});
+
+describe(`the pick an address asks for`, () => {
+    it(`is a machine of ours, or the command the site's "Get the command" promises`, () => {
+        expect(pickAsked(`hosted`, false)).toBe(HOSTED);
+        expect(pickAsked(`mine`, false)).toBe(COMMAND);
+        expect([pickAsked(undefined, false), pickAsked(`else`, false)]).toEqual([undefined, undefined]);
+    });
+
+    it(`leaves the app its own computer, which needs no command`, () => {
+        expect(pickAsked(`mine`, true)).toBeUndefined();
+        expect(pickAsked(`hosted`, true)).toBe(HOSTED);
+    });
 });

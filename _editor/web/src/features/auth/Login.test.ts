@@ -178,6 +178,17 @@ it(`brings Google's redirect back to that same page`, async () => {
 
 // An unchecked returnTo makes this the one page users expect Google on into an open redirect; `//host` is
 // protocol-relative to every URL parser.
+it(`says a cancel on Google's own page, and why that page would not open`, async () => {
+    query.value = { returnTo: `/invite/tok-1`, error: `access_denied` };
+    const el = await mount();
+    expect(el.textContent).toContain(`You left Google's page before it finished.`);
+
+    signInWithGoogle.mockRejectedValueOnce(new Error(`Couldn't start Google's sign-in.`));
+    [...el.querySelectorAll(`button`)].find((button) => button.classList.contains(`escape`))?.click();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(el.textContent).toContain(`Couldn't start Google's sign-in.`);
+});
+
 it(`refuses a destination that leaves this origin`, async () => {
     query.value = { returnTo: `//evil.example` };
 

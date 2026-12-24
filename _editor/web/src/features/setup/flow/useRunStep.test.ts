@@ -24,17 +24,15 @@ const stage = (over: { mobile?: boolean; inApp?: boolean; installer?: ReturnType
     const row = { created: ref<SandboxSummary | null>(sandboxSummary({ id: `s1`, name: `workspace` })) };
     const reader = { mobile: ref(over.mobile ?? false), inApp: ref(over.inApp ?? false), installer: ref(over.installer) };
     const cmdOs = ref<`unix` | `windows`>(`unix`);
-    const mode = ref<`intentic` | `own`>(`intentic`);
-    const cfToken = ref(``);
     const openDesktopLink = jest.fn((_link: string) => undefined);
     const scope = effectScope();
     scopes.push(scope);
-    const step = scope.run(() => useRunStep({ command, row, reader, cmdOs, mode, cfToken, project: over.project, openDesktopLink }))!;
+    const step = scope.run(() => useRunStep({ command, row, reader, cmdOs, project: over.project, openDesktopLink }))!;
     const ready = (): void => {
         command.setup.value = minted;
         command.commandReady.value = true;
     };
-    return { command, row, cmdOs, mode, cfToken, openDesktopLink, step, ready };
+    return { command, row, cmdOs, openDesktopLink, step, ready };
 };
 
 afterEach(() => {
@@ -84,8 +82,8 @@ describe(`what rides with the command`, () => {
         expect(stage().step.selectedCommand.value).toBe(``);
     });
 
-    it(`carries the sync folder only once sync is switched on, and the token only on the own-zone path`, () => {
-        const { mode, cfToken, step, ready } = stage();
+    it(`carries the sync folder only once sync is switched on`, () => {
+        const { step, ready } = stage();
         ready();
         expect(step.syncEnabled.value).toBe(false);
         step.syncEnabled.value = true;
@@ -93,10 +91,8 @@ describe(`what rides with the command`, () => {
         const dev = ` PLATFORM_URL=${shellQuote(`http://localhost`)} INTENTIC_AGENT_AUTH_VOLUME='intentic-dev-agent-auth' SANDBOX_IMAGE='intentic-sandbox:dev'`;
         const origin = step.webOrigin === undefined ? `` : ` WEB_ORIGIN=${shellQuote(step.webOrigin)}`;
         expect(step.selectedCommand.value).toBe(bashCommand(`sh`, `env${dev}${origin} SYNC_DIR=${shellQuote(folder)} `, minted.code));
-        mode.value = `own`;
-        cfToken.value = ` cf-token `;
         step.syncEnabled.value = false;
-        expect(step.selectedCommand.value).toBe(bashCommand(`sh`, `env CF_TOKEN=${shellQuote(`cf-token`)}${dev}${origin} `, minted.code));
+        expect(step.selectedCommand.value).toBe(bashCommand(`sh`, `env${dev}${origin} `, minted.code));
     });
 
     it(`offers sync only beside a command it can ride, and never on the compose tab`, () => {

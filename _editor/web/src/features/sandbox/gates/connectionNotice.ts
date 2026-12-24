@@ -43,7 +43,8 @@ export type ConnectionAction =
     | { readonly kind: "signin"; readonly label: string }
     // The wake was refused because the free plan's month is spent; the plan lifts it.
     | { readonly kind: "billing"; readonly label: string }
-    // The same refusal on a page that may not sell a plan (nativeApp.ts `sellsPlans`): the way on that costs nothing.
+    // A machine of ours that will not start, for want of hours on a page that may not sell a plan (nativeApp.ts
+    // `sellsPlans`) or because the account's are switched off: the way on that costs nothing, a sandbox of their own.
     | { readonly kind: "ownComputer"; readonly label: string };
 
 export interface ConnectionNotice {
@@ -195,7 +196,7 @@ const suspendedNotice = (input: ConnectionNoticeInput, name: string): Connection
     return {
         title: t(`sandbox.connectionNotice.hostedSandboxesSwitchedOff`),
         body: t(`sandbox.connectionNotice.weWontStartMachine`),
-        action: { kind: `setup`, label: t(`sandbox.words.runOnMyComputer`) },
+        action: { kind: `ownComputer`, label: t(`sandbox.words.runOnMyComputer`) },
         waiting: false,
     };
 };

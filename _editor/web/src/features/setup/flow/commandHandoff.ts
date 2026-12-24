@@ -1,9 +1,8 @@
-import { t } from "@intentic/ui/i18n";
 import type { SetupReport } from "@intentic/api-contract";
 
-// Where the install command is on its way to a machine, why none is on screen yet, and when a quiet wait needs a word.
+// Where the install command is on its way to a machine, and when a quiet wait needs a word.
 
-// `locked` no command yet (`lockedReasonOf` says what is missing); `yours` shown, nothing in flight; `handed` copied or
+// `locked` no command yet; `yours` shown, nothing in flight; `handed` copied or
 // given to the app, waiting on the reader's machine; `claimed` a machine redeemed the code, so the wait is earned.
 export type Handoff = `locked` | `yours` | `handed` | `claimed`;
 
@@ -24,51 +23,6 @@ export const handoffOf = ({ commandReady, claimedAt, report, copied, launched }:
         return `claimed`;
     }
     return copied || launched ? `handed` : `yours`;
-};
-
-export interface LockInput {
-    readonly addressless: boolean;
-    readonly mode: `intentic` | `own`;
-    // The failed mint's title; interpolated whole, a notice renders as its own JSON.
-    readonly mintError: string | undefined;
-    readonly cfToken: string;
-    readonly cfTokenValid: boolean;
-    readonly zonesLoading: boolean;
-    readonly zonesError: string | undefined;
-    readonly zone: string | undefined;
-    readonly subdomainValid: boolean;
-}
-
-// The own-zone form's first unanswered question, or undefined once every answer is in.
-const zoneQuestion = (lock: LockInput): string | undefined => {
-    if (lock.cfToken.length === 0) {
-        return t(`setup.commandHandoff.enterToken`);
-    }
-    if (!lock.cfTokenValid) {
-        return t(`setup.commandHandoff.tokenValid`);
-    }
-    if (lock.zonesLoading) {
-        return t(`setup.commandHandoff.checkingZones`);
-    }
-    if (lock.zonesError !== undefined) {
-        return t(`setup.commandHandoff.fixToken`);
-    }
-    if (lock.zone === undefined) {
-        return t(`setup.commandHandoff.chooseZone`);
-    }
-    return lock.subdomainValid ? undefined : t(`setup.commandHandoff.invalidSubdomain`);
-};
-
-// Why no command is on screen yet, in the words of what is missing.
-export const lockedReasonOf = (lock: LockInput): string => {
-    // Not a wait: no command is coming, so this states the fact rather than saying 'Preparing…', which read as hung.
-    if (lock.addressless) {
-        return t(`setup.commandHandoff.addressless`);
-    }
-    if (lock.mode === `intentic`) {
-        return lock.mintError ?? t(`setup.commandHandoff.preparingDomain`);
-    }
-    return zoneQuestion(lock) ?? lock.mintError ?? t(`setup.commandHandoff.preparingCommand`);
 };
 
 // Once the wait reads as a misunderstanding (ms): a long fuse wherever the command is not the path (compose, a phone,

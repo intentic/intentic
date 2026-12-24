@@ -851,7 +851,7 @@ fn rerun_command() -> String {
     match std::env::var("SETUP_CODE").ok().filter(|c| !c.is_empty()) {
         Some(code) => format!(
             "$env:SETUP_CODE='{code}'; irm https://intentic.dev/connect.ps1 | iex\n\n  \
-             (that code expires 30 minutes after it was issued - if it has, open the setup page again for a fresh one)"
+             (that code expires 30 minutes after it was issued - if it has, copy a fresh command from where you got this one)"
         ),
         None => "irm https://intentic.dev/connect.ps1 | iex".to_string(),
     }

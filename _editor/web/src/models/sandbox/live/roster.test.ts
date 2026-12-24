@@ -84,3 +84,12 @@ it(`lets Home finish the owner's sandbox whose container was removed, alongside 
     const sharedRemoved = row({ id: `shared`, tier: `maintainer`, lastSeenAt: SEEN, removedAt: SEEN });
     expect(finishableSandboxes([draft, removed, live, sharedRemoved])).toEqual([draft, removed]);
 });
+
+// "Check setup", "Check the machine" and "Re-run its setup" are pressed on a sandbox that connected and went quiet: Home
+// found nothing to finish and put its chat back, as it had for a removed one.
+it(`lets Home run the setup of a connected sandbox again only where the press asked for it, and never someone else's`, () => {
+    const live = row({ id: `live`, lastSeenAt: SEEN });
+    const shared = row({ id: `shared`, tier: `maintainer`, lastSeenAt: SEEN });
+    expect(finishableSandboxes([live, shared])).toEqual([]);
+    expect(finishableSandboxes([live, shared], true)).toEqual([live]);
+});

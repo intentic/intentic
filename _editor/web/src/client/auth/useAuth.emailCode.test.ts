@@ -10,12 +10,14 @@ type SendInput = { email: string; type: string; fetchOptions?: { query?: Record<
 const sendVerificationOtp = jest.fn<(input: SendInput) => Promise<ClientAnswer>>();
 const signInEmailOtp = jest.fn<(input: { email: string; otp: string }) => Promise<ClientAnswer>>();
 const linkSocial = jest.fn<(input: { provider: string; callbackURL: string }) => Promise<ClientAnswer>>();
+type SocialInput = { provider: string; callbackURL: string; errorCallbackURL?: string };
+const signInSocial = jest.fn<(input: SocialInput) => Promise<ClientAnswer>>();
 const getSession = jest.fn<() => Promise<ClientAnswer>>();
 jest.doMock(`better-auth/client`, () => ({
     createAuthClient: () => ({
         getSession: () => getSession(),
         emailOtp: { sendVerificationOtp: (input: SendInput) => sendVerificationOtp(input) },
-        signIn: { emailOtp: (input: { email: string; otp: string }) => signInEmailOtp(input) },
+        signIn: { emailOtp: (input: { email: string; otp: string }) => signInEmailOtp(input), social: (input: SocialInput) => signInSocial(input) },
         linkSocial: (input: { provider: string; callbackURL: string }) => linkSocial(input),
     }),
 }));
@@ -40,6 +42,7 @@ const SESSION_USER = { id: `u-1`, email: `ana@corp.example`, name: `Ana`, image:
 beforeEach(async () => {
     sendVerificationOtp.mockReset().mockResolvedValue({ data: { success: true }, error: null });
     signInEmailOtp.mockReset().mockResolvedValue({ data: {}, error: null });
+    signInSocial.mockReset().mockResolvedValue({ data: {}, error: null });
     linkSocial.mockReset().mockResolvedValue({ data: {}, error: null });
     getSession.mockReset().mockResolvedValue({ data: { user: SESSION_USER, session: { token: `session-token` } }, error: null });
     meGet.mockReset().mockResolvedValue({ ...SESSION_USER, signInMethods: [`email`] });
@@ -121,5 +124,29 @@ it(`reads an account /me could not describe as a Google one, and asks again next
 it(`links Google to the account signed in now, returning to the page asked for`, async () => {
     await useAuth().linkGoogle(`/settings`);
 
-    expect(linkSocial).toHaveBeenCalledWith({ provider: `google`, callbackURL: `${globalThis.location.origin}/settings` });
+    const settings = `${globalThis.location.origin}/settings`;
+    expect(linkSocial).toHaveBeenCalledWith({ provider: `google`, callbackURL: settings, errorCallbackURL: settings });
+});
+
+// Cancelled at Google with no page named for it, the reader ended on the API's own bare 404, their invite gone.
+it(`has Google's page come back to the one it was pressed on, and names the account to link`, async () => {
+    await useAuth().refresh();
+    await useAuth().linkGoogle(`/settings?error=access_denied`);
+
+    expect(linkSocial).toHaveBeenCalledWith(
+        expect.objectContaining({ errorCallbackURL: `${globalThis.location.origin}/settings`, loginHint: `ana@corp.example` }),
+    );
+    await useAuth().signInWithGoogle(`/invite/tok-1`);
+    expect(signInSocial).toHaveBeenCalledWith({
+        provider: `google`,
+        callbackURL: `${globalThis.location.origin}/invite/tok-1`,
+        errorCallbackURL: globalThis.location.href,
+    });
+});
+
+// The client answers a refusal rather than throwing it, and nothing looked: the press did nothing.
+it(`throws what kept Google's page from opening, for the screen to say`, async () => {
+    signInSocial.mockResolvedValue({ error: { status: 503 } });
+
+    await expect(useAuth().signInWithGoogle(`/`)).rejects.toThrow(`Couldn't start Google's sign-in`);
 });

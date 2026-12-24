@@ -163,7 +163,7 @@ export const inviteRoutes = {
             throw new ORPCError(`BAD_REQUEST`, { message: `This invite link has expired, ask the owner to resend it.` });
         }
         if (decision === `wrong-email`) {
-            throw new ORPCError(`FORBIDDEN`, { message: `This invite is for ${member.email}. Sign in with that Google account to accept.` });
+            throw new ORPCError(`FORBIDDEN`, { message: `This invite is for ${member.email}. Sign in as that address to accept.` });
         }
         if (decision === `accept`) {
             const acceptedAt = new Date();
