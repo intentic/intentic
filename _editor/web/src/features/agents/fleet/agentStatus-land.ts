@@ -48,18 +48,19 @@ export const landedAway = (
             offerReland,
         };
     }
-    // A partial discard: the fraction is enough to decide whether enough survived.
+    // A partial discard says how much went, in words: a bare "116/117" named neither files nor what became of them.
     return {
-        text: `${presence.present}/${presence.landed}`,
+        text: t(`agents.agentStatus.filesRemoved`, { count: presence.landed - presence.present, total: presence.landed }),
         tip: { title: t(`agents.agentStatus.partlyRemoved`), rows: [inWorkspace], note: `${t(`agents.agentStatus.restOnBranch`)}. ${by.note}` },
-        icon: `arrows-h`,
+        icon: `link-broken`,
         offerReland,
     };
 };
 
 // Who took landed work out, as the card's line (absent where "Removed" alone is all it can say) and the hover's
 // sentence. The sandbox names someone only when one party acted on the workspace while the work went; otherwise the
-// hover says it could have been either, and that Land again puts back what was taken out on purpose.
+// hover says it could have been either, and that the press beside it puts back what was taken out on purpose. It never
+// names that press, which reads Land again or Accept again by the sandbox's mode.
 interface RemovalWords {
     readonly line?: string;
     readonly note: string;

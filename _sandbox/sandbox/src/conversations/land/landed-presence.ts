@@ -6,6 +6,7 @@ import { materializedPaths } from "../../git/changes/changes-porcelain.js";
 import { checkpointOf } from "./agent-changes.js";
 import type { IsolatedAgent, Remover } from "../registry/agents-store.js";
 import { mainTreeRepos } from "./branch/branch-repos.js";
+import { UNDERIVED } from "./rederive.js";
 import { createPathLists, type ExpiryTracker } from "../registry/expiry.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 
@@ -13,6 +14,10 @@ import type { AgentWorktrees } from "../worktrees/worktrees.js";
 // see: discard those changes and no sha moves, yet nothing of the land remains. Present means still dirty, absorbed
 // into history, or on disk where the checkout's ignore rules hide it from git (ignoredOnDisk); opposite of origins.ts,
 // where a commit ENDS a claim instead of confirming it.
+//
+// A FILE THE REPOSITORY DERIVES IS NOT COUNTED (UNDERIVED, as in every other reading of a land): no land puts one in the
+// tree, the repository's writers do, seconds later (rederive.ts). Counted, each read as taken out until they had, so a
+// land that touched one said "116/117" and offered Land again until its commit (2026-12-24).
 //
 // WHO TOOK IT OUT is read off who acted on the main tree between two readings: the people noted as they threw changes
 // away (`note`) and the agents the caller saw at work there (`refresh`'s `active`). Only a sole candidate is named; two,
@@ -160,6 +165,16 @@ const ignoredOnDisk = (dir: string, paths: readonly string[], git: GitRunner): P
         return found;
     });
 
+// `read` asked at most once per repo, however many landings of one pass ask it.
+const oncePerRepo = <T>(read: (dir: string) => Promise<T>): ((repo: string, dir: string) => Promise<T>) => {
+    const reads = new Map<string, Promise<T>>();
+    return (repo, dir) => {
+        const held = reads.get(repo) ?? read(dir);
+        reads.set(repo, held);
+        return held;
+    };
+};
+
 export const createLandedPresences = (
     worktrees: AgentWorktrees,
     logger: Logger,
@@ -178,7 +193,7 @@ export const createLandedPresences = (
         if (hit !== undefined) {
             return hit;
         }
-        const { stdout } = await git(dir, ["diff", "--name-only", "--no-renames", "-z", from, to]);
+        const { stdout } = await git(dir, ["diff", "--name-only", "--no-renames", "-z", from, to, ...UNDERIVED]);
         const paths = materializedPaths(stdout);
         spans.set(key, paths);
         return paths;
@@ -220,24 +235,8 @@ export const createLandedPresences = (
             const sole = soleRemover([...noted.values(), ...(active ?? [])]);
             noted = new Map();
             // Read once per repo in a pass, and across passes once per generation of the checkout.
-            const dirty = new Map<string, Promise<ReadonlySet<string>>>();
-            const dirtyIn = (repo: string, dir: string): Promise<ReadonlySet<string>> => {
-                let paths = dirty.get(repo);
-                if (paths === undefined) {
-                    paths = uncommittedPaths(dir, git);
-                    dirty.set(repo, paths);
-                }
-                return paths;
-            };
-            const heads = new Map<string, Promise<string | undefined>>();
-            const headOf = (repo: string, dir: string): Promise<string | undefined> => {
-                let head = heads.get(repo);
-                if (head === undefined) {
-                    head = feedHeadSha(dir, git);
-                    heads.set(repo, head);
-                }
-                return head;
-            };
+            const dirtyIn = oncePerRepo((dir) => uncommittedPaths(dir, git));
+            const headOf = oncePerRepo((dir) => feedHeadSha(dir, git));
             // One repo's share of an entry's landing: nothing where it never landed through the one door that records
             // it, both sides free once absorbed, and `unread` when git could not answer this time.
             const tallyRepo = async (
@@ -261,6 +260,9 @@ export const createLandedPresences = (
                 }
                 const dir = worktrees.mainDir(repo);
                 try {
+                    // The tree before HEAD, never the other way round: a commit falling between the two is then in both,
+                    // where HEAD first left what it took in neither, and the whole land read as taken out.
+                    const uncommitted = await dirtyIn(repo, dir);
                     const head = await headOf(repo, dir);
                     if (head === undefined) {
                         return `unread`;
@@ -270,7 +272,6 @@ export const createLandedPresences = (
                     const anchor = await anchorFor(dir, repo, landedTip, base);
                     const own = await pathsBetween(dir, `own ${repo} ${anchor} ${landedTip}`, anchor, landedTip);
                     const committed = await expiry.committedSince(dir, repo, landedHead, head, applied);
-                    const uncommitted = await dirtyIn(repo, dir);
                     // Every-path-committed is the absorbed condition, but the durable mark is written elsewhere.
                     const { count, missing } = tallyLanding(own, applied, committed, uncommitted);
                     const ignored = missing.length === 0 ? 0 : (await ignoredOnDisk(dir, missing, git)).size;

@@ -580,20 +580,16 @@ it(`says so when the whole of a land has left the workspace`, () => {
     expect(card.textContent).toContain(`on branch`);
 });
 
-// Shows the fraction that survived, not the remainder: the question is whether enough survived to leave it.
-it(`counts what survived when only part of a land was discarded`, () => {
-    expect(mount(discarded(9, 12)).textContent).toContain(`9/12`);
+// Says how much went, of how much, in words: a bare "9/12" named neither files nor what became of them.
+it(`says how many files are gone when only part of a land was discarded`, () => {
+    const card = mount(discarded(9, 12));
+    expect(card.textContent).toContain(`3 of 12 files removed`);
+    expect(card.querySelector(`[data-icon="link-broken"]`)).not.toBeNull();
 });
 
 // Pairs with 'Removed' so it doesn't read as destroyed: the branch still holds all of it.
 it(`says the work is not lost, in the same breath`, () => {
     expect(mount(discarded(0, 4)).textContent ?? ``).toContain(`on branch`);
-});
-
-it(`shows a compact fraction when only part of a land was discarded`, () => {
-    const card = mount(discarded(1, 2));
-    expect(card.textContent ?? ``).toContain(`1/2`);
-    expect(card.querySelector(`[data-icon="arrows-h"]`)).not.toBeNull();
 });
 
 it(`offers the way back, and reports its own press`, () => {

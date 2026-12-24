@@ -996,10 +996,10 @@ describe("landedAway", () => {
         expect(away?.tip).toEqual({
             title: `Removed after it landed`,
             rows: [{ label: `In workspace`, value: `0/4` }],
-            note: `Still on its branch. Taken out after it landed, by you or by another agent tidying up: Land again only if you want them back.`,
+            note: `Still on its branch. Taken out after it landed, by you or by another agent tidying up. Put them back only if you want them.`,
         });
         expect(landedAway({ landedPresence: { landed: 4, present: 1 } })?.tip.note).toBe(
-            `Rest on its branch. Taken out after it landed, by you or by another agent tidying up: Land again only if you want them back.`,
+            `Rest on its branch. Taken out after it landed, by you or by another agent tidying up. Put them back only if you want them.`,
         );
     });
 });
@@ -1015,7 +1015,7 @@ describe("landedAway, named", () => {
         expect(away?.offerReland).toBe(false);
         expect(away?.tip.note).toBe(`Still on its branch. Orchestrator took them out after it landed, so this card doesn't offer to put them back.`);
         expect(took({ kind: `agent`, id: `gone` })?.text).toBe(`Removed by another agent`);
-        expect(took({ kind: `agent`, id: `orch`, title: `Orchestrator` }, 1)).toMatchObject({ text: `1/4`, offerReland: false });
+        expect(took({ kind: `agent`, id: `orch`, title: `Orchestrator` }, 1)).toMatchObject({ text: `3 of 4 files removed`, offerReland: false });
     });
 
     it("names the reader as you, another person by name, and an unnamed discard by where it happened; each offers Land again", () => {

@@ -159,6 +159,58 @@ test("a reading over a main checkout whose count stood still spawns no git and a
     expect(presences.of("c1")).toEqual({ landed: 2, present: 0 });
 });
 
+// A derived file on the branch is left out of the land and written by the repository's own writers after it (rederive.ts).
+// Counted, it read as taken out until they had, and the card offered Land again for a land nobody had touched.
+test("a derived file the land leaves to the repository's writers is not counted as taken out", async () => {
+    const { work, worktrees } = await setup();
+    await writeFile(join(work, ".gitattributes"), "/derived.txt merge=derived\n");
+    await writeFile(join(work, "derived.txt"), "before\n");
+    await sh(work, "add", "-A");
+    await sh(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "a derived file");
+    const conversation = await worktrees.ensure("c2", []);
+    await writeFile(join(conversation.cwd, "app.ts"), edited(1));
+    await writeFile(join(conversation.cwd, "other.ts"), edited(1));
+    await writeFile(join(conversation.cwd, "derived.txt"), "after\n");
+    const landed = await landAgent(worktrees, isolatedAgent(conversation.repos, { id: "c2" }));
+    const entry = isolatedAgent(landed.repos, { id: "c2" });
+    expect(await readFile(join(work, "app.ts"), "utf8")).toBe(edited(1));
+    expect(await readFile(join(work, "derived.txt"), "utf8")).toBe("before\n");
+
+    const presences = createLandedPresences(worktrees, logger, createExpiryTracker());
+    expect(await presences.refresh([entry])).toBe(false);
+    expect(presences.of("c2")).toBeUndefined();
+
+    // What really is taken out still counts, out of the files the land wrote.
+    await discardPaths(work, ["app.ts"]);
+    expect(await presences.refresh([entry])).toBe(true);
+    expect(presences.of("c2")).toEqual({ landed: 2, present: 1 });
+});
+
+// The version commit of a hands-off land falls while the card is being read. Whichever read it follows, the work it took is
+// in history or still uncommitted, never neither.
+test.each([
+    { after: "the uncommitted files", read: (args: readonly string[]) => args[0] === "diff" && args.includes("HEAD") },
+    { after: "HEAD", read: (args: readonly string[]) => args[0] === "rev-parse" },
+])("a commit falling right after a reading took $after never reads as work taken out", async ({ read }) => {
+    const { work, worktrees, conversation } = await setup();
+    await writeFile(join(conversation.cwd, "app.ts"), edited(1));
+    await writeFile(join(conversation.cwd, "added.ts"), "new file\n");
+    const landed = await landAgent(worktrees, isolatedAgent(conversation.repos));
+    let committed = false;
+    const presences = createLandedPresences(worktrees, logger, createExpiryTracker(), async (dir, args, env) => {
+        const answer = await defaultGit(dir, args, env);
+        if (!committed && dir === work && read(args)) {
+            committed = true;
+            await sh(work, "add", "-A");
+            await sh(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "version");
+        }
+        return answer;
+    });
+    await presences.refresh([isolatedAgent(landed.repos)]);
+    expect(committed).toBe(true);
+    expect(presences.of("c1")).toBeUndefined();
+});
+
 test("committing the landed work is the strongest form of present, and never reported as missing", async () => {
     const { work, worktrees, conversation } = await setup();
     await writeFile(join(conversation.cwd, "app.ts"), edited(1));
