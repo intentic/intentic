@@ -443,9 +443,16 @@ class Composer(
         attachments.uploadAgain()
         main.removeCallbacks(keep)
         if (carry) keepDraft() else readDraft()
+        // The one before's models: kept, a read this sandbox does not answer would never be owed again.
+        Catalog.providers = emptyList()
         menus.loadModels(::redraw)
         readSeal()
         redraw()
+    }
+
+    /** Reads the models again while none that can run is known: a first sign-in builds this before any sandbox answers. */
+    fun modelsOwed() {
+        if (!Catalog.runs()) menus.loadModels(::redraw)
     }
 
     /** The open sandbox lets the words go, then [then] opens the one they go along to ([sandboxChanged]). */

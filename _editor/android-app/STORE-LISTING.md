@@ -107,13 +107,12 @@ none; mail to the review address is forwarded to that account. Its agents run on
 terms allow for nobody in the EEA, so it is for the reviewers only. **Open Demo at least every 14 days until the review
 ends**: a free sandbox's disk is deleted after 14 days unopened (`HOSTED_IDLE_DAYS`).
 
-**Still to do**: an agent has to finish a task there. On v1.469.0 a Gemini key still fails at an agent's second step
-("missing a thought_signature"), and a new chat opens on a model that cannot run one. Both are fixed after v1.469.0: a chat
-then opens on Gemini 3.5 Flash Lite, which the free key serves 500 times a day. Its stronger models (Helium, Hydrogen, 3.8 Flash) stop at 20,
-about four agent turns, so a reviewer who picks one can run out (AI Studio, Rate Limit, read 2026-12-24). Fixed as well is
-the Apps tab, which drops back to the board in a sandbox without repositories. Update Demo to the release that has the
-fixes and run one task there. The form has a required box saying these details open every feature, so do not send the app
-for review before that is true. The switch that lets Google and its partners use the account for other testing is off.
+Checked on 2026-12-24 with Demo on v1.471.0: an agent wrote a file, read it back and answered, and the Apps tab stays open.
+Update Demo to the first release after v1.471.0 (see [the bundle](#before-production-review)), never back: on v1.469.0 a Gemini key fails at an agent's second step ("missing a thought_signature").
+A new chat opens on Gemini 3.5 Flash Lite, which the free key serves 500 times a day. Its stronger models (Helium, Hydrogen,
+3.8 Flash) stop at 20, about four agent turns, so a reviewer who picks one can run out (AI Studio, Rate Limit, read
+2026-12-24). The form has a required box saying these details open every feature, so try a task there again before sending
+the app for review. The switch that lets Google and its partners use the account for other testing is off.
 After the review, empty `SIGN_IN_REVIEW_EMAIL` and `SIGN_IN_REVIEW_CODE` to end it.
 
 ### Ads, news, health, government, finance
@@ -183,9 +182,9 @@ can read them, and Play leaves end-to-end encrypted data out of this form.
 
 ### Foreground services
 
-Play asks for each type's purpose and a link to a video of it in use. The one of the connection was recorded on 2026-12-24
-(not kept in the repository). **Still to record: the screen share**, on the first release after v1.469.0, where an agent on
-Demo can finish its task. Both then need a link Google can open. An emulator needs a current WebView: Android 16's
+Play asks for each type's purpose and a link to a video of it in use. Both were recorded on 2026-12-24, the
+connection and the screen share, and are unlisted on YouTube. The videos and their links are kept with the listing's images,
+not in the repository. Play's form shows no fields while the release is a draft; fill it in when they appear. An emulator needs a current WebView: Android 16's
 `google_apis` image has 133, while Android 12's has 91, which cannot run the web app. On a machine that is busy building,
 the app stops responding in it.
 
@@ -203,10 +202,11 @@ Lets the user's own AI agent look at the screen when the user agrees to it. The 
 
 ## Before production review
 
-1. **A new bundle.** The one on the internal track (1.0.0, version code 3) lacks what was fixed after it: a new chat opens
-   on a provider the sandbox can run, a paired phone connects when the app opens, and a web screen whose first load lost
-   its connection loads again. Play also requires apps that show AI output to let people report it without leaving the app;
-   every message's menu does since 2026-12-23, so version code 2 and older lack it.
+1. **The bundle.** A new one is needed, from the first release after v1.471.0, with Demo updated to that release first.
+   Version code 4 (v1.471.0, a draft on the internal track) must not go to review: after the first sign-in a new agent offers
+   Claude, which Demo does not have. Demo on v1.471.0 also sends every follow-up message from the phone to Claude, and it
+   fails. Older bundles are worse: in version code 3 a paired phone stays unconnected when the app opens, and version code 2
+   has no way to report AI output, which Play requires inside the app. On the new pair, check a first sign-in and a follow-up.
 2. **The platform and the web editor.** Done 2026-12-24: v1.469.0 is live on `app.intentic.dev`, sells no hosted plan inside
    the app (`nativeApp.ts`, `sellsPlans`; Play requires its own billing for digital services) and has the page that pairs a
    phone. `intentic-platform` and its standby take message reports, mailed to `ADMIN_EMAILS` and refused where there are none.
@@ -222,7 +222,8 @@ Lets the user's own AI agent look at the screen when the user agrees to it. The 
    - Done: the D-U-N-S number (Dun & Bradstreet Poland, free, came the same day).
    - Blocked on the firm's address (2026-12-23): Google refuses the number because Dun & Bradstreet's record has no street
      or city. They copy a sole trader's address from CEIDG's permanent place of business, which was empty; the address for
-     deliveries does not count. Their page says to fill it in CEIDG first, then send their update form, and to allow one
+     deliveries does not count. The change was applied for on 2026-12-24; CEIDG enters one by the next working day.
+     Their page says to fill it in CEIDG first, then send their update form, and to allow one
      to two weeks (<https://www.dnb.com/pl-pl/smb/duns/dnb-numer-duns.html>). Google sees the change up to five working
      days later. Check the record at <https://www.dnb.com/de-de/upik.html> before trying again: Google limits the tries.
    - Then: a new payments profile of the organization kind, whose name and address match Dun & Bradstreet's exactly; the

@@ -19,6 +19,7 @@ import dev.intentic.app.conversation.Composed
 import dev.intentic.app.conversation.Composer
 import dev.intentic.app.core.Calls
 import dev.intentic.app.core.ForkOf
+import dev.intentic.app.core.LinkState
 import dev.intentic.app.core.Outcome
 import dev.intentic.app.core.Request
 import dev.intentic.app.core.RequestOpenSandboxInner
@@ -134,6 +135,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
 
     private var fork: ForkOf? = null
     private var shownSandbox: String? = AppState.snapshot.open
+    private var live = AppState.snapshot.link is LinkState.Live
     private var watching: AutoCloseable? = null
     private var bars = androidx.core.graphics.Insets.NONE
     private var insets: WindowInsetsCompat? = null
@@ -211,6 +213,7 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
         if (ask.files.isNotEmpty()) composer.stage(ask.files, ask.from)
         if (!showing) {
             showing = true
+            composer.modelsOwed()
             back.isEnabled = true
             visibility = VISIBLE
             host.sheetShown(true)
@@ -338,6 +341,10 @@ class NewAgentSheet(private val activity: ComponentActivity, private val host: H
             // app opened on: that sandbox's own draft.
             composer.sandboxChanged(carry = showing)
         }
+        // A sandbox asleep, or one just signed in to, answers no read until its link is up.
+        val wasLive = live
+        live = snapshot.link is LinkState.Live
+        if (live && !wasLive) composer.modelsOwed()
         drawWhere()
         val before = awaiting ?: return
         snapshot.board.orEmpty().firstOrNull { it.startedHere != null && it.id !in before }?.let { reveal(it.id) }

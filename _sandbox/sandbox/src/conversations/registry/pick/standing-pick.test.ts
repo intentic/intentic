@@ -88,9 +88,21 @@ describe("a turn on the pick for whatever it does not itself name", () => {
 
     // A queued turn can carry the mark of a pick since spent, or replaced, by another turn.
     test("the mark of an older pick is taken off", () => {
-        for (const entry of [undefined, { profile: ON_A }]) {
-            expect(onStandingPick(turn({ pick: { at: 5, account: true } }), entry)).toEqual(turn());
-        }
+        const stale = { pick: { at: 5, account: true } } as const;
+        expect(onStandingPick(turn(stale), undefined)).toEqual(turn());
+        expect(onStandingPick(turn({ ...stale, agent: "claude" }), { profile: ON_A })).toEqual(turn({ agent: "claude" }));
+    });
+
+    test("with no pick, a follow-up that names nothing stays on the conversation's own provider, model and effort", () => {
+        const profile: StoredProfile = { provider: "endpoint/gemini", harness: "native", model: "gemini-3.5-flash-lite", effort: "high" };
+        const own = turn({ agent: "endpoint/gemini", harness: "native", model: "gemini-3.5-flash-lite", effort: "high" });
+        expect(onStandingPick(turn({ model: "" }), { profile })).toEqual(own);
+        expect(onStandingPick(own, { profile })).toEqual(own);
+        // Its first message has no record yet, and a model named alone is one of Claude's, the wire's default.
+        expect(onStandingPick(turn(), undefined)).toEqual(turn());
+        expect(onStandingPick(turn({ model: "claude-haiku-5" }), { profile })).toEqual(turn({ model: "claude-haiku-5" }));
+        // A role's turn is left for the model the role pins.
+        expect(onStandingPick(turn({ runRole: "loop-iteration" }), { profile })).toEqual(turn({ runRole: "loop-iteration" }));
     });
 });
 

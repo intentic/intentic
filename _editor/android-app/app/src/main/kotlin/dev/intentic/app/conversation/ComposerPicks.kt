@@ -123,6 +123,9 @@ object Catalog {
             ?: providers.firstOrNull { it.runnable && it.mark !in ONLY_PICKED }?.id
             ?: DEFAULT_PROVIDER
 
+    /** Whether a provider that can run here is known: until one is, a read that failed or came too early is owed again. */
+    fun runs(): Boolean = providers.any { it.runnable }
+
     /** What a message names when nothing else is picked: the core sends it on Claude, as the daemon does. */
     private const val DEFAULT_PROVIDER = "claude"
 

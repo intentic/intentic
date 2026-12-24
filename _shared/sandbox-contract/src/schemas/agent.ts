@@ -122,7 +122,7 @@ const AgentTurnFieldsSchema = z.object({
             "Workspace paths the prompt mentions with `@`. Unlike attachments, one that escapes the workspace or names no file is ignored rather than refused.",
         ),
     // Which provider serves the turn, absent = claude; a sessionId resumes only on the provider that minted it.
-    agent: AgentProviderSchema.optional().describe("Which model provider serves this turn. Leave it out for Claude."),
+    agent: AgentProviderSchema.optional().describe("Which model provider serves this turn. Left out, a new conversation runs on Claude and a later turn on what the conversation runs on."),
     // Which agentic loop runs the turn, absent = provider's own; a loop the provider doesn't offer runs its own too
     // (withRuntimeDefaults), rather than refusing a turn a stale composer setting named.
     harness: AgentHarnessSchema.optional().describe("Which agentic loop runs the turn. Leave it out to use each provider's own."),

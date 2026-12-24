@@ -94,12 +94,16 @@ class ComposerTest {
         try {
             // Not read yet: Claude, as the daemon takes a message that names none.
             assertEquals("claude", Catalog.starting())
+            assertEquals(false, Catalog.runs())
+            Catalog.providers = listOf(offer("claude", runnable = false))
+            assertEquals(false, Catalog.runs())
             Catalog.providers = listOf(
                 offer("claude", runnable = false),
                 offer("codex", runnable = false),
                 offer("endpoint/qwen", runnable = true, mark = "cpu"),
                 offer("endpoint/gemini", runnable = true, mark = "gemini"),
             )
+            assertEquals(true, Catalog.runs())
             assertEquals("endpoint/gemini", Catalog.starting())
             assertEquals("endpoint/gemini", Picks().options(emptyList(), opening = true).provider)
             // A pick stands, Auto reads its own, and a later message goes on what the conversation runs on.

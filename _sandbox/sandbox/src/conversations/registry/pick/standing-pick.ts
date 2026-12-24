@@ -55,6 +55,16 @@ export const nextProfile = ({ profile, pick }: Pick<PersistedAgent, "profile" | 
 
 const named = (value: string | undefined): string | undefined => (value === undefined || value === "" ? undefined : value);
 
+// A follow-up naming no provider, model or account continues on the conversation's own, never on the wire's default: the
+// Android app names none after the first message, so until 2026-12-24 each of its follow-ups went to Claude.
+const onRecord = <T extends ConversationTurn>(turn: T, next: StoredProfile): T => ({
+    ...turn,
+    agent: next.provider,
+    harness: turn.harness ?? next.harness,
+    ...opt("model", next.model),
+    ...opt("effort", turn.effort ?? next.effort),
+});
+
 /**
  * A turn on the pick for whatever it does not itself name, and on the conversation's own model and effort where the pick
  * names none on the provider it runs on, as a wake is (agents-store.ts conversationProfile). A model and an account mean
@@ -64,12 +74,17 @@ const named = (value: string | undefined): string | undefined => (value === unde
  */
 export const onStandingPick = <T extends ConversationTurn>(turn: T, entry: Pick<PersistedAgent, "profile" | "pick"> | undefined): T => {
     const { pick: _seen, ...sent } = turn;
-    if (entry?.pick === undefined) {
+    if (entry === undefined) {
         return sent as T;
     }
-    const { pick } = entry;
     const next = nextProfile(entry);
     const [asked, paying] = [named(turn.model), named(turn.account)];
+    if (entry.pick === undefined) {
+        // A turn for a role runs on what the role pins, decided past here.
+        const namesNone = turn.agent === undefined && asked === undefined && paying === undefined && turn.runRole === undefined;
+        return (namesNone ? onRecord(sent as T, next) : sent) as T;
+    }
+    const { pick } = entry;
     const provider = turn.agent ?? (asked === undefined && paying === undefined ? pick.provider : withRuntimeDefaults({}).agent);
     if (provider !== pick.provider) {
         return { ...sent, pick: { at: pick.at } } as T;

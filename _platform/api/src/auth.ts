@@ -1,5 +1,6 @@
 import { ImageDataUrlSchema, MAX_DEVICE_ACCOUNTS } from "@intentic/api-contract";
 import { LEGAL_VERSION, SIGN_IN_CODE_LENGTH } from "@intentic/constants";
+import { topPath } from "@intentic/sandbox-contract/app-routes";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError } from "better-auth/api";
@@ -81,6 +82,10 @@ export const createAuth = (config: Config, prisma: PrismaClient, logger: Logger)
         baseURL: config.api.url,
         basePath: "/api/auth",
         trustedOrigins: [config.webOrigin],
+        // A return from Google that names no page of ours: its sign-in was already spent (Back, a reload) or was never here.
+        // The editor's sign-in page says it didn't finish (googleReturn.ts); Better Auth's own address for it is this API's
+        // root, a bare "404 Not Found" (2026-12-24).
+        onAPIError: { errorURL: new URL(topPath(`login`), config.webOrigin).toString() },
         database: prismaAdapter(prisma, { provider: "postgresql" }),
         // A session's address is read from the one header the proxy sets (client-ip.ts), never a forwarded chain the
         // caller could have written.
