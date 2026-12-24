@@ -1,6 +1,6 @@
 <!-- One port, explained: which port, what it is, and where it came from, with the raw command line, directory and pid one click down. -->
 <script setup lang="ts">
-import { Button, DisclosureRow, type IconName, Icon, InfoTable, StatusBadge, ui } from "@intentic/extension-ui";
+import { Button, DisclosureRow, type IconName, Icon, InfoTable, shownAddress, StatusBadge, ui } from "@intentic/extension-ui";
 import type { PortSummary } from "@intentic/sandbox-contract/schemas/ports";
 import { computed, ref } from "vue";
 import SharePreview from "./SharePreview.vue";
@@ -76,7 +76,7 @@ const details = computed<string[][]>(() => [
         <template #control>
             <a
                 v-if="entry.previewUrl"
-                :href="entry.previewUrl"
+                :href="shownAddress(entry.previewUrl)"
                 target="_blank"
                 rel="noopener"
                 :class="ui.iconButton({ size: `lg` })"

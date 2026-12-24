@@ -142,32 +142,36 @@ export interface AnnounceListeners {
     readonly identityKeyPq?: (text: string) => void;
     readonly platformId?: (id: string) => void;
     readonly presentationDigest?: (digest: string) => void;
+    // (2026-12-24) The owner's domain this sandbox answers at, null for none, from a platform new enough to say
+    // (store/own-domain.ts).
+    readonly ownDomain?: (domain: string | null) => void;
     readonly adopted?: (presentation: Presentation) => void;
     // (2026-12-15) Every announce the platform accepted, whatever it carried.
     readonly accepted?: () => void;
 }
 
+// One field of the answer, to whoever listens for it; a platform too old to send it says nothing.
+const tell = <T>(said: T | undefined, listener: ((said: T) => void) | undefined): void => {
+    if (said !== undefined) {
+        listener?.(said);
+    }
+};
+
 // What an accepted announce carries besides its verdict, to whoever listens for it.
 const handOn = (answer: IngressAnswer<IngressOutput<"announce">>, listeners: AnnounceListeners): void => {
-    const accepted = answer.status === 200 ? answer.data : undefined;
-    if (accepted?.identityKey !== undefined) {
-        listeners.identityKey?.(accepted.identityKey);
+    if (answer.status !== 200) {
+        return;
     }
-    if (accepted?.identityKeyPq !== undefined) {
-        listeners.identityKeyPq?.(accepted.identityKeyPq);
-    }
-    if (accepted?.platformId !== undefined) {
-        listeners.platformId?.(accepted.platformId);
-    }
-    if (accepted?.presentationDigest !== undefined) {
-        listeners.presentationDigest?.(accepted.presentationDigest);
-    }
+    const accepted = answer.data;
+    tell(accepted?.identityKey, listeners.identityKey);
+    tell(accepted?.identityKeyPq, listeners.identityKeyPq);
+    tell(accepted?.platformId, listeners.platformId);
+    tell(accepted?.presentationDigest, listeners.presentationDigest);
+    tell(accepted?.ownDomain, listeners.ownDomain);
     if (accepted?.active !== undefined) {
         listeners.standing?.({ active: accepted.active, ...opt("activeHost", accepted.activeHost), ...opt("activeEpoch", accepted.activeEpoch) });
     }
-    if (answer.status === 200) {
-        listeners.accepted?.();
-    }
+    listeners.accepted?.();
 };
 
 // The same body on every announce, the heartbeat's included, fixed for this process's life; only what the history volume
@@ -179,6 +183,8 @@ const announceBodyOf = (config: Config): AnnounceBody => ({
     ...whereThisRuns(config),
     manager: managerOf(config),
     tokens: hybridTokensOf(config),
+    // This build answers at a domain of its owner's when the answer names one.
+    ownDomains: true,
 });
 
 // (2026-12-01) The platform's version-2 tokens this daemon verifies, which the platform then mints it in place of the

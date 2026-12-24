@@ -52,6 +52,7 @@ async fn started(name: &str) -> (Harness, Ports) {
                 preview: Some(endpoint(ports.preview)),
                 loopback: Some(endpoint(ports.loopback)),
                 sandbox_id: Some(SANDBOX_ID.into()),
+                own_domain: None,
                 frame_ancestors: Vec::new(),
                 preview_probe_path: "/__probe".into(),
                 preview_guard: None,

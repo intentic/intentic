@@ -4,7 +4,7 @@
      verbs (start, stop, its terminal) go into the Browsers toolbar while it is in front; the address bar, reload and the
      phone frame are the toolbar's, steering this tab through what it exposes. -->
 <script setup lang="ts">
-import { Await, Button, EmptyState, Notice, probePreview, probePreviewOnce, type PreviewProbe, ui } from "@intentic/ui";
+import { Await, Button, EmptyState, Notice, probePreview, probePreviewOnce, type PreviewProbe, shownAddress, ui } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import type { Loaded } from "@intentic/extension-api";
 import { computed, onUnmounted, ref, watch } from "vue";
@@ -221,9 +221,12 @@ const navigate = (url: string): boolean => {
         // allow(silent-catch): not an address at all is not this tab's; the caller decides what a search means.
         return false;
     }
-    if (typed.host !== new URL(target.url).host) {
+    // Typed as the bar shows it, or as it was minted; the frame stays on the minted name (`shownAddress`).
+    const { host } = new URL(target.url);
+    if (typed.host !== host && typed.host !== new URL(shownAddress(target.url)).host) {
         return false;
     }
+    typed.host = host;
     visited.value = typed.toString();
     settlePass();
     previewEpoch.value += 1;
@@ -231,7 +234,10 @@ const navigate = (url: string): boolean => {
 };
 
 // What the address bar shows for this tab: the public address (the shareable one), at the path the reader went to.
-const address = computed<string | undefined>(() => visited.value ?? target?.url);
+const address = computed<string | undefined>(() => {
+    const at = visited.value ?? target?.url;
+    return at === undefined ? undefined : shownAddress(at);
+});
 
 defineExpose({ reload, navigate, address, framed: computed(() => frameSrc.value !== undefined) });
 

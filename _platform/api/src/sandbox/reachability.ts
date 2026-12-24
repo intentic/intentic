@@ -4,7 +4,7 @@ import { sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Config } from "../config.js";
 import { decryptSecret } from "../crypto.js";
 import { ingressSigningKeyPqOf } from "../token-signing/hybrid-keys.js";
-import { edgeVerifiesHybridGrants } from "./edge-grants.js";
+import { edgeVerifiesHybridGrants } from "./edge/edge-grants.js";
 
 // Reachability is a signed claim, not provisioned state: every public hostname carries its sandbox's 12-hex id, so
 // ownership is a parse the ingress does per request, and the only thing to mint is proof of identity (a signed grant,

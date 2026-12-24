@@ -1,15 +1,12 @@
 import { generateKeyPairSync } from "node:crypto";
 import type { PrismaClient } from "@intentic/prisma";
 import type { Logger } from "pino";
-import type { Config } from "../config.js";
+import type { Config } from "../../config.js";
 import { edgeCertificateFor, renewEdgeCertificate } from "./edge-certificate.js";
+import { CERTIFICATE, NOT_AFTER } from "./edge-certificate.testing.js";
 
 // One order for the whole edge fleet: placed when the zone has no certificate or its has under a month left, published
 // through intentic's own zone, and handed only to a caller presenting the platform token.
-
-// A real certificate for *.sbx.test, valid 90 days from when this file was written; only its dates are read.
-const CERTIFICATE = "-----BEGIN CERTIFICATE-----\nMIIBnDCCAUKgAwIBAgIUClpoKd4fH00/zxtq/GFDH9Cull4wCgYIKoZIzj0EAwIw\nEzERMA8GA1UEAwwIc2J4LnRlc3QwHhcNMjYwOTI0MTc0NjMxWhcNMjYxMjIzMTc0\nNjMxWjATMREwDwYDVQQDDAhzYngudGVzdDBZMBMGByqGSM49AgEGCCqGSM49AwEH\nA0IABD1wRCqluuawdEeF/fnvqkxqMtQDYwGD7+zPArACi2/YGDDDn4R6kZW8LJol\nmhLmsOGV6G5GrwLVspWdrJOmiSqjdDByMB0GA1UdDgQWBBQUEvxUZQkl61ekff2x\nOL66Z+ul8jAfBgNVHSMEGDAWgBQUEvxUZQkl61ekff2xOL66Z+ul8jAPBgNVHRMB\nAf8EBTADAQH/MB8GA1UdEQQYMBaCCiouc2J4LnRlc3SCCHNieC50ZXN0MAoGCCqG\nSM49BAMCA0gAMEUCIGzx8oxgC55zgGO/KUfgmh5qL+aaRjd7eDttWWINfcCqAiEA\nkxXZTFGAYqNnFaHoorz/wzOP4idWXecFkVhwJDMdx20=\n-----END CERTIFICATE-----\n";
-const NOT_AFTER = new Date(`2026-12-23T17:46:31Z`);
 
 const config = (over: Partial<Config[`ingress`]> = {}): Config =>
     ({

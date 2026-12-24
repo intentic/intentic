@@ -7,6 +7,7 @@ import {
     AnnounceBodySchema,
     BootReportBodySchema,
     EdgeCertificateSchema,
+    EdgeDomainsSchema,
     FarewellBodySchema,
     FleetProvisionBodySchema,
     FleetProvisionedSchema,
@@ -496,6 +497,8 @@ export const PLATFORM_INGRESS = {
     /* The edge, a hosted image's builder, and anyone asking which database this is. */
     reachability: { method: "GET", path: "/api/reachability/{sandboxId}", auth: "none", body: "none", answer: "json", output: ReachabilitySchema },
     edgeCertificate: { method: "GET", path: "/api/ingress/certificate", auth: "platform-token", body: "none", answer: "json", output: EdgeCertificateSchema },
+    // (2026-12-24) A platform from before own domains answers 404, which the edge takes as none.
+    edgeDomains: { method: "GET", path: "/api/ingress/domains", auth: "platform-token", body: "none", answer: "json", output: EdgeDomainsSchema },
     // (2026-11-27) Whether a plain request to a hosted sandbox holding no tunnel may wake it: asked by the edge with the
     // digests of what the request carries, answered at once whatever the machine then does (wake-schemas.ts). A platform
     // from before it answers 404, which the edge takes as no.

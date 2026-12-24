@@ -102,7 +102,7 @@ describe("createAnnouncer", () => {
         expect(calls).toEqual([
             {
                 path: "/sandbox/announce",
-                body: { daemonUrl: "https://sandbox-x.intentic.dev", version, instance: expect.any(String), manager: "other", tokens: ["pa2", "sp2"] },
+                body: { daemonUrl: "https://sandbox-x.intentic.dev", version, instance: expect.any(String), manager: "other", tokens: ["pa2", "sp2"], ownDomains: true },
             },
         ]);
     });
@@ -435,6 +435,20 @@ describe("createAnnouncer", () => {
             announcer.start();
             await settle();
             expect(named).toEqual(["cm1row"]);
+        });
+
+        // This build answers at a domain of its owner's, says so, and hears which (store/own-domain.ts).
+        it("hands on the owner's domain or that there is none, and nothing from a platform too old to say", async () => {
+            const named: Array<string | null> = [];
+            outcomes.push({ status: 200, body: `{"ok":true,"ownDomain":"dev.acme.test"}` }, { status: 200, body: `{"ok":true,"ownDomain":null}` }, { status: 200, body: `{"ok":true}` });
+            const announcer = createAnnouncer(config, logger, { ownDomain: (domain) => named.push(domain) });
+            announcer.start();
+            await settle();
+            await advanceTimersByTimeAsync(HEARTBEAT_MS * 1.1);
+            await advanceTimersByTimeAsync(HEARTBEAT_MS * 1.1);
+            expect(calls).toHaveLength(3);
+            expect(calls[0]?.body).toMatchObject({ ownDomains: true });
+            expect(named).toEqual(["dev.acme.test", null]);
         });
 
         // The daemon keeps a copy of its name and logo and asks for them again only when this digest moves

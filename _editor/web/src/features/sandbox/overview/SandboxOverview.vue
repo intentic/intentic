@@ -34,6 +34,7 @@ import OverviewSettingRow from "./OverviewSettingRow.vue";
 import OverviewSettingsOutline from "./outline/OverviewSettingsOutline.vue";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import { EDITABLE_VALUE, FIXED_VALUE, LIST, LIST_SECTION, LIST_SECTION_AFTER, LISTS, LISTS_ONE, NAMEPLATE } from "./overviewLook";
+import SandboxDomainRow from "./domain/SandboxDomainRow.vue";
 import SandboxFenceRow from "./SandboxFenceRow.vue";
 import SandboxSleepRow from "./SandboxSleepRow.vue";
 import SandboxGpuRow from "./SandboxGpuRow.vue";
@@ -479,6 +480,8 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                             </a>
                             <template #action><CopyButton :text="agentUrl" /></template>
                         </OverviewSettingRow>
+                        <!-- The owner's own domain beside it; self-hides for everyone else and where the platform offers none. -->
+                        <SandboxDomainRow />
                     </dl>
                 </section>
             </div>

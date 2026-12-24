@@ -221,6 +221,7 @@ describe("callers in other languages spell the contract's values", () => {
         expect(source("_platform/ingress/src/revocation.rs")).toContain(
             `const REACHABILITY_PATH: &str = "${PLATFORM_INGRESS.reachability.path.replace("{sandboxId}", "")}";`,
         );
+        expect(source("_platform/ingress/src/own_domains.rs")).toContain(`pub const DOMAINS_PATH: &str = "${PLATFORM_INGRESS.edgeDomains.path}";`);
         expect(source("_platform/ingress/src/wakes.rs")).toContain(`pub const WAKE_PATH: &str = "${PLATFORM_INGRESS.requestWake.path}";`);
     });
 });

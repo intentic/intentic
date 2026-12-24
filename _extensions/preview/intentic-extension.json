@@ -7,7 +7,7 @@
     "version": "1.0.0",
     "category": "workspace",
     "icon": "globe",
-    "engines": { "intentic": "^2.69.0" },
+    "engines": { "intentic": "^2.97.0" },
     "permissions": {
         "sandbox": [
             "GET /ports",

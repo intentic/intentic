@@ -66,6 +66,9 @@ export {
     CopyButton,
     // A lone URL to read, copy or open; `editable` turns the same box into an address bar.
     AddressField,
+    // One of the sandbox's addresses as its owner reads it, on their own domain when it has one; for a link of your own,
+    // as `AddressField` does for the one it shows.
+    shownAddress,
     StatusTally,
     type TallyItem,
     DagEditor,

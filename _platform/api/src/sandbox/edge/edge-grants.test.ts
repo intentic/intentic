@@ -1,10 +1,10 @@
 import { verifyAnyReachabilityGrant, verifyReachabilityGrant } from "@intentic/sandbox-contract/ingress-contract";
 import { sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
-import type { Config } from "../config.js";
-import { grantKeysOf } from "../token-signing/hybrid-keys.js";
-import { INGRESS_TEST_PUBLIC_KEY, testIngressConfig } from "../testing.js";
+import type { Config } from "../../config.js";
+import { grantKeysOf } from "../../token-signing/hybrid-keys.js";
+import { INGRESS_TEST_PUBLIC_KEY, testIngressConfig } from "../../testing.js";
 import { edgeTakesHybridGrants, edgeVerifiesHybridGrants, hybridGrantKeyFingerprint, noteEdgeHealth, startEdgeGrantWatch } from "./edge-grants.js";
-import { grantFor } from "./reachability.js";
+import { grantFor } from "../reachability.js";
 
 // The platform hands out ig2 only to an edge that says it verifies one with exactly this platform's key, and ig1 to
 // every other, so a grant minted is always one the live edge accepts.

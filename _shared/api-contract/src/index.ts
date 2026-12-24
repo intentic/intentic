@@ -11,6 +11,7 @@ import { orgContract } from "./organisations.js";
 import { googleConnectContract } from "./google-connect.js";
 import { AccountPreferencesPatchSchema, AccountPreferencesSchema } from "./account-preferences.js";
 import { MessageReportSchema } from "./message-report.js";
+import { sandboxDomainContract } from "./sandbox-domain.js";
 import {
     AddressOfferSchema,
     AdoptionTicketSchema,
@@ -75,6 +76,7 @@ import {
 } from "./admin.js";
 
 export * from "./schemas.js";
+export * from "./sandbox-domain.js";
 export * from "./wallet-cards.js";
 export * from "./account-preferences.js";
 export * from "./admin.js";
@@ -507,6 +509,7 @@ export const apiContract = {
     me: meContract,
     token: tokenContract,
     sandbox: sandboxRegistryContract,
+    sandboxDomain: sandboxDomainContract,
     invite: inviteContract,
     desktop: desktopContract,
     hostedPlan: hostedPlanContract,

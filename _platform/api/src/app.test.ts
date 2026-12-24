@@ -767,11 +767,11 @@ describe(`POST /sandbox/presentation`, () => {
     });
 });
 
-const announce = (prisma: PrismaClient, token: string | undefined, daemonUrl: unknown, version?: unknown) =>
+const announce = (prisma: PrismaClient, token: string | undefined, daemonUrl: unknown, version?: unknown, more: Record<string, unknown> = {}) =>
     createApp(config, prisma, logger).app.request(`/sandbox/announce`, {
         method: `POST`,
         headers: { "content-type": `application/json`, ...(token === undefined ? {} : { "x-intentic-connect": token }) },
-        body: JSON.stringify({ daemonUrl, version }),
+        body: JSON.stringify({ daemonUrl, version, ...more }),
     });
 
 const farewell = (prisma: PrismaClient, token: string | undefined, removedBy?: unknown) =>
@@ -848,12 +848,30 @@ describe(`POST /sandbox/announce`, () => {
                 daemonVersion: null,
                 // A daemon that names no version-2 tokens is handed version 1 of each, whatever an earlier one said.
                 daemonTokens: [],
+                answersOwnDomains: false,
                 lastSeenAt: expect.any(Date),
                 announceRefusal: Prisma.DbNull,
                 removedAt: null,
                 removedBy: null,
             },
         });
+    });
+
+    // Only a daemon that says it can answer at its owner's domain is told it, and what it said stands on its row.
+    it(`names the owner's domain to a daemon that answers at one`, async () => {
+        const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+        const ownDomain = { domain: `dev.acme.test`, certificate: `held`, readyAt: new Date(0), servedAt: new Date(0) };
+        const findUnique = jest.fn().mockResolvedValue({ id: `s1`, token: `tok`, setupPayload: null, daemonUrl: null, hosted: null, ownDomain });
+        const served = jest.fn().mockResolvedValue({ count: 1 });
+        const prisma = fakePrisma({ sandbox: { findUnique, updateMany }, sandboxDomain: { updateMany: served } });
+        const told = await announce(prisma, `tok`, `https://sandbox-abc.intentic.dev`, undefined, { ownDomains: true });
+        expect(await told.json()).toMatchObject({ ownDomain: `dev.acme.test` });
+        expect(updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ answersOwnDomains: true }) }));
+        const older = await announce(prisma, `tok`, `https://sandbox-abc.intentic.dev`);
+        expect(await older.json()).not.toHaveProperty(`ownDomain`);
+        // An older daemon back in its place answers at it no longer, so the domain is not shown as live.
+        expect(served).toHaveBeenCalledTimes(1);
+        expect(served).toHaveBeenCalledWith({ where: { sandboxId: `s1`, domain: `dev.acme.test` }, data: { servedAt: null } });
     });
 
     // What the daemon says it is, stored on the row it announces for; the platform's only word on what each one runs.

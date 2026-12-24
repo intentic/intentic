@@ -182,6 +182,7 @@ async fn started(name: &str, server: &Server) -> (Harness, u16) {
                 preview: None,
                 loopback: None,
                 sandbox_id: Some(SANDBOX_ID.into()),
+                own_domain: None,
                 frame_ancestors: vec![],
                 preview_probe_path: "/__intentic/preview-probe".into(),
                 preview_guard: None,

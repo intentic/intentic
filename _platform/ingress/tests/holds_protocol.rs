@@ -457,6 +457,7 @@ async fn machine(name: &str, keys: &Keys) -> Machine {
         build: String::new(),
         transports: Vec::new(),
         wakes: intentic_ingress::wakes::Wakes::new("", ""),
+        own_domains: Arc::default(),
     });
     let serving = edge.clone();
     let public = serve::serve_on(public, move |request, remote| {

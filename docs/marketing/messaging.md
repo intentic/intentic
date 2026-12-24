@@ -267,8 +267,9 @@ free column is your machine, the other is ours.
    the browser connection.
 4. **Which AI models does it use?**, Your choice per conversation: Claude Code (Opus, Sonnet,
    Haiku), Codex, or Grok, with adjustable reasoning effort. Your provider, your account, your usage.
-5. **Do I need a Cloudflare account?**: No. intentic provides the connection and the address. (2026-12-24) "Bring your own
-   zone" is gone: nothing had used the zone since sandboxes began dialling out to our own fabric.
+5. **Do I need a Cloudflare account?**: No. intentic provides the connection and the address. (2026-12-24) An owner can
+   add a domain of their own, held at any DNS provider ([how](../guide/own-domain.md)). "Bring your own zone", which asked
+   for a Cloudflare token, is gone.
 6. **What do I need to run a sandbox?**: A machine with Docker (installed automatically if
    missing, with your confirmation) and a Google account or any email address. No open inbound ports, nothing deployed.
 7. **Can the agent break my stuff?**: No, because it's co-piloted, not fire-and-forget. It starts

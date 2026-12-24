@@ -6,6 +6,7 @@ export { clipboardOf, COPIED_MS, type Copied, readClipboard, useCopied, writeCli
 // `browserOwnsClick` is the check a navigational row/tile/menu item runs before also doing app work on a click;
 // `appLink` applies the matching anchor attributes for surfaces with no router.
 export { appLink, browserOwnsClick } from "./lib/link.js";
+export { provideShownAddress, shownAddress } from "./lib/address/shownAddress.js";
 // Waiting for a freshly minted preview hostname, and the tab-opening dance for a forwarded port.
 export {
     type ForwardedPortTab,
@@ -17,7 +18,7 @@ export {
     type ProbeOptions,
     probePreview,
     probePreviewOnce,
-} from "./lib/portPreview.js";
+} from "./lib/address/portPreview.js";
 export {
     type ChipVariants,
     type ClassArg,

@@ -54,7 +54,8 @@ impl ResolvesServerCert for CertificateSlot {
     }
 }
 
-fn certified(chain: &str, key: &str) -> anyhow::Result<Arc<CertifiedKey>> {
+/// A PEM chain and its key, loaded; a key that is not the certificate's is refused.
+pub fn certified(chain: &str, key: &str) -> anyhow::Result<Arc<CertifiedKey>> {
     let chain = CertificateDer::pem_slice_iter(chain.as_bytes())
         .collect::<Result<Vec<_>, _>>()
         .context("reading the certificate chain")?;
@@ -77,12 +78,13 @@ pub fn provider() -> Arc<CryptoProvider> {
     Arc::new(aws_lc_rs::default_provider())
 }
 
-pub fn acceptor(slot: Arc<CertificateSlot>) -> TlsAcceptor {
+/// Terminates TLS with whatever `certificates` answers a handshake: one slot, or the edge's choice by the name asked for.
+pub fn acceptor(certificates: Arc<impl ResolvesServerCert + 'static>) -> TlsAcceptor {
     let mut config = ServerConfig::builder_with_provider(provider())
         .with_safe_default_protocol_versions()
         .expect("aws-lc-rs supports the default protocol versions")
         .with_no_client_auth()
-        .with_cert_resolver(slot);
+        .with_cert_resolver(certificates);
     config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
     TlsAcceptor::from(Arc::new(config))
 }

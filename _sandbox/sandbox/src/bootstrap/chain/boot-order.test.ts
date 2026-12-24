@@ -112,6 +112,8 @@ test.each([
     ["definitionSeed", "staleSessions", "the sweep ends what an earlier daemon left, not what this one starts"],
     ["agentsRegistry", "staleSessions", "a kept job is taken back once the conversations load"],
     ["projectRepo", "rootRepo", "its excludes are written into the root repository"],
+    ["projectRepo", "lostGitDirs", "its git would run through a pointer that leads nowhere"],
+    ["repoGitDirs", "lostGitDirs", "every repository's config is written through its git dir"],
     ["repoGitDirs", "projectRepo", "the project folder's git dir is converged with the others"],
     ["agentsRegistry", "repoGitDirs", "a worktree would be read through a git dir about to move"],
     ["pendingVersions", "agentsRegistry", "the lands owed are read off the loaded conversations"],

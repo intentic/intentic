@@ -10,6 +10,7 @@ pub mod forward;
 pub mod grant;
 pub mod h3;
 pub mod legacy;
+pub mod own_domains;
 pub mod peers;
 pub mod platform;
 pub mod proxy_protocol;

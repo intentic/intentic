@@ -8,6 +8,7 @@ import { meRoutes } from "./me/me.routes.js";
 import { orgRoutes } from "./org/org.routes.js";
 import { pushRelayRoutes } from "./push-relay/push-relay.routes.js";
 import { hostedPlanRoutes } from "./sandbox/hosted/plan/hosted-plan.orpc.js";
+import { sandboxDomainRoutes } from "./sandbox/domain/sandbox-domain.routes.js";
 import { sandboxRoutes } from "./sandbox/sandbox.routes.js";
 import { tokenRoutes } from "./tokens/tokens.routes.js";
 import type { OrpcContext } from "./context.js";
@@ -24,6 +25,7 @@ export const router: ApiRouter = {
     me: meRoutes,
     token: tokenRoutes,
     sandbox: sandboxRoutes,
+    sandboxDomain: sandboxDomainRoutes,
     invite: inviteRoutes,
     desktop: desktopRoutes,
     hostedPlan: hostedPlanRoutes(),

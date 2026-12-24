@@ -16,7 +16,8 @@ import { adminUpstreamRoutes } from "./admin/admin-upstream.routes.js";
 import { localHostname } from "@intentic/sandbox-contract/ids/hostnames";
 import { SANDBOX_ID } from "@intentic/sandbox-contract/ids/sandbox-id";
 import { acmeChallengeHolds, CloudflareTokenError, ensureLocalDnsRecord, setAcmeChallenge } from "./sandbox/cloudflare.js";
-import { edgeCertificateFor } from "./sandbox/edge-certificate.js";
+import { edgeHttpRoutes } from "./sandbox/edge/edge.routes.js";
+import { announcedDomain } from "./sandbox/domain/sandbox-domain.js";
 import { hostReportHttpRoutes } from "./sandbox/host-report.js";
 import { localWakeSignals, type WakeSignals } from "./sandbox/local-wake/wake-signals.js";
 import { hostedWakeRoutes } from "./sandbox/hosted/wake/hosted-request-wake.js";
@@ -28,7 +29,7 @@ import { identityField, isTombstoned } from "./sandbox/recovery.js";
 import { identityKeyOf } from "./sign-in.js";
 import { identityKeyPqOf } from "./token-signing/hybrid-keys.js";
 import { announcedCopyOf, noteAnnounce, seenCopiesOf } from "./sandbox/announce/announce-copies.js";
-import { ANNOUNCE_COLUMNS, announcedRow } from "./sandbox/announce/announce-row.js";
+import { ANNOUNCE_COLUMNS, announcedRow, heardOf } from "./sandbox/announce/announce-row.js";
 import { announceActive } from "./sandbox/active/active-host-announce.js";
 import { claimerOf, heldClaimerOf, namesMachine, secondMachine, SETUP_CLAIM_COLUMNS } from "./sandbox/setup-code.js";
 import { recoveryHttpRoutes } from "./sandbox/recovery.routes.js";
@@ -291,7 +292,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
             );
         }
         // What it writes, the moments written once among it (announce-row.ts).
-        const heard = { daemonUrl, version: version.success ? version.data : null, firstTurnAt: body.firstTurnAt, copies, tokens: body.tokens };
+        const heard = heardOf(body, version.success ? version.data : null, copies);
         const announced = await prisma.sandbox.updateMany({
             where: { id: sandbox.id, tokenDigest: sha256Hex(token) },
             data: announcedRow(sandbox, heard, now),
@@ -302,7 +303,8 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
         // A daemon that announces is awake: nothing it let the platform hold while it slept is held any longer (2026-11-27).
         await releaseSleepWatches(prisma, sandbox.id);
         // With the identity keys for the platform's assertions (sign-in.ts, hybrid-keys.ts), the row's id for opening it offline, the digest
-        // of its name and logo (ingress-schemas.ts), and whether this copy is the one that runs it (active-host-announce.ts).
+        // of its name and logo (ingress-schemas.ts), its owner's domain (sandbox-domain.ts), and whether this copy is the one that
+        // runs it (active-host-announce.ts).
         return kit.answer({
             ok: true as const,
             ...(await identityField(prisma)),
@@ -310,6 +312,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
             identityKey: identityKeyOf(config),
             identityKeyPq: identityKeyPqOf(config),
             presentationDigest: await presentationDigest(sandbox.name, sandbox.image),
+            ...(await announcedDomain(prisma, sandbox, heard.ownDomains, now)),
             ...(await announceActive(prisma, { sandbox, copy, body, now, logger: c.get(`logger`) })),
         });
     });
@@ -442,12 +445,8 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
         return kit.answer({ ok: true, lane: sandbox.hosted === null ? `tunnel` : `hosted` });
     });
 
-    // The edge's certificate, to an edge machine presenting the platform token (edge-certificate.ts).
-    ingress(`edgeCertificate`, async (c, kit) => {
-        const answer = await edgeCertificateFor(prisma, config, c.req.header(`authorization`));
-        c.header(`cache-control`, `no-store`);
-        return answer.status === 200 ? kit.answer(answer.body) : kit.refuse(answer.status, answer.error);
-    });
+    // What an edge machine fetches with the platform token: its certificate, and the sandboxes' own domains.
+    app.route(`/`, edgeHttpRoutes({ config, prisma }));
 
     // The loopback certificate's DNS relay: a same-machine sandbox still needs a real cert for 127.0.0.1. Both routes take
     // `{ challenge? }` from a sandbox presenting its connect token, and act only on that sandbox's own record.

@@ -7,6 +7,7 @@
 mod bulk;
 mod identity;
 pub mod mux;
+mod own_domain;
 mod pump;
 pub mod quic;
 
@@ -14,6 +15,7 @@ use std::time::Duration;
 
 pub use bulk::{BULK_HEADER, BulkRoutes, LANE_HEADER, Lane};
 pub use identity::{HOLDER_HEADER, HOST_HEADER, Heard, INSTANCE_HEADER, Identity};
+pub use own_domain::{OwnDomain, host_name};
 pub use pump::{Close, Ended, Liveness, Pumping, pump, raised};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 

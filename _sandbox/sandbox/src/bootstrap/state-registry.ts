@@ -157,6 +157,7 @@ import { projectsHostLeftoversStep } from "../store/evolution/steps/projects-hos
 import { pushChecksLeftoversStep } from "../store/evolution/steps/push-checks-leftovers.js";
 import { stateRegroupStep } from "../store/evolution/steps/state-regroup.js";
 import { newestRunDocument } from "../store/newest-run.js";
+import { ownDomainDocument } from "../store/platform/own-domain.js";
 import { skillUsesDocument } from "../store/skills/skill-uses.js";
 import { doorDaysDocument, turnStartsDocument } from "../store/start-window.js";
 import { firstTurnDocument } from "../system/activation/first-turn.js";
@@ -348,6 +349,7 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     sharesDocument,
     conversionsDocument,
     newestRunDocument,
+    ownDomainDocument,
     skillUsesDocument,
     doorDaysDocument,
     turnStartsDocument,

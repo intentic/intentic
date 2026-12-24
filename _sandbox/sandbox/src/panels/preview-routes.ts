@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { panelFromHost, portSlotFromHost, publicSlotFromHost } from "@intentic/sandbox-contract/ids/hostnames";
+import { canonicalHost, type OwnDomain } from "@intentic/sandbox-contract/ids/own-domain";
 import type { NetdHeader, Page, PreviewRoute, Upstream } from "@intentic/sandbox-contract/netd-wire";
 import { escapeHtml } from "@intentic/base/format";
 import type { PortTarget } from "../ports/port-forwards.js";
@@ -33,6 +34,9 @@ export interface PreviewDeps {
     readonly panelOf: PanelUpstreamResolver;
     readonly slotTargetOf: SlotResolver;
     readonly sandboxId?: string | undefined;
+    // The owner's domain (store/own-domain.ts). netd asks for a host under it by the minted name it stands for, but a
+    // request it hands back carries the host the browser asked for.
+    readonly ownDomain?: () => OwnDomain | undefined;
     readonly published?: ReadonlyMap<string, PublicHandler> | undefined;
     // A page of this panel was asked for (never a probe): true when that woke an app rested for want of visitors
     // (scaffold/app-rest.ts), so the visitor is told it is starting rather than that it is not running.
@@ -114,7 +118,8 @@ const panelUpstream = async (deps: PreviewDeps, panel: string, probing: boolean)
 };
 
 // Two salted slots per sandbox; any other public- slot is a stray subdomain the wildcard caught.
-const publishedAt = (host: string | undefined, deps: PreviewDeps): PublicHandler | undefined => deps.published?.get(publicSlotFromHost(host, deps.sandboxId) ?? "");
+const publishedAt = (host: string | undefined, deps: PreviewDeps): PublicHandler | undefined =>
+    deps.published?.get(publicSlotFromHost(canonicalHost(host, deps.ownDomain?.()) ?? host, deps.sandboxId) ?? "");
 
 const resolve = async (host: string | undefined, deps: PreviewDeps, probing: boolean): Promise<Resolved> => {
     const panel = panelFromHost(host, deps.sandboxId);
@@ -204,13 +209,17 @@ const landingPath = (to: string | null): string =>
 
 // The page a navigation without a pass gets, and a ticket that did not redeem: 401, never cached, with the way to a pass
 // (the editor's /preview-pass, which signs this browser in to the address and brings it back).
-const signInPage = (response: ServerResponse, guard: NonNullable<PreviewDeps["guard"]>, host: string, path: string, expired: boolean): void => {
+const signInPage = (response: ServerResponse, deps: PreviewDeps, host: string, path: string, expired: boolean): void => {
     const back = `https://${host}${path}`;
+    const editor = deps.guard?.editorOrigin;
+    // A name under the owner's domain does not say whose it is, so the editor is told which sandbox to ask.
+    const own = deps.ownDomain?.();
+    const named = canonicalHost(host, own) === undefined ? "" : `&sandbox=${own?.sandboxId ?? ""}`;
     // Without an editor to send the visitor to, the page still says what this is; the editor's own frame asks anyway.
     const extras: InterstitialExtras =
-        guard.editorOrigin === undefined
+        editor === undefined
             ? { script: ASK_THE_FRAME }
-            : { action: { label: "Continue to Intentic", href: `${guard.editorOrigin}/preview-pass?url=${encodeURIComponent(back)}` }, script: ASK_THE_FRAME };
+            : { action: { label: "Continue to Intentic", href: `${editor}/preview-pass?url=${encodeURIComponent(back)}${named}` }, script: ASK_THE_FRAME };
     response.writeHead(401, { ...HTML, "cache-control": "no-store", "referrer-policy": "no-referrer" });
     response.end(
         interstitial(
@@ -226,12 +235,12 @@ const signInPage = (response: ServerResponse, guard: NonNullable<PreviewDeps["gu
 
 // The exchange: a ticket minted for this host becomes the pass, a cookie on this host, and the browser lands where it
 // asked to go. Only ever reached on a host the guard covers, since netd hands the path back nowhere else.
-const exchangePass = async (request: IncomingMessage, response: ServerResponse, guard: NonNullable<PreviewDeps["guard"]>): Promise<void> => {
+const exchangePass = async (request: IncomingMessage, response: ServerResponse, deps: PreviewDeps, guard: NonNullable<PreviewDeps["guard"]>): Promise<void> => {
     const asked = new URL(request.url ?? "/", "https://preview.invalid");
     const to = landingPath(asked.searchParams.get("to"));
     const host = hostOf(request);
     if (request.method !== "GET" || guard.guards.redeem(asked.searchParams.get("ticket") ?? "", host) === undefined) {
-        signInPage(response, guard, host, to, true);
+        signInPage(response, deps, host, to, true);
         return;
     }
     response.writeHead(302, { location: to, "set-cookie": passCookie(await guard.guards.pass()), "cache-control": "no-store", "referrer-policy": "no-referrer" });
@@ -244,9 +253,9 @@ export const answerPreview = async (request: IncomingMessage, response: ServerRe
     const handed = request.headers[ANSWER_HEADER];
     if ((handed === PASS || handed === SIGN_IN) && deps.guard !== undefined) {
         if (handed === PASS) {
-            await exchangePass(request, response, deps.guard);
+            await exchangePass(request, response, deps, deps.guard);
         } else {
-            signInPage(response, deps.guard, hostOf(request), landingPath(request.url ?? "/"), false);
+            signInPage(response, deps, hostOf(request), landingPath(request.url ?? "/"), false);
         }
         return;
     }

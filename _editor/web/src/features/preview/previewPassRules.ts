@@ -1,4 +1,5 @@
 import { hostOwnerId } from "@intentic/sandbox-contract/ids/hostnames";
+import { SANDBOX_ID } from "@intentic/sandbox-contract/ids/sandbox-id";
 import type { LocationQuery } from "vue-router";
 import { z } from "zod";
 import { deviceKey, removeStoredValue, storedJson, storeJson } from "../../app/storage/browserStorage";
@@ -65,10 +66,11 @@ export interface PassRequest {
     readonly sandboxId: string;
 }
 
-// The one query key the page reads; given twice (a list) or bare, it names no address.
-const PassQuerySchema = z.object({ url: z.string().min(1).max(4096) });
+// The address, and which sandbox it is on for a name that does not say (one under the owner's own domain): only whom to
+// ask, since that sandbox's daemon refuses an address that is not its own. Given twice (a list) or bare, a key is none.
+const PassQuerySchema = z.object({ url: z.string().min(1).max(4096), sandbox: z.string().regex(SANDBOX_ID).optional().catch(undefined) });
 
-/** The query's `url`, when it is one https address whose name carries a sandbox's id; a list, a blank or anything else is none. */
+/** The query's `url`, when it is one https address and its name or `sandbox` says whose; a list, a blank or anything else is none. */
 export const passRequestOf = (query: LocationQuery): PassRequest | undefined => {
     const named = PassQuerySchema.safeParse(query);
     if (!named.success) {
@@ -81,7 +83,7 @@ export const passRequestOf = (query: LocationQuery): PassRequest | undefined => 
         // allow(silent-catch): a value that is not an address names no preview.
         return undefined;
     }
-    const sandboxId = parsed.protocol === `https:` ? hostOwnerId(parsed.host) : undefined;
+    const sandboxId = parsed.protocol === `https:` ? (hostOwnerId(parsed.host) ?? named.data.sandbox) : undefined;
     return sandboxId === undefined ? undefined : { url: parsed.toString(), host: parsed.host, sandboxId };
 };
 

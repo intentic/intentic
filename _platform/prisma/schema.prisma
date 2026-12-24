@@ -238,6 +238,10 @@ model Sandbox {
     // Ed25519 `pa1`, `sp1` and `ot1`. Empty until one says, and again after an announce from a daemon too old to: a
     // daemon that no longer verifies one must never be handed it.
     daemonTokens       String[]        @default([])
+    // Whether its daemon said on its last accepted announce that it answers at a domain of its owner's when told one
+    // (AnnounceBodySchema.ownDomains, 2026-12-24); false for one too old to.
+    answersOwnDomains  Boolean         @default(false)
+    ownDomain          SandboxDomain?
     // Short-lived setup code the connect script redeems at POST /setup/claim for the values the one-liner used
     // to carry inline (so no raw token lands in shell history). Re-claimable until expiry — a failed run stays
     // re-runnable from the same copied command — and overwritten whenever setup mints a fresh one.
@@ -1324,6 +1328,37 @@ model EdgeCertificate {
     issuedAt    DateTime @default(now())
 
     @@map("edge_certificate")
+}
+
+/* (2026-12-24) The one domain a sandbox's owner points at it, whose names stand beside the minted ones (api
+ * sandbox/domain/). A claim until the domain's own DNS names this sandbox (`look.proof`), which is also what lets the
+ * platform order its certificate, so two rows may claim one domain and only the one the DNS names holds a certificate. */
+model SandboxDomain {
+    sandboxId   String    @id
+    sandbox     Sandbox   @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+    domain      String
+    // The last look at the owner's records (api domain-dns.ts DomainLook).
+    look        Json
+    checkedAt   DateTime
+    nextCheckAt DateTime
+    // The certificate for the domain and every name under it, its key encrypted; null until the first is issued.
+    certificate String?
+    privateKey  String?
+    notAfter    DateTime?
+    issuedAt    DateTime?
+    // When an order was last placed, which is also the claim that keeps two replicas from placing one each, and why it
+    // failed, null once one succeeds.
+    orderedAt   DateTime?
+    orderError  String?
+    // From when every edge machine has heard of the first certificate, and when the sandbox was then told to answer at
+    // the domain (its announce's answer).
+    readyAt     DateTime?
+    servedAt    DateTime?
+    createdAt   DateTime  @default(now())
+
+    @@index([domain])
+    @@index([nextCheckAt])
+    @@map("sandbox_domain")
 }
 
 // Which of the owner's sandboxes answers for a project: the directory behind account-level report routing (api

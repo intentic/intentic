@@ -232,4 +232,18 @@ describe("answerPreview", () => {
         expect((await handBack(port, outbox, "/report.pdf", { "x-intentic-preview": "answer" })).status).toBe(404);
         expect(served).toEqual(["published /report.pdf", "a link /s/abc"]);
     });
+
+    // netd asks for a host under the owner's domain by its minted name, and hands back the request as the browser sent it.
+    test("the outbox under the owner's domain is served its slot too, and no other name there is", async () => {
+        const outbox = (_: http.IncomingMessage, response: http.ServerResponse): Promise<void> => {
+            response.end("published");
+            return Promise.resolve();
+        };
+        const own = { domain: "dev.acme.test", sandboxId: ID };
+        const port = await answering({ ...deps({ published: new Map([["9f8e7d6c5b4a", outbox]]), sandboxId: ID }), ownDomain: () => own });
+        expect((await handBack(port, "public-9f8e7d6c5b4a.dev.acme.test")).body).toBe("published");
+        expect((await handBack(port, `public-9f8e7d6c5b4a-${ID}.example.com`)).body).toBe("published");
+        expect((await handBack(port, "public-000000000000.dev.acme.test")).status).toBe(404);
+        expect((await handBack(port, "public-9f8e7d6c5b4a.dev.other.test")).status).toBe(404);
+    });
 });

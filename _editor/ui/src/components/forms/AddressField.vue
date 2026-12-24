@@ -4,6 +4,7 @@
 import CopyButton from "../primitives/CopyButton.vue";
 import { computed, nextTick, ref } from "vue";
 import { useT } from "../../i18n/index.js";
+import { shownAddress } from "../../lib/address/shownAddress.js";
 import { ui } from "../../lib/ui.js";
 
 const {
@@ -33,12 +34,14 @@ const t = useT();
 const input = ref<HTMLInputElement | undefined>();
 // What the owner has typed since focusing; undefined shows `value`.
 const draft = ref<string>();
-const shown = computed(() => draft.value ?? value);
+// Where an address is only read, copied or opened it is the one its owner chose; a bar that is typed into shows where it is.
+const address = computed(() => (editable ? value : shownAddress(value)));
+const shown = computed(() => draft.value ?? address.value);
 
 // The padlock reads off the real address, never the draft: typing changes nothing until Enter.
 const secure = computed((): boolean | undefined => {
     try {
-        const url = new URL(value);
+        const url = new URL(address.value);
         if (url.host === ``) {
             return undefined;
         }
@@ -104,7 +107,7 @@ defineExpose({ focus });
              is always there. -->
         <CopyButton
             v-if="value"
-            :text="value"
+            :text="address"
             class="shrink-0"
             :class="editable ? 'opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100' : ''"
             :aria-label="copyLabel ?? t(`ui.action.copy`)"
@@ -112,7 +115,7 @@ defineExpose({ focus });
         />
         <a
             v-if="openable && value"
-            :href="value"
+            :href="address"
             target="_blank"
             rel="noopener"
             :class="ui.iconButton({ tone: `subtle` }, `shrink-0`)"

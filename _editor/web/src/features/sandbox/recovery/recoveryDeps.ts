@@ -36,6 +36,7 @@ const health = async (daemonUrl: string): Promise<{ readonly sandboxId: string |
 };
 
 const relink = async (entry: RememberedSandbox, bearer: string, request: RelinkRequest): Promise<RelinkAnswer> => {
+    // allow(contract-paths): a sandbox no list holds, reached with the session just minted there; sandboxRaw calls the one on screen
     const response = await fetch(`${entry.daemonUrl}/platform/relink`, {
         method: `POST`,
         headers: { authorization: `Bearer ${bearer}`, "content-type": `application/json` },

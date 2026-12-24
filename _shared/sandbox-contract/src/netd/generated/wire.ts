@@ -42,6 +42,11 @@ export type ListenConfig = { daemon: Endpoint, preview?: Endpoint, loopback?: En
  */
 sandboxId?: string, 
 /**
+ * The domain the sandbox's owner pointed at it, whose names stand for the minted ones (`tunnel::OwnDomain`,
+ * 2026-12-24); absent without one. An older netd ignores it, and answers those names as no preview.
+ */
+ownDomain?: string, 
+/**
  * Origins that may frame a preview besides the preview itself.
  */
 frameAncestors: Array<string>, 

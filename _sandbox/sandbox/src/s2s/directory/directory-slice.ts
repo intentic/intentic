@@ -4,7 +4,7 @@ import { listingPlatformOf } from "@intentic/sandbox-contract/schemas/s2s-listin
 import type { CompositionCore, Services } from "../../composition.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { defineSlice } from "../../seams/slice.js";
-import { readPlatformRow } from "../../store/platform-row.js";
+import { readPlatformRow } from "../../store/platform/platform-row.js";
 import { daemonAddressing } from "../s2s-slice.js";
 import { createListing, type S2sListingService } from "./directory-listing.js";
 import { ingressDirectory, listedDirectory } from "./directory-platform.js";

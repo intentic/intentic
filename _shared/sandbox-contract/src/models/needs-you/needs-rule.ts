@@ -252,7 +252,11 @@ export const readNeedsYou = async (source: NeedsYouSource): Promise<NeedsYouRow[
         if (!onlyStarter(names)) {
             return { remotes, names };
         }
-        const [log, changes] = await Promise.all([read(() => client.git.log({ repo: STARTER_REPO, limit: 1 })), read(() => client.git.changes())]);
+        const changes = await read(() => client.git.changes());
+        // Its history is not asked of a site git cannot read, as the changes already say: until 1.468.0 a cloud machine lost
+        // the starter's git dir, and every reading of this list ended in the same refused request.
+        const unreadable = changes?.repos.some((repo) => repo.repo === STARTER_REPO && repo.error !== undefined) === true;
+        const log = unreadable ? undefined : await read(() => client.git.log({ repo: STARTER_REPO, limit: 1 }));
         return { remotes, names, starter: starterStateOf({ ...(log === undefined ? {} : { data: log }), failed: log === undefined }, changes) };
     };
     const [providers, disk, settings, hosts, backup, view, built, movedExtension, extensions, sync, work, info, access, threads] = await Promise.all([

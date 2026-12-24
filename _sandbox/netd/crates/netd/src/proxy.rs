@@ -2,6 +2,7 @@
 //! socket, a preview's upstream, or a page Node rendered when asked) and is relayed as it stands; an upgrade becomes a
 //! byte splice once the far side answers 101, whichever carrier brought it.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,6 +27,7 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::sync::watch;
 use tower_service::Service;
+use tunnel::OwnDomain;
 
 use crate::connect::{self, Io, NodeConnector, Pool, UpstreamConnector};
 use crate::guard::{self, Verdict};
@@ -788,8 +790,9 @@ impl Netd {
         let config = self.config.borrow().clone()?;
         let guard = config.preview_guard.as_ref()?;
         let sandbox_id = config.sandbox_id.as_deref();
-        (route::target(listener, host, sandbox_id) == Target::Preview
-            && guard::covers(guard, host, sandbox_id))
+        let name = named(Some(&config), host);
+        (route::target(listener, &name, sandbox_id) == Target::Preview
+            && guard::covers(guard, &name, sandbox_id))
         .then_some(config)
     }
 
@@ -808,7 +811,7 @@ impl Netd {
         let sandbox_id = config
             .as_deref()
             .and_then(|config| config.sandbox_id.as_deref());
-        route::target(listener, host, sandbox_id)
+        route::target(listener, &named(config.as_deref(), host), sandbox_id)
     }
 
     async fn destination(
@@ -821,7 +824,7 @@ impl Netd {
         let sandbox_id = config
             .as_deref()
             .and_then(|config| config.sandbox_id.as_deref());
-        match route::target(listener, host, sandbox_id) {
+        match route::target(listener, &named(config.as_deref(), host), sandbox_id) {
             Target::Node => self.node_destination(None).await,
             Target::Preview => {
                 let Some(config) = config else {
@@ -920,12 +923,10 @@ impl Netd {
         if !self.link.ready(NODE_PATIENCE).await {
             anyhow::bail!("the daemon is not up to resolve {host}");
         }
+        let name = named(self.config.borrow().as_deref(), host).into_owned();
         let answer = self
             .link
-            .ask(Question::Preview {
-                host: host.to_owned(),
-                probe,
-            })
+            .ask(Question::Preview { host: name, probe })
             .await?;
         let Answer::Preview { route } = answer else {
             anyhow::bail!("the daemon answered {host}'s route with {answer:?}");
@@ -967,6 +968,20 @@ impl Netd {
             Err(_) => bad_gateway(&format!("nothing is answering on port {port}")),
         }
     }
+}
+
+// The name a host is classified and resolved by: the minted one a host under the sandbox's own domain stands for, or the
+// host itself. What is sent on, and what a route is remembered by, is always the host that arrived.
+fn named<'a>(config: Option<&ListenConfig>, host: &'a str) -> Cow<'a, str> {
+    config
+        .and_then(|config| {
+            OwnDomain {
+                domain: config.own_domain.clone()?,
+                sandbox_id: config.sandbox_id.clone()?,
+            }
+            .canonical(host)
+        })
+        .map_or(Cow::Borrowed(host), Cow::Owned)
 }
 
 // A route netd answers itself is the daemon's own: a preview's app may have a path of the same name.

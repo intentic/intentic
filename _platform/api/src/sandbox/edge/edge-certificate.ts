@@ -2,11 +2,11 @@ import { createHash, createPrivateKey, generateKeyPairSync, type KeyObject, timi
 import { obtainCertificate } from "@intentic/base/acme";
 import type { PrismaClient } from "@intentic/prisma";
 import type { Logger } from "pino";
-import type { Config } from "../config.js";
-import { decryptSecret, encryptSecret } from "../crypto.js";
-import { DAY_MS, HOUR_MS } from "../durations.js";
-import { JOB_EDGE_CERTIFICATE, runExclusive } from "../jobs-lock.js";
-import { acmeChallengeHolds, setAcmeChallenge } from "./cloudflare.js";
+import type { Config } from "../../config.js";
+import { decryptSecret, encryptSecret } from "../../crypto.js";
+import { DAY_MS, HOUR_MS } from "../../durations.js";
+import { JOB_EDGE_CERTIFICATE, runExclusive } from "../../jobs-lock.js";
+import { acmeChallengeHolds, setAcmeChallenge } from "../cloudflare.js";
 
 // The edge's certificate: the ingress zone and every name under it, ordered over DNS-01 through intentic's own Cloudflare
 // zone, kept here with its keys encrypted, and handed to any edge machine presenting the platform token. One order
@@ -21,10 +21,10 @@ const CHECK_EVERY_MS = 6 * HOUR_MS;
 export const edgeCertificateEnabled = (config: Config): boolean =>
     config.ingress.platformToken !== `` && config.ingress.zone !== `` && config.intenticCloudflare.apiToken !== `` && config.intenticCloudflare.zone !== ``;
 
-// allow(crypto-primitives): the edge's ACME account and certificate keys: WebPKI CAs issue for P-256, not for post-quantum keys
-const newKey = (): KeyObject => generateKeyPairSync(`ec`, { namedCurve: `P-256` }).privateKey;
+// allow(crypto-primitives): the edge's ACME account and certificate keys, and each own domain's (domain/domain-certificate.ts): WebPKI CAs issue for P-256, not for post-quantum keys
+export const newKey = (): KeyObject => generateKeyPairSync(`ec`, { namedCurve: `P-256` }).privateKey;
 
-const pem = (key: KeyObject): string => key.export({ type: `pkcs8`, format: `pem` }).toString();
+export const pem = (key: KeyObject): string => key.export({ type: `pkcs8`, format: `pem` }).toString();
 
 // Orders a certificate when the zone has none or its has less than RENEW_WITHIN_MS left; answers whether it ordered.
 export const renewEdgeCertificate = async (

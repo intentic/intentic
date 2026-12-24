@@ -67,7 +67,7 @@ const faq: FaqItem[] = [
         id: "open-a-port",
         question: "Do I have to open a port or own a domain?",
         answer: [
-            "Neither. The sandbox dials out to our relay and answers through that connection, at an address we give it. The one port it publishes is on 127.0.0.1, for the server itself. You can put it behind your own Cloudflare domain instead.",
+            "Neither. The sandbox dials out to our relay and answers through that connection, at an address we give it. The one port it publishes is on 127.0.0.1, for the server itself. You can add a domain of your own as well.",
         ],
         more: { label: "How the connection works", href: docsHref("security") },
     },

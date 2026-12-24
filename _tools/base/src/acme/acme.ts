@@ -5,6 +5,8 @@ import { parseJsonOr } from "../json.js";
 import { resolveTxtAuthoritatively, type TxtLookup } from "./authoritative-dns.js";
 import { base64Url, buildCsr } from "./csr.js";
 
+export { lookUpName, type NameLookup, resolveTxtAuthoritatively, zoneOf } from "./authoritative-dns.js";
+
 // ACME client (RFC 8555), DNS-01 only, which is what a wildcard or a name resolving to 127.0.0.1 leaves: the challenge
 // is published via a caller-supplied hook. JWS signatures are ES256 in P1363 form (r||s), which node's default DER
 // encoding is not. All network access is injected for in-process testing (acme.test.ts).

@@ -16,3 +16,4 @@ Step two is where most products would ask for a Cloudflare account. This one doe
 - [ ] A sandbox that could not be created says so and offers to try again, rather than falling back to a form
 - [ ] Step two defaults to an address provided by intentic and shows the resulting hostname, with no Cloudflare account asked for
 - [ ] A step already satisfied reads as done, so the spine says where I am without my counting
+- [ ] A domain of my own is never asked for here; I can add one later, once the sandbox runs

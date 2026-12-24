@@ -178,4 +178,11 @@ describe("the reads", () => {
             expect(work.asked).not.toContain(route);
         }
     });
+
+    test("does not ask the history of a starter site git cannot read, and counts the site as work", async () => {
+        const site = { repo: "site", conflicted: [], staged: [], unstaged: [], error: "fatal: not a git repository: /data/history/gits/site" };
+        const lost = source({ "git.remoteRepos": { repos: [] }, "git.changes": { repos: [site] } }, { topLevel: async () => [STATE_DIR, "site"] });
+        expect(kinds(await readNeedsYou(lost.reads))).toEqual(["noRemote"]);
+        expect(lost.asked).not.toContain("git.log");
+    });
 });

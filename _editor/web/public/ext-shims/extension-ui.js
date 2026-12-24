@@ -113,6 +113,7 @@ export const openForwardedPort = m["openForwardedPort"];
 export const pairEdits = m["pairEdits"];
 export const seriesColor = m["seriesColor"];
 export const serveWorkerCall = m["serveWorkerCall"];
+export const shownAddress = m["shownAddress"];
 export const similarity = m["similarity"];
 export const sinceOf = m["sinceOf"];
 export const timeAgo = m["timeAgo"];

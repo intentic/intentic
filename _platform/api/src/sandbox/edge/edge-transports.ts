@@ -1,5 +1,5 @@
 import { EDGE_TRANSPORTS, type EdgeTransport } from "@intentic/sandbox-contract/browser-wire";
-import type { Config } from "../config.js";
+import type { Config } from "../../config.js";
 
 // What the edge in front of every provided address declares it serves beyond HTTPS over TCP, relayed on each such
 // sandbox's row (`edgeTransports`) so the editor opens WebTransport only where the edge said it may, instead of finding
@@ -18,10 +18,19 @@ export const declaredTransports = (health: unknown): readonly EdgeTransport[] =>
     return Array.isArray(named) ? EDGE_TRANSPORTS.filter((transport) => named.includes(transport)) : [];
 };
 
-interface Reading {
+// Whether it serves sandboxes' own domains (own_domains.rs, 2026-12-24): it says how many, none included.
+const declaresOwnDomains = (health: unknown): boolean =>
+    typeof health === `object` && health !== null && typeof (health as { ownDomains?: unknown }).ownDomains === `number`;
+
+interface Declared {
+    readonly transports: readonly EdgeTransport[];
+    readonly ownDomains: boolean;
+}
+const NOTHING: Declared = { transports: [], ownDomains: false };
+
+interface Reading extends Declared {
     readonly url: string;
     readonly at: number;
-    readonly transports: readonly EdgeTransport[];
 }
 
 type Ask = (url: string, init: RequestInit) => Promise<Response>;
@@ -31,36 +40,46 @@ export interface EdgeTransportReader {
     readonly read: (config: { readonly ingress: Pick<Config[`ingress`], `url`> }) => Promise<readonly EdgeTransport[]>;
     // The last declaration read, for a row shaped where nothing can wait; nothing before the first read.
     readonly held: () => readonly EdgeTransport[];
+    // Whether the edge serves sandboxes' own domains, from the same answer.
+    readonly servesOwnDomains: (config: { readonly ingress: Pick<Config[`ingress`], `url`> }) => Promise<boolean>;
 }
 
 // One reader per process.
 export const edgeTransportReader = (ask: Ask = fetch, now: () => number = Date.now): EdgeTransportReader => {
     let reading: Reading | undefined;
-    let asking: Promise<readonly EdgeTransport[]> | undefined;
-    const read: EdgeTransportReader[`read`] = async (config) => {
+    let asking: Promise<Declared> | undefined;
+    const declared = async (config: Parameters<EdgeTransportReader[`read`]>[0]): Promise<Declared> => {
         const { url } = config.ingress;
         if (url === ``) {
-            return [];
+            return NOTHING;
         }
         if (reading?.url === url && now() - reading.at < FRESH_MS) {
-            return reading.transports;
+            return reading;
         }
-        asking ??= (async (): Promise<readonly EdgeTransport[]> => {
+        asking ??= (async (): Promise<Declared> => {
             try {
                 const response = await ask(`${url}/health`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-                return response.ok ? declaredTransports(await response.json()) : [];
+                if (!response.ok) {
+                    return NOTHING;
+                }
+                const health: unknown = await response.json();
+                return { transports: declaredTransports(health), ownDomains: declaresOwnDomains(health) };
             } catch {
                 // allow(silent-catch): an edge that does not answer declares nothing, and nothing is what the row then says.
-                return [];
+                return NOTHING;
             }
-        })().then((transports) => {
-            reading = { url, at: now(), transports };
+        })().then((answer) => {
+            reading = { url, at: now(), ...answer };
             asking = undefined;
-            return transports;
+            return answer;
         });
         return asking;
     };
-    return { read, held: () => reading?.transports ?? [] };
+    return {
+        read: async (config) => (await declared(config)).transports,
+        held: () => reading?.transports ?? [],
+        servesOwnDomains: async (config) => (await declared(config)).ownDomains,
+    };
 };
 
 export const edgeTransports = edgeTransportReader();

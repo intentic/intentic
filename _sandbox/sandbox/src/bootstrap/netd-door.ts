@@ -214,6 +214,7 @@ const previewDepsOf = ({ config, services }: BootPhase): PreviewDeps => ({
     visit: visitWorkspaceApp,
     slotTargetOf: services.portForwards.targetOf,
     sandboxId: sandboxIdFromToken(config.connectToken),
+    ownDomain: services.ownDomain.current,
     published: config.connectToken === "" ? undefined : publishedOf({ config, services }),
     guard: { guards: services.previewGuards, editorOrigin: editorOriginOf(config.webOrigin) },
 });
@@ -238,33 +239,39 @@ const terminalDepsOf = ({ logger, services }: BootPhase): TerminalPlanDeps => ({
     warn: (fields, message) => logger.warn(fields, message),
 });
 
-// `previewGuard` is the owner's guard as netd checks it (auth/previews/preview-guard.ts), absent while it is off.
-export const listenConfigOf = ({ config, traits }: Pick<BootPhase, "config" | "traits">, host: string, previewGuard?: PreviewGuard): ListenConfig => {
+// `previewGuard` is the owner's guard as netd checks it (auth/previews/preview-guard.ts), absent while it is off, and
+// `ownDomain` the owner's domain (store/own-domain.ts), absent without one.
+export const listenConfigOf = (
+    { config, traits }: Pick<BootPhase, "config" | "traits">,
+    host: string,
+    { previewGuard, ownDomain }: { readonly previewGuard?: PreviewGuard | undefined; readonly ownDomain?: string | undefined } = {},
+): ListenConfig => {
     const sandboxId = sandboxIdFromToken(config.connectToken);
-    const listen: ListenConfig = {
+    return {
         daemon: { host, port: config.sandbox.port },
         ...(traits.extraListeners ? { preview: { host, port: config.preview.port }, loopback: { host, port: config.local.port } } : {}),
         ...(sandboxId === undefined ? {} : { sandboxId }),
+        ...(ownDomain === undefined ? {} : { ownDomain }),
         frameAncestors: config.webOrigin
             .split(",")
             .map((origin) => origin.trim())
             .filter((origin) => origin !== ""),
         previewProbePath: PREVIEW_PROBE_PATH,
+        ...(previewGuard === undefined ? {} : { previewGuard }),
     };
-    return previewGuard === undefined ? listen : { ...listen, previewGuard };
 };
 
-// Tells netd its listen config now and again on every change to the preview guard (a scope set, a key replaced), one
-// telling at a time and each computed when its turn comes, so netd never ends on an older guard than the newest.
-// Awaited at boot before Node says hello: netd resolves no preview until then, so no guarded preview is ever served
-// open in between. A key replaced by a lost access (auth/connections.ts) is one of those changes.
+// Tells netd its listen config now and again on every change to the owner's domain or to the preview guard (a scope set,
+// a key replaced), one telling at a time and each computed when its turn comes, so netd never ends on an older guard
+// than the newest. Awaited at boot before Node says hello: netd resolves no preview until then, so no guarded preview is
+// ever served open in between. A key replaced by a lost access (auth/connections.ts) is one of those changes.
 const handListen = async (phase: BootPhase, host: string, link: NetdLink): Promise<void> => {
     const { logger, services, shutdown } = phase;
     let telling = Promise.resolve();
     const tell = (): Promise<void> => {
         telling = telling.then(async () => {
-            const guard = await services.previewGuards.forNetd();
-            link.tell({ kind: "listen", config: listenConfigOf(phase, host, guard) });
+            const previewGuard = await services.previewGuards.forNetd();
+            link.tell({ kind: "listen", config: listenConfigOf(phase, host, { previewGuard, ownDomain: services.ownDomain.current()?.domain }) });
         });
         return telling;
     };
@@ -272,7 +279,7 @@ const handListen = async (phase: BootPhase, host: string, link: NetdLink): Promi
         try {
             await tell();
         } catch (error) {
-            logger.warn({ err: error }, "netd door: the preview guard could not be handed to netd");
+            logger.warn({ err: error }, "netd door: the listen config could not be handed to netd");
         }
     };
     const endPasses = async (member: string | undefined): Promise<void> => {
@@ -283,6 +290,7 @@ const handListen = async (phase: BootPhase, host: string, link: NetdLink): Promi
         }
     };
     shutdown.push(services.previewGuards.onChange(() => void retell()));
+    shutdown.push(services.ownDomain.onChange(() => void retell()));
     const unrevoke = services.auth?.connections.onRevoke((member) => void endPasses(member));
     shutdown.push(() => unrevoke?.());
     await tell();

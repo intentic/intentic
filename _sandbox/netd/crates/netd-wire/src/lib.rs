@@ -122,6 +122,11 @@ pub struct ListenConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub sandbox_id: Option<String>,
+    /// The domain the sandbox's owner pointed at it, whose names stand for the minted ones (`tunnel::OwnDomain`,
+    /// 2026-12-24); absent without one. An older netd ignores it, and answers those names as no preview.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub own_domain: Option<String>,
     /// Origins that may frame a preview besides the preview itself.
     pub frame_ancestors: Vec<String>,
     /// A preview path Node answers whatever its host resolves to.

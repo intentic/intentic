@@ -43,6 +43,7 @@ async fn the_kernel_asks_after_the_far_end_of_every_connection_netd_accepted() {
                 preview: Some(endpoint(ports[1])),
                 loopback: Some(endpoint(ports[2])),
                 sandbox_id: Some(SANDBOX_ID.into()),
+                own_domain: None,
                 frame_ancestors: vec![],
                 preview_probe_path: "/__intentic/preview-probe".into(),
                 preview_guard: None,

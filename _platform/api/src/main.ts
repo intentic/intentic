@@ -9,8 +9,9 @@ import { createLogger } from "./logger.js";
 import { createPrisma } from "./prisma.js";
 import { startHostedAbuse } from "./sandbox/hosted/abuse/hosted-abuse.js";
 import { startHostedBuilds } from "./sandbox/hosted/build/hosted-build.js";
-import { startEdgeCertificate } from "./sandbox/edge-certificate.js";
-import { startEdgeGrantWatch } from "./sandbox/edge-grants.js";
+import { startDomainSweep } from "./sandbox/domain/domain-sweep.js";
+import { startEdgeCertificate } from "./sandbox/edge/edge-certificate.js";
+import { startEdgeGrantWatch } from "./sandbox/edge/edge-grants.js";
 import { startHostedCanary } from "./sandbox/hosted/hosted-canary.js";
 import { startHostedCleanup } from "./sandbox/hosted/hosted-cleanup.js";
 import { startHostedHealth } from "./sandbox/hosted/hosted-health.js";
@@ -147,6 +148,8 @@ startHostedCanary(prisma, config, logger);
 startEdgeGrantWatch(config, logger);
 // Orders and renews the edge's certificate, off unless INGRESS_PLATFORM_TOKEN is set (edge-certificate.ts).
 startEdgeCertificate(prisma, config, logger);
+// Finds the DNS records of sandboxes' own domains and orders and renews their certificates (sandbox/domain/domain-sweep.ts).
+startDomainSweep(prisma, config, logger);
 // Mails the owner once when a setup run on their own computer failed and nobody was watching (setup-failure-email.ts).
 startSetupFailureMail(prisma, config, logger);
 // Expires the wallet's cards past their life and cancels them at their rail, off unless a card rail is configured (card-lifecycle.ts).

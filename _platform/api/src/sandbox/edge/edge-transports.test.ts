@@ -1,4 +1,4 @@
-import { testIngressConfig } from "../testing.js";
+import { testIngressConfig } from "../../testing.js";
 import { declaredTransports, edgeTransportReader } from "./edge-transports.js";
 
 type Ask = Parameters<typeof edgeTransportReader>[0];
@@ -38,6 +38,17 @@ describe(`edge transports`, () => {
         clock = 60_000;
         await read(config);
         expect(asked).toHaveLength(2);
+    });
+
+    // It counts the domains it holds, none included; an older edge says nothing of them.
+    it(`reads whether the edge serves sandboxes' own domains, from the same answer`, async () => {
+        const config = testConfig();
+        const { ask, asked } = answering({ transports: [`quic`], ownDomains: 0 });
+        const reader = edgeTransportReader(ask);
+        expect(await reader.servesOwnDomains(config)).toBe(true);
+        expect(await reader.read(config)).toEqual([`quic`]);
+        expect(asked).toHaveLength(1);
+        expect(await edgeTransportReader(answering({ transports: [`quic`] }).ask).servesOwnDomains(config)).toBe(false);
     });
 
     it(`reads an edge that refuses, fails or has no address as declaring nothing`, async () => {

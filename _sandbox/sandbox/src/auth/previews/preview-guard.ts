@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { writeFileAtomic } from "@intentic/base/fs";
 import { panelFromHost, portSlotFromHost, publicSlotFromHost } from "@intentic/sandbox-contract/ids/hostnames";
+import { canonicalHost, type OwnDomain } from "@intentic/sandbox-contract/ids/own-domain";
 import { memberAccess, tierOf } from "@intentic/sandbox-contract/schemas/members";
 import type { PreviewGuard as NetdPreviewGuard } from "@intentic/sandbox-contract/netd-wire";
 import { PreviewGuardSchema, type PreviewGuardScope } from "@intentic/sandbox-contract/schemas/ports";
@@ -159,9 +160,15 @@ export interface PreviewGuardDeps {
     // This sandbox's minted id and its zone; without both it has no public preview names, and nothing is ever covered.
     readonly sandboxId: string | undefined;
     readonly zone: string | undefined;
+    // The owner's domain, whose names are this sandbox's too (store/own-domain.ts).
+    readonly ownDomain?: () => OwnDomain | undefined;
     readonly mayPass: (email: string) => Promise<boolean>;
     readonly now?: () => number;
 }
+
+// The host when it is one label under the zone this sandbox's names are minted in.
+const inZone = (host: string, zone: string | undefined): string | undefined =>
+    zone !== undefined && zone !== "" && host.endsWith(`.${zone.toLowerCase()}`) && host.split(".").length === zone.split(".").length + 1 ? host : undefined;
 
 export const createPreviewGuards = (deps: PreviewGuardDeps): PreviewGuards => {
     const now = deps.now ?? Date.now;
@@ -200,14 +207,12 @@ export const createPreviewGuards = (deps: PreviewGuardDeps): PreviewGuards => {
             return { panels: true, ports: scope === "all", cookie: PREVIEW_PASS_COOKIE, key, passPath: PREVIEW_PASS_PATH };
         },
         kindOf: (url) => {
-            const { sandboxId, zone } = deps;
-            if (sandboxId === undefined || zone === undefined || zone === "" || url.protocol !== "https:" || url.port !== "") {
+            const { sandboxId } = deps;
+            if (sandboxId === undefined || url.protocol !== "https:" || url.port !== "") {
                 return undefined;
             }
-            const host = url.hostname.toLowerCase();
-            if (!host.endsWith(`.${zone.toLowerCase()}`) || host.split(".").length !== zone.split(".").length + 1) {
-                return undefined;
-            }
+            // The names under the owner's domain are read as the minted ones they stand for.
+            const host = canonicalHost(url.hostname, deps.ownDomain?.()) ?? inZone(url.hostname.toLowerCase(), deps.zone);
             if (panelFromHost(host, sandboxId) !== undefined) {
                 return "panel";
             }

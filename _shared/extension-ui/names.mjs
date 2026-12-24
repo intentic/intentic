@@ -149,6 +149,7 @@ export const extensionUiNames = [
     "useTheme",
     "vAction",
     "wordDiff",
+    "shownAddress",
 ];
 
 // Names kept only so extensions built against them still link: what to use instead, when it was deprecated, the

@@ -8,12 +8,14 @@ It routes each request by its Host. Hosted sandboxes dial the same tunnel as any
 
 - Never publish `INGRESS_INTERNAL_PORT` (8081). Listening only on the private address is the peer protocol's one lock.
 - A sandbox image may get a tag people pull only after the live edge lists the tunnel door its netd dials ([require-edge-door.sh](../../_tools/scripts/image/require-edge-door.sh)).
+- A sandbox can also answer at its owner's domain, whose certificate the api hands over. Never route a name the api did not list: the DNS proof of whose domain it is happens there.
 - `/tunnel/v1` is for old sandboxes. Some never ping, so the edge must ping them.
 - Setting up a new deployment: the api issues one wildcard certificate over DNS-01, so no other DNS-01 delegation may hold that name.
 
 ## Key files
 
 - [src/edge.rs](src/edge.rs): the tunnel door, grant check and Host routing.
+- [src/own_domains.rs](src/own_domains.rs): the domains sandbox owners added.
 - [src/session.rs](src/session.rs): one held tunnel.
 - [src/cluster.rs](src/cluster.rs): which machine holds which tunnel.
 - [src/wakes.rs](src/wakes.rs): a request waking a sleeping sandbox.

@@ -75,6 +75,19 @@ describe(`what /preview-pass may name`, () => {
         expect(passRequestOf({ url: `https://port-x7k2-0123456789ab.example.test` })?.sandboxId).toBe(`0123456789ab`);
     });
 
+    // The guarded page names its sandbox beside such an address; a name that carries an id is believed over it.
+    it(`reads an address on the owner's own domain with the sandbox named beside it`, () => {
+        expect(passRequestOf({ url: `https://web.dev.acme.test/cart`, sandbox: `0123456789ab` })).toEqual({
+            url: `https://web.dev.acme.test/cart`,
+            host: `web.dev.acme.test`,
+            sandboxId: `0123456789ab`,
+        });
+        expect(passRequestOf({ url: `${PREVIEW}/`, sandbox: `ffffffffffff` })?.sandboxId).toBe(`0123456789ab`);
+        for (const sandbox of [``, `mine`, [`0123456789ab`, `ffffffffffff`], null]) {
+            expect(passRequestOf({ url: `https://web.dev.acme.test/`, sandbox })).toBeUndefined();
+        }
+    });
+
     it(`names nothing for a missing, repeated or blank key, a plain-http or unparseable address, or a name with no sandbox in it`, () => {
         const queries: readonly LocationQuery[] = [
             {},

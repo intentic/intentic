@@ -1,0 +1,21 @@
+[
+    { "host": "dev.acme.test", "canonical": "sandbox-abcdef012345.dev.acme.test" },
+    { "host": "Dev.Acme.test:443", "canonical": "sandbox-abcdef012345.dev.acme.test" },
+    { "host": "web.dev.acme.test", "canonical": "preview-web-abcdef012345.dev.acme.test", "label": "preview-web" },
+    { "host": "shop--web.dev.acme.test:8443", "canonical": "preview-shop--web-abcdef012345.dev.acme.test" },
+    { "host": "shop--web.dev.acme.test", "canonical": "preview-shop--web-abcdef012345.dev.acme.test", "label": "preview-shop--web" },
+    { "host": "port-1a2b3c4d5e6f.dev.acme.test", "canonical": "port-1a2b3c4d5e6f-abcdef012345.dev.acme.test", "label": "port-1a2b3c4d5e6f" },
+    { "host": "public-9f8e7d6c5b4a.dev.acme.test", "canonical": "public-9f8e7d6c5b4a-abcdef012345.dev.acme.test", "label": "public-9f8e7d6c5b4a" },
+    { "host": "preview-port-ui.dev.acme.test", "canonical": "preview-port-ui-abcdef012345.dev.acme.test", "label": "preview-port-ui" },
+    { "host": "preview-preview-x.dev.acme.test", "canonical": "preview-preview-x-abcdef012345.dev.acme.test", "label": "preview-preview-x" },
+    { "host": "preview-web-abcdef012345.dev.acme.test", "canonical": "preview-web-abcdef012345.dev.acme.test" },
+    { "host": "sandbox-abcdef012345.dev.acme.test", "canonical": "sandbox-abcdef012345.dev.acme.test" },
+    { "host": "preview-web-0123456789ab.dev.acme.test", "canonical": "preview-web-0123456789ab-abcdef012345.dev.acme.test" },
+    { "host": "a.b.dev.acme.test" },
+    { "host": ".dev.acme.test" },
+    { "host": "acme.test" },
+    { "host": "xdev.acme.test" },
+    { "host": "dev.acme.test.evil.test" },
+    { "host": "preview-web-abcdef012345.sbx.example.test" },
+    { "host": "" }
+]

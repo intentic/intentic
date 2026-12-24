@@ -12,6 +12,7 @@ use intentic_ingress::cluster::{self, Cluster, REMOTE_TTL, SYNC_EVERY};
 use intentic_ingress::config::Config;
 use intentic_ingress::edge::{Edge, EdgeOptions, advertise};
 use intentic_ingress::grant::GrantKey;
+use intentic_ingress::own_domains::{self, Certificates, OwnDomains};
 use intentic_ingress::peers::{self, FlyPeers, Peer, Peers};
 use intentic_ingress::quic;
 use intentic_ingress::registry::Registry;
@@ -157,6 +158,7 @@ async fn run(config: Config, key: GrantKey) -> anyhow::Result<()> {
     } else {
         "off (no PLATFORM_URL)".to_owned()
     };
+    let own_domains = Arc::new(OwnDomains::default());
     let edge = Edge::new(EdgeOptions {
         key,
         revocation,
@@ -168,6 +170,7 @@ async fn run(config: Config, key: GrantKey) -> anyhow::Result<()> {
         transports: config.transports(),
         // A plain request to a sandbox holding no tunnel may wake it, when the platform says it is at a wake door.
         wakes: Wakes::new(&config.platform_url, &config.platform_token),
+        own_domains: own_domains.clone(),
     });
     // Every held sandbox's existence asked again as its cached answer expires: a deleted one's tunnels close.
     edge.recheck_held(intentic_ingress::revocation::KEEP_FOR);
@@ -192,41 +195,54 @@ async fn run(config: Config, key: GrantKey) -> anyhow::Result<()> {
         },
     )
     .await?;
-    // One slot, filled once, for both doors that terminate TLS here.
-    let slot = if config.tls_port.is_some() || config.quic_port.is_some() {
+    if !config.platform_url.is_empty() && !config.platform_token.is_empty() {
+        own_domains::keep(
+            own_domains.clone(),
+            own_domains::Source {
+                url: config.platform_url.clone(),
+                token: config.platform_token.clone(),
+                cache: own_domains_cache(&config),
+                every: own_domains::REFRESH,
+            },
+        );
+    }
+    // One slot, filled once, for both doors that terminate TLS here, and each own domain's certificate beside it.
+    let certificates = if config.tls_port.is_some() || config.quic_port.is_some() {
         let slot = Arc::new(CertificateSlot::default());
         certificate::keep(
             slot.clone(),
             certificate_source(&config)?,
             certificate_cache(&config),
         );
-        Some(slot)
+        Some(Arc::new(Certificates {
+            wildcard: slot,
+            own: own_domains,
+        }))
     } else {
         None
     };
-    let quic = match (config.quic_port, &slot) {
-        (Some(port), Some(slot)) => {
+    let quic = match (config.quic_port, &certificates) {
+        (Some(port), Some(certificates)) => {
             let address = tokio::net::lookup_host((config.quic_host.as_str(), port))
                 .await?
                 .next()
                 .ok_or_else(|| {
                     anyhow::anyhow!("INGRESS_QUIC_HOST {} names no address", config.quic_host)
                 })?;
-            let endpoint = quic::endpoint(address, slot.clone())?;
+            let endpoint = quic::endpoint(address, certificates.clone())?;
             tokio::spawn(quic::accept(endpoint.clone(), edge.clone()));
             Some(endpoint)
         }
         _ => None,
     };
-    let secure = match (config.tls_port, &slot) {
+    let secure = match (config.tls_port, &certificates) {
         (None, _) | (_, None) => None,
-        (Some(port), Some(slot)) => {
-            let slot = slot.clone();
+        (Some(port), Some(certificates)) => {
             let listener = tokio::net::TcpListener::bind((config.host.as_str(), port)).await?;
             let serving = edge.clone();
             Some(serve::serve_tls_on(
                 listener,
-                tls::acceptor(slot),
+                tls::acceptor(certificates.clone()),
                 config.proxy_protocol,
                 move |request, remote| {
                     let serving = serving.clone();
@@ -321,4 +337,10 @@ fn certificate_cache(config: &Config) -> Option<certificate::Cache> {
         &config.tls_cache_file,
         &config.platform_url,
     ))
+}
+
+// The own domains are kept beside the certificate, under the same `off`.
+fn own_domains_cache(config: &Config) -> Option<std::path::PathBuf> {
+    (config.tls_cache_file != "off")
+        .then(|| std::path::Path::new(&config.tls_cache_file).with_file_name("own-domains.json"))
 }

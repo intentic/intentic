@@ -13,7 +13,7 @@ import { hostSummaries } from "../../hosts/host-peer.js";
 import { opt } from "../../opt.js";
 import { type ContactRow, vouchedSandboxOf } from "../../s2s/contacts/contacts-store.js";
 import { buildSandboxReach, type ReachCaller, type ReachFacts } from "./reach-builder.js";
-import { readPlatformRow } from "../../store/platform-row.js";
+import { readPlatformRow } from "../../store/platform/platform-row.js";
 import { whereThisRuns } from "../../system/boot/announce.js";
 
 // GET /system/reach: what this sandbox is tied to outside itself, for the account's access map.

@@ -92,6 +92,7 @@ pub fn lone(keys: &Keys) -> EdgeOptions {
         build: String::new(),
         transports: Vec::new(),
         wakes: Wakes::new("", ""),
+        own_domains: Arc::default(),
     }
 }
 

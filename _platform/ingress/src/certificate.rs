@@ -291,7 +291,7 @@ fn valid_at(chain: &str, now: SystemTime) -> anyhow::Result<()> {
 
 /// Writes `bytes` to `path` through a temporary file in the same directory, renamed over it once it is on disk, the
 /// directory made if it is missing. Unix gives the file mode 0600 and a new directory 0700.
-fn write_privately(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+pub(crate) fn write_privately(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     let directory = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),

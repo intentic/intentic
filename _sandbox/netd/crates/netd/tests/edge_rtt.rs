@@ -75,6 +75,7 @@ async fn round_trips_through_a_real_edge() {
                 preview: None,
                 loopback: None,
                 sandbox_id: Some(SANDBOX_ID.into()),
+                own_domain: None,
                 frame_ancestors: vec![],
                 preview_probe_path: "/__intentic/preview-probe".into(),
                 preview_guard: None,

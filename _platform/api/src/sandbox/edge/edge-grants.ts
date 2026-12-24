@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { hsigPublicToBytes } from "@intentic/sandbox-contract/crypto";
 import type { Logger } from "pino";
 import { z } from "zod";
-import type { Config } from "../config.js";
-import { ingressSigningKeyPqOf } from "../token-signing/hybrid-keys.js";
+import type { Config } from "../../config.js";
+import { ingressSigningKeyPqOf } from "../../token-signing/hybrid-keys.js";
 
 /* WHETHER THE EDGE TAKES `ig2` (2026-12-01, sandbox-contract policy/platform-tokens/hybrid-token.ts). A reachability grant is checked
  * by the edge on every tunnel connect, so the platform mints the hsig/1 version only once the edge says on its `/health`

@@ -1029,6 +1029,12 @@
       "since": "v1.438.0"
     }
   ],
+  "history:own-domain.json": [
+    {
+      "type": "{ domain: string | null }",
+      "since": "unreleased"
+    }
+  ],
   "history:panels.json": [
     {
       "type": "{ key: string; port?: number; spec: { command: string; cwd: string; portEnv?: string[] } }[]",

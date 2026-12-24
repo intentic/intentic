@@ -9,7 +9,7 @@
      change who may open it. It hangs off the press that opened it where there is one (ShareLinkFrame.vue). -->
 <script setup lang="ts">
 import type { ShareLink } from "@intentic/sandbox-contract/schemas/share-link";
-import { AddressField, Button, ChoiceRows, type ChoiceRow, explorerColorClass, Icon, type IconName, iconForEntry, InlineRename, Notice, writeClipboard } from "@intentic/ui";
+import { AddressField, Button, ChoiceRows, type ChoiceRow, explorerColorClass, Icon, type IconName, iconForEntry, InlineRename, Notice, shownAddress, writeClipboard } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed, onBeforeUnmount, ref, useId, useTemplateRef, watch } from "vue";
@@ -191,7 +191,7 @@ const failure = computed(() => making.failure.value ?? changing.failure.value ??
 // field still shows it to copy again, and a line says it is already there. A browser that refuses the write says nothing.
 const copied = ref(false);
 const copyMade = async (url: string | undefined): Promise<void> => {
-    copied.value = url !== undefined && (await writeClipboard(url, anchor));
+    copied.value = url !== undefined && (await writeClipboard(shownAddress(url), anchor));
 };
 
 // The press waits in its run for the list, if the sandbox has not answered yet: closed meanwhile, the link is still made,

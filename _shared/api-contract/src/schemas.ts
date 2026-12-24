@@ -16,6 +16,7 @@ export const API_BASE_PATH = "/rpc";
 // editor reads back off a sandbox's summary: declared with the ingress routes that carry them.
 export * from "./ingress/index.js";
 export * from "./hosted-offer.js";
+export * from "./minted-tickets.js";
 
 // ---- platform-native shapes. A daemon wire shape is imported from @intentic/sandbox-contract, never through here ----
 
@@ -260,27 +261,6 @@ export const GOOGLE_REQUIRED_REASON = "google-required";
 // Whether this platform can give a sandbox its own address, the tunnel fabric behind `setupCode`.
 // A platform with none mints no codes; the wizard must say so before drawing the pasted-command lane.
 export const AddressOfferSchema = z.object({ enabled: z.boolean() });
-
-// A short-lived signed claim spent on a hosted daemon; the platform sign-in is the only one needed. Minted only for the
-// owner on a platform-run machine; elsewhere it 404s and the browser falls back to Google. The minted ticket as the
-// browser carries it, where sandbox-contract's `OwnerTicket` is the claim a daemon decodes from it.
-export const MintedOwnerTicketSchema = z.object({
-    ticket: z.string(),
-    // ISO, the moment the ticket stops verifying; the browser spends it at once and never stores it.
-    expiresAt: z.string(),
-});
-export type MintedOwnerTicket = z.infer<typeof MintedOwnerTicketSchema>;
-
-// The platform's signed word that the caller controls their address, for one sandbox they own or were invited to
-// (sandbox-contract policy/identity-assertion.ts). The editor asks for one for an account that signs in by email; the
-// daemon decides whether it opens anything (the person's opt-in on a sandbox on its owner's machine, the roster
-// everywhere).
-export const MintedIdentityAssertionSchema = z.object({
-    assertion: z.string(),
-    // ISO, the moment it stops verifying; the browser spends it at once and never stores it.
-    expiresAt: z.string(),
-});
-export type MintedIdentityAssertion = z.infer<typeof MintedIdentityAssertionSchema>;
 export type AddressOffer = z.infer<typeof AddressOfferSchema>;
 
 // What the registry holds of a sandbox named by its 12-hex id (the `sandboxId` its daemon's /health reports), for the
@@ -295,15 +275,6 @@ export const SandboxLookupSchema = z.object({
     sandboxes: z.array(z.object({ sandboxId: z.string(), standing: SandboxStandingSchema, id: z.string().optional() })),
 });
 export type SandboxLookup = z.infer<typeof SandboxLookupSchema>;
-
-// The owner's say-so for one sandbox's adoption, carried opaque by the browser to the daemon and by the daemon to
-// POST /sandbox/adopt; short-lived like the owner ticket.
-export const AdoptionTicketSchema = z.object({
-    ticket: z.string(),
-    // ISO, the moment it stops verifying.
-    expiresAt: z.string(),
-});
-export type AdoptionTicket = z.infer<typeof AdoptionTicketSchema>;
 
 export const SandboxSummarySchema = z.object({
     id: z.string(),
@@ -363,6 +334,10 @@ export const SandboxSummarySchema = z.object({
     // so this platform's directory takes its card with no connect token; absent from an older platform and on every
     // other row, which reads the same as false.
     identityPinned: z.boolean().optional(),
+    // (2026-12-24) The domain of its owner's it answers at besides `daemonUrl` (sandbox-domain.ts), once it does; absent
+    // without one and from an older platform. For showing, opening and copying addresses only: the editor still talks to
+    // `daemonUrl`, which no DNS change of the owner's can take away.
+    ownDomain: z.string().optional(),
 });
 export type SandboxSummary = z.infer<typeof SandboxSummarySchema>;
 

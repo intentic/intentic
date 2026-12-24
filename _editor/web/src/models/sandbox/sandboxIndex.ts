@@ -93,6 +93,15 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         title: () => t(`sandbox.sandboxOverview.sleep`),
         terms: () => [t(`sandbox.search.overviewSleep`)],
     },
+    // The owner's row, drawn where the platform offers it (overview/domain/SandboxDomainRow.vue), neither of which the search
+    // knows, so anyone else finds the page without it.
+    {
+        id: `overview-domain`,
+        slug: `overview`,
+        title: () => t(`sandbox.ownDomain.title`),
+        terms: () => [t(`sandbox.search.overviewDomain`)],
+        shown: (reader) => reader.canShip,
+    },
     // Maintainer-only like the routes behind it; the card hides itself below that.
     {
         id: `overview-disk`,

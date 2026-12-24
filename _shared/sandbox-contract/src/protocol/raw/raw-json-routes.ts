@@ -10,6 +10,7 @@ import {
     PhonePasswordsPairResultSchema,
     PhonePasswordsPairSchema,
 } from "../../schemas/phone-passwords.js";
+import { RelinkAnswerSchema, RelinkRequestSchema } from "../../schemas/platform-link.js";
 import { OkSchema } from "../../schemas/shared.js";
 import { SpeechTranscriptSchema } from "../../schemas/speech.js";
 import {
@@ -86,6 +87,8 @@ export const RAW_JSON_ROUTES = {
     "POST /system/session/recover": { input: PasskeyRecoverRequestSchema, output: SessionRecoveredSchema },
     "POST /system/session/codes": { output: SignInCodeSchema },
     "POST /system/session/code": { input: SignInCodeRequestSchema, output: DaemonSessionSchema },
+    // The owner's Reconnect. Also sent by a browser holding only a session it kept (the recovery screen).
+    "POST /platform/relink": { input: RelinkRequestSchema, output: RelinkAnswerSchema },
     // Dictation over HTTP, for a daemon without the phrase stream (`?lang=`): one phrase as WAV.
     "POST /speech/transcribe": { bytes: true, output: SpeechTranscriptSchema },
     // A file written into the tree (`?path=`, the body its bytes, `x-intentic-base-hash` refusing a stale save), and the

@@ -1,7 +1,7 @@
 import { HISTORY_ROOT } from "@intentic/constants";
 import { errorMessage } from "@intentic/base/errors";
 import { HostSessionRefused, mintHostSession } from "./host-session.js";
-import { readPlatformRow } from "../../store/platform-row.js";
+import { readPlatformRow } from "../../store/platform/platform-row.js";
 
 // `ic sandbox session <slug>` runs this inside the container, as root, through `docker exec`
 // (`node /opt/sandbox/dist/auth/host/host-session-cli.js`): a daemon session for the bound owner, proven by the machine

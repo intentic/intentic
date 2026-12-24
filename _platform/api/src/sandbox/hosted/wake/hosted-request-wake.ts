@@ -5,7 +5,7 @@ import type { Logger } from "pino";
 import { z } from "zod";
 import type { Config } from "../../../config.js";
 import { ingressServer } from "../../../ingress.js";
-import { sameToken } from "../../edge-certificate.js";
+import { sameToken } from "../../edge/edge-certificate.js";
 import { hostedEnabled } from "../hosted.js";
 import { hostedSuspendRoutes } from "./hosted-suspend.js";
 import { HOSTED_WAKE_BOOT_MS, hostedWakeAlarmRoutes } from "./hosted-wake-alarm.js";

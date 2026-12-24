@@ -5,6 +5,7 @@ import { DEMO_CATALOGS } from "./daemon/account/accounts";
 import { signedOut } from "./mode";
 import { hostedPlanAnswers } from "./platform/billing.handler";
 import { desktopAnswers } from "./platform/desktop.handler";
+import { sandboxDomainAnswers } from "./platform/domain.handler";
 import { inviteAnswers, meAnswers } from "./platform/people.handler";
 import { orgAnswers } from "./platform/orgs.handler";
 import { projectsAnswers } from "./platform/projects.handler";
@@ -36,6 +37,7 @@ const ANSWERS = {
     me: meAnswers,
     token: tokenAnswers,
     sandbox: sandboxAnswers,
+    sandboxDomain: sandboxDomainAnswers,
     invite: inviteAnswers,
     desktop: desktopAnswers,
     hostedPlan: hostedPlanAnswers,

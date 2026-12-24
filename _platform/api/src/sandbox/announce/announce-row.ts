@@ -1,5 +1,7 @@
+import type { IngressBody } from "@intentic/api-contract/ingress";
 import { Prisma } from "@intentic/prisma";
 import type { DaemonHybridToken } from "@intentic/sandbox-contract/policy/platform-tokens/hybrid-token-names";
+import { ANNOUNCED_DOMAIN } from "../domain/sandbox-domain.js";
 import type { CopiesState } from "./announce-copies.js";
 
 /* WHAT AN ACCEPTED ANNOUNCE WRITES ON ITS SANDBOX'S ROW (app.ts, the announce route). Where the daemon answers, which
@@ -28,6 +30,7 @@ export const ANNOUNCE_COLUMNS = {
     activeHost: true,
     activeEpoch: true,
     hosted: { select: { id: true } },
+    ownDomain: ANNOUNCED_DOMAIN,
 } satisfies Prisma.SandboxSelect;
 
 // The row as the announce read it: the two moments, null until written.
@@ -43,13 +46,30 @@ export interface AnnounceHeard {
     readonly firstTurnAt: number | undefined;
     readonly copies: CopiesState | undefined;
     readonly tokens: readonly DaemonHybridToken[] | undefined;
+    // Whether it answers at a domain of its owner's when told one (2026-12-24).
+    readonly ownDomains: boolean;
 }
+
+// The version as the route read it, since one that is no version is said in its log.
+export const heardOf = (
+    body: Pick<IngressBody<`announce`>, `daemonUrl` | `firstTurnAt` | `tokens` | `ownDomains`>,
+    version: string | null,
+    copies: CopiesState | undefined,
+): AnnounceHeard => ({
+    daemonUrl: body.daemonUrl,
+    version,
+    firstTurnAt: body.firstTurnAt,
+    copies,
+    tokens: body.tokens,
+    ownDomains: body.ownDomains === true,
+});
 
 export const announcedRow = (row: AnnouncedRow, heard: AnnounceHeard, now: Date): Prisma.SandboxUpdateManyMutationInput => {
     const data: Prisma.SandboxUpdateManyMutationInput = {
         daemonUrl: heard.daemonUrl,
         daemonVersion: heard.version,
         daemonTokens: [...(heard.tokens ?? [])],
+        answersOwnDomains: heard.ownDomains,
         lastSeenAt: now,
         announceRefusal: Prisma.DbNull,
         removedAt: null,

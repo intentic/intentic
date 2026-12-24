@@ -39,6 +39,9 @@ export const JOB_SLEEP_WATCH = 16;
 // (2026-12-21) Expires the wallet's cards past their life and cancels them at their rail; two replicas would cancel one
 // card twice (harmless) and race each other's row updates.
 export const JOB_WALLET_CARDS = 17;
+// (2026-12-24) Looks at the DNS of sandboxes' own domains and orders their certificates; two replicas would look twice, and
+// each order is claimed on its row besides.
+export const JOB_SANDBOX_DOMAINS = 18;
 
 // A connection lost while `fn` runs frees the lock for another replica. `fn` still finishes, and the run then rejects, so
 // its caller's log says the job may have run twice; unheard, that `error` event would end the whole process.

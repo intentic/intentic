@@ -52,6 +52,7 @@ import {
     type PreviewGuards,
 } from "./previews/preview-guard.js";
 import { publicAddressOf } from "../env.config.js";
+import { holdOwnDomain, type OwnDomainHolder } from "../store/platform/own-domain.js";
 import { authRootOf } from "../state-paths.js";
 
 // What authenticates a caller: sessions, per-boot and per-extension tokens, passkeys and the member roster.
@@ -93,6 +94,8 @@ export interface AuthSlice {
     readonly platformHybridKey: PlatformHybridKey;
     // The owner's guard on previews, and the passes members open them with (auth/previews/preview-guard.ts).
     readonly previewGuards: PreviewGuards;
+    // The owner's domain this sandbox answers at besides its own address (store/own-domain.ts).
+    readonly ownDomain: OwnDomainHolder;
     // When set, the daemon verifies the bearer on every route but /health and emits CORS; unset means loopback.
     readonly auth:
         | {
@@ -215,6 +218,7 @@ export const createAuthSlice = (
     const sessions = createSessions(join(config.historyRoot, "session-secret"));
     const authConnections = createAuthConnections();
     const browserAccess = fileBrowserAccess(join(config.historyRoot, "browser-access-disabled"));
+    const ownDomain = holdOwnDomain(config.historyRoot, publicAddressOf(config).sandboxId);
     // The env's key, else the newest an announce taught before a restart, kept on /history (platform-identity-key.ts).
     const platformIdentityKey = createPlatformIdentityKey(config.platform.identityKey, { stored: fileIdentityKey(config.historyRoot), logger });
     const platformHybridKey = createPlatformHybridKey(config.platform.identityKeyPq, { stored: fileHybridKey(config.historyRoot), logger });
@@ -273,11 +277,13 @@ export const createAuthSlice = (
         ownerEmail: () => ownerStore.read(),
         platformIdentityKey,
         platformHybridKey,
+        ownDomain,
         previewGuards: createPreviewGuards({
             store: filePreviewGuardStore(join(authRootOf({ agentAuthDir: config.agentAuthDir, workspaceRoot }), previewGuardDocument.path)),
             key: filePreviewPassKey(join(config.historyRoot, "preview-pass.key")),
             sandboxId: publicAddressOf(config).sandboxId,
             zone: publicAddressOf(config).zone,
+            ownDomain: ownDomain.current,
             mayPass: opensPreviews(() => ownerStore.read(), members),
         }),
         auth,

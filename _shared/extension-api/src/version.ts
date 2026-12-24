@@ -395,4 +395,8 @@
 // sandbox then starts no agent by itself on what comes in as it. The shapes and their builders are the wire subpath
 // `protocol/doors/input-parameters`. Additive: an older host ignores them, and a message without them is known by its
 // author where its listener declares the author's id as one the service vouches for (`sender`).
-export const extensionApiVersion = "2.96.0";
+// 2.97.0 (2026-12-24): `@intentic/extension-ui` gains `shownAddress`, one of the sandbox's own addresses as its owner reads
+// it, on their own domain once the sandbox answers at one. `AddressField` shows, copies and opens that one by itself, so
+// only a link an extension draws of its own needs it. Additive: an extension that imports it raises its `engines.intentic`
+// floor to here.
+export const extensionApiVersion = "2.97.0";

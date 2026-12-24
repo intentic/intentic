@@ -145,6 +145,9 @@ export const AnnounceBodySchema = z.object({
         .transform((names) => DAEMON_HYBRID_TOKENS.filter((known) => names.includes(known)))
         .optional()
         .catch(undefined),
+    // (2026-12-24) This daemon answers at a domain of its owner's when an accepted announce names one (`ownDomain`).
+    // Absent from an older one, which the platform then offers none.
+    ownDomains: z.literal(true).optional().catch(undefined),
 });
 export type AnnounceBody = z.input<typeof AnnounceBodySchema>;
 
@@ -345,6 +348,9 @@ export const AnnounceAcceptedSchema = z.object({
     active: z.boolean().optional(),
     activeHost: ActiveHostSchema.optional(),
     activeEpoch: z.number().int().nonnegative().optional(),
+    // (2026-12-24) The owner's domain this sandbox answers at besides its own address, null for none. Absent from an
+    // older platform, which the daemon reads as nothing said and keeps what it had.
+    ownDomain: z.string().nullable().optional(),
 });
 
 // `POST /sandbox/adopt`: the owner's adoption ticket the browser handed the daemon, the grant this platform signed for
@@ -407,6 +413,13 @@ export type ReachabilityDeleted = z.infer<typeof ReachabilityDeletedSchema>;
 
 // The edge's TLS certificate and key, to an edge presenting the platform token.
 export const EdgeCertificateSchema = z.object({ certificate: z.string(), privateKey: z.string() });
+
+// (2026-12-24) Every sandbox's own domain that has a certificate, to an edge presenting the platform token: whose it is
+// (its 12-hex id) and what to serve it with. Answered with an ETag, and 304 for the one the edge holds.
+export const EdgeDomainsSchema = z.object({
+    domains: z.array(z.object({ domain: z.string(), sandboxId: z.string(), certificate: z.string(), privateKey: z.string() })),
+});
+export type EdgeDomains = z.infer<typeof EdgeDomainsSchema>;
 
 // Connect Google: the card's refresh token, traded for an hour of access token with the platform's own client secret,
 // which never leaves the platform. Nothing is stored; a refusal carries Google's own error code (`invalid_grant`).

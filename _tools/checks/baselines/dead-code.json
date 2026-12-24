@@ -311,7 +311,7 @@
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_platform/api/src/sandbox/cloudflare.ts": "standing when the check arrived (2026-10-16)",
-    "_platform/api/src/sandbox/edge-certificate.ts": "standing when the check arrived (2026-10-16)",
+    "_platform/api/src/sandbox/edge/edge-certificate.ts": "standing when the check arrived (2026-10-16)",
     "_platform/api/src/sandbox/hosted/abuse/hosted-standing.ts": "standing when the check arrived (2026-10-16)",
     "_platform/api/src/sandbox/hosted/hosted-canary.ts": "standing when the check arrived (2026-10-16)",
     "_platform/api/src/sandbox/hosted/hosted-capacity.ts": "standing when the check arrived (2026-10-16)",

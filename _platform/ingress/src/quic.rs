@@ -7,18 +7,21 @@ use std::sync::Arc;
 
 use quinn::crypto::rustls::QuicServerConfig;
 use quinn::{Endpoint, ServerConfig};
+use rustls::server::ResolvesServerCert;
 
 use crate::edge::Edge;
-use crate::tls::CertificateSlot;
 
 /// A browser's HTTP/3, beside the netd instances' tunnel on the one endpoint.
 const H3: &[u8] = browser_wire::H3_ALPN.as_bytes();
 
-pub fn endpoint(address: SocketAddr, slot: Arc<CertificateSlot>) -> anyhow::Result<Endpoint> {
+pub fn endpoint(
+    address: SocketAddr,
+    certificates: Arc<impl ResolvesServerCert + 'static>,
+) -> anyhow::Result<Endpoint> {
     let mut tls = rustls::ServerConfig::builder_with_provider(relay::tls::provider())
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_no_client_auth()
-        .with_cert_resolver(slot);
+        .with_cert_resolver(certificates);
     tls.alpn_protocols = vec![tunnel::quic::ALPN.to_vec(), H3.to_vec()];
     let mut server = ServerConfig::with_crypto(Arc::new(QuicServerConfig::try_from(tls)?));
     server.transport_config(tunnel::quic::transport());

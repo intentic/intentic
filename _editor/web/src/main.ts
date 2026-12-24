@@ -12,6 +12,7 @@ import { initAnalytics, noteCommandRun } from "./app/analytics";
 import { sandboxAnalyticsGate } from "./features/sandbox/analytics/analyticsGate";
 import { useAuth } from "./client/auth/useAuth";
 import { startAudienceSync } from "./client/sandbox/audienceSync";
+import { installShownAddresses } from "./client/endpoint/shownAddress";
 import { askListAhead } from "./client/sandbox/useSandbox";
 import { directMode } from "./client/directory/directState";
 import { apiClient } from "./lib/useApi";
@@ -137,6 +138,8 @@ highlightInWorker();
 // Runs in every window too, and does nothing outside the desktop app: there, `target="_blank"` reaches the app only
 // because of this.
 installDesktopLinks();
+// Addresses people read, copy or open are the ones under the sandbox's own domain, once it answers at one.
+installShownAddresses();
 // The app's window going full screen with the page, which no webview does by itself (environments/desktop.ts).
 installDesktopFullscreen();
 installAppOffer();

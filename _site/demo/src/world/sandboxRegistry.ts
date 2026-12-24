@@ -254,5 +254,8 @@ export const presentationAt = (url: URL): PresentationRead => {
 /** sandbox.pinIdentity: a row whose sandbox is home on another platform, pinned to its key on its consent. */
 export const pinRow = (sandboxId: string): SandboxSummary | undefined => patch(sandboxId, { identityPinned: true });
 
+/** The domain of its owner's the sandbox answers at, or none any longer. */
+export const answerAtDomain = (sandboxId: string, ownDomain: string | undefined): SandboxSummary | undefined => patch(sandboxId, { ownDomain });
+
 /** A machine of ours placed on the row, or taken off it (`null`). */
 export const placeHosted = (sandboxId: string, hosted: SandboxHosted | null): SandboxSummary | undefined => patch(sandboxId, { hosted });

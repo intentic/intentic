@@ -1,7 +1,7 @@
 import { newHybridSigningKey } from "@intentic/sandbox-contract/policy/platform-tokens/hybrid-token";
 import { loadConfig } from "../config.js";
 import { identityKeyPqOf, ingressKeyPqOf } from "./hybrid-keys.js";
-import { hybridGrantKeyFingerprint } from "../sandbox/edge-grants.js";
+import { hybridGrantKeyFingerprint } from "../sandbox/edge/edge-grants.js";
 
 /* `pnpm --filter @intentic/api pq-keys`, the operator's read of the platform's hybrid public keys as this config makes
  * them (hybrid-keys.ts): INGRESS_PUBLIC_KEY_PQ is the line the edge needs, and the fingerprint is what the edge's

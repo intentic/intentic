@@ -123,6 +123,7 @@ fn config(daemon: u16, preview: u16, loopback: u16) -> ListenConfig {
         preview: Some(endpoint(preview)),
         loopback: Some(endpoint(loopback)),
         sandbox_id: Some(SANDBOX_ID.into()),
+        own_domain: None,
         frame_ancestors: vec!["https://app.example".into()],
         preview_probe_path: "/__intentic/preview-probe".into(),
         preview_guard: None,
@@ -1011,4 +1012,69 @@ async fn a_guarded_preview_opens_only_with_a_pass_that_never_reaches_the_app() {
         get(loopback, &local, "/x", &[]).await.body,
         "upstream saw GET /x cookie=- authorization=-"
     );
+}
+
+// A sandbox reached at its owner's domain (2026-12-24): each name under it is served as the minted name it stands for,
+// while Node and the app hear the host the browser asked for.
+#[tokio::test]
+async fn the_names_under_an_own_domain_are_served_as_the_minted_ones() {
+    let (harness, daemon, preview, loopback) = started("own-domain", upstream().await).await;
+    let domain = "dev.acme.test";
+    assert_eq!(get(preview, domain, "/", &[]).await.status, 404);
+
+    let mut attached = config(daemon, preview, loopback);
+    attached.own_domain = Some(domain.into());
+    harness
+        .send(&FromNode::Listen {
+            config: attached.clone(),
+        })
+        .await;
+    let mut own = get(preview, domain, "/fleet", &[]).await;
+    for _ in 0..200 {
+        if own.status == 200 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        own = get(preview, domain, "/fleet", &[]).await;
+    }
+    assert_eq!(own.body, format!("node saw {domain} /fleet mark=-"));
+
+    let web = format!("web.{domain}");
+    let app = get(preview, &web, "/app.js", &[]).await;
+    assert!(app.body.starts_with("upstream saw"), "{}", app.body);
+    assert_eq!(
+        get(preview, &web, "/__intentic/preview-probe", &[])
+            .await
+            .body,
+        format!("probed preview-web-{SANDBOX_ID}.{domain}")
+    );
+    let outbox = format!("public-salt.{domain}");
+    assert_eq!(
+        get(preview, &outbox, "/report.pdf", &[]).await.body,
+        format!("node saw {outbox} /report.pdf mark=outbox")
+    );
+    assert_eq!(
+        get(preview, &format!("a.{web}"), "/", &[]).await.status,
+        404
+    );
+
+    // The owner's guard covers a panel at this name as at its minted one.
+    attached.preview_guard = Some(PreviewGuard {
+        panels: true,
+        ports: true,
+        cookie: PASS_COOKIE.into(),
+        key: PASS_KEY.into(),
+        pass_path: "/__intentic/preview-pass".into(),
+    });
+    harness.send(&FromNode::Listen { config: attached }).await;
+    let mut refused = get(preview, &web, "/app.js", &[]).await;
+    for _ in 0..200 {
+        if refused.status == 401 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        refused = get(preview, &web, "/app.js", &[]).await;
+    }
+    assert_eq!(refused.status, 401, "{}", refused.body);
+    assert_eq!(get(preview, domain, "/fleet", &[]).await.status, 200);
 }

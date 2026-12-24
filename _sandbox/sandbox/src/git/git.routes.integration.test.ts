@@ -336,6 +336,24 @@ test("the git-history graph resolves the 'root' scope to /work: reads, and a HEA
     expect(await errorCode(client.git.log({ repo: "nope" }))).toBe("NOT_FOUND");
 });
 
+test("git.log says in git's words why a repository cannot be read, instead of failing with none", async () => {
+    const workspace = tempWorkspace([{ name: "site" }]);
+    const client = clientFor(
+        createApp(
+            services({
+                workspace,
+                git: {
+                    ...services().git,
+                    commitLog: async () => {
+                        throw Object.assign(new Error("Command failed: git branch --show-current"), { stderr: "fatal: not a git repository: /data/history/gits/site\n" });
+                    },
+                },
+            }),
+        ),
+    );
+    await expect(client.git.log({ repo: "site" })).rejects.toMatchObject({ code: "CONFLICT", message: "fatal: not a git repository: /data/history/gits/site" });
+});
+
 test("git.commit records the index, staging the whole repo first when the target says so", async () => {
     const workspace = tempWorkspace([{ name: "intent" }]);
     const calls: string[] = [];

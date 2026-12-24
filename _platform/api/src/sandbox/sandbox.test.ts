@@ -13,6 +13,7 @@ import { identityKeyOf } from "../sign-in.js";
 import { grantKeysOf, identitySigningKeyPqOf } from "../token-signing/hybrid-keys.js";
 import { FIX_CODE_TTL_MS } from "./host-report.js";
 import { sandboxRoutes } from "./sandbox.routes.js";
+import { SUMMARISED } from "./sandbox-summary.js";
 import { verifyAdoptionTicket } from "./recovery.js";
 import { localWakeSignals } from "./local-wake/wake-signals.js";
 
@@ -137,7 +138,7 @@ describe(`sandbox routes`, () => {
             // The tombstone clears here too: a daemon the browser just reached is not a deleted one.
             where: { id: `s1` },
             data: { daemonUrl, lastSeenAt: expect.any(Date), removedAt: null, removedBy: null },
-            include: { hosted: true },
+            include: SUMMARISED,
         });
         expect(summary).toMatchObject({ id: `s1`, daemonUrl, lastSeenAt: `2026-07-26T10:00:00.000Z` });
     });
@@ -161,7 +162,7 @@ describe(`sandbox routes`, () => {
         expect(update).toHaveBeenCalledWith({
             where: { id: `s1` },
             data: { daemonUrl: `https://sandbox.example.com`, lastSeenAt: expect.any(Date), removedAt: null, removedBy: null },
-            include: { hosted: true },
+            include: SUMMARISED,
         });
     });
 
@@ -171,15 +172,15 @@ describe(`sandbox routes`, () => {
         const prisma = fakePrisma({ sandbox: { findFirst: jest.fn().mockResolvedValue(sandboxRow), update } });
 
         const summary = await call(sandboxRoutes.update, { sandboxId: `s1`, name: `renamed` }, { context: context({ prisma }) });
-        expect(update).toHaveBeenCalledWith({ where: { id: `s1` }, data: { name: `renamed` }, include: { hosted: true } });
+        expect(update).toHaveBeenCalledWith({ where: { id: `s1` }, data: { name: `renamed` }, include: SUMMARISED });
         expect(summary).toMatchObject({ id: `s1`, name: `renamed`, image: logo, tier: `owner` });
 
         await call(sandboxRoutes.update, { sandboxId: `s1`, image: logo }, { context: context({ prisma }) });
-        expect(update).toHaveBeenLastCalledWith({ where: { id: `s1` }, data: { image: logo }, include: { hosted: true } });
+        expect(update).toHaveBeenLastCalledWith({ where: { id: `s1` }, data: { image: logo }, include: SUMMARISED });
 
         // `null` must reach the row as a write, or clearing a logo would be silently ignored like an absent field.
         await call(sandboxRoutes.update, { sandboxId: `s1`, image: null }, { context: context({ prisma }) });
-        expect(update).toHaveBeenLastCalledWith({ where: { id: `s1` }, data: { image: null }, include: { hosted: true } });
+        expect(update).toHaveBeenLastCalledWith({ where: { id: `s1` }, data: { image: null }, include: SUMMARISED });
     });
 
     // The name and the logo are Full access's to change too; anyone below it, or not yet accepted, finds no sandbox.
@@ -193,7 +194,7 @@ describe(`sandbox routes`, () => {
             where: { sandboxId: `s1`, email: user.email.toLowerCase(), acceptedAt: { not: null }, tier: `maintainer` },
             select: { sandboxId: true },
         });
-        expect(update).toHaveBeenCalledWith({ where: { id: `s1` }, data: { name: `renamed` }, include: { hosted: true } });
+        expect(update).toHaveBeenCalledWith({ where: { id: `s1` }, data: { name: `renamed` }, include: SUMMARISED });
         expect(summary).toMatchObject({ name: `renamed`, tier: `maintainer` });
 
         member.mockResolvedValue(null);

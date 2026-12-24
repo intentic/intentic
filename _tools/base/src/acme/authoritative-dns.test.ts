@@ -1,4 +1,4 @@
-import { resolveTxtAuthoritatively } from "./authoritative-dns.js";
+import { lookUpName, resolveTxtAuthoritatively, zoneOf } from "./authoritative-dns.js";
 
 // Fake delegation: an apex with nameservers, names beneath it without, and per-nameserver TXT data — enough to exercise
 // which zone gets asked and what counts as published.
@@ -7,6 +7,8 @@ const dns = {
     // Only the apex carries NS records, as in a real delegation.
     ns: new Map<string, string[]>(),
     addresses: new Map<string, string[]>(),
+    // `<nameserver address> <name>`, or the name alone for the host's own resolver → what it is an alias of
+    aliases: new Map<string, string>(),
     // nameserver address → record name → the TXT strings it serves
     txt: new Map<string, string[][]>(),
     // nameserver addresses that never answer, as behind a network that blocks direct DNS
@@ -31,7 +33,18 @@ jest.doMock("node:dns/promises", () => {
             return dns.ns.get(name) ?? notFound();
         }
         async resolve4(name: string): Promise<string[]> {
-            return dns.addresses.get(name) ?? notFound();
+            return dns.silent.has(this.servers[0] ?? "") ? timedOut() : (dns.addresses.get(name) ?? notFound());
+        }
+        async resolve6(): Promise<string[]> {
+            return dns.silent.has(this.servers[0] ?? "") ? timedOut() : notFound();
+        }
+        async resolveCname(name: string): Promise<string[]> {
+            const server = this.servers[0];
+            if (server !== undefined && dns.silent.has(server)) {
+                return timedOut();
+            }
+            const alias = dns.aliases.get(server === undefined ? name : `${server} ${name}`);
+            return alias === undefined ? notFound() : [alias];
         }
         async resolveTxt(_name: string): Promise<string[][]> {
             const server = this.servers[0] ?? "";
@@ -46,6 +59,7 @@ const RECORD = "_acme-challenge.0f310c3c4db4.local.intentic.dev";
 beforeEach(() => {
     dns.ns.clear();
     dns.addresses.clear();
+    dns.aliases.clear();
     dns.txt.clear();
     dns.silent.clear();
     dns.nsQueries.length = 0;
@@ -87,4 +101,34 @@ it("tells a nameserver answering no such record apart from one that never answer
     expect(await resolveTxtAuthoritatively(RECORD)).toEqual({ values: [], reached: "some" });
     dns.silent.add("10.0.0.1");
     expect(await resolveTxtAuthoritatively(RECORD)).toEqual({ values: [], reached: "none" });
+});
+
+describe("where a name points", () => {
+    const NAME = "dev.intentic.dev";
+    const SERVERS = ["one.ns.test", "two.ns.test"];
+
+    it("finds the zone a name is in with its nameservers, and none for a name nobody delegated", async () => {
+        expect(await zoneOf(NAME)).toEqual({ zone: "intentic.dev", nameservers: SERVERS });
+        expect(await zoneOf("dev.nowhere.test")).toBeUndefined();
+    });
+
+    it("reads an alias as its zone serves it, however it is spelled", async () => {
+        dns.aliases.set(`10.0.0.1 ${NAME}`, "Edge.Example.Test.");
+        expect(await lookUpName(NAME, SERVERS)).toEqual({ cname: "edge.example.test", addresses: [] });
+    });
+
+    it("reads the addresses of a name that is no alias, and a name that is not there as pointing nowhere", async () => {
+        expect(await lookUpName(NAME, SERVERS)).toEqual({ addresses: [] });
+        dns.addresses.set(NAME, ["192.0.2.7"]);
+        expect(await lookUpName(NAME, SERVERS)).toEqual({ addresses: ["192.0.2.7"] });
+    });
+
+    it("asks the next nameserver after a silent one, and this host's own resolver when none answers", async () => {
+        dns.silent.add("10.0.0.1");
+        dns.aliases.set(`10.0.0.2 ${NAME}`, "second.example.test");
+        dns.aliases.set(NAME, "cached.example.test");
+        expect(await lookUpName(NAME, SERVERS)).toEqual({ cname: "second.example.test", addresses: [] });
+        dns.silent.add("10.0.0.2");
+        expect(await lookUpName(NAME, SERVERS)).toEqual({ cname: "cached.example.test", addresses: [] });
+    });
 });

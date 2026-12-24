@@ -122,6 +122,17 @@ const reviveTrashed = async (historyRoot: string, pointers: readonly GitDirPoint
     return revived;
 };
 
+// Brings back from the trash every git dir a checkout still leads to, and answers the folders whose dir is on /history
+// neither way: a main checkout only, since a linked worktree's dir is a record inside another repository's.
+export const reviveLostGitDirs = async (deps: GitDirConvergence, repos: readonly string[]): Promise<string[]> => {
+    const pointers = await gitDirPointers(deps.workspaceRoot, deps.historyRoot, repos);
+    await reviveTrashed(deps.historyRoot, pointers, deps.logger);
+    const lost = await Promise.all(
+        pointers.map(async ({ repo, entry, linked }) => (linked || (await pathExists(join(gitsRoot(deps.historyRoot), entry))) ? [] : [repo])),
+    );
+    return lost.flat();
+};
+
 const writePointer = async (workspaceRoot: string, repo: string, gitDir: string): Promise<void> => {
     await writeFile(join(workspaceRoot, repo, ".git"), `gitdir: ${gitDir}\n`);
 };

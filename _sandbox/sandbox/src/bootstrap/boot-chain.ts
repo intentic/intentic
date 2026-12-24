@@ -11,6 +11,7 @@ import { DOCKER_PANEL_KEY, localModelPanelKey } from "../ports/panel-keys.js";
 import { adoptLegacySshKeys, linkSshHosts } from "../capabilities/ssh-hosts.js";
 import type { Services } from "../composition.js";
 import { ensureProjectRepo } from "../git/remote/project-repo.js";
+import { restoreLostGitDirs } from "../git/remote/lost-git-dirs.js";
 import { ensureRepoGitDirs } from "../git/remote/repo-git-dirs.js";
 import { repairWorkspaceExecutableBits } from "../git/exec-bits/exec-bit-repair.js";
 import { restoreLostSubmodules } from "../conversations/land/branch/lost-submodules.js";
@@ -298,12 +299,22 @@ export const BOOT_STEPS: readonly BootChainStep[] = [
         },
         failure: "root workspace repo not ensured, the Changes review will degrade",
     },
+    // Before every step that runs git in a repository: each of them fails on a pointer that leads nowhere, and says so
+    // on every boot without mending it. After rootRepo, whose git dir it does not touch.
+    {
+        key: "lostGitDirs",
+        label: "Checking that repositories have their git dirs",
+        after: ["rootRepo"],
+        when: ({ role, traits }) => role.roots && traits.relocateGitDirs,
+        run: ({ services, config, logger }) => restoreLostGitDirs(services.workspace, config.historyRoot, logger),
+        failure: "repositories that lost their git dir not looked for, any such folder stays unreadable to git",
+    },
     // After rootRepo, whose excludes it re-syncs once the folder is a repo, so the baseline leaves the project out; before
     // repoGitDirs, which converges its git dir as it does every repo's.
     {
         key: "projectRepo",
         label: "Making your project folder a repo",
-        after: ["rootRepo"],
+        after: ["lostGitDirs"],
         when: ({ role, traits, config }) => role.roots && traits.relocateGitDirs && projectDirOf(config) !== undefined,
         run: ensureProjectFolderRepo,
         failure: "project folder not made a repo, its files read as the workspace's own in the Changes review",

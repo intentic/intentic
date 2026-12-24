@@ -102,6 +102,18 @@ describe("which addresses a ticket is ever minted for", () => {
         }
     });
 
+    test("the names under the owner's domain too, read as the minted ones they stand for", () => {
+        const own = memoryPreviewGuards({ ownDomain: () => ({ domain: "dev.acme.test", sandboxId: TEST_SANDBOX_ID }) });
+        expect(own.kindOf(new URL("https://web.dev.acme.test/a?b=1"))).toBe("panel");
+        expect(own.kindOf(new URL("https://port-abcdefabcdef.dev.acme.test/"))).toBe("port");
+        expect(own.kindOf(new URL("https://public-abcdefabcdef.dev.acme.test/"))).toBe("outbox");
+        expect(own.kindOf(new URL(`https://${panel}/`))).toBe("panel");
+        for (const foreign of ["https://dev.acme.test/", "https://acme.test/", "https://a.web.dev.acme.test/", "http://web.dev.acme.test/", "https://web.dev.acme.test:8443/"]) {
+            expect(own.kindOf(new URL(foreign))).toBeUndefined();
+        }
+        expect(guards.kindOf(new URL("https://web.dev.acme.test/"))).toBeUndefined();
+    });
+
     test("none at all for a sandbox with no public names", () => {
         expect(memoryPreviewGuards({ zone: undefined }).kindOf(new URL(`https://${panel}/`))).toBeUndefined();
     });
@@ -223,6 +235,7 @@ describe("what netd hands back for the guard", () => {
         panelOf: async () => ({ state: "stopped" }),
         slotTargetOf: () => undefined,
         sandboxId: TEST_SANDBOX_ID,
+        ownDomain: () => ({ domain: "dev.acme.test", sandboxId: TEST_SANDBOX_ID }),
         guard: { guards, editorOrigin: "https://app.example.test" },
     };
 
@@ -276,6 +289,12 @@ describe("what netd hands back for the guard", () => {
         expect(answer.body).toContain(`href="https://app.example.test/preview-pass?url=${encodeURIComponent(back)}"`.replaceAll("&", "&amp;"));
         // In the editor's own frame the page asks the editor for a pass instead of waiting for a press.
         expect(answer.body).toContain(`postMessage({intentic:"preview-pass",href:location.href},"*")`);
+    });
+
+    // `web.dev.acme.test` carries no id, and the editor asks the sandbox the link names.
+    test("on the owner's domain the way back names the sandbox", async () => {
+        const answer = await handBack("signin", "/", "web.dev.acme.test");
+        expect(answer.body).toContain(`/preview-pass?url=${encodeURIComponent("https://web.dev.acme.test/")}&amp;sandbox=${TEST_SANDBOX_ID}"`);
     });
 
     test("without a guard the marks are not this side's to honour", async () => {

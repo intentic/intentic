@@ -1,4 +1,5 @@
-import { t } from "../i18n/index.js";
+import { t } from "../../i18n/index.js";
+import { shownAddress } from "./shownAddress.js";
 
 // Preview hostnames may not resolve yet when minted, and both an iframe and a raw tab fail silently if used too
 // early. This polls a reserved, CORS-open endpoint (`/__intentic/preview-probe`) rather than plain-fetching the
@@ -196,7 +197,7 @@ export const openForwardedPort = ({ port, path = "", forward, listed, onError, h
             } else if (probe.outcome === "reached" && probe.state !== "serving") {
                 fail(t(`ui.portPreview.lapsed`, { port }));
             } else if (probe.outcome === "reached") {
-                arrive(`${previewUrl}${path}`);
+                arrive(shownAddress(`${previewUrl}${path}`));
             }
         } catch (error) {
             fail(

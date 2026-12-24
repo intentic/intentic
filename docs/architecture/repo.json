@@ -1060,6 +1060,9 @@
             "group": "services",
             "name": "Relay",
             "oneLiner": "Carries your screen to your sandbox, wherever it runs.",
+            "tasks": [
+                "own-domain"
+            ],
             "packages": [
                 "_platform/ingress",
                 "_sandbox/netd",

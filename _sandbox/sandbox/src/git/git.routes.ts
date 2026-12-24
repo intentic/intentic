@@ -63,6 +63,11 @@ const SCAN_CONCURRENCY = Math.max(2, Math.min(8, availableParallelism()));
 
 // Per-repo git ops over `root` (the /work repo) and every discovered repo; unknown repo is NOT_FOUND, an escaping path
 // BAD_REQUEST, missing file NOT_FOUND.
+// A repository whose history git cannot read (its git dir gone, a broken HEAD), said in git's words, as Changes says it.
+const historyUnread = (error: unknown): never => {
+    throw new ORPCError("CONFLICT", { message: gitFailureReason(error, "git could not read this repository's history") });
+};
+
 export const routesInView = (services: Services, queued: QueuedCommits, view: GitView | undefined, pushes: PushesFor) => {
     const i = gitImplementer();
     const { checkpoint, notifyWrite } = gitViewHistory(services, view);
@@ -325,7 +330,7 @@ export const routesInView = (services: Services, queued: QueuedCommits, view: Gi
         }),
         log: i.log.handler(async ({ input }) => {
             // Default page size when none is given: a small repo arrives whole, a large one isn't fully paid for.
-            const { branch, commits, hasMore } = await services.git.commitLog(await repoDir(input.repo), input.limit ?? 300, input.skip ?? 0);
+            const { branch, commits, hasMore } = await services.git.commitLog(await repoDir(input.repo), input.limit ?? 300, input.skip ?? 0).catch(historyUnread);
             return { repo: input.repo, ...(branch !== undefined ? { branch } : {}), commits: commits.map((commit) => withRequester(services, commit)), hasMore };
         }),
         commitDiff: i.commitDiff.handler(async ({ input }) => ({ files: await services.git.commitChanges(await repoDir(input.repo), input.sha) })),

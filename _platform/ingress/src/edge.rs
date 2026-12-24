@@ -45,6 +45,7 @@ use crate::cluster::{Cluster, HOP_HEADER};
 use crate::forward::{ForwardError, Forwarder};
 use crate::grant::GrantKey;
 use crate::legacy;
+use crate::own_domains::OwnDomains;
 use crate::peers::Peers;
 use crate::registry::{Elsewhere, Held, Holder, Registry, Slot};
 use crate::revocation::{Revocation, Standing};
@@ -80,6 +81,8 @@ pub struct EdgeOptions {
     pub transports: Vec<Transport>,
     /// Whom a plain request to a sandbox holding no tunnel asks whether it may wake it (wakes.rs); off asks nobody.
     pub wakes: Wakes,
+    /// The domains sandboxes have of their own, whose hosts name no id.
+    pub own_domains: Arc<OwnDomains>,
 }
 
 pub struct Edge {
@@ -93,6 +96,15 @@ pub struct Edge {
     build: String,
     transports: Vec<Transport>,
     wakes: Wakes,
+    own_domains: Arc<OwnDomains>,
+}
+
+// Whom a request is for: the Host it arrived with, which is the Host sent on (an app compares it with the page's Origin),
+// the minted name that stands for, which is the same one unless the Host is under an own domain, and that name's sandbox.
+struct Address {
+    host: String,
+    name: String,
+    id: String,
 }
 
 impl Edge {
@@ -108,6 +120,7 @@ impl Edge {
             build: options.build,
             transports: options.transports,
             wakes: options.wakes,
+            own_domains: options.own_domains,
         })
     }
 
@@ -124,21 +137,21 @@ impl Edge {
         if upgrade && let Some(door) = Door::at(&request) {
             return self.accept_tunnel(request, door, remote).await;
         }
-        let host = host_of(&request);
-        let Some(id) = host_owner_id(&host).map(str::to_owned) else {
+        let Some(address) = self.address(host_of(&request)) else {
             if upgrade {
                 return refused(StatusCode::NOT_FOUND, "no sandbox is named by this address");
             }
             return self.serve_own(&request);
         };
         let hop = request.headers().contains_key(HOP_HEADER);
-        if let Some((session, slot)) = self.session_for(&id, &host, &request, true) {
+        if let Some((session, slot)) = self.session_for(&address, &request, true) {
             let mut request = request;
             request.headers_mut().remove(HOP_HEADER);
             return self
-                .through(&id, &host, session, slot, request, upgrade)
+                .through(&address, session, slot, request, upgrade)
                 .await;
         }
+        let Address { host, id, .. } = address;
         let holder = if hop {
             None
         } else {
@@ -188,13 +201,22 @@ impl Edge {
         unreachable(&host, verdict)
     }
 
+    // An own domain first: a name under one is its sandbox's whatever id its label ends in.
+    fn address(&self, host: String) -> Option<Address> {
+        let name = self
+            .own_domains
+            .canonical(&host)
+            .unwrap_or_else(|| host.clone());
+        let id = host_owner_id(&name)?.to_owned();
+        Some(Address { host, name, id })
+    }
+
     // The QUIC connection while it holds and was proven, whose streams never queue behind each other; else the
     // interactive socket, unless the daemon announced the request as a transfer (or it is a preview's) and the bulk
     // socket is held.
     fn session_for(
         &self,
-        id: &str,
-        host: &str,
+        Address { name, id, .. }: &Address,
         request: &Request<Body>,
         quic: bool,
     ) -> Option<(Session, Slot)> {
@@ -210,7 +232,7 @@ impl Edge {
         let transfer = socket
             .as_ref()
             .or(bulk.as_ref())
-            .is_some_and(|held| held.carries_bulk(host, request.method().as_str(), path));
+            .is_some_and(|held| held.carries_bulk(name, request.method().as_str(), path));
         if transfer && let Some(bulk) = bulk {
             return Some((bulk, Slot::Bulk));
         }
@@ -221,13 +243,13 @@ impl Edge {
     // the request, when it can be sent again, rides the socket instead, once.
     async fn through(
         &self,
-        id: &str,
-        host: &str,
+        address: &Address,
         session: Session,
         slot: Slot,
         request: Request<Body>,
         upgrade: bool,
     ) -> Response<Body> {
+        let Address { host, id, .. } = address;
         let (why, again) = match session.send(request, host).await {
             Ok(answer) => return answer,
             Err(Failed::Dropped(dropped)) => (dropped.0, None),
@@ -249,7 +271,7 @@ impl Edge {
             }
         };
         if let Some(request) = again
-            && let Some((socket, _)) = self.session_for(id, host, &request, false)
+            && let Some((socket, _)) = self.session_for(address, &request, false)
         {
             match socket.exchange(*request, host).await {
                 Ok(answer) => return answer,
@@ -382,6 +404,8 @@ impl Edge {
                     // Which tunnel doors this build serves, so nothing publishes a netd ahead of the edge it dials
                     // (require-edge-door.sh). Not `tunnels`, which has always been the count.
                     "doors": [legacy::PATH, TUNNEL_PATH],
+                    // How many own domains it serves, and that it serves them at all.
+                    "ownDomains": self.own_domains.len(),
                     // Which grant versions this edge verifies, and the hybrid key's fingerprint: the platform mints `ig2`
                     // only when both say this edge holds its own key (grant.rs).
                     "grants": self.key.versions(),

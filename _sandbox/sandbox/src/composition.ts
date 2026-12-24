@@ -83,7 +83,7 @@ import { mentionsOfRun } from "./conversations/people/take-part.js";
 import { notifyAwaiting } from "./push/awaiting-detail.js";
 import { createDomainEvents, type DomainEvents } from "./seams/domain-events.js";
 import { type Announcer, createAnnouncer } from "./system/boot/announce.js";
-import { readPlatformRow, rememberPlatformRow } from "./store/platform-row.js";
+import { readPlatformRow, rememberPlatformRow } from "./store/platform/platform-row.js";
 import type { DatabasesIn } from "./store/evolution/sqlite-migrations.js";
 import { createOrgPolicyHolder, type OrgPolicyHolder } from "./org/org-policy.js";
 import { platformOrgPolicyFetch } from "./system/org-policy-fetch.js";
@@ -454,10 +454,9 @@ const createDaemonMembers = (
         | "serviceProcesses"
         | "scanPorts"
         | "ownerGrants"
-        | "platformIdentityKey"
-        | "platformHybridKey"
         | "orgPolicy"
-    > & { readonly manifestHost: ExtensionHost },
+    > &
+        Pick<AuthSlice, "ownDomain" | "platformIdentityKey" | "platformHybridKey"> & { readonly manifestHost: ExtensionHost },
 ) => {
     const { config, logger, workspace, conversations, runtimeInstalls, processes, serviceProcesses, ownerGrants } = deps;
     // Born converged: main() closes the gate, so a test or host-internal preview build has nothing to wait for.
@@ -473,6 +472,7 @@ const createDaemonMembers = (
             identityKey: deps.platformIdentityKey.learn,
             identityKeyPq: deps.platformHybridKey.learn,
             platformId: (id) => void rememberPlatformRow(config.historyRoot, id).catch((error: Error) => logger.warn({ err: error }, "announce: the platform's id for this sandbox was not kept")),
+            ownDomain: (domain) => void deps.ownDomain.learn(domain).catch((error: Error) => logger.warn({ err: error }, "announce: the owner's domain was not kept")),
             ...presentation.listeners,
         }),
         orgPolicy: deps.orgPolicy,
@@ -740,6 +740,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         ...bridged,
         ...leaves,
         ...createDaemonMembers(logFiles.client, {
+            ...authSlice,
             ...processesSlice,
             config,
             logger,
@@ -750,8 +751,6 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
             scanPorts: bridged.scanPorts,
             manifestHost: capabilitiesParts.manifestHost,
             ownerGrants,
-            platformIdentityKey: authSlice.platformIdentityKey,
-            platformHybridKey: authSlice.platformHybridKey,
             orgPolicy,
         }),
         browserRouters: createBrowserRouters(() => ({ ...whole(), turnNotice: turnNotice(conversations) })),

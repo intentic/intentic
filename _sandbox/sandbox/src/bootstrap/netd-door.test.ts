@@ -180,6 +180,11 @@ describe(`the listen config netd is handed`, () => {
     test(`names the owner's preview guard only while it is on`, () => {
         expect(`previewGuard` in listenConfigOf(phase, `0.0.0.0`)).toBe(false);
         const guard = { panels: true, ports: false, cookie: `__Host-intentic-preview-pass`, key: `k`, passPath: `/__intentic/preview-pass` };
-        expect(listenConfigOf(phase, `0.0.0.0`, guard).previewGuard).toEqual(guard);
+        expect(listenConfigOf(phase, `0.0.0.0`, { previewGuard: guard }).previewGuard).toEqual(guard);
+    });
+
+    it(`carries the owner's domain, and nothing at all without one`, () => {
+        expect(`ownDomain` in listenConfigOf(phase, `0.0.0.0`)).toBe(false);
+        expect(listenConfigOf(phase, `0.0.0.0`, { ownDomain: `dev.acme.test` }).ownDomain).toBe(`dev.acme.test`);
     });
 });
