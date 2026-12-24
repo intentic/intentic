@@ -28,9 +28,10 @@ const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
 const headers = token === undefined || token === "" ? {} : { authorization: `Bearer ${token}` };
 
 // A connection GitHub's CDN never answered (fetch throws) or a 5xx/429 is the network's moment, not the pin's fault: one
-// such timeout to raw.githubusercontent failed a whole CI build. Asked again after a pause; a 404 or 403 is an answer
-// and fails at once, and the last failure is the one thrown.
-const RETRY_PAUSES_MS = [1_000, 4_000];
+// such timeout to raw.githubusercontent failed a whole CI build, and a CDN out of connections (503) outlasted five seconds
+// of asking in another, so the pauses add up to most of a minute. A 404 or 403 is an answer and fails at once, and the
+// last failure is the one thrown.
+const RETRY_PAUSES_MS = [1_000, 4_000, 15_000, 30_000];
 const transientStatus = (status) => status === 429 || status >= 500;
 
 const fetchText = async (url) => {
