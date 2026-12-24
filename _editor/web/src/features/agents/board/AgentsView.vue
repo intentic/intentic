@@ -70,7 +70,7 @@ import { useBoardPresses } from "./view/boardPresses";
 import { useBoardScope } from "../../../models/fleet/board/boardScope";
 import { useStarters } from "../../../models/starters/starters";
 import { useBoardView } from "./view/boardView";
-import { barPin, GRID_PAD, HEADER_PAD, LANE_GLYPH, useBoardGrid } from "./view/boardGrid";
+import { barPin, CORNER_PAD, GRID_PAD, HEADER_PAD, LANE_GLYPH, useBoardGrid } from "./view/boardGrid";
 import { useBoardCards } from "./view/boardOpening";
 import { useCornerFit } from "./view/cornerFit";
 import { useCardMenu } from "./view/cardMenu";
@@ -634,7 +634,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: () => `${boardRows(
                     </div>
                     <!-- Its top padding is the board's own under it, so the corner stands with the same air above and below (cornerFit.ts `gap`).
                          `crowded`: Finished scrolls past its window above it, so the corner may give it the height (cornerFit.ts). -->
-                    <div v-if="withCorner && lane.key === 'finished'" class="mt-auto flex min-h-0 flex-col pt-6" :style="cornerGap"><slot name="corner" :crowded="cornerCrowded" /></div>
+                    <div v-if="withCorner && lane.key === 'finished'" class="mt-auto flex min-h-0 flex-col pt-6" :class="CORNER_PAD[fit]" :style="cornerGap"><slot name="corner" :crowded="cornerCrowded" /></div>
                 </section>
             </div>
             <NoMatchesNote v-if="noMatches" v-model:query="query" v-model:match-case="matchCase" />

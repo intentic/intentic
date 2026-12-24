@@ -65,6 +65,15 @@ export const GRID_PAD = {
     tile: `gap-2.5 px-1.5 py-2`,
 } satisfies Record<CardFit, string>;
 
+// What stands in the corner at Finished's foot (cornerFit.ts) is set in from the left to the cards' title edge, so it does
+// not read as one more card of the lane; its right edge stays the cards' own. Under full cards there is no width to give.
+export const CORNER_PAD = {
+    full: `pl-11.75`,
+    compact: ``,
+    mini: ``,
+    tile: ``,
+} satisfies Record<CardFit, string>;
+
 // The header's sides by the same fit, so its first control starts where the first lane's cards do and its last ends where
 // the last lane's do. AgentsView adds the lane grid's `lg:px-6` wherever the lanes stand in columns, and keeps a scrollbar
 // gutter of its own, as the lanes' scroller does, so the right ends meet whatever the platform's scrollbar. Until 2026-11-25
