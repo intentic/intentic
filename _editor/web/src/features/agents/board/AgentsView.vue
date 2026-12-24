@@ -296,7 +296,7 @@ const slim = computed(() => fit.value !== `full` && !mobile.value);
 const sliver = computed(() => fit.value === `mini` || fit.value === `tile`);
 const searchOpen = ref(false);
 const searchRow = computed(() => slim.value && (searchOpen.value || query.value !== ``));
-const { scroller: scrollerEl, grid: gridEl, active: cornered, attach: attachCorner, lane: cornerLane, gap: cornerGap, cards: cornerCards, bleed: cornerBleed, earlier, tailed, crowded: cornerCrowded } = useCornerFit({ drawn: () => withCorner, narrow, view, filtering, hiddenFinished, tailRow: () => fit.value === `tile` });
+const { scroller: scrollerEl, grid: gridEl, active: cornered, attach: attachCorner, lane: cornerLane, gap: cornerGap, cards: cornerCards, bleed: cornerBleed, earlier, tailed, crowded: cornerCrowded } = useCornerFit({ drawn: () => withCorner, narrow, view, filtering, hiddenFinished, tailRow: () => fit.value === `tile`, beside: () => chatStrip.value.active });
 useFlickerReport(() => ({ layout: `${laneGrid.value} fit=${fit.value} corner=${withCorner}/${cornered.value}`, lanes: scope.boardLanes.value, ring: highlightId.value, trays: lanes.trayFor }));
 
 // Being here is what the getting-started board moment asks for: once the reader has seen the board, it stops pointing.

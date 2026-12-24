@@ -148,12 +148,15 @@ interface ListBefore {
     readonly picture: HTMLElement;
 }
 
-// The height a list folding open or shut will come to rest at, on the list while it folds: what measures the page then
-// (the board's lane fit, cornerCut.ts) reads where things will stand, not where they pass.
-const FOLDS_TO = `data-folds-to`;
+/**
+ * The height a box on its way to another one will come to rest at, worn while it travels (a list folding open or shut,
+ * Usage left): what measures the page then (the board's lane fit, cornerFit.ts) reads where things will stand, not where
+ * they pass.
+ */
+export const FOLDS_TO = `data-folds-to`;
 const PICTURE = `data-fold-picture`;
 
-/** What a list folding under `root` stands taller (or shorter, below 0) than it will come to rest. */
+/** What the boxes travelling under `root` stand taller (or shorter, below 0) than they will come to rest. */
 export const foldingBy = (root: HTMLElement): number =>
     [...root.querySelectorAll<HTMLElement>(`[${FOLDS_TO}]`)].reduce((sum, list) => sum + list.offsetHeight - Number(list.getAttribute(FOLDS_TO)), 0);
 

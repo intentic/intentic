@@ -1,5 +1,5 @@
 import { foldingBy, layoutTop } from "@intentic/ui/motion";
-import { fadeIn } from "./cardFade";
+import { belowIn, drop, giveBack, isOut, layBack, slideHome, takeOut, topsOf } from "./cutMotion";
 
 // WHICH OF FINISHED'S CARDS FIT ABOVE THE CORNER, AND WHEN THE CORNER GIVES WAY (cornerFit.ts, which holds the lane there).
 //
@@ -86,9 +86,14 @@ export const fitLane = (lane: LaneReading, lines: LaneRoomLines, tail: TailRow):
     return { keep, cramped, gives: cramped || cards + lane.routines + opened + LIST_PAD_PX > lines.full + ROUNDING_PX };
 };
 
-const unitsIn = (box: HTMLElement): HTMLElement[] =>
-    [...box.querySelectorAll<HTMLElement>(`[data-fold-unit], [data-fit-unit]`)].filter((unit) => unit.closest(FOOT) === null);
-const isOut = (unit: HTMLElement): boolean => unit.style.display === `none`;
+// A card on its way off the lane (AgentsView's `lane` leave) has left the column already: counted, it kept the card taking
+// its place out until its fade was over, and the routines went up and came back down.
+const LEAVING = `lane-leave-active`;
+/** The lane's own cards, drawn or cut. */
+export const unitsIn = (box: HTMLElement): HTMLElement[] =>
+    [...box.querySelectorAll<HTMLElement>(`[data-fold-unit], [data-fit-unit]`)].filter(
+        (unit) => unit.closest(FOOT) === null && !unit.classList.contains(LEAVING),
+    );
 
 // What the open trays under `root` take of the layout now. One folding shut has left the flow already (fold.ts trayFold).
 const traysIn = (root: HTMLElement): number =>
@@ -136,26 +141,33 @@ const tailOf = (box: HTMLElement, tailRow: boolean, folded: boolean): TailRow =>
 /** Shows every card the fit took out. */
 export const showCards = (box: HTMLElement): void => {
     const wereOut = unitsIn(box).filter(isOut);
-    for (const unit of wereOut) {
-        unit.style.display = ``;
-    }
-    fadeIn(wereOut);
+    wereOut.forEach(layBack);
+    giveBack(wereOut);
 };
 
+export interface LaneCut extends LaneFit {
+    readonly cut: number;
+    // The cards drawn and what stands under them, for the next cut to move from (cutMotion.ts).
+    readonly seen: ReadonlySet<HTMLElement>;
+}
+
 /** Draws the cards that fit and takes out the rest (`cut` of them): every one is shown and measured, in one frame before it paints. */
-export const cutCards = (box: HTMLElement, lines: LaneRoomLines, folded: boolean, tailRow: boolean): LaneFit & { readonly cut: number } => {
+export const cutCards = (box: HTMLElement, lines: LaneRoomLines, folded: boolean, tailRow: boolean, seen: ReadonlySet<HTMLElement>): LaneCut => {
     const units = unitsIn(box);
-    const wereOut = units.filter(isOut);
-    for (const unit of wereOut) {
-        unit.style.display = ``;
-    }
+    const below = belowIn(box);
+    const tops = topsOf(below, seen);
+    const wereOut = new Set(units.filter(isOut));
+    wereOut.forEach(layBack);
     const fit = fitLane(readLane(box, units), lines, tailOf(box, tailRow, folded));
-    for (const unit of units.slice(fit.keep)) {
-        unit.style.display = `none`;
+    const kept = units.slice(0, fit.keep);
+    const out = units.slice(fit.keep);
+    const back = kept.filter((unit) => wereOut.has(unit));
+    takeOut(out, (unit) => seen.has(unit) && !wereOut.has(unit));
+    giveBack(back);
+    if (back.length > 0 || out.some((unit) => !wereOut.has(unit))) {
+        slideHome(tops);
     }
-    const kept = new Set(units.slice(0, fit.keep));
-    fadeIn(wereOut.filter((unit) => kept.has(unit)));
-    return { ...fit, cut: units.length - fit.keep };
+    return { ...fit, cut: out.length, seen: new Set([...kept, ...below]) };
 };
 
 // One frame of a drag: takes out the cards that have stopped fitting, and gives none back (that waits for the full read
@@ -166,8 +178,6 @@ export const trimCards = (box: HTMLElement, folded: boolean, tailRow: boolean): 
     const shown = units.filter((unit) => !isOut(unit));
     const line = boxFoot(box);
     const keep = cardsAbove(readLane(box, shown), line, tailOf(box, tailRow, folded || shown.length < units.length));
-    for (const unit of shown.slice(keep)) {
-        unit.style.display = `none`;
-    }
+    shown.slice(keep).forEach(drop);
     return units.length - keep;
 };

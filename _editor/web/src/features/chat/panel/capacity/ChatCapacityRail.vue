@@ -75,8 +75,6 @@ watch(
     },
 );
 const folded = computed(() => fold && !opened.value);
-const panel = ref<HTMLElement>();
-const folding = useCapacityFold(panel);
 interface Glance {
     readonly provider: CapacityProvider["provider"];
     readonly label: string;
@@ -110,21 +108,23 @@ const headingMine = (entry: CapacityProvider): boolean => entry.mine && !entry.r
 
 // THE READINGS REPLACE THEIR SKELETON ROW BY ROW, as the chat's checklist above it opens (ChatRailChecklist.vue,
 // reveal.ts): each provider's heading, then its accounts, down the column, so it resolves in the order it is read
-// instead of popping in whole, and a row a later re-read adds plays in on its own. Nothing slides: until 2026-11-23 a
-// re-read's rows moved from where they had been drawn (a FLIP), which in the board's corner, laid out before its lane
-// had a height, flew them in from the column's top-left.
+// instead of popping in whole, and a row a later re-read adds plays in on its own. The rows it was already drawing slide
+// only as the panel's height does, off its foot (capacityFold.ts): until 2026-11-23 a re-read's rows moved from wherever
+// they had been drawn, which in the board's corner, laid out before its lane had a height, flew them in from the column's
+// top-left.
 const column = ref<HTMLElement>();
-useRowReveal(column, {
-    key: () =>
-        [
-            accountsLoaded.value,
-            ...measuredProviders.value.flatMap((entry) => [entry.provider, ...entry.rows.map((row) => row.id)]),
-            ...unmeasuredProviders.value.map((entry) => entry.provider),
-            ...capacity.value.out.map((entry) => entry.provider),
-            ...capacity.value.blocked.map((entry) => entry.fix),
-        ].join(`,`),
-    arrivals: true,
-});
+const drawnRows = (): string =>
+    [
+        accountsLoaded.value,
+        ...measuredProviders.value.flatMap((entry) => [entry.provider, ...entry.rows.map((row) => `${row.id}:${row.lanes.length}`)]),
+        ...unmeasuredProviders.value.map((entry) => entry.provider),
+        ...capacity.value.out.map((entry) => entry.provider),
+        ...capacity.value.blocked.map((entry) => entry.fix),
+    ].join(`,`);
+// Before the reveal, so a row that has just arrived is measured where it stands, not where it starts from.
+const panel = ref<HTMLElement>();
+const folding = useCapacityFold({ panel, column, rows: drawnRows });
+useRowReveal(column, { key: drawnRows, arrivals: true });
 
 // Full row as one sentence (hover + screen reader): every lane in drawn order, reset in parentheses per lane.
 // Provider name omitted — already said by the heading above.

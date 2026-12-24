@@ -7,7 +7,7 @@
 export { lessMotion, REDUCE_MOTION_QUERY, useMotion } from "./choice.js";
 export { setDeveloperBuild, useCompositedLoops, useReducedMotion, useTouchMotion } from "./loops.js";
 export { IDLE_MS, installMotionRest, LOOP_ATTRIBUTE, REST_ATTRIBUTE, SWEEP_MS, UNWATCHED_MS } from "./rest.js";
-export { canAnimate, FOLD_EASE, FOLD_MS, foldingBy, layoutTop, slideFrom, stopSlide, trayFold, useFoldFlip, useListFold } from "./fold.js";
+export { canAnimate, FOLD_EASE, FOLD_MS, FOLDS_TO, foldingBy, layoutTop, slideFrom, stopSlide, trayFold, useFoldFlip, useListFold } from "./fold.js";
 export { FLASH_MS, flashElement } from "./flash.js";
 export {
     ARRIVE,

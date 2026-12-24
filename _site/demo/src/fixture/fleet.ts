@@ -968,12 +968,20 @@ const busyDone = (now: number, slug: string, title: string, agoMinutes: number, 
         diff: { files: 1 + Math.round(insertions / 60), insertions, deletions },
     });
 
-const busyRuns = (now: number, automationId: string, titles: readonly string[], everyMinutes: number, sinceMinutes: number): AgentSummary[] =>
+const busyRuns = (
+    now: number,
+    automationId: string,
+    titles: readonly string[],
+    everyMinutes: number,
+    sinceMinutes: number,
+    account = `acc_claude_demo`,
+): AgentSummary[] =>
     titles.map((title, at) => {
         const updatedAt = now - minutes(sinceMinutes + at * everyMinutes);
         return busyCard(`a-${automationId}-${updatedAt.toString(36)}`, title, {
             origin: { automationId, provider: `schedule` },
             model: `claude-sonnet-5`,
+            account,
             status: `landed`,
             updatedAt,
             seenAt: updatedAt,
@@ -1000,7 +1008,9 @@ export const busyFinished = (now: number): AgentSummary[] => [
     // A long history: more runs than the lane has room for, whatever gives way.
     ...busyRuns(now, `uptime-probe`, Array.from({ length: 31 }, () => `Probe the public endpoints`), 60, 61),
     ...busyRuns(now, `docs-after-land`, [`Update the docs after "Stream large CSV exports"`, `Update the docs after "Retry webhook deliveries"`], 25, 49),
-    ...busyRuns(now, `triage-issues`, [`Triage 4 new issues`, `Triage 2 new issues`, `Triage 7 new issues`, `Triage 1 new issue`], 240, 118),
+    // On the other account, which Usage left under the lane then draws too: reading it after another routine makes that
+    // panel taller, and the lane shorter.
+    ...busyRuns(now, `triage-issues`, [`Triage 4 new issues`, `Triage 2 new issues`, `Triage 7 new issues`, `Triage 1 new issue`], 240, 118, `acc_claude_demo_2`),
     ...busyRuns(now, `stripe-status`, [`Read the Stripe incident and check our webhooks`], 60, 422),
     ...busyRuns(
         now,

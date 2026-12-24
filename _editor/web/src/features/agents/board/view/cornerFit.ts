@@ -1,7 +1,8 @@
 import { afterResize, layoutResizing } from "@intentic/ui";
-import { canAnimate, FOLD_MS, lessMotion, slideFrom } from "@intentic/ui/motion";
+import { canAnimate, FOLDS_TO, lessMotion, slideFrom } from "@intentic/ui/motion";
 import type { BoardView } from "./boardView";
-import { boxFoot, cutCards, type LaneRoomLines, showCards, TRAY, trimCards } from "./cornerCut";
+import { cutCards, type LaneRoomLines, showCards, TRAY, trimCards, unitsIn } from "./cornerCut";
+import { useCornerHeight } from "./cornerHeight";
 import { type ComponentPublicInstance, computed, type CSSProperties, nextTick, onBeforeUnmount, onMounted, type Ref, ref, watch } from "vue";
 
 // FINISHED BROKERS THE CORNER. While the host stands something in the board's bottom-right corner (Agents.vue: Usage left,
@@ -16,7 +17,8 @@ import { type ComponentPublicInstance, computed, type CSSProperties, nextTick, o
 //
 // The fit is read off the drawn cards, never estimated: every card of Finished's window is rendered, all are shown and
 // measured, and the ones whose bottom falls past the lane's card box (less the tile board's "N earlier" row under them)
-// are taken out, in one frame before it paints, so nothing flickers.
+// are taken out, in one frame before it paints, so nothing flickers. A card that was drawn until then fades as it goes, and
+// the routines under it slide to their new place (cutMotion.ts).
 //
 // EVERY FRAME IS RIGHT, A DRAG'S INCLUDED. While a resize handle is dragged, the full read waits for the hand to rest or
 // let go, as most measuring does (resizeGesture.ts). Two things cannot wait for it. The corner arriving or leaving, and
@@ -37,6 +39,8 @@ export interface CornerFitHost {
     readonly hiddenFinished: Readonly<Ref<number>>;
     // Whether the fold is a row under the cards (a tile board, whose header has no room for it) rather than a header chip.
     readonly tailRow: () => boolean;
+    // The chat on screen, whose account what stands in the corner draws (cornerHeight.ts `holdCorner`).
+    readonly beside: () => string | undefined;
 }
 
 // A card's hover bar and drop shadow reach past its edge; the scrolling box gives them this much room inside its clip,
@@ -151,11 +155,28 @@ const useWatchedBox = (
     };
     const resized = new ResizeObserver(schedule);
     const mutated = new MutationObserver(scheduleChanged);
+    // What stands in the corner has set off for another height, and says which: read now, before this frame paints, so the
+    // cards make room in the same move rather than frames behind it.
+    const setOff = new MutationObserver((changes) => {
+        if (!changes.some(({ target }) => target instanceof HTMLElement && target.hasAttribute(FOLDS_TO) && box.value?.contains(target) === false)) {
+            return;
+        }
+        changed();
+        if (layoutResizing.value) {
+            schedule();
+        } else {
+            read();
+        }
+    });
     watch(box, (cards, was) => {
         was?.removeEventListener(`transitionend`, scheduleChanged);
         mutated.disconnect();
+        setOff.disconnect();
         if (cards !== undefined) {
             resized.observe(cards);
+            if (cards.parentElement !== null) {
+                setOff.observe(cards.parentElement, { subtree: true, attributeFilter: [FOLDS_TO] });
+            }
             // A card arriving, leaving or rewording changes what fits, and so does a tray opening or shutting; a card
             // sliding in is read once it has landed.
             mutated.observe(cards, { childList: true, subtree: true, characterData: true, attributeFilter: [TRAY] });
@@ -175,62 +196,9 @@ const useWatchedBox = (
         cancelAnimationFrame(keepFrame);
         resized.disconnect();
         mutated.disconnect();
+        setOff.disconnect();
     });
     return schedule;
-};
-
-// THE CORNER'S HEIGHT, WHOLE AND FOLDED, KEPT FROM WHEN IT LAST STOOD STILL. It folds and unfolds over FOLD_MS
-// (ChatCapacityRail, capacityFold.ts) and the card box follows its edge frame by frame, so a cut read off the box on the
-// way would take cards out and give them back as it passed. Which cards are drawn is decided once, against where the
-// corner will stand. Never measured yet (a corner that arrived over a filter), it is read as it stands.
-const POLL_MS = 60;
-const useCornerHeight = (box: Readonly<Ref<HTMLElement | undefined>>, height: () => number, settled: () => void) => {
-    let full: number | undefined;
-    let slim: number | undefined;
-    let moving: ReturnType<typeof setTimeout> | undefined;
-    // An endless loop in it (a spinner) is no fold.
-    const folding = (): boolean =>
-        (box.value?.nextElementSibling?.getAnimations?.({ subtree: true }) ?? []).some(
-            (run) => run.playState === `running` && run.effect?.getTiming().iterations !== Number.POSITIVE_INFINITY,
-        );
-    const wait = (ms: number): void => {
-        moving = setTimeout(() => {
-            if (folding()) {
-                wait(POLL_MS);
-                return;
-            }
-            moving = undefined;
-            settled();
-        }, ms);
-    };
-    const settle = (): void => {
-        clearTimeout(moving);
-        moving = undefined;
-    };
-    onBeforeUnmount(settle);
-    return {
-        // It has just started to fold or unfold.
-        moved: (): void => {
-            settle();
-            wait(lessMotion() ? 0 : FOLD_MS);
-        },
-        // Another corner, or none.
-        forget: (): void => {
-            settle();
-            full = undefined;
-            slim = undefined;
-        },
-        lines: (cards: HTMLElement, folded: boolean): LaneRoomLines => {
-            const lane = height();
-            const now = lane - boxFoot(cards);
-            if (moving === undefined && folded) {
-                slim = now;
-            } else if (moving === undefined) {
-                full = now;
-            }
-            return { full: lane - (full ?? now), slim: lane - (slim ?? now) };
-        },
-    };
 };
 
 // PINNED OR LET GO, THE LANE SLIDES THERE. The corner arriving pins Finished to the top of the board's window and its
@@ -294,7 +262,7 @@ interface LaneCutHost extends Pick<CornerFitHost, `hiddenFinished` | `tailRow`> 
     readonly scrolls: Readonly<Ref<boolean>>;
     // Told whether the lane holds more than the corner leaves it.
     readonly outgrown: Ref<boolean>;
-    readonly lines: (cards: HTMLElement, folded: boolean) => LaneRoomLines;
+    readonly lines: (cards: HTMLElement, folded: boolean, holds: string) => LaneRoomLines;
 }
 // THE CUT ITSELF, read again only when what it was read against has changed.
 const useLaneCut = ({ box, active, listing, scrolls, outgrown, lines: linesOf, hiddenFinished, tailRow }: LaneCutHost) => {
@@ -303,15 +271,18 @@ const useLaneCut = ({ box, active, listing, scrolls, outgrown, lines: linesOf, h
     // What the last cut was read against; undefined once anything in the box may stand otherwise.
     let cutAt: string | undefined;
     let cramped = false;
+    // What the last cut left drawn, which the next one moves from.
+    let seen: ReadonlySet<HTMLElement> = new Set();
     const changed = (): void => {
         cutAt = undefined;
     };
     const showAll = (cards: HTMLElement): void => {
         showCards(cards);
+        seen = new Set();
         cut.value = 0;
     };
     const fitCards = (cards: HTMLElement): void => {
-        const lines = linesOf(cards, scrolls.value);
+        const lines = linesOf(cards, scrolls.value, `${unitsIn(cards).length} ${hiddenFinished.value} ${cards.parentElement?.clientWidth}`);
         // The corner folding under the lane resizes the box every frame, which moves no card unless the lane is cut to
         // what the folded corner leaves.
         const against = `${listing.value} ${lines.full} ${cramped ? lines.slim : ``} ${cards.clientWidth}`;
@@ -324,7 +295,8 @@ const useLaneCut = ({ box, active, listing, scrolls, outgrown, lines: linesOf, h
             showAll(cards);
             return;
         }
-        const fit = cutCards(cards, lines, hiddenFinished.value > 0, tailRow());
+        const fit = cutCards(cards, lines, hiddenFinished.value > 0, tailRow(), seen);
+        seen = fit.seen;
         cut.value = fit.cut;
         cramped = fit.cramped;
         outgrown.value = fit.gives;
@@ -381,7 +353,7 @@ const useLaneLook = (
     return { lane, bleed, gap, cards };
 };
 
-export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, tailRow }: CornerFitHost) => {
+export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, tailRow, beside }: CornerFitHost) => {
     // The board's scroller and the lane grid inside it, and Finished's card box, all from template refs.
     const scroller = ref<HTMLElement>();
     const grid = ref<HTMLElement>();
@@ -394,11 +366,7 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
     const scrolls = computed(() => active.value && (listing.value || outgrown.value));
     const room = ref<LaneRoom>(NO_ROOM);
     const { scrolled, read: readScroll } = useBoxScroll(box, scrolls);
-    const corner = useCornerHeight(
-        box,
-        () => room.value.height,
-        () => schedule(),
-    );
+    const corner = useCornerHeight({ box, height: () => room.value.height, beside, settled: () => schedule() });
     const { cut, changed, cutNow, keepUp } = useLaneCut({ box, active, listing, scrolls, outgrown, lines: corner.lines, hiddenFinished, tailRow });
     const fit = (): void => {
         cutNow();
