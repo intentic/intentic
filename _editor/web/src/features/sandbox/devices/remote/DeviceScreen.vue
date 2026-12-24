@@ -394,6 +394,7 @@ const moreActions = computed(() => [
         <div
             ref="stageEl"
             tabindex="0"
+            data-quiet-focus
             :aria-label="t(`sandbox.deviceScreen.stageLabel`, { name })"
             class="relative min-h-0 flex-1 select-none outline-none"
             :class="[scale === 'actual' ? 'overflow-auto' : 'overflow-hidden', driving ? 'touch-none' : '']"

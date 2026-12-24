@@ -397,6 +397,7 @@ onBeforeUnmount(() => {
             ref="container"
             class="ui-softscroll absolute inset-0 touch-pan-x touch-pan-y overflow-auto outline-none"
             tabindex="0"
+            data-quiet-focus
             role="document"
             :aria-label="t(`pdfViewer.document`)"
             @wheel="onWheel"

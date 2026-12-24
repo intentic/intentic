@@ -373,6 +373,7 @@ watch(
         class="relative flex h-full min-h-0 w-full flex-col outline-none"
         :class="hasVideo ? `bg-black` : `bg-canvas`"
         tabindex="0"
+        data-quiet-focus
         role="group"
         :aria-label="t(`mediaViewer.spaceToPlayArrows`, { filename })"
         @keydown="onKeyDown"

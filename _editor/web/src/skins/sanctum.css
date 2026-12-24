@@ -203,12 +203,16 @@
         --ui-field-focus-line: var(--sanctum-gold);
     }
 
-    [data-skin="sanctum"] button:not(.ui-field-box):focus-visible,
-    [data-skin="sanctum"] a:focus-visible,
-    [data-skin="sanctum"] [tabindex]:not([data-quiet-focus]):focus-visible {
-        outline: 2px solid var(--sanctum-gold);
-        outline-offset: -2px;
-        box-shadow: 0 0 0 3px rgb(201 160 92 / 0.16);
+    /* `focus-ring` is the kit's word on what wears one (@intentic/ui base.css), never a bare `:focus-visible`: the halo
+       is a shadow, which an element's own `outline-none` does not take off. */
+    [data-skin="sanctum"] button:not(.ui-field-box),
+    [data-skin="sanctum"] a,
+    [data-skin="sanctum"] [tabindex] {
+        @variant focus-ring {
+            outline: 2px solid var(--sanctum-gold);
+            outline-offset: -2px;
+            box-shadow: 0 0 0 3px rgb(201 160 92 / 0.16);
+        }
     }
 
     /* A search FIELD is a soft well, round enough to read as a field and not a slot. */

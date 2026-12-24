@@ -272,11 +272,14 @@
             0 0 0 3px rgb(255 255 255 / 0.05);
     }
 
-    [data-skin="silver"] button:not(.ui-field-box):focus-visible,
-    [data-skin="silver"] a:focus-visible,
-    [data-skin="silver"] [tabindex]:not([data-quiet-focus]):focus-visible {
-        outline: 2px solid color-mix(in oklab, var(--silver-bright) 60%, transparent);
-        outline-offset: -2px;
+    /* What wears a ring is the kit's word (`focus-ring`, @intentic/ui base.css). */
+    [data-skin="silver"] button:not(.ui-field-box),
+    [data-skin="silver"] a,
+    [data-skin="silver"] [tabindex] {
+        @variant focus-ring {
+            outline: 2px solid color-mix(in oklab, var(--silver-bright) 60%, transparent);
+            outline-offset: -2px;
+        }
     }
 
     [data-skin="silver"] .ui-search {

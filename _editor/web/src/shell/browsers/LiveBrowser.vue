@@ -1475,6 +1475,7 @@ const { floats } = useBrowsersFloating();
                     v-if="current"
                     ref="stageEl"
                     tabindex="0"
+                    data-quiet-focus
                     class="absolute inset-0 flex touch-none select-none outline-none"
                     :style="view.kind.value ? { cursor: interactive ? view.cursor.value : 'default' } : undefined"
                     v-on="stageInput.listeners"

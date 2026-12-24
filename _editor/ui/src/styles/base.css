@@ -62,16 +62,25 @@
         display: block;
     }
 
+    /* The browser's own ring goes with ours: what is not `focus-ring` (below) shows nothing. */
     :focus-visible {
-        outline: 2px solid var(--color-primary-500);
-        outline-offset: -2px;
-    }
-
-/* FOCUS GIVEN FOR A SCREEN READER, NOT FOR THE EYE: a region a script moves the caret to (a search answer's card, which
-   is not a control and is never on the tab order) so assistive tech lands where the page just took the reader. What it
-   shows instead is the "here it is" glow (motion/flash.ts), which fades; a ring left standing round it read as a stray
-   box drawn over the page. */
-    [data-quiet-focus]:focus-visible {
         outline: none;
     }
+
+    * {
+        @variant focus-ring {
+            outline: 2px solid var(--color-primary-500);
+            outline-offset: -2px;
+        }
+    }
 }
+
+/* WHAT WEARS A FOCUS RING, said once: this file and every skin draw theirs through it. A ring marks the control the
+   next key acts on. `tabindex="-1"` on anything else is a LANDING, a region only a script or a press can focus (the
+   page's <main>, a dialog's box, a list whose rows are the controls), and a ring round one is a stray box over the page:
+   a click on a page's blank ground focuses <main>, and the next key pressed, Shift included, turns that focus visible.
+   A widget's own parts keep their ring at -1, which is how a roving tabindex parks them: native controls, and the roles
+   listed here. `data-quiet-focus` takes the ring off a real Tab stop that shows its focus some other way: a listbox
+   whose active row is lit, a stage the keys go through to (a viewer, a live screen). `outline-none` alone does not: a
+   skin's halo is a shadow. `:where`, so the test adds no weight to the rule it stands in. */
+@custom-variant focus-ring (&:focus-visible:where(:not([data-quiet-focus], [tabindex="-1"]:not(a, button, input, select, textarea, summary, [contenteditable], [role="button"], [role="checkbox"], [role="combobox"], [role="gridcell"], [role="link"], [role^="menuitem"], [role="option"], [role="radio"], [role="row"], [role="searchbox"], [role="slider"], [role="spinbutton"], [role="switch"], [role="tab"], [role="textbox"], [role="treeitem"]))));

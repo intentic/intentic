@@ -215,6 +215,7 @@ defineExpose({ driving: view.driving, toggle, focus: () => stageEl.value?.focus(
         <div
             ref="stageEl"
             tabindex="0"
+            data-quiet-focus
             :aria-label="t(`desktop.desktop.stageLabel`)"
             class="absolute inset-0 select-none outline-none"
             :class="view.driving.value ? 'touch-none' : ''"

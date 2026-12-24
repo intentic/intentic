@@ -332,6 +332,7 @@ const showDimensions = computed(() => natural.value !== undefined && box.value.w
         class="image-checker group relative h-full w-full touch-none select-none overflow-hidden outline-none"
         :class="dragging ? `cursor-grabbing` : pannable ? `cursor-grab` : `cursor-default`"
         tabindex="0"
+        data-quiet-focus
         role="group"
         :aria-label="t(`ui.imageView.imagePreviewZoom`, { key: zoomKey })"
         @wheel="onWheel"

@@ -5,14 +5,11 @@ import { flashElement, lessMotion } from "@intentic/ui/motion";
 // its settings before it draws its cards, and a page's category (`?section=`) swaps which cards are drawn at all, so the
 // card is usually not there yet when the route settles. This waits for it, a bounded while, then brings it to the middle
 // of the pane, lights it (the app's "here it is" glow, @intentic/ui/motion flash.ts) and gives it focus, so a screen
-// reader lands where the eye does. That focus is QUIET (`data-quiet-focus`, base.css): the glow is what the eye is shown,
-// and a focus ring left standing round a card that is not a control read as a stray box drawn over the page.
+// reader lands where the eye does. The glow is all the eye is shown: a card is a landing, which wears no focus ring
+// (`focus-ring`, @intentic/ui base.css).
 
 /** The attribute a card is marked with; a plain attribute, so it rides any element and any component's root. */
 export const SETTING_ATTRIBUTE = `data-setting`;
-// Focus given for assistive tech, drawn without a ring (base.css): only on a card this module made focusable, never on
-// one that is a control of its own and keeps the ring a keyboard user steers by.
-const QUIET_FOCUS = `data-quiet-focus`;
 
 // Long enough for a page to read its settings over a slow link, short enough that a card this reader is not drawn
 // (a stale link) does not leave a watcher behind for the rest of the visit.
@@ -107,7 +104,6 @@ const land = (card: HTMLElement): void => {
     // and without one of its own, so the scroll below is the only one.
     if (!card.hasAttribute(`tabindex`)) {
         card.setAttribute(`tabindex`, `-1`);
-        card.setAttribute(QUIET_FOCUS, ``);
     }
     card.focus({ preventScroll: true });
     const scroller = scrollerOf(card);

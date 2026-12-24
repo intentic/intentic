@@ -94,6 +94,7 @@ watch(
         ref="listEl"
         role="listbox"
         tabindex="0"
+        data-quiet-focus
         :style="placement"
         class="absolute z-30 overflow-y-auto rounded-md border border-line bg-card py-1 text-sm text-content shadow-lg outline-none"
         @keydown="onKeydown"

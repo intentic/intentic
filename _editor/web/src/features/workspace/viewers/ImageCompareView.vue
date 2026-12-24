@@ -72,6 +72,7 @@ const onKeyDown = (event: KeyboardEvent): void => {
         class="image-checker relative h-full w-full touch-none select-none overflow-hidden outline-none"
         :class="mode === `swipe` ? `cursor-col-resize` : `cursor-ew-resize`"
         tabindex="0"
+        data-quiet-focus
         role="slider"
         :aria-valuenow="percent"
         aria-valuemin="0"

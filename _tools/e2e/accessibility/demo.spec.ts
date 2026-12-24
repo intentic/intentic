@@ -145,6 +145,43 @@ for (const look of looks) {
                 await clean(page);
             });
         }
+        // A click on a page's blank ground focuses <main>, and any key then turns that focus visible. Only a browser says so.
+        test(`the focus ring marks controls, never the region they stand in`, async ({ page }) => {
+            await open(page, `sandbox`);
+            const main = page.locator(`#main-content`);
+            const ring = (): Promise<{ visible: boolean; outline: string; halo: boolean }> => page.evaluate(() => {
+                const focused = document.activeElement!;
+                const style = getComputedStyle(focused);
+                return { visible: focused.matches(`:focus-visible`), outline: style.outlineStyle, halo: style.boxShadow.includes(`0px 0px 0px 3px`) };
+            });
+            await page.keyboard.press(`Shift`);
+            await page.getByRole(`link`, { name: `Skip to main content` }).focus();
+            expect(await ring()).toMatchObject({ visible: true, outline: `solid` });
+            await page.keyboard.press(`Enter`);
+            await expect(main).toBeFocused();
+            expect(await ring()).toEqual({ visible: true, outline: `none`, halo: false });
+            const box = (await main.boundingBox())!;
+            await page.mouse.click(box.x + box.width - 6, box.y + box.height - 6);
+            await page.keyboard.press(`Shift`);
+            await expect(main).toBeFocused();
+            expect(await ring()).toEqual({ visible: true, outline: `none`, halo: false });
+
+            // A list and its rows both sit at tabindex -1: the rows are controls, the list round them is not.
+            await open(page, `workspace`);
+            const tree = page.getByRole(`tree`).first();
+            const parked = tree.locator(`[role="treeitem"][tabindex="-1"]`).first();
+            await parked.waitFor();
+            await page.keyboard.press(`Shift`);
+            await tree.evaluate((element: HTMLElement) => element.focus());
+            expect(await ring()).toEqual({ visible: true, outline: `none`, halo: false });
+            // Read in the same step: a focused row takes tabindex 0 on the next render.
+            const marked = await parked.evaluate((row: HTMLElement) => {
+                const before = getComputedStyle(row).boxShadow;
+                row.focus();
+                return { tabindex: row.getAttribute(`tabindex`), changed: getComputedStyle(row).boxShadow !== before };
+            });
+            expect(marked).toEqual({ tabindex: `-1`, changed: true });
+        });
         test(`switch contrast`, async ({ page }) => {
             await open(page, `settings/organisation`);
             const ratios = await page.getByRole(`switch`, { name: `Product analytics off`, exact: true }).evaluate((input) => {

@@ -450,6 +450,7 @@ const finish = async (): Promise<void> => {
             <div
                 ref="surface"
                 tabindex="0"
+                data-quiet-focus
                 class="relative mx-auto h-[calc(var(--height-panel-lg)-5rem)] w-full select-none overflow-hidden rounded-lg border border-line bg-canvas outline-none"
                 :style="{ cursor: pictureCursor }"
                 @mousemove="onMouseMove"
