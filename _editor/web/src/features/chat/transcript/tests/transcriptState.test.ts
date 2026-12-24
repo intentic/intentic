@@ -375,6 +375,45 @@ describe(`row ids`, () => {
         ]);
     });
 
+    // ocean-bsfs, 2026-12-24: a restart cut the run this window was following. The record got that run back under ids of its
+    // own, then an hour of later work, and the live copies stayed under all of it with step 5 still open.
+    describe(`a run a restart cut, still held as it was drawn live`, () => {
+        const list = (status: `in_progress` | `completed`) => [{ content: `Step 5`, status }];
+        const mirrored = live([
+            { id: 1, role: `user`, text: `go for all of it`, rowId: `u1`, run: `r1`, at: 0, openedAt: 100 },
+            { id: 2, role: `notice`, text: `Sent again`, rowId: `live-n`, run: `cut`, openedAt: 200 },
+            { id: 3, role: `assistant`, text: `Continuing.`, todos: list(`in_progress`), rowId: `live-a`, run: `cut`, openedAt: 210 },
+        ]);
+        const later: TranscriptRow[] = [
+            { role: `notice`, text: `Sent again`, rowId: `n2`, run: `r2` },
+            { role: `assistant`, text: `All done.`, todos: list(`completed`), rowId: `a2`, run: `r2`, openedAt: 300 },
+        ];
+
+        it(`gives way to the record's copy of that run, every row of it`, () => {
+            const recovered: TranscriptRow[] = [
+                { role: `notice`, text: `Sent again`, rowId: `n1`, run: `cut` },
+                { role: `assistant`, text: `Continuing.`, rowId: `a1`, run: `cut` },
+            ];
+            const merged = mergeRecorded(mirrored, positioned([...recovered, ...later], 1), `u1`);
+            expect(merged?.messages.map((message) => message.rowId)).toEqual([`u1`, `n1`, `a1`, `n2`, `a2`]);
+        });
+
+        it(`gives way once the record holds a later run, where the recovered rows name no run`, () => {
+            const recovered: TranscriptRow[] = [{ role: `assistant`, text: `Continuing.`, rowId: `a1` }];
+            const merged = mergeRecorded(mirrored, positioned([...recovered, ...later], 1), `u1`);
+            expect(merged?.messages.filter((message) => message.role === `assistant`).map((message) => message.rowId)).toEqual([`a1`, `a2`]);
+        });
+
+        it(`goes from a transcript that already ended on it, though the record gained nothing since`, () => {
+            const stuck = live([mirrored.messages[0]!, ...positioned(later, 1).map((row, index) => ({ ...row, id: 10 + index })), mirrored.messages[2]!]);
+            expect(mergeRecorded(stuck, [], `a2`)?.messages.map((message) => message.rowId)).toEqual([`u1`, `n2`, `a2`]);
+        });
+
+        it(`stays while the record holds nothing of it and nothing after it: it may be running still`, () => {
+            expect(mergeRecorded(mirrored, [], `u1`)).toBe(mirrored);
+        });
+    });
+
     it(`cannot add after a row this window no longer holds`, () => {
         const state = live([{ id: 1, role: `user`, text: `fix it`, rowId: `u1`, at: 0 }]);
         expect(mergeRecorded(state, positioned([{ role: `assistant`, text: `on it`, rowId: `a1` }], 1), `gone`)).toBeUndefined();

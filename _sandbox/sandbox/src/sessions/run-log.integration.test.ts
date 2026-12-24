@@ -63,7 +63,7 @@ describe("a run's log", () => {
         run.push({ kind: "delta", text: "Reading the parser." });
         await log.flush();
         const kept = [...run.rows];
-        const file = join(dir, "running.jsonl");
+        const file = join(dir, `running-${run.id}.jsonl`);
         await writeFile(file, `${await readFile(file, "utf8")}{"op":"text","ind`);
         expect((await readRunLog(dir, run.id))?.rows).toEqual(kept);
         await log.close(true);
@@ -80,6 +80,33 @@ describe("a run's log", () => {
         await removeRunLog(dir, "run-1");
         expect(await readRunLog(dir, "run-1")).toBeUndefined();
         await log.close(true);
+    });
+
+    // ocean-bsfs, 2026-12-24: a turn that hit a usage limit ran again on another account before its own rows were on the
+    // record. Its close took the re-run's log away, and the restart 26 minutes later had none to read.
+    it.each([true, false])("an earlier run closing (recorded: %s) leaves the log of the run started since", async (recorded) => {
+        const dir = await unit();
+        const earlier = loggedRun(dir, "run-1");
+        await earlier.log.flush();
+        const rerun = loggedRun(dir, "run-2");
+        await rerun.log.flush();
+        await earlier.log.close(recorded);
+        rerun.run.push({ kind: "delta", text: "Continuing." });
+        await rerun.log.flush();
+        expect((await readRunLog(dir, "run-2"))?.rows).toEqual([...rerun.run.rows]);
+        expect((await unrecordedRuns(dir)).map(({ head }) => head.run)).toEqual(recorded ? [] : ["run-1"]);
+        await rerun.log.close(true);
+    });
+
+    it("reads and removes the shared log a build before per-run logs left behind", async () => {
+        const dir = await unit();
+        const head = { run: "run-1", startedAt: 1, rows: opening };
+        await writeFile(join(dir, "running.jsonl"), `${JSON.stringify({ head })}\n`);
+        expect(await readRunLog(dir, "run-2")).toBeUndefined();
+        await removeRunLog(dir, "run-2");
+        expect(await readRunLog(dir, "run-1")).toEqual(head);
+        await removeRunLog(dir, "run-1");
+        expect(await readdir(dir)).toEqual([]);
     });
 
     it("goes once the record takes the turn", async () => {

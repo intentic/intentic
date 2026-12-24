@@ -196,10 +196,13 @@ export class TranscriptView extends TranscriptClock {
     // here (a live turn's included) where it is. False when this window no longer holds the row the cursor named, which
     // a whole read mends. Mirrored, as any of the daemon's answers is.
     mergeRecorded(rows: readonly TranscriptRow[], cursor: RecordCursor): boolean {
+        this.catchUp();
+        const before = this.messages.value;
         if (!this.mergeRecord(rows, cursor.after, cursor.afterRow)) {
             return false;
         }
-        if (rows.length > 0) {
+        // Nothing gained can still take a finished run's leftover copies away, which the mirror would paint again.
+        if (this.messages.value !== before) {
             this.persist(true);
         }
         return true;

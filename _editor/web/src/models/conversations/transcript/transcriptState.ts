@@ -135,6 +135,51 @@ export const recordCursor = (messages: readonly ChatMessage[]): RecordCursor | u
     return undefined;
 };
 
+/* A FINISHED RUN'S OWN COPIES, ONCE THE RECORD SPEAKS FOR IT. A run a restart cut is recorded from what could be read back
+   of it, under row ids of the record's own, so the copies this window drew live match nothing there. They stayed below
+   everything the record gained: a chat finished an hour later read as ending on that run, its checklist with a step
+   still open (ocean-bsfs, 2026-12-24). So a held row goes when the record holds its run without it, or when it is the
+   agent's work and the record holds a run begun after it: turns are recorded in order, so work missing there by then is
+   there under another name (never the run followed now). What a turn turned away at the door said is no work, and stays
+   (mergeRecorded). */
+const withoutStaleCopies = (state: TranscriptState, gained: readonly Omit<ChatMessage, "id">[]): TranscriptState => {
+    const suspects = state.messages.filter(
+        (message) => message.at === undefined && message.local !== true && message.run !== undefined && message.rowId !== undefined,
+    );
+    if (suspects.length === 0) {
+        return state;
+    }
+    const record = [...state.messages.filter((message) => message.at !== undefined), ...gained];
+    const recordedIds = new Set(record.map((row) => row.rowId));
+    // When each recorded run last wrote a row.
+    const lastWrote = new Map<string, number>();
+    for (const { run, openedAt } of record) {
+        if (run !== undefined) {
+            lastWrote.set(run, Math.max(lastWrote.get(run) ?? 0, openedAt ?? 0));
+        }
+    }
+    const newest = Math.max(0, ...lastWrote.values());
+    const stale = new Set(
+        suspects.filter(
+            ({ role, run, rowId, openedAt }) =>
+                !recordedIds.has(rowId) &&
+                (lastWrote.has(run!) || (role === `assistant` && run !== state.attached?.run && openedAt !== undefined && openedAt < newest)),
+        ),
+    );
+    if (stale.size === 0) {
+        return state;
+    }
+    const messages = state.messages.filter((message) => !stale.has(message));
+    const pending = messages.some((message) => message.id === state.pending?.id) ? state.pending : undefined;
+    const { attached } = state;
+    return {
+        ...state,
+        messages,
+        pending,
+        ...(attached === undefined ? {} : { attached: { ...attached, base: baseFor(messages, attached.run, undefined) } }),
+    };
+};
+
 /* WHAT THE RECORD GAINED, ADDED TO WHAT IS HELD. `rows` carry on from the row named `afterRow` (the cursor this window
    asked with), in the record's order. A row this window already holds under the same id (a live run's row, now
    recorded) takes its recorded copy where it stands and keeps its id, and moves up beside the record's other rows; one
@@ -148,7 +193,8 @@ export const recordCursor = (messages: readonly ChatMessage[]): RecordCursor | u
    drew the kept turn as settled ("This turn was held"), with no Send anyway, while its card said it would send once
    memory freed. A run is over when this window follows a later one (`attached`) and the record gained none of its rows.
    With no run attached, a live run's rows cannot be told from a finished one's, so they keep the old place below. */
-export const mergeRecorded = (state: TranscriptState, rows: readonly Omit<ChatMessage, "id">[], afterRow: string): TranscriptState | undefined => {
+export const mergeRecorded = (held: TranscriptState, rows: readonly Omit<ChatMessage, "id">[], afterRow: string): TranscriptState | undefined => {
+    const state = withoutStaleCopies(held, rows);
     const anchor = state.messages.findLastIndex((message) => message.rowId === afterRow);
     if (anchor === -1) {
         return undefined;
@@ -161,27 +207,27 @@ export const mergeRecorded = (state: TranscriptState, rows: readonly Omit<ChatMe
     const below = state.messages.slice(anchor + 1);
     // The held copies of incoming rows, by id: taken out of `below` (or replaced in `above`, which a cursor that is
     // honest never needs) as their recorded copies land.
-    const held = new Map<string, ChatMessage>();
+    const copies = new Map<string, ChatMessage>();
     for (const message of below) {
         if (message.rowId !== undefined && incoming.has(message.rowId)) {
-            held.set(message.rowId, message);
+            copies.set(message.rowId, message);
         }
     }
     // A prompt this window drew and the record now holds is that row too, though it never had the row's id (sentPrompt).
     for (const { role, rowId, messageId } of rows) {
-        if (role !== `user` || rowId === undefined || messageId === undefined || held.has(rowId)) {
+        if (role !== `user` || rowId === undefined || messageId === undefined || copies.has(rowId)) {
             continue;
         }
         const drawn = below.find((message) => sentPrompt(message) === messageId);
         if (drawn !== undefined) {
-            held.set(rowId, drawn);
+            copies.set(rowId, drawn);
         }
     }
-    const taken = new Set(held.values());
+    const taken = new Set(copies.values());
     let nextId = state.nextId;
     // Each recorded row, with where its held copy stood in `below` (undefined for a row this window never held).
     const recorded = rows.flatMap((row): { readonly message: ChatMessage; readonly drawnAt: number | undefined }[] => {
-        const same = row.rowId === undefined ? undefined : held.get(row.rowId);
+        const same = row.rowId === undefined ? undefined : copies.get(row.rowId);
         if (same !== undefined) {
             return [{ message: keepingId(same, row), drawnAt: below.indexOf(same) }];
         }

@@ -1132,7 +1132,7 @@ const loggedRun = async (root: string, conversationId: string, events: readonly 
         return run;
     }
     // The daemon died with the log open: what it had written stays, as the file a live run leaves.
-    const file = join(conversationUnit(root, conversationId), "running.jsonl");
+    const file = join(conversationUnit(root, conversationId), `running-${run.id}.jsonl`);
     await log.flush();
     const written = await readFile(file, "utf8");
     await log.close(true);
@@ -1497,6 +1497,32 @@ test("an interrupted turn is recorded from the work it did, not from its prompt 
             },
         ]),
     );
+});
+
+// A window that followed the cut run holds its rows as drawn, and finds the record's copy of them by the run they name
+// (the editor's mergeRecorded). Unnamed, both copies stood in the chat (ocean-bsfs, 2026-12-24).
+test("rows read back from the provider's store name the run the restart cut", async () => {
+    const root = mkdtempSync(join(tmpdir(), "restart-"));
+    const base = await journalServices(root, false);
+    const services = unstubbed<Services>("services", {
+        ...base,
+        sessions: unstubbed<Services["sessions"]>("sessions", {
+            ...base.sessions,
+            readTail: async () => [
+                { role: "user", text: "finish the report" },
+                { role: "assistant", text: "two chapters in" },
+            ],
+        }),
+    });
+    await services.turnJournal.recordTurn(journalled("rs-named", { sessionId: "s-partial", run: { id: "run-cut" } }));
+
+    await resumeInterruptedTurns(drivenBy(services, fakeWake([])), BOOT_AT);
+
+    const rows = await fileTranscriptRecord(root).read("rs-named");
+    expect(rows.slice(0, 2).map(({ text, run }) => [text, run])).toEqual([
+        ["finish the report", "run-cut"],
+        ["two chapters in", "run-cut"],
+    ]);
 });
 
 // The provider's store keeps an ask with no answer as a card still up; its waiter died with the daemon.

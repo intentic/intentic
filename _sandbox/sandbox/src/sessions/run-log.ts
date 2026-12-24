@@ -11,7 +11,9 @@ import { z } from "zod";
 // with nothing but its prompt, and a Claude one with what the CLI's own session happened to hold (2026-10-19). This log
 // is the run's opening rows, then every patch it published, one JSON line each, in the conversation's own unit on the
 // history volume: a boot folds it back into the rows any window was showing (applyTranscriptPatch, the clients' own
-// reducer), whatever runtime ran the turn. One per conversation, since a conversation runs one turn at a time.
+// reducer), whatever runtime ran the turn. One file per run, not per conversation: a re-run starts once the turn before
+// it is over, which is ahead of that turn's record, and the earlier run closing the one shared file took the new run's log
+// with it, so a restart had nothing to record that run from (2026-12-24).
 //
 // - Written in batches, a second apart and at once when a card parks the turn, each batch synced before the next.
 // - A card still running is logged without its output: a streaming command would otherwise write its whole output again
@@ -20,7 +22,11 @@ import { z } from "zod";
 //   name (`unrecorded-<run>.jsonl`), recorded by whatever next writes this conversation's record, ahead of its own rows.
 // - A write that fails costs the log, never the turn: it is said once and the run goes on unlogged.
 
-const RUN_LOG = "running.jsonl";
+const RUNNING = "running-";
+// The one file a build before 2026-12-24 wrote every run of a conversation to, still read at the boot that follows it.
+const SHARED_LOG = "running.jsonl";
+
+const runLogPath = (dir: string, run: string): string => join(dir, `${RUNNING}${run}.jsonl`);
 const UNRECORDED = "unrecorded-";
 
 /** How long a run's patches wait before they are written, unless a card parks the turn first. */
@@ -74,7 +80,7 @@ const compacted = (patches: readonly TranscriptPatch[]): TranscriptPatch[] => {
 const lineOf = (value: { readonly head: RunLogHead } | TranscriptPatch): string => `${JSON.stringify(value)}\n`;
 
 /**
- * Opens a run's log in `dir` (its conversation's unit), replacing any earlier run's: the conversation runs this one now.
+ * Opens a run's log in `dir` (its conversation's unit), beside that of an earlier run still being recorded.
  * `warn` hears the first write that failed, after which the run goes on unlogged, and a log that could not be cleared.
  */
 export const openRunLog = (
@@ -83,7 +89,7 @@ export const openRunLog = (
     warn: (message: string, error: Error) => void,
     flushMs: number = RUN_LOG_FLUSH_MS,
 ): RunLog => {
-    const path = join(dir, RUN_LOG);
+    const path = runLogPath(dir, head.run);
     let failed = false;
     const fail = (error: Error): void => {
         if (!failed) {
@@ -184,19 +190,23 @@ const readLog = async (path: string): Promise<RunLogHead | undefined> => {
     return { ...head.data.head, rows: [...rows] };
 };
 
-/** The rows a conversation's running log had drawn, when it is the log of run `run`: what a boot records of a cut turn. */
+/** The rows run `run` of this conversation had drawn, by its log: what a boot records of a cut turn. */
 export const readRunLog = async (dir: string, run: string | undefined): Promise<RunLogHead | undefined> => {
     if (run === undefined) {
         return undefined;
     }
-    const read = await readLog(join(dir, RUN_LOG));
+    const read = (await readLog(runLogPath(dir, run))) ?? (await readLog(join(dir, SHARED_LOG)));
     return read?.run === run ? read : undefined;
 };
 
-/** Takes a conversation's running log away, once what it held is on the record. */
+/** Takes run `run`'s log away, once what it held is on the record. */
 export const removeRunLog = async (dir: string, run: string | undefined): Promise<void> => {
-    if (run !== undefined && (await readRunLog(dir, run)) !== undefined) {
-        await rm(join(dir, RUN_LOG), { force: true });
+    if (run === undefined) {
+        return;
+    }
+    await rm(runLogPath(dir, run), { force: true });
+    if ((await readLog(join(dir, SHARED_LOG)))?.run === run) {
+        await rm(join(dir, SHARED_LOG), { force: true });
     }
 };
 

@@ -294,7 +294,8 @@ const frozenCards = (row: TranscriptRow): TranscriptRow => {
 // used when nothing is recoverable. Never throws; a failed write keeps the journal entry for the next boot. `resuming`:
 // the boot re-runs it next, whose own `restart` notice says what happened, so the interruption's notice would only
 // contradict it; the turn's rows are still owed, since the re-run's prompt carries a resume note and records no user
-// bubble of its own (openingRows).
+// bubble of its own (openingRows). Every row says which run it was: rows read back from the provider's store carry no
+// stamp, and without one a window still showing that run could not tell its own copies were these, and kept both.
 export const recordInterruptedTurn = async (
     services: Pick<Services, "transcripts" | "sessions" | "workspace" | "logger">,
     turn: AgentTurn & { readonly conversationId: string },
@@ -312,7 +313,8 @@ export const recordInterruptedTurn = async (
         return true;
     }
     const recovered = drawn ?? (await interruptedTurnRows(services, turn, sessionId, sentAt));
-    const written = recovered.length > 0 ? recovered : openingRows(turn, services.workspace.root, sentAt);
+    const rows = recovered.length > 0 ? recovered : openingRows(turn, services.workspace.root, sentAt);
+    const written = rows.map((row) => ({ ...opt("run", run), ...row }));
     const closing: TranscriptRow[] = resuming ? [] : [{ role: "notice", text: RESTART_INTERRUPTED, noticeCode: noticeCode({ code: "restartInterrupted" }) }];
     try {
         await services.transcripts.append(transcriptAgentOf(turn), [...written.map(frozenCards), ...closing]);

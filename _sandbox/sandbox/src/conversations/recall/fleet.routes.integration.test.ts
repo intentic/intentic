@@ -249,7 +249,7 @@ test("what the daemon keeps is one flag away: every row naming the conversation 
     const { status, body } = await waitFor(
         async () => {
             const answer = await fleet(app, "/fleet/fair-sage-ey2r?diff=0&stored=1");
-            expect(answer.body.stored?.unit.files.map((file) => file.path)).not.toContain("running.jsonl");
+            expect(answer.body.stored?.unit.files.filter((file) => file.path.startsWith("running"))).toEqual([]);
             return answer;
         },
         { timeout: 3_000 },

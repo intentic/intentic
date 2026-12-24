@@ -82,7 +82,7 @@ const cut = (conversationId: string, run: { readonly id: string; readonly settle
 test("one cut turn whose recovery throws is logged, and the turns after it and the queues still go", async () => {
     const root = mkdtempSync(join(tmpdir(), "in-flight-failures-"));
     // Its run's log cannot be read (a directory where the file should be): reading what it drew throws.
-    mkdirSync(join(conversationUnit(root, "c-broken"), "running.jsonl"), { recursive: true });
+    mkdirSync(join(conversationUnit(root, "c-broken"), "running-r-broken.jsonl"), { recursive: true });
     const entries = [cut("c-broken", { id: "r-broken" }), cut("c-settled", { id: "r-settled", settled: true })];
     const drained: string[] = [];
     const appended: string[] = [];
