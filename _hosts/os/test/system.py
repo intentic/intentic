@@ -254,25 +254,25 @@ def test_microvm():
         served()
         for again in ("first", "second"):
             began = time.time()
-            said = vm.run(f"docker run --rm --runtime kata -v /var/lib/shared:/shared -e PATH=/bin tiny /bin/busybox sh -c 'for a in uname cat ip wget head ping; do /bin/busybox ln -sf busybox /bin/$a; done; {inside_it}'", 60, check=False)
+            said = vm.run(f"docker run --rm --runtime kata -v /var/lib/shared:/shared -e PATH=/bin tiny /bin/busybox sh -c 'for a in uname cat ip wget head ping; do /bin/busybox ln -sf busybox /bin/$a; done; {inside_it}'", 240, check=False)
             note(f"a container's whole life in a microVM, {again}", time.time() - began)
             assert said.count("\n") >= 3, said + say(vm) + vm.run("tail -40 /run/log/engine* /var/log/engine* 2> /dev/null; dmesg | tail -30", check=False)
         print("    " + said.replace("\n", "\n    "))
         assert ours not in said and "given" in said and "default via" in said and "{" in said, said
         assert vm.run("cat /var/lib/shared/out") == "back"
         # Privileged, it is root in its own machine and still has no disk of this one's.
-        said = vm.run("docker run --rm --privileged --runtime kata tiny /bin/busybox sh -c '/bin/busybox ls /dev; /bin/busybox mkdir -p /mnt; /bin/busybox mount -t tmpfs none /mnt && echo mounted; /bin/busybox cat /proc/partitions' 2>&1", 60, check=False)
+        said = vm.run("docker run --rm --privileged --runtime kata tiny /bin/busybox sh -c '/bin/busybox ls /dev; /bin/busybox mkdir -p /mnt; /bin/busybox mount -t tmpfs none /mnt && echo mounted; /bin/busybox cat /proc/partitions' 2>&1", 240, check=False)
         assert "mounted" in said and not re.search(r"nvme|dm-|loop0|tpm|mapper", said), said
-        # Its kernel breaks down, and it is started again.
-        vm.run("docker run -d --restart unless-stopped --name broken --privileged --runtime kata tiny /bin/busybox sleep 1000", 60)
-        vm.run("docker exec broken /bin/busybox sh -c 'echo 2 > /proc/sys/vm/panic_on_oom'; (timeout 60 docker exec broken /bin/busybox tail /dev/zero > /dev/null 2>&1 &)")
-        # Filling its memory, noticing that it is gone and starting it again took 22 to 27 s where a microVM's whole life takes
-        # 2 to 6. On GitHub's machines, themselves virtual, that life takes 28.
+        # Its kernel breaks down, and it is started again. It breaks down by running out of memory, so it is given little: a
+        # container's limit is its machine's size, and without one that is most of this machine. On GitHub's machines, themselves
+        # virtual, filling that much was not done after four minutes.
+        vm.run("docker run -d --restart unless-stopped --name broken --memory 256m --privileged --runtime kata tiny /bin/busybox sleep 1000", 240)
+        vm.run("docker exec broken /bin/busybox sh -c 'echo 2 > /proc/sys/vm/panic_on_oom'; (timeout 240 docker exec broken /bin/busybox tail /dev/zero > /dev/null 2>&1 &)", 240)
         try:
             note("a virtual machine that broke down, started again", vm.until("docker inspect -f '{{.RestartCount}} {{.State.Running}}' broken | grep -q '1 true'", 240, 0.2))
         except RuntimeError as e:
             raise RuntimeError(f"{e}\n" + vm.run("docker inspect -f '{{.RestartCount}} {{json .State}}' broken; ps -o pid,stat,args | grep -E '[k]ata|[m]icrovm|[t]ail /dev/zero'; free -m; tail -n 20 /var/log/os/containerd.log /var/log/os/engine.log; dmesg | tail -n 20", check=False)) from e
-        vm.run("docker rm -f broken", 60)
+        vm.run("docker rm -f broken", 240)
         vm.os("off")
         vm.ended()
 
