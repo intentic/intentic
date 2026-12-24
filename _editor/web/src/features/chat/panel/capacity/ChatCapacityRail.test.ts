@@ -7,16 +7,20 @@
 //    no Usage tab in this window to check
 import "@intentic/testing/dom";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
+import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { AccountUsage, TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { allowanceGroups, GOOGLE_GEMINI_GROUP, GOOGLE_THIRD_PARTY_GROUP, PLAN_GROUP } from "@intentic/sandbox-contract/models/allowances";
 import { type App, createApp, h, nextTick } from "vue";
 import { stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
 import { IconStub } from "@intentic/ui/testing";
+import { runningTurn } from "../../../../testing/runningTurn";
 
 // Import chain pulls in app-wide singletons reading browser globals at import time (matchMedia, window.env).
 const { default: ChatCapacityRail } = await import("./ChatCapacityRail.vue");
 const { accountsLoaded, providerAccounts, providerRefusals, translatorAccounts } = await import("../../../../models/providers/providerAccounts");
 const { heldAccounts } = await import("../../../../models/conversations/accounts/useChat-accounts");
+const { Conversation } = await import("../../../../models/conversations/session/conversation");
+const { registry } = await import("../../../../models/fleet/useAgents-registry");
 // The app's own reset formatter, not a copy: assertions check it carries the reset, not a fixed timezone string.
 const { formatReset } = await import("../../../../models/providers/usage/usageStatus");
 
@@ -42,6 +46,23 @@ const weeklyUsage = (utilization: number, resetsAt?: number, measuredAt = MEASUR
 };
 
 const claude = (over: Partial<OauthAccount>): OauthAccount => ({ id: `acc`, label: `first@example.com`, connectedAt: 0, ...over });
+
+// The chat beside the rail, on this Claude account.
+const chatOn = (account: string): InstanceType<typeof Conversation> => {
+    const conversation = new Conversation(`beside`);
+    conversation.selection.apply({ kind: `selectModel`, pick: { provider: `claude`, value: `claude-opus-5-5` }, account });
+    return conversation;
+};
+
+// That chat's card on the board.
+const CARD: AgentSummary = {
+    id: `beside`,
+    status: `ready`,
+    provider: `claude`,
+    harness: `native`,
+    updatedAt: 0,
+    attention: { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false },
+};
 
 let app: App | undefined;
 
@@ -69,6 +90,7 @@ afterEach(() => {
     translatorAccounts.value = NO_ROUTED;
     providerRefusals.value = {};
     heldAccounts.value = [];
+    registry.value = [];
 });
 
 // The bars, by the width each was given, the one part of this column drawn rather than written.
@@ -597,10 +619,11 @@ it(`marks the account the chat beside it runs on, and tells the panel it is sayi
             return () => h(`span`, { "data-carried": carried.value ?? `` });
         },
     });
+    const conversation = chatOn(`b`);
     const Panel = defineComponent({
         setup() {
             provideRailCarries(() => true);
-            return () => [h(ChatCapacityRail, { mine: { provider: `claude`, account: `b` } }), h(Pane)];
+            return () => [h(ChatCapacityRail, { conversation }), h(Pane)];
         },
     });
     const el = document.createElement(`div`);
@@ -634,7 +657,8 @@ it(`keeps an unnamed picked row's lanes put`, async () => {
     accountsLoaded.value = true;
     const el = document.createElement(`div`);
     document.body.append(el);
-    app = createApp({ render: () => h(ChatCapacityRail, { mine: { provider: `claude`, account: `a` } }) });
+    const conversation = chatOn(`a`);
+    app = createApp({ render: () => h(ChatCapacityRail, { conversation }) });
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.mount(el);
@@ -691,4 +715,85 @@ it(`folds to one row of figures while what it stands under needs the height, and
     fold.value = true;
     await nextTick();
     expect(el.querySelector(`[data-capacity-glance]`)).not.toBeNull();
+});
+
+// Beside a chat the rows are a list to pick from: the picker's own accounts, over every provider at once.
+describe(`a row pressed beside a chat`, () => {
+    const beside = async (conversation: InstanceType<typeof Conversation>): Promise<HTMLElement> => {
+        providerAccounts.value = {
+            claude: [claude({ id: `a`, label: `a@example.com`, usage: weeklyUsage(10) }), claude({ id: `b`, label: `b@example.com`, usage: weeklyUsage(40) })],
+        };
+        translatorAccounts.value = { ...NO_ROUTED, gemini: [{ name: `g`, label: `g@example.com`, usage: weeklyUsage(20) }] };
+        accountsLoaded.value = true;
+        const el = document.createElement(`div`);
+        document.body.append(el);
+        app = createApp({ render: () => h(ChatCapacityRail, { conversation }) });
+        app.component(`Icon`, IconStub);
+        app.directive(`tooltip`, {});
+        app.mount(el);
+        await nextTick();
+        return el;
+    };
+    const rowOf = (el: HTMLElement, name: string): HTMLButtonElement | undefined =>
+        [...el.querySelectorAll<HTMLButtonElement>(`button[data-account-pick]`)].find((row) => row.getAttribute(`aria-label`)?.includes(name));
+    const current = (el: HTMLElement): (string | null)[] => [...el.querySelectorAll(`[aria-current="true"]`)].map((row) => row.getAttribute(`aria-label`));
+
+    it(`moves the mark and the chat's next turn to it, whichever provider it is`, async () => {
+        const conversation = chatOn(`a`);
+        const el = await beside(conversation);
+        expect(current(el)).toEqual([expect.stringContaining(`a@example.com`)]);
+
+        rowOf(el, `b@example.com`)?.click();
+        await nextTick();
+        expect(conversation.selection.account.value).toBe(`b`);
+        expect(current(el)).toEqual([expect.stringContaining(`b@example.com`)]);
+
+        // A lone subscription's row has no name of its own, so the press is named by its provider.
+        rowOf(el, `Google`)?.click();
+        await waitFor(() => expect(conversation.selection.provider.value).toBe(`gemini`));
+        await nextTick();
+        expect(current(el)).toEqual([expect.stringMatching(/^Google · This chat/)]);
+    });
+
+    it(`waits, saying so, while the chat's turn is running, and leaves the row's figures at full strength`, async () => {
+        const conversation = chatOn(`a`);
+        const el = await beside(conversation);
+        runningTurn(conversation.turn);
+        await nextTick();
+
+        const row = rowOf(el, `b@example.com`);
+        expect(row?.getAttribute(`aria-disabled`)).toBe(`true`);
+        expect(row?.getAttribute(`aria-label`)).toContain(`Pick another account once this turn ends`);
+        expect(row?.classList.contains(`ui-off`)).toBe(false);
+        row?.click();
+        await nextTick();
+        expect(conversation.selection.account.value).toBe(`a`);
+        // The row it is already on has nothing to wait for.
+        expect(el.querySelector(`[aria-current="true"]`)?.hasAttribute(`aria-disabled`)).toBe(false);
+    });
+
+    it(`keeps the caret where it was, in the message or the open picker's search`, async () => {
+        const el = await beside(chatOn(`a`));
+        const down = new MouseEvent(`mousedown`, { bubbles: true, cancelable: true });
+        rowOf(el, `b@example.com`)?.dispatchEvent(down);
+        expect(down.defaultPrevented).toBe(true);
+    });
+
+    it(`is a reading alone where the chat is not the reader's to pick for`, async () => {
+        const conversation = chatOn(`a`);
+        // Another member's private chat, shown to the reader for a day: they may read it, and nothing they press writes into it.
+        registry.value = [{ ...CARD, seal: { via: `grant`, until: Date.now() + 60_000 } }];
+        const el = await beside(conversation);
+        expect(el.querySelectorAll(`[data-account-pick]`)).toHaveLength(0);
+        // Still marked: whose allowance the chat spends is worth reading either way.
+        expect(el.querySelectorAll(`[data-mine]`)).toHaveLength(1);
+
+        registry.value = [CARD];
+        await nextTick();
+        expect(el.querySelectorAll(`button[data-account-pick]`)).toHaveLength(3);
+        // Another sandbox's chat spends none of these accounts: no mark, and nothing to press.
+        conversation.box.value = `sb-elsewhere`;
+        await nextTick();
+        expect(el.querySelectorAll(`[data-account-pick], [data-mine]`)).toHaveLength(0);
+    });
 });

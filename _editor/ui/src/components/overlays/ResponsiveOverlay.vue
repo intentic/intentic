@@ -14,6 +14,7 @@ const {
     cross = `start`,
     padded = false,
     titled = false,
+    beside,
 } = defineProps<{
     /** The element the desktop panel hangs off, and the window it opens in. Ignored on mobile. */
     anchor: HTMLElement | undefined;
@@ -31,6 +32,8 @@ const {
      *  rather than from a button that names it. The one heading, drawn by whichever surface is up, so no caller writes
      *  its own and hides it on a phone (the sheet's title above a copy of itself was the result when one forgot). */
     titled?: boolean;
+    /** What stands beside the desktop panel and belongs with it (AnchoredOverlay `beside`). A sheet has nothing beside it. */
+    beside?: string;
 }>();
 
 const open = defineModel<boolean>({ required: true });
@@ -47,7 +50,7 @@ const titleId = useId();
         </div>
         <slot v-else-if="open" :title-id="header === undefined ? undefined : titleId" />
     </BottomSheet>
-    <AnchoredOverlay v-else v-model="open" :anchor="anchor" :side="side" :cross="cross">
+    <AnchoredOverlay v-else v-model="open" :anchor="anchor" :side="side" :cross="cross" :beside="beside">
         <div class="flex min-h-0 flex-col" :class="[panelClass, padded && `p-4`]">
             <p v-if="titled && header !== undefined" :id="titleId" class="mb-2 text-sm font-semibold text-content">{{ header }}</p>
             <slot v-if="open" :title-id="titled && header !== undefined ? titleId : undefined" />

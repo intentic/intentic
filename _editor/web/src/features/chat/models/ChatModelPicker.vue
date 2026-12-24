@@ -3,6 +3,7 @@ import { computed } from "vue";
 import { modelLabelFor } from "../../../models/providers/providerCatalog";
 import type { Conversation } from "../../../models/conversations/session/conversation";
 import { AUTO_KEY, autoEntry, type PickerEntry } from "../../../models/conversations/accounts/modelPickerState";
+import { providerLock } from "../../../models/conversations/accounts/signInPick";
 import { usePickerAccounts } from "../accounts/pickerAccounts";
 import { type RunSettingsPatch, usePickerRunSettings } from "../../../models/providers/pickerRunSettings";
 import ModelPicker from "./ModelPicker.vue";
@@ -90,7 +91,7 @@ const unpickable = (entry: PickerEntry): string | false => {
     if (entry.key === AUTO_KEY && accessKnown.value && !anyProviderReady()) {
         return t(`chat.chatModelPicker.autoNeedsModel`);
     }
-    return streaming.value && entry.provider !== provider.value ? t(`chat.chatModelPicker.otherProviderAfterTurn`) : false;
+    return providerLock(conversation, entry.provider) ?? false;
 };
 
 // A pick made while a turn is live is for the next one: the sandbox has no way to move a running turn to another model,

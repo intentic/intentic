@@ -13,6 +13,7 @@ const {
     edge = 8,
     restoreFocus = true,
     menu = false,
+    beside,
 } = defineProps<{
     // The element the panel hangs off: also the window it opens in, and the click that never dismisses it.
     anchor: HTMLElement | undefined;
@@ -26,6 +27,9 @@ const {
     restoreFocus?: boolean;
     // A menu-like panel: no frame, the shadow alone sets it off.
     menu?: boolean;
+    // A selector for what stands on the page beside this panel and writes the same pick (the account rows beside the model
+    // picker): a press there is an answer to this panel, which stays to show it, rather than a press away from it.
+    beside?: string;
 }>();
 
 // A popover and a sheet are a surface: what lies on them draws none of its own (surfaceGround.ts).
@@ -106,6 +110,9 @@ const onPointerDown = (event: Event): void => {
     }
     // Excludes the anchor so its own click still toggles, rather than dismissing right before it reopens.
     if (nest.holds(target) || anchor?.contains(target) === true) {
+        return;
+    }
+    if (beside !== undefined && target instanceof Element && target.closest(beside) !== null) {
         return;
     }
     open.value = false;

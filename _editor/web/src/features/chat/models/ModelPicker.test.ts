@@ -3,7 +3,7 @@
 // - every locked row still states its price
 // - the door to connecting one lives here, since nothing else in the picker offers it
 import "@intentic/testing/dom";
-import { type App, computed, createApp, h, nextTick, ref } from "vue";
+import { type App, computed, createApp, h, nextTick, reactive, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 import * as vueRouterOriginal from "vue-router";
 import { RouterLinkStub } from "../../../testing/routerLinkStub";
@@ -358,5 +358,70 @@ describe(`for a person held to some AI accounts`, () => {
         // Every lane waits behind the fold, so the list is the line and its way on rather than rows none can pick.
         expect(headings(element)).toEqual([]);
         expect(foldRow(element)?.getAttribute(`aria-expanded`)).toBe(`false`);
+    });
+});
+
+// The account rows beside the open picker (Usage left) write the same pick, so the provider can change under the list.
+describe(`a pick made beside the open list`, () => {
+    const mountOn = (pick: { provider: string; model: string }): { element: HTMLElement; scrolled: () => number } => {
+        const element = document.createElement(`div`);
+        document.body.append(element);
+        app = createApp({ render: () => h(ModelPicker, { provider: pick.provider, model: pick.model }) });
+        app.component(`Icon`, IconStub);
+        app.directive(`tooltip`, {});
+        let tops = 0;
+        // jsdom lays nothing out and scrolls nothing.
+        Element.prototype.scrollTo = () => void (tops += 1);
+        app.mount(element);
+        return { element, scrolled: () => tops };
+    };
+    const picked = (element: HTMLElement): (string | undefined)[] =>
+        [...element.querySelectorAll(`#model-picker-list .ui-row-select-on`)].map((row) => row.textContent?.trim());
+    const both = (): void => {
+        providerAccounts.value = { ...providerAccounts.value, claude: [{ id: `a`, label: `a`, connectedAt: 0 }] };
+        translatorAccounts.value = { ...translatorAccounts.value, codex: [{ name: `c`, label: `c` }] };
+    };
+
+    it(`leads the list with the new provider's lane, from its top`, async () => {
+        both();
+        const pick = reactive({ provider: `claude`, model: `claude-opus-4-6` });
+        const { element, scrolled } = mountOn(pick);
+        expect(headings(element)[0]).toBe(`Claude Code`);
+
+        Object.assign(pick, { provider: `codex`, model: `gpt-5-6` });
+        await nextTick();
+        await nextTick();
+        expect(headings(element)[0]).toBe(`Codex`);
+        expect(picked(element)).toEqual([`GPT 5 6`]);
+        expect(scrolled()).toBe(1);
+    });
+
+    it(`drops a search and moves a filter that would hide it`, async () => {
+        both();
+        const pick = reactive({ provider: `claude`, model: `claude-opus-4-6` });
+        const { element } = mountOn(pick);
+        const search = element.querySelector(`input`)!;
+        [...element.querySelectorAll<HTMLElement>(`[role="radio"]`)].find((lane) => lane.getAttribute(`aria-label`)?.startsWith(`Claude Code`))?.click();
+        search.value = `opus`;
+        search.dispatchEvent(new Event(`input`));
+        await nextTick();
+
+        Object.assign(pick, { provider: `codex`, model: `gpt-5-6` });
+        await nextTick();
+        await nextTick();
+        expect(search.value).toBe(``);
+        expect(headings(element)).toEqual([`Codex`]);
+        expect(picked(element)).toEqual([`GPT 5 6`]);
+    });
+
+    it(`stays where the pointer is for a pick made in the list itself`, async () => {
+        both();
+        const pick = reactive({ provider: `claude`, model: `claude-opus-4-6` });
+        const { element, scrolled } = mountOn(pick);
+        [...element.querySelectorAll<HTMLButtonElement>(`[role="option"]`)].find((row) => row.textContent?.includes(`GPT 5 6`))?.click();
+        Object.assign(pick, { provider: `codex`, model: `gpt-5-6` });
+        await nextTick();
+        await nextTick();
+        expect(scrolled()).toBe(0);
     });
 });

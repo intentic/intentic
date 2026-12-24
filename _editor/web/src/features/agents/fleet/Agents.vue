@@ -4,7 +4,6 @@ import { computed, nextTick } from "vue";
 import { useWallpaper } from "../../../skins/useWallpaper";
 import { computerAgents } from "../../../client/sandbox/useDaemonRoutes";
 import ChatCapacityRail from "../../chat/panel/capacity/ChatCapacityRail.vue";
-import type { CapacityMine } from "../../chat/panel/capacity/chatCapacity";
 import { useCapacityRail } from "../../chat/panel/capacity/capacityMemory";
 import { useShellChatLink } from "../../chat/panel/shellChatLink";
 import { chatRailOnScreen, showChat } from "../../../models/conversations/panel/chatPanelLayout";
@@ -37,12 +36,8 @@ const { mobile } = useDevice();
 // last had figures.
 const capacityRail = useCapacityRail();
 const usageHere = computed(() => !mobile.value && !chatRailOnScreen.value && !computerAgents.value && capacityRail.value);
-// The focused chat's account, marked in Usage left as the one the reader typing beside it is spending (ChatSideRail's rule).
+// The focused chat, whose account Usage left marks and picks (ChatSideRail's rule).
 const chat = useChat();
-const mine = computed((): CapacityMine => {
-    const { selection } = chat.active.value;
-    return { provider: selection.provider.value, account: selection.account.value };
-});
 
 /* WITHOUT A WALLPAPER THE BOARD LIES ON THE CHAT'S OWN SURFACE, not the darker canvas: beside the docked chat the two read as
    one page. On that card ground a card steps toward the overlay (by day toward the paper's cream) rather than resting at
@@ -71,7 +66,7 @@ useShellChatLink(() => {
                 <!-- Frosted glass over the board's picture rather than a slab on it (2026-12-21, the owner), with the pinned prompt's
                      soft lift under it (chat.css), since cards dissolve above it as the answer does under that. -->
                 <ChatCapacityRail
-                    :mine="mine"
+                    :conversation="chat.active.value"
                     :fold="crowded"
                     data-reveal-column
                     class="rounded-2xl border border-line bg-card/70 backdrop-blur-xl backdrop-saturate-150 shadow-[0_1px_2px_rgb(var(--ui-shadow-tint)/0.25),0_8px_24px_-10px_rgb(var(--ui-shadow-tint)/0.5)]"

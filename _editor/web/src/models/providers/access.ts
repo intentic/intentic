@@ -69,6 +69,15 @@ export const runningHarness = (provider: AgentProvider, harness: AgentHarness): 
     return offeredHarness(offered, signedInHarness(provider, harness, signInsHeld(provider), offered));
 };
 
+/** The loop a turn on this one sign-in runs on: the one asked for where it spends that credential, else another of the
+ *  provider's that does (a Grok Build login is spent by Grok Build alone). No account named is the translator's subscription. */
+export const harnessForSignIn = (provider: AgentProvider, harness: AgentHarness, account: string | undefined): AgentHarness => {
+    const offered = offeredLoops(provider);
+    const held: ProviderSignIns =
+        account === undefined ? { accounts: [], subscriptions: 1 } : { accounts: accountsOf(provider).filter((entry) => entry.id === account), subscriptions: 0 };
+    return offeredHarness(offered, signedInHarness(provider, harness, held, offered));
+};
+
 /** Whether this loop is the one thing missing: its provider is signed in for another of its loops and not for this one. */
 export const loopSignedOut = (provider: AgentProvider, loop: AgentLoop): boolean => {
     const held = signInsHeld(provider);

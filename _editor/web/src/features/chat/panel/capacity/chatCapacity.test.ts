@@ -688,6 +688,17 @@ describe(`a pool nobody picks among`, () => {
         expect(chatCapacity([], NOW, { provider: `codex`, account: `a` }).providers[0]?.mine).toBe(false);
     });
 
+    // A subscription's turn names no account, so what it runs on is the pool, which is one row.
+    it(`marks the row of the subscription the chat's turns are spread over, and names no account to pick on it`, () => {
+        providerAccounts.value = { claude: [claude({ id: `a`, usage: usage(20) })] };
+        translatorAccounts.value = { ...NO_ROUTED, gemini: [google(1, 10), google(2, 30)] };
+        const rows = chatCapacity([], NOW, { provider: `gemini`, account: undefined }).providers.flatMap((entry) =>
+            entry.rows.map((row) => [entry.provider, row.account, row.mine]),
+        );
+        expect(rows).toEqual(expect.arrayContaining([[`gemini`, undefined, true], [`claude`, `a`, false]]));
+        expect(rows).toHaveLength(2);
+    });
+
     it(`marks a spent provider the chat is on, since that line is why its next turn waits`, () => {
         providerAccounts.value = { claude: [claude({ id: `a`, usage: usage(100) })] };
         expect(chatCapacity([], NOW, { provider: `claude`, account: `a` }).out.map((entry) => entry.mine)).toEqual([true]);

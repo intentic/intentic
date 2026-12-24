@@ -6,11 +6,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from "v
 import type { CapacityMark } from "./capacityMark";
 import { useCapacityFold } from "./capacityFold";
 import ChatCapacityControls from "./ChatCapacityControls.vue";
-import ChatCapacityLane from "./ChatCapacityLane.vue";
+import ChatCapacityRow from "./ChatCapacityRow.vue";
 import {
     type CapacityBlocked,
     type CapacityLane,
-    type CapacityMine,
     type CapacityProvider,
     type CapacityRow,
     type CapacityUnread,
@@ -19,9 +18,11 @@ import {
 import { accountsLoaded } from "../../../../models/providers/providerAccounts";
 import { formatAge, formatRemaining, formatReset, meterTint, remainingFigure, usageTone } from "../../../../models/providers/usage/usageStatus";
 import { heldAccounts, refreshConnections } from "../../../../models/conversations/accounts/useChat-accounts";
+import type { Conversation } from "../../../../models/conversations/session/conversation";
 import ProviderLogo from "../../../../parts/providers/ProviderLogo.vue";
 import { useT } from "@intentic/ui/i18n";
 import { useRailMark } from "./railCarries";
+import { useRailPicks } from "./railPicks";
 
 // Headroom rail in chat pop-out: displays runnable provider capacity without full Usage tab reconciliation.
 
@@ -29,17 +30,18 @@ import { useRailMark } from "./railCarries";
 const t = useT();
 
 // The chat this rail stands beside (ChatSideRail, or the board's corner beside it, Agents.vue): its account's row is
-// marked as the reader's own.
+// marked as the reader's own, and a press on another puts its next turn there (railPicks.ts).
 // `fold`: what it stands under needs the height (the board's Finished lane scrolling past its window, cornerFit.ts), so
 // it is drawn as one row until pressed.
-const { mine, fold = false } = defineProps<{ mine?: CapacityMine | undefined; fold?: boolean }>();
+const { conversation, fold = false } = defineProps<{ conversation?: Conversation | undefined; fold?: boolean }>();
+const { mine, pressOf, pick } = useRailPicks(() => conversation);
 
 onMounted(() => void refreshConnections());
 
 // Held accounts ride in so the age below counts only what a press could actually move; the line under it says the rest.
 // At the verdict clock (chatCapacity's own when none is given), not a bare Date.now(): read once, that left a pool that
 // reset drawn spent until some reading moved the rail (verdictClock.ts).
-const capacity = computed(() => chatCapacity(heldAccounts.value, undefined, mine));
+const capacity = computed(() => chatCapacity(heldAccounts.value, undefined, mine.value));
 // Unread isn't empty: until the accounts are read, the rail must not claim the fleet has nothing.
 const reading = useLoaded(() => ({ data: accountsLoaded.value ? capacity.value : undefined, error: undefined, fetching: false, wanted: true }));
 
@@ -436,39 +438,18 @@ const OUTLINE_LANES = [[`week`, `session`], [`month`]] as const;
                                 </div>
 
                                 <!-- One lane per allowance (the 5-hour session and the week run out separately; one tightest-of-two bar couldn't say which). -->
-                                <!-- Drawn row is decoration, the sentence below is the content (same split as UsageMeter): a bar means nothing to a screen reader. -->
                                 <div class="flex flex-col gap-2.5">
-                                    <div
+                                    <ChatCapacityRow
                                         v-for="row in entry.rows"
                                         :key="row.id"
-                                        class="-mx-1.5 -my-1 flex flex-col gap-1 rounded-lg px-2.5 py-1"
-                                        :class="{ 'ui-row-select-on': row.mine }"
-                                        :data-mine="row.mine || undefined"
+                                        :row="row"
+                                        :provider-label="entry.label"
+                                        :spoken="rowDetail(row, entry)"
+                                        :press="pressOf(entry.provider, row)"
                                         data-reveal
-                                    >
-                                        <!-- The bar keeps a floor and the figure column gives first: a long reset ("za 4 godz. 59 min") once took every
-                                         pixel but the bars' own, leaving slivers no one could read. -->
-                                        <div
-                                            class="grid grid-cols-[auto_minmax(2.5rem,1fr)_minmax(0,auto)] items-center gap-x-2 gap-y-1"
-                                            aria-hidden="true"
-                                        >
-                                            <span
-                                                v-if="row.label !== undefined"
-                                                data-select-title
-                                                class="col-span-3 min-w-0 truncate text-2xs text-muted"
-                                                >{{ row.label }}</span
-                                            >
-
-                                            <ChatCapacityLane v-for="lane in row.lanes" :key="lane.id" :lane="lane" :row="row" />
-
-                                            <span v-if="row.lanes.length === 0" class="col-span-3 text-2xs text-subtle">
-                                                {{ row.note }}
-                                            </span>
-                                        </div>
-                                        <span class="sr-only">{{ rowDetail(row, entry) }}</span>
-                                    </div>
+                                        @pick="pick(entry.provider, row)"
+                                    />
                                 </div>
-
                             </div>
                         </div>
 

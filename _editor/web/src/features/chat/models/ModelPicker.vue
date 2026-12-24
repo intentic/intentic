@@ -41,6 +41,7 @@ import { useNow } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { browsingCatalog } from "../../../models/providers/loadBrowsingCatalog";
 import PickerCatalogStatus from "./PickerCatalogStatus.vue";
+import { useOutsidePick } from "./useOutsidePick";
 
 const t = useT();
 
@@ -336,6 +337,7 @@ const pick = (entry: PickerEntry): void => {
     if (isDisabled(entry)) {
         return;
     }
+    picked(entry.provider);
     emit(`pick`, entry);
 };
 
@@ -419,6 +421,9 @@ const retrySection = (providers: readonly AgentProvider[]): void => {
     }
 };
 
+const list = ref<HTMLElement>();
+const { picked } = useOutsidePick(() => provider, { el: list, rows: flat, isSelected, query, rail, lanes: railLanes, activeIndex, move });
+
 onMounted(() => {
     if (sandboxSide.value) {
         // The catalogs are daemon-owned and cached there: refresh on every open so search spans warm lists.
@@ -461,6 +466,7 @@ onMounted(() => {
 
             <div
                 id="model-picker-list"
+                ref="list"
                 class="min-h-0 min-w-0 flex-1 overflow-y-auto py-1 max-md:overflow-visible"
                 role="listbox"
                 :aria-label="t(`shared.models`)"

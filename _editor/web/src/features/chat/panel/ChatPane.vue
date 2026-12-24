@@ -1011,13 +1011,7 @@ const laterPanel = ref<InstanceType<typeof ComposerSendLater>>();
         <ChatPaneStatus v-if="connected && !strip" :block="subagentOf || readOnly ? undefined : statusBlock" :hint="subagentOf || readOnly ? `` : composerHint" />
 
         <!-- The four composer menus, each in the app's standard desktop-panel/mobile-sheet swap (ResponsiveOverlay), uncapped in height. -->
-        <ResponsiveOverlay
-            v-if="!isGuest"
-            v-model="modelOpen"
-            :anchor="modelPill?.el ?? morePill ?? composerForm"
-            :header="t(`shared.model`)"
-            panel-class="w-[26rem]"
-        >
+        <ResponsiveOverlay v-if="!isGuest" v-model="modelOpen" :anchor="modelPill?.el ?? morePill ?? composerForm" :header="t(`shared.model`)" beside="[data-account-pick]" panel-class="w-[26rem]">
             <ChatModelPicker :conversation="conversation" @selected="modelOpen = false" />
         </ResponsiveOverlay>
         <ResponsiveOverlay v-model="modeOpen" :anchor="modeAnchor" cross="end" :header="plainWords ? t(`chat.composerMore.plain.mode`) : t(`chat.words.agentMode`)" panel-class="w-56 p-1">

@@ -29,7 +29,7 @@ const anchor = ref<HTMLElement>();
 let app: ReturnType<typeof createApp> | undefined;
 
 // `layer`: the z-index of a layer the pill sits in, a modal's mask as PrimeVue stacks one (1101).
-const mountPicker = ({ layer, ...props }: { restoreFocus?: boolean; layer?: number } = {}): void => {
+const mountPicker = ({ layer, ...props }: { restoreFocus?: boolean; layer?: number; beside?: string } = {}): void => {
     jest.spyOn(HTMLElement.prototype, `getBoundingClientRect`).mockReturnValue(rect(PANEL));
     app = createApp(
         defineComponent({
@@ -121,6 +121,24 @@ it(`hands focus back to its anchor on close, unless told not to`, async () => {
     open.value = false;
     await settle();
     expect(document.activeElement).toBe(document.body);
+});
+
+// The account rows beside the model picker write the picker's own pick, so a press on one is not a press away from it.
+it(`stays open for a press on what stands beside it, and closes for a press anywhere else`, async () => {
+    mountPicker({ beside: `[data-account-pick]` });
+    const row = document.createElement(`button`);
+    row.dataset[`accountPick`] = ``;
+    const name = document.createElement(`span`);
+    row.append(name);
+    const elsewhere = document.createElement(`p`);
+    document.body.append(row, elsewhere);
+    open.value = true;
+    await settle();
+
+    name.dispatchEvent(new Event(`pointerdown`, { bubbles: true }));
+    expect(open.value).toBe(true);
+    elsewhere.dispatchEvent(new Event(`pointerdown`, { bubbles: true }));
+    expect(open.value).toBe(false);
 });
 
 // The anchor is usually a template ref, so it arrives a render after the overlay mounts, with the panel still shut. A

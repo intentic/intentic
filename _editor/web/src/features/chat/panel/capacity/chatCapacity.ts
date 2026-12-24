@@ -7,6 +7,7 @@ import { t } from "@intentic/ui/i18n";
 import { providerAccounts, translatorAccounts } from "../../../../models/providers/providerAccounts";
 import { providerDisplayLabel } from "../../../../models/providers/providerCatalog";
 import { verdictNow } from "../../../../models/providers/capacity/verdictClock";
+import type { SignIn } from "../../../../models/conversations/accounts/signInPick";
 import { planRows } from "../../../../models/providers/usage/planRows";
 import {
     accountFixLabel,
@@ -59,6 +60,8 @@ export interface CapacityLane {
 /** One offer as the rail draws it: a name, plus one bar per allowance the plan publishes. */
 export interface CapacityRow {
     readonly id: string;
+    // What a pick of the row names (signInPick.ts): undefined on a translator's, which places the turn among its own.
+    readonly account: string | undefined;
     // Undefined when the heading above already names this row (one account, or a pooled routed provider).
     readonly label: string | undefined;
     // Sign-in identity, shown only on hover, for when the label alone doesn't say which account this is.
@@ -74,11 +77,8 @@ export interface CapacityRow {
     readonly mine: boolean;
 }
 
-/** The chat the rail stands beside: the account its next turn runs on, undefined while it is left to Auto. */
-export interface CapacityMine {
-    readonly provider: AgentProvider;
-    readonly account: string | undefined;
-}
+/** The chat the rail stands beside: what its next turn runs on (signInPick.ts servingSignIn), no account on a subscription. */
+export type CapacityMine = SignIn;
 
 export interface CapacityProvider {
     readonly provider: AgentProvider;
@@ -359,6 +359,7 @@ const needsAPerson = (row: PlanLimitRow): boolean => row.state.kind === `blocked
 
 const capacityRow = (row: PlanLimitRow, label: string | undefined, mine: boolean, paced = true): CapacityRow => ({
     id: row.id,
+    account: row.routed ? undefined : row.account,
     label,
     // Omitted when it matches the label already shown, to avoid repeating it on hover.
     identity: row.identity === label ? undefined : row.identity,
@@ -394,11 +395,15 @@ const pooledRow = (group: PlanLimitGroup, ready: readonly PlanLimitRow[]): PlanL
         : { ...lead, identity: undefined, pools: pooledPools(counted, new Set(ready.map((row) => row.id))), stale: counted.some((row) => row.stale) };
 };
 
+// Whether the chat's next turn runs on this row: the account it names, or, on the translator's subscription (which names
+// none), each of the credentials it spreads turns over.
+const isOwn = (row: PlanLimitRow, account: string | undefined): boolean => (account === undefined ? row.routed : row.account === account);
+
 const capacityProvider = (group: PlanLimitGroup, ready: readonly PlanLimitRow[], mine: CapacityMine | undefined): CapacityProvider => {
     // A routed pool or a lone account is one row either way, since the heading already names what the bar measures.
     const pooled = ready[0]?.routed === true && group.rows.length > 1;
     const here = mine?.provider === group.provider;
-    const own = here && mine.account !== undefined ? ready.find((row) => row.account === mine.account) : undefined;
+    const own = here ? ready.find((row) => isOwn(row, mine.account)) : undefined;
     // A pool's one row stands for every account in it, the chat's own among them. Its pace is left undrawn: each
     // account's window opened at its own instant, so no one clock reads the summed bar.
     const pool = pooled ? pooledRow(group, ready) : undefined;
@@ -410,7 +415,7 @@ const capacityProvider = (group: PlanLimitGroup, ready: readonly PlanLimitRow[],
         provider: group.provider,
         label: providerDisplayLabel(group.provider),
         rows: shown.map((row) =>
-            capacityRow(row, named ? displayName(row, ambiguous) : undefined, own !== undefined && (pooled || row === own), !pooled),
+            capacityRow(row, named ? displayName(row, ambiguous) : undefined, own !== undefined && (pooled || isOwn(row, mine?.account)), !pooled),
         ),
         ready: ready.length,
         total: group.rows.length - blocked,
