@@ -35,15 +35,24 @@ const packedReads = new Map<string, Packed>();
 
 const NO_REFS: ReadonlyMap<string, string> = new Map();
 
-const parsePacked = (text: string): ReadonlyMap<string, string> => {
+const NEWLINE = 0x0a;
+const SPACE = 0x20;
+
+// Each name and sha is read out of the bytes on its own: cut from the file's text, one that a caller keeps would hold all
+// of it (see packedRef in head-files.ts).
+const parsePacked = (packed: Buffer): ReadonlyMap<string, string> => {
     const refs = new Map<string, string>();
-    for (const line of text.split("\n")) {
+    let start = 0;
+    while (start < packed.length) {
+        const newline = packed.indexOf(NEWLINE, start);
+        const end = newline === -1 ? packed.length : newline;
         // `#` heads the file and `^` is the commit an annotated tag above it peels to.
-        const gap = line.indexOf(" ");
-        const sha = line.slice(0, gap);
-        if (gap > 0 && OBJECT_NAME.test(sha)) {
-            refs.set(line.slice(gap + 1), sha);
+        const gap = packed.indexOf(SPACE, start);
+        const sha = gap === -1 || gap > end ? "" : packed.toString("latin1", start, gap);
+        if (OBJECT_NAME.test(sha)) {
+            refs.set(packed.toString("utf8", gap + 1, end), sha);
         }
+        start = end + 1;
     }
     return refs;
 };
@@ -59,7 +68,7 @@ const packedIn = async (commonDir: string): Promise<ReadonlyMap<string, string>>
     }
     const identity = `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeNs}`;
     const held = packedReads.get(path);
-    const kept = held?.identity === identity ? held : { identity, refs: parsePacked((await readFile(path, "utf8").catch(undefinedIfMissing)) ?? "") };
+    const kept = held?.identity === identity ? held : { identity, refs: parsePacked((await readFile(path).catch(undefinedIfMissing)) ?? Buffer.alloc(0)) };
     packedReads.delete(path);
     packedReads.set(path, kept);
     for (const oldest of packedReads.keys()) {

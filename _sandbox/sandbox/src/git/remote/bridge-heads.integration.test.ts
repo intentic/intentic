@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createBridgeHeads, parsePackedRefs } from "./bridge-heads.js";
+import { createBridgeHeads } from "./bridge-heads.js";
 
 // Real git dirs under a temp /history/gits, laid out as the sandbox keeps them (a checkout whose `.git` was moved there,
 // named by its URI-encoded repo id), so what git writes is what the reader parses.
@@ -94,14 +94,4 @@ test("an unborn branch has no tip, a detached HEAD no branch, and a ref format i
 
 test("a sandbox with no gits folder yet advertises no repositories", async () => {
     expect(await createBridgeHeads(mkdtempSync(join(tmpdir(), "bridge-heads-empty-"))).list()).toEqual([]);
-});
-
-test("packed-refs: names and shas past the header, peeled tag lines skipped", () => {
-    const sha = "1".repeat(40);
-    const peeled = "2".repeat(40);
-    const text = `# pack-refs with: peeled fully-peeled sorted \n${sha} refs/heads/main\n${sha} refs/tags/v1\n^${peeled}\n`;
-    expect([...parsePackedRefs(text)]).toEqual([
-        ["refs/heads/main", sha],
-        ["refs/tags/v1", sha],
-    ]);
 });

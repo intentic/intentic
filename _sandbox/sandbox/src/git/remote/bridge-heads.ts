@@ -1,6 +1,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { BridgeHead } from "@intentic/sandbox-contract/schemas/bridge-heads";
+import { storeRefFromFiles } from "../../store/git/head-files.js";
 import { gitsRoot } from "../../workspace/layout/git-dir-owners.js";
 
 /* WHAT A PAIRED COMPUTER'S GIT BRIDGE FOLLOWS, read off the git dirs' files (2026-11-24). The bridge on the owner's
@@ -26,18 +27,6 @@ const stampOf = async (path: string): Promise<string> => {
 // allow(silent-catch): a file that cannot be read reads as absent; the caller decides what absent means.
 const readText = async (path: string): Promise<string | undefined> => await readFile(path, "utf8").catch(() => undefined);
 
-// packed-refs' `<sha> <refname>` lines, past its `#` header and the `^<sha>` peeled lines under annotated tags.
-export const parsePackedRefs = (text: string): ReadonlyMap<string, string> => {
-    const refs = new Map<string, string>();
-    for (const line of text.split("\n")) {
-        const match = /^([0-9a-f]+) (\S+)$/.exec(line.trim());
-        if (match?.[1] !== undefined && match[2] !== undefined) {
-            refs.set(match[2], match[1]);
-        }
-    }
-    return refs;
-};
-
 interface Kept {
     readonly headStamp: string;
     readonly packedStamp: string;
@@ -47,7 +36,7 @@ interface Kept {
 }
 
 // One git dir's head, read from scratch. Undefined for a dir with no HEAD: not a repository, so nothing to bridge.
-const readHeadOf = async (repo: string, gitDir: string, packed: () => Promise<ReadonlyMap<string, string>>): Promise<Omit<Kept, "headStamp" | "packedStamp">> => {
+const readHeadOf = async (repo: string, gitDir: string): Promise<Omit<Kept, "headStamp" | "packedStamp">> => {
     const text = (await readText(join(gitDir, "HEAD")))?.trim();
     if (text === undefined) {
         return { loose: undefined, head: undefined };
@@ -70,9 +59,9 @@ const readHeadOf = async (repo: string, gitDir: string, packed: () => Promise<Re
         // A symbolic branch ref, or one caught torn: let git answer over SSH rather than guess.
         return { loose: { path, stamp }, head: SHA.test(loose) ? { repo, branch, tip: loose } : { repo, branch, probe: true } };
     }
-    const tip = (await packed()).get(named);
+    const tip = await storeRefFromFiles(gitDir, named);
     // No loose ref and none packed: a branch with no commits yet.
-    return { loose: { path, stamp }, head: tip !== undefined && SHA.test(tip) ? { repo, branch, tip } : { repo, branch } };
+    return { loose: { path, stamp }, head: tip === undefined ? { repo, branch } : { repo, branch, tip } };
 };
 
 export interface BridgeHeads {
@@ -99,8 +88,7 @@ export const createBridgeHeads = (historyRoot: string): BridgeHeads => {
         ) {
             return before.head;
         }
-        const packed = async (): Promise<ReadonlyMap<string, string>> => parsePackedRefs((await readText(packedPath)) ?? "");
-        const read = await readHeadOf(repo, gitDir, packed);
+        const read = await readHeadOf(repo, gitDir);
         kept.set(entry, { headStamp, packedStamp, ...read });
         return read.head;
     };

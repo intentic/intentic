@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, stat, utimes } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { pathExists } from "@intentic/base/fs";
@@ -9,7 +9,8 @@ import type { Logger } from "pino";
 // Type only, as orphan-checkouts.ts takes it: a value import from system/ would close a cycle between the subsystems.
 import { type Chore, DAY_MS } from "../../../system/chore-clock.js";
 import { lockedBranchOf } from "../../../git/main-line-lock.js";
-import { checkedOutBranch, commonDirOf, gitDirOf } from "../../../store/git/git-dir.js";
+import { checkedOutBranch } from "../../../store/git/git-dir.js";
+import { refShaFromFiles } from "../../../store/git/head-files.js";
 import { isValidRepoId } from "../../../workspace/layout/repo-discovery.js";
 import type { AgentWorktrees } from "../worktrees.js";
 
@@ -50,18 +51,6 @@ export interface BranchCheckoutsDeps {
 }
 
 const keyOf = (repo: string, branch: string): string => `${repo}\0${branch}`;
-
-// A branch's tip read off the files (a loose ref, else packed-refs), so a view asking on every read spawns nothing;
-// undefined when neither names it, which the caller then asks git.
-const tipOnDisk = async (common: string, branch: string): Promise<string | undefined> => {
-    const loose = (await readFile(join(common, "refs", "heads", branch), "utf8").catch(undefinedIfMissing))?.trim();
-    if (loose !== undefined && /^[0-9a-f]{40,64}$/.test(loose)) {
-        return loose;
-    }
-    const packed = (await readFile(join(common, "packed-refs"), "utf8").catch(undefinedIfMissing)) ?? "";
-    const line = packed.split("\n").find((row) => row.endsWith(` refs/heads/${branch}`));
-    return line?.split(" ")[0];
-};
 
 // What every step below shares: where things are, and what this process remembers of each checkout.
 interface Held {
@@ -117,11 +106,9 @@ const localBranch = async (main: string, repo: string, branch: string, git: GitR
     await git(main, ["branch", branch, `origin/${branch}`]);
 };
 
-const tipOf = async (main: string, branch: string, git: GitRunner): Promise<string> => {
-    const gitDir = await gitDirOf(main);
-    const onDisk = gitDir === undefined ? undefined : await tipOnDisk(await commonDirOf(gitDir), branch);
-    return onDisk ?? (await git(main, ["rev-parse", "--verify", `refs/heads/${branch}`])).stdout.trim();
-};
+// The branch's tip off the files where they say it, so a view asking on every read spawns nothing.
+const tipOf = async (main: string, branch: string, git: GitRunner): Promise<string> =>
+    (await refShaFromFiles(main, `refs/heads/${branch}`)) ?? (await git(main, ["rev-parse", "--verify", `refs/heads/${branch}`])).stdout.trim();
 
 // Under the repo's lock: the checkout standing and on its branch, added when it is not there yet.
 const ensureHeld = async (held: Held, repo: string, branch: string): Promise<string> => {

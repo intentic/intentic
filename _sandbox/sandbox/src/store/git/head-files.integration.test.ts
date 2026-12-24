@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, renameSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
+import { appendFileSync, mkdtempSync, renameSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultGit } from "@intentic/base/git";
@@ -111,4 +111,29 @@ test(`a HEAD that is a symbolic link, and a folder with none, are git's to say`,
     renameSync(join(linkedHead, ".git", "HEAD"), join(linkedHead, ".git", "HEAD.away"));
     expect(await headBranchFromFiles(linkedHead)).toBeUndefined();
     expect(await headBranchFromFiles(join(root, "nowhere"))).toBeUndefined();
+});
+
+// A sha cut from the file's text is a slice of it, and keeps the whole text alive for as long as the sha is kept.
+test(`a packed ref's sha that is kept does not keep the whole of packed-refs`, async () => {
+    const busy = join(root, "busy");
+    git(root, "init", "-q", busy);
+    git(busy, "commit", "-q", "--allow-empty", "-m", "one");
+    const sha = git(busy, "rev-parse", "HEAD");
+    git(busy, "pack-refs", "--all");
+    const others = Array.from({ length: 10_000 }, (_, at) => `${sha} refs/heads/z${String(at).padStart(20, "0")}\n`).join("");
+    appendFileSync(join(busy, ".git", "packed-refs"), others);
+    const heldBytes = async (reads: number): Promise<number> => {
+        Bun.gc(true);
+        const before = process.memoryUsage().heapUsed;
+        const kept: (string | undefined)[] = [];
+        for (let read = 0; read < reads; read += 1) {
+            kept.push(await refShaFromFiles(busy, "refs/heads/main"));
+        }
+        Bun.gc(true);
+        const after = process.memoryUsage().heapUsed;
+        expect(new Set(kept)).toEqual(new Set([sha]));
+        return after - before;
+    };
+    await heldBytes(2);
+    expect(await heldBytes(100)).toBeLessThan(10 * others.length);
 });

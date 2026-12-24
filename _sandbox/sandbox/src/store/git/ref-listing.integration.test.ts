@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -110,4 +110,38 @@ test("no repository, and a store of another format, are git's to answer", async 
     expect(await refsFromFiles(plain, PREFIXES)).toBeUndefined();
     const tables = await repository("--ref-format=reftable");
     expect(await refsFromFiles(tables, PREFIXES)).toBeUndefined();
+});
+
+test("an annotated tag packed with the commit it peels to reads as the tag, and as nothing else", async () => {
+    const dir = await repository();
+    await sh(dir, "tag", "-a", "v1", "-m", "v1");
+    await sh(dir, "pack-refs", "--all");
+    const tagged = [...PREFIXES, "refs/tags/"];
+    expect(await asRead(dir, tagged)).toEqual(await asGit(dir, tagged));
+});
+
+// A name or a sha cut from the file's text is a slice of it: one kept from each rewrite would keep every rewrite's text.
+test("a sha and a name kept from each rewrite of packed-refs do not keep the texts they were read from", async () => {
+    const dir = await repository();
+    const sha = await sh(dir, "rev-parse", "HEAD");
+    await sh(dir, "pack-refs", "--all");
+    const path = join(dir, ".git", "packed-refs");
+    const others = Array.from({ length: 5_000 }, (_, at) => `${sha} refs/heads/z${String(at).padStart(20, "0")}\n`).join("");
+    const heldBytes = async (rewrites: number): Promise<number> => {
+        Bun.gc(true);
+        const before = process.memoryUsage().heapUsed;
+        const kept: (readonly [string, string])[] = [];
+        for (let rewrite = 0; rewrite < rewrites; rewrite += 1) {
+            await writeFile(`${path}.new`, `${sha} refs/heads/main\n${others}`);
+            await rename(`${path}.new`, path);
+            const [first] = (await refsFromFiles(dir, ["refs/heads/"]))?.entries() ?? [];
+            kept.push(first ?? ["", ""]);
+        }
+        Bun.gc(true);
+        const after = process.memoryUsage().heapUsed;
+        expect(new Set(kept.flat())).toEqual(new Set(["refs/heads/main", sha]));
+        return after - before;
+    };
+    await heldBytes(2);
+    expect(await heldBytes(60)).toBeLessThan(10 * others.length);
 });

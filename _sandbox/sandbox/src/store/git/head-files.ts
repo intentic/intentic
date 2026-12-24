@@ -17,15 +17,16 @@ const OBJECT_NAME = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 // Refs a linked worktree keeps for itself rather than in the common dir; everything else is shared.
 const PER_WORKTREE = /^refs\/(?:bisect|worktree|rewritten)\//;
 
-// One search over the text rather than a string per line: a repository every conversation branches from packs thousands of
-// refs (344 KB here, 2026-12-22).
+// One search over the bytes rather than a string per line: a repository every conversation branches from packs thousands
+// of refs (344 KB here, 2026-12-22). Never read as text: a sha cut from a string is a V8 slice that keeps all of it, and
+// callers keep a sha per repository per conversation, so 408 of them held 98 MB (2026-12-24).
 const packedRef = async (commonDir: string, name: string): Promise<string | undefined> => {
-    const packed = await readFile(join(commonDir, "packed-refs"), "utf8").catch(undefinedIfMissing);
+    const packed = await readFile(join(commonDir, "packed-refs")).catch(undefinedIfMissing);
     const at = packed?.indexOf(` ${name}\n`) ?? -1;
     if (packed === undefined || at === -1) {
         return undefined;
     }
-    const sha = packed.slice(packed.lastIndexOf("\n", at - 1) + 1, at);
+    const sha = packed.toString("latin1", packed.lastIndexOf("\n", at - 1) + 1, at);
     return OBJECT_NAME.test(sha) ? sha : undefined;
 };
 
