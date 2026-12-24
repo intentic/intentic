@@ -1,5 +1,7 @@
 import type { CommandRun } from "@intentic/sandbox-contract/schemas/ci";
 import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
+import type { PushStop } from "@intentic/sandbox-contract/schemas/git/push-refusal";
+import { formatList } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 
 // What a refused push says: the line under its command, naming who refused it in the words that decide what the owner
@@ -32,7 +34,24 @@ const REFUSED_BY: Record<NonNullable<PushRun["refusedBy"]>, (reason: string | un
         sentence(t(`workspace.refusalSummary.transport`, { reason: reason ?? t(`workspace.refusalSummary.transportUnreachable`) })),
 };
 
+// How many files a stopped push names before it counts the rest: the card's line, not a listing.
+const NAMED_FILES = 3;
+const filesNamed = (paths: readonly string[]): string => {
+    const rest = paths.length - NAMED_FILES;
+    return formatList([...paths.slice(0, NAMED_FILES), ...(rest > 0 ? [t(`agents.landPress.moreFiles`, { count: rest }, rest)] : [])]);
+};
+
+// A push whose remote had moved on brings those commits in by itself and goes again; this is what it says when only a
+// decision gets it further, in place of git's "fetch first", which named the half it had already tried.
+const stoppedSummary = (stop: PushStop): string =>
+    stop.kind === `clash`
+        ? t(`workspace.refusalSummary.clash`, { files: filesNamed(stop.paths) })
+        : t(`workspace.refusalSummary.uncommitted`, { files: filesNamed(stop.paths) });
+
 export const refusalSummary = (run: PushRun): string => {
+    if (run.stoppedBy !== undefined) {
+        return stoppedSummary(run.stoppedBy);
+    }
     if (run.status === `failed` && run.timedOut !== true) {
         return run.refusedBy === undefined ? (run.reason ?? ``) : REFUSED_BY[run.refusedBy](run.reason);
     }
@@ -63,10 +82,12 @@ export const credentialHostOf = (run: PushRun): `github` | `gitlab` | undefined 
 };
 
 // Only Git's rejected-ref verdict justifies pulling before retrying. A hook or branch-protection refusal needs its
-// own fix, even if its output happens to quote the same words.
+// own fix, even if its output happens to quote the same words; a push that tried bringing the commits in and was stopped
+// (`stoppedBy`) would only be stopped again.
 // allow(dependency-text): Git's rejected-ref reasons, emitted in English by the daemon.
 export const pushNeedsPull = (run: PushRun): boolean =>
     run.status === `failed` &&
     run.timedOut !== true &&
+    run.stoppedBy === undefined &&
     (run.refusedBy === `remote` || run.refusedBy === undefined) &&
     /\[rejected\].*\((?:fetch first|non-fast-forward)\)/iu.test(`${run.reason ?? ``}\n${run.output}`);

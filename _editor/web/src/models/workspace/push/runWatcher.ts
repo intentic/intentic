@@ -41,7 +41,7 @@ export interface RunSource<R extends CommandRun> {
     readonly says: { readonly startFailed: () => string; readonly lostContact: () => string; readonly stopFailed: () => string };
     // A run made so often that opening the panel for each one is noise (a push). It goes off screen, said only by the
     // rail's terminal tile (`row`, quietRuns.ts), and its terminal opens by itself only when it fails or is still going
-    // after `slowMs`. A panel the slow reveal opened closes again once the run passes. Absent, the terminal opens as soon
+    // `slowMs` after it went into its terminal: waiting its turn behind other pushes is not taking long. A panel the slow reveal opened closes again once the run passes. Absent, the terminal opens as soon
     // as the run names it.
     readonly quiet?: { readonly slowMs: number; readonly row: () => QuietRunRow };
 }
@@ -89,8 +89,8 @@ export const openRunTerminal = (session: string, words: TerminalWords): void => 
 interface Reveals<R> {
     // A run starting, or dropped from view: nothing shown yet, nothing held.
     readonly reset: () => void;
-    // One state read; `began` is when the run started.
-    readonly read: (state: R, began: number) => void;
+    // One state read.
+    readonly read: (state: R) => void;
     // The reader asking: opens it whatever the policy, and counts as this run's one reveal.
     readonly show: (state: R) => void;
 }
@@ -102,6 +102,8 @@ const createReveals = <R extends CommandRun>(source: RunSource<R>): Reveals<R> =
     // Revealed for taking long, and whether that found the panel closed: a pass then hands back the screen they had.
     let slow = false;
     let openedClosedPanel = false;
+    // When the run went into the terminal it is in; none while it waits its turn, or between a push's two goes.
+    let inTerminalSince: number | undefined;
 
     const reveal = (state: R, onOpen?: (panel: TerminalPanel) => void): void => {
         const { session } = state;
@@ -133,14 +135,15 @@ const createReveals = <R extends CommandRun>(source: RunSource<R>): Reveals<R> =
         }
     };
 
-    const read = (state: R, began: number): void => {
+    const read = (state: R): void => {
         const going = state.status === `running`;
+        inTerminalSince = state.session === undefined ? undefined : (inTerminalSince ?? Date.now());
         if (quiet !== undefined && going && state.session !== undefined) {
             unhold ??= holdQuietRun(quiet.row);
         }
         if (!shown && (quiet === undefined || troubled(state))) {
             reveal(state);
-        } else if (!shown && going && quiet !== undefined && Date.now() - began >= quiet.slowMs) {
+        } else if (!shown && going && quiet !== undefined && inTerminalSince !== undefined && Date.now() - inTerminalSince >= quiet.slowMs) {
             slow = true;
             reveal(state, (panel) => {
                 openedClosedPanel = !panel.open.value;
@@ -156,6 +159,7 @@ const createReveals = <R extends CommandRun>(source: RunSource<R>): Reveals<R> =
         shown = false;
         slow = false;
         openedClosedPanel = false;
+        inTerminalSince = undefined;
     };
 
     return { reset, read, show: (state) => reveal(state) };
@@ -187,7 +191,6 @@ export const createRunWatcher = <R extends CommandRun>(source: RunSource<R>): Ru
         }
         const follow = new AbortController();
         following = follow;
-        const began = Date.now();
         // The poll loop is the contract's (followCommandRun); this watcher owns only what each state means to a screen.
         const pushed = source.pushed;
         const settled = await followCommandRun(source.state, {
@@ -197,7 +200,7 @@ export const createRunWatcher = <R extends CommandRun>(source: RunSource<R>): Ru
             onState: (state) => {
                 run.value = state;
                 error.value = undefined;
-                reveals.read(state, began);
+                reveals.read(state);
             },
             onError: (cause) => {
                 error.value = messageOr(cause, source.says.lostContact());

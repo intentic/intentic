@@ -1,5 +1,5 @@
 import { errorMessage, stderrOf } from "@intentic/base/errors";
-import type { PushRefusal } from "@intentic/sandbox-contract/schemas/git/git";
+import type { PushRefusal } from "@intentic/sandbox-contract/schemas/git/push-refusal";
 import type { CommitSigner } from "../git-identity.js";
 
 // The `-c user.*` prefix that makes `signer` the committer of the commit a command creates (panel commits,

@@ -90,18 +90,49 @@ const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 const idle = (repo: string): PushRun => ({ status: `idle`, repo, command: ``, output: `` });
 
+// The remote's newer commits brought into the branch checked out, as a push the remote refused for want of them does by
+// itself before it goes again (push-run.ts, follow-origin.ts `catchUp`): how many came in, or the files both sides
+// changed. Undefined where nothing is tried: a push from another copy, or of a branch that is not checked out.
+const caughtUp = (repo: Repo, branch: string, view: string): { readonly broughtIn: number } | { readonly clash: readonly string[] } | undefined => {
+    const held = repo.server.get(branch);
+    const head = tipOf(repo);
+    if (view !== `` || repo.head.branch !== branch || held === undefined || !repo.upstreams.has(branch)) {
+        return undefined;
+    }
+    fetchInto(repo);
+    const theirs = onlyIn(repo, held, head);
+    const tip = mergeOf(repo, head, held);
+    if (tip === undefined) {
+        const mine = new Set(onlyIn(repo, head, held).flatMap((commit) => commit.files.map((file) => file.path)));
+        return { clash: [...new Set(theirs.flatMap((commit) => commit.files.map((file) => file.path)))].filter((path) => mine.has(path)) };
+    }
+    checkpoint(`user`, `before following ${REMOTE}/${branch} in ${repo.id}`);
+    moveHead(repo, tip, `follow ${REMOTE}/${branch}: Fast-forward`);
+    return { broughtIn: theirs.length };
+};
+
 // What the remote says to a push: it takes a branch whose tip descends from what it holds, and refuses the rest until
 // they pull, as any forge does.
-const settle = (repo: Repo, branch: string, running: PushRun): PushRun => {
-    const tip = repo.branches.get(branch) ?? ``;
+const settle = (repo: Repo, branch: string, running: PushRun, view: string): PushRun => {
     const held = repo.server.get(branch);
+    const behind = held !== undefined && !isAncestor(repo, held, repo.branches.get(branch) ?? ``);
+    const caught = behind ? caughtUp(repo, branch, view) : undefined;
+    const tip = repo.branches.get(branch) ?? ``;
     const url = remoteUrl(repo.id);
     const hook = `pre-push: checks passed\n`;
     const finished = { ...running, finishedAt: Date.now() };
     if (held !== undefined && !isAncestor(repo, held, tip)) {
         const reason = `! [rejected] ${branch} -> ${branch} (fetch first)`;
         const output = `${hook}To ${url}\n ${reason}\nerror: failed to push some refs to '${url}'\nhint: Updates were rejected because the remote contains work that you do not\nhint: have locally. Pull before pushing again.\n`;
-        return { ...finished, status: `failed`, exitCode: 1, output, reason, refusedBy: `remote` };
+        const stopped = caught !== undefined && `clash` in caught ? caught.clash : undefined;
+        return {
+            ...finished,
+            status: `failed`,
+            exitCode: 1,
+            output,
+            refusedBy: `remote`,
+            ...(stopped === undefined ? { reason } : { reason: `the remote has changes that clash with yours in ${stopped.join(`, `)}`, stoppedBy: { kind: `clash`, paths: [...stopped] } }),
+        };
     }
     const fresh = held === undefined;
     const line = held === tip ? `Everything up-to-date` : fresh ? ` * [new branch]      ${branch} -> ${branch}` : `   ${(held ?? ``).slice(0, 7)}..${tip.slice(0, 7)}  ${branch} -> ${branch}`;
@@ -111,7 +142,8 @@ const settle = (repo: Repo, branch: string, running: PushRun): PushRun => {
         repo.upstreams.set(branch, `${REMOTE}/${branch}`);
     }
     const tracking = fresh ? `branch '${branch}' set up to track '${REMOTE}/${branch}'.\n` : ``;
-    return { ...finished, status: `passed`, exitCode: 0, output: `${hook}To ${url}\n${line}\n${tracking}` };
+    const broughtIn = caught !== undefined && `broughtIn` in caught ? { broughtIn: caught.broughtIn } : {};
+    return { ...finished, ...broughtIn, status: `passed`, exitCode: 0, output: `${hook}To ${url}\n${line}\n${tracking}` };
 };
 
 const refused = (id: string, reason: string): PushRun => {
@@ -126,6 +158,7 @@ export const startPush = (id: string, branch: string | undefined) => {
     if (runs.get(key)?.status === `running`) {
         return { ok: true } as const;
     }
+    const view = viewKey();
     pushedFrom.set(key, gitView());
     const name = branch ?? repo.head.branch;
     if (name === undefined || !repo.branches.has(name)) {
@@ -143,7 +176,7 @@ export const startPush = (id: string, branch: string | undefined) => {
         key,
         setTimeout(() => {
             timers.delete(key);
-            runs.set(key, settle(repo, name, running));
+            runs.set(key, settle(repo, name, running, view));
             refsMoved(id);
         }, PUSH_MS),
     );

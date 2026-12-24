@@ -29,6 +29,7 @@ import ReviewStat from "./ReviewStat.vue";
 import CommitField from "./commit/CommitField.vue";
 import IndexRunLine from "./commit/IndexRunLine.vue";
 import IndexRunPrompt from "./commit/IndexRunPrompt.vue";
+import PushLine from "./commit/PushLine.vue";
 import BarWords from "./commit/BarWords.vue";
 import { barLine, pressState } from "./commit/commitBar";
 import { commitBlocker, pressBlocker } from "./commit/commitBlocker";
@@ -908,26 +909,11 @@ const stageLine = computed<string | undefined>(() => {
     return sent === undefined ? undefined : t(`workspace.reviewPanel.pushedWhat`, { what: sent.what });
 });
 
-// The one fact the line has no room for: what is going out, spelled out on a phone, which has no hover. Undefined once
-// nothing is in flight.
-const stageHint = computed<string | undefined>(() =>
-    pushFlow.running.value
-        ? t(`workspace.reviewPanel.sendingWhat`, { what: pushFlow.pending.value?.what ?? t(`workspace.reviewPanel.yourCommits`) })
-        : undefined,
-);
-
 /* Closing a card hides its question but does not change the verdict. */
 const heldLine = computed<string | undefined>(() => {
     const held = pushFlow.held.value;
     return held === undefined ? undefined : `${held.question.title} · ${timeAgo(held.at, { now: now.value })}`;
 });
-
-// The same fact as a card, where there is a pointer to raise it.
-const stageTip = computed((): Tip | undefined =>
-    pushFlow.running.value
-        ? { title: t(`ui.status.sending`), rows: [{ label: t(`workspace.reviewPanel.toRemote`), value: pushFlow.pending.value?.what ?? `` }] }
-        : undefined,
-);
 
 // What the press shows, and what the button beside it does instead.
 const heldTip = computed((): Tip | undefined => {
@@ -1105,23 +1091,7 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                             <span v-else-if="bar.kind === `refused`" :class="BAR_LINE" class="text-warning" v-tooltip.right.overflow="bar.reason">
                                 {{ bar.reason }}
                             </span>
-                            <!-- The push in flight, in the place its button left: the run's clock, or what just went out. -->
-                            <span
-                                v-else-if="bar.kind === `push`"
-                                class="flex min-w-0 flex-1 basis-28 items-center gap-1.5 text-2xs text-muted"
-                                v-tooltip.right="mobile ? undefined : stageTip"
-                            >
-                                <!-- Not drawn while Push spins, so the words start on the message's column rather than after an empty slot. -->
-                                <span v-if="!pushFlow.running.value || !pushPress" :class="LEAD">
-                                    <Icon v-if="!pushFlow.running.value" name="check-circle" class="text-success" />
-                                    <Icon v-else name="spinner" spin class="text-link" />
-                                </span>
-                                <span v-if="mobile && stageHint" class="flex min-w-0 flex-1 flex-col">
-                                    <span class="truncate whitespace-nowrap">{{ stageLine }}</span>
-                                    <span class="truncate whitespace-nowrap font-mono text-3xs text-subtle">{{ stageHint }}</span>
-                                </span>
-                                <span v-else class="min-w-0 flex-1 truncate whitespace-nowrap">{{ stageLine }}</span>
-                            </span>
+                            <PushLine v-else-if="bar.kind === `push`" :line="stageLine ?? ``" :pressed="pushPress" />
                             <span v-else-if="bar.kind === `chip`" :class="BAR_LINE" class="text-muted" v-tooltip.right.overflow="bar.notice">
                                 {{ bar.notice }}
                             </span>

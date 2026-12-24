@@ -29,8 +29,11 @@ export type FollowOutcome =
     // Both sides changed the same lines; nothing was written, and what clashes is named.
     | { readonly status: "conflicted"; readonly commits: number; readonly ahead: number; readonly paths: readonly string[] }
     // The merge was clean but the checkout could not move onto it: an uncommitted or untracked file in its way, or a
-    // HEAD that moved between reading and moving.
-    | { readonly status: "refused"; readonly commits: number; readonly reason: string };
+    // HEAD that moved between reading and moving. `paths` are the files in its way, none for a HEAD that moved.
+    | { readonly status: "refused"; readonly commits: number; readonly reason: string; readonly paths: readonly string[] };
+
+/** What a clash is called wherever one is told: the backup status, the activity feed, a push it stopped. */
+export const clashReason = (paths: readonly string[]): string => `the remote has changes that clash with yours in ${paths.join(", ")}`;
 
 // Long enough for a slow clone's fetch, short enough that a dead connection frees the next round. A stalled https
 // transfer is aborted by git itself sooner (GIT_STALL_GUARD); anything else stalled is killed at this timeout.
@@ -91,14 +94,14 @@ const mergedTree = async (
 };
 
 // What stood in the checkout's way, with the paths git named (tab-indented under its error line).
-const moveRefusal = (cause: unknown): string => {
+const moveRefusal = (cause: unknown): { readonly reason: string; readonly paths: readonly string[] } => {
     const failure = GitFailureSchema.safeParse(cause);
     const paths = (failure.success ? failure.data.stderr : "")
         .split("\n")
         .filter((line) => line.startsWith("\t"))
         .map((line) => line.trim());
     const reason = gitFailureReason(cause, "the checkout could not move");
-    return paths.length === 0 ? reason : `${reason} ${paths.join(", ")}`;
+    return { reason: paths.length === 0 ? reason : `${reason} ${paths.join(", ")}`, paths };
 };
 
 export interface FollowOptions {
@@ -135,7 +138,7 @@ export const integrateUpstream = async (
         // refuses if HEAD moved on from `ours` meanwhile, since `target` does not descend from the commit it moved to.
         await git(dir, ["merge", "--ff-only", "--quiet", target], { GIT_REFLOG_ACTION: options.reflogAction ?? `follow ${upstream}` });
     } catch (cause) {
-        return { status: "refused", commits: behind, reason: moveRefusal(cause) };
+        return { status: "refused", commits: behind, ...moveRefusal(cause) };
     }
     return ahead === 0 ? { status: "fast-forwarded", commits: behind, head: target } : { status: "merged", commits: behind, ahead, head: target };
 };

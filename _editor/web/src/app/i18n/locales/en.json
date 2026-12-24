@@ -15959,6 +15959,7 @@
             "newsChannelHint": "Finished turns, mentions and other news from your agents."
         },
         "pushQuestionBody": {
+            "pulledInFirst": "{count} commit from the remote came in first. | {count} commits from the remote came in first.",
             "syncAndRetry": "Sync and retry",
             "syncHint": "The remote has commits this branch needs. Sync brings them in before retrying the push; overlapping edits stop the sync for you to resolve.",
             "copyDetails": "Copy details",
@@ -17089,6 +17090,7 @@
             "unstageFailed": "Unstage failed"
         },
         "usePushFlow": {
+            "pushedAndPulledIn": "Pushed {what} · {count} pulled in | Pushed {what} · {count} pulled in",
             "failed": "{verb} failed",
             "reposRefusedEachRow": "{count} repos refused it, each row says why."
         },
@@ -17418,6 +17420,8 @@
             "video": "Video"
         },
         "refusalSummary": {
+            "clash": "couldn't go: the remote's new commits change the same lines as yours in {files}.",
+            "uncommitted": "couldn't go: the remote's new commits change files you haven't committed yet: {files}.",
             "cancelled": "was stopped before it finished.",
             "couldNotRun": "could not run at all.",
             "couldNotRunBecause": "could not run: {reason}",

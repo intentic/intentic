@@ -21,6 +21,20 @@ export const dropEditBuffers = (view?: ViewScope): void => {
     }
 };
 
+/**
+ * Drops the buffers nobody has typed in, of every copy: the tree moved under them by itself (the remote's commits coming
+ * in, an agent's rebase), which nobody pressed as a way to throw their typing away. An unsaved one stays, and its viewer
+ * says the file changed on disk; saving over the newer text is refused as it is for any external edit.
+ */
+export const dropCleanBuffers = (): void => {
+    for (const key of buffers.value.keys()) {
+        if (buffers.value.get(key) === baseline.value.get(key)) {
+            baseline.value.delete(key);
+            buffers.value.delete(key);
+        }
+    }
+};
+
 // Window close and page unload must include buffers in checkouts that are no longer on screen.
 export const allDirtyPaths = computed(() => new Set([...buffers.value]
     .filter(([key, text]) => text !== baseline.value.get(key))

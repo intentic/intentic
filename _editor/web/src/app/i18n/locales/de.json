@@ -15959,6 +15959,7 @@
             "newsChannelHint": "Fertige Durchläufe, Erwähnungen und andere Neuigkeiten deiner Agenten."
         },
         "pushQuestionBody": {
+            "pulledInFirst": "Zuvor kam {count} Commit vom Remote dazu. | Zuvor kamen {count} Commits vom Remote dazu.",
             "syncAndRetry": "Synchronisieren und erneut versuchen",
             "syncHint": "Das Remote-Repository enthält Commits, die dieser Branch benötigt. Die Synchronisierung holt sie vor dem nächsten Push. Bei überlappenden Änderungen hält sie an, damit du diese auflösen kannst.",
             "copyDetails": "Details kopieren",
@@ -17089,6 +17090,7 @@
             "unstageFailed": "Unstagen fehlgeschlagen"
         },
         "usePushFlow": {
+            "pushedAndPulledIn": "{what} gepusht · {count} geholt | {what} gepusht · {count} geholt",
             "failed": "{verb} fehlgeschlagen",
             "reposRefusedEachRow": "{count} Repos haben es abgelehnt, jede Zeile sagt warum."
         },
@@ -17418,6 +17420,8 @@
             "video": "Video"
         },
         "refusalSummary": {
+            "clash": "kam nicht durch: Neue Commits auf dem Remote ändern dieselben Zeilen wie deine in {files}.",
+            "uncommitted": "kam nicht durch: Neue Commits auf dem Remote ändern Dateien, die du noch nicht committet hast: {files}.",
             "cancelled": "wurde gestoppt, bevor er fertig war.",
             "couldNotRun": "konnte gar nicht ausgeführt werden.",
             "couldNotRunBecause": "konnte nicht ausgeführt werden: {reason}",

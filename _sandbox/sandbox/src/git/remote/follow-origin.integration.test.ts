@@ -126,7 +126,7 @@ test("an uncommitted edit the move would overwrite refuses the move and survives
 
     const outcome = await follow(main);
 
-    expect(outcome).toMatchObject({ status: "refused", commits: 1 });
+    expect(outcome).toMatchObject({ status: "refused", commits: 1, paths: ["a.txt"] });
     expect(outcome.status === "refused" ? outcome.reason : "").toContain("a.txt");
     expect(await sh(main, "rev-parse", "HEAD")).toBe(head);
     expect(await readFile(join(main, "a.txt"), "utf8")).toBe("half-written\n");
@@ -248,6 +248,44 @@ test("a merge the owner has open is left alone", async () => {
     const results = await createOriginFollow(deps).round();
 
     expect(results).toEqual([{ repo: "app", outcome: { status: "deferred", why: "operation" } }]);
+});
+
+describe("catching one repo up for a push its remote refused", () => {
+    test("goes ahead with the setting off and a land holding the repo, and tells what a round tells", async () => {
+        const { root, main, other } = await workspace();
+        await commit(main, "c.txt", "mine");
+        await pushFrom(other, "a.txt", "theirs");
+        const heard: (readonly RepoFollow[])[] = [];
+        const { deps, snapshot, notifyUserWrite } = depsFor(root, {
+            enabled: async () => false,
+            agentWorktrees: { withRepoLock: (_repo, task) => task(), repoBusy: () => true },
+            onRound: (round) => heard.push(round),
+        });
+
+        const outcome = await createOriginFollow(deps).catchUp("app");
+
+        expect(outcome).toMatchObject({ status: "merged", commits: 1, ahead: 1 });
+        expect(await readFile(join(main, "a.txt"), "utf8")).toBe("theirs\n");
+        expect(snapshot).toHaveBeenCalledWith("user", "before following origin/main in app");
+        expect(notifyUserWrite).toHaveBeenCalledTimes(1);
+        expect(heard).toEqual([[{ repo: "app", outcome }]]);
+    });
+
+    test("reaches the workspace's own repository, which no round looks at", async () => {
+        const { main, other } = await workspace();
+        await pushFrom(other, "a.txt", "theirs");
+        const outcome = await createOriginFollow(depsFor(main).deps).catchUp("root");
+        expect(outcome).toMatchObject({ status: "fast-forwarded", commits: 1 });
+        expect(await readFile(join(main, "a.txt"), "utf8")).toBe("theirs\n");
+    });
+
+    test("moves nothing under a turn working in the main tree", async () => {
+        const { root, main, other } = await workspace();
+        await pushFrom(other, "a.txt", "theirs");
+        const { deps } = depsFor(root, { mainTreeBusy: () => true });
+        expect(await createOriginFollow(deps).catchUp("app")).toEqual({ status: "deferred", why: "main-tree-turn" });
+        expect(await readFile(join(main, "a.txt"), "utf8")).toBe("one\n");
+    });
 });
 
 describe("a remote that brings nothing", () => {

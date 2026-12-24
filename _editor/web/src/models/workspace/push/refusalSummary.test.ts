@@ -70,3 +70,14 @@ test(`only rejected refs needing remote commits offer a pull before retry`, () =
     expect(pushNeedsPull({ ...rejected, refusedBy: `hook`, output: `! [rejected] main -> main (fetch first)` })).toBe(false);
     expect(pushNeedsPull({ ...rejected, timedOut: true, output: `! [rejected] main -> main (fetch first)` })).toBe(false);
 });
+
+// A push that tried to bring the remote's newer commits in and could not: what stopped it, not git's "fetch first".
+test(`a stopped push names the files, a few of them, and is not sent back to sync`, () => {
+    const rejected = { ...push, refusedBy: `remote` as const, reason: `r`, output: `! [rejected] main -> main (fetch first)` };
+    const clash = { ...rejected, stoppedBy: { kind: `clash` as const, paths: [`a.ts`, `b.ts`, `c.ts`, `d.ts`, `e.ts`] } };
+    expect(refusalSummary(clash)).toBe(`couldn't go: the remote's new commits change the same lines as yours in a.ts, b.ts, c.ts, and 2 more files.`);
+    expect(pushNeedsPull(clash)).toBe(false);
+    const uncommitted = { ...rejected, stoppedBy: { kind: `uncommitted` as const, paths: [`a.ts`] } };
+    expect(refusalSummary(uncommitted)).toBe(`couldn't go: the remote's new commits change files you haven't committed yet: a.ts.`);
+    expect(pushNeedsPull(uncommitted)).toBe(false);
+});

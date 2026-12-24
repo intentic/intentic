@@ -8,7 +8,7 @@ import { adoptProjectScope } from "../../../app/projectScope";
 import { contributedFileBindings } from "../../../workbench/workspace-events/fileBindings";
 import { emitFilesChanged } from "../../../workbench/workspace-events/fileEvents";
 import { emitRefsChanged, emitReposChanged } from "../../../workbench/workspace-events/repoEvents";
-import { dropEditBuffers } from "../../../models/workspace/files/useEditBuffers";
+import { dropCleanBuffers } from "../../../models/workspace/files/useEditBuffers";
 import { desyncAgents } from "../../../models/fleet/useAgents";
 import { agentReviewKeys, auditRoster, refreshAgents, registry } from "../../../models/fleet/useAgents-registry";
 import { parentOf } from "../../../models/agent-status/ownership";
@@ -306,14 +306,14 @@ export const applySystemEvent = (event: SystemEvent, sandboxId: string): void =>
             // Refs moved (commit, checkout, branch, tag, rebase) outside this tab; three things go stale:
             // - the Changes review, since ahead/behind and staged files move with refs, and the agents' reviews it reaches
             // - the Checkpoints timeline
-            // - open editor buffers, only if the worktree itself moved
+            // - open editor buffers, only if the worktree itself moved; one holding unsaved typing is kept
             const reached = reviewsReachedBy(event);
             refreshChanges(reached === undefined ? undefined : { sandboxId, ids: reached });
             void invalidatePushedQueries(queryClient, { queryKey: rpcPrefix(`history.list`) });
             // Every commit log read, Home's work to undo among them (models/home/homeCommits.ts).
             void invalidatePushedQueries(queryClient, { queryKey: rpcPrefix(`git.log`) });
             if (worktreeMovedRecently()) {
-                dropEditBuffers();
+                dropCleanBuffers();
             }
             // Extensions own their own caches; this only announces that a ref moved (see workbench/workspace-events/repoEvents).
             emitRefsChanged(event.repos);

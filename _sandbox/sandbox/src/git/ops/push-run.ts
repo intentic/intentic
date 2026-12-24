@@ -1,4 +1,5 @@
-import type { PushRun, PushSentBy } from "@intentic/sandbox-contract/schemas/git/git";
+import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
+import type { PushSentBy } from "@intentic/sandbox-contract/schemas/git/push-refusal";
 import { type Audience, OPERATORS, peopleAudience } from "../../push/push-audience.js";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
@@ -11,10 +12,14 @@ import { pushRefusal, pushRefusalReason } from "../git.js";
 import { pushPlan } from "../remote/remote.js";
 import type { TerminalRunner, TerminalRunOptions } from "../../terminal/terminal-run.js";
 import { publishRuntimeChange } from "../../seams/runtime-feed.js";
+import { type CatchUp, sendCatchingUp, type Stopped } from "./push-catch-up.js";
 
 // Started and answered at once, executed in the `job-push` terminal, polled for its verdict; the repository's own
 // pre-push hook is the only gate a push passes. One per repo (a second start for a running repo joins it), and pushes
 // across repos take turns in that session's queue; nothing is persisted or polled at rest — a run exists only while it runs.
+// A push a person pressed that the remote refuses only for having newer commits brings them in and goes again within the
+// same run (push-catch-up.ts). It settles refused only where that needs a decision: a clash, uncommitted work in the way
+// (`stoppedBy`), or an agent mid-turn.
 // The main tree's set is the daemon's own (Services.pushRuns), shared by the Back up button and the back-up rule
 // (conversations/land/settle/push-landed.ts), so the panel shows a push the rule started and the two never push one repo twice
 // at once.
@@ -58,6 +63,9 @@ export interface PushRuns {
     readonly onSettled: (listener: (run: PushRun) => void) => () => void;
     // Every repository's last run, running or settled: what `state` answers for each repository it has a run of.
     readonly held: () => readonly PushRun[];
+    // How a pressed push gets past a remote that moved on, registered once following the remote is composed
+    // (bootstrap/boot-schedulers.ts). A set without it, every copy's but the main tree's, settles such a push refused.
+    readonly catchUpWith: (catchUp: CatchUp) => void;
 }
 
 const idle = (repo: string): PushRun => ({ status: "idle", repo, command: "", output: "" });
@@ -72,6 +80,11 @@ const refusal = (run: RuleCommandRun): Pick<PushRun, "reason" | "refusedBy"> =>
     run.status === "failed" && run.timedOut !== true
         ? { reason: pushRefusalReason(run.output, "git refused the push"), refusedBy: pushRefusal(run.output, run.exitCode) }
         : {};
+
+// A push somebody is waiting on, for the branch the remote moved: backing up by itself keeps to its own retries
+// (remote/backup), and a review branch does not get past its own newer commits by merging another's.
+const mayCatchUp = (options: PushStartOptions): boolean =>
+    options.onto === undefined && (options.sentBy === "push" || options.by !== undefined);
 
 // Feed row answering "why isn't my work on the remote"; a pass says nothing.
 const feedLine = (settled: PushRun): string =>
@@ -134,6 +147,35 @@ const filed = (runs: Map<string, PushRun>, run: PushRun): void => {
     publishRuntimeChange("git-runs");
 };
 
+// One go of a push in the `job-push` terminal.
+const runPush = async (
+    services: PushRunDeps,
+    running: PushRun,
+    at: { readonly cwd: string; readonly timeoutMs: number; readonly signal: AbortSignal },
+    publish: (run: PushRun) => void,
+): Promise<RuleCommandRun> => {
+    const { logger, terminalRun } = services;
+    // No session without the tmux wrapper, or the browser would chase a tab nothing lists. Named only once the
+    // command is actually in it, not while it waits for another repo's push ahead of it in the session.
+    const session = terminalRun.visible ? PUSH_SESSION : undefined;
+    return runRuleCommand(services, {
+        command: running.command,
+        ...at,
+        session: PUSH_SESSION,
+        window: "push",
+        outputBytes: PUSH_OUTPUT_BYTES,
+        onStarted: () => {
+            logger.info(
+                { repo: running.repo, command: running.command, session, waitedMs: Date.now() - (running.startedAt ?? Date.now()) },
+                "push: started",
+            );
+            if (session !== undefined) {
+                publish({ ...running, session });
+            }
+        },
+    });
+};
+
 // `ceiling` is injectable only for the test proving a hung push times out rather than running forever; the daemon never
 // overrides it.
 // `services` is read per run, never at creation, so the daemon composes its set before the services it reads are done.
@@ -151,6 +193,7 @@ export const createPushRuns = (
     // Repos owed one more push once the running one settles, with where and how to run it.
     const owed = new Map<string, { readonly dir: string; readonly options: PushStartOptions }>();
     const listeners = new Set<(run: PushRun) => void>();
+    let catchUp: CatchUp | undefined;
 
     const publish = (run: PushRun): void => filed(runs, run);
 
@@ -168,7 +211,7 @@ export const createPushRuns = (
         return settled;
     };
 
-    const settle = (running: PushRun, run: RuleCommandRun): PushRun =>
+    const settle = (running: PushRun, run: RuleCommandRun, stopped: Stopped = {}): PushRun =>
         report({
             ...running,
             status: run.status,
@@ -177,33 +220,21 @@ export const createPushRuns = (
             finishedAt: Date.now(),
             output: run.output,
             ...refusal(run),
+            ...stopped,
         });
 
-    const execute = async (running: PushRun, dir: string, abort: AbortController): Promise<void> => {
-        const { logger, terminalRun } = services;
-        // No session without the tmux wrapper, or the browser would chase a tab nothing lists. Named only once the
-        // command is actually in it, not while it waits for another repo's push ahead of it in the session.
-        const session = terminalRun.visible ? PUSH_SESSION : undefined;
-        const run = await runRuleCommand(services, {
-            command: running.command,
-            timeoutMs,
-            cwd: dir,
-            session: PUSH_SESSION,
-            window: "push",
-            outputBytes: PUSH_OUTPUT_BYTES,
-            signal: abort.signal,
-            onStarted: () => {
-                logger.info(
-                    { repo: running.repo, command: running.command, session, waitedMs: Date.now() - (running.startedAt ?? Date.now()) },
-                    "push: started",
-                );
-                if (session !== undefined) {
-                    publish({ ...running, session });
-                }
-            },
+    const execute = async (started: PushRun, dir: string, signal: AbortSignal, options: PushStartOptions): Promise<void> => {
+        const { run, stopped } = await sendCatchingUp({
+            started,
+            branch: options.branch,
+            catchUp: mayCatchUp(options) ? catchUp : undefined,
+            attempt: (running) => runPush(services, running, { cwd: dir, timeoutMs, signal }, publish),
+            publish,
+            stoppedByHand: () => signal.aborted,
+            logger: services.logger,
         });
-        // Republished from what was last published, not from `running`: the session name landed in between.
-        settle(runs.get(running.repo) ?? running, run);
+        // Republished from what was last published, not from what an attempt began as: the session name landed in between.
+        settle(runs.get(started.repo) ?? started, run, stopped);
     };
 
     const start = async (repo: string, dir: string, options: PushStartOptions): Promise<void> => {
@@ -241,7 +272,7 @@ export const createPushRuns = (
             controllers.set(repo, abort);
             publish(running);
             // Not awaited: the caller polls the published state instead; in-flight clears on settle, whichever way it goes.
-            void execute(running, dir, abort)
+            void execute(running, dir, abort.signal, options)
                 .catch((error: unknown) => {
                     services.logger.warn({ err: error, repo }, "push: run failed");
                     publish({ ...running, status: "error", finishedAt: Date.now(), output: "" });
@@ -262,6 +293,9 @@ export const createPushRuns = (
         start,
         state: (repo) => runs.get(repo) ?? idle(repo),
         held: () => [...runs.values()],
+        catchUpWith: (given) => {
+            catchUp = given;
+        },
         cancel: (repo) => {
             owed.delete(repo);
             controllers.get(repo)?.abort();

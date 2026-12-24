@@ -130,6 +130,8 @@ const startRemoteKeeping = ({ role, services, logger, shutdown }: Pick<BootPhase
     }
     const originFollow = createOriginFollow(originFollowDeps(services, logger, handover));
     shutdown.push(originFollow.stop);
+    // A pressed push the remote refuses for having newer commits brings them in and goes again (git/ops/push-run.ts).
+    services.pushRuns.catchUpWith(originFollow.catchUp);
     if (role.container) {
         inBackground("follow-origin", () => originFollow.start());
         // Back up now saves the main tree first, as an isolated turn's start does (version-landed.ts).

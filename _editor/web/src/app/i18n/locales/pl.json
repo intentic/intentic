@@ -15000,6 +15000,7 @@
             "reAllowInBrowsers": "Zezwól na nie ponownie w ustawieniach witryn swojej przeglądarki"
         },
         "pushQuestionBody": {
+            "pulledInFirst": "Najpierw pobrano {count} commit ze zdalnego. | Najpierw pobrano {count} commity ze zdalnego. | Najpierw pobrano {count} commitów ze zdalnego.",
             "syncAndRetry": "Synchronizuj i ponów",
             "syncHint": "Zdalne repozytorium zawiera commity potrzebne tej gałęzi. Synchronizacja pobierze je przed ponownym wysłaniem. Nakładające się zmiany zatrzymają synchronizację do czasu ich rozwiązania.",
             "copyDetails": "Kopiuj szczegóły",
@@ -16164,6 +16165,7 @@
             "unstageFailed": "Nie udało się usunąć z indeksu"
         },
         "usePushFlow": {
+            "pushedAndPulledIn": "Wypchnięto: {what} · {count} pobrany | Wypchnięto: {what} · {count} pobrane | Wypchnięto: {what} · {count} pobranych",
             "failed": "{verb} nie powiodło się",
             "reposRefusedEachRow": "Repozytoria, które to odrzuciły: {count}. Każdy wiersz mówi dlaczego."
         },
@@ -16512,6 +16514,8 @@
             "video": "Wideo"
         },
         "refusalSummary": {
+            "clash": "nie przeszło: nowe commity na zdalnym zmieniają te same linie co twoje w {files}.",
+            "uncommitted": "nie przeszło: nowe commity na zdalnym zmieniają pliki, których jeszcze nie zacommitowano: {files}.",
             "cancelled": "zostało zatrzymane przed zakończeniem.",
             "couldNotRun": "w ogóle nie dało się uruchomić.",
             "couldNotRunBecause": "nie dało się uruchomić: {reason}",

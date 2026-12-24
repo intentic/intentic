@@ -235,6 +235,18 @@ test(`a quiet run still going past its limit opens its terminal, and a pass clos
     expect(quietRunRows()).toEqual([]);
 });
 
+// Eight repos push one after another, and one the remote refused goes to the back of that queue to go again: its wait
+// opened the terminal on a push that was fine.
+test(`a quiet run waiting its turn is not slow, and one that goes again is timed from when it does`, async () => {
+    const waiting = Array.from({ length: QUIET_POLLS + 2 }, () => running());
+    const inTerminal = Array.from({ length: QUIET_POLLS - 2 }, () => running(`job-push`));
+    const { source } = scripted([...waiting, ...inTerminal, running(), ...inTerminal, passed]);
+    const watcher = createRunWatcher({ ...source, quiet: QUIET });
+    expect(await settle(watcher.start(), waiting.length + inTerminal.length * 2 + 2)).toEqual(passed);
+    await advanceTimersByTimeAsync(0);
+    expect(openFocused).not.toHaveBeenCalled();
+});
+
 test(`a slow reveal into a panel the reader already had open leaves it open when the run passes`, async () => {
     panelOpen.value = true;
     const { source } = scripted([...Array.from({ length: QUIET_POLLS + 1 }, () => running(`job-push`)), passed]);

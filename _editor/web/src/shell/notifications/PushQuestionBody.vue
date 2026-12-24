@@ -66,6 +66,9 @@ const memoryLine = computed<string | undefined>(() => {
             <p v-if="pushFlow.question.value.detail" class="break-words text-2xs text-muted">
                 {{ pushFlow.question.value.detail }}
             </p>
+            <p v-if="pushFlow.pulledIn.value > 0" class="break-words text-2xs text-muted">
+                {{ t(`shell.pushQuestionBody.pulledInFirst`, { count: pushFlow.pulledIn.value }, pushFlow.pulledIn.value) }}
+            </p>
             <p v-if="connectHint" class="break-words text-2xs text-content">{{ connectHint }}</p>
             <p v-if="pushFlow.canSyncAndRetry.value" class="break-words text-2xs text-content">{{ t(`shell.pushQuestionBody.syncHint`) }}</p>
             <!-- Only on a reprint: a card reporting a run that just ended dates itself by being here. -->

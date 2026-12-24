@@ -1,5 +1,5 @@
 import type { BackupProblemKind } from "./backup.js";
-import type { PushRefusal } from "./git.js";
+import type { PushRefusal } from "./push-refusal.js";
 
 // WHY A PUSH DID NOT GO, in the person's terms (schemas/git/backup.ts BackupProblemKind), read off what git, the
 // repository's hook or the host printed. Pure, so the daemon's backup status (git/remote/backup/backup-status.ts) and the

@@ -2,6 +2,7 @@ import { ChangeRevisionSchema } from "./change-revision.js";
 import { GitRepoParamSchema } from "./git-view.js";
 import { z } from "zod";
 import { GitChangeSchema } from "./git-change.js";
+import { PushRefusalSchema, PushSentBySchema, PushStopSchema } from "./push-refusal.js";
 import { AgentProviderSchema } from "../agent.js";
 import { LandConflictSchema, LandedMessageSchema, LandingExtensionsSchema } from "../agents.js";
 import { CommandRunSchema } from "../ci.js";
@@ -113,17 +114,6 @@ export const PushSchema = GitRepoParamSchema.extend({
         .optional()
         .describe("Which branch to push. Leave it out for the checked-out one. A branch with no upstream yet gets one set on this push."),
 });
-// Who said no to a push, read off git's own words (`pushRefusal`); the three answers ask three different things of the
-// owner.
-// hook: this repo's own pre-push hook refused it; what it printed is about the code, and the terminal holds all of it.
-// remote: the server rejected the refs (non-fast-forward, protected branch); pull first or push elsewhere.
-// transport: it never got there (credentials, unreachable host); a retry is the only useful button.
-export const PushRefusalSchema = z.enum(["hook", "remote", "transport"]);
-export type PushRefusal = z.infer<typeof PushRefusalSchema>;
-// What sent a push: a person's Push in a review, who is asked about a refusal, or backing up (the back-up rule by itself,
-// or a Back up now), whose own status reports a refusal and tries again where it can.
-export const PushSentBySchema = z.enum(["push", "backup"]);
-export type PushSentBy = z.infer<typeof PushSentBySchema>;
 // A push runs this repo's pre-push hook (minutes of output); it streams like `CommandRunSchema`, never held open on the
 // request, since the browser's header deadline is seconds.
 export const PushRunSchema = CommandRunSchema.extend({
@@ -138,6 +128,15 @@ export const PushRunSchema = CommandRunSchema.extend({
     sentBy: PushSentBySchema.optional().describe(
         "What sent it: `push`, a Push pressed in a review, whose presser is asked about a refusal; `backup`, backing up (the back-up rule by itself, or Back up now), whose own status reports a refusal and retries where it can. Absent from a sandbox too old to say.",
     ),
+    broughtIn: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe(
+            "How many commits the remote had gained that this push brought in before going again: a push pressed on a branch whose remote moved on does that by itself, and the files on disk moved with them. Absent when there were none.",
+        ),
+    stoppedBy: PushStopSchema.optional(),
 });
 export type PushRun = z.infer<typeof PushRunSchema>;
 export const GitFileQuerySchema = GitRepoParamSchema.extend({ path: z.string().min(1).describe("The file to read, relative to the repository root.") });

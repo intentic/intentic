@@ -11,6 +11,7 @@ import { unstubbed } from "@intentic/testing";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import type { Services } from "../../../composition.js";
 import type { TerminalRunner } from "../../../terminal/terminal-run.js";
+import type { CatchUp } from "../../ops/push-catch-up.js";
 import { createPushRuns } from "../../ops/push-run.js";
 import { type Backup, type BackupProblemEvent, createBackup } from "./backup-status.js";
 import { fetchTracked, followTracked } from "../follow-upstream.js";
@@ -91,6 +92,9 @@ interface Harness {
     // The ref watch saying the main tree's refs moved.
     readonly moved: () => void;
     readonly setMode: (mode: "hands-on" | "hands-off") => void;
+    // The Push button, and what following the remote answers a push refused for its newer commits.
+    readonly press: () => Promise<void>;
+    readonly catchUpWith: (catchUp: CatchUp) => void;
     readonly repo: () => Promise<RepoBackup>;
 }
 
@@ -153,6 +157,8 @@ const harness = (main: string, start: "hands-on" | "hands-off"): Harness => {
         setMode: (next) => {
             mode = next;
         },
+        press: () => runs.start("app", main, { sentBy: "push" }),
+        catchUpWith: runs.catchUpWith,
         repo: async () => {
             const [entry] = (await backup.status()).repos;
             if (entry === undefined) {
@@ -308,6 +314,19 @@ test("following the remote into a clash is a remote-clash problem and one feed l
     expect(h.pushes()).toBe(0);
     h.backup.followed([{ repo: "app", outcome: { status: "current", ahead: 1 } }]);
     await waitFor(async () => expect((await h.repo()).problem).toBeUndefined(), SETTLES);
+});
+
+test("a pressed push that met the clash itself is that same problem, naming the files", async () => {
+    const { main, origin, other } = await workspace();
+    await commit(other, "a.txt", "theirs");
+    await sh(other, "push", "-q", "origin", "main");
+    const h = harness(main, "hands-on");
+    await commit(main, "a.txt", "mine");
+    h.catchUpWith(async () => ({ status: "conflicted", commits: 1, ahead: 1, paths: ["a.txt"] }));
+    await h.press();
+    await waitFor(async () => expect((await h.repo()).problem).toMatchObject({ kind: "remote-clash", paths: ["a.txt"] }), SETTLES);
+    expect(h.feed).toEqual(["app: the remote has changes that clash with yours in a.txt"]);
+    expect(await remoteHead(origin)).toBe(await sh(other, "rev-parse", "HEAD"));
 });
 
 test("a fetch the remote refused for its credential reads as auth, naming the host", async () => {

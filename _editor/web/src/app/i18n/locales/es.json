@@ -15959,6 +15959,7 @@
             "newsChannelHint": "Turnos terminados, menciones y otras novedades de tus agentes."
         },
         "pushQuestionBody": {
+            "pulledInFirst": "Antes ha entrado {count} commit del remoto. | Antes han entrado {count} commits del remoto.",
             "syncAndRetry": "Sincronizar y reintentar",
             "syncHint": "El repositorio remoto contiene commits que necesita esta rama. La sincronización los trae antes de reintentar el push. Si hay cambios superpuestos, se detiene para que puedas resolverlos.",
             "copyDetails": "Copiar detalles",
@@ -17089,6 +17090,7 @@
             "unstageFailed": "No se pudo quitar del stage"
         },
         "usePushFlow": {
+            "pushedAndPulledIn": "Push hecho de {what} · {count} traído | Push hecho de {what} · {count} traídos",
             "failed": "{verb} falló",
             "reposRefusedEachRow": "{count} repos lo rechazaron; cada fila dice por qué."
         },
@@ -17418,6 +17420,8 @@
             "video": "Vídeo"
         },
         "refusalSummary": {
+            "clash": "no ha podido salir: los commits nuevos del remoto cambian las mismas líneas que los tuyos en {files}.",
+            "uncommitted": "no ha podido salir: los commits nuevos del remoto cambian archivos de los que aún no has hecho commit: {files}.",
             "cancelled": "se ha detenido antes de terminar.",
             "couldNotRun": "no se ha podido ejecutar.",
             "couldNotRunBecause": "no se ha podido ejecutar: {reason}",

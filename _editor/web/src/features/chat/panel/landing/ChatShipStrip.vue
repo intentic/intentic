@@ -258,7 +258,7 @@ const pushHint = computed((): Tip | undefined => {
             v-else
             icon="check-circle"
             tone="done"
-            :title="t(`workspace.reviewPanel.pushedWhat`, { what: pushFlow.pushed.value?.what ?? `` })"
+            :title="pushFlow.pushedLine.value ?? ``"
             role="status"
             data-ship-strip
         />

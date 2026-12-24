@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { PushRun } from "@intentic/sandbox-contract/schemas/git/git";
@@ -10,6 +10,8 @@ import { SETTLES, waitFor } from "@intentic/testing/bun";
 import type { Services } from "../../composition.js";
 import type { TerminalRunner } from "../../terminal/terminal-run.js";
 import { PUSH_SESSION } from "../../terminal/terminal-session.js";
+import { createOriginFollow, type OriginFollowDeps } from "../remote/follow-origin.js";
+import type { CatchUp } from "./push-catch-up.js";
 import { createPushRuns, type PushRunDeps } from "./push-run.js";
 
 // Real git and hooks, a fake terminal (the real one would open actual tmux sessions) keeping the real one's contract: tests
@@ -218,6 +220,196 @@ test("an origin that has moved on settles as refused by the remote", async () =>
     expect(run).toMatchObject({ status: "failed", exitCode: 1, refusedBy: "remote", reason: "! [rejected] main -> main (fetch first)" });
 });
 
+// Another writer's commit on the origin, so the clone's main no longer fast-forwards onto it.
+const remoteGains = async (origin: string, name: string, body: string): Promise<void> => {
+    const other = await temp();
+    await exec("git", ["clone", "-q", origin, other]);
+    await sh(other, "config", "user.name", "t");
+    await sh(other, "config", "user.email", "t@t");
+    await commit(other, name, body);
+    await sh(other, "push", "-q", "origin", "main");
+};
+
+// Bringing the remote's commits in as the daemon does (remote/follow-origin.ts), over the workspace that holds `clone`.
+const catchUpIn = (clone: string, over: Partial<OriginFollowDeps> = {}): CatchUp => {
+    const { services } = fakes();
+    const follow = createOriginFollow({
+        workspace: { root: dirname(clone) },
+        enabled: async () => false,
+        mainTreeBusy: () => false,
+        agentWorktrees: { withRepoLock: (_repo, task) => task(), repoBusy: () => false },
+        history: { snapshot: async () => undefined, notifyUserWrite: () => undefined },
+        logger: services.logger,
+        ...over,
+    });
+    return (_repo, branch) => follow.catchUp(basename(clone), branch);
+};
+
+/* A PUSH THAT MEETS A REMOTE THAT MOVED ON (2026-12-24: a pull request merged while 30 commits were going out). */
+describe("a pressed push the remote refuses for having newer commits", () => {
+    const PRESSED = { sentBy: "push" } as const;
+
+    test("brings them in and goes again as one run, telling nobody it was ever refused", async () => {
+        const { clone, origin } = await ahead();
+        await remoteGains(origin, "c.txt", "three");
+        const { services, notified, feed, runs: count } = fakes();
+        const settledRuns: PushRun[] = [];
+        const runs = createPushRuns(services);
+        runs.catchUpWith(catchUpIn(clone));
+        runs.onSettled((run) => settledRuns.push(run));
+        await runs.start("app", clone, PRESSED);
+        const run = await settled(runs, "app");
+
+        expect(run).toMatchObject({ status: "passed", broughtIn: 1 });
+        expect({ reason: run.reason, refusedBy: run.refusedBy, stoppedBy: run.stoppedBy }).toEqual({ reason: undefined, refusedBy: undefined, stoppedBy: undefined });
+        // Both sides' work is on the remote, and here.
+        expect(await sh(origin, "ls-tree", "--name-only", "main")).toBe("a.txt\nb.txt\nc.txt");
+        expect(await sh(clone, "rev-parse", "HEAD")).toBe(await sh(origin, "rev-parse", "main"));
+        expect(count()).toBe(2);
+        expect(settledRuns).toHaveLength(1);
+        expect(notified()).toEqual([]);
+        expect(feed()).toEqual([]);
+    });
+
+    test("is out of its terminal while the commits come in, and still one push going", async () => {
+        const { clone, origin } = await ahead();
+        await remoteGains(origin, "c.txt", "three");
+        const { services } = fakes();
+        const runs = createPushRuns(services);
+        const bring = catchUpIn(clone);
+        let during: PushRun | undefined;
+        runs.catchUpWith(async (repo, branch) => {
+            during = runs.state("app");
+            return bring(repo, branch);
+        });
+        await runs.start("app", clone, PRESSED);
+        await settled(runs, "app");
+        expect(during).toMatchObject({ status: "running", command: "git push origin main" });
+        expect(during?.session).toBeUndefined();
+    });
+
+    test("stops at a clash, naming the files, with nothing changed here", async () => {
+        const { clone, origin } = await ahead();
+        await remoteGains(origin, "b.txt", "theirs");
+        const head = await sh(clone, "rev-parse", "HEAD");
+        const { services, notified, runs: count } = fakes();
+        const runs = createPushRuns(services);
+        runs.catchUpWith(catchUpIn(clone));
+        await runs.start("app", clone, PRESSED);
+        const run = await settled(runs, "app");
+        expect(run).toMatchObject({
+            status: "failed",
+            refusedBy: "remote",
+            reason: "the remote has changes that clash with yours in b.txt",
+            stoppedBy: { kind: "clash", paths: ["b.txt"] },
+        });
+        expect(run.broughtIn).toBeUndefined();
+        expect(count()).toBe(1);
+        expect(notified()).toEqual(["Push failed"]);
+        expect(await sh(clone, "rev-parse", "HEAD")).toBe(head);
+        expect(await sh(clone, "status", "--porcelain")).toBe("");
+    });
+
+    test("stops at uncommitted work the commits would overwrite, and leaves it as it was", async () => {
+        const { clone, origin } = await ahead();
+        await remoteGains(origin, "a.txt", "theirs");
+        await writeFile(join(clone, "a.txt"), "half-written\n");
+        const { services } = fakes();
+        const runs = createPushRuns(services);
+        runs.catchUpWith(catchUpIn(clone));
+        await runs.start("app", clone, PRESSED);
+        expect(await settled(runs, "app")).toMatchObject({ status: "failed", refusedBy: "remote", stoppedBy: { kind: "uncommitted", paths: ["a.txt"] } });
+        expect(await readFile(join(clone, "a.txt"), "utf8")).toBe("half-written\n");
+    });
+
+    test("is refused as git said it while an agent works in the main tree, whose files must not move", async () => {
+        const { clone, origin } = await ahead();
+        await remoteGains(origin, "c.txt", "three");
+        const { services } = fakes();
+        const runs = createPushRuns(services);
+        runs.catchUpWith(catchUpIn(clone, { mainTreeBusy: () => true }));
+        await runs.start("app", clone, PRESSED);
+        const run = await settled(runs, "app");
+        expect(run).toMatchObject({ status: "failed", refusedBy: "remote", reason: "! [rejected] main -> main (fetch first)" });
+        expect(run.stoppedBy).toBeUndefined();
+    });
+
+    // The History tab pushes any branch; bringing up the one checked out would move files for a push of another.
+    test("moves nothing for a push of a branch that is not checked out", async () => {
+        const { clone, origin } = await ahead();
+        await remoteGains(origin, "c.txt", "three");
+        await sh(clone, "switch", "-q", "-c", "elsewhere", "--track", "origin/main");
+        const head = await sh(clone, "rev-parse", "HEAD");
+        const { services } = fakes();
+        const runs = createPushRuns(services);
+        runs.catchUpWith(catchUpIn(clone));
+        await runs.start("app", clone, { ...PRESSED, branch: "main" });
+        expect(await settled(runs, "app")).toMatchObject({ status: "failed", refusedBy: "remote", reason: "! [rejected] main -> main (fetch first)" });
+        expect(await sh(clone, "rev-parse", "HEAD")).toBe(head);
+    });
+
+    test("gives up on a remote that moves again every time, rather than chase it", async () => {
+        const { clone, origin } = await ahead();
+        await remoteGains(origin, "c0.txt", "first");
+        const { services, runs: count } = fakes();
+        const runs = createPushRuns(services);
+        const bring = catchUpIn(clone);
+        let moves = 0;
+        runs.catchUpWith(async (repo, branch) => {
+            const outcome = await bring(repo, branch);
+            moves += 1;
+            await remoteGains(origin, `c${moves}.txt`, `again ${moves}`);
+            return outcome;
+        });
+        await runs.start("app", clone, PRESSED);
+        expect(await settled(runs, "app")).toMatchObject({ status: "failed", refusedBy: "remote", broughtIn: 2 });
+        expect(count()).toBe(3);
+    });
+
+    test("runs the pre-push hook over what came in, and a hook that refuses it is the hook's refusal", async () => {
+        const { clone, origin } = await ahead();
+        await remoteGains(origin, "c.txt", "three");
+        await hook(clone, 'test ! -f c.txt || { echo "c.txt breaks the build" >&2; exit 1; }');
+        const { services } = fakes();
+        const runs = createPushRuns(services);
+        runs.catchUpWith(catchUpIn(clone));
+        await runs.start("app", clone, PRESSED);
+        expect(await settled(runs, "app")).toMatchObject({ status: "failed", refusedBy: "hook", broughtIn: 1 });
+    });
+
+    test("stopped by hand while the commits come in, is cancelled and never goes", async () => {
+        const { clone, origin } = await ahead();
+        await remoteGains(origin, "b.txt", "theirs");
+        const { services, notified, runs: count } = fakes();
+        const runs = createPushRuns(services);
+        const bring = catchUpIn(clone);
+        runs.catchUpWith(async (repo, branch) => {
+            runs.cancel("app");
+            return bring(repo, branch);
+        });
+        await runs.start("app", clone, PRESSED);
+        expect((await settled(runs, "app")).status).toBe("cancelled");
+        expect(count()).toBe(1);
+        expect(notified()).toEqual([]);
+    });
+
+    test("is not what backing up by itself or a review branch does: those settle refused", async () => {
+        const catches = jest.fn(async () => ({ status: "current", ahead: 1 }) as const);
+        for (const options of [{ sentBy: "backup" as const }, { ...PRESSED, onto: "intentic/main" }]) {
+            const { clone, origin } = await ahead();
+            await sh(origin, "branch", "intentic/main", "main");
+            await remoteGains(origin, "c.txt", "three");
+            await sh(origin, "branch", "-f", "intentic/main", "main");
+            const { services } = fakes();
+            const runs = createPushRuns(services);
+            runs.catchUpWith(catches);
+            await runs.start("app", clone, options);
+            expect(await settled(runs, "app")).toMatchObject({ status: "failed", refusedBy: "remote" });
+        }
+        expect(catches).not.toHaveBeenCalled();
+    });
+});
+
 test("a remote that is not a repository settles as refused by the transport", async () => {
     const { clone } = await ahead();
     const nowhere = join(await temp(), "does-not-exist.git");
@@ -358,7 +550,8 @@ test("a cancel drops the push owed after the running one", async () => {
 // What the `pushes` route reads (every-push.ts): each repository's last run, kept past its end, saying what sent it.
 test("every repository's last run is held past its end, with what sent it", async () => {
     const { clone } = await ahead();
-    await hook(clone, "echo 'tests failed' >&2; exit 1");
+    // Held until both are seen going: on a busy machine the refusal could otherwise come before the second push starts.
+    await hook(clone, "while [ ! -e .git/go ]; do sleep 0.02; done; echo 'tests failed' >&2; exit 1");
     const { clone: other } = await ahead();
     const { services } = fakes();
     const runs = createPushRuns(services, () => {});
@@ -368,6 +561,7 @@ test("every repository's last run is held past its end, with what sent it", asyn
         ["app", "running", "push"],
         ["lib", "running", "backup"],
     ]);
+    await writeFile(join(clone, ".git", "go"), "");
     await settled(runs, "app");
     await settled(runs, "lib");
     expect(runs.held().map((run) => [run.repo, run.status, run.sentBy])).toEqual([

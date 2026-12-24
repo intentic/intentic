@@ -4,9 +4,9 @@ import type { PushRun, RepoChanges } from "@intentic/sandbox-contract/schemas/gi
 import { sandboxRef, sandboxShallowRef, sandboxValue } from "@intentic/extension-api";
 import { computed, type Ref, watch } from "vue";
 import { type ActionFailure, actionBusyIn, actionFailuresIn, dismissFailure, filePushRefusal, type SyncTarget, syncAll } from "./useChanges";
-import { operationRunning, operationsUnder } from "../../workbench/operations/operations";
+import { operationAt, operationRunning, operationsUnder } from "../../workbench/operations/operations";
 import { useVocabulary } from "../../workbench/views/vocabulary";
-import { type HeldPush, PUSH_RUNS, type PushFailure, type PushProgress } from "../workspace/push/pushOperation";
+import { type HeldPush, PUSH_RUN, PUSH_RUNS, type PushFailure, type PushProgress } from "../workspace/push/pushOperation";
 import { workspaceChangedSince, workspaceChangeMark } from "../workspace/changes/useWorkspaceLive";
 import { showPushTerminal, usePushRun } from "../workspace/push/usePushRun";
 import { ahead, behind, unpublished } from "../workspace/push/outgoingWork";
@@ -24,6 +24,9 @@ import { type AgentFix, combinedFix } from "../fixes/agentFix";
 //   git pre-push hook, which the push runs.
 // - while running, the surface says so in place, and the rail says so from anywhere else; no dialog, since
 //   there's nothing to decide yet.
+// - a remote that moved on (a pull request merged meanwhile, CI's formatter) is no question: the sandbox brings its
+//   commits in and the same push goes again (git/ops/push-run.ts), and the note a success leaves says how many came in,
+//   since files here moved with them.
 // - only a refusal raises `question`, wherever the user is: the command, git's reason, the terminal it ran in and the
 //   same push again. What to do about a refusal is the owner's call; the card only says what happened.
 // - nothing is lost by walking away: the question waits until it's answered.
@@ -45,6 +48,11 @@ export interface PendingPush {
     // What is going out, e.g. "3 commits across 2 repos", "intentic's branch".
     readonly what: string;
     readonly targets: readonly SyncTarget[];
+}
+
+/** A push that went, and how many commits its remote had gained that came in on the way: files here moved with those. */
+export interface SentPush extends PendingPush {
+    readonly pulledIn: number;
 }
 
 // A refusal the user must answer; a pass is never phrased as a question.
@@ -86,7 +94,7 @@ const standing = sandboxShallowRef<StandingVerdict | undefined>(() => undefined)
 const fromMemory = sandboxRef(() => false);
 // Push runs that settled as refused behind the question: the terminal each ran in.
 const refusedRuns = sandboxShallowRef<readonly PushRun[]>(() => []);
-const pushed = sandboxShallowRef<PendingPush | undefined>(() => undefined);
+const pushed = sandboxShallowRef<SentPush | undefined>(() => undefined);
 // Expires the "Pushed" note; a switch takes the note down with its timer.
 const pushedTimer = sandboxValue<ReturnType<typeof setTimeout> | undefined>(
     () => undefined,
@@ -155,6 +163,12 @@ const reopen = (): void => {
     fromMemory.value = true;
 };
 
+// What the pushes of `push` brought in, off their runs in the ledger (pushOperation.ts `sendPush`).
+const pulledInBy = (push: PendingPush): number =>
+    push.targets
+        .filter((target) => target.push)
+        .reduce((total, target) => total + (operationAt(PUSH_RUN(target.repo, push.view ?? SHARED_SCOPE))?.value?.broughtIn ?? 0), 0);
+
 // Back to rest, having sent what was asked; the note is the only thing left, and it expires on its own.
 const done = (push: PendingPush): void => {
     pending.value = undefined;
@@ -165,7 +179,7 @@ const done = (push: PendingPush): void => {
     // about a push that has already gone.
     standing.value = undefined;
     fromMemory.value = false;
-    pushed.value = push;
+    pushed.value = { ...push, pulledIn: pulledInBy(push) };
     clearTimeout(pushedTimer.value);
     pushedTimer.value = setTimeout(() => (pushed.value = undefined), PUSHED_NOTE_MS);
 };
@@ -205,8 +219,18 @@ const send = async (push: PendingPush): Promise<void> => {
     }
     sending.value = false;
     const runs = refused.map((repo) => failuresNow().get(repo)?.run).filter((run) => run !== undefined);
-    raise(push, refusalQuestion(push, refused), { runs, at: Date.now() });
+    const left = leftOf(push, refused);
+    pending.value = left;
+    raise(left, refusalQuestion(left, refused), { runs, at: Date.now() });
 };
+
+// What is left of a push some repositories refused: those alone, so a retry sends nothing that already went, and the
+// verdict retires once they are level, whatever is committed elsewhere meanwhile. On 2026-12-24 one repo of eight was
+// refused, and the retry pushed the other seven again before it.
+const leftOf = (push: PendingPush, refused: readonly string[]): PendingPush =>
+    refused.length === push.targets.length
+        ? push
+        : { ...push, what: refused.join(`, `), targets: push.targets.filter((target) => refused.includes(target.repo)) };
 
 // The question a refused send raises, from the failures useChanges filed against the repos that refused.
 const refusalQuestion = (push: PendingPush, refused: readonly string[]): PushQuestion => {
@@ -375,6 +399,11 @@ export const restoreVerdict = (held: readonly HeldPush[]): void => {
     standing.value = { push, question: runsQuestion(push, runs), runs, at: at > 0 ? at : Date.now(), mark: workspaceChangeMark() };
 };
 
+const pushedWords = ({ what, pulledIn }: SentPush): string =>
+    pulledIn > 0
+        ? t(`workspace.usePushFlow.pushedAndPulledIn`, { what, count: pulledIn }, pulledIn)
+        : t(`workspace.reviewPanel.pushedWhat`, { what });
+
 export function usePushFlow() {
     const reposNeedingPull = computed(() => new Set(refusedRuns.value.filter(pushNeedsPull).map((run) => run.repo)));
     const canSyncAndRetry = computed(() => pending.value?.targets.some((target) => target.push && reposNeedingPull.value.has(target.repo)) === true);
@@ -421,8 +450,12 @@ export function usePushFlow() {
         fromMemory: computed(() => fromMemory.value),
         // When the standing verdict settled, for a surface that dates it; the clock is the reader's, not this module's.
         verdictAt: computed(() => standing.value?.at),
-        // The just-sent note; the only thing this flow ever says about a success.
+        // The just-sent note; the only thing this flow ever says about a success, and the words it is said in.
         pushed: computed(() => pushed.value),
+        pushedLine: computed(() => (pushed.value === undefined ? undefined : pushedWords(pushed.value))),
+        // How many of the remote's commits came in before the push on the card was refused all the same: they are here now,
+        // so what the hook or the remote says is about them too.
+        pulledIn: computed(() => refusedRuns.value.reduce((total, run) => total + (run.broughtIn ?? 0), 0)),
         // Whether a push is in flight, sent here or followed; what the rail draws its spinner on.
         running: computed(() => pushGoing()),
         // The terminal of whichever run the moment is about; absent on a sandbox with no tmux wrapper, where a button

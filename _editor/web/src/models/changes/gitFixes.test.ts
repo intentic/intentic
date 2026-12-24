@@ -33,6 +33,14 @@ test(`any other refused push is asked to deal with the cause, its hook's finding
     expect(pushFix(`Push failed`, hook).goal).toContain(`fix what the hook found`);
 });
 
+test(`a push stopped bringing the remote's commits in is asked to settle that, then push`, () => {
+    const clash: PushRun = { ...ruleRefusal, output: `! [rejected] main -> main (fetch first)`, reason: `the remote has changes that clash with yours in a.ts`, stoppedBy: { kind: `clash`, paths: [`a.ts`] } };
+    const fix = pushFix(`Push failed`, clash);
+    expect(fix.reason).toBe(`the remote has changes that clash with yours in a.ts`);
+    expect(fix.goal).toContain(`resolving each conflict by reading both sides`);
+    expect(fix.goal).toContain(`Then push`);
+});
+
 test(`an operation left in progress names its conflicted files`, () => {
     const fix = operationFix({ repo: `root`, title: `A rebase is in progress`, operation: `rebase`, conflicted: [`a.ts`, `b.ts`] });
 

@@ -3,6 +3,8 @@ import type { PushRun, RepoChanges } from "@intentic/sandbox-contract/schemas/gi
 import { scopeKey, workspaceView, type ViewScope } from "../../app/workspaceScope";
 import { computed, effectScope, ref, type Ref } from "vue";
 import { freshImport } from "@intentic/testing/bun";
+import { forgetOperations, runOperation } from "../../workbench/operations/operations";
+import { PUSH_RUN } from "../workspace/push/pushOperation";
 import { refusalSummary } from "../workspace/push/refusalSummary";
 
 // No case here mounts a component: a push must finish, send, and raise its question even after the panel that
@@ -72,6 +74,8 @@ const PUSH = [{ repo: `intentic`, pull: false, push: true }];
 
 const load = async () => {
     jest.clearAllMocks();
+    // The ledger is module state: a run one case settled would be the next one's push.
+    forgetOperations();
     workspaceView.value = {};
     // Seams before the flow: each is asked for its state and put back to the start before the flow captures it.
     const changes = await import(`./useChanges`);
@@ -323,7 +327,7 @@ test(`a push the remote rejected asks with git's reason`, async () => {
     });
 });
 
-test(`sync and retry pulls only the rejected repo before pushing the original targets`, async () => {
+test(`sync and retry pulls and pushes only the rejected repo, not what already went`, async () => {
     const { flow, git } = await load();
     const run = refusedBy(`remote`, { reason: `! [rejected] main -> main (fetch first)`, output: `remote has new commits` });
     git.failures.value = new Map([[run.repo, { action: `Push failed`, detail: refusalSummary(run), run }]]);
@@ -338,11 +342,74 @@ test(`sync and retry pulls only the rejected repo before pushing the original ta
     await flush();
 
     expect(git.syncAll).toHaveBeenCalledTimes(2);
-    expect(git.syncAll).toHaveBeenLastCalledWith([
-        { repo: `intentic`, pull: true, push: true },
-        { repo: `other`, pull: false, push: true },
-    ]);
+    expect(git.syncAll).toHaveBeenLastCalledWith([{ repo: `intentic`, pull: true, push: true }]);
     expect(targets).toEqual([...PUSH, { repo: `other`, pull: false, push: true }]);
+});
+
+// 2026-12-24: eight repos pushed, one refused, and the retry pushed the seven that had gone again before it.
+test(`a push some repos refused is about those alone: its retry, its words and what retires it`, async () => {
+    const { flow, git } = await load();
+    const run = refusedBy(`hook`);
+    git.failures.value = new Map([[run.repo, { action: `Push failed`, detail: refusalSummary(run), run }]]);
+    flow.askSync(`Push`, `30 commits across 2 repos`, [{ repo: `other`, pull: false, push: true }, ...PUSH]);
+    await flush();
+
+    expect(flow.pending.value).toMatchObject({ what: `intentic`, targets: PUSH });
+    flow.dismiss();
+    // Commits made in the repo that went are no part of the verdict.
+    flow.settle([listed({ ahead: 0 }), listed({ ahead: 2 }, { repo: `other` })], {});
+    expect(flow.held.value).toBeUndefined();
+});
+
+test(`a retry after a refusal sends only what was refused`, async () => {
+    const { flow, git } = await load();
+    const run = refusedBy(`hook`);
+    git.failures.value = new Map([[run.repo, { action: `Push failed`, detail: refusalSummary(run), run }]]);
+    flow.askSync(`Push`, `30 commits across 2 repos`, [{ repo: `other`, pull: false, push: true }, ...PUSH]);
+    await flush();
+    git.failures.value = new Map();
+    flow.retry();
+    await flush();
+    expect(git.syncAll).toHaveBeenLastCalledWith(PUSH);
+    expect(flow.pushed.value?.what).toBe(`intentic`);
+});
+
+/* A REMOTE THAT MOVED ON IS NO QUESTION: the sandbox brings its commits in and the push goes again. */
+
+test(`a push that brought the remote's commits in on the way says so where it says it went, and asks nothing`, async () => {
+    const { flow, git } = await load();
+    git.syncAll.mockImplementationOnce(async () => {
+        const run: PushRun = { status: `passed`, repo: `intentic`, command: `git push origin main`, output: ``, exitCode: 0, broughtIn: 4 };
+        await runOperation(PUSH_RUN(`intentic`), { what: `Pushing intentic`, failed: () => ({ notice: { tone: `danger`, title: `` } }), quiet: true, task: async () => run });
+    });
+    flow.askSync(`Push`, `3 commits`, PUSH);
+    await flush();
+    expect(flow.question.value).toBeUndefined();
+    expect(flow.pushed.value).toMatchObject({ what: `3 commits`, pulledIn: 4 });
+    expect(flow.pushedLine.value).toBe(`Pushed 3 commits · 4 pulled in`);
+});
+
+test(`a push that brought nothing in says only what went`, async () => {
+    const { flow } = await load();
+    flow.askSync(`Push`, `3 commits`, PUSH);
+    await flush();
+    expect(flow.pushedLine.value).toBe(`Pushed 3 commits`);
+});
+
+// Syncing again would meet the same clash, so the card leads with the agent that can settle it instead.
+test(`a push stopped at a clash names the files and offers no sync`, async () => {
+    const loaded = await load();
+    const { flow } = loaded;
+    const output = `! [rejected] main -> main (fetch first)`;
+    await pushRefused(loaded, refusedBy(`remote`, { output, reason: `the remote has changes that clash with yours in a.ts`, stoppedBy: { kind: `clash`, paths: [`a.ts`] } }));
+    expect(flow.question.value?.detail).toBe(`couldn't go: the remote's new commits change the same lines as yours in a.ts.`);
+    expect(flow.canSyncAndRetry.value).toBe(false);
+});
+
+test(`a hook that refuses what came in is asked about with how much came in`, async () => {
+    const loaded = await load();
+    await pushRefused(loaded, refusedBy(`hook`, { broughtIn: 2 }));
+    expect(loaded.flow.pulledIn.value).toBe(2);
 });
 
 test(`sync is not offered for hook refusals and becomes available again on reopening a remote refusal`, async () => {

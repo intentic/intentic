@@ -1,5 +1,5 @@
 import type { BackupDestination, BackupProblemKind, SecretFinding } from "@intentic/sandbox-contract/schemas/git/backup";
-import type { PushSentBy } from "@intentic/sandbox-contract/schemas/git/git";
+import type { PushSentBy } from "@intentic/sandbox-contract/schemas/git/push-refusal";
 import { errorMessage } from "@intentic/base/errors";
 import { opt } from "../../../opt.js";
 import type { PushRuns, PushStartOptions } from "../../ops/push-run.js";

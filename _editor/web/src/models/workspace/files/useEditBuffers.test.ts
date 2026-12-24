@@ -1,5 +1,5 @@
 import { resetSandboxScope } from "@intentic/extension-api";
-import { dropEditBuffers, useEditBuffers } from "./useEditBuffers";
+import { dropCleanBuffers, dropEditBuffers, useEditBuffers } from "./useEditBuffers";
 
 // The contract FileViewer's non-destructive re-read relies on: after a save, baseline == on-disk text, so the
 // file-watch echo of the user's OWN write reconciles to a no-op (no flicker, no false "changed on disk"), while a
@@ -70,6 +70,20 @@ describe(`useEditBuffers`, () => {
 
         expect(edit.bufferOf(`e.ts`)).toBeUndefined();
         expect(edit.bufferOf(`f.ts`)).toBeUndefined();
+    });
+
+    // The remote's commits come in with a push, or by following it: nobody pressed that to lose what they were typing.
+    it(`a tree that moved by itself takes the clean buffers and leaves unsaved typing, still dirty`, () => {
+        const edit = useEditBuffers();
+        edit.setBaseline(`clean.ts`, `one\n`);
+        edit.setBaseline(`typing.ts`, `two\n`);
+        edit.setBuffer(`typing.ts`, `two and a half`);
+
+        dropCleanBuffers();
+
+        expect(edit.bufferOf(`clean.ts`)).toBeUndefined();
+        expect(edit.bufferOf(`typing.ts`)).toBe(`two and a half`);
+        expect(edit.isDirty(`typing.ts`)).toBe(true);
     });
 });
 

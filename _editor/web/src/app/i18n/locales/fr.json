@@ -15959,6 +15959,7 @@
             "newsChannelHint": "Tours terminés, mentions et autres nouvelles de vos agents."
         },
         "pushQuestionBody": {
+            "pulledInFirst": "{count} commit du distant a d'abord été récupéré. | {count} commits du distant ont d'abord été récupérés.",
             "syncAndRetry": "Synchroniser et réessayer",
             "syncHint": "Le dépôt distant contient des commits nécessaires à cette branche. La synchronisation les récupère avant de réessayer le push. Si des modifications se chevauchent, elle s’arrête pour vous permettre de les résoudre.",
             "copyDetails": "Copier les détails",
@@ -17089,6 +17090,7 @@
             "unstageFailed": "Échec de la désindexation"
         },
         "usePushFlow": {
+            "pushedAndPulledIn": "{what} poussé(s) · {count} récupéré | {what} poussé(s) · {count} récupérés",
             "failed": "{verb} a échoué",
             "reposRefusedEachRow": "{count} dépôts l'ont refusé, chaque ligne dit pourquoi."
         },
@@ -17418,6 +17420,8 @@
             "video": "Vidéo"
         },
         "refusalSummary": {
+            "clash": "n'a pas pu partir : les nouveaux commits du distant modifient les mêmes lignes que les vôtres dans {files}.",
+            "uncommitted": "n'a pas pu partir : les nouveaux commits du distant modifient des fichiers que vous n'avez pas encore commités : {files}.",
             "cancelled": "a été arrêté avant la fin.",
             "couldNotRun": "n'a pas pu s'exécuter du tout.",
             "couldNotRunBecause": "n'a pas pu s'exécuter : {reason}",

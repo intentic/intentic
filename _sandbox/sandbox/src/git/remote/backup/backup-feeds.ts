@@ -6,6 +6,7 @@ import { type Engine, recordOf, situationOf, touch } from "./backup-engine.js";
 import { remoteUrlOf } from "./backup-position.js";
 import { reviewPullRequest } from "./backup-pull-request.js";
 import type { RepoFollow } from "../follow-origin.js";
+import { clashReason } from "../follow-upstream.js";
 
 // What the backup engine hears from elsewhere: every settled push of the main tree, however it was started
 // (push-run.ts onSettled), and every round of following the remote (follow-origin.ts onRound).
@@ -51,6 +52,12 @@ export const settled = async (engine: Engine, run: PushRun): Promise<void> => {
         return;
     }
     const kind = run.timedOut === true ? "other" : pushProblemKind(run);
+    // The push met the clash itself, bringing the remote's commits in to go again (push-run.ts).
+    if (run.stoppedBy?.kind === "clash") {
+        await clashed(engine, run.repo, run.stoppedBy.paths);
+        arrangeRetry(engine, run.repo, kind);
+        return;
+    }
     if (kind === "remote-ahead" && engine.problems.standing(run.repo)?.problem.kind === "remote-clash") {
         arrangeRetry(engine, run.repo, kind);
         return;
@@ -94,8 +101,6 @@ const switchToReview = async (engine: Engine, repo: string): Promise<void> => {
     // The destination is part of what a held problem compares: every repository's held send decides again, and goes.
     await settingsMoved(engine);
 };
-
-const clashReason = (paths: readonly string[]): string => `the remote has changes that clash with yours in ${paths.join(", ")}`;
 
 // Following stopped short of a merge: the clash is the problem, and a new one is one line on the activity feed.
 const clashed = async (engine: Engine, repo: string, conflicted: readonly string[]): Promise<void> => {
