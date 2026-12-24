@@ -19,7 +19,7 @@ self-hosted-runner:
         # The single interactive Windows machine, which carries NEITHER of the two above: `runs-on` is an AND
         # over labels, so a Windows box carrying `intentic` would be handed container jobs it cannot run.
         - windows-desktop
-        # Two Linux runner processes on the same host that carry ONLY this label, so ci.yml's `autofix` never queues
-        # behind the six shared runners' long jobs. Not `intentic`: a runner carrying both would be handed any job and
+        # The light Linux runner processes, which carry ONLY this label, so ci.yml's `autofix` never queues behind the
+        # shared runners' long jobs. Not `intentic`: a runner carrying both would be handed any job and
         # be busy when it is needed.
         - intentic-light

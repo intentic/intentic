@@ -7,7 +7,14 @@ Our own runners do the CI jobs that need a warm disk or the machine itself. GitH
 | GitHub's runners | `changes`, `preflight`, the verify lanes, the images, the CI images, a release's plan, images, agents and `publish`, CodeQL | They start well from nothing, or mostly move files to and from GitHub. The repository is public, so they are free, and twenty run at once. |
 | The fleet | Every native and desktop build, browser and Postgres tests, the privileged suites, the platform deploy, nightlies | A cold cargo or Blood build takes twenty minutes, a warm one two. |
 
-The fleet is eight runners on omen, in WSL2. Six carry `intentic,desktop`. The two `-light-` ones carry only `intentic-light` and run `autofix`, which must push before main moves on.
+The fleet is ten runners:
+
+| Computer | Workers | Light | Notes |
+| --- | --- | --- | --- |
+| omen, in WSL2 | 6 | 2 | |
+| radarsu-server | 1 | 1 | 32 GB of memory but two cores: a job takes up to three times as long as on omen, and a second worker would slow both. It also runs the platform's standby. |
+
+Workers carry `intentic,desktop`. The `-light-` ones carry only `intentic-light` and run `autofix`, which must push before main moves on.
 
 Before you put a job on the fleet, ask whether it needs the warm disk. A job that would do as well on GitHub's runners takes a place from one that would not.
 
@@ -75,6 +82,7 @@ A run whose `checks` waits is in main's queue, behind the run before it. If that
 2. On Windows: `setup-wsl-fleet.ps1 -Check`; the log is `%LOCALAPPDATA%\intentic\ci-fleet\fleet.log`.
 3. `journalctl -u intentic-ci-fleet` has every cleanup pass.
 4. `pnpm ci:audit --logs` groups recent failures.
+5. A runner that is online but never busy has probably lost its labels: compare them on GitHub with the table above. Never take labels off because a disk is full. The fleet service holds a computer's runners while its disk is low, and lets them go by itself.
 
 No Docker in the WSL distro: restart Docker Desktop's WSL integration.
 

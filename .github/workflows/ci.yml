@@ -124,7 +124,7 @@ jobs:
   # but release.yml's `publish`): the token reaches git only on the push's own command line, as a header it does not
   # write anywhere, in the one step that pushes.
   #
-  # On the light lane, two runner processes on the fleet's computer that carry `intentic-light` alone, so a fix is not
+  # On the light lane, the fleet's runner processes that carry `intentic-light` alone, so a fix is not
   # queued behind the push's own jobs while main moves on; in ci-desktop because that image carries both node and the
   # rust toolchain rustfmt needs. The install is the one oxlint needs, against the warm shared store; it is skipped
   # when the push changed no file oxlint reads, and removed again at the end (the last step says why). No job-level concurrency group: a queued run would cancel the one
