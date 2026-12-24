@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 356" width="640" height="456" role="img" aria-labelledby="t">
+<title id="t">The eight states of a chat, by whose move it is</title>
+<style>svg{--bg:#fff;--card:#f6f6f7;--line:#d5d7dc;--edge:#8b919c;--ink:#191919;--soft:#555b67;--you:#b8500c;--youwash:#fdf0e6;--box:#1f6fcb;--boxwash:#eaf3fd}
+@media (prefers-color-scheme:dark){svg{--bg:#191919;--card:#242528;--line:#3d4046;--edge:#858b96;--ink:#f0f0f0;--soft:#adb1ba;--you:#f0914d;--youwash:#38251a;--box:#6cacf3;--boxwash:#1b2c41}}
+text{font-family:"Public Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;fill:var(--ink)}
+.b{font-weight:600;font-size:15px}.s{fill:var(--soft)}.m{text-anchor:middle}.y{fill:var(--you)}.x{fill:var(--box)}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--line)}.you{fill:var(--youwash);stroke:var(--you)}.box{fill:var(--boxwash);stroke:var(--box)}.ghost{fill:none;stroke:var(--box);stroke-dasharray:4 4}
+.w{fill:none;stroke:var(--edge);stroke-width:1.5}.d{stroke-dasharray:4 4}</style>
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" style="fill:var(--edge)"/></marker></defs>
+<rect x="0" y="0" width="500" height="356" rx="8" class="bg"/>
+<text x="94" y="28" class="b m y">Your move</text>
+<text x="406" y="28" class="b m x">The sandbox's move</text>
+<rect x="211" y="42" width="78" height="300" rx="8" class="card"/>
+<text x="250" y="188" class="b m">Working</text>
+<text x="250" y="208" class="s m">a turn runs</text>
+<rect x="12" y="42" width="164" height="66" rx="8" class="you"/>
+<text x="24" y="70" class="b">Idle</text>
+<text x="24" y="91" class="s">Send a message</text>
+<path d="M178 75H209" class="w" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="12" y="120" width="164" height="66" rx="8" class="you"/>
+<text x="24" y="148" class="b">Asking you</text>
+<text x="24" y="169" class="s">Answer, or press Stop</text>
+<path d="M178 153H209" class="w" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="12" y="198" width="164" height="66" rx="8" class="you"/>
+<text x="24" y="226" class="b">Stopped</text>
+<text x="24" y="247" class="s">Press Continue</text>
+<path d="M178 231H209" class="w" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="12" y="276" width="164" height="66" rx="8" class="you"/>
+<text x="24" y="304" class="b">Blocked</text>
+<text x="24" y="325" class="s">Fix the cause first</text>
+<path d="M178 309H209" class="w" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="324" y="81" width="164" height="66" rx="8" class="box"/>
+<text x="336" y="109" class="b">Waiting</text>
+<text x="336" y="130" class="s">For a reset or memory</text>
+<path d="M291 114H322" class="w" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="324" y="159" width="164" height="66" rx="8" class="box"/>
+<text x="336" y="187" class="b">Returning</text>
+<text x="336" y="208" class="s">After a restart</text>
+<path d="M291 192H322" class="w" marker-start="url(#a)" marker-end="url(#a)"/>
+<rect x="324" y="237" width="164" height="66" rx="8" class="box"/>
+<text x="336" y="265" class="b">Ending</text>
+<text x="336" y="286" class="s">Then it is Stopped</text>
+<path d="M291 270H322" class="w" marker-end="url(#a)"/>
+</svg>

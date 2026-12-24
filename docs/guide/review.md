@@ -8,7 +8,7 @@ Read what an agent changed, then bring it into your files or throw it away.
 4. Press **Land now**. The work arrives as uncommitted changes under **Workspace ▸ Changes**.
 5. Press **Commit**, then push.
 
-To land without pressing, turn on **Sandbox ▸ Agent ▸ Finishing ▸ Land finished work automatically**. One chat can override it with **Holds on branch** or **Lands when done**.
+To land without pressing, switch **Sandbox ▸ Agent** to **Advanced** and turn on **Finishing ▸ Land finished work automatically**. One chat can override it with **Holds on branch** or **Lands when done**.
 
 ## When it cannot land
 

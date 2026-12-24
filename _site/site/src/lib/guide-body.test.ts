@@ -5,3 +5,7 @@ test("a guide's title and first sentence are the page's, and its links lead to p
     const html = '<h1 id="a">Choose a model</h1>\n<p>When one is slow.</p>\n<p>See <a href="roles.md#pick">roles</a> and <a href="https://x.dev/a.md">x</a>.</p>';
     expect(guideBody(html)).toBe('<p>See <a href="/docs/roles/#pick">roles</a> and <a href="https://x.dev/a.md">x</a>.</p>');
 });
+
+test("what follows the first sentence stays on the page", () => {
+    expect(guideBody("<h1>Fix a sandbox</h1>\n<p>Get it running again. Your files stay. All of them.</p>\n<h2>Check</h2>")).toBe("<p>Your files stay. All of them.</p>\n<h2>Check</h2>");
+});

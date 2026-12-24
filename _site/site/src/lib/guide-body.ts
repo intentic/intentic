@@ -3,6 +3,11 @@
 export function guideBody(html: string): string {
     return html
         .replace(/^\s*<h1[^>]*>[\s\S]*?<\/h1>\s*/, "")
-        .replace(/^<p>[\s\S]*?<\/p>\s*/, "")
+        .replace(/^<p>([\s\S]*?)<\/p>\s*/, (_whole, paragraph: string) => {
+            // Only the first sentence is the lead (intentic-docs `leadSentence`, which ends one where a capital follows);
+            // what comes after it in the paragraph is said nowhere else.
+            const rest = /[.!?]\s+((?:<[^>]+>)*[A-Z(][\s\S]*)$/.exec(paragraph)?.[1];
+            return rest === undefined ? "" : `<p>${rest}</p>\n`;
+        })
         .replace(/href="([a-z0-9-]+)\.md(#[^"]*)?"/g, (_whole, id: string, hash: string | undefined) => `href="/docs/${id}/${hash ?? ""}"`);
 }

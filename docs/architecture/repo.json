@@ -556,11 +556,12 @@
             "name": "Conversations",
             "oneLiner": "One task, one agent, its own copy of the code.",
             "tasks": [
+                "chat",
+                "chat-resources",
                 "parallel-agents",
                 "review",
                 "roles",
-                "remote-runners",
-                "chat-state"
+                "remote-runners"
             ],
             "packages": [
                 "_sandbox/agent-context",

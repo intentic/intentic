@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 184" width="640" height="236" role="img" aria-labelledby="t">
+<title id="t">How a chat's state is decided</title>
+<style>svg{--bg:#fff;--card:#f6f6f7;--line:#d5d7dc;--edge:#8b919c;--ink:#191919;--soft:#555b67;--you:#b8500c;--youwash:#fdf0e6;--box:#1f6fcb;--boxwash:#eaf3fd}
+@media (prefers-color-scheme:dark){svg{--bg:#191919;--card:#242528;--line:#3d4046;--edge:#858b96;--ink:#f0f0f0;--soft:#adb1ba;--you:#f0914d;--youwash:#38251a;--box:#6cacf3;--boxwash:#1b2c41}}
+text{font-family:"Public Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;fill:var(--ink)}
+.b{font-weight:600;font-size:15px}.s{fill:var(--soft)}.m{text-anchor:middle}.y{fill:var(--you)}.x{fill:var(--box)}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--line)}.you{fill:var(--youwash);stroke:var(--you)}.box{fill:var(--boxwash);stroke:var(--box)}.ghost{fill:none;stroke:var(--box);stroke-dasharray:4 4}
+.w{fill:none;stroke:var(--edge);stroke-width:1.5}.d{stroke-dasharray:4 4}</style>
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" style="fill:var(--edge)"/></marker></defs>
+<rect x="0" y="0" width="500" height="184" rx="8" class="bg"/>
+<rect x="12" y="14" width="138" height="104" rx="8" class="card"/>
+<text x="81" y="40" class="b m">What it knows</text>
+<text x="81" y="64" class="s m">What you asked</text>
+<text x="81" y="84" class="s m">AI accounts</text>
+<text x="81" y="104" class="s m">Machines</text>
+<rect x="181" y="14" width="138" height="104" rx="8" class="box"/>
+<text x="250" y="40" class="b m">The sandbox</text>
+<text x="250" y="64" class="s m">decides the state</text>
+<text x="250" y="84" class="s m">and which</text>
+<text x="250" y="104" class="s m">buttons work</text>
+<rect x="350" y="14" width="138" height="104" rx="8" class="card"/>
+<text x="419" y="40" class="b m">Every screen</text>
+<text x="419" y="64" class="s m">shows the same:</text>
+<text x="419" y="84" class="s m">editor, phone,</text>
+<text x="419" y="104" class="s m">Agents board</text>
+<path d="M152 66H179" class="w" marker-end="url(#a)"/>
+<path d="M321 66H348" class="w" marker-end="url(#a)"/>
+<path d="M419 118V138Q419 148 409 148H260Q250 148 250 138V120" class="w" marker-end="url(#a)"/>
+<text x="335" y="168" class="s m">what you press or write</text>
+</svg>

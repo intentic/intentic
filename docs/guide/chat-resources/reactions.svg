@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 554" width="640" height="709" role="img" aria-labelledby="t">
+<title id="t">What a chat does by itself, and what waits for you</title>
+<style>svg{--bg:#fff;--card:#f6f6f7;--line:#d5d7dc;--edge:#8b919c;--ink:#191919;--soft:#555b67;--you:#b8500c;--youwash:#fdf0e6;--box:#1f6fcb;--boxwash:#eaf3fd}
+@media (prefers-color-scheme:dark){svg{--bg:#191919;--card:#242528;--line:#3d4046;--edge:#858b96;--ink:#f0f0f0;--soft:#adb1ba;--you:#f0914d;--youwash:#38251a;--box:#6cacf3;--boxwash:#1b2c41}}
+text{font-family:"Public Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;fill:var(--ink)}
+.b{font-weight:600;font-size:15px}.s{fill:var(--soft)}.m{text-anchor:middle}.y{fill:var(--you)}.x{fill:var(--box)}
+.bg{fill:var(--bg)}.card{fill:var(--card);stroke:var(--line)}.you{fill:var(--youwash);stroke:var(--you)}.box{fill:var(--boxwash);stroke:var(--box)}.ghost{fill:none;stroke:var(--box);stroke-dasharray:4 4}
+.w{fill:none;stroke:var(--edge);stroke-width:1.5}.d{stroke-dasharray:4 4}</style>
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" style="fill:var(--edge)"/></marker></defs>
+<rect x="0" y="0" width="500" height="554" rx="8" class="bg"/>
+<text x="127" y="28" class="b m x">Goes on by itself</text>
+<text x="373" y="28" class="b m y">Waits for you</text>
+<text x="12" y="60" class="b">AI accounts</text>
+<rect x="258" y="70" width="230" height="34" rx="8" class="you"/>
+<text x="270" y="92">The allowance is spent</text>
+<rect x="258" y="110" width="230" height="34" rx="8" class="you"/>
+<text x="270" y="132">The provider is down</text>
+<rect x="258" y="150" width="230" height="34" rx="8" class="you"/>
+<text x="270" y="172">The plan lacks the model</text>
+<rect x="258" y="190" width="230" height="34" rx="8" class="you"/>
+<text x="270" y="212">Another sign-in is refused</text>
+<rect x="12" y="70" width="204" height="74" rx="8" class="ghost"/>
+<text x="24" y="102" class="s">These two can as well,</text>
+<text x="24" y="122" class="s">if you set them to</text>
+<path d="M256 87H218" class="w d" marker-end="url(#a)"/>
+<path d="M256 127H218" class="w d" marker-end="url(#a)"/>
+<rect x="12" y="190" width="230" height="34" rx="8" class="box"/>
+<text x="24" y="212">A Claude sign-in expires</text>
+<text x="12" y="256" class="b">The sandbox's machine</text>
+<rect x="12" y="266" width="230" height="34" rx="8" class="box"/>
+<text x="24" y="288">Memory is short</text>
+<rect x="12" y="306" width="230" height="34" rx="8" class="box"/>
+<text x="24" y="328">Many tests start at once</text>
+<rect x="12" y="346" width="230" height="34" rx="8" class="box"/>
+<text x="24" y="368">The sandbox restarts</text>
+<rect x="258" y="266" width="230" height="34" rx="8" class="you"/>
+<text x="270" y="288">The disk is nearly full</text>
+<text x="12" y="412" class="b">Other computers</text>
+<rect x="12" y="422" width="230" height="34" rx="8" class="box"/>
+<text x="24" y="444">A runner loses connection</text>
+<rect x="12" y="462" width="230" height="34" rx="8" class="box"/>
+<text x="24" y="484">The computer for tests is off</text>
+<rect x="12" y="502" width="230" height="34" rx="8" class="box"/>
+<text x="24" y="524">A connected computer is off</text>
+<rect x="258" y="422" width="230" height="34" rx="8" class="you"/>
+<text x="270" y="444">The runner is off when you send</text>
+</svg>
