@@ -1,6 +1,7 @@
 import { afterResize, layoutResizing } from "@intentic/ui";
-import { canAnimate, FOLD_EASE, lessMotion, REVEAL_MS, slideFrom } from "@intentic/ui/motion";
+import { canAnimate, FOLD_MS, lessMotion, slideFrom } from "@intentic/ui/motion";
 import type { BoardView } from "./boardView";
+import { boxFoot, cutCards, type LaneRoomLines, showCards, TRAY, trimCards } from "./cornerCut";
 import { type ComponentPublicInstance, computed, type CSSProperties, nextTick, onBeforeUnmount, onMounted, type Ref, ref, watch } from "vue";
 
 // FINISHED BROKERS THE CORNER. While the host stands something in the board's bottom-right corner (Agents.vue: Usage left,
@@ -8,8 +9,10 @@ import { type ComponentPublicInstance, computed, type CSSProperties, nextTick, o
 // pinned there, so what stands at its foot is always whole on screen and never lengthens the board: the lanes beside it
 // may scroll, this column does not. What gives way is Finished's own cards: only those that fit whole above the corner
 // are drawn, the rest join the lane's "N earlier" count (its header's fold). Pressing that (or opening the archive, or a
-// filter listing every match) lets the lane scroll inside its own column, as does unfolding a group of subagents.
-// The corner still stands under it and is told it is `crowded` so it can give the scrolling cards more room.
+// filter listing every match) lets the lane scroll inside its own column. So does a tray unfolded past the room kept for
+// it, a routine's earlier runs or a card's subagents, but on the cards already drawn: what stands above the row pressed
+// stays where it is (cornerCut.ts). Scrolling, the corner still stands under the lane and is told it is `crowded`, so it
+// can give the lane more room.
 //
 // The fit is read off the drawn cards, never estimated: every card of Finished's window is rendered, all are shown and
 // measured, and the ones whose bottom falls past the lane's card box (less the tile board's "N earlier" row under them)
@@ -40,8 +43,10 @@ export interface CornerFitHost {
 // and at its foot room for the last card's drop (a wallpaper's reaches ~2.25rem down, skins/wallpapers.css). The room
 // above is 16px because the hover bar floats 14px over the card's top (CardHoverBar's `-top-3.5`): 12px cut its edge off.
 // On the right the box reaches into the board's own padding by its scrollbar's width too (`barRoom`), so the bar stands
-// beside the cards: taken out of their column, it narrowed every card on the frame the lane opened, and rewrapped them.
-const BLEED = `-ml-2 -mt-4 pl-2 pt-4 pb-6`;
+// beside the cards: taken out of their column, it narrowed every card on the frame the lane opened, and rewrapped them. Its
+// gutter is kept whether or not a bar is drawn, or a tray that just fits widened the lane by the bar as it opened. A lane
+// ending in the routines' plate, which drops no shadow, takes no room at its foot: a bar flashed for it as a tray opened.
+const BLEED = `scrollbar-stable -ml-2 -mt-4 pl-2 pt-4 not-[:has(.ground-rows)]:pb-6`;
 const BLEED_PX = 8;
 // That room above reaches 16px up over the lane's header, which paints no ground under a wallpaper: scrolled, a card
 // sliding through it drew over the header's name and chips. Once the box is scrolled at all, that band is clipped away,
@@ -62,6 +67,8 @@ const SCROLLED_CLIP = `[clip-path:inset(1rem_0_0_0)]`;
 // masked box is a stacking context (see above), so at the top its open band is shut until a card in it is pointed at or
 // focused, the only time a hover bar needs it, and the header's presses stay the header's.
 const FADE = `4rem`;
+// What a scroll brings into view lands clear of that fade, and of the band shut at the top (SCROLLED_CLIP).
+const SCROLL_CLEAR = `scroll-pt-4 scroll-pb-16`;
 // Longer than FADE at any type size.
 const FADE_PX = 160;
 const RUNS_ON = `data-runs-on`;
@@ -85,92 +92,6 @@ const fadeFoot = (box: HTMLElement, scrolls: boolean): void => {
 // honour the margin only when BOTH axes are `clip`, so the box clips sideways too (`overflow-clip`, not
 // `overflow-y-clip`): clipped on one axis, the margin was ignored and the bar was cut off at the header's foot.
 const CLIP_MARGIN = `[overflow-clip-margin:2.5rem]`;
-
-// The card list's own bottom padding (AgentsView's `pb-2.5`), between the last card and the "N earlier" row; and that
-// row's height, until one is drawn to measure.
-const LIST_PAD_PX = 10;
-const TAIL_PX = 34;
-const EXPANDED_TRAY = `data-expanded-tray`;
-
-// FINISHED'S ROUTINES ARE NEVER CUT (laneGroups.isRoutine): one row per automation, standing at the foot of the lane's own
-// cards (AgentsView's `data-routines` block), so the lane's own cards give way for them as they do for the corner. Their
-// rows are no units here, and the floor lies the block's height above the box's foot.
-const FOOT = `[data-routines]`;
-const unitsIn = (box: HTMLElement): HTMLElement[] =>
-    [...box.querySelectorAll<HTMLElement>(`[data-fold-unit], [data-fit-unit]`)].filter((unit) => unit.closest(FOOT) === null);
-const isOut = (unit: HTMLElement): boolean => unit.style.display === `none`;
-
-// The room the routines take under the last card still drawn: from that card's foot to theirs, so the gap and their head
-// are counted with them. None while there are none, or no card above them to give way.
-const footRoom = (box: HTMLElement, units: readonly HTMLElement[]): number => {
-    const foot = box.querySelector<HTMLElement>(FOOT);
-    const shown = units.filter((unit) => !isOut(unit));
-    if (foot === null || shown.length === 0) {
-        return 0;
-    }
-    return Math.max(0, foot.getBoundingClientRect().bottom - Math.max(...shown.map((unit) => unit.getBoundingClientRect().bottom)));
-};
-
-// The line no card's bottom may pass: the box's own foot, less room for the "N earlier" row whenever there will be one
-// (`tailRow`, and the window already leaves cards out (`folded`), or a card of `units` falls past the foot), else less the
-// list's padding alone, so the gap down to the corner never shrinks to the corner's own padding.
-const floorOf = (box: HTMLElement, units: readonly HTMLElement[], folded: boolean, tailRow: boolean): number => {
-    const bottom = box.getBoundingClientRect().bottom + 0.5 - footRoom(box, units);
-    if (!tailRow || !(folded || units.some((unit) => unit.getBoundingClientRect().bottom > bottom))) {
-        return bottom - LIST_PAD_PX;
-    }
-    // Its own bottom margin may fall under the corner's top padding, so it is not room the cards give up.
-    return bottom - (box.querySelector<HTMLElement>(`[data-fit-tail]`)?.offsetHeight ?? TAIL_PX) - LIST_PAD_PX;
-};
-
-// A card given back after it was taken out fades in where it stands, rather than appearing in one frame.
-export const fadeIn = (units: readonly HTMLElement[]): void => {
-    if (units.length === 0 || lessMotion()) {
-        return;
-    }
-    for (const unit of units) {
-        if (canAnimate(unit)) {
-            unit.animate([{ opacity: 0 }, { opacity: 1 }], { duration: REVEAL_MS, easing: FOLD_EASE });
-        }
-    }
-};
-
-// Takes out every card from the first whose bottom falls past the floor (never skipping one to show a later one), and
-// answers how many it took out. Not cutting, it shows them all.
-const cutCards = (box: HTMLElement, cutting: boolean, folded: boolean, tailRow: boolean): number => {
-    const units = unitsIn(box);
-    const wereOut = units.filter(isOut);
-    for (const unit of wereOut) {
-        unit.style.display = ``;
-    }
-    // Scrolling, nothing is cut: a lane of eighty is not measured card by card to learn it.
-    if (!cutting) {
-        fadeIn(wereOut);
-        return 0;
-    }
-    const floor = floorOf(box, units, folded, tailRow);
-    const from = units.findIndex((unit) => unit.getBoundingClientRect().bottom > floor);
-    const cut = from === -1 ? [] : units.slice(from);
-    for (const unit of cut) {
-        unit.style.display = `none`;
-    }
-    fadeIn(wereOut.filter((unit) => !cut.includes(unit)));
-    return cut.length;
-};
-
-// One frame of a drag: takes out the cards that have stopped fitting, from the first whose bottom falls past the floor,
-// and gives none back (that waits for the full read once the hand rests, which can show every card to measure it). It
-// reads only the layout the frame draws anyway and writes only when a card crosses, so the drag keeps its frames.
-const trimCards = (box: HTMLElement, folded: boolean, tailRow: boolean): number => {
-    const units = unitsIn(box);
-    const shown = units.filter((unit) => !isOut(unit));
-    const floor = floorOf(box, shown, folded || shown.length < units.length, tailRow);
-    const from = units.findIndex((unit) => !isOut(unit) && unit.getBoundingClientRect().bottom > floor);
-    for (const unit of from === -1 ? [] : units.slice(from)) {
-        unit.style.display = `none`;
-    }
-    return units.filter(isOut).length;
-};
 
 // Where a lane pinned in the grid stands and how tall it is: the scroller's height, less the grid's padding above and below
 // (`foot`, which the corner keeps above itself too, so it stands with the same air on both sides).
@@ -197,11 +118,12 @@ const roomIn = (port: HTMLElement, lanes: HTMLElement): LaneRoom => {
 };
 
 // Reads the box once a frame at most, after any resize handle rests or is released; mid-drag, keeps up once a frame.
-const useWatchedBox = (box: Ref<HTMLElement | undefined>, scroller: Ref<HTMLElement | undefined>, read: () => void, keepUp: () => void) => {
-    const expandedTray = ref(false);
-    const readTray = (): void => {
-        expandedTray.value = box.value?.querySelector(`[${EXPANDED_TRAY}]`) != null;
-    };
+// `changed` is told when what the box holds may stand otherwise, which a read of the same box at the same size need not ask.
+const useWatchedBox = (
+    box: Ref<HTMLElement | undefined>,
+    scroller: Ref<HTMLElement | undefined>,
+    { read, keepUp, changed }: { readonly read: () => void; readonly keepUp: () => void; readonly changed: () => void },
+): (() => void) => {
     let frame = 0;
     const readOnFrame = (): void => {
         frame ||= requestAnimationFrame(() => {
@@ -223,22 +145,23 @@ const useWatchedBox = (box: Ref<HTMLElement | undefined>, scroller: Ref<HTMLElem
             keepUpOnFrame();
         }
     };
-    const resized = new ResizeObserver(schedule);
-    const changed = new MutationObserver(() => {
-        readTray();
+    const scheduleChanged = (): void => {
+        changed();
         schedule();
-    });
+    };
+    const resized = new ResizeObserver(schedule);
+    const mutated = new MutationObserver(scheduleChanged);
     watch(box, (cards, was) => {
-        was?.removeEventListener(`transitionend`, schedule);
-        changed.disconnect();
+        was?.removeEventListener(`transitionend`, scheduleChanged);
+        mutated.disconnect();
         if (cards !== undefined) {
             resized.observe(cards);
-            // A card arriving, leaving or rewording changes what fits; a card sliding in is read once it has landed.
-            changed.observe(cards, { childList: true, subtree: true, characterData: true, attributeFilter: [EXPANDED_TRAY] });
-            cards.addEventListener(`transitionend`, schedule);
+            // A card arriving, leaving or rewording changes what fits, and so does a tray opening or shutting; a card
+            // sliding in is read once it has landed.
+            mutated.observe(cards, { childList: true, subtree: true, characterData: true, attributeFilter: [TRAY] });
+            cards.addEventListener(`transitionend`, scheduleChanged);
         }
-        readTray();
-        schedule();
+        scheduleChanged();
     });
     watch(scroller, (port) => {
         if (port !== undefined) {
@@ -251,9 +174,63 @@ const useWatchedBox = (box: Ref<HTMLElement | undefined>, scroller: Ref<HTMLElem
         cancelAnimationFrame(frame);
         cancelAnimationFrame(keepFrame);
         resized.disconnect();
-        changed.disconnect();
+        mutated.disconnect();
     });
-    return expandedTray;
+    return schedule;
+};
+
+// THE CORNER'S HEIGHT, WHOLE AND FOLDED, KEPT FROM WHEN IT LAST STOOD STILL. It folds and unfolds over FOLD_MS
+// (ChatCapacityRail, capacityFold.ts) and the card box follows its edge frame by frame, so a cut read off the box on the
+// way would take cards out and give them back as it passed. Which cards are drawn is decided once, against where the
+// corner will stand. Never measured yet (a corner that arrived over a filter), it is read as it stands.
+const POLL_MS = 60;
+const useCornerHeight = (box: Readonly<Ref<HTMLElement | undefined>>, height: () => number, settled: () => void) => {
+    let full: number | undefined;
+    let slim: number | undefined;
+    let moving: ReturnType<typeof setTimeout> | undefined;
+    // An endless loop in it (a spinner) is no fold.
+    const folding = (): boolean =>
+        (box.value?.nextElementSibling?.getAnimations?.({ subtree: true }) ?? []).some(
+            (run) => run.playState === `running` && run.effect?.getTiming().iterations !== Number.POSITIVE_INFINITY,
+        );
+    const wait = (ms: number): void => {
+        moving = setTimeout(() => {
+            if (folding()) {
+                wait(POLL_MS);
+                return;
+            }
+            moving = undefined;
+            settled();
+        }, ms);
+    };
+    const settle = (): void => {
+        clearTimeout(moving);
+        moving = undefined;
+    };
+    onBeforeUnmount(settle);
+    return {
+        // It has just started to fold or unfold.
+        moved: (): void => {
+            settle();
+            wait(lessMotion() ? 0 : FOLD_MS);
+        },
+        // Another corner, or none.
+        forget: (): void => {
+            settle();
+            full = undefined;
+            slim = undefined;
+        },
+        lines: (cards: HTMLElement, folded: boolean): LaneRoomLines => {
+            const lane = height();
+            const now = lane - boxFoot(cards);
+            if (moving === undefined && folded) {
+                slim = now;
+            } else if (moving === undefined) {
+                full = now;
+            }
+            return { full: lane - (full ?? now), slim: lane - (slim ?? now) };
+        },
+    };
 };
 
 // PINNED OR LET GO, THE LANE SLIDES THERE. The corner arriving pins Finished to the top of the board's window and its
@@ -289,69 +266,94 @@ const useLaneSlide = (box: Readonly<Ref<HTMLElement | undefined>>, corner: () =>
     );
 };
 
-export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, tailRow }: CornerFitHost) => {
-    // The board's scroller and the lane grid inside it, and Finished's card box, all from template refs.
-    const scroller = ref<HTMLElement>();
-    const grid = ref<HTMLElement>();
-    const box = ref<HTMLElement>();
-    const active = computed(() => drawn() && !narrow.value);
-    // The full lane, the archive, filter matches and expanded trays all need to stay reachable.
-    const scrolls = computed(() => active.value && (view.value.all || view.value.archive || filtering.value || expandedTray.value));
-    const room = ref<LaneRoom>(NO_ROOM);
-    // How many of the drawn cards are hidden for want of room.
-    const cut = ref(0);
-    // Whether the card box is scrolled off its top (it scrolls only while `scrolls`).
+// WHETHER THE CARD BOX IS SCROLLED OFF ITS TOP, and how far what runs on below it dissolves: read on every scroll, and
+// again (`read`) whenever what it holds has been fitted anew.
+const useBoxScroll = (box: Readonly<Ref<HTMLElement | undefined>>, scrolls: Readonly<Ref<boolean>>) => {
     const scrolled = ref(false);
-    const onScroll = (): void => {
+    const read = (): void => {
         scrolled.value = (box.value?.scrollTop ?? 0) > 0;
         if (box.value !== undefined) {
             fadeFoot(box.value, scrolls.value);
         }
     };
     watch(box, (el, was) => {
-        was?.removeEventListener(`scroll`, onScroll);
-        el?.addEventListener(`scroll`, onScroll, { passive: true });
-        // A box just drawn is at its top, and is read with everything else on the next frame (`read`). Asked here, it had
-        // the whole new board laid out once more than the frame needs.
+        was?.removeEventListener(`scroll`, read);
+        el?.addEventListener(`scroll`, read, { passive: true });
+        // A box just drawn is at its top, and is read with everything else on the next frame (useCornerFit's `read`). Asked
+        // here, it had the whole new board laid out once more than the frame needs.
         scrolled.value = false;
     });
-    onBeforeUnmount(() => box.value?.removeEventListener(`scroll`, onScroll));
-    const cutNow = (): void => {
-        cut.value = box.value === undefined ? 0 : cutCards(box.value, active.value && !scrolls.value, hiddenFinished.value > 0, tailRow());
-        onScroll();
+    onBeforeUnmount(() => box.value?.removeEventListener(`scroll`, read));
+    return { scrolled, read };
+};
+
+interface LaneCutHost extends Pick<CornerFitHost, `hiddenFinished` | `tailRow`> {
+    readonly box: Readonly<Ref<HTMLElement | undefined>>;
+    readonly active: Readonly<Ref<boolean>>;
+    readonly listing: Readonly<Ref<boolean>>;
+    readonly scrolls: Readonly<Ref<boolean>>;
+    // Told whether the lane holds more than the corner leaves it.
+    readonly outgrown: Ref<boolean>;
+    readonly lines: (cards: HTMLElement, folded: boolean) => LaneRoomLines;
+}
+// THE CUT ITSELF, read again only when what it was read against has changed.
+const useLaneCut = ({ box, active, listing, scrolls, outgrown, lines: linesOf, hiddenFinished, tailRow }: LaneCutHost) => {
+    // How many of the drawn cards are hidden for want of room.
+    const cut = ref(0);
+    // What the last cut was read against; undefined once anything in the box may stand otherwise.
+    let cutAt: string | undefined;
+    let cramped = false;
+    const changed = (): void => {
+        cutAt = undefined;
     };
-    const read = (): void => {
-        if (scroller.value !== undefined && grid.value !== undefined) {
-            const measured = roomIn(scroller.value, grid.value);
-            const was = room.value;
-            if ((Object.keys(measured) as (keyof LaneRoom)[]).some((side) => measured[side] !== was[side])) {
-                room.value = measured;
-                // The lane is pinned anew from that room: cut once it has been drawn there (still before this frame
-                // paints), not against where it stood. The board's fold changing its padding on the frame the corner
-                // arrives left one frame of every card drawn whole and clipped below the corner.
-                void nextTick(cutNow);
-                return;
-            }
+    const showAll = (cards: HTMLElement): void => {
+        showCards(cards);
+        cut.value = 0;
+    };
+    const fitCards = (cards: HTMLElement): void => {
+        const lines = linesOf(cards, scrolls.value);
+        // The corner folding under the lane resizes the box every frame, which moves no card unless the lane is cut to
+        // what the folded corner leaves.
+        const against = `${listing.value} ${lines.full} ${cramped ? lines.slim : ``} ${cards.clientWidth}`;
+        if (against === cutAt) {
+            return;
         }
-        cutNow();
+        cutAt = against;
+        // Listing, nothing is cut: a lane of eighty is not measured card by card to learn it.
+        if (listing.value) {
+            showAll(cards);
+            return;
+        }
+        const fit = cutCards(cards, lines, hiddenFinished.value > 0, tailRow());
+        cut.value = fit.cut;
+        cramped = fit.cramped;
+        outgrown.value = fit.gives;
+    };
+    const cutNow = (): void => {
+        const cards = box.value;
+        if (cards === undefined) {
+            cut.value = 0;
+        } else if (active.value) {
+            fitCards(cards);
+        } else {
+            showAll(cards);
+            outgrown.value = false;
+        }
     };
     const keepUp = (): void => {
         if (box.value !== undefined && active.value && !scrolls.value) {
+            changed();
             cut.value = trimCards(box.value, hiddenFinished.value > 0, tailRow());
         }
     };
-    const expandedTray = useWatchedBox(box, scroller, read, keepUp);
-    // Drawn differently (the corner come or gone, the lane scrolling or cutting, its window or fold row changed): read
-    // once that render and every render it sets off have been drawn, before the frame paints, whether or not a hand is on
-    // a resize handle. Not straight after it: what stands in the corner can show its insides only in a render of its own
-    // (Usage left's Await reveals them when it mounts), and a corner read empty left every card drawn for a frame.
-    watch([active, scrolls, hiddenFinished, tailRow], () => void nextTick(read), { flush: `post` });
-    useLaneSlide(box, drawn, narrow);
+    return { cut, changed, cutNow, keepUp };
+};
 
-    // Finished's card box, by a function ref, so a v-for does not make it a list.
-    const attach = (el: Element | ComponentPublicInstance | null): void => {
-        box.value = el instanceof HTMLElement ? el : undefined;
-    };
+// HOW THE LANE, ITS CARD BOX AND THE CORNER ARE DRAWN from what was read.
+const useLaneLook = (
+    room: Readonly<Ref<LaneRoom>>,
+    { active, scrolls, scrolled }: { readonly active: Readonly<Ref<boolean>>; readonly scrolls: Readonly<Ref<boolean>>; readonly scrolled: Readonly<Ref<boolean>> },
+) => {
     // The lane itself: pinned at the grid's top padding, exactly the height left under it; not before that height is read,
     // or its first frame is a lane of no height whose corner then drops into place.
     const lane = computed((): CSSProperties | undefined =>
@@ -374,12 +376,79 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
         if (!active.value) {
             return `contents`;
         }
-        return scrolls.value ? `flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain ${BLEED} ${FOOT_FADE} ${BAR_PIN} ${scrolled.value ? SCROLLED_CLIP : `${OPEN_BAND} ${BAND_ON_DEMAND}`}` : `flex min-h-0 flex-1 flex-col overflow-clip ${CLIP_MARGIN}`;
+        return scrolls.value ? `flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain ${BLEED} ${SCROLL_CLEAR} ${FOOT_FADE} ${BAR_PIN} ${scrolled.value ? SCROLLED_CLIP : `${OPEN_BAND} ${BAND_ON_DEMAND}`}` : `flex min-h-0 flex-1 flex-col overflow-clip ${CLIP_MARGIN}`;
     });
+    return { lane, bleed, gap, cards };
+};
+
+export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, tailRow }: CornerFitHost) => {
+    // The board's scroller and the lane grid inside it, and Finished's card box, all from template refs.
+    const scroller = ref<HTMLElement>();
+    const grid = ref<HTMLElement>();
+    const box = ref<HTMLElement>();
+    const active = computed(() => drawn() && !narrow.value);
+    // The full lane, the archive and filter matches are lists the reader scrolls: nothing is cut from them.
+    const listing = computed(() => view.value.all || view.value.archive || filtering.value);
+    // The lane holds more than the corner leaves it, cut or not: a tray unfolded, or a window too short (fitLane).
+    const outgrown = ref(false);
+    const scrolls = computed(() => active.value && (listing.value || outgrown.value));
+    const room = ref<LaneRoom>(NO_ROOM);
+    const { scrolled, read: readScroll } = useBoxScroll(box, scrolls);
+    const corner = useCornerHeight(
+        box,
+        () => room.value.height,
+        () => schedule(),
+    );
+    const { cut, changed, cutNow, keepUp } = useLaneCut({ box, active, listing, scrolls, outgrown, lines: corner.lines, hiddenFinished, tailRow });
+    const fit = (): void => {
+        cutNow();
+        readScroll();
+    };
+    const read = (): void => {
+        if (scroller.value !== undefined && grid.value !== undefined) {
+            const measured = roomIn(scroller.value, grid.value);
+            const was = room.value;
+            if ((Object.keys(measured) as (keyof LaneRoom)[]).some((side) => measured[side] !== was[side])) {
+                room.value = measured;
+                changed();
+                // The lane is pinned anew from that room: cut once it has been drawn there (still before this frame
+                // paints), not against where it stood. The board's fold changing its padding on the frame the corner
+                // arrives left one frame of every card drawn whole and clipped below the corner.
+                void nextTick(fit);
+                return;
+            }
+        }
+        fit();
+    };
+    const schedule = useWatchedBox(box, scroller, { read, keepUp, changed });
+    // Drawn differently (the corner come or gone, the lane scrolling or cutting, its window or fold row changed): read
+    // once that render and every render it sets off have been drawn, before the frame paints, whether or not a hand is on
+    // a resize handle. Not straight after it: what stands in the corner can show its insides only in a render of its own
+    // (Usage left's Await reveals them when it mounts), and a corner read empty left every card drawn for a frame.
+    watch(
+        [active, scrolls, listing, hiddenFinished, tailRow],
+        ([standing, crowded], [stood, wasCrowded]) => {
+            if (standing !== stood) {
+                corner.forget();
+            } else if (crowded !== wasCrowded) {
+                corner.moved();
+            }
+            changed();
+            void nextTick(read);
+        },
+        { flush: `post` },
+    );
+    useLaneSlide(box, drawn, narrow);
+
+    // Finished's card box, by a function ref, so a v-for does not make it a list.
+    const attach = (el: Element | ComponentPublicInstance | null): void => {
+        box.value = el instanceof HTMLElement ? el : undefined;
+    };
+    const look = useLaneLook(room, { active, scrolls, scrolled });
     // Finished's fold counts the cards its window leaves out and the ones the corner left no room for; expanded, it
     // always offers the fold back, since the corner's cut is not counted while the lane scrolls.
     const earlier = computed(() => hiddenFinished.value + cut.value);
     const tailed = computed(() => (view.value.all ? hiddenFinished.value > 0 || active.value : earlier.value > 0));
-    // The corner gives the scrolling cards more room (Agents.vue folds Usage left to one row).
-    return { scroller, grid, active, attach, lane, gap, cards, bleed, earlier, tailed, crowded: scrolls };
+    // The corner gives the scrolling lane more room (Agents.vue folds Usage left to one row).
+    return { scroller, grid, active, attach, ...look, earlier, tailed, crowded: scrolls };
 };

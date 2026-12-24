@@ -956,6 +956,71 @@ export const busyFleet = (now: number): AgentSummary[] => [
     busyWorking(now, `cnv_busy_sitemap`, `Generate the docs sitemap`, 1, `Read`, `docs/README.md`),
 ];
 
+// THE SAME RECORDING'S FINISHED LANE: more one-off work than its window holds over a foot of routines, each automation's
+// earlier runs behind its row's fold. The lane is held to the board's height above Usage left (cornerFit.ts), so this is
+// where its cut, its scroll and a routine's fold opening at the very foot are designed and checked.
+const busyDone = (now: number, slug: string, title: string, agoMinutes: number, insertions: number, deletions: number): AgentSummary =>
+    busyCard(`cnv_busy_done_${slug}`, title, {
+        status: `landed`,
+        updatedAt: now - minutes(agoMinutes),
+        seenAt: now - minutes(agoMinutes),
+        costUsd: Math.round(insertions / 4) / 100,
+        diff: { files: 1 + Math.round(insertions / 60), insertions, deletions },
+    });
+
+const busyRuns = (now: number, automationId: string, titles: readonly string[], everyMinutes: number, sinceMinutes: number): AgentSummary[] =>
+    titles.map((title, at) => {
+        const updatedAt = now - minutes(sinceMinutes + at * everyMinutes);
+        return busyCard(`a-${automationId}-${updatedAt.toString(36)}`, title, {
+            origin: { automationId, provider: `schedule` },
+            model: `claude-sonnet-5`,
+            status: `landed`,
+            updatedAt,
+            seenAt: updatedAt,
+            costUsd: 0.06,
+        });
+    });
+
+export const busyFinished = (now: number): AgentSummary[] => [
+    busyDone(now, `avatars`, `Serve member avatars from the CDN`, 2, 118, 40),
+    // The agents it started, in its own tray above the routines.
+    ...[`Resize the uploaded originals`, `Cache the avatar headers`, `Backfill the old uploads`].map(
+        (title, at): AgentSummary => ({
+            ...busyDone(now, `avatars_${at}`, title, 6 + at * 4, 30 + at * 11, 4),
+            startedBy: `agent:cnv_busy_done_avatars`,
+        }),
+    ),
+    busyDone(now, `exports`, `Stream large CSV exports`, 51, 264, 73),
+    busyDone(now, `retries`, `Retry webhook deliveries with backoff`, 76, 190, 12),
+    busyDone(now, `empty`, `Rewrite the empty states on Reports`, 104, 88, 61),
+    busyDone(now, `timezones`, `Show invoice dates in the reader's time zone`, 131, 47, 19),
+    busyDone(now, `fixtures`, `Drop the unused billing fixtures`, 160, 4, 512),
+    busyDone(now, `keyboard`, `Add keyboard shortcuts to the inbox`, 204, 231, 28),
+    busyDone(now, `lighthouse`, `Cut the pricing page's first paint in half`, 251, 97, 143),
+    // A long history: more runs than the lane has room for, whatever gives way.
+    ...busyRuns(now, `uptime-probe`, Array.from({ length: 31 }, () => `Probe the public endpoints`), 60, 61),
+    ...busyRuns(now, `docs-after-land`, [`Update the docs after "Stream large CSV exports"`, `Update the docs after "Retry webhook deliveries"`], 25, 49),
+    ...busyRuns(now, `triage-issues`, [`Triage 4 new issues`, `Triage 2 new issues`, `Triage 7 new issues`, `Triage 1 new issue`], 240, 118),
+    ...busyRuns(now, `stripe-status`, [`Read the Stripe incident and check our webhooks`], 60, 422),
+    ...busyRuns(
+        now,
+        `pipeline-failed`,
+        [
+            `Fix the failing upload test on main`,
+            `Pin the browser version the e2e job installs`,
+            `Repair the release workflow's cache key`,
+            `Fix a type error merged from two green branches`,
+            `Restore the deploy job's missing secret name`,
+            `Fix the flaky signup e2e test`,
+            `Update the snapshot after the copy change`,
+            `Raise the memory limit of the web build`,
+            `Skip the visual job on docs-only changes`,
+        ],
+        190,
+        1_190,
+    ),
+];
+
 // Words two conversations never sent, as the composer keeps them (the busy recording's Drafts group).
 export const busyDrafts = (now: number): readonly { readonly id: string; readonly text: string; readonly since: number }[] => [
     { id: `cnv_busy_draft_deploy`, text: `Our deployment environment is still connected to the old cluster; move it to the new one and`, since: now - minutes(95) },

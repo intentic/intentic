@@ -239,6 +239,70 @@ describe(`cards moving across a render`, () => {
         expect(moved()).toEqual([{ id: `unit a2`, from: `0 -50px`, duration: FOLD_MS }]);
     });
 
+    // Finished's routines, drawn as LaneGroupBlock draws them: a head and the rows' plate in one block, 40 above its rows.
+    const routinesBoard = (order: string[]) => {
+        const above = ref(0);
+        const host = {
+            lanes: shallowRef(lanesOf([], order)),
+            filtering: ref(false),
+            drag: { draggedId: ref<string | undefined>(undefined), dragging: ref(false) },
+            folds: () => String(above.value),
+        };
+        const Card = defineComponent({
+            props: { id: { type: String, required: true } },
+            setup: (props) => () => h(`div`, { "aria-label": props.id }),
+        });
+        const Board = defineComponent({
+            setup() {
+                const own = useLaneMotion(host);
+                return () =>
+                    h(`section`, { "data-lane": `finished` }, [
+                        h(
+                            `div`,
+                            { "data-routines": ``, "aria-label": `routines`, "data-above": String(above.value) },
+                            host.lanes.value.finished.map((agent) =>
+                                h(`div`, { key: agent.id, "data-fold-unit": ``, "aria-label": `unit ${agent.id}` }, [
+                                    h(Card, { id: agent.id, ref: (el) => own.setCardEl(agent.id, el) }),
+                                ]),
+                            ),
+                        ),
+                    ]);
+            },
+        });
+        place = (el) => {
+            const block = el.closest(`[data-routines]`);
+            const unit = el.closest(`[data-fold-unit]`);
+            const top = Number(block?.getAttribute(`data-above`));
+            return { left: 600, top: unit === null ? top : top + 40 + [...unit.parentElement!.children].indexOf(unit) * 100 };
+        };
+        const root = document.createElement(`div`);
+        document.body.appendChild(root);
+        app = createApp(Board);
+        app.mount(root);
+        return { above, host };
+    };
+
+    it(`slides the routines with their head and plate as one, no row on its own`, async () => {
+        const { above } = routinesBoard([`r1`, `r2`]);
+
+        above.value = 90;
+        await nextTick();
+
+        expect(moved()).toEqual([{ id: `routines`, from: `0 -90px`, duration: FOLD_MS }]);
+    });
+
+    it(`leaves the routines' head and plate where they stand when a new run reorders the rows`, async () => {
+        const { host } = routinesBoard([`r1`, `r2`]);
+
+        host.lanes.value = lanesOf([], [`r2`, `r1`]);
+        await nextTick();
+
+        expect(moved()).toEqual([
+            { id: `unit r1`, from: `0 -100px`, duration: FOLD_MS },
+            { id: `unit r2`, from: `0 100px`, duration: FOLD_MS },
+        ]);
+    });
+
     it(`scrolls a card into view once it is drawn, leaving a visible one where it is`, async () => {
         const scrolled: { card: string | null; options: boolean | ScrollIntoViewOptions | undefined }[] = [];
         jest.spyOn(Element.prototype, `scrollIntoView`).mockImplementation(function (this: Element, options?: boolean | ScrollIntoViewOptions) {

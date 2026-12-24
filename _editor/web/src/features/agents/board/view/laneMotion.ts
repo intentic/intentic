@@ -87,6 +87,20 @@ const flyCard = (el: HTMLElement, dx: number, dy: number): void => {
 const unitOf = (el: HTMLElement): HTMLElement | undefined => el.closest<HTMLElement>(`[data-fold-unit]`) ?? undefined;
 const heads = (el: HTMLElement, unit: HTMLElement | undefined): unit is HTMLElement => unit?.firstElementChild?.contains(el) === true;
 
+// Finished's routines stand on one plate under one head (LaneGroupBlock), which move with them: the block slides whole,
+// and a row in it only by what its own move exceeds the block's. Until 2026-12-24 the plate was already in place while its
+// rows were still sliding in from outside it.
+const blockOf = (el: HTMLElement): HTMLElement | undefined => el.closest<HTMLElement>(`[data-routines]`) ?? undefined;
+// How far each block moved from where it stood, less a move nobody can see.
+const blockMoves = (before: ReadonlyMap<HTMLElement, number>): Map<HTMLElement, number> =>
+    new Map(
+        [...before].flatMap(([block, was]) => {
+            const { top, height } = block.getBoundingClientRect();
+            const seen = block.isConnected && Math.abs(was - top) >= 0.5 && slidesInSight(was, top, height, globalThis.innerHeight);
+            return seen ? [[block, was - top] as const] : [];
+        }),
+    );
+
 // How a drawn card moved from where it stood, less a reflow nobody can see. A card moves its whole unit, whose tray can be
 // in sight under a card that is not.
 const moveInSight = (el: HTMLElement, was: CardPlace, filtering: boolean): CardMove | undefined => {
@@ -99,6 +113,59 @@ const moveInSight = (el: HTMLElement, was: CardPlace, filtering: boolean): CardM
     const unit = unitOf(el);
     const height = heads(el, unit) ? unit.getBoundingClientRect().height : rect.height;
     return slidesInSight(was.rect.top, rect.top, height, globalThis.innerHeight) ? move : undefined;
+};
+
+// A slide still running would be read as where a card, its unit or the routines' block now stands.
+const stopSlides = (cards: readonly HTMLElement[], blocks: Iterable<HTMLElement>): void => {
+    for (const el of cards) {
+        stopSlide(el);
+        const unit = unitOf(el);
+        if (unit !== undefined) {
+            stopSlide(unit);
+        }
+    }
+    for (const block of blocks) {
+        stopSlide(block);
+    }
+};
+
+type CardMoved = readonly [HTMLElement, CardMove];
+type Slides = ReadonlyMap<HTMLElement, number>;
+const slideOf = (carrier: HTMLElement | undefined, slides: Slides): number | undefined => (carrier === undefined ? undefined : slides.get(carrier));
+const slideOwn = (el: HTMLElement, dy: number): void => {
+    if (Math.abs(dy) >= 0.5) {
+        slideFrom(el, dy);
+    }
+};
+
+// Each card's move, less what carries it there already: the routines' block it stands in, and a row the unit it rides in.
+const playMove = ([el, move]: CardMoved, units: Slides, blocks: Slides): void => {
+    const ridden = slideOf(blockOf(el), blocks) ?? 0;
+    if (move.kind === `flight`) {
+        flyCard(el, move.dx, move.dy - ridden);
+        return;
+    }
+    const unit = unitOf(el);
+    if (heads(el, unit)) {
+        slideOwn(unit, move.dy - ridden);
+        return;
+    }
+    slideOwn(el, move.dy - (slideOf(unit, units) ?? ridden));
+};
+const playMoves = (moves: readonly CardMoved[], blocks: Slides): void => {
+    const units = new Map<HTMLElement, number>();
+    for (const [el, move] of moves) {
+        const unit = unitOf(el);
+        if (move.kind === `reflow` && heads(el, unit)) {
+            units.set(unit, move.dy);
+        }
+    }
+    for (const [block, dy] of blocks) {
+        slideFrom(block, dy);
+    }
+    for (const moved of moves) {
+        playMove(moved, units, blocks);
+    }
 };
 
 export interface MotionHost {
@@ -116,6 +183,7 @@ export interface MotionHost {
 export const useLaneMotion = (host: MotionHost) => {
     const cardEls = new Map<string, HTMLElement>();
     const before = new Map<string, CardPlace>();
+    const blocksBefore = new Map<HTMLElement, number>();
     // AgentCard is a component, so the ref is its instance, not an element; `$el` is its root div.
     const setCardEl = (id: string, el: unknown): void => {
         const root = (el as { $el?: unknown } | null)?.$el;
@@ -148,6 +216,7 @@ export const useLaneMotion = (host: MotionHost) => {
     // per card.
     onBeforeUpdate(() => {
         before.clear();
+        blocksBefore.clear();
         if (motionKey() === drawn) {
             return;
         }
@@ -162,6 +231,10 @@ export const useLaneMotion = (host: MotionHost) => {
                 continue;
             }
             before.set(id, { rect: el.getBoundingClientRect(), lane: currentLane });
+            const block = blockOf(el);
+            if (block !== undefined && !blocksBefore.has(block)) {
+                blocksBefore.set(block, block.getBoundingClientRect().top);
+            }
             const nextLane = laneHolding(host.lanes.value, id);
             if (nextLane !== undefined && nextLane !== currentLane) {
                 leaving.push(el);
@@ -181,37 +254,12 @@ export const useLaneMotion = (host: MotionHost) => {
         }
         if (!lessMotion()) {
             const moving = [...cardEls].filter(([id, el]) => before.has(id) && canAnimate(id, el));
-            // A slide still running would be read as where the card now stands.
-            for (const [, el] of moving) {
-                stopSlide(el);
-                const unit = unitOf(el);
-                if (unit !== undefined) {
-                    stopSlide(unit);
-                }
-            }
-            const moves = moving.map(([id, el]) => [el, moveInSight(el, before.get(id)!, host.filtering.value)] as const);
-            // What each unit's card slides it by, which every row inside it is carried by already.
-            const carried = new Map<HTMLElement, number>();
-            for (const [el, move] of moves) {
-                const unit = unitOf(el);
-                if (move?.kind === `reflow` && heads(el, unit)) {
-                    carried.set(unit, move.dy);
-                }
-            }
-            for (const [el, move] of moves) {
-                if (move?.kind === `flight`) {
-                    flyCard(el, move.dx, move.dy);
-                }
-                const unit = unitOf(el);
-                if (move?.kind === `reflow` && heads(el, unit)) {
-                    slideFrom(unit, move.dy);
-                } else if (move?.kind === `reflow`) {
-                    const own = move.dy - (unit === undefined ? 0 : (carried.get(unit) ?? 0));
-                    if (Math.abs(own) >= 0.5) {
-                        slideFrom(el, own);
-                    }
-                }
-            }
+            stopSlides(moving.map(([, el]) => el), blocksBefore.keys());
+            const moves = moving.flatMap(([id, el]): CardMoved[] => {
+                const move = moveInSight(el, before.get(id)!, host.filtering.value);
+                return move === undefined ? [] : [[el, move]];
+            });
+            playMoves(moves, moving.length === 0 || host.filtering.value ? new Map() : blockMoves(blocksBefore));
         }
         before.clear();
     });

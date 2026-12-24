@@ -1,12 +1,13 @@
 import "@intentic/testing/dom";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
 import { type App, createApp, defineComponent, h, nextTick, ref } from "vue";
-import { FOLD_MS, trayFold, useFoldFlip } from "@intentic/ui/motion";
+import { FOLD_MS, foldingBy, trayFold, useFoldFlip, useListFold } from "@intentic/ui/motion";
 
 // Pins how a tray folds and how what stands below it makes room: the tray takes its height at once and its rows slide
 // out of its top edge; shutting, it leaves the flow where it stood and its rows slide back up; the column's units slide
-// from where they stood, one inside another only by what its own move exceeds; a reader who asked for less motion gets
-// a fade and no slide, and a page with no Web Animations folds at once.
+// from where they stood, one inside another only by what its own move exceeds; a list folding to fewer rows takes its
+// height along with them and says what it will come to rest at, and what opens is scrolled into sight; a reader who asked
+// for less motion gets a fade and no slide, and a page with no Web Animations folds at once.
 
 interface Played {
     readonly el: string | null;
@@ -120,6 +121,116 @@ describe(`folding`, () => {
         trayFold.leave(box, shut);
 
         expect([opened.mock.calls.length, shut.mock.calls.length, box.style.position]).toEqual([1, 1, ``]);
+    });
+
+    // A list of rows 20 tall: `kept` stays drawn when it shuts, the others go.
+    const foldingList = (kept: string[]) => {
+        jest.spyOn(HTMLElement.prototype, `offsetHeight`, `get`).mockImplementation(function (this: HTMLElement) {
+            return this.querySelectorAll(`:scope > [data-row]`).length * 20;
+        });
+        jest.spyOn(HTMLElement.prototype, `offsetTop`, `get`).mockImplementation(function (this: HTMLElement) {
+            return this.dataset[`row`] === undefined ? 0 : [...this.parentElement!.children].indexOf(this) * 20;
+        });
+        const open = ref(false);
+        const List = defineComponent({
+            setup() {
+                const list = ref<HTMLElement | undefined>(undefined);
+                useListFold(list, () => open.value);
+                return () =>
+                    h(
+                        `div`,
+                        { ref: list, "aria-label": `list` },
+                        [`one`, `two`, `three`]
+                            .filter((row) => open.value || kept.includes(row))
+                            .map((row) => h(`div`, { key: row, "data-row": row, "aria-label": row }, row)),
+                    );
+            },
+        });
+        const host = document.createElement(`div`);
+        document.body.appendChild(host);
+        app = createApp(List);
+        app.mount(host);
+        return { open, host, list: host.querySelector<HTMLElement>(`[aria-label="list"]`)! };
+    };
+    const shown = () => played.map(({ el, keyframes }) => ({ el, from: keyframes[0], to: keyframes.at(-1) }));
+
+    it(`opens a list by its height, its rows sliding out from behind its top edge`, async () => {
+        const { open, list } = foldingList([]);
+
+        open.value = true;
+        await nextTick();
+
+        const row = { from: { translate: `0 -60px`, opacity: 0 }, to: { translate: `0 0`, opacity: 1 } };
+        expect(shown()).toEqual([
+            { el: `one`, ...row },
+            { el: `two`, ...row },
+            { el: `three`, ...row },
+            { el: `list`, from: { height: `0px` }, to: { height: `60px` } },
+        ]);
+        expect(list.style.overflow).toBe(`clip`);
+        for (const { finish } of played) {
+            finish();
+        }
+        await flush();
+        expect([list.style.overflow, list.getAttributeNames()]).toEqual([``, [`aria-label`, `style`]]);
+    });
+
+    it(`shuts a list on a picture of the rows that leave, which nothing can press or read, and takes it away after`, async () => {
+        const { open, host, list } = foldingList([`two`]);
+        open.value = true;
+        await nextTick();
+        played.at(-1)!.finish();
+        await flush();
+        played.length = 0;
+
+        open.value = false;
+        await nextTick();
+
+        // The row that stays slides up from its place among the others, and its likeness is blank in their picture.
+        const picture = list.lastElementChild as HTMLElement;
+        expect(shown()).toEqual([
+            { el: `two`, from: { translate: `0 20px` }, to: { translate: `0 0` } },
+            { el: `list`, from: { height: `60px` }, to: { height: `20px` } },
+            { el: `list`, from: { translate: `0 0px`, opacity: 1 }, to: { translate: `0 -60px`, opacity: 0 } },
+        ]);
+        expect([picture.getAttribute(`aria-hidden`), picture.inert]).toEqual([`true`, true]);
+        expect([...picture.children].map((row) => (row as HTMLElement).style.visibility)).toEqual([``, `hidden`, ``]);
+        played[1]!.finish();
+        await flush();
+        expect(host.textContent).toBe(`two`);
+    });
+
+    it(`tells what measures the page how far a folding list is from its rest`, () => {
+        const { host, list } = foldingList([`one`, `two`]);
+
+        expect(foldingBy(host)).toBe(0);
+        list.setAttribute(`data-folds-to`, `100`);
+        expect(foldingBy(host)).toBe(-60);
+    });
+
+    it(`scrolls what opens into sight, by its first rows and never past the card it opens under`, () => {
+        // A tray 400 tall that opens 260 down a port 300 tall, under a card standing at `cardTop`.
+        const scrolledFor = (cardTop: number): number[] => {
+            const { box } = trayBox();
+            const port = document.createElement(`div`);
+            const card = document.createElement(`div`);
+            card.setAttribute(`data-fold-unit`, ``);
+            port.style.overflowY = `auto`;
+            const by: number[] = [];
+            port.scrollBy = ((to: ScrollToOptions) => by.push(to.top ?? 0)) as typeof port.scrollBy;
+            for (const [el, side, value] of [[box, `offsetHeight`, 400], [box, `offsetTop`, 260], [card, `offsetTop`, cardTop], [port, `clientHeight`, 300]] as const) {
+                Object.defineProperty(el, side, { configurable: true, value });
+            }
+            card.append(box);
+            port.append(card);
+            document.body.append(port);
+            trayFold.enter(box, () => {});
+            return by;
+        };
+
+        // Its first 190px end 150 below the port's foot.
+        expect(scrolledFor(220)).toEqual([150]);
+        expect(scrolledFor(80)).toEqual([80]);
     });
 
     it(`slides the column's units from where they stood, a unit inside another by its own move alone`, async () => {

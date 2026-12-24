@@ -73,8 +73,9 @@ const FULL: DemoMode = {
 };
 
 // The whole fleet and a working day's worth more in Active (fixture/fleet.ts `busyFleet`), with two drafts: the crowded
-// lane the Active groups (working, up next, drafts) are designed and checked against.
-const BUSY: DemoMode = { ...FULL, id: `busy`, label: `Busy`, note: `The whole fleet and twenty sessions in Active.` };
+// lane the Active groups (working, up next, drafts) are designed and checked against; and a Finished longer than its
+// window over a foot of routines with their earlier runs (`busyFinished`).
+const BUSY: DemoMode = { ...FULL, id: `busy`, label: `Busy`, note: `The whole fleet, twenty sessions in Active and a full Finished lane.` };
 
 // What the site's screenshots are taken of (_tools/e2e/shots/capture.mts), and served quiet: the curated three plus two
 // more at work (one on Codex, one on Opus) and two more finished (one landed by hand, one started from Discord by the

@@ -1,7 +1,7 @@
 import { fillClock, nextStep } from "@intentic/ui";
 import { nextTick, type Ref, ref, watch } from "vue";
 import type { FleetLane } from "../../../../models/agent-status/agentStatus-lanes";
-import { fadeIn } from "./cornerFit";
+import { fadeIn } from "./cardFade";
 import type { LaneGroup } from "./laneGroups";
 
 // FINISHED OPENS ON WHAT IS IN SIGHT, AND DRAWS THE REST BEHIND IT. "74 earlier" mounted 74 cards in one task: over half

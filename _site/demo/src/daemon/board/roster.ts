@@ -6,7 +6,7 @@ import type { PresenceUser, SystemEvent } from "@intentic/sandbox-contract/event
 import { refuse } from "@intentic/contract-serve";
 import { automationApprovals } from "../../fixture/automations";
 import { DESK_AWAITING_ID, DESK_FEATURED_ID, deskRoster } from "../../fixture/desk";
-import { AWAITING_AGENT_ID, busyFleet, FEATURED_AGENT_ID, fleetRoster, quietCard } from "../../fixture/fleet";
+import { AWAITING_AGENT_ID, busyFinished, busyFleet, FEATURED_AGENT_ID, fleetRoster, quietCard } from "../../fixture/fleet";
 import { demoNeeds } from "../../fixture/needs";
 import { accessWallCard, repeatedFailureCard, specimenCard, workspaceBrokenCard } from "../../fixture/specimen";
 import { contactTaskCard } from "../../fixture/specimens/contactTask";
@@ -32,7 +32,7 @@ const servedRoster = (): AgentSummary[] => {
     if (demoMode.id === `home`) {
         return home;
     }
-    const fleet = demoMode.id === `busy` ? [...fleetRoster(STARTED_AT), ...busyFleet(STARTED_AT)] : fleetRoster(STARTED_AT);
+    const fleet = demoMode.id === `busy` ? [...fleetRoster(STARTED_AT), ...busyFleet(STARTED_AT), ...busyFinished(STARTED_AT)] : fleetRoster(STARTED_AT);
     const agents = deskEdition ? deskRoster(STARTED_AT) : fleet.filter((agent) => demoMode.agents?.includes(agent.id) ?? true);
     // The transcript specimen, the conversation no account can serve, the two a press would only send into the same wall
     // (fixture/specimen.ts) and the one another sandbox drives (fixture/specimens/contactTask.ts) ride along in a dev build only, and never into a screenshot, a sandbox's first day or the

@@ -76,7 +76,7 @@ const back = computed(() => {
         }"
         @click="emit(`toggle`)"
     >
-        <Icon :name="group.open ? `chevron-down` : `chevron-right`" class="shrink-0 text-xs" />
+        <Icon name="chevron-right" class="shrink-0 text-xs transition-transform" :class="group.open ? `rotate-90` : ``" />
         <span class="min-w-0 flex-1 truncate">{{ label }}</span>
         <span v-if="back !== undefined" class="inline-flex shrink-0 items-center gap-1 tabular-nums">
             <Icon name="clock" class="shrink-0 text-2xs" />{{ back }}

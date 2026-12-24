@@ -76,7 +76,7 @@ watch(
 );
 const folded = computed(() => fold && !opened.value);
 const panel = ref<HTMLElement>();
-const folding = useCapacityFold(panel, () => !fold);
+const folding = useCapacityFold(panel);
 interface Glance {
     readonly provider: CapacityProvider["provider"];
     readonly label: string;

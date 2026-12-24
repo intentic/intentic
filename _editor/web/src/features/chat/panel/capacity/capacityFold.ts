@@ -6,10 +6,10 @@ import { nextTick, type Ref } from "vue";
 // fading out as the other fades in, so no figure moves or rewraps on the way. Until 2026-12-22 it swapped in one frame.
 //
 // This one animates `height`, where a tray's fold only slides (motion/fold.ts): the panel is a rounded pane of glass, and
-// scaling or clipping it would bend or lose its edge. While the cards above scroll, their box takes up the difference
-// frame by frame, so its dissolving foot (cornerFit.ts) rides the panel's edge. When they are cut to whole cards instead
-// (`held`), the panel keeps its final place in the layout from the first frame, so they are cut once.
-export const useCapacityFold = (panel: Readonly<Ref<HTMLElement | undefined>>, held: () => boolean) => {
+// scaling or clipping it would bend or lose its edge. The box of the cards above takes up the difference frame by frame,
+// so its foot rides the panel's edge both ways, and what a tray unfolded there slides out and back in step with it. Which
+// cards that box draws is decided against where the panel will stand, once (cornerFit.ts).
+export const useCapacityFold = (panel: Readonly<Ref<HTMLElement | undefined>>) => {
     let from = 0;
     let sizing: Animation | undefined;
 
@@ -57,13 +57,7 @@ export const useCapacityFold = (panel: Readonly<Ref<HTMLElement | undefined>>, h
             Object.assign(box.style, { overflow: `clip`, flexShrink: `0` });
             const timing = { duration: FOLD_MS, easing: FOLD_EASE };
             view.animate([{ opacity: 0 }, { opacity: 1 }], timing);
-            const run = box.animate(
-                [
-                    { height: `${from}px`, marginTop: held() ? `${to - from}px` : `0px` },
-                    { height: `${to}px`, marginTop: `0px` },
-                ],
-                timing,
-            );
+            const run = box.animate([{ height: `${from}px` }, { height: `${to}px` }], timing);
             sizing = run;
             run.finished.then(
                 () => {

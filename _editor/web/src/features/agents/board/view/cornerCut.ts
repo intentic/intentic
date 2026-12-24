@@ -1,0 +1,173 @@
+import { foldingBy, layoutTop } from "@intentic/ui/motion";
+import { fadeIn } from "./cardFade";
+
+// WHICH OF FINISHED'S CARDS FIT ABOVE THE CORNER, AND WHEN THE CORNER GIVES WAY (cornerFit.ts, which holds the lane there).
+//
+// WHAT IS UNFOLDED NEVER DECIDES WHICH CARDS ARE DRAWN. A tray (ChildRows) opens under the row the reader has just pressed,
+// so the cards are cut as if every tray were shut, with room kept for one shut one: whatever is pressed, nothing above it
+// comes, goes or moves, and a second press, with the pointer where it was, puts everything back. What a tray needs past that
+// room is taken from below it: the corner folds to its one row, and past that the lane scrolls. Until 2026-12-24 an
+// unfolded tray lifted the cut instead: six cards came back over the routine whose runs were asked for, and it landed
+// 650px further down, out of sight.
+//
+// Read off layout offsets, not boxes on screen: a card sliding to its new place (fold.ts) is already there in the layout.
+
+// FINISHED'S ROUTINES ARE NEVER CUT (laneGroups.isRoutine): one row per automation, standing at the foot of the lane's own
+// cards (AgentsView's `data-routines` block), so the lane's own cards give way for them as they do for the corner.
+const FOOT = `[data-routines]`;
+// A card's tray (ChildRows), and the box in it that opens and shuts; the rest of a tray is drawn under any card.
+export const TRAY = `data-tray`;
+const TRAY_FOLD = `[data-tray-fold]`;
+// What pressing a row opens under it at the least: a tray of one line (ChildRows' fold row in its padding).
+const SHUT_TRAY_REM = 2.25;
+// The card list's own bottom padding (AgentsView's `pb-2.5`), between the last card and the "N earlier" row; and that
+// row's height, until one is drawn to measure.
+const LIST_PAD_PX = 10;
+const TAIL_PX = 34;
+// Layout offsets are whole pixels, so two of them may disagree by one.
+const ROUNDING_PX = 1;
+
+/** Finished as it is laid out, from its own top edge (px), as if every tray in it were shut. */
+export interface LaneReading {
+    // Where the first thing in the lane starts, and each of its own cards' feet, top to bottom.
+    readonly start: number;
+    readonly feet: readonly number[];
+    // The routines' block and the gap over it; no height without any.
+    readonly gap: number;
+    readonly routines: number;
+    // What its open trays add: under each card, and in the routines' block.
+    readonly opened: readonly number[];
+    readonly routinesOpened: number;
+    // The room kept for one shut tray; none where no row has one.
+    readonly spare: number;
+}
+
+export interface LaneRoomLines {
+    // The corner's top edge drawn whole, and folded to its one row.
+    readonly full: number;
+    readonly slim: number;
+}
+
+export interface TailRow {
+    // The "N earlier" row's height where it is a row under the cards (a tile board), and whether the lane's window folds
+    // cards away already, so it is drawn whatever is cut.
+    readonly height: number | undefined;
+    readonly folded: boolean;
+}
+
+// How many of the lane's own cards stand whole above `line`, never skipping one to show a later one.
+const cardsAbove = (lane: LaneReading, line: number, tail: TailRow): number => {
+    const foot = line + ROUNDING_PX - (lane.routines === 0 ? 0 : lane.gap + lane.routines) - lane.spare;
+    const tailed = tail.height !== undefined && (tail.folded || lane.feet.some((bottom) => bottom > foot));
+    const floor = foot - LIST_PAD_PX - (tailed ? (tail.height ?? 0) : 0);
+    const from = lane.feet.findIndex((bottom) => bottom > floor);
+    return from === -1 ? lane.feet.length : from;
+};
+
+export interface LaneFit {
+    // How many of the lane's own cards to draw.
+    readonly keep: number;
+    // Whether the corner gives the lane its height, and whether it does so at rest, with every tray shut.
+    readonly gives: boolean;
+    readonly cramped: boolean;
+}
+
+export const fitLane = (lane: LaneReading, lines: LaneRoomLines, tail: TailRow): LaneFit => {
+    const whole = cardsAbove(lane, lines.full, tail);
+    // Too little room for even the routines, or for a lane without any to show one card: the corner stands folded at rest,
+    // and the lane is cut to what that leaves. The routines ran on under the corner before, where nothing could reach them.
+    const cramped =
+        lane.routines > 0
+            ? lane.start + lane.routines + lane.spare + LIST_PAD_PX > lines.full + ROUNDING_PX
+            : lane.feet.length > 0 && whole === 0;
+    const keep = !cramped ? whole : Math.max(lane.routines > 0 ? 0 : 1, cardsAbove(lane, lines.slim, tail));
+    const cards = keep === 0 ? lane.start : (lane.feet[keep - 1] ?? 0) + (lane.routines === 0 ? 0 : lane.gap);
+    const opened = lane.opened.slice(0, keep).reduce((sum, height) => sum + height, lane.routinesOpened);
+    return { keep, cramped, gives: cramped || cards + lane.routines + opened + LIST_PAD_PX > lines.full + ROUNDING_PX };
+};
+
+const unitsIn = (box: HTMLElement): HTMLElement[] =>
+    [...box.querySelectorAll<HTMLElement>(`[data-fold-unit], [data-fit-unit]`)].filter((unit) => unit.closest(FOOT) === null);
+const isOut = (unit: HTMLElement): boolean => unit.style.display === `none`;
+
+// What the open trays under `root` take of the layout now. One folding shut has left the flow already (fold.ts trayFold).
+const traysIn = (root: HTMLElement): number =>
+    [...root.querySelectorAll<HTMLElement>(`[${TRAY}]`)].reduce((sum, tray) => {
+        const fold = tray.querySelector<HTMLElement>(`:scope > ${TRAY_FOLD}`);
+        if (fold === null || fold.style.position === `absolute`) {
+            return sum;
+        }
+        // Alone in its tray, it brought the tray's own padding with it.
+        return sum + (tray.childElementCount === 1 ? tray : fold).offsetHeight;
+    }, 0);
+
+const readLane = (box: HTMLElement, units: readonly HTMLElement[]): LaneReading => {
+    const origin = layoutTop(box.closest<HTMLElement>(`[data-lane]`) ?? box);
+    const foot = box.querySelector<HTMLElement>(FOOT);
+    let above = 0;
+    const feet = units.map((unit) => {
+        above += traysIn(unit);
+        return layoutTop(unit) + unit.offsetHeight - origin - above;
+    });
+    const footTop = foot === null ? 0 : layoutTop(foot) - origin;
+    const first = units[0];
+    const footTrays = foot === null ? 0 : traysIn(foot);
+    const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    return {
+        start: first === undefined ? footTop : layoutTop(first) - origin,
+        feet,
+        gap: foot === null || feet.length === 0 ? 0 : footTop - above - (feet.at(-1) ?? 0),
+        routines: foot === null ? 0 : foot.offsetHeight - footTrays,
+        // Where a list folding in one will come to rest, not where it passes.
+        opened: units.map((unit) => traysIn(unit) - foldingBy(unit)),
+        routinesOpened: foot === null ? 0 : footTrays - foldingBy(foot),
+        spare: box.querySelector(`[${TRAY}]`) === null ? 0 : SHUT_TRAY_REM * rem,
+    };
+};
+
+/** The corner's top edge as it stands, from the lane's own: the foot of the card box above it. */
+export const boxFoot = (box: HTMLElement): number => layoutTop(box) + box.offsetHeight - layoutTop(box.closest<HTMLElement>(`[data-lane]`) ?? box);
+
+const tailOf = (box: HTMLElement, tailRow: boolean, folded: boolean): TailRow => ({
+    height: tailRow ? (box.querySelector<HTMLElement>(`[data-fit-tail]`)?.offsetHeight ?? TAIL_PX) : undefined,
+    folded,
+});
+
+/** Shows every card the fit took out. */
+export const showCards = (box: HTMLElement): void => {
+    const wereOut = unitsIn(box).filter(isOut);
+    for (const unit of wereOut) {
+        unit.style.display = ``;
+    }
+    fadeIn(wereOut);
+};
+
+/** Draws the cards that fit and takes out the rest (`cut` of them): every one is shown and measured, in one frame before it paints. */
+export const cutCards = (box: HTMLElement, lines: LaneRoomLines, folded: boolean, tailRow: boolean): LaneFit & { readonly cut: number } => {
+    const units = unitsIn(box);
+    const wereOut = units.filter(isOut);
+    for (const unit of wereOut) {
+        unit.style.display = ``;
+    }
+    const fit = fitLane(readLane(box, units), lines, tailOf(box, tailRow, folded));
+    for (const unit of units.slice(fit.keep)) {
+        unit.style.display = `none`;
+    }
+    const kept = new Set(units.slice(0, fit.keep));
+    fadeIn(wereOut.filter((unit) => kept.has(unit)));
+    return { ...fit, cut: units.length - fit.keep };
+};
+
+// One frame of a drag: takes out the cards that have stopped fitting, and gives none back (that waits for the full read
+// once the hand rests, which can show every card to measure it). It reads only the layout the frame draws anyway and
+// writes only when a card crosses, so the drag keeps its frames.
+export const trimCards = (box: HTMLElement, folded: boolean, tailRow: boolean): number => {
+    const units = unitsIn(box);
+    const shown = units.filter((unit) => !isOut(unit));
+    const line = boxFoot(box);
+    const keep = cardsAbove(readLane(box, shown), line, tailOf(box, tailRow, folded || shown.length < units.length));
+    for (const unit of shown.slice(keep)) {
+        unit.style.display = `none`;
+    }
+    return units.length - keep;
+};

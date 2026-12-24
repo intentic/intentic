@@ -205,39 +205,49 @@ const inProcess = (id: string, over: Partial<SubagentSession> = {}): SubagentSes
     ...over,
 });
 
-it(`keeps a Finished card and the next card reachable when its subagents outgrow the room above Usage left`, async () => {
-    setAgents([{ ...lead, status: `landed`, updatedAt: 2_000 }, agent(`following`)], 100);
+// Which cards are drawn is view/cornerCut.ts's to say; this pins that the board hands it what the trays really take.
+it(`draws the same Finished cards as subagents unfold above Usage left, and scrolls the lane only while they outgrow it`, async () => {
+    setAgents([{ ...lead, status: `landed`, updatedAt: 2_000 }, agent(`following`), agent(`last`)], 100);
     roster(Array.from({ length: 10 }, (_, at) => inProcess(`call-${at}`, { status: `completed`, endedAt: 950, activityAt: 950 })));
     const board = await mountBoard(true);
     const lane = board.querySelector<HTMLElement>(`[data-lane="finished"]`)!;
     const box = lane.querySelector<HTMLElement>(`:scope > .overflow-clip`)!;
-    const [parent, following] = lane.querySelectorAll<HTMLElement>(`[data-fold-unit]`);
-    const expanded = (): boolean => fold(board)?.getAttribute(`aria-expanded`) === `true`;
-    box.getBoundingClientRect = () => new DOMRect(0, 0, 300, 240);
-    parent!.getBoundingClientRect = () => new DOMRect(0, 0, 300, expanded() ? 400 : 100);
-    following!.getBoundingClientRect = () => new DOMRect(0, expanded() ? 420 : 120, 300, 100);
+    const units = [...lane.querySelectorAll<HTMLElement>(`[data-fold-unit]`)];
+    // Three cards 100 tall and 20 apart in a box of 300, with room for two and a shut tray. The first one's tray is a
+    // line, or its ten runs under that line.
+    const trayHeight = (): number => (tray(board) === null ? 0 : fold(board)?.getAttribute(`aria-expanded`) === `true` ? 300 : 36);
+    const stands = (el: HTMLElement): { top: number; height: number } => {
+        const at = units.indexOf(el);
+        if (at !== -1) {
+            return { top: at === 0 ? 0 : at * 120 + trayHeight(), height: at === 0 ? 100 + trayHeight() : 100 };
+        }
+        return { top: 0, height: el === box ? 300 : el.matches(`[data-tray], [data-tray-fold]`) ? trayHeight() : 0 };
+    };
+    for (const [side, read] of [[`offsetTop`, `top`], [`offsetHeight`, `height`]] as const) {
+        jest.spyOn(HTMLElement.prototype, side, `get`).mockImplementation(function (this: HTMLElement) {
+            return stands(this)[read];
+        });
+    }
     const fitCards = async (): Promise<void> => {
         await settle();
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         await settle();
     };
-    const hidden = (): string[] => [parent!.style.display, following!.style.display];
+    const drawn = (): boolean[] => units.map((unit) => unit.style.display !== `none`);
 
     await focus(board, `ship the release`);
     await fitCards();
-    expect(hidden()).toEqual([``, ``]);
     expect(fold(board)?.textContent?.trim()).toBe(`10 finished`);
+    expect([drawn(), box.classList.contains(`overflow-clip`)]).toEqual([[true, true, false], true]);
 
     fold(board)!.click();
     await fitCards();
-    expect(hidden()).toEqual([``, ``]);
-    expect(box.classList.contains(`overflow-y-auto`)).toBe(true);
     expect(rows(board)).toHaveLength(10);
+    expect([drawn(), box.classList.contains(`overflow-y-auto`)]).toEqual([[true, true, false], true]);
 
     fold(board)!.click();
     await fitCards();
-    expect(box.classList.contains(`overflow-clip`)).toBe(true);
-    expect(hidden()).toEqual([``, ``]);
+    expect([drawn(), box.classList.contains(`overflow-clip`)]).toEqual([[true, true, false], true]);
 });
 
 it(`carries the subagents its runtime ran in-process in the same tray, and a spawned one the roster files too only once`, async () => {
