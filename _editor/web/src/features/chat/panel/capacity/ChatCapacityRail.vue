@@ -89,7 +89,7 @@ const glance = computed((): readonly Glance[] => [
     // never disagree. Not the row's `percent`: on a pooled provider it is the worst pool any account brought, which read
     // 0% for a provider still serving turns.
     ...measuredProviders.value.flatMap((entry) => {
-        const row = entry.rows.find((candidate) => candidate.lanes.length > 0);
+        const row = entry.rows.find((candidate) => candidate.serves && candidate.lanes.length > 0);
         const lead = row?.lanes[0];
         return row === undefined || lead === undefined
             ? []

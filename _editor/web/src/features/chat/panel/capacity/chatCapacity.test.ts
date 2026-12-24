@@ -2,8 +2,10 @@ import { setLocale } from "@intentic/ui/i18n";
 import type { AccountUsage, TranslatorAccount, TranslatorAccounts } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { allowanceGroups, GOOGLE_GEMINI_GROUP, GOOGLE_THIRD_PARTY_GROUP, type GroupSpec, legacyUsage, type MeterSpec, PLAN_GROUP } from "@intentic/sandbox-contract/models/allowances";
 import type { OauthAccount } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
-import { CAPACITY_RAIL_PX, PANE_COMFORT_PX, chatCapacity, hasCapacity, railFitsBeside } from "./chatCapacity";
+import { chatCapacity, hasCapacity } from "./chatCapacity";
+import { CAPACITY_RAIL_PX, PANE_COMFORT_PX, railFitsBeside } from "./railWidth";
 import { providerAccounts, providerRefusals, translatorAccounts, usageByAccount } from "../../../../models/providers/providerAccounts";
+import { accountFixLabel } from "../../../../models/providers/usage/usageStatus";
 
 // The rail's offers all have published room, and everything it withholds is accounted for: spent, refused, dropped,
 // pooled, or left unknown by an allowance the provider does not publish.
@@ -676,16 +678,45 @@ describe(`a pool nobody picks among`, () => {
         expect([entry?.hidden, entry?.mine]).toEqual([2, true]);
     });
 
-    it(`marks only the provider while the chat is on Auto, and nothing for an account picked by hand that can't serve`, () => {
+    it(`marks only the provider while the chat is on Auto`, () => {
         providerAccounts.value = {
             claude: [claude({ id: `a`, label: `a@example.com`, usage: usage(20) }), claude({ id: `b`, label: `b@example.com`, usage: usage(100) })],
         };
         const auto = chatCapacity([], NOW, { provider: `claude`, account: undefined }).providers[0];
         expect([auto?.mine, auto?.rows.some((row) => row.mine)]).toEqual([true, false]);
-
-        const spent = chatCapacity([], NOW, { provider: `claude`, account: `b` }).providers[0];
-        expect([spent?.mine, spent?.rows.some((row) => row.mine)]).toEqual([false, false]);
         expect(chatCapacity([], NOW, { provider: `codex`, account: `a` }).providers[0]?.mine).toBe(false);
+    });
+
+    // Left out for having no room, the chat's own account was nowhere in the column, and another row wore its mark (2026-12-24).
+    it(`draws and marks the account the chat is on after it is spent, under the ones with room and counted as none of them`, () => {
+        providerAccounts.value = {
+            claude: [
+                claude({ id: `own`, label: `own@example.com`, usage: usage(100) }),
+                ...[1, 2, 3, 4].map((index) => claude({ id: `a${index}`, label: `a${index}@example.com`, usage: usage(index * 5) })),
+            ],
+        };
+        const [entry] = chatCapacity([], NOW, { provider: `claude`, account: `own` }).providers;
+        expect(entry?.rows.map((row) => [row.label, row.mine, row.serves])).toEqual([
+            [`a1@example.com`, false, true],
+            [`a2@example.com`, false, true],
+            [`own@example.com`, true, false],
+        ]);
+        expect(entry?.rows.at(-1)?.lanes.map((lane) => lane.spent)).toEqual([true]);
+        expect([entry?.ready, entry?.hidden, entry?.mine]).toEqual([4, 2, true]);
+        // Beside any other chat it is a spent account like the rest, which this column does not draw.
+        expect(chatCapacity([], NOW, { provider: `claude`, account: `a1` }).providers[0]?.rows.map((row) => row.label)).not.toContain(`own@example.com`);
+    });
+
+    it(`says what the chat's own account is missing where a person has to act on it, rather than its last figure`, () => {
+        providerAccounts.value = {
+            claude: [
+                claude({ id: `a`, label: `a@example.com`, usage: usage(20) }),
+                claude({ id: `b`, label: `b@example.com`, usage: usage(30), needsReauth: true }),
+            ],
+        };
+        const own = chatCapacity([], NOW, { provider: `claude`, account: `b` }).providers[0]?.rows.at(-1);
+        expect([own?.label, own?.mine, own?.lanes]).toEqual([`b@example.com`, true, []]);
+        expect(own?.note).toBe(accountFixLabel(`reconnect`));
     });
 
     // A subscription's turn names no account, so what it runs on is the pool, which is one row.

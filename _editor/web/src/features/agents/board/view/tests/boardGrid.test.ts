@@ -1,5 +1,5 @@
 import { NARROW_HYSTERESIS_REM, UI_BASE } from "@intentic/ui";
-import { CAPACITY_RAIL_PX, PANE_COMFORT_PX } from "../../../../chat/panel/capacity/chatCapacity";
+import { CAPACITY_RAIL_PX, PANE_COMFORT_PX } from "../../../../chat/panel/capacity/railWidth";
 import { ICON_RAIL_SCREEN_PX } from "../../../../../workbench/window/iconRailWidth";
 import { DEFAULT_CHAT_WIDTH } from "../../../../../workbench/window/useLayout";
 import { boardLayout, cardFit, LOUD, ROOMY_BOARD_REM } from "../boardGrid";

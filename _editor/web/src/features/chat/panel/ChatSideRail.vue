@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CAPACITY_RAIL_PX } from "./capacity/chatCapacity";
+import { CAPACITY_RAIL_PX } from "./capacity/railWidth";
 import { uiLength } from "../../../workbench/window/uiScale";
 import ChatCapacityRail from "./capacity/ChatCapacityRail.vue";
 import ChatRailChecklist from "./ChatRailChecklist.vue";
@@ -7,7 +7,7 @@ import { useT } from "@intentic/ui/i18n";
 import type { Conversation } from "../../../models/conversations/session/conversation";
 import { useChat } from "../../../models/conversations/run/useChat";
 
-// The strip in the pop-out window that panes have no use for (chatCapacity's railFitsBeside). Holds what the reader
+// The strip in the pop-out window that panes have no use for (railWidth.ts railFitsBeside). Holds what the reader
 // wants standing rather than scrolling past: this chat's checklist, then what they can still run. Presence is decided
 // by ChatPanel and keyed on capacity alone, so a chat picking up its first task can't make a 240px column appear
 // mid-turn and reflow the panel underneath the answer being read.

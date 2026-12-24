@@ -7,12 +7,13 @@ import { modelOnKeySignIn } from "../endings/sameModelElsewhere";
 import { rememberedHarnessFor, rememberedModelFor } from "../run/turnDefaults";
 import type { Conversation } from "../session/conversation";
 import { applyChoice } from "./paneModelPick";
+import { accountOn } from "./runServing";
 import { loadProviderModels } from "./useChat-catalog";
 
 /* WHO PAYS FOR A CHAT'S NEXT TURN, PICKED FROM A LIST OF ACCOUNTS THAT IS NOT THE PICKER'S (Usage left, beside the chat).
    The picker lists the accounts of the provider the chat is already on; Usage left lists every provider's, so a press
-   there may move the provider as well, and with it the model and the loop. Both write the one selection and both read it
-   back (`servingSignIn`), so the row marked in one is the row marked in the other, whichever was pressed. */
+   there may move the provider as well, and with it the model and the loop. Both write the one selection and both mark the
+   account it is on by one rule (runServing.ts accountOn), so the row marked in one is the row marked in the other. */
 
 /** A credential a turn can run on: one account by name, or, naming none, the subscription the sandbox spreads turns over. */
 export interface SignIn {
@@ -22,18 +23,23 @@ export interface SignIn {
 
 // What a pick reads of the chat, and the one thing it writes.
 export type PickingChat = {
-    readonly selection: Pick<Conversation["selection"], "apply" | "auto" | "harness" | "model" | "provider" | "servingAccount">;
+    readonly selection: Pick<Conversation["selection"], "account" | "apply" | "auto" | "harness" | "model" | "provider">;
     readonly turn: Pick<Conversation["turn"], "streaming" | "generating">;
     readonly box: Conversation["box"];
 };
 
 /**
- * What the chat's next turn runs on, as the picker's own rows mark it (servingAccount: the hand pick, else where the
- * sandbox places it). Undefined where no account here can be named: another sandbox's chat spends none of these, and on
- * Auto the account is part of what the first message's reading picks.
+ * The sign-in the chat is on, as the picker's own rows mark it (accountOn). Undefined where no account here can be named:
+ * another sandbox's chat spends none of these, and on Auto the account is part of what the first message's reading picks.
  */
-export const servingSignIn = ({ selection, box }: PickingChat): SignIn | undefined =>
-    box.value !== undefined || selection.auto.value ? undefined : { provider: selection.provider.value, account: selection.servingAccount.value?.id };
+export const signInOn = ({ selection, box }: PickingChat): SignIn | undefined => {
+    if (box.value !== undefined || selection.auto.value) {
+        return undefined;
+    }
+    const provider = selection.provider.value;
+    const on = accountOn({ provider, harness: selection.harness.value, model: selection.model.value, account: selection.account.value });
+    return { provider, account: on?.id };
+};
 
 // Where a pick of a sign-in lands: on the chat's own provider the model stays; across providers it is the one last picked
 // there, as choosing the provider lands on, or the same model where the chat leaves a key for the sign-in it is filed under.

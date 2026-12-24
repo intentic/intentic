@@ -7,7 +7,7 @@ import { currentChecklist } from "../../../models/conversations/transcript/trans
 import ChatTodoList from "../transcript/ChatTodoList.vue";
 import { useT } from "@intentic/ui/i18n";
 import { uiLength } from "../../../workbench/window/uiScale";
-import { CAPACITY_RAIL_PX } from "./capacity/chatCapacity";
+import { CAPACITY_RAIL_PX } from "./capacity/railWidth";
 import { useChecklistSpread } from "./railChecklistSpread";
 
 // The focused chat's checklist where it can stay put. The transcript records each snapshot at the point it happened,

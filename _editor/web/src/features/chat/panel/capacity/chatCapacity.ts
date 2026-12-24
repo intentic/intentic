@@ -73,11 +73,13 @@ export interface CapacityRow {
     // Why there are no lanes; never a pool's name, since drawn lanes already name themselves.
     readonly note: string;
     readonly stale: boolean;
-    // The account the chat beside the rail runs its next turn on: the one row of the column that is that reader's own.
+    // The account the chat beside the rail is on: the one row of the column that is that reader's own.
     readonly mine: boolean;
+    // A turn can start on it now: every row but the chat's own, which is drawn spent or refused too.
+    readonly serves: boolean;
 }
 
-/** The chat the rail stands beside: what its next turn runs on (signInPick.ts servingSignIn), no account on a subscription. */
+/** The chat the rail stands beside: the sign-in it is on (signInPick.ts signInOn), no account on a subscription. */
 export type CapacityMine = SignIn;
 
 export interface CapacityProvider {
@@ -357,6 +359,18 @@ const pooledPools = (rows: readonly PlanLimitRow[], serving: ReadonlySet<string>
 // A credential no turn runs on until someone acts: named by what it is missing, never dated by a figure.
 const needsAPerson = (row: PlanLimitRow): boolean => row.state.kind === `blocked` && row.state.fix !== `wait`;
 
+// Why a row draws no lanes: what an account that can't serve is missing, else which of two kinds of nothing there is to
+// report (not read yet, or never publishes limits).
+const rowNote = ({ state, readable }: PlanLimitRow): string => {
+    if (state.kind === `blocked`) {
+        return accountFixLabel(state.fix);
+    }
+    if (state.kind === `spent`) {
+        return t(`chat.chatCapacity.spent`);
+    }
+    return readable ? t(`chat.chatCapacity.noReadingYet`) : t(`chat.chatCapacity.noPublishedLimits`);
+};
+
 const capacityRow = (row: PlanLimitRow, label: string | undefined, mine: boolean, paced = true): CapacityRow => ({
     id: row.id,
     account: row.routed ? undefined : row.account,
@@ -364,15 +378,15 @@ const capacityRow = (row: PlanLimitRow, label: string | undefined, mine: boolean
     // Omitted when it matches the label already shown, to avoid repeating it on hover.
     identity: row.identity === label ? undefined : row.identity,
     percent: openPercent(row.pools),
-    lanes: capacityLanes(row, paced),
-    // Which of two kinds of nothing to report: not read yet, or never publishes limits.
-    note: row.readable ? t(`chat.chatCapacity.noReadingYet`) : t(`chat.chatCapacity.noPublishedLimits`),
+    lanes: needsAPerson(row) ? [] : capacityLanes(row, paced),
+    note: rowNote(row),
     stale: row.stale,
     mine,
+    serves: canServe(row),
 });
 
-// The chat's own account takes the last of the drawn rows when the roomier ones would push it under "+N more": the row
-// a reader looks for first must not be the one the cap counts instead of drawing.
+// The chat's own account takes the last of the drawn rows when the roomier ones would push it under "+N more", or when it
+// can't serve and so is none of them: the row a reader looks for first must be drawn, and drawn as it stands.
 const drawnRows = (ready: readonly PlanLimitRow[], own: PlanLimitRow | undefined): readonly PlanLimitRow[] => {
     const top = ready.slice(0, ROWS_PER_PROVIDER);
     return own === undefined || top.includes(own) ? top : [...top.slice(0, ROWS_PER_PROVIDER - 1), own];
@@ -395,15 +409,21 @@ const pooledRow = (group: PlanLimitGroup, ready: readonly PlanLimitRow[]): PlanL
         : { ...lead, identity: undefined, pools: pooledPools(counted, new Set(ready.map((row) => row.id))), stale: counted.some((row) => row.stale) };
 };
 
-// Whether the chat's next turn runs on this row: the account it names, or, on the translator's subscription (which names
-// none), each of the credentials it spreads turns over.
+// Whether the chat is on this row: the account it names, or, on the translator's subscription (which names none), each of
+// the credentials it spreads turns over.
 const isOwn = (row: PlanLimitRow, account: string | undefined): boolean => (account === undefined ? row.routed : row.account === account);
+
+// The chat's own row among a provider's: one that can serve, else the account it names as it stands, spent or refused.
+// 2026-12-24: left out for having no room, it left the reader's own account nowhere in the column. A pool is one row for
+// every account in it, so nothing is added to it.
+const ownRow = (group: PlanLimitGroup, ready: readonly PlanLimitRow[], account: string | undefined, pooled: boolean): PlanLimitRow | undefined =>
+    ready.find((row) => isOwn(row, account)) ?? (pooled || account === undefined ? undefined : group.rows.find((row) => !row.routed && isOwn(row, account)));
 
 const capacityProvider = (group: PlanLimitGroup, ready: readonly PlanLimitRow[], mine: CapacityMine | undefined): CapacityProvider => {
     // A routed pool or a lone account is one row either way, since the heading already names what the bar measures.
     const pooled = ready[0]?.routed === true && group.rows.length > 1;
     const here = mine?.provider === group.provider;
-    const own = here ? ready.find((row) => isOwn(row, mine.account)) : undefined;
+    const own = here ? ownRow(group, ready, mine.account, pooled) : undefined;
     // A pool's one row stands for every account in it, the chat's own among them. Its pace is left undrawn: each
     // account's window opened at its own instant, so no one clock reads the summed bar.
     const pool = pooled ? pooledRow(group, ready) : undefined;
@@ -420,22 +440,27 @@ const capacityProvider = (group: PlanLimitGroup, ready: readonly PlanLimitRow[],
         ready: ready.length,
         total: group.rows.length - blocked,
         blocked,
-        hidden: pooled ? 0 : ready.length - shown.length,
+        hidden: pooled ? 0 : ready.filter((row) => !shown.includes(row)).length,
         pooled,
-        // Not for an account picked by hand that can't serve: the heading would then claim a row the column doesn't draw.
+        // Not for an account gone from the list: the heading would then claim a row the column doesn't draw.
         mine: here && (mine.account === undefined || own !== undefined),
     };
 };
 
 // All published top-level allowances are full. A capped child may still show room, but cannot spend it; an unmeasured
 // model may leave the account's service verdict unknown, but must not keep a ladder of spent bars on screen. A rounded
-// 100 is not proof, and an unread row keeps the provider here rather than claiming every allowance is gone.
-const allPublishedSpent = (entry: CapacityProvider): boolean =>
-    entry.rows.length > 0 &&
-    entry.rows.every((row) => {
-        const published = row.lanes.filter((lane) => lane.depth === 0);
-        return published.length > 0 && published.every((lane) => lane.spent);
-    });
+// 100 is not proof, and an unread row keeps the provider here rather than claiming every allowance is gone. Asked of the
+// rows a turn can start on: the chat's own spent account says nothing about the rest.
+const allPublishedSpent = (entry: CapacityProvider): boolean => {
+    const serving = entry.rows.filter((row) => row.serves);
+    return (
+        serving.length > 0 &&
+        serving.every((row) => {
+            const published = row.lanes.filter((lane) => lane.depth === 0);
+            return published.length > 0 && published.every((lane) => lane.spent);
+        })
+    );
+};
 
 // Order a reader can act on; a condition a person has to fix comes first, then spend, since naming that gives the
 // reopen instant with it. Chosen by the verdicts' kinds and fixes, never by their words.
@@ -569,13 +594,3 @@ const heldReadings = (held: readonly PlanLimitsHeld[], now: number, rows: readon
 export const hasCapacity = (): boolean =>
     Object.values(providerAccounts.value).some((accounts) => accounts.length > 0) ||
     Object.values(translatorAccounts.value).some((accounts) => accounts.length > 0);
-
-// Only claims width no pane needs: past the narrowest reading measure (chat.css `--chat-measure`, 36rem plus the 4.5rem
-// of gutters `.chat-turns` wears at that width, plus the scroller's strips) a pane is just centring. That per-pane
-// surplus, measured off the panel and the chat list's live width in app pixels, is what the rail may take. The wider
-// measures only step in once a pane is wider still, so the rail comes before the column grows.
-export const CAPACITY_RAIL_PX = 240;
-export const PANE_COMFORT_PX = 680;
-
-export const railFitsBeside = (panelPx: number, listRailPx: number, panes: number): boolean =>
-    panelPx - listRailPx - CAPACITY_RAIL_PX >= panes * PANE_COMFORT_PX;

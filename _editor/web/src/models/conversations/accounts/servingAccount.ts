@@ -5,9 +5,9 @@ import { moveDestination } from "@intentic/sandbox-contract/models/account-moves
 import { preferredAccount } from "@intentic/sandbox-contract/models/plan-pools";
 import type { DaemonPlacement } from "../../providers/capacity/daemonPlacement";
 
-// Which account the next turn runs on, answered here once for every surface that names it (the picker's highlight, the
-// pane's reconnect notice). The daemon decides where a turn runs; this reads its rules off the same verdicts it
-// publishes (AccountState), so a surface never shows one account while the turn goes to another. Pure: the caller
+// Which account the next turn runs on, answered here once for every surface that asks (the composer's Send, the pane's
+// reconnect notice). The daemon decides where a turn runs; this reads its rules off the same verdicts it publishes
+// (AccountState). The account a chat is marked as being on is runServing.ts accountOn. Pure: the caller
 // hands in the provider's rows in the provider's own order, which is the order the daemon's picks break ties by, each
 // with every fact a pick ranks by (its verdict, and `flapping`). runServing.ts builds those rows, and is the one caller.
 

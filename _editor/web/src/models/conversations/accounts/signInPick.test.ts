@@ -12,7 +12,7 @@ import type { SessionRef } from "../run/turnRequest";
 const { ComposerSelection } = await import("../session/composerSelection");
 const { TranscriptView } = await import("../session/transcriptView");
 type TranscriptHost = import("../session/transcriptView").TranscriptHost;
-const { modelWith, pickSignIn: pickWith, servingSignIn, signInLock } = await import("./signInPick");
+const { modelWith, pickSignIn: pickWith, signInOn, signInLock } = await import("./signInPick");
 type PickingChat = import("./signInPick").PickingChat;
 type SignIn = import("./signInPick").SignIn;
 const { advertisedLoops } = await import("../../providers/offeredLoops");
@@ -89,7 +89,7 @@ it(`moves among the provider's own accounts and leaves the model alone`, async (
     expect(modelWith(chat, { provider: `claude`, account: `a2` })).toBeUndefined();
     await pickSignIn(chat, { provider: `claude`, account: `a2` });
 
-    expect([chat.selection.model.value, servingSignIn(chat)]).toEqual([`claude-sonnet-5`, { provider: `claude`, account: `a2` }]);
+    expect([chat.selection.model.value, signInOn(chat)]).toEqual([`claude-sonnet-5`, { provider: `claude`, account: `a2` }]);
     expect(moved).toEqual([`a2`]);
 });
 
@@ -101,25 +101,25 @@ it(`takes another provider's account with the model last picked there, and asks 
     chat.selection.apply({ kind: `selectModel`, pick: { provider: `codex`, value: `gpt-6` } });
     host.session.value = { id: `s-2`, provider: `codex`, account: undefined, harness: `native` };
     host.registered.value = true;
-    expect(servingSignIn(chat)).toEqual({ provider: `codex`, account: undefined });
+    expect(signInOn(chat)).toEqual({ provider: `codex`, account: undefined });
 
     expect(modelWith(chat, { provider: `claude`, account: `a2` })).toBe(`Claude Sonnet 5`);
     await pickSignIn(chat, { provider: `claude`, account: `a2` });
 
-    expect([chat.selection.model.value, servingSignIn(chat)]).toEqual([`claude-sonnet-5`, { provider: `claude`, account: `a2` }]);
+    expect([chat.selection.model.value, signInOn(chat)]).toEqual([`claude-sonnet-5`, { provider: `claude`, account: `a2` }]);
     expect(moved).toEqual([]);
 });
 
 it(`picks a subscription by its provider alone, naming none of the accounts it spreads turns over`, async () => {
     const { chat } = chatOf();
     await pickSignIn(chat, { provider: `codex`, account: undefined });
-    expect([chat.selection.model.value, chat.selection.account.value, servingSignIn(chat)]).toEqual([`gpt-6`, undefined, { provider: `codex`, account: undefined }]);
+    expect([chat.selection.model.value, chat.selection.account.value, signInOn(chat)]).toEqual([`gpt-6`, undefined, { provider: `codex`, account: undefined }]);
 });
 
 it(`lands on the loop the sign-in belongs to`, async () => {
     const { chat } = chatOf();
     await pickSignIn(chat, { provider: `grok`, account: `g1` });
-    expect([chat.selection.harness.value, servingSignIn(chat)]).toEqual([`vendor`, { provider: `grok`, account: `g1` }]);
+    expect([chat.selection.harness.value, signInOn(chat)]).toEqual([`vendor`, { provider: `grok`, account: `g1` }]);
 });
 
 it(`changes the loop on the provider the chat is already on, when the sign-in pressed is another loop's`, async () => {
@@ -133,7 +133,7 @@ it(`changes the loop on the provider the chat is already on, when the sign-in pr
     expect(signInLock(chat, { provider: `grok`, account: `g1` })).toBe(`Pick another account once this turn ends`);
     live.streaming = false;
     await pickSignIn(chat, { provider: `grok`, account: `g1` });
-    expect([chat.selection.harness.value, servingSignIn(chat)]).toEqual([`vendor`, { provider: `grok`, account: `g1` }]);
+    expect([chat.selection.harness.value, signInOn(chat)]).toEqual([`vendor`, { provider: `grok`, account: `g1` }]);
 });
 
 // On Auto the account is part of what the reading picks, so no row is the chat's own; naming one answers for Auto.
@@ -141,11 +141,11 @@ it(`takes the chat off Auto, on the model it stood on`, async () => {
     const { chat } = chatOf();
     chat.selection.apply({ kind: `selectModel`, pick: { provider: `claude`, value: `claude-sonnet-5` } });
     chat.selection.apply({ kind: `setAuto`, auto: true });
-    expect(servingSignIn(chat)).toBeUndefined();
+    expect(signInOn(chat)).toBeUndefined();
     expect(modelWith(chat, { provider: `claude`, account: `a2` })).toBe(`Claude Sonnet 5`);
 
     await pickSignIn(chat, { provider: `claude`, account: `a2` });
-    expect([chat.selection.auto.value, chat.selection.model.value, servingSignIn(chat)]).toEqual([
+    expect([chat.selection.auto.value, chat.selection.model.value, signInOn(chat)]).toEqual([
         false,
         `claude-sonnet-5`,
         { provider: `claude`, account: `a2` },
@@ -184,8 +184,28 @@ it(`reads a provider's catalog first when nothing has named a model of its`, asy
     expect([chat.selection.provider.value, chat.selection.model.value]).toEqual([`codex`, `gpt-6`]);
 });
 
+// The next message would be moved off the spent account (servingAccount); the chat is still on it, and its held turn waits
+// there (2026-12-24).
+it(`names the account a chat has run on once it is spent, not the one its next message would be moved to`, () => {
+    providerAccounts.value = {
+        ...providerAccounts.value,
+        claude: [
+            account(`a1`, {
+                usage: { measuredAt: Date.now(), groups: [{ id: `plan`, gates: `all`, windows: [{ id: `plan:7d`, periodSeconds: 7 * 86_400, utilization: 100, gates: `all` }] }] },
+            }),
+            account(`a2`),
+        ],
+    };
+    const { chat, host } = chatOf();
+    host.registered.value = true;
+    chat.selection.apply({ kind: `bindSession`, session: CLAUDE_SESSION });
+
+    expect(chat.selection.servingAccount.value?.id).toBe(`a2`);
+    expect(signInOn(chat)).toEqual({ provider: `claude`, account: `a1` });
+});
+
 it(`names no account for another sandbox's chat, which spends none of these`, () => {
     const { chat } = chatOf();
     chat.box.value = `sb-elsewhere`;
-    expect(servingSignIn(chat)).toBeUndefined();
+    expect(signInOn(chat)).toBeUndefined();
 });

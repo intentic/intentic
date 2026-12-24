@@ -36,8 +36,8 @@ export interface RunServing {
     readonly state: AccountState | undefined;
 }
 
-/* THE ONE PLACE A WINDOW WORKS OUT WHERE A TURN RUNS. The picker's tick, the composer's Send, a run button's allowance and
-   the account a chat's first turn names (composerSelection.ts turnSettings) all read runServing, over the rows below,
+/* THE ONE PLACE A WINDOW WORKS OUT WHERE A TURN RUNS. The composer's Send, a run button's allowance, the account a chat's
+   first turn names (composerSelection.ts turnSettings) and the row marked as a chat's (accountOn) all read it over the rows below,
    which carry every fact the daemon's own pick reads (placement.ts unnamedPlacement, account-reach.ts): each account's
    verdict for the model, whether its organisation keeps switching it off (the switch-offs the refusals feed carries), and
    only the accounts the person may run on. Before 2026-11-15 the picker and the composer each built their own rows, and
@@ -94,6 +94,15 @@ export const runServing = (target: RunTarget, placement: typeof daemonPlacement 
     const account = servingAccount(target.provider, rows, { account: target.account, named: target.named === true, placed });
     return { account, state: rows.find((row) => row.id === account?.id)?.state };
 };
+
+/**
+ * The account a chat is on: what the picker and Usage left mark as its own. The one it holds, whatever that one reads,
+ * else where a turn naming none would be placed. Never where the daemon would move the next turn off a spent or refused
+ * account (runServing): 2026-12-24, a chat held on a spent account was drawn on another one with room, which nobody had
+ * picked and which its held turn was not going to run on either.
+ */
+export const accountOn = (chat: Omit<RunTarget, "named">, placement: typeof daemonPlacement = daemonPlacement): ServingAccount | undefined =>
+    runServing({ ...chat, named: true }, placement).account;
 
 /**
  * When a turn on this verdict should go instead of now (epoch ms): the spent allowance's reopen, while still ahead of

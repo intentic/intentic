@@ -2,7 +2,7 @@ import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { t } from "@intentic/ui/i18n";
 import { computed, type ComputedRef } from "vue";
 import { useTier } from "../../../../client/sandbox/useTier";
-import { modelWith, pickSignIn, servingSignIn, type SignIn, signInLock } from "../../../../models/conversations/accounts/signInPick";
+import { modelWith, pickSignIn, type SignIn, signInLock, signInOn } from "../../../../models/conversations/accounts/signInPick";
 import { parentCardOf, writesTo } from "../../../../models/conversations/panel/subagentView";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 import { agentById } from "../../../../models/fleet/useAgents-fleet";
@@ -18,7 +18,7 @@ export interface RowPress {
 }
 
 /**
- * Usage left as a list to pick from: the row the chat beside it runs on, and a press on any other that puts its next turn
+ * Usage left as a list to pick from: the row the chat beside it is on, and a press on any other that puts its next turn
  * there, on the picker's own selection (signInPick.ts). No press at all where that chat has no composer of the reader's to
  * pick for: another sandbox's (its accounts are not these), one they may only read, a guest's, a subagent its parent directs.
  */
@@ -27,7 +27,7 @@ export const useRailPicks = (conversation: () => Conversation | undefined) => {
     const readOnly = useDriveRefusal(() => conversation()?.conversationId ?? ``);
     const mine: ComputedRef<SignIn | undefined> = computed(() => {
         const chat = conversation();
-        return chat === undefined ? undefined : servingSignIn(chat);
+        return chat === undefined ? undefined : signInOn(chat);
     });
     const picking = computed((): Conversation | undefined => {
         const chat = conversation();

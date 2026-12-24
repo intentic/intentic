@@ -220,8 +220,8 @@ export class ComposerSelection {
     );
 
     // The account the next turn runs on (servingAccount), for a surface that names it without drawing the list (the pane's
-    // reconnect notice). The picker ticks the same row by the same rule over the same rows, fed `account` and
-    // `accountNamed`, so neither can name an account the turn then does not run on. Undefined for a subscription.
+    // reconnect notice). Not always the row the picker marks, which is the account the chat is on (runServing.ts
+    // accountOn): the daemon moves the next turn off a spent one. Undefined for a subscription.
     readonly servingAccount = computed(() => this.serving.value.account);
 
     // That account's verdict, or a subscription pool's: what the composer reads to know a press would only meet a spent

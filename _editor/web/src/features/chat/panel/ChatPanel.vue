@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { afterResize, Button, Icon, useDevice, ui } from "@intentic/ui";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
-import { CAPACITY_RAIL_PX, railFitsBeside } from "./capacity/chatCapacity";
+import { CAPACITY_RAIL_PX, railFitsBeside } from "./capacity/railWidth";
 import { useCapacityRail } from "./capacity/capacityMemory";
 import { provideRailCarries } from "./capacity/railCarries";
 import { useRailRoom } from "./capacity/railRoom";
@@ -109,7 +109,7 @@ watch(
     (drawn) => keepSubagentWhileShown(drawn),
 );
 
-// Which subscriptions still have room, in the width panes can't use (rule: chatCapacity's railFitsBeside),
+// Which subscriptions still have room, in the width panes can't use (rule: railWidth.ts railFitsBeside),
 // including a docked column the reader has widened far enough.
 // Measured off the panel's real width, watched; zero until measured so it can't flash on before the first read.
 const panelWidth = ref(0);

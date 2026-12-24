@@ -6,13 +6,13 @@ import type { TurnPick } from "../../../models/conversations/run/turnDefaults";
 import UsageMeter from "../session/UsageMeter.vue";
 import KeyBalanceFigure from "./KeyBalanceFigure.vue";
 import { ACCOUNT_LIST_LIMIT, matchAccounts, pickerOrder, sameModelOn, usePickerAccounts } from "./pickerAccounts";
-import { runServing } from "../../../models/conversations/accounts/runServing";
+import { accountOn } from "../../../models/conversations/accounts/runServing";
 import { remainingFigure } from "../../../models/providers/usage/usageStatus";
 import SandboxOutdatedNotice from "../../../parts/sandbox/SandboxOutdatedNotice.vue";
 import { accountsOutdated } from "../../../models/providers/accountsOutdated";
 import { useT } from "@intentic/ui/i18n";
 
-// The model picker footer's account rows: which connected account serves the turn. Its status line is PickerStatus and its
+// The model picker footer's account rows: which connected account the chat is on. Its status line is PickerStatus and its
 // toolbar PickerRunBar, both the host's to compose around it. Used by both the composer's and shell's pickers; it picks
 // (selection is prop in, event out), never applies. Past
 // ACCOUNT_LIST_LIMIT each list folds to the active row plus a count, so the account list can't swallow the panel.
@@ -35,7 +35,6 @@ const {
     harness,
     model,
     account,
-    named = true,
     accountsLocked,
     providerLocked = false,
     anyAccount = false,
@@ -46,11 +45,8 @@ const {
     // Model the headroom rings measure against; absent means the account's tightest pool.
     model?: string | undefined;
     // The account the selection holds: a pick, or the conversation's own as the daemon records it. Absent ⇒ auto, the
-    // account the runtime places a turn naming none on (servingAccount), which is the row ticked, never the first one.
+    // account the runtime places a turn naming none on (accountOn), which is the row ticked, never the first one.
     account?: string | undefined;
-    // Whether the next turn names `account` (turnRequest.ts accountIntent); false leaves it to the daemon's record,
-    // which moves a turn off a seat an organisation took. A pick handed in by a caller is always named.
-    named?: boolean;
     // The account may switch mid-turn (an allowance refusal is answered by switching), so this locks only while the
     // turn is generating. Disabled styling follows it via `.ui-off`.
     accountsLocked?: boolean;
@@ -75,14 +71,12 @@ const offPlanTip = computed(() => ({ title: modelName.value ?? ``, note: t(`chat
 // The hover on a row the translator is resting: its own words for why.
 const restTip = (reason: string | undefined) => (reason === undefined ? undefined : { title: t(`chat.accountFix.wait`), quote: reason });
 
-// The row ticked is the one the next turn runs on: the window's one reading of it (runServing), which the composer's
-// Send and the account a chat's first turn names read too, so the tick can never name another account than the turn's.
-// None where it runs on none (an account gone from the list, whose turn is refused), rather than a guess.
-const serving = computed(() =>
-    onKey.value || anyAccount ? undefined : runServing({ provider: family.value, harness, model: model ?? ``, account, named }).account,
-);
-const activeAccountId = computed(() => (anyAccount ? (onKey.value ? undefined : account) : serving.value?.id));
-const autoPickedId = computed(() => (serving.value?.byAllowance === true ? serving.value.id : undefined));
+// The row ticked is the account the chat is on (accountOn), spent or refused included: its row says so in words, and
+// another ticked in its place read as a switch nobody had made. None for an account gone from the list, whose turn is
+// refused, rather than a guess.
+const on = computed(() => (onKey.value || anyAccount ? undefined : accountOn({ provider: family.value, harness, model: model ?? ``, account })));
+const activeAccountId = computed(() => (anyAccount ? (onKey.value ? undefined : account) : on.value?.id));
+const autoPickedId = computed(() => (on.value?.byAllowance === true ? on.value.id : undefined));
 // The "Any account" row is the pick while no account is named; on a key it is the way back to the subscription's accounts.
 const anyPicked = computed(() => anyAccount && !onKey.value && account === undefined);
 
@@ -203,7 +197,7 @@ const pickAny = (): void => {
     <SandboxOutdatedNotice v-if="accountsOutdated" :missing="t(`chat.pickerAccounts.outdatedMissing`)" />
 
     <!-- EVERY ROW HERE IS A MODEL ROW'S SHAPE (ModelPicker): one line, the name in the list's type, a quiet description
-         beside it, what it has left at the end. The account the next turn runs on is picked (`ui-row-select-on`): its name
+         beside it, what it has left at the end. The account the chat is on is picked (`ui-row-select-on`): its name
          goes semibold in full ink, no ground, as the model list's pick does. Never a tick at the row's end (2026-11-24): it was the only picked mark of its
          kind among the app's rows, and it pushed that row's meter out of the column the others read down. So the end
          of a row holds its meter and nothing after it; what is wrong with an account is said in its description slot. -->
@@ -258,12 +252,13 @@ const pickAny = (): void => {
                 :disabled="accountsLocked || (onKey && providerLocked)"
                 @click="pickAccount(a.id)"
             >
-                <!-- A row that can take no turn dims its name and meter, never the words saying why. -->
+                <!-- A row that can take no turn dims its name and meter, never the words saying why, nor the picked row's name,
+                     whose full ink is what marks it. -->
                 <span
                     data-account-name
                     data-select-title
                     class="max-w-[60%] shrink-0 truncate text-sm text-content md:text-xs"
-                    :class="{ 'opacity-50': a.demoted }"
+                    :class="{ 'opacity-50': a.demoted && activeAccountId !== a.id }"
                     >{{ a.label }}</span
                 >
                 <!-- The pick nobody made says who made it: the runtime, by allowance left. -->

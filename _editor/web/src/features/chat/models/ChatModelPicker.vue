@@ -30,7 +30,7 @@ const emit = defineEmits<{ selected: [] }>();
 const { conversation } = defineProps<{ conversation: Conversation }>();
 
 // Destructured once; every host remounts this component (v-if) rather than swapping the prop in place.
-const { provider, harness, model, thinking, fast, effort, account, accountNamed, auto } = conversation.selection;
+const { provider, harness, model, thinking, fast, effort, account, auto } = conversation.selection;
 const { fastMode, box, activeModel } = conversation;
 const { streaming, generating } = conversation.turn;
 const { messages, pendingPlanMessage } = conversation.transcript;
@@ -196,14 +196,13 @@ const footerVisible = computed(() =>
                      model it finishes on), a refusal no row carries. Never a paragraph above or below the rows. -->
                 <PickerStatus v-if="!auto" :provider="provider" :harness="harness" :model="model" :note="liveTurnNote" :accounts="accountsHere" />
 
-                <!-- THE ROWS: who pays, shared with the shell's own picker. Ticks the account the next turn runs on, as the selection's servingAccount does. -->
+                <!-- THE ROWS: who pays, shared with the shell's own picker. Ticks the account the chat is on. -->
                 <PickerAccounts
                     v-if="accountsShown"
                     :provider="provider"
                     :harness="harness"
                     :model="model"
                     :account="account"
-                    :named="accountNamed"
                     :accounts-locked="generating"
                     :provider-locked="streaming"
                     @select-account="conversation.selection.apply({ kind: `selectAccount`, account: $event })"

@@ -1,5 +1,5 @@
-// The picker's account list as a reader meets it: the row ticked is the account the next turn runs on (never the first
-// one listed), the accounts that can take a turn come first, and one that can take none is dimmed with its reason
+// The picker's account list as a reader meets it: the row ticked is the account the chat is on (never the first one
+// listed), the accounts that can take a turn come first, and one that can take none is dimmed with its reason
 // legible. The reported bug: an org-disabled account listed first was ticked while the turn ran on another.
 import "@intentic/testing/dom";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
@@ -46,7 +46,7 @@ const SPENT: Partial<OauthAccount> = {
 let app: App | undefined;
 const picks: string[] = [];
 const credentials: [TurnPick, string | undefined][] = [];
-const mount = (props: { account?: string; named?: boolean; provider?: AgentProvider; model?: string; providerLocked?: boolean } = {}): HTMLElement => {
+const mount = (props: { account?: string; provider?: AgentProvider; model?: string; providerLocked?: boolean } = {}): HTMLElement => {
     const element = document.createElement(`div`);
     document.body.append(element);
     // The list as the whole window holds it, which the tick reads (runServing) beside the rows drawn from accountsOf.
@@ -192,22 +192,26 @@ it(`drops an organization that only restates its owner's address, and keeps a te
     expect(row(`team`).textContent).toContain(`Acme`);
 });
 
-it(`ticks a pick the turn names whatever its state, as the one the turn is tried on`, () => {
-    const element = mount({ account: `work` });
+// The reported bug (2026-12-24): a chat held on a spent account opened its picker on another one with room, which nobody
+// had picked.
+it(`keeps the tick on the account the chat is on, refused or spent, and marks none of the others as picked for it`, () => {
+    const refused = mount({ account: `work` });
+    expect(ticked(refused)).toEqual([`work@example.com`]);
+    expect(refused.textContent).not.toContain(`Auto`);
+    app?.unmount();
 
-    expect(ticked(element)).toEqual([`work@example.com`]);
-    expect(element.textContent).not.toContain(`Auto`);
-});
-
-it(`moves the tick off the conversation's own account once an organisation took its seat, as the daemon moves the turn`, () => {
-    const element = mount({ account: `work`, named: false });
-
-    expect(ticked(element)).toEqual([`spare@example.com`]);
-    expect(element.textContent).toContain(`Auto`);
+    listed = [account(`used`, SPENT), account(`spare`, room(70))];
+    const spent = mount({ account: `used` });
+    expect(ticked(spent)).toEqual([`used@example.com`]);
+    const own = rows(spent).find((row) => row.dataset[`current`] === `true`)!;
+    expect(own.textContent).toContain(`Allowance used up`);
+    // Full ink on its name is what marks a picked row, so this one is not dimmed as the others that can't serve are.
+    expect(nameOf(own)?.classList.contains(`opacity-50`)).toBe(false);
+    expect(spent.textContent).not.toContain(`Auto`);
 });
 
 it(`ticks nothing for an account gone from the list, whose turn the daemon refuses`, () => {
-    const element = mount({ account: `disconnected`, named: false });
+    const element = mount({ account: `disconnected` });
 
     expect(ticked(element)).toEqual([]);
 });
